@@ -42,6 +42,44 @@ Key Makefile & web targets:
 - `make cpd` — `jscpd` code duplication check (run in CI `web`)
 - `pnpm --dir web run test` / `test:dom` / `test:e2e` — Node unit tests, Vitest DOM component tests, and Playwright E2E specs (see [[contributing/web]])
 
+## New-code coverage
+
+`web/scripts/coverage-gate.mjs` has a second mode for one change. With
+`--diff-base <rev>` it reads `git diff -U0 <rev>...HEAD` (the lines the branch
+adds or modifies since its merge base with `<rev>`; deletions do not count) and
+checks, for Go and for Web separately, that the tests ran at least 90% of the
+changed lines that are executable. `--min-new-go` and `--min-new-web` change the
+two floors. It needs the reports of the commit under test, full git history up
+to the merge base, and the repository root as the working directory:
+
+```sh
+make cover cover-web   # writes coverage.out and both Web LCOV files
+node web/scripts/coverage-gate.mjs --diff-base origin/main \
+  --go coverage.out --lcov web/coverage/dom/lcov.info --unit-lcov web/coverage/lcov.info
+```
+
+- An area is checked only when its report is passed (`--go`, or `--lcov` /
+  `--unit-lcov`). The whole-project 85% floors are checked in this mode only
+  when `--min-go`, `--min-web` or `--min-total` is passed.
+- Executable lines are the lines inside a Go coverprofile block that holds a
+  statement (covered when any block on the line ran) and the `DA:` lines of the
+  merged Web LCOV. Changed comments, types and blank lines outside them do not
+  count; an area with no executable changed line passes.
+- Test files (`*_test.go`, `*.test.ts(x)`, `*.spec.ts`, `web/e2e/`, `tests/`),
+  files with a `// Code generated ... DO NOT EDIT.` line, Go files under
+  `testdata/`, `vendor/` or a directory that starts with `.` or `_`, and Web
+  files outside the Vitest coverage scope (`web/src` and `web/packages/ui/src`
+  `.ts`/`.tsx`, without `mock/`) are left out.
+- A changed source file in scope that no report mentions counts as fully
+  uncovered. Vitest reports every file in its `coverage.include`, tested or
+  not, so a Web file is never left out by a complete report. The one exception
+  is a Go file that cannot hold a statement in the measured build: a file its
+  measured package leaves out (another platform's build tag, or declarations
+  only), or a file with no `func` at all.
+- A failing area exits non-zero and lists its uncovered changed lines as
+  `file:ranges`, at most 25 files an area. The table also goes to `--summary`
+  (default `GITHUB_STEP_SUMMARY`).
+
 ## Real Copilot CLI against a mock model
 
 ```sh
