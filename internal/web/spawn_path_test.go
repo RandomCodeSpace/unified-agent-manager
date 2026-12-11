@@ -27,6 +27,7 @@ func TestEditScopeKeepsEditToolsInTheThreadFolder(t *testing.T) {
 	noErr(t, os.Symlink(filepath.Join(outside, "new.go"), filepath.Join(s.workdir, "pending")))
 	noErr(t, os.Symlink("pending", filepath.Join(s.workdir, "indirect")))
 	noErr(t, os.Symlink("new.go", filepath.Join(s.workdir, "local")))
+	noErr(t, os.Symlink("loop", filepath.Join(s.workdir, "loop")))
 	// Every t.TempDir is in the temporary directory, which stays writable:
 	// point it elsewhere so the folders above are outside it.
 	t.Setenv("TMPDIR", t.TempDir())
@@ -48,6 +49,7 @@ func TestEditScopeKeepsEditToolsInTheThreadFolder(t *testing.T) {
 		"link out":           {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "escape/e.go"}}, true},
 		"dangling outside":   {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "pending"}}, true},
 		"link to dangling":   {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "indirect"}}, true},
+		"unresolved link":    {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "loop"}}, true},
 		"dangling inside":    {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "local"}}, false},
 		"climbs from a link": {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "escape/../h.go"}}, true},
 		"patch deletes out":  {agentapi.ToolUse{Tool: "apply_patch", Args: map[string]any{"patch": "*** Begin Patch\n*** Delete File: " + filepath.Join(outside, "f.go") + "\n*** End Patch"}}, true},

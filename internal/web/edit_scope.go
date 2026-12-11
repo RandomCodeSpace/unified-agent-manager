@@ -128,8 +128,16 @@ func resolveEditPath(path string) (string, bool) {
 		return filepath.Clean(path), true
 	}
 	sep := string(filepath.Separator)
+	// Inspect one relative name at a time from a fixed filesystem root.
+	// Absolute links restart the walk there. The caller checks the resolved
+	// destination against the Thread's allowed directories.
+	root, err := os.OpenRoot(sep)
+	if err != nil {
+		return filepath.Clean(path), false
+	}
+	defer func() { _ = root.Close() }()
 	names := strings.Split(path, sep)
-	cur := sep
+	cur := "."
 	links := 0
 	for len(names) > 0 {
 		name := names[0]
@@ -142,7 +150,7 @@ func resolveEditPath(path string) (string, bool) {
 			continue
 		}
 		next := filepath.Join(cur, name)
-		info, err := os.Lstat(next)
+		info, err := root.Lstat(next)
 		if errors.Is(err, fs.ErrNotExist) || err == nil && info.Mode()&os.ModeSymlink == 0 {
 			cur = next
 			continue
@@ -150,15 +158,15 @@ func resolveEditPath(path string) (string, bool) {
 		if err != nil || links >= 40 {
 			return filepath.Clean(path), false
 		}
-		target, err := os.Readlink(next)
+		target, err := root.Readlink(next)
 		if err != nil {
 			return filepath.Clean(path), false
 		}
 		links++
 		if filepath.IsAbs(target) {
-			cur = sep
+			cur = "."
 		}
 		names = append(strings.Split(target, sep), names...)
 	}
-	return cur, true
+	return filepath.Join(sep, cur), true
 }
