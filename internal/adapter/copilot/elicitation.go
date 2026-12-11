@@ -483,10 +483,13 @@ func bounded(lo, hi *int) error {
 }
 
 // elicitTitle is the title a Connector-owned server's trusted display name
-// gives its form, "" without one. The name only labels; Source stays the
-// server's identity. The SDK reports it on the event, not to the callback.
+// gives its form or link, "" without one. Source stays the server's
+// identity. The SDK reports the name on the event, not to the callback.
 func elicitTitle(d *rpc.ElicitationRequestedData) string {
 	if name := clip(strings.TrimSpace(deref(d.ElicitationSourceDisplayName)), maxFormLabel); name != "" {
+		if d.Mode != nil && *d.Mode == rpc.ElicitationRequestedModeURL {
+			return "Link from " + name
+		}
 		return "Form from " + name
 	}
 	return ""

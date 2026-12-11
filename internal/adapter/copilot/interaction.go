@@ -163,6 +163,9 @@ func (c *conversation) answerLocked(in *interaction, ans agentapi.Answer) error 
 			return errors.New("copilot: the answer must be one of the offered choices")
 		}
 		r.resp = copilot.AttributedUserInputResponse{UserInputResponse: copilot.UserInputResponse{Answer: a, WasFreeform: !chosen}, Attachments: imageAttachments(ans.Images)}
+		if !ans.Auto {
+			r.resp.DecisionContext = humanAnswer()
+		}
 		in.State = agentapi.InteractionAnswered
 	}
 	delete(c.pending, in.ID)

@@ -39,11 +39,17 @@ func (c *forkJournalClient) ReadEvents(ctx context.Context, req *rpc.SessionsRea
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.pages >= webReadPages {
-		return nil, errors.New("conversation is too large to verify its branch boundary")
-	}
 	c.pages++
-	return c.sdkClient.ReadEvents(ctx, req)
+	page, err := c.sdkClient.ReadEvents(ctx, req)
+	if err != nil || page == nil || c.pages <= webReadPages {
+		return page, err
+	}
+	// Finish the pinned snapshot without folding any more events. There
+	// is no release RPC, so readForward must follow the cursor to the end.
+	if page.HasMore {
+		return &rpc.EventsReadResult{Cursor: page.Cursor, CursorStatus: page.CursorStatus, HasMore: true}, nil
+	}
+	return nil, errors.New("conversation is too large to verify its branch boundary")
 }
 
 func (p *webProvider) ReadForkBoundary(ctx context.Context, req agentapi.ForkBoundaryRequest) (agentapi.ForkBoundary, error) {
@@ -122,7 +128,7 @@ func boundaryStepOf(ev copilot.SessionEvent) (boundaryStep, bool) {
 	}
 	switch d := ev.Data.(type) {
 	case *rpc.UserMessageData:
-		root := (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation)
+		root := (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation) && !stallContinuation(d)
 		if !root {
 			return boundaryStep{kind: stepSteer}, true
 		}

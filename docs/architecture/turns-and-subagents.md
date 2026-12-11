@@ -372,8 +372,11 @@ it after the transcript.
   same request ID with its `toolCallId` and the envelope's agent ID, so the
   adapter pairs the two by request ID, whichever arrives first: a pending
   question that has no tool call yet is emitted again with the link and its
-  agent; an event that arrives first is kept for the callback. Elicitations
-  pair with `elicitation.requested` the same way. Each side is capped at 16;
+  agent; an event that arrives first is kept for the callback. The adapter
+  marks the owner's answers as interactive human responses in the SDK and
+  leaves automated answers unattributed. Elicitations pair with
+  `elicitation.requested` the same way. A connector's display name labels
+  the form or link without changing its source. Each side is capped at 16;
   an unmatched event expires after 30 seconds. An event without a tool call
   links nothing, and a callback without a request ID shows without a link.
 - **Subagents.** Subagent views draw the same rows, blocks and marks,

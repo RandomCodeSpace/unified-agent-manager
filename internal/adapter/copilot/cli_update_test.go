@@ -719,3 +719,22 @@ func TestCLIOutdatedFollowsTheBinaryOnDisk(t *testing.T) {
 		t.Fatal("outdated after restarting onto the new binary")
 	}
 }
+
+func TestReplaceBinaryIgnoresStaleStagingFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	staged, target := filepath.Join(dir, "staged"), filepath.Join(dir, "copilot")
+	stale := filepath.Join(dir, ".copilot-uam-update")
+	mustOK(t, os.WriteFile(staged, []byte("new"), 0o600))
+	mustOK(t, os.WriteFile(stale, []byte("old"), 0o600))
+	mustOK(t, replaceBinary(staged, target))
+	st, err := os.Stat(target)
+	mustOK(t, err)
+	if st.Mode().Perm()&0o100 == 0 {
+		t.Fatalf("installed CLI is not executable: %v", st.Mode())
+	}
+	data, err := os.ReadFile(stale)
+	if err != nil || string(data) != "old" {
+		t.Fatalf("stale staging file changed: %q, %v", data, err)
+	}
+}
