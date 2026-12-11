@@ -146,9 +146,9 @@ again.
 
 "Opened since" is tracked per browser: a Thread you never opened in this
 browser counts as unread once it changes after your first visit. The open
-Thread is read only while the page is visible: what it does while the tab is
-in the background stays unread until you come back. Marks of deleted
-Threads are dropped.
+Thread is read only while you can see it. Updates that arrive in a
+background tab or behind Settings or Routines count as read as soon as
+you return to the Thread. Marks of deleted Threads are dropped.
 The header keeps its buttons in one row of icons, each named in its tip:
 Search, the Project filter, Routines, Add project and New thread. After
 the Needs you count, a muted "N can settle" with the rows' double tick

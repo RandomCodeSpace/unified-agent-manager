@@ -128,10 +128,8 @@ export function useNewTask({
       }
       creating.current.delete(projectId);
       // The service starts an Assisted Thread in Safe when the CLI refuses Assisted at the open.
-      if (first.settings.mode === 'assisted' && s.mode === 'safe') {
-        setNotice('Assisted is unavailable, so this thread starts in Safe.');
-        refreshMeta();
-      }
+      const fellBack = first.settings.mode === 'assisted' && s.mode === 'safe';
+      if (fellBack) refreshMeta();
       sessionsUpdate(() => dispatch({ type: 'upsert_session', session: s }));
       // Every file goes up, so one that fails costs none of the others; the stored ones wait in the draft.
       const ups = await Promise.allSettled(first.uploads.map((u) => api.upload(s.id, u.file, () => {}).done));
@@ -175,13 +173,15 @@ export function useNewTask({
         }
       }
       select(s.id);
+      const notices = fellBack ? ['Assisted is unavailable, so this thread starts in Safe.'] : [];
       // A browser file cannot be kept past this page, so the notice names each one to attach again.
       if (failed)
-        setNotice(
+        notices.push(
           `The thread was created, but its first message was not sent: ${failed}. The message is in its composer${
             lost.length ? `; attach ${lost.join(', ')} again` : ''
           }.`,
         );
+      if (notices.length) setNotice(notices.join(' '));
     },
     [select, meta, api, refreshMeta, dispatch, setNotice],
   );

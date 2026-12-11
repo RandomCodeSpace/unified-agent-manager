@@ -228,9 +228,12 @@ On iOS the drawer's dim starts at the drawer's edge rather than the screen's: iO
 ### Side panels (Changes, File preview, Charts, Published pages, Command output)
 From 1280px a panel sits inline to the right of the column and is **resizable**: an 8px handle on its inner edge (`role="separator"`, `aria-orientation="vertical"`, `aria-valuenow/min/max`), drag with pointer capture, arrow keys step 16px (64 with Shift), Home/End go to the limits, Enter or double-click resets to the default.
 Width is clamped to 320px … min(880px, main pane − 480) so the chat column keeps at least 480px (the main pane is the viewport less the sidebar, open or collapsed to its rail), and saved per panel in `localStorage` (`uam.panel.changes`, etc.).
+If the browser blocks storage, resizing still works for the life of the panel.
+Removing the handle during a drag restores the cursor and text selection.
 The width is applied as the `--panel-w` custom property through CSSOM during the drag, so nothing re-renders per pointer move.
 Between 960 and 1279px a panel is a 440px overlay from the right; below 960px it is a full-screen sheet.
 Overlays and sheets are Base UI dialogs (focus trap, Esc, a backdrop that fades both ways) that slide in and out over `slow`; an inline panel commits the column's width at once and slides over the space it left, and slides out before it leaves.
+Switching to a sheet during an inline exit finishes the close immediately.
 Overlays and sheets do not resize.
 One panel is open at a time (`Changes`, `FilePreview`, `PinnedChartsPanel`, `ArtifactsPanel`, or `CommandOutputPanel`): inline, a panel replaced by another leaves at once (no slide-out), so the column takes one width step and only the incoming panel slides in; on a panel's first opening in the page, while its code loads, the outgoing one slides out instead, so the column never widens to full in between.
 Inline, a press closes a side panel only when it lands on the conversation's empty canvas: the composer, the whole dock and any control in the conversation (a button, link, field, select or label, `[role=button]` or `[aria-expanded]`) leave it open, as does a press that ends with a text selection.

@@ -86,8 +86,9 @@ generated `session.model.switchTo` RPC so its result can be checked.
 
 The catalog is loaded when the service starts and reloaded by `GET /api/meta`
 once it is older than five minutes, because entitlements change. A failed
-reload keeps the previous catalog. A model outside the catalog is refused
-with 400.
+reload keeps the previous catalog. When browser requests overlap, only the
+most recent request can update the catalog or its error. A model outside
+the catalog is refused with 400.
 
 ### Effort and context
 

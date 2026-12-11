@@ -135,7 +135,9 @@ tunnel. If local port 8260 is taken, change only the first number, for example
 ## Sign in
 
 Enter the access token printed by `uam web`. The browser keeps an HttpOnly
-session cookie for 30 days; the token itself is not stored in the browser.
+session cookie for 30 days. The browser does not store the token itself.
+If a request finds that your session has expired, UAM closes Settings
+or Routines before you sign in again.
 
 Sign-in attempts are limited per client address and for the server as a
 whole. Past the limit the

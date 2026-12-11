@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { useResizable } from '../../lib/useResizable';
 import { useApp } from '../common';
@@ -45,8 +45,14 @@ export function SidePanel({
     return () => cancelAnimationFrame(frame);
   }, [inline, open]);
   const closed = useEffectEvent(onClosed);
+  const wasInline = useRef(inline);
   useEffect(() => {
-    if (!inline || open) return;
+    const leftInline = wasInline.current && !inline;
+    wasInline.current = inline;
+    if (open) return;
+    // A sheet mounted closed has no exit animation to report.
+    if (leftInline) closed();
+    if (!inline) return;
     const timer = window.setTimeout(closed, EXIT_MS);
     return () => window.clearTimeout(timer);
   }, [inline, open]);

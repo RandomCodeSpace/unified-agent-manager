@@ -89,6 +89,17 @@ describe('Assisted as the New threads default', () => {
     expect(screen.queryByText(/so this thread starts in Safe/)).toBeNull();
   });
 
+  test('when the server falls back to Safe the notice stays on the created Thread', async () => {
+    fixture('assisted');
+    const user = await newThread();
+    const create = api.createSession;
+    vi.spyOn(api, 'createSession').mockImplementationOnce((request) => create({ ...request, mode: 'safe' }));
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('region', { name: 'Conversation' });
+    expect(screen.getByText('Assisted is unavailable, so this thread starts in Safe.')).toBeTruthy();
+  });
+
   test('a new thread whose provider cannot offer Assisted opens in Safe and says why, never Allow all', async () => {
     fixture('assisted', { assisted_unavailable: 'this account does not offer the gpt-6-luna reviewer model' });
     await newThread();

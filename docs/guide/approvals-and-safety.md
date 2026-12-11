@@ -136,7 +136,8 @@ does not offer the gpt-6-luna reviewer), the Thread starts in Safe and a
 notice says why; it never falls back to Allow all. The New threads card says
 so too while it lasts. UAM learns whether the CLI's policy enables Assisted
 when the first Thread opens on it; until then, a Thread whose open the CLI
-refuses Assisted for starts in Safe, with the same notice. An
+refuses Assisted for starts in Safe. The notice stays visible when the
+new Thread opens, alongside any error sending the first message. An
 imported conversation follows the same rule. Routines never run in Assisted.
 
 ## Never automatic
