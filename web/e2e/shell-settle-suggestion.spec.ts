@@ -7,10 +7,10 @@ import { openSettings } from './settings-helpers';
 
 const REASON = 'The work you asked for looks finished, and nothing waits on you.';
 
-async function expectSettleText(action: Locator) {
+async function expectSettleAction(action: Locator, icon: 'check' | 'check-check') {
   await action.hover();
   await expect(action).toHaveText('Settle');
-  await expect(action.locator('svg')).toHaveCount(0);
+  await expect(action.locator(`svg.lucide-${icon}`)).toBeVisible();
   await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(action).toHaveCSS('text-decoration-line', 'underline');
 }
@@ -61,7 +61,7 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     // The sidebar header counts them and lists them, each with its Settle.
     await page.getByRole('button', { name: '2 can settle', exact: true }).click();
     const list = page.getByRole('dialog', { name: 'Can settle' });
-    await expectSettleText(list.getByRole('button', { name: 'Settle First note', exact: true }));
+    await expectSettleAction(list.getByRole('button', { name: 'Settle First note', exact: true }), 'check-check');
     await expect(list.getByRole('button', { name: 'Settle Second note', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(list).toHaveCount(0);
@@ -78,13 +78,13 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     await expect(second).toHaveCount(0);
     await expect(first).toBeVisible();
 
-    // Both actions are text only, even under the pointer.
+    // Only suggested rows show the double check.
     await rows.getByRole('button', { name: / Finished Second note / }).hover();
     const plainSettle = page.getByRole('button', { name: 'Settle Second note', exact: true });
-    await expectSettleText(plainSettle);
+    await expectSettleAction(plainSettle, 'check');
     await first.hover();
     const suggestedSettle = page.getByRole('button', { name: 'Settle First note', exact: true });
-    await expectSettleText(suggestedSettle);
+    await expectSettleAction(suggestedSettle, 'check-check');
 
     // Acting on it is the row's existing Settle.
     await suggestedSettle.click();

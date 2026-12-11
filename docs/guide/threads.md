@@ -480,7 +480,7 @@ at}`.
 A suggested Thread's row says "Can settle", with a double tick, where it
 said "Finished"; an unread one keeps its eye. The row's tip adds "Can
 settle:" and the reason, and the open Thread's header state says the same.
-Hover over the row or focus it with the keyboard to reveal **Settle** in green.
+Hover over the row or focus it with the keyboard to reveal **Settle** in green. A single check marks the usual action. A double check means UAM suggests settling this Thread.
 Press Right to focus the action and Enter to settle the Thread.
 
 Settings → Conversation → **Suggest settling** turns it off

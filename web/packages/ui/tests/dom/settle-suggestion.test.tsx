@@ -23,11 +23,11 @@ test('a Thread the service suggests settling says "Can settle" where it said Fin
   mock.broadcast('session', { session: { ...summary, settle_suggestion: REASON } });
   await waitFor(() => expect(label().textContent).toBe('Can settle'));
   expect(label().dataset.rung).toBe('done');
-  // The status keeps its double tick. The action is highlighted text only.
+  // The suggestion stays visible when the action replaces the status.
   expect(label().querySelector('.lucide-check-check')).not.toBeNull();
   const action = side.getByRole('button', { name: 'Settle Sign the release archives' });
   expect(action.classList.contains('text-success')).toBe(true);
-  expect(action.querySelector('svg')).toBeNull();
+  expect(action.querySelector('.lucide-check-check')).not.toBeNull();
   expect(row().querySelectorAll('[data-rung]')).toHaveLength(1);
   expect(row().querySelector('.animate-spin')).toBeNull();
   expect(row().getBoundingClientRect().height).toBe(height);

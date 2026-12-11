@@ -1,4 +1,5 @@
 import {
+  Check,
   CheckCheck,
   ChevronRight,
   Clock,
@@ -249,6 +250,7 @@ function CanSettleButton({ sessions }: Readonly<{ sessions: SessionSummary[] }>)
                   loading={!!a.busy[s.id]}
                   onClick={() => a.settle(s.id)}
                 >
+                  <CheckCheck aria-hidden="true" />
                   Settle
                 </Button>
               </li>
@@ -978,6 +980,7 @@ const TaskRow = memo(function TaskRow({
     [],
   );
   const status = taskStatus(s, unread);
+  const SettleIcon = status.label === 'Finished' && s.settle_suggestion ? CheckCheck : Check;
   const diff = (s as SessionSummary & { diff?: DiffStat }).diff;
   // One class string for the button and for the plain container that replaces it while renaming, so the swap never shifts layout.
   // A Thread row is flat on the rail, a 46px tile on a 48px pitch: `fill-hover` under the pointer (anywhere on the row, its Settle included), the open one `bg-selection` with a subtle left mark.
@@ -1082,6 +1085,7 @@ const TaskRow = memo(function TaskRow({
             className="pointer-events-none absolute right-1.5 bottom-px min-w-16 justify-end px-1 font-medium text-success opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0"
             onClick={() => settle.onSelect()}
           >
+            <SettleIcon aria-hidden="true" />
             {settle.label}
           </Button>
         </Tip>

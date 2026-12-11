@@ -94,7 +94,7 @@ A Needs you row carries no answer controls: questions and permissions are answer
 Selected rows set the name in semibold (600).
 Keyboard focus retains its visible outline.
 Thread-row actions live in the context menu, opened by right-click, Shift+F10/Menu key or supported touch long-press.
-On row hover or keyboard focus, an eligible Thread shows **Settle** in place of its status. Both here and in the Can settle list, the action is green text with an underline on hover and no icon, fill or shadow.
+On row hover or keyboard focus, an eligible Thread shows **Settle** in place of its status. The green action has a single check for ordinary Threads and a double check for suggested Threads, including in the Can settle list. Hover underlines the text without adding a fill or shadow.
 The action is a sibling of the row button, so settling never opens the Thread.
 On touch a tap anywhere on the row, the status included, opens the Thread; touch Settle is in the long-press menu and the Thread header menu.
 The original status stays in the row tooltip and accessible name.
