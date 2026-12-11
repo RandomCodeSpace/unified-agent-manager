@@ -99,16 +99,14 @@ whenever you add, edit, or move docs or code-comment doc citations:
 Every pull request merges through the merge queue (squash, signed commits).
 Do not merge directly, and do not run `gh pr update-branch`.
 
-- **Mark it ready, then let it queue itself.** When a ready pull request's
-  checks pass, the Auto-queue workflow turns on auto-merge and GitHub queues
-  it. The workflow runs again on every push, so a fix pushed after a failed
-  queue run re-arms it.
-- **A pull request that changes `.github/workflows/` is queued by hand.** The
-  workflow's token cannot queue it. Once its checks pass, run
-  `scripts/queue-pr <number>`. Use the same command for any pull request that
-  is green but not queued. It queues only what GitHub reports ready, pins the
-  tested head commit, and is safe to run again; exit 3 means checks are still
-  running.
+- **Mark it ready; the queue bot does the rest.** The Auto-queue workflow
+  runs as a GitHub App (the queue bot) when CI finishes and every 10 minutes,
+  and runs `scripts/queue-pr` for every ready pull request. That covers pull
+  requests that change `.github/workflows/` too, and a fix pushed after a
+  failed queue run.
+- **To queue one now, run `scripts/queue-pr <number>` yourself.** It queues
+  only what GitHub reports ready, pins the tested head commit, and is safe to
+  run again; exit 3 means checks are still running or a conflict waits.
 - **Queue every green pull request at once.** Touching the same files as a
   queued one is fine: the queue tests each entry on top of the ones ahead of
   it. Hold one back only on a real merge conflict, which `scripts/queue-pr`

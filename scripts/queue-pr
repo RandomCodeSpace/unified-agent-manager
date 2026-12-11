@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016 # $owner etc. below are GraphQL variables, not shell.
 # Puts a pull request into the merge queue once GitHub reports it ready to merge.
-# The Auto-queue workflow does this for most pull requests; its token cannot
-# queue one that changes .github/workflows/, so run this for those, and for any
-# pull request that is green but not queued. Running it again is harmless.
+# The Auto-queue workflow runs it for every ready pull request as the queue bot;
+# run it yourself to queue one straight away. Running it again is harmless.
 #
 #   scripts/queue-pr NUMBER [EXPECTED_HEAD_SHA]
 #
