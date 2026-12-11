@@ -19,8 +19,9 @@ const (
 // shellOutput is what a running shell call streamed so far. tool.shell_output
 // appends to one of its streams in chunks that need not end on a line.
 type shellOutput struct {
-	next    int64 // the lowest Sequence not yet applied
-	clipped bool  // the output reached maxToolText and stays its head
+	next    int64           // the lowest Sequence not yet applied
+	head    strings.Builder // append-only so earlier item snapshots stay valid
+	clipped bool            // the output reached maxToolText and stays its head
 	// lines are the newest complete lines, oldest first; partial holds each
 	// stream's unfinished line, in the order they began.
 	lines   []agentapi.OutputLine
@@ -54,7 +55,13 @@ func (t *transcript) shellOutput(d *rpc.ToolShellOutputData, it *agentapi.Item) 
 	tc := t.tool(d.ToolCallID)
 	output := tc.Output
 	if !sh.clipped {
-		output, sh.clipped = t.clip(tc.Output+d.Text, maxToolText)
+		chunk := d.Text
+		if !t.whole {
+			// clip needs the byte at the boundary to find the last whole rune.
+			chunk = chunk[:min(len(chunk), maxToolText+1-sh.head.Len())]
+		}
+		sh.head.WriteString(chunk)
+		output, sh.clipped = t.clip(sh.head.String(), maxToolText)
 	}
 	stream := rpc.ToolShellOutputStreamStdout
 	if d.Stream != nil {

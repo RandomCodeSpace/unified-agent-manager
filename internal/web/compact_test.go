@@ -656,6 +656,33 @@ func TestCompactSubagentResultSummaryKeepsMarkdownLines(t *testing.T) {
 	}
 }
 
+func TestCompactSubagentsUseNewestRetainedOrArchivedItems(t *testing.T) {
+	t.Parallel()
+	s := &webSession{
+		subagents: []*agentapi.Subagent{
+			{ID: "done", Background: true, Status: agentapi.SubagentCompleted},
+			{ID: "live", Status: agentapi.SubagentRunning},
+			{ID: "old", Background: true, Status: agentapi.SubagentCompleted},
+		},
+		items: []agentapi.Item{
+			{AgentID: "done", ID: "first", Kind: agentapi.ItemAssistant, Text: "first"},
+			{AgentID: "live", ID: "last", Kind: agentapi.ItemNotice, Text: "busy"},
+			{AgentID: "done", ID: "last", Kind: agentapi.ItemAssistant, Text: "answer"},
+			{AgentID: "live", ID: "empty", Kind: agentapi.ItemAssistant},
+		},
+		subagentTails: map[string]subagentTail{
+			"old": {lastAssistant: agentapi.Item{ID: "archived", Text: "saved"}},
+		},
+	}
+	s.rebuildIndex()
+	rows := s.compactSubagents()
+	for i, want := range []string{"answer", "busy", "saved"} {
+		if rows[i].Preview != want || rows[i].ResultSummary != s.compactSubagent(*s.subagents[i]).ResultSummary {
+			t.Fatalf("row %d = %+v", i, rows[i])
+		}
+	}
+}
+
 func TestCompactBackgroundSubagentReportsItsOwnLastMessage(t *testing.T) {
 	t.Parallel()
 	ack := "Agent started in background with agent_id: bg. You'll be notified when it completes."

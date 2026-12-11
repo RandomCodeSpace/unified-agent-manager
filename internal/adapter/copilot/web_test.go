@@ -882,6 +882,27 @@ func TestWebToolEventsUpsertOneItem(t *testing.T) {
 	}
 }
 
+func TestShellOutputSnapshotsAcrossClip(t *testing.T) {
+	t.Parallel()
+	first := strings.Repeat("x", maxToolText-2) + "\n"
+	for _, whole := range []bool{false, true} {
+		tr := newTranscript()
+		tr.whole = whole
+		var items [3]agentapi.Item
+		for i, text := range []string{first, "界\n", "last"} {
+			if !tr.shellOutput(&rpc.ToolShellOutputData{ToolCallID: "id", Sequence: int64(i), Text: text}, &items[i]) {
+				t.Fatalf("missing event %d", i)
+			}
+		}
+		for i, want := range []string{first, first + "界\n", first + "界\nlast"} {
+			want, cut := tr.clip(want, maxToolText)
+			if items[i].Tool.Output != want || items[i].Clipped != cut {
+				t.Fatalf("whole=%v event %d has %d bytes, clipped=%v", whole, i, len(items[i].Tool.Output), items[i].Clipped)
+			}
+		}
+	}
+}
+
 // tool.shell_output chunks are deltas: they append, a repeated or older
 // sequence is dropped, and past maxToolText the output stays its head while
 // the tail keeps following the newest lines. The completion clears the tail.

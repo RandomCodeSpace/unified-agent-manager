@@ -102,6 +102,18 @@ func notesOf(items []agentapi.Item) []itemNote {
 // whether an edit completed, so the total needs a recount. An edit counts
 // once it completed, at when it ended: one still running may yet fail.
 func (s *webSession) noteEdits(it agentapi.Item) bool {
+	if tc := it.Tool; it.Kind == agentapi.ItemTool && it.ID != "" && tc != nil && tc.Status == agentapi.ToolRunning {
+		key := itemKey(it.AgentID, it.ID)
+		if st := s.outputs[key]; st != nil {
+			if st.running.status != agentapi.ToolRunning || st.name != tc.Name || st.input != tc.Input {
+				st.name, st.input, st.running = tc.Name, tc.Input, activityOf(it)
+			}
+			a := st.running
+			a.at, a.ended = it.Time, it.EndedAt
+			s.noteActivity(key, a)
+			return false
+		}
+	}
 	return s.note(noteOf(it))
 }
 

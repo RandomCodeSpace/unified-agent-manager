@@ -300,6 +300,28 @@ func TestOpenTranscriptsAreNotDropped(t *testing.T) {
 	}
 }
 
+func TestHistoryBoundCountsEncodedBytes(t *testing.T) {
+	original := maxHistoryBytes
+	t.Cleanup(func() { maxHistoryBytes = original })
+	size := func(v any) int {
+		data, err := json.Marshal(v)
+		noErr(t, err)
+		return len(data) + 1
+	}
+	child := &agentapi.Subagent{ID: "child<&>"}
+	old := &agentapi.Subagent{ID: strings.Repeat("x", 4096)}
+	item := agentapi.Item{ID: "new", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Output: strings.Repeat("<&>\n\xff\u2028", 32)}}
+	for _, extra := range []int{0, 1} {
+		maxHistoryBytes = size(child) + size(item) - extra
+		s := &webSession{subagents: []*agentapi.Subagent{old, child}, items: []agentapi.Item{item}}
+		(&Manager{}).boundHistoryLocked(s)
+		want := size(child) + (1-extra)*size(item)
+		if !s.truncated || len(s.subagents) != 1 || s.subIdx[child.ID] != child || len(s.items) != 1-extra || s.historyBytes != want {
+			t.Fatalf("limit %d retained %d children, %d items and %d bytes, want %d bytes", maxHistoryBytes, len(s.subagents), len(s.items), s.historyBytes, want)
+		}
+	}
+}
+
 func TestHistoryFrameStaysBelowSubscriberLimit(t *testing.T) {
 	origHist, origSub := maxHistoryBytes, subscriberBytes
 	maxHistoryBytes, subscriberBytes = 32<<10, 64<<10
