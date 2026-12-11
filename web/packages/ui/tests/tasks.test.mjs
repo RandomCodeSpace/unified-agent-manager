@@ -515,6 +515,9 @@ test('"Input" is no Thread state label: waiting states read Needs answer or Need
     const src = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /'Input'/, file);
     assert.doesNotMatch(src, /\bInput: \{/, file);
-    assert.doesNotMatch(src, /'Needs you'/, file);
+    // The inbox buttons show the aggregate. Only individual rows must use the specific state.
+    const rows = file === 'components/Sidebar.tsx' ? src.slice(src.indexOf('export function TaskRowContent(')) : src;
+    if (file === 'components/Sidebar.tsx') assert.match(rows, /<StateLabel/);
+    assert.doesNotMatch(rows, /'Needs you'/, file);
   }
 });
