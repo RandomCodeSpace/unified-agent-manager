@@ -750,6 +750,10 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 		// A settled Thread's transcript may already be out of memory.
 		text += " Its last reply:\n" + reply
 	}
+	if m.settings.HandoffEvidence {
+		m.queueChildHandoffLocked(s, parent, after, text, wake, code)
+		return
+	}
 	if m.queueChildNoteLocked(s, store.WebChildNote{Key: s.id + "/end", Text: text, Wake: wake, End: code}) {
 		m.count("child_end_notes")
 		m.wakeCreatorLocked(m.sessions[s.spawnedBy])

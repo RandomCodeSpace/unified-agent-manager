@@ -309,6 +309,11 @@ type webSession struct {
 	// wakeCreator is set when that call asked for a turn in its creator to
 	// deliver this Task's end notes when the creator is not running.
 	wakeCreator bool
+	// childHandoffSeq orders async hand-off git checks for this child so an
+	// older end never overwrites a newer one; childMerge caches the latest
+	// merge check for sibling merge ordering. Neither is persisted. Under mu.
+	childHandoffSeq uint64
+	childMerge      *childMergeState
 	// branchNote is a pending uam place: note delivered before the next turn
 	// after this Thread's shared folder switched branch; not persisted.
 	branchNote string

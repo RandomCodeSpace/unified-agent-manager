@@ -895,6 +895,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "uam_tools_on_demand must be true or false")
 				return
 			}
+		case "handoff_evidence":
+			patch.HandoffEvidence = new(bool)
+			if json.Unmarshal(raw, patch.HandoffEvidence) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "handoff_evidence must be true or false")
+				return
+			}
 		case "tools_on_demand":
 			patch.ToolsOnDemand = new(bool)
 			if json.Unmarshal(raw, patch.ToolsOnDemand) != nil || string(raw) == "null" {

@@ -900,7 +900,7 @@ function pageSummary({
   const customNoun = customCount === 1 ? 'model' : 'models';
   return {
     'new-tasks': newThreadsSummary(taskDefaults, defaultModel),
-    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'} · Autopilot ${settings.autopilot ? 'on' : 'off'} · Retry failed turns ${settings.failure_retry ? 'on' : 'off'}`,
+    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'} · Child hand-offs ${settings.handoff_evidence ? 'on' : 'off'} · Autopilot ${settings.autopilot ? 'on' : 'off'} · Retry failed turns ${settings.failure_retry ? 'on' : 'off'}`,
     models: meta
       ? `${menuModels.filter((m) => !settings.hidden_models?.[m.owner]?.includes(m.id)).length} of ${menuModels.length} in the menus`
       : undefined,
@@ -1503,6 +1503,19 @@ export function SettingsView({
               checked={!!settings.failure_retry}
               disabled={saving}
               onCheckedChange={(failure_retry) => void save({ failure_retry })}
+            />
+          </Row>
+          <Row
+            id="handoff-evidence"
+            label="Report child Threads' checks and merge conflicts"
+            help="Adds a finished child Thread's outcome, failed or unverified checks, commits ahead, and a read-only merge check against your branch (plus a merge order when several children finish) to the note its creator receives."
+          >
+            <Switch
+              aria-label="Report child Threads' checks and merge conflicts"
+              aria-describedby="handoff-evidence-help"
+              checked={!!settings.handoff_evidence}
+              disabled={saving}
+              onCheckedChange={(handoff_evidence) => void save({ handoff_evidence })}
             />
           </Row>
           {repliesPaused && (
