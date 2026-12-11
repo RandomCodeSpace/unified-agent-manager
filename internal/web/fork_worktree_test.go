@@ -50,6 +50,25 @@ func folderSnapshot(t *testing.T, dir string, names ...string) string {
 	return state
 }
 
+func TestForkWorktreeSurfaceMedia(t *testing.T) {
+	t.Parallel()
+	m, p, _, source, _ := worktreeForkManager(t)
+	video := filepath.ToSlash(filepath.Join(source.Workdir, "out", "clip.mp4"))
+	root := `{"id":"root","component":"Video","url":"` + video + `","posterUrl":"out/poster.png"}`
+	if res := callSurface(t, p.Last(), "c1", string(surfaceArgs(surfaceCreate("a", root)))); res.Failed {
+		t.Fatal(res.Text)
+	}
+	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
+	noErr(t, err)
+	for id, want := range map[string]string{source.ID: video, branch.ID: "out/clip.mp4"} {
+		card, err := m.TaskSurface(id, "c1")
+		noErr(t, err)
+		if got := card.Components[0]; got["url"] != want || got["posterUrl"] != "out/poster.png" {
+			t.Errorf("video = %v, want url %q and unchanged poster", got, want)
+		}
+	}
+}
+
 func TestForkWorktreeThreadStartsANewWorktreeAtTheSourceHead(t *testing.T) {
 	t.Parallel()
 	m, _, st, source, repo := worktreeForkManager(t)

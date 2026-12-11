@@ -143,7 +143,7 @@ type targetAnswer struct {
 // Without a recorded match, the Thread's folder is searched for the one file
 // whose path ends in the name, skipping .git and node_modules.
 func (m *Manager) findTargets(ctx context.Context, s *webSession, workdir string, roots, recorded []string, files []resolvedFile) {
-	var search []string
+	search := map[string]bool{}
 	for i := range files {
 		f := &files[i]
 		if f.Exists || f.Kind == "directory" || filepath.IsAbs(f.Path) || strings.ContainsAny(f.Path, "\\\r\n") {
@@ -155,7 +155,7 @@ func (m *Manager) findTargets(ctx context.Context, s *webSession, workdir string
 		}
 		switch matches := recordedMatches(workdir, roots, recorded, name); len(matches) {
 		case 0:
-			search = append(search, name)
+			search[name] = true
 		case 1:
 			f.Kind, f.Target = "file", matches[0]
 		}
@@ -167,7 +167,7 @@ func (m *Manager) findTargets(ctx context.Context, s *webSession, workdir string
 	answers := make(map[string]string, len(search))
 	var walk []string
 	m.mu.Lock()
-	for _, name := range search {
+	for name := range search {
 		if a, ok := s.targets[name]; ok && a.until.After(now) {
 			answers[name] = a.target
 		} else {

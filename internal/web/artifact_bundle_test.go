@@ -35,7 +35,8 @@ func TestPublishBundlesModulePages(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
-	page := `<!doctype html><link rel="stylesheet" href="style.css" media="screen"><link rel="stylesheet" href="plain.css">` +
+	const style = "@import './more.css'; @font-face { font-family: M; src: url('m.ttf?v=1#x') } p { background: url(../img/bg.png#a) }"
+	page := `<!doctype html><link rel="stylesheet" href="css/style.css" media="screen"><link rel="stylesheet" href="plain.css">` +
 		`<script type="module" src="./main.js?v=2"></script><p id="out"></p>` +
 		`<script type="module">import { label } from './lib/util'; document.title = label</script>`
 	writeTree(t, dir, map[string]string{
@@ -44,11 +45,11 @@ func TestPublishBundlesModulePages(t *testing.T) {
 		"site/lib/util.ts":      "export const label: string = 'from-ts-'",
 		"site/data.json":        `{"word":"from-json"}`,
 		"site/theme.css":        "@font-face { font-family: T; src: url(fonts/t.woff2) } body { background: url(img/bg.png) }",
-		"site/style.css":        "@import './more.css'; h1 { color: red }",
-		"site/more.css":         "@font-face { font-family: M; src: url('fonts/m.ttf?v=1#x') } p { background: url(img/bg.png#a) }",
+		"site/css/style.css":    style,
+		"site/css/more.css":     "h1 { color: red }",
 		"site/plain.css":        "p { color: blue }",
 		"site/fonts/t.woff2":    "\x00woff2",
-		"site/fonts/m.ttf":      "\x00ttf",
+		"site/css/m.ttf":        "\x00ttf",
 		"site/img/bg.png":       "png",
 		"site/about/index.html": `<script type="module" src="../main.js"></script>`,
 	})
@@ -74,7 +75,7 @@ func TestPublishBundlesModulePages(t *testing.T) {
 	if !strings.Contains(sheet, "url(data:font/ttf") || !strings.Contains(sheet, "img/bg.png#a") || !strings.Contains(sheet, "color: red") {
 		t.Fatalf("sheet = %s", sheet)
 	}
-	if readFileT(t, filepath.Join(v, "index.uam-original.html")) != page || readFileT(t, filepath.Join(v, "style.css")) != "@import './more.css'; h1 { color: red }" {
+	if readFileT(t, filepath.Join(v, "index.uam-original.html")) != page || readFileT(t, filepath.Join(v, "css/style.css")) != style {
 		t.Fatal("the original files changed")
 	}
 	if about := readFileT(t, filepath.Join(v, "about", "index.html")); about != `<link rel="stylesheet" href="index.uam-bundle.css"><script defer src="index.uam-bundle.js"></script>` {

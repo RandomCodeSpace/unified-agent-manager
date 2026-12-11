@@ -19,6 +19,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1180,6 +1181,46 @@ func TestPromptPDFWithoutANamedCopy(t *testing.T) {
 			t.Fatalf("%s: record = %s", tc.what, data)
 		}
 		conv.EmitTurn(agentapi.TurnCompleted, "")
+	}
+}
+
+func TestNamedCopyConcurrentReaders(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	u := &upload{ID: "upload", Name: "doc.pdf", MIME: mimePDF, Size: int64(len(pdfBytes))}
+	src := filepath.Join(dir, u.ID)
+	noErr(t, os.WriteFile(src, pdfBytes, 0o600))
+	stamp := time.Unix(1000, 0)
+	noErr(t, os.Chtimes(src, stamp, stamp))
+	sub := filepath.Join(dir, u.ID+".d")
+	noErr(t, os.Mkdir(sub, 0o700))
+	for range 16 {
+		start := make(chan struct{})
+		var ready, readers sync.WaitGroup
+		for range 12 {
+			ready.Add(1)
+			readers.Go(func() {
+				ready.Done()
+				<-start
+				path, err := namedCopy(dir, u, pdfBytes)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, pdfBytes) {
+					t.Errorf("named copy = %d bytes, %v", len(data), err)
+				}
+			})
+		}
+		ready.Wait()
+		close(start)
+		readers.Wait()
+		info, err := os.Stat(src)
+		noErr(t, err)
+		if !info.ModTime().Equal(stamp) {
+			t.Fatal("creating the named copy rewrote the original upload")
+		}
+		noErr(t, os.Remove(filepath.Join(sub, u.Name)))
 	}
 }
 

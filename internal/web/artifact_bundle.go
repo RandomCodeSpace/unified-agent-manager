@@ -374,7 +374,9 @@ func (b *bundler) resolve(build *bundleBuild, args api.OnResolveArgs) (api.OnRes
 	if b.ctx.Err() != nil {
 		return api.OnResolveResult{}, errors.New("bundling took too long")
 	}
-	if args.Kind == api.ResolveEntryPoint || args.Importer == build.entry {
+	// Only the generated module entry has already resolved its imports.
+	_, virtualEntry := build.virtual[build.entry]
+	if args.Kind == api.ResolveEntryPoint || (args.Importer == build.entry && virtualEntry) {
 		return api.OnResolveResult{Path: args.Path, Namespace: bundleNamespace}, nil
 	}
 	ref := args.Path
