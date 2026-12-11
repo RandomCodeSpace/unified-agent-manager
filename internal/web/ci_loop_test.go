@@ -131,6 +131,9 @@ func (g *fakeGH) gh(_ context.Context, _ string, args ...string) (string, error)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.calls = append(g.calls, slices.Clone(args))
+	if !strings.Contains(strings.Join(args, " "), "--repo o/r") {
+		return "", fmt.Errorf("unbound call: %v", args)
+	}
 	switch {
 	case args[0] == "run" && args[1] == "list" && g.none:
 		return "[]", nil

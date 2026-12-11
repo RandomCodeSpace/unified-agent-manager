@@ -271,7 +271,7 @@ var gitHubFailed = []string{"failure", "timed_out", "startup_failure"}
 
 func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 	remote, err := glabGit(ctx, dir, "remote", "get-url", "origin")
-	host, _, ok := parseRemote(remote)
+	host, repo, ok := parseRemote(remote)
 	if err != nil || !ok || host != "github.com" {
 		return
 	}
@@ -297,7 +297,7 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 	if m.ciDone(done) {
 		return
 	}
-	out, err := m.runGH(ctx, dir, "run", "list", "--branch", branch, "--commit", sha, "--limit", "20", "--json", "databaseId,attempt,status,conclusion,workflowName,url")
+	out, err := m.runGH(ctx, dir, "run", "list", "--repo", repo, "--branch", branch, "--commit", sha, "--limit", "20", "--json", "databaseId,attempt,status,conclusion,workflowName,url")
 	var runs []gitHubRun
 	if err != nil || json.Unmarshal([]byte(out), &runs) != nil {
 		log.Debug("ci loop: gh run list failed", "session", id, "error", err)
@@ -326,12 +326,12 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 	}
 	f := ciFailure{key: key, note: store.TurnCI{Pipeline: fmt.Sprintf("#%d", failed[0].ID), URL: failed[0].URL, Branch: branch}}
 	for _, r := range failed {
-		f.note.Jobs = append(f.note.Jobs, m.gitHubFailedJobs(ctx, dir, r)...)
+		f.note.Jobs = append(f.note.Jobs, m.gitHubFailedJobs(ctx, dir, repo, r)...)
 		if len(f.logs) == maxCIJobs {
 			continue
 		}
 		run := strconv.FormatInt(r.ID, 10)
-		text, err := m.runGH(ctx, dir, "run", "view", run, "--log-failed")
+		text, err := m.runGH(ctx, dir, "run", "view", run, "--repo", repo, "--log-failed")
 		if err != nil {
 			f.logs = append(f.logs, ciJobLog{name: clipRunes(displaytext.Sanitize(r.Workflow), 80), tail: "Log unavailable: " + shortError(err)})
 			continue
@@ -352,8 +352,8 @@ func originDefaultBranch(ctx context.Context, dir string) string {
 
 // gitHubFailedJobs names a run's failed jobs, or the workflow when they
 // cannot be read.
-func (m *Manager) gitHubFailedJobs(ctx context.Context, dir string, r gitHubRun) []string {
-	out, err := m.runGH(ctx, dir, "run", "view", strconv.FormatInt(r.ID, 10), "--json", "jobs")
+func (m *Manager) gitHubFailedJobs(ctx context.Context, dir, repo string, r gitHubRun) []string {
+	out, err := m.runGH(ctx, dir, "run", "view", strconv.FormatInt(r.ID, 10), "--repo", repo, "--json", "jobs")
 	var view struct {
 		Jobs []struct {
 			Name       string `json:"name"`
