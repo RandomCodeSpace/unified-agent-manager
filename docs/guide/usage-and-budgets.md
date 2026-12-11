@@ -91,9 +91,8 @@ this by itself: you choose it for each message.
 With **Compact first** on, Send first compacts the conversation, as
 `/compact` does, and then sends the message. It costs what a compaction
 costs: the summary forgets older detail, and the message waits until the
-compaction ends. The switch is a row under the message box, shown only
-while it is offered, and says so ("Prompt cache expired. Forgets older
-detail and delays this message."). It is off for every message: turning
+compaction ends. The switch is a row under the message box, labelled
+only "Compact first" and shown only while it is offered. It is off for every message: turning
 it on counts for the one message you send next.
 
 - **When it is offered.** The prompt cache of the Thread's last model call

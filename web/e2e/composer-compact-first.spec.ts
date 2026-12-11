@@ -52,11 +52,8 @@ test('Compact first appears when the prompt cache expires, with no reload; on, S
     // The turn just ended: its cache is warm, and nothing is offered.
     await expect(toggle).toHaveCount(0);
     await expect(toggle).toBeVisible({ timeout: 60_000 });
-    // Off each time, and it says what it costs.
+    // Off each time.
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
-    await expect(toggle).toHaveAccessibleDescription(
-      'Prompt cache expired. Forgets older detail and delays this message.',
-    );
 
     await toggle.click();
     await send(page, 'after the break');
