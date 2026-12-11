@@ -2,6 +2,7 @@ import { ListEnd, Pencil, X } from 'lucide-react';
 import { useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { modelName, type Meta, type QueuedPrompt, type SessionDetail } from '../../api';
+import { cn } from '../../lib/cn';
 import { effortLabel } from '../../lib/composer';
 import { peerText } from '../../lib/transcript';
 import { QueuedExtras } from '../Attachments';
@@ -10,6 +11,10 @@ import { Collapse, usePresence } from '../ui/collapse';
 import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Textarea } from '../ui/textarea';
 import { ownQueued, queuedLabel, sizeLabel } from './shared';
+
+/** Removing a waiting message loses it: red text that warms to the error tint on hover, confirmed first. */
+const REMOVE =
+  'text-error not-aria-disabled:hover:bg-error-tint not-aria-disabled:hover:text-error not-aria-disabled:active:bg-error-tint-press';
 
 export function ComposerQueue({
   session,
@@ -72,8 +77,11 @@ export function ComposerQueue({
         <Collapse open={queue.length > 0} appear={!queueAtMount} onClosed={queueStrip.onClosed}>
           <details className="group/queue px-3.5 py-1.5" open>
             <summary className="flex h-6 list-none items-center gap-2 text-caption text-muted select-none [&::-webkit-details-marker]:hidden">
-              <ListEnd aria-hidden="true" className="size-3.5" />
-              <span className="tabular-nums">{shownQueue.length} waiting</span>
+              {/* The waiting messages carry the queue's amber, the colour of the Queue button that put them here. */}
+              <span className="flex items-center gap-1.5 font-medium text-warning">
+                <ListEnd aria-hidden="true" className="size-3.5" />
+                <span className="tabular-nums">{shownQueue.length} waiting</span>
+              </span>
               <span aria-hidden="true">·</span>
               <span>
                 {session.queue_paused
@@ -97,7 +105,7 @@ export function ComposerQueue({
               <Button
                 size="sm"
                 variant="subtle"
-                className="h-6 text-muted"
+                className={cn('h-6', REMOVE)}
                 disabled={!!busy || locked}
                 onClick={() => discard.ask({ kind: 'all', count: shownQueue.length })}
               >
@@ -179,7 +187,7 @@ export function ComposerQueue({
                   <Button
                     size="icon-sm"
                     variant="subtle"
-                    className="text-muted"
+                    className={REMOVE}
                     aria-label={`Cancel waiting message: ${queuedLabel(q)}`}
                     disabled={!!busy || locked}
                     onClick={() => discard.ask({ kind: 'one', id: q.request_id, text: q.text, label: queuedLabel(q) })}

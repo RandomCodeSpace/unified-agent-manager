@@ -150,18 +150,97 @@ describe('Home', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  test('first login offers Add project and opens the existing project dialog', async () => {
+  test('clean no-project first run offers Open a project and opens the existing project dialog', async () => {
     const state = data.seed();
     state.projects = [];
     state.tasks = [];
     vi.spyOn(data, 'seed').mockReturnValue(state);
     const { user } = renderApp();
-    expect(await screen.findByRole('heading', { name: 'Start with a project' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Start your first thread' })).toBeTruthy();
     const main = within(screen.getByRole('main'));
+    expect(main.getByText('Work in a project')).toBeTruthy();
     expect(main.queryByRole('button', { name: 'New thread' })).toBeNull();
     expect(main.queryByRole('region', { name: 'Needs you' })).toBeNull();
-    await user.click(main.getByRole('button', { name: 'Add project' }));
+    expect(main.queryByRole('button', { name: 'Start without a project' })).toBeNull();
+    await user.click(main.getByRole('button', { name: 'Open a project' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Choose a project folder' }));
     expect(await dialog.findByRole('textbox', { name: 'Folder path' })).toBeTruthy();
+  });
+
+  test('clean first run with built-in scratch project offers both Open a project and Start without a project', async () => {
+    const state = data.seed();
+    state.projects = [
+      {
+        id: 'scratch',
+        name: 'No Project',
+        dir: '/home/user/.config/uam/scratch',
+        created_at: '2026-10-01T00:00:00Z',
+        badge: { text: 'NP', color: 'violet' },
+        scratch: true,
+      },
+    ];
+    state.tasks = [];
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    const create = vi.spyOn(api, 'createSession');
+    const { user } = renderApp();
+    expect(await screen.findByRole('heading', { name: 'Start your first thread' })).toBeTruthy();
+    const main = within(screen.getByRole('main'));
+    expect(main.getByText('Work in a project')).toBeTruthy();
+    expect(main.getByText('Use a scratch folder')).toBeTruthy();
+    const startScratch = main.getByRole('button', { name: 'Start without a project' });
+    await waitFor(() => expect(startScratch.hasAttribute('disabled')).toBe(false));
+    await user.click(startScratch);
+    expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
+    expect(screen.getByText('New thread in No Project')).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  test('Home filters Needs you items by project when multiple projects exist', async () => {
+    const { projects, tasks } = data.seed();
+    const base = {
+      ...tasks[0],
+      state: 'completed',
+      subagents_running: 0,
+      pending: 0,
+      budget: undefined,
+    } satisfies SessionSummary;
+    const sessions: SessionSummary[] = [
+      {
+        ...base,
+        id: 'asks-p1',
+        project_id: projects[0].id,
+        name: 'Question in UAM',
+        state: 'awaiting_answer',
+        pending: 1,
+        ask: { id: 'q1', kind: 'question', title: 'Format as bullets?' },
+      },
+      {
+        ...base,
+        id: 'perm-p2',
+        project_id: projects[1].id,
+        name: 'Permission in dotfiles',
+        state: 'awaiting_permission',
+        pending: 1,
+        ask: { id: 'p1', kind: 'permission', title: 'Read file' },
+      },
+    ];
+    const user = userEvent.setup();
+    render(
+      <Home
+        projects={projects}
+        sessions={sessions}
+        hasNews={() => false}
+        onNewTask={() => {}}
+        onAddProject={() => {}}
+        onSelect={() => {}}
+      />,
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Needs you 2' })).toBeTruthy();
+    const filter = screen.getByRole('combobox', { name: 'Filter by project' });
+    await user.click(filter);
+    await user.click(await screen.findByRole('option', { name: projects[1].name }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Needs you 1' })).toBeTruthy();
+    expect(screen.queryByText('Question in UAM')).toBeNull();
+    expect(screen.getByText('Permission in dotfiles')).toBeTruthy();
   });
 });

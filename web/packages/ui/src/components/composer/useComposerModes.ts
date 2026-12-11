@@ -242,6 +242,7 @@ export function useComposerModes({
   // A request that arrives over what the owner was writing takes no Enter for a moment: that key was for their own
   // message, not for an option staged before they could read it. A request arriving on an empty composer answers at once.
   const answerGuard = useArrivalGuard(answeringId, !!(text.trim() || files.length || uploads.length));
+  const answerInFlight = useRef(false);
 
   // A question arriving on a desktop is an invitation to answer: the composer takes focus when nothing
   // else holds it. Never on a touch screen, where the keyboard would rise over the conversation.
@@ -281,7 +282,8 @@ export function useComposerModes({
 
   /** Answer mode's send: the staged options or the typed text, and nothing else. */
   async function sendAnswer(cannotSubmit: boolean, confirmed = false) {
-    if (!answering || cannotSubmit) return;
+    // One answer per question: a second Enter or press before the first one's render finds the answer on its way.
+    if (!answering || cannotSubmit || answerInFlight.current) return;
     const answer =
       answering.kind === 'plan'
         ? {
@@ -309,6 +311,7 @@ export function useComposerModes({
       return;
     }
     refocusRef.current = true;
+    answerInFlight.current = true;
     setBusy('answer');
     setError(null);
     setNotice(null);
@@ -320,13 +323,15 @@ export function useComposerModes({
     } catch (e) {
       reportRespondError(e, setNotice, setError);
     } finally {
+      answerInFlight.current = false;
       setBusy(null);
     }
   }
 
   /** Declines the question (or cancels a form) from the action row; the card's rules (a 409 or 410 is a note, not a failure). */
   async function decline(how: 'decline' | 'cancel' = 'decline') {
-    if (!answering || answering.kind !== 'question' || busy) return;
+    if (!answering || answering.kind !== 'question' || busy || answerInFlight.current) return;
+    answerInFlight.current = true;
     setBusy(how);
     setError(null);
     setNotice(null);
@@ -337,6 +342,7 @@ export function useComposerModes({
     } catch (e) {
       reportRespondError(e, setNotice, setError);
     } finally {
+      answerInFlight.current = false;
       setBusy(null);
     }
   }

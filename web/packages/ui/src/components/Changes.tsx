@@ -9,8 +9,10 @@ import {
   Eye,
   FileDiff,
   GitCommitHorizontal,
+  Maximize2,
   MessageSquare,
   MessageSquarePlus,
+  Minimize2,
   RefreshCw,
   ShieldAlert,
   Undo2,
@@ -147,6 +149,8 @@ export function ChangesSheet({
   changesError,
   isDefaultPending,
   inline,
+  expanded = false,
+  onExpand,
   open,
   active,
   onChanges,
@@ -165,6 +169,8 @@ export function ChangesSheet({
   /** Read at refresh time so pending Task reads do not need to rerender the panel. */
   isDefaultPending: () => boolean;
   inline: boolean;
+  expanded?: boolean;
+  onExpand?: (expanded: boolean) => void;
   /** False while the sheet leaves; `onClosed` follows, and the owner unmounts it. */
   open: boolean;
   active: boolean;
@@ -337,7 +343,7 @@ export function ChangesSheet({
   }, [tick]);
   const reread = useCallback(() => setTick((t) => t + 1), []);
 
-  // One file at a time: the list is the panel until a file opens in its place.
+  // An expanded review keeps the list beside the open diff.
   const [opened, setOpened] = useState<{ id: string; path: string } | null>(null);
   const at = opened?.id === session.id ? listed.findIndex((f) => f.path === opened.path) : -1;
   const openFile = at >= 0 ? listed[at] : null;
@@ -377,7 +383,9 @@ export function ChangesSheet({
   // when the file is gone (reverted, say); focus elsewhere on the page stays where it is.
   const closed = useRef<string | null>(null);
   const wasOpen = useRef(false);
-  const listShown = !openFile;
+  const filePath = openFile?.path;
+  const fileShown = !!openFile;
+  const listShown = !fileShown || expanded;
   useLayoutEffect(() => {
     if (!listShown) {
       wasOpen.current = true;
@@ -399,9 +407,13 @@ export function ChangesSheet({
     }
     if (files.length) return restoreScroll(el, scrolled.current);
   }, [listShown, files.length]);
+  useLayoutEffect(() => {
+    if (expanded && filePath)
+      body.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [expanded, filePath]);
   useEffect(() => {
-    if (!listShown) backRef.current?.focus({ preventScroll: true });
-  }, [listShown]);
+    if (fileShown) backRef.current?.focus({ preventScroll: true });
+  }, [fileShown]);
   const toList = () => {
     closed.current = openFile?.path ?? null;
     setOpened(null);
@@ -438,8 +450,9 @@ export function ChangesSheet({
     <SidePanel
       id="changes"
       inline={inline}
+      expanded={expanded}
       open={open}
-      onClose={onClose}
+      onClose={expanded && onExpand ? () => onExpand(false) : onClose}
       onClosed={onClosed}
       label="Changes"
       defaultWidth={560}
@@ -459,6 +472,11 @@ export function ChangesSheet({
               </Button>
             </Tip>
             <span className="text-title text-ink">Changes</span>
+            {expanded && (
+              <span className="text-caption text-muted tabular-nums">
+                {viewedCount} of {files.length} viewed
+              </span>
+            )}
             <span className="flex-1" />
             <span className="shrink-0 px-1 text-caption tabular-nums text-muted">
               {at + 1} of {listed.length}
@@ -528,6 +546,23 @@ export function ChangesSheet({
             </Tip>
           </>
         )}
+        {onExpand && (
+          <Button
+            size={expanded ? 'md' : 'icon-md'}
+            aria-label={expanded ? 'Back to thread' : 'Expand changes'}
+            title={expanded ? 'Back to thread (Esc)' : 'Expand changes'}
+            className="text-muted"
+            onClick={() => onExpand(!expanded)}
+          >
+            {expanded ? (
+              <>
+                <Minimize2 /> Back to thread <kbd className="text-caption">Esc</kbd>
+              </>
+            ) : (
+              <Maximize2 />
+            )}
+          </Button>
+        )}
         <Button ref={closeRef} size="icon-md" aria-label="Close changes" className="text-muted" onClick={onClose}>
           <X />
         </Button>
@@ -537,150 +572,154 @@ export function ChangesSheet({
           {revertError}
         </Note>
       )}
-      {openFile ? (
-        <OpenFile
-          key={openFile.path}
-          sessionId={session.id}
-          file={openFile}
-          viewed={viewState(review, openFile)}
-          onViewed={(v) => toggleViewed(openFile, v)}
-          // Files are repository paths; the viewer opens them in the Thread's folder, and nothing outside it.
-          onOpenFile={
-            openFile.path.startsWith(data?.prefix ?? '')
-              ? (opener) => onOpenFile(openFile.path.slice(data?.prefix?.length ?? 0), opener)
-              : undefined
-          }
-          comments={comments}
-          onComment={editable ? addComment : undefined}
-          onRemoveComment={removeComment}
-          // Session tracking does not prove who wrote a file, so only edit-tool changes revert.
-          onRevert={editable && !openFile.session_tracked ? (hunk) => revert(openFile.path, hunk) : undefined}
-          onRevertFile={editable && !openFile.session_tracked ? () => confirm.ask(openFile) : undefined}
-          draftLine={
-            turn?.line !== undefined && shown?.at === turn.at && shown.path === openFile.path ? turn.line : undefined
-          }
-        />
-      ) : (
-        <>
-          {evidence}
-          {data?.supported && data.reason && (
-            <Note tone="warn" className="shrink-0 px-3 pb-1">
-              {data.reason.charAt(0).toUpperCase() + data.reason.slice(1)}.
-            </Note>
-          )}
-          {countsKnown && adds + dels > LARGE_CHANGE && (
-            <Note tone="warn" className="shrink-0 px-3 pb-1">
-              Large change: {adds + dels} lines. Reviews catch the most under about {LARGE_CHANGE} lines, so go file by
-              file and mark each one viewed.
-            </Note>
-          )}
-          {committedCount > 0 && (
-            <Segmented
-              size="sm"
-              aria-label="Show files"
-              className="mx-3 mb-2 self-start"
-              value={filter}
-              onValueChange={(v) => setFilter(v as typeof filter)}
-              items={[
-                {
-                  value: 'all',
-                  label: (
-                    <>
-                      All <span className="ml-1 text-muted tabular-nums">{files.length}</span>
-                    </>
-                  ),
-                },
-                {
-                  value: 'open',
-                  label: (
-                    <>
-                      Not committed{' '}
-                      <span className="ml-1 text-muted tabular-nums">{files.length - committedCount}</span>
-                    </>
-                  ),
-                  disabled: files.length === committedCount,
-                },
-                {
-                  value: 'committed',
-                  label: (
-                    <>
-                      Committed <span className="ml-1 text-muted tabular-nums">{committedCount}</span>
-                    </>
-                  ),
-                },
-              ]}
-            />
-          )}
-          <div
-            ref={body}
-            className="min-h-40 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3"
-            aria-busy={!data && !error ? true : undefined}
-            onScroll={(e) => {
-              scrolled.current = e.currentTarget.scrollTop;
-            }}
-          >
-            {error && (
-              <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 flex-1">Could not load the changes: {error}</span>
-                <Button size="sm" variant="secondary" onClick={reread}>
-                  Retry
-                </Button>
+      <div className="flex min-h-0 flex-1">
+        {listShown && (
+          <div className={cn('flex min-h-0 min-w-0 flex-col', openFile ? 'w-[28%] min-w-80 bg-rail pt-2' : 'flex-1')}>
+            {!openFile && evidence}
+            {!openFile && data?.supported && data.reason && (
+              <Note tone="warn" className="shrink-0 px-3 pb-1">
+                {data.reason.charAt(0).toUpperCase() + data.reason.slice(1)}.
               </Note>
             )}
-            {!data && !error && (
-              <Skeleton label="Loading the changes…" rows={3} className="gap-2" rowClassName="h-6 w-full" />
-            )}
-            {data && !data.supported && <Note>{data.reason || 'Not available for this thread.'}</Note>}
-            {data?.supported && files.length === 0 && (
-              <Note>
-                No changes attributed to this thread: no file its edit tools touched or its session tracking listed
-                still differs from how it was when the thread started.
+            {!openFile && countsKnown && adds + dels > LARGE_CHANGE && (
+              <Note tone="warn" className="shrink-0 px-3 pb-1">
+                Large change: {adds + dels} lines. Reviews catch the most under about {LARGE_CHANGE} lines, so go file
+                by file and mark each one viewed.
               </Note>
             )}
-            {listed.length > 0 && (
-              <nav aria-label="Changed files" className="-mx-2 flex flex-col gap-2">
-                {groups.map((g) => (
-                  <div key={g.key} className="flex flex-col">
-                    {g.key !== 'all' && (
-                      <GroupHead
-                        group={g.key}
-                        files={g.files}
-                        commits={g.key === 'committed' ? data?.commits : undefined}
-                      />
-                    )}
-                    {byFolder(g.files).map((folder) => (
-                      <Fragment key={folder.dir}>
-                        {folder.dir && (
-                          <p
-                            className="truncate px-2 pt-1.5 pb-0.5 font-mono text-code-sm text-muted"
-                            translate="no"
-                            title={folder.dir}
-                          >
-                            {folder.dir}
-                          </p>
-                        )}
-                        <ul className="flex flex-col">
-                          {folder.files.map((f) => (
-                            <FileRow
-                              key={f.path}
-                              file={f}
-                              viewed={viewState(review, f)}
-                              comments={comments.filter((c) => c.path === f.path).length}
-                              onOpen={() => show(f.path)}
-                              onViewed={(v) => toggleViewed(f, v)}
-                            />
-                          ))}
-                        </ul>
-                      </Fragment>
-                    ))}
-                  </div>
-                ))}
-              </nav>
+            {committedCount > 0 && (
+              <Segmented
+                size="sm"
+                aria-label="Show files"
+                className="mx-3 mb-2 self-start"
+                value={filter}
+                onValueChange={(v) => setFilter(v as typeof filter)}
+                items={[
+                  {
+                    value: 'all',
+                    label: (
+                      <>
+                        All <span className="ml-1 text-muted tabular-nums">{files.length}</span>
+                      </>
+                    ),
+                  },
+                  {
+                    value: 'open',
+                    label: (
+                      <>
+                        Not committed{' '}
+                        <span className="ml-1 text-muted tabular-nums">{files.length - committedCount}</span>
+                      </>
+                    ),
+                    disabled: files.length === committedCount,
+                  },
+                  {
+                    value: 'committed',
+                    label: (
+                      <>
+                        Committed <span className="ml-1 text-muted tabular-nums">{committedCount}</span>
+                      </>
+                    ),
+                  },
+                ]}
+              />
             )}
-            {data?.supported && !!data.others?.length && <OtherFiles files={data.others} />}
+            <div
+              ref={body}
+              className="min-h-40 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3"
+              aria-busy={!data && !error ? true : undefined}
+              onScroll={(e) => {
+                scrolled.current = e.currentTarget.scrollTop;
+              }}
+            >
+              {error && (
+                <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 flex-1">Could not load the changes: {error}</span>
+                  <Button size="sm" variant="secondary" onClick={reread}>
+                    Retry
+                  </Button>
+                </Note>
+              )}
+              {!data && !error && (
+                <Skeleton label="Loading the changes…" rows={3} className="gap-2" rowClassName="h-6 w-full" />
+              )}
+              {data && !data.supported && <Note>{data.reason || 'Not available for this thread.'}</Note>}
+              {data?.supported && files.length === 0 && (
+                <Note>
+                  No changes attributed to this thread: no file its edit tools touched or its session tracking listed
+                  still differs from how it was when the thread started.
+                </Note>
+              )}
+              {listed.length > 0 && (
+                <nav aria-label="Changed files" className="-mx-2 flex flex-col gap-2">
+                  {groups.map((g) => (
+                    <div key={g.key} className="flex flex-col">
+                      {g.key !== 'all' && (
+                        <GroupHead
+                          group={g.key}
+                          files={g.files}
+                          commits={g.key === 'committed' ? data?.commits : undefined}
+                        />
+                      )}
+                      {byFolder(g.files).map((folder) => (
+                        <Fragment key={folder.dir}>
+                          {folder.dir && (
+                            <p
+                              className="truncate px-2 pt-1.5 pb-0.5 font-mono text-code-sm text-muted"
+                              translate="no"
+                              title={folder.dir}
+                            >
+                              {folder.dir}
+                            </p>
+                          )}
+                          <ul className="flex flex-col">
+                            {folder.files.map((f) => (
+                              <FileRow
+                                key={f.path}
+                                file={f}
+                                current={openFile?.path === f.path}
+                                viewed={viewState(review, f)}
+                                comments={comments.filter((c) => c.path === f.path).length}
+                                onOpen={() => show(f.path)}
+                                onViewed={(v) => toggleViewed(f, v)}
+                              />
+                            ))}
+                          </ul>
+                        </Fragment>
+                      ))}
+                    </div>
+                  ))}
+                </nav>
+              )}
+              {data?.supported && !!data.others?.length && <OtherFiles files={data.others} />}
+            </div>
           </div>
-        </>
-      )}
+        )}
+        {openFile && (
+          <OpenFile
+            key={openFile.path}
+            sessionId={session.id}
+            file={openFile}
+            viewed={viewState(review, openFile)}
+            onViewed={(v) => toggleViewed(openFile, v)}
+            // Files are repository paths; the viewer opens them in the Thread's folder, and nothing outside it.
+            onOpenFile={
+              openFile.path.startsWith(data?.prefix ?? '')
+                ? (opener) => onOpenFile(openFile.path.slice(data?.prefix?.length ?? 0), opener)
+                : undefined
+            }
+            comments={comments}
+            onComment={editable ? addComment : undefined}
+            onRemoveComment={removeComment}
+            // Session tracking does not prove who wrote a file, so only edit-tool changes revert.
+            onRevert={editable && !openFile.session_tracked ? (hunk) => revert(openFile.path, hunk) : undefined}
+            onRevertFile={editable && !openFile.session_tracked ? () => confirm.ask(openFile) : undefined}
+            draftLine={
+              turn?.line !== undefined && shown?.at === turn.at && shown.path === openFile.path ? turn.line : undefined
+            }
+          />
+        )}
+      </div>
       {editable && (comments.length > 0 || sendNote) && (
         <CommentBatch
           comments={comments}
@@ -754,7 +793,12 @@ function OtherFiles({ files }: Readonly<{ files: ChangeFile[] }>) {
 const changeCounts = (f: ChangeFile) =>
   f.binary ? 'binary' : f.counts_unknown ? 'counts unknown' : lineCountsText(f.additions, f.deletions);
 
-const STATUS_TONE: Record<string, string> = { A: 'text-success', U: 'text-success', D: 'text-error', M: 'text-accent' };
+const STATUS_TONE: Record<string, string> = {
+  A: 'text-success',
+  U: 'text-success',
+  D: 'text-error',
+  M: 'text-warning',
+};
 
 /** A file's status as git's letter, in its tone. */
 function StatusLetter({ status }: Readonly<{ status: string }>) {
@@ -787,12 +831,14 @@ function Counts({ file: f }: Readonly<{ file: ChangeFile }>) {
 /** One changed file in the list: what happened to it, its name, what to know before opening it, its counts, and Viewed. */
 function FileRow({
   file: f,
+  current,
   viewed,
   comments,
   onOpen,
   onViewed,
 }: Readonly<{
   file: ChangeFile;
+  current: boolean;
   viewed: 'viewed' | 'changed' | 'unviewed';
   comments: number;
   onOpen: () => void;
@@ -821,6 +867,7 @@ function FileRow({
       <button
         type="button"
         data-change-file={f.path}
+        aria-current={current || undefined}
         aria-label={label}
         title={f.path}
         className={cn(rowClass, 'min-h-8 flex-1 pointer-coarse:min-h-11')}
@@ -839,7 +886,7 @@ function FileRow({
         {/* The notes give way before the name does. */}
         <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-muted">{notes.join(' · ')}</span>
         {comments > 0 && (
-          <span className="inline-flex shrink-0 items-center gap-1 text-meta font-medium text-accent tabular-nums">
+          <span className="inline-flex shrink-0 items-center gap-1 text-meta font-medium text-file-link tabular-nums">
             <MessageSquare aria-hidden="true" className="size-3" />
             {comments}
           </span>
@@ -966,11 +1013,11 @@ function OpenFile({
   const { dir, name } = splitPath(f.path);
   const fileComments = useMemo(() => comments.filter((c) => c.path === f.path), [comments, f.path]);
   return (
-    <section data-change-file={f.path} aria-label={f.path} className="flex min-h-40 flex-1 flex-col">
+    <section data-change-file={f.path} aria-label={f.path} className="flex min-h-40 min-w-0 flex-1 flex-col">
       <div className="shrink-0 px-3 pb-1.5">
-        <p className="font-mono text-code-sm break-all text-muted" translate="no">
+        <p className="font-mono text-code-sm break-all text-file-link" translate="no">
           {dir}
-          <span className="font-semibold text-ink">{name}</span>
+          <span className="font-semibold">{name}</span>
         </p>
         <div className="flex min-h-8 flex-wrap items-center gap-x-2 text-caption text-muted">
           <span className="inline-flex shrink-0 items-center gap-1.5">
@@ -1124,7 +1171,7 @@ function CommentBatch({
           </Note>
         )}
         {n > 0 && (
-          <Button variant="primary" size="md" loading={sending} onClick={onSend}>
+          <Button variant="positive" size="md" loading={sending} onClick={onSend}>
             Send {n} {n === 1 ? 'comment' : 'comments'} to the thread
           </Button>
         )}
@@ -1584,7 +1631,7 @@ function renderHunk(
               <svg
                 aria-hidden="true"
                 viewBox="0 0 24 24"
-                className="size-3 text-accent opacity-0 group-hover/row:opacity-100 group-focus-visible/line:opacity-100"
+                className="size-3 text-file-link opacity-0 group-hover/row:opacity-100 group-focus-visible/line:opacity-100"
               >
                 <use href={`#${notes.glyph}`} />
               </svg>
@@ -1688,7 +1735,7 @@ function CommentBox({
         <Button size="sm" variant="subtle" onClick={onCancel}>
           Cancel
         </Button>
-        <Button size="sm" variant="primary" type="submit">
+        <Button size="sm" variant="positive" type="submit">
           Add comment
         </Button>
       </span>

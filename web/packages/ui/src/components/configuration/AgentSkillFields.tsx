@@ -171,6 +171,7 @@ export function AgentSkillAdvancedFields({
               </Button>
               <Button
                 size="sm"
+                variant="danger"
                 aria-label={`Remove model ${index + 1} from priority list`}
                 disabled={busy || locked}
                 onClick={() => change({ modelOrder: draft.modelOrder.filter((_, at) => at !== index) })}

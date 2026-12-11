@@ -620,6 +620,17 @@ type UnavailableEffort struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// FusionPromo overrides the base discount for one selectable Fusion level
+// during the provider's promotion window. Default identifies the level
+// Copilot selects when no effort is specified.
+type FusionPromo struct {
+	Effort          string  `json:"effort"`
+	Default         bool    `json:"default,omitempty"`
+	DiscountPercent float64 `json:"discount_percent"`
+	StartsAt        string  `json:"starts_at,omitempty"`
+	EndsAt          string  `json:"ends_at,omitempty"`
+}
+
 // Model is one selectable model.
 type Model struct {
 	ID      string   `json:"id"`
@@ -638,7 +649,8 @@ type Model struct {
 	// DiscountPercent is the whole-number discount (1-100) the provider
 	// applies to usage billed through this model, such as Copilot's auto; 0
 	// when it reports none.
-	DiscountPercent int `json:"discount_percent,omitempty"`
+	DiscountPercent int           `json:"discount_percent,omitempty"`
+	FusionPromos    []FusionPromo `json:"fusion_promos,omitempty"`
 	// Prices are the model's token prices; nil when the provider reports
 	// none.
 	Prices *Prices `json:"prices,omitempty"`

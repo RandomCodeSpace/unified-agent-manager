@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as mockData from '../../src/mock/data';
+import { PHONE } from '../../src/components/ui/dialog';
 import { composer, fill, log, openMenu, openTask } from './render';
 
 const box = () => within(composer().form!);
@@ -40,28 +41,46 @@ describe('sending', () => {
     expect(screen.getByTitle('Then update the changelog')).toBeTruthy();
   });
 
-  test('while a turn runs, one Send does what Enter does and its menu the other', async () => {
+  test('while a turn runs, Queue and Send now sit side by side in words, each with its key', async () => {
     const { user, mock } = await openTask('t1');
     expect(box().queryByRole('button', { name: 'Send' })).toBeNull();
-    expect(box().queryByRole('button', { name: 'After this turn' })).toBeNull();
+    expect(box().queryByRole('button', { name: 'More send options' })).toBeNull();
     await fill(user, composer(), 'Steer by button');
-    // A glyph only: its name is for screen readers and the tooltip.
-    expect(sendButton('Send now').textContent).toBe('');
-    await user.click(sendButton('Send now'));
+    // Owner pick 5A: both actions one click away; Enter on the setting's default, the modifier shown on the other.
+    const now = sendButton('Send now');
+    const queue = sendButton('Queue');
+    expect(now.textContent).toBe('Send now↵');
+    expect(queue.textContent).toBe('QueueCtrl ↵');
+    expect(now.getAttribute('aria-keyshortcuts')).toBe('Enter');
+    expect(queue.getAttribute('aria-keyshortcuts')).toBe('Control+Enter');
+    // Green sends now, amber waits, red stops.
+    expect(now.className).toContain('bg-positive');
+    expect(queue.className).toContain('bg-warning-wash');
+    expect(box().getByRole('button', { name: 'Stop turn' }).className).toContain('text-error');
+    await user.click(now);
     expect(await log().findByText('Steer by button')).toBeTruthy();
-    await fill(user, composer(), 'Queue from the menu');
-    const menu = await openMenu(user, 'More send options');
-    await user.click(menu.getByRole('menuitem', { name: 'After this turn Ctrl+Enter' }));
+    await fill(user, composer(), 'Queue by button');
+    await user.click(sendButton('Queue'));
     expect(await screen.findByText('2 waiting')).toBeTruthy();
+    // The waiting strip carries the queue's amber; removing a waiting message is red.
+    expect(screen.getByText('2 waiting').closest('.text-warning')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /^Cancel waiting message: Queue by button/ }).className).toContain(
+      'text-error',
+    );
     expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual(['steer', 'queue']);
     await waitFor(() => expect(document.activeElement).toBe(composer()));
   });
 
-  test('with After this turn as the default, Send and Enter queue, and Ctrl+Enter and the menu steer', async () => {
+  test('with Queue as the default, Enter queues and Ctrl+Enter steers; the buttons keep their places', async () => {
     const { user, mock } = await openTask('t1');
     await api.updateWebSettings({ send_default: 'queue' });
-    expect((await box().findByRole('button', { name: 'After this turn' })).textContent).toBe('');
-    expect(box().queryByRole('button', { name: 'Send now' })).toBeNull();
+    await waitFor(() => expect(sendButton('Queue').getAttribute('aria-keyshortcuts')).toBe('Enter'));
+    expect(sendButton('Send now').getAttribute('aria-keyshortcuts')).toBe('Control+Enter');
+    const names = box()
+      .getAllByRole('button')
+      .map((b) => b.getAttribute('aria-label'))
+      .filter((n) => n === 'Queue' || n === 'Send now');
+    expect(names).toEqual(['Queue', 'Send now']);
     expect(composer().placeholder).toBe('Send after this turn, or now to guide it…');
     await fill(user, composer(), 'Queue by Enter');
     await user.keyboard('{Enter}');
@@ -69,15 +88,47 @@ describe('sending', () => {
     await fill(user, composer(), 'Steer by Ctrl+Enter');
     await user.keyboard('{Control>}{Enter}{/Control}');
     expect(await log().findByText('Steer by Ctrl+Enter')).toBeTruthy();
-    await fill(user, composer(), 'Steer from the menu');
-    const menu = await openMenu(user, 'More send options');
-    await user.click(menu.getByRole('menuitem', { name: 'Send now Ctrl+Enter' }));
-    expect(await log().findByText('Steer from the menu')).toBeTruthy();
+    await fill(user, composer(), 'Steer by button');
+    await user.click(sendButton('Send now'));
+    expect(await log().findByText('Steer by button')).toBeTruthy();
     expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual([
       'queue',
       'steer',
       'steer',
     ]);
+  });
+
+  test('an empty draft leaves both turn-time buttons dimmed but focusable, and a click sends nothing', async () => {
+    const { user, mock } = await openTask('t1');
+    for (const name of ['Queue', 'Send now']) {
+      const button = sendButton(name);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(button.hasAttribute('disabled')).toBe(false);
+      await user.click(button);
+    }
+    expect(mock.received.filter((r) => r.route === 'prompt')).toEqual([]);
+  });
+
+  test('on a phone, one Send drawn for Enter and a menu holding the other, as before', async () => {
+    const original = window.matchMedia.bind(window);
+    const spy = vi
+      .spyOn(window, 'matchMedia')
+      .mockImplementation((query) =>
+        query === PHONE
+          ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+          : original(query),
+      );
+    onTestFinished(() => spy.mockRestore());
+    const { user, mock } = await openTask('t1');
+    await fill(user, composer(), 'Queue from the menu');
+    // A glyph only, in the colour of what Enter does.
+    expect(sendButton('Send now').textContent).toBe('');
+    expect(sendButton('Send now').className).toContain('bg-positive');
+    expect(box().queryByRole('button', { name: 'Queue' })).toBeNull();
+    const menu = await openMenu(user, 'More send options');
+    await user.click(menu.getByRole('menuitem', { name: 'After this turn Ctrl+Enter' }));
+    expect(await screen.findByText('2 waiting')).toBeTruthy();
+    expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual(['queue']);
   });
 
   test('Stop ends the turn and pauses the queue; Resume sends the queued prompt', async () => {

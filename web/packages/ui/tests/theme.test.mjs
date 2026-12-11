@@ -124,6 +124,7 @@ for (const [scheme, tokens] of [
       'float',
       'sunken',
       'bubble',
+      'selection',
       'code-bg',
       'tint-hover',
       'tint-selected',
@@ -135,6 +136,7 @@ for (const [scheme, tokens] of [
       'body',
       'muted',
       'accent',
+      'activity',
       'link',
       'file-link',
       'attention',
@@ -143,7 +145,7 @@ for (const [scheme, tokens] of [
       'error',
     ])
       for (const ground of grounds) pairs.push([text, ground, 4.5]);
-    for (const signal of ['attention', 'success', 'warning', 'error', 'info', 'accent'])
+    for (const signal of ['attention', 'success', 'warning', 'error', 'info', 'accent', 'activity'])
       pairs.push([signal, `${signal}-wash`, 4.5]);
     // Faint draws glyphs; focus draws the focus ring.
     for (const ground of grounds) pairs.push(['faint', ground, 3], ['focus', ground, 3]);
@@ -152,6 +154,8 @@ for (const [scheme, tokens] of [
     for (const ground of ['rail', 'canvas', 'raised']) pairs.push(['accent-fill', ground, 3]);
     pairs.push(
       ['on-primary', 'primary', 4.5],
+      ['on-positive', 'positive', 4.5],
+      ['on-destructive', 'destructive', 4.5],
       ['on-accent', 'accent', 4.5],
       ['on-accent-fill', 'accent-fill', 4.5],
       ['on-accent-fill', 'accent-fill-hover', 4.5],
@@ -189,6 +193,7 @@ for (const [scheme, tokens] of [
     // A hovered and a selected row carry coloured words: a Project name in its tone, a state, a link. Rows are not laid on a sunken well.
     const coloured = [
       'accent',
+      'activity',
       'link',
       'file-link',
       'attention',

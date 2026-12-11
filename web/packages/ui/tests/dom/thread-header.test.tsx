@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { PHONE } from '../../src/components/ui/dialog';
-import { openTask } from './render';
+import { openMenu, openTask } from './render';
 import { STATE_LABELS } from '../../src/components/common';
 
 afterEach(() => vi.restoreAllMocks());
@@ -21,6 +21,19 @@ test.each([
   await openTask(id);
   expect(bar().getAttribute('aria-label')).toBe(`State: ${word}`);
   expect(within(bar()).getByText(word).dataset.rung).toBe(rung);
+});
+
+test('a finished turn invites a reply and the menu explains where Settle and Archive lead', async () => {
+  const { user } = await openTask('t-chart');
+  expect(within(bar()).getByText('Finished').title).toBe('Turn finished · You can reply');
+  expect(within(bar()).getByText('· You can reply')).toBeTruthy();
+  const menu = await openMenu(user, 'Thread actions');
+  expect(
+    menu.getByRole('menuitem', { name: /^Settle…?$/, description: /sidebar, read-only until reopened/ }),
+  ).toBeTruthy();
+  expect(
+    menu.getByRole('menuitem', { name: 'Archive', description: /Settings → Archived until unarchived/ }),
+  ).toBeTruthy();
 });
 
 // The request's card, or the composer's question, says the state where it is answered: the bar is named for it and repeats no label.

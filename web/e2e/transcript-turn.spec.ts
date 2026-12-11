@@ -24,9 +24,10 @@ test('the turn shows Working with a live clock, then signs off after the reply w
   );
   await startYoloThread(page, project, 'run then sign off');
   const conv = conversation(page);
-  const working = conv.getByText('Working', { exact: true }).first();
+  const working = page.locator('[data-live-progress]');
   await expect(working).toBeVisible();
-  const clock = async () => Number(/(\d+)s/.exec((await working.locator('..').textContent()) ?? '')?.[1] ?? NaN);
+  const clock = async () => Number(/(\d+)s/.exec((await working.textContent()) ?? '')?.[1] ?? NaN);
+  await expect(working).toContainText(/\d+s/);
   const first = await clock();
   await expect.poll(clock).toBeGreaterThan(first);
 

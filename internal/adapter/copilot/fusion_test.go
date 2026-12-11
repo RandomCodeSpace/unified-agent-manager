@@ -37,6 +37,32 @@ func fusionCatalog() *rpc.AutoTierMetadata {
 // fusionReason is GitHub's message for a level the plan does not include.
 const fusionReason = "Upgrade your Copilot plan to use this preference."
 
+func TestFusionLevelPromotions(t *testing.T) {
+	t.Parallel()
+	auto := fusionCatalog()
+	start, end := "2026-10-28T00:00:00Z", "2027-01-01T00:00:00Z"
+	for i, percent := range []float64{30, 12.5, 50, 60} {
+		auto.Tiers[i].Billing = &rpc.AutoTierBilling{Promo: &rpc.AutoTierBillingPromo{
+			DiscountPercent: &percent, StartsAt: &start, EndsAt: &end,
+		}}
+	}
+	base := int32(10)
+	fc := &fakeClient{fusion: auto, models: []rpc.Model{{ID: "auto", Billing: &rpc.ModelBilling{DiscountPercent: &base}}}}
+	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	models, err := p.Models(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []agentapi.FusionPromo{
+		{Effort: "fusion-standard", Default: true, DiscountPercent: 30, StartsAt: start, EndsAt: end},
+		{Effort: "fusion-high", DiscountPercent: 12.5, StartsAt: start, EndsAt: end},
+	}
+	if m := models[0]; m.DiscountPercent != 10 || m.Prices != nil || !slices.Equal(m.FusionPromos, want) {
+		t.Fatalf("Fusion billing = %+v, want base rate and only selectable promotions", m)
+	}
+}
+
 func TestFusionCatalogAndCreate(t *testing.T) {
 	t.Parallel()
 	fc := &fakeClient{fusion: fusionCatalog(), models: []rpc.Model{{ID: "auto", Name: "Auto", SupportedReasoningEfforts: []string{"high"}}}}

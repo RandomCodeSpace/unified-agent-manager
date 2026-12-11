@@ -223,6 +223,11 @@ effort is never carried into Fusion. Default is Copilot's default level.
 A level the plan or a policy turns off is listed but cannot be chosen,
 with GitHub's reason under it.
 High and Max can run several models on a turn and use more AI credits.
+Fusion’s cost varies with the models Copilot chooses. The Model picker shows
+the discount for the selected level. During a promotion it replaces the
+base discount. When the latest model has published prices, the picker can
+show its discounted input and output rates as an example. The next turn
+may use different models.
 While a turn runs, changes
 are saved with your draft and apply when its queued turn starts.
 Switching models keeps a supported effort and otherwise resets it to

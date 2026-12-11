@@ -60,7 +60,7 @@ export function MdQuote({ node, children }: Readonly<{ children?: ReactNode } & 
 /** A plan item's state: its glyph, colour and words. */
 const PLAN_MARK: Record<TodoStatus, { Icon: LucideIcon; tone: string; words: string }> = {
   done: { Icon: Check, tone: 'text-success', words: 'done' },
-  in_progress: { Icon: CircleDot, tone: 'text-accent', words: 'in progress' },
+  in_progress: { Icon: CircleDot, tone: 'text-activity', words: 'in progress' },
   blocked: { Icon: Ban, tone: 'text-warning', words: 'blocked' },
   pending: { Icon: Circle, tone: 'text-faint', words: 'to do' },
 };

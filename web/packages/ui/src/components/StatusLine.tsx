@@ -21,6 +21,7 @@ import {
   ArrowDown,
   Ban,
   Check,
+  ChevronDown,
   Circle,
   CircleDot,
   CircleSmall,
@@ -63,6 +64,7 @@ import {
   type Subagent,
   type TodoHistory,
   type TodoView,
+  type TurnTiming,
 } from '../api';
 import { useApi } from '../ApiContext';
 import { cn } from '../lib/cn';
@@ -82,7 +84,7 @@ import {
   type TodoLine,
   type TodoTally,
 } from '../lib/todos';
-import { askShown, awaitsUser, duration, elapsedSince, isSubagentCall, toolKind } from '../lib/transcript';
+import { askShown, awaitsUser, duration, elapsedSince, isSubagentCall, toolKind, turnElapsed } from '../lib/transcript';
 import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
 import { BreathingDot, Markdown, STATE_LABELS, WorkingMark, clockTime } from './common';
 import { useItemBody } from './Details';
@@ -290,7 +292,7 @@ export function liveClock(ms: number): string {
 
 /** A running subagent's block glyph: a small filled dot, still (the ring stays at the running step). */
 const RunningDot = forwardRef<SVGSVGElement, Omit<LucideProps, 'ref'>>(function RunningDot(props, ref) {
-  return <CircleSmall ref={ref} {...props} fill="currentColor" />;
+  return <CircleSmall ref={ref} {...props} className={cn(props.className, 'text-activity')} fill="currentColor" />;
 });
 
 /** The todo list's stages as blocks, those with rows only: ✓ done, ◉ in progress, ⊘ blocked, ○ to do (and "3 open" for counts kept before the split). */
@@ -673,8 +675,14 @@ export const StatusLine = memo(
                 <span className="sr-only">{`Todo history: ${plural(turns.length, 'turn')} changed the list. Show the history`}</span>
               </button>
             )}
-            <div className="flex min-w-0 flex-1 justify-center">
-              {shownLine && <Progress line={shownLine} since={since} />}
+            <div className="flex min-w-0 flex-1 justify-center sm:justify-start">
+              {shownLine && (
+                <Progress
+                  line={shownLine}
+                  since={since}
+                  timing={!since && timing?.state === 'working' ? timing : undefined}
+                />
+              )}
             </div>
             {arrow}
             {!hidden && links.available && (
@@ -941,16 +949,11 @@ function slotWords(line: Extract<Line, { kind: 'working' }>): string {
   return line.lead || 'Working';
 }
 
-/**
- * The progress line, centred: what happens now, in words (`Working`, `Stopped`, `Paused`). While
- * it is a running command or a streaming thought (`live.item`) it is a button with a peek (B2):
- * the pointer resting on it (PEEK_DELAY_MS), a tap, a click, Enter or Space lift the peek above
- * it; the pointer leaving, Esc, a press outside or the step ending close it. Other phases are
- * plain words, not a button.
- */
-function Progress({ line, since }: Readonly<{ line: Line; since?: string }>) {
+/** The strip owns the live clock. Its disclosure keeps the turn totals alongside the current step. */
+function Progress({ line, since, timing }: Readonly<{ line: Line; since?: string; timing?: TurnTiming }>) {
   const live = line.kind === 'working' ? line.live : null;
   const item = live?.item;
+  const turn = line.kind === 'working' ? timing : undefined;
   const words = (
     <>
       <span
@@ -960,7 +963,10 @@ function Progress({ line, since }: Readonly<{ line: Line; since?: string }>) {
         className="flex min-w-0 animate-step-in items-center gap-2 sm:gap-2.5"
       >
         {line.kind === 'working' ? (
-          <Working line={line} since={since} />
+          <>
+            <Working line={line} since={since} />
+            {turn && !live?.since && <TurnClock timing={turn} />}
+          </>
         ) : line.kind === 'stopped' ? (
           <Stopped line={line} />
         ) : line.kind === 'ended' ? (
@@ -988,21 +994,27 @@ function Progress({ line, since }: Readonly<{ line: Line; since?: string }>) {
       </span>
     </>
   );
-  if (!item || !live)
+  if (!item && !turn)
     return (
       <span className="flex h-8 min-w-0 items-center px-2 text-caption text-muted pointer-coarse:h-11">{words}</span>
     );
   return (
     // A new step starts the popover afresh: a peek open on the step that ended closes with it.
-    <BasePopover.Root key={item.id}>
+    <BasePopover.Root key={item?.id ?? turn?.id}>
       <BasePopover.Trigger
         openOnHover
         delay={PEEK_DELAY_MS}
-        render={<button type="button" className={cn(STRIP, 'min-w-0')} />}
+        render={
+          <button
+            type="button"
+            className={cn(STRIP, 'min-w-0', turn && live?.mark !== 'you' && 'aria-expanded:bg-activity-wash')}
+          />
+        }
       >
         {words}
+        <ChevronDown aria-hidden="true" className="ml-1 size-3 shrink-0 max-sm:hidden" />
       </BasePopover.Trigger>
-      <Peek live={live} item={item} />
+      <Peek live={live} timing={turn} />
     </BasePopover.Root>
   );
 }
@@ -1013,13 +1025,14 @@ function Progress({ line, since }: Readonly<{ line: Line; since?: string }>) {
  * (stderr in the error tone, marked "err") under "OUTPUT · 6 lines · 41s"; a streaming thought's
  * text so far (`md-quiet`), its newest lines, under "THINKING · 12s". Nothing in it moves.
  */
-function Peek({ live, item }: Readonly<{ live: Live; item: Item }>) {
-  const thought = item.kind === 'reasoning';
-  const { item: full, attach } = useItemBody(item, thought);
-  const now = useNow(live.since);
-  const elapsed = live.since ? liveClock(now - Date.parse(live.since)) : '';
-  const lines = item.tool?.tail?.slice(-PEEK_LINES) ?? [];
-  const facts = [thought ? '' : plural(lines.length, 'line'), elapsed].filter(Boolean);
+function Peek({ live, timing }: Readonly<{ live?: Live | null; timing?: TurnTiming }>) {
+  const item = live?.item;
+  const thought = item?.kind === 'reasoning';
+  const now = useNow(live?.since);
+  const ms = live?.since ? now - Date.parse(live.since) : Number.NaN;
+  const elapsed = Number.isFinite(ms) ? liveClock(ms) : '';
+  const lines = item?.tool?.tail?.slice(-PEEK_LINES) ?? [];
+  const facts = [!item || thought ? '' : plural(lines.length, 'line'), elapsed].filter(Boolean);
   return (
     <BasePopover.Portal>
       <BasePopover.Positioner
@@ -1031,34 +1044,53 @@ function Peek({ live, item }: Readonly<{ live: Live; item: Item }>) {
       >
         <BasePopover.Popup
           data-popup=""
-          aria-label={thought ? 'The thought so far' : 'The newest output'}
+          aria-label={!item ? 'Turn details' : thought ? 'The thought so far' : 'The newest output'}
           className={cn(popupClass, 'flex w-[min(36rem,var(--available-width))] flex-col p-0 pb-2')}
         >
           <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-caption text-muted">
-            <span className="shrink-0 text-eyebrow uppercase">{thought ? 'Thinking' : 'Output'}</span>
+            <span className="shrink-0 text-eyebrow uppercase">
+              {!item ? 'Turn details' : thought ? 'Thinking' : 'Output'}
+            </span>
             <span className="min-w-0 truncate tabular-nums">{facts.map((f) => `· ${f}`).join(' ')}</span>
             <span className="flex-1" />
             <Key>Esc</Key>
           </div>
-          {thought ? (
-            <div ref={attach} className="flex max-h-40 flex-col justify-end overflow-hidden px-3">
-              <Markdown text={full?.text ?? ''} className="md-quiet shrink-0 text-ui text-muted" streaming />
+          {timing && (
+            <div className="flex flex-wrap items-center gap-x-3 px-3 pb-1 text-caption tabular-nums text-body">
+              <span>
+                Turn <TurnClock timing={timing} />
+              </span>
+              {timing.input_tokens !== undefined && <span>{timing.input_tokens.toLocaleString()} tokens in</span>}
+              {timing.output_tokens !== undefined && <span>{timing.output_tokens.toLocaleString()} tokens out</span>}
+              {!!timing.output_tokens && !!timing.generation_ms && (
+                <span>{Math.round((timing.output_tokens * 1000) / timing.generation_ms)} tok/s</span>
+              )}
             </div>
-          ) : (
-            <LiveOutput lines={lines} className="mx-2" />
           )}
+          {live?.mark === 'ring' && <p className="px-3 pb-1 text-ui break-words text-ink">{live.phase}</p>}
+          {item && (thought ? <Thought item={item} /> : <LiveOutput lines={lines} className="mx-2" />)}
         </BasePopover.Popup>
       </BasePopover.Positioner>
     </BasePopover.Portal>
   );
 }
 
-/**
- * The working line's slot: "Compacting the conversation", "From the last turn", "Now:" and the
- * row the work is at, or what the agent says it is doing (nothing when it says nothing); then a
- * retry and compaction in the background. How long the turn has worked is the turn card's head's,
- * never repeated here.
- */
+function Thought({ item }: Readonly<{ item: Item }>) {
+  const { item: full, attach } = useItemBody(item, true);
+  return (
+    <div ref={attach} className="flex max-h-40 flex-col justify-end overflow-hidden px-3">
+      <Markdown text={full?.text ?? ''} className="md-quiet shrink-0 text-ui text-muted" streaming />
+    </div>
+  );
+}
+
+/** Foreground time excludes approval and question waits, including across a reload. */
+function TurnClock({ timing }: Readonly<{ timing: TurnTiming }>) {
+  const now = useNow(!timing.paused_at);
+  const elapsed = turnElapsed(timing, now);
+  return elapsed && <span className="shrink-0 tabular-nums text-muted">{elapsed}</span>;
+}
+
 function Working({ line, since }: Readonly<{ line: Extract<Line, { kind: 'working' }>; since?: string }>) {
   const retry = line.retry && retryWords(line.retry);
   const todo = line.todo;
@@ -1069,7 +1101,7 @@ function Working({ line, since }: Readonly<{ line: Extract<Line, { kind: 'workin
       {line.live ? (
         <LiveSlot live={since && !line.live.since ? { ...line.live, since } : line.live} />
       ) : line.compacting ? (
-        <span className="min-w-0 truncate text-ui text-badge-violet">{line.lead}…</span>
+        <span className="min-w-0 truncate text-ui text-activity">{line.lead}…</span>
       ) : todo?.kind === 'carried' ? (
         <span className="min-w-0 truncate text-ui text-muted">From the last turn</span>
       ) : now ? (
@@ -1077,7 +1109,7 @@ function Working({ line, since }: Readonly<{ line: Extract<Line, { kind: 'workin
           <span className="text-muted">Now:</span> {now}
         </span>
       ) : (
-        <span className="min-w-0 truncate text-ui text-body">{line.lead || 'Working'}</span>
+        <span className="min-w-0 truncate text-ui text-activity">{line.lead || 'Working'}</span>
       )}
       {since && !line.live && <Clock since={since} />}
       {retry && (
@@ -1299,25 +1331,30 @@ function LiveSlot({ live }: Readonly<{ live: Live }>) {
   ) : waited ? (
     <ClockIcon className="size-3.5" />
   ) : live.mark === 'ring' ? (
-    <WorkingMark />
+    <WorkingMark className="text-activity" />
   ) : (
     <BreathingDot />
   );
   return (
     <span
       ref={setEl}
+      data-live-progress={off ? 'offscreen' : 'visible'}
       className={cn(
         'flex min-w-0 items-center gap-2 overflow-hidden text-ui whitespace-nowrap',
         you ? 'text-attention' : 'text-body',
         off && '[&_*]:[animation-play-state:paused]',
       )}
     >
-      <span className={cn('grid size-3.5 shrink-0 place-items-center', !you && 'text-muted')}>{mark}</span>
+      <span
+        className={cn('grid size-3.5 shrink-0 place-items-center', !you && (waited ? 'text-muted' : 'text-activity'))}
+      >
+        {mark}
+      </span>
       <span
         className={cn(
           'min-w-0 truncate',
           live.detail && 'shrink-0',
-          you ? 'font-semibold' : waited ? 'text-muted' : 'text-ink',
+          you ? 'font-semibold' : waited ? 'text-muted' : 'text-activity',
         )}
       >
         {live.phase}

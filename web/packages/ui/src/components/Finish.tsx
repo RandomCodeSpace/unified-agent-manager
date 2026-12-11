@@ -246,7 +246,7 @@ export function FinishEvidence({
                 );
                 const output = (r: EvidenceCheck) =>
                   r.has_output && (
-                    <Button size="sm" variant="subtle" className="text-accent" onClick={() => show(r)}>
+                    <Button size="sm" variant="subtle" className="text-link" onClick={() => show(r)}>
                       Show output
                     </Button>
                   );

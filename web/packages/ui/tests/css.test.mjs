@@ -121,8 +121,8 @@ test('the parent Thread crumb shrinks in a narrow header instead of spilling ove
 const LOOKS = [
   [
     'components/Todos.tsx',
-    /const RAIL: Record<TodoLink\['kind'\], string> = \{ loop: 'text-accent'/,
-    "a loop's rail beside the todo list is in accent",
+    /const RAIL: Record<TodoLink\['kind'\], string> = \{ loop: 'text-link'/,
+    "a loop's rail beside the todo list is teal",
   ],
   ['components/Plan.tsx', /\bborder-[bt]\b/, 'the plan reader has no hairlines', false],
   ['components/ui/panel.tsx', /\bborder-[bt]\b/, "the anchored reader's parts have no hairlines", false],
@@ -237,20 +237,16 @@ const LOOKS = [
     /Finished: \{ icon: CircleCheck, tone: 'text-success', rung: 'done' \}/,
     'Finished is green on its glyph',
   ],
+  ['components/common/status.tsx', /rung === 'off' && 'text-muted'/, 'inactive states stay muted'],
   [
     'components/common/status.tsx',
-    /\(rung === 'done' \|\| rung === 'off'\) && \(fresh \? 'font-medium text-ink' : 'text-muted'\)/,
-    'a read Finished keeps its word muted; only its glyph is coloured',
+    /Working: \{ icon: WorkingMark, tone: 'text-activity', rung: 'live' \}/,
+    'Working is violet',
   ],
   [
     'components/common/status.tsx',
-    /Working: \{ icon: WorkingMark, tone: 'text-accent', rung: 'live' \}/,
-    'Working is blue',
-  ],
-  [
-    'components/common/status.tsx',
-    /\(rung === 'live' \|\| rung === 'bad'\) && tone,/,
-    'a live or bad state colours its word',
+    /\(rung === 'live' \|\| rung === 'bad' \|\| rung === 'done'\) && tone,/,
+    'a live, done or bad state colours its word',
   ],
   [
     'components/StatusLine.tsx',
@@ -264,7 +260,7 @@ const LOOKS = [
   ],
   [
     'components/StatusLine.tsx',
-    /you \? 'font-semibold' : waited \? 'text-muted' : 'text-ink'/,
+    /you \? 'font-semibold' : waited \? 'text-muted' : 'text-activity'/,
     'a model call past the wait threshold reads in muted words',
   ],
   [
@@ -284,7 +280,7 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /selected \? 'bg-fill text-ink shadow-highlight-tonal' : 'group-hover\/row:bg-fill-hover'/,
+    /const selectedRow =\s*'bg-selection text-ink [^']*'[\s\S]*?selected \? selectedRow : 'group-hover\/row:bg-fill-hover'/,
     'only the open Thread row is tinted; the others tint under the pointer',
   ],
   [
@@ -330,13 +326,13 @@ const LOOKS = [
   ],
   [
     'components/Todos.tsx',
-    /\{now && <span className="[^"]*\btext-accent">now<\/span>\}/,
-    'the row the work is at is marked "now" in accent',
+    /\{now && <span className="[^"]*\btext-activity">now<\/span>\}/,
+    'the row the work is at is marked "now" in violet',
   ],
   [
     'components/Changes.tsx',
-    /<p className="[^"]*\bbreak-all\b[^"]*\btext-muted\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\btext-ink\b[^"]*">\{name\}<\/span>/,
-    'the open file names its file in ink after its muted folder, wrapping rather than clipping',
+    /<p className="[^"]*\bbreak-all\b[^"]*\btext-file-link\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\bfont-semibold\b[^"]*">\{name\}<\/span>/,
+    'the open file shows its whole path as a reference, wrapping rather than clipping',
   ],
   [
     'components/Changes.tsx',

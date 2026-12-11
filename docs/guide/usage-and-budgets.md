@@ -161,8 +161,11 @@ reports it. Copilot does not keep per-call costs in its history but does
 record the session total, so the figure comes back after a service restart
 once its recorded transcript loads, including a settled or archived Thread
 viewed read-only. Models in `/api/meta` carry `cost_tier` (`low`, `medium`,
-`high`, `very_high`), for `auto` `discount_percent`, and `prices`: Copilot's
-token prices in AI Credits (the unit of `ai_units`) per `batch_size`
+`high`, `very_high`). For `auto`, `discount_percent` is the base discount.
+Each entry in `fusion_promos` replaces it for one selectable `effort`
+from `starts_at` inclusive to `ends_at` exclusive. Either bound can be
+absent. The entry marked `default` applies when no level is selected.
+The `prices` field gives Copilot's token prices in AI Credits (the unit of `ai_units`) per `batch_size`
 tokens, for `input`, `output`, `cache_read` and `cache_write`, with
 `max_prompt_tokens` and a `long_context` tier where Copilot has one. The
 Thread's `context` adds `prompt`, the input tokens of the latest main-agent

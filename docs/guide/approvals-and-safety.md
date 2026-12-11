@@ -36,14 +36,13 @@ happened. "Allow for this session" appears only when Copilot offers it for
 that request. For a shell command Copilot decides per command, and with
 Copilot CLI 1.0.105 it almost never offers it, so most shell requests show
 only "Allow once" and "Deny"; UAM does not add a session approval Copilot
-did not offer. After you click "Allow once" twice for the same kind of request
-(the same command, for example), the next one in that Thread offers "Allow
-for this session" as its main button; "Allow once" stays next to it, and
-automatic approvals do not count. A question with one question is not a
+did not offer. **Allow once** stays on the right even after repeated approvals.
+A broader grant shows its scope in amber. Deny stays neutral. Risky requests have no highlighted approval.
+A question with one question is not a
 card: it appears at the top of the message box, with its options. One option is already picked
 when the question appears: the one the agent marks "(Recommended)", else
-the first. It is sent when you press Enter or Answer, or click the picked
-option again. Pick another option to change it, or type your own answer.
+the first. Clicking a choice selects it. Press Enter or choose **Answer** to send it.
+Pick another option to change it, or type your own answer.
 You can always type your own answer, even when the agent offered
 options. The answer is either the picked option(s) or the typed text,
 never both: typing clears the picked option, and picking an option clears
@@ -76,7 +75,7 @@ When the plan is ready, **Plan ready** appears above the composer and the
 Thread moves to Needs answer. **Read plan** opens that reviewed snapshot, with
 revision numbers and **Show changes** after a revision. Pick an offered
 implementation action or **Leave planning**; the runtime's recommendation
-is staged, and Enter, **Approve plan**, or a second click sends it. Typing
+is staged. Enter or **Approve plan** sends it. Typing
 feedback clears that choice and asks Copilot to revise the plan. Feedback
 is a review response, not a new Thread message. **Stop** remains available.
 Plan decisions appear as two-line receipts ("Plan approved · …" and the

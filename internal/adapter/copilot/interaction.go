@@ -23,7 +23,6 @@ type interaction struct {
 	planReply chan copilot.AttributedExitPlanModeResult // native review: one explicit owner response
 	answering bool                                      // a permission answer is in flight
 	auto      bool                                      // Auto fallback needs a person's explicit Yes
-	onceKey   string                                    // permissions: the session option's scope, "" without one
 	requestID string                                    // questions and elicitations: the CLI's request ID from the callback
 }
 
@@ -115,12 +114,6 @@ func (c *conversation) Respond(ctx context.Context, id string, ans agentapi.Answ
 		in.State, in.Resolution = agentapi.InteractionRejected, optionLabel(in.Options, ans.Decision)
 	default:
 		in.State, in.Resolution = agentapi.InteractionAnswered, optionLabel(in.Options, ans.Decision)
-		if ans.Decision == "approve_once" && !ans.Auto && in.onceKey != "" {
-			if c.approvedOnce == nil {
-				c.approvedOnce = map[string]int{}
-			}
-			c.approvedOnce[in.onceKey]++
-		}
 	}
 	c.emitInteractionLocked(in)
 	if !applied {

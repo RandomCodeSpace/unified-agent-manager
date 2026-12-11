@@ -25,7 +25,7 @@ export function TempFileAction({
       {children}
       <button
         type="button"
-        className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 rounded-xs text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-current transition-[scale] duration-100 active:scale-[0.97]"
+        className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 rounded-xs text-left text-link underline decoration-link/40 underline-offset-2 hover:decoration-current transition-[scale] duration-100 active:scale-[0.97]"
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();

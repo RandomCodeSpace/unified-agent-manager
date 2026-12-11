@@ -1,5 +1,5 @@
 import { ChevronRight, Search } from 'lucide-react';
-import { Fragment, useId, type KeyboardEvent } from 'react';
+import { Fragment, useId, useState, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn';
 import { Dot, Note } from './common';
 import { rowClass } from './ui/button';
@@ -198,6 +198,44 @@ export function pageMatches(page: Page & { group: Group }, query: string, summar
   return words.every((word) => text.includes(word));
 }
 
+export interface SettingResult {
+  page: SettingsPage;
+  path: string;
+  id: string;
+  label: string;
+  option?: string;
+  current?: string;
+}
+
+/** A page name can qualify a setting, but words from unrelated controls must never combine into a hit. */
+export function settingSearch(query: string, pages: typeof SETTINGS_PAGES) {
+  const words = query
+    .toLowerCase()
+    .split(/[\s/]+/)
+    .filter(Boolean);
+  const results: SettingResult[] = [];
+  function add(
+    page: SettingsPage,
+    id: string,
+    label: string,
+    aliases = '',
+    current?: string | boolean,
+    options: string[] = [],
+  ) {
+    const owner = pages.find((p) => p.id === page);
+    if (!owner) return;
+    const value = typeof current === 'boolean' ? (current ? 'On' : 'Off') : current;
+    const path = `${owner.group.label} › ${owner.label}`;
+    const text = [label, aliases, value, ...options].join(' ').toLowerCase();
+    if (!words.some((w) => text.includes(w)) || !words.every((w) => text.includes(w) || path.toLowerCase().includes(w)))
+      return;
+    const terms = words.filter((w) => ![path, label, aliases].join(' ').toLowerCase().includes(w));
+    const option = terms.length ? options.find((o) => terms.every((w) => o.toLowerCase().includes(w))) : undefined;
+    results.push({ page, path, id, label, option, current: value });
+  }
+  return { add, results };
+}
+
 /** Something on a page needs the user (the rail's dot); `text` is what it says to a screen reader. */
 export interface PageAttention {
   tone: 'warning' | 'error';
@@ -211,6 +249,7 @@ export interface PageAttention {
 export function SettingsRail({
   pages,
   current,
+  results,
   query,
   onQuery,
   onOpen,
@@ -219,32 +258,43 @@ export function SettingsRail({
   list,
 }: Readonly<{
   pages: readonly (Page & { group: Group })[];
-  /** The page on screen; none while searching, or on a phone's list. */
+  /** The open page or first matching page. */
   current: SettingsPage | null;
+  results: SettingResult[];
   query: string;
   onQuery: (query: string) => void;
-  onOpen: (page: SettingsPage) => void;
+  onOpen: (page: SettingsPage, target?: string) => void;
   attention: Partial<Record<SettingsPage, PageAttention>>;
   summary: Partial<Record<SettingsPage, string>>;
   list: boolean;
 }>) {
   const id = useId();
-  const shown = pages.filter((page) => pageMatches(page, query, summary[page.id]));
+  const [index, setIndex] = useState(0);
+  const active = results[index] ? index : 0;
+  const resultId = (i: number) => `${id}-result-${i}`;
   const groups = SETTINGS_GROUPS.map((group) => ({
     group,
-    pages: shown.filter((page) => page.group === group),
+    pages: pages.filter((page) => page.group === group),
   })).filter((g) => g.pages.length);
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
     // Escape clears the search first; an empty field lets it through (it closes Settings).
     if (event.key === 'Escape' && query) {
       event.preventDefault();
       event.stopPropagation();
       onQuery('');
     }
-    // Enter opens the first page listed.
-    if (event.key === 'Enter' && query.trim() && shown.length) {
+    if (results.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault();
-      onOpen(shown[0].id);
+      const next = (active + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length;
+      setIndex(next);
+      document.getElementById(resultId(next))?.scrollIntoView({ block: 'nearest' });
+    }
+    if (event.key === 'Enter' && query.trim() && pages.length) {
+      event.preventDefault();
+      const result = results[active];
+      if (result) onOpen(result.page, result.id);
+      else onOpen(pages[0].id);
     }
   }
   return (
@@ -271,11 +321,48 @@ export function SettingsRail({
             autoComplete="off"
             className="w-full pl-8"
             value={query}
-            onChange={(e) => onQuery(e.target.value)}
+            aria-autocomplete={results.length ? 'list' : undefined}
+            aria-controls={results.length ? `${id}-results` : undefined}
+            aria-activedescendant={results.length ? resultId(active) : undefined}
+            onChange={(e) => {
+              setIndex(0);
+              e.currentTarget.closest('nav')?.scrollTo({ top: 0 });
+              onQuery(e.target.value);
+            }}
             onKeyDown={onKeyDown}
           />
         </div>
       </div>
+      {results.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span role="status" className="px-2 text-caption text-muted">
+            {results.length} {results.length === 1 ? 'result' : 'results'} · ↑↓ select · ↵ jump
+          </span>
+          <div id={`${id}-results`} role="listbox" aria-label="Matching settings" className="flex flex-col gap-1">
+            {results.map((result, i) => (
+              <button
+                key={result.id}
+                type="button"
+                role="option"
+                id={resultId(i)}
+                tabIndex={-1}
+                aria-selected={i === active}
+                className={cn(rowClass, 'scroll-mt-20 flex-col items-start gap-0.5 py-2')}
+                onClick={() => onOpen(result.page, result.id)}
+              >
+                <span className="text-caption text-muted">{result.path}</span>
+                <span className="font-medium text-ink">{result.label}</span>
+                {result.option && result.option !== result.current && (
+                  <span className="text-caption text-muted">
+                    <span className="text-ink underline underline-offset-2">{result.option}</span> is an option
+                  </span>
+                )}
+                {result.current && <span className="text-caption text-muted">Now · {result.current}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {groups.length === 0 && (
         <Note role="status" className="px-2">
           No setting matches “{query.trim()}”.
@@ -289,7 +376,7 @@ export function SettingsRail({
           </div>
           {items.map((page) => {
             const mark = attention[page.id];
-            const on = page.id === current;
+            const on = page.id === (results[active]?.page ?? current);
             // The current values describe the row on a phone; the button's name stays the page's.
             const describedBy =
               [list && `${id}-${page.id}-values`, mark && `${id}-${page.id}-mark`].filter(Boolean).join(' ') ||

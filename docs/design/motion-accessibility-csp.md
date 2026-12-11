@@ -17,7 +17,9 @@ covers:
 
 ## Motion
 
-One set of values, tuned for 3-to-5-frame snappiness even on 30 FPS remote sessions.
+Desktop defaults to **Minimal**. Only the foreground status mark moves, even when the OS requests reduced motion. A browser long task pauses the mark until a second passes without another long task. Browsers without long-task reporting keep the mark moving. No polling runs.
+
+The full animation timings below apply to **Always on** and to **Match system** when the OS allows motion.
 The easing tokens are `--ease-app` (entrances and state changes) and `--ease-exit` (faster, decisive exits) in `index.css`; durations stay inside 75–160ms (`fast`, `base`, `slow`):
 
 | Token | Value | Use |
@@ -36,7 +38,7 @@ All motion uses compositor-only properties (`transform`, `scale`, `translate`, `
 A state label's glyph pops only on a change, never when a list or a Thread first draws.
 
 Authored moments:
-- **Sidebar collapse** steps the shell's first `grid-template-columns` track 384px ↔ 48px at once (the width never animates); the sidebar keeps its width inside the clipped column, fades in (opacity, `slow`) when it opens and is `inert` once collapsed, and the rail fades in over it (`fade-in`).
+- **Sidebar collapse** steps the shell's first `grid-template-columns` track the saved width ↔ 48px at once (the width never animates); the sidebar keeps its width inside the clipped column, fades in (opacity, `slow`) when it opens and is `inert` once collapsed, and the rail fades in over it (`fade-in`).
 - **Every disclosure that animates** (shelves, turn lines, tool rows, thinking, the folder picker, a decided card) opens and closes through one component, `Collapse`: its rows track switches 0fr ↔ 1fr at once, so the layout changes in one step and never per frame.
   Opening, the content fades and slides 4px in (opacity and transform, `slow`); closing, the track holds at 1fr while the content fades out on opacity (`fast`), then steps to 0fr once and reports `onClosed` (reopened during the fade, it fades back in place).
   Collapsed content is `inert`, a closing owner stays mounted until `onClosed`, and the Settled shelf moves its selected row to the pinned copy at that step, not before.
@@ -61,7 +63,7 @@ Authored moments:
   Thread text, status and action eligibility stay live.
   Initial snapshots, new Threads, resumed work, explicit settlement, archive and source removal take effect immediately.
   The first load of the list is a skeleton; the list fades in (`base`) once it fills.
-- **Transcript:** new rows rise in, tool rows one by one as they arrive; streaming text appends without animation; a running turn's sign-off follows what the turn has so far and its counts change in place, then "Took" takes its place after the reply; "Thinking…" stays steady; besides the sidebar row's ring one mark moves, the live line's (breathing for model work, the ring for local work, still for a long wait, you and subagents), and the rest of the strip is words, the clock and still blocks; and the background-threads chip turns its glyph `accent` while any runs (its list says "Running" by a still dot); the locate action (a subagent's row) flashes `accent-wash` for 1.4s (an overlay behind the row's content fading out on its opacity); a rendered diagram fades in (`base`) over the code it replaces; the status line fades in (`fade-in`) and the "Jump to bottom" button appears and leaves through `Appear`.
+- **Transcript:** new rows rise in, tool rows one by one as they arrive; streaming text appends without animation; the composer strip owns live time and usage, then "Took" appears on the completed reply; "Thinking…" stays steady; besides the sidebar row's ring one mark moves, the live line's (breathing for model work, the ring for local work, still for a long wait, you and subagents), and the rest of the strip is words, the clock and still blocks; and the background-threads chip turns its glyph `accent` while any runs (its list says "Running" by a still dot); the locate action (a subagent's row) flashes `accent-wash` for 1.4s (an overlay behind the row's content fading out on its opacity); a rendered diagram fades in (`base`) over the code it replaces; the status line fades in (`fade-in`) and the "Jump to bottom" button appears and leaves through `Appear`.
 - **Appear** (`ui/appear.tsx`) is the one enter/exit for a small control in a fixed slot: it fades and scales in from 0.9 on the spring (240ms) and out on `--ease-app` (`base`), stays mounted and inert through its exit, and takes the control's place in a row so nothing beside it moves.
 - **Notes and strips** (`Note`, the connection, update and error strips at the top of the pane) fade in (`base`); nothing slides.
   The loading veil fades in and out (`base`).
@@ -69,10 +71,10 @@ Authored moments:
   In Usage, switching views cross-fades the model rows (`base`) while the totals change in place.
   The account-mismatch block is an empty pane, rising in like the others; popover heights are never animated.
 - **Composer:** Stop appears beside the fixed primary when a turn starts and leaves when it ends (`Appear`); the queue strip opens and closes through `Collapse` (its content fades and slides in, `slow`, and fades out, `fast`), holding its last list through the exit, and never grows in when the composer mounts with one; "Resend last prompt" rises in; the send button presses like every primary; the `/` and `@` picker scales in from its corner as a menu does (`fast`), already at its full height while its first page loads, and leaves at once, since typing drives it; a choice in the Model picker closes its menu (or sheet) through the exit, and focus returns to the picker.
-- **Reduced motion:** honoured only when Settings → Motion is **Match system**, the default on a coarse pointer (phones and tablets); **Always on**, the default elsewhere, animates even when the OS asks for reduced motion (Windows with animation effects off, Remote Desktop).
-  An explicit choice wins over either default.
-  The choice is kept per browser (`uam.motion`) and applied as `data-motion="system"` on `<html>` by the entry module before the first render and at once when changed.
-  Then `@media (prefers-reduced-motion: reduce)` disables every transition and animation, view-transition pseudo-elements included, and the `motion-reduce:` variant (redefined with `@custom-variant` to require the attribute) applies; the working mark stands still, disclosures, panels and the sidebar snap, and every exit still reports on its timer so nothing lingers.
+- **Match system** is the default on coarse pointers. It disables animation when the OS requests reduced motion. **Off** always disables animation, including the foreground mark.
+  **Always on** enables all effects regardless of the OS preference.
+  A saved choice in `uam.motion` overrides the default and applies before the first render.
+  With motion disabled, CSS suppresses transitions and keyframes, including view transitions. Disclosures collapse immediately and exit callbacks still complete.
 
 No motion library; everything is CSS transitions and keyframes through Tailwind (`animate-rise`, `animate-fade-in`, `animate-spin`, `animate-flash`) and two presence components, `Collapse` and `Appear`.
 Only `transform`, `opacity` and colours animate: never a shadow, a filter, a position or a size (the upload bar fills on `scale-x`, the resize handles thicken on `scale-x` and `scale-y`); nothing reflows the transcript per frame, no moment adds layout shift, and no surface uses `backdrop-filter` (remote desktops).
@@ -138,7 +140,7 @@ Consequences:
 ### Don't
 - Don't draw a border at all: a surface has a ring in its shadow, a field is filled, a seam fades.
   A card's children use indents and sunken wells.
-- Don't add a second coloured button: the primary is the one `accent-fill`; Stop and other neutral strong actions are `ink`.
+- Choose button colour by consequence. Green confirms, amber signals caution and red stops or removes. Keep neutral navigation in Gunmetal.
 - Don't use pills for controls.
   The composer Send/Stop circles and the transcript's activity and tool rows are the explicit exceptions; other controls keep the shared rectangular shapes.
   Don't fill a control at rest with `error`: Stop is ink.

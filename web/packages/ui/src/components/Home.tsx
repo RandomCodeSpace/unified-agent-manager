@@ -1,12 +1,14 @@
-import { FolderPlus, SquarePen } from 'lucide-react';
-import { Fragment, useMemo, type ReactNode } from 'react';
+import { ChevronRight, CircleX, Clock3, FolderOpen, MessageCircleQuestion, ShieldCheck, SquarePen } from 'lucide-react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { readOnly, type Project, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { formatCredits } from '../lib/cost';
 import { byActivity, needsYouNow, taskNeed, taskStatus, type Unread } from '../lib/tasks';
 import { Num, ProjectBadge, Sep, TaskTitle, TONE_TEXT, dateTime, timeAgo, useMinuteTick, type Tone } from './common';
-import { Brand } from './Sidebar';
 import { Button, rowClass } from './ui/button';
+import { Select } from './ui/select';
+
+const ALL_PROJECTS = '__all__';
 
 export function Home({
   projects,
@@ -15,6 +17,7 @@ export function Home({
   newTaskReady = true,
   onNewTask,
   onAddProject,
+  onStartScratch,
   onSelect,
 }: Readonly<{
   projects: Project[];
@@ -23,42 +26,103 @@ export function Home({
   newTaskReady?: boolean;
   onNewTask: () => void;
   onAddProject: () => void;
+  /** Opens a new Thread draft in the built-in No Project (scratch) folder, when the service offers one. */
+  onStartScratch?: (projectId: string) => void;
   onSelect: (id: string) => void;
 }>) {
   useMinuteTick();
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
-  // Active Threads only, newest first; the sidebar lists them all, so Home keeps what it cannot show.
+  const [selectedScope, setSelectedScope] = useState(ALL_PROJECTS);
+  // Fall back to all projects if the chosen project was removed.
+  const scope = selectedScope !== ALL_PROJECTS && projectById.has(selectedScope) ? selectedScope : ALL_PROJECTS;
+  const scopedProject = scope === ALL_PROJECTS ? null : projectById.get(scope)!;
+
+  // Active Threads only, newest first; Home shows what needs your action and active budgets.
   const active = useMemo(
     () =>
       sessions
-        .filter((session) => !readOnly(session) && projectById.has(session.project_id))
+        .filter(
+          (session) =>
+            !readOnly(session) &&
+            projectById.has(session.project_id) &&
+            (scope === ALL_PROJECTS || session.project_id === scope),
+        )
         .map((session) => ({ session, project: projectById.get(session.project_id)! }))
         .sort((a, b) => byActivity(a.session, b.session)),
-    [sessions, projectById],
+    [sessions, projectById, scope],
   );
   const needs = active.filter(({ session }) => needsYouNow(session, hasNews));
   const budgets = active.filter(({ session }) => session.budget?.credits || session.budget?.quota_percent);
+  const realProjects = useMemo(() => projects.filter((project) => !project.scratch), [projects]);
+  const scratchProject = useMemo(() => projects.find((project) => project.scratch), [projects]);
   const projectCount = projectById.size;
-  const hasProjects = projectCount > 0;
   const hasTasks = sessions.some((session) => projectById.has(session.project_id));
+  // Clean first run: no real projects added yet and no threads created yet (built-in No Project may exist).
+  const firstRun = realProjects.length === 0 && !hasTasks;
+
   let introduction = '';
   if (!hasTasks)
     introduction =
       projectCount === 1 ? 'Start your first thread in this project.' : 'Choose a project and start your first thread.';
-  else if (!needs.length) introduction = 'Nothing needs you.';
-  const where = 'Across all projects';
+  else if (!needs.length)
+    introduction = scopedProject ? `Nothing needs you in ${scopedProject.name}.` : 'Nothing needs you.';
+  const where = scopedProject ? scopedProject.name : 'Across all projects';
+  const scopeItems = useMemo(
+    () => [
+      { value: ALL_PROJECTS, label: 'All projects' },
+      ...projects.map((project) => ({ value: project.id, label: project.name })),
+    ],
+    [projects],
+  );
 
   return (
-    <section aria-label="Home" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-      {/* Fills the pane (no centred column). Needs you is the page; only the first run, with no Project, is a centred launcher. */}
+    <section aria-label="Home" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+      {/* Fills the pane (no centred column). Needs you is the page; only the clean first run is a centred launcher. */}
       <div
         className={cn(
           'w-full px-5 pb-12 min-[960px]:px-10',
-          hasProjects ? 'pt-3 min-[960px]:pt-6' : 'pt-20 min-[960px]:pt-32',
+          firstRun ? 'pt-16 min-[960px]:pt-24' : 'pt-3 min-[960px]:pt-6',
         )}
       >
-        {hasProjects ? (
-          <div className="mb-2.5 flex min-h-9 items-center gap-3 px-1 min-[960px]:mb-3.5 min-[960px]:px-2.5">
+        {firstRun ? (
+          <div className="mx-auto flex max-w-[650px] flex-col gap-3">
+            <h1 className="text-display-md text-ink">Start your first thread</h1>
+            <div className="flex flex-col gap-3 rounded-md bg-raised p-4 shadow-raised sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 items-center gap-3">
+                <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-file-link" />
+                <div className="min-w-0">
+                  <p className="text-ui font-semibold text-ink">Work in a project</p>
+                  <p className="text-caption text-muted">Choose a folder on this host.</p>
+                </div>
+              </div>
+              <Button variant="primary" size="md" onClick={onAddProject}>
+                <FolderOpen aria-hidden="true" />
+                Open a project
+              </Button>
+            </div>
+            {scratchProject && onStartScratch && (
+              <div className="flex flex-col gap-3 rounded-md px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <SquarePen aria-hidden="true" className="size-4 shrink-0 text-muted" />
+                  <div className="min-w-0">
+                    <p className="text-ui font-semibold text-ink">Use a scratch folder</p>
+                    <p className="text-caption text-muted">Start with an empty folder of your own.</p>
+                  </div>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="md"
+                  disabled={!newTaskReady}
+                  onClick={() => onStartScratch(scratchProject.id)}
+                >
+                  <SquarePen aria-hidden="true" />
+                  Start without a project
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="mb-2.5 flex min-h-9 flex-wrap items-center gap-3 px-1 min-[960px]:mb-3.5 min-[960px]:px-2.5">
             <div className="flex min-w-0 flex-1 flex-col min-[960px]:flex-row min-[960px]:items-baseline min-[960px]:gap-3">
               <h1 className="text-display-md text-ink">
                 Needs you
@@ -71,32 +135,26 @@ export function Home({
               </h1>
               <p className="text-caption text-muted">{needs.length > 0 ? where : introduction}</p>
             </div>
+            {projects.length > 1 && (
+              <Select
+                aria-label="Filter by project"
+                value={scope}
+                onValueChange={setSelectedScope}
+                items={scopeItems}
+                className="h-7 w-auto max-w-48 bg-transparent px-2 text-caption text-muted shadow-none hover:not-data-disabled:bg-fill-hover hover:text-ink data-popup-open:bg-fill-hover"
+              />
+            )}
             <Button variant="primary" size="lg" disabled={!newTaskReady} onClick={onNewTask}>
               <SquarePen aria-hidden="true" />
               New thread
             </Button>
           </div>
-        ) : (
-          <div className="text-center">
-            <Brand className="mb-6 gap-2.5 min-[960px]:mb-7 [&>svg]:size-[34px] max-sm:hidden" />
-            <h1 className="text-display-md text-ink">Start with a project</h1>
-            <p className="mt-3 text-chat leading-relaxed text-muted">
-              Choose a folder on the machine running UAM.
-              <br />
-              Then start your first thread.
-            </p>
-            <Button variant="primary" size="lg" className="mt-6 h-10 gap-2 px-4" onClick={onAddProject}>
-              <FolderPlus aria-hidden="true" />
-              Add project
-            </Button>
-            <p className="mt-4 text-caption text-muted">Already have a repository? Choose its folder.</p>
-          </div>
         )}
 
-        {needs.length > 0 && <NeedsYou rows={needs} hasNews={hasNews} onOpen={onSelect} />}
-        {budgets.length > 0 && (
+        {!firstRun && needs.length > 0 && <NeedsYou rows={needs} hasNews={hasNews} onOpen={onSelect} />}
+        {!firstRun && budgets.length > 0 && (
           <section aria-label="Budgets" className="mt-8">
-            <div className="mb-1 flex items-center justify-between px-1 min-[960px]:px-2.5">
+            <div className="mb-1.5 flex items-center justify-between px-1 min-[960px]:px-2.5">
               <h2 className="text-title font-semibold text-ink">Budgets</h2>
               <p className="text-caption text-muted">{where}</p>
             </div>
@@ -119,6 +177,15 @@ const GROUPS = [
   { kind: 'other', label: 'Other', note: 'Stopped, or holding a message' },
 ] as const;
 
+/** Leading semantic icon for a Needs you row: attention for questions/permissions, error for failed, warning for interrupted/held. */
+function needLeading(session: SessionSummary): ReactNode {
+  const kind = taskNeed(session)?.kind;
+  if (kind === 'answer') return <MessageCircleQuestion aria-hidden="true" className="size-4 shrink-0 text-attention" />;
+  if (kind === 'permission') return <ShieldCheck aria-hidden="true" className="size-4 shrink-0 text-attention" />;
+  if (session.state === 'failed') return <CircleX aria-hidden="true" className="size-4 shrink-0 text-error" />;
+  return <Clock3 aria-hidden="true" className="size-4 shrink-0 text-warning" />;
+}
+
 /** Needs you, grouped by what you owe, each group in the list's order; a group without rows is not shown. */
 function NeedsYou({ rows, hasNews, onOpen }: Readonly<{ rows: Row[]; hasNews: Unread; onOpen: (id: string) => void }>) {
   return (
@@ -128,13 +195,18 @@ function NeedsYou({ rows, hasNews, onOpen }: Readonly<{ rows: Row[]; hasNews: Un
         if (!owed.length) return null;
         return (
           <section key={kind} aria-label={label} className="mt-5.5 first:mt-0">
-            <div className="mb-1 flex items-baseline gap-2 px-1 text-caption min-[960px]:px-2.5">
+            <div className="mb-1.5 flex items-baseline gap-2 px-1 text-caption min-[960px]:px-2.5">
               <h2 className="font-semibold text-attention">
                 {label} <span className="font-medium text-muted tabular-nums">{owed.length}</span>
               </h2>
               <p className="text-muted">{note}</p>
             </div>
-            <Rows rows={owed} onOpen={onOpen} line={(row) => needLine(row, hasNews)} />
+            <Rows
+              rows={owed}
+              onOpen={onOpen}
+              leading={({ session }) => needLeading(session)}
+              line={(row) => needLine(row, hasNews)}
+            />
           </section>
         );
       })}
@@ -176,17 +248,22 @@ function budgetStatus(b: NonNullable<SessionSummary['budget']>): { text: ReactNo
 }
 
 /**
- * A Home list: a Thread per row, opening it. Title and Project on one line, `line` on one line under it, the time
- * opposite. Under 960px nothing hovers, so the Project moves
- * into the second line, which wraps to two.
+ * A Home list: a Thread per row inside a raised surface, opening it. Title and Project on one line, `line` on one line
+ * under it, the time and chevron opposite. Under 960px nothing hovers, so the Project moves into the second line, which wraps to two.
  */
 function Rows({
   rows,
   onOpen,
+  leading,
   line,
-}: Readonly<{ rows: Row[]; onOpen: (id: string) => void; line: (row: Row) => Line }>) {
+}: Readonly<{
+  rows: Row[];
+  onOpen: (id: string) => void;
+  leading?: (row: Row) => ReactNode;
+  line: (row: Row) => Line;
+}>) {
   return (
-    <ul>
+    <ul className="rounded-md bg-raised p-1 shadow-raised">
       {rows.map((row) => {
         const { session, project } = row;
         const shown = line(row);
@@ -202,19 +279,22 @@ function Rows({
               type="button"
               className={cn(
                 rowClass,
-                'grid grid-cols-[24px_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-0.5 px-1 py-3 focus-visible:-outline-offset-2 min-[960px]:grid-cols-[24px_minmax(0,1fr)_58px] min-[960px]:items-center min-[960px]:p-2.5',
+                'grid grid-cols-[24px_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-0.5 px-2 py-2.5 focus-visible:-outline-offset-2 min-[960px]:grid-cols-[24px_minmax(0,1fr)_auto] min-[960px]:items-center min-[960px]:p-2.5',
               )}
               onClick={() => onOpen(session.id)}
             >
-              <ProjectBadge badge={project.badge} className="mt-2 justify-self-center min-[960px]:mt-0" />
+              <span className="mt-1 flex items-center justify-center min-[960px]:mt-0">
+                {leading ? leading(row) : <ProjectBadge badge={project.badge} />}
+              </span>
               <span className="contents min-[960px]:block min-[960px]:min-w-0">
-                <span className="contents min-[960px]:flex min-[960px]:min-w-0 min-[960px]:items-baseline min-[960px]:gap-2.5">
+                <span className="contents min-[960px]:flex min-[960px]:min-w-0 min-[960px]:items-center min-[960px]:gap-2">
                   <TaskTitle
                     session={session}
                     className="col-start-2 row-start-1 min-w-0 truncate text-ui leading-6 font-medium text-ink min-[960px]:leading-[1.4]"
                   />
-                  <span className="hidden min-w-0 shrink-[10] truncate text-meta text-muted min-[960px]:block">
-                    {place}
+                  <span className="hidden min-w-0 shrink-[10] items-center gap-1 truncate text-meta text-muted min-[960px]:inline-flex">
+                    {leading && <ProjectBadge badge={project.badge} className="mx-0" />}
+                    <span className="truncate">{place}</span>
                   </span>
                 </span>
                 <span
@@ -234,14 +314,17 @@ function Rows({
                   {shown.text}
                 </span>
               </span>
-              <time
-                dateTime={session.updated_at}
-                title={dateTime(session.updated_at)}
-                className="col-start-3 row-start-1 text-right text-meta leading-6 whitespace-nowrap text-muted tabular-nums min-[960px]:leading-[1.3]"
-              >
-                <Sep />
-                {timeAgo(session.updated_at)}
-              </time>
+              <span className="col-start-3 row-start-1 inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+                <time
+                  dateTime={session.updated_at}
+                  title={dateTime(session.updated_at)}
+                  className="text-right text-meta leading-6 text-muted tabular-nums min-[960px]:leading-[1.3]"
+                >
+                  <Sep />
+                  {timeAgo(session.updated_at)}
+                </time>
+                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-faint max-sm:hidden" />
+              </span>
             </button>
           </li>
         );

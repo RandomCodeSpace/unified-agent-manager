@@ -29,19 +29,19 @@ Nothing animates but transform, opacity, and colour (see [[design/motion-accessi
 
 **Key characteristics**
 - Two ladders carry the whole UI: surfaces (`rail` → `canvas` → `surface` → `raised`, plus `sunken` for wells) and text (`ink` → `body` → `muted` → `faint`).
-  Chrome never uses a colour outside these ladders except the four semantic tones, the accent and the attention colour.
+  Gunmetal indicates focus or selection. Links and file references share teal.
 - Borderless.
   Nothing in the chrome draws a line: a surface that floats or is interactive gets an elevation level (a soft cool shadow with a 1px ring), a field is a tonal filled surface, and a seam that must still read as one is a rule that fades out at both ends.
   Nothing inside a card gets another edge; nested structure uses a `sunken` or `tint-well` well or an indent.
-- Colour is reserved for act-now (`attention`), in-motion (`accent`) and broken (`error`, `warning`).
-  Ready is unlabelled: a finished row shows its relative time, not a colour.
+- Violet shows running work, orange requests a response and amber signals a wait or caution.
+  Green confirms completion and positive actions. Red identifies failures, removal and Stop.
   The one exception is identity: the Project badge, an 8px dot in one of ten tones in a 16px slot that identifies a Project wherever it appears, and a subagent's name, which takes that tone as text (more colour on labels); the Project name on a Thread row is `muted` beside its badge.
   The permissions label takes its risk tone, like its shield.
 - The assistant does not get a bubble.
   The user does.
 - Density is a row: 46px Thread rows on a 48px pitch, 32px Settled rows, 28px shelf headers, 24px ledger rows, 44px headers, 28px composer pickers.
   A coarse pointer grows every target to 44px by padding, not by scaling type.
-- Motion is functional, short and consistent (see [[design/motion-accessibility-csp#Motion]]); every animation is off under `prefers-reduced-motion` once Settings → Motion is "Match system", the default on a touch-first device; on a desktop the default, "Always on", runs it even then.
+- Desktop defaults to Minimal motion. See [[design/motion-accessibility-csp#Motion]] for the live indicator and per-browser overrides.
 
 ## Principles
 
@@ -50,7 +50,7 @@ Nothing animates but transform, opacity, and colour (see [[design/motion-accessi
 2. **Typographic hierarchy before boxes.**
    Weight (400/500/600), then colour step (`ink`/`body`/`muted`), then indent, then a fading rule.
    A raised card is the last resort, and a drawn border never.
-3. **One accent, one alarm.** `accent` is blue (`#0064ad` in Light, `#89c3fe` in Dark): the chrome stays neutral, and colour appears on labels for state and identity. `attention` is the only warm one and the only one that may fill (a chip wash).
+3. **Colour by purpose.** State, outcome and action use consistent hues across controls, meters, labels and glyphs. Pair colour with a word or a distinct shape.
    The badge tones are identity, not state: they never mean anything but "this Project".
 4. **Surfaces step and float, they do not stack.**
    Depth = one shade lighter and one level up the elevation ladder; the ladder's 1px ring is the only edge a surface has.
@@ -67,11 +67,11 @@ Nothing animates but transform, opacity, and colour (see [[design/motion-accessi
 
 ### Theme
 Two schemes on one token set.
-**Light** (neutral grey surfaces, the values in this file's tables): grown from the owner's sample colours (`#444444` body text, `#498100` green and `#c81219` red, each darkened just enough to keep 4.5:1 as text on every surface and fill the contrast test checks: `badge-green` `#3e6e02`, `success` `#3d6e01`, `badge-red` `#c60b15`, `error` `#b10a0f`; `#1c1c1c` `ink` and `primary` button, `#ffffff` `raised` / `on-primary`), with neutral grey surfaces (`canvas` `#f5f5f5`, one-step-darker `#ededed` rail and `surface`, `#e9e9e9` sunken wells and user bubbles, `#d9d9d9` selection), an "Even" family of added hues, and a blue accent (`#0064ad`) for links, focus, and accent buttons. `info` stays `ink` (`#1c1c1c`).
-**Dark** ("pure black, no extra colour"): `#000000` canvas and rail, neutral near-black surfaces (`raised` `#161616`, `surface`/`sunken`/`bubble` `#1c1c1c`, `float` `#232323`), the monochrome ink ladder inverted (`ink` `#f5f5f5`, `body` `#d4d4d4`, `muted` `#a9a9a9`, `faint` `#8a8a8a`), a light blue accent (`#89c3fe`), `#0469b5` `accent-fill` under the primary button's white text, and the Even family dark signal tones (`success` `#97d269`, `warning` `#dfb867`, `attention` `#fea66e`, `error` `#ffa195`); its values are the `:root[data-theme='dark']` block in `index.css`.
+**Light** keeps the grey canvas (#f5f5f5), rail (#ededed), wells (#e9e9e9), white raised surfaces and dark body text (#444444).
+**Dark** keeps the pure black canvas and rail with near-black surfaces. Its brighter signals and inverted button text are defined in the dark theme block in `index.css`.
 Every token has both values (`tests/theme.test.mjs` checks token parity and contrast).
 Semantic status colors retain their meaning in both.
-The accent blue is `#0064ad` in Light (`#89c3fe` in Dark), shared by `accent`, `link`, and `focus` (and `accent-fill`: `#0064ad` in Light, `#0469b5` in Dark).
+The neutral accent is Gunmetal (#21292f in Light and #e0e9ef in Dark).
 The scheme is Settings → This browser → **Theme** (`Light` | `Dark` | `Match system`, Match system the default, kept per browser as `uam.theme`).
 It is `data-theme="light|dark"` on `<html>`, set before the first paint by `src/theme.js` (a file, for the CSP; the build names it by its content hash) and kept current by `lib/theme.ts`, which follows the OS while Match system is chosen, sets `color-scheme` so native controls follow, and points `theme-color` at the canvas.
 Views that draw with resolved token values (charts, diagrams, the terminal) redraw when the scheme changes.
@@ -92,13 +92,13 @@ Tailwind's own palette is removed (`--color-*: initial`), so nothing outside thi
 | `tint-hover` | #e8e8e8 | Opaque hover surface on `rail`, `canvas`, and `raised` |
 | `tint-selected` | #e2e2e2 | Selected row on the rail |
 | `code-bg` | #ededed | Neutral background for code |
-| `selection` | #d9d9d9 | `::selection` |
+| `selection` | #d4dce2 (dark #20272c) | Selected Thread and `::selection` |
 | `backdrop` | rgba(17,17,17,.35) | Behind dialogs, the drawer and overlay panels |
 | `scrim` | rgba(10,10,10,.8) | Behind the image lightbox |
 | `float` | #ffffff (dark #232323) | What floats: menus, popovers, selects' lists, dialogs |
 | `fill-hover` / `fill` / `fill-strong` / `fill-press` | rgba(110,110,110, .08 / .12 / .18 / .26) (dark rgba(120,120,120, .18 / .24 / .32 / .42)) | The tonal ramp of a control: hover, at rest, selected, pressed. Translucent, so one value reads on `rail`, `canvas` and `raised`; never under a sticky head, where the opaque tints stay |
-| `accent-tint` (`-hover`, `-press`) | rgba(4,105,181, .10 / .16 / .22) (dark rgba(137,195,254, .16 / .22 / .30)) | A tinted button and a question block's fill |
-| `error-tint` (`-hover`, `-press`) | rgba(200,18,25, .10 / .16 / .22) (dark rgba(255,161,149, .15 / .22 / .30)) | A destructive button at rest, hover and pressed |
+| `accent-tint` (hover, press) | Gunmetal at 10%, 16%, 22% (dark 16%, 22%, 30%) | Neutral tinted surfaces |
+| `error-tint` (hover, press) | Red at 10%, 16%, 22% (dark 12%, 18%, 25%) | Secondary destructive controls |
 | `warning-tint` | rgba(134,99,2,.14) (dark rgba(223,184,103,.14)) | A warning block's fill |
 | `track` | #878787 (dark #737373) | A switch's off track, 3:1 on every surface |
 
@@ -123,23 +123,25 @@ Everywhere else separation is spacing, a surface step or an elevation level.
 ### Action and signal
 | Role | Value | Use |
 |---|---|---|
-| `primary` / `on-primary` | #1c1c1c / #ffffff (dark #ffffff / #1c1c1c) | The ink fill: the `ink` button (the composer's Stop), tooltips, step marks. |
-| `accent-fill` / `on-accent-fill` | #0064ad / #ffffff (dark #0469b5 / #ffffff) | The primary button. Hover #1974c1 (dark #1772bf), pressed #005b9e (dark #065ea1); white text keeps AA on all three in both schemes. |
-| `accent` / `on-accent` | #0064ad / #ffffff (dark #89c3fe / #000000) | Working dot and word, spinners, meters, switches when on, selected radio check, panel handle when active, caret |
-| `link` | #0064ad (dark #89c3fe) | Web links in prose, the same blue as `accent` and `focus` (links and file references must read apart from the text and from each other) |
-| `file-link` | #086e66 (dark #73d1c5) | A resolved file reference in prose: the file chip's name and glyph, on its `tint-well` chip |
-| `accent-wash` | #e3f0ff (dark #0f253b) | Locate flash in the transcript, the Settled shelf header's flash |
-| `attention` / `attention-wash` | #9c4c07 / #ffeade (dark #fea66e / #371c0b) | "Needs you": permission and question states, the Needs permission / Needs answer row words, the glyph on a pending card's title, the composer question's chip, the yolo mode icon |
-| `success` / `success-wash` | #3d6e01 / #e3f6d6 (dark #97d269 / #1a290e) | Completed mark and "Finished" row word, connected dot, diff `+` counts |
-| `warning` / `warning-wash` | #7e5d06 / #f9edd6 (dark #dfb867 / #2f2203) | Interrupted state, reconnecting banner, context meter at ≥90% |
-| `error` / `error-wash` | #b10a0f / #ffe9e6 (dark #ffa195 / #391a16) | Failed state, Deny and Delete, error lines, offline banner, diff `−` counts |
+| `primary` / `on-primary` | #1c1c1c / #ffffff (dark #ffffff / #1c1c1c) | Neutral strong controls and tooltips |
+| `accent-fill` / `on-accent-fill` | #21292f / #ffffff (dark #e0e9ef / #151515) | Neutral primary controls and switch track |
+| `accent` / `on-accent` | #21292f / #ffffff (dark #e0e9ef / #000000) | Focus, selection and current position |
+| `link` / `file-link` | #006965 (dark #58dcd1) | Navigation, web links and resolved file references |
+| `activity` / `activity-wash` | #7032bf / #eee5ff (dark #bf9bff / #302047) | Work in progress and live markers |
+| `accent-wash` | #e2e8ec (dark #20272c) | Locate highlights |
+| `attention` / `attention-wash` | #a04200 / #ffe8d7 (dark #ff9954 / #40200b) | Needs an owner response |
+| `success` / `success-wash` | #006c40 / #ddf6e8 (dark #50e19e / #103822) | Completed work, additions and connected status |
+| `warning` / `warning-wash` | #795600 / #ffefbf (dark #f5ce60 / #372d0f) | Queue, caution and nearing limits |
+| `error` / `error-wash` | #b10a20 / #ffe5e9 (dark #ff8293 / #40171d) | Failures, removals and denials |
+| `positive` / `on-positive` | #007e49 / #ffffff (dark #39df98 / #05261a) | Submit, accept and save |
+| `destructive` / `on-destructive` | #cb1331 / #ffffff (dark #ff6376 / #310710) | Confirm removal or stop work |
 | `info` / `info-wash` | #1c1c1c / #e9e9e9 (dark #f5f5f5 / #262626) | Neutral informational tone (`ink` on `sunken`) |
 
 ### Diff
 | Role | Value |
 |---|---|
-| `diff-add-bg` / `diff-add-text` | #e3f6d6 / #2e5403 (dark #1a290e / #bee6a2) |
-| `diff-del-bg` / `diff-del-text` | #ffe9e6 / #85030a (dark #391a16 / #ffc8c1) |
+| `diff-add-bg` / `diff-add-text` | #ddf6e8 / #006c40 (dark #103822 / #50e19e) |
+| `diff-del-bg` / `diff-del-text` | #ffe5e9 / #b10a20 (dark #40171d / #ff8293) |
 
 ### Badges
 Each Project has a badge: an 8px dot in one of ten tones, in a 16px slot (the dot replaced two letters on a filled square, which were too small to read and outshouted the state pill). The service still picks two characters from the name (unique among Projects, kept across renames) and stores them with the palette key; the UI shows only the tone.
@@ -200,8 +202,8 @@ Rules: weight is ternary (400/500/600); only `display-*` carry negative tracking
 ## Layout
 
 ### Shell
-Full viewport, no page scroll: `grid h-dvh grid-cols-[384px_minmax(0,1fr)]` from 960px up.
-The sidebar is a **fixed 384px** and is not resizable, but it **collapses to a rail**: the UAM brand in its header (or Ctrl/Cmd+B) steps the first grid column to 48px at once (the sidebar and the rail cross-fade) while the sidebar keeps its 384px inside an `overflow: clip` column (clip, not hidden, so scrolling the selected row into view can never shift it sideways), so nothing inside reflows; once collapsed it is `inert` under the **collapsed rail** (see Sidebar), and the main pane takes the rest of the width.
+From 960px the viewport has two columns and no page scroll. The sidebar starts at 384px. Drag its edge between 240px and 560px, leaving at least 480px for the main pane.
+Dragging previews the divider with `--sidebar-preview-x` and commits `--sidebar-w` on release. Arrow keys adjust by 16px (64px with Shift). Home and End jump to the limits. Double-click or Enter resets the width. The browser stores it under `uam.sidebar.width`. The logo or Ctrl/Cmd+B collapses the sidebar to a 48px rail.
 The state is kept per browser (`uam.sidebar`).
 The rail's UAM mark brings the sidebar back; the main pane's headers carry no sidebar toggle on a wide screen.
 Below 960px the sidebar is a 384px drawer (never wider than the viewport less 44px) (a Base UI dialog sliding from the left, with backdrop) that the toggle in the pane header, and Ctrl/Cmd+B, open and close; a tap on the backdrop, Esc and the UAM mark in its header close it too (there is no separate close button); the drawer itself takes focus as it opens, not the mark, whose tip would otherwise take the first Esc, and a dialog opened from it (Add or Edit project) closes it first, so the dialog's backdrop covers the page.
@@ -249,8 +251,8 @@ In `FilePreview`, a Markdown file renders with its headings stepping down (h1 `d
 |---|---|---|---|
 | ≤480 (phone) | Drawer | 12px gutters, chat 16px, controls 44px | Full-screen sheet |
 | 481–959 | Drawer | 16px gutters | Full-screen sheet |
-| 960–1279 | Fixed 384px, collapses to the 48px rail | 24px gutters | Overlay 440px |
-| ≥1280 | Fixed 384px, collapses to the 48px rail | 24px gutters, fills the rest | Inline, resizable |
+| 960–1279 | Resizable from 384px, collapses to the 48px rail | 24px gutters | Overlay 440px |
+| ≥1280 | Resizable from 384px, collapses to the 48px rail | 24px gutters, fills the rest | Inline, resizable |
 
 A collapsed sidebar does not change the panel limits: an inline panel still keeps 480px for the chat column as if the sidebar were showing.
 

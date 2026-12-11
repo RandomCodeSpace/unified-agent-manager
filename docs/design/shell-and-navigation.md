@@ -27,17 +27,17 @@ covers:
 # Shell and navigation components
 
 ## Sidebar
-Sits on `rail`, 384px, no border to the main pane: the `rail` → `canvas` step is the seam, with a full-height 1px `hairline` rule at the column's right edge (`rail-edge`).
+Sits on `rail`, 384px by default, resizable, no border to the main pane: the `rail` → `canvas` step is the seam, with a full-height 1px `hairline` rule at the column's right edge (`rail-edge`).
 
 **Header (one 44px bar; two rows below 481px).**
 The row keeps its 44px box and its controls sit flat on `rail`, with no bar card, in the same 36px box as the Thread header's card (see Thread header): 4px from the row's top and bottom and 8px from its sides (6px on a phone), so the two top rows line up.
-In it, the compact 16px UAM mark with the `title` wordmark "UAM" beside it (one button) sits in the top-left corner, followed, at the bar's right, by Search, the Project filter, **Routines** and **Add project** as icon buttons (`muted` glyphs, each named in its tip and its accessible name), and **New thread**, the one tonal icon button (`fill`, 28px, a pen; "New thread" and Alt+N in its tip).
+In it, the compact 16px UAM mark with the `title` wordmark "UAM" beside it (one button for collapse) sits in the top-left corner, followed, at the bar's right, by Search, the Project filter, **Routines** and **Add project** as icon buttons (`muted` glyphs, each named in its tip and its accessible name), and **New thread**, the one tonal icon button (`fill`, 28px, a pen; "New thread" and Alt+N in its tip).
 Search opens a centred search dialog (the command-palette surface, 12dvh from the top): a box that takes focus, then the results under it; Down moves into them, Enter opens the first, choosing one opens its Thread and closes the dialog, and the box starts empty each time. The sidebar's list never filters.
 The mark stays in the same position when the sidebar opens or closes.
 The UAM mark collapses the sidebar to its rail without changing the selected Thread or URL, retaining Ctrl/Cmd+B and focus restoration (focus on the sidebar moves to the rail's mark, and back).
 
 **Collapsed rail (48px, wide layout only).**
-Full height on `rail` with the same `rail-edge` seam, the sidebar's own controls stacked in one centred column with tips opening to the right: at the top, in a 44px row level with the pane headers, the UAM mark without the wordmark, which the 48px rail has no room for (Show sidebar, with the Needs you count pill on its corner); below it, in the header's order, the Project filter (its badge or glyph alone and the same list, opening to the right of the rail), Routines, Add project (the same dialog) and New thread (the pen, Alt+N, the same palette); at the foot Settings, the allowance (the share left over a short meter; see Account allowance in Usage) and the connection mark.
+Full height on `rail` with the same `rail-edge` seam, the sidebar's own controls stacked in one centred column with tips opening to the right: at the top, in a 44px row level with the pane headers, the UAM mark without the wordmark, which the 48px rail has no room for (Show sidebar). Below it sit Needs you, the Project filter (its badge or glyph alone and the same list, opening to the right of the rail), Routines, Add project (the same dialog) and New thread (the pen, Alt+N, the same palette); at the foot Settings, the allowance (the share left over a short meter; see Account allowance in Usage) and the connection mark.
 Buttons are the header's 28px icon buttons, 6px apart, with 44px hit areas and 16px gaps on a coarse pointer.
 Search and the Thread list wait for the expanded sidebar.
 A phone keeps the drawer and never shows the rail.
@@ -70,24 +70,22 @@ There are no Project headings: Project membership is the badge on each row, and 
 A Project is managed in one place, **Edit project** (the gear on its filter row): its name and its **Branch link** (a text field with the hint "An https address with {branch} where the branch name goes." under it and a secondary **Detect from git remote** beside it, which fills the field for review; Save saves it and a refused link shows the server's reason in the dialog's error note), with **Previous sessions** (import) and **Remove project** as secondary actions that open over it and land back on their button when closed.
 Thread menus carry Thread actions only.
 Adding a Project selects its filter.
-The tab title, the app badge and the sidebar toggle (a filled `attention` count pill on its corner when the list is hidden or a drawer) carry the Needs you count.
+**Needs you** opens Home from its own row below the header or its inbox icon on the rail. Opening it keeps the desktop sidebar width and collapse state. Its count, the tab title and the app badge use the same pending total. On narrow screens the drawer toggle keeps its count.
 
 **Thread row (46px on a 48px pitch).**
 Every row in every group is flat on `rail`: no card, no shadow and no ring in either theme, a 46px tile with `md` radius, 2px apart, so a hovered row beside the open one stays a separate tile.
-Hover tints the tile `tint-hover` (`fast`, no lift), its Settle button included; the open Thread's tile is `tint-selected`, with its name in semibold; every row's name is `ink`, and an unread or Needs you row sets it in medium.
-Two lines (the same two lines, the Project line steps back and the title carries the row): first the 16px Project badge, the Project name in normal-weight `muted`, the Thread's branch where it is not its Project folder's, the files it changed, and the state label.
-On a row "Starting" and "Working" set their word in `body` beside the `accent` ring, and "Finished" is its `muted` word beside the `success` glyph: plain words, so the one fill on a row is a waiting state's tag.
+Hover tints the tile. The current Thread has a `selection` fill and a narrow indicator on its left.
+The first line pairs title and relative time. The second carries the Project badge and name, branch, changed-file count and status. Settle takes the status position on hover or keyboard focus.
+Working and Starting use violet. Finished uses green, and an unread result has an eye glyph.
 **State labels** (the urgency ladder; `StateLabel` in common.tsx, the same on a row and in the Thread header): a 14px glyph and the word in `caption`, coloured by how much the state asks of the owner.
 "Needs answer" and "Needs permission" are the one filled tag: `attention` on `attention-wash`, 20px, `sm` radius, medium, the colour of the request's own glyph and of the Needs you count.
 The Thread header leaves the label out while a request shows where it is answered (its card, or the composer for one question; `askShown`): the Thread list's row says the state, the request says what is asked, and the header keeps only its name, "State: Needs permission".
-"Starting", "Working", "Error" and "Interrupted" colour the glyph and the word (`accent`, `error`, `warning`).
-"Finished" colours only its glyph (`success`) and sets the word in `muted`; an unread one takes an eye in `badge-teal` and the word in medium `ink`.
-A Finished Thread with a settle suggestion ([[guide/threads#Settle suggestion]]) reads "Can settle" in the same label, with a double tick (`CheckCheck`) in `muted`, no colour: the tick alone marks it. The unread eye wins over the tick. On hover or keyboard focus its Settle keeps the suggestion: `CheckCheck` in `ink`, medium, with no fill, in the same slot and minimum width; every other row's Settle stays the muted check-circle. It is no new state and adds no element: the reason goes in the row's tip and in the header label's hover words.
+"Starting", "Working", "Error" and "Interrupted" colour the glyph and the word (`activity`, `error`, `warning`).
+A Finished Thread with a settle suggestion ([[guide/threads#Settle suggestion]]) reads "Can settle" in the same label, with a double tick (`CheckCheck`) in `muted`, no colour: the tick alone marks it. The unread eye wins over the tick. The row's tip and header label explain the suggestion.
 "Idle", "Stopped", "Settled" and "Archived" have no colour: a `faint` glyph and a `muted` word.
 A new state takes one of these four rungs; nothing else on a row or a header is filled.
 These are the only Thread states (more create confusion): a phase of the work (compacting, wrapping up at a budget), what a finished turn found (tests fail, commands failed, a claim contradicted), why a turn failed (rate limit reached, sign-in needed) and why a Thread is idle (closed, a branch not started) are the row tip's and the header chip's hover words, never another state.
-The second line holds the Thread title at 13px in `ink`, the full width up to the relative time of its last change.
-The branch is on the first line, after the Project name and a `faint` middle dot, in normal-weight `meta` `muted`, only when the Thread is off its Project folder's current branch (`Project.branch`): a Thread in its own worktree, mostly (a branch on a row means "not where the folder is", so rows in one folder no longer repeat it).
+The branch is on the second line, after the Project name and a `faint` middle dot, in normal-weight `meta` `muted`, only when the Thread is off its Project folder's current branch (`Project.branch`): a Thread in its own worktree, mostly (a branch on a row means "not where the folder is", so rows in one folder no longer repeat it).
 A folder on no named branch (a detached head) compares the default branch of the Project's origin instead (`default_branch`, never guessed from a name); when git can tell neither, the branch is drawn.
 The name and the branch share what the state label leaves: the branch truncates first, the name only past 60% of that room.
 Long titles and branches truncate.
@@ -96,7 +94,7 @@ A Needs you row carries no answer controls: questions and permissions are answer
 Selected rows set the name in semibold (600).
 Keyboard focus retains its visible outline.
 Thread-row actions live in the context menu, opened by right-click, Shift+F10/Menu key or supported touch long-press.
-The one visible action is **Settle** on an active row that can settle: the status becomes a check-circle and **Settle** on row hover or keyboard focus.
+On row hover or keyboard focus, an eligible Thread shows **Settle** in place of its status. The muted grey action has a single check for ordinary Threads and a double check for suggested Threads, including in the Can settle list. Hover underlines the text without adding a fill or shadow.
 The action is a sibling of the row button, so settling never opens the Thread.
 On touch a tap anywhere on the row, the status included, opens the Thread; touch Settle is in the long-press menu and the Thread header menu.
 The original status stays in the row tooltip and accessible name.
@@ -141,12 +139,12 @@ While connected nothing shows the connection (a screen-reader status says "Conne
 When it is lost a banner row appears above the footer: `warning-wash` (reconnecting) or `error-wash` (offline) with a still dot and the full sentence.
 
 ## Home and loading states
-With no Thread open, Home is the Needs you list, filling the main pane (20px gutters, 40px from 960px; no centred column, no hero): a header with "Needs you" (`display-md`) and its count in `muted`, a `caption` `muted` line ("Across all projects") beside it (under it below 960px), and a primary `lg` **New thread** button on the right using the existing Project picker or opening the draft directly for one Project.
+Home shows Needs you and Budgets as raised lists with state glyphs. When multiple Projects exist, the scope selector filters the rows.
 Rows are grouped by what you owe, latest update first within a group: **Answers** ("The agent asked you something"; plan reviews included), **Permissions** ("Allow or deny one action") and **Other** ("Stopped, or holding a message": an unread error or interruption, or a held Thread message). A group without rows is not shown.
-A group heading is `caption` semibold in `attention` with its count and note in `muted`; the heading carries the tone, so rows do not: a row leads with the Project badge dot, the title (`ui` medium) with the Project name (`meta` `muted`) beside it, the request alone on one `caption` `muted` line under it (plain text, inline Markdown stripped, its full text as the tip) and the relative time on the right. Below 960px the Project name moves to the start of the second line, which wraps to two. Selecting a row opens that Thread.
+A group heading shows its label and count. Each row has a state glyph and an arrow into its Thread.
 **Budgets** follows with the same rows, its second line the budget's state.
 When nothing needs you the header line says "Nothing needs you."; with no Threads it says "Start your first thread in this project." (or "Choose a project and start your first thread."). New thread stays in the header.
-With no Projects, show "Start with a project", explain that the folder is on the machine running UAM, and offer **Add project** using the existing dialog.
+Before any Thread or real Project exists, **Start your first thread** offers **Open a project** and, when the scratch Project is available, **Start without a project**.
 Once a snapshot confirms zero Threads, the desktop sidebar starts collapsed to its rail; its toggle can still open it.
 Automatic collapse does not replace the saved preference used when Threads exist.
 When the sidebar is a drawer, a 44px header above Home carries its toggle, the brand and the connection dot; the desktop rail retains the existing controls.
@@ -188,7 +186,7 @@ Below the header a 256px **rail** (`SettingsNav.tsx`) holds **Find a setting** (
 A page row is a 32px `ui` button (44px on a coarse pointer), `tint-selected` with `ink` 500 for the page on screen (`aria-current`), `tint-hover` on hover.
 A page that needs the user carries a `Dot` and says why in its description: `warning` for Background AI paused for today, a Copilot CLI update, a UAM restart and, once, Appearance & alerts while the OS asks for reduced motion and Motion is Always on (gone, for good, once that page has been on screen; `uam.motion.noticed` in this browser, and the gear carries it too), `error` for a custom provider's missing key and Copilot signed out.
 A page without a supporting provider (GitHub Copilot or MCP servers) is left out.
-Find a setting matches every word against a page's group, name, description, keywords and current values: the rail keeps the matching pages, and the page area shows each one's cards under a `caption` breadcrumb (group › page) that opens the page.
+Find a setting searches page metadata, individual controls, synonyms and option names. Arrow keys select a result. Enter or a click reveals, highlights and focuses its control without changing the value.
 The page area fills the rest of the pane with 16–24px gutters: one `caption` `muted` line saying what the page holds (on a phone only; the rail names it on a wide screen) and where it is saved unless that is the server (in this browser only; Copilot's own files, global or for one project), then the page's **sections**, each a floating card (`raised`, `lg`, 20px padding, the `raised` shadow) with a `title` heading, 16px gaps within and between cards, and no lines between rows: rows are separated by their 8px vertical padding alone.
 A custom provider and the Add provider form sit in a `tint-well` block inside the Custom providers card; the models checklist is a `raised` well.
 Models use compact rows in one column on narrow screens, two at 1280px and three at 1800px; provider headings span the grid.
@@ -249,12 +247,13 @@ Skills adds a filter with a count above the cards, names the source in a chip on
 The duplicate-definition notices keep their own View, Disable and Remove rows, and their View opens the file viewer dialog, titled by the file once.
 **Archived** lists the archived Threads of the instance on screen (every Project; the sidebar has no Archived shelf), newest archived first, in the card as one column of 36px rows (44px on a coarse pointer): the Project badge, the title in `ui` `body`, the Project name in `meta` `muted` (hidden on a phone) and the relative archived time in `meta` `muted` `tabular-nums` (the date and time in its title); a row is a button that opens the Thread (`tint-hover` on hover, no fill at rest), and a `muted` **⋯** icon button beside it opens the Thread menu's actions: **Unarchive** opens the same Thread as **Finished**, without sending a prompt; Delete stays behind its anchored confirmation.
 Past eight rows a `md` filter input (as Skills') with the shown count leads the list; none at all is one `muted` Note.
-**Appearance & alerts** (This browser), last, holds settings kept in `localStorage` rather than by the service: **Notify me when a thread needs me or finishes**, a switch that asks for the browser's permission only when turned on (a refusal leaves it off with an `error` Note naming the fix; its help says where notices arrive, and on an iPhone or iPad tab it is disabled and explains Add to Home Screen; see [[guide/running-the-service#Notifications]]), **Theme**, a segmented control (`Light` | `Dark` | `Match system`, Match system the default; see [[design/foundations#Theme]]), and **Motion**, a segmented control (`Always on` | `Match system`; Match system the default on a coarse pointer, Always on elsewhere; see [[design/motion-accessibility-csp#Motion]]).
+**Appearance & alerts** (This browser), last, holds settings kept in `localStorage` rather than by the service: **Notify me when a thread needs me or finishes**, a switch that asks for the browser's permission only when turned on (a refusal leaves it off with an `error` Note naming the fix; its help says where notices arrive, and on an iPhone or iPad tab it is disabled and explains Add to Home Screen; see [[guide/running-the-service#Notifications]]), **Theme**, a segmented control (`Light` | `Dark` | `Match system`, Match system the default; see [[design/foundations#Theme]]), and **Motion**, a segmented control (`Minimal` | `Off` | `Always on` | `Match system`, with Match system the touch default and Minimal the desktop default; see [[design/motion-accessibility-csp#Motion]]).
 Controls disable while saving; stale responses cannot overwrite a newer save.
 A change shows at once and is saved through `PATCH /api/settings`; a refusal puts the old value back and an `error` Note says why.
 (See [[design/controls-and-status#Buttons and inputs]] for `Segmented` and `Switch` specs.)
 
 ## Thread header
+Action descriptions distinguish settling, archiving and deleting. Finished Threads have a cue that a reply resumes the conversation.
 44px, its own row above the conversation like the sidebar's top row: no strip, rule or fade of its own; the conversation scrolls in its box below it, which starts 8px under the row, so scrolled content clips 12px under the bar, never against it; a subagent open in the pane keeps the same gap.
 The row keeps that box and everything sits in one 36px box inside it, 4px from the row's top and bottom, flat on `canvas` like the sidebar's top row on `rail` (`BAR_ROW`/`BAR_BOX` in common.tsx; no card, no shadow, no edge).
 **The state is a label beside the title**: the Thread list's state label (see [[#Sidebar]]), with the header's own detail as its hover words.

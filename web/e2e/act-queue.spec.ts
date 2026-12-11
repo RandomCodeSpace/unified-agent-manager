@@ -29,11 +29,10 @@ function heldTurn(model: Model, workdir: string, prompt: string, id: string, the
 const allow = (page: Page) =>
   conversation(page).getByRole('group', { name: 'Write file' }).getByRole('button', { name: 'Allow once' });
 
-/** Sends `text` the other way than Send does: After this turn where Send steers. */
+/** Sends `text` for after this turn with the composer's Queue button, beside Send now. */
 async function sendAfterThisTurn(page: Page, text: string) {
   await page.getByRole('textbox', { name: 'Message' }).fill(text);
-  await page.getByRole('button', { name: 'More send options' }).click();
-  await page.getByRole('menuitem', { name: /^After this turn/ }).click();
+  await page.getByRole('button', { name: 'Queue', exact: true }).click();
 }
 
 test('Send now: the steer reads accepted in bold italic, then delivered in normal text, and the agent takes it in; stopped first, it reads Not delivered', async ({

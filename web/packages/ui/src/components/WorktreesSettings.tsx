@@ -267,7 +267,7 @@ function CheckCommandRow({
             readOnly={saving}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <Button type="submit" variant="secondary" size="sm" disabled={saving}>
+          <Button type="submit" variant="positive" size="sm" disabled={saving}>
             Save
           </Button>
           <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(null)}>
@@ -319,7 +319,7 @@ export function BranchPrefixField({
             readOnly={saving}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <Button type="submit" variant="secondary" disabled={saving || !changed}>
+          <Button type="submit" variant="positive" disabled={saving || !changed}>
             Save
           </Button>
         </div>
@@ -488,8 +488,7 @@ function WorktreeList({
                   {offers(w, 'remove') && (
                     <Button
                       size="sm"
-                      variant={loses ? 'danger' : 'subtle'}
-                      data-tone={loses ? 'error' : undefined}
+                      variant="danger"
                       aria-label={`Remove worktree ${w.branch || w.path}`}
                       disabled={busy !== null}
                       onClick={() => (loses ? confirm.ask(w) : void remove(w, false))}

@@ -241,7 +241,7 @@ const commandState = (c: BackgroundCommand) => ({
 });
 
 const FILTERS: { key: IndexFilter; label: string; tone: string }[] = [
-  { key: 'running', label: 'Running', tone: 'text-accent' },
+  { key: 'running', label: 'Running', tone: 'text-activity' },
   { key: 'failed', label: 'Failed', tone: 'text-error' },
   { key: 'done', label: 'Done', tone: 'text-body' },
   { key: 'stopped', label: 'Stopped', tone: 'text-muted' },
@@ -620,7 +620,7 @@ export function SubagentSheetBody({
                         onClick={() => setExpanded((e) => new Set([...e, g.key]))}
                       >
                         <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
-                        {g.rows.length - g.cap} more · <span className="text-accent">Show all {g.rows.length}</span>
+                        {g.rows.length - g.cap} more · <span className="text-link">Show all {g.rows.length}</span>
                       </button>
                     </li>
                   )}
@@ -1348,7 +1348,7 @@ export function AgentTranscriptView({
         </p>
       )}
       {body}
-      {live && !detail.agent?.after && <p className="text-caption text-accent">Working · follows its end</p>}
+      {live && !detail.agent?.after && <p className="text-caption text-activity">Working · follows its end</p>}
       {(outcome || parentNotice) && (
         <PanelSection
           label={subagent.status === 'failed' ? 'Error' : 'Result'}

@@ -86,6 +86,7 @@ const modules = {
     useSubagentReplies: () => scopeReplies,
     useLiveSubagentIds: () => liveIds,
     useFusionRoute: () => undefined,
+    useLocateItem: () => undefined,
     useScope: () => undefined,
     SubagentTag: ({ name }) => React.createElement('span', null, name),
   },

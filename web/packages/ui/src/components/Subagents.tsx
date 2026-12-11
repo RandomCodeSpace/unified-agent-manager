@@ -60,7 +60,7 @@ import {
 } from '../lib/subagents';
 import type { AgentTranscript } from '../state';
 import { BADGE_TEXT, Num, StepDots, SubagentIdleIcon, clockTime, useApp } from './common';
-import { SubagentRetry } from './StatusLine';
+import { SubagentRetry, liveLine } from './StatusLine';
 import { Blocks } from './ui/blocks';
 import { Button, rowClass } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
@@ -170,6 +170,8 @@ interface ScopeData {
   commands: readonly BackgroundCommand[];
   /** How Copilot Fusion runs the turn, while it does. */
   fusion?: Fusion;
+  /** The local tool already named above the composer. */
+  stripTool?: string;
   /** Every background command the provider reports, for the list. */
   background: readonly BackgroundCommand[];
   liveIds: ReadonlySet<string>;
@@ -326,6 +328,8 @@ export function SubagentScope({
   // The commands show while anything of the rows is at work.
   const commands = commandsRun || live.length ? turnCommands : NO_COMMANDS;
   const fusion = session.turn_activity?.fusion;
+  const phase = session.turn_activity?.phase;
+  const stripTool = phase?.kind === 'local' ? liveLine(session, !!session.compacting)?.item?.id : undefined;
   const background = useMemo(() => backgroundCommands(session.background_tasks), [session.background_tasks]);
   // A reference row is not the subagent's row: its reply's chip stays.
   const liveIds = useMemo(() => new Set(live.flatMap((x) => (x.ref ? [] : [x.subagent.id]))), [live]);
@@ -345,6 +349,7 @@ export function SubagentScope({
       live,
       commands,
       fusion,
+      stripTool,
       background,
       liveIds,
       stops,
@@ -366,6 +371,7 @@ export function SubagentScope({
       live,
       commands,
       fusion,
+      stripTool,
       background,
       liveIds,
       stops,
@@ -509,7 +515,7 @@ export const PART_TONE: Record<CountPart['tone'], string> = {
   muted: 'text-muted',
   success: 'text-success',
   error: 'text-error',
-  accent: 'text-accent',
+  accent: 'text-activity',
 };
 const STATUS_WORD: Record<SubagentStatus, string> = {
   running: 'running',
@@ -548,7 +554,7 @@ export function Counts({ c, lead }: Readonly<{ c: SubagentCounts; lead?: ReactNo
 export function SubagentMark({ status }: Readonly<{ status: SubagentStatus }>) {
   switch (status) {
     case 'running':
-      return <StepDots />;
+      return <StepDots className="text-activity" />;
     case 'completed':
       return <Check aria-hidden="true" className="size-3.5 shrink-0 text-success" strokeWidth={2.5} />;
     case 'failed':
@@ -585,7 +591,7 @@ function useNow(on: boolean): number {
   return now;
 }
 
-/** How long it (a subagent or one of its runs) took, or, while it runs, how long it has been running (in `accent`). */
+/** How long it (a subagent or one of its runs) took, or, while it runs, how long it has been running (in `activity`). */
 export function Took({
   subagent: s,
   className,
@@ -596,7 +602,7 @@ export function Took({
   // A running clock counts whole seconds, as the strip's live line does (`liveClock`): the two agree on one command.
   if (running && s.started_at) text = formatMs(Math.floor(Math.max(0, now - ms(s.started_at)) / 1000) * 1000);
   return (
-    <span className={cn('shrink-0 text-meta tabular-nums', running ? 'text-accent' : 'text-muted', className)}>
+    <span className={cn('shrink-0 text-meta tabular-nums', running ? 'text-activity' : 'text-muted', className)}>
       {text ?? ''}
     </span>
   );
@@ -809,7 +815,7 @@ export function FollowUpRow({ f, onShow }: Readonly<{ f: FollowUp; onShow: (f: F
       <SubagentTag id={f.subagent.id} name={name} still className="font-medium text-link" />
       {from && <span className="shrink-0 whitespace-nowrap">· {from}</span>}
       <span className="flex-1" />
-      {f.run.status === 'running' && <StepDots />}
+      {f.run.status === 'running' && <StepDots className="text-activity" />}
       <Took subagent={f.run} className="w-14 text-right" />
       <span aria-hidden="true" className="w-10 shrink-0" />
     </button>

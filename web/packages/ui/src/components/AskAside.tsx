@@ -462,7 +462,7 @@ export function AsideChip({
         }
       >
         {waiting ? (
-          <Hourglass aria-hidden="true" className="size-3 text-accent" />
+          <Hourglass aria-hidden="true" className="size-3 text-activity" />
         ) : (
           <MessageCircleQuestion aria-hidden="true" className="size-3" />
         )}

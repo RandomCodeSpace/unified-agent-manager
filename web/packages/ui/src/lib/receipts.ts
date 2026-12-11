@@ -406,6 +406,32 @@ function argOf(tool: NonNullable<Item['tool']>): string {
   return (tool.input ? mainArgument(tool.name.toLowerCase(), tool.input) : '') || tool.display_arg || '';
 }
 
+/** Only the last matching command in this turn. Counts can also be Go packages, so never label them as individual tests. */
+export function checkReceipt(items: readonly Item[]) {
+  let item: Item | undefined;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const candidate = items[i];
+    const t = candidate.tool;
+    if (candidate.kind !== 'tool' || candidate.agent_id || !t || toolKind(t.name.toLowerCase()) !== 'command') continue;
+    if (t.tests || TEST_COMMAND.test(argOf(t).trim())) {
+      item = candidate;
+      break;
+    }
+  }
+  const tool = item?.tool;
+  if (!item || !tool) return null;
+  const result = (text: string, tone: 'success' | 'error' | 'muted' | 'warning') => ({ id: item.id, text, tone });
+  if (tool.budget_stopped || tool.status === 'stopped') return result('Test command stopped', 'muted');
+  if (tool.status === 'pending') return result('Tests pending', 'warning');
+  if (tool.status === 'running') return result('Test result pending', 'warning');
+  if (tool.tests?.failed) return result(`Last check · ${tool.tests.failed} failed`, 'error');
+  if (tool.status === 'failed' || tool.exit_code) return result('Check command failed', 'error');
+  if (tool.status === 'completed' && !item.clipped && tool.tests?.passed)
+    return result(`Last check · ${tool.tests.passed} passed`, 'success');
+  // An exit code describes the shell, not necessarily the test command in a pipeline.
+  return tool.exit_code === 0 ? result('Test command · exit 0', 'muted') : result('No test result', 'muted');
+}
+
 function runOf(item: Item, command: string): Run {
   const tool = item.tool!;
   const exit = tool.exit_code;
@@ -476,6 +502,8 @@ const exitNote = (run: Run) => (run.exit !== undefined ? `exit ${run.exit}` : ru
 /** A test claim against the turn's last test run. Only the service's counts, a failed exit or a whole output decide; while the output is held back the stamp waits for it, so what the page has loaded never changes the verdict. */
 function testStamp(claim: string, last: Run): Stamp {
   const kind = 'tests';
+  if (last.item.tool?.budget_stopped || !['completed', 'failed'].includes(last.item.tool?.status ?? ''))
+    return { claim, kind, verdict: 'unseen', note: 'no final test result', itemId: last.itemId };
   // A part of the output that already shows a failure is enough: the whole one shows it too.
   if (last.failed || (last.tests ? last.tests.failed > 0 : FAILED_OUTPUT.test(last.output)))
     return {
@@ -487,6 +515,8 @@ function testStamp(claim: string, last: Run): Stamp {
     };
   if (!last.tests && !last.whole)
     return { claim, kind, verdict: 'pending', note: 'reading the test output', itemId: last.itemId, awaits: last.item };
+  if (!last.tests?.passed && last.exit !== 0)
+    return { claim, kind, verdict: 'unseen', note: 'no recorded test result', itemId: last.itemId };
   // A piped run exits with the pipe's last command, so without output a green exit proves nothing.
   if (PIPED.test(last.command) && !last.output && !last.tests)
     return { claim, kind, verdict: 'unseen', note: 'piped test run, no output', itemId: last.itemId };

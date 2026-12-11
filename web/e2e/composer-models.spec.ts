@@ -17,10 +17,15 @@ test.afterEach(async () => {
 
 const create = (id: string, file: string) => ({ id, name: 'create', arguments: { path: file, file_text: `${id}\n` } });
 
+// The accessible name also includes prices and any discount. Match the exact model label inside the row.
+function modelRow(page: Page, name: string) {
+  return page.getByRole('menuitemradio').filter({ has: page.getByText(name, { exact: true }) });
+}
+
 /** Picks `name` in the composer's Model menu. */
 async function pickModel(page: Page, from: string, name: string) {
   await page.getByRole('button', { name: `Model: ${from}` }).click();
-  await page.getByRole('menuitemradio', { name, exact: true }).click();
+  await modelRow(page, name).click();
   await expect(page.getByRole('button', { name: `Model: ${name}` })).toBeVisible();
 }
 
@@ -49,8 +54,8 @@ test('the Model picker shows each model with its brand mark and switches the Thr
     await expect(trigger).toHaveAccessibleName('Model: Mock');
     await expect(trigger.locator(brand)).toHaveCount(0);
     await trigger.click();
-    const mock = page.getByRole('menuitemradio', { name: 'Mock', exact: true });
-    const second = page.getByRole('menuitemradio', { name: SECOND_MODEL.displayName, exact: true });
+    const mock = modelRow(page, 'Mock');
+    const second = modelRow(page, SECOND_MODEL.displayName);
     await expect(mock).toBeChecked();
     await expect(second).not.toBeChecked();
     await expect(second.locator(brand)).toBeVisible();
@@ -104,19 +109,15 @@ test('a draft on another model than the running turn cannot steer: Enter queues 
       'Model, effort and context changes apply to the next turn; Send now keeps the current turn’s settings.';
     await expect(page.getByText(reason, { exact: true })).toBeVisible();
     await expect(page.getByText(/^Current model: Mock · /)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Send now', exact: true })).toHaveCount(0);
     const box = page.getByRole('textbox', { name: 'Message' });
     await box.fill('for the other model');
-    await expect(page.getByRole('button', { name: 'After this turn', exact: true })).toBeEnabled();
-    const more = page.getByRole('button', { name: 'More send options' });
-    await more.click();
-    const now = page.getByRole('menuitem', { name: /Send now/ });
+    // Send now stays in place, dimmed, and says why; Queue takes Enter.
+    const now = page.getByRole('button', { name: `Send now. ${reason}`, exact: true });
     await expect(now).toHaveAttribute('aria-disabled', 'true');
-    await expect(now).toHaveAccessibleDescription(reason);
-    await page.keyboard.press('Escape');
-    // The closing menu hands focus back to its button; a key pressed before that goes to the menu.
-    await expect(now).toHaveCount(0);
-    await expect(more).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Queue', exact: true })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Enter',
+    );
 
     await box.press('Enter');
     await expect(box).toHaveValue('');

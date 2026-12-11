@@ -87,6 +87,7 @@ test("no merge request and no pipeline: nothing takes the branch link's place", 
 test('a merge request is a direct link to GitLab in a new tab, with its state', () => {
   show(base({ merge_requests: [mr(128)] }));
   expect(chip().tagName).toBe('A');
+  expect(chip().classList.contains('text-file-link')).toBe(true);
   expect(chip().getAttribute('href')).toBe(`${P}/merge_requests/128`);
   expect(chip().getAttribute('target')).toBe('_blank');
   expect(chip().getAttribute('rel')).toBe('noopener noreferrer');
@@ -179,6 +180,19 @@ test('with no tracked commit the pipeline says its logs and Investigate are unav
   expect(panel.getByText(/^No commit is tracked for this pipeline/)).toBeTruthy();
   expect(panel.queryByRole('button', { name: 'unit log' })).toBeNull();
   expect(panel.queryByRole('button', { name: 'Investigate' })).toBeNull();
+});
+
+test.each([
+  ['running', 'text-activity'],
+  ['pending', 'text-warning'],
+  ['manual', 'text-attention'],
+  ['success', 'text-success'],
+  ['failed', 'text-error'],
+])('a %s pipeline uses %s in its header and detail', async (status, tone) => {
+  show(base({ pipeline: { id: 91, status, sha: SHA, ref: 'demo', web_url: `${P}/pipelines/91` } }));
+  expect(document.querySelector('#branch-pipeline svg')?.classList.contains(tone)).toBe(true);
+  const { panel } = await openPipeline();
+  expect(panel.getByText(new RegExp('^' + status + '$', 'i')).classList.contains(tone)).toBe(true);
 });
 
 test('Refresh reads the pipeline again and hands the new state up', async () => {

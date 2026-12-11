@@ -45,14 +45,14 @@ describe('Settings → Worktrees', () => {
     expect(screen.queryByText(/below 10%/)).toBeNull();
   });
 
-  test('Remove takes a saved worktree at once; only one with changes asks first, and is the only red one', async () => {
+  test('Remove takes a saved worktree at once; only one with changes asks first', async () => {
     const { user, list } = await openWorktrees();
     const saved = rowOf(list, /Doctor/).getByRole('button', { name: 'Remove worktree uam/doctor-terminal-line' });
     const unsaved = rowOf(list, /Fix re-attach/).getByRole('button', {
       name: 'Remove worktree uam/fix-reattach-redraw',
     });
-    expect(unsaved.getAttribute('data-tone')).toBe('error');
-    expect(saved.hasAttribute('data-tone')).toBe(false);
+    expect(unsaved.classList.contains('text-error')).toBe(true);
+    expect(saved.classList.contains('text-error')).toBe(true);
 
     await user.click(saved);
     await waitFor(() => expect(list.queryByText('Doctor: add terminal line')).toBeNull());

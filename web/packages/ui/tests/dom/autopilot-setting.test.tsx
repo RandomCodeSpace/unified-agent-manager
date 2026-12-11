@@ -143,6 +143,9 @@ describe('the Autopilot setting, on: Allow all with Autopilot is confirmed on ev
     const row = box().getByRole('radio', { name: 'Implement in autopilot' });
     await waitFor(() => expect(row.getAttribute('aria-checked')).toBe('true'));
     await user.click(row);
+    expect(mock.received).toEqual([]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await user.click(box().getByRole('button', { name: 'Approve plan' }));
     const confirm = within(await screen.findByRole('alertdialog', { name: 'Switch to Allow all with Autopilot?' }));
     expect(mock.received).toEqual([]);
     await user.click(confirm.getByRole('button', { name: 'Switch' }));
@@ -158,6 +161,9 @@ describe('the Autopilot setting, on: Allow all with Autopilot is confirmed on ev
     const row = box().getByRole('radio', { name: 'Implement with subagents' });
     await waitFor(() => expect(row.getAttribute('aria-checked')).toBe('true'));
     await user.click(row);
+    expect(mock.received).toEqual([]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await user.click(box().getByRole('button', { name: 'Approve plan' }));
     await waitFor(() => expect(mock.received.map((r) => r.body)).toEqual([{ plan: { action: 'autopilot_fleet' } }]));
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });

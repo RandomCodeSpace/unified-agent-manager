@@ -1,12 +1,13 @@
 import {
+  Check,
   CheckCheck,
   ChevronRight,
-  CircleCheck,
   Clock,
   FilePen,
   CloudOff,
   FolderPlus,
   GitBranch,
+  Inbox,
   RefreshCw,
   Repeat,
   Settings as SettingsIcon,
@@ -50,6 +51,7 @@ import {
   Skeleton,
   StateLabel,
   TaskTitle,
+  WorkingMark,
   dateTime,
   relTime,
   useApp,
@@ -87,6 +89,10 @@ export interface WorkspaceActions {
   /** Whether the sidebar (or, on a narrow screen, the drawer) is showing. */
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  /** Whether Home (the Needs you overview) is the active view. */
+  homeOpen: boolean;
+  /** Opens actionable Home without collapsing the desktop sidebar. */
+  onHome: () => void;
   settingsOpen: boolean;
   /** Opens Settings, or with a target on that page: Token costs' prices. */
   onSettings: (target?: 'token-prices') => void;
@@ -238,11 +244,13 @@ function CanSettleButton({ sessions }: Readonly<{ sessions: SessionSummary[] }>)
                 </button>
                 <Button
                   size="xs"
-                  variant="secondary"
+                  variant="link"
+                  className="px-1.5 font-medium text-muted"
                   aria-label={`Settle ${name}`}
                   loading={!!a.busy[s.id]}
                   onClick={() => a.settle(s.id)}
                 >
+                  <CheckCheck aria-hidden="true" />
                   Settle
                 </Button>
               </li>
@@ -456,8 +464,82 @@ function VersionMeta({ version }: Readonly<{ version: string }>) {
 }
 
 /**
+ * Clickable Needs you entry for the collapsed rail: opens actionable Home without expanding the sidebar.
+ * Carries the Needs you count on its corner while active; quiet when zero.
+ */
+function NeedsYouRailButton({ count, actions }: Readonly<{ count: number; actions: WorkspaceActions }>) {
+  const label = count > 0 ? `Needs you, ${count}` : 'Needs you';
+  return (
+    <Tip label={count > 0 ? `Needs you (${count})` : 'Needs you'} side="right">
+      <Button
+        size="icon"
+        aria-label={label}
+        aria-current={actions.homeOpen ? 'page' : undefined}
+        className={cn(
+          count > 0
+            ? actions.homeOpen
+              ? 'bg-attention-wash text-attention not-aria-disabled:hover:bg-attention-wash not-aria-disabled:hover:text-attention'
+              : 'text-attention not-aria-disabled:hover:text-attention'
+            : actions.homeOpen
+              ? 'bg-selection text-ink not-aria-disabled:hover:bg-selection'
+              : 'text-muted',
+        )}
+        onClick={actions.onHome}
+      >
+        <Inbox />
+        {count > 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention px-1 text-meta font-semibold text-on-primary tabular-nums pointer-coarse:top-0.5 pointer-coarse:right-0.5"
+          >
+            {count}
+          </span>
+        )}
+      </Button>
+    </Tip>
+  );
+}
+
+/**
+ * Clickable Needs you navigation row for the expanded sidebar: split from the logo collapse button so one click opens
+ * actionable Home while the desktop sidebar stays put. Hidden at zero count's number, lit in attention when waiting.
+ */
+function NeedsYouNavButton({ count, actions }: Readonly<{ count: number; actions: WorkspaceActions }>) {
+  const label = count > 0 ? `Needs you, ${count}` : 'Needs you';
+  return (
+    <div className="shrink-0 px-2 pb-1">
+      <button
+        type="button"
+        aria-label={label}
+        aria-current={actions.homeOpen ? 'page' : undefined}
+        className={cn(
+          baseRowClass,
+          'h-8 px-2.5 py-0 font-medium focus-visible:-outline-offset-2 pointer-coarse:h-11',
+          count > 0
+            ? actions.homeOpen
+              ? 'bg-attention-wash text-attention hover:bg-attention-wash hover:text-attention aria-[current=page]:bg-attention-wash'
+              : 'text-attention hover:bg-fill-hover hover:text-attention'
+            : actions.homeOpen
+              ? 'bg-selection text-ink aria-[current=page]:bg-selection'
+              : 'text-muted',
+        )}
+        onClick={actions.onHome}
+      >
+        <Inbox aria-hidden="true" className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate">Needs you</span>
+        {count > 0 && (
+          <span aria-hidden="true" className="shrink-0 text-caption font-semibold tabular-nums">
+            {count}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+}
+
+/**
  * The collapsed sidebar (wide layout): a narrow rail (`--spacing-rail-collapsed`) on the sidebar's floor. At the top the UAM
- * mark (shows the sidebar, with the Needs you count), then the Project filter, Routines, Add project and New task,
+ * mark (shows the sidebar), then Needs you (opens Home without expanding the rail), the Project filter, Routines, Add project and New task,
  * in the sidebar header's order; at the foot Settings and the connection. Each is the expanded
  * sidebar's own control, so it opens the same thing; tips open to the right.
  */
@@ -474,13 +556,13 @@ export function SidebarRail({
         <SidebarToggle
           id="sidebar-show"
           open={false}
-          count={count}
           onToggle={actions.onToggleSidebar}
           side="right"
           onSuggestSettle={actions.onSuggestSettle}
         />
       </div>
       <div className="flex flex-col items-center gap-1.5 pointer-coarse:gap-4">
+        {anyProject && <NeedsYouRailButton count={count} actions={actions} />}
         {anyProject && <FilterButton projects={projects} actions={actions} side="right" />}
         {projects.length > 0 && <RoutinesButton actions={actions} side="right" />}
         <AddProjectButton actions={actions} side="right" />
@@ -675,10 +757,11 @@ export function TaskRowContent({
   // On the row only off the Project folder's current branch (the tip always names it); a folder on no named branch (a detached head) compares the Project's default.
   const own = taskBranch(session, project);
   const branch = own === (project?.branch ?? project?.default_branch) ? undefined : own;
-  // Working is plain words beside its ring: the row's one filled label is a waiting state's.
+  // Active threads take the semantic activity token; only a waiting state keeps a filled tag.
   const live = status.label === 'Working' || status.label === 'Starting';
   // The settle suggestion is the state word itself: "Can settle" where the row said Finished. Hover still turns it into Settle.
   const suggested = status.label === 'Finished' && !!session.settle_suggestion;
+  const finishedRead = status.label === 'Finished' && !unread && !suggested;
   return (
     <>
       <span className="flex w-full min-w-0 items-center gap-1.5">
@@ -714,18 +797,22 @@ export function TaskRowContent({
           unread={unread}
           text={suggested ? 'Can settle' : undefined}
           icon={
-            suggested && !unread ? (
+            live ? (
+              <WorkingMark className="text-activity" />
+            ) : suggested && !unread ? (
               <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
             ) : undefined
           }
           className={cn(
             'justify-end',
-            live && 'text-body',
+            live && 'text-activity',
+            finishedRead && 'text-success',
             settleable && 'min-w-14 group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0',
           )}
         />
       </span>
-      <span className="flex w-full min-w-0 items-baseline gap-1.5">
+      {/* Keep Project and state first in the accessible name while the title leads visually. */}
+      <span className="order-first flex w-full min-w-0 items-baseline gap-1.5">
         {session.routine_id && (
           <>
             <Repeat aria-hidden="true" className="size-3 shrink-0 self-center text-badge-violet" />
@@ -893,12 +980,14 @@ const TaskRow = memo(function TaskRow({
     [],
   );
   const status = taskStatus(s, unread);
-  const suggested = status.label === 'Finished' && !!s.settle_suggestion;
+  const SettleIcon = status.label === 'Finished' && s.settle_suggestion ? CheckCheck : Check;
   const diff = (s as SessionSummary & { diff?: DiffStat }).diff;
   // One class string for the button and for the plain container that replaces it while renaming, so the swap never shifts layout.
-  // A Thread row is flat on the rail, a 46px tile on a 48px pitch: `fill-hover` under the pointer (anywhere on the row, its Settle included), the open one `fill`.
-  // Its title is the row's `ink`; the Project line above it is `muted`.
+  // A Thread row is flat on the rail, a 46px tile on a 48px pitch: `fill-hover` under the pointer (anywhere on the row, its Settle included), the open one `bg-selection` with a subtle left mark.
+  // Its title leads on line 1 in `ink`; the Project and semantic status sit underneath.
   const weight = strong ? 'font-medium text-ink' : 'text-body';
+  const selectedRow =
+    'bg-selection text-ink aria-[current=true]:bg-selection aria-[current=true]:shadow-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-ink';
   let rowClass: string;
   if (compact) {
     rowClass = cn(
@@ -908,15 +997,14 @@ const TaskRow = memo(function TaskRow({
       // Quiet at rest by colour, never by opacity (it would take the title under AA); the row's own ink on hover and focus.
       !selected &&
         cn('text-muted', strong ? 'hover:text-ink focus-visible:text-ink' : 'hover:text-body focus-visible:text-body'),
-      selected && 'bg-fill text-ink shadow-highlight-tonal',
+      selected && selectedRow,
     );
   } else {
     rowClass = cn(
       baseRowClass,
       'min-h-11.5 flex-col items-stretch justify-center gap-0.5 px-2.5 py-0 text-caption focus-visible:-outline-offset-2',
-      selected ? 'bg-fill text-ink shadow-highlight-tonal' : 'group-hover/row:bg-fill-hover',
-      readOnly(s) && !selected && 'text-muted',
-      'text-ink',
+      selected ? selectedRow : 'group-hover/row:bg-fill-hover',
+      readOnly(s) && !selected ? 'text-muted' : 'text-ink',
       strong && 'font-medium',
     );
   }
@@ -925,14 +1013,8 @@ const TaskRow = memo(function TaskRow({
     <div ref={rowRef} data-task-row={s.id} className={compact ? undefined : 'group/row relative'}>
       {renaming ? (
         // Not a button while the input is inside: interactive content cannot nest in one.
-        // gap-0: the name line and the 28px input fit the row's 46px, so the rows below stay put.
+        // gap-0: the 28px input and the project line beneath fit the row's 46px, so the rows below stay put.
         <div className={cn(rowClass, !compact && 'gap-0')}>
-          {!compact && (
-            <span className="flex w-full min-w-0 items-center gap-1.5 text-meta text-muted">
-              <ProjectBadge badge={project.badge} />
-              <span className="truncate text-caption">{project.name}</span>
-            </span>
-          )}
           <InlineName
             initial={s.name}
             onSave={(v) => {
@@ -946,6 +1028,12 @@ const TaskRow = memo(function TaskRow({
             className="h-7 w-full"
             label="Thread name"
           />
+          {!compact && (
+            <span className="flex w-full min-w-0 items-center gap-1.5 text-meta text-muted">
+              <ProjectBadge badge={project.badge} />
+              <span className="truncate text-caption">{project.name}</span>
+            </span>
+          )}
         </div>
       ) : (
         <Tip label={compact ? shelfTip(s, project) : rowTip(s, project, status.text, diff)} side="right">
@@ -993,14 +1081,11 @@ const TaskRow = memo(function TaskRow({
             tabIndex={-1}
             data-settle=""
             aria-label={`Settle ${taskName(s) || 'New thread'}`}
-            className={cn(
-              'pointer-events-none absolute top-px right-1.5 min-w-16 justify-end gap-1 opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 not-aria-disabled:hover:bg-fill-strong pointer-coarse:after:inset-0',
-              // A suggested row keeps its "Can settle" look on hover, so the suggestion is still there under the pointer.
-              suggested ? 'px-1.5 font-medium text-ink' : 'px-1 font-normal text-muted',
-            )}
+            variant="link"
+            className="pointer-events-none absolute right-1.5 bottom-px min-w-16 justify-end px-1 font-medium text-muted opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0"
             onClick={() => settle.onSelect()}
           >
-            {suggested ? <CheckCheck aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
+            <SettleIcon aria-hidden="true" />
             {settle.label}
           </Button>
         </Tip>
@@ -1406,7 +1491,6 @@ export const Sidebar = memo(function Sidebar({
             id="sidebar-hide"
             wordmark
             open={actions.sidebarOpen}
-            count={count}
             onToggle={actions.onToggleSidebar}
             onSuggestSettle={actions.onSuggestSettle}
           />
@@ -1429,6 +1513,9 @@ export const Sidebar = memo(function Sidebar({
           {anyProject && <NewTaskButton actions={actions} id="new-task" tonal />}
         </div>
       </header>
+      {loaded && (sessions.length > 0 || projects.some((p) => !p.scratch)) && (
+        <NeedsYouNavButton count={count} actions={actions} />
+      )}
       <CommandDialog
         open={spotlight}
         onOpenChange={(o) => {

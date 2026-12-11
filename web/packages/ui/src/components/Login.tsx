@@ -69,7 +69,7 @@ export function Login({ onLoggedIn }: Readonly<{ onLoggedIn: () => void }>) {
           </Note>
         )}
         <div>
-          <Button type="submit" variant="primary" size="lg" loading={busy} disabled={!token} className="min-w-28">
+          <Button type="submit" variant="positive" size="lg" loading={busy} disabled={!token} className="min-w-28">
             Sign in
           </Button>
         </div>

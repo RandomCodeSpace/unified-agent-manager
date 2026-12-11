@@ -140,7 +140,7 @@ function headerState(
   // "Stopped", with what stopped it when it was not you (lib/stop).
   const stop = state === 'cancelled' ? stopWords(session) : null;
   // Working is a still dot in its tone: the one moving mark in the pane is the strip's live line.
-  if (turnBusy(state)) icon = <span aria-hidden="true" className="mx-1 size-1.5 rounded-full bg-accent" />;
+  if (turnBusy(state)) icon = <span aria-hidden="true" className="mx-1 size-1.5 rounded-full bg-activity" />;
   if (state === 'working' && session.budget?.wrapping_up) {
     detail = 'Wrapping up: budget reached, tools are denied and the agent is writing a handoff';
   } else if (stop) {
@@ -263,7 +263,7 @@ export function BranchGitLab({ compact }: Readonly<{ compact: boolean }>) {
             target="_blank"
             rel="noopener noreferrer"
             aria-label={label}
-            className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, 'shrink-0', compact && 'px-1.5')}
+            className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, 'shrink-0 text-file-link', compact && 'px-1.5')}
           >
             <KindGlyph r={ref(top.iid)} draft={top.draft} className="size-3" />
             {/* A phone's folded header has no room for the number: the glyph, "+N" and the dot stay, the name keeps it. */}
@@ -288,10 +288,12 @@ function HeaderState({
   state,
   shown,
   phone,
+  labels,
 }: Readonly<{
   session: SessionDetail;
   state: HeaderProps['state'];
   shown: ReturnType<typeof headerState>;
+  labels: boolean;
   phone: boolean;
 }>) {
   if (readOnly(session)) {
@@ -299,15 +301,19 @@ function HeaderState({
     return <StateLabel status={settled ? 'Settled' : 'Archived'} className={settled ? 'ml-1 max-sm:hidden' : 'ml-1'} />;
   }
   if (askShown(session.interactions)) return null;
+  const finished = shown.word === STATE_LABELS.completed;
   return (
-    <StateLabel
-      status={STATE_LABELS[state] as StatusWord}
-      bare={phone}
-      text={shown.word}
-      icon={shown.icon}
-      title={shown.detail}
-      className={phone ? undefined : 'ml-1'}
-    />
+    <>
+      <StateLabel
+        status={STATE_LABELS[state] as StatusWord}
+        bare={phone}
+        text={shown.word}
+        icon={shown.icon}
+        title={shown.detail ?? (finished ? 'Turn finished · You can reply' : undefined)}
+        className={phone ? undefined : 'ml-1'}
+      />
+      {finished && labels && <span className="shrink-0 text-caption text-muted">· You can reply</span>}
+    </>
   );
 }
 
@@ -467,7 +473,7 @@ export const TaskHeader = memo(
               </h1>
             )}
             {/* The state, in the Thread list's label (StateLabel). A phone keeps the glyph alone, and a Settled Thread says so in its composer row, so the squeezed title keeps the room. */}
-            <HeaderState session={session} state={state} shown={shown} phone={phone} />
+            <HeaderState session={session} state={state} shown={shown} phone={phone} labels={labels} />
             {/* A Task action in flight is words: nothing in the header turns. */}
             {busy && <output className="shrink-0 text-caption text-muted">Updating…</output>}
             {/* The pencil keeps its slot after the state chip and only fades in when the title is hovered or it is focused: nothing beside it moves. */}
@@ -531,7 +537,7 @@ export const TaskHeader = memo(
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={branchLabel}
-                  className={buttonVariants({ size: 'icon-md', className: 'text-muted' })}
+                  className={buttonVariants({ size: 'icon-md', className: 'text-file-link' })}
                 >
                   <HostMark href={branchHref} />
                 </a>

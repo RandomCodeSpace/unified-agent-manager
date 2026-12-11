@@ -53,7 +53,7 @@ func (p *webProvider) Models(ctx context.Context) ([]agentapi.Model, error) {
 			// Copilot's Auto model is Copilot Fusion; its efforts are Fusion's
 			// levels, never the reasoning efforts the entry may list.
 			mo.Name = "Fusion"
-			mo.Efforts, mo.UnavailableEfforts = fusionLevels(list.Auto)
+			fusionLevels(&mo, list.Auto)
 		}
 		if m.ID != fusionModel && m.Billing != nil && m.Billing.TokenPrices != nil {
 			prices := m.Billing.TokenPrices
@@ -127,23 +127,35 @@ func fusionLevel(model, effort string) (level string, ok bool, err error) {
 // the catalog's order: the ones the account can select, then the ones the
 // plan or a policy turns off, with the catalog's reason. A level the catalog
 // hides from pickers is left out.
-func fusionLevels(auto *rpc.AutoTierMetadata) ([]string, []agentapi.UnavailableEffort) {
-	levels, off := []string{}, []agentapi.UnavailableEffort(nil)
+func fusionLevels(m *agentapi.Model, auto *rpc.AutoTierMetadata) {
+	m.Efforts = []string{}
 	if auto == nil {
-		return levels, off
+		return
 	}
 	for _, tier := range auto.Tiers {
 		if tier.FusionTier == nil || *tier.FusionTier == "" || tier.Status.PickerVisible != nil && !*tier.Status.PickerVisible {
 			continue
 		}
+		effort := fusionEffort + *tier.FusionTier
 		if !tier.Status.Enabled {
 			reason := clip(displaytext.Sanitize(cmp.Or(orEmpty(tier.Status.Message), "Not available on this account.")), maxErrorText)
-			off = append(off, agentapi.UnavailableEffort{Effort: fusionEffort + *tier.FusionTier, Reason: reason})
+			m.UnavailableEfforts = append(m.UnavailableEfforts, agentapi.UnavailableEffort{Effort: effort, Reason: reason})
 			continue
 		}
-		levels = append(levels, fusionEffort+*tier.FusionTier)
+		m.Efforts = append(m.Efforts, effort)
+		// The catalog may announce a promotion early or outlive its expiry.
+		// Keep the window so the picker can evaluate it when displayed.
+		if tier.Billing == nil || tier.Billing.Promo == nil {
+			continue
+		}
+		promo := tier.Billing.Promo
+		if d := promo.DiscountPercent; d != nil && *d > 0 && *d <= 100 {
+			m.FusionPromos = append(m.FusionPromos, agentapi.FusionPromo{
+				Effort: effort, Default: tier.ID == auto.DefaultTier, DiscountPercent: *d,
+				StartsAt: orEmpty(promo.StartsAt), EndsAt: orEmpty(promo.EndsAt),
+			})
+		}
 	}
-	return levels, off
 }
 
 // prices copies the catalog's token prices.

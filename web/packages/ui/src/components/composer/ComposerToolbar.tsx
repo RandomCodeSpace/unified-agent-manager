@@ -6,9 +6,11 @@ import {
   Cpu,
   Ellipsis,
   Gauge,
+  ListEnd,
   Lock,
   Paperclip,
   Square,
+  Star,
   Undo2,
   X,
 } from 'lucide-react';
@@ -29,7 +31,7 @@ import {
 } from '../../api';
 import { cn } from '../../lib/cn';
 import { effortLabel } from '../../lib/composer';
-import { estimateTurnCost, formatCount, formatCredits, modelCostLine } from '../../lib/cost';
+import { estimateTurnCost, formatCount, formatCredits } from '../../lib/cost';
 import { foldToFit } from '../../lib/toolbarFold';
 import { ASIDE_COMMAND } from '../AskAside';
 import { BackgroundTasks } from '../BackgroundTasks';
@@ -38,13 +40,15 @@ import { ComposerTools, type ToolsHandle } from '../ComposerTools';
 import { ExecutionItems } from '../ExecutionStatus';
 import { ModelIcon } from '../ModelIcon';
 import { PlaceFoot } from '../PlacePicker';
-import { Loading } from '../common';
+import { Loading, useMedia } from '../common';
 import { Appear } from '../ui/appear';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
+import { PHONE } from '../ui/dialog';
 import { Menu, type ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
 import { Picker } from './Picker';
+import { PriceCells, PriceHead, costNotes } from './modelPrices';
 import {
   ASSISTED_RISKS,
   CHOICE_ICON,
@@ -65,6 +69,13 @@ import {
   type Choice,
   type NewTask,
 } from './shared';
+
+/** The turn-time actions in words on a desktop: what each button says. */
+const PAIR_LABEL = { steer: 'Send now', queue: 'Queue' } as const;
+const MAC = MODIFIED_KEY.startsWith('⌘');
+/** The key a turn-time button shows, and the same key for assistive technology. */
+const KEY_TEXT = { enter: '↵', modified: MAC ? '⌘↵' : 'Ctrl ↵' } as const;
+const KEY_ARIA = { enter: 'Enter', modified: MAC ? 'Meta+Enter' : 'Control+Enter' } as const;
 
 export function ComposerToolbar({
   session,
@@ -235,6 +246,16 @@ export function ComposerToolbar({
     ? 'Default'
     : [noEffort ? '' : effortLabel(effort), noContext ? '' : contextLabel].filter(Boolean).join(' · ');
   const PrimaryIcon = CHOICE_ICON[primary];
+  const phone = useMedia(PHONE);
+  // The Model picker: prices in aligned columns under one unit, where the provider reports usage. The
+  // model new Threads start on (Settings, New threads) is the favourite: it leads the list with a star. No new setting.
+  const priced = !!session.capabilities.usage;
+  const recentRoute =
+    session.model === 'auto' && session.last_model ? models.find((m) => m.id === session.last_model) : undefined;
+  const favorite = appSettings.task_defaults?.provider === session.provider ? appSettings.task_defaults.model : '';
+  const listedModels = favorite
+    ? [...models.filter((m) => m.id === favorite), ...models.filter((m) => m.id !== favorite)]
+    : models;
 
   /** The send button's name: what Enter does now. */
   function describeSend(): string {
@@ -410,7 +431,7 @@ export function ComposerToolbar({
       <>
         {choiceMode === 'steer'
           ? 'Send now: the agent reads it before its next step'
-          : 'After this turn: sent when the current turn ends'}
+          : 'Queue: sent when the current turn ends'}
         {shortcut && <span className="block text-on-primary/70">{shortcut} · Shift+Enter adds a line</span>}
       </>
     );
@@ -426,6 +447,16 @@ export function ComposerToolbar({
     takesFocus: true,
     onSelect: () => onSend(other),
   };
+  /** The key a turn-time action answers to, shown on its button: Enter for the setting's, the modifier for the other. */
+  function shortcutFor(choice: 'queue' | 'steer'): 'enter' | 'modified' | '' {
+    if (choice === 'steer' && steerBlocked) return '';
+    if (choice === enter) return 'enter';
+    return choice === modified ? 'modified' : '';
+  }
+  // A phone's one split Send takes the colour of what Enter does: green when it goes now, amber when it waits.
+  const pillVariant = primary === 'steer' ? 'positive' : 'warning';
+  // A question's Answer reads in words beside Decline on a desktop; a plain Send and a phone keep the round glyph.
+  const wordedSend = !phone && answering?.kind === 'question';
 
   return (
     <div
@@ -544,10 +575,10 @@ export function ComposerToolbar({
                     : 'Not reported'
                   : modelLabel
               }
-              choices={models.map((m) => {
+              choices={listedModels.map((m) => {
                 const estimate = estimateTurnCost(m, session.context, contextSize);
-                const prices = session.capabilities.usage ? modelCostLine(m, false) : '';
                 const group = appSettings.custom_models?.find((c) => `${c.name}/${c.model_id}` === m.id)?.name;
+                const starred = m.id === favorite;
                 return {
                   value: m.id,
                   label: (
@@ -557,13 +588,20 @@ export function ComposerToolbar({
                         fallback={<span aria-hidden="true" className="size-4 shrink-0" />}
                         className="size-4 shrink-0"
                       />
-                      {m.name}
+                      <span className="flex min-w-0 flex-1 items-center gap-1">
+                        <span className="truncate">{m.name}</span>
+                        {starred && (
+                          <Star aria-hidden="true" className="!size-3 shrink-0 fill-current !text-attention" />
+                        )}
+                      </span>
+                      {priced && <PriceCells model={m} />}
                     </span>
                   ),
                   group,
                   description: [
-                    prices,
-                    session.capabilities.usage && estimate !== null
+                    starred ? 'Default for new threads' : '',
+                    ...(priced ? costNotes(m, m.id === selection.model ? effort : '', recentRoute) : []),
+                    priced && estimate !== null
                       ? `Estimate: ≈ ${formatCredits(estimate)} AI credits per model request, input only`
                       : '',
                   ]
@@ -571,6 +609,7 @@ export function ComposerToolbar({
                     .join(' · '),
                 };
               })}
+              columns={priced ? <PriceHead /> : undefined}
               disabled={settingsLocked}
               // On a phone it wraps the row by its 44px target, not its label, and grows back to the label where there is room.
               className="pointer-coarse:min-w-11 max-sm:min-w-11 max-sm:max-w-max max-sm:grow max-sm:basis-11"
@@ -816,7 +855,7 @@ export function ComposerToolbar({
               <Button
                 ref={stopButton}
                 size="icon-md"
-                variant="ink"
+                variant="danger"
                 aria-label={!live && backgroundRunning ? 'Stop thread' : autopilot ? 'Stop autopilot' : 'Stop turn'}
                 className="rounded-full"
                 loading={busy === 'stop'}
@@ -843,27 +882,63 @@ export function ComposerToolbar({
             </Tip>
           </Appear>
           <Appear show={answering?.kind === 'question'}>
+            {/* Neutral, in words beside the red Stop: declining is an answer, not an alarm. A phone keeps the round glyph. */}
             <Tip label="Decline to answer this question">
               <Button
-                size="icon-md"
-                variant="danger"
+                size={phone ? 'icon-md' : 'md'}
+                variant={phone ? 'secondary' : 'ghost'}
                 aria-label="Decline"
                 className="ml-1 rounded-full"
                 loading={busy === 'decline'}
                 disabled={!!busy || locked}
                 onClick={() => onDecline()}
               >
-                <X aria-hidden="true" strokeWidth={2.25} />
+                {phone ? <X aria-hidden="true" strokeWidth={2.25} /> : 'Decline'}
               </Button>
             </Tip>
           </Appear>
-          {/* While a turn runs, one Send named and drawn for Enter's action, and a menu beside it holding the other. */}
-          {twoChoices ? (
+          {/* While a turn runs, Queue and Send now side by side in words, each with its key; a phone keeps
+              one Send named and drawn for Enter's action, and a menu beside it holding the other. */}
+          {twoChoices && !phone ? (
+            <span className="ml-1 flex items-center gap-1">
+              {(['queue', 'steer'] as const).map((choice) => {
+                const Icon = choice === 'steer' ? ArrowUp : ListEnd;
+                const off = cannotSubmit || (choice === 'steer' && !!steerBlocked);
+                const reason = blocked || (choice === 'steer' ? steerBlocked : '');
+                const key = shortcutFor(choice);
+                return (
+                  <Tip key={choice} label={describeChoiceTip(choice)}>
+                    <Button
+                      size="md"
+                      variant={choice === 'steer' ? 'positive' : 'warning'}
+                      aria-label={reason ? `${PAIR_LABEL[choice]}. ${reason}` : PAIR_LABEL[choice]}
+                      aria-keyshortcuts={key ? KEY_ARIA[key] : undefined}
+                      className="rounded-full px-3 in-data-[fold~=model]:px-2.5"
+                      loading={busy === choice}
+                      aria-disabled={off || undefined}
+                      onClick={() => !off && onSend(choice)}
+                    >
+                      <Icon aria-hidden="true" strokeWidth={2.25} />
+                      <span className="in-data-[fold~=model]:hidden">{PAIR_LABEL[choice]}</span>
+                      {key && (
+                        <kbd
+                          aria-hidden="true"
+                          className="font-sans text-caption opacity-70 in-data-[fold~=model]:hidden"
+                        >
+                          {KEY_TEXT[key]}
+                        </kbd>
+                      )}
+                    </Button>
+                  </Tip>
+                );
+              })}
+            </span>
+          ) : twoChoices ? (
             <span className="ml-1 flex items-center max-sm:ml-0.5">
               <Tip label={describeChoiceTip(primary)}>
                 <Button
                   size="icon-md"
-                  variant="primary"
+                  variant={pillVariant}
                   aria-label={blocked ? `${CHOICE_LABEL[primary]}. ${blocked}` : CHOICE_LABEL[primary]}
                   className="rounded-l-full rounded-r-none"
                   loading={busy === primary}
@@ -879,9 +954,9 @@ export function ComposerToolbar({
                     render={
                       <Button
                         size="icon-md"
-                        variant="primary"
+                        variant={pillVariant}
                         aria-label="More send options"
-                        className="rounded-l-none rounded-r-full border-l border-on-primary/25"
+                        className="rounded-l-none rounded-r-full border-l border-current/25"
                         loading={busy === other}
                         disabled={cannotSubmit}
                       />
@@ -899,7 +974,7 @@ export function ComposerToolbar({
             <Tip label="Subagents take no messages">
               <Button
                 size="icon-md"
-                variant="primary"
+                variant="positive"
                 aria-disabled="true"
                 aria-label="Send. Subagents take no messages"
                 className="ml-1 rounded-full aria-disabled:opacity-30"
@@ -912,15 +987,25 @@ export function ComposerToolbar({
               <Tip label={describeSendTip()}>
                 <Button
                   type="submit"
-                  size="icon-md"
-                  variant="primary"
+                  size={wordedSend ? 'md' : 'icon-md'}
+                  variant="positive"
                   aria-label={blocked ? `${sendLabel}. ${blocked}` : sendLabel}
-                  className="ml-1 rounded-full"
+                  className={cn('ml-1 rounded-full', wordedSend && 'px-3')}
                   loading={busy === (answering ? 'answer' : enter)}
                   aria-disabled={sendOff || undefined}
                   onClick={(e) => sendOff && e.preventDefault()}
                 >
-                  <ArrowUp aria-hidden="true" strokeWidth={2.25} />
+                  {wordedSend ? (
+                    <>
+                      {/* The name in words, so Answer never reads as another Send; Enter is its key. */}
+                      <span>{sendLabel}</span>
+                      <kbd aria-hidden="true" className="font-sans text-caption opacity-70">
+                        ↵
+                      </kbd>
+                    </>
+                  ) : (
+                    <ArrowUp aria-hidden="true" strokeWidth={2.25} />
+                  )}
                 </Button>
               </Tip>
             )

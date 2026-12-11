@@ -40,16 +40,15 @@ describe('settings in the toolbar', () => {
     await choose(user, 'Model: Fusion', /Claude Haiku 4\.5/);
     expect(await screen.findByText(/Draft settings apply when its next turn starts\./)).toBeTruthy();
     expect(screen.getByText(/Send now keeps the current turn’s settings\./)).toBeTruthy();
-    // A steer is impossible: Send and Enter queue, and the menu says why Send now is not offered.
+    // A steer is impossible: Enter queues, and Send now stays in place, dimmed, its name saying why.
     expect(composer().placeholder).toBe('Send after this turn, or now to guide it…');
-    expect(box().queryByRole('button', { name: 'Send now' })).toBeNull();
     await fill(user, composer(), 'next');
-    const menu = await openMenu(user, 'More send options');
-    expect(menu.getByRole('menuitem', { name: 'Send now' }).getAttribute('aria-disabled')).toBe('true');
-    expect(menu.getByText(/Send now keeps the current turn’s settings\./)).toBeTruthy();
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
-    expect(box().getByRole('button', { name: 'After this turn' })).toBeTruthy();
+    const now = box().getByRole('button', { name: /^Send now\. .*Send now keeps the current turn’s settings\./ });
+    expect(now.getAttribute('aria-disabled')).toBe('true');
+    expect(now.hasAttribute('aria-keyshortcuts')).toBe(false);
+    await user.click(now);
+    expect(mock.received.filter((r) => r.route === 'prompt')).toEqual([]);
+    expect(box().getByRole('button', { name: 'Queue' }).getAttribute('aria-keyshortcuts')).toBe('Enter');
     await user.click(composer());
     await user.keyboard('{Enter}');
     expect(await screen.findByText('2 waiting')).toBeTruthy();
@@ -155,7 +154,7 @@ describe('settings in the toolbar', () => {
       expect(document.getElementById('composer-more')).toBeTruthy();
       expect(within(model).getByText('Fusion').hasAttribute('data-squeeze')).toBe(true);
       expect(screen.getByRole('button', { name: 'Send now' })).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'More send options' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Queue' })).toBeTruthy();
     } finally {
       Object.defineProperty(proto, 'scrollWidth', saved.scroll ?? { configurable: true, value: 0 });
       Object.defineProperty(proto, 'clientWidth', saved.client ?? { configurable: true, value: 0 });
@@ -439,6 +438,50 @@ describe('composer menus and notices', () => {
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-checked')).toBe('true'));
     expect(document.activeElement?.textContent).toMatch(/^Claude Haiku 4\.5/);
     expect(document.activeElement?.hasAttribute('data-highlighted')).toBe(true);
+  });
+
+  test('the model menu lines prices up in columns under one unit, says when one is unknown, and leads with the new-thread default', async () => {
+    vi.restoreAllMocks();
+    const state = mockData.seed();
+    const copilot = state.meta.providers.find((p) => p.name === 'copilot')!;
+    const auto = copilot.models!.find((m) => m.id === 'auto')!;
+    auto.discount_percent = 10;
+    auto.fusion_promos = [
+      { effort: 'fusion-standard', default: true, discount_percent: 30, ends_at: '2099-01-01T00:00:00Z' },
+    ];
+    state.tasks.find((t) => t.id === 't3')!.last_model = 'gpt-5-mini';
+    copilot.models = copilot.models!.map((m) =>
+      m.id === 'claude-haiku-4.5'
+        ? { ...m, prices: { input: 1, output: 5 } }
+        : m.id === 'gpt-5-mini'
+          ? // Priced per 100K tokens: the column reads it per 1M, as every other row.
+            { ...m, prices: { input: 0.25, output: 2, batch_size: 100_000 } }
+          : m,
+    );
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { user } = await openTask('t3');
+    await user.click(await screen.findByRole('button', { name: 'Model: Fusion' }));
+    const menu = within(await screen.findByRole('menu'));
+    // The unit once, above Model, Input and Output.
+    expect(menu.getAllByText('AI credits per 1M tokens')).toHaveLength(1);
+    expect(menu.getByText('Input')).toBeTruthy();
+    expect(menu.getByText('Output')).toBeTruthy();
+    const rows = menu.getAllByRole('menuitemradio');
+    // The model new threads start on (Settings, New threads) is the favourite: first, starred and said so.
+    expect(rows[0].textContent).toMatch(/^Claude Haiku 4\.5/);
+    expect(rows[0].textContent).toContain('Default for new threads');
+    expect(rows[0].textContent).toContain('Input 1, output 5 AI credits per 1M tokens');
+    const mini = rows.find((r) => r.textContent?.startsWith('GPT-5 mini'))!;
+    expect(mini.textContent).toContain('Input 2.5, output 20 AI credits per 1M tokens');
+    const fusion = rows.find((r) => r.textContent?.startsWith('Fusion'))!;
+    expect(fusion.textContent).toContain('Varies by model');
+    expect(fusion.textContent).toContain('30% off usage through Dec 31, 2098');
+    expect(fusion.textContent).toContain('Example · GPT-5 mini · 1.75 in / 14 out after discount');
+    expect(fusion.textContent).not.toContain('10% off');
+    expect(fusion.textContent).not.toContain('Estimate');
+    expect(menu.getAllByText('Unknown').length).toBeGreaterThan(0);
+    expect(fusion.textContent).not.toContain('Default for new threads');
   });
 
   test('a model choice closes the menu and leaves focus on the same picker while it saves', async () => {

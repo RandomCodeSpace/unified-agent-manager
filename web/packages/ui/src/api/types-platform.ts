@@ -107,6 +107,14 @@ export interface Model {
   cost_tier?: CostTier;
   /** Whole-number discount on usage billed through this model (Copilot's `auto`). */
   discount_percent?: number;
+  /** A Fusion level promotion replaces the base discount during its UTC window. */
+  fusion_promos?: {
+    effort: string;
+    default?: boolean;
+    discount_percent: number;
+    starts_at?: string;
+    ends_at?: string;
+  }[];
   /** Token prices; absent when the provider reports none (`auto`). */
   prices?: Prices;
 }

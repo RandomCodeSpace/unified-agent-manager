@@ -216,14 +216,47 @@ export const COST_TIER_LABEL: Record<CostTier, string> = {
   very_high: 'Very high cost',
 };
 
+const promoDate = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+
+/** A Fusion promotion replaces the base rate only for its own level and time window. */
+export function modelDiscount(model: Pick<Model, 'discount_percent' | 'fusion_promos'>, effort = '', now = Date.now()) {
+  const promo = model.fusion_promos?.find((p) => (effort ? p.effort === effort : p.default));
+  let percent = model.discount_percent ?? 0;
+  let expiry = '';
+  if (
+    promo &&
+    (!promo.starts_at || Date.parse(promo.starts_at) <= now) &&
+    (!promo.ends_at || now < Date.parse(promo.ends_at))
+  ) {
+    percent = promo.discount_percent;
+    if (promo.ends_at) {
+      const end = Date.parse(promo.ends_at);
+      // An exclusive midnight boundary includes the entire previous UTC day.
+      expiry =
+        end % 86_400_000 === 0 ? ` through ${promoDate.format(end - 1)}` : ` until ${new Date(end).toUTCString()}`;
+    }
+  }
+  return { percent, label: percent ? `${percent}% off usage${expiry}` : '' };
+}
+
 /**
  * "Low cost · 0.25 in, 2 out credits per 1M tokens", "10% off usage", or "" when the model reports no cost. Prices are in AI Credits.
  * Without `unit` (a list that says MODEL_PRICE_UNIT once): "Low cost · 0.25 in / 2 out", naming only a batch other than 1M.
  */
-export function modelCostLine(model: Pick<Model, 'cost_tier' | 'discount_percent' | 'prices'>, unit = true): string {
+export function modelCostLine(
+  model: Pick<Model, 'cost_tier' | 'discount_percent' | 'fusion_promos' | 'prices'> & { id?: string },
+  unit = true,
+): string {
   const parts: string[] = [];
   if (model.cost_tier) parts.push(COST_TIER_LABEL[model.cost_tier]);
-  if (model.discount_percent) parts.push(`${model.discount_percent}% off usage`);
+  if (model.id === 'auto' && !model.prices) parts.push('Varies by model');
+  const discount = modelDiscount(model);
+  if (discount.label) parts.push(discount.label);
   const p = model.prices;
   if (p && (p.input !== undefined || p.output !== undefined)) {
     const batch = p.batch_size || BATCH;

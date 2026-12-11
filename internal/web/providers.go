@@ -74,6 +74,7 @@ func loadModels(ctx context.Context, p agentapi.Provider) ([]agentapi.Model, err
 		mo.Name = cmp.Or(name, mo.ID)
 		mo.Efforts = append([]string{}, mo.Efforts...)
 		mo.UnavailableEfforts = slices.Clone(mo.UnavailableEfforts)
+		mo.FusionPromos = slices.Clone(mo.FusionPromos)
 		mo.ContextSizes = append([]agentapi.ContextSize{}, mo.ContextSizes...)
 		if !validCostTier(mo.CostTier) {
 			mo.CostTier = ""

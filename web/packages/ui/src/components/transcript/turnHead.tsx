@@ -1,23 +1,16 @@
 import { ChevronRight, ChevronUp } from 'lucide-react';
-import { Fragment, Suspense, lazy, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, lazy, memo, useContext, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
-import { formatCount } from '../../lib/cost';
+import { checkReceipt } from '../../lib/receipts';
 import type { IdentityTone } from '../../lib/subagents';
-import {
-  completedDuration,
-  formatMs,
-  localToolMs,
-  turnElapsed,
-  type Entry,
-  type TurnSummary,
-} from '../../lib/transcript';
+import { completedDuration, formatMs, localToolMs, type Entry, type TurnSummary } from '../../lib/transcript';
 import { clockTime, dateTime } from '../common';
 import { DetailVisibility, useDisclosure } from '../Details';
 import { NoRecordSlot } from '../Receipts';
 import { useReferenceLedger } from '../References';
-import { SubagentChip, useFusionRoute } from '../Subagents';
+import { SubagentChip, useFusionRoute, useLocateItem, useScope } from '../Subagents';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import { PHONE } from '../ui/dialog';
@@ -90,59 +83,7 @@ function timeSplit(timing: TurnTiming, entries: Entry[]): string {
     .join(' · ');
 }
 
-/** The running turn's foreground time, waits for the user left out; only these digits re-render each second. */
-function LiveClock({ timing }: Readonly<{ timing?: TurnTiming }>) {
-  const [now, setNow] = useState(Date.now);
-  const ticking = timing?.state === 'working' && !timing.paused_at;
-  useEffect(() => {
-    if (!ticking) return;
-    const tick = () => setNow(Date.now());
-    const first = window.setTimeout(tick, 0);
-    const timer = window.setInterval(tick, 1000);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(timer);
-    };
-  }, [ticking]);
-  const elapsed = timing ? turnElapsed(timing, now) : null;
-  return elapsed ? <span className="font-medium text-ink">{elapsed}</span> : null;
-}
-
-/** A working turn's tokens out so far and, when the calls reported their duration, tokens per second of generation; the tooltip holds the whole count. */
-function TurnTokens({ timing }: Readonly<{ timing: TurnTiming }>) {
-  const out = timing.output_tokens ?? 0;
-  if (!out) return null;
-  const rate = timing.generation_ms ? Math.round(out / (timing.generation_ms / 1000)) : 0;
-  const title = `${(timing.input_tokens ?? 0).toLocaleString()} tokens in · ${out.toLocaleString()} out${timing.generation_ms ? ` · ${Math.round(timing.generation_ms / 1000)}s generating` : ''}`;
-  return (
-    <span title={title} className="whitespace-nowrap">
-      {formatCount(out)} tokens
-      {rate > 0 && (
-        <>
-          <span aria-hidden="true" className="mx-1.5 text-faint">
-            ·
-          </span>
-          {rate} tok/s
-        </>
-      )}
-    </span>
-  );
-}
-
-/** A working turn's facts, on its status row and then its sign-off: "Working 8m", Copilot Fusion's route, then the tokens and speed so far, which stay live. */
-function workingFacts(timing?: TurnTiming, route?: { text: string; hint?: string }): ReactNode[] {
-  return [
-    <span key="working" className="whitespace-nowrap">
-      <span className="font-medium text-ink">Working</span> <LiveClock timing={timing} />
-    </span>,
-    route ? (
-      <span className="whitespace-nowrap" title={route.hint}>
-        {route.text}
-      </span>
-    ) : null,
-    timing?.output_tokens ? <TurnTokens timing={timing} /> : null,
-  ];
-}
+const agentWorking = <span className="font-medium text-activity">Working</span>;
 
 /**
  * The sign-off's time: "Took 6s", a button to the turn's waybill once its tokens were counted.
@@ -205,9 +146,8 @@ function TurnTook({ timing, at, entries }: Readonly<{ timing?: TurnTiming; at?: 
  * else on its own line at the turn's foot. Ended: "Took 6s" (`TurnTook`), the failures in `error`,
  * the counts, "1 thought · 2 commands ›", a button that opens the turn's steps under the line
  * (mounted on the first open only), the subagent chip, the outcome chips and, on hover or focus,
- * copy and the turn's menu. Running: "Working 8m" and the tokens so far, live, then the counts and
- * the edits so far, updating in place as items append; never the running step, which the live step
- * at the transcript's foot shows. The counts turn `attention` while a call waits for the user.
+ * copy and the turn's menu. During a turn the strip owns progress and timing. The counts
+ * still open the timeline, including the current tool before any counts have landed.
  */
 export const TurnHead = memo(
   function TurnHead({
@@ -260,6 +200,8 @@ export const TurnHead = memo(
       end: end?.at,
     });
     const outcome = useTurnOutcome({ reply, end, edits, gitlab, replyActions: ctx.replyActions, anchorRef: cardRef });
+    const locate = useLocateItem();
+    const check = !working && !agentId && end && checkReceipt(entries.flatMap((e) => (e.item ? [e.item] : [])));
     const noRecord = useContext(NoRecordSlotRef);
     const slot = useContext(SignOffSlot);
     const failures = summary.parts.filter((p) => p.tone === 'error');
@@ -284,19 +226,22 @@ export const TurnHead = memo(
       headButton.current?.focus({ preventScroll: true });
       setOpen(false);
     };
-    // A failure says what broke beside its count; the whole line is its tooltip.
-    // Only the main agent's turn runs through Fusion.
-    const fusionRoute = useFusionRoute();
-    const route = agentId ? undefined : fusionRoute;
+    const route = useFusionRoute();
+    const stripTool = useScope((d) => (working && !agentId ? d.stripTool : undefined));
+    const activityOnly =
+      stripTool && !summary.parts.length && entries.some((e) => e.item?.id === stripTool && !e.item.tool?.progress);
     const took = !working && !!(completedDuration(timing) || at);
     const facts = [
-      ...(working ? workingFacts(timing, route) : [took && <TurnTook timing={timing} at={at} entries={entries} />]),
+      working && agentId && agentWorking,
+      working && !agentId && route && <span title={route.hint}>{route.text}</span>,
+      took && <TurnTook timing={timing} at={at} entries={entries} />,
       ...failures.map((p) => (
         <span className="min-w-0 max-w-full truncate whitespace-nowrap text-error" title={p.reason}>
           {p.reason ? `${p.text}: ${p.reason}` : p.text}
         </span>
       )),
     ].filter(Boolean);
+    if (working && !facts.length && !counts.length && !activityOnly && !subagents.length && !edits) return null;
     const line = (
       <span
         ref={cardRef}
@@ -311,7 +256,7 @@ export const TurnHead = memo(
             ·
           </span>
         )}
-        {counts.length + failures.length > 0 && (
+        {(activityOnly || counts.length + failures.length > 0) && (
           <Button
             ref={headButton}
             data-turn-steps=""
@@ -320,10 +265,15 @@ export const TurnHead = memo(
             aria-expanded={open}
             aria-controls={opened ? timelineId : undefined}
             title={text}
-            aria-label={`${[...counts, ...failures].map((p) => p.text).join(', ')}. Show the activity of this turn`}
+            aria-label={
+              activityOnly
+                ? 'Show the activity of this turn'
+                : `${[...counts, ...failures].map((p) => p.text).join(', ')}. Show the activity of this turn`
+            }
             className={cn(SIGN_BUTTON, 'text-muted', summary.tone === 'attention' && 'text-attention')}
             onClick={toggle}
           >
+            {activityOnly && 'Activity'}
             {counts.length > 0 && (
               <span className="min-w-0 truncate">
                 {counts.map((p, k) => (
@@ -374,6 +324,22 @@ export const TurnHead = memo(
         )}
         {/* What the turn left follows the counts; the reply's "no record" line (Receipts) lands in its slot once the turn ended. */}
         <span data-outcome="" className="contents">
+          {check && (
+            <Button
+              variant="ghost"
+              size="xs"
+              className={cn(SIGN_BUTTON, {
+                'text-success': check.tone === 'success',
+                'text-error': check.tone === 'error',
+                'text-warning': check.tone === 'warning',
+                'text-muted': check.tone === 'muted',
+              })}
+              onClick={locate ? () => void locate(check.id) : toggle}
+              aria-label={`${check.text}. Show the command`}
+            >
+              {check.text}
+            </Button>
+          )}
           {outcome.chips}
         </span>
         {!working && <span ref={noRecord} data-no-record="" className="contents" />}
@@ -440,7 +406,7 @@ export const TurnHead = memo(
 
 /**
  * The status row of a turn with nothing in it yet (DESIGN.md turn status), gone once its first
- * entry lands: "Working 3s" and its tokens while it starts, "Took 12s" once it
+ * entry lands: "Working" for a subagent, "Took 12s" once it
  * ended, "Took 3s · No reply" when it ended with no reply, thought or call. Without a recorded
  * duration an ended turn keeps its slot, blank, with no card.
  */
@@ -453,14 +419,13 @@ export function TurnStatus({
   timing?: TurnTiming;
   /** The turn ended without a reply, a thought or a call: say so after its duration. */ empty?: boolean;
 }>) {
-  const route = useFusionRoute();
   const elapsed = working ? null : completedDuration(timing);
   if (!working && !elapsed) return <div className="min-h-7" title={durationTitle(null)} />;
   return (
     <div className="flex flex-col">
       <div className={HEAD} title={working ? undefined : durationTitle(elapsed)}>
         {working ? (
-          dotted(workingFacts(timing, route))
+          agentWorking
         ) : (
           <span className="animate-fade-in">
             Took {elapsed}

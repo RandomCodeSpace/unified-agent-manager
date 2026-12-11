@@ -123,7 +123,7 @@ export function UamService() {
                 UAM {newer} is installed (running {status.running}).
               </Note>
             )}
-            {status.restart === 'pending' && <Note>Restarts when no thread is working or waiting.</Note>}
+            {status.restart === 'pending' && <Note tone="warn">Restarts when no thread is working or waiting.</Note>}
             {status.restart === 'restarting' && (
               <Note className="[overflow-wrap:anywhere]">Restarting onto UAM {newer ?? status.installed}…</Note>
             )}
@@ -135,7 +135,7 @@ export function UamService() {
         {(status.restart === 'available' || status.restart === 'restarting') && (
           <Button
             size="md"
-            variant="primary"
+            variant="warning"
             loading={starting || status.restart === 'restarting'}
             onClick={() => void restart()}
           >

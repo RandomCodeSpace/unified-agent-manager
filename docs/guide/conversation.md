@@ -59,6 +59,7 @@ subagents appear as before.
 ## Composer layout
 
 The toolbar groups Model, Tools, Effort/Context and Safe/Allow all.
+The Model picker lists your default for new threads first, with a star. When usage is available, compare input and output prices in AI credits per million tokens. “Unknown” means there is no price for that entry.
 **Tools** ("Tools" and the context bar with its share, "42%") opens one panel with a tab for
 each tool the Thread has: Context (see **Context usage**), Usage (the
 Thread's budget first, then six figures: the AI units recorded for the
@@ -110,6 +111,8 @@ at the start of a message to pick a skill; `/` still lists commands and
 skills, and `@` references files.
 
 ## Status line
+
+The live line above the composer keeps elapsed time in view. Open its details to see reported token counts and generation speed. **Activity** opens the steps behind the turn, including a command already named on the line.
 
 While a Thread works, the line above the message box says
 what the agent says it is doing (Copilot derives it from its todo list),
@@ -516,13 +519,8 @@ the composer.
 
 ## Messages while a turn runs
 
-Send shows what it will do as an icon,
-**Send now** (steer, an up arrow) or **After this turn** (queue, the
-waiting list's icon), following the Settings view; its tooltip names the
-action and its key. The menu beside it (the chevron, "More send options")
-offers the other. The send buttons carry icons only; screen readers hear
-their names.
-- **After this turn** holds the message until the turn completes, then sends it as
+Desktop shows **Queue** and **Send now** side by side during a turn, with their shortcuts. On a phone the main button follows your Enter setting and the adjacent menu offers the other action.
+- **Queue** (called **After this turn** in Settings) holds the message until the turn completes, then sends it as
   the next prompt. A Thread queues up to 20 messages and sends them one turn
   at a time, oldest first. You can cancel a queued message until it is
   sent, and change its words where it waits: the pencil on its row opens
@@ -545,15 +543,15 @@ their names.
   why. With Copilot, a steer also moves a
   shell command that is running to the background.
   A steer uses the current turn's model settings. If your draft selects
-  different settings, or the provider cannot steer a running turn, Send
-  becomes **After this turn**, Enter queues, and Send now stays in the menu,
-  dimmed, with the reason. UAM does not silently change a requested steer
+  different settings, or the provider cannot steer a running turn,
+  Enter queues and Send now stays disabled,
+  with the reason shown. UAM does not silently change a requested steer
   into a queued message or restart the running response.
 - When no turn is running there is one button, **Send**, which sends the
   message at once.
-- While a turn runs, Enter does what Send shows (Send now by default) and
-  Ctrl+Enter (⌘+Enter on a Mac) the other; the tooltip and the menu name
-  the keys. Files and attachments go with a steer as with any other
+- While a turn runs, Enter follows the setting (Send now by default) and
+  Ctrl+Enter (⌘+Enter on a Mac) performs the other action.
+  Files and attachments go with a steer as with any other
   message.
 - **History**: with the caret on the first line (or an empty message), Up
   recalls the previous prompt from this Thread, newest first, as in a shell;
@@ -667,6 +665,8 @@ archived is not asked. Settings → Conversation → **Suggest replies** turns i
 off.
 
 ## Outcome line
+
+A check on a completed reply opens the recorded command. It describes the latest recognized check by the main agent. A zero exit code alone does not establish a passing test count. GitLab links show known pipeline and job states separately.
 
 When a turn completes, the Thread gets a one-line summary
 such as "3 files changed; tests pass". The

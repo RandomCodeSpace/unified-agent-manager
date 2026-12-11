@@ -161,7 +161,7 @@ function SecretRows({
           <Button
             size="icon-md"
             aria-label={`Remove ${r.key || `${label} ${i + 1}`}`}
-            className="text-muted"
+            variant="danger"
             disabled={disabled}
             onClick={() => onChange(rows.filter((_, j) => j !== i))}
           >
@@ -335,7 +335,7 @@ function ServerForm({
         </Note>
       )}
       <div className="flex gap-2">
-        <Button type="submit" variant="primary" size="lg" loading={busy} disabled={locked}>
+        <Button type="submit" variant="positive" size="lg" loading={busy} disabled={locked}>
           {editing ? 'Save server' : 'Add server'}
         </Button>
         <Button size="lg" disabled={busy} onClick={onCancel}>

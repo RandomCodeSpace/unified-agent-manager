@@ -6,7 +6,7 @@ import { ownService } from './shell-helpers';
 const MOCK_MODEL_ID = 'mock/mock-1';
 
 // Its own service: the Needs you count and Home's lists cover every Thread of the service.
-test('Home and the Needs you count: only No Project, nothing needs you with New thread in the header, Budgets, then two Threads that need you grouped under Permissions, in the title, the toggle, the app badge and Alt+J / Alt+K', async ({
+test('Home and the Needs you count: only No Project, nothing needs you with New thread in the header, Budgets, then two Threads that need you grouped under Permissions, in the title, the inbox, the app badge and Alt+J / Alt+K', async ({
   browser,
   uam,
   workdir,
@@ -54,12 +54,12 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     const home = page.getByRole('region', { name: 'Home' });
     const heading = (name: string) => home.getByRole('heading', { level: 1, name });
 
-    // Only No Project, which is always there: Home offers New thread, never "Start with a project".
+    // With just the scratch project the launcher offers both paths.
     await api('DELETE', `/api/projects/${own.project.id}`);
     await page.goto('/');
-    await expect(heading('Needs you')).toBeVisible();
-    await expect(home.getByRole('button', { name: 'New thread' })).toBeVisible();
-    await expect(heading('Start with a project')).toHaveCount(0);
+    await expect(heading('Start your first thread')).toBeVisible();
+    await expect(home.getByRole('button', { name: 'Open a project' })).toBeVisible();
+    await expect(home.getByRole('button', { name: 'Start without a project' })).toBeVisible();
     await expect(home.getByRole('region', { name: 'Needs you' })).toHaveCount(0);
 
     // A Project with a budgeted Thread, and nothing that needs you.
@@ -95,10 +95,10 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
       await send(page, prompt);
       await expect(threadState(page, 'Needs permission')).toBeVisible();
     }
-    const toggle = page.getByRole('button', { name: /^Hide sidebar/ });
-    await page.goto('/');
+    const inbox = page.getByRole('button', { name: /^Needs you,/ });
+    await inbox.click();
     await expect(page).toHaveTitle('(2) UAM');
-    await expect(toggle).toHaveAccessibleName('Hide sidebar, 2 need you');
+    await expect(inbox).toHaveAccessibleName('Needs you, 2');
     const needs = home.getByRole('region', { name: 'Needs you' });
     await expect(heading('Needs you 2')).toBeVisible();
     await expect(needs.getByRole('button')).toHaveCount(2);
@@ -127,7 +127,7 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     await conversation(page).getByRole('button', { name: 'Allow once' }).click();
     await expect(conversation(page).getByText('One written.')).toBeVisible();
     await expect(page).toHaveTitle('(1) UAM - Waiting one');
-    await expect(toggle).toHaveAccessibleName('Hide sidebar, 1 need you');
+    await expect(inbox).toHaveAccessibleName('Needs you, 1');
     await expect.poll(badge).toBe(1);
     await page.goto('/');
     await expect(needs.getByRole('button')).toHaveCount(1);

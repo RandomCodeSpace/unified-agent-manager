@@ -129,13 +129,18 @@ function renderActions(parts: MenuParts, items: ActionItem[], defer: Deferred['d
       <parts.Item
         className={cn(itemClass, it.danger && dangerItemClass)}
         disabled={it.disabled}
-        aria-describedby={reason(it) && shownUnder(i)}
+        aria-label={it.detail ? it.label : undefined}
+        aria-describedby={reason(it) ? shownUnder(i) : it.detail ? `${id}-detail-${i}` : undefined}
         onClick={() => defer(it.onSelect, it.takesFocus)}
       >
         {it.icon}
         <span className="flex-1">
           {it.label}
-          {it.detail && <span className="block text-caption text-muted">{it.detail}</span>}
+          {it.detail && (
+            <span id={`${id}-detail-${i}`} className="block max-w-64 text-caption text-muted">
+              {it.detail}
+            </span>
+          )}
         </span>
         {it.hint && <span className="text-caption text-muted">{it.hint}</span>}
       </parts.Item>

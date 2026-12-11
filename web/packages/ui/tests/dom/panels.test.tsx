@@ -123,7 +123,7 @@ describe('changes', () => {
     expect(menu.getByText('Recorded by session tracking; revert is only offered for edit-tool changes')).toBeTruthy();
   });
 
-  test('the open file names its file in ink after its muted folder, its row carries the whole path, and the header count wraps rather than clips', async () => {
+  test('the open file shows its path as a reference, its row carries the whole path, and the header count wraps rather than clips', async () => {
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
@@ -133,7 +133,7 @@ describe('changes', () => {
     );
     expect(sheet.getAllByText('internal/vterm/').length).toBeGreaterThan(0);
     expect(sheet.getByText(/^\d+ of \d+ viewed$/)).toBeTruthy();
-    // Open, the path is whole: ink after a muted folder (css.test.mjs).
+    // Open, the path is whole: a file reference (css.test.mjs).
     const card = await openFile(user, sheet, 'internal/vterm/redraw_test.go');
     expect(card.getByText('redraw_test.go').parentElement!.textContent).toBe('internal/vterm/redraw_test.go');
   });
@@ -226,6 +226,75 @@ describe('changes', () => {
     await user.click(sheet.getByRole('button', { name: 'Close changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(latest));
+  });
+
+  test.each([1024, 1440])(
+    'at %ipx, expanding Changes keeps the diff, draft and viewed marks through Escape',
+    async (width) => {
+      const before = window.innerWidth;
+      onTestFinished(() => {
+        window.innerWidth = before;
+      });
+      window.innerWidth = width;
+      const { user } = await openTask('t1');
+      const opener = await screen.findByRole('button', { name: /^Open changes/ });
+      const conversation = screen.getByRole('region', { name: 'Conversation' });
+      conversation.scrollTop = 91;
+      await user.click(opener);
+      const panel = await screen.findByRole(width === 1440 ? 'complementary' : 'dialog', { name: 'Changes' });
+      const sheet = within(panel);
+      const path = 'internal/vterm/redraw_test.go';
+      const file = await openFile(user, sheet, path);
+      await user.click(file.getByRole('checkbox', { name: 'Viewed ' + path }));
+      await user.click((await file.findAllByRole('button', { name: /^Comment on line/ }))[0]);
+      const draft = file.getByRole('textbox') as HTMLTextAreaElement;
+      await user.type(draft, 'Keep this draft');
+      const diff = draft.closest<HTMLElement>('.overflow-y-auto')!;
+      diff.scrollTop = 57;
+      await user.click(sheet.getByRole('button', { name: 'Expand changes' }));
+      expect((await row(sheet, path)).getAttribute('aria-current')).toBe('true');
+      expect(sheet.getByText('1 of 3 viewed')).toBeTruthy();
+      if (width === 1440) {
+        expect(conversation.closest('[inert]')).toBeTruthy();
+        expect(document.querySelector('aside.rail-edge[inert]')).toBeTruthy();
+      }
+      await user.keyboard('{Escape}');
+      expect(await sheet.findByRole('button', { name: 'Expand changes' })).toBeTruthy();
+      expect(sheet.queryByRole('navigation', { name: 'Changed files' })).toBeNull();
+      expect(file.getByRole('textbox')).toBe(draft);
+      expect(draft.value).toBe('Keep this draft');
+      expect(diff.scrollTop).toBe(57);
+      expect(conversation.scrollTop).toBe(91);
+      expect(conversation.closest('[inert]')).toBeNull();
+      await user.click(file.getByRole('button', { name: 'Add comment' }));
+      await user.click(sheet.getByRole('button', { name: 'Expand changes' }));
+      await user.click(sheet.getByRole('button', { name: 'Previous file' }));
+      expect((await row(sheet, path)).hasAttribute('aria-current')).toBe(false);
+      await user.click(sheet.getByRole('button', { name: 'Next file' }));
+      expect(await sheet.findByRole('region', { name: path })).toBeTruthy();
+      await user.click(sheet.getByRole('button', { name: 'Back to thread' }));
+      expect(sheet.getByRole('button', { name: 'Send 1 comment to the thread' })).toBeTruthy();
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(panel.isConnected).toBe(false));
+      await waitFor(() => expect(document.activeElement).toBe(opener));
+    },
+  );
+
+  test('the narrow Changes sheet has no expansion control', async () => {
+    const before = window.innerWidth;
+    onTestFinished(() => {
+      window.innerWidth = before;
+    });
+    window.innerWidth = 390;
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
+    expect(sheet.queryByRole('button', { name: 'Expand changes' })).toBeNull();
+    const viewed = await sheet.findByRole('checkbox', { name: 'Viewed internal/vterm/redraw_test.go' });
+    await user.click(viewed);
+    expect(document.activeElement).toBe(viewed);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
   });
 
   test("inline, Changes stays open for presses on the composer and the conversation's controls; a press on empty canvas closes it", async () => {

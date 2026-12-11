@@ -138,7 +138,7 @@ export function UploadChip({
         <span
           ref={bar}
           aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-0.5 origin-left scale-x-(--fill) bg-accent transition-transform duration-120 ease-app"
+          className="absolute inset-x-0 bottom-0 h-0.5 origin-left scale-x-(--fill) bg-activity transition-transform duration-120 ease-app"
         />
       )}
     </div>
@@ -173,7 +173,7 @@ export function DropOverlay({ note }: Readonly<{ note: string }>) {
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-md bg-raised outline-2 -outline-offset-4 outline-dashed outline-accent animate-fade-in"
     >
-      <div className="flex flex-col items-center gap-1 text-accent">
+      <div className="flex flex-col items-center gap-1 text-activity">
         <Paperclip aria-hidden="true" className="size-5" />
         <span className="text-ui font-medium">Drop to attach</span>
         <span className="text-caption text-muted">{note}</span>

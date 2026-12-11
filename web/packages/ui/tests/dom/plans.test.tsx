@@ -161,7 +161,7 @@ describe('native plan review', () => {
     expect(actions).toHaveLength(4);
     for (const radio of actions) expect(scroller!.contains(radio)).toBe(false);
   });
-  test('only offered actions appear, recommendation is staged, and a second click answers once', async () => {
+  test('only offered actions appear, recommendation is staged, and a second click keeps it; Approve answers once', async () => {
     fixture();
     const { user, mock } = await openTask('t16');
     expect(box().getByText('Plan ready')).toBeTruthy();
@@ -171,7 +171,11 @@ describe('native plan review', () => {
     const fleet = box().getByRole('radio', { name: 'Implement with subagents' });
     await user.click(fleet);
     expect(mock.received).toEqual([]);
+    // Select, then confirm (owner pick 3A): clicking the chosen action again sends nothing.
     await user.click(fleet);
+    expect(fleet.getAttribute('aria-checked')).toBe('true');
+    expect(mock.received).toEqual([]);
+    await user.click(box().getByRole('button', { name: 'Approve plan' }));
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
     expect(mock.received[0].body).toEqual({ plan: { action: 'autopilot_fleet' } });

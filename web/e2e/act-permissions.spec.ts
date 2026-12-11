@@ -54,7 +54,7 @@ test('a file write asks with its diff and the path once; a long reason is cut', 
   );
 });
 
-test('Allow for this session, where Copilot offers it, becomes the main button after two Allow once, and then covers the next request', async ({
+test('Allow for this session, where Copilot offers it, stays secondary after two Allow once, and then covers the next request', async ({
   page,
   project,
   model,
@@ -93,7 +93,7 @@ test('Allow for this session, where Copilot offers it, becomes the main button a
     await card(n).getByRole('button', { name: 'Allow once' }).click();
   }
   await expect(card(3).getByRole('button', { name: 'Allow once' })).toBeVisible();
-  await expect(card(3).getByRole('button').last()).toHaveText('Allow for this session');
+  await expect(card(3).getByRole('button').last()).toHaveText('Allow once');
   await card(3).getByRole('button', { name: 'Allow for this session' }).click();
   // The session approval covers the fourth write: no card.
   await expect(conv.getByText('Four written.')).toBeVisible();
@@ -143,6 +143,8 @@ test('a destructive shell request says why and has no main button; a harmless on
   const risky = cards.filter({ hasText: 'rm -f' });
   await expect(risky.getByText('Outside the project · Deletes files · Changes file permissions')).toBeVisible();
   // No option is the main button: Allow once looks like Deny, and stays last.
+  // The previous approval leaves the pointer over this card. Compare both buttons at rest.
+  await page.mouse.move(0, 0);
   const once = risky.getByRole('button', { name: 'Allow once' });
   expect(await once.evaluate(background)).toBe(await risky.getByRole('button', { name: 'Deny' }).evaluate(background));
   await expect(risky.getByRole('button').last()).toHaveText('Allow once');

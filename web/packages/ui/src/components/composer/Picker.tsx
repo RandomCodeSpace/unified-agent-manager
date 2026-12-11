@@ -37,6 +37,7 @@ export function Picker({
   reason,
   hint,
   lock,
+  columns,
   className,
   onChange,
 }: Readonly<{
@@ -54,6 +55,8 @@ export function Picker({
   hint?: string;
   /** Fixed for good (a subagent's): a lock in the chevron's place. */
   lock?: boolean;
+  /** A head over the choices' columns (the model prices), aligned with the rows' text in the menu and the sheet. */
+  columns?: ReactNode;
   className?: string;
   onChange: (value: string) => void;
 }>) {
@@ -116,7 +119,7 @@ export function Picker({
           strokeWidth={2.5}
           className="invisible mt-0.5 size-3.5 shrink-0 text-accent group-data-checked/choice:visible"
         />
-        <span className="flex min-w-0 flex-col">
+        <span className="flex min-w-0 flex-1 flex-col">
           <span className="text-ui text-ink">{c.label}</span>
           {c.description && <span className="text-caption text-muted">{c.description}</span>}
         </span>
@@ -169,6 +172,8 @@ export function Picker({
               className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
             >
               <PanelSection label={heading ?? label}>
+                {/* The rows' text starts past their 14px check and its 8px gap. */}
+                {columns && <div className="pb-1 pl-[22px]">{columns}</div>}
                 <div className="-mx-2 flex flex-col">{choices.filter((c) => !c.group).map(radio)}</div>
               </PanelSection>
               {groups.map((group) => (
@@ -206,9 +211,16 @@ export function Picker({
           {face}
         </Menu.Trigger>
       </Tip>
-      <Menu.Content side="top" align="start" sideOffset={6} className={cn('min-w-52', PHONE_PICKER)}>
+      <Menu.Content
+        side="top"
+        align="start"
+        sideOffset={6}
+        className={cn(columns ? 'min-w-80' : 'min-w-52', PHONE_PICKER)}
+      >
         <Menu.RadioGroup value={value} onValueChange={(v) => onChange(v as string)}>
           <Menu.Label>{heading ?? label}</Menu.Label>
+          {/* Lined up with a radio row's text, past its indicator (`pl-7`). */}
+          {columns && <div className="pr-2 pb-1 pl-7">{columns}</div>}
           {choices.filter((c) => !c.group).map(item)}
           {groups.map((group) => [
             <Menu.Separator key={`separator-${group}`} />,

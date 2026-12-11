@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { Interaction, SessionDetail } from '../../src/api';
-import { ComposerQuestion, InteractionCard } from '../../src/components/Interactions';
+import { ApiContext } from '../../src/ApiContext';
+import { ComposerQuestion, InteractionCard, permissionButtons } from '../../src/components/Interactions';
 import { composer, openTask } from './render';
 
 const session = { id: 't', capabilities: { permissions: true, questions: true } } as unknown as SessionDetail;
@@ -59,7 +60,7 @@ test('a shell request the provider lets you allow for the session offers it', ()
   expect(screen.getByText('go test ./...')).toBeTruthy();
 });
 
-test("the chosen option's second-click hint is announced, not hidden from screen readers", () => {
+test('a choice row is named by its choice alone and never offers a second click to answer', () => {
   const question = { text: 'Which one?', choices: ['Red', 'Blue'], custom: false };
   const asked: Interaction = {
     id: 'q',
@@ -70,20 +71,112 @@ test("the chosen option's second-click hint is announced, not hidden from screen
     questions: [question],
   };
   render(
-    <ComposerQuestion
-      interaction={asked}
-      question={question}
-      chosen={['Red']}
-      disabled={false}
-      onChoose={() => {}}
-      onAnswer={() => {}}
-    />,
+    <ComposerQuestion interaction={asked} question={question} chosen={['Red']} disabled={false} onChoose={() => {}} />,
   );
   const red = screen.getByRole('radio', { name: 'Red' });
-  const hint = document.getElementById(red.getAttribute('aria-describedby') ?? '');
-  expect(hint?.textContent).toContain('Click again to answer');
-  expect(hint?.closest('[aria-hidden="true"]')).toBeNull();
-  expect(screen.getByRole('radio', { name: 'Blue' }).hasAttribute('aria-describedby')).toBe(false);
+  expect(red.hasAttribute('aria-describedby')).toBe(false);
+  expect(screen.queryByText(/again to answer/)).toBeNull();
+});
+
+const once = { id: 'approve_once', label: 'Allow once', allow_once: true };
+const sessionWide = {
+  id: 'approve_session',
+  label: 'Allow for this session',
+  hint: 'Allows every file read without asking until this Copilot session ends.',
+};
+const deny = { id: 'reject', label: 'Deny', reject: true };
+const read: Interaction = { ...write, id: 'r', title: 'Read file', detail: 'reports/queue-tests.txt' };
+/** The card's footer buttons by name, left to right. */
+const footer = () =>
+  screen.getAllByRole('button').map((b) => ({ name: b.textContent, variant: variantOf(b.className) }));
+const variantOf = (cls: string) =>
+  cls.includes('bg-positive') ? 'positive' : cls.includes('bg-warning-wash') ? 'warning' : 'neutral';
+
+test('Allow once stays the green primary, last, even when the provider lists the session grant first', () => {
+  // Older requests may still list the session grant first.
+  for (const order of [
+    [once, sessionWide, deny],
+    [sessionWide, once, deny],
+  ]) {
+    const { unmount } = render(
+      <InteractionCard session={session} interaction={{ ...read, options: order }} onUpdate={() => {}} />,
+    );
+    expect(footer()).toEqual([
+      { name: 'Deny', variant: 'neutral' },
+      { name: 'Allow for this session', variant: 'warning' },
+      { name: 'Allow once', variant: 'positive' },
+    ]);
+    unmount();
+  }
+});
+
+test('a wider grant says what it reaches in words, beside the one-time scope', () => {
+  render(
+    <InteractionCard
+      session={session}
+      interaction={{ ...read, options: [once, sessionWide, deny] }}
+      onUpdate={() => {}}
+    />,
+  );
+  expect(screen.getByText('Allow once applies to this request only.')).toBeTruthy();
+  expect(screen.getByText(/Allows every file read without asking/)).toBeTruthy();
+});
+
+test('without a wider grant there is no scope note; Deny is neutral, not red', () => {
+  const { container } = render(
+    <InteractionCard session={session} interaction={{ ...read, options: [once, deny] }} onUpdate={() => {}} />,
+  );
+  expect(screen.queryByText(/applies to this request only/)).toBeNull();
+  expect(footer()).toEqual([
+    { name: 'Deny', variant: 'neutral' },
+    { name: 'Allow once', variant: 'positive' },
+  ]);
+  expect(container.querySelector('.bg-error-tint')).toBeNull();
+});
+
+test('a risky request endorses nothing: Allow once is neutral and the session grant stays amber', () => {
+  const risky: Interaction = {
+    ...read,
+    title: 'Run shell command',
+    detail: 'rm -rf /',
+    options: [once, sessionWide, deny],
+  };
+  render(<InteractionCard session={session} interaction={risky} onUpdate={() => {}} />);
+  expect(footer().map((b) => b.variant)).toEqual(['neutral', 'warning', 'neutral']);
+});
+
+test('permissionButtons keeps every option and changes no decision id', () => {
+  const other = { id: 'approve_location', label: 'Allow here' };
+  const out = permissionButtons([sessionWide, deny, other, once], false);
+  expect(out.map((b) => b.option.id)).toEqual(['reject', 'approve_session', 'approve_location', 'approve_once']);
+  expect(out.map((b) => b.variant)).toEqual(['secondary', 'warning', 'secondary', 'positive']);
+  // A request policy says a person must decide carries no `allow_once` mark: the allow with no wider scope is the one.
+  expect(permissionButtons([other, deny], false).every((b) => b.variant === 'secondary')).toBe(true);
+  const managed = permissionButtons([sessionWide, { id: 'approve_once', label: 'Allow once' }, deny], false);
+  expect(managed.map((b) => [b.option.id, b.variant])).toEqual([
+    ['reject', 'secondary'],
+    ['approve_session', 'warning'],
+    ['approve_once', 'positive'],
+  ]);
+});
+
+test('a double click on Allow once sends one decision', async () => {
+  let calls = 0;
+  const api = {
+    respond: () => {
+      calls++;
+      return new Promise<Interaction>(() => {});
+    },
+  };
+  render(
+    <ApiContext value={api as never}>
+      <InteractionCard session={session} interaction={{ ...read, options: [once, deny] }} onUpdate={() => {}} />
+    </ApiContext>,
+  );
+  const allow = screen.getByRole('button', { name: 'Allow once' });
+  fireEvent.click(allow);
+  fireEvent.click(allow);
+  expect(calls).toBe(1);
 });
 
 test('typing /btw shows the aside cue beside Send as the text changes', async () => {
@@ -110,25 +203,9 @@ test('while an answer is on its way the choice rows say they are disabled, so th
   const rows = () =>
     ['Red', 'Blue'].map((name) => screen.getByRole('radio', { name }).closest('label')!.hasAttribute('data-disabled'));
   const { rerender } = render(
-    <ComposerQuestion
-      interaction={asked}
-      question={question}
-      chosen={['Red']}
-      disabled={false}
-      onChoose={() => {}}
-      onAnswer={() => {}}
-    />,
+    <ComposerQuestion interaction={asked} question={question} chosen={['Red']} disabled={false} onChoose={() => {}} />,
   );
   expect(rows()).toEqual([false, false]);
-  rerender(
-    <ComposerQuestion
-      interaction={asked}
-      question={question}
-      chosen={['Red']}
-      disabled
-      onChoose={() => {}}
-      onAnswer={() => {}}
-    />,
-  );
+  rerender(<ComposerQuestion interaction={asked} question={question} chosen={['Red']} disabled onChoose={() => {}} />);
   expect(rows()).toEqual([true, true]);
 });

@@ -23,7 +23,7 @@ async function switchTo(id: string, title?: string) {
 }
 
 describe('answering from the composer', () => {
-  test('the question sits on the composer: an option is chosen there, another replaces it, choosing it again answers with it', async () => {
+  test('the question sits on the composer: an option is chosen there, another replaces it, choosing it again keeps it, and Answer sends it', async () => {
     const { user, mock } = await openTask('t16');
     expect(screen.queryByRole('group', { name: 'How should the retry be bounded?' })).toBeNull();
     expect(box().getByText('Needs answer')).toBeTruthy();
@@ -42,12 +42,23 @@ describe('answering from the composer', () => {
     expect(thrice.getAttribute('aria-checked')).toBe('false');
     await user.click(thrice);
     expect(thrice.getAttribute('aria-checked')).toBe('true');
-    expect(box().getByText('Click again to answer')).toBeTruthy();
-    expect(mock.received).toEqual([]);
+    // Select, then confirm (owner pick 3A): a second click, or a double click, on the chosen option sends nothing.
+    expect(box().queryByText('Click again to answer')).toBeNull();
     await user.click(thrice);
+    await user.dblClick(thrice);
+    expect(thrice.getAttribute('aria-checked')).toBe('true');
+    expect(mock.received).toEqual([]);
+    await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
     expect(mock.received[0].body.answers).toEqual([['Retry up to 3 times']]);
+  });
+
+  test('a double click on Answer sends one answer', async () => {
+    const { user, mock } = await openTask('t16');
+    await user.dblClick(answerButton());
+    await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
+    expect(mock.received.map((r) => r.route)).toEqual(['answer']);
   });
 
   test('Enter in the chosen option answers with it, as a native radio submits its form; Space does not', async () => {
@@ -78,9 +89,9 @@ describe('answering from the composer', () => {
       .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '')
       .filter((name) => ['Stop turn', 'Decline', 'Answer'].includes(name));
     expect(order).toEqual(['Stop turn', 'Decline', 'Answer']);
-    // Glyphs only: the names are for screen readers and the tooltips.
-    expect(declineButton().textContent).toBe('');
-    expect(answerButton().textContent).toBe('');
+    // In words on a desktop (owner pick 3A), so the neutral Decline never reads as the red Stop beside it.
+    expect(declineButton().textContent).toBe('Decline');
+    expect(answerButton().textContent).toContain('Answer');
   });
 
   test('typed text answers a free-text question on Enter; nothing is steered', async () => {
@@ -294,10 +305,13 @@ describe('a recommended option', () => {
     expect(mock.received[0].body.answers).toEqual([['yarn']]);
   });
 
-  test('one click on it sends it as offered', async () => {
+  test('a click on it keeps it chosen; Answer sends it as offered', async () => {
     const { user, mock } = await openTask('t17');
-    expect(box().getByText('Click again to answer')).toBeTruthy();
+    expect(box().queryByText('Click again to answer')).toBeNull();
     await user.click(recommended());
+    expect(recommended().getAttribute('aria-checked')).toBe('true');
+    expect(mock.received).toEqual([]);
+    await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
     expect(mock.received[0].body.answers).toEqual([['pnpm (Recommended)']]);

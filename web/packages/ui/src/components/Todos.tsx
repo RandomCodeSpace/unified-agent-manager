@@ -71,7 +71,7 @@ import { AnchoredReader } from './ui/reader';
 
 /** Each stage's colour, the same on every surface: its words, numbers and glyph (`text`) and its meter segments (`fill`). */
 const TONE: Record<TodoStatus, { text: string; fill: string }> = {
-  in_progress: { text: 'text-accent', fill: 'bg-accent' },
+  in_progress: { text: 'text-activity', fill: 'bg-activity' },
   blocked: { text: 'text-warning', fill: 'bg-warning' },
   pending: { text: 'text-muted', fill: 'bg-muted' },
   done: { text: 'text-success', fill: 'bg-success' },
@@ -160,9 +160,9 @@ function TodoRow({
         )}
       >
         {todo.title}
-        {now && <span className="ml-1.5 text-caption font-normal text-accent">now</span>}
+        {now && <span className="ml-1.5 text-caption font-normal text-activity">now</span>}
         {!!todo.reopened && (
-          <span className="ml-1.5 inline-flex items-center gap-0.5 align-[-1px] text-caption font-normal tabular-nums text-accent">
+          <span className="ml-1.5 inline-flex items-center gap-0.5 align-[-1px] text-caption font-normal tabular-nums text-activity">
             <RotateCw aria-hidden="true" className="size-3" />
             <span aria-hidden="true">{todo.reopened}</span>
             <span className="sr-only">, reopened {todo.reopened === 1 ? 'once' : `${todo.reopened} times`}</span>
@@ -318,7 +318,7 @@ function TodoDetail({
 }
 
 /** A rail's colour: a loop in the accent, a blocked row's wait in the warning tone, any other link quiet. */
-const RAIL: Record<TodoLink['kind'], string> = { loop: 'text-accent', wait: 'text-warning', link: 'text-faint' };
+const RAIL: Record<TodoLink['kind'], string> = { loop: 'text-link', wait: 'text-warning', link: 'text-faint' };
 /** Quiet links first, so a loop or a wait sharing a trunk draws over them. */
 const RAIL_ORDER: Record<TodoLink['kind'], number> = { link: 0, wait: 1, loop: 2 };
 /** A lane's width, and the y of a row's glyph centre below the row's top (its `py-1` plus half its 20 px line). */
@@ -874,7 +874,7 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
       )}
       <ListChecks aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
       <span className="font-medium text-ink">Todo</span>
-      {working && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent" />}
+      {working && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-activity" />}
       <span className="ml-auto pl-4 text-caption whitespace-nowrap tabular-nums text-muted">
         <span className="font-medium text-ink">
           {done} of {total}
@@ -913,7 +913,7 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
       {/* One bar for the whole list: done, then in progress, then blocked; the rest is to do. */}
       <div aria-hidden="true" data-todo-bar="" className="flex h-[3px] w-full bg-sunken">
         <span className="bg-success" style={{ width: share(done) }} />
-        <span className="bg-accent" style={{ width: share(in_progress) }} />
+        <span className="bg-activity" style={{ width: share(in_progress) }} />
         <span className="bg-warning" style={{ width: share(blocked) }} />
       </div>
       {open && (
@@ -926,7 +926,7 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
                   todo={t}
                   name={agents.get(t.id)}
                   now={t.id === now}
-                  className={cn('rounded-md px-2', t.id === now && 'bg-accent-wash')}
+                  className={cn('rounded-md px-2', t.id === now && 'bg-activity-wash')}
                 />
               ))}
             </ul>

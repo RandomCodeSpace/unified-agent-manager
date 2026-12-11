@@ -173,7 +173,7 @@ const StepCall = memo(function StepCall({
   const agent = useScope((d) => (agentId ? d.subagents.find((s) => s.id === agentId) : undefined));
   const words = callWords(full ?? item, live, approvals, agent);
   const Icon = STEP_ICONS[words.icon];
-  const glyph = running ? <ToolMark tone="running" /> : <Icon aria-hidden="true" />;
+  const glyph = running ? <ToolMark tone={t?.status ?? 'pending'} /> : <Icon aria-hidden="true" />;
   const took = running ? null : itemTook(item);
   const ended = !live && openCall(t?.status);
   const title = ended ? 'The turn ended before this tool reported a result' : undefined;

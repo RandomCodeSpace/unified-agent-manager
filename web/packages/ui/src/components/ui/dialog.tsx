@@ -356,7 +356,7 @@ function AnchoredAlert({
               </BasePopover.Close>
               <Button
                 size="sm"
-                variant={danger ? 'danger' : 'primary'}
+                variant={danger ? 'destructive' : 'primary'}
                 loading={busy}
                 disabled={disabled}
                 onClick={onConfirm}
@@ -408,7 +408,7 @@ function CentredAlert({
               </BaseAlertDialog.Close>
               <Button
                 size="lg"
-                variant={danger ? 'danger' : 'primary'}
+                variant={danger ? 'destructive' : 'primary'}
                 loading={busy}
                 disabled={disabled}
                 onClick={onConfirm}

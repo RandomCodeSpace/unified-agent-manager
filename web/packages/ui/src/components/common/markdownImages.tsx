@@ -180,7 +180,7 @@ function RemoteImage({ src, alt }: Readonly<{ src: string; alt: string }>) {
           type="button"
           aria-label={`Load image from ${url.host}`}
           title="Images from other sites load only when you ask"
-          className="shrink-0 rounded-xs text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-current transition-[scale] duration-100 active:scale-[0.97]"
+          className="shrink-0 rounded-xs text-link underline decoration-link/40 underline-offset-2 hover:decoration-current transition-[scale] duration-100 active:scale-[0.97]"
           onClick={() => {
             loadedImages.add(src);
             setLoaded(true);
