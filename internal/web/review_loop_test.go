@@ -475,10 +475,37 @@ func TestReviewGitHubLaterPages(t *testing.T) {
 			}
 		})
 	}
-	for _, bad := range []string{page(first, done), page("null", done), page(`{"nodes":[]}`, done), page(`{"nodes":[],"pageInfo":{"hasNextPage":true}}`, done)} {
+	for _, bad := range []string{
+		page(first, done),
+		page("null", done),
+		page(`{"nodes":[]}`, done),
+		page(`{"nodes":[],"pageInfo":{"hasNextPage":true}}`, done),
+		page(done, "null"),
+		page(done, `{"nodes":[{}],"pageInfo":{"hasNextPage":false}}`),
+		strings.Replace(page(done, done), `{"data":`, `{"errors":[{"message":"partial result"}],"data":`, 1),
+	} {
 		m.useGH(func(context.Context, string, ...string) (string, error) { return bad, nil })
 		if _, err := m.gitHubReviewPages(t.Context(), "", "o/r", "12"); err == nil {
 			t.Error("accepted incomplete pages")
+		}
+	}
+	// Even a clean head must wait if the second page fails or changes account.
+	for _, changedViewer := range []bool{false, true} {
+		gh := &fakeReviewGH{head: "abc", state: "CLEAN"}
+		m.useGH(func(ctx context.Context, dir string, args ...string) (string, error) {
+			if args[1] != "graphql" {
+				return gh.gh(ctx, dir, args...)
+			}
+			if !slices.Contains(args, "threads=next") {
+				return page(first, done), nil
+			}
+			if changedViewer {
+				return strings.Replace(page(done, "null"), `"me"`, `"other"`, 1), nil
+			}
+			return "", errors.New("review page unavailable")
+		})
+		if req, err := m.readGitHubReview(t.Context(), "", "o/r", "main", true); err == nil || req != nil || len(gh.ran("pr view")) != 0 {
+			t.Errorf("continued with incomplete review data, changed viewer=%t", changedViewer)
 		}
 	}
 }
@@ -495,6 +522,12 @@ func TestReviewGitLabLaterPages(t *testing.T) {
 	gate = gitLabClientFake(t, map[string]gitLabFixtureResponse{path: full})
 	if _, err := gitLabDiscussions(t.Context(), gate, path); err == nil {
 		t.Fatal("accepted incomplete discussions")
+	}
+	for _, body := range []string{"null", `[{"notes":null}]`} {
+		gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{path: {body: body}})
+		if _, err := gitLabDiscussions(t.Context(), gate, path); err == nil {
+			t.Errorf("accepted incomplete discussions: %s", body)
+		}
 	}
 }
 
