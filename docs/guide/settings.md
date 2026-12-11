@@ -18,7 +18,7 @@ covers:
 Part of [[guide/index]].
 
 The gear at the bottom of the sidebar opens the Settings view over the main pane (`#settings` in the address bar). The open Thread stays mounted beneath it: closing Settings with × or Esc restores the Thread where you left it.
-Type in **Find a setting** at the top of the rail to filter pages by group, name, description, keywords, or current values. A warning or error dot on a page means something needs attention (such as Copilot signed out, a missing custom-provider key, Background AI paused, a Copilot CLI update, or a pending UAM restart).
+Type in **Find a setting** at the top of the rail to find a page, control or option, including options you have not selected. Move with the arrow keys and press Enter, or click a result, to focus the control without changing its value. A warning or error dot on a page means something needs attention (such as Copilot signed out, a missing custom-provider key, Background AI paused, a Copilot CLI update, or a pending UAM restart).
 
 Server-side settings are persisted in `sessions.json` via `GET /api/settings` and `PATCH /api/settings` (unknown keys or invalid values are refused with 400 and change nothing). Browser-only settings are stored in `localStorage`.
 
@@ -69,4 +69,4 @@ Server-side settings are persisted in `sessions.json` via `GET /api/settings` an
 Stored in `localStorage` for this browser only:
 - **Notifications**: browser push notifications when a Thread needs you or finishes (see [[guide/running-the-service#Notifications]]).
 - **Theme**: `Light`, `Dark`, or `Match system` (default; see [[design/foundations#Theme]]).
-- **Motion**: `Always on` (desktop default) or `Match system` (touch default; see [[design/motion-accessibility-csp#Motion]]).
+- **Motion** defaults to **Minimal** on desktop. Only the live status mark moves, including when your OS requests reduced motion. It pauses during long browser tasks and resumes after one quiet second on browsers that report them. **Match system** follows your OS and is the touch default. **Always on** enables all effects. **Off** keeps everything still. See [[design/motion-accessibility-csp#Motion]].

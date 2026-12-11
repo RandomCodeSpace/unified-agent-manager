@@ -28,9 +28,13 @@ export function loadMotion(): Motion {
 // Browsers without the Long Tasks API keep just the inexpensive foreground mark.
 let stopObserving: (() => void) | undefined;
 
-export function applyMotion(motion: Motion): void {
+export function stopMotionObserver(): void {
   stopObserving?.();
   stopObserving = undefined;
+}
+
+export function applyMotion(motion: Motion): void {
+  stopMotionObserver();
   if (motion === 'minimal' && globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')) {
     const root = document.documentElement;
     let resume: number | undefined;

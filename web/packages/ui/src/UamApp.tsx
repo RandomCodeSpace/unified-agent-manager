@@ -4,7 +4,7 @@ import { LucideProvider } from 'lucide-react';
 import App from './App';
 import { Button } from './components/ui/button';
 import { VisualBoundary } from './components/VisualBoundary';
-import { applyMotion, loadMotion } from './lib/motion';
+import { applyMotion, loadMotion, stopMotionObserver } from './lib/motion';
 import { startTheme } from './lib/theme';
 import { trackViewport } from './lib/viewport';
 
@@ -16,6 +16,7 @@ export function UamApp() {
     const stopTheme = startTheme();
     const stopViewport = trackViewport();
     return () => {
+      stopMotionObserver();
       stopTheme();
       stopViewport();
     };

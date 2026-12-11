@@ -168,6 +168,7 @@ No model writes any of it.
 
 ### Changes panel
 The Changes panel lists only the Thread's own files.
+From 960px, **Expand changes** puts the list and diff side by side. **Back to thread** or Escape restores the panel, retaining the selected file, draft, viewed marks and scroll position. A second Escape closes the panel.
 Its summary ("3 files by this thread · +17 −1 · 1 committed · 0 of 3 viewed") wraps between its parts rather than truncating.
 When some files are wholly committed, they sit below the rest under their commits, and an All | Not committed | Committed switch narrows the list to one group.
 It opens on the list: files by folder under a `code-sm` `muted` folder line, the root's files first, one 32px row each with git's status letter in its tone (`success` added or untracked, `accent` modified, `error` deleted, `muted` otherwise), the name in `ink` 500 (`muted` once viewed), a risk reason in `error`, `meta` `muted` notes that shorten before the name does (the path a rename came from, Changed since viewed, Committed, Session tracking), an `accent` comment count, the line counts and the Viewed box.

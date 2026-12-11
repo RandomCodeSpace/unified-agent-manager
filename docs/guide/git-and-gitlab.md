@@ -310,6 +310,8 @@ so an abandoned draft leaves nothing behind.
 
 ## Changes
 
+In a window at least 960px wide, choose **Expand changes** to see the file list and diff together. **Back to thread** or Escape returns to the conversation with the panel still open. Your selection, scroll position, viewed marks and comment draft stay in place. Press Escape again to close the panel.
+
 The "Changes" button in the Thread header shows how many
 files this Thread changed (the count on its sidebar row) and opens
 Changes beside the conversation (a full-screen sheet on a narrow window):

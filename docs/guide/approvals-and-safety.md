@@ -36,10 +36,8 @@ happened. "Allow for this session" appears only when Copilot offers it for
 that request. For a shell command Copilot decides per command, and with
 Copilot CLI 1.0.105 it almost never offers it, so most shell requests show
 only "Allow once" and "Deny"; UAM does not add a session approval Copilot
-did not offer. After you click "Allow once" twice for the same kind of request
-(the same command, for example), the next one in that Thread offers "Allow
-for this session" as its main button; "Allow once" stays next to it, and
-automatic approvals do not count. A question with one question is not a
+did not offer. "Allow once" stays first even after repeated approvals.
+A question with one question is not a
 card: it appears at the top of the message box, with its options. One option is already picked
 when the question appears: the one the agent marks "(Recommended)", else
 the first. It is sent when you press Enter or Answer, or click the picked

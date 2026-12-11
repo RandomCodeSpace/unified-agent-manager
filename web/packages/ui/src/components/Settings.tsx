@@ -224,6 +224,14 @@ function UtilitySelect({
 }
 
 /** The compaction thresholds Settings offers, in percent. */
+const motionLabels: Record<Motion, string> = {
+  minimal: 'Minimal',
+  off: 'Off',
+  on: 'Always on',
+  system: 'Match system',
+};
+const motionItems = Object.entries(motionLabels).map(([value, label]) => ({ value, label }));
+
 const COMPACT_THRESHOLDS = [50, 55, 60, 65, 70, 75, 80, 85, 90];
 /** How often finished Threads are checked for the settle suggestion, in minutes (store.SettleCheckMinutes). */
 const SETTLE_CHECK_MINUTES = [5, 15, 30, 60];
@@ -1401,10 +1409,7 @@ export function SettingsView({
       'Dark',
       'Match system',
     ]);
-    add('browser', 'motion', 'Motion', 'animation reduced', motion === 'on' ? 'Always on' : 'Match system', [
-      'Always on',
-      'Match system',
-    ]);
+    add('browser', 'motion', 'Motion', 'animation reduced', motionLabels[motion], Object.values(motionLabels));
   }
   const matches = searching
     ? pages.filter((p) => results.some((r) => r.page === p.id) || pageMatches(p, query, summary[p.id]))
@@ -2160,12 +2165,7 @@ export function SettingsView({
               setMotion(v as Motion);
               saveMotion(v as Motion);
             }}
-            items={[
-              { value: 'minimal', label: 'Minimal' },
-              { value: 'off', label: 'Off' },
-              { value: 'on', label: 'Always on' },
-              { value: 'system', label: 'Match system' },
-            ]}
+            items={motionItems}
           />
         </Row>
       </Section>

@@ -140,7 +140,7 @@ The shared dialog keeps its header and footer visible while the body scrolls on 
   In Settings, an invalid starting field falls back to the instance's default location, or home when unset.
 
 ## Buttons and inputs
-Primary is `accent-fill` with white text and the `highlight` inset; `ink` is the neutral strong fill, used by the composer's Stop; secondary is a tonal `fill` surface with `shadow-highlight-tonal` (`fill-strong` on hover, `fill-press` pressed); `tinted` uses `accent-tint` with `accent` text; ghost has no fill; danger uses `error-tint` with `error` text (`error-tint-hover`/`error-tint-press`); link is an action in words ("Show all 12 lines", "Open current changes"): `caption` `accent`, no fill, underlined on hover, 24px tall at every size with an invisible hit area (32px, 44px on a coarse pointer); icon buttons are 28px (32 in headers) `muted` glyphs.
+Gunmetal marks the primary neutral action. Use green `positive` for submit and accept, amber `warning` for caution, red `danger` for secondary destructive options and solid red `destructive` for the final destructive action. The link variant is teal. Quiet controls keep their neutral surfaces.
 Disabled is 45% opacity.
 Inputs and select triggers are 36px tonal `fill` surfaces with no drawn border; focused text inputs switch to `raised` with a 2px `outline-focus` ring, and select triggers keep the 2px keyboard ring. `aria-invalid` draws a 1px `error` ring.
 Labels sit above in `caption` `muted`.
@@ -156,11 +156,11 @@ Off, `track` clears 3:1 against every surface and the white thumb clears 3:1 aga
 ## State marks
 | State | Mark | Row word | Chip |
 |---|---|---|---|
-| working / starting | sidebar row: quiet 14px ring, `accent`, 1s linear rotation; Thread header: a still 6px `accent` dot (the live line on the strip has the pane's one moving mark); still under reduced motion (Motion: Match system) | Working / Starting | "Working" `accent` |
-| wrapping up (working at its budget, `budget.wrapping_up`) | the working mark, unchanged (no second spinner) | Working | "Working" `accent`; its hover says it is wrapping up: tools are denied and the agent is writing a handoff |
+| working / starting | Violet ring in the sidebar and still dot in the header. In Minimal only the live line moves. | Working / Starting | `activity` |
+| wrapping up (working at its budget, `budget.wrapping_up`) | the working mark, unchanged (no second spinner) | Working | "Working" `activity`; its hover says it is wrapping up: tools are denied and the agent is writing a handoff |
 | needs permission / answer | shield or question bubble, `attention`, still | Needs permission / Needs answer | the filled tag: `attention` on `attention-wash` |
 | compacting | the working mark; the strip's live line says "Compacting the conversation" | Working | "Working" |
-| completed | circled check, `success` (green); unread sidebar rows use an eye, `badge-teal` | Finished (unread or not) | "Finished" in `muted` beside the green glyph; its hover names what the turn found failed (tests fail, a claim contradicted) |
+| completed | circled check, `success` (green); unread sidebar rows use an eye, `badge-teal` | Finished (unread or not) | "Finished" in `success` beside the green glyph; its hover names what the turn found failed (tests fail, a claim contradicted) |
 | cancelled | square (`CircleStop` in `warning` in the Thread header when it was not your Stop), gray | Stopped | "Stopped", or "Stopped: credit limit" and the like when it was not your Stop (Status line), `muted` |
 | failed | warning triangle, `error` | Error | "Error" `error`; its hover names the cause when the provider gave one (Rate limit reached, Sign-in needed, No access, Out of quota, Context full, Blocked by policy, Provider error) |
 | interrupted | pause, `warning` | Interrupted | "Interrupted" `warning` |
@@ -199,7 +199,7 @@ Show the history" and it opens the **history reader** (below).
 The progress line is one slot.
 While something is live the slot is the **live line**, `[mark] phase · detail · elapsed` in `ui` (phase `ink`, detail `body`, the elapsed `tabular-nums` `muted`, to the second: "41s", "1m 04s"), from `turn_activity.phase` and the main agent's newest items (`liveLine` in `StatusLine.tsx`): "Thinking" (breathing dot) while a thought streams in the model call; "Writing the reply · 52 tok/s" (breathing dot) while the reply streams, its rate from the turn's tokens; "Waiting for the model" while the call has sent nothing back, breathing until 60s, then a still `Clock` with its words `muted` (a wait, not work); "Running go test ./… · 41s" (the ring; the command's newest output lines are the peek's, never on the line; a call on a running background shell, a `read_bash`, counts from the shell's start, so the line and the shell's row in the live rows agree, both in whole seconds); "Reading 3 files", "Editing …", "Searching …" (the ring); "Waiting on you · 1m 12s" in `attention`, the phase 600, behind a still `ShieldQuestionMark`, while the Thread waits on a request shown where it is answered (the card or the composer says what is asked, so the line keeps only the wait's clock, which nothing else shows); "Needs answer · review plan · …" for a plan review, and "Needs permission · approve bash · …" when the request itself is not loaded; "Waiting on 3 subagents" behind a still `Workflow` while only subagents call the model or run tools (the main agent has no call of its own running); "Compacting the conversation · 18s" (breathing dot, `ink`, no violet).
 Between a tool's end and the next model call nothing is live for a moment: the last live line holds for 1.5s, so the strip does not blink.
-The mark pauses while the line is off screen and is still under reduced motion; a phone hides the elapsed.
+The mark pauses off screen. Its motion follows [[design/motion-accessibility-csp#Motion]]. A phone hides elapsed time.
 While the live line shows, the current todo row is in the reader.
 With nothing live the slot is "Now:" (`muted`) and the title of the row the work is at; without a list, or with no row in progress, what the agent says it is doing (Copilot's `assistant.intent`), else "Working"; never a made-up verb.
 While a turn has not touched the list yet and the last one left rows open, the blocks dim (55% opacity) and "From the last turn" (`muted`) takes the slot; idle, the blocks never dim and the slot is empty (its room stays, so the row's layout holds).
