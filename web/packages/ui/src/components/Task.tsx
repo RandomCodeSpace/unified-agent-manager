@@ -360,10 +360,14 @@ export const Task = memo(
     const strip = !!line || stripHasAgents(session) || stripHasTodos(session) || links.available;
     // A reply's plan ticks off from the live todo list, else (a closed Thread) from the kept list the strip shows.
     const [keptTodos, setKeptTodos] = useState<TodoView>();
-    const todoView = session.turn_activity?.todos?.known ? session.turn_activity.todos : keptTodos;
+    const liveTodos = session.turn_activity?.todos?.known ? session.turn_activity.todos : undefined;
+    const todoView = liveTodos ?? keptTodos;
     const replyTools = useMemo(
-      () => ({ plan: todoView ? new Map(todoView.todos.map((t) => [planKey(t.title), t.status])) : undefined }),
-      [todoView],
+      () => ({
+        plan: todoView ? new Map(todoView.todos.map((t) => [planKey(t.title), t.status])) : undefined,
+        todos: liveTodos,
+      }),
+      [todoView, liveTodos],
     );
     // A subagent in the Conversation pane (DESIGN.md subagent view): the Thread's conversation stays beneath, where it was.
     const viewed = subagent ? session.subagents.find((s) => s.id === subagent) : undefined;

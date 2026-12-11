@@ -16,6 +16,7 @@ import {
 import { SubagentLinkContext } from '../common';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { SubagentTag } from '../Subagents';
+import { TurnTodoCard } from '../Todos';
 import { Turn, UserBubble } from './messages';
 import { QuestionBlock } from './question';
 import {
@@ -296,6 +297,14 @@ export const SettledTurn = memo(
           className={arrival(item.id)}
         />
       ) : null;
+    const body = renderCompact(entries, ctx, product, ownsProduct, final);
+    // The turn's todo card stands under the message that started it: live while it works, one line once it ended.
+    if (!agentId && timing)
+      body.splice(
+        entries[0]?.item?.kind === 'user' ? 1 : 0,
+        0,
+        <TurnTodoCard key="turn-todo" timing={timing} working={runs} />,
+      );
     return (
       <TurnShell
         replyKey={replyKey}
@@ -323,9 +332,7 @@ export const SettledTurn = memo(
           ) : null
         }
       >
-        <SubagentLinkContext.Provider value={subagentLinker(spawned)}>
-          {renderCompact(entries, ctx, product, ownsProduct, final)}
-        </SubagentLinkContext.Provider>
+        <SubagentLinkContext.Provider value={subagentLinker(spawned)}>{body}</SubagentLinkContext.Provider>
       </TurnShell>
     );
   },

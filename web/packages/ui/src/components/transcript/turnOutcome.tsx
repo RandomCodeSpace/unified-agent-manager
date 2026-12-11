@@ -1,17 +1,13 @@
 import { Check, Copy, Ellipsis, FileDiff, GitBranch, RotateCcw } from 'lucide-react';
 import { Suspense, lazy, useContext, useState, type RefObject } from 'react';
-import type { Item, TodoCounts } from '../../api';
+import type { Item } from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { lineCountsText } from '../../lib/cost';
-import { todoTally } from '../../lib/todos';
 import { AsideChip, useTurnHasAsides } from '../AskAside';
 import { LineCounts, SessionContext } from '../common';
 import { useDetailVisibility, useWholeText } from '../Details';
 import { TurnStrip } from '../GitLabStrip';
-import { todoBlocks } from '../StatusLine';
-import { TurnTodo } from '../Todos';
-import type { Block } from '../ui/blocks';
 import { Button } from '../ui/button';
 import { PHONE } from '../ui/dialog';
 import { Menu, type ActionItem } from '../ui/menu';
@@ -19,13 +15,6 @@ import { Tip } from '../ui/tooltip';
 import type { ReplyActions, ReplyEnd, TurnChange } from './shared';
 
 const TurnChangesReader = lazy(() => import('../TurnChanges').then((m) => ({ default: m.TurnChangesReader })));
-
-/** A turn's todo counts as the strip's blocks; once the turn ended nothing works on the list, so in progress keeps its glyph without the accent. */
-function turnTodoBlocks(counts: TodoCounts, stopped: boolean): Block[] {
-  return todoBlocks(todoTally(counts)).map((block) =>
-    stopped && block.key === 'in_progress' ? { ...block, tone: 'none' } : block,
-  );
-}
 
 /** The turn's one total change chip: "2 files" (with "+52 −3" when the counts are known), never a file's name. */
 function ChangedChip({
@@ -110,7 +99,7 @@ function ReplyCopy({ reply }: Readonly<{ reply: Item }>) {
 
 /**
  * What an ended turn left, in its card's head (DESIGN.md turn card): `actions` (copy the reply, the
- * turn's menu) at the head row's end, `chips` (the turn's total change, its todo list, the GitLab
+ * turn's menu) at the head row's end, `chips` (the turn's total change, the GitLab
  * items it touched, its asides) in a row under it. Nothing the turn did not produce shows: no
  * change, no chip. A turn still running or without a reply has only its change chip.
  */
@@ -247,9 +236,6 @@ export function useTurnOutcome({
   const chips = (
     <>
       {changeChip}
-      {timing?.todo?.total ? (
-        <TurnTodo timing={timing} blocks={turnTodoBlocks(timing.todo, timing.state !== 'working')} />
-      ) : null}
       {end && gitlab && <TurnStrip items={gitlab} />}
       {asides && <AsideChip task={task} turn={end!.turn} sep={false} />}
     </>

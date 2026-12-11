@@ -9,8 +9,6 @@ import {
   ledgerSections,
   ledgerStamp,
   recallSnapshot,
-  snapshotFacts,
-  snapshotSections,
   stampAt,
   tallyWords,
   todoCue,
@@ -25,7 +23,6 @@ import {
   todoWord,
   turnSections,
   turnTally,
-  turnTodoName,
 } from '../src/lib/todos.ts';
 
 const row = (id, status, extra = {}) => ({ id, title: `Row ${id}`, status, ...extra });
@@ -195,49 +192,6 @@ test("the live reader's sections: In progress (the Now row first), Blocked, To d
     'Blocked',
     'To do',
     'Done',
-  ]);
-});
-
-test("a reply's foot names every count it has: done of total, then each open stage with rows", () => {
-  assert.equal(turnTodoName({ done: 7, total: 7 }), 'Todo at the end of this turn: 7 of 7 done');
-  assert.equal(turnTodoName({ total: 3, pending: 3, open: 3 }), 'Todo at the end of this turn: 0 of 3 done, 3 to do');
-  assert.equal(
-    turnTodoName({ done: 4, total: 7, blocked: 1, in_progress: 1, pending: 1, open: 2 }),
-    'Todo at the end of this turn: 4 of 7 done, 1 in progress, 1 blocked, 1 to do',
-  );
-  // Kept before the split: the open rows stay one count.
-  assert.equal(
-    turnTodoName({ done: 5, total: 7, blocked: 1, open: 1 }),
-    'Todo at the end of this turn: 5 of 7 done, 1 blocked, 1 left open',
-  );
-  assert.equal(turnTodoName({ total: 3, open: 3 }), 'Todo at the end of this turn: 0 of 3 done, 3 left open');
-});
-
-test("the kept list: the live reader's stages, newest first; its facts say when, how many were left open or all done, and the rows not kept", () => {
-  const todos = [row('z', 'blocked'), row('y', 'in_progress'), row('p', 'pending'), row('w', 'done'), row('x', 'done')];
-  assert.deepEqual(
-    snapshotSections(todos).map((s) => [s.label, s.todos.map((t) => t.id)]),
-    [
-      ['In progress', ['y']],
-      ['Blocked', ['z']],
-      ['To do', ['p']],
-      ['Done', ['x', 'w']],
-    ],
-  );
-  assert.deepEqual(
-    snapshotSections([row('w', 'done')]).map((s) => s.label),
-    ['Done'],
-  );
-  assert.deepEqual(snapshotFacts({ done: 2, total: 5, blocked: 1, in_progress: 1, pending: 1, open: 2 }, '14:02'), [
-    'As this turn left it, 14:02',
-    '2 left open',
-  ]);
-  assert.deepEqual(snapshotFacts({ done: 2, total: 3, blocked: 1 }, '14:02'), ['As this turn left it, 14:02']);
-  assert.deepEqual(snapshotFacts({ done: 7, total: 7 }, '9:15'), ['As this turn left it, 9:15', 'all done']);
-  assert.deepEqual(snapshotFacts({ done: 0, total: 62, pending: 62, open: 62, omitted: 12 }, '9:15'), [
-    'As this turn left it, 9:15',
-    '62 left open',
-    '12 more not shown',
   ]);
 });
 

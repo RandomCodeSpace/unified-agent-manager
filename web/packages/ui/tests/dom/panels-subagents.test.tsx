@@ -30,11 +30,12 @@ describe('subagents', () => {
     expect(group.getByRole('button', { name: /^Jump to the subagents of/ })).toBeTruthy();
     // Its turn number stands before the message, for the reference rows' "from turn N": the todo reader's number for the same turn.
     expect(group.getByText('Turn 4')).toBeTruthy();
-    // Chips only for the states some subagent is in: none stopped here.
+    // Chips only for the states some subagent is in: none stopped here. It opens on Running while any runs.
+    expect(index.getByRole('button', { pressed: true }).textContent).toBe('Running 3');
     expect(index.getAllByRole('button', { pressed: false }).map((b) => b.textContent)).toEqual([
-      'Running 3',
       'Failed 1',
       'Done 1',
+      'All 5',
     ]);
     await user.click(index.getByRole('button', { name: 'Failed 1' }));
     expect(index.queryByRole('button', { name: /^Check the heading order/ })).toBeNull();
@@ -169,6 +170,7 @@ describe('subagents', () => {
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     const { user } = await openTask('t8');
     const index = await openSubagentIndex(user);
+    await user.click(index.getByRole('button', { name: 'All 5' }));
     const row = index.getByRole('button', { name: /^Accessibility lint \(Run the accessibility linter\), / });
     expect(row.textContent).toContain('Accessibility lintRun the accessibility linter');
     // Without a label the row keeps the agent's own name alone.
@@ -235,6 +237,7 @@ describe('subagents', () => {
     const fromChip = await opened();
     expect(fromChip.id).toBe(fromStrip.id);
     const filter = within(fromChip).getByRole('button', { name: /^From .*show every message's subagents$/ });
+    await user.click(within(fromChip).getByRole('button', { name: 'All 5' }));
     expect(within(fromChip).getAllByRole('button', { name: /, (running|failed|completed)/ })).toHaveLength(5);
     await user.click(filter);
     expect(within(fromChip).queryByRole('button', { name: /^From / })).toBeNull();
@@ -338,7 +341,9 @@ describe('subagents', () => {
     expect(chip.getAttribute('aria-expanded')).toBeNull();
     await user.click(chip);
     const list = await sheet();
-    // That reply's rows alone, all of them: the running one first.
+    // It opens on the running one; All shows that reply's rows alone, all of them: the running one first.
+    expect(list.getAllByRole('button', { name: /^Audit package / })).toHaveLength(1);
+    await user.click(list.getByRole('button', { name: 'All 12' }));
     const rows = list.getAllByRole('button', { name: /^Audit package / });
     expect(rows).toHaveLength(12);
     expect(rows[0].getAttribute('aria-label')).toMatch(/^Audit package internal\/store, running/);
@@ -564,6 +569,7 @@ describe('subagents', () => {
   test('an older message shows three rows, then "N more · Show all"; the newest shows all of its own', async () => {
     const { user } = await openTask('t22');
     const index = await openSubagentIndex(user);
+    await user.click(index.getByRole('button', { name: /^All \d/ }));
     const newest = within(index.getByRole('region', { name: /^“Retry the failed ones/ }));
     expect(newest.queryByRole('button', { name: /more · Show all/ })).toBeNull();
     const older = within(index.getByRole('region', { name: /^“Yes, run the rest/ }));
@@ -587,6 +593,8 @@ describe('subagents', () => {
     await user.click(await screen.findByRole('button', { name: /^1 subagent · [\d.]+M tokens · 1 done/ }));
     const list = await sheet();
     expect(await list.findByRole('button', { name: /^From .*show every message's subagents$/ })).toBeTruthy();
+    // Nothing runs: it opens on All.
+    expect(list.getByRole('button', { pressed: true }).textContent).toBe('All 1');
     expect(list.queryByRole('button', { name: 'Show older subagents' })).toBeNull();
     await user.click(list.getByRole('button', { name: /^From / }));
     expect(list.getByRole('button', { name: 'Show older subagents' })).toBeTruthy();
