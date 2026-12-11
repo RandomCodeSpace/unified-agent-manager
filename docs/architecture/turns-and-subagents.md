@@ -37,7 +37,10 @@ provider can offer the same way.
   The head leaves the queue before UAM sends it, so it can no longer be
   cancelled, and it gets the usual `accepted`, `rejected` or `uncertain`
   outcome. UAM never resends it. If UAM sent nothing because a turn was
-  running after all, the head goes back to the front.
+  running after all, the head goes back to the front. A peer steer refused
+  after the turn completed returns to the queue and drains as a new turn.
+  If the Thread changes during the holder check or the request cannot be
+  saved before sending, the head goes back and the queue pauses.
 - The queue **pauses** when a turn ends `cancelled` or `failed`, when the
   conversation exits or is closed, and when a prompt meant to start a turn (a
   drained head or a normal send) comes back `rejected` or `uncertain`. It
@@ -265,9 +268,10 @@ holds when a follow-up's run ends. For a subagent the owner stopped
 In `internal/web`, a completed turn with subagents still running is not the
 end of the work: the creator's end note (`childEndLocked`) and the answer to
 a Thread message (`peerTurnEndLocked`) wait until the subagents have ended,
-and go with the turn that follows or, when none does, when the last one
-ends. The finished notice, Settle, Archive, routines and budgets already
-read `subagents_running`. The queue is not held: a queued message is sent
+and go with the turn the provider starts to read their results or, when
+none follows, when the last one ends. A fresh prompt interrupts the pending
+peer reply. The finished notice, Settle, Archive, routines and budgets
+already read `subagents_running`. The queue is not held: a queued message is sent
 when the turn ends, while the subagents run. The summary's `state` stays
 `completed` in that time; a client shows Working from `subagents_running`.
 

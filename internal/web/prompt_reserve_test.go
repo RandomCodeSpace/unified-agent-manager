@@ -154,3 +154,53 @@ func TestAcceptedPromptIsAnsweredFromItsRecord(t *testing.T) {
 		}
 	}
 }
+
+func TestQueuePausesWhenDispatchCannotStart(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"reservation", "changed thread"} {
+		t.Run(reason, func(t *testing.T) {
+			m, prov, st, project := importManager(t)
+			sum := importSession(t, m, prov, project.ID, prevA, agentapi.History{})
+			mustSubmit(t, m, sum.ID, "first", mustUUID(t), ModeSend, SubmissionAccepted)
+			conv := prov.Last()
+			conv.EmitTurn(agentapi.TurnWorking, "")
+			rid := mustUUID(t)
+			mustSubmit(t, m, sum.ID, "next", rid, ModeQueue, SubmissionQueued)
+			var recoverDispatch func()
+			if reason == "reservation" {
+				recoverDispatch = breakStore(t, st)
+			} else {
+				prov.SetInUseHook(func(context.Context, []string) ([]string, error) {
+					_, err := m.Rename(sum.ID, "renamed")
+					return nil, err
+				})
+				recoverDispatch = func() { prov.SetInUseHook(nil) }
+			}
+			conv.EmitTurn(agentapi.TurnCompleted, "")
+			waitUntil(t, "paused head", func() bool {
+				d := detail(t, m, sum.ID)
+				return d.QueuePaused && queueTexts(d) == "next"
+			})
+			recoverDispatch()
+			noErr(t, m.ResumeQueue(sum.ID))
+			if sub := waitLastSubmission(t, m, sum.ID, rid); sub.Status != SubmissionAccepted || strings.Join(conv.Sends(), ",") != "first,next" {
+				t.Fatalf("resumed = %+v, sends = %q", sub, conv.Sends())
+			}
+		})
+	}
+}
+
+func TestUnreserveSchedulesPersistence(t *testing.T) {
+	t.Parallel()
+	// Keep the writer stopped so no other change can wake it.
+	m := NewManager(nil, nil)
+	defer m.cancel()
+	s := &webSession{id: "session"}
+	m.sessions[s.id] = s
+	id := mustUUID(t)
+	s.ledgerLocked(id, &Submission{RequestID: id, Status: SubmissionUncertain})
+	m.unreserve(s, id)
+	if _, dirty := m.dirty[s.id]; !dirty || len(m.wake) == 0 || len(s.commandSubmissions) != 0 {
+		t.Fatal("dropping the reservation did not schedule the updated ledger for saving")
+	}
+}

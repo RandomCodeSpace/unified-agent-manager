@@ -383,3 +383,26 @@ func TestHandoffEvidenceUnavailablePaths(t *testing.T) {
 		}
 	})
 }
+
+func TestPendingChildHandoffSavedDuringShutdown(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	parent, _ := createSession(t, m, prov)
+	child, _ := createSession(t, m, prov)
+	m.mu.Lock()
+	s := m.sessions[child.ID]
+	s.spawnedBy = parent.ID
+	in := m.captureHandoffLocked(s, m.sessions[parent.ID], m.summaryLocked(s), "child finished", true, StateCompleted)
+	m.mu.Unlock()
+	// The check was scheduled before shutdown and returns after cancellation.
+	m.wg.Add(1)
+	go func() {
+		<-m.ctx.Done()
+		m.finishChildHandoff(in)
+	}()
+	noErr(t, m.Shutdown(t.Context()))
+	rec, _ := loadRecord(t, st, prov.Name(), parent.ID)
+	if notes := rec.Web.ChildNotes; len(notes) != 1 || notes[0].Key != child.ID+"/end" || !notes[0].Wake || !strings.Contains(notes[0].Text, "child finished") {
+		t.Fatalf("saved child notes = %+v", notes)
+	}
+}

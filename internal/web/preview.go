@@ -55,13 +55,14 @@ func (m *Manager) queueSubagentPreviewLocked(s *webSession, id string, force boo
 	if state.timer != nil {
 		return
 	}
-	state.timer = time.AfterFunc(previewInterval-m.now().Sub(state.at), func() {
+	var timer *time.Timer
+	timer = time.AfterFunc(previewInterval-m.now().Sub(state.at), func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		state.timer = nil
-		if m.closed || m.sessions[s.id] != s || s.previews[id] != state {
+		if m.closed || m.sessions[s.id] != s || s.previews[id] != state || state.timer != timer {
 			return
 		}
+		state.timer = nil
 		if sa := s.subIdx[id]; sa != nil {
 			next := s.compactSubagent(*sa)
 			if !reflect.DeepEqual(next, state.sent) {
@@ -69,6 +70,7 @@ func (m *Manager) queueSubagentPreviewLocked(s *webSession, id string, force boo
 			}
 		}
 	})
+	state.timer = timer
 }
 func (m *Manager) sendSubagentPreviewLocked(s *webSession, state *subagentPreviewState, next compactSubagent) {
 	state.sent = next

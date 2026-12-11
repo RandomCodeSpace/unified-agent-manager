@@ -158,9 +158,9 @@ func TestMessageRoundTrip(t *testing.T) {
 // last reply when they end and no turn follows.
 func TestReplyWaitsForRunningSubagents(t *testing.T) {
 	t.Parallel()
-	for _, wake := range []bool{true, false} {
-		t.Run(fmt.Sprintf("wake=%v", wake), func(t *testing.T) {
-			m, _, _, _, ca, b, cb := twoThreads(t)
+	for _, next := range []string{"wake", "none", "owner", "reservation failure"} {
+		t.Run(next, func(t *testing.T) {
+			m, _, st, _, ca, b, cb := twoThreads(t)
 			sendTo(t, ca, "c1", b.ID, "count the files")
 			if _, err := m.MessagePairAction(onlyPair(t, m).ID, "allow", false, nil); err != nil {
 				t.Fatal(err)
@@ -176,14 +176,33 @@ func TestReplyWaitsForRunningSubagents(t *testing.T) {
 				t.Fatalf("answered while a subagent runs: %q", ca.Sends())
 			}
 			want := "A subagent is counting."
-			if wake {
+			switch next {
+			case "owner":
+				mustSubmit(t, m, b.ID, "another question", mustUUID(t), ModeSend, SubmissionAccepted)
+				cb.EmitTurn(agentapi.TurnWorking, "")
+				cb.EmitItem(agentapi.Item{ID: "u", Kind: agentapi.ItemUser, Text: "another question"})
+				cb.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentCompleted, Background: true})
+				cb.EmitItem(agentapi.Item{ID: "r", Kind: agentapi.ItemAssistant, Text: "owner answer"})
+				cb.EmitTurn(agentapi.TurnCompleted, "")
+				waitUntil(t, "owner turn ends", func() bool { return mustSummary(t, m, b.ID).State == StateCompleted })
+				if p := onlyPair(t, m); lastStatus(p) != peerInterrupted || p.Used != 1 || len(ca.Sends()) != 0 {
+					t.Fatalf("superseded message = %+v, replies = %q", p, ca.Sends())
+				}
+				return
+			case "wake", "reservation failure":
+				if next == "reservation failure" {
+					repair := breakStore(t, st)
+					sub, err := m.Submit(b.ID, PromptRequest{Text: "another question", RequestID: mustUUID(t)})
+					repair()
+					wantUnavailable(t, sub, err)
+				}
 				// As the adapter reports it: the turn starts before the subagent's end.
 				cb.EmitTurn(agentapi.TurnWorking, "")
 				cb.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentCompleted, Background: true})
 				cb.EmitItem(agentapi.Item{ID: "r", Kind: agentapi.ItemAssistant, Text: "There are 7 files."})
 				cb.EmitTurn(agentapi.TurnCompleted, "")
 				want = "There are 7 files."
-			} else {
+			case "none":
 				cb.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentCancelled, Background: true})
 			}
 			if reply := waitSends(t, ca, 1)[0]; !strings.HasSuffix(reply, "\n\n> "+want) {
@@ -1111,6 +1130,38 @@ func TestReplySteersIntoTheSendersTurn(t *testing.T) {
 	waitUntil(t, "the steered reply", func() bool { return lastStatus(onlyPair(t, m)) == peerReplied })
 	if s := ca.Steers(); len(s) != 1 || !strings.HasPrefix(s[0], "[uam] Reply from thread") || len(ca.Sends()) != 0 {
 		t.Fatalf("steers = %q, sends = %q", s, ca.Sends())
+	}
+}
+
+func TestRejectedPeerSteerAfterCompletionDrainsOnce(t *testing.T) {
+	t.Parallel()
+	m, _, _, a, ca, b, cb := twoThreads(t)
+	sendTo(t, ca, "c1", b.ID, "one")
+	_, err := m.MessagePairAction(onlyPair(t, m).ID, "allow", false, nil)
+	noErr(t, err)
+	waitSends(t, cb, 1)
+	ca.EmitTurn(agentapi.TurnWorking, "")
+	waitUntil(t, "sender working", func() bool { return mustSummary(t, m, a.ID).State == StateWorking })
+	started, release := make(chan struct{}), make(chan struct{})
+	ca.SetSteerHook(func(ctx context.Context, _ string) error {
+		close(started)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return agentapi.ErrUnsupported
+	})
+	runTurn(cb, "b1", "answer")
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("reply was not steered")
+	}
+	ca.EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "sender completed", func() bool { return mustSummary(t, m, a.ID).State == StateCompleted })
+	close(release)
+	if sends := waitSends(t, ca, 1); len(sends) != 1 || !strings.Contains(sends[0], "answer") || len(ca.Steers()) != 1 {
+		t.Fatalf("sends = %q, steers = %q", sends, ca.Steers())
 	}
 }
 

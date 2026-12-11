@@ -216,10 +216,7 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	if err != nil {
-		// Nothing was sent: a turn is running after all, the service is
-		// stopping, or another client holds the conversation. The prompt waits
-		// at the front for the next completed turn, or, when the service is
-		// stopping, for its last save.
+		// Nothing was sent. Keep the head unless its pair was revoked.
 		if head.From != nil && !m.peerExchangeCurrentLocked(head.From) {
 			m.kickDrainLocked(s)
 			return
@@ -228,9 +225,10 @@ func (m *Manager) drain(s *webSession) {
 			before := m.summaryLocked(s)
 			s.queue = slices.Insert(s.queue, 0, head)
 			s.queueChanged = true
-			// The in-use check refused it, or the owner's Stop came first:
-			// the queue waits for the user.
-			if errors.Is(err, errHeldElsewhere) || errors.Is(err, errHolderUnknown) || errors.Is(err, errStoppedFirst) || s.base == StateClosed {
+			// A running turn or budget has its own drain trigger. Other
+			// failures need an explicit Resume, not an immediate retry.
+			wait := errors.Is(err, errTurnRunning) || errors.Is(err, errProviderBusy) || errors.Is(err, errBudgetReached)
+			if s.base == StateClosed || !wait {
 				m.pauseQueueLocked(s)
 			}
 			m.changedLocked(s, before)
@@ -364,6 +362,13 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 		if !s.removed && m.peerExchangeCurrentLocked(q.From) {
 			s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
 			s.queueChanged = true
+			// The turn may have ended while the queue was empty. Never
+			// retry a refused steer into the same running turn.
+			if s.state() == StateCompleted {
+				m.kickDrainLocked(s)
+			} else if !busy(s.state()) {
+				m.pauseQueueLocked(s)
+			}
 		}
 		if errors.Is(err, agentapi.ErrUnsupported) {
 			return newError(http.StatusConflict, "this provider cannot steer a running turn")
