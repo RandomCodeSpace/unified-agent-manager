@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # $owner etc. below are GraphQL variables, not shell.
+# Puts a pull request into the merge queue once GitHub reports it ready to merge.
+# The Auto-queue workflow does this for most pull requests; its token cannot
+# queue one that changes .github/workflows/, so run this for those, and for any
+# pull request that is green but not queued. Running it again is harmless.
+#
+#   scripts/queue-pr NUMBER [EXPECTED_HEAD_SHA]
+#
+# Exit status: 0 queued (or already queued), 3 not ready yet (checks running or
+# GitHub still computing), 1 cannot be queued (closed, draft, conflicts, failed
+# checks, unresolved conversations, or the head moved).
+set -euo pipefail
+if [[ $# -lt 1 || $# -gt 2 || ! $1 =~ ^[0-9]+$ ]]; then
+  echo "usage: $0 NUMBER [EXPECTED_HEAD_SHA]" >&2
+  exit 1
+fi
+number=$1
+expected=${2:-}
+repo=$(gh repo view --json owner,name --jq '.owner.login + " " + .name')
+read -r owner name <<<"$repo"
+
+pr=$(gh api graphql -F owner="$owner" -F name="$name" -F number="$number" -f query='
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      id state isDraft headRefOid mergeStateStatus isInMergeQueue
+      mergeQueueEntry { position }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    }
+  }
+}' --jq '.data.repository.pullRequest')
+
+field() { jq -r "$1" <<<"$pr"; }
+state=$(field .state)
+head=$(field .headRefOid)
+merge_state=$(field .mergeStateStatus)
+checks=$(field '.commits.nodes[0].commit.statusCheckRollup.state // "PENDING"')
+
+if [[ $(field .isInMergeQueue) == true ]]; then
+  echo "#$number is already in the merge queue at position $(field .mergeQueueEntry.position)"
+  exit 0
+fi
+if [[ $state != OPEN ]]; then
+  echo "#$number is $state" >&2
+  exit 1
+fi
+if [[ $(field .isDraft) == true ]]; then
+  echo "#$number is a draft; mark it ready first" >&2
+  exit 1
+fi
+if [[ -n $expected && $head != "$expected"* ]]; then
+  echo "#$number head is $head, not $expected" >&2
+  exit 1
+fi
+case $merge_state in
+  CLEAN | UNSTABLE | HAS_HOOKS) ;;
+  UNKNOWN)
+    echo "#$number: GitHub is still computing whether it can merge; run again shortly" >&2
+    exit 3
+    ;;
+  DIRTY)
+    echo "#$number conflicts with its base; rebase it" >&2
+    exit 1
+    ;;
+  *)
+    if [[ $checks == PENDING || $checks == EXPECTED ]]; then
+      echo "#$number: checks are still running on $head; run again when they finish" >&2
+      exit 3
+    fi
+    echo "#$number cannot merge ($merge_state, checks $checks): see failed checks or unresolved conversations" >&2
+    exit 1
+    ;;
+esac
+
+position=$(gh api graphql -F id="$(field .id)" -F head="$head" -f query='
+mutation($id: ID!, $head: GitObjectID!) {
+  enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) {
+    mergeQueueEntry { position }
+  }
+}' --jq '.data.enqueuePullRequest.mergeQueueEntry.position')
+echo "#$number queued at position $position (head $head)"
