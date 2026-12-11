@@ -486,6 +486,31 @@ func TestFailedModeChangeAdoptsTheModeReadBack(t *testing.T) {
 	}
 }
 
+func TestFailedAssistedRetryFromUnknownFallsBackToSafe(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := assistedManager(t)
+	sum, base := createTask(t, m, prov, "yolo")
+	c := attachModeSetter(m, sum.ID, base)
+	mustSubmit(t, m, sum.ID, "work", mustUUID(t), ModeSend, SubmissionAccepted)
+	base.EmitTurn(agentapi.TurnWorking, "")
+
+	c.script(context.DeadlineExceeded, errors.New("unreadable"), false)
+	if _, err := m.SetMode(sum.ID, "assisted"); statusOf(err) != http.StatusBadGateway || !detail(t, m, sum.ID).ModeUnknown {
+		t.Fatalf("unconfirmed switch = %v", err)
+	}
+	base.EmitInteraction(onceRequest("plain", ""))
+	c.script(context.DeadlineExceeded, nil, false)
+	if _, err := m.SetMode(sum.ID, "assisted"); statusOf(err) != http.StatusBadGateway {
+		t.Fatalf("failed retry = %v", err)
+	}
+	if d := detail(t, m, sum.ID); d.Mode != "safe" || d.ModeUnknown {
+		t.Errorf("after retry: mode %q unknown %v", d.Mode, d.ModeUnknown)
+	}
+	if ix := interactionOf(t, m, sum.ID, "plain"); ix.State != agentapi.InteractionPending || ix.Auto {
+		t.Errorf("request after retry = %+v", ix)
+	}
+}
+
 // An unreadable mode is unknown, never the old one: nothing is allowed
 // automatically until a later change sets the mode again.
 func TestUnreadableModeIsUnknownAndAllowsNothing(t *testing.T) {

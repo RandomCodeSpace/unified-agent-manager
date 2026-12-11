@@ -117,8 +117,33 @@ func TestAssistedRulesRefusedFailsAssisted(t *testing.T) {
 	fs.configure = func(*rpc.PermissionsConfigureParams) (*rpc.PermissionsConfigureResult, error) {
 		return nil, errors.New("invalid instructions")
 	}
-	if err := setter.SetAssistedPermissions(context.Background(), "gpt-6-luna"); err == nil || !strings.Contains(err.Error(), "invalid instructions") {
+	if err := setter.SetAssistedPermissions(context.Background(), "gpt-6-luna"); !errors.Is(err, agentapi.ErrUnsupported) || !strings.Contains(err.Error(), "invalid instructions") {
 		t.Fatalf("failed configure = %v", err)
+	}
+}
+
+func TestLiveAssistedNeedsRulesBeforeChangingMode(t *testing.T) {
+	t.Parallel()
+	fc := &fakeClient{}
+	conv, err := openAssisted(t, fc, "")
+	mustOK(t, err)
+	fs := fc.sessions[0]
+	setter := conv.(agentapi.AssistedPermissionSetter)
+	for _, result := range []*rpc.PermissionsConfigureResult{nil, {Success: false}} {
+		fs.configure = func(*rpc.PermissionsConfigureParams) (*rpc.PermissionsConfigureResult, error) {
+			return result, nil
+		}
+		if err := setter.SetAssistedPermissions(t.Context(), "gpt-6-luna"); !errors.Is(err, agentapi.ErrUnsupported) {
+			t.Fatalf("unconfirmed rules = %v, want a definite refusal", err)
+		}
+		if on, err := setter.AssistedPermissionsOn(t.Context()); err != nil || on || len(fs.permModes) != 0 {
+			t.Fatalf("after failed configuration: on %v, err %v, mode calls %d", on, err, len(fs.permModes))
+		}
+	}
+	fs.configure = nil
+	mustOK(t, setter.SetAssistedPermissions(t.Context(), "gpt-6-luna"))
+	if len(fs.configures) != 3 || len(fs.permModes) != 1 {
+		t.Fatalf("retry: %d configurations, %d mode changes", len(fs.configures), len(fs.permModes))
 	}
 }
 

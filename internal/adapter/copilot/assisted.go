@@ -90,6 +90,15 @@ func (c *conversation) SetAssistedPermissions(ctx context.Context, approvalModel
 	}
 	req := &rpc.PermissionsSetModeRequest{Mode: rpc.PermissionModeManual}
 	if approvalModel != "" {
+		// Configure on every enable, including resume. Until this succeeds
+		// no mode change was attempted, so a mode read-back cannot confirm it.
+		rules, err := setter.ConfigurePermissions(ctx, &rpc.PermissionsConfigureParams{AssistedApprovalInstructions: copilot.String(assistedRules)})
+		if err != nil {
+			return fmt.Errorf("%w: configure assisted approval instructions: %s", agentapi.ErrUnsupported, errText(err))
+		}
+		if rules == nil || !rules.Success {
+			return fmt.Errorf("%w: the runtime did not apply the assisted approval instructions", agentapi.ErrUnsupported)
+		}
 		req.Mode, req.AssistedApprovalModel = rpc.PermissionModeAssisted, copilot.String(approvalModel)
 	}
 	res, err := setter.SetPermissionMode(ctx, req)
@@ -111,14 +120,6 @@ func (c *conversation) SetAssistedPermissions(ctx context.Context, approvalModel
 	c.mu.Unlock()
 	if approvalModel == "" {
 		return nil
-	}
-	// The CLI forgets the instructions on resume, so every assisted open sends them.
-	cres, err := setter.ConfigurePermissions(ctx, &rpc.PermissionsConfigureParams{AssistedApprovalInstructions: copilot.String(assistedRules)})
-	if err != nil {
-		return fmt.Errorf("configure assisted approval instructions: %s", errText(err))
-	}
-	if cres == nil || !cres.Success {
-		return errors.New("the runtime did not apply the assisted approval instructions")
 	}
 	// The mode applied: an earlier policy read that withdrew it was stale.
 	c.p.mu.Lock()

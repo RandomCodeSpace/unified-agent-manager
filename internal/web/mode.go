@@ -349,10 +349,9 @@ func (m *Manager) assistedModeFailed(s *webSession, conv agentapi.Conversation, 
 			s.mode = store.ModeAssisted
 		case md != store.ModeAssisted:
 			s.mode = md
-		case s.mode == store.ModeAssisted:
-			// Asked for assisted with the recorded mode unknown and found
-			// it off: Safe, never Yolo, is what the runtime then does.
-			s.mode = store.ModeSafe
+		case before.ModeUnknown:
+			// Manual read-back cannot confirm a previous Allow all choice.
+			s.mode, s.modeInherited = store.ModeSafe, false
 		}
 	}
 	if string(s.mode) != before.Mode {
