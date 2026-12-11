@@ -1,5 +1,5 @@
 import { useApi } from '../ApiContext';
-import { Check, Cpu, Info, Terminal, TriangleAlert, X } from 'lucide-react';
+import { BrainCircuit, Check, Info, Laptop, TriangleAlert, X } from 'lucide-react';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import {
   describeError,
@@ -591,7 +591,7 @@ function NowSection({ calls, onClose }: Readonly<{ calls: ModelCalls; onClose: (
       {!idle && named && (
         <ul className="-mx-2 flex flex-col">
           {rows.map((b) => {
-            const Icon = b.local ? Terminal : Cpu;
+            const Icon = b.local ? Laptop : BrainCircuit;
             return (
               <li key={b.id}>
                 <button
@@ -621,7 +621,7 @@ function NowSection({ calls, onClose }: Readonly<{ calls: ModelCalls; onClose: (
           )}
           {calls.background > 0 && (
             <li className="flex h-8 items-center gap-2 px-2 text-ui text-body">
-              <Cpu aria-hidden="true" className="size-3.5 shrink-0 text-accent" />
+              <BrainCircuit aria-hidden="true" className="size-3.5 shrink-0 text-accent" />
               <span className="flex-1">Background AI</span>
               <span className="text-caption text-accent tabular-nums">
                 {calls.background} {calls.background === 1 ? 'call' : 'calls'}
