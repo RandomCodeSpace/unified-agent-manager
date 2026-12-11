@@ -1,6 +1,9 @@
 // Settings → Session stats: the server's key=value counts as charts (Work, Spend) and listed whole (Every counter).
-import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, test } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, test, vi } from 'vitest';
+import { ApiContext } from '../../src/ApiContext';
+import { api } from '../../src/api';
+import { SessionStatsSettings } from '../../src/components/SessionStatsSettings';
 import { renderApp } from './render';
 
 describe('Settings → Session stats', () => {
@@ -16,6 +19,41 @@ describe('Settings → Session stats', () => {
     expect(screen.getByRole('img', { name: '801 cost units' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Cost units by model' })).toBeTruthy();
     expect(screen.getByText('801 cost units, by model')).toBeTruthy();
+  });
+
+  test('a narrow tool flow leaves room for successes beside five one-call failures', async () => {
+    const stats = [
+      { key: 'work.tool_calls', value: '105' },
+      { key: 'friction.tool_failures', value: '5' },
+      ...Array.from({ length: 5 }, (_, i) => [
+        { key: `tools.tool${i}`, value: '1' },
+        { key: `tool_failures.tool${i}`, value: '1' },
+      ]).flat(),
+    ];
+    const client = { ...api, sessionStats: async () => ({ path: '/p', stats }) };
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly report: (entries: { contentRect: { width: number } }[]) => void) {}
+        observe() {
+          this.report([{ contentRect: { width: 360 } }]);
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      render(
+        <ApiContext.Provider value={client}>
+          <SessionStatsSettings />
+        </ApiContext.Provider>,
+      );
+      const flow = await screen.findByRole('img', { name: '105 tool calls, 5 failed' });
+      expect(flow.getAttribute('width')).toBe('360');
+      const success = flow.querySelector('g:last-of-type path')!;
+      expect(success.getAttribute('d')).not.toMatch(/-|NaN/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test('Every counter lists every count under its group with the file it was written to', async () => {

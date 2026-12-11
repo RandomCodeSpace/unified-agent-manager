@@ -219,14 +219,13 @@ export function EChart({
           const axisIndex = range.xAxisIndex ?? range.yAxisIndex ?? 0;
           const axes = (
             range.xAxisIndex !== undefined || range.yAxisIndex === undefined ? current.xAxis : current.yAxis
-          ) as { type?: string; data?: (string | number | { value: string | number })[] }[] | undefined;
+          ) as { type?: string; data?: (string | number | { value: string | number } | null)[] }[] | undefined;
           const axis = axes?.[Array.isArray(axisIndex) ? axisIndex[0] : axisIndex];
           const endpoint = (percent: number) => {
             const values = axis?.type === 'category' ? axis.data : undefined;
             const value = values?.[Math.round((percent / 100) * (values.length - 1))];
-            return value === undefined
-              ? `${Math.round(percent)}%`
-              : String(typeof value === 'object' ? value.value : value);
+            const label = typeof value === 'object' ? value?.value : value;
+            return String(label ?? `${Math.round(percent)}%`);
           };
           return [
             { index, start: range.start, end: range.end, first: endpoint(range.start), last: endpoint(range.end) },

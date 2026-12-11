@@ -86,11 +86,11 @@ function ToolFlow({ c }: Readonly<{ c: Counts }>) {
     lw = compact ? 124 : 172,
     rw = compact ? 96 : 112,
     nodeW = 8;
-  const k0 = (SANKEY_H - gap * (tools.length - 1)) / total;
+  // Let the chart grow when stacked labels would consume the entire height.
+  const available = Math.max(SANKEY_H - gap * (tools.length - 1), tools.length * slot);
+  const k0 = available / total;
   const small = tools.filter((t) => t.calls * k0 < slot);
-  const k =
-    (SANKEY_H - gap * (tools.length - 1) - slot * small.length) /
-    Math.max(1, total - small.reduce((a, t) => a + t.calls, 0));
+  const k = (available - slot * small.length) / Math.max(1, total - small.reduce((a, t) => a + t.calls, 0));
   const xl = lw,
     xr = svgW - rw - nodeW,
     xm = (xl + nodeW + xr) / 2;

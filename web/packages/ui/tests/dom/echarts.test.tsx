@@ -242,7 +242,7 @@ test('menu ranges follow nested saved options, refreshes, and independent axes',
               },
             }
           : {
-              xAxis: { type: 'category', data: ['June', 'July', 'August', 'September', 'October'] },
+              xAxis: { type: 'category', data: [null, 'July', 'August', 'September', 'October'] },
               yAxis: { type: 'value' },
               series: [{ type: 'line', data: [1, 2, 3, 4, 5] }],
               dataZoom: [
@@ -273,7 +273,7 @@ test('menu ranges follow nested saved options, refreshes, and independent axes',
       />,
     );
     const start = await screen.findByRole('slider', { name: 'Start of chart range 1' });
-    expect(start.getAttribute('aria-valuetext')).toBe('June');
+    expect(start.getAttribute('aria-valuetext')).toBe('0%');
     const second = screen.getByRole('slider', { name: 'Start of chart range 2' });
     expect(screen.getAllByRole('slider')).toHaveLength(4);
     second.focus();

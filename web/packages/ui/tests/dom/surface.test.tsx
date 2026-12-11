@@ -297,6 +297,37 @@ const surfaceOf = (components: SurfaceComponent[], data_model: Record<string, un
 });
 
 describe('the review fixes', () => {
+  test('a cleared number fails required and zero submits as a number', async () => {
+    const user = userEvent.setup();
+    const value = { '@path': '/count' };
+    const { onAction } = draw(
+      surfaceOf(
+        [
+          { id: 'root', component: 'Column', children: ['count', 'send'] },
+          { id: 'count', component: 'TextField', variant: 'number', label: 'Count', value },
+          {
+            id: 'send',
+            component: 'Button',
+            child: 'label',
+            '@checks': [{ condition: { '@call': 'required', args: { value } }, message: 'Enter a count' }],
+            action: { event: { name: 'send', context: { count: value } } },
+          },
+          text('label', 'Send'),
+        ],
+        { count: 5 },
+      ),
+    );
+    const input = screen.getByRole('spinbutton');
+    const send = screen.getByRole('button', { name: 'Send' });
+    await user.clear(input);
+    await user.click(send);
+    expect(onAction).not.toHaveBeenCalled();
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    await user.type(input, '0');
+    await user.click(send);
+    expect(onAction.mock.calls[0][0].context).toEqual({ count: 0 });
+  });
+
   test('a shared child doubling 24 levels deep stops at the budget with one quiet line', () => {
     const components: SurfaceComponent[] = [{ id: 'root', component: 'Column', children: ['n0', 'n0'] }];
     for (let i = 0; i < 24; i++)

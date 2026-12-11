@@ -591,7 +591,7 @@ export const DataTable = memo(function DataTable({
               <Button
                 size="icon"
                 aria-label="Next rows"
-                disabled={start + PAGE_SIZE >= visible.length}
+                disabled={start + PAGE_SIZE >= lines.length}
                 onClick={() => setPage(start / PAGE_SIZE + 1)}
               >
                 <ChevronRight />
