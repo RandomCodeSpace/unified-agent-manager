@@ -230,3 +230,47 @@ test('tasks the service no longer lists are forgotten, and a sign-out deletes ev
   assert.equal(storage.has('uam.history-archive'), false);
   assert.deepEqual(idb.deleted, [ARCHIVE_DB]);
 });
+
+test('a failed database open can be retried on the next read', async () => {
+  const { read } = await import('../src/lib/historyCache.ts');
+  await assert.rejects(read('task', '', 'a.1'), /could not open/);
+  const attempts = idb.opened;
+  await assert.rejects(read('task', '', 'a.1'), /could not open/);
+  assert.equal(idb.opened, attempts + 1);
+});
+
+test('forgetting a task cancels its idle writes and leaves other tasks alone', async (t) => {
+  const { close, write, forget } = await import('../src/lib/historyCache.ts');
+  const idle = [];
+  const written = [];
+  close();
+  globalThis.requestIdleCallback = (callback) => idle.push(callback);
+  globalThis.IDBKeyRange = { bound: () => ({}) };
+  t.after(() => {
+    close();
+    delete globalThis.requestIdleCallback;
+    delete globalThis.IDBKeyRange;
+  });
+  t.mock.method(globalThis.indexedDB, 'open', () => {
+    const request = {
+      result: {
+        close() {},
+        transaction() {
+          const tx = {
+            objectStore: () => ({ delete() {}, put: (_, key) => key && written.push(key[0]) }),
+          };
+          queueMicrotask(() => tx.oncomplete());
+          return tx;
+        },
+      },
+    };
+    queueMicrotask(() => request.onsuccess());
+    return request;
+  });
+  write('gone', '', 'a.1', page([], ''));
+  write('kept', '', 'a.2', page([], ''));
+  await forget('gone');
+  for (const run of idle.splice(0)) run();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(written, ['kept']);
+});

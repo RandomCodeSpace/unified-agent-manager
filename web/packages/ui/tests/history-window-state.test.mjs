@@ -112,6 +112,17 @@ test('older and forward traversal restore a long single turn without gaps, dupli
   );
 });
 
+test('an older read keeps its boundary through a live append at the window limit', () => {
+  const all = transcript();
+  let state = begin(fetchPage(fetchPage(loaded(all), all), all));
+  state = update(state, { name: 'item', seq: 21, append: true, item: item(400) });
+  state = deliver(state, all.slice(200, 250), itemCursor('200'), itemCursor('249'));
+  assert.equal(state.historyRequest, null);
+  assert.deepEqual(ids(state.detail.items), ids(all.slice(200, 350)));
+  assert.equal(state.detail.recent_items.at(-1).id, '400');
+  bounded(state);
+});
+
 test('live tail updates while reading older messages do not move the reader or become a middle-page cache', () => {
   const all = transcript(250);
   let state = loaded(all);
@@ -261,6 +272,10 @@ test('trims during page hydration remove visible, recent and incoming copies wit
 test('history replacement and a new service epoch discard pending pages and old windows', () => {
   const all = transcript(250);
   let state = begin(fetchPage(loaded(all), all));
+  state.detail.outline = [
+    { ...item('old-prompt'), kind: 'user' },
+    { ...item('old-call'), kind: 'tool' },
+  ];
   const pending = {
     type: 'history_loaded',
     sessionId: 'task',
@@ -280,6 +295,7 @@ test('history replacement and a new service epoch discard pending pages and old 
   assert.deepEqual(ids(state.detail.items), ['replacement']);
   assert.deepEqual(ids(state.detail.recent_items), ['replacement']);
   assert.deepEqual(ids(state.detail.history_index), ['replacement']);
+  assert.equal(state.detail.outline, undefined);
   assert.equal(state.detail.history_after, '');
 
   state = begin(loaded(all));
@@ -521,6 +537,24 @@ function boundedAgent(state) {
   bounded({ detail: { items: state.agent.items, recent_items: state.agent.recentItems } });
   assert.ok(state.agent.index.every((item) => item.text === undefined));
 }
+
+test('an older subagent page stays contiguous through a live append at the window limit', () => {
+  const all = transcript().map((item) => ({ ...item, agent_id: 'helper' }));
+  let state = fetchAgentPage(fetchAgentPage(loadedAgent(all), all), all);
+  const before = state.agent.before;
+  state = detailReducer(state, { type: 'page_start', agentId: 'helper', before, direction: 'older', token: 7 });
+  state = agentFrame(state, 'item', 21, { append: true, item: { ...item(400), agent_id: 'helper' } });
+  state = detailReducer(state, {
+    type: 'page_done',
+    agentId: 'helper',
+    before,
+    token: 7,
+    page: { seq: 20, epoch: 'epoch', items: all.slice(200, 250), before: itemCursor('200'), after: itemCursor('249') },
+  });
+  assert.deepEqual(ids(state.agent.items), ids(all.slice(200, 350)));
+  assert.equal(state.agent.recentItems.at(-1).id, '400');
+  boundedAgent(state);
+});
 
 test('subagent history traverses both directions without gaps while its detached live tail stays current', () => {
   const all = transcript(400).map((item) => ({ ...item, agent_id: 'helper' }));

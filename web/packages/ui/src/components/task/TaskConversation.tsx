@@ -181,6 +181,8 @@ export function TaskConversation({
 }>) {
   const api = useApi();
   const actions = useTaskActions();
+  const newer = historyRequest?.direction === 'newer' ? historyRequest : null;
+  const older = newer ? null : historyRequest;
   const loadCall = (itemId: string) => api.itemBody(session.id, itemId, '').then((body) => body.item);
 
   return (
@@ -247,8 +249,8 @@ export function TaskConversation({
         )}
         {(visibleStart > 0 || session.history_before) && (
           <output className="flex items-center gap-2 text-caption text-muted">
-            {historyRequest?.error ??
-              (historyRequest?.loading && historyRequest.direction !== 'newer' ? (
+            {older?.error ??
+              (older?.loading ? (
                 <>
                   <Spinner />
                   Loading earlier messages…
@@ -367,14 +369,15 @@ export function TaskConversation({
         )}
         {session.history_after && (
           <output className="flex items-center gap-2 text-caption text-muted">
-            {historyRequest?.direction === 'newer' && historyRequest.loading ? (
-              <>
-                <Spinner />
-                Loading newer messages…
-              </>
-            ) : (
-              'Scroll down for newer messages'
-            )}
+            {newer?.error ??
+              (newer?.loading ? (
+                <>
+                  <Spinner />
+                  Loading newer messages…
+                </>
+              ) : (
+                'Scroll down for newer messages'
+              ))}
           </output>
         )}
         {cards.map((i) => (
