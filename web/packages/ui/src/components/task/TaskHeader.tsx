@@ -158,7 +158,7 @@ function headerState(
     // The Thread list's settle suggestion, in the same word.
     word = 'Can settle';
     detail = session.settle_suggestion;
-    icon = <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-success" />;
+    icon = <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />;
   } else if (state === 'failed') {
     // Why it failed, when known (lib/failure); its own text stays in the conversation.
     detail = failureCause ?? failureWords(session)?.cause;

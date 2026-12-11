@@ -241,11 +241,11 @@ const commandState = (c: BackgroundCommand) => ({
 });
 
 const FILTERS: { key: IndexFilter; label: string; tone: string }[] = [
-  { key: 'all', label: 'All', tone: 'text-body' },
   { key: 'running', label: 'Running', tone: 'text-accent' },
   { key: 'failed', label: 'Failed', tone: 'text-error' },
   { key: 'done', label: 'Done', tone: 'text-body' },
   { key: 'stopped', label: 'Stopped', tone: 'text-muted' },
+  { key: 'all', label: 'All', tone: 'text-body' },
 ];
 /** An older message's group shows this many rows before "N more · Show all"; one with a row more shows them all. */
 const GROUP_ROWS = 3;
