@@ -695,17 +695,22 @@ describe('messages', () => {
     expect(
       screen.getByText('Plan the site').compareDocumentPosition(card()) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    const head = within(card()).getByRole('button', {
-      name: 'Todo, live: 1 of 4 done, 1 in progress, 1 blocked, 1 to do',
-    });
-    expect(head.getAttribute('aria-expanded')).toBe('true');
+    // Open while it works, with nothing to fold: its head is no button.
+    expect(
+      within(card()).getByRole('group', { name: 'Todo, live: 1 of 4 done, 1 in progress, 1 blocked, 1 to do' }),
+    ).toBeTruthy();
+    expect(within(card()).queryByRole('button', { name: /^Todo/ })).toBeNull();
+    // The row the work is at stands out, with "now".
+    const current = within(card()).getByText('Build the index page').closest('li')!;
+    expect(current.className).toContain('bg-accent-wash');
+    expect(current.textContent).toContain('now');
     expect(within(card()).queryByText('Pick a theme')).toBeNull();
     expect(within(card()).getByText('No token on this machine')).toBeTruthy();
     // A row ticks off in place.
     view.rerender(
       draw([working], live(rows.map((t) => (t.id === 'y' ? { ...t, status: 'done', changed_at: at(4) } : t)))),
     );
-    expect(within(card()).getByRole('button', { name: /^Todo, live: 2 of 4 done/ })).toBeTruthy();
+    expect(within(card()).getByRole('group', { name: /^Todo, live: 2 of 4 done/ })).toBeTruthy();
     expect(turnTodos).not.toHaveBeenCalled();
 
     // Ended: one closed line with the kept counts; opened, the rows uam kept when the turn ended.
@@ -716,6 +721,7 @@ describe('messages', () => {
     });
     expect(line.getAttribute('aria-expanded')).toBe('false');
     expect(line.textContent).toContain('1 of 4 done · 1 blocked');
+    expect(within(card()).queryAllByRole('listitem')).toHaveLength(0);
     // Not in the sign-off any more.
     expect(screen.getByText('Planned.').closest('[data-history-anchor]')!.parentElement!.textContent).not.toContain(
       'Todo',

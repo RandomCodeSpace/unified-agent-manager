@@ -135,6 +135,7 @@ function TodoRow({
   open = false,
   onToggle,
   children,
+  className,
   ...li
 }: Readonly<
   {
@@ -147,7 +148,7 @@ function TodoRow({
     open?: boolean;
     onToggle?: () => void;
     children?: ReactNode;
-  } & Pick<ComponentProps<'li'>, 'onPointerEnter' | 'onPointerLeave' | 'onPointerDown'>
+  } & Pick<ComponentProps<'li'>, 'onPointerEnter' | 'onPointerLeave' | 'onPointerDown' | 'className'>
 >) {
   const words = (
     <>
@@ -174,7 +175,7 @@ function TodoRow({
     </>
   );
   return (
-    <li data-row={todo.id} className="py-1" {...li}>
+    <li data-row={todo.id} className={cn('py-1', className)} {...li}>
       <div className="flex min-h-5 items-start gap-2 pointer-coarse:min-h-7">
         <span className="flex h-5 w-4 shrink-0 items-center justify-center">
           <TodoMark status={todo.status} />
@@ -817,7 +818,6 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
   const sessionId = useContext(SessionContext);
   const live = useContext(ReplyContext).todos;
   const id = useId();
-  const [openLive, setOpenLive] = useState(true);
   const [openKept, setOpenKept] = useState(false);
   const [snap, setSnap] = useState<TurnTodos | { error: string } | null>(null);
   const reading = useRef<AbortController | null>(null);
@@ -825,10 +825,10 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
   const liveRows = working && timing && live?.known && live.touched ? turnRows(live.todos, timing.started_at) : [];
   const kept = !working && timing?.todo?.total ? timing.todo : undefined;
   if (!sessionId || !timing || (!liveRows.length && !kept)) return null;
-  const open = working ? openLive : openKept;
+  // Open while the turn works (its live state is the point); once it ended, one line that opens.
+  const open = working || openKept;
   const counts = kept ?? rowCounts(liveRows);
   const toggle = () => {
-    if (working) return setOpenLive(!openLive);
     setOpenKept(!openKept);
     if (openKept) return;
     reading.current?.abort();
@@ -859,47 +859,82 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
       : null;
   const rows = working ? liveRows : keptRows;
   const agents = new Map(snap && 'todos' in snap ? snap.todos.map((r) => [r.id, r.agent]) : []);
-  const { done = 0, total = 0, blocked = 0 } = counts;
+  const { done = 0, total = 0, blocked = 0, in_progress = 0 } = counts;
   const words = tallyWords(todoTally(counts), 'left open');
-  return (
-    <section
-      aria-label={working ? 'Todo for this turn' : 'Todo at the end of this turn'}
-      data-turn-todo={working ? 'live' : 'kept'}
-      className="rounded-md border border-hairline"
-    >
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        aria-label={`Todo${working ? ', live' : ''}: ${words}`}
-        className={cn(rowClass, 'w-full gap-2 rounded-md px-2.5 py-1.5 text-ui')}
-        onClick={toggle}
-      >
+  const now = working ? rows?.find((t) => t.status === 'in_progress')?.id : undefined;
+  const share = (n: number) => `${total ? (n / total) * 100 : 0}%`;
+  const head = (
+    <>
+      {!working && (
         <ChevronRight
           aria-hidden="true"
           className={cn('size-3 shrink-0 text-faint transition-transform duration-120 ease-app', open && 'rotate-z-90')}
         />
-        <ListChecks aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
-        <span className="font-medium text-ink">Todo</span>
-        {working && <span className="text-caption text-accent">live</span>}
-        <span className="ml-auto flex items-center gap-2 text-caption tabular-nums text-muted">
-          {total <= METER_ROWS && rows?.length === total && <TodoMeter statuses={rows.map((t) => t.status)} />}
-          <span>
-            {done} of {total} done
-            {blocked > 0 && <span className="text-warning"> · {blocked} blocked</span>}
-          </span>
-        </span>
-      </button>
+      )}
+      <ListChecks aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
+      <span className="font-medium text-ink">Todo</span>
+      {working && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent" />}
+      <span className="ml-auto pl-4 text-caption whitespace-nowrap tabular-nums text-muted">
+        <span className="font-medium text-ink">
+          {done} of {total}
+        </span>{' '}
+        done
+        {blocked > 0 && <span className="text-warning"> · {blocked} blocked</span>}
+      </span>
+    </>
+  );
+  const HEAD = 'flex w-full items-center gap-2 px-3 py-1.5 text-ui';
+  return (
+    <section
+      aria-label={working ? 'Todo for this turn' : 'Todo at the end of this turn'}
+      data-turn-todo={working ? 'live' : 'kept'}
+      className={cn(
+        'w-fit max-w-[min(560px,100%)] overflow-hidden rounded-lg',
+        working
+          ? 'min-w-[min(340px,100%)] bg-raised shadow-raised'
+          : 'min-w-[min(240px,100%)] border border-hairline bg-tint-well',
+      )}
+    >
+      {working ? (
+        <div role="group" aria-label={`Todo, live: ${words}`} className={HEAD}>
+          {head}
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          aria-label={`Todo: ${words}`}
+          className={cn(rowClass, HEAD, 'rounded-none')}
+          onClick={toggle}
+        >
+          {head}
+        </button>
+      )}
+      {/* One bar for the whole list: done, then in progress, then blocked; the rest is to do. */}
+      <div aria-hidden="true" data-todo-bar="" className="flex h-[3px] w-full bg-sunken">
+        <span className="bg-success" style={{ width: share(done) }} />
+        <span className="bg-accent" style={{ width: share(in_progress) }} />
+        <span className="bg-warning" style={{ width: share(blocked) }} />
+      </div>
       {open && (
-        <div id={id} className="border-t border-hairline px-2.5 py-1.5">
+        <div id={id} className="p-1.5">
           {rows ? (
             <ul>
               {rows.map((t) => (
-                <TodoRow key={t.id} todo={t} name={agents.get(t.id)} />
+                <TodoRow
+                  key={t.id}
+                  todo={t}
+                  name={agents.get(t.id)}
+                  now={t.id === now}
+                  className={cn('rounded-md px-2', t.id === now && 'bg-accent-wash')}
+                />
               ))}
             </ul>
           ) : (
-            <p className="py-1 text-caption text-muted">{snap && 'error' in snap ? snap.error : 'Loading the list…'}</p>
+            <p className="px-2 py-1 text-caption text-muted">
+              {snap && 'error' in snap ? snap.error : 'Loading the list…'}
+            </p>
           )}
         </div>
       )}
