@@ -240,8 +240,8 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	// glob that the shell matches it against file names. A computed part is
 	// a wildcard for where the name leads, and none of a listed name's text.
 	// A relative name is read from dir.
-	var credential func(dir, raw string, read, glob bool) bool
-	credential = func(dir, raw string, read, glob bool) bool {
+	var credential func(dir, raw string, read, glob, prose bool) bool
+	credential = func(dir, raw string, read, glob, prose bool) bool {
 		if raw == "" {
 			return false
 		}
@@ -266,7 +266,7 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 			// any working folder, not by the private folder around it.
 			inScratch := scratch != "" && withinDir(scratch, filepath.Dir(pattern[:strings.IndexAny(pattern, globChars)]))
 			names := func() bool {
-				return credentialName(raw, glob) || credentialName(pattern, glob) || !inScratch && globWithin(guarded, pattern)
+				return credentialName(raw, glob, prose) || credentialName(pattern, glob, prose) || !inScratch && globWithin(guarded, pattern)
 			}
 			if part {
 				return names()
@@ -280,18 +280,18 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 				return true
 			}
 			matches, ok := diskMatches(pattern, &scanned)
-			return !ok || slices.ContainsFunc(matches, func(match string) bool { return credential(dir, match, read, false) })
+			return !ok || slices.ContainsFunc(matches, func(match string) bool { return credential(dir, match, read, false, false) })
 		}
 		// Links are followed, so a link into a credential folder counts as
 		// that folder.
 		path := resolvedPath(rawJoin(dir, raw))
-		if credentialName(raw, false) || credentialName(path, false) {
+		if credentialName(raw, false, prose) || credentialName(path, false, prose) {
 			return true
 		}
 		return within(private, path) && !within(open, path) && (!read || !within(readable, path))
 	}
-	if slices.ContainsFunc(ix.Files, func(f string) bool { return credential(s.workdir, f, !ix.FileWrite, false) }) ||
-		slices.ContainsFunc(ix.Paths, func(p string) bool { return credential(s.workdir, p, ix.PathAccess == "read", false) }) {
+	if slices.ContainsFunc(ix.Files, func(f string) bool { return credential(s.workdir, f, !ix.FileWrite, false, false) }) ||
+		slices.ContainsFunc(ix.Paths, func(p string) bool { return credential(s.workdir, p, ix.PathAccess == "read", false, false) }) {
 		return neverAutoPrivateFile
 	}
 	// The address a fetch names is read like a word of a command: its host
@@ -413,12 +413,12 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 			return true
 		}
 		if filepath.IsAbs(text) || strings.HasPrefix(text, "~") {
-			return credential(s.workdir, text, false, w.glob)
+			return credential(s.workdir, text, false, w.glob, w.prose)
 		}
 		// A relative name is read from each folder, and where the folder is
 		// not known it counts like a word that starts with a computed part.
 		return unknown && ends(computed+"/"+text) ||
-			slices.ContainsFunc(folders, func(dir string) bool { return credential(dir, text, false, w.glob) })
+			slices.ContainsFunc(folders, func(dir string) bool { return credential(dir, text, false, w.glob, w.prose) })
 	}
 	if m.callsOwnAPI(words) {
 		return neverAutoOwnAPI
@@ -618,7 +618,7 @@ func (m *Manager) namesOwnAPI(word string) bool {
 // and sign-in files. Example files (.env.example) are not, nor is text that
 // is no file name (a jq filter such as .key). With glob, name is a pattern
 // and counts when a name it can match does.
-func credentialName(name string, glob bool) bool {
+func credentialName(name string, glob, prose bool) bool {
 	meets := func(part, pattern string) bool {
 		ok, _ := path.Match(pattern, part)
 		return ok
@@ -641,7 +641,9 @@ func credentialName(name string, glob bool) bool {
 	if !glob && isEnvExample(base) {
 		return false
 	}
-	text := strings.HasPrefix(base, ".") || strings.ContainsAny(base, " \t\n|()[]{}")
+	// Structured paths and disk matches are always filenames. Only
+	// ambiguous shell text can be a filter or an inline expression.
+	text := prose && (strings.HasPrefix(base, ".") || strings.ContainsAny(name, " \t\n|()[]{}"))
 	return slices.ContainsFunc(credentialFiles, func(f string) bool {
 		if text && f[0] == '*' {
 			return false
@@ -788,11 +790,13 @@ func globOption(args []string) bool {
 
 // shellWord is the text of one word of a script, with computed in place of
 // each part the shell computes; glob says the shell matches it against file
-// names, and call is the command it is a word of.
+// names, and call is the command it is a word of. Prose marks inline
+// code and messages where a suffix can be a property name.
 type shellWord struct {
-	text string
-	glob bool
-	call *syntax.CallExpr
+	text  string
+	glob  bool
+	call  *syntax.CallExpr
+	prose bool
 }
 
 // shellFolders says where a script runs. changedDir: it changes folder (cd,
@@ -888,7 +892,7 @@ func leadingStartDir(f *syntax.File, home string) string {
 // every shell form. in says where the script runs. A value of vars counts
 // only while it is the one the shell has.
 func shellWords(script string, depth int, vars map[string]string) (words []shellWord, in shellFolders, ok bool) {
-	words, ok = readShell(script, depth, vars, &in, true)
+	words, ok = readShell(script, depth, vars, nil, &in, true)
 	if _, pwd := vars["PWD"]; ok && in.changedDir && pwd {
 		sameDir := !in.unknown && !in.popd && len(in.cd) > 0
 		basePWD := resolvedPath(vars["PWD"])
@@ -910,14 +914,14 @@ func shellWords(script string, depth int, vars map[string]string) (words []shell
 				delete(vars, "PWD")
 			}
 			in = shellFolders{changedDir: true}
-			words, ok = readShell(script, depth, vars, &in, true)
+			words, ok = readShell(script, depth, vars, nil, &in, true)
 		}
 	}
 	return words, in, ok
 }
 
 // readShell is shellWords for the values as given; it adds to in.
-func readShell(script string, depth int, given map[string]string, in *shellFolders, top bool) (words []shellWord, ok bool) {
+func readShell(script string, depth int, given map[string]string, inherited map[string][]string, in *shellFolders, top bool) (words []shellWord, ok bool) {
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), "")
 	if err != nil {
 		return nil, false
@@ -935,6 +939,9 @@ func readShell(script string, depth int, given map[string]string, in *shellFolde
 		base[name] = []string{value}
 	}
 	held := maps.Clone(base)
+	// A nested script can see values assigned by its caller. Keep them as
+	// alternatives, without treating them as fixed or changing the caller.
+	maps.Copy(held, inherited)
 	sets := func(name string) {
 		if _, known := given[name]; known {
 			ok = false
@@ -966,7 +973,15 @@ func readShell(script string, depth int, given map[string]string, in *shellFolde
 			ok = false
 			return
 		}
-		more, read := readShell(inner, depth-1, vars, in, false)
+		locals := held
+		if vars == nil && len(base) > 0 {
+			// A wrapper may replace the initial environment.
+			locals = maps.Clone(held)
+			for name := range base {
+				delete(locals, name)
+			}
+		}
+		more, read := readShell(inner, depth-1, vars, locals, in, false)
 		words, ok = append(words, more...), ok && read
 	}
 	shell := func(w string) bool { return slices.Contains(shellNames, path.Base(w)) }
@@ -1085,6 +1100,41 @@ func readShell(script string, depth int, given map[string]string, in *shellFolde
 	// text are the words the shell matches against no file names: a
 	// here-document, and the patterns of case, [[ ]] and ${name%pattern}.
 	owner, text, varSetter := map[*syntax.Word]*syntax.CallExpr{}, map[*syntax.Word]bool{}, map[*syntax.CallExpr]bool{}
+	prose := map[*syntax.Word]bool{}
+	readCall := func(n *syntax.CallExpr) {
+		call, alts := make([]string, len(n.Args)), make([][]string, len(n.Args))
+		for i, w := range n.Args {
+			alts[i] = texts(w.Parts, held, new(bool))
+			call[i] = alts[i][0]
+		}
+		if at := commandIndex(call); at < len(call) {
+			name := path.Base(call[at])
+			filter := name == "jq"
+			for i := at + 1; i < len(call); i++ {
+				prev := call[i-1]
+				switch {
+				case name == "curl":
+					for _, arg := range alts[i] {
+						if file := curlFile(prev, arg); file != "" {
+							words = append(words, shellWord{text: file, call: n})
+						}
+					}
+				case filter && !strings.HasPrefix(call[i], "-"):
+					prose[n.Args[i]], filter = true, false
+				case name == "git" && (prev == "-m" || prev == "--message"),
+					name == "node" && prev == "-e", strings.HasPrefix(name, "python") && prev == "-c":
+					prose[n.Args[i]] = true
+				}
+			}
+			if i := shellScriptAt(call[at:]); i > 0 {
+				prose[n.Args[at+i]] = true
+			}
+			if strings.Contains(name, computed) || slices.Contains(varSettingBuiltins, name) {
+				varSetter[n] = true
+			}
+		}
+		command(call, alts, false)
+	}
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.Assign:
@@ -1124,6 +1174,10 @@ func readShell(script string, depth int, given map[string]string, in *shellFolde
 				text[n.Repl.Orig] = true
 			}
 		case *syntax.Word:
+			// Walk visits prefix assignments before the first argument.
+			if call := owner[n]; call != nil && call.Args[0] == n {
+				readCall(call)
+			}
 			// The braces are split in a copy: Walk goes on into the word as
 			// written, for the commands inside it, and does not know a
 			// split one. Text that is no file name takes no assigned value,
@@ -1136,7 +1190,7 @@ func readShell(script string, depth int, given map[string]string, in *shellFolde
 				syntax.SplitBraces(&split)
 			}
 			for _, t := range texts(split.Parts, held, &glob) {
-				words = append(words, shellWord{t, glob && !text[n], owner[n]})
+				words = append(words, shellWord{t, glob && !text[n], owner[n], text[n] || prose[n]})
 				// read HOME, env HOME=/tmp: a command can set a variable too,
 				// but ordinary arguments (grep HOME, echo PWD) and heredocs do not.
 				if !text[n] {
@@ -1146,23 +1200,45 @@ func readShell(script string, depth int, given map[string]string, in *shellFolde
 				}
 			}
 		case *syntax.CallExpr:
-			call, alts := make([]string, len(n.Args)), make([][]string, len(n.Args))
-			for i, w := range n.Args {
+			for _, w := range n.Args {
 				owner[w] = n
-				alts[i] = texts(w.Parts, held, new(bool))
-				call[i] = alts[i][0]
 			}
-			if at := commandIndex(call); at < len(call) {
-				name := path.Base(call[at])
-				if strings.Contains(name, computed) || slices.Contains(varSettingBuiltins, name) {
-					varSetter[n] = true
-				}
-			}
-			command(call, alts, false)
 		}
 		return ok
 	})
 	return words, ok
+}
+
+// curlFile returns the file operand of a data, header or form argument.
+// A form can specify attributes after the filename.
+func curlFile(prev, arg string) string {
+	switch {
+	case strings.HasPrefix(arg, "-T"), strings.HasPrefix(arg, "-K"):
+		return arg[2:]
+	case strings.HasPrefix(arg, "-F"):
+		prev, arg = "-F", arg[2:]
+	case strings.HasPrefix(arg, "-d"), strings.HasPrefix(arg, "-H"):
+		prev, arg = arg[:2], arg[2:]
+	case strings.HasPrefix(arg, "--"):
+		prev, arg, _ = strings.Cut(arg, "=")
+	}
+	switch prev {
+	case "-F", "--form":
+		_, value, _ := strings.Cut(arg, "=")
+		if len(value) > 1 && (value[0] == '@' || value[0] == '<') {
+			file, _, _ := strings.Cut(value[1:], ";")
+			return strings.Trim(file, `"`)
+		}
+	case "--data-urlencode", "--url-query":
+		if name, file, ok := strings.Cut(arg, "@"); ok && !strings.Contains(name, "=") {
+			return file
+		}
+	case "-d", "--data", "--data-ascii", "--data-binary", "--json", "-H", "--header", "--proxy-header":
+		if file, ok := strings.CutPrefix(arg, "@"); ok {
+			return file
+		}
+	}
+	return ""
 }
 
 // commandIndex is where the command of call starts, after the wrappers

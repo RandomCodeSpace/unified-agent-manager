@@ -21,8 +21,8 @@ import (
 // before they run. The caller holds m.mu.
 func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) string {
 	for _, path := range toolPaths(use) {
-		path = resolvedPath(rawJoin(use.Workdir, path))
-		if m.writableLocked(s, path) {
+		path, ok := resolveEditPath(rawJoin(use.Workdir, path))
+		if ok && m.writableLocked(s, path) {
 			continue
 		}
 		return fmt.Sprintf("uam scope: %s is outside this thread's folder %s, so the change would not be tracked here. Do not write it from this thread. Tell the owner; a subagent reports it to the main agent instead.", path, s.workdir)
@@ -54,8 +54,8 @@ func (m *Manager) pathOutsideWorktreeLocked(s *webSession, ix *interaction) bool
 		return false
 	}
 	return slices.ContainsFunc(ix.Paths, func(p string) bool {
-		path := resolvedPath(rawJoin(s.workdir, p))
-		return !m.writableLocked(s, path) && (ix.PathAccess == "write" || m.othersFolderLocked(s, path))
+		path, ok := resolveEditPath(rawJoin(s.workdir, p))
+		return !ok || !m.writableLocked(s, path) && (ix.PathAccess == "write" || m.othersFolderLocked(s, path))
 	})
 }
 
@@ -117,12 +117,31 @@ func rawJoin(dir, path string) string {
 // target and a ".." after a link climbs from the link's target, not from
 // the link. The part that does not exist yet is kept as written.
 func resolvedPath(path string) string {
+	resolved, _ := resolveEditPath(path)
+	return resolved
+}
+
+// resolveEditPath also reports whether the target is known. Follow the
+// link itself even when its target is a file that has yet to be created.
+func resolveEditPath(path string) (string, bool) {
 	if !filepath.IsAbs(path) {
-		return filepath.Clean(path)
+		return filepath.Clean(path), true
 	}
-	names := strings.Split(path, string(filepath.Separator))
-	cur := string(filepath.Separator)
-	for i, name := range names {
+	sep := string(filepath.Separator)
+	// Inspect one relative name at a time from a fixed filesystem root.
+	// Absolute links restart the walk there. The caller checks the resolved
+	// destination against the Thread's allowed directories.
+	root, err := os.OpenRoot(sep)
+	if err != nil {
+		return filepath.Clean(path), false
+	}
+	defer func() { _ = root.Close() }()
+	names := strings.Split(path, sep)
+	cur := "."
+	links := 0
+	for len(names) > 0 {
+		name := names[0]
+		names = names[1:]
 		switch name {
 		case "", ".":
 			continue
@@ -131,14 +150,23 @@ func resolvedPath(path string) string {
 			continue
 		}
 		next := filepath.Join(cur, name)
-		real, err := filepath.EvalSymlinks(next)
-		if errors.Is(err, fs.ErrNotExist) {
-			return filepath.Join(append([]string{next}, names[i+1:]...)...)
+		info, err := root.Lstat(next)
+		if errors.Is(err, fs.ErrNotExist) || err == nil && info.Mode()&os.ModeSymlink == 0 {
+			cur = next
+			continue
 		}
+		if err != nil || links >= 40 {
+			return filepath.Clean(path), false
+		}
+		target, err := root.Readlink(next)
 		if err != nil {
-			return filepath.Clean(path)
+			return filepath.Clean(path), false
 		}
-		cur = real
+		links++
+		if filepath.IsAbs(target) {
+			cur = "."
+		}
+		names = append(strings.Split(target, sep), names...)
 	}
-	return cur
+	return filepath.Join(sep, cur), true
 }
