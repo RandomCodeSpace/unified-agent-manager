@@ -242,6 +242,11 @@ test("an absolute path through the Task folder's real path names the same file",
   assert.equal(taskFile('/real/other/a.ts', '/home/dev/linked'), null);
 });
 
+test('numbered bold steps stay one block with the text between them, up to a heading', () => {
+  assert.deepEqual(splitBlocks('**1. A**\n\nwhy\n\n**2. B**\n\nend'), ['**1. A**\n\nwhy\n\n**2. B**', 'end']);
+  assert.deepEqual(splitBlocks('**1. A**\n\n## H\n\n**2. B**'), ['**1. A**', '## H', '**2. B**']);
+});
+
 test('a run of label paragraphs stays one block', () => {
   assert.deepEqual(splitBlocks('a\n\n**A:** 1\n\n**B**: 2\n\nc'), ['a', '**A:** 1\n\n**B**: 2', 'c']);
 });
