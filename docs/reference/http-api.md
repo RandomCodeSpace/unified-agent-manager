@@ -47,6 +47,7 @@ Errors are `{"error": "<message>"}` with a 4xx/5xx status.
 
 Additional domain route families live in `internal/web/server.go` (and typed mirrors in `web/packages/ui/src/api.ts`):
 - **Projects & filesystem**: `/api/projects/*`, `/api/fs/dirs`, `/api/worktrees/*` (see [[architecture/tasks-and-lifecycle]], [[architecture/safety-and-workspace]])
+- `GET /api/sessions/{id}/files/tree` lists one folder. Omitting `dir`, leaving it empty or passing `.` lists the Thread’s top folder.
 - **Lifecycle, queue, branch/rewind, search & export**: `/api/sessions/{id}/{settle,reopen,archive,unarchive,delete,queue,branch,rewind,edit,export,aside,diagram-graph,todos}`, `/api/search` (see [[architecture/tasks-and-lifecycle]], [[architecture/turns-and-subagents]])
 - **Settle check**: `POST /api/settle-check` starts the check of every finished Thread not checked yet and answers 202 `{"threads": n}` (409 while Suggest settling is off or no decision model is available); `POST /api/sessions/{id}/settle-check` forces one finished, quiet Thread's check and answers its `SessionSummary` (see [[guide/threads#Settle suggestion]])
 - **Pinning**: `POST /api/sessions/{id}/pin` and `POST /api/sessions/{id}/unpin` set an active Thread's `pinned` and answer its `SessionSummary`; pinning a settled or archived Thread is a 409. Neither counts as activity (see [[guide/threads#Sidebar]])
@@ -261,7 +262,8 @@ record on demand:
   `Item.Clipped` marks the adapter's 64 KiB tool-text cut and the service's
   own clamps; compact items carry `clipped: true`. A detail stream reads at
   most three windows before its first frames, plus the record of a subagent
-  that is not held. A `body` frame over the 32 MiB
+  that is not held. If a cached window still shows a settled tool as running,
+  the stream requests its completed body from the record. A `body` frame over the 32 MiB
   frame limit falls back to the retained copy; the GET route serves it whole.
   A live tool call that settles clipped is sent whole to its body subscribers
   once the record has it.

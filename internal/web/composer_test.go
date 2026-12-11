@@ -242,6 +242,9 @@ func TestTreeListsOneFolderFoldersFirstWithoutLinks(t *testing.T) {
 	if want := []string{"src:directory", ".gitignore:file", "README.md:file", "bin.dat:file", "notes.txt:file"}; err != nil || !slices.Equal(got, want) {
 		t.Fatalf("top = %v, %v; want %v", got, err, want)
 	}
+	if dot, err := tree("."); err != nil || !slices.Equal(dot, got) {
+		t.Fatalf("dot = %v, %v; want %v", dot, err, got)
+	}
 	got, err = tree("src")
 	if want := []string{"src/util:directory", "src/main.go:file"}; err != nil || !slices.Equal(got, want) {
 		t.Fatalf("src = %v, %v; want %v", got, err, want)

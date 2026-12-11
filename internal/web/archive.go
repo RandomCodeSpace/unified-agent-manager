@@ -483,11 +483,16 @@ func (m *Manager) warmDetailBodies(id, agent string, refs []bodyRef) {
 		if i == maxDetailReads {
 			return
 		}
-		// An earlier window may hold this item too.
-		if r.req.ItemID != "" {
-			if w, _ := m.archive.find(nil, r.key(), r.req.ItemID, nil); w != nil {
+		// An earlier window may hold this item too, but a running
+		// record cannot supply the body of a settled tool.
+		if i > 0 && r.req.ItemID != "" {
+			m.mu.Lock()
+			_, _, need, _ := m.itemBodyLocked(s, r.req.AgentID, r.req.ItemID, nil)
+			m.mu.Unlock()
+			if need == nil {
 				continue
 			}
+			r = need
 		}
 		_, _ = m.readArchive(r) // a failed read leaves the body unavailable
 	}

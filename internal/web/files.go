@@ -296,6 +296,9 @@ func (m *Manager) Tree(ctx context.Context, id, dir string) (FileList, error) {
 }
 
 func listDir(ctx context.Context, workdir, dir string) (FileList, error) {
+	if dir == "." {
+		dir = ""
+	}
 	out := FileList{Files: []FileEntry{}}
 	if dir != "" && !validFolderPath(dir) {
 		return out, newError(http.StatusBadRequest, "dir must be a relative folder path")

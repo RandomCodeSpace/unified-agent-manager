@@ -325,8 +325,8 @@ counts once a tool in the Thread read or wrote it. A bare name or partial
 path that names no file at the top of the Thread folder (`gen.py`,
 `lib/gen.py`) opens the one file it means: the Thread's recorded files
 (its edit tools and the provider's change record) decide first, then the
-folder (`.git` and `node_modules` skipped). Two files of that name leave
-it plain code. A cited line
+folder (`.git` and `node_modules` skipped). `gen.py` and `./gen.py` count as
+the same name. Two files of that name leave it plain code. A cited line
 (`src/a.go:12`, `src/a.go:12:5` or a link's `#L12`) shows after the name.
 References link the same way in subagent results, the plan, questions,
 handoff facts, and command output, and
@@ -702,7 +702,9 @@ they show as chips and thumbnails as in the source, also after the source is
 deleted. Both Threads use the
 same Project and current files. This creates no Git branch or isolated
 workspace, except for a Thread in its own worktree: its branch gets a new
-worktree with the source's files (see Worktrees). If the native result is uncertain, UAM keeps the request and
+worktree with the source's files (see Worktrees). Media in copied cards
+uses the new worktree, even when the original card used an absolute path.
+If the native result is uncertain, UAM keeps the request and
 refuses to create another branch automatically. The picker's **Dismiss**
 clears that one request so you can branch again; a Copilot session may still
 exist for it. When the branch was created but could not be added as a Thread

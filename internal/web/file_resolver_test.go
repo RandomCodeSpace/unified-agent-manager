@@ -152,6 +152,11 @@ func TestResolveFilesTargetsTheOneFileABareNameMeans(t *testing.T) {
 		}
 		return got[0]
 	}
+	aliases, err := ts.m.resolveFiles(t.Context(), sum.ID, []string{"gen.py", "./gen.py"})
+	noErr(t, err)
+	if len(aliases) != 2 || aliases[0].Target != "tools/gen.py" || aliases[1].Target != "tools/gen.py" {
+		t.Errorf("aliases = %+v", aliases)
+	}
 	for _, tc := range []struct{ path, target string }{
 		{"gen.py", "tools/gen.py"}, {"survey.csv", "tmp/survey.csv"},
 		// Several files of that name, ignored folders and a partial path

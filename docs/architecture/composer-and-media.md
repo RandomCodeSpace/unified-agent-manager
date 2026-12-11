@@ -145,7 +145,8 @@ No request carries base64 in JSON.
   upload as an `AttachmentBlob` with base64 data, the MIME type and the name as
   display name, except PDFs, other files and text uploads over `largeTextBytes` (8 KiB, `internal/web/attachments.go`): UAM hard-links them under `<id>.d/` beside
   the stored copy (through `os.Root`) and Copilot receives that path as an
-  `AttachmentFile`. Copilot CLI passes a document to the model natively only
+  `AttachmentFile`. Concurrent readers publish a complete link or copy by
+  rename so they never rewrite the stored upload. Copilot CLI passes a document to the model natively only
   where its model client supports the type (it reported none for GPT-6 Luna,
   and a PDF blob then reached the model as a bare name); for a file it
   otherwise gives the agent the path, to read with whatever tools the host

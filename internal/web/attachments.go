@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -615,11 +616,24 @@ func namedCopy(dir string, u *upload, data []byte) (string, error) {
 	if info, err := root.Lstat(rel); err == nil && info.Mode().IsRegular() && info.Size() == u.Size {
 		return filepath.Join(dir, rel), nil
 	}
-	_ = root.Remove(rel)
-	if err := root.Link(u.ID, rel); err != nil {
-		if err := root.WriteFile(rel, data, 0o600); err != nil {
+	// Another reader may have linked the upload since Lstat. Never open
+	// that name for writing, even when hard links are unavailable.
+	tmp := filepath.Join(sub, ".copy-"+rand.Text())
+	if err := root.Link(u.ID, tmp); err != nil {
+		f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
 			return "", err
 		}
+		_, err = f.Write(data)
+		if err = errors.Join(err, f.Close()); err != nil {
+			_ = root.Remove(tmp)
+			return "", err
+		}
+	}
+	// Renaming two links to the same inode can succeed without moving tmp.
+	defer func() { _ = root.Remove(tmp) }()
+	if err := root.Rename(tmp, rel); err != nil {
+		return "", err
 	}
 	return filepath.Join(dir, rel), nil
 }

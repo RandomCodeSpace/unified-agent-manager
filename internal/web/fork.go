@@ -417,6 +417,7 @@ func branchTitle(source string) string {
 // copied. A file that cannot be copied shows by name only, as before.
 func (m *Manager) copyUploads(source, branch *webSession) {
 	m.mu.Lock()
+	sourceDir, branchDir := source.workdir, branch.workdir
 	var kept []upload
 	for _, u := range source.uploads {
 		if u.Tool || !u.UsedAt.IsZero() {
@@ -442,7 +443,13 @@ func (m *Manager) copyUploads(source, branch *webSession) {
 		copied[u.ID] = u
 	}
 	for _, name := range threadFiles {
-		if err := copyThreadFile(filepath.Join(from, name), filepath.Join(to, name)); err != nil {
+		var err error
+		if name == surfacesFile && sourceDir != branchDir {
+			err = m.copyWorktreeSurfaces(source.id, branch.id, sourceDir)
+		} else {
+			err = copyThreadFile(filepath.Join(from, name), filepath.Join(to, name))
+		}
+		if err != nil {
 			log.Warn("copy branch file failed", "session", branch.id, "file", name, "error", err)
 		}
 	}
@@ -465,6 +472,49 @@ func (m *Manager) copyUploads(source, branch *webSession) {
 	if removed {
 		removeUploads(to)
 	}
+}
+
+// Media in a copied card belongs to the new worktree. readSurfaces checks
+// that each absolute media path lies under the source working directory.
+func (m *Manager) copyWorktreeSurfaces(source, branch, sourceDir string) error {
+	info, err := os.Lstat(m.surfacesPath(source))
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cards, err := m.readSurfaces(source)
+	if err != nil {
+		return err
+	}
+	for _, card := range cards.Surfaces {
+		for _, component := range card.Components {
+			if err := makeMediaRelative(component, sourceDir); err != nil {
+				return err
+			}
+		}
+	}
+	return writePrivateJSON(m.uploadRoot(), m.surfacesPath(branch), cards)
+}
+
+func makeMediaRelative(component map[string]any, sourceDir string) error {
+	for key := range surfaceMediaExts {
+		kind, prop, _ := strings.Cut(key, ".")
+		p, _ := component[prop].(string)
+		if component["component"] != kind || !filepath.IsAbs(p) {
+			continue
+		}
+		rel, err := filepath.Rel(sourceDir, p)
+		if err != nil {
+			return err
+		}
+		if urlSchemeRE.MatchString(rel) {
+			rel = "./" + rel
+		}
+		component[prop] = filepath.ToSlash(rel)
+	}
+	return nil
 }
 
 // copyArtifacts copies the versions the metadata under from lists to to,

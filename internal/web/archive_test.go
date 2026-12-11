@@ -806,6 +806,35 @@ func TestArchiveForwardPagingPastTheRecordEnd(t *testing.T) {
 	}
 }
 
+func TestWarmDetailBodiesRefreshesRunningRecord(t *testing.T) {
+	t.Parallel()
+	pager := agenttest.NewPager("fake", allCaps)
+	m := startManager(t, openTestStore(t), pager)
+	sum, conv := createSession(t, m, pager.Provider)
+	item := agentapi.Item{ID: "tool", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolRunning}}
+	pager.SetHistory(sum.ConversationID, agentapi.History{Items: []agentapi.Item{item}})
+	m.mu.Lock()
+	s := m.sessions[sum.ID]
+	read := m.windowReadLocked(s, "", item.ID, 0, 0)
+	m.mu.Unlock()
+	_, err := m.readArchive(read)
+	noErr(t, err)
+
+	output := strings.Repeat("o", 100<<10)
+	item.Tool = &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolCompleted, Output: output}
+	pager.SetHistory(sum.ConversationID, agentapi.History{Items: []agentapi.Item{item}})
+	item.Tool, item.Clipped = &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolCompleted, Output: "short"}, true
+	conv.EmitItem(item)
+	m.warmDetailBodies(sum.ID, "", []bodyRef{{"", item.ID}})
+	m.mu.Lock()
+	body, whole, need, err := m.itemBodyLocked(s, "", item.ID, nil)
+	m.mu.Unlock()
+	noErr(t, err)
+	if !whole || need != nil || body.Tool.Output != output {
+		t.Fatalf("warmed body whole = %v, needs read = %v", whole, need != nil)
+	}
+}
+
 // Warming a detail stream reads the record for at most the first
 // maxDetailReads bodies it names, and not again for a body an earlier read
 // already holds.
