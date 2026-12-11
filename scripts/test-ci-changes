@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Exercise scripts/ci-changes on fixture path lists against this checkout's packages.
+set -euo pipefail
+script=$(cd "$(dirname "$0")" && pwd)/ci-changes
+mod=$(cd "$(dirname "$0")/.." && go list -m)
+failed=0
+
+# expect "<paths, one per line>" key=value... : every pair must be in the output.
+expect() {
+  local paths=$1 got want
+  shift
+  got=$(printf '%s\n' "$paths" | "$script" --files -)
+  for want in "$@"; do
+    if ! grep -qxF -- "$want" <<<"$got"; then
+      printf 'ci-changes on:\n%s\nwant %s, got:\n%s\n\n' "$paths" "$want" "$got" >&2
+      failed=1
+    fi
+  done
+}
+# has "<paths>" key value: the space-separated list output key holds value.
+has() {
+  local got
+  got=$(printf '%s\n' "$1" | "$script" --files - | sed -n "s/^$2=//p")
+  if [[ " $got " != *" $3 "* ]]; then
+    printf 'ci-changes on %s: %s lacks %s (got %s)\n' "$1" "$2" "$3" "$got" >&2
+    failed=1
+  fi
+}
+lacks() {
+  local got
+  got=$(printf '%s\n' "$1" | "$script" --files - | sed -n "s/^$2=//p")
+  if [[ " $got " == *" $3 "* ]]; then
+    printf 'ci-changes on %s: %s holds %s\n' "$1" "$2" "$3" >&2
+    failed=1
+  fi
+}
+
+expect $'docs/guide/index.md\nREADME.md\nLICENSE\nweb/e2e/COVERAGE.md' \
+  full=false go=false web=false e2e=false aimock=false release=false docs_only=true 'ui_shards=[1]'
+
+expect 'internal/cli/cli.go' full=false go=true web=false e2e=false aimock=false docs_only=false
+has internal/cli/cli.go go_packages "$mod/internal/cli"
+has internal/cli/cli.go go_packages "$mod/cmd/uam"
+lacks internal/cli/cli.go go_packages "$mod/internal/adapter/copilot"
+
+expect 'internal/adapter/copilot/sdk.go' full=false go=true aimock=true
+# A file a package embeds or reads (no Go file of its own) belongs to the package above it.
+expect 'internal/web/skills/uam/SKILL.md' full=false go=true docs_only=false
+has internal/web/skills/uam/SKILL.md go_packages "$mod/internal/web"
+
+expect 'web/packages/ui/src/components/Composer.tsx' \
+  full=false go=false web=true e2e=false web_files=packages/ui/src/components/Composer.tsx
+expect $'web/e2e/composer-layout.spec.ts\nweb/e2e/deleted-long-ago.spec.ts' \
+  full=false go=false web=true e2e=true e2e_specs=e2e/composer-layout.spec.ts 'ui_shards=[1]'
+expect 'web/e2e/shell-helpers.ts' full=false e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]'
+
+expect $'docs/guide/index.md\ninternal/cli/cli.go\nweb/packages/ui/src/components/Composer.tsx' \
+  full=false go=true web=true e2e=false docs_only=false
+
+expect '.goreleaser.yml' full=false go=false web=false release=true
+expect 'internal/version/version.go' full=false go=true release=true
+expect '.golangci.yml' full=false go=false web=false release=false docs_only=false
+
+everything=(full=true go=true go_packages=./... web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=true release=true docs_only=false)
+for path in .github/workflows/ci.yml Makefile scripts/go-test-split go.sum web/pnpm-lock.yaml \
+  web/e2e/harness.ts web/packages/ui/src/mock/install.ts web/packages/ui/tests/dom/setup.ts \
+  internal/web/server.go internal/agentapi/agentapi.go internal/store/store.go \
+  web/e2e/new-kind-of-file.json tools/unknown.sh; do
+  expect "$path" "${everything[@]}"
+done
+expect $'docs/guide/index.md\ninternal/store/store.go\nweb/packages/ui/src/components/Composer.tsx' "${everything[@]}"
+everything_out=$("$script")
+for want in "${everything[@]}"; do
+  grep -qxF -- "$want" <<<"$everything_out" || { echo "no base: want $want" >&2; failed=1; }
+done
+
+test "$failed" = 0 && echo "ci-changes: ok"
+exit "$failed"
