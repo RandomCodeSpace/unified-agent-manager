@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,5 +200,38 @@ func TestNativeForkSettlesLatestTurnAtAcceptedTaskCompletion(t *testing.T) {
 				t.Fatalf("boundary = %v, want settled %v", err, tc.settled)
 			}
 		})
+	}
+}
+
+func TestNativeForkAndRewindKeepStallRetryInOwnerTurn(t *testing.T) {
+	t.Parallel()
+	retry := userMessage("retry", rpc.UserMessageDeliveryIdle, stallPrompt)
+	retry.Source = option(stallSource)
+	f := &forkClient{fakeClient: &fakeClient{pageSize: 2, journal: []copilot.SessionEvent{
+		ev("turn-1", userMessage("first", rpc.UserMessageDeliveryIdle, "one")),
+		ev("stall", retry),
+		ev("answer", &rpc.AssistantMessageData{MessageID: "answer", Content: "recovered"}),
+		ev("end", &rpc.AssistantTurnEndData{}),
+		ev("turn-2", userMessage("second", rpc.UserMessageDeliveryIdle, "two")),
+	}}}
+	p := forkProvider(t, f)
+	req := agentapi.ForkBoundaryRequest{ConversationID: "source", UserItemID: "first"}
+	b, suffix, turns, err := p.readBoundary(t.Context(), f, req)
+	mustOK(t, err)
+	if b.ToEventID != "turn-2" || turns != 2 || !reflect.DeepEqual(suffix, []string{"first", "second"}) {
+		t.Fatalf("exclusive end %q, rewind removes %d prompts %v", b.ToEventID, turns, suffix)
+	}
+}
+
+func TestNativeForkDrainsOversizedSnapshot(t *testing.T) {
+	t.Parallel()
+	f := &forkClient{fakeClient: &fakeClient{pageSize: 1}}
+	for range webReadPages + 2 {
+		f.journal = append(f.journal, ev("event", &rpc.SessionIdleData{}))
+	}
+	p := forkProvider(t, f)
+	_, err := p.ReadForkBoundary(t.Context(), agentapi.ForkBoundaryRequest{ConversationID: "source", UserItemID: "first"})
+	if err == nil || !strings.Contains(err.Error(), "too large") || len(f.reads) != len(f.journal) {
+		t.Fatalf("read %d of %d pages, error = %v", len(f.reads), len(f.journal), err)
 	}
 }

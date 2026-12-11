@@ -133,3 +133,18 @@ func TestWebTranscriptRecoveryIsReported(t *testing.T) {
 		TranscriptRecovery() *copilot.TranscriptRecoveryReport
 	} = sdkSessionAdapter{}
 }
+
+func TestWebQuestionAttributesOnlyOwnerAnswers(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	for _, auto := range []bool{false, true} {
+		done := askAsync(h.fs, copilot.UserInputRequest{Question: "Continue?"})
+		waitFor(t, "question", func() bool { q := h.sink.question(); return q != nil && q.State == agentapi.InteractionPending })
+		mustOK(t, h.conv.Respond(t.Context(), h.sink.question().ID, agentapi.Answer{Answers: [][]string{{"yes"}}, Auto: auto}))
+		r := <-done
+		mustOK(t, r.err)
+		if who := r.resp.DecisionContext; auto && who != nil || !auto && !isHuman(who) {
+			t.Errorf("auto=%v, decision context = %+v", auto, who)
+		}
+	}
+}

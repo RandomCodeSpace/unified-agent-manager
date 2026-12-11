@@ -470,3 +470,25 @@ func TestWebStopOvertakingAStallContinuationAbortsIt(t *testing.T) {
 		t.Fatalf("turn = %+v", turn)
 	}
 }
+
+func TestWebOnlyMainAgentProgressExtendsMainStallWait(t *testing.T) {
+	shortStall(t)
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		startTurn(t, h)
+		h.fs.onEvent(ev("start", &rpc.AssistantTurnStartData{TurnID: "0"}))
+		time.Sleep(webStallAfter / 2)
+		h.fs.onEvent(ev("delta", &rpc.AssistantMessageDeltaData{MessageID: "main", DeltaContent: "a"}))
+		time.Sleep(webStallAfter / 2)
+		synctest.Wait()
+		if h.fs.abortCount() != 0 {
+			t.Fatal("main agent progress did not extend the wait")
+		}
+		h.fs.onEvent(agentEv("child-delta", "child", &rpc.AssistantMessageDeltaData{MessageID: "child", DeltaContent: "b"}))
+		time.Sleep(webStallAfter / 2)
+		synctest.Wait()
+		if h.fs.abortCount() != 1 {
+			t.Fatal("child activity kept a silent main request alive")
+		}
+	})
+}

@@ -69,8 +69,8 @@ type conversation struct {
 	// turn until session.idle, which never comes while a background shell runs.
 	turnRunning bool
 	// unsettled is open from a turn's start until the main agent's
-	// session.idle. A turn ends on assistant.idle, but until session.idle the
-	// CLI answers rewind and workspace-diff calls with session-busy.
+	// session.idle or conversation shutdown. Between assistant.idle and
+	// session.idle the CLI refuses rewind and workspace-diff as busy.
 	unsettled chan struct{}
 	// compaction is the main conversation's compaction in progress.
 	compaction compactionState
@@ -96,8 +96,8 @@ type conversation struct {
 	// cancelled turn's note when uam ends the turn itself (stop.go).
 	stopping *stopWatch
 	stopNote string
-	// modelWaitAt is when the main agent's pending model request began, zero
-	// while none is; stall is the running turn's stall watch (stall.go).
+	// modelWaitAt is the last main-agent event during a pending model
+	// request, zero otherwise. stall watches the running turn (stall.go).
 	modelWaitAt time.Time
 	stall       stallState
 	// modeOps counts execution mode choices (ensureExecutionMode), so a
@@ -248,6 +248,7 @@ func (c *conversation) Close(ctx context.Context) error {
 	c.stopSchedulesLocked()
 	// The detach is due before anything can reopen the conversation.
 	detached := c.p.detachStarted(c.id)
+	c.releaseIdleWaitersLocked()
 	c.closed = true
 	clear(c.pending)
 	if c.aside != nil {
@@ -320,6 +321,7 @@ func (c *conversation) endLocked(exit agentapi.Event) {
 	c.endIdleLocked()
 	c.emitLocked(exit)
 	c.stopSchedulesLocked()
+	c.releaseIdleWaitersLocked()
 	c.closed = true
 }
 

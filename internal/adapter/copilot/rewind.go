@@ -47,6 +47,13 @@ var settleWait = 3 * time.Second
 // answers session-busy, as it may for a moment after session.idle.
 const busyRetry = 100 * time.Millisecond
 
+func (c *conversation) releaseIdleWaitersLocked() {
+	if c.unsettled != nil {
+		close(c.unsettled)
+		c.unsettled = nil
+	}
+}
+
 // awaitSettled waits, bounded, for the session.idle that follows the last
 // turn's end, so a call made right after a turn is not refused as busy.
 func (c *conversation) awaitSettled(ctx context.Context) {

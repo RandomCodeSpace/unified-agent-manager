@@ -323,3 +323,17 @@ func TestElicitAttributedMarksTheUsersAnswer(t *testing.T) {
 		t.Fatalf("UAM's own decline = %+v, %v", r, err)
 	}
 }
+
+func TestWebElicitationConnectorLink(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	link := "https://example.com/device"
+	h.fs.onEvent(ev("e1", &rpc.ElicitationRequestedData{RequestID: "r1", Message: "Sign in", Mode: urlMode(), URL: &link, ElicitationSourceDisplayName: strp("Docs")}))
+	done := elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r1", Message: "Sign in", Mode: urlMode(), URL: &link, ElicitationSource: strp("github")})
+	q := pendingElicitation(t, h)
+	if q.Title != "Link from Docs" || q.Elicitation.Source != "github" {
+		t.Errorf("connector link = %+v", q)
+	}
+	mustOK(t, h.conv.Respond(t.Context(), q.ID, agentapi.Answer{}))
+	mustOK(t, (<-done).err)
+}

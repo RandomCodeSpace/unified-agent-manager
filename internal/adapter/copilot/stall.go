@@ -91,9 +91,13 @@ func stallContinuation(d *rpc.UserMessageData) bool {
 // (observePhaseLocked): it must not leave the main agent waiting on the
 // model while its subagent works.
 func (c *conversation) noteModelWaitLocked(ev copilot.SessionEvent) {
+	// Only main-agent events reach this method. A child can keep
+	// streaming while its parent's request is silent.
+	if _, start := ev.Data.(*rpc.AssistantTurnStartData); start || !c.modelWaitAt.IsZero() {
+		c.modelWaitAt = c.lastEventAt
+	}
 	switch d := ev.Data.(type) {
 	case *rpc.AssistantTurnStartData:
-		c.modelWaitAt = time.Now()
 		if c.stall.timer == nil {
 			c.stall.timer = time.AfterFunc(webStallAfter, c.checkStall)
 		}
@@ -164,7 +168,7 @@ func (c *conversation) checkStall() {
 		return
 	}
 	bound := webStallAfter
-	wait := bound - time.Since(c.lastEventAt)
+	wait := bound - time.Since(c.modelWaitAt)
 	// The phase's running tools, not the transcript's: a turn's end drops
 	// the calls whose end was never reported (endTurnPhaseLocked), so one
 	// left over from an earlier turn does not keep the watch off.
@@ -180,7 +184,7 @@ func (c *conversation) checkStall() {
 	}
 	c.stall.silence = bound
 	report := []any{"conversation", c.id, "turn_ms", time.Since(c.turnAt).Milliseconds(),
-		"silence_ms", time.Since(c.lastEventAt).Milliseconds(), "bound_ms", bound.Milliseconds(), "last_event", c.lastEvent}
+		"silence_ms", time.Since(c.modelWaitAt).Milliseconds(), "bound_ms", bound.Milliseconds(), "last_event", c.lastEvent}
 	if c.stall.retries > 0 {
 		c.stall.note = fmt.Sprintf(stallGaveUpNote, seconds(bound))
 		c.p.stalls.Add(1)

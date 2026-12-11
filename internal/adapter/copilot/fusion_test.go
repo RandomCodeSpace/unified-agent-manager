@@ -315,3 +315,17 @@ func TestReadFusionFromTheJournal(t *testing.T) {
 		t.Fatalf("revision = %+v", revision)
 	}
 }
+
+func TestStandardPickRestartsExpiredJournalRead(t *testing.T) {
+	t.Parallel()
+	fc := &fakeClient{expireRead: 2, pageSize: 1, journal: []copilot.SessionEvent{
+		ev("u0", &rpc.UserMessageData{Content: "first"}),
+		ev("am", &rpc.SessionAutoModeResolvedData{ChosenModel: "gpt-6-luna"}),
+	}}
+	p := readerProvider(fc)
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	pick, err := p.readStandardPick(t.Context(), fc, "c1")
+	if err != nil || pick == nil || pick.ID != "am" || len(fc.reads) != 4 || fc.reads[2].Cursor != nil {
+		t.Fatalf("pick = %+v after %d reads, error = %v", pick, len(fc.reads), err)
+	}
+}

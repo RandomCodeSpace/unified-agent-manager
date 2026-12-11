@@ -449,12 +449,14 @@ func replaceBinary(staged, target string) error {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	next := filepath.Join(filepath.Dir(target), ".copilot-uam-update")
-	out, err := os.OpenFile(next, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755) // #nosec G302,G304 -- a binary beside the one it replaces; path from the installed copilot.
+	out, err := os.CreateTemp(filepath.Dir(target), ".copilot-uam-update-*")
 	if err != nil {
 		return fmt.Errorf("write the new Copilot CLI beside %s: %w", target, err)
 	}
-	_, err = io.Copy(out, in)
+	next := out.Name()
+	if _, err = io.Copy(out, in); err == nil {
+		err = out.Chmod(0o755) // #nosec G302 -- the installed CLI must be executable.
+	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}

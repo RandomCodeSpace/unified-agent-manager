@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -248,5 +249,31 @@ func TestNativeRewindWaitsForSessionIdleAfterTurnEnd(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("rewind still waiting after session.idle")
+	}
+}
+
+func TestNativeDiffStopsWaitingForIdleOnShutdown(t *testing.T) {
+	t.Parallel()
+	for _, op := range []string{"interrupt", "close"} {
+		t.Run(op, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := openWeb(t).conv.(*conversation)
+				c.mu.Lock()
+				c.assistantIdleSeen, c.unsettled = true, make(chan struct{})
+				c.mu.Unlock()
+				done := make(chan error, 1)
+				go func() { _, err := c.nativeDiff(t.Context()); done <- err }()
+				synctest.Wait()
+				start := time.Now()
+				if op == "interrupt" {
+					c.interrupt("runtime stopped")
+				} else {
+					mustOK(t, c.Close(t.Context()))
+				}
+				if err := <-done; !errors.Is(err, agentapi.ErrClosed) || time.Since(start) >= settleWait {
+					t.Fatalf("diff returned %v after %s", err, time.Since(start))
+				}
+			})
+		})
 	}
 }
