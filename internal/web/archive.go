@@ -666,8 +666,10 @@ func (m *Manager) OlderSubagents(id, before string) (compactSubagentPage, error)
 		if w != nil {
 			page := compactSubagentPage{Seq: m.seq, Epoch: m.epoch, Representation: compactRepresentation}
 			low := max(0, at-subagentPageRecords)
+			grouped := s.subagentItemsByID()
 			for _, sa := range w.subagents[low:at] {
-				page.Subagents = append(page.Subagents, s.compactSubagent(m.recordedSubagentLocked(s, sa)))
+				row := s.projectSubagent(m.recordedSubagentLocked(s, sa), grouped)
+				page.Subagents = append(page.Subagents, row)
 			}
 			if low > 0 || !w.start {
 				page.Before = archiveCursor(w.subagents[low].ID)

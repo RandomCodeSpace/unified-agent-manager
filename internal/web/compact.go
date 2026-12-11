@@ -251,6 +251,26 @@ func compactForwardPage(items []agentapi.Item, start int) compactHistoryPage {
 }
 
 func (s *webSession) compactSubagent(sa agentapi.Subagent) compactSubagent {
+	return s.projectSubagent(sa, nil)
+}
+
+func (s *webSession) projectSubagent(sa agentapi.Subagent, grouped map[string][]*agentapi.Item) compactSubagent {
+	// Visit the child's items newest first, with or without a list index.
+	items := func(yield func(*agentapi.Item) bool) {
+		if grouped != nil {
+			for _, it := range grouped[sa.ID] {
+				if !yield(it) {
+					break
+				}
+			}
+			return
+		}
+		for i := len(s.items) - 1; i >= 0; i-- {
+			if it := &s.items[i]; it.AgentID == sa.ID && !yield(it) {
+				return
+			}
+		}
+	}
 	report := sa.Result
 	if i, ok := s.itemIdx[itemKey("", sa.ParentToolCallID)]; ok && s.items[i].Tool != nil {
 		report = cmp.Or(s.items[i].Tool.Output, report)
@@ -260,7 +280,14 @@ func (s *webSession) compactSubagent(sa agentapi.Subagent) compactSubagent {
 	if sa.Background {
 		report = ""
 		if sa.Status != agentapi.SubagentRunning {
-			report = s.subagentResult(s.lastSubagentAssistant(sa.ID), sa.ID)
+			last := s.subagentTails[sa.ID].lastAssistant.ID
+			for it := range items {
+				if it.Kind == agentapi.ItemAssistant {
+					last = it.ID
+					break
+				}
+			}
+			report = s.subagentResult(last, sa.ID)
 		}
 	}
 	result := cmp.Or(sa.Error, report)
@@ -269,9 +296,9 @@ func (s *webSession) compactSubagent(sa agentapi.Subagent) compactSubagent {
 		preview = report
 	}
 	if preview == "" {
-		for i := len(s.items) - 1; i >= 0 && preview == ""; i-- {
-			if s.items[i].AgentID == sa.ID {
-				preview = itemPreview(s.items[i])
+		for it := range items {
+			if preview = itemPreview(*it); preview != "" {
+				break
 			}
 		}
 	}
@@ -299,17 +326,6 @@ func (s *webSession) subagentResult(itemID, agentID string) string {
 		return it.Tool.Output
 	}
 	return ""
-}
-
-// lastSubagentAssistant is the ID of a subagent's latest assistant message,
-// retained or only in its archived tail.
-func (s *webSession) lastSubagentAssistant(id string) string {
-	for i := len(s.items) - 1; i >= 0; i-- {
-		if it := s.items[i]; it.AgentID == id && it.Kind == agentapi.ItemAssistant {
-			return it.ID
-		}
-	}
-	return s.subagentTails[id].lastAssistant.ID
 }
 
 // itemPreview is what a subagent's list entry shows for its latest item, or
@@ -344,10 +360,26 @@ func itemPreview(it agentapi.Item) string {
 	return ""
 }
 
+// Group retained items once per list instead of scanning the entire
+// transcript for each row. Single live updates can still stop at the first match.
+func (s *webSession) subagentItemsByID() map[string][]*agentapi.Item {
+	grouped := make(map[string][]*agentapi.Item)
+	for i := len(s.items) - 1; i >= 0; i-- {
+		if it := &s.items[i]; it.AgentID != "" {
+			grouped[it.AgentID] = append(grouped[it.AgentID], it)
+		}
+	}
+	return grouped
+}
+
 func (s *webSession) compactSubagents() []compactSubagent {
 	out := make([]compactSubagent, 0, len(s.subagents))
+	if len(s.subagents) == 0 {
+		return out
+	}
+	grouped := s.subagentItemsByID()
 	for _, sa := range s.subagents {
-		out = append(out, s.compactSubagent(*sa))
+		out = append(out, s.projectSubagent(*sa, grouped))
 	}
 	return out
 }

@@ -252,16 +252,26 @@ func (m *Manager) evictHistories() {
 	}
 }
 
+// Count the encoder's bytes without allocating a marshaled copy of each
+// item. Its trailing newline accounts for the one separator per entry.
+type historySize int
+
+func (size *historySize) Write(p []byte) (int, error) {
+	*size += historySize(len(p))
+	return len(p), nil
+}
+
 // Bound encoded items, including JSON escaping, so a history event stays well
 // below the subscriber's 32 MiB queue cap. Keep the newest complete items.
 func (m *Manager) boundHistoryLocked(s *webSession) {
+	var size historySize
+	enc := json.NewEncoder(&size)
 	bytesKept, subStart := 0, len(s.subagents)
 	for subStart > 0 {
-		encoded, err := json.Marshal(s.subagents[subStart-1])
-		if err != nil || bytesKept+len(encoded)+1 > maxHistoryBytes/4 {
+		if err := enc.Encode(s.subagents[subStart-1]); err != nil || int(size) > maxHistoryBytes/4 {
 			break
 		}
-		bytesKept += len(encoded) + 1
+		bytesKept = int(size)
 		subStart--
 	}
 	if subStart > 0 {
@@ -273,13 +283,13 @@ func (m *Manager) boundHistoryLocked(s *webSession) {
 		s.subagentHead, s.subagentsOlder = max(0, s.subagentHead-subStart), true
 		s.truncated = true
 	}
+	size = historySize(bytesKept) // exclude any subagent that did not fit
 	start := len(s.items)
 	for start > 0 {
-		encoded, err := json.Marshal(s.items[start-1])
-		if err != nil || bytesKept+len(encoded)+1 > maxHistoryBytes {
+		if err := enc.Encode(&s.items[start-1]); err != nil || int(size) > maxHistoryBytes {
 			break
 		}
-		bytesKept += len(encoded) + 1
+		bytesKept = int(size)
 		start--
 	}
 	s.historyBytes = bytesKept
