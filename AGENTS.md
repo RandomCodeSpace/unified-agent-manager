@@ -93,3 +93,25 @@ whenever you add, edit, or move docs or code-comment doc citations:
 ```sh
 ./scripts/docs check
 ```
+
+## 4. Merging a pull request
+
+Every pull request merges through the merge queue (squash, signed commits).
+Do not merge directly, and do not run `gh pr update-branch`.
+
+- **Mark it ready, then let it queue itself.** When a ready pull request's
+  checks pass, the Auto-queue workflow turns on auto-merge and GitHub queues
+  it. The workflow runs again on every push, so a fix pushed after a failed
+  queue run re-arms it.
+- **A pull request that changes `.github/workflows/` is queued by hand.** The
+  workflow's token cannot queue it. Once its checks pass, run
+  `scripts/queue-pr <number>`. Use the same command for any pull request that
+  is green but not queued. It queues only what GitHub reports ready, pins the
+  tested head commit, and is safe to run again; exit 3 means checks are still
+  running.
+- **Overlapping pull requests go in one at a time.** If a queued pull request
+  touches the same files, wait for it to merge, rebase onto `main`
+  (`git rebase --gpg-sign`), push with `--force-with-lease` to your own
+  branch, and queue again.
+- **Releases:** patch, minor and major releases are cut by hand
+  ([[contributing/releasing]]).

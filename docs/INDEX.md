@@ -77,7 +77,7 @@ Query or fetch sections with `./scripts/docs`:
 
 | WikiLink | File | Lines | Status | Summary | Topics |
 |---|---|---:|---|---|---|
-| [[contributing/releasing]] | [docs/contributing/releasing.md](contributing/releasing.md) | 136 | current | How release tags, generated web bundles, version scripts, and GoReleaser packaging work. | releasing, goreleaser, versioning, ci |
+| [[contributing/releasing]] | [docs/contributing/releasing.md](contributing/releasing.md) | 150 | current | How release tags, generated web bundles, version scripts, and GoReleaser packaging work. | releasing, goreleaser, versioning, ci |
 | [[contributing/web]] | [web/README.md](../web/README.md) | 123 | current | Developing, mocking (?mock), building, linting, and testing the React/Vite SPA under web/. | web, vite, react, mock, frontend, contributing |
 
 ## Research & RFCs (`docs/research/`)

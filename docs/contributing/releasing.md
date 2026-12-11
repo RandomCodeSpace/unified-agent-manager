@@ -8,6 +8,8 @@ covers:
   - .goreleaser.yml
   - .github/workflows/ci.yml
   - .github/workflows/release.yml
+  - .github/workflows/auto-queue.yml
+  - scripts/queue-pr
   - scripts/prepare-release
   - scripts/verify-release-source
   - scripts/test-release-packaging
@@ -134,3 +136,15 @@ when one was skipped (except `dependency-review`, which needs a pull request), s
 a failed dependency cannot hide behind a skipped downstream job. The other jobs
 cannot be required by name, because a pull request skips most of them. Coverage
 thresholds are floors, not a guarantee that the percentage can never decrease.
+
+## Merging
+
+Pull requests reach `main` only through the merge queue. The Auto-queue
+workflow (`.github/workflows/auto-queue.yml`) turns on auto-merge for ready,
+same-repository pull requests and runs again on every push, because a push or a
+removal from the queue turns auto-merge off. It cannot queue a pull request
+that changes `.github/workflows/`; `scripts/queue-pr <number>` queues that one,
+and any other that is green but not queued. The script queues only a pull
+request GitHub reports ready to merge, pins the head commit that was tested,
+and is safe to run again. It exits 0 when queued, 3 while checks still run, and
+1 when the pull request cannot be queued.

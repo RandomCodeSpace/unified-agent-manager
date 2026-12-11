@@ -4,11 +4,13 @@ name: Auto-queue PRs
 # non-draft, same-repository pull requests authored by aksOps so clean PRs enter
 # the merge queue as soon as PR checks pass without manual polling. Draft PRs
 # stay held until marked ready for review, and all required checks and merge
-# queue CI gates remain enforced.
+# queue CI gates remain enforced. It runs again on every push, because a push
+# or a removal from the queue turns auto-merge off. Pull requests that change
+# .github/workflows/ are queued with scripts/queue-pr instead.
 
 on:
   pull_request:
-    types: [opened, ready_for_review, reopened]
+    types: [opened, ready_for_review, reopened, synchronize]
 
 permissions:
   contents: write
@@ -36,7 +38,11 @@ jobs:
           # GITHUB_TOKEN cannot merge PRs that modify .github/workflows/*; skip them
           # so auto-merge is not left stuck owned by github-actions[bot].
           if gh pr view "$PR_NUMBER" --json files --jq '.files[].path' | grep -q '^\.github/workflows/'; then
-            echo "Skipping auto-merge: PR modifies .github/workflows/ (requires user token)."
+            echo "::notice::Skipping auto-merge: the pull request changes .github/workflows/. Queue it with scripts/queue-pr $PR_NUMBER once its checks pass."
+            exit 0
+          fi
+          if [ "$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then
+            echo "Auto-merge is already on."
             exit 0
           fi
           gh pr merge "$PR_NUMBER" --auto --squash || gh pr merge "$PR_NUMBER" --squash
