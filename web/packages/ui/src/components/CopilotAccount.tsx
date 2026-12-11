@@ -485,7 +485,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
                 href={TOKEN_PAGE}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-accent underline underline-offset-2"
+                className="text-link underline underline-offset-2"
               >
                 Create one on GitHub
               </a>

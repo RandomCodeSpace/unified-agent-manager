@@ -65,7 +65,7 @@ import { Tip } from './ui/tooltip';
 const POLL_MS = 5000;
 
 const TONE: Record<OutcomeTone, string> = {
-  accent: 'text-accent',
+  accent: 'text-activity',
   attention: 'text-attention',
   error: 'text-error',
   warning: 'text-warning',
@@ -503,7 +503,7 @@ function RunLine({
       {run.reason && <span className="min-w-0 text-body [overflow-wrap:anywhere]">{run.reason}</span>}
       {time && <span className="text-muted">{runTime(run.at)}</span>}
       {task && (
-        <Button variant="subtle" size="sm" className="-my-1 text-accent" onClick={() => onOpenTask(task.id)}>
+        <Button variant="subtle" size="sm" className="-my-1 text-link" onClick={() => onOpenTask(task.id)}>
           Open thread
         </Button>
       )}
@@ -629,7 +629,7 @@ function RoutineDialog({
           <Button
             type="submit"
             form="routine-form"
-            variant="primary"
+            variant="positive"
             loading={busy}
             disabled={!name.trim() || !prompt.trim() || !model || !target || (kind === 'issue_label' && !label.trim())}
           >

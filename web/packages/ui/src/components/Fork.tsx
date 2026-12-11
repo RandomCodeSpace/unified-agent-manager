@@ -141,7 +141,7 @@ export function ForkPicker({
           <Button variant="ghost" onClick={onClose} disabled={busy || dismissing}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={confirm} loading={busy} disabled={uncertain || !offered}>
+          <Button variant="positive" onClick={confirm} loading={busy} disabled={uncertain || !offered}>
             {saved ? 'Add the existing branch' : 'Branch thread'}
           </Button>
         </div>

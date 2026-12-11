@@ -1,14 +1,16 @@
 /* Tailwind v4 theme built from DESIGN.md. Two schemes on one token set: Light, the neutral grey
-   palette (owner's pick, 2026-12-10: #f5f5f5 canvas, #444444 body, #1c1c1c ink, #0469b5 blue accent,
+   palette (owner's pick, 2026-12-10: #f5f5f5 canvas, #444444 body, #1c1c1c ink, Gunmetal controls,
    Even family hues), and Dark, the same monochrome ladder on pure black (`:root[data-theme='dark']`
    below, lib/theme.ts). Every colour, size, radius and shadow in the app is one of these tokens;
    the light values are here, the dark ones override them. */
 
 @import 'tailwindcss' source('.');
 
-/* `motion-reduce:` yields to the Motion setting like the global rule below: it applies only under
-   "Match system" (`data-motion="system"` on <html>, lib/motion.ts). */
+/* Collapsed content must settle immediately when its transition is disabled. */
 @custom-variant motion-reduce {
+  &:where([data-motion='off'] *, [data-motion='minimal'] *) {
+    @slot;
+  }
   @media (prefers-reduced-motion: reduce) {
     &:where([data-motion='system'], [data-motion='system'] *) {
       @slot;
@@ -34,30 +36,36 @@
   --color-hairline-strong: #c2c2c2;
   --color-primary: #1c1c1c;
   --color-on-primary: #ffffff;
-  /* In motion (working words, spinners, meters, switches on) and focus/links: blue (#0469b5). */
-  --color-accent: #0064ad;
+  /* Gunmetal marks selection and focus. Activity, links and outcomes carry their own colour. */
+  --color-accent: #21292f;
   --color-on-accent: #ffffff;
-  --color-accent-wash: #e3f0ff;
-  /* Web links and file references in prose: the only hues in running text, so they read apart from it and from each other. */
-  --color-link: #0064ad;
-  --color-file-link: #086e66;
-  --color-focus: #0064ad;
-  --color-selection: #d9d9d9;
-  --color-attention: #9c4c07;
-  --color-attention-wash: #ffeade;
-  --color-success: #3d6e01;
-  --color-success-wash: #e3f6d6;
-  --color-warning: #7e5d06;
-  --color-warning-wash: #f9edd6;
-  --color-error: #b10a0f;
-  --color-error-wash: #ffe9e6;
+  --color-accent-wash: #e2e8ec;
+  /* Web links and file references share teal. */
+  --color-link: #006965;
+  --color-file-link: #006965;
+  --color-focus: #21292f;
+  --color-selection: #d4dce2;
+  --color-attention: #a04200;
+  --color-attention-wash: #ffe8d7;
+  --color-success: #006c40;
+  --color-success-wash: #ddf6e8;
+  --color-warning: #795600;
+  --color-warning-wash: #ffefbf;
+  --color-error: #b10a20;
+  --color-error-wash: #ffe5e9;
+  --color-activity: #7032bf;
+  --color-activity-wash: #eee5ff;
+  --color-positive: #007e49;
+  --color-on-positive: #ffffff;
+  --color-destructive: #cb1331;
+  --color-on-destructive: #ffffff;
   --color-info: #1c1c1c;
   --color-info-wash: #e9e9e9;
   --color-code-bg: #ededed;
-  --color-diff-add-bg: #e3f6d6;
-  --color-diff-add-text: #2e5403;
-  --color-diff-del-bg: #ffe9e6;
-  --color-diff-del-text: #85030a;
+  --color-diff-add-bg: #ddf6e8;
+  --color-diff-add-text: #006c40;
+  --color-diff-del-bg: #ffe5e9;
+  --color-diff-del-text: #b10a20;
   --color-backdrop: rgba(17, 17, 17, 0.35);
   --color-scrim: rgba(10, 10, 10, 0.8);
   /* The three tint steps between the surfaces: hover on raised/canvas, selected row on the rail,
@@ -69,25 +77,26 @@
   /* Tactile (2026-11-22): controls are tonal fills, not outlines. `float` is what floats (menus, popovers, dialogs).
      The `fill-*` ramp is translucent, so one value reads on the rail, the canvas and a raised surface alike: hover,
      a control at rest, selected, pressed. It never sits under a scroller's sticky head (use the opaque tints there).
-     `accent-fill` is the primary button (white text, AA in both schemes); the `*-tint` ramps are the tinted and
+     `accent-fill` is the primary button (contrasting label in each scheme); the `*-tint` ramps are the tinted and
      destructive buttons at rest, hover and press; `track` is a switch's off track (3:1 on every surface). */
   --color-float: #ffffff;
   --color-fill-hover: rgba(110, 110, 110, 0.08);
   --color-fill: rgba(110, 110, 110, 0.12);
   --color-fill-strong: rgba(110, 110, 110, 0.18);
   --color-fill-press: rgba(110, 110, 110, 0.26);
-  --color-accent-fill: #0064ad;
-  --color-accent-fill-hover: #1974c1;
-  --color-accent-fill-press: #005b9e;
+  --color-accent-fill: #21292f;
+  --color-accent-fill-hover: #35434f;
+  --color-accent-fill-press: #11181d;
   --color-on-accent-fill: #ffffff;
-  --color-accent-tint: rgba(4, 105, 181, 0.1);
-  --color-accent-tint-hover: rgba(4, 105, 181, 0.16);
-  --color-accent-tint-press: rgba(4, 105, 181, 0.22);
+  --color-accent-tint: rgba(33, 41, 47, 0.1);
+  --color-accent-tint-hover: rgba(33, 41, 47, 0.16);
+  --color-accent-tint-press: rgba(33, 41, 47, 0.22);
   --color-error-tint: rgba(200, 18, 25, 0.1);
   --color-error-tint-hover: rgba(200, 18, 25, 0.16);
   --color-error-tint-press: rgba(200, 18, 25, 0.22);
   --color-warning-tint: rgba(134, 99, 2, 0.14);
   --color-track: #878787;
+  --color-switch-thumb: #ffffff;
 
   /* Project badge tones (DESIGN.md Badges): fills under `on-primary` text, and the Project name's text on a
      Thread row (rail, raised, tint-hover, tint-selected); every pair at least 4.5:1. */
@@ -303,7 +312,7 @@
     --elevation-thumb: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.16);
   }
   /* Dark (DESIGN.md Colors): pure black canvas and rail, neutral near-black raised controls, the ink ladder
-     inverted, a light blue accent (#89c3fe) and the Even family badge/signal tones on labels, no other added
+     inverted, a light Gunmetal accent and the Even family badge/signal tones on labels, no other added
      colour. Every text pair keeps AA contrast. Shadows do not show on black, so each level's edge is a white 1px ring. */
   :root[data-theme='dark'] {
     color-scheme: dark;
@@ -321,28 +330,34 @@
     --color-hairline-strong: #383838;
     --color-primary: #ffffff;
     --color-on-primary: #1c1c1c;
-    --color-accent: #89c3fe;
-    --color-on-accent: #000000;
-    --color-accent-wash: #0f253b;
-    --color-link: #89c3fe;
-    --color-file-link: #73d1c5;
-    --color-focus: #89c3fe;
-    --color-selection: #3a3a3a;
-    --color-attention: #fea66e;
-    --color-attention-wash: #371c0b;
-    --color-success: #97d269;
-    --color-success-wash: #1a290e;
-    --color-warning: #dfb867;
-    --color-warning-wash: #2f2203;
-    --color-error: #ffa195;
-    --color-error-wash: #391a16;
+    --color-accent: #e0e9ef;
+    --color-on-accent: #151515;
+    --color-accent-wash: #20272c;
+    --color-link: #58dcd1;
+    --color-file-link: #58dcd1;
+    --color-focus: #e0e9ef;
+    --color-selection: #20272c;
+    --color-attention: #ff9954;
+    --color-attention-wash: #40200b;
+    --color-success: #50e19e;
+    --color-success-wash: #103822;
+    --color-warning: #f5ce60;
+    --color-warning-wash: #372d0f;
+    --color-error: #ff8293;
+    --color-error-wash: #40171d;
+    --color-activity: #bf9bff;
+    --color-activity-wash: #302047;
+    --color-positive: #39df98;
+    --color-on-positive: #05261a;
+    --color-destructive: #ff6376;
+    --color-on-destructive: #310710;
     --color-info: #f5f5f5;
     --color-info-wash: #262626;
     --color-code-bg: #0c0c0c;
-    --color-diff-add-bg: #1a290e;
-    --color-diff-add-text: #bee6a2;
-    --color-diff-del-bg: #391a16;
-    --color-diff-del-text: #ffc8c1;
+    --color-diff-add-bg: #103822;
+    --color-diff-add-text: #50e19e;
+    --color-diff-del-bg: #40171d;
+    --color-diff-del-text: #ff8293;
     --color-backdrop: rgba(0, 0, 0, 0.6);
     --color-scrim: rgba(0, 0, 0, 0.85);
     --color-tint-hover: #262626;
@@ -353,18 +368,19 @@
     --color-fill: rgba(120, 120, 120, 0.24);
     --color-fill-strong: rgba(120, 120, 120, 0.32);
     --color-fill-press: rgba(120, 120, 120, 0.42);
-    --color-accent-fill: #0469b5;
-    --color-accent-fill-hover: #1772bf;
-    --color-accent-fill-press: #065ea1;
-    --color-on-accent-fill: #ffffff;
-    --color-accent-tint: rgba(137, 195, 254, 0.16);
-    --color-accent-tint-hover: rgba(137, 195, 254, 0.22);
-    --color-accent-tint-press: rgba(137, 195, 254, 0.3);
-    --color-error-tint: rgba(255, 161, 149, 0.15);
-    --color-error-tint-hover: rgba(255, 161, 149, 0.22);
-    --color-error-tint-press: rgba(255, 161, 149, 0.3);
+    --color-accent-fill: #e0e9ef;
+    --color-accent-fill-hover: #c4d1db;
+    --color-accent-fill-press: #aabdc9;
+    --color-on-accent-fill: #151515;
+    --color-accent-tint: rgba(224, 233, 239, 0.16);
+    --color-accent-tint-hover: rgba(224, 233, 239, 0.22);
+    --color-accent-tint-press: rgba(224, 233, 239, 0.3);
+    --color-error-tint: rgba(255, 130, 147, 0.12);
+    --color-error-tint-hover: rgba(255, 130, 147, 0.18);
+    --color-error-tint-press: rgba(255, 130, 147, 0.25);
     --color-warning-tint: rgba(223, 184, 103, 0.14);
     --color-track: #737373;
+    --color-switch-thumb: #ffffff;
     /* Badge fills under `on-primary` (#1c1c1c here), each at least 4.5:1. */
     --color-badge-red: #ffa195;
     --color-badge-orange: #fea66e;
@@ -513,7 +529,31 @@
   summary::-webkit-details-marker {
     display: none;
   }
-  /* Reduced motion only when the Motion setting is "Match system" (lib/motion.ts); by default everything animates. */
+  /* Avoid moving whole panels or repainting idle indicators on remote desktops. */
+  :root:is([data-motion='minimal'], [data-motion='off']) * {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+  :root:is([data-motion='minimal'], [data-motion='off'])::view-transition-group(*),
+  :root:is([data-motion='minimal'], [data-motion='off'])::view-transition-old(*),
+  :root:is([data-motion='minimal'], [data-motion='off'])::view-transition-new(*),
+  :root:is([data-motion='minimal'], [data-motion='off']) *::before,
+  :root:is([data-motion='minimal'], [data-motion='off']) *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  /* One bounded activity mark in the foreground. Long tasks pause it without a frame loop. */
+  :root[data-motion='minimal'] [data-live-progress] [data-spinner] {
+    animation: var(--animate-spin) !important;
+  }
+  :root[data-motion='minimal'] [data-live-progress] [data-breathing-dot] {
+    animation: var(--animate-breathe) !important;
+  }
+  :root[data-motion='minimal'][data-motion-busy] [data-live-progress] *,
+  :root[data-motion='minimal'] [data-live-progress='offscreen'] * {
+    animation-play-state: paused !important;
+  }
   @media (prefers-reduced-motion: reduce) {
     :root[data-motion='system'],
     :root[data-motion='system'] *,

@@ -46,15 +46,30 @@ class DetailStore {
       this.listeners.delete(listener);
     };
   };
+  private paint: number | undefined;
+  // Apply every sequence number in order (including replay during history paging), but
+  // notify React once per paint for streaming chunks. Control frames remain immediate.
+  private notify = () => {
+    if (this.paint !== undefined) cancelAnimationFrame(this.paint);
+    this.paint = undefined;
+    this.listeners.forEach((listener) => listener());
+  };
   action = (action: DetailAction) => {
     const next = detailReducer(this.value, action);
     if (next === this.value) return;
     this.value = next;
-    this.listeners.forEach((listener) => listener());
+    if (action.type === 'frame' && !document.hidden) {
+      const { name } = action.data;
+      if (name === 'delta' || name === 'body_delta' || name === 'body_output' || name === 'item') {
+        this.paint ??= requestAnimationFrame(this.notify);
+        return;
+      }
+    }
+    this.notify();
   };
   clear(epoch: string) {
     this.value = emptyDetails(epoch);
-    this.listeners.forEach((listener) => listener());
+    this.notify();
   }
 }
 interface Interest {

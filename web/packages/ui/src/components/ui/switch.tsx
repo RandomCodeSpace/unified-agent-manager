@@ -36,7 +36,7 @@ export function Switch({
         className,
       )}
     >
-      <BaseSwitch.Thumb className="size-4 origin-left rounded-full bg-on-accent-fill shadow-thumb transition-[translate,scale] duration-(--spring-fast) ease-spring group-active/switch:not-data-disabled:scale-x-125 data-checked:origin-right data-checked:translate-x-3.5" />
+      <BaseSwitch.Thumb className="size-4 origin-left rounded-full bg-switch-thumb shadow-thumb data-checked:bg-on-accent-fill transition-[translate,scale] duration-(--spring-fast) ease-spring group-active/switch:not-data-disabled:scale-x-125 data-checked:origin-right data-checked:translate-x-3.5" />
     </BaseSwitch.Root>
   );
 }

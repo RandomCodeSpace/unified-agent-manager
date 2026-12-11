@@ -3,8 +3,8 @@ import { cn } from '../lib/cn';
 import { contextText, estimateTurnCost, formatCredits, ringFraction, ringTone } from '../lib/cost';
 import { Num, useApp } from './common';
 
-const tones = { accent: 'text-accent', attention: 'text-attention', danger: 'text-error', muted: 'text-muted' };
-const fills = { accent: 'bg-accent', attention: 'bg-attention', danger: 'bg-error', muted: 'bg-muted' };
+const tones = { accent: 'text-success', attention: 'text-warning', danger: 'text-error', muted: 'text-muted' };
+const fills = { accent: 'bg-success', attention: 'bg-warning', danger: 'bg-error', muted: 'bg-muted' };
 
 /** Whether the Task has a context report to show: a reported limit, or a provider that reads its breakdown on demand. */
 export function contextShown(session: SessionDetail): boolean {

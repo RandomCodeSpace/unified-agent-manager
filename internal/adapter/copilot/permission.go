@@ -87,13 +87,6 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 	add(agentapi.Option{ID: "approve_once", Label: "Allow once", AllowOnce: !managed}, &rpc.PermissionDecisionApproveOnce{ApprovedInteractively: copilot.Bool(true)})
 	if dec, hint := sessionApproval(d.PromptRequest); dec != nil {
 		add(agentapi.Option{ID: "approve_session", Label: "Allow for this session", Hint: hint}, dec)
-		key, _ := json.Marshal(dec)
-		in.onceKey = string(key)
-		// After two owner "Allow once" answers for the same scope, the session
-		// option comes first, which the UI makes the primary button.
-		if c.approvedOnce[in.onceKey] >= 2 {
-			in.Options[0], in.Options[1] = in.Options[1], in.Options[0]
-		}
 	}
 	add(agentapi.Option{ID: "reject", Label: "Deny", Reject: true}, &rpc.PermissionDecisionReject{})
 	c.pending[d.RequestID] = in

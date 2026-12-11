@@ -257,7 +257,7 @@ function PinButton({
           <Button size="md" onClick={() => setOpen(false)}>
             Cancel
           </Button>
-          <Button size="md" variant="primary" loading={busy} disabled={busy} onClick={() => void pin()}>
+          <Button size="md" variant="positive" loading={busy} disabled={busy} onClick={() => void pin()}>
             Pin
           </Button>
         </div>

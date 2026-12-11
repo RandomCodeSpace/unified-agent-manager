@@ -40,9 +40,8 @@ type conversation struct {
 	// with their callbacks by request ID.
 	links            requestLinks
 	stoppedSubagents map[string]bool
-	approvedOnce     map[string]int // owner "Allow once" answers per session-option scope
-	assistedModel    string         // the reviewer of the assisted mode last applied, "" in manual
-	prompting        string         // the agent PromptSubagent is sending a follow-up to
+	assistedModel    string // the reviewer of the assisted mode last applied, "" in manual
+	prompting        string // the agent PromptSubagent is sending a follow-up to
 	tr               *transcript
 	subs             *subagentLog
 	turnErr          string

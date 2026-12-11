@@ -53,7 +53,7 @@ export function HandoffCard({
       <Markdown text={h.facts.replace(FACTS_HEAD, '')} className="text-ui" />
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
         {onContinue && (
-          <Button size="sm" variant="primary" onClick={() => onContinue(handoffPrompt(session, items))}>
+          <Button size="sm" variant="positive" onClick={() => onContinue(handoffPrompt(session, items))}>
             Continue in a new Thread
           </Button>
         )}
@@ -122,7 +122,7 @@ export function InterruptedCard({
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
           <Button
             size="sm"
-            variant="primary"
+            variant="positive"
             disabled={asking || !!blocked}
             onClick={() => void run(blocked ? undefined : onAskAgain)}
           >
@@ -137,7 +137,7 @@ export function InterruptedCard({
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
           <Button
             size="sm"
-            variant="primary"
+            variant="positive"
             disabled={asking || !!blocked}
             onClick={() => void run(blocked ? undefined : onRunAgain)}
           >

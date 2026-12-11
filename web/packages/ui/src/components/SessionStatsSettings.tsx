@@ -125,7 +125,7 @@ function ToolFlow({ c }: Readonly<{ c: Counts }>) {
         {left.map((t) => (
           <g key={t.name}>
             <title>{`${t.name}: ${fmt(t.calls)} calls, ${fmt(t.failed)} failed (${pct(t.failed, t.calls)})`}</title>
-            <path d={t.links[0]} className="fill-badge-blue/20" />
+            <path d={t.links[0]} className="fill-success/20" />
             {t.links[1] && <path d={t.links[1]} className="fill-error/55" />}
             <rect x={xl} y={t.top} width={nodeW} height={t.h} rx={2} className="fill-ink" />
             {compact || t.h + gap >= 34 ? (
@@ -147,7 +147,7 @@ function ToolFlow({ c }: Readonly<{ c: Counts }>) {
             )}
           </g>
         ))}
-        <rect x={xr} y={0} width={nodeW} height={Math.max(2, okH)} rx={2} className="fill-badge-blue" />
+        <rect x={xr} y={0} width={nodeW} height={Math.max(2, okH)} rx={2} className="fill-success" />
         <rect x={xr} y={failY} width={nodeW} height={failH} rx={2} className="fill-error" />
         <text x={xr + nodeW + 8} y={Math.min(okH / 2, 40) - 3} className="fill-ink text-caption">
           succeeded
@@ -155,7 +155,7 @@ function ToolFlow({ c }: Readonly<{ c: Counts }>) {
         <text
           x={xr + nodeW + 8}
           y={Math.min(okH / 2, 40) + 12}
-          className="fill-ink text-caption font-medium tabular-nums"
+          className="fill-success text-caption font-medium tabular-nums"
         >
           {fmt(total - failed)} · {pct(total - failed, total)}
         </text>
@@ -305,8 +305,8 @@ function WorkView({ c, all }: Readonly<{ c: Counts; all: Counts }>) {
 }
 
 const WHO = [
-  { group: 'user', label: 'user', fill: 'fill-badge-blue', bg: 'bg-badge-blue' },
-  { group: 'subagent', label: 'subagent', fill: 'fill-badge-pink', bg: 'bg-badge-pink' },
+  { group: 'user', label: 'user', fill: 'fill-accent', bg: 'bg-accent' },
+  { group: 'subagent', label: 'subagent', fill: 'fill-activity', bg: 'bg-activity' },
   { group: 'other', label: 'other', fill: 'fill-badge-amber', bg: 'bg-badge-amber' },
 ] as const;
 

@@ -29,7 +29,7 @@ export const rowClass = `relative flex w-full min-w-0 items-center gap-2 ${corne
 
 /**
  * DESIGN.md buttons (Tactile): 8px continuous rectangles at every size, `ui` 13/500. Primary is the `accent-fill`
- * with a top highlight; `ink` is the neutral strong fill (the composer's Stop); secondary is the grey tonal `fill`
+ * with a top highlight; `ink` is the neutral strong fill; secondary is the grey tonal `fill`
  * under the tonal highlight; `tinted` and `danger` are the accent and error tints; ghost and subtle have no fill at
  * rest. Each steps up its own ramp on hover and press, at once (fills never transition).
  * Every button answers a press on its scale: 0.97, an icon button 0.92, in over `fast` and back out on the spring.
@@ -48,6 +48,11 @@ export const buttonVariants = cva(
       variant: {
         primary:
           'bg-accent-fill text-on-accent-fill shadow-highlight not-aria-disabled:hover:bg-accent-fill-hover not-aria-disabled:active:bg-accent-fill-press',
+        positive:
+          'bg-positive text-on-positive shadow-highlight not-aria-disabled:hover:underline not-aria-disabled:active:underline',
+        warning: 'bg-warning-wash text-warning not-aria-disabled:hover:underline not-aria-disabled:active:underline',
+        destructive:
+          'bg-destructive text-on-destructive shadow-highlight not-aria-disabled:hover:underline not-aria-disabled:active:underline',
         ink: 'bg-primary text-on-primary shadow-highlight not-aria-disabled:hover:bg-body not-aria-disabled:active:bg-ink',
         secondary:
           'bg-fill text-ink shadow-highlight-tonal not-aria-disabled:hover:bg-fill-strong not-aria-disabled:active:bg-fill-press',
@@ -61,7 +66,7 @@ export const buttonVariants = cva(
         // Sits inside a raised surface: the fills are translucent, so the same steps read on white too.
         subtle:
           'text-body not-aria-disabled:hover:bg-fill-hover not-aria-disabled:hover:text-ink not-aria-disabled:active:bg-fill-strong data-open:bg-fill-strong data-open:text-ink',
-        // An inline action in words ("Show all 12 lines"): `accent`, underlined on hover; its look is in compoundVariants, over any size.
+        // An inline action in words ("Show all 12 lines"): `link`, underlined on hover; its look is in compoundVariants, over any size.
         link: '',
       },
       size: {
@@ -83,7 +88,7 @@ export const buttonVariants = cva(
       {
         variant: 'link',
         className:
-          'h-6 gap-1 rounded-xs px-0 text-caption font-normal text-accent not-aria-disabled:active:scale-100 hover:underline after:inset-x-0 after:-inset-y-1 pointer-coarse:min-h-0 pointer-coarse:after:-inset-y-2.5 [&_svg]:size-3',
+          'h-6 gap-1 rounded-xs px-0 text-caption font-normal text-link not-aria-disabled:active:scale-100 hover:underline after:inset-x-0 after:-inset-y-1 pointer-coarse:min-h-0 pointer-coarse:after:-inset-y-2.5 [&_svg]:size-3',
       },
     ],
     defaultVariants: { variant: 'ghost', size: 'md' },

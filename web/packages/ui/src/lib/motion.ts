@@ -1,25 +1,19 @@
-// The Motion setting, kept per browser (`uam.motion`). "Match system" honours the OS request for
-// reduced motion; "Always on" animates even then (Windows with animation effects off, Remote
-// Desktop). With no choice stored, a touch-first device (a phone, a tablet) matches the system
-// and a desktop animates. The choice is `data-motion="system"` on <html>, which the
-// reduced-motion rules in index.css (and the `motion-reduce:` variant) require.
-
-export type Motion = 'on' | 'system';
+// Stored per browser. Explicit preferences, including older "on" and "system" choices, win.
+export type Motion = 'minimal' | 'off' | 'on' | 'system';
 
 export const MOTION_KEY = 'uam.motion';
 
-/** The setting with nothing stored: "Match system" on a coarse pointer, else "Always on". */
 export function defaultMotion(): Motion {
   try {
-    return globalThis.matchMedia?.('(pointer: coarse)').matches ? 'system' : 'on';
+    return globalThis.matchMedia?.('(pointer: coarse)').matches ? 'system' : 'minimal';
   } catch {
-    return 'on';
+    return 'minimal';
   }
 }
 
-/** A stored value as a setting: "on" or "system" as chosen; nothing stored, or garbage, is `fallback`. */
-export function parseMotion(raw: string | null, fallback: Motion = 'on'): Motion {
-  return raw === 'system' || raw === 'on' ? raw : fallback;
+/** Unknown preferences use the platform default. */
+export function parseMotion(raw: string | null, fallback: Motion = 'minimal'): Motion {
+  return raw === 'minimal' || raw === 'off' || raw === 'system' || raw === 'on' ? raw : fallback;
 }
 
 export function loadMotion(): Motion {
@@ -30,8 +24,29 @@ export function loadMotion(): Motion {
   }
 }
 
+// Long tasks already exceed a 30 fps frame budget. Resume after a quiet second.
+// Browsers without the Long Tasks API keep just the inexpensive foreground mark.
+let stopObserving: (() => void) | undefined;
+
 export function applyMotion(motion: Motion): void {
-  if (motion === 'system') document.documentElement.dataset.motion = 'system';
+  stopObserving?.();
+  stopObserving = undefined;
+  if (motion === 'minimal' && globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')) {
+    const root = document.documentElement;
+    let resume: number | undefined;
+    const observer = new PerformanceObserver(() => {
+      root.dataset.motionBusy = '';
+      window.clearTimeout(resume);
+      resume = window.setTimeout(() => delete root.dataset.motionBusy, 1000);
+    });
+    observer.observe({ type: 'longtask' });
+    stopObserving = () => {
+      observer.disconnect();
+      window.clearTimeout(resume);
+      delete root.dataset.motionBusy;
+    };
+  }
+  if (motion !== 'on') document.documentElement.dataset.motion = motion;
   else delete document.documentElement.dataset.motion;
 }
 

@@ -62,7 +62,7 @@ function SignInPanel({
             href={s.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-accent underline-offset-2 hover:underline"
+            className="inline-flex items-center gap-1 font-medium text-link underline-offset-2 hover:underline"
           >
             Open the sign-in page
             <ExternalLink aria-hidden="true" className="size-3.5" />
@@ -100,7 +100,7 @@ function SignInPanel({
             value={s.pasted}
             onChange={(e) => onPaste(e.target.value)}
           />
-          <Button type="submit" size="md" variant="primary" loading={s.busy} disabled={!s.pasted.trim()}>
+          <Button type="submit" size="md" variant="positive" loading={s.busy} disabled={!s.pasted.trim()}>
             Finish sign-in
           </Button>
         </div>

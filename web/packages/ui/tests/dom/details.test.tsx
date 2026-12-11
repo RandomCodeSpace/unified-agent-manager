@@ -104,13 +104,17 @@ test('a registered running body stays loaded across a provider re-render after a
       item: { ...row, compact: undefined, tool: { name: 'bash', status: 'running', input: 'seq 3', output: '1\n' } },
     });
     stream.emit('body_output', { ...frame, seq: 6, item_id: 'tool', kind: 'tool', text: '2\n' });
-    expect(screen.getByTestId('body').textContent).toBe('loaded:1\n2\n');
+    // The stream can deliver several chunks between two paints.
+    stream.emit('body_output', { ...frame, seq: 7, item_id: 'tool', kind: 'tool', text: '3\n' });
+    expect(screen.getByTestId('body').textContent).toBe('loaded:1\n');
+    await waitFor(() => expect(screen.getByTestId('body').textContent).toBe('loaded:1\n2\n3\n'));
     view.rerender(<Harness />);
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
-    stream.emit('body_output', { ...frame, seq: 7, item_id: 'tool', kind: 'tool', text: '3\n' });
-    expect(screen.getByTestId('body').textContent).toBe('loaded:1\n2\n3\n');
+    stream.emit('body_output', { ...frame, seq: 8, item_id: 'tool', kind: 'tool', text: '4\n' });
+    stream.emit('body_current', { ...frame, seq: 9, item_id: 'tool' });
+    expect(screen.getByTestId('body').textContent).toBe('loaded:1\n2\n3\n4\n');
     expect(FakeEventSource.opened.length).toBe(1);
   } finally {
     window.EventSource = saved;

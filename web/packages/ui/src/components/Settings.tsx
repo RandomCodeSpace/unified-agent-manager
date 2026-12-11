@@ -1948,7 +1948,7 @@ export function SettingsView({
         <Row
           id="motion"
           label="Motion"
-          help="Always on animates even when the OS asks for reduced motion; Match system follows your OS setting."
+          help="Minimal animates only the live status, even with system motion reduced. It pauses under load. Match system follows your device. Always on enables all effects. Off disables animation."
         >
           <Segmented
             aria-labelledby="motion-label"
@@ -1959,6 +1959,8 @@ export function SettingsView({
               saveMotion(v as Motion);
             }}
             items={[
+              { value: 'minimal', label: 'Minimal' },
+              { value: 'off', label: 'Off' },
               { value: 'on', label: 'Always on' },
               { value: 'system', label: 'Match system' },
             ]}

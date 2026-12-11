@@ -269,7 +269,7 @@ export function OutputStyleSettings({
             <Plus aria-hidden="true" />
             Add style
           </Button>
-          <Button type="submit" variant="primary" loading={saving} disabled={!changed || invalid}>
+          <Button type="submit" variant="positive" loading={saving} disabled={!changed || invalid}>
             Save library
           </Button>
           {changed && (

@@ -1455,18 +1455,14 @@ func optionIDs(in *agentapi.Interaction) string {
 	return strings.Join(ids, ",")
 }
 
-// After two owner "Allow once" answers for the same scope, the third request
-// offers "Allow for this session" first; another scope keeps today's order.
-func TestWebRepeatedApprovalOffersSessionFirst(t *testing.T) {
+// A repeated request must not silently promote a broader grant.
+func TestWebRepeatedApprovalKeepsOnceFirst(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	for i, id := range []string{"r1", "r2", "r3"} {
 		h.fs.onEvent(ev(fmt.Sprintf("e%d", i), shellRequest(id)))
 		want := "approve_once,approve_session,reject"
-		if id == "r3" {
-			want = "approve_session,approve_once,reject"
-		}
 		if got := optionIDs(h.sink.interaction(id)); got != want {
 			t.Fatalf("%s options = %s, want %s", id, got, want)
 		}
@@ -1475,7 +1471,7 @@ func TestWebRepeatedApprovalOffersSessionFirst(t *testing.T) {
 		}
 	}
 	if d, ok := h.fs.answer("r3").(*rpc.PermissionDecisionApproveOnce); !ok || d.ApprovedInteractively == nil || !*d.ApprovedInteractively {
-		t.Fatalf("reordered approve_once decision = %#v", h.fs.answer("r3"))
+		t.Fatalf("repeated approve_once decision = %#v", h.fs.answer("r3"))
 	}
 	other := shellRequest("other")
 	other.PromptRequest = &rpc.PermissionPromptRequestCommands{FullCommandText: "git status", CanOfferSessionApproval: true, CommandIdentifiers: []string{"git status"}}
@@ -1488,8 +1484,7 @@ func TestWebRepeatedApprovalOffersSessionFirst(t *testing.T) {
 	}
 }
 
-// Automatic (yolo) approvals and session answers never count toward the reorder.
-func TestWebAutoApprovalsDoNotCount(t *testing.T) {
+func TestWebMixedApprovalsKeepOnceFirst(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()

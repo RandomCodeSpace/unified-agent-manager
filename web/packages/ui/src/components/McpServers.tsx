@@ -335,7 +335,7 @@ function ServerForm({
         </Note>
       )}
       <div className="flex gap-2">
-        <Button type="submit" variant="primary" size="lg" loading={busy} disabled={locked}>
+        <Button type="submit" variant="positive" size="lg" loading={busy} disabled={locked}>
           {editing ? 'Save server' : 'Add server'}
         </Button>
         <Button size="lg" disabled={busy} onClick={onCancel}>

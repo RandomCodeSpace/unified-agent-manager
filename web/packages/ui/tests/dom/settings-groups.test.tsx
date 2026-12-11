@@ -68,6 +68,7 @@ test('Output styles is a page in its own rail group, and Find a setting finds it
 
 test('with the OS asking for reduced motion, Settings → Motion carries a dot until it is viewed, once', async () => {
   const media = reducedMotion();
+  localStorage.setItem(MOTION_KEY, 'on');
   try {
     const { user } = renderApp('#settings');
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
@@ -80,7 +81,7 @@ test('with the OS asking for reduced motion, Settings → Motion carries a dot u
     await waitFor(() => expect(page.getAttribute('aria-describedby')).toBeNull());
     expect(localStorage.getItem(MOTION_NOTICED_KEY)).toBe('1');
     // Motion stays Always on: the dot points at the choice, it does not make it.
-    expect(localStorage.getItem(MOTION_KEY)).toBeNull();
+    expect(localStorage.getItem(MOTION_KEY)).toBe('on');
     await user.click(screen.getByRole('button', { name: 'Close settings' }));
     await waitFor(() =>
       expect(description(screen.getByRole('button', { name: 'Settings' }))).not.toContain('reduced motion'),

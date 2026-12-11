@@ -1306,6 +1306,7 @@ function LiveSlot({ live }: Readonly<{ live: Live }>) {
   return (
     <span
       ref={setEl}
+      data-live-progress={off ? 'offscreen' : 'visible'}
       className={cn(
         'flex min-w-0 items-center gap-2 overflow-hidden text-ui whitespace-nowrap',
         you ? 'text-attention' : 'text-body',

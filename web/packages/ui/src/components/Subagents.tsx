@@ -509,7 +509,7 @@ export const PART_TONE: Record<CountPart['tone'], string> = {
   muted: 'text-muted',
   success: 'text-success',
   error: 'text-error',
-  accent: 'text-accent',
+  accent: 'text-activity',
 };
 const STATUS_WORD: Record<SubagentStatus, string> = {
   running: 'running',
@@ -585,7 +585,7 @@ function useNow(on: boolean): number {
   return now;
 }
 
-/** How long it (a subagent or one of its runs) took, or, while it runs, how long it has been running (in `accent`). */
+/** How long it (a subagent or one of its runs) took, or, while it runs, how long it has been running (in `activity`). */
 export function Took({
   subagent: s,
   className,
@@ -596,7 +596,7 @@ export function Took({
   // A running clock counts whole seconds, as the strip's live line does (`liveClock`): the two agree on one command.
   if (running && s.started_at) text = formatMs(Math.floor(Math.max(0, now - ms(s.started_at)) / 1000) * 1000);
   return (
-    <span className={cn('shrink-0 text-meta tabular-nums', running ? 'text-accent' : 'text-muted', className)}>
+    <span className={cn('shrink-0 text-meta tabular-nums', running ? 'text-activity' : 'text-muted', className)}>
       {text ?? ''}
     </span>
   );

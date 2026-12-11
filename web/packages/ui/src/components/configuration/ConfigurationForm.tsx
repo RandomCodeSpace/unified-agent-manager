@@ -173,7 +173,7 @@ export function ConfigurationForm({
         </Note>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" type="submit" disabled={locked || invalidModel || invalidEffort} loading={busy}>
+        <Button variant="positive" type="submit" disabled={locked || invalidModel || invalidEffort} loading={busy}>
           {editing || kind === 'instructions' ? 'Save' : 'Add'} {label}
         </Button>
         <Button disabled={busy} onClick={onCancel}>

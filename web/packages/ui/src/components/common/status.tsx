@@ -37,7 +37,7 @@ export const STATE_LABELS: Record<SessionState, string> = {
 export type Tone = 'accent' | 'attention' | 'success' | 'error' | 'warning' | 'muted' | 'faint';
 
 export const TONE_TEXT: Record<Tone, string> = {
-  accent: 'text-accent',
+  accent: 'text-activity',
   attention: 'text-attention',
   success: 'text-success',
   error: 'text-error',
@@ -48,7 +48,7 @@ export const TONE_TEXT: Record<Tone, string> = {
 };
 
 const TONE_BG: Record<Tone, string> = {
-  accent: 'bg-accent',
+  accent: 'bg-activity',
   attention: 'bg-attention',
   success: 'bg-success',
   error: 'bg-error',
@@ -95,29 +95,29 @@ export function Summary({ className, children }: Readonly<{ className?: string; 
  * Its one transform animation stops under the app's reduced-motion setting.
  */
 export function WorkingMark({ className }: Readonly<{ className?: string }>) {
-  return <Spinner className={cn('size-3.5 border-2 border-current/22 border-t-current text-accent', className)} />;
+  return <Spinner className={cn('size-3.5 border-2 border-current/22 border-t-current text-activity', className)} />;
 }
 
-/** Model work on the strip's live line: a 7px ink dot that breathes (opacity and scale only); still under reduced motion. */
+/** Model work on the strip's live line: a 7px activity dot that breathes (opacity and scale only); still under reduced motion. */
 export function BreathingDot() {
   return (
     <span
       aria-hidden="true"
       data-breathing-dot=""
-      className="inline-block size-[7px] shrink-0 animate-breathe rounded-full bg-ink motion-reduce:animate-none"
+      className="inline-block size-[7px] shrink-0 animate-breathe rounded-full bg-activity motion-reduce:animate-none"
     />
   );
 }
 
 /**
  * A Thread's state in a word (DESIGN.md State labels), by how much it asks of the owner: `now` waits on them and is the
- * one filled tag, in `attention` like the request's own chip and the Needs you count; `live` and `bad` colour the glyph and the word; `done` colours only the glyph; `off` has no colour.
+ * one filled tag, in `attention` like the request's own chip and the Needs you count; `live` and `bad` colour the glyph and the word; `done` uses success for both; `off` has no colour.
  */
 const STATUS_MARKS = {
   'Needs answer': { icon: MessageCircleQuestion, tone: 'text-attention', rung: 'now' },
   'Needs permission': { icon: ShieldQuestionMark, tone: 'text-attention', rung: 'now' },
-  Starting: { icon: WorkingMark, tone: 'text-accent', rung: 'live' },
-  Working: { icon: WorkingMark, tone: 'text-accent', rung: 'live' },
+  Starting: { icon: WorkingMark, tone: 'text-activity', rung: 'live' },
+  Working: { icon: WorkingMark, tone: 'text-activity', rung: 'live' },
   Finished: { icon: CircleCheck, tone: 'text-success', rung: 'done' },
   Error: { icon: TriangleAlert, tone: 'text-error', rung: 'bad' },
   Interrupted: { icon: Pause, tone: 'text-warning', rung: 'bad' },
@@ -171,8 +171,9 @@ export function StateLabel({
         'flex shrink-0 items-center gap-1 text-caption font-normal whitespace-nowrap transition-colors duration-120 ease-app',
         // The one filled tag is the attention Chip's own classes. -my-0.5: the 20px tag takes a text line's room, so a row with one keeps its two lines where every row has them.
         rung === 'now' && !bare && [chipVariants({ tone: 'attention' }), '-my-0.5 gap-1 rounded-full font-medium'],
-        (rung === 'live' || rung === 'bad') && tone,
-        (rung === 'done' || rung === 'off') && (fresh ? 'font-medium text-ink' : 'text-muted'),
+        (rung === 'live' || rung === 'bad' || rung === 'done') && tone,
+        rung === 'off' && 'text-muted',
+        fresh && 'font-medium',
         className,
       )}
     >

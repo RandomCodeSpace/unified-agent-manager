@@ -201,7 +201,11 @@ function Budget({ session }: Readonly<{ session: SessionDetail }>) {
     >
       {b?.credits ? (
         <>
-          <Meter share={b.spent / b.credits} className="h-2" fill="bg-accent" />
+          <Meter
+            share={b.spent / b.credits}
+            className="h-2"
+            fill={b.spent >= b.credits ? 'bg-error' : b.spent >= b.credits * 0.8 ? 'bg-warning' : 'bg-success'}
+          />
           <p className="flex justify-between gap-4 text-ui tabular-nums text-muted">
             <span>
               <span className="font-medium text-ink">{budgetNumber.format(b.spent)}</span> of{' '}

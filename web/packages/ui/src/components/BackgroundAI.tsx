@@ -228,7 +228,7 @@ export function BackgroundAI({
             className="h-1.5 w-full max-w-md overflow-hidden rounded-xs bg-sunken shadow-well"
           >
             <div
-              className={today.paused ? 'h-full origin-left bg-warning' : 'h-full origin-left bg-accent'}
+              className={today.paused ? 'h-full origin-left bg-warning' : 'h-full origin-left bg-success'}
               style={{ transform: `scaleX(${fraction})` }}
             />
           </div>

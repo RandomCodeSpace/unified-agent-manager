@@ -97,7 +97,7 @@ export function BackgroundTasks({
           onClick={() => setReader({ open: true, phone: window.matchMedia(PHONE).matches })}
         >
           {/* The glyph turns `accent` while any runs; the list says which, on demand. */}
-          <Terminal aria-hidden="true" className={active ? 'text-accent' : 'text-faint'} />
+          <Terminal aria-hidden="true" className={active ? 'text-activity' : 'text-faint'} />
           {/* How many run, in words ("1 shell"); a folded row (a phone) keeps the number. With none running (or none known), the glyph alone. */}
           {active && (
             <span>
