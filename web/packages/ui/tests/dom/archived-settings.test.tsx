@@ -63,7 +63,7 @@ describe('Settings → Archived', () => {
     await user.click(menu.getByRole('menuitem', { name: 'Unarchive' }));
     await waitFor(() => expect(window.location.hash).toBe('#task=t12'));
     const side = await sidebar();
-    const task = await side.findByRole('button', { name: /Finished.*Pin GitHub Actions to Node 24/ });
+    const task = await side.findByRole('button', { name: /Pin GitHub Actions to Node 24.*Finished/ });
     expect(within(task).getByText('Finished')).toBeTruthy();
     expect(screen.queryByText('This thread is read-only.')).toBeNull();
     expect(await screen.findByRole('textbox', { name: 'Message' })).toHaveProperty('disabled', false);

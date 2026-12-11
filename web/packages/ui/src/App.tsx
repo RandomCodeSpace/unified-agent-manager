@@ -65,7 +65,7 @@ import { COARSE, useNewTask, type NewTaskDraft } from './lib/useNewTask';
 import { usePageTitle } from './lib/usePageTitle';
 import { useReadMarks } from './lib/useReadMarks';
 import { ALL_ROUTINES, SETTINGS_HASH, hashAgent, hashRoutines, hashSelection, useHashRoute } from './lib/useHashRoute';
-import { useDrawer, useSidebar } from './lib/useSidebar';
+import { useDrawer, useSidebar, useSidebarWidth } from './lib/useSidebar';
 import { useThreadKeys } from './lib/useThreadKeys';
 import { useTypeToCompose } from './lib/useTypeToCompose';
 import { conversation, useViewFocus } from './lib/useViewFocus';
@@ -110,7 +110,7 @@ const VIEWED_KEY = 'uam.viewed';
 // the drawer's dim (grey there) starts at the drawer's edge, which covers the rest; the bar keeps the page's colour.
 const DRAWER_BACKDROP = 'supports-[-webkit-touch-callout:none]:left-[min(360px,calc(100vw-44px))]';
 const SHELL =
-  'grid h-[var(--app-height,100dvh)] mt-[var(--app-top,0px)] overflow-x-clip pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] in-data-keyboard:pb-0';
+  'relative grid h-[var(--app-height,100dvh)] mt-[var(--app-top,0px)] overflow-x-clip pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] in-data-keyboard:pb-0';
 
 export default function App() {
   const api = useApi();
@@ -203,6 +203,7 @@ export default function App() {
   });
 
   const { sidebarOpen, toggleSidebar, aside } = useSidebar({ auth, narrow, emptyWorkspace, setDrawerOpen });
+  const sidebarResize = useSidebarWidth({ enabled: !narrow && sidebarOpen, aside });
 
   useTypeToCompose(auth);
 
@@ -629,6 +630,8 @@ export default function App() {
     ],
   );
 
+  const homeOpen = !state.selectedId && !settingsOpen && !routinesFor && !newTask && !mismatched;
+
   const actions: WorkspaceActions = useMemo(
     () => ({
       onNewTask: openNewTask,
@@ -645,6 +648,8 @@ export default function App() {
       onFilter: applyFilter,
       sidebarOpen: narrow ? drawerOpen : sidebarOpen,
       onToggleSidebar: () => (narrow ? setDrawerOpen((o) => !o) : toggleSidebar()),
+      homeOpen,
+      onHome: () => select(null),
       onSuggestSettle: () =>
         api.suggestSettle().then(
           (r) => r.threads,
@@ -671,10 +676,12 @@ export default function App() {
       narrow,
       drawerOpen,
       sidebarOpen,
+      homeOpen,
       settingsOpen,
       openNewTask,
       openDialog,
       toggleSidebar,
+      select,
       showRoutines,
       routinesFor,
       noteOpener,
@@ -783,9 +790,9 @@ export default function App() {
     />
   );
 
-  // The sidebar's column steps between its width and the rail's; the track never animates.
+  // The sidebar's column steps between its user-chosen width and the collapsed rail's; the track never animates.
   const columns = sidebarOpen
-    ? 'grid-cols-[var(--spacing-rail)_minmax(0,1fr)]'
+    ? 'grid-cols-[var(--sidebar-w,var(--spacing-rail))_minmax(0,1fr)]'
     : 'grid-cols-[var(--spacing-rail-collapsed)_minmax(0,1fr)]';
 
   // Settings and Routines are a layer over the pane: the Thread beneath stays mounted (scroll, open rows, side panels) and comes back as it was.
@@ -919,6 +926,7 @@ export default function App() {
           newTaskReady={meta !== null}
           onNewTask={openNewTask}
           onAddProject={actions.onAddProject}
+          onStartScratch={startTask}
           onSelect={select}
         />
       </div>
@@ -941,7 +949,7 @@ export default function App() {
                   >
                     Skip to main content
                   </button>
-                  <div className={cn(SHELL, narrow ? 'grid-cols-1' : columns)}>
+                  <div ref={sidebarResize.shellRef} className={cn(SHELL, narrow ? 'grid-cols-1' : columns)}>
                     {/* The column steps to the collapsed rail's width at once (its width never animates); the sidebar keeps its width inside, fades in when it opens, and is inert once collapsed, under the rail that fades in. */}
                     {!narrow && (
                       <aside
@@ -951,7 +959,7 @@ export default function App() {
                       >
                         <div
                           className={cn(
-                            'h-full w-rail transition-opacity duration-150 ease-app',
+                            'h-full w-[var(--sidebar-w,var(--spacing-rail))] transition-opacity duration-150 ease-app',
                             !sidebarOpen && 'opacity-0',
                           )}
                           inert={!sidebarOpen}
@@ -959,6 +967,18 @@ export default function App() {
                         >
                           {sidebar}
                         </div>
+                        {sidebarOpen && (
+                          <div
+                            {...sidebarResize.handleProps}
+                            className="group/handle absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize items-center justify-end outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+                            title="Drag to resize sidebar · double-click to reset"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="h-full w-px flex-none bg-transparent transition-[background-color,scale] duration-100 group-hover/handle:scale-x-200 group-hover/handle:bg-accent group-focus-visible/handle:scale-x-200 group-focus-visible/handle:bg-accent group-active/handle:scale-x-200 group-active/handle:bg-accent"
+                            />
+                          </div>
+                        )}
                         {!sidebarOpen && (
                           <div className="absolute inset-y-0 left-0 animate-fade-in">
                             <SidebarRail
@@ -970,6 +990,14 @@ export default function App() {
                           </div>
                         )}
                       </aside>
+                    )}
+                    {!narrow && (
+                      <div
+                        ref={sidebarResize.previewRef}
+                        aria-hidden="true"
+                        data-sidebar-resize-preview=""
+                        className="pointer-events-none absolute inset-y-0 left-0 z-40 hidden w-0.5 translate-x-(--sidebar-preview-x) bg-accent"
+                      />
                     )}
                     {narrow && (
                       <Sheet

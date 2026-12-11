@@ -35,30 +35,40 @@ describe('the Task list', () => {
     expect(side.queryAllByRole('heading', { level: 2 })).toHaveLength(0);
     expect(side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll('[data-task-row]')).toHaveLength(21);
     const you = within(side.getByRole('list', { name: 'Unsettled threads' }));
-    expect(you.getByRole('button', { name: /Error.*Bump GitHub Actions pins/ })).toBeTruthy();
-    expect(await tipOf(user, you.getByRole('button', { name: /Needs permission.*Tidy zsh startup/ }))).toContain(
+    expect(you.getByRole('button', { name: /Bump GitHub Actions pins.*Error/ })).toBeTruthy();
+    expect(await tipOf(user, you.getByRole('button', { name: /Tidy zsh startup.*Needs permission/ }))).toContain(
       'Needs permission to run a shell command outside the project',
     );
-    expect(await tipOf(user, you.getByRole('button', { name: /Finished.*Doctor: add terminal line/ }))).toContain(
+    expect(await tipOf(user, you.getByRole('button', { name: /Doctor: add terminal line.*Finished/ }))).toContain(
       'Finished, unread · Explained how a dumb terminal',
     );
     // Unread, it reads Finished like any other finished Thread and keeps its own eye mark.
     expect(
-      you.getByRole('button', { name: /Finished.*Doctor: add terminal line/ }).querySelector('.lucide-eye'),
+      you.getByRole('button', { name: /Doctor: add terminal line.*Finished/ }).querySelector('.lucide-eye'),
     ).not.toBeNull();
     // The title and app badge still count only Tasks needing attention.
     await waitFor(() => expect(document.title).toBe('(9) UAM'));
   });
 
-  test('the open sidebar names the Needs you count beside its wordmark, and hides it at zero', async () => {
-    const { unmount } = renderApp();
+  test('the Needs you count is split from the logo collapse button and opens actionable Home while keeping the sidebar open', async () => {
+    const { user, unmount } = renderApp('#task=t3');
     const side = await sidebar();
-    // The same count as the collapsed rail's mark and the tab title.
-    await waitFor(() => expect(document.title).toBe('(7) UAM'));
-    const hide = side.getByRole('button', { name: 'Hide sidebar, 7 need you' });
-    expect(within(hide).getByText('7').getAttribute('aria-hidden')).toBe('true');
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    // The logo collapse button no longer carries the Needs you count.
+    await waitFor(() => expect(document.title).toBe('(7) UAM - Doctor: add terminal line'));
+    const hide = side.getByRole('button', { name: 'Hide sidebar' });
+    expect(hide.textContent).toBe('UAM');
+    const needsBtn = side.getByRole('button', { name: 'Needs you, 7' });
+    expect(needsBtn.getAttribute('aria-current')).toBeNull();
+    expect(within(needsBtn).getByText('7').getAttribute('aria-hidden')).toBe('true');
+    // One click opens actionable Home and keeps the desktop sidebar put.
+    await user.click(needsBtn);
+    await waitFor(() => expect(header().textContent).toBe('Needs you 7'));
+    expect(window.location.hash).toBe('');
+    expect(needsBtn.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('navigation', { name: 'Threads' })).toBeTruthy();
     unmount();
-    // Only t1, which is working: nothing needs you, so no count.
+    // Only t1, which is working: nothing needs you, so the count is hidden at zero.
     const state = data.seed();
     state.tasks = state.tasks.filter((t) => t.id === 't1');
     vi.spyOn(data, 'seed').mockReturnValue(state);
@@ -66,6 +76,8 @@ describe('the Task list', () => {
     const quiet = await sidebar();
     const toggle = quiet.getByRole('button', { name: 'Hide sidebar' });
     expect(toggle.textContent).toBe('UAM');
+    const quietNeeds = quiet.getByRole('button', { name: 'Needs you' });
+    expect(quietNeeds.textContent).toBe('Needs you');
   });
 
   test('the header keeps New thread, the Project filter, Routines and Add project in its bar as icons, named but not in words', async () => {
@@ -89,23 +101,23 @@ describe('the Task list', () => {
     await waitFor(() => expect(header().textContent).toBe('Set up the dependency lockfile'));
   });
 
-  test('a Task row keeps project and state above title and time, and leaves its folder’s branch to the tip', async () => {
+  test('a Task row keeps title and time first, with project and semantic state underneath, and leaves its folder’s branch to the tip', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     const rows = side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll<HTMLElement>('[data-task-row]');
     expect(rows.length).toBeGreaterThan(2);
     for (const el of rows) {
       const button = el.querySelector<HTMLButtonElement>('button[data-nav]')!;
-      // Project and state are the first line; task and time share the second.
+      // Title and time are the first line; project and semantic state share the second.
       expect(button.children).toHaveLength(2);
       const first = button.children[0] as HTMLElement;
       const second = button.children[1] as HTMLElement;
-      const status = first.lastElementChild as HTMLElement;
-      expect(first.querySelector('[aria-hidden="true"]')).toBeTruthy();
+      const status = second.lastElementChild as HTMLElement;
+      expect(first.querySelector('time')?.getAttribute('dateTime')).toBeTruthy();
+      expect(second.querySelector('[aria-hidden="true"]')).toBeTruthy();
       // The Project's name after its badge is shown, not only read out.
-      expect(first.querySelector('[aria-hidden="true"] + span')?.classList.contains('sr-only')).toBe(false);
-      expect(first.querySelector('time')).toBeNull();
-      expect(second.querySelector('time')?.getAttribute('dateTime')).toBeTruthy();
+      expect(second.querySelector('[aria-hidden="true"] + span')?.classList.contains('sr-only')).toBe(false);
+      expect(second.querySelector('time')).toBeNull();
       expect(status.textContent!.replace(/^, /, '')).toMatch(
         /^(Needs answer|Needs permission|Starting|Working|Compacting|Review|Finished|Error|Interrupted|Stopped|Closed|Idle)$/,
       );
@@ -113,9 +125,9 @@ describe('the Task list', () => {
       expect(button.hasAttribute('title')).toBe(false);
     }
     const example = row('t1').getByRole('button', { name: /Fix re-attach redraw regression/ });
-    const [projectLine, taskLine] = Array.from(example.children) as HTMLElement[];
-    expect(within(projectLine).getByText('unified-agent-manager')).toBeTruthy();
+    const [taskLine, projectLine] = Array.from(example.children) as HTMLElement[];
     expect(within(taskLine).getByText('Fix re-attach redraw regression')).toBeTruthy();
+    expect(within(projectLine).getByText('unified-agent-manager')).toBeTruthy();
     // The Project's name is quiet and the title is the row's ink: no badge tone on the name.
     expect(within(projectLine).getByText('unified-agent-manager').closest('[class*="text-muted"]')).toBeTruthy();
     expect(projectLine.querySelector('[class*="text-badge-"]')).toBeNull();
@@ -138,8 +150,8 @@ describe('the Task list', () => {
     const { user } = renderApp();
     await sidebar();
     const worktree = document.querySelector<HTMLElement>('[data-task-row="t15"] button[data-nav]')!;
-    // Beside the Project's name, quiet (css.test.mjs).
-    expect(within(worktree.children[0] as HTMLElement).getByText('uam/remove-unused-exports')).toBeTruthy();
+    // Beside the Project's name on the second line, quiet.
+    expect(within(worktree.children[1] as HTMLElement).getByText('uam/remove-unused-exports')).toBeTruthy();
     expect(within(worktree).queryByText('feat/web-project-defaults-and-sidebar-revamp')).toBeNull();
     const tip = await tipOf(user, worktree);
     expect(tip).toContain('uam/remove-unused-exports');
@@ -167,18 +179,19 @@ describe('the Task list', () => {
     expect(row('t19').getByText('topic/off-default')).toBeTruthy();
   });
 
-  test('Working and Finished are plain words beside their glyph; only a waiting state is a filled tag', async () => {
+  test('Working takes semantic text-activity, read Finished takes text-success, and only waiting states are filled tags', async () => {
     renderApp();
     await sidebar();
     const label = (id: string, word: string) => row(id).getByText(word).closest<HTMLElement>('[data-rung]')!;
     expect(label('t1', 'Working').dataset.rung).toBe('live');
-    expect(label('t1', 'Working').className).toContain('text-body');
+    expect(label('t1', 'Working').className).toContain('text-activity');
     expect(label('t1', 'Working').className).not.toMatch(/\bbg-/);
+    expect(label('t3', 'Finished').className).toContain('text-success');
     expect(label('t19', 'Needs answer').className).toContain('bg-attention-wash');
     expect(label('t6', 'Needs permission').className).toContain('bg-attention-wash');
   });
 
-  test('every Task row in every group is flat on the rail; only the open one is tinted', async () => {
+  test('every Task row in every group is flat on the rail; only the open one takes bg-selection', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     await user.click(row('t17').getByRole('button', { name: /Set up the dependency lockfile/ }));
@@ -188,12 +201,13 @@ describe('the Task list', () => {
         .getByRole('list', { name: 'Unsettled threads' })
         .querySelectorAll<HTMLElement>('[data-task-row]');
       expect(rows.length).toBeGreaterThan(0);
-      // Flat on the rail, only the open one tinted (css.test.mjs): the open one is the one current row.
       expect(
         [...rows].filter((el) => el.querySelector('button[data-nav]')!.getAttribute('aria-current') === 'true'),
       ).toHaveLength(1);
     }
-    expect(document.querySelector('[data-task-row="t17"] button[data-nav]')!.getAttribute('aria-current')).toBe('true');
+    const openRow = document.querySelector('[data-task-row="t17"] button[data-nav]')!;
+    expect(openRow.getAttribute('aria-current')).toBe('true');
+    expect(openRow.className).toContain('bg-selection');
   });
 
   test('Alt+J and Alt+K walk the Tasks that need you, in list order, and wrap; a key that types in a field is left alone', async () => {

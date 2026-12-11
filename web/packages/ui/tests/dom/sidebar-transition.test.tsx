@@ -96,7 +96,7 @@ describe('Task list quiet regrouping', () => {
     send('session', {
       session: { ...active, state: 'failed', name: 'Changed in place', updated_at: new Date().toISOString() },
     });
-    await waitFor(() => expect(row(active.id)?.textContent).toMatch(/Error.*Changed in place/));
+    await waitFor(() => expect(row(active.id)?.textContent).toMatch(/Changed in place.*Error/));
     await act(async () => {});
     expect(startViewTransition).not.toHaveBeenCalled();
   });

@@ -46,7 +46,7 @@ describe('app shell', () => {
   test('opening a task from the sidebar shows it and keeps it in the URL', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: /unified-agent-manager.*Doctor: add terminal line/ }));
+    await user.click(side.getByRole('button', { name: /Doctor: add terminal line.*unified-agent-manager/ }));
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     expect(window.location.hash).toBe('#task=t3');
     // A log, but not a live region: streamed text would be read again on every delta; the status line announces.
@@ -71,7 +71,7 @@ describe('app shell', () => {
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     const skeleton = seen((el) => el.matches('[aria-label="Loading conversation"]'));
     await user.click(
-      side.getByRole('button', { name: /unified-agent-manager.*Remove unused exports across packages/ }),
+      side.getByRole('button', { name: /Remove unused exports across packages.*unified-agent-manager/ }),
     );
     await waitFor(() => expect(header().textContent).toBe('Remove unused exports across packages'));
     expect(skeleton()).toBe(false);
@@ -123,7 +123,7 @@ describe('app shell', () => {
     const { user } = renderApp();
     const side = await sidebar();
     const start = history.length;
-    await user.click(side.getByRole('button', { name: /unified-agent-manager.*Doctor: add terminal line/ }));
+    await user.click(side.getByRole('button', { name: /Doctor: add terminal line.*unified-agent-manager/ }));
     await waitFor(() => expect(window.location.hash).toBe('#task=t3'));
     await user.click(side.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(window.location.hash).toBe('#settings'));
@@ -303,15 +303,29 @@ describe('collapsed sidebar rail', () => {
     return { ...rendered, nav };
   }
 
-  test('its mark shows the sidebar, carries the Needs you count, and focus follows the toggle', async () => {
+  test('its mark shows the sidebar, Needs you is a separate Home button, and focus follows the toggle', async () => {
     const { user, nav } = await rail();
     expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
-    await user.click(nav.getByRole('button', { name: 'Show sidebar, 7 need you' }));
+    const needsYou = nav.getByRole('button', { name: 'Needs you, 7' });
+    expect(needsYou.getAttribute('aria-current')).toBe('page');
+    await user.click(nav.getByRole('button', { name: 'Show sidebar' }));
     const side = await sidebar();
     await waitFor(() => expect(document.activeElement?.id).toBe('sidebar-hide'));
-    await user.click(side.getByRole('button', { name: /^Hide sidebar/ }));
+    await user.click(side.getByRole('button', { name: 'Hide sidebar' }));
     await waitFor(() => expect(document.activeElement?.id).toBe('sidebar-show'));
     expect(document.activeElement?.closest('nav')?.getAttribute('aria-label')).toBe('Sidebar');
+  });
+
+  test('clicking Needs you on the collapsed rail opens Home without expanding the sidebar', async () => {
+    localStorage.setItem('uam.sidebar', 'false');
+    const { user } = renderApp('#task=t3');
+    const nav = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    await user.click(nav.getByRole('button', { name: 'Needs you, 7' }));
+    await waitFor(() => expect(header().textContent).toBe('Needs you 7'));
+    expect(window.location.hash).toBe('');
+    expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
+    expect(nav.getByRole('button', { name: 'Needs you, 7' }).getAttribute('aria-current')).toBe('page');
   });
 
   test("New task opens the palette and the chosen project's draft", async () => {
