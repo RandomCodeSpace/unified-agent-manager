@@ -146,11 +146,12 @@ thresholds are floors, not a guarantee that the percentage can never decrease.
 ## Merging
 
 Pull requests reach `main` only through the merge queue. The Auto-queue
-workflow (`.github/workflows/auto-queue.yml`) turns on auto-merge for ready,
-same-repository pull requests and runs again on every push, because a push or a
-removal from the queue turns auto-merge off. It cannot queue a pull request
-that changes `.github/workflows/`; `scripts/queue-pr <number>` queues that one,
-and any other that is green but not queued. The script queues only a pull
+workflow (`.github/workflows/auto-queue.yml`) runs when CI finishes and every 10
+minutes, and runs `scripts/queue-pr` for every open, ready, same-repository pull
+request, always with `main`'s copy of the script. It acts as a GitHub App (the
+queue bot, secrets `QUEUE_APP_CLIENT_ID` and `QUEUE_APP_PRIVATE_KEY`) because
+anything done with the built-in `GITHUB_TOKEN` cannot start other workflows:
+auto-merge enabled with it never queued a pull request. The script queues only a pull
 request GitHub reports ready to merge, pins the head commit that was tested,
 and is safe to run again. It holds a pull request back only when it would
 conflict with one ahead in the queue; touching the same files is fine, because

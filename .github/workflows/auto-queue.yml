@@ -1,48 +1,56 @@
 name: Auto-queue PRs
 
-# Automatically enables GitHub auto-merge (squash into the merge queue) on
-# non-draft, same-repository pull requests authored by aksOps so clean PRs enter
-# the merge queue as soon as PR checks pass without manual polling. Draft PRs
-# stay held until marked ready for review, and all required checks and merge
-# queue CI gates remain enforced. It runs again on every push, because a push
-# or a removal from the queue turns auto-merge off. Pull requests that change
-# .github/workflows/ are queued with scripts/queue-pr instead.
+# Puts every ready pull request into the merge queue once GitHub reports it
+# ready to merge, with scripts/queue-pr. It acts as the queue bot (a GitHub
+# App): anything done with the built-in GITHUB_TOKEN cannot start other
+# workflows, so auto-merge enabled with it never queued a pull request. It runs
+# when CI finishes and every 10 minutes, always with main's copy of the script,
+# never a pull request's code. Drafts, forks and other authors are left alone.
 
 on:
-  pull_request:
-    types: [opened, ready_for_review, reopened, synchronize]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
-  group: auto-queue-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: auto-queue
+  cancel-in-progress: false
 
 jobs:
-  enable-auto-merge:
-    name: Enable auto-merge
-    if: >-
-      !github.event.pull_request.draft &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login == 'aksOps'
+  queue:
+    name: Queue ready pull requests
+    if: github.repository == 'RandomCodeSpace/unified-agent-manager'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Enable auto-merge into merge queue
+      - name: Get the queue bot token
+        id: bot
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.QUEUE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.QUEUE_APP_PRIVATE_KEY }}
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Queue every ready pull request
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
         run: |
-          # GITHUB_TOKEN cannot merge PRs that modify .github/workflows/*; skip them
-          # so auto-merge is not left stuck owned by github-actions[bot].
-          if gh pr view "$PR_NUMBER" --json files --jq '.files[].path' | grep -q '^\.github/workflows/'; then
-            echo "::notice::Skipping auto-merge: the pull request changes .github/workflows/. Queue it with scripts/queue-pr $PR_NUMBER once its checks pass."
-            exit 0
-          fi
-          if [ "$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then
-            echo "Auto-merge is already on."
-            exit 0
-          fi
-          gh pr merge "$PR_NUMBER" --auto --squash || gh pr merge "$PR_NUMBER" --squash
+          numbers=$(gh pr list --state open --author aksOps --limit 100 \
+            --json number,isDraft,isCrossRepository \
+            --jq '.[] | select((.isDraft or .isCrossRepository) | not) | .number')
+          for n in $numbers; do
+            status=0
+            scripts/queue-pr "$n" || status=$?
+            # 0 queued, 3 not ready yet: both are fine here. 1 is reported and the sweep goes on.
+            if test "$status" -eq 1; then echo "::warning::#$n cannot be queued; see the line above"; fi
+          done
