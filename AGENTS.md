@@ -107,6 +107,10 @@ Do not merge directly, and do not run `gh pr update-branch`.
 - **To queue one now, run `scripts/queue-pr <number>` yourself.** It queues
   only what GitHub reports ready, pins the tested head commit, and is safe to
   run again; exit 3 means checks are still running or a conflict waits.
+- **A pull request that failed in the queue waits for a push.** Neither the
+  bot nor the script queues it again at the same commit, so a real failure is
+  not retried every 10 minutes. Fix and push; for a flaky failure, run
+  `scripts/queue-pr <number> --retry`.
 - **Queue every green pull request at once.** Touching the same files as a
   queued one is fine: the queue tests each entry on top of the ones ahead of
   it. Hold one back only on a real merge conflict, which `scripts/queue-pr`
