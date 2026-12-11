@@ -109,7 +109,7 @@ const modules = {
   },
   './Interactions': { DecidedRow: ({ interaction }) => React.createElement('p', null, interaction.id) },
   './LiveOutput': { LiveOutput: () => null },
-  './Todos': { TurnTodo: () => null },
+  './Todos': { TurnTodoCard: () => null },
   './StatusLine': { todoBlocks: () => [] },
   '../lib/todos': { todoTally: () => ({ done: 0, total: 0, stages: [], open: 0 }) },
   // Process notes have their own DOM tests; here every reply stays whole.

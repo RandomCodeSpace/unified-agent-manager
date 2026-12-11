@@ -11,10 +11,12 @@ import {
   type SessionDetail,
   type SessionSummary,
   type SnapshotData,
+  type Todo,
+  type TodoView,
   type TurnTiming,
   type TurnTodos,
 } from '../../src/api';
-import { Markdown } from '../../src/components/common';
+import { Markdown, ReplyContext } from '../../src/components/common';
 import { EChart } from '../../src/components/EChart';
 import { chartOption } from '../../src/lib/chart';
 import { ToolDetails, ToolRow, Transcript, replyEnds } from '../../src/components/Transcript';
@@ -633,187 +635,103 @@ describe('messages', () => {
     );
   });
 
-  test('a turn that changed the todo list shows it as blocks in its card and opens the list as the turn left it', async () => {
+  test("a turn's todo card stands under its message: live while it works, then one line that opens the rows as the turn left them", async () => {
     const user = userEvent.setup();
     const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
     const items: Item[] = [
       { id: 'u1', kind: 'user', time: at(0), text: 'Plan the site' },
       { id: 'a1', kind: 'assistant', time: at(5), text: 'Planned.' },
     ];
+    const working: TurnTiming = { id: 't1', user_item_id: 'u1', started_at: at(0), state: 'working' };
     const timing: TurnTiming = {
-      id: 't1',
-      user_item_id: 'u1',
-      started_at: at(0),
+      ...working,
       ended_at: at(6),
       state: 'completed',
       output_tokens: 940,
       todo: { done: 1, total: 4, blocked: 1, in_progress: 1, pending: 1, open: 2 },
     };
-    const snap: TurnTodos = {
-      timing_id: 't1',
-      ended_at: at(6),
-      counts: timing.todo!,
-      todos: [
-        { id: 'z', title: 'Sign in to the registry', status: 'blocked', note: 'No token on this machine' },
-        {
-          id: 'y',
-          title: 'Build the index page',
-          status: 'in_progress',
-          agent_id: 'sub-1',
-          agent: 'Index page writer',
-        },
-        { id: 'p', title: 'Write the README', status: 'pending' },
-        { id: 'w', title: 'Plan the pages', status: 'done' },
-      ],
-    };
+    const rows: Todo[] = [
+      { id: 'z', title: 'Sign in to the registry', status: 'blocked', note: 'No token on this machine' },
+      { id: 'y', title: 'Build the index page', status: 'in_progress' },
+      { id: 'p', title: 'Write the README', status: 'pending' },
+      { id: 'w', title: 'Plan the pages', status: 'done', changed_at: at(3) },
+      // Done before the turn started: not this turn's.
+      { id: 'old', title: 'Pick a theme', status: 'done', changed_at: '2026-10-05T09:00:00Z' },
+    ];
+    const live = (todos: Todo[]): TodoView => ({ known: true, touched: true, todos, counts: {} });
+    const snap: TurnTodos = { timing_id: 't1', ended_at: at(6), counts: timing.todo!, todos: rows.slice(0, 4) };
     const turnTodos = vi.fn(async () => snap);
-    const draw = (timings: TurnTiming[], sessionId = 'todo-task') => (
-      <ApiContext.Provider value={{ ...api, turnTodos }}>
-        <Transcript
-          sessionId={sessionId}
-          items={items}
-          turnTimings={timings}
-          interactions={[]}
-          subagents={[]}
-          live={false}
-          working={false}
-          provider="copilot"
-          workdir="/w"
-          liveCard
-        />
-      </ApiContext.Provider>
-    );
-    const view = render(draw([timing]));
-    const button = screen.getByRole('button', {
-      name: 'Todo at the end of this turn: 1 of 4 done, 1 in progress, 1 blocked, 1 to do',
+    const draw = (timings: TurnTiming[], todos?: TodoView, sessionId = 'todo-task') => {
+      const runs = timings[0]?.state === 'working';
+      return (
+        <ApiContext.Provider value={{ ...api, turnTodos }}>
+          <ReplyContext.Provider value={{ todos }}>
+            <Transcript
+              sessionId={sessionId}
+              items={runs ? [items[0], { id: 'a0', kind: 'assistant', time: at(2), text: 'On it.' }] : items}
+              turnTimings={timings}
+              interactions={[]}
+              subagents={[]}
+              live={runs}
+              working={runs}
+              provider="copilot"
+              workdir="/w"
+              liveCard
+            />
+          </ReplyContext.Provider>
+        </ApiContext.Provider>
+      );
+    };
+    // Working: the card is open under the message, with the rows this turn changed and those still open, live.
+    const view = render(draw([working], live(rows)));
+    const card = () => screen.getByRole('region', { name: /^Todo / });
+    expect(card().getAttribute('data-turn-todo')).toBe('live');
+    expect(
+      screen.getByText('Plan the site').compareDocumentPosition(card()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const head = within(card()).getByRole('button', {
+      name: 'Todo, live: 1 of 4 done, 1 in progress, 1 blocked, 1 to do',
     });
-    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
-    // "Todo", then a block per stage: its glyph and count in its tone, its words for a screen reader.
-    expect(button.parentElement!.firstElementChild!.textContent).toBe('Todo');
-    const block = (title: string) => within(button).getByTitle(title);
-    for (const [title, tone] of [
-      ['1 done', 'success'],
-      ['1 blocked', 'warning'],
-      ['1 to do', 'none'],
-    ]) {
-      expect(block(title).dataset.tone).toBe(tone);
-      // A fact: its fill is neutral (css.test.mjs), the tone is on its glyph.
-      expect(block(title).querySelector('svg')).toBeTruthy();
-    }
-    // The turn has ended, so nothing is in progress any more: that block keeps its glyph without the accent.
-    expect(block('1 in progress').dataset.tone).not.toBe('accent');
-    expect(block('1 in progress').querySelector('svg')).toBeTruthy();
-    // In the turn card's outcome row, in the flow and always in view (css.test.mjs).
-    expect(button.closest('[data-outcome]')).not.toBeNull();
-
-    await user.click(button);
-    const reader = await screen.findByRole('dialog', { name: 'Todo at the end of this turn' });
-    expect(button.getAttribute('aria-controls')).toBe(reader.id);
-    await waitFor(() => expect(document.activeElement).toBe(within(reader).getByRole('heading', { name: 'Todo' })));
-    const clock = new Date(at(6)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-    expect(await within(reader).findByText(`As this turn left it, ${clock} · 2 left open`)).toBeTruthy();
-    expect(turnTodos).toHaveBeenCalledWith('todo-task', 't1', expect.any(AbortSignal));
-    expect(within(reader).getByRole('region', { name: 'Blocked' }).textContent).toBe(
-      'Blocked1Sign in to the registryNo token on this machine, Blocked',
+    expect(head.getAttribute('aria-expanded')).toBe('true');
+    expect(within(card()).queryByText('Pick a theme')).toBeNull();
+    expect(within(card()).getByText('No token on this machine')).toBeTruthy();
+    // A row ticks off in place.
+    view.rerender(
+      draw([working], live(rows.map((t) => (t.id === 'y' ? { ...t, status: 'done', changed_at: at(4) } : t)))),
     );
-    // The live reader's stages, in its order.
-    expect(
-      within(reader)
-        .getAllByRole('region')
-        .map((r) => r.getAttribute('aria-label')),
-    ).toEqual(['In progress', 'Blocked', 'To do', 'Done']);
-    expect(within(reader).getByRole('region', { name: 'In progress' }).textContent).toBe(
-      'In progress1Build the index page, by Index page writer, In progress',
-    );
-    expect(within(reader).getByRole('region', { name: 'To do' }).textContent).toBe('To do1Write the README, To do');
-    expect(within(reader).getByRole('region', { name: 'Done' }).textContent).toBe('Done1Plan the pages, Done');
-    expect(within(reader).getByText('Kept by uam when the turn ended')).toBeTruthy();
-    expect(within(reader).getByText('Esc')).toBeTruthy();
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.activeElement).toBe(button);
+    expect(within(card()).getByRole('button', { name: /^Todo, live: 2 of 4 done/ })).toBeTruthy();
+    expect(turnTodos).not.toHaveBeenCalled();
 
-    // Opened again, even from a new foot, it reads the copy kept in memory.
-    view.rerender(draw([{ ...timing }]));
-    await user.click(screen.getByRole('button', { name: /^Todo at the end of this turn/ }));
-    expect(await screen.findByText('Kept by uam when the turn ended')).toBeTruthy();
-    expect(turnTodos).toHaveBeenCalledTimes(1);
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-
-    // A list no longer kept says so; a turn that did not change the list has nothing in its foot.
-    turnTodos.mockRejectedValueOnce(new ApiError(404, 'no todo list was kept for that turn'));
-    view.rerender(draw([timing], 'other-task'));
-    await user.click(screen.getByRole('button', { name: /^Todo at the end of this turn/ }));
-    expect(await screen.findByText('This turn’s list is no longer kept')).toBeTruthy();
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    // Counts kept before uam split in progress from to do: the open rows stay one count.
-    view.rerender(draw([{ ...timing, todo: { done: 1, total: 4, blocked: 1, open: 2 } }]));
-    expect(
-      within(
-        screen.getByRole('button', { name: 'Todo at the end of this turn: 1 of 4 done, 1 blocked, 2 left open' }),
-      ).getByTitle('2 open').textContent,
-    ).toBe('2 open2 open');
-    view.rerender(draw([{ ...timing, todo: undefined }]));
-    expect(screen.queryByRole('button', { name: /^Todo at the end of this turn/ })).toBeNull();
+    // Ended: one closed line with the kept counts; opened, the rows uam kept when the turn ended.
+    view.rerender(draw([timing]));
+    expect(card().getAttribute('data-turn-todo')).toBe('kept');
+    const line = within(card()).getByRole('button', {
+      name: 'Todo: 1 of 4 done, 1 in progress, 1 blocked, 1 to do',
+    });
+    expect(line.getAttribute('aria-expanded')).toBe('false');
+    expect(line.textContent).toContain('1 of 4 done · 1 blocked');
+    // Not in the sign-off any more.
     expect(screen.getByText('Planned.').closest('[data-history-anchor]')!.parentElement!.textContent).not.toContain(
       'Todo',
     );
-  });
+    await user.click(line);
+    expect(await within(card()).findByText('Build the index page')).toBeTruthy();
+    expect(turnTodos).toHaveBeenCalledWith('todo-task', 't1', expect.any(AbortSignal));
+    // Closed and opened again, it reads the copy kept in memory.
+    await user.click(line);
+    expect(within(card()).queryByText('Build the index page')).toBeNull();
+    await user.click(line);
+    expect(within(card()).getByText('Build the index page')).toBeTruthy();
+    expect(turnTodos).toHaveBeenCalledTimes(1);
 
-  test("a phone opens a turn's list as a sheet with a close button", async () => {
-    const happy = (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } })
-      .happyDOM;
-    happy.setViewport({ width: 390, height: 844 });
-    try {
-      const user = userEvent.setup();
-      const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
-      const timing: TurnTiming = {
-        id: 't1',
-        user_item_id: 'u1',
-        started_at: at(0),
-        ended_at: at(6),
-        state: 'completed',
-        todo: { done: 2, total: 2 },
-      };
-      const turnTodos = vi.fn(async (): Promise<TurnTodos> => ({
-        timing_id: 't1',
-        ended_at: at(6),
-        counts: { done: 2, total: 2 },
-        todos: [
-          { id: 'a', title: 'One', status: 'done' },
-          { id: 'b', title: 'Two', status: 'done' },
-        ],
-      }));
-      render(
-        <ApiContext.Provider value={{ ...api, turnTodos }}>
-          <Transcript
-            sessionId="phone-task"
-            items={[
-              { id: 'u1', kind: 'user', time: at(0), text: 'Go' },
-              { id: 'a1', kind: 'assistant', time: at(5), text: 'Went.' },
-            ]}
-            turnTimings={[timing]}
-            interactions={[]}
-            subagents={[]}
-            live={false}
-            working={false}
-            provider="copilot"
-            workdir="/w"
-            liveCard
-          />
-        </ApiContext.Provider>,
-      );
-      await user.click(screen.getByRole('button', { name: 'Todo at the end of this turn: 2 of 2 done' }));
-      const sheet = await screen.findByRole('dialog', { name: 'Todo at the end of this turn' });
-      expect(await within(sheet).findByText(/^As this turn left it, .* · all done$/)).toBeTruthy();
-      expect(within(sheet).queryByText('Esc')).toBeNull();
-      await user.click(within(sheet).getByRole('button', { name: 'Close' }));
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    } finally {
-      happy.setViewport({ width: 1024, height: 768 });
-    }
+    // A list no longer kept says so; a turn that did not change the list has no card.
+    turnTodos.mockRejectedValueOnce(new ApiError(404, 'no todo list was kept for that turn'));
+    view.unmount();
+    const other = render(draw([timing], undefined, 'other-task'));
+    await user.click(within(card()).getByRole('button', { name: /^Todo: / }));
+    expect(await within(card()).findByText('This turn’s list is no longer kept')).toBeTruthy();
+    other.rerender(draw([{ ...timing, todo: undefined }], undefined, 'other-task'));
+    expect(screen.queryByRole('region', { name: /^Todo / })).toBeNull();
   });
 
   test('a line break typed with Shift+Enter stays a line break in the sent message', async () => {
@@ -2104,25 +2022,6 @@ describe('turn card', () => {
     ).toBeTruthy();
   });
 
-  test('a todo block with nothing in it is left out', () => {
-    const view = render(
-      <Transcript
-        sessionId="s"
-        items={[items[0], items[3]]}
-        turnTimings={[{ ...ended, todo: { done: 0, total: 2, pending: 2, open: 2 } }]}
-        interactions={[]}
-        subagents={[]}
-        live={false}
-        working={false}
-        provider="copilot"
-        workdir="/w"
-      />,
-    );
-    const todo = view.getByRole('button', { name: /^Todo at the end of this turn/ });
-    expect(within(todo).queryByTitle('0 done')).toBeNull();
-    expect(within(todo).getByTitle('2 to do')).toBeTruthy();
-  });
-
   test("a turn with no reply ending it yet has its edits' chip in its card; an ended turn without an outcome has copy alone", () => {
     const view = render(
       <Transcript
@@ -2170,7 +2069,7 @@ describe('turn card', () => {
     expect(bar.querySelector('[data-outcome]')!.childElementCount).toBe(0);
   });
 
-  test('an ended turn\'s todo count and its reply\'s "no record" line stand on its head; a contradicted claim stays beside the reply', async () => {
+  test('an ended turn\'s todo card stands at its top and its reply\'s "no record" line on its head; a contradicted claim stays beside the reply', async () => {
     const user = userEvent.setup();
     const failed: Item = {
       id: 'b1',
@@ -2206,7 +2105,9 @@ describe('turn card', () => {
     );
     const view = render(draw({ ...ended, todo: { done: 1, total: 2, pending: 1, open: 1 } }, false));
     const head = headOf(view.getByText(/Fixed both/));
-    expect(within(head).getByRole('button', { name: /^Todo at the end of this turn/ })).toBeTruthy();
+    // Its todo count is the card at the turn's top, not on its head.
+    expect(within(head).queryByRole('button', { name: /^Todo/ })).toBeNull();
+    expect(view.getByRole('region', { name: 'Todo at the end of this turn' })).toBeTruthy();
     // `npm test` did not run this turn: the neutral line, a disclosure on the head whose claims take a line of their own in it.
     const line = await within(head).findByRole('button', { name: '1 claim has no record in this turn' });
     expect(line.getAttribute('aria-expanded')).toBe('false');

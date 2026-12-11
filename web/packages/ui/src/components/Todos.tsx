@@ -1,6 +1,6 @@
 // The todo list the agents keep, read-only: the live list, opened from the status strip's todo
-// button (see StatusLine), and the list as a turn left it, opened from its reply's foot
-// (`TurnTodo`). Both are the one anchored reader (`Reader`): a modal popover beside what opened
+// button (see StatusLine); a turn's own rows sit in a card at its top (`TurnTodoCard`), live while
+// it works, then as the turn left them. The strip's lists open in the anchored reader (`Reader`): a modal popover beside what opened
 // it, that lifted above the dim, a compact head with the count and meter, eyebrow sections (by the
 // turn that added the rows once the kept records are read, else by stage), and a keycap foot. A
 // phone gets a sheet from the bottom. Dependencies are drawn as rails beside the rows (`Rails`). A
@@ -47,28 +47,25 @@ import {
   firstLine,
   keepSnapshot,
   recallSnapshot,
-  snapshotFacts,
-  snapshotSections,
+  tallyWords,
   todoDetail,
   todoLinks,
   todoOrigins,
+  todoTally,
   todoWord,
   turnSections,
   turnTally,
-  turnTodoName,
   type RowDetail,
   type TodoLink,
   type TodoSection,
   type TurnOrigin,
   type TurnSection,
 } from '../lib/todos';
-import { SessionContext, clockTime } from './common';
+import { ReplyContext, SessionContext, clockTime } from './common';
 import { Key } from './InlinePicker';
 import { SubagentTag, useActions, useScope } from './Subagents';
 import { plural } from './TimeSplit';
-import { Blocks, type Block } from './ui/blocks';
 import { Button, rowClass } from './ui/button';
-import { PHONE } from './ui/dialog';
 import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
 
@@ -788,31 +785,56 @@ export function Reader({
   );
 }
 
+/** The live list's rows a working turn shows: the ones it changed since it started and the ones still open, as uam keeps them when it ends. */
+function turnRows(todos: readonly Todo[], since: string): Todo[] {
+  const from = Date.parse(since);
+  return todos.filter((t) => t.status !== 'done' || (!!t.changed_at && Date.parse(t.changed_at) >= from));
+}
+
+function rowCounts(rows: readonly Todo[]): TodoCounts {
+  const n = (status: TodoStatus) => rows.filter((t) => t.status === status).length;
+  const in_progress = n('in_progress'),
+    pending = n('pending');
+  return {
+    total: rows.length,
+    done: n('done'),
+    blocked: n('blocked'),
+    in_progress,
+    pending,
+    open: in_progress + pending,
+  };
+}
+
 /**
- * A reply's outcome bar, for a turn that changed the todo list: "Todo" and its blocks (the
- * button's name says them in words). It opens the list as the turn left it, which uam kept when
- * the turn ended; a list read stays in a small memory cache.
+ * A turn's todo card at its top (DESIGN.md turn todo): while the turn works, the rows it changed and
+ * those still open, live from the list the strip reads, open; once it ended, one line with its counts
+ * that opens the rows as uam kept them when the turn ended (a list read stays in a small memory cache).
  */
-export function TurnTodo({
-  timing,
-  blocks,
-}: Readonly<{ timing: TurnTiming; /** Its counts as the strip draws them (`todoBlocks`). */ blocks: Block[] }>) {
+export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: TurnTiming; working: boolean }>) {
+  // Live until the turn's end lands with its kept counts, so the card never drops out between the two.
+  const working = runs || timing?.state === 'working';
   const api = useApi();
   const sessionId = useContext(SessionContext);
+  const live = useContext(ReplyContext).todos;
   const id = useId();
-  const [button, setButton] = useState<HTMLButtonElement | null>(null);
-  const [reader, setReader] = useState<{ open: boolean; phone: boolean } | null>(null);
+  const [openLive, setOpenLive] = useState(true);
+  const [openKept, setOpenKept] = useState(false);
   const [snap, setSnap] = useState<TurnTodos | { error: string } | null>(null);
   const reading = useRef<AbortController | null>(null);
   useEffect(() => () => reading.current?.abort(), []);
-  const counts = timing.todo;
-  if (!sessionId || !counts?.total) return null;
-  const show = () => {
-    setReader({ open: true, phone: window.matchMedia(PHONE).matches });
+  const liveRows = working && timing && live?.known && live.touched ? turnRows(live.todos, timing.started_at) : [];
+  const kept = !working && timing?.todo?.total ? timing.todo : undefined;
+  if (!sessionId || !timing || (!liveRows.length && !kept)) return null;
+  const open = working ? openLive : openKept;
+  const counts = kept ?? rowCounts(liveRows);
+  const toggle = () => {
+    if (working) return setOpenLive(!openLive);
+    setOpenKept(!openKept);
+    if (openKept) return;
     reading.current?.abort();
-    const kept = recallSnapshot(sessionId, timing.id);
-    setSnap(kept ?? null);
-    if (kept) return;
+    const recalled = recallSnapshot(sessionId, timing.id);
+    setSnap(recalled ?? null);
+    if (recalled) return;
     const controller = new AbortController();
     reading.current = controller;
     api.turnTodos(sessionId, timing.id, controller.signal).then(
@@ -826,48 +848,52 @@ export function TurnTodo({
       },
     );
   };
-  const clock = clockTime(timing.ended_at ?? timing.started_at);
-  const rows = snap && 'todos' in snap ? snap : null;
-  const agents = new Map(rows?.todos.map((r) => [r.id, r.agent]));
-  const parts: ReaderParts = {
-    todos: rows?.todos ?? [],
-    counts: rows?.counts ?? counts,
-    facts: rows ? snapshotFacts(rows.counts, clock) : [snap && 'error' in snap ? snap.error : 'Loading the list…'],
-    sections: rows ? snapshotSections(rows.todos) : [],
-    rows: rows?.todos,
-    foot: 'Kept by uam when the turn ended',
-    name: (t) => agents.get(t.id),
-  };
+  const rows = working ? liveRows : snap && 'todos' in snap ? snap.todos : null;
+  const agents = new Map(snap && 'todos' in snap ? snap.todos.map((r) => [r.id, r.agent]) : []);
+  const { done = 0, total = 0, blocked = 0 } = counts;
+  const words = tallyWords(todoTally(counts), 'left open');
   return (
-    <span className="flex items-center gap-2">
-      <span aria-hidden="true" className="text-eyebrow uppercase text-muted">
-        Todo
-      </span>
+    <section
+      aria-label={working ? 'Todo for this turn' : 'Todo at the end of this turn'}
+      data-turn-todo={working ? 'live' : 'kept'}
+      className="rounded-md border border-hairline"
+    >
       <button
-        ref={setButton}
         type="button"
-        aria-haspopup="dialog"
-        aria-expanded={!!reader?.open}
-        aria-controls={reader?.open ? id : undefined}
-        aria-label={turnTodoName(counts)}
-        className="relative flex h-6 items-center rounded-sm transition-opacity duration-100 after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] hover:opacity-80 pointer-coarse:after:-inset-y-2.5"
-        onClick={show}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-label={`Todo${working ? ', live' : ''}: ${words}`}
+        className={cn(rowClass, 'w-full gap-2 rounded-md px-2.5 py-1.5 text-ui')}
+        onClick={toggle}
       >
-        <Blocks items={blocks} />
-      </button>
-      {reader && (
-        <Reader
-          id={id}
-          open={reader.open}
-          phone={reader.phone}
-          anchor={button}
-          side="bottom"
-          label="Todo at the end of this turn"
-          parts={parts}
-          onClose={() => setReader((r) => r && { ...r, open: false })}
-          onClosed={() => setReader(null)}
+        <ChevronRight
+          aria-hidden="true"
+          className={cn('size-3 shrink-0 text-faint transition-transform duration-120 ease-app', open && 'rotate-z-90')}
         />
+        <ListChecks aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
+        <span className="font-medium text-ink">Todo</span>
+        {working && <span className="text-caption text-accent">live</span>}
+        <span className="ml-auto flex items-center gap-2 text-caption tabular-nums text-muted">
+          {total <= METER_ROWS && rows?.length === total && <TodoMeter statuses={rows.map((t) => t.status)} />}
+          <span>
+            {done} of {total} done
+            {blocked > 0 && <span className="text-warning"> · {blocked} blocked</span>}
+          </span>
+        </span>
+      </button>
+      {open && (
+        <div id={id} className="border-t border-hairline px-2.5 py-1.5">
+          {rows ? (
+            <ul>
+              {rows.map((t) => (
+                <TodoRow key={t.id} todo={t} name={agents.get(t.id)} />
+              ))}
+            </ul>
+          ) : (
+            <p className="py-1 text-caption text-muted">{snap && 'error' in snap ? snap.error : 'Loading the list…'}</p>
+          )}
+        </div>
       )}
-    </span>
+    </section>
   );
 }

@@ -302,7 +302,8 @@ export function SubagentSheetBody({
     [recorded, live, liveId],
   );
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<IndexFilter>('all');
+  // Null until a chip is pressed: Running while any runs, else All.
+  const [picked, setFilter] = useState<IndexFilter | null>(null);
   const [kind, setKind] = useState<RowKind>('all');
   const [reply, setReply] = useState(to?.reply ?? null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -383,6 +384,7 @@ export function SubagentSheetBody({
     done: c.done,
     stopped: c.stopped,
   };
+  const filter = picked ?? (counts.running ? 'running' : 'all');
   const shown = pool
     .flatMap((g) => {
       const matched = showsKind('subagents') ? g.subagents.filter((s) => inFilter(s, filter) && found.has(s)) : [];

@@ -113,11 +113,13 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
   await page.getByRole('button', { name: /^Subagents: 2, 1 running/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Agents and commands' });
   const group = sheet.getByRole('region', { name: '“delegate two jobs”' });
+  const filters = sheet.getByRole('group', { name: 'Show by status' });
+  // It opens on Running while one runs; All shows both.
+  await expect(filters.getByRole('button', { name: /^Running / })).toHaveAttribute('aria-pressed', 'true');
+  await filters.getByRole('button', { name: 'All 2' }).click();
   await expect(group.getByRole('button', { name: /^quick in the background, / })).toBeVisible();
   await expect(group.getByRole('button', { name: /^sleeper in the background, running/ })).toBeVisible();
 
-  const filters = sheet.getByRole('group', { name: 'Show by status' });
-  await expect(filters.getByRole('button', { name: 'All 2' })).toHaveAttribute('aria-pressed', 'true');
   // Running leads; All comes last.
   await expect(filters.getByRole('button')).toHaveText(['Running 1', 'Done 1', 'All 2']);
   await filters.getByRole('button', { name: 'Running 1' }).click();

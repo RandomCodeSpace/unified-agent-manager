@@ -474,7 +474,7 @@ export const StatusLine = memo(
     useEffect(() => onKept?.(keptView), [keptView, onKept]);
     const shownView = known ?? keptView;
     const working = line?.kind === 'working';
-    // Idle, the latest turn's card states these same counts (TurnTodo): the strip leaves them to it and keeps the history.
+    // Idle, the latest turn's todo card states these same counts (TurnTodoCard): the strip leaves them to it and keeps the history.
     const latest = session.turn_timings?.at(-1);
     const told =
       !working &&

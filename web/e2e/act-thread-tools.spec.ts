@@ -24,11 +24,15 @@ test('todo dependencies draw as rails beside the list: a row to do with a rail w
   const url = await startThread(page, project, 'plan with dependencies');
   const conv = conversation(page);
   await expect(conv.getByText('Planned with dependencies.')).toBeVisible();
-  const kept = conv.getByRole('button', { name: 'Todo at the end of this turn: 1 of 5 done, 1 in progress, 3 to do' });
-  await kept.click();
-  const reader = page.getByRole('dialog', { name: 'Todo at the end of this turn' });
+  const card = conv.getByRole('region', { name: 'Todo at the end of this turn' });
+  await card.getByRole('button', { name: 'Todo: 1 of 5 done, 1 in progress, 3 to do' }).click();
+  for (const title of ['Read code', 'Write fix', 'Test fix', 'Ship fix', 'Write notes']) {
+    await expect(card.getByRole('listitem').filter({ hasText: title })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Todo history: 1 turn changed the list. Show the history' }).click();
+  const reader = page.getByRole('dialog', { name: 'Todo history' });
   const item = (title: string) =>
-    reader.getByRole('listitem').filter({ has: page.getByRole('button', { name: title }) });
+    reader.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${title}`) }) });
   await expect(item('Test fix')).toContainText('waits on Write fix');
   await expect(item('Ship fix')).toContainText('waits on Test fix');
   // Ready: the one row it depends on is done, so it waits on nothing and draws no rail.
@@ -38,7 +42,7 @@ test('todo dependencies draw as rails beside the list: a row to do with a rail w
   await expect(reader.locator('svg g[data-kind="link"]')).toHaveCount(2);
   // A row that is not blocked keeps its description in its detail, not under its title.
   await expect(item('Write notes')).not.toContainText('Summarise what changed');
-  await reader.getByRole('button', { name: 'Write notes' }).click();
+  await reader.getByRole('button', { name: /^Write notes/ }).click();
   await expect(item('Write notes')).toContainText('Summarise what changed');
   await expect(item('Write notes')).toContainText(/History\s*added/);
   // The service sends when the agent added each row, read from the session's own clock.

@@ -188,15 +188,15 @@ test('the todo list counts each stage live on the status line, and the turn keep
   await expect(conv.getByText('Paused on the test.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  const kept = conv.getByRole('button', {
-    name: 'Todo at the end of this turn: 1 of 3 done, 1 in progress, 1 blocked',
+  const card = conv.getByRole('region', { name: 'Todo at the end of this turn' });
+  const kept = card.getByRole('button', {
+    name: 'Todo: 1 of 3 done, 1 in progress, 1 blocked',
   });
   await expect(kept).toBeVisible();
   await kept.click();
-  const reader = page.getByRole('dialog');
-  await expect(reader.getByRole('region', { name: /^In progress/ })).toContainText('Write fix');
-  await expect(reader.getByRole('region', { name: /^Blocked/ })).toContainText('Test');
-  await expect(reader.getByRole('region', { name: /^Done/ })).toContainText('Read code');
+  await expect(card.getByRole('listitem').filter({ hasText: 'Write fix' })).toContainText('In progress');
+  await expect(card.getByRole('listitem').filter({ hasText: 'Test' })).toContainText('Blocked');
+  await expect(card.getByRole('listitem').filter({ hasText: 'Read code' })).toContainText('Done');
 });
 
 test('plan review: Plan ready asks for an answer, feedback revises the plan, and Approve plan implements it', async ({
