@@ -699,8 +699,6 @@ export interface Settings {
    * unsets.
    */
   title_model?: Record<string, string>;
-  /** The decision model the Mind map asks, by provider: one of its `decision_models`. Absent uses the account default; PATCH `''` unsets. */
-  mind_map_decision_model?: Record<string, string>;
   /** OpenAI-compatible models the owner brought; omitted when there are none. PATCH replaces the whole list. */
   custom_models?: CustomModel[];
   /** What a new Task starts with, shared by every browser; omitted until set, and the provider's own defaults apply then. */
@@ -815,7 +813,7 @@ export interface UtilityCall {
   valid?: boolean;
   retry?: boolean;
   fallback?: boolean;
-  /** Not counted against the daily limit (the Mind map's decisions). */
+  /** A historical call exempt from the daily limit. */
   uncounted?: boolean;
   /** Why it was skipped (`daily_limit`, `invalid_streak`, `off`) or failed. */
   reason?: string;

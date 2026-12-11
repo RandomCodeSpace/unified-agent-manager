@@ -39,7 +39,6 @@ Server-side settings are persisted in `sessions.json` via `GET /api/settings` an
 
 - **Models**: hides or shows models in pickers (`hidden_models`; display preference only, keeping at least one model visible per provider; see [[guide/copilot#Model visibility]]), shows the **Decision API** model (used for CI failure classification), and hosts **Token costs** (custom pricing table; see [[guide/usage-and-budgets]]).
 - **Background AI**: selects the **Utility model** (`title_model` per provider: Cheapest priced model by default, a specific model, or `none` to opt out), sets the daily call limit or **No daily limit**, and exposes the Background AI call log (see [[guide/usage-and-budgets#Background AI]]).
-  - *Mind map decision model*: when the provider lists more than one decision model, **Models** also offers a picker beside the Decision API line for the decision model the Mind map asks (`mind_map_decision_model` per provider). Absent or `""` uses the account default; an ID the provider does not list is refused, and one it stops listing falls back to the default.
   - *Thread titling details*: runs on the first message only (45 s timeout, 2–6 words, max 60 chars / 7 words, one retry on invalid answer; image-only first prompts use images if supported, else wait for the first reply; falls back to the Thread's own model if no priced Utility model resolves).
 - **Custom providers**: BYOM / OpenAI-compatible and Ollama endpoints routed through Copilot (see [[guide/copilot]]).
 

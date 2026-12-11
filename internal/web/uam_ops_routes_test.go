@@ -57,12 +57,6 @@ var uamRouteExclusions = map[string]string{
 	"DELETE /api/sessions/{id}/artifacts/{artifact}":                    "deletes what the owner was shown; uam_publish adds versions and keeps the last ones",
 	"DELETE /api/sessions/{id}/artifacts/{artifact}/versions/{version}": "deletes what the owner was shown; uam_publish adds versions and keeps the last ones",
 
-	"POST /api/mindmap/runs":              "starts a run on the model the owner picks; a run Thread works through uam_mindmap",
-	"POST /api/mindmap/inbox/{id}/answer": "the owner's own answer about how they think",
-	"POST /api/mindmap/inbox/{id}/note":   "the owner's own note about how they think",
-	"POST /api/mindmap/inbox/accept":      "the owner's own answer about how they think",
-	"POST /api/mindmap/rules/write":       "writes the owner's instruction files after their confirmation",
-
 	"PATCH /api/settings":                                       "settings",
 	"POST /api/settings/custom-models/discover":                 "settings, with provider keys",
 	"POST /api/configuration/{kind}/draft":                      "agent, skill and instruction files that change what agents can do",

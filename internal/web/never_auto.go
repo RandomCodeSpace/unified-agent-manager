@@ -175,10 +175,6 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	if m.store != nil {
 		private = append(private, filepath.Dir(m.store.Path()))
 		open, readable = append(open, m.taskUploadDir(s.id)), slices.Clone(m.skillDirs)
-		// A mind map run works in a folder of uam's own (mindmap.go).
-		if s.projectID != "" && s.projectID == m.mindMapProjectLocked() {
-			open = append(open, m.mindMapWorkdir())
-		}
 		// A No Project Thread works in its own folder in the scratch root
 		// (scratch.go); the root, its marker and other Threads' folders stay
 		// private.

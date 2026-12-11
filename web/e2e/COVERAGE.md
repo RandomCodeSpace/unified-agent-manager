@@ -18,8 +18,7 @@ with the reason. A fix for a `uam web` bug adds or extends a spec here and
 updates its row ([[testing/overview#Browser regression pack]]).
 
 IDs: NAV shell and navigation, CMP composer, TRN transcript, ACT activity and
-approvals, WSP workspace (changes, git, terminal, GitLab), SET settings, MMP
-mind map.
+approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 
 | ID | Behaviour | Component tests | Status |
 |---|---|---|---|
@@ -370,5 +369,3 @@ mind map.
 | SET-50 | New threads offers Assisted as the default mode where the provider has it; a new Thread opens in Assisted, or, while the provider cannot offer it (refused, policy off, no gpt-6-luna reviewer), in Safe with "Assisted is unavailable (<why>), so this thread starts in Safe." (never Allow all); the card says so while it lasts | assisted-default.test.tsx, assisted_test.go | spec: settings-saving.spec.ts (the Safe fallback; opening in Assisted not feasible: the pack runs signed out, so the reviewer model is never offered) |
 | SET-51 | Under GitHub Copilot's models a line reads "Decision API · <model>" or "Decision API unavailable: <why>. Suggested replies and CI failure kinds don't run without it." | assisted-default.test.tsx, decision_test.go | not feasible: the pack runs signed out, so only the signed-out reason could show, and the decision model needs a Copilot account |
 | SET-52 | Projects & worktrees → **Check gate** is off by default and saved when turned on; on, each Project shows the command found ("Found in Makefile", "Found in package.json", go.mod) or "No check command found; the gate skips this Project.", and Change or Set saves a command of its own (empty goes back to the one found) | check-gate.test.tsx, check_gate_test.go | component only: act-check-gate.spec.ts sets the command through the API |
-| MMP-01 | Mind map → Map opens on the heaviest concept in focus, between what it builds on (left) and what it leads to (right, by first seen), with its tensions dashed below; the connectors meet their cards; a neighbour, an index row or the trail moves the focus and the details follow; at phone width the groups stack | mindmap.test.tsx, focus.test.mjs | spec: mindmap.spec.ts (the graph is a fixture: a run needs a signed-in Copilot) |
-| MMP-02 | With nothing mapped yet the Map says "No concepts on the map yet" | mindmap.test.tsx | spec: mindmap.spec.ts |

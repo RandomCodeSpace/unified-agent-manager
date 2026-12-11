@@ -47,7 +47,7 @@ func newChoicesProvider() *choicesProvider {
 }
 
 func choicesFixture() ChoicesRequest {
-	return ChoicesRequest{Purpose: "mind-map", Input: "The final reply says it explained how the setting works.", Questions: []ChoiceQuestion{
+	return ChoicesRequest{Purpose: "reply-classification", Input: "The final reply says it explained how the setting works.", Questions: []ChoiceQuestion{
 		{Name: "kind", Instructions: "Classify what the final reply reports.", Options: []DecisionOption{{ID: "explained", Description: "Explained something"}, {ID: "changed", Description: "Changed something"}}},
 		{Name: "tone", Instructions: "Classify the tone.", Options: []DecisionOption{{ID: "calm", Description: "Calm"}, {ID: "urgent", Description: "Urgent"}}},
 	}}
@@ -99,10 +99,10 @@ func TestDecideChoicesAnswers(t *testing.T) {
 		t.Fatalf("result = %+v, %v", got, err)
 	}
 	asked := prov.requests()
-	if len(asked) != 1 || asked[0].Model != "d2" || asked[0].Purpose != "mind-map" || len(asked[0].Questions) != 2 {
+	if len(asked) != 1 || asked[0].Model != "d2" || asked[0].Purpose != "reply-classification" || len(asked[0].Questions) != 2 {
 		t.Fatalf("asked = %+v", asked)
 	}
-	if c := m.UtilityLog(0, 10).Calls[0]; c.Purpose != "decision-mind-map" || c.Model != "decider" || c.Valid == nil || !*c.Valid || c.Outcome != utilityOK || c.Answer != "kind=explained 0.80" {
+	if c := m.UtilityLog(0, 10).Calls[0]; c.Purpose != "decision-reply-classification" || c.Model != "decider" || c.Valid == nil || !*c.Valid || c.Outcome != utilityOK || c.Answer != "kind=explained 0.80" {
 		t.Fatalf("log = %+v", c)
 	}
 	for name, probs := range map[string]map[string]map[string]float64{
@@ -122,25 +122,12 @@ func TestDecideChoicesAnswers(t *testing.T) {
 	}
 }
 
-// An uncounted call runs past the daily limit and adds nothing to today's
-// count, live or after a restart reloads the log; a counted call is capped.
-func TestDecideChoicesUncounted(t *testing.T) {
+func TestDecideChoicesDailyLimit(t *testing.T) {
 	t.Parallel()
 	prov := newChoicesProvider()
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	setUtilityLimit(t, m, new(1))
-	req := choicesFixture()
-	req.Uncounted = true
-	for range 2 {
-		if _, err := m.DecideChoices(context.Background(), req); err != nil {
-			t.Fatal(err)
-		}
-	}
-	log := m.UtilityLog(0, 10)
-	if log.Today.Calls != 0 || len(log.Calls) != 2 || !log.Calls[0].Uncounted {
-		t.Fatalf("uncounted log = %+v", log)
-	}
 	if _, err := m.DecideChoices(context.Background(), choicesFixture()); err != nil {
 		t.Fatal(err)
 	}
@@ -148,56 +135,11 @@ func TestDecideChoicesUncounted(t *testing.T) {
 	if _, err := m.DecideChoices(context.Background(), choicesFixture()); !errors.As(err, &paused) || paused.Code != codeUtilityPaused {
 		t.Fatalf("counted call past the limit = %v", err)
 	}
-	if _, err := m.DecideChoices(context.Background(), req); err != nil {
-		t.Fatalf("uncounted call past the limit = %v", err)
-	}
 	if got := m.UtilityLog(0, 10).Today.Calls; got != 1 {
 		t.Fatalf("today's calls = %d, want 1", got)
 	}
 	again := startManager(t, st, prov)
-	if log := again.UtilityLog(0, 10); log.Today.Calls != 1 || len(log.Calls) != 5 {
+	if log := again.UtilityLog(0, 10); log.Today.Calls != 1 || len(log.Calls) != 2 {
 		t.Fatalf("after a restart: today %d calls, %d logged", log.Today.Calls, len(log.Calls))
-	}
-}
-
-// The setting keeps a listed decision model per provider, refuses an
-// unlisted one, unsets on "", and survives a restart.
-func TestMindMapDecisionModelSetting(t *testing.T) {
-	t.Parallel()
-	prov := newChoicesProvider()
-	st := openTestStore(t)
-	m := startManager(t, st, prov)
-	if _, err := m.UpdateSettings(SettingsPatch{MindMapDecisionModel: map[string]string{"fake": "unlisted"}}); err == nil {
-		t.Fatal("an unlisted decision model was accepted")
-	}
-	if _, err := m.UpdateSettings(SettingsPatch{MindMapDecisionModel: map[string]string{"nobody": "d1"}}); err == nil {
-		t.Fatal("an unknown provider was accepted")
-	}
-	s, err := m.UpdateSettings(SettingsPatch{MindMapDecisionModel: map[string]string{"fake": "d2"}})
-	if err != nil || s.MindMapDecisionModel["fake"] != "d2" {
-		t.Fatalf("settings = %+v, %v", s.MindMapDecisionModel, err)
-	}
-	m.mu.Lock()
-	got := m.mindMapDecisionModelLocked("fake")
-	m.mu.Unlock()
-	if got != "d2" {
-		t.Fatalf("mind map model = %q", got)
-	}
-	again := startManager(t, st, prov)
-	if again.Settings().MindMapDecisionModel["fake"] != "d2" {
-		t.Fatalf("after a restart: %+v", again.Settings().MindMapDecisionModel)
-	}
-	// A model the provider no longer lists falls back to the account default.
-	again.mu.Lock()
-	info := again.infos["fake"]
-	info.Capabilities.DecisionModels = nil
-	again.infos["fake"] = info
-	got = again.mindMapDecisionModelLocked("fake")
-	again.mu.Unlock()
-	if got != "" {
-		t.Fatalf("unlisted mind map model = %q", got)
-	}
-	if s, err := m.UpdateSettings(SettingsPatch{MindMapDecisionModel: map[string]string{"fake": ""}}); err != nil || s.MindMapDecisionModel != nil {
-		t.Fatalf("unset = %+v, %v", s.MindMapDecisionModel, err)
 	}
 }

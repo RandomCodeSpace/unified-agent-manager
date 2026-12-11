@@ -844,9 +844,6 @@ type WebSettings struct {
 	// first name, title_model. A provider without an entry uses its cheapest
 	// priced model; WebTitleModelNone opts it out (it keeps its own title).
 	TitleModel map[string]string `json:"title_model,omitempty"`
-	// MindMapDecisionModel maps a provider to the decision model the Mind
-	// map asks; a provider without an entry uses the account default.
-	MindMapDecisionModel map[string]string `json:"mind_map_decision_model,omitempty"`
 	// CustomModels are the OpenAI-compatible models the owner brought
 	// (BYOM), valid as ValidCustomModels checks. Direct keys are kept in this
 	// private store, encrypted with the key file beside it; environment-backed
@@ -1147,7 +1144,6 @@ func cleanHiddenModels(w *WebSettings) {
 // empty, too long or holds a control character.
 func cleanTitleModels(w *WebSettings) {
 	w.TitleModel = cleanProviderModels(w.TitleModel, "title model")
-	w.MindMapDecisionModel = cleanProviderModels(w.MindMapDecisionModel, "mind map decision model")
 }
 
 func cleanProviderModels(models map[string]string, what string) map[string]string {

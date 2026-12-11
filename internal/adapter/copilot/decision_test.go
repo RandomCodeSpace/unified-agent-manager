@@ -157,7 +157,7 @@ func TestModelsReportTheDecisionModel(t *testing.T) {
 }
 
 func choicesRequest() agentapi.ChoicesRequest {
-	return agentapi.ChoicesRequest{Purpose: "mind-map", Model: "d2", Input: "It explained the setting.", Questions: []agentapi.ChoiceQuestion{
+	return agentapi.ChoicesRequest{Purpose: "reply-classification", Model: "d2", Input: "It explained the setting.", Questions: []agentapi.ChoiceQuestion{
 		{Name: "kind", Instructions: "Classify the reply.", Options: []agentapi.DecisionOption{{ID: "explained", Description: "Explained something"}, {ID: "changed", Description: "Changed something"}}},
 		{Name: "tone", Instructions: "Classify the tone.", Options: []agentapi.DecisionOption{{ID: "calm", Description: "Calm"}, {ID: "urgent", Description: "Urgent"}}},
 	}}
@@ -179,7 +179,7 @@ func TestRunChoices(t *testing.T) {
 	if err != nil || got.Model != "d2" || len(got.Probabilities) != 1 || got.Probabilities["kind"]["explained"] != 0.7 || got.Probabilities["kind"]["changed"] != 0.3 {
 		t.Fatalf("answer = %+v, %v", got, err)
 	}
-	if len(f.asked) != 1 || deref(f.asked[0].Model) != "d2" || deref(f.asked[0].Purpose) != "uam.mind-map" || len(f.asked[0].Questions) != 2 {
+	if len(f.asked) != 1 || deref(f.asked[0].Model) != "d2" || deref(f.asked[0].Purpose) != "uam.reply-classification" || len(f.asked[0].Questions) != 2 {
 		t.Fatalf("asked = %+v", f.asked)
 	}
 	if q, _ := f.asked[0].Questions[1].(*rpc.DecisionQuestionChoice); q == nil || q.Name != "tone" || q.Instructions != "Classify the tone." || len(q.Options) != 2 || q.Options[1].Value != "urgent" || deref(q.Options[1].Description) != "Urgent" {

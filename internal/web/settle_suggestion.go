@@ -111,10 +111,12 @@ func (m *Manager) settleCheckableLocked() error {
 	if !m.settings.suggestSettle() {
 		return newError(http.StatusConflict, "Suggest settling is off in Settings → Conversation")
 	}
-	if _, _, why := m.mindMapDeciderLocked(); why != "" {
-		return errDecisionUnavailable
+	for _, name := range m.order {
+		if _, ok := m.providers[name].(agentapi.ChoicesRunner); ok && m.infos[name].Available && m.infos[name].Capabilities.DecisionModel != "" {
+			return nil
+		}
 	}
-	return nil
+	return errDecisionUnavailable
 }
 
 // claimSettleLocked marks s as checked by a new check and returns its
@@ -395,4 +397,12 @@ func loadSettleVerdict(stored *store.WebSettleVerdict) *store.WebSettleVerdict {
 	}
 	v := *stored
 	return &v
+}
+
+// tailRunes is the last n runes of s.
+func tailRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[len(r)-n:])
+	}
+	return s
 }

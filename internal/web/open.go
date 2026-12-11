@@ -77,8 +77,7 @@ func (m *Manager) finishOpeningLocked(s *webSession) {
 // onDemandTools are the uam tools few turns call. With the owner's setting
 // on they load through the provider's tool search (HostTool.OnDemand)
 // instead of adding their definitions, about 2,400 tokens, to every request.
-// uam_mindmap stays: only Mind map Threads get it, and their unattended run
-// prompt calls it by name. See docs/guide/copilot.md "MCP servers".
+// See docs/guide/copilot.md "MCP servers".
 var onDemandTools = map[string]bool{createTaskToolName: true, formToolName: true, publishToolName: true, surfaceToolName: true}
 
 // withHostToolsLocked adds the host tools of s, req's Task, when there are
@@ -113,10 +112,6 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	s.compactAt = m.settings.compactionThreshold()
 	if m.hostTools != nil {
 		req.Tools, req.CallTool = m.hostTools(req.SessionID, s.spawnedBy != "" || s.routineID != "")
-		// By s, not its ID: a new Thread is opened before it is registered.
-		if s.projectID != "" && s.projectID == m.mindMapProjectLocked() {
-			req.Tools = append(req.Tools, mindMapTool)
-		}
 		if m.settings.UAMToolsOnDemand {
 			for i := range req.Tools {
 				req.Tools[i].OnDemand = onDemandTools[req.Tools[i].Name]

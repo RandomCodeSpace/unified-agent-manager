@@ -372,28 +372,6 @@ func TestWebModelSettingsLoadClean(t *testing.T) {
 		}
 	})
 
-	t.Run("mind map decision models", func(t *testing.T) {
-		s := openTestStore(t)
-		dirty := `"empty":"","":"m","bell":"a\u0007"`
-		writeLegacyV4State(t, s, `,"web_settings":{"mind_map_decision_model":{"copilot":"d2",`+dirty+`}}`)
-		cfg, err := s.Load()
-		ok(t, err)
-		if got := cfg.WebSettings.MindMapDecisionModel; len(got) != 1 || got["copilot"] != "d2" {
-			t.Fatalf("loaded mind map decision models = %v", got)
-		}
-		clone := cfg.WebSettings
-		cloneWebSettings(&clone)
-		clone.MindMapDecisionModel["copilot"] = "other"
-		if cfg.WebSettings.MindMapDecisionModel["copilot"] != "d2" {
-			t.Fatal("a clone shares the mind map decision models")
-		}
-		ok(t, s.Update(func(cfg *Config) error { cfg.DefaultAgent = "claude"; return nil }))
-		var saved map[string]string
-		if err := json.Unmarshal(webSettingsMap(t, s.Path())["mind_map_decision_model"], &saved); err != nil || len(saved) != 1 || saved["copilot"] != "d2" {
-			t.Fatalf("saved mind map decision models = %v, %v", saved, err)
-		}
-	})
-
 	t.Run("custom models", func(t *testing.T) {
 		s := openTestStore(t)
 		writeLegacyV4State(t, s, `,"web_settings":{"later_setting":"t","custom_models":[`+
