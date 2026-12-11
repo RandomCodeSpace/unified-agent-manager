@@ -218,7 +218,7 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   await offered(true);
 
   await send(page, 'idle gate slow');
-  await expect(conv.getByRole('button', { name: /sleep 120 , running/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Running sleep 120,/ })).toBeVisible();
   await expect(threadState(page, 'Working')).toBeVisible();
   await offered(false);
   await page.getByRole('button', { name: 'Stop turn' }).click();

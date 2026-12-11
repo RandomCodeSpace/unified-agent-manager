@@ -20,13 +20,13 @@ test('a command runs as a live step with its output, then shows as a finished ro
   await send(page, 'run the steps');
 
   const conv = conversation(page);
-  await expect(conv.getByRole('button', { name: `bash ${COUNT} , running` })).toBeVisible();
   const live = page.getByRole('button', { name: `Running ${COUNT}, under a minute. Show the output` });
   await live.click();
   // The newest output arrives while the command still runs.
   const output = page.getByRole('dialog', { name: 'The newest output' });
   await expect(output).toContainText('line2');
-  await expect(conv.getByRole('button', { name: `bash ${COUNT} , running` })).toBeVisible();
+  await expect(live).toBeVisible();
+  await expect(conv.getByRole('button', { name: `bash ${COUNT} , running` })).toHaveCount(0);
   // Escape can land before the popover takes focus: press until it closes.
   await expect(async () => {
     await page.keyboard.press('Escape');
@@ -176,7 +176,7 @@ test('the command an agent waits on is not a background task: the toolbar neithe
   await newThread(page, project);
   await pickMode(page, 'Allow all');
   await send(page, 'start the sleeper then wait');
-  await expect(conversation(page).getByRole('button', { name: 'bash sleep 12 , running' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Running sleep 12,/ })).toBeVisible();
   // The provider lists both shells, the waited one marked `sync`: wait until the service says so.
   const id = new URL(page.url()).hash.replace('#task=', '');
   type Shells = { background_tasks?: { tasks: { command: string; sync?: boolean; status: string }[] } };

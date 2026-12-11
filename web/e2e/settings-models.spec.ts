@@ -104,7 +104,12 @@ test('a model hidden in Settings leaves the model menu; a Thread already on it k
     await newThread(page, project);
     await expect(page.getByText('Hidden in Settings', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /^Model:/ }).click();
-    await expect(page.getByRole('menu').getByRole('menuitemradio', { name: 'Mock', exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByRole('menu')
+        .getByRole('menuitemradio')
+        .filter({ has: page.getByText('Mock', { exact: true }) }),
+    ).toBeVisible();
     await expect(page.getByRole('menu').getByRole('menuitemradio', { name })).toHaveCount(0);
     await page.keyboard.press('Escape');
   } finally {

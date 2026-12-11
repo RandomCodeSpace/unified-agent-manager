@@ -89,7 +89,7 @@ test('a command the stop cut reads as stopped, not as a call without a result', 
   );
   await startYoloThread(page, project, 'run a long command');
   await expect(threadState(page, 'Working')).toBeVisible();
-  await expect(conversation(page).getByText('sleep 120').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Running sleep 120,/ })).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();

@@ -303,6 +303,8 @@ test('Settled: settling while it is closed flashes its header; open, it lists th
   project,
 }) => {
   await page.setViewportSize({ width: 1280, height: 600 });
+  // The shelf flash belongs to full motion. Minimal only animates live progress.
+  await page.addInitScript(() => localStorage.setItem('uam.motion', 'on'));
   const names = Array.from({ length: 11 }, (_, i) => `Shelf ${String(i + 1).padStart(2, '0')}`);
   for (const name of names.slice(0, 10)) {
     const id = await idleThread(uam.api, project, name);
