@@ -92,6 +92,24 @@ func TestMemoryPinsWhatTheCompactionDropped(t *testing.T) {
 	}
 }
 
+func TestMemoryVerbatimAnswers(t *testing.T) {
+	t.Parallel()
+	for _, prefix := range []string{"I cannot answer. ", strings.Repeat(" ", maxMemoryAnswer)} {
+		if _, err := parseMemoryNotes(prefix+`{"notes":[]}`, nil); err == nil {
+			t.Errorf("accepted invalid preamble of %d bytes", len(prefix))
+		}
+	}
+	for _, quote := range []string{"I cannot change this constraint as an AI assistant.", strings.Repeat("界", maxQuoteRunes)} {
+		note := fmt.Sprintf(`{"kind":"constraint","item":1,"quote":%q}`, quote)
+		reply := `{"notes":[` + strings.Repeat(note+",", maxMemoryJobNotes-1) + note + `]}`
+		items := []memoryItem{{Item: 1, Text: quote}}
+		notes, err := parseMemoryNotes(reply, items)
+		if err != nil || len(notes) != maxMemoryJobNotes || notes[0].Quote != quote {
+			t.Errorf("%d bytes: %d notes, %v", len(reply), len(notes), err)
+		}
+	}
+}
+
 func TestMemoryItemsKeepPromptsFirst(t *testing.T) {
 	t.Parallel()
 	t0 := time.Date(2026, 10, 29, 9, 0, 0, 0, time.UTC)

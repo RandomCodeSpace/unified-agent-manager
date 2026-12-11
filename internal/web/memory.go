@@ -41,8 +41,10 @@ const (
 	// all of them, in bytes, as Decide bounds its evidence.
 	maxMemoryItemRunes = 1500
 	maxMemoryInput     = 16000
-	maxMemoryPinBytes  = 6000
-	memoryJobTimeout   = 90 * time.Second
+	// Each quoted rune can take 12 bytes as a JSON surrogate pair.
+	maxMemoryAnswer   = maxMemoryJobNotes*maxQuoteRunes*12 + 2048
+	maxMemoryPinBytes = 6000
+	memoryJobTimeout  = 90 * time.Second
 	// memoryJobWait is how long a pin waits for a note job in flight.
 	memoryJobWait = 2 * time.Minute
 	// memoryKeptShare of a note's distinctive words found in a summary
@@ -211,7 +213,7 @@ func parseMemoryNotes(reply string, items []memoryItem) ([]store.WebMemoryNote, 
 			Quote string `json:"quote"`
 		} `json:"notes"`
 	}
-	if !utf8.ValidString(reply) || parseAnswer(reply, &answer) != nil {
+	if !utf8.ValidString(reply) || parseAnswerObject(reply, &answer, maxMemoryAnswer, true) != nil {
 		return nil, errInvalidMemory
 	}
 	var out []store.WebMemoryNote

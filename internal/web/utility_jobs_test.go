@@ -55,6 +55,23 @@ func TestUtilityInvalidStreakPausesUntilMidnight(t *testing.T) {
 	}
 }
 
+func TestUtilityInvalidAnswersWithoutFallbackPause(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	for _, purpose := range []string{purposeSuggestReplies, purposeSubagentLabel, memoryPurpose, purposeDiagramGraph} {
+		l := utilityLog{}
+		for range 4 {
+			if reason := l.reserve(now, purpose, 400, false, false); reason != "" {
+				t.Fatal(reason)
+			}
+			l.add(UtilityCall{At: now, Purpose: purpose, Outcome: utilityError, Valid: new(false), Reason: "invalid_answer"})
+		}
+		if reason := l.reserve(now, purpose, 400, false, false); reason != skippedInvalid {
+			t.Errorf("%s: reason=%q", purpose, reason)
+		}
+	}
+}
+
 func TestUtilityInvalidStreakCountsTurnsNotAttempts(t *testing.T) {
 	t.Parallel()
 	now := time.Now()

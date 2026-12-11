@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -378,30 +379,25 @@ func (m *Manager) uamTouchedLocked(caller *webSession, raw json.RawMessage) (str
 		ListedAt time.Time `json:"listed_at,omitzero"`
 	}
 	var rows []uamRow
+	// uamPage sorts by cursor. Keep edit records ahead of session tracking,
+	// newest first within each source, with the Thread ID breaking ties.
+	key := func(source int, at time.Time, id string) string {
+		return fmt.Sprintf("%d:%019d:%s", source, math.MaxInt64-max(0, at.UnixNano()), id)
+	}
 	listed := map[*webSession]bool{}
 	for _, edit := range edits {
 		listed[edit.Session] = true
-		rows = append(rows, uamRow{edit.Session.id, touchedRow{uamTaskRow: m.uamTaskRowLocked(edit.Session), Basis: "edit tool", LastEdit: edit.At}})
+		rows = append(rows, uamRow{key(0, edit.At, edit.Session.id), touchedRow{uamTaskRow: m.uamTaskRowLocked(edit.Session), Basis: "edit tool", LastEdit: edit.At}})
 	}
 	// Then the Threads whose session tracking, as last read, lists the path.
-	var tracked []*webSession
 	for _, s := range m.sessions {
 		if !s.removed && !listed[s] && (s == caller || caller.projectID != "" && s.projectID == caller.projectID) &&
 			slices.ContainsFunc(s.nativePaths, func(p string) bool {
 				other := editPath(s.workdir, p)
 				return other == path || sameRepositoryFile(caller, path, s, other)
 			}) {
-			tracked = append(tracked, s)
+			rows = append(rows, uamRow{key(1, s.nativePathsAt, s.id), touchedRow{uamTaskRow: m.uamTaskRowLocked(s), Basis: "session tracking", ListedAt: s.nativePathsAt}})
 		}
-	}
-	slices.SortFunc(tracked, func(a, b *webSession) int {
-		if n := b.nativePathsAt.Compare(a.nativePathsAt); n != 0 {
-			return n
-		}
-		return cmp.Compare(a.id, b.id)
-	})
-	for _, s := range tracked {
-		rows = append(rows, uamRow{s.id, touchedRow{uamTaskRow: m.uamTaskRowLocked(s), Basis: "session tracking", ListedAt: s.nativePathsAt}})
 	}
 	partial := false
 	for _, s := range m.sessions {
@@ -481,13 +477,27 @@ func (m *Manager) uamSearch(ctx context.Context, id string, raw json.RawMessage)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, err := m.uamCallerLocked(ctx, id); err != nil {
+	// Search runs without the manager lock. Recheck access to the original
+	// scope before returning any matches, including after a mode change.
+	caller, err = m.uamCallerLocked(ctx, id)
+	if err != nil {
 		return "", err
+	}
+	if args.ID != "" {
+		target, err := m.uamTargetLocked(caller, args.ID)
+		if err != nil {
+			return "", err
+		}
+		if target.convID != conv {
+			return "", errors.New("thread conversation changed during search")
+		}
+	} else if !uamProjectAllowed(caller, project) {
+		return "", errors.New("reading another project requires Allow all")
 	}
 	var rows []uamRow
 	for i, hit := range results.Hits {
 		s := m.sessions[hit.ThreadID]
-		if s == nil || s.removed || s.projectID != project && args.ID == "" {
+		if s == nil || s.removed || args.ID == "" && s.projectID != project || args.ID != "" && s.id != args.ID {
 			continue
 		}
 		var snippet strings.Builder
