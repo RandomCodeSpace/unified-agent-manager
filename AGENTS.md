@@ -117,5 +117,9 @@ Do not merge directly, and do not run `gh pr update-branch`.
   checks for you (exit 3 names the pull request ahead). When that one merges,
   rebase onto `main` (`git rebase --gpg-sign`), push with `--force-with-lease`
   to your own branch, and queue again.
+- **Keep a stacked pull request a draft until its base merges.** The bot
+  queues ready pull requests oldest first, but nothing stops a branch built on
+  another one from merging first and carrying both changes. When the base
+  merges, rebase the stacked branch onto `main` and mark it ready.
 - **Releases:** patch, minor and major releases are cut by hand
   ([[contributing/releasing]]).

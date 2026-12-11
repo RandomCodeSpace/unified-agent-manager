@@ -107,8 +107,9 @@ checks its rules):
 | Docs only (`docs/`, root `*.md`) | none |
 | Go (`cmd/`, `internal/`, `*.go`) | `web`, `test-race` and `coverage` on the changed packages and every package importing them; `test-aimock` when `internal/adapter/copilot` is among them. A file outside every package but the root one (a deleted package) runs everything |
 | Web (`web/`) | `web`, six `web-tests` shards (lint and unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed), `build-artifacts` (the embedded-bundle check); `test-ui` for changed `web/e2e/*.spec.ts` only, the whole pack when an e2e helper, the harness or the Playwright config changed |
-| Release tooling (`.goreleaser.yml`, `web/scripts/`, `internal/version/`) | adds `snapshot` |
-| CI, `Makefile`, `scripts/`, `go.mod`, `go.sum`, `.gitignore`, `web/package.json`, the lockfile, `web/vite.config.ts`, the Node version, any other path, or a path with a character outside `A-Za-z0-9._/@+-` or a part starting with `-` | everything (`full`) |
+| Release tooling (`.goreleaser.yml`, `web/scripts/`, `internal/version/`, the release and version scripts in `scripts/`) | adds `snapshot` |
+| `scripts/queue-pr`, `scripts/update-model-prices.py` (CI never runs them) | none |
+| CI, `Makefile`, `scripts/ci-changes`, `scripts/test-ci-changes`, `scripts/go-test-split`, `scripts/docs`, any other script, `go.mod`, `go.sum`, `.gitignore`, `web/package.json`, the lockfile, `web/vite.config.ts`, the Node version, any other path, or a path with a character outside `A-Za-z0-9._/@+-` or a part starting with `-` | everything (`full`) |
 
 On those events `quality-gate` requires at least 90% of the new Go and web lines
 covered (`coverage-gate.mjs --diff-base`). A push to `main`, a manual run and a
@@ -148,7 +149,7 @@ thresholds are floors, not a guarantee that the percentage can never decrease.
 Pull requests reach `main` only through the merge queue. The Auto-queue
 workflow (`.github/workflows/auto-queue.yml`) runs when CI finishes and every 10
 minutes, and runs `scripts/queue-pr` for every open, ready, same-repository pull
-request, always with `main`'s copy of the script. It acts as a GitHub App (the
+request, oldest first, always with `main`'s copy of the script. It acts as a GitHub App (the
 queue bot, secrets `QUEUE_APP_CLIENT_ID` and `QUEUE_APP_PRIVATE_KEY`) because
 anything done with the built-in `GITHUB_TOKEN` cannot start other workflows:
 auto-merge enabled with it never queued a pull request. The script queues only a pull
