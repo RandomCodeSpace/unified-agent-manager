@@ -187,12 +187,20 @@ test('a failed frame load and a stalled renderer reject their whole batch and al
   frames[1].dispatchEvent(new Event('load'));
   await new Promise(setImmediate);
   assert.equal(messages.length, 1);
-  t.mock.timers.tick(10_000);
+  // A render still waiting for scroll to stop has not joined the stalled queue.
+  t.mock.timers.tick(9_900);
+  scrolled();
+  const waiting = renderDiagram('waiting across frame replacement');
+  await new Promise(setImmediate);
+  t.mock.timers.tick(100);
   await Promise.all(stallChecks);
   assert.equal(frames[1].removed, true);
   assert.equal(messages.length, 1, 'no request is posted to the discarded frame');
 
   const retry = renderDiagram('queued behind stall');
+  t.mock.timers.tick(50);
+  await new Promise(setImmediate);
+  assert.equal(messages.length, 1, 'the waiting render must wait for the new frame to load');
   frames[2].dispatchEvent(new Event('load'));
   await new Promise(setImmediate);
   const { frame, request } = messages.at(-1);
@@ -213,12 +221,25 @@ test('a failed frame load and a stalled renderer reject their whole batch and al
   }
   page.dispatchEvent(Object.assign(new Event('message'), { source: frame.contentWindow, origin: 'null', data: reply }));
   assert.deepEqual(await retry, { svg: '<svg/>', width: 100, height: 50 });
+  const pending = messages.at(-1);
+  assert.equal(pending.frame, frames[2]);
+  assert.equal(pending.request.source, 'waiting across frame replacement');
+  page.dispatchEvent(
+    Object.assign(new Event('message'), {
+      source: frames[2].contentWindow,
+      origin: 'null',
+      data: { ...reply, id: pending.request.id },
+    }),
+  );
+  await waiting;
   assert.equal(renderDiagram('queued behind stall'), retry, 'successful results stay cached');
 
   // Mermaid runs on the page's main thread: a diagram waits until scrolling has paused for 150 ms.
   const posted = messages.length;
   scrolled();
+  globalThis.document.documentElement.dataset.theme = 'dark';
   void renderDiagram('rendered after the scroll pauses');
+  delete globalThis.document.documentElement.dataset.theme;
   await new Promise(setImmediate);
   t.mock.timers.tick(149);
   await new Promise(setImmediate);
@@ -227,6 +248,7 @@ test('a failed frame load and a stalled renderer reject their whole batch and al
   await new Promise(setImmediate);
   assert.equal(messages.length, posted + 1);
   assert.equal(messages.at(-1).request.source, 'rendered after the scroll pauses');
+  assert.equal(messages.at(-1).request.theme.darkMode, 'true');
 
   // The cache keeps the most recently used diagrams only.
   assert.equal(renderDiagram('queued behind stall'), retry, 'a hit counts as a use');

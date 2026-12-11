@@ -388,6 +388,16 @@ function scrollPaused(): Promise<void> {
   });
 }
 
+async function renderWhenReady(source: string, variables: Record<string, string>): Promise<Rendered> {
+  // A different request can stall and discard the frame while this one waits for scrolling to stop.
+  for (;;) {
+    const target = ensureFrame();
+    await target.loaded;
+    await scrollPaused();
+    if (target.queue === queue) return target.queue.render(source, variables);
+  }
+}
+
 /** Renders Mermaid source to an SVG string; the same source renders once per page and scheme while among the last `KEPT_DIAGRAMS` used. */
 export function renderDiagram(source: string): Promise<Rendered> {
   const key = `${document.documentElement.dataset.theme ?? ''}\n${source}`;
@@ -397,8 +407,7 @@ export function renderDiagram(source: string): Promise<Rendered> {
     cache.set(key, hit);
     return hit;
   }
-  const { queue: q, loaded: ready } = ensureFrame();
-  const p = ready.then(scrollPaused).then(() => q.render(source, diagramTheme()));
+  const p = renderWhenReady(source, diagramTheme());
   cache.set(key, p);
   for (const old of cache.keys()) {
     if (cache.size <= KEPT_DIAGRAMS) break;

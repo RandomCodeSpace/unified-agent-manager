@@ -1194,7 +1194,12 @@ function SurfaceField({ ctx, c, base, weight, place, name }: Part) {
         <Input
           {...common}
           type={c.variant === 'number' ? 'number' : c.variant === 'obscured' ? 'password' : 'text'}
-          onChange={(e) => path && ctx.write(path, c.variant === 'number' ? e.target.valueAsNumber : e.target.value)}
+          onChange={({ target }) => {
+            if (!path) return;
+            const value =
+              c.variant === 'number' && Number.isFinite(target.valueAsNumber) ? target.valueAsNumber : target.value;
+            ctx.write(path, value);
+          }}
         />
       )}
     </Labelled>

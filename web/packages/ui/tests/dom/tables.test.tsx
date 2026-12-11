@@ -340,6 +340,15 @@ test('rows group under each value of a column, fold, keep the sort inside a grou
   expect(names()).toEqual(['queue', 'web', 'chart', 'store', 'docs']);
 });
 
+test('group headers can push the last rows of a full page onto a second page', async () => {
+  const user = userEvent.setup();
+  const rows = Array.from({ length: 100 }, (_, i) => `| item ${i} | ${i < 50 ? 'first' : 'second'} |`).join('\n');
+  render(<Markdown text={`| Name | Group |\n| --- | --- |\n${rows}`} />);
+  await choose(user, 'Group', 'Group rows by this column');
+  await user.click(screen.getByRole('button', { name: 'Next rows' }));
+  expect(names()).toEqual(['second50 rows', 'item 98', 'item 99']);
+});
+
 test('a long grouped table pages by line, and a group that runs on repeats its head', async () => {
   const user = userEvent.setup();
   const rows = Array.from({ length: 150 }, (_, i) => `| item ${i} | ${i < 120 ? 'first' : 'second'} |`).join('\n');
