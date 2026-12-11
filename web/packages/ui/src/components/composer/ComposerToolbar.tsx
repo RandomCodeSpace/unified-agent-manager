@@ -250,6 +250,8 @@ export function ComposerToolbar({
   // The Model picker: prices in aligned columns under one unit, where the provider reports usage. The
   // model new Threads start on (Settings, New threads) is the favourite: it leads the list with a star. No new setting.
   const priced = !!session.capabilities.usage;
+  const recentRoute =
+    session.model === 'auto' && session.last_model ? models.find((m) => m.id === session.last_model) : undefined;
   const favorite = appSettings.task_defaults?.provider === session.provider ? appSettings.task_defaults.model : '';
   const listedModels = favorite
     ? [...models.filter((m) => m.id === favorite), ...models.filter((m) => m.id !== favorite)]
@@ -598,7 +600,7 @@ export function ComposerToolbar({
                   group,
                   description: [
                     starred ? 'Default for new threads' : '',
-                    ...(priced ? costNotes(m) : []),
+                    ...(priced ? costNotes(m, m.id === selection.model ? effort : '', recentRoute) : []),
                     priced && estimate !== null
                       ? `Estimate: ≈ ${formatCredits(estimate)} AI credits per model request, input only`
                       : '',

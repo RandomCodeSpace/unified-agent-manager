@@ -444,6 +444,12 @@ describe('composer menus and notices', () => {
     vi.restoreAllMocks();
     const state = mockData.seed();
     const copilot = state.meta.providers.find((p) => p.name === 'copilot')!;
+    const auto = copilot.models!.find((m) => m.id === 'auto')!;
+    auto.discount_percent = 10;
+    auto.fusion_promos = [
+      { effort: 'fusion-standard', default: true, discount_percent: 30, ends_at: '2099-01-01T00:00:00Z' },
+    ];
+    state.tasks.find((t) => t.id === 't3')!.last_model = 'gpt-5-mini';
     copilot.models = copilot.models!.map((m) =>
       m.id === 'claude-haiku-4.5'
         ? { ...m, prices: { input: 1, output: 5 } }
@@ -469,8 +475,12 @@ describe('composer menus and notices', () => {
     const mini = rows.find((r) => r.textContent?.startsWith('GPT-5 mini'))!;
     expect(mini.textContent).toContain('Input 2.5, output 20 AI credits per 1M tokens');
     const fusion = rows.find((r) => r.textContent?.startsWith('Fusion'))!;
-    expect(within(fusion).getAllByText('Unknown')).toHaveLength(2);
-    expect(fusion.textContent).toContain('Price unknown');
+    expect(fusion.textContent).toContain('Varies by model');
+    expect(fusion.textContent).toContain('30% off usage through Dec 31, 2098');
+    expect(fusion.textContent).toContain('Example · GPT-5 mini · 1.75 in / 14 out after discount');
+    expect(fusion.textContent).not.toContain('10% off');
+    expect(fusion.textContent).not.toContain('Estimate');
+    expect(menu.getAllByText('Unknown').length).toBeGreaterThan(0);
     expect(fusion.textContent).not.toContain('Default for new threads');
   });
 

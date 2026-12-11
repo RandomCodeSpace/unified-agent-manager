@@ -1,5 +1,5 @@
 import type { Model } from '../../api';
-import { COST_TIER_LABEL } from '../../lib/cost';
+import { COST_TIER_LABEL, modelDiscount } from '../../lib/cost';
 
 /** The one unit every price column reads in: shown once, above the columns. */
 export const PRICE_UNIT = 'AI credits per 1M tokens';
@@ -21,12 +21,20 @@ const PRICE = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
 export const priceText = (n: number | null): string =>
   n === null ? 'Unknown' : n > 0 && n < 0.005 ? '<0.01' : PRICE.format(n);
 
-/** What a model's row says under its name besides its prices: the provider's cost tier and any discount. */
-export function costNotes(model: Pick<Model, 'cost_tier' | 'discount_percent'>): string[] {
-  return [
-    model.cost_tier ? COST_TIER_LABEL[model.cost_tier] : '',
-    model.discount_percent ? `${model.discount_percent}% off usage` : '',
-  ].filter(Boolean);
+/** A recent route illustrates the current rate. Fusion can use other models on the next request. */
+export function costNotes(model: Model, effort: string, recent?: Model): string[] {
+  const discount = modelDiscount(model, effort);
+  const notes = [model.cost_tier ? COST_TIER_LABEL[model.cost_tier] : '', discount.label];
+  if (model.id === 'auto' && !model.prices && recent?.prices && discount.percent) {
+    const { input, output } = pricePerMillion(recent);
+    if (input !== null && output !== null) {
+      const rate = (100 - discount.percent) / 100;
+      notes.push(
+        `Example · ${recent.name} · ${priceText(input * rate)} in / ${priceText(output * rate)} out after discount`,
+      );
+    }
+  }
+  return notes.filter(Boolean);
 }
 
 /** One price column's width, shared by the head and every row so the numbers line up. */
@@ -47,8 +55,11 @@ export function PriceHead() {
 }
 
 /** A row's two price cells, aligned under the head; a screen reader hears them as one sentence with the unit. */
-export function PriceCells({ model }: Readonly<{ model: Pick<Model, 'prices'> }>) {
+export function PriceCells({ model }: Readonly<{ model: Model }>) {
   const { input, output } = pricePerMillion(model);
+  if (model.id === 'auto' && input === null && output === null) {
+    return <span className="shrink-0 text-caption text-muted">Varies by model</span>;
+  }
   const spoken =
     input === null && output === null
       ? 'Price unknown'

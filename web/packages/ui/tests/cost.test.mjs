@@ -7,6 +7,7 @@ import {
   fullNumber,
   lineCountsText,
   modelCostLine,
+  modelDiscount,
   priceTier,
   ringFraction,
   ringTone,
@@ -259,4 +260,24 @@ test('credits and line counts share the one format', () => {
   assert.equal(formatCredits(0.5), '0.50');
   assert.equal(lineCountsText(2, 0), '+2 −0');
   assert.equal(lineCountsText(12_000, 1_234), '+12K −1,234');
+});
+
+test('Fusion uses the selected or default promotion within its UTC window and never stacks discounts', () => {
+  const starts_at = '2026-10-28T00:00:00Z';
+  const ends_at = '2027-01-01T00:00:00Z';
+  const model = {
+    id: 'auto',
+    discount_percent: 10,
+    fusion_promos: [
+      { effort: 'fusion-standard', default: true, discount_percent: 30, starts_at, ends_at },
+      { effort: 'fusion-high', discount_percent: 12.5 },
+    ],
+  };
+  const start = Date.parse(starts_at);
+  assert.equal(modelDiscount(model, '', start - 1).percent, 10);
+  assert.equal(modelDiscount(model, '', start).label, '30% off usage through Dec 31, 2026');
+  assert.equal(modelDiscount(model, 'fusion-standard', Date.parse(ends_at)).percent, 10);
+  assert.equal(modelDiscount(model, 'fusion-high', start).percent, 12.5);
+  assert.equal(modelDiscount(model, 'fusion-max', start).percent, 10);
+  assert.equal(modelCostLine({ id: 'auto', discount_percent: 10 }), 'Varies by model · 10% off usage');
 });
