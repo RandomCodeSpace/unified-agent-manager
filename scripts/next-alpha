@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Prints the nightly alpha version for SOURCE, or nothing (with the reason on
+# Prints the alpha version for SOURCE (vX.Y.(Z+1)-alpha.YYYYMMDDHHMM, UTC), or nothing (with the reason on
 # stderr) when there is nothing new to release. Reads local tags only.
 set -euo pipefail
 if [[ $# -lt 1 || $# -gt 2 ]]; then
-  echo "usage: $0 SOURCE_COMMIT [YYYYMMDD]" >&2
+  echo "usage: $0 SOURCE_COMMIT [YYYYMMDDHHMM]" >&2
   exit 2
 fi
 source_commit=$(git rev-parse --verify "${1}^{commit}")
-day=${2:-$(date -u +%Y%m%d)}
-last_alpha=$(git tag -l 'v*-alpha.*' --sort=-creatordate | head -n 1)
+# The minute makes each run its own version, so an on-demand run after the nightly one publishes too.
+stamp=${2:-$(date -u +%Y%m%d%H%M)}
+# Newest by version, not creation time: tags made in the same second would tie.
+last_alpha=$(git tag -l 'v*-alpha.*' --sort=-v:refname | head -n 1)
 if [[ -n $last_alpha ]]; then
   last_source=$(git tag -l --format='%(contents)' "$last_alpha" | sed -n 's/^Source: //p')
   if [[ -n $last_source ]] && git merge-base --is-ancestor "$source_commit" "$last_source" 2>/dev/null; then
@@ -27,7 +29,7 @@ if git merge-base --is-ancestor "$source_commit" "$stable^" 2>/dev/null; then
   exit 0
 fi
 IFS=. read -r major minor patch <<< "${stable#v}"
-version="v$major.$minor.$((patch + 1))-alpha.$day"
+version="v$major.$minor.$((patch + 1))-alpha.$stamp"
 if git show-ref --verify --quiet "refs/tags/$version"; then
   echo "$version already exists" >&2
   exit 0

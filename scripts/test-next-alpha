@@ -11,7 +11,7 @@ git config user.name 'Next alpha test'
 git config user.email 'next-alpha-test@example.invalid'
 git config commit.gpgsign false
 git config tag.gpgsign false
-day=20261211
+day=202612110237
 expect() {
   local source=$1 want=$2 got
   got=$("$script" "$source" "$day" 2> "$scratch/reason")
@@ -44,12 +44,20 @@ git commit -q --allow-empty -m 'c3'
 c3=$(git rev-parse HEAD)
 expect "$c3" "v0.1.1-alpha.$day"
 release "v0.1.1-alpha.$day" "$c3"
-# The newest alpha covers its source; today's tag is never replaced.
+# The newest alpha covers its source; an existing tag is never replaced.
 expect "$c3" ''
 git commit -q --allow-empty -m 'c4'
 c4=$(git rev-parse HEAD)
 expect "$c4" ''
 grep -q "already exists" "$scratch/reason"
-day=20261212
+day=202612111530
 expect "$c4" "v0.1.1-alpha.$day"
+release "v0.1.1-alpha.$day" "$c4"
+# An on-demand run later the same day releases a newer commit under its own minute.
+git commit -q --allow-empty -m 'c5'
+c5=$(git rev-parse HEAD)
+day=202612111745
+expect "$c5" "v0.1.1-alpha.$day"
+# Without new commits it releases nothing.
+expect "$c4" ''
 echo "next-alpha tests passed"
