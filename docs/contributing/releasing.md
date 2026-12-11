@@ -118,6 +118,14 @@ whole-tree `coverage`, `quality-gate` with the 90% complete-code floors for Go,
 Web and combined, the distro matrix and the snapshot, and they save the Go
 caches. A failed `main` run is fixed with a follow-up pull request.
 
+A merge-queue run first checks whether its commit has exactly the files the
+pull request's own CI run tested: that run uploads the tree hash it tested
+(artifact `tested-tree`), and the queue's `changes` job compares it with the
+queue commit's tree, provided the newest CI run for the pull request's head
+passed. When they match (nothing merged ahead of it since), every other job is
+skipped and `ci` passes on the pull request's result. Otherwise, or when any
+lookup fails, the queue runs as above.
+
 The web job checks copy-paste duplication (`make cpd` / `jscpd`), typechecks and
 builds the bundle once; every Go job and the snapshot embed that artifact.
 On a full run `build-artifacts` builds the static `uam` and CLI test binary
