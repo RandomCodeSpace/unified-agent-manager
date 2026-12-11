@@ -122,17 +122,18 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # A full run shards every component test six ways; otherwise one job runs the
-  # tests related to the changed web files (vitest related).
+  # Six shards: a full run splits every component test, otherwise the tests
+  # related to the changed web files (vitest related), which for a shared
+  # component is most of them.
   web-tests:
-    name: web-tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    name: web-tests (${{ matrix.shard }}/6)
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.full == 'true' && '[1, 2, 3, 4, 5, 6]' || '[1]') }}
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -175,20 +176,21 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      # With no existing changed file (only deletions) the whole suite runs.
+      # With no changed file listed (only deletions, or the DOM test setup
+      # changed) the whole suite runs. scripts/ci-changes lists only paths
+      # without spaces, glob characters or a leading -, so read -a splits them
+      # safely; vitest would drop paths after --.
       - name: Web component tests with coverage
         env:
           FULL: ${{ needs.changes.outputs.full }}
           SHARD: ${{ matrix.shard }}
           WEB_FILES: ${{ needs.changes.outputs.web_files }}
         run: |
-          if test "$FULL" = true; then
+          if test "$FULL" = true || test -z "$WEB_FILES"; then
             pnpm --dir web run test:dom --coverage "--shard=$SHARD/6"
-          elif test -n "$WEB_FILES"; then
-            # shellcheck disable=SC2086 # one path per word
-            pnpm --dir web exec vitest related --run --coverage --passWithNoTests $WEB_FILES
           else
-            pnpm --dir web run test:dom --coverage
+            read -ra files <<<"$WEB_FILES"
+            pnpm --dir web exec vitest related --run --coverage --passWithNoTests "--shard=$SHARD/6" "${files[@]}"
           fi
 
       - name: Upload web component coverage
@@ -196,7 +198,7 @@ jobs:
         with:
           name: coverage-web-dom-${{ matrix.shard }}
           path: web/coverage/dom/lcov.info
-          # Related tests can be none (a changed e2e spec), and then there is no report.
+          # A shard of related tests can be empty, and then there is no report.
           if-no-files-found: ${{ needs.changes.outputs.full == 'true' && 'error' || 'warn' }}
           retention-days: 1
 
@@ -323,12 +325,12 @@ jobs:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}
 
-  # Runs the uam that build-artifacts built. A full run splits the whole pack
-  # six ways; otherwise only the changed specs run (scripts/ci-changes).
+  # A full run splits the whole pack six ways; otherwise only the changed specs
+  # run (scripts/ci-changes). Each shard builds uam while it installs the rest.
   test-ui:
     name: test-ui (${{ matrix.shard }}/${{ strategy.job-total }})
     if: needs.changes.outputs.e2e == 'true'
-    needs: [changes, build-artifacts]
+    needs: [changes, web]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Playwright shards split the cases, so the pack stays inside the timeout as it grows.
@@ -339,6 +341,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        id: go
+        uses: ./.github/actions/go
+        with:
+          cache: build
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -352,33 +360,38 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
 
-      - name: Download uam
+      - name: Download web assets
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: distro-binaries
-          path: dist
+          name: ci-web-assets
+          path: internal/web/dist
 
-      # Independent, so together: the Copilot CLI, and the web dependencies then
-      # Chromium. The pack runs headless, which uses only the headless shell; the
-      # runner image already has its system libraries.
-      - name: Install the browser and the Copilot CLI
+      # Independent, so together: uam (the build-artifacts flags, so its cache),
+      # the Copilot CLI, and the web dependencies then Chromium. The pack runs
+      # headless, which uses only the headless shell; the runner image already
+      # has its system libraries.
+      - name: Build uam and install the browser and the Copilot CLI
         run: |
           set -euo pipefail
-          chmod +x dist/uam
+          CGO_ENABLED=0 go build -tags copilot_no_inprocess -trimpath -o bin/uam ./cmd/uam &
+          build=$!
           npm install -g --no-audit --no-fund "@github/copilot@${COPILOT_CLI_VERSION}" &
           cli=$!
           pnpm --dir web install --frozen-lockfile
           pnpm --dir web exec playwright install --only-shell chromium
+          wait "$build"
           wait "$cli"
 
+      # No specs means the whole pack. The specs are safe to split (see
+      # web-tests); playwright through pnpm run would ignore them after --.
       - name: Run the browser regression pack
         env:
-          UAM_E2E_BIN: ${{ github.workspace }}/dist/uam
+          UAM_E2E_BIN: ${{ github.workspace }}/bin/uam
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           SPECS: ${{ needs.changes.outputs.e2e_specs }}
         run: |
-          # shellcheck disable=SC2086 # one spec per word; none means the whole pack
-          pnpm --dir web run test:e2e "--shard=$SHARD" $SPECS
+          read -ra specs <<<"$SPECS"
+          pnpm --dir web run test:e2e "--shard=$SHARD" "${specs[@]}"
 
       - name: Upload the Playwright report and traces
         if: failure()
@@ -420,13 +433,6 @@ jobs:
         env:
           GO_TEST_SPLIT_PACKAGES: ${{ needs.changes.outputs.go_packages }}
         run: scripts/go-test-split cover coverage.out
-
-      - name: Enforce coverage floor
-        if: needs.changes.outputs.full == 'true'
-        shell: bash
-        run: |
-          coverage="$(go tool cover -func=coverage.out | awk '$1 == "total:" {gsub("%", "", $3); print $3}')"
-          awk -v coverage="${coverage}" 'BEGIN { if (coverage + 0 < 85) { printf "coverage %.1f%% is below 85%%\n", coverage; exit 1 } }'
 
       - name: Upload Go coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -523,12 +529,13 @@ jobs:
             --min-web 90 \
             --min-total 90
 
-  # Static binaries for the distro matrix and test-ui, with the bundle embedded.
+  # Full runs: static binaries for the distro matrix, with the bundle embedded.
   # lint type-checks every package and the tests compile what they test, so the
-  # untagged whole-tree build is not repeated here.
+  # untagged whole-tree build is not repeated here. Other runs with a web
+  # change only check the embedded bundle.
   build-artifacts:
     name: build static binaries
-    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.full == 'true' || needs.changes.outputs.web == 'true'
     needs: [changes, web]
     runs-on: ubuntu-latest
     env:
@@ -550,22 +557,25 @@ jobs:
           path: internal/web/dist
 
       - name: Verify modules
+        if: needs.changes.outputs.full == 'true'
         run: go mod verify
 
       - name: Build uam and web test binaries (static)
+        if: needs.changes.outputs.full == 'true'
         run: |
           mkdir -p dist
           go build -tags copilot_no_inprocess -trimpath -o dist/uam ./cmd/uam
           go test -tags copilot_no_inprocess -c -o dist/cli.test ./internal/cli/
 
-      # The Go tests that check the built bundle run here when only the web changed.
+      # A full run checks the built bundle in the internal/web tests.
       - name: Check the embedded web bundle
-        if: needs.changes.outputs.web == 'true' && needs.changes.outputs.full != 'true'
+        if: needs.changes.outputs.full != 'true'
         env:
           UAM_EXPECT_WEB_ASSETS: built
         run: go test -count=1 -run '^TestEmbeddedFrontendPackaging$' ./internal/web
 
       - name: Upload artifacts
+        if: needs.changes.outputs.full == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: distro-binaries
@@ -814,7 +824,7 @@ jobs:
                 "quality-gate": ($go or $web),
                 "test-aimock": ($c.aimock == "true"),
                 "test-ui": ($c.e2e == "true"),
-                "build-artifacts": ($go or $web),
+                "build-artifacts": ($c.full == "true" or $web),
                 distros: ($c.full == "true"),
                 snapshot: ($release and $ref_type != "tag"),
                 "dependency-review": ($event == "pull_request")

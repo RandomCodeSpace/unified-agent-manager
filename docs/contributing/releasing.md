@@ -102,10 +102,10 @@ checks its rules):
 | Change | Jobs, besides `lint`, `govulncheck`, `gosec` (and `dependency-review` on a pull request) |
 | --- | --- |
 | Docs only (`docs/`, root `*.md`) | none |
-| Go (`cmd/`, `internal/`, `*.go`) | `web`, `test-race` and `coverage` on the changed packages and every package importing them, `build-artifacts`; `test-aimock` when `internal/adapter/copilot` is among them |
-| Web (`web/`) | `web`, one `web-tests` job (lint, unit tests, `vitest related` on the changed files), `build-artifacts`; `test-ui` for changed `web/e2e/*.spec.ts` only, the whole pack when an e2e helper changed |
+| Go (`cmd/`, `internal/`, `*.go`) | `web`, `test-race` and `coverage` on the changed packages and every package importing them; `test-aimock` when `internal/adapter/copilot` is among them. A file outside every package but the root one (a deleted package) runs everything |
+| Web (`web/`) | `web`, six `web-tests` shards (lint and unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed), `build-artifacts` (the embedded-bundle check); `test-ui` for changed `web/e2e/*.spec.ts` only, the whole pack when an e2e helper, the harness or the Playwright config changed |
 | Release tooling (`.goreleaser.yml`, `web/scripts/`, `internal/version/`) | adds `snapshot` |
-| Anything else, or CI, build, dependency, harness, mock, `internal/agentapi`, `internal/store` or `internal/web/server.go` files | everything (`full`) |
+| CI, `Makefile`, `scripts/`, `go.mod`, `go.sum`, `.gitignore`, `web/package.json`, the lockfile, `web/vite.config.ts`, the Node version, any other path, or a path with a character outside `A-Za-z0-9._/@+-` or a part starting with `-` | everything (`full`) |
 
 On those events `quality-gate` requires at least 90% of the new Go and web lines
 covered (`coverage-gate.mjs --diff-base`). A push to `main`, a manual run and a
@@ -116,8 +116,9 @@ caches. A failed `main` run is fixed with a follow-up pull request.
 
 The web job checks copy-paste duplication (`make cpd` / `jscpd`), typechecks and
 builds the bundle once; every Go job and the snapshot embed that artifact.
-`build-artifacts` builds the static `uam` that `distros` and the `test-ui`
-shards run. `test-race` runs the race detector and `coverage` the uninstrumented
+On a full run `build-artifacts` builds the static `uam` and CLI test binary
+that `distros` runs; each `test-ui` shard builds its own `uam` while it installs
+the browser. `test-race` runs the race detector and `coverage` the uninstrumented
 tests with the report, in parallel. `test-aimock` runs the real Copilot CLI, at
 the version the workflow pins, against aimock, a local mock model, with no
 sign-in or secrets, and `test-ui` drives the web interface in Chromium against

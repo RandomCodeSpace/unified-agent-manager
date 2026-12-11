@@ -57,18 +57,42 @@ expect 'web/e2e/shell-helpers.ts' full=false e2e=true e2e_specs= 'ui_shards=[1,2
 expect $'docs/guide/index.md\ninternal/cli/cli.go\nweb/packages/ui/src/components/Composer.tsx' \
   full=false go=true web=true e2e=false docs_only=false
 
+# Reverse dependencies, not the escape hatch, cover these.
+expect 'internal/store/store.go' full=false go=true
+has internal/store/store.go go_packages "$mod/internal/web"
+expect 'internal/web/server.go' full=false go=true aimock=false
+expect 'web/packages/ui/src/mock/install.ts' \
+  full=false go=false web=true e2e=false web_files=packages/ui/src/mock/install.ts
+# The browser harness runs the whole pack; the DOM test setup runs every DOM test.
+for path in web/e2e/harness.ts web/e2e/playwright.config.ts; do
+  expect "$path" full=false go=false web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]'
+done
+for path in web/vitest.config.ts web/packages/ui/tests/dom/setup.ts; do
+  expect $'web/packages/ui/src/components/Composer.tsx\n'"$path" full=false go=false web=true e2e=false web_files=
+done
+
+# A file of a deleted or build-excluded package must not map to the root package.
+expect 'internal/deleted-package/gone.go' full=true go_packages=./...
+expect 'cmd/deleted-command/main.go' full=true go_packages=./...
+expect 'main.go' full=false go=true "go_packages=$mod"
+
+# Paths that would split, expand or read as options when passed to vitest or playwright.
+for path in 'web/--testNamePattern=X' 'web/--exclude=**' 'web/packages/ui/src/a b.tsx' \
+  'web/packages/ui/src/*.tsx' 'web/e2e/x[1].spec.ts' 'web/e2e/-x.spec.ts' 'docs/a b.md' '"web/caf\303\251.ts"'; do
+  expect "$path" full=true docs_only=false
+done
+
 expect '.goreleaser.yml' full=false go=false web=false release=true
 expect 'internal/version/version.go' full=false go=true release=true
 expect '.golangci.yml' full=false go=false web=false release=false docs_only=false
 
 everything=(full=true go=true go_packages=./... web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=true release=true docs_only=false)
-for path in .github/workflows/ci.yml Makefile scripts/go-test-split go.sum web/pnpm-lock.yaml \
-  web/e2e/harness.ts web/packages/ui/src/mock/install.ts web/packages/ui/tests/dom/setup.ts \
-  internal/web/server.go internal/agentapi/agentapi.go internal/store/store.go \
+for path in .github/workflows/ci.yml Makefile scripts/go-test-split go.mod go.sum .gitignore \
+  web/package.json web/pnpm-lock.yaml web/vite.config.ts web/.node-version \
   web/e2e/new-kind-of-file.json tools/unknown.sh; do
   expect "$path" "${everything[@]}"
 done
-expect $'docs/guide/index.md\ninternal/store/store.go\nweb/packages/ui/src/components/Composer.tsx' "${everything[@]}"
+expect $'docs/guide/index.md\nMakefile\nweb/packages/ui/src/components/Composer.tsx' "${everything[@]}"
 everything_out=$("$script")
 for want in "${everything[@]}"; do
   grep -qxF -- "$want" <<<"$everything_out" || { echo "no base: want $want" >&2; failed=1; }

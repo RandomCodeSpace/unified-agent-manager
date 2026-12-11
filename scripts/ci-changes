@@ -9,7 +9,7 @@
 #   go          Go tests, on go_packages: the changed packages and every package
 #               that imports them, directly, transitively or from its tests
 #   web         the web build and tests; web_files lists the changed files that
-#               still exist, relative to web/, for vitest related
+#               still exist, relative to web/, for vitest related (empty: all DOM tests)
 #   e2e         the browser pack; e2e_specs lists the specs, empty means all of them,
 #               and ui_shards is the test-ui matrix
 #   aimock      internal/adapter/copilot or a package it imports changed
@@ -17,10 +17,13 @@
 #   docs_only   only documentation changed
 #
 # A path no rule knows sets full, so a new kind of file is tested until it gets a rule.
+# So does a path with a character outside [A-Za-z0-9._/@+-] or a part starting
+# with -: web_files and e2e_specs are space-separated command arguments, and
+# neither vitest nor playwright (through pnpm run) honours -- before them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-full=false go=false web=false e2e_all=false release=false docs_only=true
+full=false go=false web=false dom_all=false e2e_all=false release=false docs_only=true
 files=() dirs=() web_files=() specs=()
 
 if [[ ${1:-} == --files ]]; then
@@ -35,6 +38,10 @@ fi
 
 for f in "${files[@]}"; do
   test -n "$f" || continue
+  if [[ ! $f =~ ^[A-Za-z0-9._/@+-]+$ || /$f == */-* ]]; then
+    full=true docs_only=false
+    continue
+  fi
   case $f in
     docs/* | LICENSE | web/README.md | web/e2e/COVERAGE.md) continue ;;
     *.md) [[ $f == */* ]] || continue ;;
@@ -42,15 +49,14 @@ for f in "${files[@]}"; do
   docs_only=false
   case $f in
     .github/* | Makefile | scripts/* | go.mod | go.sum | .gitignore | \
-      web/package.json | web/pnpm-lock.yaml | web/vite.config.ts | web/vitest.config.ts | web/.node-version | \
-      web/e2e/harness.ts | web/e2e/playwright.config.ts | web/packages/ui/src/mock/* | \
-      web/packages/ui/tests/dom/setup.ts | internal/web/server.go | internal/agentapi/* | internal/store/*)
+      web/package.json | web/pnpm-lock.yaml | web/vite.config.ts | web/.node-version)
       full=true ;;
     .golangci.yml) ;; # lint runs on every change
     .goreleaser.yml) release=true ;;
     internal/version/*) go=true release=true dirs+=("$(dirname "$f")") ;;
     internal/* | cmd/* | *.go) go=true dirs+=("$(dirname "$f")") ;;
-    web/e2e/*-helpers.ts) web=true e2e_all=true ;;
+    web/e2e/*-helpers.ts | web/e2e/harness.ts | web/e2e/playwright.config.ts) web=true e2e_all=true ;;
+    web/vitest.config.ts | web/packages/ui/tests/dom/setup.ts) web=true dom_all=true ;;
     web/e2e/*.spec.ts) web=true; [[ ! -f $f ]] || specs+=("${f#web/}") ;;
     web/e2e/*) full=true ;;
     web/scripts/* | web/pnpm-workspace.yaml) web=true release=true ;;
@@ -60,6 +66,7 @@ for f in "${files[@]}"; do
   [[ $f != web/* || ! -f $f ]] || web_files+=("${f#web/}")
 done
 
+[[ $dom_all == false ]] || web_files=()
 go_packages=""
 aimock=false
 if [[ $full == true ]]; then
@@ -75,9 +82,10 @@ elif [[ $go == true ]]; then
       for (i = 1; i <= n; i++) {
         d = root "/" cs[i]
         sub(/\/\.$/, "", d)
-        # A changed file outside a package (testdata, embedded files) belongs to the nearest one above it.
+        # A changed file outside a package (testdata, embedded files) belongs to the nearest one above it,
+        # but not to the root package: a file of a deleted or build-excluded package would end there.
         while (!(d in pkg) && d != root) sub(/\/[^\/]+$/, "", d)
-        if (!(d in pkg)) { print "UNMAPPED"; exit }
+        if (!(d in pkg) || (d == root && cs[i] != ".")) { print "UNMAPPED"; exit }
         hit[pkg[d]] = 1
       }
       do {
