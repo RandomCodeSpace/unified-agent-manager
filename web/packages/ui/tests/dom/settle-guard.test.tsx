@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
+import { useUnsavedGuard } from '../../src/components/SettleGuard';
 import * as data from '../../src/mock/data';
 import { renderApp, sidebar } from './render';
 
@@ -114,6 +115,23 @@ describe('settling or archiving with unsaved git work', () => {
     await user.click(clean);
     await waitFor(() => expect(side.queryByRole('button', { name: 'Settle Bump dependencies' })).toBeNull());
     expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  test('an older archive check cannot replace the action in the current confirmation', async () => {
+    const { result } = renderHook(useUnsavedGuard);
+    const first = vi.fn(async () => {});
+    const second = vi.fn(async () => {});
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await act(async () => {
+      result.current.askArchive(() => held, vi.fn(), first);
+      result.current.askArchive(async () => {}, vi.fn(), second);
+    });
+    expect(result.current.guard.open).toBe(true);
+    await act(async () => release());
+    await act(async () => result.current.guard.onConfirm());
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledOnce();
   });
 
   test("Archive from the Thread menu asks the same way, and Open Changes shows the Thread's changes", async () => {

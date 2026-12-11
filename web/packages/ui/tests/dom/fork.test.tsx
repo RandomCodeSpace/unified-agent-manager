@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { composer, openTask } from './render';
@@ -78,6 +78,8 @@ describe('native task branching', () => {
   });
 
   test('Default is an explicit target choice and a transport retry keeps its request identity', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    onTestFinished(() => vi.unstubAllGlobals());
     const { forked } = fixture();
     const fork = vi
       .spyOn(api, 'fork')
@@ -97,6 +99,7 @@ describe('native task branching', () => {
     expect(fork).toHaveBeenCalledTimes(2);
     expect(fork.mock.calls[0][1]).toEqual(fork.mock.calls[1][1]);
     expect(fork.mock.calls[0][1].model).toBe('');
+    expect(fork.mock.calls[0][1].request_id).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   test('an unresolved native result disables blind refork and preserves the request', async () => {

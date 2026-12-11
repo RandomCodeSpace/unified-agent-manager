@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
-import { describeError, errorCode, provider, type SessionSummary } from '../api';
+import { describeError, errorCode, newRequestId, provider, type SessionSummary } from '../api';
 import { modelChoices } from '../lib/models';
 import { Note, useApp } from './common';
 import { Button } from './ui/button';
@@ -26,7 +26,7 @@ export function ForkPicker({
   const info = provider(meta, session.provider);
   const choices = info ? modelChoices(info.models, settings.hidden_models?.[info.name], session.model) : [];
   const [model, setModel] = useState(session.model);
-  const [requestId] = useState(() => crypto.randomUUID());
+  const [requestId] = useState(newRequestId);
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

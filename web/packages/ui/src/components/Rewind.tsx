@@ -3,6 +3,7 @@ import { useApi } from '../ApiContext';
 import {
   describeError,
   errorCode,
+  newRequestId,
   type RewindMode,
   type RewindPreview,
   type RewindReceipt,
@@ -127,7 +128,7 @@ export function RewindPanel({
   const [preview, setPreview] = useState<RewindPreview | null>(null);
   const [loadError, setLoadError] = useState('');
   const [mode, setMode] = useState<RewindMode>('conversation-and-files');
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [requestId, setRequestId] = useState(newRequestId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState<RewindReceipt | null>(null);
@@ -145,7 +146,7 @@ export function RewindPanel({
       (p) => {
         if (controller.signal.aborted) return;
         setPreview(p);
-        setRequestId(crypto.randomUUID());
+        setRequestId(newRequestId());
         if (!p.files_available) setMode('conversation');
       },
       (e: unknown) => {

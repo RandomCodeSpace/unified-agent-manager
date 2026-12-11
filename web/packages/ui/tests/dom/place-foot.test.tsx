@@ -111,6 +111,26 @@ describe('a draft Thread', () => {
     expect(create.mock.calls[0][0].place).toEqual({ mode: 'branch', about: 'Start the parser work' });
   });
 
+  test.each(['query', 'branch'])('the @ picker hides old files while the new %s loads', async (change) => {
+    guard({});
+    const files = vi.spyOn(api, 'projectFiles');
+    const { user } = await draft(/unified-agent-manager/);
+    await user.type(composer(), '@redraw_');
+    const option = { name: 'File internal/vterm/redraw_test.go' };
+    expect(await screen.findByRole('option', option)).toBeTruthy();
+    files.mockImplementation(() => new Promise(() => {}));
+    if (change === 'query') await user.keyboard('x');
+    else {
+      const menu = await openBranches(user);
+      await user.click(menu.getByRole('option', { name: /^feat\/settings-rail/ }));
+      await user.clear(composer());
+      await user.type(composer(), '@redraw_');
+    }
+    expect(screen.getByRole('listbox', { name: 'Files' })).toBeTruthy();
+    expect(screen.queryByRole('option', option)).toBeNull();
+    expect(composer().hasAttribute('aria-activedescendant')).toBe(false);
+  });
+
   test('an existing local or remote branch is switched to by the first message, and the @ picker lists it', async () => {
     guard({});
     const create = vi.spyOn(api, 'createSession');

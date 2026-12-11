@@ -165,6 +165,7 @@ export function useComposerModes({
   // Editing a past prompt parks the draft the same way; the edit's buffer starts as that prompt.
   const editing = answering || newTask || !editProp || editProp.sessionId !== session.id ? null : editProp;
   const bufferOwner = answeringId ?? (editing ? `edit:${editing.userItemId}` : null);
+  const hasParkedDraft = !!(parked?.text || parked?.files.length || parked?.uploads.length);
   if (bufferOwner && parked?.id !== bufferOwner) {
     setParked(parked ? { ...parked, id: bufferOwner } : { id: bufferOwner, text, files, uploads });
     const t = answeringId ? '' : (editing?.text ?? '');
@@ -185,13 +186,7 @@ export function useComposerModes({
   } else if (!bufferOwner && parked) {
     setParked(null);
     // Leaving an edit always discards its buffer: the parked draft comes back as it was.
-    if (
-      parked.id.startsWith('edit:') ||
-      parked.text ||
-      parked.files.length ||
-      parked.uploads.length ||
-      !(text.trim() || files.length || uploads.length)
-    ) {
+    if (parked.id.startsWith('edit:') || hasParkedDraft || !(text.trim() || files.length || uploads.length)) {
       setText(parked.text);
       setCaret(parked.text.length);
       setFiles(parked.files);
@@ -319,9 +314,8 @@ export function useComposerModes({
     setNotice(null);
     try {
       const answered = await api.respond(session.id, answering.interaction.id, answer);
-      // The live stream can settle the question before this response does: the parked draft is back then, and only a typed answer left in its place goes.
-      if (askedId.current === answering.interaction.id) clearBuffer();
-      else setText((now) => (now === text ? '' : now));
+      // If the stream settled first, the disabled composer holds either the restored draft or the submitted answer.
+      if (askedId.current === answering.interaction.id || (askedId.current === null && !hasParkedDraft)) clearBuffer();
       answering.onAnswered(answered);
     } catch (e) {
       reportRespondError(e, setNotice, setError);
