@@ -79,7 +79,7 @@ test('Needs you: a Thread waiting on permission is flagged in the sidebar while 
   const waiting = rows.filter({ hasText: 'Waiting thread' });
   await expect(waiting).toHaveAccessibleName(/ Needs permission Waiting thread /);
   await expect(rows.filter({ hasText: 'Other thread' })).toHaveAccessibleName(/ Finished Other thread /);
-  await expect(page.getByRole('button', { name: 'Hide sidebar, 1 need you' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Needs you, 1' })).toBeVisible();
 
   await waiting.click();
   await conversation(page)
@@ -88,7 +88,7 @@ test('Needs you: a Thread waiting on permission is flagged in the sidebar while 
     .click();
   await expect(conversation(page).getByText('Said hi.')).toBeVisible();
   await expect(waiting).toHaveAccessibleName(/ Finished Waiting thread /);
-  await expect(page.getByRole('button', { name: 'Hide sidebar', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Needs you', exact: true })).toBeVisible();
   expect(fs.readFileSync(path.join(workdir, 'hi.txt'), 'utf8')).toBe('hi');
 });
 

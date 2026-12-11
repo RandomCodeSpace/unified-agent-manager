@@ -46,7 +46,7 @@ describe('app shell', () => {
   test('opening a task from the sidebar shows it and keeps it in the URL', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: /Doctor: add terminal line.*unified-agent-manager/ }));
+    await user.click(side.getByRole('button', { name: /unified-agent-manager.*Doctor: add terminal line/ }));
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     expect(window.location.hash).toBe('#task=t3');
     // A log, but not a live region: streamed text would be read again on every delta; the status line announces.
@@ -71,7 +71,7 @@ describe('app shell', () => {
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     const skeleton = seen((el) => el.matches('[aria-label="Loading conversation"]'));
     await user.click(
-      side.getByRole('button', { name: /Remove unused exports across packages.*unified-agent-manager/ }),
+      side.getByRole('button', { name: /unified-agent-manager.*Remove unused exports across packages/ }),
     );
     await waitFor(() => expect(header().textContent).toBe('Remove unused exports across packages'));
     expect(skeleton()).toBe(false);
@@ -123,7 +123,7 @@ describe('app shell', () => {
     const { user } = renderApp();
     const side = await sidebar();
     const start = history.length;
-    await user.click(side.getByRole('button', { name: /Doctor: add terminal line.*unified-agent-manager/ }));
+    await user.click(side.getByRole('button', { name: /unified-agent-manager.*Doctor: add terminal line/ }));
     await waitFor(() => expect(window.location.hash).toBe('#task=t3'));
     await user.click(side.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(window.location.hash).toBe('#settings'));

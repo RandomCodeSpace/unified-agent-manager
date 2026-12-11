@@ -762,18 +762,6 @@ export function TaskRowContent({
   const finishedRead = status.label === 'Finished' && !unread && !suggested;
   return (
     <>
-      <span className="flex w-full min-w-0 items-baseline gap-1.5">
-        {session.routine_id && (
-          <>
-            <Repeat aria-hidden="true" className="size-3 shrink-0 self-center text-badge-violet" />
-            <span className="sr-only">Started by a routine: </span>
-          </>
-        )}
-        <TaskTitle session={session} className={cn('min-w-0 flex-1 truncate text-ui', selected && 'font-semibold')} />
-        <time dateTime={session.updated_at} className="shrink-0 text-meta font-normal text-muted tabular-nums">
-          {relTime(session.updated_at)}
-        </time>
-      </span>
       <span className="flex w-full min-w-0 items-center gap-1.5">
         {project && <ProjectBadge badge={project.badge} />}
         {/* The name and the branch share what the state leaves: a long branch truncates first, the name past 60% of it. */}
@@ -820,6 +808,19 @@ export function TaskRowContent({
             settleable && 'min-w-14 group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0',
           )}
         />
+      </span>
+      {/* Keep Project and state first in the accessible name while the title leads visually. */}
+      <span className="order-first flex w-full min-w-0 items-baseline gap-1.5">
+        {session.routine_id && (
+          <>
+            <Repeat aria-hidden="true" className="size-3 shrink-0 self-center text-badge-violet" />
+            <span className="sr-only">Started by a routine: </span>
+          </>
+        )}
+        <TaskTitle session={session} className={cn('min-w-0 flex-1 truncate text-ui', selected && 'font-semibold')} />
+        <time dateTime={session.updated_at} className="shrink-0 text-meta font-normal text-muted tabular-nums">
+          {relTime(session.updated_at)}
+        </time>
       </span>
     </>
   );

@@ -54,7 +54,7 @@ test('a file write asks with its diff and the path once; a long reason is cut', 
   );
 });
 
-test('Allow for this session, where Copilot offers it, becomes the main button after two Allow once, and then covers the next request', async ({
+test('Allow for this session, where Copilot offers it, stays secondary after two Allow once, and then covers the next request', async ({
   page,
   project,
   model,
@@ -93,7 +93,7 @@ test('Allow for this session, where Copilot offers it, becomes the main button a
     await card(n).getByRole('button', { name: 'Allow once' }).click();
   }
   await expect(card(3).getByRole('button', { name: 'Allow once' })).toBeVisible();
-  await expect(card(3).getByRole('button').last()).toHaveText('Allow for this session');
+  await expect(card(3).getByRole('button').last()).toHaveText('Allow once');
   await card(3).getByRole('button', { name: 'Allow for this session' }).click();
   // The session approval covers the fourth write: no card.
   await expect(conv.getByText('Four written.')).toBeVisible();

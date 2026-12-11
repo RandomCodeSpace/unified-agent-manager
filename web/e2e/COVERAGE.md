@@ -38,7 +38,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | NAV-14 | Sidebar: one flat list of unsettled Threads across Projects, latest activity first whatever their state; the Project filter narrows it and is kept per browser | needs-you.test.tsx, projects.test.tsx | spec: nav-sidebar.spec.ts |
 | NAV-15 | Each row's status follows the real turn: Working → Needs permission → Working → Finished (and Error, Stopped); the… | needs-you.test.tsx, sidebar-transition.test.tsx | spec: shell-stage.spec.ts |
 | NAV-16 | A Thread that finishes while another Thread is open (or the tab is hidden) shows as unread (teal, eye) until opened;… | needs-you.test.tsx | spec: nav-sidebar.spec.ts (the hidden-tab half not feasible: headless Chromium keeps every page visible) |
-| NAV-17 | Needs you count shows in the tab title "(N) UAM - <name>", on the sidebar toggle and on Home; Alt+J / Alt+K walk the… | brand-title.test.tsx, needs-you.test.tsx, home.test.tsx | spec: nav-home.spec.ts |
+| NAV-17 | Needs you count shows in the tab title "(N) UAM - <name>", on the Needs you button and on Home; Alt+J / Alt+K walk the… | brand-title.test.tsx, needs-you.test.tsx, home.test.tsx | spec: nav-home.spec.ts |
 | NAV-18 | A row shows how many files its own Thread changed ("N files changed by this thread"), never the folder's git counts, at page load and when a turn ends | unsaved-work.test.tsx | spec: nav-sidebar.spec.ts |
 | NAV-19 | Settle a clean, idle Thread from the row hover or header menu: it moves to the Settled shelf, opens read-only;… | app.test.tsx, sidebar-transition.test.tsx | spec: shell-stage.spec.ts |
 | NAV-20 | Settle/Archive are refused while a turn runs, with one reason ("Stop the turn, answer what is waiting…") | app.test.tsx | spec: shell-stage.spec.ts |
@@ -188,7 +188,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | ACT-04 | A shell permission request shows a card; Allow once runs it, Deny returns a refusal to the model and the turn goes… | none | spec: activity.spec.ts |
 | ACT-05 | A file-write request shows the proposed change as a diff with the path once | none | spec: act-permissions.spec.ts |
 | ACT-06 | The agent's reason for a command shows in grey under the request (cut at ~300 chars) | none | spec: act-permissions.spec.ts |
-| ACT-07 | "Allow for this session" appears only when Copilot offers it, and becomes the main button after two Allow once of… | none | spec: act-permissions.spec.ts |
+| ACT-07 | "Allow for this session" appears only when Copilot offers it, and stays secondary after repeated one-time approvals. | none | spec: act-permissions.spec.ts |
 | ACT-08 | Allow all allows each request without a card (no flash), marks its step "auto-approved"; switching to yolo allows the waiting… | none | spec: act-permissions.spec.ts |
 | ACT-09 | Assisted: a reviewer model approves some requests; the rest wait, with the reason | none | spec: act-permissions.spec.ts (refused with the reason while the reviewer model is not offered); a review itself not feasible (the reviewer is a Copilot model; the pack runs signed out on the mock) |
 | ACT-10 | Autopilot keeps working turn after turn until the agent completes; Stop between autopilot turns ends it; Allow all ·… | composer ("Allow all with Autopilot is confir | spec: activity-agents.spec.ts (completion, Stop) |
@@ -211,7 +211,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | ACT-27 | Background shells: toolbar chip counts running shells; list with status/command; Output panel (8 KB, Load more, Jump…; a running shell is a row at the conversation's foot that opens its output | background-output.test.tsx | spec: activity-steps.spec.ts |
 | ACT-28 | The status line says the agent's intent and elapsed time, "Retrying, attempt 2 · HTTP 429 · rate limited" during a… | none | spec: activity-steps.spec.ts (retry); intent planned (no report_intent tool in this CLI) |
 | ACT-29 | The strip's phase pill: "Model" + model name, "Local · no model" + tool, "Waiting on you" + what; sidebar foot… | model-phase (12), usage tests | spec: activity-steps.spec.ts (status line and Usage and AI phases) |
-| ACT-30 | "Needs you": sidebar row reads Needs answer/Needs permission without moving, Needs you count beside the wordmark,… | none | spec: activity-attention.spec.ts (row order: fixme, row moves until reload) |
+| ACT-30 | "Needs you": sidebar row reads Needs answer/Needs permission without moving, Needs you count on its own inbox button,… | none | spec: activity-attention.spec.ts (row order: fixme, row moves until reload) |
 | ACT-31 | Stop: "Stopping…" at once, then Stopped with the reason, conversation stays open, focus back in the composer, queue… | composer (Stop… tests), interrupted-card | spec: activity.spec.ts |
 | ACT-32 | A uam restart while a call waits on permission: the call reads as never run with "Ask again", which sends once | none | spec: act-restart.spec.ts |
 | ACT-33 | A turn whose model calls fail (HTTP 500/429/401) ends Error with one plain sentence, raw detail behind Details, and the real fix (Sign in again for credentials) before Resend last prompt | failed-cause.test.tsx | spec: activity.spec.ts (429), failed-thread-recovery.spec.ts (401) |

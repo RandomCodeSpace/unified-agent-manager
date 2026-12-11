@@ -35,16 +35,16 @@ describe('the Task list', () => {
     expect(side.queryAllByRole('heading', { level: 2 })).toHaveLength(0);
     expect(side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll('[data-task-row]')).toHaveLength(21);
     const you = within(side.getByRole('list', { name: 'Unsettled threads' }));
-    expect(you.getByRole('button', { name: /Bump GitHub Actions pins.*Error/ })).toBeTruthy();
-    expect(await tipOf(user, you.getByRole('button', { name: /Tidy zsh startup.*Needs permission/ }))).toContain(
+    expect(you.getByRole('button', { name: /Error.*Bump GitHub Actions pins/ })).toBeTruthy();
+    expect(await tipOf(user, you.getByRole('button', { name: /Needs permission.*Tidy zsh startup/ }))).toContain(
       'Needs permission to run a shell command outside the project',
     );
-    expect(await tipOf(user, you.getByRole('button', { name: /Doctor: add terminal line.*Finished/ }))).toContain(
+    expect(await tipOf(user, you.getByRole('button', { name: /Finished.*Doctor: add terminal line/ }))).toContain(
       'Finished, unread · Explained how a dumb terminal',
     );
     // Unread, it reads Finished like any other finished Thread and keeps its own eye mark.
     expect(
-      you.getByRole('button', { name: /Doctor: add terminal line.*Finished/ }).querySelector('.lucide-eye'),
+      you.getByRole('button', { name: /Finished.*Doctor: add terminal line/ }).querySelector('.lucide-eye'),
     ).not.toBeNull();
     // The title and app badge still count only Tasks needing attention.
     await waitFor(() => expect(document.title).toBe('(9) UAM'));
@@ -110,8 +110,9 @@ describe('the Task list', () => {
       const button = el.querySelector<HTMLButtonElement>('button[data-nav]')!;
       // Title and time are the first line; project and semantic state share the second.
       expect(button.children).toHaveLength(2);
-      const first = button.children[0] as HTMLElement;
-      const second = button.children[1] as HTMLElement;
+      const first = button.children[1] as HTMLElement;
+      const second = button.children[0] as HTMLElement;
+      expect(first.classList.contains('order-first')).toBe(true);
       const status = second.lastElementChild as HTMLElement;
       expect(first.querySelector('time')?.getAttribute('dateTime')).toBeTruthy();
       expect(second.querySelector('[aria-hidden="true"]')).toBeTruthy();
@@ -125,7 +126,7 @@ describe('the Task list', () => {
       expect(button.hasAttribute('title')).toBe(false);
     }
     const example = row('t1').getByRole('button', { name: /Fix re-attach redraw regression/ });
-    const [taskLine, projectLine] = Array.from(example.children) as HTMLElement[];
+    const [projectLine, taskLine] = Array.from(example.children) as HTMLElement[];
     expect(within(taskLine).getByText('Fix re-attach redraw regression')).toBeTruthy();
     expect(within(projectLine).getByText('unified-agent-manager')).toBeTruthy();
     // The Project's name is quiet and the title is the row's ink: no badge tone on the name.
@@ -151,7 +152,7 @@ describe('the Task list', () => {
     await sidebar();
     const worktree = document.querySelector<HTMLElement>('[data-task-row="t15"] button[data-nav]')!;
     // Beside the Project's name on the second line, quiet.
-    expect(within(worktree.children[1] as HTMLElement).getByText('uam/remove-unused-exports')).toBeTruthy();
+    expect(within(worktree.children[0] as HTMLElement).getByText('uam/remove-unused-exports')).toBeTruthy();
     expect(within(worktree).queryByText('feat/web-project-defaults-and-sidebar-revamp')).toBeNull();
     const tip = await tipOf(user, worktree);
     expect(tip).toContain('uam/remove-unused-exports');
