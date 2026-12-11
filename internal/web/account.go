@@ -65,8 +65,7 @@ func (m *Manager) Account(ctx context.Context, name string) (agentapi.Account, e
 	if err != nil {
 		return agentapi.Account{}, accountError(err)
 	}
-	m.applyAccount(ctx, p, acct)
-	return acct, nil
+	return m.applyAccount(ctx, p, acct), nil
 }
 
 // SignIn hands token to the provider's runtime, which validates and stores
@@ -84,8 +83,7 @@ func (m *Manager) SignIn(ctx context.Context, name, token string) (agentapi.Acco
 		return agentapi.Account{}, err
 	}
 	log.Info("web provider signed in", "provider", name, "source", acct.Source)
-	m.applyAccount(ctx, p, acct)
-	return acct, nil
+	return m.applyAccount(ctx, p, acct), nil
 }
 
 // SignOut removes the provider runtime's stored sign-in.
@@ -99,8 +97,7 @@ func (m *Manager) SignOut(ctx context.Context, name string) (agentapi.Account, e
 		return agentapi.Account{}, accountError(err)
 	}
 	log.Info("web provider signed out", "provider", name)
-	m.applyAccount(ctx, p, acct)
-	return acct, nil
+	return m.applyAccount(ctx, p, acct), nil
 }
 
 func accountError(err error) error {
@@ -124,7 +121,7 @@ func accountError(err error) error {
 // applyAccount marks p unavailable while it is signed out, and available
 // again with its models loaded once it is signed in, so a sign-in needs no
 // service restart.
-func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct agentapi.Account) {
+func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct agentapi.Account) agentapi.Account {
 	name := p.Name()
 	if acct.SignedIn && acct.Login != "" {
 		link, linked := m.accountLink(name)
@@ -140,7 +137,7 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 				info.Reason = mismatchReason(p, acct, link)
 				m.infos[name] = info
 				m.mu.Unlock()
-				return
+				return acct
 			}
 		}
 	}
@@ -152,14 +149,14 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 		m.infos[name] = info
 		m.mu.Unlock()
 		m.kickQuota(name)
-		return
+		return acct
 	}
 	wasOut := info.SignedOut || !info.Available
 	m.infos[name] = info
 	m.mu.Unlock()
 	if !wasOut {
 		m.kickQuota(name)
-		return
+		return acct
 	}
 	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	err := p.Check(cctx)
@@ -184,6 +181,7 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 	m.infos[name] = info
 	m.mu.Unlock()
 	m.kickQuota(name)
+	return acct
 }
 
 func (m *Manager) kickQuota(name string) {
@@ -597,6 +595,17 @@ func (m *Manager) UnlinkAccount(ctx context.Context, name string) (agentapi.Acco
 	if err != nil {
 		return agentapi.Account{}, err
 	}
+	// Keep the link until the runtime has signed out. An account read
+	// during sign-out must not see the old login as a new first sign-in.
+	acct, err := am.Account(ctx)
+	if err != nil {
+		return agentapi.Account{}, accountError(err)
+	}
+	if acct.SignedIn && acct.Source == agentapi.AccountStored {
+		if acct, err = am.SignOut(ctx); err != nil {
+			return agentapi.Account{}, accountError(err)
+		}
+	}
 	err = m.store.Update(func(cfg *store.Config) error {
 		delete(cfg.WebAccountLinks, name)
 		if len(cfg.WebAccountLinks) == 0 {
@@ -612,17 +621,7 @@ func (m *Manager) UnlinkAccount(ctx context.Context, name string) (agentapi.Acco
 	delete(m.accountAt, name)
 	m.mu.Unlock()
 	log.Info("web provider account unlinked", "provider", name)
-	acct, err := am.Account(ctx)
-	if err != nil {
-		return agentapi.Account{}, accountError(err)
-	}
-	if acct.SignedIn && acct.Source == agentapi.AccountStored {
-		if acct, err = am.SignOut(ctx); err != nil {
-			return agentapi.Account{}, accountError(err)
-		}
-	}
-	m.applyAccount(ctx, p, acct)
-	return acct, nil
+	return m.applyAccount(ctx, p, acct), nil
 }
 
 func (s *Server) handleUnlinkAccount(w http.ResponseWriter, r *http.Request) {

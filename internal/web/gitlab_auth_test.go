@@ -264,6 +264,29 @@ func TestGitLabAuthRetriesOnceAndNeverLeaks(t *testing.T) {
 	}
 }
 
+func TestGitLabAuthForgetDuringResolution(t *testing.T) {
+	t.Parallel()
+	const host = "example.test"
+	var c *gitLabClient
+	calls := 0
+	c = newGitLabClient(func() []store.WebGitLabHost {
+		calls++
+		token := "new"
+		if calls == 1 {
+			token = "old"
+			c.forget()
+		}
+		return []store.WebGitLabHost{{Host: host, AuthSource: gitLabAuthPAT, Token: token}}
+	})
+	first, err := c.token(t.Context(), host, "", nil)
+	noErr(t, err)
+	got, err := c.token(t.Context(), host, "", nil)
+	noErr(t, err)
+	if first.token != "new" || got != first || calls != 2 {
+		t.Fatal("lookup reused a token resolved before the settings change")
+	}
+}
+
 func TestGitLabAuthProactiveRefresh(t *testing.T) {
 	t.Parallel()
 	var requests atomic.Int32
