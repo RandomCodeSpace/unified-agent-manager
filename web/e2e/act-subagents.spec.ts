@@ -118,6 +118,8 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
 
   const filters = sheet.getByRole('group', { name: 'Show by status' });
   await expect(filters.getByRole('button', { name: 'All 2' })).toHaveAttribute('aria-pressed', 'true');
+  // Running leads; All comes last.
+  await expect(filters.getByRole('button')).toHaveText(['Running 1', 'Done 1', 'All 2']);
   await filters.getByRole('button', { name: 'Running 1' }).click();
   await expect(group.getByRole('button', { name: /^sleeper in the background, running/ })).toBeVisible();
   await expect(group.getByRole('button', { name: /^quick in the background, / })).toHaveCount(0);

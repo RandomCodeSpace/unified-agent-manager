@@ -218,7 +218,7 @@ function CanSettleButton({ sessions }: Readonly<{ sessions: SessionSummary[] }>)
       <Popover.Trigger
         render={<Button size="xs" variant="ghost" aria-label={label} className="ml-1 gap-1 font-normal text-muted" />}
       >
-        <CheckCheck aria-hidden="true" className="text-success" />
+        <CheckCheck aria-hidden="true" />
         <span className="tabular-nums">{ready.length}</span>
         <span className="max-sm:hidden">can settle</span>
       </Popover.Trigger>
@@ -736,7 +736,7 @@ export function TaskRowContent({
           text={suggested ? 'Can settle' : undefined}
           icon={
             suggested && !unread ? (
-              <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-success" />
+              <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
             ) : undefined
           }
           className={cn(
@@ -1017,7 +1017,7 @@ const TaskRow = memo(function TaskRow({
             className={cn(
               'pointer-events-none absolute top-px right-1.5 min-w-16 justify-end gap-1 opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 not-aria-disabled:hover:bg-fill-strong pointer-coarse:after:inset-0',
               // A suggested row keeps its "Can settle" look on hover, so the suggestion is still there under the pointer.
-              suggested ? 'bg-success-wash px-1.5 font-medium text-success' : 'px-1 font-normal text-muted',
+              suggested ? 'px-1.5 font-medium text-ink' : 'px-1 font-normal text-muted',
             )}
             onClick={() => settle.onSelect()}
           >

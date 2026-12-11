@@ -23,6 +23,8 @@ test('a Thread the service suggests settling says "Can settle" where it said Fin
   mock.broadcast('session', { session: { ...summary, settle_suggestion: REASON } });
   await waitFor(() => expect(label().textContent).toBe('Can settle'));
   expect(label().dataset.rung).toBe('done');
+  // The double tick marks it; no colour does (no success tone anywhere in the row).
+  expect(row().querySelector('[class*="success"]')).toBeNull();
   expect(row().querySelectorAll('[data-rung]')).toHaveLength(1);
   expect(row().querySelector('.animate-spin')).toBeNull();
   expect(row().getBoundingClientRect().height).toBe(height);
