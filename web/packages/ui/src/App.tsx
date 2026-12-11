@@ -186,13 +186,6 @@ export default function App() {
   } = useTerminalDock({ state });
 
   useEffect(() => {
-    onUnauthorized(() => {
-      recentTasks.clear();
-      confirmedDetail.current = null;
-      dispatch({ type: 'reset' });
-      setAuthRequired(true);
-      setAuth('out');
-    });
     api
       .auth()
       .then((r) => {
@@ -200,7 +193,7 @@ export default function App() {
         setAuth(loggedIn(r) ? 'in' : 'out');
       })
       .catch(() => setAuth('out'));
-  }, [api, recentTasks]);
+  }, [api]);
 
   useEffect(() => {
     if (auth !== 'in') recentTasks.clear();
@@ -282,17 +275,24 @@ export default function App() {
     if (!detailLocked && !renaming) document.getElementById('composer-text')?.focus();
   }, [detailId, detailLocked, selectTick, renaming]);
 
-  const logout = useCallback(() => {
-    recentTasks.clear();
-    confirmedDetail.current = null;
-    // Log out is in Settings: closing it leaves the sign-in screen the plain title and no fragment, as a fresh one has.
-    void api.logout().finally(() => {
+  const { logout, onAuthLost } = useMemo(() => {
+    const reset = () => {
+      recentTasks.clear();
+      confirmedDetail.current = null;
       dispatch({ type: 'reset' });
+      setRoutinesFor(null);
       setSettingsOpen(false);
       setMindMapOpen(false);
       setAuth('out');
-    });
+    };
+    return { logout: () => void api.logout().finally(reset), onAuthLost: reset };
   }, [api, recentTasks]);
+  useEffect(() => {
+    onUnauthorized(() => {
+      setAuthRequired(true);
+      onAuthLost();
+    });
+  }, [onAuthLost]);
   const onSessionUpdate = useCallback((s: SessionSummary) => dispatch({ type: 'upsert_session', session: s }), []);
   const onInteractionUpdate = useCallback(
     (sessionId: string, interaction: Interaction) => dispatch({ type: 'upsert_interaction', sessionId, interaction }),
@@ -891,12 +891,7 @@ export default function App() {
         active={!stale && state.connection === 'connected'}
         generation={state.detailGeneration}
         versions={state.bodyVersions}
-        onAuthLost={() => {
-          recentTasks.clear();
-          confirmedDetail.current = null;
-          dispatch({ type: 'reset' });
-          setAuth('out');
-        }}
+        onAuthLost={onAuthLost}
       >
         <Task
           key={shown.id}

@@ -89,6 +89,9 @@ export function useReadMarks({
     if (shown) markViewed(shown.id, shown.updated_at);
   });
   useEffect(() => {
+    if (!viewOpen) queueMicrotask(markShown);
+  }, [viewOpen]);
+  useEffect(() => {
     document.addEventListener('visibilitychange', markShown);
     return () => document.removeEventListener('visibilitychange', markShown);
   }, []);

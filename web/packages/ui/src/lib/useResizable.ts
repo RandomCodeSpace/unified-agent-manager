@@ -8,6 +8,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react';
+import { readJSON, writeJSON } from './storage';
 
 /** The chat column keeps at least this much room beside an inline panel. */
 const COLUMN_MIN = 480;
@@ -23,6 +24,7 @@ export interface Resizable {
   max: number;
   /** Spread on the drag handle: pointer, keyboard and double-click resizing. */
   handleProps: {
+    ref: (handle: HTMLElement | null) => void;
     role: 'separator';
     tabIndex: number;
     'aria-orientation': 'vertical' | 'horizontal';
@@ -98,12 +100,20 @@ export function useResizable(
       const next = clamp(w, minWidth, max);
       setStored(next);
       apply(next);
-      localStorage.setItem(storageKey, String(next));
+      writeJSON(storageKey, next);
     },
     [minWidth, max, apply, storageKey],
   );
 
   const handleProps: Resizable['handleProps'] = {
+    ref: useCallback(
+      (handle: HTMLElement | null) => {
+        if (handle || !drag.current) return;
+        drag.current = null;
+        document.body.classList.remove(cursor, 'select-none');
+      },
+      [cursor],
+    ),
     role: 'separator',
     tabIndex: 0,
     'aria-orientation': y ? 'horizontal' : 'vertical',
@@ -184,6 +194,6 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function read(key: string): number | null {
-  const v = Number(localStorage.getItem(key));
+  const v = readJSON<number>(key, 0);
   return Number.isFinite(v) && v > 0 ? v : null;
 }

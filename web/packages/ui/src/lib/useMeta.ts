@@ -19,8 +19,11 @@ export function useMeta({
   auth: Auth;
   /** The custom models of Settings as one string, or null before the first snapshot. */ customModels: string | null;
 }) {
-  const [meta, setMeta] = useState<Meta | null>(null);
-  const [metaError, setMetaError] = useState<string | null>(null);
+  const [{ meta, metaError }, setCatalog] = useState<{ meta: Meta | null; metaError: string | null }>({
+    meta: null,
+    metaError: null,
+  });
+  const latestRead = useRef<Promise<Meta> | null>(null);
   // The service version this page loaded with, the time of the last version check, and whether a newer
   // version waits for a Reload.
   const loadedVersion = useRef<string | null>(null);
@@ -35,20 +38,30 @@ export function useMeta({
     setReadModels(customModels);
     if (customModels !== null && readModels !== null) setMetaAttempt(increment);
   }
+  // Settings changes and reconnects can overlap. Only the newest read owns the catalog and its error.
+  const readMeta = useCallback(
+    (keepCatalog: boolean) => {
+      lastCheck.current = Date.now();
+      const read = api.meta();
+      latestRead.current = read;
+      read
+        .then((next) => {
+          if (read === latestRead.current) setCatalog({ meta: next, metaError: null });
+        })
+        .catch((e: unknown) => {
+          if (read !== latestRead.current) return;
+          setCatalog((prev) => (keepCatalog && prev.meta ? prev : { meta: null, metaError: describeError(e) }));
+        });
+    },
+    [api],
+  );
   useEffect(() => {
     if (auth !== 'in') return;
-    lastCheck.current = Date.now();
-    api
-      .meta()
-      .then((m) => {
-        setMeta(m);
-        setMetaError(null);
-      })
-      .catch((e: unknown) => {
-        setMeta(null);
-        setMetaError(describeError(e));
-      });
-  }, [api, auth, metaAttempt]);
+    readMeta(false);
+    return () => {
+      latestRead.current = null;
+    };
+  }, [auth, metaAttempt, readMeta]);
 
   /**
    * A redeploy shows as the stream reconnecting, so the version is read again once the stream
@@ -57,15 +70,9 @@ export function useMeta({
    */
   const checkVersion = useCallback(
     (force: boolean) => {
-      const now = Date.now();
-      if (!force && !checkDue(lastCheck.current, now)) return;
-      lastCheck.current = now;
-      api
-        .meta()
-        .then(setMeta)
-        .catch(() => {});
+      if (force || checkDue(lastCheck.current, Date.now())) readMeta(true);
     },
-    [api],
+    [readMeta],
   );
   useEffect(() => {
     if (auth !== 'in') return;

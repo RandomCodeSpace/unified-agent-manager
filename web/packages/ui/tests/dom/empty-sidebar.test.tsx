@@ -113,7 +113,8 @@ describe('empty-workspace sidebar', () => {
   test('signing in again reapplies the empty default after a manual expansion', async () => {
     const { user } = workspace(false);
     await user.click(within(await rail()).getByRole('button', { name: /^Show sidebar/ }));
-    await taskList();
+    await user.click(within(await taskList()).getByRole('button', { name: 'Settings' }));
+    await screen.findByRole('heading', { name: 'Settings', level: 1 });
     vi.spyOn(window, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 401 }));
     await act(async () => {
       await expect(api.meta()).rejects.toThrow();
@@ -124,6 +125,7 @@ describe('empty-workspace sidebar', () => {
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Sign in to UAM' })).toBeNull());
     expect(await rail()).toBeTruthy();
+    expect(window.location.hash).toBe('');
     expect(localStorage.getItem('uam.sidebar')).toBe('true');
   });
 });
