@@ -143,6 +143,8 @@ test('a destructive shell request says why and has no main button; a harmless on
   const risky = cards.filter({ hasText: 'rm -f' });
   await expect(risky.getByText('Outside the project · Deletes files · Changes file permissions')).toBeVisible();
   // No option is the main button: Allow once looks like Deny, and stays last.
+  // The previous approval leaves the pointer over this card. Compare both buttons at rest.
+  await page.mouse.move(0, 0);
   const once = risky.getByRole('button', { name: 'Allow once' });
   expect(await once.evaluate(background)).toBe(await risky.getByRole('button', { name: 'Deny' }).evaluate(background));
   await expect(risky.getByRole('button').last()).toHaveText('Allow once');
