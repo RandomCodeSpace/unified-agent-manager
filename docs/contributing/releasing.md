@@ -163,10 +163,11 @@ be queued.
 
 `.github/workflows/nightly-alpha.yml` runs daily at 02:37 UTC. It takes the
 newest `main` commit whose CI `push` run passed (the full suite) and publishes
-`vX.Y.(Z+1)-alpha.YYYYMMDD`: the next patch after the highest stable tag, dated
-in UTC. `scripts/next-alpha` picks the version (`scripts/test-next-alpha` tests
-it); it skips when the newest stable release's source or the newest alpha's
-`Source:` already contains that commit, or today's tag exists. The workflow checks
+`vX.Y.(Z+1)-alpha.YYYYMMDDHHMM`: the next patch after the highest stable tag,
+stamped with the UTC date and minute, so a run on demand after the nightly one
+gets its own version. `scripts/next-alpha` picks the version
+(`scripts/test-next-alpha` tests it); it skips when the newest stable release's
+source or the newest alpha's `Source:` already contains that commit. The workflow checks
 out the source, so Node, pnpm and Go come from the commit it releases, runs
 `scripts/prepare-release`, pushes only the tag and calls `release.yml` with it,
 which verifies and publishes as for a pushed tag. The workflow runs only from
@@ -177,10 +178,10 @@ the tag must be an alpha, its source must be an ancestor of `main`, and the
 source must have a passing CI `push` run on `main`. It never falls back to
 running CI.
 
-If the release fails after the tag was pushed, run **Nightly alpha** again the
-same UTC day: when today's alpha tag exists without a GitHub release, it
-publishes that tag instead of cutting a new one. After that day it moves on; an
-unpublished tag is left for the owner to delete.
+If the release fails after the tag was pushed, run **Nightly alpha** again:
+when the newest alpha tag has no GitHub release, it publishes that tag instead
+of cutting a new one. A tag that cannot be published is left for the owner to
+delete.
 
 An alpha is a GitHub prerelease (`prerelease: auto`), never "Latest", and
 `go install ...@latest` keeps resolving to the newest stable tag. Its notes list

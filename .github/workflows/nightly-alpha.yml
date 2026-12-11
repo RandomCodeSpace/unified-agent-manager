@@ -1,6 +1,6 @@
 name: Nightly alpha
 
-# Publishes vX.Y.(Z+1)-alpha.YYYYMMDD from the newest main commit whose push run
+# Publishes vX.Y.(Z+1)-alpha.YYYYMMDDHHMM (UTC) from the newest main commit whose push run
 # of CI (the full suite) passed. Stable releases stay manual tag pushes.
 
 on:
@@ -40,9 +40,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          day="$(date -u +%Y%m%d)"
-          # A release that failed after its tag was pushed is retried, not skipped.
-          existing="$(git tag -l "v*-alpha.${day}" --sort=-creatordate | head -n 1)"
+          stamp="$(date -u +%Y%m%d%H%M)"
+          # A release that failed after its tag was pushed is retried, not skipped:
+          # the newest alpha tag without a GitHub release is published first.
+          existing="$(git tag -l 'v*-alpha.*' --sort=-v:refname | head -n 1)"
           if test -n "${existing}" && ! gh release view "${existing}" > /dev/null 2>&1; then
             echo "Publishing ${existing}: its tag exists without a release"
             echo "tag=${existing}" >> "$GITHUB_OUTPUT"
@@ -53,7 +54,7 @@ jobs:
             echo "::notice::No main commit has a passing CI push run; nothing to release."
             exit 0
           fi
-          version="$(scripts/next-alpha "${source}" "${day}" 2> "${RUNNER_TEMP}/reason")"
+          version="$(scripts/next-alpha "${source}" "${stamp}" 2> "${RUNNER_TEMP}/reason")"
           if test -z "${version}"; then
             echo "::notice::No new alpha: $(cat "${RUNNER_TEMP}/reason")"
             exit 0
