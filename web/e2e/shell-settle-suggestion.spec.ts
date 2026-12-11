@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, newThread, send, test, threadState } from './harness';
@@ -5,6 +6,14 @@ import { ownService } from './shell-helpers';
 import { openSettings } from './settings-helpers';
 
 const REASON = 'The work you asked for looks finished, and nothing waits on you.';
+
+async function expectSettleText(action: Locator) {
+  await action.hover();
+  await expect(action).toHaveText('Settle');
+  await expect(action.locator('svg')).toHaveCount(0);
+  await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(action).toHaveCSS('text-decoration-line', 'underline');
+}
 
 // The pack runs signed out, so no decision model judges a turn: the verdict it would leave is written into the
 // stored state while the service is down. What is under test is everything after the verdict.
@@ -52,7 +61,7 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     // The sidebar header counts them and lists them, each with its Settle.
     await page.getByRole('button', { name: '2 can settle', exact: true }).click();
     const list = page.getByRole('dialog', { name: 'Can settle' });
-    await expect(list.getByRole('button', { name: 'Settle First note', exact: true })).toBeVisible();
+    await expectSettleText(list.getByRole('button', { name: 'Settle First note', exact: true }));
     await expect(list.getByRole('button', { name: 'Settle Second note', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(list).toHaveCount(0);
@@ -69,19 +78,16 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     await expect(second).toHaveCount(0);
     await expect(first).toBeVisible();
 
-    // Hover keeps the suggestion: the suggested row's Settle shows its ✓✓, a plain Finished row's keeps ⊙.
+    // Both actions are text only, even under the pointer.
     await rows.getByRole('button', { name: / Finished Second note / }).hover();
     const plainSettle = page.getByRole('button', { name: 'Settle Second note', exact: true });
-    await expect(plainSettle.locator('svg.lucide-circle-check')).toBeVisible();
-    await expect(plainSettle.locator('svg.lucide-check-check')).toHaveCount(0);
+    await expectSettleText(plainSettle);
     await first.hover();
     const suggestedSettle = page.getByRole('button', { name: 'Settle First note', exact: true });
-    await expect(suggestedSettle.locator('svg.lucide-check-check')).toBeVisible();
-    await expect(suggestedSettle.locator('svg.lucide-circle-check')).toHaveCount(0);
+    await expectSettleText(suggestedSettle);
 
     // Acting on it is the row's existing Settle.
-    await first.hover();
-    await page.getByRole('button', { name: 'Settle First note', exact: true }).click();
+    await suggestedSettle.click();
     await expect(rows.getByRole('button', { name: /First note/ })).toHaveCount(0);
     await expect(rows.getByRole('button', { name: / Finished Second note / })).toHaveCount(1);
   } finally {

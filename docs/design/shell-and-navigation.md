@@ -81,7 +81,7 @@ Working and Starting use violet. Finished uses green, and an unread result has a
 "Needs answer" and "Needs permission" are the one filled tag: `attention` on `attention-wash`, 20px, `sm` radius, medium, the colour of the request's own glyph and of the Needs you count.
 The Thread header leaves the label out while a request shows where it is answered (its card, or the composer for one question; `askShown`): the Thread list's row says the state, the request says what is asked, and the header keeps only its name, "State: Needs permission".
 "Starting", "Working", "Error" and "Interrupted" colour the glyph and the word (`activity`, `error`, `warning`).
-A Finished Thread with a settle suggestion ([[guide/threads#Settle suggestion]]) reads "Can settle" in the same label, with a double tick (`CheckCheck`) in `muted`, no colour: the tick alone marks it. The unread eye wins over the tick. On hover or keyboard focus its Settle keeps the suggestion: `CheckCheck` in `ink`, medium, with no fill, in the same slot and minimum width; every other row's Settle stays the muted check-circle. It is no new state and adds no element: the reason goes in the row's tip and in the header label's hover words.
+A Finished Thread with a settle suggestion ([[guide/threads#Settle suggestion]]) reads "Can settle" in the same label, with a double tick (`CheckCheck`) in `muted`, no colour: the tick alone marks it. The unread eye wins over the tick. The row's tip and header label explain the suggestion.
 "Idle", "Stopped", "Settled" and "Archived" have no colour: a `faint` glyph and a `muted` word.
 A new state takes one of these four rungs; nothing else on a row or a header is filled.
 These are the only Thread states (more create confusion): a phase of the work (compacting, wrapping up at a budget), what a finished turn found (tests fail, commands failed, a claim contradicted), why a turn failed (rate limit reached, sign-in needed) and why a Thread is idle (closed, a branch not started) are the row tip's and the header chip's hover words, never another state.
@@ -94,7 +94,7 @@ A Needs you row carries no answer controls: questions and permissions are answer
 Selected rows set the name in semibold (600).
 Keyboard focus retains its visible outline.
 Thread-row actions live in the context menu, opened by right-click, Shift+F10/Menu key or supported touch long-press.
-The one visible action is **Settle** on an active row that can settle: the status becomes a check-circle and **Settle** on row hover or keyboard focus.
+On row hover or keyboard focus, an eligible Thread shows **Settle** in place of its status. Both here and in the Can settle list, the action is green text with an underline on hover and no icon, fill or shadow.
 The action is a sibling of the row button, so settling never opens the Thread.
 On touch a tap anywhere on the row, the status included, opens the Thread; touch Settle is in the long-press menu and the Thread header menu.
 The original status stays in the row tooltip and accessible name.

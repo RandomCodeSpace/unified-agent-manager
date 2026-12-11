@@ -1,7 +1,6 @@
 import {
   CheckCheck,
   ChevronRight,
-  CircleCheck,
   Clock,
   FilePen,
   CloudOff,
@@ -244,7 +243,8 @@ function CanSettleButton({ sessions }: Readonly<{ sessions: SessionSummary[] }>)
                 </button>
                 <Button
                   size="xs"
-                  variant="secondary"
+                  variant="link"
+                  className="px-1.5 font-medium text-success"
                   aria-label={`Settle ${name}`}
                   loading={!!a.busy[s.id]}
                   onClick={() => a.settle(s.id)}
@@ -978,7 +978,6 @@ const TaskRow = memo(function TaskRow({
     [],
   );
   const status = taskStatus(s, unread);
-  const suggested = status.label === 'Finished' && !!s.settle_suggestion;
   const diff = (s as SessionSummary & { diff?: DiffStat }).diff;
   // One class string for the button and for the plain container that replaces it while renaming, so the swap never shifts layout.
   // A Thread row is flat on the rail, a 46px tile on a 48px pitch: `fill-hover` under the pointer (anywhere on the row, its Settle included), the open one `bg-selection` with a subtle left mark.
@@ -1079,14 +1078,10 @@ const TaskRow = memo(function TaskRow({
             tabIndex={-1}
             data-settle=""
             aria-label={`Settle ${taskName(s) || 'New thread'}`}
-            className={cn(
-              'pointer-events-none absolute right-1.5 bottom-px min-w-16 justify-end gap-1 opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 not-aria-disabled:hover:bg-fill-strong pointer-coarse:after:inset-0',
-              // A suggested row keeps its "Can settle" look on hover, so the suggestion is still there under the pointer.
-              suggested ? 'px-1.5 font-medium text-ink' : 'px-1 font-normal text-muted',
-            )}
+            variant="link"
+            className="pointer-events-none absolute right-1.5 bottom-px min-w-16 justify-end px-1 font-medium text-success opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0"
             onClick={() => settle.onSelect()}
           >
-            {suggested ? <CheckCheck aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
             {settle.label}
           </Button>
         </Tip>
