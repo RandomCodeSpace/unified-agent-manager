@@ -344,6 +344,33 @@ func TestLoggerRotatesWhenActiveLogCrossesSizeLimit(t *testing.T) {
 	}
 }
 
+func TestOpenLogRefusesUnusableBackup(t *testing.T) {
+	dir := t.TempDir()
+	if f, err := openPrivateLog(dir); err == nil {
+		_ = f.Close()
+		t.Fatal("opened a directory as the log")
+	}
+	path := filepath.Join(dir, "uam.log")
+	// A loop prevents checking the backup's mode even when running as root.
+	if err := os.Symlink("uam.log.1", path+".1"); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := openPrivateLog(path); err == nil {
+		_ = f.Close()
+		t.Fatal("opened log with inaccessible backup")
+	}
+	if err := os.Remove(path + ".1"); err != nil {
+		t.Fatal(err)
+	}
+	f, err := openPrivateLog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRotationRetriesAfterBackupFailure(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "uam.log")
 	w, err := openRotatingFile(path)

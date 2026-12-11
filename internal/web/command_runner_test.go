@@ -362,6 +362,15 @@ func TestFullRunes(t *testing.T) {
 	}
 }
 
+func TestTerminalShellFallback(t *testing.T) {
+	t.Setenv("SHELL", filepath.Join(t.TempDir(), "missing"))
+	shell, err := terminalShell()
+	noErr(t, err)
+	if !filepath.IsAbs(shell) || (filepath.Base(shell) != "bash" && filepath.Base(shell) != "sh") {
+		t.Fatalf("unexpected fallback shell %q", shell)
+	}
+}
+
 func TestCommandRunFallsBackForIncompatibleShell(t *testing.T) {
 	shell := filepath.Join(t.TempDir(), "csh")
 	// Simulate a shell that runs the command but never executes the EXIT trap.

@@ -115,6 +115,21 @@ func TestBootServiceInstallsAndRefreshes(t *testing.T) {
 	}
 }
 
+func TestBootUnitMissingWorkingDirectory(t *testing.T) {
+	// Without a home, the config path falls back to a relative .uam directory.
+	for _, name := range []string{"HOME", "UAM_CONFIG_DIR", "XDG_CONFIG_HOME", "UAM_SESSION_DIR", "UAM_CACHE_DIR", "XDG_CACHE_HOME"} {
+		t.Setenv(name, "")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if unit, err := bootUnit("/usr/bin/uam", webOptions{}); err == nil || !strings.Contains(err.Error(), "resolve boot environment file") || unit != "" {
+		t.Fatalf("unresolved relative environment file, got unit length %d, err %v", len(unit), err)
+	}
+}
+
 func TestBootUnitRelativeConfig(t *testing.T) {
 	t.Chdir(t.TempDir())
 	dir, err := os.Getwd()
