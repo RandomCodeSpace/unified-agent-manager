@@ -115,6 +115,29 @@ func TestBootServiceInstallsAndRefreshes(t *testing.T) {
 	}
 }
 
+func TestBootUnitRelativeConfig(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", "xdg")
+	for _, tc := range []struct{ config, want string }{
+		{"config", "config"},
+		{"", "xdg/uam"},
+	} {
+		t.Setenv("UAM_CONFIG_DIR", tc.config)
+		unit, err := bootUnit("/usr/bin/uam", webOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "EnvironmentFile=-" + filepath.Join(dir, tc.want, bootEnvName) + "\n"
+		if !strings.Contains(unit, want) {
+			t.Errorf("missing %q in unit", want)
+		}
+	}
+}
+
 // The boot service gets the keys custom models read from the environment
 // through an owner-only file holding exactly those variables, never through
 // the unit; status names (never shows) a key that was unset.

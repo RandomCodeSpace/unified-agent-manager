@@ -362,6 +362,24 @@ func TestFullRunes(t *testing.T) {
 	}
 }
 
+func TestCommandRunFallsBackForIncompatibleShell(t *testing.T) {
+	shell := filepath.Join(t.TempDir(), "csh")
+	// Simulate a shell that runs the command but never executes the EXIT trap.
+	noErr(t, os.WriteFile(shell, []byte("#!/bin/sh\ncd sub; exit 4\n"), 0o700))
+	t.Setenv("SHELL", shell)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	noErr(t, err)
+	sub := filepath.Join(dir, "sub")
+	noErr(t, os.Mkdir(sub, 0o700))
+	run := commandRun{ctx: t.Context(), dir: dir}
+	w := httptest.NewRecorder()
+	out := commandStream{w: w, rc: http.NewResponseController(w)}
+	done := run.exec("cd sub; exit 4", &out, time.Minute)
+	if done.Cwd != sub || done.ExitCode != 4 {
+		t.Fatalf("cd with fallback shell = %+v", done)
+	}
+}
+
 // The directory a command ends in is its done event's, and the next command
 // runs there when the page names it.
 func TestCommandRunKeepsTheDirectory(t *testing.T) {

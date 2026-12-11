@@ -55,6 +55,11 @@ func VerifyDir(dir string) error {
 }
 
 func verifyDirIdentity(dir string) error {
+	// A trailing slash makes Lstat follow the final symlink. Leave parent
+	// components intact so the check addresses the same path as Chmod.
+	if trimmed := strings.TrimRight(dir, "/"); trimmed != "" {
+		dir = trimmed
+	}
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return fmt.Errorf("stat session dir %s: %w", dir, err)

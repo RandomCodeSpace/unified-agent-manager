@@ -87,7 +87,9 @@ The unit runs `<uam binary> __web` with the flags of that start
 (`--listen`, `--public-origin`, `--log-headers`). Its environment is only
 `HOME`, `PATH` and those of `UAM_CONFIG_DIR`, `UAM_SESSION_DIR`,
 `UAM_CACHE_DIR`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` that are set, as in a
-start from a clean shell. The unit holds no secret: the access token stays
+start from a clean shell. Relative directory settings and the path to
+`boot-service.env` resolve from the directory where you started `uam web`.
+The unit holds no secret: the access token stays
 in its file. The keys of custom models that read their key from a
 `UAM_BYOM_*` variable come from `boot-service.env` beside the access token
 file, which the unit loads with `EnvironmentFile=-` (a missing file is no

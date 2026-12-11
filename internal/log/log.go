@@ -113,10 +113,8 @@ func (w *rotatingFile) Write(p []byte) (int, error) {
 		}
 	}
 	if info.Size() > 0 && info.Size()+int64(len(p)) > maxLogSize {
-		if err := w.file.Close(); err != nil {
-			return 0, err
-		}
-		w.file = nil
+		// Keep the old handle until its replacement is ready. On failure
+		// the next write can retry rotation or detect a renamed file above.
 		if err := rotateLogs(w.path); err != nil {
 			return 0, err
 		}
@@ -124,10 +122,13 @@ func (w *rotatingFile) Write(p []byte) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		w.file = f
 		if err := enforcePrivateLogModes(w.path); err != nil {
-			_ = w.file.Close()
-			w.file = nil
+			_ = f.Close()
+			return 0, err
+		}
+		old := w.file
+		w.file = f
+		if err := old.Close(); err != nil {
 			return 0, err
 		}
 	}

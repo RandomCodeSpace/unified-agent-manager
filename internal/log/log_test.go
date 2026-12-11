@@ -344,6 +344,36 @@ func TestLoggerRotatesWhenActiveLogCrossesSizeLimit(t *testing.T) {
 	}
 }
 
+func TestRotationRetriesAfterBackupFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "uam.log")
+	w, err := openRotatingFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.Close() })
+	if err := os.Truncate(path, maxLogSize); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path+".3", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".3/keep", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("blocked")); err == nil {
+		t.Fatal("expected rotation to fail")
+	}
+	if err := os.Remove(path + ".3/keep"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("recovered")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "recovered" {
+		t.Fatalf("active log = %d bytes, %v", len(got), err)
+	}
+}
+
 func TestCacheDirFallbacks(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("UAM_CACHE_DIR", "")
