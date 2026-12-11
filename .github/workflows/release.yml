@@ -4,9 +4,19 @@ on:
   push:
     tags:
       - "v*"
+  # The nightly alpha pushes its tag with GITHUB_TOKEN, which starts no workflow,
+  # so it calls this one with the tag instead. A called release publishes only an
+  # alpha of a main commit with a passing CI push run, and only when called from main.
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to publish; it must already be pushed.
+        required: true
+        type: string
 
 env:
   GOTOOLCHAIN: local
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
   CGO_ENABLED: "0"
 
 permissions:
@@ -25,16 +35,36 @@ jobs:
     outputs:
       ci: ${{ steps.ci.outputs.result }}
     steps:
+      - name: Refuse a called release that is not main's nightly alpha
+        if: inputs.tag != ''
+        run: |
+          if test "${GITHUB_REF}" != refs/heads/main; then
+            echo "::error::A called release runs only from main, not ${GITHUB_REF}"
+            exit 1
+          fi
+          case "${RELEASE_TAG}" in
+            v*-alpha.*) ;;
+            *) echo "::error::A called release publishes only alpha tags, not ${RELEASE_TAG}"; exit 1 ;;
+          esac
+
       - name: Checkout tagged commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           fetch-depth: 0
 
       - name: Verify annotated tag and source ancestry
+        env:
+          CALLED: ${{ inputs.tag != '' }}
         run: |
           git fetch --no-tags origin main
-          test "$(git cat-file -t "refs/tags/${GITHUB_REF_NAME}")" = tag
-          scripts/verify-release-source "${GITHUB_REF_NAME}" "${GITHUB_SHA}" origin/main
+          test "$(git cat-file -t "refs/tags/${RELEASE_TAG}")" = tag
+          scripts/verify-release-source "${RELEASE_TAG}" "refs/tags/${RELEASE_TAG}" origin/main
+          # verify-release-source checks main ancestry only for stable tags.
+          if test "${CALLED}" = true && ! git merge-base --is-ancestor "refs/tags/${RELEASE_TAG}^{commit}^" origin/main; then
+            echo "::error::The source of ${RELEASE_TAG} is not on main"
+            exit 1
+          fi
 
       - name: Validate GoReleaser configuration
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
@@ -47,13 +77,22 @@ jobs:
         id: ci
         env:
           GH_TOKEN: ${{ github.token }}
+          CALLED: ${{ inputs.tag != '' }}
         run: |
-          source="$(git rev-parse "${GITHUB_SHA}^")"
-          # Only a push to main and a manual run test everything; pull request and merge-queue runs do not count.
-          passed="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${source}&status=success&per_page=100" --jq '[.workflow_runs[] | select((.event == "push" and .head_branch == "main") or .event == "workflow_dispatch")] | length')"
+          source="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}^")"
+          # Only full runs count: a push to main, and for a pushed tag a manual run.
+          # Pull request and merge queue runs check only what a change affects.
+          full='(.event == "push" and .head_branch == "main")'
+          if test "${CALLED}" != true; then full="${full} or .event == \"workflow_dispatch\""; fi
+          passed="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${source}&status=success&per_page=100" --jq "[.workflow_runs[] | select(${full})] | length")"
           if test "${passed}" -gt 0; then result=passed; else result=missing; fi
           echo "result=${result}" >> "$GITHUB_OUTPUT"
           echo "CI for source ${source}: ${result}"
+          # A called run's CI fallback would test the caller's commit, not this source.
+          if test "${result}" = missing && test "${CALLED}" = true; then
+            echo "::error::No passing full CI run for source ${source}"
+            exit 1
+          fi
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -107,7 +146,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           fetch-depth: 0
+
+      # Release tags are never merged back, so GoReleaser cannot find the previous
+      # one by itself; a nightly alpha lists the changes since the newest release.
+      - name: Name the previous release
+        if: inputs.tag != ''
+        run: echo "GORELEASER_PREVIOUS_TAG=$(git tag -l 'v*' --sort=-creatordate | grep -vxF "${RELEASE_TAG}" | head -n 1)" >> "$GITHUB_ENV"
 
       - name: Set up Go
         uses: ./.github/actions/go
@@ -130,3 +176,4 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: ${{ env.RELEASE_TAG }}

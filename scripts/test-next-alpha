@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Exercise scripts/next-alpha in a disposable repository with the release layout:
+# annotated tags on generated children whose message names the source.
+set -euo pipefail
+script=$(cd "$(dirname "$0")" && pwd)/next-alpha
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/uam-next-alpha-test.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+git init -q -b main
+git config user.name 'Next alpha test'
+git config user.email 'next-alpha-test@example.invalid'
+git config commit.gpgsign false
+git config tag.gpgsign false
+day=20261211
+expect() {
+  local source=$1 want=$2 got
+  got=$("$script" "$source" "$day" 2> "$scratch/reason")
+  if [[ $got != "$want" ]]; then
+    echo "next-alpha $source printed '$got', want '$want' ($(cat "$scratch/reason"))" >&2
+    exit 1
+  fi
+}
+release() {
+  local version=$1 source=$2
+  git switch -q --detach "$source"
+  git commit -q --allow-empty -m "build(release): embed web assets for $version"
+  git tag -a "$version" -m "$version" -m "Source: $source"
+  git switch -q main
+}
+
+git commit -q --allow-empty -m 'c1'
+c1=$(git rev-parse HEAD)
+if "$script" "$c1" "$day" 2> /dev/null; then
+  echo "next-alpha succeeded without a stable tag" >&2
+  exit 1
+fi
+git commit -q --allow-empty -m 'c2'
+c2=$(git rev-parse HEAD)
+release v0.1.0 "$c2"
+# The stable release already contains its source and every ancestor.
+expect "$c2" ''
+expect "$c1" ''
+git commit -q --allow-empty -m 'c3'
+c3=$(git rev-parse HEAD)
+expect "$c3" "v0.1.1-alpha.$day"
+release "v0.1.1-alpha.$day" "$c3"
+# The newest alpha covers its source; today's tag is never replaced.
+expect "$c3" ''
+git commit -q --allow-empty -m 'c4'
+c4=$(git rev-parse HEAD)
+expect "$c4" ''
+grep -q "already exists" "$scratch/reason"
+day=20261212
+expect "$c4" "v0.1.1-alpha.$day"
+echo "next-alpha tests passed"
