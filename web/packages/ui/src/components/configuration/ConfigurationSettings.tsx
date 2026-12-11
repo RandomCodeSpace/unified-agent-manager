@@ -71,6 +71,7 @@ export function ConfigurationSettings({
   const [viewed, setViewed] = useState<{ file: ConfigurationFile; kind: ConfigurationKind } | null>(null);
   const [bodyError, setBodyError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [openingEdit, setOpeningEdit] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [brief, setBrief] = useState('');
   const [generating, setGenerating] = useState(false);
@@ -80,6 +81,8 @@ export function ConfigurationSettings({
   const [openingSkill, setOpeningSkill] = useState<string | null>(null);
   const [skillViewError, setSkillViewError] = useState<string | null>(null);
   const skillViewRequest = useRef(0);
+  const editRequest = useRef(0);
+  const scopeRef = useRef(projectId);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -101,8 +104,13 @@ export function ConfigurationSettings({
     setError(null);
     setSuccess(null);
     setGenerationError(null);
+    setOpeningEdit(false);
   }
-  const holding = busy || installing || generating || !!draft;
+  useEffect(() => {
+    scopeRef.current = projectId;
+    editRequest.current++;
+  }, [projectId]);
+  const holding = busy || openingEdit || installing || generating || !!draft;
   useEffect(() => {
     onHold(kind, holding);
     return () => onHold(kind, false);
@@ -179,17 +187,21 @@ export function ConfigurationSettings({
   async function loadBody(
     file: ConfigurationFile,
     fileKind: ConfigurationKind,
-    scope: string,
+    fileScope: string,
   ): Promise<ConfigurationFile> {
     if (file.content !== undefined || file.metadata_only) return file;
-    const loaded = await api.configurationFile(fileKind, file.name, scope, file.path);
+    const loaded = await api.configurationFile(fileKind, file.name, fileScope, file.path);
     const merged = { ...file, content: loaded.content ?? '', revision: loaded.revision };
-    if (fileKind === kind && scope === projectId) setData((current) => current && withFile(current, kind, merged));
+    if (fileKind === kind && fileScope === scopeRef.current)
+      setData((current) => current && withFile(current, kind, merged));
     return merged;
   }
   function openBody(file: ConfigurationFile) {
+    const openScope = projectId;
     setBodyError(null);
-    loadBody(file, kind, projectId).catch((e: unknown) => setBodyError(describeError(e)));
+    loadBody(file, kind, openScope).catch((e: unknown) => {
+      if (scopeRef.current === openScope) setBodyError(describeError(e));
+    });
   }
   async function viewFile(file: ConfigurationFile, fileKind: ConfigurationKind, scope: string) {
     skillViewRequest.current++;
@@ -219,16 +231,32 @@ export function ConfigurationSettings({
     }
   }
   /** Opens the form: empty, or on a listed file whose body is loaded first when the listing left it out. */
-  async function edit(file?: ConfigurationFile) {
+  async function edit(file?: ConfigurationFile, expectedScope?: string) {
+    if (busy || openingEdit || installing || generating || draft) return;
+    if (expectedScope !== undefined && expectedScope !== scopeRef.current) return;
     clearSuggestions();
     setError(null);
     setSuccess(null);
     setConflict(false);
     setGeneratedBy('');
+    if (!file || file.content !== undefined || file.metadata_only) {
+      setDraft(createDraft(file));
+      return;
+    }
+    const request = ++editRequest.current;
+    const editScope = projectId;
+    setOpeningEdit(true);
     try {
-      setDraft(createDraft(file && (await loadBody(file, kind, projectId))));
+      const loaded = await loadBody(file, kind, editScope);
+      if (request === editRequest.current && scopeRef.current === editScope) {
+        setDraft(createDraft(loaded));
+      }
     } catch (e) {
-      setError(describeError(e));
+      if (request === editRequest.current && scopeRef.current === editScope) {
+        setError(describeError(e));
+      }
+    } finally {
+      if (request === editRequest.current) setOpeningEdit(false);
     }
   }
   async function generate(event: SubmitEvent) {
@@ -238,6 +266,7 @@ export function ConfigurationSettings({
       draft ||
       generating ||
       busy ||
+      openingEdit ||
       installing ||
       generationUnavailable ||
       !brief.trim() ||
@@ -394,7 +423,7 @@ export function ConfigurationSettings({
   }
   const { discoveredFiles, files, conflictDetails, unreadableSkills, scopeLabel, discovery, shown, groups } =
     groupConfigurationFiles(data, kind, projectId, filter);
-  const actionsOff = locked || busy || installing || generating || !!draft;
+  const actionsOff = locked || busy || openingEdit || installing || generating || !!draft;
   // The listing's entry for the open card, so a body loaded after opening shows in its reader.
   const openedItem = cards.reader?.item;
   const opened =
@@ -476,7 +505,7 @@ export function ConfigurationSettings({
                   size="sm"
                   variant="secondary"
                   data-section-add=""
-                  disabled={locked || busy || installing || generating}
+                  disabled={locked || busy || openingEdit || installing || generating}
                   onClick={() => void edit()}
                 >
                   Add {label}
@@ -487,7 +516,7 @@ export function ConfigurationSettings({
                 brief={brief}
                 briefTooLong={briefTooLong}
                 generating={generating}
-                busy={busy}
+                busy={busy || openingEdit}
                 installing={installing}
                 generationUnavailable={generationUnavailable}
                 generationError={generationError}
@@ -503,7 +532,7 @@ export function ConfigurationSettings({
               key={projectId}
               projectId={projectId}
               allowed={terminal}
-              locked={generating || busy}
+              locked={generating || busy || openingEdit}
               onBusy={setInstalling}
               onInstalled={refresh}
             />
@@ -609,7 +638,10 @@ export function ConfigurationSettings({
           view={view}
           onViewChange={setView}
           onOpenBody={openBody}
-          onEdit={(file) => cards.close(() => void edit(file))}
+          onEdit={(file) => {
+            const editScope = projectId;
+            cards.close(() => void edit(file, editScope));
+          }}
           onToggleDisabled={(file) => activation.ask({ file, projectId })}
           onRemove={(file) => removal.ask({ file, projectId })}
           onToggleGlobalSkill={(name, enabled) => globalSkill.ask({ name, enabled })}

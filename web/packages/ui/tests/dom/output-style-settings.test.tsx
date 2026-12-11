@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import type { Settings } from '../../src/api';
@@ -77,4 +77,32 @@ test('built-in styles show read only, can be the default, and reserve their name
   await userEvent.click(screen.getByRole('combobox'));
   await userEvent.click(await screen.findByRole('option', { name: 'Simplified Technical English' }));
   expect(onSave).toHaveBeenCalledWith({ output_style: 'Simplified Technical English' });
+});
+
+test('saving the library clears the local draft on success so server updates appear, and keeps it on failure', async () => {
+  const onSave = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const { rerender } = render(<OutputStyleSettings settings={saved} saving={false} onSave={onSave} />);
+  const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Style name' });
+  const save = screen.getByRole('button', { name: 'Save library' });
+
+  await userEvent.clear(name);
+  await userEvent.type(name, 'Concise');
+  await userEvent.click(save);
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  // Failed save keeps the edited draft for retry.
+  expect(name.value).toBe('Concise');
+
+  await userEvent.click(save);
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+  // Once saved, external settings updates (e.g. SSE from another tab) are shown instead of a stale draft.
+  rerender(
+    <OutputStyleSettings
+      settings={{ output_styles: [{ name: 'From SSE', text: 'Updated remotely.' }] } as Settings}
+      saving={false}
+      onSave={onSave}
+    />,
+  );
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Style name' }).value).toBe('From SSE'),
+  );
 });

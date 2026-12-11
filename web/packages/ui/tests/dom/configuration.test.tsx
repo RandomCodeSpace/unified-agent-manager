@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
@@ -770,6 +770,103 @@ describe('native discovery metadata', () => {
       expect(instructions.getByRole('button', { name: 'View copilot-instructions.md' })).toBeTruthy();
     } finally {
       read.mockRestore();
+    }
+  });
+
+  test('editing a file whose body loads asynchronously holds the scope and discards stale results on scope change', async () => {
+    install();
+    const fixture = seed();
+    const originalConfig = api.configuration;
+    const readConfig = vi.spyOn(api, 'configuration').mockImplementation(async (projectId) => {
+      const result = await originalConfig(projectId);
+      return {
+        ...result,
+        agents: result.agents.map((agent) => ({ ...agent, content: undefined })),
+      };
+    });
+    let resolveEditBody!: (value: { name: string; path: string; content: string; revision: string }) => void;
+    const readFile = vi
+      .spyOn(api, 'configurationFile')
+      // First call comes from opening the card reader; fail it so Edit must fetch the body asynchronously.
+      .mockRejectedValueOnce(new Error('transient read error'))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveEditBody = resolve;
+          }),
+      );
+    const onHold = vi.fn();
+    let setExternalScope!: (next: string) => void;
+    function Harness() {
+      const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+      const [scope, setScope] = useState('');
+      setExternalScope = setScope;
+      const context: AppContextValue = {
+        meta: fixture.meta,
+        metaError: null,
+        loaded: true,
+        settings: fixture.settings,
+        dispatch: () => {},
+        narrow: false,
+        usage: null,
+        refreshMeta: () => {},
+      };
+      return (
+        <AppContext.Provider value={context}>
+          <FieldHelpProvider>
+            <section aria-labelledby="agents-card-title">
+              <h2 id="agents-card-title">Agents</h2>
+              <div ref={setSlot} />
+              <SectionActionSlot value={slot}>
+                <ConfigurationSettings
+                  kind="agents"
+                  projects={fixture.projects}
+                  terminal={!!fixture.settings.terminal}
+                  scope={scope}
+                  onScope={setScope}
+                  onHold={onHold}
+                />
+              </SectionActionSlot>
+            </section>
+          </FieldHelpProvider>
+        </AppContext.Provider>
+      );
+    }
+    const user = userEvent.setup();
+    try {
+      render(<Harness />);
+      const card = within(await screen.findByRole('region', { name: 'Agents', exact: true }));
+      await card.findByRole('group', { name: /in this scope/ });
+      const scopeControl = card.getByRole('combobox', { name: 'Scope' });
+      expect(scopeControl.hasAttribute('disabled') || scopeControl.getAttribute('aria-disabled') === 'true').toBe(
+        false,
+      );
+
+      await editCard(user, card, 'View agent reviewer');
+      // While edit's async body load is in flight, the scope is held and its selector is disabled.
+      await waitFor(() => expect(onHold).toHaveBeenLastCalledWith('agents', true));
+      expect(scopeControl.hasAttribute('disabled') || scopeControl.getAttribute('aria-disabled') === 'true').toBe(true);
+
+      // Even if scope changes externally before the old body resolves, the stale response must not open a draft in the new scope.
+      act(() => setExternalScope(fixture.projects[0].id));
+      await waitFor(() => expect(onHold).toHaveBeenLastCalledWith('agents', false));
+      await act(async () => {
+        resolveEditBody({
+          name: 'reviewer',
+          path: '/home/demo/.copilot/agents/reviewer.agent.md',
+          content: '---\nname: reviewer\n---\nStale global body',
+          revision: 'rev-1',
+        });
+        await Promise.resolve();
+      });
+      await card.findByRole('group', { name: /in this scope/ });
+      expect(card.queryByLabelText('Full native document')).toBeNull();
+      expect(scopeControl.hasAttribute('disabled') || scopeControl.getAttribute('aria-disabled') === 'true').toBe(
+        false,
+      );
+    } finally {
+      readConfig.mockRestore();
+      readFile.mockRestore();
     }
   });
 });

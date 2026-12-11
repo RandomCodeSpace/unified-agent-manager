@@ -446,7 +446,8 @@ function PinnedCard({
   const unpin = useConfirm<true>();
   const [box, width] = useDrawWidth(560);
   const head = headline(chart);
-  const refreshed = chart.labels.length ? timeAgo(chart.at) : 'not read yet';
+  const hasData = chart.kind === 'echarts' ? !!chart.options : chart.labels.length > 0;
+  const refreshed = hasData && chart.at ? timeAgo(chart.at) : 'not read yet';
   return (
     <section aria-label={chart.title} className="flex flex-col gap-1 rounded-lg bg-raised p-3.5 shadow-raised">
       <div className="flex items-center gap-1">
@@ -492,7 +493,7 @@ function PinnedCard({
           <span className="min-w-0 truncate text-meta text-muted">{head.note}</span>
         </p>
       )}
-      {(chart.kind === 'echarts' ? !!chart.options : chart.labels.length > 0) && (
+      {hasData && (
         <div ref={box} className="relative -mx-1 px-1 pt-1">
           <ChartImage
             chart={chart}

@@ -226,6 +226,26 @@ test('Clear drops the saved token; an unchanged host keeps it without sending it
   }
 });
 
+test('typing a replacement token after Clear removes the pending removal notice and keeps the field editable', async () => {
+  const { onSave, user } = hosts([saved]);
+  try {
+    const region = within(screen.getByRole('region', { name: 'gitlab.example.test' }));
+    await user.click(region.getByRole('button', { name: 'Clear' }));
+    expect(region.getByText('The saved token is removed when you save.')).toBeTruthy();
+    const token = region.getByLabelText<HTMLInputElement>('Personal access token');
+    await user.type(token, 'glpat-replacement');
+    expect(token.value).toBe('glpat-replacement');
+    expect(region.queryByText('The saved token is removed when you save.')).toBeNull();
+    expect(region.getByText('Saved privately on the server. The token is never shown again.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save hosts' }));
+    expect(onSave).toHaveBeenCalledWith([
+      { host: 'gitlab.example.test', auth_source: 'pat', token: 'glpat-replacement' },
+    ]);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
 test('a host the server could not sign in to shows its error; Remove leaves it out of the list', async () => {
   const { onSave, user } = hosts([{ ...saved, token_error: 'The token was rejected (401).' }]);
   try {

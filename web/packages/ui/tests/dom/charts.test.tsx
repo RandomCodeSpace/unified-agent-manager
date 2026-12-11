@@ -2,8 +2,8 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getInstanceByDom } from 'echarts/core';
 import { describe, expect, test, vi } from 'vitest';
-import { api, type Chart } from '../../src/api';
-import { ChartCard } from '../../src/components/Chart';
+import { api, type Chart, type PinnedChart, type Project } from '../../src/api';
+import { ChartCard, PinnedChartsPanel } from '../../src/components/Chart';
 import { openTask } from './render';
 
 describe('charts', () => {
@@ -399,5 +399,52 @@ describe('charts', () => {
       }),
     );
     await waitFor(() => expect(panel.queryByRole('region', { name: 'Commits per day, September' })).toBeNull());
+  });
+
+  test('pinned option-only echarts charts show their timestamp instead of not read yet', async () => {
+    const now = new Date().toISOString();
+    const pins: PinnedChart[] = [
+      {
+        id: 'pin-echarts',
+        project_id: 'p1',
+        pinned_at: now,
+        title: 'Files by language',
+        kind: 'echarts',
+        x: '',
+        y: [],
+        labels: [],
+        series: [],
+        at: now,
+        by_owner: true,
+        options: {
+          series: [{ type: 'pie', data: [{ name: 'Go', value: 8 }] }],
+        },
+      },
+      {
+        id: 'pin-unread',
+        project_id: 'p1',
+        pinned_at: now,
+        title: 'Pending option chart',
+        kind: 'echarts',
+        x: '',
+        y: [],
+        labels: [],
+        series: [],
+        at: '',
+        by_owner: true,
+      },
+    ];
+    const read = vi.spyOn(api, 'pinnedCharts').mockResolvedValue(pins);
+    const project = { id: 'p1', name: 'Demo', path: '/demo', badge: 'blue', charts: 2 } as Project;
+    try {
+      render(<PinnedChartsPanel project={project} inline open onClose={() => {}} onClosed={() => {}} />);
+      const loaded = within(await screen.findByRole('region', { name: 'Files by language' }));
+      expect(loaded.getByText('Snapshot, just now')).toBeTruthy();
+      expect(loaded.queryByText(/not read yet/)).toBeNull();
+      const unread = within(screen.getByRole('region', { name: 'Pending option chart' }));
+      expect(unread.getByText('Snapshot, not read yet')).toBeTruthy();
+    } finally {
+      read.mockRestore();
+    }
   });
 });
