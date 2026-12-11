@@ -95,6 +95,7 @@ func (m *Manager) Submit(id string, req PromptRequest) (Submission, error) {
 }
 
 var errTurnRunning = newError(http.StatusConflict, "a turn is already running in this session")
+var errProviderBusy = newError(http.StatusConflict, "the provider is still running a turn")
 
 // turnRunning reports whether state is a running turn: working or waiting for
 // the user. Opening a conversation (starting) is not a turn.
@@ -365,16 +366,6 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if s.sendFallbackLocked(in, uploads) {
 		fallback = s.title
 	}
-	if s.peerArm != nil {
-		// An uncertain send left it armed, and no turn started from it
-		// before this send: the provider did not take it.
-		m.peerEndLocked(s.peerArm, peerFailure(s.peerArm), "the provider did not start its turn")
-		s.peerArm = nil
-	}
-	if in.peer != nil {
-		// Before the send: the turn's events can come before it returns.
-		s.peerArm = in.peer
-	}
 	// A wake send no turn started from leaves nothing armed for this one.
 	s.wokeArm, s.wokeTook = in.woke, false
 	m.endCheckGateLocked(s, reqID)
@@ -406,6 +397,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		m.mu.Lock()
 		if s.ownerStop != 0 {
 			err = errStoppedFirst
+		} else {
+			// The turn's events can arrive before the send returns.
+			m.armPeerLocked(s, in.peer)
 		}
 		s.sending = err == nil
 		m.mu.Unlock()
@@ -486,7 +480,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		return Submission{}, errNotReserved(reserveErr)
 	case errors.Is(err, agentapi.ErrBusy):
 		m.unreserve(s, reqID)
-		return Submission{}, newError(http.StatusConflict, "the provider is still running a turn")
+		return Submission{}, errProviderBusy
 	case errors.Is(err, agentapi.ErrUnsupported):
 		m.unreserve(s, reqID)
 		return Submission{}, newError(http.StatusConflict, "this provider has no commands")
@@ -647,7 +641,7 @@ func (m *Manager) unreserve(s *webSession, reqID string) {
 	}
 	m.mu.Lock()
 	s.ledgerLocked(reqID, nil)
-	m.dirty[s.id] = struct{}{}
+	m.persistLocked(s)
 	m.mu.Unlock()
 }
 

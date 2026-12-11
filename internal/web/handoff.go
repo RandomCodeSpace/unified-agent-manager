@@ -178,7 +178,8 @@ func (m *Manager) finishChildHandoff(in handoffInput) {
 	res := runHandoffGit(m.ctx, in)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed || in.session.removed || in.session.childHandoffSeq != in.seq {
+	// Shutdown waits for this worker before saving the creator's notes.
+	if in.session.removed || in.session.childHandoffSeq != in.seq {
 		return
 	}
 	m.deliverChildHandoffLocked(in, res)

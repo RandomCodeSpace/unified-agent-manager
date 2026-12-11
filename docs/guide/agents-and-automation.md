@@ -292,6 +292,8 @@ then the message with each line quoted after `> ` so it cannot pass for
 that line; when that turn completes, its last main-agent reply goes back the same way
 into the sender's queue (`[uam] Reply from thread ...`). A turn a reply
 starts is not answered again. Both turns' user messages show who sent them.
+If the receiver is waiting for a background subagent, the reply waits for
+its result. Starting a separate prompt interrupts that pending reply.
 New peer messages wait in the queue. A requested reply can join the running
 turn when the owner's Send default is steer, the receiver is working, no
 owner prompts are queued and no foreground shell is running. A paused

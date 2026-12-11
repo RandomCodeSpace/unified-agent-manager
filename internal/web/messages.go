@@ -485,6 +485,19 @@ func (m *Manager) peerStatusLocked(from *store.TurnPeer, status, detail string) 
 	m.setPairLocked(p)
 }
 
+// armPeerLocked starts a separate prompt. Only a provider wake, which
+// bypasses send, can finish a reply waiting for background subagents.
+func (m *Manager) armPeerLocked(s *webSession, from *store.TurnPeer) {
+	m.peerSteeredEndLocked(s)
+	if t := s.peerTurn; t != nil && !t.Reply {
+		m.peerEndLocked(t, peerInterrupted, "another prompt started before the reply was ready")
+	}
+	if s.peerArm != nil {
+		m.peerEndLocked(s.peerArm, peerFailure(s.peerArm), "the provider did not start its turn")
+	}
+	s.peerTurn, s.peerArm = nil, from
+}
+
 // peerStartedLocked moves the message a send armed s with onto the turn
 // that just started. The caller holds mu.
 func (m *Manager) peerStartedLocked(s *webSession) {

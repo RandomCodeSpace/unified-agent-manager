@@ -575,8 +575,10 @@ recheck its media support without changing the running turn.
 The queue pauses when a turn is stopped or fails, when
 the provider process ends, when you close the session, when the
 provider refuses a message or may not have received it, and when uam
-starts again with messages still queued. A Copilot autopilot error, or a
-background timeout before the agent reports the task complete, fails the
+starts again with messages still queued. It also pauses if the Thread changes
+during the check for another client or the request cannot be saved before
+sending. The message stays first in line for Resume. A Copilot autopilot
+error, or a background timeout before the agent reports the task complete, fails the
 turn and pauses queued follow-ups. A paused queue
 sends nothing until you act on it. Resume sends the next message, at once
 if no turn is running. Removing a prompt or clearing the queue saves the cancellation before returning success.

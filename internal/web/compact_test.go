@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -357,6 +358,31 @@ func TestCompactDetailBodiesOrderingCompletionAndIdentity(t *testing.T) {
 	default:
 		t.Fatal("detail not cleaned")
 	}
+}
+
+func TestStalePreviewTimerKeepsReplacement(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := NewManager(nil, nil)
+		defer m.cancel()
+		sa := &agentapi.Subagent{ID: "helper", Status: agentapi.SubagentRunning}
+		s := &webSession{id: "session", subIdx: map[string]*agentapi.Subagent{sa.ID: sa}}
+		m.sessions[s.id] = s
+		m.mu.Lock()
+		m.queueSubagentPreviewLocked(s, sa.ID, true)
+		m.queueSubagentPreviewLocked(s, sa.ID, false)
+		state := s.previews[sa.ID]
+		// A callback already in flight when stopped can still run after
+		// the next preview has acquired its own timer.
+		replacement := time.AfterFunc(time.Hour, func() {})
+		defer replacement.Stop()
+		state.timer = replacement
+		m.mu.Unlock()
+		time.Sleep(previewInterval)
+		synctest.Wait()
+		if state.timer != replacement {
+			t.Fatal("old callback cleared the new preview timer")
+		}
+	})
 }
 
 func TestCompactReasoningClosedAgentAndPreview(t *testing.T) {
