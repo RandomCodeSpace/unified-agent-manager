@@ -1,10 +1,22 @@
 // Merges Go coverage.out and sharded Web LCOV reports, enforces complete-code
 // coverage floors, and writes a Markdown summary when GITHUB_STEP_SUMMARY is set.
+// With --diff-base <rev> it gates new code instead: the share of the executable
+// lines added or modified since the merge base with <rev> that the tests ran,
+// for Go and for Web separately (see docs/testing/overview.md "New-code coverage").
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const WEB_SOURCE_RE = /^web\/(?:src|packages\/ui\/src)\//;
 const WEB_EXCLUDE_RE = /^web\/packages\/ui\/src\/mock\//;
+// An LCOV path written from web/ instead of the repository root.
+const WEB_DIR_RELATIVE_RE = /^(?:src|packages\/ui\/src)\//;
+const TEST_FILE_RE = /(?:_test\.go|\.test\.tsx?|\.spec\.ts)$|^web\/e2e\/|(?:^|\/)tests\//;
+// Directories `go test ./...` does not build.
+const GO_SKIP_DIR_RE = /(?:^|\/)(?:testdata|vendor|[._][^/]*)\//;
+const GENERATED_RE = /^\/\/ Code generated .* DO NOT EDIT\.$/m;
+// Uncovered files listed per failing area; two areas keep the output near 50 lines.
+const MAX_UNCOVERED_FILES = 25;
 
 /** Normalizes a report file path to a forward-slash, repo-relative path. */
 export function normalizePath(file, repoRoot = process.cwd()) {
@@ -16,11 +28,13 @@ export function normalizePath(file, repoRoot = process.cwd()) {
 
 /**
  * Parses a Go coverprofile (matching `go tool cover -func` statement accounting).
- * Identical (file, range) blocks merge by summing execution counts.
+ * Identical (file, range) blocks merge by summing execution counts. `lines` maps
+ * each file to the lines inside its blocks that hold statements, with their hits.
  */
 export function parseGoCoverage(content) {
   const blocks = new Map();
   const byFile = new Map();
+  const lines = new Map();
   for (const raw of content.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith('mode:')) continue;
@@ -34,12 +48,18 @@ export function parseGoCoverage(content) {
     if (prev) {
       prev.count += count;
     } else {
-      blocks.set(key, { file, stmts, count });
+      blocks.set(key, { file, range, stmts, count });
     }
   }
   let total = 0;
   let covered = 0;
-  for (const { file, stmts, count } of blocks.values()) {
+  for (const { file, range, stmts, count } of blocks.values()) {
+    const fileLines = lines.get(file) ?? new Map();
+    lines.set(file, fileLines);
+    if (stmts > 0) {
+      const [start, end] = range.split(',').map((pos) => Number.parseInt(pos, 10));
+      for (let ln = start; ln <= end; ln++) fileLines.set(ln, (fileLines.get(ln) ?? 0) + count);
+    }
     total += stmts;
     const hit = count > 0 ? stmts : 0;
     covered += hit;
@@ -48,7 +68,7 @@ export function parseGoCoverage(content) {
     entry.covered += hit;
     byFile.set(file, entry);
   }
-  return { total, covered, pct: total ? (covered / total) * 100 : 0, files: byFile.size, byFile };
+  return { total, covered, pct: total ? (covered / total) * 100 : 0, files: byFile.size, byFile, lines };
 }
 
 function parseLcovInto(content, target, repoRoot, existingLinesOnly = false) {
@@ -57,7 +77,8 @@ function parseLcovInto(content, target, repoRoot, existingLinesOnly = false) {
   for (const raw of content.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.startsWith('SF:')) {
-      const rel = normalizePath(line.slice(3), repoRoot);
+      let rel = normalizePath(line.slice(3), repoRoot);
+      if (WEB_DIR_RELATIVE_RE.test(rel)) rel = `web/${rel}`;
       if (WEB_SOURCE_RE.test(rel) && !WEB_EXCLUDE_RE.test(rel)) {
         const existing = target.get(rel);
         if (existing) {
@@ -92,6 +113,7 @@ function parseLcovInto(content, target, repoRoot, existingLinesOnly = false) {
  * Merges Vitest LCOV files (`domContents`) across shards, plus optional `node --test`
  * LCOV files (`unitContents`). Unit hits credit executable lines already known to
  * Vitest without inflating denominators with non-executable TS type/comment lines.
+ * `lines` maps each file to its executable lines with their hits.
  */
 export function mergeLcov(domContents, unitContents = [], repoRoot = process.cwd()) {
   const files = new Map();
@@ -112,7 +134,74 @@ export function mergeLcov(domContents, unitContents = [], repoRoot = process.cwd
     covered += fCovered;
     byFile.set(file, { total: fTotal, covered: fCovered });
   }
-  return { total, covered, pct: total ? (covered / total) * 100 : 0, files: files.size, byFile };
+  return { total, covered, pct: total ? (covered / total) * 100 : 0, files: files.size, byFile, lines: files };
+}
+
+/** Parses `git diff -U0` output into repo path -> added or modified line numbers, ascending. */
+export function parseDiff(diff) {
+  const changed = new Map();
+  let lines = null;
+  // File names are read only above a file's first hunk: an added line can start with `++ `.
+  let header = false;
+  for (const raw of diff.split('\n')) {
+    if (raw.startsWith('diff --git ')) {
+      header = true;
+      lines = null;
+    } else if (header && raw.startsWith('+++ ')) {
+      const file = raw.slice(4).replace(/\t$/, '');
+      if (file.startsWith('b/')) {
+        lines = [];
+        changed.set(file.slice(2), lines);
+      } else if (file !== '/dev/null') {
+        throw new Error(`cannot read the file name in diff line: ${raw}`);
+      }
+    } else if (raw.startsWith('@@ ')) {
+      header = false;
+      const match = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(raw);
+      if (!match) throw new Error(`cannot read diff hunk: ${raw}`);
+      const start = Number(match[1]);
+      const count = match[2] === undefined ? 1 : Number(match[2]);
+      for (let i = 0; lines && i < count; i++) lines.push(start + i);
+    }
+  }
+  return changed;
+}
+
+/** Formats ascending line numbers as `3-5,9`. */
+function lineRanges(lines) {
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const start = lines[i];
+    while (lines[i + 1] === lines[i] + 1) i++;
+    out.push(start === lines[i] ? `${start}` : `${start}-${lines[i]}`);
+  }
+  return out.join(',');
+}
+
+/**
+ * New-code coverage of one area: of the changed lines that are executable in
+ * `lines` (repo path -> line -> hits), how many ran. A changed file in scope with
+ * no report counts every changed line as uncovered when `unreported(file)` holds.
+ */
+export function newCodeCoverage(changed, lines, inScope, unreported) {
+  let total = 0;
+  let covered = 0;
+  const uncovered = [];
+  for (const [file, changedLines] of changed) {
+    if (!inScope(file)) continue;
+    const known = lines.get(file);
+    if (!known && !unreported(file)) continue;
+    const missed = [];
+    for (const ln of changedLines) {
+      const hits = known ? known.get(ln) : 0;
+      if (hits === undefined) continue;
+      total += 1;
+      if (hits > 0) covered += 1;
+      else missed.push(ln);
+    }
+    if (missed.length > 0) uncovered.push(`${file}:${lineRanges(missed)}`);
+  }
+  return { total, covered, pct: total ? (covered / total) * 100 : 100, uncovered };
 }
 
 function parseArgs(argv) {
@@ -120,9 +209,12 @@ function parseArgs(argv) {
     go: '',
     lcov: [],
     unitLcov: [],
-    minGo: 85,
-    minWeb: 85,
-    minTotal: 85,
+    minGo: undefined,
+    minWeb: undefined,
+    minTotal: undefined,
+    diffBase: '',
+    minNewGo: 90,
+    minNewWeb: 90,
     summary: process.env.GITHUB_STEP_SUMMARY ?? '',
   };
   for (let i = 0; i < argv.length; i++) {
@@ -134,12 +226,59 @@ function parseArgs(argv) {
     else if (a === '--min-web') opts.minWeb = Number(argv[++i]);
     else if (a === '--min-total') opts.minTotal = Number(argv[++i]);
     else if (a === '--summary') opts.summary = argv[++i];
-    else throw new Error(`unknown argument: ${a}`);
+    else if (a === '--min-new-go') opts.minNewGo = Number(argv[++i]);
+    else if (a === '--min-new-web') opts.minNewWeb = Number(argv[++i]);
+    else if (a === '--diff-base') {
+      opts.diffBase = argv[++i];
+      // An empty value would silently switch the new-code gate off.
+      if (!opts.diffBase) throw new Error('--diff-base needs a revision');
+    } else throw new Error(`unknown argument: ${a}`);
+  }
+  // With --diff-base the whole-project floors apply only when passed.
+  if (!opts.diffBase) {
+    opts.minGo ??= 85;
+    opts.minWeb ??= 85;
+    opts.minTotal ??= 85;
   }
   return opts;
 }
 
 const fmt = (n) => `${n.toFixed(2)}%`;
+const floorCells = (pct, min) =>
+  min === undefined ? ['not checked', '-'] : [`>= ${min}%`, pct >= min ? 'PASS' : 'FAIL'];
+
+/** The lines the commits on HEAD add or modify since its merge base with `base`. */
+function changedLines(base) {
+  // The prefixes and quotePath are pinned so that a local git configuration cannot hide files.
+  const args = ['-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', '--no-ext-diff'];
+  args.push('--src-prefix=a/', '--dst-prefix=b/', `${base}...HEAD`);
+  return parseDiff(execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 ** 3 }));
+}
+
+const inSourceScope = (file) => !TEST_FILE_RE.test(file) && !GENERATED_RE.test(fs.readFileSync(file, 'utf8'));
+
+function newGoCoverage(changed, goRes) {
+  const modulePath = /^module\s+(\S+)/m.exec(fs.readFileSync('go.mod', 'utf8'))?.[1];
+  if (!modulePath) throw new Error('go.mod has no module line');
+  const lines = new Map();
+  for (const [file, fileLines] of goRes.lines) {
+    lines.set(file.startsWith(`${modulePath}/`) ? file.slice(modulePath.length + 1) : file, fileLines);
+  }
+  const measuredDirs = new Set([...lines.keys()].map((file) => path.posix.dirname(file)));
+  const inScope = (file) => file.endsWith('.go') && !GO_SKIP_DIR_RE.test(file) && inSourceScope(file);
+  // A measured package reports every file it builds that holds a statement, so a
+  // file it leaves out has none (or another platform's build tag). A file of an
+  // unmeasured package is uncovered unless it has no function to hold a statement.
+  const unreported = (file) =>
+    !measuredDirs.has(path.posix.dirname(file)) && /\bfunc\b/.test(fs.readFileSync(file, 'utf8'));
+  return newCodeCoverage(changed, lines, inScope, unreported);
+}
+
+function newWebCoverage(changed, webRes) {
+  const inScope = (file) =>
+    WEB_SOURCE_RE.test(file) && !WEB_EXCLUDE_RE.test(file) && /\.tsx?$/.test(file) && inSourceScope(file);
+  return newCodeCoverage(changed, webRes.lines, inScope, () => true);
+}
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
@@ -161,8 +300,7 @@ function main() {
       'Go (statements)',
       `${goRes.covered.toLocaleString()} / ${goRes.total.toLocaleString()}`,
       fmt(goRes.pct),
-      `>= ${opts.minGo}%`,
-      goRes.pct >= opts.minGo ? 'PASS' : 'FAIL',
+      ...floorCells(goRes.pct, opts.minGo),
     ]);
   }
 
@@ -176,8 +314,7 @@ function main() {
       'Web (merged lines)',
       `${webRes.covered.toLocaleString()} / ${webRes.total.toLocaleString()}`,
       fmt(webRes.pct),
-      `>= ${opts.minWeb}%`,
-      webRes.pct >= opts.minWeb ? 'PASS' : 'FAIL',
+      ...floorCells(webRes.pct, opts.minWeb),
     ]);
   }
 
@@ -190,8 +327,7 @@ function main() {
       '**Combined (complete code)**',
       `**${covered.toLocaleString()} / ${total.toLocaleString()}**`,
       `**${fmt(pct)}**`,
-      `>= ${opts.minTotal}%`,
-      pct >= opts.minTotal ? 'PASS' : 'FAIL',
+      ...floorCells(pct, opts.minTotal),
     ]);
   }
 
@@ -203,6 +339,36 @@ function main() {
     ...rows.map((r) => `| ${r.join(' | ')} |`),
     '',
   ];
+
+  if (opts.diffBase) {
+    const changed = changedLines(opts.diffBase);
+    lines.push(
+      `### New code coverage (since ${opts.diffBase})`,
+      '',
+      '| Area | Covered / Changed executable lines | Coverage | Floor | Status |',
+      '|---|---:|---:|---:|---|',
+    );
+    const check = (area, res, min) => {
+      const ok = res.pct >= min;
+      const share = `${res.covered.toLocaleString()} / ${res.total.toLocaleString()}`;
+      const pass = res.total === 0 ? 'PASS (no executable changed lines)' : 'PASS';
+      lines.push(
+        `| ${area} | ${share} | ${res.total === 0 ? 'n/a' : fmt(res.pct)} | >= ${min}% | ${ok ? pass : 'FAIL'} |`,
+      );
+      if (ok) return;
+      const more = res.uncovered.length - MAX_UNCOVERED_FILES;
+      failures.push(
+        [
+          `New ${area} code coverage ${fmt(res.pct)} (${share} changed executable lines) is below floor ${min}%. Uncovered changed lines:`,
+          ...res.uncovered.slice(0, MAX_UNCOVERED_FILES),
+          ...(more > 0 ? [`... and ${more} more files`] : []),
+        ].join('\n  '),
+      );
+    };
+    if (goRes) check('Go', newGoCoverage(changed, goRes), opts.minNewGo);
+    if (webRes) check('Web', newWebCoverage(changed, webRes), opts.minNewWeb);
+    lines.push('');
+  }
   const report = lines.join('\n');
   process.stdout.write(report);
 
