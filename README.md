@@ -172,4 +172,8 @@ cosign verify-blob --certificate SHA256SUMS.pem --signature SHA256SUMS.sig \
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
+Nightly alpha releases are signed by the same workflow called from `main`: use
+`'^https://github.com/RandomCodeSpace/unified-agent-manager/.github/workflows/release.yml@refs/heads/main$'`
+as the identity for those.
+
 </details>

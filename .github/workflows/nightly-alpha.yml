@@ -1,0 +1,111 @@
+name: Nightly alpha
+
+# Publishes vX.Y.(Z+1)-alpha.YYYYMMDD from the newest main commit whose push run
+# of CI (the full suite) passed. Stable releases stay manual tag pushes.
+
+on:
+  schedule:
+    - cron: "37 2 * * *"
+  workflow_dispatch:
+
+env:
+  GOTOOLCHAIN: local
+
+permissions: {}
+
+concurrency:
+  group: nightly-alpha
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Prepare alpha tag
+    # Only main's copy of this workflow may tag and publish.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      tag: ${{ steps.next.outputs.tag }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Pick the source and version
+        id: next
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          day="$(date -u +%Y%m%d)"
+          # A release that failed after its tag was pushed is retried, not skipped.
+          existing="$(git tag -l "v*-alpha.${day}" --sort=-creatordate | head -n 1)"
+          if test -n "${existing}" && ! gh release view "${existing}" > /dev/null 2>&1; then
+            echo "Publishing ${existing}: its tag exists without a release"
+            echo "tag=${existing}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          source="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')"
+          if test -z "${source}"; then
+            echo "::notice::No main commit has a passing CI push run; nothing to release."
+            exit 0
+          fi
+          version="$(scripts/next-alpha "${source}" "${day}" 2> "${RUNNER_TEMP}/reason")"
+          if test -z "${version}"; then
+            echo "::notice::No new alpha: $(cat "${RUNNER_TEMP}/reason")"
+            exit 0
+          fi
+          echo "Releasing ${version} from ${source}"
+          echo "tag=${version}" >> "$GITHUB_OUTPUT"
+          echo "source=${source}" >> "$GITHUB_OUTPUT"
+          # The toolchain steps below read the versions prepare-release checks there.
+          git checkout -q --detach "${source}"
+
+      - name: Set up pnpm
+        if: steps.next.outputs.source != ''
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
+      - name: Set up Node
+        if: steps.next.outputs.source != ''
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: web/.node-version
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Set up Go
+        if: steps.next.outputs.source != ''
+        uses: ./.github/actions/go
+        with:
+          cache: release
+
+      # A tag pushed with GITHUB_TOKEN starts no workflow; the release job below publishes it.
+      - name: Prepare and push the tag
+        if: steps.next.outputs.source != ''
+        env:
+          TAG: ${{ steps.next.outputs.tag }}
+          SOURCE: ${{ steps.next.outputs.source }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          scripts/prepare-release "${TAG}" "${SOURCE}"
+          git push origin "refs/tags/${TAG}"
+
+  release:
+    name: Release
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+      packages: read
+      pull-requests: read
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}

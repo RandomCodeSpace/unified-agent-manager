@@ -11,11 +11,14 @@ covers:
   - .github/workflows/auto-queue.yml
   - scripts/queue-pr
   - scripts/ci-changes
+  - .github/workflows/nightly-alpha.yml
   - scripts/prepare-release
   - scripts/verify-release-source
+  - scripts/next-alpha
   - scripts/test-release-packaging
   - scripts/version
   - scripts/test-version
+  - scripts/test-next-alpha
 ---
 
 # Release preparation
@@ -154,3 +157,36 @@ conflict with one ahead in the queue; touching the same files is fine, because
 the queue tests each entry on top of the ones ahead. It exits 0 when queued, 3
 while checks still run or a conflict waits, and 1 when the pull request cannot
 be queued.
+
+## Nightly alpha
+
+`.github/workflows/nightly-alpha.yml` runs daily at 02:37 UTC. It takes the
+newest `main` commit whose CI `push` run passed (the full suite) and publishes
+`vX.Y.(Z+1)-alpha.YYYYMMDD`: the next patch after the highest stable tag, dated
+in UTC. `scripts/next-alpha` picks the version (`scripts/test-next-alpha` tests
+it); it skips when the newest stable release's source or the newest alpha's
+`Source:` already contains that commit, or today's tag exists. The workflow checks
+out the source, so Node, pnpm and Go come from the commit it releases, runs
+`scripts/prepare-release`, pushes only the tag and calls `release.yml` with it,
+which verifies and publishes as for a pushed tag. The workflow runs only from
+`main`.
+
+A called release is stricter than a pushed tag: it must be called from `main`,
+the tag must be an alpha, its source must be an ancestor of `main`, and the
+source must have a passing CI `push` run on `main`. It never falls back to
+running CI.
+
+If the release fails after the tag was pushed, run **Nightly alpha** again the
+same UTC day: when today's alpha tag exists without a GitHub release, it
+publishes that tag instead of cutting a new one. After that day it moves on; an
+unpublished tag is left for the owner to delete.
+
+An alpha is a GitHub prerelease (`prerelease: auto`), never "Latest", and
+`go install ...@latest` keeps resolving to the newest stable tag. Its notes list
+the changes since the newest release tag of any kind. Its `SHA256SUMS`
+certificate names `release.yml@refs/heads/main`, not a tag.
+
+To run it now, start **Nightly alpha** from the Actions tab (or
+`gh workflow run nightly-alpha.yml`); it does nothing when there is no new
+commit. Stable releases stay manual: the owner prepares and pushes the tag as
+above.
