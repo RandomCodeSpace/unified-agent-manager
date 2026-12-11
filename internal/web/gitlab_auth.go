@@ -109,11 +109,7 @@ func gitLabRedirect(req *http.Request, via []*http.Request) error {
 func (c *gitLabClient) forget() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for host, e := range c.cache {
-		if e.done == nil {
-			delete(c.cache, host)
-		}
-	}
+	clear(c.cache)
 }
 
 func (c *gitLabClient) hostList() []store.WebGitLabHost {
@@ -138,53 +134,54 @@ func (c *gitLabClient) hostSetting(host string) store.WebGitLabHost {
 // returned as is, else the cache is resolved again, rejecting failed in
 // Git Credential Manager first when it came from there.
 func (c *gitLabClient) token(ctx context.Context, host, dir string, failed *gitLabToken) (*gitLabToken, error) {
-	c.mu.Lock()
 	for {
+		c.mu.Lock()
 		e := c.cache[host]
-		if e == nil {
-			break
-		}
-		if e.done != nil {
+		if e != nil && e.done != nil {
 			done := e.done
 			c.mu.Unlock()
 			select {
 			case <-done:
+				continue
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
-			c.mu.Lock()
-			continue
 		}
-		fresh := c.now().Sub(e.fetchedAt) < c.ttl
-		if fresh && (failed == nil || e.token != failed.token) {
+		if e != nil && c.now().Sub(e.fetchedAt) < c.ttl && (failed == nil || e.token != failed.token) {
 			c.mu.Unlock()
 			return e, nil
 		}
-		break
-	}
-	if c.cache == nil {
-		c.cache = make(map[string]*gitLabToken)
-	}
-	pending := &gitLabToken{done: make(chan struct{})}
-	c.cache[host] = pending
-	c.mu.Unlock()
+		if c.cache == nil {
+			c.cache = make(map[string]*gitLabToken)
+		}
+		pending := &gitLabToken{done: make(chan struct{})}
+		c.cache[host] = pending
+		c.mu.Unlock()
 
-	if failed != nil && failed.source == gitLabAuthGCM {
-		c.rejectGCM(ctx, host, dir, failed)
-	}
-	resolved, err := c.resolve(ctx, host, dir)
+		if failed != nil && failed.source == gitLabAuthGCM {
+			c.rejectGCM(ctx, host, dir, failed)
+		}
+		resolved, err := c.resolve(ctx, host, dir)
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	close(pending.done)
-	if err != nil {
-		// A failure is not cached: the next request resolves again.
-		delete(c.cache, host)
-		return nil, err
+		c.mu.Lock()
+		close(pending.done)
+		if c.cache[host] != pending {
+			// Settings changed during resolution. Join the current lookup.
+			c.mu.Unlock()
+			failed = nil
+			continue
+		}
+		if err != nil {
+			// A failure is not cached: the next request resolves again.
+			delete(c.cache, host)
+			c.mu.Unlock()
+			return nil, err
+		}
+		resolved.fetchedAt = c.now()
+		c.cache[host] = resolved
+		c.mu.Unlock()
+		return resolved, nil
 	}
-	resolved.fetchedAt = c.now()
-	c.cache[host] = resolved
-	return resolved, nil
 }
 
 // resolve walks host's credential sources: its pinned one, else the chain.

@@ -427,12 +427,40 @@ func TestAnotherAccountSignedInAroundUAMIsUndoneOrBlocks(t *testing.T) {
 	}
 }
 
+func TestAccountReturnsSignOutAfterStoredMismatch(t *testing.T) {
+	t.Parallel()
+	prov := newAccountProvider(true)
+	m := startManager(t, openTestStore(t), prov)
+	prov.switchAccount("mallory", agentapi.AccountStored)
+	got, err := m.Account(t.Context(), "fake")
+	noErr(t, err)
+	actual, err := prov.Account(t.Context())
+	noErr(t, err)
+	if actual.SignedIn || got != actual {
+		t.Fatalf("account response = %+v, provider = %+v", got, actual)
+	}
+}
+
+type accountDuringSignOut struct {
+	*accountProvider
+	read func()
+}
+
+func (p *accountDuringSignOut) SignOut(ctx context.Context) (agentapi.Account, error) {
+	p.read()
+	return p.accountProvider.SignOut(ctx)
+}
+
 // Unlinking signs out a stored sign-in and lets the next sign-in link its
 // account.
 func TestUnlinkLetsAnotherAccountSignIn(t *testing.T) {
 	t.Parallel()
-	prov := newAccountProvider(true)
+	prov := &accountDuringSignOut{accountProvider: newAccountProvider(true)}
 	m := startManager(t, openTestStore(t), prov)
+	prov.read = func() {
+		_, err := m.Account(t.Context(), "fake")
+		noErr(t, err)
+	}
 	acct, err := m.UnlinkAccount(context.Background(), "fake")
 	if err != nil || acct.SignedIn {
 		t.Fatalf("UnlinkAccount = %+v, %v", acct, err)
@@ -445,6 +473,37 @@ func TestUnlinkLetsAnotherAccountSignIn(t *testing.T) {
 	}
 	if got := linkedLogin(t, m); got != "mallory" {
 		t.Fatalf("linked %q after signing in again", got)
+	}
+}
+
+type refreshDuringCheck struct {
+	*accountProvider
+	refresh func()
+}
+
+func (p *refreshDuringCheck) Check(ctx context.Context) error {
+	if p.refresh != nil {
+		p.refresh()
+	}
+	return p.accountProvider.Check(ctx)
+}
+
+func TestProviderRecheckKeepsRefreshedModels(t *testing.T) {
+	t.Parallel()
+	prov := &refreshDuringCheck{accountProvider: newAccountProvider(false)}
+	m := startManager(t, openTestStore(t), prov)
+	prov.set(true)
+	prov.SetModels([]agentapi.Model{{ID: "new"}}, nil)
+	prov.refresh = func() {
+		m.mu.Lock()
+		delete(m.modelsAt, "fake")
+		m.mu.Unlock()
+		<-m.RefreshModels()
+	}
+	_, err := m.availableProvider("fake", "new")
+	noErr(t, err)
+	if got := providerInfo(t, m, "fake").Models; len(got) != 1 || got[0].ID != "new" {
+		t.Fatalf("models after provider recheck = %+v", got)
 	}
 }
 

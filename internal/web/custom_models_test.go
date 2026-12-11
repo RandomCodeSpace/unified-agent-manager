@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -313,6 +314,34 @@ func TestTaskRecoversFromMissingCustomModelKey(t *testing.T) {
 	conv = prov.Last()
 	if d := detail(t, m, restarted); d.State == StateFailed || d.StateDetail != "" || len(conv.Sends()) != 1 || !slices.Equal(conv.ModelSets(), []string{"acme/coder"}) {
 		t.Fatalf("after restart with the key: %s %q sends %d sets %q", d.State, d.StateDetail, len(conv.Sends()), conv.ModelSets())
+	}
+}
+
+func TestCustomModelsKeepUnreadableKey(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	model := acme
+	model.APIKeyEnv, model.APIKey = "", "fixture-direct-key"
+	noErr(t, st.Update(func(cfg *store.Config) error {
+		cfg.WebSettings.CustomModels = []store.WebCustomModel{model}
+		return nil
+	}))
+	key := filepath.Join(filepath.Dir(st.Path()), "byom.key")
+	noErr(t, os.Rename(key, key+".aside"))
+	m := startManager(t, st)
+	model.APIKey = ""
+	other := acme
+	other.Name = "other"
+	view, err := m.UpdateSettings(SettingsPatch{CustomModels: customModels(model, other)})
+	noErr(t, err)
+	if len(view.CustomModels) != 2 || view.CustomModels[0].KeyPresent || view.CustomModels[0].KeyError == "" {
+		t.Fatal("missing key was not reported after adding another provider")
+	}
+	noErr(t, os.Rename(key+".aside", key))
+	cfg, err := st.Load()
+	noErr(t, err)
+	if got := cfg.WebSettings.CustomModels; len(got) != 2 || got[0].APIKey != "fixture-direct-key" {
+		t.Fatal("saved key did not recover after restoring the key file")
 	}
 }
 

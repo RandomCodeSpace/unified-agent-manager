@@ -189,6 +189,7 @@ func (m *Manager) availableProvider(name, model string) (agentapi.Provider, erro
 	err := prov.Check(ctx)
 	cancel()
 	m.mu.Lock()
+	info = m.infos[name] // Models may have refreshed during Check.
 	info.Available = err == nil
 	info.Reason, info.SignedOut = "", false
 	if err != nil {

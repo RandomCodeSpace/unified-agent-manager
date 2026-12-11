@@ -244,8 +244,15 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		list := slices.Clone(*p.CustomModels)
 		for i := range list {
 			c := &list[i]
-			if c.APIKeyEnv == "" && c.APIKey == "" {
-				c.APIKey = savedCustomKey(cfg.WebSettings.CustomModels, c.Name, c.BaseURL, c.WireAPI)
+			if c.APIKeyEnv != "" || c.APIKey != "" {
+				continue
+			}
+			// Keep unreadable keys sealed until the key file is restored.
+			for _, saved := range cfg.WebSettings.CustomModels {
+				if saved.Name == c.Name && saved.BaseURL == c.BaseURL && saved.WireAPI == c.WireAPI && saved.APIKeyEnv == "" {
+					c.APIKey, c.SealedKey, c.KeyError = saved.APIKey, saved.SealedKey, saved.KeyError
+					break
+				}
 			}
 		}
 		if err := store.ValidCustomModels(list); err != nil {
