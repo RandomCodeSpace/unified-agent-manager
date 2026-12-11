@@ -54,8 +54,15 @@ func walkShellScript(script string, depth int, fn func(words []string, assigns [
 				words[i] = glabLiteral(w.Parts)
 			}
 			words = unwrapShellCall(words)
-			if inner := shellScript(words); inner != "" && depth > 0 {
-				deny = walkShellScript(inner, depth-1, fn)
+			if i := shellScriptAt(words); i > 0 && depth > 0 {
+				// Keep literal commands on either side of an expansion,
+				// just as the permission check reads the script.
+				arg := c.Args[len(c.Args)-len(words)+i]
+				for _, inner := range wordTexts(arg.Parts, nil, new(bool)) {
+					if deny = walkShellScript(inner, depth-1, fn); deny != "" {
+						break
+					}
+				}
 			} else {
 				deny = fn(words, c.Assigns)
 			}
@@ -98,23 +105,30 @@ func shellScriptAt(words []string) int {
 		return 0
 	}
 	c := false
-	for i, w := range words[1:] {
+	for i := 1; i < len(words); i++ {
+		w := words[i]
 		switch {
-		case len(w) > 1 && w[0] == '-' && w[1] != '-':
-			c = c || strings.Contains(w, "c")
-		case c && !strings.HasPrefix(w, "-"):
-			return i + 1
+		case w == "--" || w == "-":
+			if c && i+1 < len(words) {
+				return i + 1
+			}
+			return 0
+		case w == "--rcfile" || w == "--init-file":
+			i++
+		case strings.HasPrefix(w, "--"):
+			continue
+		case len(w) > 1 && (w[0] == '-' || w[0] == '+'):
+			c = c || w[0] == '-' && strings.Contains(w, "c")
+			if strings.ContainsAny(w, "oO") {
+				i++ // -o and -O take an option name, even after -c.
+			}
+		case c:
+			return i
+		default:
+			return 0 // a script file, followed by its arguments
 		}
 	}
 	return 0
-}
-
-// shellScript returns the script of a literal sh -c <script> call, else "".
-func shellScript(words []string) string {
-	if i := shellScriptAt(words); i > 0 {
-		return words[i]
-	}
-	return ""
 }
 
 // gitGuardToolUse refuses a shell call whose git command loses work or skips
@@ -183,7 +197,7 @@ func gitChangesBranch(sub string, args []string) bool {
 // git commands that commit or stash its edits or move the branch under it.
 func gitSharedCall(sub string, args []string) string {
 	const lead = gitGuardLead + "another thread is working in this folder. "
-	opts := gitOptions(args)
+	opts := gitCommandOptions(sub, args)
 	// With paths, add -u stages only what they name.
 	paths := len(args) > len(opts)+1 || slices.ContainsFunc(opts, func(a string) bool { return !strings.HasPrefix(a, "-") })
 	switch {
@@ -294,6 +308,31 @@ func shortOption(opts []string, flag byte) bool {
 // commitValued are the short options of git commit that take a value.
 const commitValued = "mCcFtuS"
 
+// gitCommandOptions skips separate commit option values before looking
+// for flags or the end of options. -u and -S only take attached values.
+func gitCommandOptions(sub string, args []string) []string {
+	if sub != "commit" {
+		return gitOptions(args)
+	}
+	var opts []string
+	for i := 0; i < len(args) && args[i] != "--"; i++ {
+		a := args[i]
+		opts = append(opts, a)
+		switch a {
+		case "--message", "--reuse-message", "--reedit-message", "--file", "--template":
+			i++
+		default:
+			if len(a) < 2 || a[0] != '-' || a[1] == '-' {
+				continue
+			}
+			if j := strings.IndexAny(a, commitValued); j == len(a)-1 && a[j] != 'u' && a[j] != 'S' {
+				i++
+			}
+		}
+	}
+	return opts
+}
+
 // shortFlag is shortOption for a command whose short options in valued take
 // a value: the text after one is that value (-m"fix a" has no -a, -bfix no
 // -f).
@@ -328,7 +367,7 @@ func gitGuardCall(words []string) string {
 			return gitGuardLead + "run the git command itself, not an alias set with -c alias.*: uam cannot read what an alias runs."
 		}
 	}
-	opts := gitOptions(args)
+	opts := gitCommandOptions(sub, args)
 	short := func(flag byte) bool { return shortOption(opts, flag) }
 	long := func(name string) bool { return longOption(opts, name) }
 	if long("--no-verify") || sub == "commit" && shortFlag(opts, 'n', commitValued) {
