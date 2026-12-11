@@ -242,6 +242,8 @@ test('a whole message too large for Markdown still links its files', async () =>
   );
   await waitFor(() => expect(screen.getAllByRole('link', { name: `Open ${path}` })).toHaveLength(2));
   expect(screen.getByText(/Long text naming/)).toBeTruthy();
+  // A link's own words stay on it, as in Markdown.
+  expect(screen.getByText('it again')).toBeTruthy();
 });
 
 test('a reply that stops streaming with its text unchanged still asks for its references', async () => {

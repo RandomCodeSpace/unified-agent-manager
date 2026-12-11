@@ -108,4 +108,13 @@ describe('receipts', () => {
     expect(screen.queryByRole('button', { name: /no record/ })).toBeNull();
     expect(await screen.findByRole('button', { name: '1 claim has no record in this turn' })).toBeTruthy();
   });
+
+  test('a reply shortened to save memory keeps its receipts', async () => {
+    const { Turn } = await import('../../src/components/Transcript');
+    const failed = bash('c1', 'make test', { exit_code: 2, status: 'failed' });
+    const text = 'Fixed it; all tests pass.';
+    const reply: Item = { id: 'r1', kind: 'assistant', time: '2026-10-12T00:00:02Z', text, clipped: true };
+    render(<Turn item={reply} streaming={false} ends stamps={receipts(text, [failed])} />);
+    expect(await screen.findByRole('list', { name: 'Receipts' })).toBeTruthy();
+  });
 });

@@ -279,25 +279,11 @@ function noticeRow({ item, text, className, whole, replied }: MessageParts) {
 const plainText = (text: string) => <PlainText text={text} />;
 
 /** A message the service holds shortened (`clipped`, a text over its memory bound): the part held, then the way to the whole text, read only on request. */
-function ClippedMessage({
-  item,
-  sessionId,
-  streaming,
-  className,
-  asideTurn,
-  edit,
-}: Readonly<{
-  item: Item;
-  sessionId?: string;
-  streaming?: boolean;
-  className?: string;
-  asideTurn?: string;
-  edit?: ReactNode;
-}>) {
-  const whole = useWholeText(item);
-  const parts = { item, text: whole.text, sessionId, streaming, className, whole, asideTurn, edit };
-  if (item.kind === 'user') return userBubble(parts);
-  if (item.kind === 'notice') return noticeRow(parts);
+function ClippedMessage(props: Readonly<Omit<MessageParts, 'text' | 'whole'>>) {
+  const whole = useWholeText(props.item);
+  const parts = { ...props, text: whole.text, whole };
+  if (props.item.kind === 'user') return userBubble(parts);
+  if (props.item.kind === 'notice') return noticeRow(parts);
   return assistantMessage(parts);
 }
 
@@ -370,7 +356,19 @@ export const Turn = memo(function Turn({
             className={className}
           />
         );
-      if (item.clipped) return <ClippedMessage item={item} streaming={streaming} className={className} />;
+      if (item.clipped)
+        return (
+          <ClippedMessage
+            item={item}
+            sessionId={ends ? sessionId : undefined}
+            streaming={streaming}
+            className={className}
+            stamps={stamps}
+            note={note}
+            signOff={ends ? signOff : undefined}
+            replied={replied}
+          />
+        );
       if (item.kind === 'notice' && UAM_NOTES.test(item.text ?? ''))
         return <UamNotes text={item.text ?? ''} className={className} />;
       if (item.kind === 'notice' && CHECK_GATE.test(item.text ?? ''))
@@ -433,7 +431,11 @@ export function Thinking({
   const toggle = () => {
     const next = !expanded;
     setExpanded(next);
-    sessionStorage.setItem(key, next ? '1' : '0');
+    try {
+      sessionStorage.setItem(key, next ? '1' : '0');
+    } catch {
+      // Storage off or full: the choice lasts until the row unmounts.
+    }
   };
   return (
     <div ref={attach} className={cn('flex flex-col text-ui text-muted', className)}>

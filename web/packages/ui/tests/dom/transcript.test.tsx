@@ -1134,6 +1134,42 @@ describe('started threads', () => {
     expect(card.queryByText('Completed')).toBeNull();
   });
 
+  test("a live thread's new question shows while it still waits", () => {
+    const waiting = (title: string) =>
+      [
+        {
+          id: 'child-2',
+          name: '',
+          title: '',
+          state: 'awaiting_answer',
+          subagents_running: 0,
+          ask: { kind: 'question', title },
+        },
+      ] as SessionSummary[];
+    const withList = (sessions: SessionSummary[]) => (
+      <TaskList.Provider value={{ sessions, projects: [], openTask: () => {} }}>
+        <Transcript
+          sessionId="s"
+          items={items}
+          turnTimings={timings}
+          childThreads={[tokens]}
+          interactions={[]}
+          subagents={[]}
+          live={false}
+          working={false}
+          provider="copilot"
+          workdir="/w"
+        />
+      </TaskList.Provider>
+    );
+    const view = render(withList(waiting('Ship it?')));
+    const card = within(view.getByRole('region', { name: 'Started thread Tokens' }));
+    expect(card.getAllByText('Ship it?', { exact: false }).length).toBeGreaterThan(0);
+    view.rerender(withList(waiting('Tag it?')));
+    expect(card.getAllByText('Tag it?', { exact: false }).length).toBeGreaterThan(0);
+    expect(card.queryByText('Ship it?', { exact: false })).toBeNull();
+  });
+
   test('where the browser does not anchor the scroll, a card above the view changes only once it is in view', () => {
     let seen: (entries: { isIntersecting: boolean }[]) => void = () => {};
     vi.stubGlobal(

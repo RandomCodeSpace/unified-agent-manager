@@ -331,7 +331,17 @@ export function PlainText({ text, className }: Readonly<{ text: string; classNam
         m[1] !== undefined ? (
           <InlineCode key={m.index} text={m[1]} />
         ) : (
-          <MdLink key={m.index} href={m[3]}>
+          // The node carries the link's own words, as Markdown would give them.
+          <MdLink
+            key={m.index}
+            href={m[3]}
+            node={{
+              type: 'element',
+              tagName: 'a',
+              properties: { href: m[3] },
+              children: [{ type: 'text', value: m[2] }],
+            }}
+          >
             {m[2]}
           </MdLink>
         ),

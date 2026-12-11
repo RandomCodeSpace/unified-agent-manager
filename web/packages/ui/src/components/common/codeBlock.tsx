@@ -87,10 +87,17 @@ function useHighlighter(): Highlighter | null {
   useEffect(() => {
     if (mod) return;
     let on = true;
-    highlighterLoad ??= import('../../lib/highlight').then((m) => {
-      highlighter = m;
-      return m;
-    });
+    // A failed download is forgotten, so the next block to mount tries again.
+    highlighterLoad ??= import('../../lib/highlight').then(
+      (m) => {
+        highlighter = m;
+        return m;
+      },
+      (err: unknown) => {
+        highlighterLoad = null;
+        throw err;
+      },
+    );
     highlighterLoad.then(
       (m) => on && setMod(m),
       () => {},

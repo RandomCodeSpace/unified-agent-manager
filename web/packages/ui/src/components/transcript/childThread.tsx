@@ -414,7 +414,7 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
   const listId = useId();
   const frame = useRef<HTMLElement>(null);
   const next = childNow(newest.events, live);
-  const sig = `${next.waiting} ${next.working} ${next.end}`;
+  const sig = `${next.waiting} ${next.working} ${next.end} ${next.question}`;
   // What the card draws: the newest, except where the browser does not anchor the scroll (iOS WebKit) and the card is
   // above the view. There a change of its height would move what the owner reads, so it waits until the card is in view.
   // The fold follows the wait until the owner chooses, and again from the next change.

@@ -17,8 +17,10 @@ const WHOLE = /^ {0,3}(\[[^\]]+\]:|<!--|<\?|<![a-z]|<!\[CDATA\[|<(pre|script|sty
  */
 const LABEL_LINE = /^\*\*[^*\n]{1,60}(?::\*\*|\*\*:)/;
 // The second label of a side-by-side pair ("**Cons**" after "**Pros**" and its list) stays in the pair's block.
-// Paragraphs that open `**1. …**`, `**2. …**` stay in one block: they render as one step list.
+// Paragraphs that open `**1. …**`, `**2. …**` stay in one block, with the text between them: they render as one step list.
 const NUMBERED_LINE = /^\*\*\d{1,2}\.\s/;
+// A heading or rule ends a step run (richMarkdown.ts numberedSteps).
+const RUN_END = /^ {0,3}(#{1,6}(\s|$)|([-*_])( *\3){2,} *$)/;
 const PAIR_SECOND = /^\*\*(cons|drop|don['’]t|disadvantages|against)(?::\*\*|\*\*:?)\s*$/i;
 
 export function splitBlocks(text: string): string[] {
@@ -28,6 +30,13 @@ export function splitBlocks(text: string): string[] {
   let start = 0;
   let fence: { char: string; size: number } | null = null;
   let blank = -1;
+  // stepAhead[i]: a numbered step line is at or after i, before any heading or rule.
+  const stepAhead: boolean[] = [];
+  for (let i = lines.length - 1, ahead = false; i >= 0; i--) {
+    if (NUMBERED_LINE.test(lines[i])) ahead = true;
+    else if (RUN_END.test(lines[i])) ahead = false;
+    stepAhead[i] = ahead;
+  }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (fence) {
@@ -44,7 +53,7 @@ export function splitBlocks(text: string): string[] {
     // A run of `**Label:** value` paragraphs stays one block: it renders as one facts grid (richMarkdown.ts); so do a Pros/Cons pair and numbered bold steps.
     const labels =
       (LABEL_LINE.test(line) && LABEL_LINE.test(lines[start])) ||
-      (NUMBERED_LINE.test(line) && NUMBERED_LINE.test(lines[start])) ||
+      (NUMBERED_LINE.test(lines[start]) && stepAhead[i]) ||
       PAIR_SECOND.test(line);
     if (blank >= 0 && blank > start && !undecided && !labels && !/^[ \t]/.test(line) && !LIST_ITEM.test(line)) {
       blocks.push(lines.slice(start, blank).join('\n'));
