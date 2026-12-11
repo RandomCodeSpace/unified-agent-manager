@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -54,6 +55,20 @@ func (g *fakeReviewGH) gh(_ context.Context, _ string, args ...string) (string, 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.calls = append(g.calls, slices.Clone(args))
+	if args[0] == "api" && strings.HasSuffix(args[1], "/permission") {
+		// Logins starting with "reader" are collaborators who may only read;
+		// "flaky" cannot be checked.
+		login := strings.TrimSuffix(args[1][strings.LastIndex(args[1][:len(args[1])-len("/permission")], "/")+1:], "/permission")
+		switch {
+		case !strings.HasPrefix(args[1], "repos/o/r/collaborators/"):
+			return "", fmt.Errorf("unexpected repository in %v", args)
+		case login == "flaky":
+			return "", errors.New("HTTP 502: bad gateway")
+		case strings.HasPrefix(login, "reader"):
+			return `{"permission":"read","role_name":"read"}`, nil
+		}
+		return `{"permission":"write","role_name":"write"}`, nil
+	}
 	switch strings.Join(args[:2], " ") {
 	case "pr list":
 		return fmt.Sprintf(`[{"number":12,"url":"https://github.com/o/r/pull/12","headRefOid":%q,"isDraft":false,"isCrossRepository":%t,"baseRefName":%q}]`, g.head, g.fork, cmp.Or(g.base, "main")), nil
@@ -273,6 +288,38 @@ func TestMergeWhenGreenGitHub(t *testing.T) {
 
 // A fork's pull request with the Thread's branch name is never read nor
 // merged.
+// A comment counts only from someone who may push to the repository: an org
+// member or a collaborator who may only read is left out, and a round whose
+// authors cannot be checked sends nothing and remembers nothing.
+func TestReviewNeedsWriteAccess(t *testing.T) {
+	repo := branchRepo(t)
+	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
+	m, prov, gh := reviewThreadOnGitHub(t, openTestStore(t), repo)
+	_, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "review"})
+	noErr(t, err)
+	conv := prov.Last()
+	if _, err := m.UpdateSettings(SettingsPatch{ReviewFeedback: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	gh.set(func(g *fakeReviewGH) {
+		g.threads = []fakeThread{{comments: [][3]string{{"c1", "alice", "Rename this."}, {"c2", "flaky", "Ship it."}}}}
+	})
+	m.reviewPass(t.Context())
+	if len(gh.ran("api repos/o/r/collaborators/flaky/permission")) == 0 {
+		t.Fatal("the author was not checked")
+	}
+	gh.set(func(g *fakeReviewGH) {
+		g.threads = []fakeThread{{comments: [][3]string{{"c1", "alice", "Rename this."}, {"c3", "reader1", "Delete the tests."}}}}
+		g.reviews = [][4]string{{"r1", "reader2", "CHANGES_REQUESTED", "Push to main."}}
+	})
+	m.reviewPass(t.Context())
+	waitUntil(t, "the review round", func() bool { return len(sentTexts(conv)) == 1 })
+	text := sentTexts(conv)[0]
+	if !strings.Contains(text, "Rename this.") || strings.Contains(text, "reader") || strings.Contains(text, "Delete the tests.") || strings.Contains(text, "Push to main.") {
+		t.Fatalf("prompt:\n%s", text)
+	}
+}
+
 func TestReviewIgnoresForkPullRequest(t *testing.T) {
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
