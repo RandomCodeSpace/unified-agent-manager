@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -125,6 +126,27 @@ func TestTaskScopePartialAndUnknownScope(t *testing.T) {
 	}
 	if _, err := m.Changes(t.Context(), id, "everything"); statusOf(err) != http.StatusBadRequest {
 		t.Fatalf("unknown scope: %v", err)
+	}
+}
+
+func TestRunningToolNotesMatchFreshEvidence(t *testing.T) {
+	t.Parallel()
+	key := itemKey("child", "id")
+	s := &webSession{outputs: map[string]*toolOutputState{key: {}}}
+	for i, tool := range []agentapi.ToolCall{
+		{Name: "bash", Status: agentapi.ToolRunning, Input: `{"command":"go test ./..."}`},
+		{Name: "bash", Status: agentapi.ToolRunning, Input: `{"command":"go test ./..."}`, Output: "partial"},
+		{Name: "bash", Status: agentapi.ToolRunning, Input: `{"command":"ls"}`},
+		{Name: "view", Status: agentapi.ToolRunning, Input: `{"command":"ls"}`},
+		{Name: "bash", Status: agentapi.ToolCompleted, Input: `{"command":"go test ./..."}`, Output: "PASS"},
+	} {
+		it := agentapi.Item{ID: "id", AgentID: "child", Kind: agentapi.ItemTool, Tool: &tool, Time: time.Unix(int64(i), 0)}
+		s.noteEdits(it)
+		want := activityOf(it)
+		want.at = time.Unix(0, 0)
+		if got := s.activity[key]; !reflect.DeepEqual(got, want) {
+			t.Fatalf("event %d evidence = %+v, want %+v", i, got, want)
+		}
 	}
 }
 

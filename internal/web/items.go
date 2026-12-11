@@ -418,6 +418,9 @@ type toolOutputState struct {
 	// shellOut is the output shellLoc last located shellIDText in.
 	shellOut string
 	shellLoc []int
+	// A running command's evidence is independent of its output and tail.
+	name, input string
+	running     activity
 }
 
 // paceToolOutputLocked publishes a change to a running tool's live output
