@@ -1,4 +1,4 @@
-import { Cpu, Terminal } from 'lucide-react';
+import { BrainCircuit, Laptop } from 'lucide-react';
 import { lazy, Suspense, useContext, useEffect, useId, useState } from 'react';
 import type { ModelCalls, Quota } from '../api';
 import { cn } from '../lib/cn';
@@ -57,20 +57,20 @@ export const callsInFlight = (calls: ModelCalls) => calls.threads + calls.subage
 /**
  * The button's AI part: the chip and the model calls in flight in the accent, or "idle" by a faint chip while
  * none is (the rail, short of room, shows the chip alone); then, while any Thread runs a tool locally, the
- * terminal glyph and how many.
+ * laptop glyph (this machine) and how many.
  */
 function CallsFace({ calls, rail = false }: Readonly<{ calls: ModelCalls; rail?: boolean }>) {
   const count = callsInFlight(calls);
   return (
     <>
       <span className="flex items-center gap-1">
-        <Cpu aria-hidden="true" className={count ? 'text-accent' : 'text-faint'} />
+        <BrainCircuit aria-hidden="true" className={count ? 'text-accent' : 'text-faint'} />
         {count > 0 && <span className="font-medium text-accent tabular-nums">{count}</span>}
         {count === 0 && !rail && <span className="text-muted">idle</span>}
       </span>
       {calls.local > 0 && (
         <span className="flex items-center gap-1">
-          <Terminal aria-hidden="true" className="text-success" />
+          <Laptop aria-hidden="true" className="text-success" />
           <span className="font-medium text-success tabular-nums">{calls.local}</span>
         </span>
       )}

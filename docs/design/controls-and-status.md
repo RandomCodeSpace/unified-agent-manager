@@ -270,7 +270,7 @@ It opens with focus on its heading and gives it back to the button; Esc, the clo
 
 ## Account allowance in Usage
 In the expanded sidebar the Usage button is the footer's Usage and AI button (see [[design/shell-and-navigation#Sidebar]]).
-On the collapsed rail it is a flat 40px button that stacks the share left as text ("93%", `caption` medium; `ink` when healthy, else in its tone) over a 24px meter in the pace tone, then the `Cpu` glyph with the model calls in flight (the glyph alone, `faint`, while idle) and the terminal glyph with the local count, so it reads without a hover; its tip and accessible description carry the whole sentence.
+On the collapsed rail it is a flat 40px button that stacks the share left as text ("93%", `caption` medium; `ink` when healthy, else in its tone) over a 24px meter in the pace tone, then the `BrainCircuit` glyph with the model calls in flight (the glyph alone, `faint`, while idle) and the `Laptop` glyph with the local count, so it reads without a hover; its tip and accessible description carry the whole sentence.
 The number is the share of the allowance left (`remaining_percent`), never the share used.
 Pace compares average consumption so far with the allowance budget per working day.
 Time counts working days only, Monday to Friday in the browser's time zone, with no holidays: the current one by the share of it gone, while a Saturday or Sunday adds nothing (use made then still counts), so the pace holds from Friday's end to Monday and there is none before the period's first working day.
@@ -281,7 +281,7 @@ Stale data, missing quota and unknown billing periods are grey.
 Unlimited shows ∞ and unavailable shows —.
 Usage is an anchored reader (see [[#Floating panels]]):
 - **Head:** "Usage" (`display-sm`) with its help tip, and the share left at the right.
-- **Now** ("Model working now" beside the label), first, so a phone reaches by tap what the tip says on hover: one 32px row per Thread at work (44px to a touch), in the Thread list's order, a link that opens the Thread and closes Usage: a `Cpu` glyph in `accent` and "Model", "Model · subagents" or "Subagents", or a terminal glyph in `success` and "Local tool", the Thread's name between.
+- **Now** ("Model working now" beside the label), first, so a phone reaches by tap what the tip says on hover: one 32px row per Thread at work (44px to a touch), in the Thread list's order, a link that opens the Thread and closes Usage: a `BrainCircuit` glyph in `accent` and "Model", "Model · subagents" or "Subagents", or a `Laptop` glyph in `success` and "Local tool", the Thread's name between.
   Threads the service counts but does not name read "n more threads" in `muted`; Background AI calls follow as a row of their own.
   While idle, "Nothing running" sits beside the label and the section is that one row.
   An older service that names no Threads gets its counts in words.

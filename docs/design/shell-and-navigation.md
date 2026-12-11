@@ -129,7 +129,7 @@ One row under a fading rule:
 - **Settings**: an `icon` button in `muted` with its name in its tip, `aria-pressed` while its view is open.
 - **Usage and AI (the Usage button):** one flat 28px `sm` button, like the gear beside it: no surface or shadow at rest, `tint-hover` on hover and `tint-selected` while Usage is open; a touch's hit area is 44px tall.
   One row in `caption`: a 28px meter of what is left (4px, `hairline` track, the fill in the pace tone, drawn with `scaleX`) and the share left ("93% left", "Unlimited", or "Usage" when nothing is reported) in medium `ink`; a pace that needs saying follows in its tone ("ahead", "used up", "stale", "resetting"), so colour never stands alone.
-  A 1px `hairline-strong` separator, then the AI part: a `Cpu` glyph and the model calls in flight (Threads, subagents and Background AI) in `accent`, or a `faint` `Cpu` and "idle" in `muted`; while any Thread runs a tool locally, a terminal glyph and that count in `success`.
+  A 1px `hairline-strong` separator, then the AI part: a `BrainCircuit` glyph and the model calls in flight (Threads, subagents and Background AI) in `accent`, or a `faint` `BrainCircuit` and "idle" in `muted`; while any Thread runs a tool locally, a `Laptop` glyph (this machine) and that count in `success`.
   Nothing spins.
   Its name is "Usage and AI"; the tip and the accessible description say all of it in words: unit, share left, pace and reset, then whether a model works, for what, and what runs locally.
   A service that does not report `model_calls` shows the allowance alone, named "Usage".

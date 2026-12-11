@@ -93,7 +93,7 @@ describe('the Usage and AI button', () => {
     expect(button().textContent).toBe('96% leftidle');
     expect(button().getAttribute('data-model-calls')).toBe('0');
     // The faint glyph, no surface or shadow at rest, the Settings gear's tint on hover and while open, 44px to a touch (css.test.mjs).
-    expect(button().querySelector('.lucide-cpu')).not.toBeNull();
+    expect(button().querySelector('.lucide-brain-circuit')).not.toBeNull();
     expect(said()).toMatch(/^AI credits: 96% left\. .*No model calls now$/);
     expect(button().getAttribute('aria-expanded')).toBe('false');
     expect(document.querySelector('[data-spinner]')).toBeNull();
@@ -104,8 +104,8 @@ describe('the Usage and AI button', () => {
     expect(button().textContent).toBe('96% left31');
     expect(button().getAttribute('data-model-calls')).toBe('3');
     // The model calls in the accent, the local runs in green (css.test.mjs).
-    expect(button().querySelector('.lucide-cpu')).not.toBeNull();
-    expect(button().querySelector('.lucide-terminal')).not.toBeNull();
+    expect(button().querySelector('.lucide-brain-circuit')).not.toBeNull();
+    expect(button().querySelector('.lucide-laptop')).not.toBeNull();
     expect(said()).toMatch(
       /Model working now\. 2 Threads · 1 subagent · Background AI idle\. Local: 1 Thread running a tool$/,
     );
@@ -125,7 +125,7 @@ describe('the Usage and AI button', () => {
     const { button, said } = setup({ calls: null });
     expect(button().textContent).toBe('96% left');
     expect(button().hasAttribute('data-model-calls')).toBe(false);
-    expect(button().querySelector('.lucide-cpu')).toBeNull();
+    expect(button().querySelector('.lucide-brain-circuit')).toBeNull();
     expect(said()).not.toMatch(/model/i);
   });
 
@@ -134,7 +134,7 @@ describe('the Usage and AI button', () => {
     // Idle, the rail has room for the faint chip alone; the description says "No model calls now".
     expect(button().textContent).toBe('96%');
     // The faint chip, the share over it (css.test.mjs).
-    expect(button().querySelector('.lucide-cpu')).not.toBeNull();
+    expect(button().querySelector('.lucide-brain-circuit')).not.toBeNull();
     rerender(BUSY);
     expect(button().textContent).toBe('96%31');
   });
