@@ -889,10 +889,8 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
       aria-label={working ? 'Todo for this turn' : 'Todo at the end of this turn'}
       data-turn-todo={working ? 'live' : 'kept'}
       className={cn(
-        'w-fit max-w-[min(560px,100%)] overflow-hidden rounded-lg',
-        working
-          ? 'min-w-[min(340px,100%)] bg-raised shadow-raised'
-          : 'min-w-[min(240px,100%)] border border-hairline bg-tint-well',
+        'w-fit min-w-[min(340px,100%)] max-w-[min(560px,100%)] overflow-hidden rounded-lg',
+        working ? 'bg-raised shadow-raised' : 'border border-hairline bg-tint-well',
       )}
     >
       {working ? (
