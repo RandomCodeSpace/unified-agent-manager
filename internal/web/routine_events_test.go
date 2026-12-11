@@ -36,18 +36,18 @@ func (f *fakeIssues) gh(_ context.Context, _ string, args ...string) (string, er
 			return "", fmt.Errorf("gh api: HTTP 502")
 		}
 		var n int
-		if _, err := fmt.Sscanf(args[min(2, len(args)-1)], "repos/{owner}/{repo}/issues/%d/events", &n); err == nil {
+		if _, err := fmt.Sscanf(args[min(2, len(args)-1)], "repos/o/r/issues/%d/events", &n); err == nil {
 			login := cmp.Or(f.labelers[n], "maint")
 			return `{"label":"other","login":"maint"}` + "\n" + `{"label":"Bug","login":"` + login + `"}` + "\n", nil
 		}
-		login, ok := strings.CutPrefix(args[1], "repos/{owner}/{repo}/collaborators/")
+		login, ok := strings.CutPrefix(args[1], "repos/o/r/collaborators/")
 		role := f.roles[strings.TrimSuffix(login, "/permission")]
 		if !ok || role == "" {
 			return "", fmt.Errorf("gh api: exit status 1: gh: Not Found (HTTP 404)")
 		}
 		return `{"permission":"x","role_name":"` + role + `"}`, nil
 	}
-	if args[0] != "issue" || args[1] != "list" || !slices.Contains(args, "bug") {
+	if !strings.Contains(strings.Join(args, " "), "--repo o/r") || args[0] != "issue" || args[1] != "list" || !slices.Contains(args, "bug") {
 		return "", fmt.Errorf("unexpected gh %v", args)
 	}
 	var rows []string
@@ -278,7 +278,7 @@ func TestRoutineGitHubPullRequestsSkipForks(t *testing.T) {
 	m.useGH(func(_ context.Context, _ string, args ...string) (string, error) {
 		return `[{"number":9,"title":"From a fork","url":"https://github.com/o/r/pull/9","isCrossRepository":true},{"number":8,"title":"Here","url":"https://github.com/o/r/pull/8","isCrossRepository":false}]`, nil
 	})
-	got, err := m.readGitHubEvents(t.Context(), t.TempDir(), store.RoutineSchedule{Kind: store.ScheduleRequestOpened})
+	got, err := m.readGitHubEvents(t.Context(), t.TempDir(), "o/r", store.RoutineSchedule{Kind: store.ScheduleRequestOpened})
 	noErr(t, err)
 	if len(got) != 1 || got[0].key != "pr:8" || got[0].ev.Ref != "pull request #8" {
 		t.Fatalf("events = %+v", got)
@@ -339,7 +339,7 @@ func TestRoutineGitHubPipelinesSkipPullRequestRuns(t *testing.T) {
 			`{"databaseId":2,"attempt":1,"displayTitle":"comment","workflowName":"Bot","url":"https://github.com/o/r/actions/runs/2","event":"issue_comment"},` +
 			`{"databaseId":1,"attempt":2,"displayTitle":"merge","workflowName":"CI","url":"https://github.com/o/r/actions/runs/1","event":"push"}]`, nil
 	})
-	got, err := m.readGitHubEvents(t.Context(), t.TempDir(), store.RoutineSchedule{Kind: store.SchedulePipelineFailed})
+	got, err := m.readGitHubEvents(t.Context(), t.TempDir(), "o/r", store.RoutineSchedule{Kind: store.SchedulePipelineFailed})
 	noErr(t, err)
 	if len(got) != 1 || got[0].key != "run:1.2" || got[0].ev.Ref != "pipeline #1" {
 		t.Fatalf("events = %+v", got)
@@ -384,5 +384,36 @@ func TestRoutineSeenTrimKeepsListed(t *testing.T) {
 	got := trimSeen(seen, []repoEvent{{key: "issue:1"}})
 	if len(got) != store.MaxRoutineSeen || got[0] != "issue:1" || slices.Contains(got, "old:0") || !slices.Contains(got, "old:1") {
 		t.Fatalf("trimmed to %d: %v", len(got), got[:3])
+	}
+}
+
+func TestRoutineIssueLabelConcurrentPoll(t *testing.T) {
+	repo := branchRepo(t)
+	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
+	m, _, gh, project := githubRoutineManager(t, openTestStore(t), repo)
+	_, err := m.UpdateSettings(SettingsPatch{RoutineEvents: new(true)})
+	noErr(t, err)
+	r := mustRoutine(t, m, project, labelRoutine("Triage"))
+	pollNow(m, r.ID)
+	gh.set(5, 4, 3)
+	// Another poll consumes the candidate while its permission check is in flight.
+	m.useGH(func(ctx context.Context, dir string, args ...string) (string, error) {
+		if strings.HasSuffix(args[1], "/permission") {
+			m.routines.mu.Lock()
+			events := m.routines.list[r.ID].Events
+			events.Seen = append(events.Seen, "issue:4")
+			m.routines.mu.Unlock()
+		}
+		return gh.gh(ctx, dir, args...)
+	})
+	pollNow(m, r.ID)
+	m.routines.mu.Lock()
+	seen := slices.Clone(m.routines.list[r.ID].Events.Seen)
+	m.routines.mu.Unlock()
+	if !slices.Contains(seen, "issue:4") || slices.Contains(seen, "issue:5") {
+		t.Fatalf("unexpected checked events: %q", seen)
+	}
+	if len(routine(t, m, project, r.ID).Runs) != 0 {
+		t.Fatal("fired a different event from the one checked")
 	}
 }

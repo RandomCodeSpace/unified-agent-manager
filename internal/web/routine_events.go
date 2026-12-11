@@ -66,7 +66,7 @@ func (m *Manager) pollRoutineEvents(r store.WebRoutine) {
 		log.Debug("routine events not read", "routine", r.ID, "error", err)
 		return
 	}
-	refused, ok := m.refuseRoutineEvents(r.ID, events)
+	refused, checked, ok := m.refuseRoutineEvents(r.ID, events)
 	if !ok {
 		return
 	}
@@ -87,7 +87,7 @@ func (m *Manager) pollRoutineEvents(r store.WebRoutine) {
 		for _, e := range events {
 			held.Events.Seen = append(held.Events.Seen, e.key)
 		}
-	} else if i := slices.IndexFunc(events, func(e repoEvent) bool { return !slices.Contains(held.Events.Seen, e.key) }); i >= 0 && rs.active[r.ID] == nil && !m.lastRunBusy(held) {
+	} else if i := slices.IndexFunc(events, func(e repoEvent) bool { return !slices.Contains(held.Events.Seen, e.key) }); i >= 0 && events[i].key == checked && rs.active[r.ID] == nil && !m.lastRunBusy(held) {
 		start, fired = m.fireLocked(held, TriggerEvent, m.now())
 		held.Runs[len(held.Runs)-1].Event, start.run.Event = events[i].ev, events[i].ev
 		start.routine.Runs = slices.Clone(held.Runs)
@@ -106,42 +106,43 @@ func (m *Manager) pollRoutineEvents(r store.WebRoutine) {
 
 // refuseRoutineEvents checks who caused the events that would fire next on
 // routine id, oldest first, up to the first one allowed: it returns the keys
-// of those refused, to be taken as seen. ok is false when nothing should
+// of those refused and the exact key approved. A concurrent poll may have
+// changed Seen before the caller takes the lock again. ok is false when nothing should
 // happen this poll: the routine is busy, or a check failed and is retried
 // on the next poll, never fired on.
-func (m *Manager) refuseRoutineEvents(id string, events []repoEvent) (refused []string, ok bool) {
+func (m *Manager) refuseRoutineEvents(id string, events []repoEvent) (refused []string, checked string, ok bool) {
 	rs := &m.routines
 	rs.mu.Lock()
 	held := rs.list[id]
 	if held == nil || held.Events == nil {
 		rs.mu.Unlock()
-		return nil, true
+		return nil, "", true
 	}
 	seen := slices.Clone(held.Events.Seen)
 	busy := rs.active[id] != nil || m.lastRunBusy(held)
 	rs.mu.Unlock()
 	if busy {
-		return nil, false
+		return nil, "", false
 	}
 	for _, e := range events {
 		if slices.Contains(seen, e.key) {
 			continue
 		}
 		if e.allowed == nil {
-			break
+			return refused, e.key, true
 		}
 		allowed, err := e.allowed(m.ctx)
 		if err != nil {
 			log.Debug("routine event not checked", "routine", id, "event", e.key, "error", err)
-			return nil, false
+			return nil, "", false
 		}
 		if allowed {
-			break
+			return refused, e.key, true
 		}
 		log.Debug("routine event skipped: caused without access", "routine", id, "event", e.key)
 		refused = append(refused, e.key)
 	}
-	return refused, true
+	return refused, "", true
 }
 
 // trimSeen drops the oldest keys past store.MaxRoutineSeen, except those
@@ -164,13 +165,13 @@ func (m *Manager) readRoutineEvents(ctx context.Context, dir string, s store.Rou
 	if err != nil {
 		return nil, err
 	}
-	host, _, ok := parseRemote(remote)
+	host, repo, ok := parseRemote(remote)
 	if !ok {
 		return nil, fmt.Errorf("origin is not a repository host")
 	}
 	var events []repoEvent
 	if host == "github.com" {
-		events, err = m.readGitHubEvents(ctx, dir, s)
+		events, err = m.readGitHubEvents(ctx, dir, repo, s)
 	} else {
 		events, err = m.readGitLabEvents(ctx, dir, s)
 	}
@@ -182,7 +183,7 @@ func eventTitle(title string) string {
 	return clipRunes(strings.TrimSpace(displaytext.Sanitize(title)), maxEventTitleRunes)
 }
 
-func (m *Manager) readGitHubEvents(ctx context.Context, dir string, s store.RoutineSchedule) ([]repoEvent, error) {
+func (m *Manager) readGitHubEvents(ctx context.Context, dir, repoPath string, s store.RoutineSchedule) ([]repoEvent, error) {
 	limit := strconv.Itoa(maxRoutineEventList)
 	var args []string
 	switch s.Kind {
@@ -191,7 +192,7 @@ func (m *Manager) readGitHubEvents(ctx context.Context, dir string, s store.Rout
 	case store.ScheduleRequestOpened:
 		args = []string{"pr", "list", "--state", "open", "--limit", limit, "--json", "number,title,url,isCrossRepository"}
 	default:
-		out, err := m.runGH(ctx, dir, "repo", "view", "--json", "defaultBranchRef")
+		out, err := m.runGH(ctx, dir, "repo", "view", repoPath, "--json", "defaultBranchRef")
 		var repo struct {
 			Default struct {
 				Name string `json:"name"`
@@ -200,7 +201,7 @@ func (m *Manager) readGitHubEvents(ctx context.Context, dir string, s store.Rout
 		if err != nil || json.Unmarshal([]byte(out), &repo) != nil || repo.Default.Name == "" {
 			return nil, fmt.Errorf("default branch not read: %v", err)
 		}
-		out, err = m.runGH(ctx, dir, "run", "list", "--branch", repo.Default.Name, "--status", "failure", "--limit", "20", "--json", "databaseId,attempt,displayTitle,workflowName,url,event")
+		out, err = m.runGH(ctx, dir, "run", "list", "--repo", repoPath, "--branch", repo.Default.Name, "--status", "failure", "--limit", "20", "--json", "databaseId,attempt,displayTitle,workflowName,url,event")
 		var runs []struct {
 			ID       int64  `json:"databaseId"`
 			Attempt  int    `json:"attempt"`
@@ -225,7 +226,7 @@ func (m *Manager) readGitHubEvents(ctx context.Context, dir string, s store.Rout
 		}
 		return events, nil
 	}
-	out, err := m.runGH(ctx, dir, args...)
+	out, err := m.runGH(ctx, dir, append(args, "--repo", repoPath)...)
 	var items []struct {
 		Number int    `json:"number"`
 		Title  string `json:"title"`
@@ -247,7 +248,9 @@ func (m *Manager) readGitHubEvents(ctx context.Context, dir string, s store.Rout
 		}
 		e := repoEvent{key: key + strconv.Itoa(it.Number), ev: store.RoutineEvent{Ref: fmt.Sprintf("%s #%d", noun, it.Number), Title: eventTitle(it.Title), URL: gitHubURL(it.URL)}}
 		if s.Kind == store.ScheduleIssueLabel {
-			e.allowed = func(ctx context.Context) (bool, error) { return m.gitHubLabelerAllowed(ctx, dir, it.Number, s.Label) }
+			e.allowed = func(ctx context.Context) (bool, error) {
+				return m.gitHubLabelerAllowed(ctx, dir, repoPath, it.Number, s.Label)
+			}
 		}
 		events = append(events, e)
 	}
@@ -258,8 +261,8 @@ var gitHubLogin = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}$`)
 
 // gitHubLabelerAllowed reports whether whoever last applied label to issue n
 // has triage access or more: an issue template labels any author's issue.
-func (m *Manager) gitHubLabelerAllowed(ctx context.Context, dir string, n int, label string) (bool, error) {
-	out, err := m.runGH(ctx, dir, "api", "--paginate", fmt.Sprintf("repos/{owner}/{repo}/issues/%d/events?per_page=100", n),
+func (m *Manager) gitHubLabelerAllowed(ctx context.Context, dir, repo string, n int, label string) (bool, error) {
+	out, err := m.runGH(ctx, dir, "api", "--paginate", fmt.Sprintf("repos/%s/issues/%d/events?per_page=100", repo, n),
 		"--jq", `.[] | select(.event == "labeled") | {label: .label.name, login: .actor.login}`)
 	if err != nil {
 		return false, err
@@ -280,12 +283,12 @@ func (m *Manager) gitHubLabelerAllowed(ctx context.Context, dir string, n int, l
 	if !gitHubLogin.MatchString(login) {
 		return false, nil // no labeled event read, or a bot
 	}
-	role, err := m.gitHubRole(ctx, dir, "{owner}/{repo}", login)
+	role, err := m.gitHubRole(ctx, dir, repo, login)
 	return slices.Contains([]string{"admin", "maintain", "write", "triage"}, role), err
 }
 
-// gitHubRole is login's role on the GitHub repository repo ("owner/name", or
-// gh's "{owner}/{repo}" for dir's), "" when login is no collaborator.
+// gitHubRole is login's role on the GitHub repository repo ("owner/name"),
+// "" when login is no collaborator.
 func (m *Manager) gitHubRole(ctx context.Context, dir, repo, login string) (string, error) {
 	if !gitHubLogin.MatchString(login) {
 		return "", nil

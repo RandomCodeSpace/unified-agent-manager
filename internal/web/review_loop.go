@@ -56,7 +56,7 @@ type reviewState struct {
 // reviewRequest is a branch's open pull or merge request as one read found it.
 type reviewRequest struct {
 	number, ref, url, head string
-	// repo is the GitHub owner/name; base the branch the request merges into.
+	// repo is the repository on origin; base the branch the request merges into.
 	repo, base string
 	draft      bool
 	// unresolved counts the unresolved review threads; comments are theirs,
@@ -269,7 +269,7 @@ func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir string, github boo
 	if github {
 		_, err = m.runGH(ctx, dir, "pr", "merge", req.number, "--repo", req.repo, "--squash", "--match-head-commit", req.head)
 	} else {
-		_, err = m.runGlab(ctx, dir, "mr", "merge", req.number, "--squash", "--sha", req.head, "--auto-merge", "--yes")
+		_, err = m.runGlab(ctx, dir, "mr", "merge", req.number, "--repo", req.repo, "--squash", "--sha", req.head, "--auto-merge", "--yes")
 	}
 	short := req.head[:min(len(req.head), 12)]
 	text := fmt.Sprintf("uam merged %s (squash, %s): its checks passed and no review thread was open.", req.ref, short)
@@ -285,7 +285,9 @@ func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir string, github boo
 	before := m.summaryLocked(s)
 	m.upsertItemLocked(s, agentapi.Item{ID: "uam-merge-" + req.head, Kind: agentapi.ItemNotice, Text: text, Time: m.now()}, true)
 	m.changedLocked(s, before)
-	m.count("merges_when_green")
+	if err == nil {
+		m.count("merges_when_green")
+	}
 }
 
 func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch string, merge bool) (*reviewRequest, error) {
@@ -313,50 +315,9 @@ func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch st
 	if u, err := url.Parse(pr.URL); err == nil && u.Scheme == "https" && u.Host == "github.com" && u.User == nil {
 		req.url = u.String()
 	}
-	owner, name, _ := strings.Cut(repoPath, "/")
-	const query = `query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes { isResolved path line comments(first: 50) { nodes { id body authorAssociation author { login } } } } } latestReviews(first: 100) { nodes { id state body authorAssociation author { login } } } } } }`
-	out, err = m.runGH(ctx, dir, "api", "graphql", "-f", "query="+query, "-f", "owner="+owner, "-f", "name="+name, "-F", "number="+req.number)
-	var resp struct {
-		Data struct {
-			Viewer struct {
-				Login string `json:"login"`
-			} `json:"viewer"`
-			Repository struct {
-				PullRequest struct {
-					ReviewThreads struct {
-						Nodes []struct {
-							IsResolved bool   `json:"isResolved"`
-							Path       string `json:"path"`
-							Line       int    `json:"line"`
-							Comments   struct {
-								Nodes []struct {
-									ID          string `json:"id"`
-									Body        string `json:"body"`
-									Association string `json:"authorAssociation"`
-									Author      struct {
-										Login string `json:"login"`
-									} `json:"author"`
-								} `json:"nodes"`
-							} `json:"comments"`
-						} `json:"nodes"`
-					} `json:"reviewThreads"`
-					LatestReviews struct {
-						Nodes []struct {
-							ID          string `json:"id"`
-							State       string `json:"state"`
-							Body        string `json:"body"`
-							Association string `json:"authorAssociation"`
-							Author      struct {
-								Login string `json:"login"`
-							} `json:"author"`
-						} `json:"nodes"`
-					} `json:"latestReviews"`
-				} `json:"pullRequest"`
-			} `json:"repository"`
-		} `json:"data"`
-	}
-	if err != nil || json.Unmarshal([]byte(out), &resp) != nil {
-		return nil, fmt.Errorf("review threads not read: %v", err)
+	reviews, err := m.gitHubReviewPages(ctx, dir, repoPath, req.number)
+	if err != nil {
+		return nil, err
 	}
 	// The association is a cheap first cut; an org member or a collaborator
 	// may still only read, so the author's role on the repository decides.
@@ -374,13 +335,13 @@ func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch st
 		roles[login] = err == nil && slices.Contains([]string{"admin", "maintain", "write"}, role)
 		return roles[login]
 	}
-	for _, t := range resp.Data.Repository.PullRequest.ReviewThreads.Nodes {
+	for _, t := range reviews.threads {
 		if t.IsResolved {
 			continue
 		}
 		req.unresolved++
 		for _, c := range t.Comments.Nodes {
-			if c.Author.Login != resp.Data.Viewer.Login && writer(c.Author.Login, c.Association) {
+			if c.Author.Login != reviews.viewer && writer(c.Author.Login, c.Association) {
 				req.comments = append(req.comments, reviewNote{id: "gh:" + c.ID, author: "@" + c.Author.Login, path: t.Path, line: t.Line, body: c.Body})
 			}
 		}
@@ -388,12 +349,12 @@ func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch st
 	// A collaborator's Request changes blocks the merge even where branch
 	// protection requires no review, and its summary is sent like a comment.
 	changes := false
-	for _, r := range resp.Data.Repository.PullRequest.LatestReviews.Nodes {
+	for _, r := range reviews.latest {
 		if r.State != "CHANGES_REQUESTED" || !writer(r.Author.Login, r.Association) {
 			continue
 		}
 		changes = true
-		if strings.TrimSpace(r.Body) != "" && r.Author.Login != resp.Data.Viewer.Login {
+		if strings.TrimSpace(r.Body) != "" && r.Author.Login != reviews.viewer {
 			req.comments = append(req.comments, reviewNote{id: "gh:" + r.ID, author: "@" + r.Author.Login, body: r.Body})
 		}
 	}
@@ -441,17 +402,15 @@ func (m *Manager) readGitLabReview(ctx context.Context, dir, branch string, merg
 		return nil, nil
 	}
 	mr := mrs[i]
-	req := &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, draft: mr.Draft, base: mr.TargetBranch}
+	req := &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, repo: gate.Host + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch}
 	var me struct {
 		Username string `json:"username"`
 	}
 	if _, err := gitLabGetJSON(ctx, gate, "user", &me); err != nil {
 		return nil, err
 	}
-	var discussions []struct {
-		Notes []gitLabNote `json:"notes"`
-	}
-	if _, err := gitLabGetJSON(ctx, gate, project+"/merge_requests/"+req.number+"/discussions?per_page=100", &discussions); err != nil {
+	discussions, err := gitLabDiscussions(ctx, gate, project+"/merge_requests/"+req.number+"/discussions?per_page=100")
+	if err != nil {
 		return nil, err
 	}
 	// Only members with Developer access or more steer the agent; cached for

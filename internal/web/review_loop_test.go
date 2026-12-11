@@ -73,7 +73,7 @@ func (g *fakeReviewGH) gh(_ context.Context, _ string, args ...string) (string, 
 	case "pr list":
 		return fmt.Sprintf(`[{"number":12,"url":"https://github.com/o/r/pull/12","headRefOid":%q,"isDraft":false,"isCrossRepository":%t,"baseRefName":%q}]`, g.head, g.fork, cmp.Or(g.base, "main")), nil
 	case "api graphql":
-		var nodes []any
+		nodes := []any{}
 		for _, t := range g.threads {
 			var comments []any
 			for _, c := range t.comments {
@@ -81,12 +81,12 @@ func (g *fakeReviewGH) gh(_ context.Context, _ string, args ...string) (string, 
 			}
 			nodes = append(nodes, map[string]any{"isResolved": t.resolved, "path": "main.go", "line": 7, "comments": map[string]any{"nodes": comments}})
 		}
-		var reviews []any
+		reviews := []any{}
 		for _, r := range g.reviews {
 			reviews = append(reviews, map[string]any{"id": r[0], "author": map[string]string{"login": r[1]}, "authorAssociation": fakeAssociation(r[1]), "state": r[2], "body": r[3]})
 		}
 		out, _ := json.Marshal(map[string]any{"data": map[string]any{"viewer": map[string]string{"login": "me"},
-			"repository": map[string]any{"pullRequest": map[string]any{"reviewThreads": map[string]any{"nodes": nodes}, "latestReviews": map[string]any{"nodes": reviews}}}}})
+			"repository": map[string]any{"pullRequest": map[string]any{"reviewThreads": map[string]any{"nodes": nodes, "pageInfo": map[string]bool{"hasNextPage": false}}, "latestReviews": map[string]any{"nodes": reviews, "pageInfo": map[string]bool{"hasNextPage": false}}}}}})
 		return string(out), nil
 	case "pr view":
 		return fmt.Sprintf(`{"mergeStateStatus":%q,"headRefOid":%q}`, g.state, g.head), nil
@@ -420,7 +420,7 @@ func TestReviewFeedbackAndMergeGitLab(t *testing.T) {
 
 	f, glab = gitLabReview(t, true)
 	f.m.reviewRound(t.Context(), f.source.ID, f.repo)
-	if got := glab(); len(got) != 1 || !slices.Equal(got[0], []string{"mr", "merge", "5", "--squash", "--sha", f.sha, "--auto-merge", "--yes"}) {
+	if got := glab(); len(got) != 1 || !slices.Equal(got[0], []string{"mr", "merge", "5", "--repo", "gitlab.example.com/group/sub/repo", "--squash", "--sha", f.sha, "--auto-merge", "--yes"}) {
 		t.Fatalf("glab = %q", got)
 	}
 	if got := sentTexts(f.prov.Last()); len(got) != 0 {
@@ -443,5 +443,84 @@ func TestReviewSettings(t *testing.T) {
 	noErr(t, m.Shutdown(context.Background()))
 	if s := startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings(); !s.ReviewFeedback || !s.MergeWhenGreen {
 		t.Fatalf("after a restart = %+v", s)
+	}
+}
+
+func TestReviewGitHubLaterPages(t *testing.T) {
+	m := &Manager{}
+	const done = `{"nodes":[],"pageInfo":{"hasNextPage":false}}`
+	const first = `{"nodes":[],"pageInfo":{"hasNextPage":true,"endCursor":"next"}}`
+	page := func(threads, reviews string) string {
+		return fmt.Sprintf(`{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{"reviewThreads":%s,"latestReviews":%s}}}}`, threads, reviews)
+	}
+	for _, tc := range []struct{ name, initial, last string }{
+		{"threads", page(first, done), page(`{"nodes":[{"isResolved":false}],"pageInfo":{"hasNextPage":false}}`, "null")},
+		{"reviews", page(done, first), page("null", `{"nodes":[{"state":"CHANGES_REQUESTED","authorAssociation":"MEMBER","author":{"login":"ann"}}],"pageInfo":{"hasNextPage":false}}`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gh := &fakeReviewGH{head: "abc", state: "CLEAN"}
+			m.useGH(func(ctx context.Context, dir string, args ...string) (string, error) {
+				if args[1] != "graphql" {
+					return gh.gh(ctx, dir, args...)
+				}
+				if slices.Contains(args, tc.name+"=next") {
+					return tc.last, nil
+				}
+				return tc.initial, nil
+			})
+			req, err := m.readGitHubReview(t.Context(), "", "o/r", "main", true)
+			noErr(t, err)
+			if req == nil || req.green {
+				t.Fatal("later review page did not block the merge")
+			}
+		})
+	}
+	for _, bad := range []string{page(first, done), page("null", done), page(`{"nodes":[]}`, done), page(`{"nodes":[],"pageInfo":{"hasNextPage":true}}`, done)} {
+		m.useGH(func(context.Context, string, ...string) (string, error) { return bad, nil })
+		if _, err := m.gitHubReviewPages(t.Context(), "", "o/r", "12"); err == nil {
+			t.Error("accepted incomplete pages")
+		}
+	}
+}
+
+func TestReviewGitLabLaterPages(t *testing.T) {
+	const path = "discussions?per_page=100"
+	full := gitLabFixtureResponse{body: "[" + strings.Repeat(`{"notes":[]},`, 99) + `{"notes":[]}]`}
+	gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{path: full, path + "&page=2": {body: `[{"notes":[{"resolvable":true}]}]`}})
+	all, err := gitLabDiscussions(t.Context(), gate, path)
+	noErr(t, err)
+	if len(all) != 101 || !all[100].Notes[0].Resolvable {
+		t.Fatal("missing later discussion")
+	}
+	gate = gitLabClientFake(t, map[string]gitLabFixtureResponse{path: full})
+	if _, err := gitLabDiscussions(t.Context(), gate, path); err == nil {
+		t.Fatal("accepted incomplete discussions")
+	}
+}
+
+func TestMergeWhenGreenFailedCount(t *testing.T) {
+	repo := branchRepo(t)
+	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
+	m, _, gh := reviewThreadOnGitHub(t, openTestStore(t), repo)
+	_, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "merge"})
+	noErr(t, err)
+	_, err = m.UpdateSettings(SettingsPatch{MergeWhenGreen: new(true)})
+	noErr(t, err)
+	gh.set(func(g *fakeReviewGH) { g.threads = nil; g.state = "CLEAN" })
+	m.useGH(func(ctx context.Context, dir string, args ...string) (string, error) {
+		out, err := gh.gh(ctx, dir, args...)
+		if args[1] == "merge" {
+			return "", errors.New("merge declined")
+		}
+		return out, err
+	})
+	m.reviewPass(t.Context())
+	if len(gh.ran("pr merge")) != 1 {
+		t.Fatal("missing failed merge attempt")
+	}
+	m.counts.mu.Lock()
+	defer m.counts.mu.Unlock()
+	if m.counts.n["merges_when_green"] != 0 {
+		t.Fatal("counted a failed merge")
 	}
 }

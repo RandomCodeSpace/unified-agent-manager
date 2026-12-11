@@ -752,9 +752,10 @@ Copilot → Pipelines and reviews, off by default), the routine form's
 field), **When a pull request or merge request opens** and **When a
 pipeline fails on the default branch**, under the hint "Checked every 5
 minutes with gh or glab for this Project's repository." The Project
-folder's `origin` decides the host: github.com is read with `gh` (`gh
+folder's `origin` determines the host and repository. UAM reads github.com
+with `gh` pinned to that repository (`gh
 issue list --label`, `gh pr list`, `gh run list --branch <default>
---status failure`), any other host through the GitLab client that
+--status failure`). It reads other hosts through the GitLab client that
 glab's credentials feed (open issues with the label, open merge
 requests, failed pipelines on the default branch), at most 50 a read.
 A pull or merge request from a fork is not an event: anyone can open
@@ -796,7 +797,7 @@ new turn that UAM sends by itself: the failed jobs' names and the end of
 their logs (at most 3 jobs, about 6 KB each, credentials and control
 characters removed), quoted as data with the instruction to find the
 cause, fix it and push the fix to the branch, or to say so and stop when
-the branch is not the cause. GitHub Actions is read with `gh` every
+the branch is not the cause. UAM checks GitHub Actions on `origin` every
 minute for the commit the branch's upstream points at (`gh run list
 --branch <b> --commit <sha>`, then `gh run view --json jobs` and `gh run
 view --log-failed`), once every run of that commit has finished, on
@@ -861,11 +862,12 @@ or merge request with the same branch name is never read or merged.
   it is not a draft, it merges into origin's default branch, and the
   Thread is idle with the request's head checked out. It runs `gh pr
   merge <n> --repo <owner/name> --squash --match-head-commit <sha>` or
-  `glab mr merge <iid> --squash --sha <sha> --auto-merge --yes`: never forced, never as an admin, never
-  past a branch rule, and once per head commit, kept across a restart. The
+  `glab mr merge <iid> --repo <host/path> --squash --sha <sha> --auto-merge --yes`,
+  never forced, never as an admin, never past a branch rule, and once per head commit, kept across a restart. The
   conversation gets a note line, "uam merged pull request #12 (squash,
   <sha>): its checks passed and no review thread was open.", or why it did
-  not merge.
+  not merge. If UAM cannot read every page of discussions and latest reviews,
+  it defers merging until a later check.
 
 gh and glab run without a shell, with a timeout and bounded output. Where
 no session bus runs, they run with `DBUS_SESSION_BUS_ADDRESS=disabled:`
