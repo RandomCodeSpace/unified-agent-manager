@@ -47,7 +47,8 @@ jobs:
         run: |
           numbers=$(gh pr list --state open --author aksOps --limit 100 \
             --json number,isDraft,isCrossRepository \
-            --jq '.[] | select((.isDraft or .isCrossRepository) | not) | .number')
+            --jq '[.[] | select((.isDraft or .isCrossRepository) | not) | .number] | sort | .[]')
+          # Oldest first, so queue order follows the order pull requests were opened.
           for n in $numbers; do
             status=0
             scripts/queue-pr "$n" || status=$?

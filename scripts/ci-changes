@@ -48,10 +48,15 @@ for f in "${files[@]}"; do
   esac
   docs_only=false
   case $f in
-    .github/* | Makefile | scripts/* | go.mod | go.sum | .gitignore | \
+    .github/* | Makefile | go.mod | go.sum | .gitignore | \
+      scripts/ci-changes | scripts/test-ci-changes | scripts/go-test-split | scripts/docs | \
       web/package.json | web/pnpm-lock.yaml | web/vite.config.ts | web/.node-version)
       full=true ;;
     .golangci.yml) ;; # lint runs on every change
+    scripts/queue-pr | scripts/update-model-prices.py) ;; # not run by CI
+    scripts/next-alpha | scripts/prepare-release | scripts/verify-release-source | scripts/version | \
+      scripts/test-next-alpha | scripts/test-release-packaging | scripts/test-version)
+      release=true ;;
     .goreleaser.yml) release=true ;;
     internal/version/*) go=true release=true dirs+=("$(dirname "$f")") ;;
     internal/* | cmd/* | *.go) go=true dirs+=("$(dirname "$f")") ;;

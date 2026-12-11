@@ -85,9 +85,12 @@ done
 expect '.goreleaser.yml' full=false go=false web=false release=true
 expect 'internal/version/version.go' full=false go=true release=true
 expect '.golangci.yml' full=false go=false web=false release=false docs_only=false
+expect 'scripts/queue-pr' full=false go=false web=false e2e=false release=false docs_only=false
+expect 'scripts/update-model-prices.py' full=false go=false web=false release=false
+expect $'scripts/next-alpha\nscripts/test-version' full=false go=false web=false e2e=false release=true
 
 everything=(full=true go=true go_packages=./... web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=true release=true docs_only=false)
-for path in .github/workflows/ci.yml Makefile scripts/go-test-split go.mod go.sum .gitignore \
+for path in .github/workflows/ci.yml Makefile scripts/go-test-split scripts/ci-changes scripts/docs scripts/new-tool go.mod go.sum .gitignore \
   web/package.json web/pnpm-lock.yaml web/vite.config.ts web/.node-version \
   web/e2e/new-kind-of-file.json tools/unknown.sh; do
   expect "$path" "${everything[@]}"
