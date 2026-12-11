@@ -142,7 +142,7 @@ the [web guide](docs/guide/index.md).
 
 ## Build from source
 
-Source builds need Go 1.26.11 or newer, Node.js and pnpm (`corepack enable`
+Source builds need Go 1.26.12 or newer, Node.js and pnpm (`corepack enable`
 gives the pinned version).
 
 ```sh
