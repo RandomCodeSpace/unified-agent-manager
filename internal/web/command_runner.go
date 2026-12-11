@@ -82,6 +82,9 @@ func (m *Manager) startCommandRun(ctx context.Context, projectID, taskID, cwd, r
 	case cwd != "" && (!filepath.IsAbs(cwd) || filepath.Clean(cwd) != cwd):
 		return nil, newError(http.StatusConflict, "cwd must be an absolute, clean path")
 	}
+	// Order the directory check and reservation together with worktree removal.
+	m.worktrees.ops.Lock()
+	defer m.worktrees.ops.Unlock()
 	resolvedDir, ok := m.resolveCommandDir(dir, cwd)
 	if !ok {
 		missing := dir

@@ -52,6 +52,7 @@ existed get one when the service starts.
 no repository. Each new Thread in it, and each routine run, gets a new
 empty folder of its own in the `scratch` folder beside UAM's config file
 (mode 0700, kept across reboots), and has no branch or worktree choices.
+UAM does not offer Git setup in No Project because its root is shared.
 Run again, a branch from a turn, and a Thread one of its Threads starts
 work in the same folder; once that folder is deleted, Run again is
 refused. Delete the folder and, within about a minute, its Threads are deleted
@@ -60,7 +61,9 @@ it is done). That holds only for Threads made since the `scratch` folder
 itself was made: if it is deleted, or made again, older Threads whose
 folders are gone stay listed until you delete them. Deleting a Thread there
 deletes its folder as well, once no other Thread, or branch still being
-made, works in it; settling or archiving keeps it. Git never looks above
+made, works in it. While Run again or a child Thread is opening in that
+folder, wait for it to open before deleting its source. Settling or
+archiving keeps the folder. Git never looks above
 UAM's config folder from these folders, so a repository holding that
 folder is never theirs. No Project cannot be renamed or removed, takes no
 imported conversation, and its folder cannot be added as a Project; Edit

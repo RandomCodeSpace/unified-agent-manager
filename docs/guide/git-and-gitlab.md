@@ -106,7 +106,8 @@ so an abandoned draft leaves nothing behind.
     branch tracks it. Each menu lists only the branches it can use.
   - A listed worktree (`unavailable` on its row of `/api/worktrees`)
     names `remove` while Remove would be refused whatever you confirm:
-    its Thread is working, it is not on its Thread's branch, git has it
+    a Thread is working or opening there, a Terminal command runs there,
+    it is not on its Thread's branch, git has it
     locked (`git worktree lock`), or git no longer reads it as a worktree
     (its repository moved or was deleted). The row then has no
     **Remove**.
@@ -274,9 +275,9 @@ so an abandoned draft leaves nothing behind.
 - A Thread whose branch has landed on the default branch settles itself
   and the branch uam made for it is removed with the worktree (see [[guide/threads#Settle, archive, and delete]]).
   Using that Thread again, or branching from it, starts the branch again
-  from origin's default branch, which holds its work. Using it again does
-  so only while the newest removal of that worktree in the removed list
-  (the last 20) says uam removed the branch. The same hourly
+  from origin's default branch, which holds its work. UAM checks the
+  Thread's record and the latest removal for that worktree in the removed
+  list (the last 20) to confirm it removed the branch. The same hourly
   check removes the branch uam made for a Thread you settled, archived or
   deleted yourself, once its worktree is gone and the refs on disk prove
   its work is on origin's default branch; a branch without that proof, one
@@ -301,8 +302,9 @@ so an abandoned draft leaves nothing behind.
   with the others), each with its Thread and branch; "merged, branch
   removed" (`branch_removed`) marks one whose branch went too. Sizes are measured in the background.
   Remove takes a worktree with nothing uncommitted at once and asks first
-  when changes would be lost; it is refused while the Thread works, and,
-  without `force`, while the worktree is not on its Thread's branch.
+  when changes would be lost. Even with `force`, Remove is refused while
+  a Thread works there, Run again is opening there, or a Terminal command
+  runs there. Without `force` the worktree must be on its Thread's branch.
 - Below 10% free space the Worktrees page in the Settings rail and the
   Settings button carry a warning dot (`disk` in `GET /api/meta`).
 

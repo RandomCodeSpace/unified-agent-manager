@@ -24,6 +24,10 @@ type webSession struct {
 	// taken while holding Manager.mu.
 	op sync.Mutex
 
+	// No Project reruns and child Threads share the source's folder.
+	// Each holds a read lock through registration. Delete needs it exclusively.
+	scratchUse sync.RWMutex
+
 	// Everything below is guarded by Manager.mu.
 	id          string
 	projectID   string

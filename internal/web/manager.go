@@ -115,6 +115,9 @@ type Manager struct {
 	// Project removal, each of which checks and then writes the store. It is
 	// taken before any session.op and never while holding mu.
 	projectMu sync.Mutex
+	// registerMu keeps shutdown out of the interval between saving a new
+	// Thread and listing it. Unlike projectMu it never waits on a Thread's op.
+	registerMu sync.Mutex
 	// madeMu guards made, the branches uam made (madeBranch). No other lock
 	// is taken while holding it.
 	madeMu sync.Mutex
@@ -624,7 +627,9 @@ func (m *Manager) shutdownIfIdle(ctx context.Context) (bool, error) {
 }
 
 func (m *Manager) shutdown(ctx context.Context, idleOnly bool) (bool, error) {
+	m.registerMu.Lock()
 	m.mu.Lock()
+	m.registerMu.Unlock()
 	if m.closed {
 		m.mu.Unlock()
 		return true, nil

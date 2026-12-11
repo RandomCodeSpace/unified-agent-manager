@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func worktreeGone(path string) bool {
@@ -320,6 +321,7 @@ func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 			ts.m.finishCommandRun(run) // Shutdown waits for every running command
 		}
 	})
+	assertRemovalBusy(t, ts.m, path)
 	if _, err := ts.m.Settle(sum.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -497,4 +499,74 @@ func TestListedWorktreeReportsWhenRemoveCannotWork(t *testing.T) {
 	link := filepath.Join(path, ".git")
 	check("no longer a worktree", true, func() { noErr(t, os.Rename(link, link+".gone")) }, func() { noErr(t, os.Rename(link+".gone", link)) })
 	noErr(t, ts.m.RemoveWorktree(t.Context(), path, false))
+}
+
+func assertRemovalBusy(t *testing.T, m *Manager, path string) {
+	t.Helper()
+	for _, force := range []bool{false, true} {
+		if err := m.RemoveWorktree(t.Context(), path, force); statusOf(err) != http.StatusConflict || worktreeGone(path) {
+			t.Fatalf("remove with force=%v: %v, gone=%v", force, err, worktreeGone(path))
+		}
+	}
+	list, err := m.ListWorktrees(t.Context())
+	noErr(t, err)
+	if !slices.ContainsFunc(list.Worktrees, func(w WorktreeEntry) bool {
+		return w.Path == path && slices.Contains(w.Unavailable, optionRemove)
+	}) {
+		t.Fatal("Remove offered for a reserved worktree")
+	}
+}
+
+func TestRemoveWorktreeWhileRerunIsOpening(t *testing.T) {
+	t.Parallel()
+	repo := worktreeRepo(t)
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := worktreeThread(t, ts, repo, "")
+	s, err := ts.m.lookup(sum.ID)
+	noErr(t, err)
+	ts.m.mu.Lock()
+	place := s.clonedPlace()
+	ts.m.mu.Unlock()
+	release, err := ts.m.keepWorktree(t.Context(), repo, place)
+	noErr(t, err)
+	defer release()
+	assertRemovalBusy(t, ts.m, place.Worktree)
+}
+
+func TestRestoreWaitsForBranchRemoval(t *testing.T) {
+	t.Parallel()
+	ts, repo, sum, land := mergedThread(t)
+	m, path, branch := ts.m, sum.Worktree.Path, sum.Worktree.Branch
+	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", branch)
+	land()
+	_, err := m.Settle(sum.ID)
+	noErr(t, err)
+	waitUntil(t, "worktree removed", func() bool { return len(m.removedLog()) == 1 })
+	_, err = m.Reopen(sum.ID)
+	noErr(t, err)
+	s, err := m.lookup(sum.ID)
+	noErr(t, err)
+	// A sweep already chose this branch before the Thread reopened.
+	gitIn(t, repo, "branch", "-d", branch)
+	s.op.Lock()
+	defer s.op.Unlock()
+	m.worktrees.ops.Lock()
+	started, restored := make(chan struct{}), make(chan error, 1)
+	go func() {
+		close(started)
+		restored <- m.restoreWorktree(t.Context(), s)
+	}()
+	<-started
+	select {
+	case err := <-restored:
+		m.worktrees.ops.Unlock()
+		t.Fatalf("restore overtook the sweep: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	m.markBranchRemoved(repo, branch)
+	m.worktrees.ops.Unlock()
+	noErr(t, <-restored)
+	if got, want := gitOutput(t, path, "rev-parse", "HEAD"), gitOutput(t, repo, "rev-parse", "origin/main"); got != want {
+		t.Fatalf("restored tip = %s, want %s", got, want)
+	}
 }
