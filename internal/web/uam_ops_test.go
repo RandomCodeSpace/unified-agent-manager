@@ -238,6 +238,49 @@ func TestUAMReadWhoTouched(t *testing.T) {
 	}
 }
 
+func TestUAMWhoTouchedOrder(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	caller, conv := createSession(t, m, prov)
+	at := time.Now()
+	m.mu.Lock()
+	for i := 0; i <= uamMaxRows; i++ {
+		s := newSession(fmt.Sprintf("row-%03d", i), prov.Name(), "Task", caller.Workdir, "", at)
+		s.projectID = caller.ProjectID
+		s.nativePaths = []string{"README.md"}
+		s.nativePathsAt = at.Add(time.Duration(i) * time.Minute)
+		if i == uamMaxRows {
+			s.edits = map[string]time.Time{"README.md": at}
+		}
+		m.sessions[s.id] = s
+	}
+	m.mu.Unlock()
+	var ids []string
+	cursor := ""
+	for {
+		var page uamTestPage
+		uamReadJSON(t, conv, fmt.Sprintf(`{"op":"who_touched","args":{"path":"README.md","cursor":%q}}`, cursor), &page)
+		for _, row := range page.Rows {
+			ids = append(ids, row["id"].(string))
+		}
+		if page.Next == "" {
+			break
+		}
+		if page.Next == cursor || len(ids) > uamMaxRows {
+			t.Fatalf("paging did not advance: %d rows", len(ids))
+		}
+		cursor = page.Next
+	}
+	if len(ids) != uamMaxRows+1 {
+		t.Fatalf("got %d rows", len(ids))
+	}
+	for i, id := range ids {
+		if want := fmt.Sprintf("row-%03d", uamMaxRows-i); id != want {
+			t.Fatalf("row %d = %s, want %s", i, id, want)
+		}
+	}
+}
+
 func TestUAMReadChanges(t *testing.T) {
 	t.Parallel()
 	repo := gitRepoFixture(t)
@@ -314,6 +357,34 @@ func TestUAMReadLongInvalidArgumentsStayBounded(t *testing.T) {
 		}
 		if tc.shape != "" && !strings.HasSuffix(result.Text, "; args: "+tc.shape) {
 			t.Fatal("bounded error lost its argument shape")
+		}
+	}
+}
+
+// searchStore sets a timeout after the initial scope check and outside the manager lock.
+type searchDeadlineContext struct {
+	context.Context
+	onDeadline func()
+}
+
+func (c searchDeadlineContext) Deadline() (time.Time, bool) {
+	c.onDeadline()
+	return c.Context.Deadline()
+}
+
+func TestUAMSearchRechecksScope(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, _ := createSession(t, m, prov)
+	other, _ := createSession(t, m, prov)
+	sessionStore(t, [2]string{other.ConversationID, "A redraw in another project."})
+	ctx := searchDeadlineContext{t.Context(), func() {
+		setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeSafe })
+	}}
+	for _, arg := range []string{fmt.Sprintf(`"project":%q`, other.ProjectID), fmt.Sprintf(`"id":%q`, other.ID)} {
+		setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeYolo })
+		got, err := m.uamSearch(ctx, caller.ID, json.RawMessage(`{"query":"redraw",`+arg+`}`))
+		if err == nil || !strings.Contains(err.Error(), "Allow all") || got != "" {
+			t.Errorf("%s: returned %d bytes, err=%v", arg, len(got), err)
 		}
 	}
 }

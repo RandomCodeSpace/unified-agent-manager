@@ -227,6 +227,16 @@ func TestCheckOutcomesFollowTheReportedStatus(t *testing.T) {
 	}
 }
 
+func TestClaimFailureOutweighsUnclearResult(t *testing.T) {
+	t.Parallel()
+	e := newEvidenceTurn()
+	e.bash("c", "tsc && go build ./...", 1, "")
+	e.reply("The build succeeds.")
+	if got := claimDetails(e.facts(t).judgeClaims("/repo")); !slices.Equal(got, []string{"The build succeeds. | false | Not verified · the last run failed (exit 1)"}) {
+		t.Errorf("compound claims = %q", got)
+	}
+}
+
 // A check a subagent ran is the turn's evidence, named for its subagent; its
 // prompt starts no turn, its message is not the reply, and its commands are
 // not the main agent's.

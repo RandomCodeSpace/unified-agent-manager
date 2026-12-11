@@ -438,8 +438,8 @@ keep their first message as the title, subagents keep their own
 agent names, and no replies are suggested (the next look asks again).
 Settings then says Background AI is
 paused until tomorrow; raising the limit resumes it at once.
-Suggested replies also pause on their own until
-tomorrow when 4 of their last 10 calls ended with an unusable answer.
+Suggested replies, subagent names, memory notes and diagram graphs each
+pause until tomorrow when 4 of their last 10 answers were unusable.
 Settings → Background AI
 names the paused purpose and when it resumes, its rail entry and, for
 suggested replies, Settings → Conversation carry a dot and a note, and the

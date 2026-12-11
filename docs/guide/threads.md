@@ -439,7 +439,8 @@ answer, choose, approve or decide; telling you the work can be settled, or
 an optional cleanup note, still counts as done), asks, unfinished, or
 failed. It reads three messages: the agent's reply before your last
 request, that request, and the turn's final reply (the start of your
-request and the end of each reply, at most 4,000 characters each), plus the
+request and the end of each reply, up to 4,000 characters or 5,000 UTF-8
+bytes each, whichever comes first), plus the
 todo counts and how the turn ended. A Thread whose transcript is not in
 memory (after a restart) is read from its record without opening the
 conversation. The suggestion needs "done" with a probability of at least

@@ -39,6 +39,10 @@ const settleFloor = 0.7
 // and how it ended.
 const maxSettleMessageRunes = 4000
 
+// Three messages leave 1,384 bytes of the decision's 16 KiB for the tags,
+// counts and outcome (at most maxOutcomeRunes plus an ellipsis).
+const maxSettleMessageBytes = 5000
+
 // settleReason is the suggestion's line. The decision model picks an option
 // and writes nothing, so the line is the picked option's, in the owner's
 // terms.
@@ -348,15 +352,29 @@ func settleInput(items []agentapi.Item, todos TodoView, outcome string) (key, in
 			previous = i
 		}
 	}
-	clean := func(text string) string { return strings.TrimSpace(displaytext.Sanitize(text)) }
+	message := func(text string, request bool) string {
+		text = strings.TrimSpace(displaytext.Sanitize(text))
+		if request {
+			text = clipRunes(text, maxSettleMessageRunes)
+			if len(text) > maxSettleMessageBytes {
+				text = strings.ToValidUTF8(text[:maxSettleMessageBytes], "")
+			}
+			return text
+		}
+		text = tailRunes(text, maxSettleMessageRunes)
+		if len(text) > maxSettleMessageBytes {
+			text = strings.ToValidUTF8(text[len(text)-maxSettleMessageBytes:], "")
+		}
+		return text
+	}
 	var b strings.Builder
 	if previous >= 0 {
-		b.WriteString("<previous_agent_reply>\n" + tailRunes(clean(items[previous].Text), maxSettleMessageRunes) + "\n</previous_agent_reply>\n")
+		b.WriteString("<previous_agent_reply>\n" + message(items[previous].Text, false) + "\n</previous_agent_reply>\n")
 	}
 	if request >= 0 {
-		b.WriteString("<owner_request>\n" + clipRunes(clean(items[request].Text), maxSettleMessageRunes) + "\n</owner_request>\n")
+		b.WriteString("<owner_request>\n" + message(items[request].Text, true) + "\n</owner_request>\n")
 	}
-	b.WriteString("<agent_reply>\n" + tailRunes(clean(items[last].Text), maxSettleMessageRunes) + "\n</agent_reply>\n")
+	b.WriteString("<agent_reply>\n" + message(items[last].Text, false) + "\n</agent_reply>\n")
 	if todos.Known && todos.Counts.Total > 0 {
 		c := todos.Counts
 		fmt.Fprintf(&b, "Todo list: %d done, %d in progress, %d pending, %d blocked\n", c.Done, c.InProgress, c.Pending, c.Blocked)

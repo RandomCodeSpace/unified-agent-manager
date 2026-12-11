@@ -525,6 +525,27 @@ func TestSettleInput(t *testing.T) {
 	}
 }
 
+func TestSettleInputFitsDecisionBytes(t *testing.T) {
+	t.Parallel()
+	for _, char := range []string{"界", "🌍"} {
+		long := strings.Repeat(char, maxSettleMessageRunes)
+		items := []agentapi.Item{
+			{Kind: agentapi.ItemAssistant, Text: long + " previous end"},
+			{Kind: agentapi.ItemUser, Text: "request start " + long},
+			{ID: "last", Kind: agentapi.ItemAssistant, Text: long + " final end"},
+		}
+		_, input := settleInput(items, TodoView{Known: true, Counts: TodoCounts{Total: 1, Pending: 1}}, strings.Repeat(char, maxOutcomeRunes))
+		if err := validateChoicesRequest(ChoicesRequest{Purpose: purposeSettle, Input: input, Questions: []ChoiceQuestion{settleQuestion}}); err != nil {
+			t.Errorf("%s: %d bytes: %v", char, len(input), err)
+		}
+		for _, want := range []string{"previous end", "request start", "final end", "Todo list:", "Turn ended:"} {
+			if !strings.Contains(input, want) {
+				t.Errorf("missing %q", want)
+			}
+		}
+	}
+}
+
 func TestTopChoice(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

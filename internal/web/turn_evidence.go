@@ -932,6 +932,9 @@ func (f turnFacts) judgeClaims(workdir string) []EvidenceClaim {
 			for _, k := range backers[topic] {
 				if o, ok := c.outcomes[k]; ok && o != outcomePass {
 					outcome = o
+					if outcome == outcomeFail {
+						break
+					}
 				}
 			}
 			switch {
