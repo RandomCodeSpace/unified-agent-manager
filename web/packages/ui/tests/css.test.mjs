@@ -425,12 +425,12 @@ const LOOKS = [
   ],
   [
     'components/UsageButton.tsx',
-    /<Cpu aria-hidden="true" className=\{count \? 'text-accent' : 'text-faint'\} \/>/,
+    /<BrainCircuit aria-hidden="true" className=\{count \? 'text-accent' : 'text-faint'\} \/>/,
     'the model calls glyph is accent while calls run, faint when idle',
   ],
   [
     'components/UsageButton.tsx',
-    /<Terminal aria-hidden="true" className="text-success" \/>/,
+    /<Laptop aria-hidden="true" className="text-success" \/>/,
     'Threads running locally are green',
   ],
   [
