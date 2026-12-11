@@ -848,7 +848,16 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
       },
     );
   };
-  const rows = working ? liveRows : snap && 'todos' in snap ? snap.todos : null;
+  // uam keeps a turn's rows by stage, newest change first; the card reads them in the order they were added and worked, as the live card showed them.
+  const keptRows =
+    snap && 'todos' in snap
+      ? [...snap.todos].sort(
+          (a, b) =>
+            (a.created_at ?? '').localeCompare(b.created_at ?? '') ||
+            (a.changed_at ?? '').localeCompare(b.changed_at ?? ''),
+        )
+      : null;
+  const rows = working ? liveRows : keptRows;
   const agents = new Map(snap && 'todos' in snap ? snap.todos.map((r) => [r.id, r.agent]) : []);
   const { done = 0, total = 0, blocked = 0 } = counts;
   const words = tallyWords(todoTally(counts), 'left open');

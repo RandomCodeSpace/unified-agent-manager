@@ -659,7 +659,13 @@ describe('messages', () => {
       { id: 'old', title: 'Pick a theme', status: 'done', changed_at: '2026-10-05T09:00:00Z' },
     ];
     const live = (todos: Todo[]): TodoView => ({ known: true, touched: true, todos, counts: {} });
-    const snap: TurnTodos = { timing_id: 't1', ended_at: at(6), counts: timing.todo!, todos: rows.slice(0, 4) };
+    // uam sends the kept rows newest change first.
+    const snap: TurnTodos = {
+      timing_id: 't1',
+      ended_at: at(6),
+      counts: timing.todo!,
+      todos: rows.slice(0, 4).reverse(),
+    };
     const turnTodos = vi.fn(async () => snap);
     const draw = (timings: TurnTiming[], todos?: TodoView, sessionId = 'todo-task') => {
       const runs = timings[0]?.state === 'working';
@@ -716,6 +722,8 @@ describe('messages', () => {
     );
     await user.click(line);
     expect(await within(card()).findByText('Build the index page')).toBeTruthy();
+    // The card reads them oldest change first: the row done this turn last.
+    expect(within(card()).getAllByRole('listitem').at(-1)!.textContent).toContain('Plan the pages');
     expect(turnTodos).toHaveBeenCalledWith('todo-task', 't1', expect.any(AbortSignal));
     // Closed and opened again, it reads the copy kept in memory.
     await user.click(line);
