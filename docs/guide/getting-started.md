@@ -35,7 +35,7 @@ On the Linux host:
 On Windows: the built-in OpenSSH client (PowerShell) and a browser. Nothing is
 installed on Windows.
 
-The release build uses the Go version pinned in `go.mod` (`1.26.11`).
+The release build uses the Go version pinned in `go.mod` (`1.26.12`).
 
 ## Start the service
 
