@@ -53,7 +53,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | NAV-29 | Settings opens over the Thread (clearing the sidebar's Thread highlight meanwhile); × or Esc brings the Thread back with its scroll position, open rows and side panels;… | app.test.tsx | spec: nav-shell.spec.ts, ui-minors.spec.ts |
 | NAV-30 | Ctrl+B (or the UAM mark) collapses the sidebar to the rail; kept per browser; keeps the selected Thread and URL; the… | app.test.tsx, empty-sidebar.test.tsx | spec: nav-shell.spec.ts |
 | NAV-31 | Narrow window: the sidebar is a drawer; its first rows are ready on first open; Esc closes it every time and gives… | app.test.tsx | spec: shell-nav.spec.ts |
-| NAV-32 | Home with no Thread open: "Needs you N" with New thread in its header (no hero), rows grouped under Answers and Permissions showing only the request (inline Markdown stripped), an empty group not shown, Budgets, "Nothing needs you.";… | home.test.tsx, tasks.test.mjs | spec: nav-home.spec.ts, ui-minors.spec.ts |
+| NAV-32 | First run offers a project or scratch folder. Home groups pending requests and budgets. | home.test.tsx, tasks.test.mjs | spec: nav-home.spec.ts, ui-minors.spec.ts |
 | NAV-33 | Theme: Settings → This browser → Theme Light / Dark / Match system (default, follows the OS live); kept per browser… | theme.test.mjs, settings.test.tsx | spec: settings-nav.spec.ts |
 | NAV-34 | Connection indicator: after the service restarts the page shows "Connection lost, reconnecting…", then reconnects on… | event-stream.test.mjs, app.test.tsx, restart_test.go | spec: shell-restart.spec.ts |
 | NAV-35 | A turn running when uam restarts shows Interrupted afterwards; it is not resumed or resent | needs-you.test.tsx, queue_restart_test.go | spec: shell-restart.spec.ts |
@@ -83,11 +83,11 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | CMP-06 | A Thread's unsent draft (text, file chips, finished uploads, picker settings) survives a Thread switch and a page… | composer.test.tsx, drafts.test.mjs | spec: composer-drafts.spec.ts |
 | CMP-07 | A New thread pane's typed text is kept per Project after leaving the pane (reload, other Thread); attachments are… | drafts.test.mjs | spec: composer-box.spec.ts |
 | CMP-08 | Stop turn ends the running turn ("Turn stopped."), pauses the queue, and gives focus back to the textbox | composer.test.tsx | spec: composer-send.spec.ts |
-| CMP-09 | While a turn runs, After this turn (Ctrl+Enter or the "More send options" menu) queues; "N waiting · Sent after this… | composer.test.tsx | spec: composer-send.spec.ts |
+| CMP-09 | Queue holds a message for the next turn. The waiting strip shows the count. | composer.test.tsx | spec: composer-send.spec.ts |
 | CMP-10 | A queue left by a service restart is Paused; Resume sends the next, Clear drops all (confirmed) | composer.test.tsx | spec: composer-send.spec.ts |
 | CMP-11 | Send now (Enter during a turn) steers: the message shows bold italic (accepted), then normal (delivered); after Stop… | composer.test.tsx, messages.test.tsx | spec: composer-send.spec.ts |
 | CMP-12 | Settings send default "After this turn" swaps what Enter and Ctrl+Enter do | composer.test.tsx | spec: composer-box.spec.ts |
-| CMP-13 | A draft whose model differs from the running turn cannot steer: Send becomes After this turn, Send now is dimmed in… | composer.test.tsx | spec: composer-models.spec.ts |
+| CMP-13 | A different draft model disables Send now and assigns Enter to Queue. | composer.test.tsx | spec: composer-models.spec.ts |
 | CMP-14 | Up on the first line recalls earlier prompts newest first; Down past the newest or Esc restores the draft | composer.test.tsx | spec: composer-box.spec.ts |
 | CMP-15 | After a failed turn, "Resend last prompt" puts the prompt (and stored uploads) back in the box | composer.test.tsx | spec: composer-attachments.spec.ts |
 | CMP-16 | The Model picker switches the Thread's model between turns; the next turn uses it; the choice is saved on the Thread | composer.test.tsx | spec: composer-models.spec.ts |
@@ -192,7 +192,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | ACT-08 | Allow all allows each request without a card (no flash), marks its step "auto-approved"; switching to yolo allows the waiting… | none | spec: act-permissions.spec.ts |
 | ACT-09 | Assisted: a reviewer model approves some requests; the rest wait, with the reason | none | spec: act-permissions.spec.ts (refused with the reason while the reviewer model is not offered); a review itself not feasible (the reviewer is a Copilot model; the pack runs signed out on the mock) |
 | ACT-10 | Autopilot keeps working turn after turn until the agent completes; Stop between autopilot turns ends it; Allow all ·… | composer ("Allow all with Autopilot is confir | spec: activity-agents.spec.ts (completion, Stop) |
-| ACT-11 | A single question sits on the composer with the recommended option picked; Enter/Answer or clicking it again sends;… | answer.test.mjs | spec: activity.spec.ts (typed answer), activity-attention.spec.ts (recommended on Enter, Decline) |
+| ACT-11 | Choosing an option only selects it. Enter or Answer submits the selected choice. | answer.test.mjs | spec: activity.spec.ts (typed answer), activity-attention.spec.ts (recommended on Enter, Decline) |
 | ACT-12 | A "(Choose any that apply)" question ticks several options and sends them together | none | spec: activity-attention.spec.ts |
 | ACT-13 | A draft typed before the question returns after it is settled; attaching while it waits says "Answer the question… | none | spec: activity-attention.spec.ts |
 | ACT-14 | An MCP elicitation (fields or link) shows on the composer or as a card; cancel vs decline | none | planned (needs a mock MCP server) |

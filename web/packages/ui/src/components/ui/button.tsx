@@ -63,12 +63,6 @@ export const buttonVariants = cva(
           'text-body not-aria-disabled:hover:bg-fill-hover not-aria-disabled:hover:text-ink not-aria-disabled:active:bg-fill-strong data-open:bg-fill-strong data-open:text-ink aria-pressed:bg-fill-strong aria-pressed:text-ink',
         danger:
           'bg-error-tint text-error not-aria-disabled:hover:bg-error-tint-hover not-aria-disabled:active:bg-error-tint-press',
-        // Placeholder for the integrating branch's own definitions: solid green for submit and send, amber wash for
-        // queue and a session-wide grant. Kept to existing tokens so this branch builds on its own.
-        positive:
-          'bg-success text-raised shadow-highlight not-aria-disabled:hover:bg-success/90 not-aria-disabled:active:bg-success/80',
-        warning:
-          'bg-warning-wash text-warning not-aria-disabled:hover:bg-warning-tint not-aria-disabled:active:bg-warning-tint',
         // Sits inside a raised surface: the fills are translucent, so the same steps read on white too.
         subtle:
           'text-body not-aria-disabled:hover:bg-fill-hover not-aria-disabled:hover:text-ink not-aria-disabled:active:bg-fill-strong data-open:bg-fill-strong data-open:text-ink',

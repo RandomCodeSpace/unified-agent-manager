@@ -1,7 +1,7 @@
 import type { Model } from '../../api';
 import { COST_TIER_LABEL } from '../../lib/cost';
 
-/** The one unit every price column reads in (owner pick 12B): shown once, above the columns. */
+/** The one unit every price column reads in: shown once, above the columns. */
 export const PRICE_UNIT = 'AI credits per 1M tokens';
 const MILLION = 1_000_000;
 

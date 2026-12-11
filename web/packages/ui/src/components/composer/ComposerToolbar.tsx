@@ -70,7 +70,7 @@ import {
   type NewTask,
 } from './shared';
 
-/** The turn-time actions in words on a desktop (owner pick 5A): what each button says. */
+/** The turn-time actions in words on a desktop: what each button says. */
 const PAIR_LABEL = { steer: 'Send now', queue: 'Queue' } as const;
 const MAC = MODIFIED_KEY.startsWith('⌘');
 /** The key a turn-time button shows, and the same key for assistive technology. */
@@ -247,7 +247,7 @@ export function ComposerToolbar({
     : [noEffort ? '' : effortLabel(effort), noContext ? '' : contextLabel].filter(Boolean).join(' · ');
   const PrimaryIcon = CHOICE_ICON[primary];
   const phone = useMedia(PHONE);
-  // The Model picker (owner pick 12B): prices in aligned columns under one unit, where the provider reports usage. The
+  // The Model picker: prices in aligned columns under one unit, where the provider reports usage. The
   // model new Threads start on (Settings, New threads) is the favourite: it leads the list with a star. No new setting.
   const priced = !!session.capabilities.usage;
   const favorite = appSettings.task_defaults?.provider === session.provider ? appSettings.task_defaults.model : '';
@@ -880,7 +880,7 @@ export function ComposerToolbar({
             </Tip>
           </Appear>
           <Appear show={answering?.kind === 'question'}>
-            {/* Neutral, in words beside the red Stop (owner pick 3A): declining is an answer, not an alarm. A phone keeps the round glyph. */}
+            {/* Neutral, in words beside the red Stop: declining is an answer, not an alarm. A phone keeps the round glyph. */}
             <Tip label="Decline to answer this question">
               <Button
                 size={phone ? 'icon-md' : 'md'}
@@ -895,7 +895,7 @@ export function ComposerToolbar({
               </Button>
             </Tip>
           </Appear>
-          {/* While a turn runs, Queue and Send now side by side in words, each with its key (owner pick 5A); a phone keeps
+          {/* While a turn runs, Queue and Send now side by side in words, each with its key; a phone keeps
               one Send named and drawn for Enter's action, and a menu beside it holding the other. */}
           {twoChoices && !phone ? (
             <span className="ml-1 flex items-center gap-1">

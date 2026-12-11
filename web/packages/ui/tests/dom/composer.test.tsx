@@ -54,7 +54,7 @@ describe('sending', () => {
     expect(now.getAttribute('aria-keyshortcuts')).toBe('Enter');
     expect(queue.getAttribute('aria-keyshortcuts')).toBe('Control+Enter');
     // Green sends now, amber waits, red stops.
-    expect(now.className).toContain('bg-success');
+    expect(now.className).toContain('bg-positive');
     expect(queue.className).toContain('bg-warning-wash');
     expect(box().getByRole('button', { name: 'Stop turn' }).className).toContain('text-error');
     await user.click(now);
@@ -123,7 +123,7 @@ describe('sending', () => {
     await fill(user, composer(), 'Queue from the menu');
     // A glyph only, in the colour of what Enter does.
     expect(sendButton('Send now').textContent).toBe('');
-    expect(sendButton('Send now').className).toContain('bg-success');
+    expect(sendButton('Send now').className).toContain('bg-positive');
     expect(box().queryByRole('button', { name: 'Queue' })).toBeNull();
     const menu = await openMenu(user, 'More send options');
     await user.click(menu.getByRole('menuitem', { name: 'After this turn Ctrl+Enter' }));

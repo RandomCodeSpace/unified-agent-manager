@@ -29,6 +29,8 @@ export interface Option {
   id: string;
   label: string;
   reject?: boolean;
+  /** This option approves only the current request and can be approved automatically. */
+  allow_once?: boolean;
   /** What the decision covers beyond this request, when it does. */
   hint?: string;
 }

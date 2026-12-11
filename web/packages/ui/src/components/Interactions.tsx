@@ -71,24 +71,15 @@ export const APPROVAL_ICONS: Record<'ok' | 'denied' | 'gone', LucideIcon> = {
   gone: Shield,
 };
 
-/**
- * The option that allows this one request and nothing more. The service's `allow_once` mark names it when sent; a
- * request its policy says a person must decide comes without the mark, and then it is the allow naming no wider scope.
- */
-export function oneTimeOption(options: readonly Option[]): Option | undefined {
+// Managed requests omit the automatic approval flag. Only known one-time choices can be primary.
+function oneTimeOption(options: readonly Option[]): Option | undefined {
   return (
-    options.find((o) => !o.reject && (o as Option & { allow_once?: boolean }).allow_once) ??
-    options.find((o) => !o.reject && !o.hint)
+    options.find((o) => !o.reject && o.allow_once) ??
+    options.find((o) => !o.reject && !o.hint && (o.id === 'approve_once' || o.id === 'once'))
   );
 }
 
-/**
- * A permission's options in footer order, each with its look (owner pick 3A, 2026-12-11). The one-time allow
- * (`oneTimeOption`) is the solid green primary, last, whatever
- * order the provider sent (Copilot moves its session option first after two "Allow once" answers; the card no longer
- * follows it). An option that reaches further than this request is the amber wash, never the primary. Deny and
- * any other option stay neutral, and a risky request has no primary at all. Nothing here changes what is sent.
- */
+/** Keep the one-time choice last regardless of provider order. Risky requests have no primary action. */
 export function permissionButtons(
   options: readonly Option[],
   risky: boolean,
@@ -271,7 +262,7 @@ export function InteractionCard({
             href={link}
             target="_blank"
             rel="noopener noreferrer"
-            className="break-all text-accent underline underline-offset-2"
+            className="break-all text-link underline underline-offset-2"
           >
             {link}
           </a>
@@ -395,7 +386,7 @@ function ChoiceSet({
 /**
  * One choice as a selectable row inside a ChoiceSet: a radio (`value`, the choice unless given) or a checkbox per
  * `multiple`, 44px on a coarse pointer. A checkbox toggles through `onToggle`; a radio turns on through its set. A
- * click only chooses (owner pick 3A): sending is always the form's own action, Answer or Enter, so a double click on
+ * click only chooses: sending is always the form's own action, Answer or Enter, so a double click on
  * an option cannot send it.
  */
 function ChoiceRow({

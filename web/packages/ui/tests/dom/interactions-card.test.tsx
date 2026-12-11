@@ -90,10 +90,10 @@ const read: Interaction = { ...write, id: 'r', title: 'Read file', detail: 'repo
 const footer = () =>
   screen.getAllByRole('button').map((b) => ({ name: b.textContent, variant: variantOf(b.className) }));
 const variantOf = (cls: string) =>
-  cls.includes('bg-success') ? 'positive' : cls.includes('bg-warning-wash') ? 'warning' : 'neutral';
+  cls.includes('bg-positive') ? 'positive' : cls.includes('bg-warning-wash') ? 'warning' : 'neutral';
 
 test('Allow once stays the green primary, last, even when the provider lists the session grant first', () => {
-  // Copilot moves its session option first after two "Allow once" answers for the same scope.
+  // Older requests may still list the session grant first.
   for (const order of [
     [once, sessionWide, deny],
     [sessionWide, once, deny],
@@ -151,6 +151,7 @@ test('permissionButtons keeps every option and changes no decision id', () => {
   expect(out.map((b) => b.option.id)).toEqual(['reject', 'approve_session', 'approve_location', 'approve_once']);
   expect(out.map((b) => b.variant)).toEqual(['secondary', 'warning', 'secondary', 'positive']);
   // A request policy says a person must decide carries no `allow_once` mark: the allow with no wider scope is the one.
+  expect(permissionButtons([other, deny], false).every((b) => b.variant === 'secondary')).toBe(true);
   const managed = permissionButtons([sessionWide, { id: 'approve_once', label: 'Allow once' }, deny], false);
   expect(managed.map((b) => [b.option.id, b.variant])).toEqual([
     ['reject', 'secondary'],

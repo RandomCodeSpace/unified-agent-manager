@@ -12,7 +12,7 @@ import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Textarea } from '../ui/textarea';
 import { ownQueued, queuedLabel, sizeLabel } from './shared';
 
-/** Removing a waiting message loses it: red text that warms to the error tint on hover (owner pick 5A), confirmed first. */
+/** Removing a waiting message loses it: red text that warms to the error tint on hover, confirmed first. */
 const REMOVE =
   'text-error not-aria-disabled:hover:bg-error-tint not-aria-disabled:hover:text-error not-aria-disabled:active:bg-error-tint-press';
 
@@ -77,7 +77,7 @@ export function ComposerQueue({
         <Collapse open={queue.length > 0} appear={!queueAtMount} onClosed={queueStrip.onClosed}>
           <details className="group/queue px-3.5 py-1.5" open>
             <summary className="flex h-6 list-none items-center gap-2 text-caption text-muted select-none [&::-webkit-details-marker]:hidden">
-              {/* The waiting messages carry the queue's amber (owner pick 5A), the colour of the Queue button that put them here. */}
+              {/* The waiting messages carry the queue's amber, the colour of the Queue button that put them here. */}
               <span className="flex items-center gap-1.5 font-medium text-warning">
                 <ListEnd aria-hidden="true" className="size-3.5" />
                 <span className="tabular-nums">{shownQueue.length} waiting</span>
