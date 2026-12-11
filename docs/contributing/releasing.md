@@ -157,7 +157,9 @@ and is safe to run again. It holds a pull request back only when it would
 conflict with one ahead in the queue; touching the same files is fine, because
 the queue tests each entry on top of the ones ahead. It exits 0 when queued, 3
 while checks still run or a conflict waits, and 1 when the pull request cannot
-be queued.
+be queued. A pull request the queue removed for failed checks is not queued again
+until it gets a new push, so the sweep cannot retry the same failure every 10
+minutes; `--retry` queues it again on purpose, for a flaky failure.
 
 ## Nightly alpha
 

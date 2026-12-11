@@ -4,7 +4,11 @@
 # The Auto-queue workflow runs it for every ready pull request as the queue bot;
 # run it yourself to queue one straight away. Running it again is harmless.
 #
-#   scripts/queue-pr NUMBER [EXPECTED_HEAD_SHA]
+#   scripts/queue-pr NUMBER [EXPECTED_HEAD_SHA] [--retry]
+#
+# A pull request the queue removed for failed checks is not queued again until
+# it gets a new push, so the bot's sweep cannot re-queue the same failure every
+# 10 minutes. Pass --retry to queue it again anyway (a flaky failure).
 #
 # Exit status: 0 queued (or already queued), 3 not ready yet (checks running,
 # GitHub still computing, or a conflict with a pull request ahead in the queue),
@@ -15,12 +19,17 @@
 # entry on top of the ones ahead of it. Only a real merge conflict holds this one
 # back, because the queue would drop it.
 set -euo pipefail
-if [[ $# -lt 1 || $# -gt 2 || ! $1 =~ ^[0-9]+$ ]]; then
-  echo "usage: $0 NUMBER [EXPECTED_HEAD_SHA]" >&2
+retry=false
+args=()
+for a in "$@"; do
+  if [[ $a == --retry ]]; then retry=true; else args+=("$a"); fi
+done
+if [[ ${#args[@]} -lt 1 || ${#args[@]} -gt 2 || ! ${args[0]} =~ ^[0-9]+$ ]]; then
+  echo "usage: $0 NUMBER [EXPECTED_HEAD_SHA] [--retry]" >&2
   exit 1
 fi
-number=$1
-expected=${2:-}
+number=${args[0]}
+expected=${args[1]:-}
 repo=$(gh repo view --json owner,name --jq '.owner.login + " " + .name')
 read -r owner name <<<"$repo"
 
@@ -31,6 +40,9 @@ query($owner: String!, $name: String!, $number: Int!) {
       id state isDraft headRefOid baseRefName mergeStateStatus isInMergeQueue
       mergeQueueEntry { position }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+      timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT, PULL_REQUEST_COMMIT, HEAD_REF_FORCE_PUSHED_EVENT]) {
+        nodes { __typename ... on RemovedFromMergeQueueEvent { reason } }
+      }
     }
   }
 }' --jq '.data.repository.pullRequest')
@@ -44,6 +56,11 @@ checks=$(field '.commits.nodes[0].commit.statusCheckRollup.state // "PENDING"')
 if [[ $(field .isInMergeQueue) == true ]]; then
   echo "#$number is already in the merge queue at position $(field .mergeQueueEntry.position)"
   exit 0
+fi
+last=$(field '.timelineItems.nodes[0] | if .__typename == "RemovedFromMergeQueueEvent" then .reason else "" end')
+if [[ $retry == false && $last == failed_checks ]]; then
+  echo "#$number failed in the merge queue and has no push since; fix it and push, or run with --retry for a flaky failure" >&2
+  exit 1
 fi
 if [[ $state != OPEN ]]; then
   echo "#$number is $state" >&2
