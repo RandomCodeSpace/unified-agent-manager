@@ -111,6 +111,30 @@ func TestBinaryWatchReadsAReplacedBinaryOnce(t *testing.T) {
 	}
 }
 
+func TestBinaryWatchRetriesFailedRead(t *testing.T) {
+	t.Parallel()
+	path, w, _ := fakeBinary(t, "v1")
+	installBinary(t, path, "echo v2")
+	reads := 0
+	w.readVersion = func(context.Context, string) (string, error) {
+		reads++
+		if reads == 1 {
+			return "", context.Canceled
+		}
+		return "v2", nil
+	}
+	now := time.Now()
+	w.look(t.Context(), now, 0)
+	if st := w.status(); st.Error == "" || st.Restart != restartNone {
+		t.Fatalf("cancelled version read: %+v", st)
+	}
+	w.look(t.Context(), now.Add(binaryReadGap), binaryReadGap)
+	w.look(t.Context(), now.Add(2*binaryReadGap), binaryReadGap)
+	if st := w.status(); reads != 2 || st.Error != "" || st.Installed != "v2" || st.Restart != restartAvailable {
+		t.Fatalf("unchanged binary after cancellation: %d reads, %+v", reads, st)
+	}
+}
+
 // A binary that cannot be run, or is gone, is a short error and no restart.
 func TestBinaryWatchReportsUnreadableBinaries(t *testing.T) {
 	path, w, _ := fakeBinary(t, "v1.0.0")

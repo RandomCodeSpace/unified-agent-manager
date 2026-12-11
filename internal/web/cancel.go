@@ -55,16 +55,22 @@ func (m *Manager) cancelBecause(id, by, reason string) (SessionSummary, error) {
 		return SessionSummary{}, err
 	}
 	tree := &stopBranch{session: root}
+	stoppedRetry := false
 	if by == stopOwner {
 		tree = m.ownerStopTreeLocked(root)
-		m.cancelRetryLocked(root, "")
+		if root.retry != nil {
+			before := m.summaryLocked(root)
+			m.cancelRetryLocked(root, "")
+			m.changedLocked(root, before)
+			stoppedRetry = true
+		}
 	}
 	m.mu.Unlock()
 	stopped, err := m.stopBranch(tree, by, reason)
 	if err != nil {
 		return SessionSummary{}, err
 	}
-	if !stopped {
+	if !stopped && !stoppedRetry {
 		return SessionSummary{}, newError(http.StatusConflict, "no turn is running")
 	}
 	return m.Summary(id)

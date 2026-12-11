@@ -170,6 +170,25 @@ func TestResendValidatesThePromptBeforeTheRewind(t *testing.T) {
 	}
 }
 
+func TestResendChecksEditedModelAfterSignOut(t *testing.T) {
+	t.Parallel()
+	p := newBYOMAccountProvider(true)
+	m := startManager(t, openTestStore(t), p)
+	_, err := m.UpdateSettings(SettingsPatch{CustomModels: customModels(byomOne)})
+	noErr(t, err)
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Model: "mock/m1"})
+	noErr(t, err)
+	_, err = m.SignOut(t.Context(), "fake")
+	noErr(t, err)
+
+	prompt := PromptRequest{RequestID: mustUUID(t), Text: "edit", Settings: &PromptSettings{Model: "a"}}
+	if err := m.checkResendPrompt(sum.ID, prompt); errCode(err) != codeSignedOut {
+		t.Fatalf("account model precheck = %v", err)
+	}
+	prompt.Settings.Model = "mock/m1"
+	noErr(t, m.checkResendPrompt(sum.ID, prompt))
+}
+
 func TestResendRefusesInvalidAndStaleRequestsBeforeAnyMutation(t *testing.T) {
 	t.Parallel()
 	m, _, _, sum, rc := rewindManager(t)

@@ -152,7 +152,8 @@ limit, only `PATH` in the environment). A version other than the running one
 shows in Settings → Server → UAM and access → **UAM** as "UAM <installed> is installed
 (running <running>)" with **Restart**, and the Settings gear and the UAM and access
 page carry an amber dot. A binary that is missing or whose `version` fails
-shows the reason instead, and offers no restart. Nothing restarts until
+shows the reason instead, and offers no restart. The next check retries a
+failed version read even if the file is unchanged. Nothing restarts until
 **Restart** is chosen.
 
 Restart waits until no Thread works or waits for anything (a turn, an answer,
