@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Switch } from '../ui/switch';
 
-/** What the compaction costs, said beside the switch. Empty says nothing. */
-const COST = 'Forgets older detail and delays this message.';
-
 /**
  * Whether the time `at` has come. It turns true when it does, with no reload: a Thread's prompt cache can
  * expire while its composer is open.
@@ -32,17 +29,8 @@ export function CompactFirst({
 }: Readonly<{ on: boolean; onChange: (on: boolean) => void; disabled: boolean }>) {
   return (
     <div className="flex items-center gap-2 px-3.5 pt-1 text-caption text-muted">
-      <Switch
-        aria-label="Compact first"
-        aria-describedby="compact-first-note"
-        checked={on}
-        onCheckedChange={onChange}
-        disabled={disabled}
-      />
+      <Switch aria-label="Compact first" checked={on} onCheckedChange={onChange} disabled={disabled} />
       <span className="shrink-0 text-body">Compact first</span>
-      <span id="compact-first-note" className="min-w-0 truncate">
-        Prompt cache expired. {COST}
-      </span>
     </div>
   );
 }

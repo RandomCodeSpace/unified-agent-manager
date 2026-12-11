@@ -40,9 +40,8 @@ test('the switch appears when the cache expires while the composer is open: off,
   const sw = await screen.findByRole('switch', { name: 'Compact first' });
   expect(Date.now()).toBeGreaterThanOrEqual(Date.parse(task.compact_first_at));
   expect(sw.getAttribute('aria-checked')).toBe('false');
-  expect(document.getElementById(sw.getAttribute('aria-describedby')!)!.textContent).toBe(
-    'Prompt cache expired. Forgets older detail and delays this message.',
-  );
+  // The label alone: no note beside it.
+  expect(sw.parentElement!.textContent).toBe('Compact first');
 });
 
 test('off, Send works as before; on, it asks the service to compact first, and the next message starts off again', async () => {
