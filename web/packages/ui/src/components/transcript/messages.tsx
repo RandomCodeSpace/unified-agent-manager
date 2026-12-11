@@ -4,9 +4,9 @@ import type { Item, TurnPeer } from '../../api';
 import { cn } from '../../lib/cn';
 import type { Stamp } from '../../lib/receipts';
 import { parseActionLine } from '../../lib/surface';
-import { duration, peerText } from '../../lib/transcript';
+import { duration, peerText, rerunShown } from '../../lib/transcript';
 import { ItemAttachments } from '../Attachments';
-import { Markdown, PlainText, Summary } from '../common';
+import { Markdown, PlainText, Summary, clockTime } from '../common';
 import { BodyNotice, useItemBody, useWholeText, type WholeText } from '../Details';
 import { PlanNotice } from '../Plan';
 import { Receipts } from '../Receipts';
@@ -42,6 +42,9 @@ export const UserBubble = memo(function UserBubble({
   if (item.delivery === 'autopilot' && !item.text && !item.clipped && !item.attachments?.length)
     return noticeRow({ item, text: 'Autopilot continued.', className });
   if (peer) return userBubble({ item, text: peerText(item.text ?? ''), sessionId, className, asideTurn, peer });
+  // An interrupted card's Run again: the card again, marked as run, in place of the request it sent.
+  const rerun = item.clipped ? null : rerunShown(item.text ?? '');
+  if (rerun !== null) return <RanAgain id={item.id} at={item.time} call={rerun} className={className} />;
   // The owner's own words that started a turn: not a card's Button press, and an ID the rewind can name.
   const edit =
     onEdit && item.id.length <= 256 && !parseActionLine(item.text ?? '') ? (
@@ -53,6 +56,24 @@ export const UserBubble = memo(function UserBubble({
     userBubble({ item, text: item.text ?? '', sessionId, className, asideTurn, edit })
   );
 });
+
+/** A Run again request the owner sent from an interrupted card, shown as that card with when it ran again. */
+function RanAgain({ id, at, call, className }: Readonly<{ id: string; at: string; call: string; className?: string }>) {
+  return (
+    <section
+      aria-label="Interrupted, ran again"
+      data-history-anchor={id}
+      className={cn('flex min-w-0 flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised', className)}
+    >
+      <h3 className="text-eyebrow uppercase text-muted">
+        Interrupted · <span className="text-accent">Ran again {clockTime(at)}</span>
+      </h3>
+      <code className="block truncate rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink" title={call}>
+        {call}
+      </code>
+    </section>
+  );
+}
 
 /** Edit on the owner's own message, in its foot beside copy. It never leaves: when the message cannot be edited now it is dimmed and its tooltip says why (a tap shows it too). */
 function EditMessage({ id, blocked, onEdit }: Readonly<{ id: string; blocked: string; onEdit: BranchReply }>) {

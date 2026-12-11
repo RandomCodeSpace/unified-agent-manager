@@ -216,12 +216,30 @@ export function rerunText(call: InterruptedCall, body: Item | null): string {
   const tool = body && body.id === call.id && !body.clipped ? body.tool : undefined;
   const read = call.command && tool?.input ? readableInput(tool.name, tool.input) : null;
   const text = read?.kind === 'command' ? read.text.trim() : '';
+  // A non-command call's display text goes along only as a label for the transcript: the agent runs its own record.
+  const shown = !call.command && call.text && !/[\n”]/.test(call.text) ? `, shown as “${call.text}”` : '';
   if (!text)
-    return `Re-run the ${call.command ? 'shell command' : `\`${call.name}\` tool call`} that was interrupted by the restart (call ${call.id}).`;
+    return `Re-run the ${call.command ? 'shell command' : `\`${call.name}\` tool call`} that was interrupted by the restart (call ${call.id}${shown}).`;
   // A multi-line command or one with a backtick does not fit inline code: a fence longer than its longest backtick run holds it.
   if (!/[`\n]/.test(text)) return `Re-run the interrupted command: \`${text}\``;
   const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
   return `Re-run the interrupted command:\n\n${fence}\n${text}\n${fence}`;
+}
+
+/**
+ * The call a message rerunText wrote runs again, as the transcript shows it in place of the message: the command, the
+ * call's display text, or what the message names (`shell command`, the tool). Null for any other message.
+ */
+export function rerunShown(message: string): string | null {
+  const named =
+    /^Re-run the (shell command|`([^`\n]+)` tool call) that was interrupted by the restart \(call [^)\s,]+(?:, shown as “([^”\n]*)”)?\)\.$/.exec(
+      message,
+    );
+  if (named) return named[3] ?? named[2] ?? named[1];
+  const inline = /^Re-run the interrupted command: `([^`\n]+)`$/.exec(message);
+  if (inline) return inline[1];
+  const fenced = /^Re-run the interrupted command:\n\n(`{3,})\n([\s\S]*)\n\1$/.exec(message);
+  return fenced ? fenced[2] : null;
 }
 
 /** rerunText with the body `load` reads; a failed read names the call instead. */
