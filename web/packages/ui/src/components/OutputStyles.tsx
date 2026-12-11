@@ -240,12 +240,12 @@ export function OutputStyleSettings({
               />
               <Button
                 size="icon-md"
-                variant="subtle"
+                variant="danger"
                 aria-label={`Remove ${r.name || 'style'}`}
                 disabled={saving}
                 onClick={() => setDraft(rows.filter((_, j) => j !== i))}
               >
-                <Trash2 aria-hidden="true" className="text-muted" />
+                <Trash2 aria-hidden="true" />
               </Button>
             </div>
             <Textarea

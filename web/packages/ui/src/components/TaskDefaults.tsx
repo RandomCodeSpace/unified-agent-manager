@@ -1,6 +1,14 @@
 import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { assistedUnavailable, modelCatalog, provider, type PermissionMode, type TaskDefaults } from '../api';
+import {
+  assistedUnavailable,
+  modelCatalog,
+  provider,
+  type Model,
+  type PermissionMode,
+  type ProviderInfo,
+  type TaskDefaults,
+} from '../api';
 import { effortLabel, modelChoices } from '../lib/models';
 import { MODE_TEXT, contextReason, effortReason, sizeLabel } from './Composer';
 import { Note, useApp } from './common';
@@ -38,7 +46,7 @@ export function Row({
 }>) {
   const Label = htmlFor ? 'label' : 'span';
   return (
-    <div className={ROW_GRID}>
+    <div data-setting={id} className={ROW_GRID}>
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex min-h-8 items-center gap-1">
           <Label id={`${id}-label`} htmlFor={htmlFor} className="text-ui font-medium text-ink">
@@ -185,6 +193,24 @@ export function Field({
   );
 }
 
+/** Search and the select must offer exactly the same modes, including an unavailable saved Assisted choice. */
+export function modeItems(chosen: ProviderInfo | undefined, mode: PermissionMode) {
+  const assisted = mode === 'assisted' || (!!chosen?.capabilities.assisted_permissions && !assistedUnavailable(chosen));
+  return [
+    { value: 'safe', label: 'Safe' },
+    ...(assisted ? [{ value: 'assisted', label: 'Assisted' }] : []),
+    { value: 'yolo', label: 'Allow all' },
+  ];
+}
+
+export function contextItems(model: Model | null | undefined) {
+  const sizes = model?.context_sizes ?? [];
+  return [
+    ...(sizes.some((s) => s.id === 'default') ? [] : [{ value: 'default', label: 'Default' }]),
+    ...sizes.map((s) => ({ value: s.id, label: `${sizeLabel(s.id)} · ${formatCount(s.tokens)}` })),
+  ];
+}
+
 /** The settings a new Task starts with: model, effort, context size and mode (the New tasks section of Settings). */
 export function TaskDefaultsFields({
   prefix,
@@ -199,11 +225,6 @@ export function TaskDefaultsFields({
   const model = catalog.find((m) => m.id === value.model);
   const noEffort = effortReason(model);
   const noContext = contextReason(model, !!chosen?.capabilities.context_size);
-  const sizes = model?.context_sizes ?? [];
-  // Assisted is listed where the provider has it, or it is already chosen.
-  // Offered only where it can run; a saved Assisted default stays listed so its warning shows.
-  const assisted =
-    value.mode === 'assisted' || (!!chosen?.capabilities.assisted_permissions && !assistedUnavailable(chosen));
   const noAssisted = value.mode === 'assisted' ? assistedUnavailable(chosen) : '';
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-3 max-sm:grid-cols-1">
@@ -264,10 +285,7 @@ export function TaskDefaultsFields({
           value={value.context_size || 'default'}
           disabled={disabled || !!noContext}
           aria-describedby={noContext ? `${prefix}-context-size-hint` : undefined}
-          items={[
-            ...(sizes.some((s) => s.id === 'default') ? [] : [{ value: 'default', label: 'Default' }]),
-            ...sizes.map((s) => ({ value: s.id, label: `${sizeLabel(s.id)} · ${formatCount(s.tokens)}` })),
-          ]}
+          items={contextItems(model)}
           // As for effort: a size the new model lacks resets to null, which is the default size.
           onValueChange={(context_size) => onChange({ ...value, context_size: context_size ?? 'default' })}
         />
@@ -287,11 +305,7 @@ export function TaskDefaultsFields({
             id={`${prefix}-mode`}
             value={value.mode}
             disabled={disabled}
-            items={[
-              { value: 'safe', label: 'Safe' },
-              ...(assisted ? [{ value: 'assisted', label: 'Assisted' }] : []),
-              { value: 'yolo', label: 'Allow all' },
-            ]}
+            items={modeItems(chosen, value.mode)}
             onValueChange={(mode) => onChange({ ...value, mode: mode as PermissionMode })}
           />
         </Field>

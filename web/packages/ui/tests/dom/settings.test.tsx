@@ -109,6 +109,69 @@ describe('settings', () => {
     }
   });
 
+  test('Find a setting jumps to approval by an unselected option without opening or changing Mode', async () => {
+    const { user, card } = await openSettings();
+    const find = settingsRail().getByRole('searchbox', { name: 'Find a setting' });
+    const mode = card.getByRole('combobox', { name: 'Mode' });
+    const save = vi.spyOn(api, 'updateWebSettings');
+    const scroll = vi.spyOn(mode, 'scrollIntoView');
+    try {
+      await fill(user, find, 'approval');
+      expect(settingsRail().getByRole('option', { name: /Default approval mode/ })).toBeTruthy();
+      await user.clear(find);
+      await fill(user, find, 'ASSISTED');
+      const result = settingsRail().getByRole('option', { name: /Default approval mode/ });
+      expect(result.textContent).toContain('Assisted is an option');
+      expect(result.textContent).toContain('Now · Safe');
+      expect(find.getAttribute('aria-activedescendant')).toBe(result.id);
+      await user.keyboard('{Enter}');
+      expect(document.activeElement).toBe(mode);
+      expect(scroll).toHaveBeenCalledWith({ block: 'center' });
+      expect(mode.hasAttribute('data-setting-match')).toBe(true);
+      expect(mode.textContent).toContain('Safe');
+      expect(mode.getAttribute('aria-expanded')).toBe('false');
+      expect(save).not.toHaveBeenCalled();
+    } finally {
+      save.mockRestore();
+      scroll.mockRestore();
+    }
+  });
+
+  test('Find a setting navigates matches and jumps to Merge when green without toggling it', async () => {
+    const { user } = await openSettings();
+    const rail = settingsRail();
+    const find = rail.getByRole('searchbox', { name: 'Find a setting' });
+    await fill(user, find, 'merge');
+    const matches = rail.getAllByRole('option');
+    expect(matches.length).toBeGreaterThan(1);
+    await user.keyboard('{ArrowUp}');
+    expect(find.getAttribute('aria-activedescendant')).toBe(matches.at(-1)?.id);
+    await user.keyboard('{ArrowDown}');
+    expect(find.getAttribute('aria-activedescendant')).toBe(matches[0].id);
+    await user.keyboard('{Escape}');
+    expect(rail.queryByRole('listbox')).toBeNull();
+    await fill(user, find, 'merge when green');
+    await user.click(rail.getByRole('option', { name: /GitHub Copilot.*Merge when green/ }));
+    const toggle = screen.getByRole('switch', { name: 'Merge when green' });
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.hasAttribute('data-setting-match')).toBe(true);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(find).toHaveProperty('value', '');
+    await user.click(page_('Conversation'));
+    expect(toggle.hasAttribute('data-setting-match')).toBe(false);
+  });
+
+  test('Find a setting jumps to a field on a page that loads on demand', async () => {
+    const { user } = await openSettings();
+    const find = settingsRail().getByRole('searchbox', { name: 'Find a setting' });
+    await fill(user, find, 'branch prefix');
+    await user.keyboard('{Enter}');
+    const prefix = await screen.findByRole('textbox', { name: 'Branch prefix' });
+    await waitFor(() => expect(document.activeElement).toBe(prefix));
+    expect(prefix.hasAttribute('data-setting-match')).toBe(true);
+    expect(prefix).toHaveProperty('value', 'uam/');
+  });
+
   test('a page mounts on its first visit and stays mounted after it; Background AI from the start', async () => {
     const media = wide();
     try {

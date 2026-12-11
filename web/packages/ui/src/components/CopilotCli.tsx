@@ -192,7 +192,9 @@ export function CopilotCli({ provider }: Readonly<{ provider: ProviderInfo }>) {
             )}
             {updating && <Note>Copilot threads keep running; new ones use the current version until it restarts.</Note>}
             {restarting && (
-              <Note>Still running {cli.running}; restarts when no Copilot thread is working or waiting.</Note>
+              <Note tone="warn">
+                Still running {cli.running}; restarts when no Copilot thread is working or waiting.
+              </Note>
             )}
             {!updating && cli.check_error && (
               <Note className="[overflow-wrap:anywhere]">Could not check for a newer release: {cli.check_error}</Note>
@@ -224,7 +226,7 @@ export function CopilotCli({ provider }: Readonly<{ provider: ProviderInfo }>) {
             </Button>
           )}
           {(updating || (cli.update_available && !failed)) && (
-            <Button size="md" variant="primary" loading={updating || starting} onClick={() => void update()}>
+            <Button size="md" variant="warning" loading={updating || starting} onClick={() => void update()}>
               Update to {target}
             </Button>
           )}

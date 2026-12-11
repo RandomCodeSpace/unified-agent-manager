@@ -184,7 +184,7 @@ function GitLabHosts({
       })}
       {draft && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" size="sm" variant="primary" loading={saving}>
+          <Button type="submit" size="sm" variant="positive" loading={saving}>
             Save hosts
           </Button>
           <Button size="sm" disabled={saving} onClick={() => setDraft(null)}>
@@ -239,7 +239,7 @@ export function GitLabSettings({
   return (
     <div className="flex min-w-0 flex-col gap-5">
       {automatic && (
-        <div className="flex items-start justify-between gap-4">
+        <div data-setting="gitlab-auto" className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-1">
             <h3 className="text-ui font-medium text-ink">Automatic investigation</h3>
             <Note id="gitlab-auto-description">

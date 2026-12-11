@@ -161,7 +161,7 @@ function SecretRows({
           <Button
             size="icon-md"
             aria-label={`Remove ${r.key || `${label} ${i + 1}`}`}
-            className="text-muted"
+            variant="danger"
             disabled={disabled}
             onClick={() => onChange(rows.filter((_, j) => j !== i))}
           >

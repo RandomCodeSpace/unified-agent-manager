@@ -36,7 +36,7 @@ export function GitSettings({
         saving={saving}
         onSave={(gitlab_mr_prompt) => onSave({ gitlab_mr_prompt })}
       />
-      <div className="flex items-start justify-between gap-4">
+      <div data-setting="git-coauthor" className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <h3 className="text-ui font-medium text-ink">Co-author</h3>
           <Note id="git-coauthor-description">
@@ -119,11 +119,12 @@ function Instructions({
         onChange={(e) => setDraft(e.target.value)}
       />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="secondary" disabled={saving || value.trim() === saved}>
+        <Button type="submit" variant="positive" disabled={saving || value.trim() === saved}>
           Save
         </Button>
         <Button
           type="button"
+          variant="danger"
           disabled={saving || (!saved && !value)}
           onClick={() => {
             setDraft(null);
@@ -167,7 +168,7 @@ function CoAuthorName({
           onChange={(e) => setDraft(e.target.value)}
           className="max-w-md flex-1"
         />
-        <Button type="submit" variant="secondary" size="lg" disabled={saving || value.trim() === saved}>
+        <Button type="submit" variant="positive" size="lg" disabled={saving || value.trim() === saved}>
           Save
         </Button>
       </div>

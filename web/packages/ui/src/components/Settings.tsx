@@ -41,6 +41,7 @@ import {
   SETTINGS_PAGES,
   SettingsRail,
   pageMatches,
+  settingSearch,
   type PageAttention,
   type SettingsPage,
   type SettingsScope,
@@ -57,6 +58,8 @@ import {
   SectionActionSlot,
   TaskDefaultsFields,
   choiceLabel,
+  contextItems,
+  modeItems,
   useInlineForm,
 } from './TaskDefaults';
 import { customProviders, matchingIds, withProvider, type CustomProvider } from '../lib/customModels';
@@ -199,6 +202,7 @@ function UtilitySelect({
   const cheapest = p.models.find((m) => m.id === p.cheapest_model);
   return (
     <Select
+      id={`utility-model-${p.name}`}
       aria-label={`${p.display_name} utility model`}
       aria-describedby={describedBy}
       value={current}
@@ -581,6 +585,7 @@ function CustomModels({
             </Button>
             <Button
               size="sm"
+              variant="danger"
               disabled={busy || !draft.selected.length}
               onClick={() =>
                 setDraft({
@@ -669,14 +674,14 @@ function CustomModels({
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" variant="primary" size="lg" disabled={busy}>
+            <Button type="submit" variant="positive" size="lg" disabled={busy}>
               Save provider
             </Button>
             <Button size="lg" disabled={loading} onClick={() => setDraft(null)}>
               Cancel
             </Button>
             {providers.some((p) => p.name !== draft.original) && (
-              <Note>Save or cancel this form to edit another provider.</Note>
+              <Note tone="warn">Save or cancel this form to edit another provider.</Note>
             )}
           </div>
         </form>
@@ -902,18 +907,6 @@ function initialToolkitScope(threadProject: string | undefined, projects: readon
   return projects.some((p) => p.id === threadProject) ? threadProject : '';
 }
 
-/** The rail's current page: while searching, the open page when it is listed, else the first match (what Enter opens). */
-function railCurrentPage(
-  searching: boolean,
-  shown: SettingsPage | null,
-  visible: ReadonlySet<SettingsPage>,
-  matches: readonly { id: SettingsPage }[],
-): SettingsPage | null {
-  if (!searching) return shown;
-  if (shown && visible.has(shown)) return shown;
-  return matches[0]?.id ?? null;
-}
-
 /** The pages mounted only while on screen. */
 const ON_SCREEN_ONLY: readonly SettingsPage[] = ['archived', 'gitlab', 'worktrees', 'session-stats'];
 
@@ -1081,7 +1074,35 @@ export function SettingsView({
       document.querySelector<HTMLElement>(`[data-settings-page="${returnTo.current}"]`)?.focus();
     returnTo.current = null;
   }, [page, wide]);
-  function open(id: SettingsPage) {
+  const [jump, setJump] = useState<string>();
+  useEffect(() => {
+    const area = scrollArea.current;
+    if (!jump || !area || searching || !shown) return;
+    // Some cards (notably Worktrees) read their data after the page opens.
+    let target: HTMLElement | null = null;
+    const key = CSS.escape(jump);
+    const observer = new MutationObserver(locate);
+    function locate() {
+      const row = area?.querySelector<HTMLElement>(`[data-setting="${key}"]`);
+      target =
+        row?.querySelector<HTMLElement>('[role="switch"], [role="radio"][aria-checked="true"]') ??
+        area?.querySelector<HTMLElement>(`#${key}`) ??
+        null;
+      if (!target) return;
+      observer.disconnect();
+      target.dataset.settingMatch = '';
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center' });
+    }
+    observer.observe(area, { childList: true, subtree: true });
+    locate();
+    return () => {
+      observer.disconnect();
+      if (target) delete target.dataset.settingMatch;
+    };
+  }, [jump, searching, shown]);
+  function open(id: SettingsPage, target?: string) {
+    setJump(target);
     setPage(id);
     setQuery('');
     if (scrollArea.current) scrollArea.current.scrollTop = 0;
@@ -1205,8 +1226,189 @@ export function SettingsView({
     theme,
   });
   const pages = offeredPages(meta, accounts.length > 0);
-  // On screen: the matches while searching on a wide screen (stacked), else the page shown.
-  const matches = searching && wide ? pages.filter((p) => pageMatches(p, query, summary[p.id])) : [];
+  // Use only public labels and options. Reading mounted fields would miss unvisited pages and index private drafts.
+  const { results, add } = settingSearch(query, pages);
+  if (searching) {
+    if (taskDefaults) {
+      const provider = meta?.providers.find((p) => p.name === taskDefaults.provider);
+      const modes = modeItems(provider, taskDefaults.mode);
+      add(
+        'new-tasks',
+        'new-tasks-mode',
+        'Default approval mode',
+        'permissions prompts ask yolo',
+        modes.find((m) => m.value === taskDefaults.mode)?.label,
+        modes.map((m) => m.label),
+      );
+      if (provider?.models.length) {
+        add(
+          'new-tasks',
+          'new-tasks-model',
+          'Default model',
+          'provider',
+          defaultModel?.name,
+          modelChoices(provider.models, settings.hidden_models?.[provider.name], taskDefaults.model)
+            .filter((m) => !m.note)
+            .map((m) => m.model.name),
+        );
+      }
+      add(
+        'new-tasks',
+        'new-tasks-effort',
+        'Effort',
+        'reasoning thinking',
+        effortLabel(taskDefaults.effort) || 'Default',
+        ['Default', ...(defaultModel?.efforts ?? []).map(effortLabel)],
+      );
+      const sizes = contextItems(defaultModel);
+      add(
+        'new-tasks',
+        'new-tasks-context-size',
+        'Context size',
+        'window tokens',
+        sizes.find((s) => s.value === taskDefaults.context_size)?.label,
+        sizes.map((s) => s.label),
+      );
+      add(
+        'new-tasks',
+        'compact-threshold',
+        'Compact the conversation',
+        'compaction threshold context reaches',
+        `${settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD}%`,
+        COMPACT_THRESHOLDS.map((n) => `${n}%`),
+      );
+    }
+    add(
+      'composer',
+      'send-default',
+      'Enter while a thread is running',
+      'keyboard steer queue composer',
+      settings.send_default === 'steer' ? 'Send now' : 'After this turn',
+      ['Send now', 'After this turn'],
+    );
+    add('composer', 'suggest-replies', 'Suggest replies', 'suggested reply', settings.suggest_replies !== false);
+    add('composer', 'suggest-settle', 'Suggest settling', 'settle finished', settings.suggest_settle !== false);
+    if (settings.suggest_settle !== false) {
+      add(
+        'composer',
+        'settle-check-minutes',
+        'Check finished threads every',
+        'settle interval minutes',
+        `${settings.settle_check_minutes ?? DEFAULT_SETTLE_CHECK_MINUTES} min`,
+        SETTLE_CHECK_MINUTES.map((n) => `${n} min`),
+      );
+    }
+    add(
+      'composer',
+      'thread-messages',
+      'Threads can message each other',
+      'messaging peer link uam_send',
+      !!settings.thread_messages,
+    );
+    add('composer', 'failure-retry', 'Retry failed turns', 'rate limit context full', !!settings.failure_retry);
+    add(
+      'composer',
+      'handoff-evidence',
+      "Report child Threads' checks and merge conflicts",
+      'handoff hand-off evidence children',
+      !!settings.handoff_evidence,
+    );
+    add('composer', 'autopilot', 'Autopilot', 'unattended execution high risk mode', !!settings.autopilot);
+    add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
+    add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
+    add('worktrees', 'check-gate', 'Check gate', 'check command tests', !!settings.check_gate);
+    add('models', 'token-prices-title', 'Token costs', 'prices pricing usd dollars cache input output');
+    for (const p of titled) {
+      const choice = settings.title_model?.[p.name] ?? '';
+      add(
+        'background-ai',
+        `utility-model-${p.name}`,
+        `${p.display_name} utility model`,
+        'titles drafts',
+        utilityModelName(p, choice),
+        [
+          cheapestLabel(p),
+          'None (no utility AI)',
+          ...modelChoices(p.models, settings.hidden_models?.[p.name], choice)
+            .filter((m) => !m.note)
+            .map((m) => m.model.name),
+        ],
+      );
+    }
+    add('background-ai', 'utility-limit-input', 'Daily limit (calls)', 'budget credits');
+    add('background-ai', 'utility-unlimited', 'No daily limit', 'unlimited budget', !!settings.utility_unlimited);
+    add(
+      'copilot',
+      'ci-fix-loop',
+      'Send failed pipelines back to the Thread',
+      'ci actions fix loop',
+      !!settings.ci_fix_loop,
+    );
+    add(
+      'copilot',
+      'review-feedback',
+      'Send review comments back to the Thread',
+      'pr pull request feedback',
+      !!settings.review_feedback,
+    );
+    add(
+      'copilot',
+      'merge-when-green',
+      'Merge when green',
+      'auto merge automerge squash pull request checks ci',
+      !!settings.merge_when_green,
+    );
+    add('copilot', 'routine-events', 'Event triggers for routines', 'issue label', !!settings.routine_events);
+    add('gitlab', 'gitlab-auto', 'Automatic investigation', 'failed pipelines', !!settings.gitlab_auto_investigate);
+    add('instructions', 'git-commit-prompt', 'Commit messages', 'git conventional prompt');
+    add('instructions', 'git-mr-prompt', 'Pull and merge requests', 'git pr mr description prompt');
+    add(
+      'instructions',
+      'git-coauthor',
+      'Co-author',
+      'coauthor co-authored-by attribution trailer',
+      !!settings.coauthor?.enabled,
+    );
+    add('mcp', 'tools-on-demand', 'Load tools and skills on demand', 'tool search', settings.tools_on_demand !== false);
+    add('mcp', 'tool-programs', 'Let agents run tool programs', 'run_program', !!settings.tool_programs);
+    add('mcp', 'repo-tool', 'Give agents the repository tool', 'git uam_repo', !!settings.repo_tool);
+    add(
+      'mcp',
+      'check-digest',
+      'Summarise large check output',
+      'digest summarize test summary',
+      !!settings.check_digest,
+    );
+    add(
+      'mcp',
+      'uam-tools-on-demand',
+      'Load rarely used UAM tools on demand',
+      'defer form publish surface',
+      !!settings.uam_tools_on_demand,
+    );
+    add(
+      'output-styles',
+      'output-style-default',
+      'Default style',
+      'tone formatting',
+      settings.output_style || "Copilot's own",
+      ["Copilot's own", ...[...(meta?.output_styles ?? []), ...(settings.output_styles ?? [])].map((s) => s.name)],
+    );
+    add('uam', 'terminal', 'Terminal', 'shell access', !!settings.terminal);
+    add('browser', 'notify', 'Notify me when a thread needs me or finishes', 'notifications push alerts');
+    add('browser', 'theme', 'Theme', 'appearance', { light: 'Light', dark: 'Dark', system: 'Match system' }[theme], [
+      'Light',
+      'Dark',
+      'Match system',
+    ]);
+    add('browser', 'motion', 'Motion', 'animation reduced', motion === 'on' ? 'Always on' : 'Match system', [
+      'Always on',
+      'Match system',
+    ]);
+  }
+  const matches = searching
+    ? pages.filter((p) => results.some((r) => r.page === p.id) || pageMatches(p, query, summary[p.id]))
+    : pages;
   let onScreen: SettingsPage[] = [];
   if (searching && wide) onScreen = matches.map((p) => p.id);
   else if (shown) onScreen = [shown];
@@ -1216,7 +1418,7 @@ export function SettingsView({
   useEffect(() => {
     if (motionSeen) markMotionNoticed();
   }, [motionSeen]);
-  const railCurrent = railCurrentPage(searching, shown, visible, matches);
+  const railCurrent = searching ? (matches[0]?.id ?? null) : shown;
   // A page's line: its blurb on a phone only (the rail says it on a wide screen), and where it is saved unless that is
   // the server, which the rail's group heading says once.
   const scopeLine = (scope: SettingsScope) => {
@@ -2044,10 +2246,14 @@ export function SettingsView({
         <div className="flex min-h-0 flex-1">
           {(wide || !shown) && (
             <SettingsRail
-              pages={pages}
+              pages={matches}
+              results={results}
               current={railCurrent}
               query={query}
-              onQuery={setQuery}
+              onQuery={(value) => {
+                setJump(undefined);
+                setQuery(value);
+              }}
               onOpen={open}
               attention={attention}
               summary={summary}
@@ -2057,8 +2263,11 @@ export function SettingsView({
           {/* Mounted under the phone's list too: hidden cards keep their forms, and Background AI keeps reading today's state for the rail. */}
           <div
             ref={scrollArea}
+            onBlur={(e) => {
+              if (e.target.hasAttribute('data-setting-match')) setJump(undefined);
+            }}
             hidden={!shown && !wide}
-            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-gutter:stable]"
+            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-gutter:stable] [&_[data-setting-match]]:outline-2 [&_[data-setting-match]]:outline-offset-4 [&_[data-setting-match]]:outline-focus"
           >
             <ScrollSentinel sentinelRef={sentinel} />
             <div

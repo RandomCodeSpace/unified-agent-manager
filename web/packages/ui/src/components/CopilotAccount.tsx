@@ -439,7 +439,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
                 <Button size="md" variant="secondary" onClick={() => void cancelDevice()}>
                   Cancel
                 </Button>
-                <span role="status" className="flex items-center gap-2 text-caption text-muted">
+                <span role="status" className="flex items-center gap-2 text-caption text-warning">
                   <WorkingMark />
                   {code ? 'Waiting for approval on GitHub…' : 'Getting a code from GitHub…'}
                 </span>
@@ -450,7 +450,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Button
                   size="lg"
-                  variant="primary"
+                  variant="positive"
                   loading={starting}
                   disabled={busy}
                   onClick={() => void startDevice()}
@@ -509,7 +509,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
             <Button
               type="submit"
               size="lg"
-              variant={offerDevice ? 'secondary' : 'primary'}
+              variant="positive"
               loading={busy}
               disabled={!token.trim()}
               className="min-w-24"
