@@ -104,19 +104,15 @@ test('a draft on another model than the running turn cannot steer: Enter queues 
       'Model, effort and context changes apply to the next turn; Send now keeps the current turn’s settings.';
     await expect(page.getByText(reason, { exact: true })).toBeVisible();
     await expect(page.getByText(/^Current model: Mock · /)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Send now', exact: true })).toHaveCount(0);
     const box = page.getByRole('textbox', { name: 'Message' });
     await box.fill('for the other model');
-    await expect(page.getByRole('button', { name: 'After this turn', exact: true })).toBeEnabled();
-    const more = page.getByRole('button', { name: 'More send options' });
-    await more.click();
-    const now = page.getByRole('menuitem', { name: /Send now/ });
+    // Send now stays in place, dimmed, and says why; Queue takes Enter.
+    const now = page.getByRole('button', { name: `Send now. ${reason}`, exact: true });
     await expect(now).toHaveAttribute('aria-disabled', 'true');
-    await expect(now).toHaveAccessibleDescription(reason);
-    await page.keyboard.press('Escape');
-    // The closing menu hands focus back to its button; a key pressed before that goes to the menu.
-    await expect(now).toHaveCount(0);
-    await expect(more).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Queue', exact: true })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Enter',
+    );
 
     await box.press('Enter');
     await expect(box).toHaveValue('');

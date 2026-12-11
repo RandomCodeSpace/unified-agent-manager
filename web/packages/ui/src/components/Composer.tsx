@@ -846,7 +846,6 @@ function ComposerView({
             modes.setChosen({ id: answering.interaction.id, choices });
             if (choices.length && answering.question.custom && text) updateText('', 0);
           }}
-          onAnswer={() => void modes.sendAnswer(cannotSubmit)}
         />
       )}
       {answering?.kind === 'plan' && (
@@ -860,7 +859,6 @@ function ComposerView({
             modes.setChosen({ id: answering.interaction.id, choices });
             if (choices.length && text) updateText('', 0);
           }}
-          onAnswer={() => void modes.sendAnswer(cannotSubmit)}
         />
       )}
       <ComposerNotices

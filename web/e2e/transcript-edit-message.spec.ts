@@ -46,8 +46,7 @@ test("Edit stays on the owner's message: dimmed with its reason while a request 
 
   // A message sent for after this turn can still be reworded where it waits.
   await page.getByRole('textbox', { name: 'Message' }).fill('queued note');
-  await page.getByRole('button', { name: 'More send options' }).click();
-  await page.getByRole('menuitem', { name: /^After this turn/ }).click();
+  await page.getByRole('button', { name: 'Queue', exact: true }).click();
   await page.getByRole('button', { name: 'Edit waiting message: queued note' }).click();
   const waiting = page.getByRole('textbox', { name: 'Edit waiting message' });
   await expect(waiting).toHaveValue('queued note');

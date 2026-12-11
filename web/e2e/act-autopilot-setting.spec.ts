@@ -173,7 +173,8 @@ test('a plan offers no autopilot action while the setting is off; on, approving 
     await expect(autopilotRow).toBeVisible();
     await autopilotRow.click();
     await expect(autopilotRow).toBeChecked();
-    await autopilotRow.click();
+    // Select, then confirm (owner pick 3A): the composer's Approve plan sends the chosen action.
+    await composer.getByRole('button', { name: 'Approve plan' }).click();
     const confirm = page.getByRole('alertdialog', { name: 'Switch to Allow all with Autopilot?' });
     await expect(confirm).toBeVisible();
     await confirm.getByRole('button', { name: 'Cancel' }).click();
@@ -186,7 +187,7 @@ test('a plan offers no autopilot action while the setting is off; on, approving 
 
     const leave = composer.getByRole('radio', { name: 'Leave planning' });
     await leave.click();
-    await leave.click();
+    await composer.getByRole('button', { name: 'Leave planning' }).click();
     await expect(threadState(page, 'Finished')).toBeVisible();
 
     // /permissions on in a Safe Thread in Autopilot lands on the same pair: asked first, as /permissions allow-all is.

@@ -18,7 +18,6 @@ import {
   type ComponentProps,
   type KeyboardEvent,
   type SubmitEvent,
-  type ReactNode,
 } from 'react';
 import {
   describeError,
@@ -72,9 +71,45 @@ export const APPROVAL_ICONS: Record<'ok' | 'denied' | 'gone', LucideIcon> = {
   gone: Shield,
 };
 
-/** The default option reads as the primary, the rest (Deny included) secondary; a risky request has no primary. */
-function optionVariant(option: Option, primary: Option | undefined, risky: boolean): 'primary' | 'secondary' {
-  return option === primary && !risky ? 'primary' : 'secondary';
+/**
+ * The option that allows this one request and nothing more. The service's `allow_once` mark names it when sent; a
+ * request its policy says a person must decide comes without the mark, and then it is the allow naming no wider scope.
+ */
+export function oneTimeOption(options: readonly Option[]): Option | undefined {
+  return (
+    options.find((o) => !o.reject && (o as Option & { allow_once?: boolean }).allow_once) ??
+    options.find((o) => !o.reject && !o.hint)
+  );
+}
+
+/**
+ * A permission's options in footer order, each with its look (owner pick 3A, 2026-12-11). The one-time allow
+ * (`oneTimeOption`) is the solid green primary, last, whatever
+ * order the provider sent (Copilot moves its session option first after two "Allow once" answers; the card no longer
+ * follows it). An option that reaches further than this request is the amber wash, never the primary. Deny and
+ * any other option stay neutral, and a risky request has no primary at all. Nothing here changes what is sent.
+ */
+export function permissionButtons(
+  options: readonly Option[],
+  risky: boolean,
+): { option: Option; variant: 'positive' | 'warning' | 'secondary' }[] {
+  const once = oneTimeOption(options);
+  const ordered = [
+    ...options.filter((o) => o.reject),
+    ...options.filter((o) => !o.reject && o.hint && o !== once),
+    ...options.filter((o) => !o.reject && !o.hint && o !== once),
+    ...(once ? [once] : []),
+  ];
+  return ordered.map((option) => ({
+    option,
+    variant: option.reject
+      ? 'secondary'
+      : option.hint && option !== once
+        ? 'warning'
+        : option === once && !risky
+          ? 'positive'
+          : 'secondary',
+  }));
 }
 
 /** Why an assisted Task still asks: the reviewer's outcome, in words. */
@@ -129,6 +164,7 @@ export function InteractionCard({
   /** The action in flight: a permission option's id, `answer`, `decline` or `cancel`. */
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const inFlight = useRef(false);
   const titleId = useId();
   // A card that just appeared takes no Enter or Space: the key was pressed before it could be read.
   const guard = useArrivalGuard(interaction.id);
@@ -143,6 +179,9 @@ export function InteractionCard({
   const write = permission ? writePatch(interaction.detail) : null;
 
   async function respond(answer: Answer, action: string) {
+    // One decision per request: a second press that lands before the first one's render (a double click) is dropped.
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(action);
     setNote(null);
     try {
@@ -152,20 +191,13 @@ export function InteractionCard({
       else if (isStatus(e, 410)) setNote('This request expired before it was answered.');
       else setNote(describeError(e));
     } finally {
+      inFlight.current = false;
       setBusy(null);
     }
   }
 
   // A question with options is uam's own form (`uam_form`): they are its actions.
   const actions = permission ? [] : (interaction.options ?? []);
-  // Footer order: reject at the left, the first (default) option as the primary at the right.
-  const options = interaction.options ?? [];
-  const primary = options.find((o) => !o.reject);
-  const ordered = [
-    ...options.filter((o) => o.reject),
-    ...options.filter((o) => !o.reject && o !== primary),
-    ...(primary ? [primary] : []),
-  ];
   const risk =
     permission && interaction.title === 'Run shell command' && interaction.detail
       ? shellRisk(
@@ -173,6 +205,10 @@ export function InteractionCard({
           [session.workdir, session.real_workdir].filter((r): r is string => !!r),
         )
       : '';
+  // Footer order: Deny at the left, a wider grant next, Allow once last as the primary (see permissionButtons).
+  const buttons = permission ? permissionButtons(interaction.options ?? [], !!risk) : [];
+  const once = permission ? oneTimeOption(interaction.options ?? []) : undefined;
+  const wider = buttons.filter((b) => b.variant === 'warning').map((b) => b.option);
 
   // Decided requests live in the transcript, on their tool row or as a quiet row of their own.
   if (!pending) return <DecidedRow interaction={interaction} />;
@@ -248,13 +284,24 @@ export function InteractionCard({
         <>
           {interaction.assisted && <Note className="mt-2">{assistedNote(interaction.assisted, meta)}</Note>}
           {!permitted && <Note className="mt-2">This agent does not take decisions from here.</Note>}
-          {permitted && ordered.length > 0 && (
+          {permitted && wider.length > 0 && (
+            // A wider grant says what it reaches in words, not only in its tooltip: the amber button alone does not.
+            <div className="mt-2 flex flex-col gap-0.5 text-caption text-muted">
+              {once && <p>{once.label} applies to this request only.</p>}
+              {wider.map((o) => (
+                <p key={o.id}>
+                  <span className="font-medium text-warning">{o.label}</span>: {o.hint}
+                </p>
+              ))}
+            </div>
+          )}
+          {permitted && buttons.length > 0 && (
             <div className="mt-3 flex flex-wrap justify-end gap-2 max-sm:[&>button]:flex-1">
-              {ordered.map((o) => {
+              {buttons.map(({ option: o, variant }) => {
                 const button = (
                   <Button
                     key={o.id}
-                    variant={optionVariant(o, primary, !!risk)}
+                    variant={variant}
                     loading={busy === o.id}
                     disabled={!!busy}
                     onClick={() => respond({ decision: o.id }, o.id)}
@@ -347,9 +394,9 @@ function ChoiceSet({
 
 /**
  * One choice as a selectable row inside a ChoiceSet: a radio (`value`, the choice unless given) or a checkbox per
- * `multiple`, 44px on a coarse pointer. A checkbox toggles through `onToggle`; a radio turns on through its set.
- * `again` sends a pointer's click on the chosen radio to `onToggle` too, and `hint` sits at the chosen row's end to
- * say what it does.
+ * `multiple`, 44px on a coarse pointer. A checkbox toggles through `onToggle`; a radio turns on through its set. A
+ * click only chooses (owner pick 3A): sending is always the form's own action, Answer or Enter, so a double click on
+ * an option cannot send it.
  */
 function ChoiceRow({
   name,
@@ -357,8 +404,6 @@ function ChoiceRow({
   value = choice,
   multiple,
   on,
-  again = false,
-  hint,
   describedBy,
   disabled,
   onToggle,
@@ -368,29 +413,16 @@ function ChoiceRow({
   value?: string;
   multiple: boolean;
   on: boolean;
-  again?: boolean;
-  hint?: ReactNode;
   describedBy?: string;
   disabled?: boolean;
-  onToggle: () => void;
+  onToggle?: () => void;
 }>) {
-  const hintId = useId();
-  const shown = on && !!hint;
-  // The name stays the choice; the hint is its description, so a screen reader announces it too.
-  const control = { 'aria-label': choice, 'aria-describedby': shown ? hintId : describedBy };
+  const control = { 'aria-label': choice, 'aria-describedby': describedBy };
   return (
-    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- The click is the radio's own (it bubbles from the control or its label); `detail` leaves a key's click out.
     <label
       data-selected={on || undefined}
       data-disabled={disabled || undefined}
       className={cn(rowClass, 'min-h-8 cursor-pointer py-0 pointer-coarse:min-h-11 data-disabled:pointer-events-none')}
-      onClick={
-        !multiple && again && on && !disabled
-          ? (e) => {
-              if (e.detail > 0) onToggle();
-            }
-          : undefined
-      }
     >
       {multiple ? (
         <Checkbox name={name} checked={on} disabled={disabled} onCheckedChange={onToggle} {...control} />
@@ -398,22 +430,9 @@ function ChoiceRow({
         <Radio value={value} onKeyDown={submitOnEnter} {...control} />
       )}
       <span className="min-w-0 flex-1">{choice}</span>
-      {shown && (
-        <span id={hintId} className="shrink-0 text-caption text-muted animate-fade-in">
-          {hint}
-        </span>
-      )}
     </label>
   );
 }
-
-/** What a second click on the chosen option does, worded for the pointer in use. */
-const AGAIN_HINT = (
-  <>
-    <span className="pointer-coarse:hidden">Click again to answer</span>
-    <span className="hidden pointer-coarse:inline">Tap again to answer</span>
-  </>
-);
 
 /**
  * A question with one question as the composer's extension (DESIGN.md Composer, answer mode):
@@ -427,23 +446,20 @@ export function ComposerQuestion({
   chosen,
   disabled,
   onChoose,
-  onAnswer,
 }: Readonly<{
   interaction: Interaction;
   question: Question;
   chosen: string[];
   disabled: boolean;
   onChoose: (choices: string[]) => void;
-  /** Sends the staged answer: a second click on the chosen option of a single-choice question. */ onAnswer: () => void;
 }>) {
   const labelId = useId();
   const interactionId = interaction.id;
   const hint = fieldHint(question.field);
-  // One choice: a click stages it, a click on the staged one answers with it. Several: clicks toggle; Answer sends.
+  // One choice: a click chooses it. Several: clicks toggle. Answer (or Enter) sends either way.
   function toggle(choice: string) {
     if (question.multiple) onChoose(chosen.includes(choice) ? chosen.filter((c) => c !== choice) : [...chosen, choice]);
-    else if (chosen.includes(choice)) onAnswer();
-    else onChoose([choice]);
+    else if (!chosen.includes(choice)) onChoose([choice]);
   }
   return (
     <div className="flex flex-col gap-1.5 px-3.5 pt-3">
@@ -486,8 +502,6 @@ export function ComposerQuestion({
                 choice={c}
                 multiple={!!question.multiple}
                 on={chosen.includes(c)}
-                again
-                hint={question.multiple ? undefined : AGAIN_HINT}
                 disabled={disabled}
                 onToggle={() => toggle(c)}
               />
@@ -507,7 +521,6 @@ export function ComposerPlan({
   chosen,
   disabled,
   onChoose,
-  onAnswer,
 }: Readonly<{
   plan: PlanReview;
   sessionId?: string;
@@ -515,7 +528,6 @@ export function ComposerPlan({
   chosen: string[];
   disabled: boolean;
   onChoose: (choices: string[]) => void;
-  onAnswer: () => void;
 }>) {
   const labelId = useId();
   return (
@@ -548,10 +560,7 @@ export function ComposerPlan({
             value={action}
             multiple={false}
             on={chosen.includes(action)}
-            again
-            hint={AGAIN_HINT}
             disabled={disabled || !!plan.truncated}
-            onToggle={onAnswer}
           />
         ))}
       </ChoiceSet>
@@ -727,7 +736,7 @@ function ActionForm({
               key={a.id}
               type="submit"
               value={a.id}
-              variant={k === 0 ? 'primary' : 'secondary'}
+              variant={k === 0 ? 'positive' : 'secondary'}
               loading={sending === a.id}
               disabled={!!sending}
             >
@@ -841,7 +850,7 @@ function QuestionForm({
       ))}
       {!disabled && (
         <div className="flex flex-wrap justify-end gap-2 max-sm:[&>button]:flex-1">
-          <Button variant="danger" loading={sending === 'decline'} disabled={!!sending} onClick={onDecline}>
+          <Button variant="secondary" loading={sending === 'decline'} disabled={!!sending} onClick={onDecline}>
             Decline
           </Button>
           {onCancel && (
@@ -849,7 +858,7 @@ function QuestionForm({
               Cancel
             </Button>
           )}
-          <Button type="submit" variant="primary" loading={sending === 'answer'} disabled={!complete || !!sending}>
+          <Button type="submit" variant="positive" loading={sending === 'answer'} disabled={!complete || !!sending}>
             {submitLabel}
           </Button>
         </div>

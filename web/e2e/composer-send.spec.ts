@@ -101,8 +101,7 @@ test('Stop pauses the waiting prompt and gives focus back to the box; Resume sen
 
   const box = page.getByRole('textbox', { name: 'Message' });
   await box.fill('next one');
-  await page.getByRole('button', { name: 'More send options' }).click();
-  await page.getByRole('menuitem', { name: /After this turn/ }).click();
+  await page.getByRole('button', { name: 'Queue', exact: true }).click();
   await expect(page.getByText('1 waiting', { exact: true })).toBeVisible();
   await page.getByRole('heading', { level: 1 }).click();
 
