@@ -15,6 +15,7 @@ import { Sheet } from './dialog';
 export function SidePanel({
   id,
   inline,
+  expanded = false,
   open,
   onClose,
   onClosed,
@@ -26,6 +27,7 @@ export function SidePanel({
 }: Readonly<{
   id: string;
   inline: boolean;
+  expanded?: boolean;
   open: boolean;
   onClose: () => void;
   onClosed: () => void;
@@ -64,7 +66,11 @@ export function SidePanel({
         onClosed={onClosed}
         side="right"
         label={label}
-        className={cn('w-full max-w-none bg-canvas', !narrow && 'w-[min(var(--spacing-panel),100vw)]', className)}
+        className={cn(
+          'w-full max-w-none bg-canvas',
+          !narrow && !expanded && 'w-[min(var(--spacing-panel),100vw)]',
+          className,
+        )}
       >
         {children}
       </Sheet>
@@ -79,12 +85,16 @@ export function SidePanel({
       <div
         className={cn(
           'flex min-h-0 flex-1 flex-col transition-transform',
+          // Keep the panel's slot and the underlying panes at their old widths, including their scroll positions.
+          expanded &&
+            'absolute inset-y-0 right-0 z-10 w-[calc(100vw-env(safe-area-inset-left)-env(safe-area-inset-right))] bg-canvas',
           shown && open ? 'translate-x-0 duration-160 ease-app' : 'translate-x-full duration-120 ease-exit',
         )}
         inert={!open}
       >
         <div
           {...handleProps}
+          hidden={expanded}
           className="group/handle absolute inset-y-0 -left-1 z-10 flex w-2 cursor-col-resize items-center justify-center outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus"
           title="Drag to resize · double-click to reset"
         >

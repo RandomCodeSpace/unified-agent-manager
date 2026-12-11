@@ -331,8 +331,8 @@ const LOOKS = [
   ],
   [
     'components/Changes.tsx',
-    /<p className="[^"]*\bbreak-all\b[^"]*\btext-muted\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\btext-ink\b[^"]*">\{name\}<\/span>/,
-    'the open file names its file in ink after its muted folder, wrapping rather than clipping',
+    /<p className="[^"]*\bbreak-all\b[^"]*\btext-file-link\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\bfont-semibold\b[^"]*">\{name\}<\/span>/,
+    'the open file shows its whole path as a reference, wrapping rather than clipping',
   ],
   [
     'components/Changes.tsx',

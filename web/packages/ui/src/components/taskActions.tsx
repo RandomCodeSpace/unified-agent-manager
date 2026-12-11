@@ -1,7 +1,6 @@
 import {
   Archive,
   ArchiveRestore,
-  Check,
   CheckCheck,
   Cpu,
   Download,
@@ -205,7 +204,8 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
     items.push({
       key: 'settle',
       label: putAwayWork(s) ? 'Settle…' : 'Settle',
-      icon: <Check />,
+      icon: <CheckCheck />,
+      detail: blocked ? undefined : 'Keep in the sidebar, read-only until reopened.',
       disabled: busy || blocked,
       reason: blocked ? STAGE_REASON : undefined,
       onSelect: () => a.settle(s.id),
@@ -243,6 +243,7 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
     items.push({
       key: 'archive',
       label: 'Archive',
+      detail: stage === 'active' && blocked ? undefined : 'Move to Settings → Archived until unarchived.',
       icon: <Archive />,
       disabled: busy || (stage === 'active' && blocked),
       reason: stage === 'active' && blocked ? STAGE_REASON : undefined,

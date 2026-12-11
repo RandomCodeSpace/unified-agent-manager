@@ -206,7 +206,7 @@ export default function App() {
 
   useTypeToCompose(auth);
 
-  const { sheetOpen, setSheetOpen, onSheet } = useChangesSheet();
+  const { sheetOpen, setSheetOpen, onSheet, expanded, setExpanded } = useChangesSheet(narrow);
 
   // Settings or Routines over the selected Task: the owner is not looking at it, as if the page were hidden.
   const viewOpen = settingsOpen || !!routinesFor;
@@ -869,6 +869,8 @@ export default function App() {
             setStreamKey((k) => k + 1);
           }}
           sheetOpen={sheetOpen}
+          expanded={expanded}
+          onExpand={narrow ? undefined : setExpanded}
           sidePanelInline={sheetInline}
           onSheet={onSheet}
           changesRequest={changesRequest}
@@ -942,7 +944,11 @@ export default function App() {
                   <div className={cn(SHELL, narrow ? 'grid-cols-1' : columns)}>
                     {/* The column steps to the collapsed rail's width at once (its width never animates); the sidebar keeps its width inside, fades in when it opens, and is inert once collapsed, under the rail that fades in. */}
                     {!narrow && (
-                      <aside ref={aside} className="rail-edge relative min-h-0 overflow-clip">
+                      <aside
+                        ref={aside}
+                        inert={expanded && sheetInline && taskPane}
+                        className="rail-edge relative min-h-0 overflow-clip"
+                      >
                         <div
                           className={cn(
                             'h-full w-rail transition-opacity duration-150 ease-app',

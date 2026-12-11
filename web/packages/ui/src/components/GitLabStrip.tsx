@@ -44,7 +44,7 @@ import { useBodyRead } from './Details';
 import { useTaskActions } from './taskActions';
 import type { Block, BlockTone } from './ui/blocks';
 import { Button, buttonVariants } from './ui/button';
-import { Chip, type ChipProps } from './ui/chip';
+import { Chip } from './ui/chip';
 import { PanelSection } from './ui/panel';
 import { Popover } from './ui/popover';
 
@@ -52,11 +52,12 @@ import { Popover } from './ui/popover';
 // GitLab items carries them in its outcome bar, one chip per item that opens it in GitLab. The Thread
 // header's pipeline chip opens the branch's pipeline: its jobs, a failed job's log and Investigate.
 
-export function statusTone(status: string): ChipProps['tone'] {
+export function statusTone(status: string) {
   if (status === 'failed') return 'error';
-  if (status === 'success' || status === 'opened') return 'success';
-  if (status === 'merged') return 'accent';
-  if (status === 'running' || status === 'pending') return 'accent';
+  if (status === 'success' || status === 'opened' || status === 'merged') return 'success';
+  if (status === 'running') return 'activity';
+  if (status === 'manual') return 'attention';
+  if (['pending', 'waiting_for_resource', 'preparing', 'scheduled'].includes(status)) return 'warning';
   return 'muted';
 }
 
@@ -111,13 +112,13 @@ export function useGitLabOrigin(
 const TONE_TEXT = {
   success: 'text-success',
   error: 'text-error',
-  accent: 'text-accent',
+  activity: 'text-activity',
   muted: 'text-muted',
   warning: 'text-warning',
   attention: 'text-attention',
 } as const;
 /** The state word's colour; the word itself carries the state. */
-export const toneText = (status: string) => TONE_TEXT[statusTone(status) ?? 'muted'];
+export const toneText = (status: string) => TONE_TEXT[statusTone(status)];
 
 /** A pipeline's or a job's state as a shape of its own, so the glyph alone tells running from waiting from canceled; any other state is the dashed circle. */
 const STATE_GLYPH: Record<string, LucideIcon> = {
@@ -147,12 +148,12 @@ export function KindGlyph({
   }
   if (r.kind === 'mr')
     return draft ? (
-      <GitPullRequestDraft aria-hidden="true" className={cn(c, 'text-muted')} />
+      <GitPullRequestDraft aria-hidden="true" className={cn(c, 'text-file-link')} />
     ) : (
-      <GitPullRequest aria-hidden="true" className={cn(c, 'text-muted')} />
+      <GitPullRequest aria-hidden="true" className={cn(c, 'text-file-link')} />
     );
-  if (r.kind === 'epic') return <Layers aria-hidden="true" className={cn(c, 'text-muted')} />;
-  return <CircleDot aria-hidden="true" className={cn(c, 'text-muted')} />;
+  if (r.kind === 'epic') return <Layers aria-hidden="true" className={cn(c, 'text-file-link')} />;
+  return <CircleDot aria-hidden="true" className={cn(c, 'text-file-link')} />;
 }
 
 export const KIND_WORD: Record<string, string> = {
@@ -172,15 +173,15 @@ export function itemLabel(r: GitLabRef, long = false): string {
   return long ? `${KIND_WORD[r.kind] ?? 'Issue'} ${refText(r)}` : refText(r);
 }
 
-const BLOCK_TONE: Record<NonNullable<ChipProps['tone']>, BlockTone> = {
+const BLOCK_TONE: Record<ReturnType<typeof statusTone>, BlockTone> = {
   success: 'success',
   error: 'error',
-  accent: 'accent',
+  activity: 'accent',
   warning: 'warning',
-  attention: 'warning',
+  attention: 'attention',
   muted: 'none',
 };
-export const blockTone = (status: string): BlockTone => BLOCK_TONE[statusTone(status) ?? 'muted'];
+export const blockTone = (status: string): BlockTone => BLOCK_TONE[statusTone(status)];
 
 /** A merge request's state as a block: its state word, "draft" for an open draft. */
 export function stateBlocks(mr: Readonly<{ state: string; draft?: boolean }>): Block[] {
@@ -286,7 +287,7 @@ export function TurnStrip({ items: calls }: Readonly<{ items: Item[] }>) {
             target="_blank"
             rel="noopener noreferrer"
             title={state ? `${name}: ${statusLabel(state).toLowerCase()}` : name}
-            className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, STRIP_CHIP)}
+            className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, STRIP_CHIP, 'text-file-link')}
           >
             <KindGlyph r={r} state={state} className="size-3" />
             <span className="min-w-0 truncate">{itemLabel(r)}</span>
@@ -310,7 +311,7 @@ export function TurnStrip({ items: calls }: Readonly<{ items: Item[] }>) {
 /* ---------- the branch's pipeline ---------- */
 
 const external = { target: '_blank', rel: 'noopener noreferrer' } as const;
-const LINK = 'text-link hover:underline';
+const LINK = 'text-file-link hover:underline';
 
 /** The header's pipeline chip: it opens the pipeline's jobs, a failed job's log, Refresh and Investigate. */
 export function PipelineChip({ compact }: Readonly<{ compact: boolean }>) {
@@ -383,12 +384,14 @@ function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
     <>
       <div className="flex min-w-0 items-center gap-2">
         <KindGlyph r={{ kind: 'pipeline', id: p.id }} state={p.status} />
-        <a href={p.web_url} {...external} className="min-w-0 truncate text-ui font-medium text-ink hover:underline">
+        <a
+          href={p.web_url}
+          {...external}
+          className="min-w-0 truncate text-ui font-medium text-file-link hover:underline"
+        >
           Pipeline #{p.id}
         </a>
-        <Chip tone={statusTone(p.status)} className="px-0 font-medium">
-          {statusLabel(p.status)}
-        </Chip>
+        <Chip className={cn('px-0 font-medium', toneText(p.status))}>{statusLabel(p.status)}</Chip>
         <span className="flex-1" />
         <Button
           size="icon"

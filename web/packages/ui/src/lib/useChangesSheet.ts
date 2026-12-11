@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { popupOpen, threadCovered } from './overlays';
 
 /** The open Thread's Changes sheet: whether it is open, its Esc, and where focus goes back as it closes. */
-export function useChangesSheet() {
+export function useChangesSheet(narrow: boolean) {
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  if (expanded && (!sheetOpen || narrow)) setExpanded(false);
   // What had focus when Changes opened (the header button, a turn's "View changes"); focus goes back there on
   // close, or to the header button once that is gone.
   const changesOpener = useRef<Element | null>(null);
@@ -22,20 +24,29 @@ export function useChangesSheet() {
   useEffect(() => {
     if (!sheetOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || popupOpen() || threadCovered()) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || popupOpen() || threadCovered()) return;
       const at = document.activeElement;
       if (at && at !== document.body && !at.closest('[aria-label="Changes"]')) return;
+      if (expanded) {
+        e.preventDefault();
+        setExpanded(false);
+        return;
+      }
       setSheetOpen(false);
       focusChangesOpener();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [sheetOpen]);
+  }, [sheetOpen, expanded]);
 
   const onSheet = useCallback((open: boolean, restoreFocus = true) => {
     if (open) changesOpener.current = document.activeElement;
     setSheetOpen(open);
-    if (!open && restoreFocus) focusChangesOpener();
+    if (!open && restoreFocus) {
+      // The opener is inert until the expanded panel gives the conversation back.
+      if (changesOpener.current?.closest('[inert]')) requestAnimationFrame(focusChangesOpener);
+      else focusChangesOpener();
+    }
   }, []);
-  return { sheetOpen, setSheetOpen, onSheet };
+  return { sheetOpen, setSheetOpen, onSheet, expanded, setExpanded };
 }

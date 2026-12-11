@@ -368,6 +368,8 @@ export function TaskSidePanels({
   project,
   active,
   sheetOpen,
+  expanded,
+  onExpand,
   sidePanelInline,
   onSheet,
   evidence,
@@ -377,6 +379,8 @@ export function TaskSidePanels({
   project: Project | undefined;
   active: boolean;
   sheetOpen: boolean;
+  expanded: boolean;
+  onExpand?: (expanded: boolean) => void;
   sidePanelInline: boolean;
   onSheet: (open: boolean, restoreFocus?: boolean) => void;
   evidence: ReactNode;
@@ -395,6 +399,8 @@ export function TaskSidePanels({
               changesError={panels.changesError}
               isDefaultPending={panels.isDefaultPending}
               inline={sidePanelInline}
+              expanded={expanded}
+              onExpand={onExpand}
               open={sheetOpen}
               active={active}
               onChanges={(next) => {

@@ -82,6 +82,8 @@ interface Props {
   itemSeq: number;
   onHistoryReset: () => void;
   sheetOpen: boolean;
+  expanded: boolean;
+  onExpand?: (expanded: boolean) => void;
   /** Side panels (Changes, Files) sit beside the column (wide) rather than over it. */
   sidePanelInline: boolean;
   onSheet: (open: boolean, restoreFocus?: boolean) => void;
@@ -123,6 +125,8 @@ export const Task = memo(
     itemSeq,
     onHistoryReset,
     sheetOpen,
+    expanded,
+    onExpand,
     sidePanelInline,
     onSheet,
     changesRequest,
@@ -408,7 +412,7 @@ export const Task = memo(
                       <GitLabItemsContext.Provider value={gitlabItems}>
                         <ReplyContext.Provider value={replyTools}>
                           <div className="flex min-h-0 flex-1">
-                            <div className="flex min-w-0 flex-1 flex-col">
+                            <div className="flex min-w-0 flex-1 flex-col" inert={expanded && sidePanelInline}>
                               {viewed ? (
                                 <Suspense fallback={null}>
                                   <SubagentBar
@@ -612,6 +616,8 @@ export const Task = memo(
                               project={project}
                               active={active}
                               sheetOpen={sheetOpen}
+                              expanded={expanded}
+                              onExpand={onExpand}
                               sidePanelInline={sidePanelInline}
                               onSheet={onSheet}
                               evidence={
