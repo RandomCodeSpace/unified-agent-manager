@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -48,6 +49,15 @@ func TestLogoutRevokesACookieWithoutNonce(t *testing.T) {
 	ts.want(t, http.StatusOK, http.MethodGet, "/api/sessions", "", old)
 	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", old)
 	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", old)
+}
+
+func TestRevokedSessionsRejectNull(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), signedOutFileName)
+	noErr(t, os.WriteFile(path, []byte("null"), 0600))
+	if _, err := openRevokedSessions(path); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("opening null revocations = %v, want error naming the file", err)
+	}
 }
 
 // Signed-out sessions are kept on disk only until their cookie expires.

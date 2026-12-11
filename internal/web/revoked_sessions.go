@@ -36,6 +36,9 @@ func openRevokedSessions(path string) (*revokedSessions, error) {
 	}
 	if err == nil {
 		err = json.Unmarshal(data, &r.until)
+		if err == nil && r.until == nil {
+			err = errors.New("expected a JSON object")
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("signed-out sessions %s: %w (delete the file to start over)", path, err)

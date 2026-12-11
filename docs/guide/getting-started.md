@@ -181,8 +181,10 @@ that the view route sets in the same browser (HttpOnly, limited to that Thread's
 file-key path), so a file view works only in the browser that opened it. Over
 plain HTTP there is no companion cookie and the signed link alone opens the file
 until it expires, so serve UAM over HTTPS for any access from another machine.
-Keys
-and companion cookies last 12 hours. Cookies and file keys are bound to the `Host`
+Thread file keys and companion cookies last 12 hours. Temporary file grants
+follow the same HTTPS cookie rule and last five minutes for one file. Signing
+out ends both kinds of access for that sign-in. Other sign-ins keep their access.
+Cookies and file keys are bound to the `Host`
 they were issued for, so a website whose name
 resolves to this host holds no credential for that name and reaches only the
 sign-in page and static assets. The service rejects cross-origin state changes

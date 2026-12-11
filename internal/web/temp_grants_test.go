@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	uamlog "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -40,7 +41,7 @@ func newGrantFixture(t *testing.T, configure ...func(string, string) (string, st
 	if len(configure) != 0 {
 		tempPath, runtimePath = configure[0](dir, runtime)
 	}
-	ts := newTestServer(t, ServerConfig{grantTempDir: tempPath, grantRuntimeDir: runtimePath})
+	ts := newTestServer(t, ServerConfig{Assets: frameAssets(), grantTempDir: tempPath, grantRuntimeDir: runtimePath})
 	task, _ := createSession(t, ts.m, ts.prov)
 	return grantFixture{ts: ts, task: task, dir: dir, runtime: runtime, file: file, auth: ts.login(t, "127.0.0.1:8260")}
 }
@@ -102,6 +103,9 @@ func TestTempGrantHTTPContract(t *testing.T) {
 		{"mint needs cookie", "POST", base, string(body), nil, 401},
 		{"foreign origin", "POST", base, string(body), []reqOpt{f.auth, withHeader("Origin", "https://foreign.example")}, 403},
 		{"JSON required", "POST", base, string(body), []reqOpt{f.auth, withHeader("Content-Type", "text/plain")}, 415},
+		{"interrupted body", "POST", base, "", []reqOpt{f.auth, func(r *http.Request) {
+			r.Body = io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
+		}}, 400},
 		{"body limit", "POST", base, strings.Repeat(" ", maxGrantBody+1), []reqOpt{f.auth}, 413},
 		{"extra object", "POST", base, string(body) + `{}`, []reqOpt{f.auth}, 400},
 		{"unknown field", "POST", base, `{"path":"x","title":"x"}`, []reqOpt{f.auth}, 400},
@@ -154,7 +158,7 @@ func TestTempGrantHTTPContract(t *testing.T) {
 		{"wrong task", "GET", strings.Replace(grant.URL, f.task.ID, "other-task", 1), nil, 401},
 		{"wrong grant", "GET", strings.Replace(grant.URL, grant.ID, "other-grant", 1), nil, 401},
 		{"workdir key", "GET", strings.TrimSuffix(grant.URL, key) + fileKey(f.ts.srv.signKey, "127.0.0.1:8260", "test-session", f.task.ID, time.Now().Add(time.Hour).Unix()), nil, 401},
-		{"expired key", "GET", strings.TrimSuffix(grant.URL, key) + grantKey(f.ts.srv.signKey, "127.0.0.1:8260", f.task.ID, grant.ID, time.Now().Add(-time.Second).Unix()), nil, 401},
+		{"expired key", "GET", strings.TrimSuffix(grant.URL, key) + fileKey(f.ts.srv.signKey, "127.0.0.1:8260", "test-session", grantScope(f.task.ID, grant.ID), time.Now().Add(-time.Second).Unix()), nil, 401},
 		{"no siblings", "GET", grant.URL + "/sibling.txt", nil, 401},
 		{"no cookie revoke", "DELETE", base + "/" + grant.ID, nil, 401},
 		{"key cannot revoke", "DELETE", grant.URL, nil, 401},
@@ -183,6 +187,49 @@ func TestTempGrantHTTPContract(t *testing.T) {
 	if w := f.ts.do("GET", grant.URL, ""); w.Code != 404 {
 		t.Fatalf("revoked URL = %d", w.Code)
 	}
+}
+
+func TestTempGrantLogout(t *testing.T) {
+	t.Parallel()
+	f := newGrantFixture(t)
+	other := f
+	other.auth = f.ts.login(t, "127.0.0.1:8260")
+	first, second := f.create(t, f.file), other.create(t, f.file)
+	f.ts.want(t, 200, "HEAD", first.URL, "")
+	f.ts.want(t, 204, "POST", "/api/logout", "", f.auth)
+	f.ts.want(t, 401, "HEAD", first.URL, "")
+	f.ts.want(t, 200, "HEAD", second.URL, "")
+}
+
+func TestTempGrantHTTPSCompanion(t *testing.T) {
+	t.Parallel()
+	f := newGrantFixture(t)
+	open := func(auth reqOpt) (string, reqOpt) {
+		t.Helper()
+		body, err := json.Marshal(map[string]string{"path": f.file})
+		noErr(t, err)
+		w := f.ts.want(t, 201, "POST", "/api/sessions/"+f.task.ID+"/file-grants", string(body), behindHTTPSProxy, auth)
+		var grant fileGrant
+		noErr(t, json.Unmarshal(w.Body.Bytes(), &grant))
+		cookies := w.Result().Cookies()
+		if len(cookies) != 1 {
+			t.Fatalf("got %d companion cookies", len(cookies))
+		}
+		c := cookies[0]
+		if c.Name != fileCookieName || !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteNoneMode ||
+			c.Path != grant.URL[:strings.LastIndex(grant.URL, "/")+1] || c.MaxAge != int(grantTTL/time.Second) {
+			t.Fatal("wrong companion cookie scope or lifetime")
+		}
+		return grant.URL, func(r *http.Request) { r.AddCookie(c) }
+	}
+	first, cookie := open(f.auth)
+	second, other := open(f.ts.login(t, "127.0.0.1:8260"))
+	f.ts.want(t, 401, "HEAD", first, "", behindHTTPSProxy)
+	f.ts.want(t, 401, "HEAD", first, "", behindHTTPSProxy, other)
+	f.ts.want(t, 200, "HEAD", first, "", behindHTTPSProxy, cookie)
+	f.ts.want(t, 204, "POST", "/api/logout", "", f.auth)
+	f.ts.want(t, 401, "HEAD", first, "", behindHTTPSProxy, cookie)
+	f.ts.want(t, 200, "HEAD", second, "", behindHTTPSProxy, other)
 }
 
 func TestTempGrantPathPolicy(t *testing.T) {

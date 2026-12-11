@@ -4,11 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -327,28 +322,19 @@ func (s *Server) Close() {
 	s.grants.close()
 }
 
-func grantKey(key []byte, host, taskID, grantID string, exp int64) string {
-	e := strconv.FormatInt(exp, 10)
-	return e + "." + grantKeyMAC(key, host, taskID, grantID, e)
-}
-
-func grantKeyMAC(key []byte, host, taskID, grantID, exp string) string {
-	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write([]byte("uam-web-temp-file-v1|" + strings.ToLower(host) + "|" + taskID + "|" + grantID + "|" + exp))
-	return hex.EncodeToString(mac.Sum(nil))
-}
-
-func (s *Server) validGrantKey(key, host, taskID, grantID string) bool {
-	exp, mac, ok := strings.Cut(key, ".")
-	until, err := strconv.ParseInt(exp, 10, 64)
-	return ok && err == nil && time.Now().Unix() < until &&
-		subtle.ConstantTimeCompare([]byte(mac), []byte(grantKeyMAC(s.signKey, host, taskID, grantID, exp))) == 1
+func grantScope(taskID, grantID string) string {
+	return "temp-grant|" + taskID + "|" + grantID
 }
 
 func (s *Server) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGrantBody))
 	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "temporary file request is too large")
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "temporary file request is too large")
+		} else {
+			writeError(w, http.StatusBadRequest, msgInvalidGrantRequest)
+		}
 		return
 	}
 	if !utf8.Valid(data) {
@@ -360,26 +346,22 @@ func (s *Server) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, "temporary file request is too large")
-		} else {
-			writeError(w, http.StatusBadRequest, msgInvalidGrantRequest)
-		}
-		return
-	}
-	if decoder.Decode(new(any)) != io.EOF {
+	if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF {
 		writeError(w, http.StatusBadRequest, msgInvalidGrantRequest)
 		return
 	}
-	grant, err := s.grants.create(r.Context(), r.Host, r.PathValue("id"), body.Path)
+	id := r.PathValue("id")
+	grant, err := s.grants.create(r.Context(), r.Host, id, body.Path)
 	if err != nil {
 		writeFailure(w, err)
 		return
 	}
-	key := grantKey(s.signKey, r.Host, r.PathValue("id"), grant.ID, grant.ExpiresAt.Unix())
-	grant.URL = "/api/sessions/" + url.PathEscape(r.PathValue("id")) + "/file-grants/" + grant.ID + "/" + key
+	session, scope := s.requestFileSession(r), grantScope(id, grant.ID)
+	prefix := "/api/sessions/" + url.PathEscape(id) + "/file-grants/" + grant.ID + "/"
+	grant.URL = prefix + fileKey(s.signKey, r.Host, session, scope, grant.ExpiresAt.Unix())
+	if s.secureRequest(r) {
+		setFileCookie(w, fileCookie(s.signKey, r.Host, session, scope, grant.ExpiresAt.Unix()), prefix, int(grantTTL/time.Second))
+	}
 	writeJSON(w, http.StatusCreated, grant)
 }
 
@@ -409,7 +391,8 @@ func (r grantReader) Seek(offset int64, whence int) (int64, error) {
 
 func (s *Server) handleGrantFile(w http.ResponseWriter, r *http.Request) {
 	id, grantID := r.PathValue("id"), r.PathValue("grant_id")
-	if !s.validGrantKey(r.PathValue("key"), r.Host, id, grantID) {
+	scope := grantScope(id, grantID)
+	if !s.validFileKey(r.PathValue("key"), r.Host, scope) || (s.secureRequest(r) && !s.validFileCookie(r, scope)) {
 		writeError(w, http.StatusUnauthorized, "invalid or expired temporary file key")
 		return
 	}

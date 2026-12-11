@@ -129,6 +129,11 @@ repository contents to a host the request did not name. Nothing is refused
 automatically. A Copilot CLI too old to take these rules does not offer
 Assisted, and says why when you choose it.
 
+UAM applies the reviewer rules before switching to Assisted. If the CLI cannot
+confirm the current mode after a failed switch, automatic approvals pause.
+If you retry Assisted and the CLI confirms it is off, the Thread returns to
+Safe even if it previously used Allow all.
+
 Assisted can be the mode every new Thread starts in (Settings → New threads →
 Mode). When a new Thread's provider cannot offer it at that moment (the
 Copilot CLI or its policy does not enable assisted approval, or the account
