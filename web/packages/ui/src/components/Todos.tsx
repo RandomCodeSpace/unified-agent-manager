@@ -112,8 +112,9 @@ function AgentTag({
   name?: string;
   /** The dot alone on screen: the row's title already says the name. */ quiet?: boolean;
 }>) {
+  // px-0.5 gives back the width the tag button's -mx-0.5 takes, or its name is cut by a few pixels.
   return (
-    <span className="flex h-5 max-w-36 shrink-0 items-center text-caption text-muted">
+    <span className="flex h-5 max-w-36 shrink-0 items-center px-0.5 text-caption text-muted">
       <span className="sr-only">, by </span>
       <SubagentTag id={id} name={name || 'subagent'} still={!name} className="max-w-full">
         {quiet ? <span className="sr-only">{name}</span> : undefined}
