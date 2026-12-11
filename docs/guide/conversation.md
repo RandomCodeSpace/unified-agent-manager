@@ -625,11 +625,12 @@ UAM continues a turn that failed for a reason waiting fixes:
 The continuation is a message from UAM, "Continue where you stopped; the
 last turn failed with rate_limit.", never your message again: the
 conversation still holds it. Messages you queued before the failure follow
-it. A completed turn or a message of yours starts the count again. Your
-next message, Stop, settling or archiving the Thread, or its budget
-reached cancels a retry that waits. Past the last retry, or with the
-setting off, the Thread stays failed with its queue paused, as before. A
-retry that waits does not survive a UAM restart.
+it. A completed turn or a message of yours starts the count again. A pending
+retry is cancelled when you send a message, choose Stop, settle or archive
+the Thread, or the Thread reaches its budget. Stop succeeds even if only a
+retry is waiting. A rewind that triggers a reread also cancels the retry.
+Past the last retry, or with the setting off, the Thread stays failed with
+its queue paused. A pending retry does not survive a UAM restart.
 
 ## Suggested reply
 

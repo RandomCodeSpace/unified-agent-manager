@@ -168,8 +168,8 @@ func parseVersion(out string) (string, error) {
 }
 
 // look stats the binary when gap has passed since the last look, and reads
-// its version when the file changed. A missing file or a failed read is an
-// error, and cancels a requested restart.
+// its version when the file changed or the last read failed. A missing
+// file or a failed read cancels a requested restart.
 func (w *binaryWatch) look(ctx context.Context, now time.Time, gap time.Duration) {
 	if w.path == "" {
 		return
@@ -182,10 +182,10 @@ func (w *binaryWatch) look(ctx context.Context, now time.Time, gap time.Duration
 		return
 	}
 	w.lookedAt = now
-	prev := w.stamp
+	prev, known := w.stamp, w.err == ""
 	w.mu.Unlock()
 	st, err := statBinary(w.path)
-	if err == nil && st == prev {
+	if err == nil && known && st == prev {
 		return
 	}
 	v := ""

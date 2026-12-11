@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +147,14 @@ func TestFailureRetryIsCancelled(t *testing.T) {
 			case "queue":
 				_, err = m.Submit(sum.ID, PromptRequest{Text: "mine", RequestID: mustUUID(t), Mode: ModeQueue})
 			case "stop":
-				_, _ = m.Cancel(sum.ID)
+				var stopped SessionSummary
+				stopped, err = m.Cancel(sum.ID)
+				if stopped.Retry != nil {
+					t.Fatalf("stop still reports a retry: %+v", stopped.Retry)
+				}
+				if _, again := m.Cancel(sum.ID); statusOf(again) != http.StatusConflict {
+					t.Fatalf("stop with nothing left = %v", again)
+				}
 			case "settle":
 				_, err = m.Settle(sum.ID)
 			case "archive":

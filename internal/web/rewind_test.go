@@ -288,6 +288,39 @@ func TestRewindLostResultHoldsTaskUntilReconciled(t *testing.T) {
 	}
 }
 
+func TestRewindCancelsFailureRetry(t *testing.T) {
+	t.Parallel()
+	for _, when := range []string{"during", "after"} {
+		t.Run(when, func(t *testing.T) {
+			m, p, _, sum, rc := rewindManager(t)
+			retryOn(t, m, true)
+			failTurn(rc.Conversation, agentapi.ErrorRateLimit)
+			waitUntil(t, "retry", func() bool { return pendingRetry(m, sum.ID) != nil })
+			s, err := m.lookup(sum.ID)
+			noErr(t, err)
+			r := pendingRetry(m, sum.ID)
+			rc.rewind = func(string, string) (agentapi.RewindResult, error) {
+				if when == "during" {
+					m.sendRetry(s, r)
+				}
+				return rewindResult("success"), nil
+			}
+			_, err = m.Rewind(sum.ID, resendRequest(t, m, sum.ID, agentapi.RewindConversation).Rewind)
+			noErr(t, err)
+			if pendingRetry(m, sum.ID) != nil {
+				t.Fatal("retry still pending after rewind")
+			}
+			m.sendRetry(s, r)
+			m.mu.Lock()
+			queued := len(s.queue) != 0 || s.queueSending != nil
+			m.mu.Unlock()
+			if queued || len(p.Opens()) != 1 {
+				t.Fatal("failed turn continued after rewind")
+			}
+		})
+	}
+}
+
 func TestRewindPendingReceiptLoadsUncertainAfterRestart(t *testing.T) {
 	t.Parallel()
 	m, p, st, sum, _ := rewindManager(t)
@@ -304,6 +337,25 @@ func TestRewindPendingReceiptLoadsUncertainAfterRestart(t *testing.T) {
 	got, err := restarted.Summary(sum.ID)
 	if err != nil || got.Rewind.State != rewindUncertain {
 		t.Fatalf("restart = %+v, %v", got.Rewind, err)
+	}
+}
+
+func TestRewindReconciliationWakesWriter(t *testing.T) {
+	t.Parallel()
+	// Leave the persistence loop stopped so no other write can mask a missed wake.
+	p := agenttest.NewProvider("fake", allCaps)
+	p.SetHistory("conv", agentapi.History{})
+	m := NewManager(openTestStore(t), []agentapi.Provider{p})
+	defer m.cancel()
+	s := newSession("thread", "fake", "test", t.TempDir(), "conv", time.Now())
+	s.rewind = &store.WebRewind{RequestID: mustUUID(t), State: rewindUncertain}
+	s.persisted = s.key()
+	m.sessions[s.id] = s
+
+	done, err := m.ReconcileRewind(s.id, s.rewind.RequestID)
+	noErr(t, err)
+	if _, dirty := m.dirty[s.id]; !dirty || done.State != rewindDone || len(m.wake) == 0 {
+		t.Fatalf("reconciliation: state %q, dirty %v, writer wakes %d", done.State, dirty, len(m.wake))
 	}
 }
 

@@ -380,7 +380,8 @@ follow it; a `context_limit` one is `compact_first`. It is the text
 `Continue where you stopped; the last turn failed with <kind>.`, never the
 failed prompt (manager.go: a turn is never resumed or replayed). A send of
 the owner's, a queued prompt of the owner's, Stop, settle and archive drop
-a pending one.
+a pending one. When a rewind resets the conversation, it also drops the
+pending retry or the continuation its timer queued during the rewind.
 
 `TestAimockContinueAfterRateLimit` runs the real CLI against aimock: a 429
 turn fails as `rate_limit`, and the continuation's model call carries the

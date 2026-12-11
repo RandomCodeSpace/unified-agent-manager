@@ -564,6 +564,13 @@ func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 	if s.conv != nil {
 		conv = m.suspendLocked(s, false)
 	}
+	m.cancelRetryLocked(s, "")
+	// The timer may have queued its continuation while the native rewind
+	// held s.op. The drain cannot send it until the rewind releases s.op.
+	if len(s.queue) > 0 && strings.HasPrefix(s.queue[0].RequestID, retryRequestPrefix) {
+		s.queue = slices.Delete(s.queue, 0, 1)
+		s.queueChanged = true
+	}
 	m.cancelHistoryLocked(s)
 	m.dropHistoryLocked(s)
 	m.expireOwnLocked(s, "the conversation was rewound")
@@ -584,6 +591,10 @@ func (m *Manager) rereadRewindLocked(s *webSession) {
 	if s.rewind == nil || s.rewind.State != rewindApplied {
 		return
 	}
+	m.finishRewindLocked(s)
+}
+
+func (m *Manager) finishRewindLocked(s *webSession) {
 	rec := s.rewind.Clone()
 	rec.State, rec.Discarded = rewindDone, nil
 	s.rewind = rec
@@ -745,12 +756,9 @@ func (m *Manager) reconcileRewind(id, requestID string) (RewindReceipt, error) {
 		return RewindReceipt{}, newError(http.StatusConflict, "%s", reason)
 	}
 	before = m.summaryLocked(s)
-	out := s.rewind.Clone()
-	out.State, out.Discarded = rewindDone, nil
-	s.rewind = out
-	m.dirty[s.id] = struct{}{}
+	m.finishRewindLocked(s)
 	m.changedLocked(s, before)
-	return receiptOf(out), nil
+	return receiptOf(s.rewind), nil
 }
 
 func (s *Server) handleRewindRelease(w http.ResponseWriter, r *http.Request) {
