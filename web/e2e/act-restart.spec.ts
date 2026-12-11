@@ -89,7 +89,7 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     await newThread(page, own.project);
     await pickMode(page, 'Allow all');
     await send(page, 'run the sleeper');
-    await expect(conv.getByRole('button', { name: 'bash sleep 120 , running' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Running sleep 120,/ })).toBeVisible();
 
     await own.restart();
     await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });

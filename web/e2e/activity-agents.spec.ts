@@ -287,9 +287,8 @@ test('Leave planning ends plan mode without implementing it', async ({ page, pro
   await page.getByRole('button', { name: 'Run /plan' }).click();
   const composer = page.locator('form').filter({ has: page.getByRole('textbox', { name: 'Your answer' }) });
   await expect(composer.getByText('Plan ready')).toBeVisible();
-  const leave = composer.getByText('Leave planning', { exact: true });
-  await leave.click();
-  await leave.click();
+  await composer.getByRole('radio', { name: 'Leave planning' }).click();
+  await composer.getByRole('button', { name: 'Leave planning' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conversation(page).getByText(/^Left planning/)).toBeVisible();
   await expect(conversation(page).getByText(/Plan not implemented/)).toBeVisible();

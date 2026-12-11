@@ -80,7 +80,7 @@ test('a question is answered from the composer and the turn continues', async ({
 });
 
 test('the turn line under a question keeps its words and its gap', async ({ page, project, model, workdir }) => {
-  // The answer's reply holds back 3s: the working line stays under the settled question meanwhile.
+  // Hold the reply back for 3s to check the live strip while the question is settled.
   model.on({ toolCallId: 'call_ask_gap' }, { content: 'Spaces then.' }, { latency: 3000 });
   model.on(
     { userMessage: 'read then ask' },
@@ -106,12 +106,13 @@ test('the turn line under a question keeps its words and its gap', async ({ page
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   const question = conversation(page).getByRole('region', { name: 'Question' });
   await expect(question).toContainText('You chose');
-  const working = conversation(page).getByText(/^Working/);
-  await expect(working).toBeVisible();
+  await expect(page.locator('[data-live-progress]')).toBeVisible();
+  await expect(conversation(page).getByText(/^Working/)).toHaveCount(0);
   await expect(conversation(page).getByText('Spaces then.')).toBeHidden();
-  // The working line keeps the turn's 12px gap under the card, not the 4px it takes under prose.
+  // The activity counts remain below the card while the strip owns the clock.
+  await expect(counts).toBeVisible();
   const card = (await question.boundingBox())!;
-  const line = (await working.boundingBox())!;
+  const line = (await counts.boundingBox())!;
   expect(line.y - (card.y + card.height)).toBeGreaterThanOrEqual(10);
   await expect(conversation(page).getByText('Spaces then.')).toBeVisible();
 });

@@ -244,7 +244,7 @@ export function ImageThumbs({
           <button
             key={a.id}
             type="button"
-            className="lift flex max-h-40 max-w-full items-center justify-center overflow-hidden rounded-sm bg-sunken pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            className="lift flex max-h-40 min-h-6 min-w-6 max-w-full items-center justify-center overflow-hidden rounded-sm bg-sunken pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             aria-label={`Open ${nameOf(a)}`}
             onClick={(event) => {
               if (preview) {

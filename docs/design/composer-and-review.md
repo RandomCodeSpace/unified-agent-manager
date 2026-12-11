@@ -146,7 +146,7 @@ The textarea's accessible description carries it; the visible copy is `aria-hidd
   Once a message holds the most uploads it can carry, the button stays visible, dimmed, `aria-disabled`, and says why.
   Read-only Threads show no composer controls, so no Attach button.
   Paste and drag-and-drop also work; while files are dragged over the composer, a `raised` overlay with an inset dashed `accent` outline shows "Drop to attach" and the same note (`fade-in`).
-- **Transcript attachments:** a user turn's images render as thumbnails up to 160px high; hover lifts the shadow and scales the image to 1.02.
+- **Transcript attachments:** a user turn's images render as thumbnails up to 160px high. The click target is at least 24px square so tiny images stay under the pointer during the hover lift.
   Clicking one opens the lightbox: a `raised` surface (`lg` corners, `modal` shadow, 12px padding) on the see-through `scrim` holding the image (max 94vw by 1400px, 78dvh, `sunken` fill for transparent images), its name and details above with the close button, **Open original** below; a press outside the surface closes it, and it scales from 0.98 and fades (`slow`).
   Other files are 32px chips with glyph, name, and size that open the stored copy; without a stored copy the chip is inert.
   A file that is not an image, a PDF or text (owner pick C, 2026-12-10) shows its type mark by name, the Files panel's `FileIcon`, in place of the glyph, in the composer chip (labelled "File") and here.
