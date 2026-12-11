@@ -8,7 +8,7 @@ in the generated **[Documentation Index](INDEX.md)**, linked with
 
 | For | Read |
 |---|---|
-| Full catalog of every doc, wikilink, line count, summary, and topic | [Documentation Index](INDEX.md) |
+| Full catalog of every doc, wikilink, status, summary, and topic | [Documentation Index](INDEX.md) |
 | How the interface looks and behaves (tokens + split specs) | [`DESIGN.md`](../DESIGN.md) and [`design/`](design/) |
 | Why the web interface is built the way it is | [ADR 0004](adr/0004-web-interface.md), [web design notes](reference/web-design-notes.md), and [`architecture/`](architecture/) |
 | Using UAM in the browser | the [web guide](guide/index.md): one page per topic under [`guide/`](guide/) |

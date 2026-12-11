@@ -527,3 +527,28 @@ See [[does/not-exist]] and [[guide/worktrees#No Such Heading]].
 		t.Fatalf("expected broken wikilink errors, got:\n%s", joined)
 	}
 }
+
+// Editing a doc's body must not change the generated index, so two pull
+// requests that edit the same doc do not conflict on docs/INDEX.md.
+func TestIndexIgnoresBodyEdits(t *testing.T) {
+	root := seedTestRepo(t)
+	before, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "docs/guide/worktrees.md")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(raw, []byte("\nOne more paragraph.\n\nAnd another.\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.GenerateIndex() != after.GenerateIndex() {
+		t.Fatal("a body edit changed the index")
+	}
+}

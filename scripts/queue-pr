@@ -7,9 +7,14 @@
 #
 #   scripts/queue-pr NUMBER [EXPECTED_HEAD_SHA]
 #
-# Exit status: 0 queued (or already queued), 3 not ready yet (checks running or
-# GitHub still computing), 1 cannot be queued (closed, draft, conflicts, failed
-# checks, unresolved conversations, or the head moved).
+# Exit status: 0 queued (or already queued), 3 not ready yet (checks running,
+# GitHub still computing, or a conflict with a pull request ahead in the queue),
+# 1 cannot be queued (closed, draft, conflicts, failed checks, unresolved
+# conversations, or the head moved).
+#
+# Touching the same files as a queued pull request is fine: the queue tests each
+# entry on top of the ones ahead of it. Only a real merge conflict holds this one
+# back, because the queue would drop it.
 set -euo pipefail
 if [[ $# -lt 1 || $# -gt 2 || ! $1 =~ ^[0-9]+$ ]]; then
   echo "usage: $0 NUMBER [EXPECTED_HEAD_SHA]" >&2
@@ -24,7 +29,7 @@ pr=$(gh api graphql -F owner="$owner" -F name="$name" -F number="$number" -f que
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      id state isDraft headRefOid mergeStateStatus isInMergeQueue
+      id state isDraft headRefOid baseRefName mergeStateStatus isInMergeQueue
       mergeQueueEntry { position }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     }
@@ -72,6 +77,23 @@ case $merge_state in
     exit 1
     ;;
 esac
+
+# Hold back only on a real conflict with a pull request ahead in the queue.
+ahead=$(gh api graphql -F owner="$owner" -F name="$name" -F branch="$(field .baseRefName)" -f query='
+query($owner: String!, $name: String!, $branch: String!) {
+  repository(owner: $owner, name: $name) {
+    mergeQueue(branch: $branch) { entries(first: 50) { nodes { pullRequest { number } } } }
+  }
+}' --jq '.data.repository.mergeQueue.entries.nodes[].pullRequest.number')
+git fetch -q --no-tags origin "pull/$number/head"
+mine=$(git rev-parse FETCH_HEAD)
+for other in $ahead; do
+  git fetch -q --no-tags origin "pull/$other/head"
+  if ! git merge-tree --write-tree --name-only "$mine" FETCH_HEAD >/dev/null; then
+    echo "#$number conflicts with #$other, which is ahead in the queue; after it merges, rebase onto the base branch and run this again" >&2
+    exit 3
+  fi
+done
 
 position=$(gh api graphql -F id="$(field .id)" -F head="$head" -f query='
 mutation($id: ID!, $head: GitObjectID!) {

@@ -146,5 +146,8 @@ removal from the queue turns auto-merge off. It cannot queue a pull request
 that changes `.github/workflows/`; `scripts/queue-pr <number>` queues that one,
 and any other that is green but not queued. The script queues only a pull
 request GitHub reports ready to merge, pins the head commit that was tested,
-and is safe to run again. It exits 0 when queued, 3 while checks still run, and
-1 when the pull request cannot be queued.
+and is safe to run again. It holds a pull request back only when it would
+conflict with one ahead in the queue; touching the same files is fine, because
+the queue tests each entry on top of the ones ahead. It exits 0 when queued, 3
+while checks still run or a conflict waits, and 1 when the pull request cannot
+be queued.

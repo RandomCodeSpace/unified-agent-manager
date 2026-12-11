@@ -103,14 +103,16 @@ func (r *Repo) GenerateIndex() string {
 		})
 
 		fmt.Fprintf(&b, "## %s\n\n", kindLabel[k])
-		b.WriteString("| WikiLink | File | Lines | Status | Summary | Topics |\n")
-		b.WriteString("|---|---|---:|---|---|---|\n")
+		// No line counts: they change with every edit, so two pull requests
+		// editing the same doc would always conflict on its index row.
+		b.WriteString("| WikiLink | File | Status | Summary | Topics |\n")
+		b.WriteString("|---|---|---|---|---|\n")
 		for _, d := range docs {
 			relLink := relFromDocs(d.Path)
 			topics := strings.Join(d.Frontmatter.Topics, ", ")
 			summary := strings.ReplaceAll(d.Frontmatter.Summary, "|", `\|`)
-			fmt.Fprintf(&b, "| [[%s]] | [%s](%s) | %d | %s | %s | %s |\n",
-				d.Frontmatter.ID, d.Path, relLink, d.Lines, d.Frontmatter.Status, summary, topics)
+			fmt.Fprintf(&b, "| [[%s]] | [%s](%s) | %s | %s | %s |\n",
+				d.Frontmatter.ID, d.Path, relLink, d.Frontmatter.Status, summary, topics)
 		}
 		b.WriteString("\n")
 	}
