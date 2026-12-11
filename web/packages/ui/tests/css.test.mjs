@@ -280,7 +280,7 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /selected \? 'bg-fill text-ink shadow-highlight-tonal' : 'group-hover\/row:bg-fill-hover'/,
+    /const selectedRow =\s*'bg-selection text-ink [^']*'[\s\S]*?selected \? selectedRow : 'group-hover\/row:bg-fill-hover'/,
     'only the open Thread row is tinted; the others tint under the pointer',
   ],
   [

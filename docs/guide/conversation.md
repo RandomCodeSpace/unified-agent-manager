@@ -111,6 +111,8 @@ skills, and `@` references files.
 
 ## Status line
 
+The live line above the composer keeps elapsed time in view. Open its details to see reported token counts and generation speed. **Activity** opens the steps behind the turn, including a command already named on the line.
+
 While a Thread works, the line above the message box says
 what the agent says it is doing (Copilot derives it from its todo list),
 else a calm verb ("Working…" for a turn without a message), and for how
@@ -667,6 +669,8 @@ archived is not asked. Settings → Conversation → **Suggest replies** turns i
 off.
 
 ## Outcome line
+
+A check on a completed reply opens the recorded command. It describes the latest recognized check by the main agent. A zero exit code alone does not establish a passing test count. GitLab links show known pipeline and job states separately.
 
 When a turn completes, the Thread gets a one-line summary
 such as "3 files changed; tests pass". The

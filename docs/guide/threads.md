@@ -155,7 +155,7 @@ the Needs you count, a muted "N can settle" with the rows' double tick
 counts the Threads the settle check marked (see [[#Settle suggestion]]);
 it opens their list, each name opening its Thread and each with Settle,
 and it is gone at zero. A phone shows the tick and the number.
-A row first shows the Project badge, the Project name in muted text, the
+A row starts with its Thread title and the time of its last change. The second line shows the Project badge, the Project name in muted text, the
 Thread's branch where it is not its Project folder's, the files this Thread
 changed, and a short status with an icon. The files are a pen glyph with
 the count from the Thread's own changes (`diff.files` on the summary),
@@ -182,8 +182,7 @@ and Finished are plain words beside their coloured icon.
 The branch is shown only when the Thread is off the branch its Project
 folder is on (a Thread in its own worktree shows the worktree's branch);
 a folder on no named branch compares origin's default branch instead.
-The second line shows the Thread title and how long ago the Thread
-changed. Hovering the row shows the full title,
+Hovering the row shows the full title,
 the Project, the full request or outcome, the branch, and `+N −M` line
 counts when known. Hovering an
 active row that can settle shows Settle. On touch, a tap anywhere on a row
@@ -193,9 +192,9 @@ header.
 - **Alt+J / Alt+K** open the next / previous Thread needing attention, wrapping
   round. They do nothing in the terminal, and in a text field where the
   keys type a character (Option+J on a Mac).
-- The tab title, the installed app's badge, the sidebar toggle (the UAM
-  mark in the sidebar header, on the collapsed rail, and the button on a
-  narrow window) carry the Needs you count; at zero it is hidden. The tab
+- **Needs you** opens the list of pending requests from the sidebar or its collapsed rail. The logo controls only the sidebar width.
+  The Needs you entry, tab title, installed app badge and narrow drawer button
+  carry the count while requests are pending. The tab
   title reads "UAM" on the home screen, "UAM - <Thread name>" while a Thread
   is open ("UAM - New thread" for a new Thread or one still waiting for a
   title), and "UAM - Settings"
@@ -236,10 +235,11 @@ filter below shows one Project's Threads.
   project", with its name, branch link, branch prefix, output style, skills, "Routines", "Previous sessions" and "Remove
   project". What new Threads start with is in Settings → Threads → New threads, for
   every Project.
-- **Collapse the sidebar**: the UAM mark and wordmark beside Search in the sidebar
-  header, or Ctrl+B (⌘+B on a Mac), shrinks the sidebar to a narrow icon
+- **Resize the sidebar** by dragging its edge or focusing the divider and pressing the arrow keys. Shift makes a larger step. Double-click or press Enter to reset to 384px. The width is saved in this browser.
+- **Collapse the sidebar** with the UAM mark beside Search in the sidebar
+  header or Ctrl+B (⌘+B on a Mac). It shrinks to an icon
   rail and the conversation takes the width. The rail keeps, top to bottom,
-  the UAM mark alone (shows the sidebar again, with the Needs you count on it),
+  the UAM mark (shows the sidebar again), Needs you,
   the Project filter, Routines, Add project, New thread, and at the foot
   Settings, Usage, AI and the connection dot; each opens exactly what the sidebar's
   own button opens. Toggling it keeps the selected Thread and its URL.
@@ -251,9 +251,9 @@ filter below shows one Project's Threads.
   closed, so it opens at once. The drawer itself takes focus as it
   opens (Tab reaches its controls); Esc closes it every time and gives focus
   back to the button that opened it.
-- With no Thread open, the main pane shows the UAM mark, "What are you
-  working on?", a **New thread** button and only what the sidebar cannot
-  show: **Needs you**, the active Threads waiting for you,
+- With no Projects or Threads, choose **Open a project** or **Start without a project** if a scratch folder is available.
+- Home has a Project filter when multiple Projects exist. It shows
+  **Needs you**, the active Threads waiting for you,
   and **Budgets**, the active Threads with a budget and what they
   have spent of it; latest update first, click one to open it. With nothing
   waiting it says "Nothing needs you." Settings → This browser →

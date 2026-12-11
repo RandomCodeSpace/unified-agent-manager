@@ -263,7 +263,7 @@ components:
   switch:
     backgroundColor: "{colors.track}"
     checkedColor: "{colors.accent-fill}"
-    thumbColor: "{colors.raised}"
+    thumbColor: "{colors.switch-thumb}"
     rounded: "{rounded.full}"
     size: "34px × 20px"
     shadow: "{shadows.thumb}"
@@ -379,6 +379,22 @@ components:
   button-primary:
     backgroundColor: "{colors.accent-fill}"
     textColor: "{colors.on-accent-fill}"
+    typography: "{typography.ui}"
+    rounded: "{rounded.sm}"
+    padding: "0 12px"
+    height: 32px
+    shadow: "{shadows.highlight}"
+  button-positive:
+    backgroundColor: "{colors.positive}"
+    textColor: "{colors.on-positive}"
+    typography: "{typography.ui}"
+    rounded: "{rounded.sm}"
+    padding: "0 12px"
+    height: 32px
+    shadow: "{shadows.highlight}"
+  button-destructive:
+    backgroundColor: "{colors.destructive}"
+    textColor: "{colors.on-destructive}"
     typography: "{typography.ui}"
     rounded: "{rounded.sm}"
     padding: "0 12px"

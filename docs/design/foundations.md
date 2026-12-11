@@ -92,7 +92,7 @@ Tailwind's own palette is removed (`--color-*: initial`), so nothing outside thi
 | `tint-hover` | #e8e8e8 | Opaque hover surface on `rail`, `canvas`, and `raised` |
 | `tint-selected` | #e2e2e2 | Selected row on the rail |
 | `code-bg` | #ededed | Neutral background for code |
-| `selection` | #d4dce2 (dark #20272c) | `::selection` |
+| `selection` | #d4dce2 (dark #20272c) | Selected Thread and `::selection` |
 | `backdrop` | rgba(17,17,17,.35) | Behind dialogs, the drawer and overlay panels |
 | `scrim` | rgba(10,10,10,.8) | Behind the image lightbox |
 | `float` | #ffffff (dark #232323) | What floats: menus, popovers, selects' lists, dialogs |
@@ -202,8 +202,8 @@ Rules: weight is ternary (400/500/600); only `display-*` carry negative tracking
 ## Layout
 
 ### Shell
-Full viewport, no page scroll: `grid h-dvh grid-cols-[384px_minmax(0,1fr)]` from 960px up.
-The sidebar is a **fixed 384px** and is not resizable, but it **collapses to a rail**: the UAM brand in its header (or Ctrl/Cmd+B) steps the first grid column to 48px at once (the sidebar and the rail cross-fade) while the sidebar keeps its 384px inside an `overflow: clip` column (clip, not hidden, so scrolling the selected row into view can never shift it sideways), so nothing inside reflows; once collapsed it is `inert` under the **collapsed rail** (see Sidebar), and the main pane takes the rest of the width.
+From 960px the viewport has two columns and no page scroll. The sidebar starts at 384px. Drag its edge between 240px and 560px, leaving at least 480px for the main pane.
+Dragging previews the divider with `--sidebar-preview-x` and commits `--sidebar-w` on release. Arrow keys adjust by 16px (64px with Shift). Home and End jump to the limits. Double-click or Enter resets the width. The browser stores it under `uam.sidebar.width`. The logo or Ctrl/Cmd+B collapses the sidebar to a 48px rail.
 The state is kept per browser (`uam.sidebar`).
 The rail's UAM mark brings the sidebar back; the main pane's headers carry no sidebar toggle on a wide screen.
 Below 960px the sidebar is a 384px drawer (never wider than the viewport less 44px) (a Base UI dialog sliding from the left, with backdrop) that the toggle in the pane header, and Ctrl/Cmd+B, open and close; a tap on the backdrop, Esc and the UAM mark in its header close it too (there is no separate close button); the drawer itself takes focus as it opens, not the mark, whose tip would otherwise take the first Esc, and a dialog opened from it (Add or Edit project) closes it first, so the dialog's backdrop covers the page.
@@ -251,8 +251,8 @@ In `FilePreview`, a Markdown file renders with its headings stepping down (h1 `d
 |---|---|---|---|
 | ≤480 (phone) | Drawer | 12px gutters, chat 16px, controls 44px | Full-screen sheet |
 | 481–959 | Drawer | 16px gutters | Full-screen sheet |
-| 960–1279 | Fixed 384px, collapses to the 48px rail | 24px gutters | Overlay 440px |
-| ≥1280 | Fixed 384px, collapses to the 48px rail | 24px gutters, fills the rest | Inline, resizable |
+| 960–1279 | Resizable from 384px, collapses to the 48px rail | 24px gutters | Overlay 440px |
+| ≥1280 | Resizable from 384px, collapses to the 48px rail | 24px gutters, fills the rest | Inline, resizable |
 
 A collapsed sidebar does not change the panel limits: an inline panel still keeps 480px for the chat column as if the sidebar were showing.
 
