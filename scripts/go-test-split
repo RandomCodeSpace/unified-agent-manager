@@ -12,8 +12,8 @@
 #   scripts/go-test-split cover OUT   # = go test -count=1 -coverpkg=./... -coverprofile=OUT ./...
 #
 # GO_TEST_SPLIT_PARTS sets the number of processes (default 4). GO_TEST_SPLIT_PKG
-# and GO_TEST_SPLIT_PACKAGES (default ./...) choose other packages, to try the
-# script where internal/web does not build.
+# and GO_TEST_SPLIT_PACKAGES (default ./...) choose other packages: CI passes the
+# packages a change affects (scripts/ci-changes).
 set -euo pipefail
 
 mode=${1:?usage: go-test-split test | race | cover OUT}
@@ -44,7 +44,8 @@ if test -z "${TMPDIR:-}" && test -d /dev/shm && test -w /dev/shm; then
 fi
 
 split_import=$(go list "$split_pkg")
-mapfile -t others < <(go list "${packages[@]}" | grep -vxF "$split_import")
+listed=$(go list "${packages[@]}")
+mapfile -t others < <(grep -vxF "$split_import" <<<"$listed")
 
 case "$mode" in
   test)
@@ -67,9 +68,21 @@ case "$mode" in
     ;;
 esac
 
+# Without the split package among the packages (CI testing only what a change
+# affects), the others test as usual.
+if ! grep -qxF "$split_import" <<<"$listed"; then
+  go test "${others_flags[@]}" "${others[@]}"
+  test "$mode" != cover || cp "$work/others.out" "$out"
+  exit 0
+fi
+
 # The other packages test in the background while the split binary builds and runs.
-go test "${others_flags[@]}" "${others[@]}" >"$work/others.log" 2>&1 &
-others_pid=$!
+# None (only the split package listed): go test with no package would test ".".
+others_pid=""
+if test "${#others[@]}" -gt 0; then
+  go test "${others_flags[@]}" "${others[@]}" >"$work/others.log" 2>&1 &
+  others_pid=$!
+fi
 
 go test "${build_flags[@]}" -c -o "$work/split.test" "$split_pkg"
 
@@ -118,16 +131,22 @@ for ((i = 0; i < parts; i++)); do
   fi
 done
 
-if wait "$others_pid"; then others_ok=1; else others_ok=0; failed=1; fi
-cat "$work/others.log"
-test "$others_ok" = 1 || echo "FAIL other packages"
+if test -n "$others_pid"; then
+  if wait "$others_pid"; then others_ok=1; else others_ok=0; failed=1; fi
+  cat "$work/others.log"
+  test "$others_ok" = 1 || echo "FAIL other packages"
+fi
 
 if test "$failed" = 0 && test "$mode" = cover; then
   covdirs=$(printf "$work/cov.%s," $(seq 0 $((parts - 1))))
   go tool covdata textfmt -i="${covdirs%,}" -o "$work/split.out"
-  head -1 "$work/others.out" | cmp -s - <(head -1 "$work/split.out") \
-    || { echo "go-test-split: coverage modes differ" >&2; exit 1; }
-  { cat "$work/others.out"; tail -n +2 "$work/split.out"; } >"$out"
+  if test -z "$others_pid"; then
+    cp "$work/split.out" "$out"
+  else
+    head -1 "$work/others.out" | cmp -s - <(head -1 "$work/split.out") \
+      || { echo "go-test-split: coverage modes differ" >&2; exit 1; }
+    { cat "$work/others.out"; tail -n +2 "$work/split.out"; } >"$out"
+  fi
 fi
 
 exit "$failed"

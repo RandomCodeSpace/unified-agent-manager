@@ -102,9 +102,10 @@ tool search, and the script matches a fixture's prompt and tool result past it.
 `web/e2e` is a Playwright pack that drives the real app in Chromium: the built
 `uam` serving its web interface, the real `copilot` CLI with no GitHub login,
 and aimock as the model, through a custom model named `mock`. It uses no Copilot
-account, needs no secrets and uses only loopback. CI runs it as `test-ui`, in
-six shards, in the merge queue and before a release; it is one of the jobs
-the required `ci` check waits for.
+account, needs no secrets and uses only loopback. CI runs it as `test-ui`: the
+whole pack in six shards on `main` and before a release, and only the changed
+specs on a pull request and in the merge queue (see
+[[contributing/releasing]]); it is one of the jobs the required `ci` check waits for.
 
 **The rule:** a fix for a `uam web` bug lands with the spec that reproduces it,
 in the same pull request. When a fix cannot be covered by a spec, the pull

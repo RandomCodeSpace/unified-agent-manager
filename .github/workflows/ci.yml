@@ -1,27 +1,26 @@
 name: CI
 
-# One workflow for pull requests, the merge queue, main, the weekly schedule
-# and release fallbacks. The web bundle is built once and shared by every Go job.
-# A pull request runs only the quick jobs (web + jscpd, lint, govulncheck, gosec,
-# dependency-review). Tests, coverage, quality-gate, the builds and the smokes run
-# once, in the merge queue, against the main they will land on. A push to main is
-# the commit the queue already tested, so it reruns only the cache-warming jobs
-# (web, coverage) and the quick checks.
+# One workflow for pull requests, the merge queue, main and release fallbacks.
+# The changes job (scripts/ci-changes) decides what a change can affect; pull
+# requests and the merge queue run lint, govulncheck and gosec always and the
+# rest only where the change reaches, with a new-code coverage gate. The merge
+# queue diffs the whole group against main, so a batch is tested as its union.
+# A push to main, a manual run and a release fallback run everything, enforce
+# the whole-project coverage floors and save the Go caches. A failed main run is
+# fixed with a follow-up pull request.
 
 on:
   push:
     branches: [main]
   pull_request:
   merge_group:
-  schedule:
-    - cron: "17 5 * * 3"
   workflow_call:
   workflow_dispatch:
 
 env:
   GOTOOLCHAIN: local
-  # Go caches are saved only where later runs can read them: main (pushes, the
-  # weekly schedule, manual runs). Merge-queue and pull-request refs restore only.
+  # Go caches are saved only where later runs can read them: main (pushes and
+  # manual runs). Merge-queue and pull-request refs restore only.
   GO_CACHE_SAVE: ${{ github.ref == 'refs/heads/main' }}
   # The Copilot CLI that test-aimock and test-ui run against.
   COPILOT_CLI_VERSION: 1.0.124
@@ -36,8 +35,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # What the change can affect: see scripts/ci-changes for the outputs and rules.
+  # A push, a manual run or a release fallback has no base and runs everything.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      base: ${{ steps.changes.outputs.base }}
+      full: ${{ steps.changes.outputs.full }}
+      go: ${{ steps.changes.outputs.go }}
+      go_packages: ${{ steps.changes.outputs.go_packages }}
+      web: ${{ steps.changes.outputs.web }}
+      web_files: ${{ steps.changes.outputs.web_files }}
+      e2e: ${{ steps.changes.outputs.e2e }}
+      e2e_specs: ${{ steps.changes.outputs.e2e_specs }}
+      ui_shards: ${{ steps.changes.outputs.ui_shards }}
+      aimock: ${{ steps.changes.outputs.aimock }}
+      release: ${{ steps.changes.outputs.release }}
+      docs_only: ${{ steps.changes.outputs.docs_only }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # go list reads only the module's own sources, so no cache or download.
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Classify the change
+        id: changes
+        env:
+          BASE: ${{ (github.event_name == 'pull_request' && github.event.pull_request.base.sha) || (github.event_name == 'merge_group' && github.event.merge_group.base_sha) || '' }}
+        run: |
+          set -euo pipefail
+          if test -n "$BASE"; then git fetch --no-tags --depth=1 origin "$BASE"; fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          scripts/ci-changes ${BASE:+"$BASE"} | tee -a "$GITHUB_OUTPUT"
+
+      - name: Test the change classifier
+        if: steps.changes.outputs.full == 'true'
+        run: scripts/test-ci-changes
+
   web:
     name: web
+    needs: changes
+    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -78,9 +122,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Six shards: a full run splits every component test, otherwise the tests
+  # related to the changed web files (vitest related), which for a shared
+  # component is most of them.
   web-tests:
     name: web-tests (${{ matrix.shard }}/6)
-    if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -128,15 +176,30 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      # With no changed file listed (only deletions, or the DOM test setup
+      # changed) the whole suite runs. scripts/ci-changes lists only paths
+      # without spaces, glob characters or a leading -, so read -a splits them
+      # safely; vitest would drop paths after --.
       - name: Web component tests with coverage
-        run: pnpm --dir web run test:dom --coverage --shard=${{ matrix.shard }}/6
+        env:
+          FULL: ${{ needs.changes.outputs.full }}
+          SHARD: ${{ matrix.shard }}
+          WEB_FILES: ${{ needs.changes.outputs.web_files }}
+        run: |
+          if test "$FULL" = true || test -z "$WEB_FILES"; then
+            pnpm --dir web run test:dom --coverage "--shard=$SHARD/6"
+          else
+            read -ra files <<<"$WEB_FILES"
+            pnpm --dir web exec vitest related --run --coverage --passWithNoTests "--shard=$SHARD/6" "${files[@]}"
+          fi
 
       - name: Upload web component coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-web-dom-${{ matrix.shard }}
           path: web/coverage/dom/lcov.info
-          if-no-files-found: error
+          # A shard of related tests can be empty, and then there is no report.
+          if-no-files-found: ${{ needs.changes.outputs.full == 'true' && 'error' || 'warn' }}
           retention-days: 1
 
   lint:
@@ -177,8 +240,8 @@ jobs:
 
   test-race:
     name: test-race
-    if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: web
+    if: needs.changes.outputs.go == 'true'
+    needs: [changes, web]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -198,6 +261,8 @@ jobs:
 
       # internal/web, most of the tests, runs as four processes; see the script.
       - name: Test with race detector
+        env:
+          GO_TEST_SPLIT_PACKAGES: ${{ needs.changes.outputs.go_packages }}
         run: scripts/go-test-split race
 
   # The real Copilot CLI against aimock, a local mock of the model API, with
@@ -213,7 +278,8 @@ jobs:
 
   test-aimock:
     name: test-aimock
-    if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: needs.changes.outputs.aimock == 'true'
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -259,17 +325,19 @@ jobs:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}
 
+  # A full run splits the whole pack six ways; otherwise only the changed specs
+  # run (scripts/ci-changes). Each shard builds uam while it installs the rest.
   test-ui:
-    name: test-ui (${{ matrix.shard }}/6)
-    if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: web
+    name: test-ui (${{ matrix.shard }}/${{ strategy.job-total }})
+    if: needs.changes.outputs.e2e == 'true'
+    needs: [changes, web]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Six Playwright shards split the cases, so the pack stays inside the timeout as it grows.
+    # Playwright shards split the cases, so the pack stays inside the timeout as it grows.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(needs.changes.outputs.ui_shards) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -314,10 +382,16 @@ jobs:
           wait "$build"
           wait "$cli"
 
+      # No specs means the whole pack. The specs are safe to split (see
+      # web-tests); playwright through pnpm run would ignore them after --.
       - name: Run the browser regression pack
         env:
           UAM_E2E_BIN: ${{ github.workspace }}/bin/uam
-        run: pnpm --dir web run test:e2e --shard=${{ matrix.shard }}/6
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          SPECS: ${{ needs.changes.outputs.e2e_specs }}
+        run: |
+          read -ra specs <<<"$SPECS"
+          pnpm --dir web run test:e2e "--shard=$SHARD" "${specs[@]}"
 
       - name: Upload the Playwright report and traces
         if: failure()
@@ -331,8 +405,8 @@ jobs:
 
   coverage:
     name: coverage
-    if: github.event_name != 'pull_request'
-    needs: web
+    if: needs.changes.outputs.go == 'true'
+    needs: [changes, web]
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -354,14 +428,11 @@ jobs:
 
       # = go test -count=1 -coverpkg=./... -coverprofile=coverage.out ./..., with
       # internal/web as four processes and their coverage merged; see the script.
+      # A change-based run covers the affected packages only.
       - name: Test with coverage
+        env:
+          GO_TEST_SPLIT_PACKAGES: ${{ needs.changes.outputs.go_packages }}
         run: scripts/go-test-split cover coverage.out
-
-      - name: Enforce coverage floor
-        shell: bash
-        run: |
-          coverage="$(go tool cover -func=coverage.out | awk '$1 == "total:" {gsub("%", "", $3); print $3}')"
-          awk -v coverage="${coverage}" 'BEGIN { if (coverage + 0 < 85) { printf "coverage %.1f%% is below 85%%\n", coverage; exit 1 } }'
 
       - name: Upload Go coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -380,33 +451,58 @@ jobs:
 
   quality-gate:
     name: Quality gate
-    # Merges Go and sharded Web coverage reports without rerunning tests and
-    # enforces complete-code coverage floors (Go, Web, and Combined >= 85%).
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
-    needs: [web-tests, coverage]
+    # Merges Go and Web coverage reports without rerunning tests. Pull requests
+    # and the merge queue: at least 90% of the new lines covered. Main, manual
+    # runs and release fallbacks: complete-code floors (Go, Web, Combined >= 90%).
+    if: ${{ !cancelled() && needs.changes.result == 'success' && (needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true') }}
+    needs: [changes, web-tests, coverage]
     runs-on: ubuntu-latest
+    env:
+      GO_CHANGED: ${{ needs.changes.outputs.go }}
+      WEB_CHANGED: ${{ needs.changes.outputs.web }}
+      NEW_CODE: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
     steps:
       - name: Require passing tests and coverage
-        if: needs.web-tests.result != 'success' || needs.coverage.result != 'success'
+        if: (env.GO_CHANGED == 'true' && needs.coverage.result != 'success') || (env.WEB_CHANGED == 'true' && needs.web-tests.result != 'success')
         run: |
           echo "::error::web-tests: ${{ needs.web-tests.result }}, coverage: ${{ needs.coverage.result }}"
           exit 1
 
+      # The new-code gate diffs against the base, so it needs the history.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ env.NEW_CODE == 'true' && '0' || '1' }}
 
       - name: Download Go coverage
+        if: env.GO_CHANGED == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-go
 
       - name: Download web coverage
+        if: env.WEB_CHANGED == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: coverage-web-*
           path: web/coverage
 
+      - name: Enforce new-code coverage
+        if: env.NEW_CODE == 'true'
+        env:
+          BASE: ${{ needs.changes.outputs.base }}
+        run: |
+          set -euo pipefail
+          args=(--diff-base "$BASE" --min-new-go 90 --min-new-web 90)
+          if test -s coverage.out; then args+=(--go coverage.out); fi
+          if test -s web/coverage/coverage-web-unit/lcov.info; then args+=(--unit-lcov web/coverage/coverage-web-unit/lcov.info); fi
+          for lcov in web/coverage/coverage-web-dom-*/lcov.info; do
+            if test -s "$lcov"; then args+=(--lcov "$lcov"); fi
+          done
+          node web/scripts/coverage-gate.mjs "${args[@]}"
+
       - name: Require complete coverage reports
+        if: env.NEW_CODE != 'true'
         run: |
           test -s coverage.out
           test -s web/coverage/coverage-web-unit/lcov.info
@@ -418,6 +514,7 @@ jobs:
           test -s web/coverage/coverage-web-dom-6/lcov.info
 
       - name: Enforce complete-code coverage floors
+        if: env.NEW_CODE != 'true'
         run: |
           node web/scripts/coverage-gate.mjs \
             --go coverage.out \
@@ -428,15 +525,18 @@ jobs:
             --lcov web/coverage/coverage-web-dom-4/lcov.info \
             --lcov web/coverage/coverage-web-dom-5/lcov.info \
             --lcov web/coverage/coverage-web-dom-6/lcov.info \
-            --min-go 85 \
-            --min-web 85 \
-            --min-total 85
+            --min-go 90 \
+            --min-web 90 \
+            --min-total 90
 
-  # Static binaries for the distro matrix. Also the module and whole-tree build check.
+  # Full runs: static binaries for the distro matrix, with the bundle embedded.
+  # lint type-checks every package and the tests compile what they test, so the
+  # untagged whole-tree build is not repeated here. Other runs with a web
+  # change only check the embedded bundle.
   build-artifacts:
     name: build static binaries
-    if: github.ref_type != 'tag' && github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: web
+    if: needs.changes.outputs.full == 'true' || needs.changes.outputs.web == 'true'
+    needs: [changes, web]
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -456,18 +556,26 @@ jobs:
           name: ci-web-assets
           path: internal/web/dist
 
-      - name: Verify modules and build
-        run: |
-          go mod verify
-          go build ./...
+      - name: Verify modules
+        if: needs.changes.outputs.full == 'true'
+        run: go mod verify
 
       - name: Build uam and web test binaries (static)
+        if: needs.changes.outputs.full == 'true'
         run: |
           mkdir -p dist
           go build -tags copilot_no_inprocess -trimpath -o dist/uam ./cmd/uam
           go test -tags copilot_no_inprocess -c -o dist/cli.test ./internal/cli/
 
+      # A full run checks the built bundle in the internal/web tests.
+      - name: Check the embedded web bundle
+        if: needs.changes.outputs.full != 'true'
+        env:
+          UAM_EXPECT_WEB_ASSETS: built
+        run: go test -count=1 -run '^TestEmbeddedFrontendPackaging$' ./internal/web
+
       - name: Upload artifacts
+        if: needs.changes.outputs.full == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: distro-binaries
@@ -487,7 +595,8 @@ jobs:
   # Tests use disposable runtime/config directories inside the container.
   distros:
     name: distros
-    needs: build-artifacts
+    if: needs.changes.outputs.full == 'true'
+    needs: [changes, build-artifacts]
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
@@ -534,10 +643,11 @@ jobs:
             exit 1
           fi
 
+  # Runs when the release tooling changed (scripts/ci-changes) and on full runs.
   snapshot:
     name: GoReleaser snapshot
-    if: github.ref_type != 'tag' && github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: web
+    if: github.ref_type != 'tag' && needs.changes.outputs.release == 'true'
+    needs: [changes, web]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -557,57 +667,35 @@ jobs:
           name: ci-web-assets
           path: internal/web/dist
 
-      # The release scripts are rehearsed when release tooling changes, and on
-      # the weekly schedule, manual runs and release fallbacks.
-      - name: Detect release tooling changes
-        id: tooling
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          changed=true
-          if { test "$EVENT" = pull_request || test "$EVENT" = merge_group || test "$EVENT" = push; } && test -n "$BASE" && files=$(git diff --name-only "$BASE" HEAD); then
-            grep -qE '^(scripts/|Makefile$|\.goreleaser\.yml$|go\.(mod|sum)$|\.github/workflows/|web/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vite\.config\.ts)$|web/scripts/|web/\.node-version$|internal/version/)' <<< "$files" || changed=false
-          fi
-          echo "changed=$changed" >> "$GITHUB_OUTPUT"
-          echo "Release tooling changed: $changed"
-
       - name: Set up pnpm
-        if: steps.tooling.outputs.changed == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
 
       - name: Set up Node
-        if: steps.tooling.outputs.changed == 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: web/.node-version
           package-manager-cache: false
 
       - name: Verify source and release-tag packaging
-        if: steps.tooling.outputs.changed == 'true'
         run: scripts/test-release-packaging
 
       - name: Verify source build versions
-        if: steps.tooling.outputs.changed == 'true'
         run: scripts/test-version
 
       - name: Install Cosign
-        if: steps.tooling.outputs.changed == 'true'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v2.6.5
 
       - name: Verify Cosign release contract
-        if: steps.tooling.outputs.changed == 'true'
         run: |
           cosign version
           cosign sign-blob --help | grep -F -- "--output-signature"
           cosign sign-blob --help | grep -F -- "--output-certificate"
 
       - name: Validate GoReleaser configuration
-        if: steps.tooling.outputs.changed == 'true'
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
@@ -708,25 +796,43 @@ jobs:
       - name: Review dependency changes
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
 
-  # The one check branch protection requires. A pull request skips the heavy
-  # jobs, so they cannot be required by name; this job fails when any job failed
-  # or was cancelled, and in the merge queue also when one was skipped.
+  # The one check branch protection requires. Jobs run only where the change
+  # reaches, so they cannot be required by name; this job fails when any job
+  # failed or was cancelled, or was skipped although the changes job's outputs
+  # (the same conditions as the jobs' own) say it was needed.
   ci:
     name: ci
     if: ${{ always() }}
-    needs: [web, web-tests, lint, test-race, test-aimock, test-ui, coverage, quality-gate, build-artifacts, distros, snapshot, govulncheck, gosec, dependency-review]
+    needs: [changes, web, web-tests, lint, test-race, test-aimock, test-ui, coverage, quality-gate, build-artifacts, distros, snapshot, govulncheck, gosec, dependency-review]
     runs-on: ubuntu-latest
     steps:
-      - name: Require every job to pass
+      - name: Require every needed job to pass
         env:
           EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          CHANGES: ${{ toJSON(needs.changes.outputs) }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          # dependency-review needs a pull request, so the merge queue skips it.
-          bad="$(jq -r --arg event "$EVENT" '
-            to_entries[]
+          # A job missing from $needed (changes, lint, govulncheck, gosec) is always needed.
+          bad="$(jq -r --arg event "$EVENT" --arg ref_type "$REF_TYPE" --argjson c "$CHANGES" '
+            ($c.go == "true") as $go | ($c.web == "true") as $web | ($c.release == "true") as $release
+            | {
+                web: ($go or $web or $release),
+                "web-tests": $web,
+                "test-race": $go,
+                coverage: $go,
+                "quality-gate": ($go or $web),
+                "test-aimock": ($c.aimock == "true"),
+                "test-ui": ($c.e2e == "true"),
+                "build-artifacts": ($c.full == "true" or $web),
+                distros: ($c.full == "true"),
+                snapshot: ($release and $ref_type != "tag"),
+                "dependency-review": ($event == "pull_request")
+              } as $needed
+            | to_entries[]
+            | .key as $job
             | select(.value.result != "success" and (.value.result != "skipped"
-                or ($event == "merge_group" and .key != "dependency-review")))
+                or (if $needed | has($job) then $needed[$job] else true end)))
             | "\(.key): \(.value.result)"' <<<"$NEEDS")"
           if test -n "$bad"; then
             echo "::error::jobs that did not pass: $(tr '\n' ' ' <<<"$bad")"

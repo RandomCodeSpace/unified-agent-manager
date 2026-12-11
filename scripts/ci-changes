@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# Decides which CI jobs a change needs and prints them as GitHub step outputs.
+#
+#   scripts/ci-changes BASE [HEAD]   # the files that differ between two commits
+#   scripts/ci-changes --files LIST  # a path list, one per line ("-" reads stdin)
+#   scripts/ci-changes               # no base (a push to main, a manual run): everything
+#
+#   full        run everything: no base, or a path that can affect any job
+#   go          Go tests, on go_packages: the changed packages and every package
+#               that imports them, directly, transitively or from its tests
+#   web         the web build and tests; web_files lists the changed files that
+#               still exist, relative to web/, for vitest related (empty: all DOM tests)
+#   e2e         the browser pack; e2e_specs lists the specs, empty means all of them,
+#               and ui_shards is the test-ui matrix
+#   aimock      internal/adapter/copilot or a package it imports changed
+#   release     the release tooling changed (GoReleaser snapshot)
+#   docs_only   only documentation changed
+#
+# A path no rule knows sets full, so a new kind of file is tested until it gets a rule.
+# So does a path with a character outside [A-Za-z0-9._/@+-] or a part starting
+# with -: web_files and e2e_specs are space-separated command arguments, and
+# neither vitest nor playwright (through pnpm run) honours -- before them.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+full=false go=false web=false dom_all=false e2e_all=false release=false docs_only=true
+files=() dirs=() web_files=() specs=()
+
+if [[ ${1:-} == --files ]]; then
+  mapfile -t files < <(cat "${2:?--files needs a path list}")
+elif [[ -n ${1:-} && ! ${1} =~ ^0+$ ]]; then
+  # --no-renames lists a moved file at both paths, so leaving a directory counts too.
+  diff=$(git diff --no-renames --name-only "$1" "${2:-HEAD}")
+  mapfile -t files <<<"$diff"
+else
+  full=true
+fi
+
+for f in "${files[@]}"; do
+  test -n "$f" || continue
+  if [[ ! $f =~ ^[A-Za-z0-9._/@+-]+$ || /$f == */-* ]]; then
+    full=true docs_only=false
+    continue
+  fi
+  case $f in
+    docs/* | LICENSE | web/README.md | web/e2e/COVERAGE.md) continue ;;
+    *.md) [[ $f == */* ]] || continue ;;
+  esac
+  docs_only=false
+  case $f in
+    .github/* | Makefile | scripts/* | go.mod | go.sum | .gitignore | \
+      web/package.json | web/pnpm-lock.yaml | web/vite.config.ts | web/.node-version)
+      full=true ;;
+    .golangci.yml) ;; # lint runs on every change
+    .goreleaser.yml) release=true ;;
+    internal/version/*) go=true release=true dirs+=("$(dirname "$f")") ;;
+    internal/* | cmd/* | *.go) go=true dirs+=("$(dirname "$f")") ;;
+    web/e2e/*-helpers.ts | web/e2e/harness.ts | web/e2e/playwright.config.ts) web=true e2e_all=true ;;
+    web/vitest.config.ts | web/packages/ui/tests/dom/setup.ts) web=true dom_all=true ;;
+    web/e2e/*.spec.ts) web=true; [[ ! -f $f ]] || specs+=("${f#web/}") ;;
+    web/e2e/*) full=true ;;
+    web/scripts/* | web/pnpm-workspace.yaml) web=true release=true ;;
+    .jscpd.json | web/*) web=true ;;
+    *) full=true ;;
+  esac
+  [[ $f != web/* || ! -f $f ]] || web_files+=("${f#web/}")
+done
+
+[[ $dom_all == false ]] || web_files=()
+go_packages=""
+aimock=false
+if [[ $full == true ]]; then
+  go=true web=true e2e_all=true release=true aimock=true docs_only=false
+  go_packages=./...
+elif [[ $go == true ]]; then
+  # Imports come from the sources, so no module needs downloading.
+  listing=$(GOPROXY=off go list -e -f '{{.ImportPath}} {{.Dir}}{{range .Imports}} {{.}}{{end}}{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}' ./... 2>/dev/null)
+  affected=$(awk -v root="$PWD" -v changed="${dirs[*]}" '
+    { pkg[$2] = $1; line[NR] = $0 }
+    END {
+      n = split(changed, cs, " ")
+      for (i = 1; i <= n; i++) {
+        d = root "/" cs[i]
+        sub(/\/\.$/, "", d)
+        # A changed file outside a package (testdata, embedded files) belongs to the nearest one above it,
+        # but not to the root package: a file of a deleted or build-excluded package would end there.
+        while (!(d in pkg) && d != root) sub(/\/[^\/]+$/, "", d)
+        if (!(d in pkg) || (d == root && cs[i] != ".")) { print "UNMAPPED"; exit }
+        hit[pkg[d]] = 1
+      }
+      do {
+        grew = 0
+        for (r = 1; r <= NR; r++) {
+          k = split(line[r], f, " ")
+          if (f[1] in hit) continue
+          for (j = 3; j <= k; j++) if (f[j] in hit) { hit[f[1]] = 1; grew = 1; break }
+        }
+      } while (grew)
+      for (p in hit) print p
+    }' <<<"$listing" | sort)
+  if [[ -z $affected || $affected == *UNMAPPED* ]]; then
+    full=true go=true web=true e2e_all=true release=true aimock=true
+    go_packages=./...
+  else
+    go_packages=$(tr '\n' ' ' <<<"$affected")
+    go_packages=${go_packages% }
+    copilot="$(go list -m)/internal/adapter/copilot"
+    ! grep -qxF "$copilot" <<<"$affected" || aimock=true
+  fi
+fi
+
+if [[ $e2e_all == true ]]; then
+  specs=() shards=6
+else
+  # About ten specs a shard; a matrix needs one entry even when test-ui is skipped.
+  shards=$(((${#specs[@]} + 9) / 10))
+  ((shards <= 6)) || shards=6
+  ((shards >= 1)) || shards=1
+fi
+e2e=false
+[[ $e2e_all == false && ${#specs[@]} -eq 0 ]] || e2e=true
+ui_shards="[$(seq -s, 1 "$shards")]"
+
+cat <<EOF
+full=$full
+go=$go
+go_packages=$go_packages
+web=$web
+web_files=${web_files[*]}
+e2e=$e2e
+e2e_specs=${specs[*]}
+ui_shards=$ui_shards
+aimock=$aimock
+release=$release
+docs_only=$docs_only
+EOF
