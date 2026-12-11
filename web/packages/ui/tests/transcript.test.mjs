@@ -9,6 +9,7 @@ import {
   interruptedCall,
   isFileDeclaration,
   rerunRequest,
+  rerunShown,
   rerunText,
   linkInteractions,
   mainArgument,
@@ -956,9 +957,36 @@ test('the re-run request quotes only the whole recorded command, never a shorten
   // Multi-line and backtick commands are fenced longer than any backtick run inside.
   const odd = { ...body, tool: { ...body.tool, input: JSON.stringify({ command: 'echo ```\nls' }) } };
   assert.equal(rerunText(call, odd), 'Re-run the interrupted command:\n\n````\necho ```\nls\n````');
-  // A non-command tool call is named, never quoted from a summary.
+  // A non-command tool call is named; its summary goes along only as the label the transcript shows.
   const edit = { id: 'e1', name: 'edit', text: 'edit x.go', command: false, waiting: true };
-  assert.equal(rerunText(edit, null), 'Re-run the `edit` tool call that was interrupted by the restart (call e1).');
+  assert.equal(
+    rerunText(edit, null),
+    'Re-run the `edit` tool call that was interrupted by the restart (call e1, shown as “edit x.go”).',
+  );
+  assert.equal(
+    rerunText({ ...edit, text: 'edit\nx' }, null),
+    'Re-run the `edit` tool call that was interrupted by the restart (call e1).',
+  );
+});
+
+test('a Run again request reads back as the call it runs again, and no other message does', () => {
+  const ask = { id: 'c1', name: 'ask_user', text: 'ask_user Which repo (or path)?', command: false, waiting: false };
+  assert.equal(rerunShown(rerunText(ask, null)), 'ask_user Which repo (or path)?');
+  assert.equal(rerunShown(rerunText({ ...ask, text: '' }, null)), 'ask_user');
+  const sh = { id: 'call_7', name: 'bash', text: 'sleep 1', command: true, waiting: false };
+  assert.equal(rerunShown(rerunText(sh, null)), 'shell command');
+  const body = (command) => ({
+    id: 'call_7',
+    kind: 'tool',
+    time: '',
+    tool: { name: 'bash', input: JSON.stringify({ command }) },
+  });
+  assert.equal(rerunShown(rerunText(sh, body('sleep 120'))), 'sleep 120');
+  assert.equal(rerunShown(rerunText(sh, body('echo ```\nls'))), 'echo ```\nls');
+  // An older uam's request, and the owner's own words, stay as they are.
+  assert.equal(rerunShown('Re-run the `edit` tool call that was interrupted by the restart (call e1).'), 'edit');
+  for (const text of ['Re-run the tests please', 'Re-run the interrupted command: `a` and more', 'hello'])
+    assert.equal(rerunShown(text), null);
 });
 
 test('a call the budget denied reads as stopped by the budget, not as a failure', () => {

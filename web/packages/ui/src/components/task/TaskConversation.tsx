@@ -118,7 +118,6 @@ export function TaskConversation({
   onRemoveLingering,
   onInteractionUpdate,
   cutCall,
-  onSeed,
   why,
   failureDetail,
 }: Readonly<{
@@ -177,7 +176,6 @@ export function TaskConversation({
   onRemoveLingering: (id: string) => void;
   onInteractionUpdate: (sessionId: string, i: Interaction) => void;
   cutCall: InterruptedCall | null;
-  onSeed: (seed: { text: string }) => void;
   why: FailureWords | null;
   failureDetail: string;
 }>) {
@@ -400,7 +398,7 @@ export function TaskConversation({
             call={cutCall}
             onRunAgain={
               !readOnly(session) && !viewed
-                ? async () => onSeed({ text: await rerunRequest(cutCall, loadCall) })
+                ? async () => api.prompt(session.id, await rerunRequest(cutCall, loadCall), newRequestId(), 'send')
                 : undefined
             }
             onAskAgain={
@@ -408,7 +406,7 @@ export function TaskConversation({
                 ? async () => api.prompt(session.id, await rerunRequest(cutCall, loadCall), newRequestId(), 'send')
                 : undefined
             }
-            blocked={session.budget?.reached ? 'The budget is reached; raise it in Tools → Usage to ask again.' : ''}
+            blocked={session.budget?.reached ? 'The budget is reached; raise it in Tools → Usage to run it again.' : ''}
           />
         ) : (
           session.state === 'interrupted' && <Note tone="warn">{uamText(INTERRUPTED_TEXT)}</Note>

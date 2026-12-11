@@ -218,8 +218,6 @@ export interface ComposerProps {
   /** A subagent fills the Conversation pane: the composer stays, read-only, showing its settings; `onThread` goes back to write. */
   subagent?: Subagent;
   onThread?: () => void;
-  /** Text to add to the draft, e.g. an interrupted card's Run again; a new object adds it again. Never sent by itself. */
-  seed?: { text: string } | null;
   /** The Thread's Project: with it, the branch sits on the control row, left of the actions. */
   project?: Project;
 }
@@ -245,7 +243,6 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.editing !== b.editing ||
     a.subagent !== b.subagent ||
     a.onThread !== b.onThread ||
-    a.seed !== b.seed ||
     a.project !== b.project
   )
     return false;

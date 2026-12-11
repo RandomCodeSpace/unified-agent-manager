@@ -199,9 +199,8 @@ export const Task = memo(
       setRunningTiming(lastTiming.id);
     const compactWindow = session.representation === 'compact-v1';
     const liveItems = session.recent_items ?? session.items;
-    // A restart cut the turn while a tool call ran: its card offers Run again, which only drafts a prompt.
+    // A restart cut the turn while a tool call ran: its card offers Run again.
     const cutCall = session.state === 'interrupted' ? interruptedCall(liveItems, session.interrupted_at) : null;
-    const [seed, setSeed] = useState<{ text: string } | null>(null);
     // A prompt begun since its end starts the next turn: the queue's next is sent with the state never seen turning.
     const turnOver =
       working &&
@@ -517,7 +516,6 @@ export const Task = memo(
                                   onRemoveLingering={(id) => setLingering((l) => l.filter((x) => x.id !== id))}
                                   onInteractionUpdate={onInteractionUpdate}
                                   cutCall={cutCall}
-                                  onSeed={setSeed}
                                   why={why}
                                   failureDetail={failureDetail}
                                 />
@@ -600,7 +598,6 @@ export const Task = memo(
                                   editing={editing?.sessionId === session.id && !viewed ? editing : null}
                                   subagent={viewed}
                                   onThread={backToThread}
-                                  seed={seed}
                                   project={project}
                                 />
                               </div>

@@ -70,8 +70,9 @@ export function HandoffCard({
 
 /**
  * The end of a turn a uam restart cut during a tool call: the call is never replayed. A started
- * call's Run again only drafts a request to run it again. A call that was waiting on permission
- * never ran: Ask again sends the request at once, so the permission prompt comes back as usual.
+ * call's Run again sends a request to run it again, which the transcript then shows as this card
+ * marked as run again. A call that was waiting on permission never ran: Ask again sends the
+ * request at once, so the permission prompt comes back as usual.
  * The caller builds the request when clicked (from the call's whole input, never the label here).
  */
 export function InterruptedCard({
@@ -86,19 +87,19 @@ export function InterruptedCard({
   /** Both absent where the Thread takes no message (read-only). */
   onRunAgain?: () => Promise<unknown>;
   onAskAgain?: () => Promise<unknown>;
-  /** Why a send is refused now (a reached budget); disables Ask again. */
+  /** Why a send is refused now (a reached budget); disables Run again and Ask again. */
   blocked?: string;
 }>) {
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState('');
-  async function run(action: (() => Promise<unknown>) | undefined, keep: boolean) {
+  async function run(action: (() => Promise<unknown>) | undefined) {
     if (asking || !action) return;
     setAsking(true);
     setError('');
     try {
+      // A sent request ends the card.
       await action();
-      // A sent request ends the card; a drafted one leaves it usable.
-      if (!keep) return;
+      return;
     } catch (e) {
       setError(describeError(e));
     }
@@ -123,7 +124,7 @@ export function InterruptedCard({
             size="sm"
             variant="primary"
             disabled={asking || !!blocked}
-            onClick={() => void run(blocked ? undefined : onAskAgain, false)}
+            onClick={() => void run(blocked ? undefined : onAskAgain)}
           >
             Ask again
           </Button>
@@ -134,12 +135,15 @@ export function InterruptedCard({
       )}
       {!call.waiting && onRunAgain && (
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Button size="sm" variant="primary" disabled={asking} onClick={() => void run(onRunAgain, true)}>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={asking || !!blocked}
+            onClick={() => void run(blocked ? undefined : onRunAgain)}
+          >
             Run again
           </Button>
-          <p className="min-w-48 flex-1 text-caption text-muted">
-            Puts a prompt to run it again in the composer; nothing runs until you send it.
-          </p>
+          <p className="min-w-48 flex-1 text-caption text-muted">{blocked || 'Sends a request to run it again.'}</p>
         </div>
       )}
       {error && (

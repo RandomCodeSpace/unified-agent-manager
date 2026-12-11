@@ -5,7 +5,7 @@ import { conversation, expect, lastUserText, newThread, send, test, threadState 
 import { pickMode } from './activity-helpers';
 import { ownService } from './shell-helpers';
 
-test('a restart mid-turn: a started call offers Run again, which only drafts; a call waiting on permission reads Not run and Ask again asks once; cards survive', async ({
+test('a restart mid-turn: a started call offers Run again, which sends and shows as the card run again; a call waiting on permission reads Not run and Ask again asks once; cards survive', async ({
   browser,
   uam,
   workdir,
@@ -57,6 +57,12 @@ test('a restart mid-turn: a started call offers Run again, which only drafts; a 
     'asks again',
   );
   model.on(
+    { predicate: (req) => rerun('sleep 120', 'call_sleep').some((text) => lastUserText(req).includes(text)) },
+    { content: 'Slept again.' },
+    {},
+    'runs again',
+  );
+  model.on(
     { userMessage: 'run the sleeper' },
     {
       toolCalls: [
@@ -88,18 +94,24 @@ test('a restart mid-turn: a started call offers Run again, which only drafts; a 
     await own.restart();
     await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
     const served = model.served().length;
-    const cut = conv.getByRole('region', { name: 'Interrupted' });
+    const cut = conv.getByRole('region', { name: 'Interrupted', exact: true });
     await expect(cut).toContainText('This call had started and did not finish:');
     await expect(cut.getByRole('code')).toHaveText('sleep 120');
     await expect(cut.getByRole('button', { name: 'Ask again' })).toHaveCount(0);
     await cut.getByRole('button', { name: 'Run again' }).click();
-    await expect.poll(() => page.getByRole('textbox', { name: 'Message' }).inputValue()).not.toBe('');
-    expect(rerun('sleep 120', 'call_sleep')).toContain(
-      await page.getByRole('textbox', { name: 'Message' }).inputValue(),
-    );
-    // Drafted only: nothing was sent, and the Thread stays as the restart left it.
-    await expect(threadState(page, 'Interrupted')).toBeVisible();
-    expect(model.served()).toHaveLength(served);
+    // Sent at once: the request shows as the card run again, never as a message bubble, and the composer stays empty.
+    await expect(conv.getByText('Slept again.')).toBeVisible();
+    const ran = conv.getByRole('region', { name: 'Interrupted, ran again' });
+    await expect(ran).toContainText(/Ran again \d/);
+    await expect(ran.getByRole('code')).toHaveText('sleep 120');
+    await expect(conv.getByText(/^Re-run the /)).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+    expect(
+      model
+        .served()
+        .slice(served)
+        .filter((s) => s.fixture === 'runs again'),
+    ).toHaveLength(1);
 
     await page.goto(waitingUrl);
     await expect(threadState(page, 'Interrupted')).toBeVisible();

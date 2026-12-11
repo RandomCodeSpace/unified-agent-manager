@@ -24,6 +24,7 @@ export {
   peerText,
   readableInput,
   rerunRequest,
+  rerunShown,
   rerunText,
   stepResult,
   subagentSummary,

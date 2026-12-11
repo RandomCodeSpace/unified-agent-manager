@@ -90,7 +90,6 @@ function ComposerView({
   editing: editProp = null,
   subagent,
   onThread,
-  seed = null,
   project,
 }: Readonly<ComposerProps>) {
   const api = useApi();
@@ -408,21 +407,6 @@ function ComposerView({
     );
     textarea.current?.focus();
   }
-  // A seed joins the draft once, after any text already there; a remount does not add it again.
-  const [seeded, setSeeded] = useState(seed);
-  if (seed !== seeded) {
-    setSeeded(seed);
-    if (seed) {
-      const t = text.trim() ? `${text}\n\n${seed.text}` : seed.text;
-      updateText(t, t.length);
-    }
-  }
-  useEffect(() => {
-    const el = textarea.current;
-    if (!seeded || !el) return;
-    el.focus();
-    el.setSelectionRange(el.value.length, el.value.length);
-  }, [seeded]);
 
   const cmd = pickers.commands && !answering && !modes.editing ? parseCommand(text, pickers.commands) : null;
   const descriptor = pickers.commands?.find((c) => c.name === cmd?.name);
