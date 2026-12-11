@@ -245,8 +245,10 @@ A terminal panel runs commands at a Project's directory from the browser.
   and -1 when it never started. `cwd` in `done` is the directory the shell
   ended in, which the page sends as the next command's `cwd`. `error` is
   empty, or why the service ended or could not start the command.
-- **Shell.** `$SHELL` when it is an absolute path to a regular executable,
-  else `bash`, else `sh`, from the fixed system directories; run as
+- **Shell.** The directory report requires an `EXIT` trap. The terminal uses
+  `$SHELL` when it is an absolute path to a regular executable named `sh`,
+  `bash`, `dash`, `zsh` or `ksh`. Otherwise it tries `bash`, then `sh`, from
+  the fixed system directories. It runs the command as
   `[shell, "-c", command]` in the directory, in its own process group, with
   no input and no terminal. Its environment is the service's without
   `UAM_WEB_READY_FD`. The command is preceded by an `EXIT` trap that writes

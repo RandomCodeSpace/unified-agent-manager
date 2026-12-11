@@ -155,7 +155,10 @@ func bootUnit(exe string, opts webOptions) (string, error) {
 		}
 		b.WriteString("Environment=" + v + "\n")
 	}
-	envFile := bootEnvPath()
+	envFile, err := filepath.Abs(bootEnvPath())
+	if err != nil {
+		return "", fmt.Errorf("resolve boot environment file: %w", err)
+	}
 	if strings.ContainsAny(envFile, "\r\n") {
 		return "", errors.New("a line break cannot go in a systemd unit")
 	}

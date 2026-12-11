@@ -318,6 +318,10 @@ func (r *commandRun) exec(command string, out *commandStream, heartbeat time.Dur
 		return done
 	}
 	shell, err := terminalShell()
+	// Only the terminal prepends cwdTrap. Checks and charts can use other shells.
+	if err == nil && !slices.Contains(shellNames, filepath.Base(shell)) {
+		shell, err = fallbackShell()
+	}
 	if err != nil {
 		return fail("no shell found", err)
 	}
@@ -448,6 +452,10 @@ func terminalShell() (string, error) {
 	if shell := os.Getenv("SHELL"); execpath.ValidateAbsoluteExecutable(shell) == nil {
 		return shell, nil
 	}
+	return fallbackShell()
+}
+
+func fallbackShell() (string, error) {
 	if bash, err := execpath.Resolve("bash"); err == nil {
 		return bash, nil
 	}

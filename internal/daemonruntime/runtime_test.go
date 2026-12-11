@@ -81,8 +81,10 @@ func TestVerifyDirRejectsUnsafeRuntimeDirectories(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := VerifyDir(link); err == nil {
-		t.Fatal("VerifyDir must reject a symlink runtime directory")
+	for _, path := range []string{link, link + "/", link + "//"} {
+		if err := VerifyDir(path); err == nil {
+			t.Errorf("VerifyDir accepted symlink %q", path)
+		}
 	}
 }
 
@@ -155,8 +157,10 @@ func TestEnsureDirRejectsSymlink(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := EnsureDir(link); err == nil || !strings.Contains(err.Error(), "not a directory") {
-		t.Fatalf("EnsureDir symlink = %v, want a refusal", err)
+	for _, path := range []string{link, link + "/", link + "//"} {
+		if err := EnsureDir(path); err == nil || !strings.Contains(err.Error(), "not a directory") {
+			t.Errorf("EnsureDir(%q) = %v, want a refusal", path, err)
+		}
 	}
 	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o755 {
 		t.Fatalf("EnsureDir changed the symlink target: %v, %v", info, err)

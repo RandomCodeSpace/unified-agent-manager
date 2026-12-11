@@ -115,6 +115,44 @@ func TestBootServiceInstallsAndRefreshes(t *testing.T) {
 	}
 }
 
+func TestBootUnitMissingWorkingDirectory(t *testing.T) {
+	// Without a home, the config path falls back to a relative .uam directory.
+	for _, name := range []string{"HOME", "UAM_CONFIG_DIR", "XDG_CONFIG_HOME", "UAM_SESSION_DIR", "UAM_CACHE_DIR", "XDG_CACHE_HOME"} {
+		t.Setenv(name, "")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if unit, err := bootUnit("/usr/bin/uam", webOptions{}); err == nil || !strings.Contains(err.Error(), "resolve boot environment file") || unit != "" {
+		t.Fatalf("unresolved relative environment file, got unit length %d, err %v", len(unit), err)
+	}
+}
+
+func TestBootUnitRelativeConfig(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", "xdg")
+	for _, tc := range []struct{ config, want string }{
+		{"config", "config"},
+		{"", "xdg/uam"},
+	} {
+		t.Setenv("UAM_CONFIG_DIR", tc.config)
+		unit, err := bootUnit("/usr/bin/uam", webOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "EnvironmentFile=-" + filepath.Join(dir, tc.want, bootEnvName) + "\n"
+		if !strings.Contains(unit, want) {
+			t.Errorf("missing %q in unit", want)
+		}
+	}
+}
+
 // The boot service gets the keys custom models read from the environment
 // through an owner-only file holding exactly those variables, never through
 // the unit; status names (never shows) a key that was unset.

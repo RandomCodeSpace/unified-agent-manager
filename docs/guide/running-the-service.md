@@ -222,7 +222,8 @@ Other headers are logged as sent, so turn it off again (`uam web stop`, then
 
 The lines go to the uam log, `~/.cache/uam/uam.log` (or
 `$UAM_CACHE_DIR/uam.log`, or `$XDG_CACHE_HOME/uam/uam.log`), mode 0600,
-rotated at 5 MiB with three backups. Each line is a JSON record:
+rotated at 5 MiB with three backups. If rotation fails, the next write
+retries it. Each line is a JSON record.
 
 ```sh
 grep '"msg":"web request"' ~/.cache/uam/uam.log

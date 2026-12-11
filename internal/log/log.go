@@ -53,12 +53,8 @@ func openRotatingFile(path string) (*rotatingFile, error) {
 	if err := rotateIfNeeded(path); err != nil {
 		return nil, err
 	}
-	f, err := openLogFile(path)
+	f, err := openPrivateLog(path)
 	if err != nil {
-		return nil, err
-	}
-	if err := enforcePrivateLogModes(path); err != nil {
-		_ = f.Close()
 		return nil, err
 	}
 	return &rotatingFile{path: path, file: f}, nil
@@ -79,6 +75,19 @@ func lockLog(path string) (func(), error) {
 
 func openLogFile(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600) // #nosec G304 -- UAM intentionally writes its own cache log path.
+}
+
+// Open the active log and check its backups before installing the handle.
+func openPrivateLog(path string) (*os.File, error) {
+	f, err := openLogFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := enforcePrivateLogModes(path); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
 }
 
 func (w *rotatingFile) Write(p []byte) (int, error) {
@@ -113,21 +122,18 @@ func (w *rotatingFile) Write(p []byte) (int, error) {
 		}
 	}
 	if info.Size() > 0 && info.Size()+int64(len(p)) > maxLogSize {
-		if err := w.file.Close(); err != nil {
-			return 0, err
-		}
-		w.file = nil
+		// Keep the old handle until its replacement is ready. On failure
+		// the next write can retry rotation or detect a renamed file above.
 		if err := rotateLogs(w.path); err != nil {
 			return 0, err
 		}
-		f, err := openLogFile(w.path)
+		f, err := openPrivateLog(w.path)
 		if err != nil {
 			return 0, err
 		}
+		old := w.file
 		w.file = f
-		if err := enforcePrivateLogModes(w.path); err != nil {
-			_ = w.file.Close()
-			w.file = nil
+		if err := old.Close(); err != nil {
 			return 0, err
 		}
 	}
