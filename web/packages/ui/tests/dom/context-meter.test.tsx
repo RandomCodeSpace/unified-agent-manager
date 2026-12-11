@@ -47,8 +47,8 @@ test('an open conversation shows the threshold it opened with, not a later setti
 });
 
 test.each([
-  [50_000, '25%', 'text-muted', 'bg-accent'],
-  [168_000, '84% context', 'text-attention', 'bg-attention'],
+  [50_000, '25%', 'text-muted', 'bg-success'],
+  [168_000, '84% context', 'text-warning', 'bg-warning'],
   [192_000, '96% context', 'text-error', 'bg-error'],
 ])('at %i tokens the Tools button reads "%s" in its tone', (used, text, tone, fill) => {
   const view = render(

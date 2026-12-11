@@ -696,7 +696,7 @@ describe('messages', () => {
     expect(within(card()).queryByRole('button', { name: /^Todo/ })).toBeNull();
     // The row the work is at stands out, with "now".
     const current = within(card()).getByText('Build the index page').closest('li')!;
-    expect(current.className).toContain('bg-accent-wash');
+    expect(current.className).toContain('bg-activity-wash');
     expect(current.textContent).toContain('now');
     expect(within(card()).queryByText('Pick a theme')).toBeNull();
     expect(within(card()).getByText('No token on this machine')).toBeTruthy();

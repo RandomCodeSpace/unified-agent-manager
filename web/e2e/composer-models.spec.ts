@@ -17,10 +17,15 @@ test.afterEach(async () => {
 
 const create = (id: string, file: string) => ({ id, name: 'create', arguments: { path: file, file_text: `${id}\n` } });
 
+// The accessible name also includes prices and any discount. Match the exact model label inside the row.
+function modelRow(page: Page, name: string) {
+  return page.getByRole('menuitemradio').filter({ has: page.getByText(name, { exact: true }) });
+}
+
 /** Picks `name` in the composer's Model menu. */
 async function pickModel(page: Page, from: string, name: string) {
   await page.getByRole('button', { name: `Model: ${from}` }).click();
-  await page.getByRole('menuitemradio', { name, exact: true }).click();
+  await modelRow(page, name).click();
   await expect(page.getByRole('button', { name: `Model: ${name}` })).toBeVisible();
 }
 
@@ -49,8 +54,8 @@ test('the Model picker shows each model with its brand mark and switches the Thr
     await expect(trigger).toHaveAccessibleName('Model: Mock');
     await expect(trigger.locator(brand)).toHaveCount(0);
     await trigger.click();
-    const mock = page.getByRole('menuitemradio', { name: 'Mock', exact: true });
-    const second = page.getByRole('menuitemradio', { name: SECOND_MODEL.displayName, exact: true });
+    const mock = modelRow(page, 'Mock');
+    const second = modelRow(page, SECOND_MODEL.displayName);
     await expect(mock).toBeChecked();
     await expect(second).not.toBeChecked();
     await expect(second.locator(brand)).toBeVisible();
