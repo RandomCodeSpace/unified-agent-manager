@@ -142,8 +142,10 @@ export function useUnsavedGuard() {
   const [changesRequest, setChangesRequest] = useState<{ id: string; at: number } | null>(null);
   // Counts openings: a confirm whose request reopened the popover with a refusal leaves it open.
   const unsavedAsked = useRef(0);
+  const archiveCheck = useRef(0);
   /** Opens the confirmation; `list` reads the folder's first changed files when no refusal named them. */
   const openUnsaved = useCallback((t: UnsavedTarget, list?: () => Promise<ChangesData>) => {
+    archiveCheck.current += 1;
     unsavedAsked.current += 1;
     setUnsaved(t);
     setUnsavedOpen(true);
@@ -195,15 +197,17 @@ export function useUnsavedGuard() {
       plain: () => Promise<unknown>,
     ) => {
       const anchor = rowAnchor();
+      const checkId = ++archiveCheck.current;
       void check()
         .then(() => null, unsavedRefusal)
-        .then((refused) =>
+        .then((refused) => {
+          if (checkId !== archiveCheck.current) return;
           openUnsaved(
             refused
               ? target({ ...refused, anchor })
               : { kind: 'archive', anchor, pending: null, paths: [], force: plain },
-          ),
-        );
+          );
+        });
     },
     [openUnsaved],
   );

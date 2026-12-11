@@ -80,7 +80,6 @@ export function useComposerPickers({
   if (asideOK && (commands || commandList?.key === commandKey))
     commands = withAside(commands ?? NO_COMMANDS, !!session.open);
   const commandsError = commandList?.key === commandKey ? commandList.error : null;
-  const [fileList, setFileList] = useState<{ q: string; files: FileEntry[]; reason: string } | null>(null);
   const fileSeq = useRef(0);
 
   const argument = useMemo(
@@ -127,19 +126,22 @@ export function useComposerPickers({
   const fileQuery = trigger?.kind === '@' ? trigger.query : null;
   const projectId = newTask?.projectId;
   const filesBase = newTask?.filesBase;
+  const fileKey = fileQuery === null ? null : JSON.stringify([session.id, projectId, filesBase, fileQuery]);
+  const [results, setResults] = useState<{ key: string; files: FileEntry[]; reason: string } | null>(null);
+  const fileList = results?.key === fileKey ? results : null;
   useEffect(() => {
-    if (fileQuery === null) return;
+    if (fileQuery === null || fileKey === null) return;
     const seq = ++fileSeq.current;
     const timer = window.setTimeout(
       () => {
         (projectId ? api.projectFiles(projectId, fileQuery, 50, filesBase) : api.files(session.id, fileQuery))
-          .then((r) => seq === fileSeq.current && setFileList({ q: fileQuery, files: r.files, reason: r.reason }))
-          .catch((e) => seq === fileSeq.current && setFileList({ q: fileQuery, files: [], reason: describeError(e) }));
+          .then((r) => seq === fileSeq.current && setResults({ key: fileKey, files: r.files, reason: r.reason }))
+          .catch((e) => seq === fileSeq.current && setResults({ key: fileKey, files: [], reason: describeError(e) }));
       },
       fileQuery === '' ? 0 : 120,
     );
     return () => window.clearTimeout(timer);
-  }, [fileQuery, session.id, projectId, filesBase, api]);
+  }, [fileKey, fileQuery, session.id, projectId, filesBase, api]);
 
   const items = useMemo<PickerItem[]>(() => {
     if (!trigger) return [];
@@ -179,7 +181,7 @@ export function useComposerPickers({
     }));
   }, [trigger, argument, commands, fileList, live, autopilotOffered]);
   const hi = Math.min(highlight, Math.max(0, items.length - 1));
-  const filesLoading = fileQuery !== null && fileList?.q !== fileQuery;
+  const filesLoading = fileQuery !== null && !fileList;
   const commandsLoading = !!wantCommands && !commands && !commandsError;
 
   function pick(item: PickerItem) {
@@ -226,7 +228,7 @@ export function useComposerPickers({
           )
         : null;
     }
-    if (trigger?.kind === '@' && fileList?.q === trigger.query && fileList.reason) return sentence(fileList.reason);
+    if (trigger?.kind === '@' && fileList?.reason) return sentence(fileList.reason);
     return null;
   }
 
@@ -272,7 +274,6 @@ export function useComposerPickers({
     commands,
     asideOK,
     commandsError,
-    fileList,
     argument,
     trigger,
     triggerKey,

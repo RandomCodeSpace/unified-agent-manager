@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, type RewindPreview, type RewindReceipt } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { composer, openTask } from './render';
@@ -91,6 +91,8 @@ describe('native rewind', () => {
   });
 
   test('a stale preview is read again and needs a new confirmation', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    onTestFinished(() => vi.unstubAllGlobals());
     const { preview } = fixture();
     const rewind = vi.spyOn(api, 'rewind');
     const read = vi

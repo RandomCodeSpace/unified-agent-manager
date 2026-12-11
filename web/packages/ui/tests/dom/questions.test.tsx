@@ -179,8 +179,22 @@ describe('answering from the composer', () => {
     expect(box().queryByRole('button', { name: 'Remove build.log' })).toBeNull();
     await user.upload(input, new File([new Uint8Array([137, 80, 78, 71])], 'error.png', { type: 'image/png' }));
     await waitFor(() => expect(answerButton().getAttribute('aria-disabled')).toBeNull());
+    // Let the stream settle the question while the HTTP response is still in flight.
+    const real = window.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    window.fetch = async (input, init) => {
+      const response = await real(input, init);
+      if (String(input).includes('/interactions/') && init?.method === 'POST') await held;
+      return response;
+    };
     await user.click(answerButton());
-    await waitFor(() => expect(mock.received.map((r) => r.route)).toEqual(['answer']));
+    await waitFor(() => expect(box().queryByText('Needs answer')).toBeNull());
+    expect(composer().disabled).toBe(true);
+    release();
+    await waitFor(() => expect(composer().disabled).toBe(false));
+    expect(box().queryByRole('button', { name: 'Remove error.png' })).toBeNull();
+    expect(mock.received.map((r) => r.route)).toEqual(['answer']);
     expect(mock.received[0].body.answers).toEqual([[]]);
     expect(mock.received[0].body.attachments).toHaveLength(1);
   });

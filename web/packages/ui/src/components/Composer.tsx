@@ -814,7 +814,7 @@ function ComposerView({
           title={pickers.pickerTitle}
           items={pickers.items}
           highlighted={pickers.hi}
-          loading={pickers.trigger.kind !== '@' ? pickers.commandsLoading : pickers.filesLoading && !pickers.fileList}
+          loading={pickers.trigger.kind !== '@' ? pickers.commandsLoading : pickers.filesLoading}
           empty={pickers.pickerEmpty}
           note={pickers.pickerNote}
           onHighlight={pickers.setHighlight}
