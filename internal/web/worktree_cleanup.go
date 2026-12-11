@@ -209,7 +209,7 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 			e.TaskID, e.ProjectID, e.Stage = s.id, s.projectID, stageName(s.stage)
 			e.Thread = clipRunes(displaytext.Sanitize(firstNonEmpty(s.name, s.title)), maxNameRunes)
 		}
-		if held[i] || slices.ContainsFunc(users, func(s *webSession) bool { return s.settleableLocked() != nil }) {
+		if held[i] || m.worktreeReservedLocked(e.Path) || slices.ContainsFunc(users, func(s *webSession) bool { return s.settleableLocked() != nil }) {
 			e.Unavailable = []string{optionRemove}
 		}
 		size, ok := m.worktrees.sizes[e.Path]
@@ -363,7 +363,11 @@ func (m *Manager) worktreeThreadsLocked() map[string][]*webSession {
 // the worktree at path, or a Terminal command runs in it.
 func (m *Manager) worktreeInUseLocked(path string) bool {
 	users := m.worktreeThreadsLocked()[path]
-	if m.worktrees.keep[path] > 0 || len(users) > 0 && users[0].stage == StageActive {
+	return len(users) > 0 && users[0].stage == StageActive || m.worktreeReservedLocked(path)
+}
+
+func (m *Manager) worktreeReservedLocked(path string) bool {
+	if m.worktrees.keep[path] > 0 {
 		return true
 	}
 	for _, r := range m.cmdRuns {
@@ -926,9 +930,9 @@ var errNoWorktree = errors.New("could not restore this Thread's worktree")
 func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 	m.mu.Lock()
 	var path, branch, dir string
-	existing, removed := false, false
+	existing := false
 	if s.place != nil && s.place.Worktree != "" && s.stage == StageActive {
-		path, branch, existing, removed = s.place.Worktree, s.place.Branch, s.place.Existing, s.place.BranchRemoved
+		path, branch, existing = s.place.Worktree, s.place.Branch, s.place.Existing
 		if p := m.projects[s.projectID]; p != nil {
 			dir = p.Dir
 		}
@@ -937,6 +941,12 @@ func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 	if path == "" || dir == "" {
 		return nil
 	}
+	// A sweep already removing the branch records that fact under ops.
+	m.worktrees.ops.Lock()
+	defer m.worktrees.ops.Unlock()
+	m.mu.Lock()
+	removed := s.place != nil && s.place.BranchRemoved
+	m.mu.Unlock()
 	if err := m.recreateWorktree(ctx, dir, path, branch, existing, removed); err != nil {
 		log.Warn("web thread worktree not recreated", "session", s.id, "path", path, "error", err)
 		return fmt.Errorf("%w: %w", errNoWorktree, err)
@@ -972,10 +982,8 @@ func (m *Manager) uamRemovedBranch(path, branch string) bool {
 // work was merged (uamRemovedBranch) is made again from origin's default
 // branch, which holds that work. One gone any other way is not, nor an
 // existing branch the owner chose: a new branch would stand in for work that
-// may not be merged.
+// may not be merged. The caller holds worktrees.ops.
 func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string, existing, removed bool) error {
-	m.worktrees.ops.Lock()
-	defer m.worktrees.ops.Unlock()
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -1030,6 +1038,8 @@ func (m *Manager) keepWorktree(ctx context.Context, dir string, place *store.Web
 			delete(m.worktrees.keep, path)
 		}
 	}
+	m.worktrees.ops.Lock()
+	defer m.worktrees.ops.Unlock()
 	if err := m.recreateWorktree(ctx, dir, path, place.Branch, place.Existing, place.BranchRemoved); err != nil {
 		release()
 		return nil, err
@@ -1059,7 +1069,15 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 		s.op.Lock()
 		defer s.op.Unlock()
 	}
+	m.worktrees.ops.Lock()
+	defer m.worktrees.ops.Unlock()
 	m.mu.Lock()
+	// A rerun may have joined while we waited for the original users.
+	current := m.worktreeThreadsLocked()[path]
+	if m.worktreeReservedLocked(path) || slices.ContainsFunc(current, func(s *webSession) bool { return !slices.Contains(users, s) }) {
+		m.mu.Unlock()
+		return newError(http.StatusConflict, "the worktree is in use. Try again when it is free.")
+	}
 	for _, s := range users {
 		if err := s.settleableLocked(); err != nil {
 			m.mu.Unlock()
@@ -1080,8 +1098,6 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 			m.closeConversation(conv)
 		}
 	}
-	m.worktrees.ops.Lock()
-	defer m.worktrees.ops.Unlock()
 	var common, left string
 	if !force {
 		// Before the files: forcing past those must not take commits too.

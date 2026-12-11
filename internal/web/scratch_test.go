@@ -531,3 +531,84 @@ func TestNoProjectThreadsOwnFolderIsNotPrivate(t *testing.T) {
 		t.Error("a linked folder counts as the Thread's own")
 	}
 }
+
+func TestNoProjectRefusesGitInit(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	a, b := newScratchThread(t, m, prov), newScratchThread(t, m, prov)
+	before, err := m.GitState(t.Context(), a.ID)
+	noErr(t, err)
+	_, initErr := m.GitInit(t.Context(), a.ID)
+	after, err := m.GitState(t.Context(), b.ID)
+	noErr(t, err)
+	if before.CanInit || statusOf(initErr) != http.StatusConflict || after.Repo {
+		t.Fatalf("can init = %v, init error = %v, sibling in repository = %v", before.CanInit, initErr, after.Repo)
+	}
+}
+
+func TestNoProjectDeleteDuringRerun(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	source := newScratchThread(t, m, prov)
+	finishTurn(prov.Last(), "first", "reply")
+	waitUntil(t, "completed turn", func() bool { return mustSummary(t, m, source.ID).State == StateCompleted })
+	opened, resume := make(chan struct{}), make(chan struct{})
+	prov.SetOpenHook(func(*agenttest.Conversation) { close(opened); <-resume })
+	done := make(chan struct{})
+	var rerun SessionSummary
+	var err error
+	req := RerunRequest{RequestID: mustUUID(t)}
+	go func() {
+		defer close(done)
+		rerun, err = m.Rerun(t.Context(), source.ID, req)
+	}()
+	within(t, "rerun to open", opened)
+	_, archiveErr := m.Archive(source.ID)
+	deleteErr := m.Delete(source.ID)
+	close(resume)
+	within(t, "rerun to finish", done)
+	noErr(t, archiveErr)
+	noErr(t, err)
+	if statusOf(deleteErr) != http.StatusConflict || rerun.Workdir != source.Workdir || !isDir(rerun.Workdir) {
+		t.Fatalf("delete = %v, rerun folder = %q, exists = %v", deleteErr, rerun.Workdir, isDir(rerun.Workdir))
+	}
+	noErr(t, m.Delete(source.ID))
+	if !isDir(rerun.Workdir) {
+		t.Fatal("deleting the source removed the rerun folder")
+	}
+}
+
+func TestShutdownDuringRegistrationKeepsTheSavedFolder(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	saving, resume := make(chan struct{}), make(chan struct{})
+	req := CreateRequest{Provider: prov.Name(), ProjectID: scratchOf(t, m).ID, gitlabRegister: func(*store.Config) error {
+		close(saving)
+		<-resume
+		return nil
+	}}
+	var sum SessionSummary
+	var err error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sum, err = m.Create(req)
+	}()
+	within(t, "registration to enter the store", saving)
+	stopped := make(chan error, 1)
+	go func() { stopped <- m.Shutdown(t.Context()) }()
+	select {
+	case <-m.ctx.Done():
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(resume)
+	within(t, "registration to finish", done)
+	noErr(t, <-stopped)
+	noErr(t, err)
+	cfg, err := st.Load()
+	noErr(t, err)
+	rec := cfg.Sessions[store.Key(prov.Name(), sum.ID)]
+	if rec.Workdir != sum.Workdir || !isDir(rec.Workdir) || prov.Last().Closes() != 1 {
+		t.Fatalf("saved folder = %q, created folder = %q, closes = %d", rec.Workdir, sum.Workdir, prov.Last().Closes())
+	}
+}

@@ -48,6 +48,10 @@ func (m *Manager) deleteTask(id string, folderGone bool) error {
 	var dropped []store.WebFork
 	shared, dir := false, ""
 	if scratch {
+		if !s.scratchUse.TryLock() {
+			return newError(http.StatusConflict, "another thread is opening in this folder. Wait for it to finish.")
+		}
+		defer s.scratchUse.Unlock()
 		dir = resolvedPath(s.workdir) // as removeScratchFolder judges it
 	}
 	if err := m.store.Update(func(cfg *store.Config) error {

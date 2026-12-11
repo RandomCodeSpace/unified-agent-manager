@@ -189,7 +189,12 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 		defer release()
 		workdir, place = req.sameWorkdir, req.samePlace
 	} else if req.sameWorkdir != "" {
-		// A No Project Thread's folder; once deleted, its Thread is deleted too.
+		source, err := m.lookup(cmp.Or(req.rerunOf, req.spawnedBy))
+		if err != nil {
+			return SessionSummary{}, err
+		}
+		source.scratchUse.RLock()
+		defer source.scratchUse.RUnlock()
 		if _, err := os.Lstat(req.sameWorkdir); err != nil {
 			return SessionSummary{}, newError(http.StatusConflict, "the thread's folder %s no longer exists", req.sameWorkdir)
 		}
@@ -323,6 +328,8 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 func (m *Manager) register(s *webSession, conv agentapi.Conversation, rec store.SessionRecord, check func(*store.Config) error) error {
 	m.projectMu.Lock()
 	defer m.projectMu.Unlock()
+	m.registerMu.Lock()
+	defer m.registerMu.Unlock()
 	m.mu.Lock()
 	projectGone := m.projects[s.projectID] == nil
 	m.mu.Unlock()
@@ -349,9 +356,6 @@ func (m *Manager) register(s *webSession, conv agentapi.Conversation, rec store.
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed {
-		return errShuttingDown
-	}
 	s.convID = rec.ProviderSessionID
 	s.conv = conv
 	s.persisted = persistKey{turn: rec.Web.Turn, name: rec.Name, convID: rec.ProviderSessionID, projectID: s.projectID, model: s.model, effort: s.effort, contextSize: s.contextSize, agent: s.agent, style: s.style, skills: skillsKey(s.skillChoice), title: rec.Web.Title, mode: s.mode}

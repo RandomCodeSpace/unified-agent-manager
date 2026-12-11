@@ -75,6 +75,7 @@ type gitTarget struct {
 	workdir    string
 	projectID  string
 	projectDir string
+	scratch    bool
 }
 
 func (m *Manager) gitTarget(id string) (gitTarget, error) {
@@ -87,6 +88,7 @@ func (m *Manager) gitTarget(id string) (gitTarget, error) {
 	t := gitTarget{session: s, workdir: s.workdir, projectID: s.projectID, projectDir: s.workdir}
 	if p := m.projects[s.projectID]; p != nil {
 		t.projectDir = p.Dir
+		t.scratch = p.Scratch
 	}
 	return t, nil
 }
@@ -105,6 +107,9 @@ func (m *Manager) GitState(ctx context.Context, id string) (GitState, error) {
 	}
 	if repo == nil {
 		out.Reason = reason
+		if t.scratch {
+			return out, nil
+		}
 		_, noGit := readBranch(ctx, t.projectDir)
 		out.CanInit = noGit == noGitRepository
 		out.Busy = m.repoBusy(t.projectDir)
@@ -359,6 +364,9 @@ func (m *Manager) GitInit(ctx context.Context, id string) (GitState, error) {
 	t, err := m.gitTarget(id)
 	if err != nil {
 		return GitState{}, err
+	}
+	if t.scratch {
+		return GitState{}, newError(http.StatusConflict, "git cannot be set up in No Project")
 	}
 	switch _, noGit := readBranch(ctx, t.projectDir); noGit {
 	case noGitRepository:
