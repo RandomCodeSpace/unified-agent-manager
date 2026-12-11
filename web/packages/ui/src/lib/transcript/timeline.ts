@@ -74,7 +74,12 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
   const running = live && openCall(t?.status);
   const words = (icon: StepIcon, label: string, fold?: StepWords['fold']) => ({ icon, label, fold });
   let w: ReturnType<typeof words> & { agent?: Subagent };
-  if (COMMAND_TOOLS.has(n)) w = words('command', `${running ? 'Running' : 'Ran'} ${arg || name}`, 'command');
+  if (COMMAND_TOOLS.has(n))
+    w = words(
+      'command',
+      `${!running ? 'Ran' : t?.status === 'pending' ? 'Pending' : 'Running'} ${arg || name}`,
+      'command',
+    );
   else if (READ_TOOLS.has(n))
     w = IMAGE_FILE.test(arg)
       ? words('image', `Viewed ${baseName(arg)}`)

@@ -260,7 +260,7 @@ const LOOKS = [
   ],
   [
     'components/StatusLine.tsx',
-    /you \? 'font-semibold' : waited \? 'text-muted' : 'text-ink'/,
+    /you \? 'font-semibold' : waited \? 'text-muted' : 'text-activity'/,
     'a model call past the wait threshold reads in muted words',
   ],
   [

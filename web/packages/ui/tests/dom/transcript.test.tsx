@@ -20,6 +20,7 @@ import { Markdown, ReplyContext } from '../../src/components/common';
 import { EChart } from '../../src/components/EChart';
 import { chartOption } from '../../src/lib/chart';
 import { ToolDetails, ToolRow, Transcript, replyEnds } from '../../src/components/Transcript';
+import { SubagentScope } from '../../src/components/Subagents';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { VisualBoundary } from '../../src/components/VisualBoundary';
 import { composer, fill, log, openMenu, openSubagentIndex, openTask, renderApp } from './render';
@@ -515,7 +516,7 @@ describe('messages', () => {
     expect(within(bubble).getByRole('time').parentElement!.textContent).not.toContain('tokens');
   });
 
-  test("an ended turn's sign-off holds its outcome and copy, no reply has a foot; it says how long the turn took, or that it works with its tokens so far", () => {
+  test("an ended turn's sign-off holds its outcome and copy, no reply has a foot; live timing stays on the strip", () => {
     const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
     const items: Item[] = [
       { id: 'u1', kind: 'user', time: at(0), text: 'Hello' },
@@ -567,16 +568,9 @@ describe('messages', () => {
     expect(outcomeOf(view.getByText('Found it.'))).toBeTruthy();
     expect(took('Found it.').textContent).toBe('Took 6s');
     expect(took('Found it.').title).toMatch(/^Ended .+ · model 4s$/);
-    // The working turn: no outcome yet; its sign-off, a line of its own after the reply, works on with the tokens counted so far, live.
-    const working = headOf(view.getByText('Patching.'));
-    expect(outcomeOf(view.getByText('Patching.'))).toBeNull();
-    expect(working.closest('.md-sign')).toBeNull();
-    expect(
-      view.getByText('Patching.').compareDocumentPosition(working) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(working.textContent).toMatch(/^Working/);
-    expect(working.textContent).toContain('610 tokens·203 tok/s');
-    expect(within(working).queryByRole('button', { name: /tokens|Took/ })).toBeNull();
+    // A live reply with no activity has no duplicate sign-off.
+    expect(headOf(view.getByText('Patching.'))).toBeNull();
+    expect(view.container.textContent).not.toContain('610 tokens');
     // Once it ends, its sign-off follows its last reply with the outcome.
     view.rerender(
       <Transcript
@@ -1549,7 +1543,52 @@ describe('activity', () => {
     expect(ring()).toBeTruthy();
   });
 
-  test('a call waiting to start is still in its row and turns only as the step in progress', () => {
+  test('the strip owns the running command while Activity still opens its timeline', () => {
+    const time = '2026-10-05T10:00:02Z';
+    const items: Item[] = [
+      { id: 'u', kind: 'user', time, text: 'Test' },
+      { id: 'c', kind: 'tool', time, tool: { name: 'bash', status: 'running', display_arg: 'npm test' } },
+    ];
+    const session = {
+      id: 's',
+      items,
+      subagents: [],
+      interactions: [],
+      state: 'working',
+      turn_activity: {
+        todos: { known: false },
+        phase: { kind: 'local', since: time, tool: 'bash', detail: 'npm test' },
+      },
+    } as SessionDetail;
+    const view = render(
+      <SubagentScope
+        session={session}
+        agents={{}}
+        agentSteps={{}}
+        snapshotSeq={1}
+        onLocate={vi.fn()}
+        onJumpToReply={vi.fn()}
+        onShow={vi.fn()}
+      >
+        <Transcript
+          sessionId="s"
+          items={items}
+          interactions={[]}
+          subagents={[]}
+          live
+          working
+          liveCard
+          provider="copilot"
+          workdir="/w"
+        />
+      </SubagentScope>,
+    );
+    expect(view.container.textContent).not.toContain('npm test');
+    fireEvent.click(view.getByRole('button', { name: 'Show the activity of this turn' }));
+    expect(view.getByText('Running npm test')).toBeTruthy();
+  });
+
+  test('a pending call stays still in the row and at the live foot', () => {
     const item: Item = {
       id: 'c1',
       kind: 'tool',
@@ -1575,7 +1614,8 @@ describe('activity', () => {
         liveCard
       />,
     );
-    expect(view.container.querySelectorAll('[data-step-mark]')).toHaveLength(1);
+    expect(view.container.querySelector('[data-step-mark]')).toBeNull();
+    expect(view.container.querySelector('.lucide-circle-dashed')).not.toBeNull();
   });
 
   test('a stopped turn keeps its end and its outcome while the next turn starts', () => {
@@ -1801,6 +1841,10 @@ describe('activity', () => {
     const passing = render(<ToolRow item={run('b2', { passed: 15, failed: 0 })} live={false} />);
     expect(passing.getByTitle('15 passed').dataset.tone).toBe('success');
     passing.unmount();
+    const partial = render(<ToolRow item={run('partial', { passed: 15, failed: 0 }, 2, 'failed')} live={false} />);
+    expect(partial.queryByTitle('15 passed')).toBeNull();
+    expect(partial.getByTitle('exit 2').dataset.tone).toBe('error');
+    partial.unmount();
     const none = render(<ToolRow item={run('b4', { passed: 0, failed: 3 })} live={false} />);
     expect(none.getByTitle('3 failed')).toBeTruthy();
     none.unmount();
@@ -2300,7 +2344,7 @@ describe('turn card', () => {
     ).toBe('2 files changed');
   });
 
-  test("a running turn's sign-off says it works, for how long, its tokens so far and its failures, never the running command", () => {
+  test("a running turn keeps its failures and activity without repeating the strip's clock or tokens", () => {
     const failed: Item = {
       id: 'x1',
       kind: 'tool',
@@ -2338,8 +2382,7 @@ describe('turn card', () => {
       />,
     );
     const head = view.container.querySelector('[data-history-anchor^="turn-head-"]') as HTMLElement;
-    expect(head.textContent).toMatch(/^Working/);
-    expect(head.textContent).toContain('4,100 tokens·52 tok/s');
+    expect(head.textContent).not.toMatch(/Working|tokens|tok\/s/);
     expect(within(head).getByText('1 failed')).toBeTruthy();
     expect(head.textContent).not.toContain('go test');
     // One step mark: the running step's dots, at the foot.
@@ -2435,7 +2478,7 @@ describe('turn card', () => {
     expect(view.getByText('go vet ./...', { exact: false })).toBeTruthy();
   });
 
-  test("a turn's end folds once: its timing ending before the state flips brings no Working row under its Took, and the next start, the queue's included, keeps its own", async () => {
+  test('the strip owns live status across turn changes, even when timing and state arrive separately', async () => {
     renderApp('#task=t3');
     const Source = window.EventSource;
     onTestFinished(() => {
@@ -2473,62 +2516,63 @@ describe('turn card', () => {
           }),
         ),
       );
-    const working = () => log().queryAllByText('Working').length;
+    const working = () => {
+      expect(log().queryAllByText('Working')).toHaveLength(0);
+      return document.querySelector('[data-progress-words]')?.textContent;
+    };
     const prior = base.turn_timings ?? [];
-    // The start: working before its timing comes, the last timing still the previous turn's, ended. The Working row holds the slot, then the sign-off works on after the reply.
+    // The start can precede the new turn's timing.
     send('working', prior, [prompt]);
-    await waitFor(() => expect(working()).toBe(1));
+    await waitFor(() => expect(working()).toContain('Working'));
     const running: TurnTiming = { id: 'tt-next', user_item_id: 'u-next', started_at: ago(5), state: 'working' };
     send('working', [...prior, running], [prompt, reply]);
-    await waitFor(() => expect(working()).toBe(1));
+    await waitFor(() => expect(working()).toContain('Working'));
     // The end: the timing ends while the state still says working. The head says Took and nothing under it works.
     const ended: TurnTiming = { ...running, ended_at: ago(0), state: 'completed' };
     send('working', [...prior, ended], [prompt, reply]);
     await waitFor(() => expect(log().getAllByText('Took')).toHaveLength(prior.length + 1));
-    expect(working()).toBe(0);
-    // The queue's next prompt, its turn begun with the state never seen turning: its Working row holds the slot until its timing comes.
+    expect(log().queryAllByText('Working')).toHaveLength(0);
+    // The queued turn can start without a state transition.
     const queued: Item = { id: 'u-queued', kind: 'user', time: ago(0), text: 'And run the linter.' };
     send('working', [...prior, ended], [prompt, reply, queued]);
-    await waitFor(() => expect(working()).toBe(1));
+    await waitFor(() => expect(working()).toContain('Working'));
     send('completed', [...prior, ended], [prompt, reply, queued]);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop turn' })).toBeNull());
-    expect(working()).toBe(0);
+    expect(log().queryAllByText('Working')).toHaveLength(0);
   });
 
-  test("a running turn's clock, on its card alone, leaves out approval and question waits, also after a remount", () => {
-    vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
-    const start = Date.parse(at(0));
-    vi.setSystemTime(start + 5000);
-    const working: TurnTiming = { id: 't1', user_item_id: 'u1', started_at: at(0), state: 'working' };
-    const draw = (timing: TurnTiming) => (
+  test('a completed check opens its evidence and a pending retry replaces its counts', () => {
+    const check: Item = {
+      id: 'check',
+      kind: 'tool',
+      time: at(2),
+      tool: { name: 'bash', status: 'completed', display_arg: 'go test ./...', tests: { passed: 3, failed: 0 } },
+    };
+    const reply: Item = { id: 'done', kind: 'assistant', time: at(4), text: 'I finished the edits.' };
+    const draw = (calls: Item[]) => (
       <Transcript
         sessionId="s"
-        items={[items[0]]}
-        turnTimings={[timing]}
+        items={[items[0], ...calls, reply]}
+        turnTimings={[ended]}
         interactions={[]}
         subagents={[]}
-        live
-        working
+        live={false}
+        working={false}
         provider="copilot"
         workdir="/w"
-        liveCard
       />
     );
-    const view = render(draw(working));
-    const clock = () => view.container.textContent!.match(/Working\s*(\S+)/)?.[1];
-    act(() => vi.advanceTimersByTime(0));
-    expect(clock()).toBe('5s');
-    view.rerender(draw({ ...working, paused_at: new Date(start + 5000).toISOString() }));
-    act(() => vi.advanceTimersByTime(60_000));
-    expect(clock()).toBe('5s');
-    view.rerender(draw({ ...working, paused_ms: 60_000 }));
-    act(() => vi.advanceTimersByTime(1000));
-    expect(clock()).toBe('6s');
-    view.unmount();
-    const again = render(draw({ ...working, paused_ms: 60_000 }));
-    act(() => vi.advanceTimersByTime(0));
-    expect(again.container.textContent).toContain('Working 6s');
+    const view = render(draw([check]));
+    const receipt = view.getByRole('button', { name: 'Last check · 3 passed. Show the command' });
+    fireEvent.click(receipt);
+    expect(view.getByText('Ran go test ./...')).toBeTruthy();
+    view.rerender(
+      draw([check, { ...check, id: 'retry', tool: { name: 'bash', status: 'pending', display_arg: 'go test ./...' } }]),
+    );
+    expect(view.getByRole('button', { name: 'Tests pending. Show the command' })).toBeTruthy();
+    expect(view.queryByRole('button', { name: /Last check/ })).toBeNull();
+    view.rerender(draw([]));
+    expect(view.queryByRole('button', { name: /Show the command/ })).toBeNull();
   });
 
   test('a step reads its result words apart for a screen reader, and a non-zero exit is a failure', () => {

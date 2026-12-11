@@ -149,7 +149,7 @@ export function stampsFor(reply: Item, items: Item[]): Stamp[] {
   const key = items
     .map((i) =>
       i.kind === 'tool'
-        ? `${i.id}:${i.tool?.status}:${i.tool?.exit_code ?? ''}:${i.tool?.file_edits?.length ?? 0}:${i.tool?.input?.length ?? 0}:${i.tool?.output?.length ?? 0}:${i.tool?.display_arg ?? ''}`
+        ? `${i.id}:${i.tool?.status}:${i.tool?.exit_code ?? ''}:${i.tool?.tests?.passed ?? ''}:${i.tool?.tests?.failed ?? ''}:${i.tool?.file_edits?.length ?? 0}:${i.tool?.input?.length ?? 0}:${i.tool?.output?.length ?? 0}:${i.tool?.display_arg ?? ''}`
         : '',
     )
     .join('|');

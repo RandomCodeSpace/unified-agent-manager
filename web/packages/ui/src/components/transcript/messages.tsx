@@ -221,11 +221,18 @@ function assistantMessage({
         }
       >
         {/* A reply that ends its turn: each number it cites opens the turn's references (`sessionId` is given only then). */}
+        {/* In regular Figtree, 43em fits about 95 prose characters. Leave rich blocks the full row. */}
         <ReferenceProse sessionId={sessionId} reply={item}>
           {whole?.status === 'whole' ? (
-            plainText(text)
+            <div className="sm:max-w-[43em]">{plainText(text)}</div>
           ) : (
-            <Markdown text={text} streaming={streaming} after={after} uam />
+            <Markdown
+              text={text}
+              streaming={streaming}
+              after={after}
+              uam
+              className="sm:[&>p]:block sm:[&>:is(p,ul,ol,blockquote):not(:has(pre,table,figure))]:max-w-[43em]"
+            />
           )}
         </ReferenceProse>
         {whole && <WholeNote whole={whole} />}
@@ -446,7 +453,7 @@ export function Thinking({
         onClick={toggle}
       >
         {streaming ? (
-          <span aria-hidden="true" className="mx-0.75 size-1.5 shrink-0 rounded-full bg-accent" />
+          <span aria-hidden="true" className="mx-0.75 size-1.5 shrink-0 rounded-full bg-activity" />
         ) : (
           <ChevronRight
             aria-hidden="true"

@@ -107,7 +107,7 @@ export function toolProgress(tool: Item['tool'], named = false) {
 
 /** A call's state as a glyph: three dots that light in turn while it runs, a still dashed circle while it waits to start, a check, a cross, or a dash for a call that never reported. */
 export function ToolMark({ tone }: Readonly<{ tone: string }>) {
-  if (tone === 'running') return <StepDots />;
+  if (tone === 'running') return <StepDots className="text-activity" />;
   if (tone === 'pending') return <CircleDashed aria-hidden="true" className="size-3.5 text-muted" strokeWidth={2.5} />;
   if (tone === 'completed' || tone === 'decided')
     return <Check aria-hidden="true" className="size-3.5 text-success" strokeWidth={2.5} />;
@@ -280,7 +280,6 @@ export const ToolRow = memo(function ToolRow({
   approvals,
   className,
   tail = true,
-  step = false,
 }: {
   item: Item;
   live: boolean;
@@ -288,7 +287,6 @@ export const ToolRow = memo(function ToolRow({
   approvals?: Interaction[];
   className?: string;
   tail?: boolean;
-  /** The step in progress (the live foot): its mark turns even before the call reports running. */ step?: boolean;
 }) {
   const [open, setOpen] = useDisclosure(`tool:${item.agent_id ?? ''}:${item.id}`);
   // The details (code blocks) are mounted on the first open only.
@@ -327,7 +325,7 @@ export const ToolRow = memo(function ToolRow({
             onClick={toggle}
           >
             <span className="flex size-4 shrink-0 items-center justify-center">
-              <ToolMark tone={step && tone === 'pending' ? 'running' : tone} />
+              <ToolMark tone={tone} />
             </span>
             <span className={cn('shrink-0 font-medium', tone !== 'failed' && 'text-body')}>{name}</span>
             {arg && (
@@ -576,7 +574,7 @@ export function LiveStep({
 }: Readonly<{ item: Item; live: boolean; sessionId: string; approvals?: Interaction[] }>) {
   return (
     <div className="flex animate-rise flex-col gap-1">
-      <ToolRow item={item} live={live} sessionId={sessionId} approvals={approvals} tail={false} step />
+      <ToolRow item={item} live={live} sessionId={sessionId} approvals={approvals} tail={false} />
     </div>
   );
 }

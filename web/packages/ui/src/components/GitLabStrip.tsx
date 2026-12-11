@@ -290,7 +290,8 @@ export function TurnStrip({ items: calls }: Readonly<{ items: Item[] }>) {
             className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, STRIP_CHIP, 'text-file-link')}
           >
             <KindGlyph r={r} state={state} className="size-3" />
-            <span className="min-w-0 truncate">{itemLabel(r)}</span>
+            <span className="min-w-0 truncate text-file-link">{itemLabel(r)}</span>
+            {state && <span className={toneText(state)}>{statusLabel(state)}</span>}
           </a>
         );
       })}

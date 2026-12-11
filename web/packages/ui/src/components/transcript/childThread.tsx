@@ -526,7 +526,7 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
         {ended || waiting ? (
           <Mark aria-hidden="true" className={cn('size-3.5', ended ? ended.tone : 'text-attention')} />
         ) : (
-          <span aria-hidden="true" className="mx-auto size-1.5 rounded-full bg-accent" />
+          <span aria-hidden="true" className="mx-auto size-1.5 rounded-full bg-activity" />
         )}
         <button
           type="button"
@@ -541,7 +541,7 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
           </Chip>
         ) : (
           <span
-            className={cn('text-caption whitespace-nowrap max-sm:col-start-2', ended ? 'text-muted' : 'text-accent')}
+            className={cn('text-caption whitespace-nowrap max-sm:col-start-2', ended ? 'text-muted' : 'text-activity')}
           >
             {ended ? ended.state : 'Working'}
           </span>
@@ -698,7 +698,7 @@ export function CICaption({
               type="button"
               aria-expanded={open}
               aria-controls={logId}
-              className="text-accent underline-offset-2 hover:underline"
+              className="text-file-link underline-offset-2 hover:underline"
               onClick={() => setOpen(!open)}
             >
               {open ? 'Hide' : 'Show'} {review ? 'comments' : 'log'}

@@ -418,7 +418,12 @@ export type StepResult =
 /** A step's result from what the call recorded, never inferred from its output text; null when it recorded nothing to show. */
 export function stepResult(tool: ToolCall | undefined): StepResult | null {
   if (!tool || (tool.status !== 'completed' && tool.status !== 'failed')) return null;
-  if (tool.tests && tool.tests.passed + tool.tests.failed > 0)
+  // Passing counts alone cannot override a failed command or a budget stop.
+  if (
+    tool.tests &&
+    (tool.tests.failed > 0 ||
+      (tool.tests.passed > 0 && tool.status === 'completed' && !tool.exit_code && !tool.budget_stopped))
+  )
     return { kind: 'tests', passed: tool.tests.passed, failed: tool.tests.failed };
   const known =
     tool.status === 'completed' ? (tool.file_edits ?? []).filter((edit) => edit.diff_status === 'available') : [];

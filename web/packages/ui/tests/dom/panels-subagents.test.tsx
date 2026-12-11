@@ -244,13 +244,14 @@ describe('subagents', () => {
   });
   test('the strip is three sections, the list, the progress line and the subagents, whose button opens the sheet without a Todo tab', async () => {
     const { user } = await openTask('t8');
-    // The todo list and the subagents are buttons of their own; the progress line between them waits on the model, plain words.
+    // The todo list and the subagents are buttons of their own; the progress line between them opens the turn details.
     const strip = screen.getByRole('button', { name: /Show the list$/ });
     const subagents = screen.getByRole('button', {
       name: 'Subagents: 5, 1 failed, 3 running, 1 done. Show the subagents',
     });
     const progress = screen.getByText(/^Waiting for the model, /, { selector: '.sr-only' }).parentElement!;
-    expect(progress.tagName).toBe('SPAN');
+    expect(progress.tagName).toBe('BUTTON');
+    expect(progress.getAttribute('aria-haspopup')).toBe('dialog');
     expect(strip.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(progress.compareDocumentPosition(subagents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(strip).getByText('3 of 8')).toBeTruthy();

@@ -74,22 +74,22 @@ function draw(
 /** The progress line's sentence, as a screen reader hears it, or null with no line. */
 const said = () => document.querySelector('[data-progress-words] + span')?.textContent ?? null;
 
-test('a working turn with nothing of its own says "Working", never a blank strip; the intent, a retry, the list each take its place, without a clock', () => {
+test('a working turn with nothing of its own says "Working", never a blank strip; the intent, a retry, the list each take its place beside the turn clock', () => {
   vi.useFakeTimers();
   vi.setSystemTime(start + 125_000);
   const onJump = vi.fn();
   const view = render(draw(task(), { onJump }));
-  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Working' }).getAttribute('aria-haspopup')).toBe('dialog');
   expect(screen.getByText('Working', { ignore: '.sr-only' })).toBeTruthy();
   expect(said()).toBe('Working');
   view.rerender(
     draw(task({ turn_activity: { intent: 'Building the index page', todos: { known: false } } }), { onJump }),
   );
   expect(screen.getByText('Building the index page', { ignore: '.sr-only' })).toBeTruthy();
-  // The intent is plain words, not a button: nothing to peek at, and the arrow is the way to the bottom.
+  // The intent opens the same turn totals.
   expect(said()).toBe('Building the index page');
-  expect(screen.queryByRole('button')).toBeNull();
-  expect(screen.queryByText('2m')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Building the index page' })).toBeTruthy();
+  expect(screen.getByText('2m')).toBeTruthy();
   // Nothing on the line moves: no ring and no breathing dot.
   expect(view.container.querySelector('[data-spinner]')).toBeNull();
   view.rerender(
@@ -157,6 +157,32 @@ test('the strip is three sections in order: the list, the progress line, then th
   // The arrow stands alone once the strip has nothing to show.
   view.rerender(draw(task({ state: 'idle' }), { jump: true }));
   expect(names()).toEqual(['Jump to bottom']);
+});
+
+test('the turn clock excludes manual waits, including across a remount', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(start + 5000);
+  const show = (extra: Partial<TurnTiming>) => draw(task({ turn_timings: [{ ...timing, ...extra }] }));
+  const view = render(show({}));
+  expect(screen.getByText('5s')).toBeTruthy();
+  view.rerender(show({ paused_at: new Date(start + 5000).toISOString() }));
+  act(() => vi.advanceTimersByTime(60_000));
+  expect(screen.getByText('5s')).toBeTruthy();
+  view.rerender(show({ paused_ms: 60_000 }));
+  act(() => vi.advanceTimersByTime(1000));
+  expect(screen.getByText('6s')).toBeTruthy();
+  view.unmount();
+  render(show({ paused_ms: 60_000 }));
+  expect(screen.getByText('6s')).toBeTruthy();
+});
+
+test('the progress disclosure shows only reported token counts and speed', async () => {
+  render(draw(task({ turn_timings: [{ ...timing, output_tokens: 610, generation_ms: 3000 }] })));
+  fireEvent.click(screen.getByRole('button', { name: 'Working' }));
+  const details = within(await screen.findByRole('dialog', { name: 'Turn details' }));
+  expect(details.getByText('610 tokens out')).toBeTruthy();
+  expect(details.getByText('203 tok/s')).toBeTruthy();
+  expect(details.queryByText(/tokens in/)).toBeNull();
 });
 
 test('subagents that outlived the turn keep "Working" and their own clock on the strip', () => {
@@ -384,9 +410,9 @@ test('the todo list is one sentence, "1 of 4 done · 2 in progress · 1 blocked"
   expect(view.container.querySelector('[data-spinner]')).toBeNull();
   // A row to do is the rest of the total; a stage with none drops out.
   view.rerender(draw(withTodos(listOf(rows([{}, {}, { status: 'pending' }])))));
-  expect(strip(screen.getByRole('button'))).toBe('1 of 4 done · 1 in progress · 1 blocked');
+  expect(strip(screen.getByRole('button', { name: /^Todo / }))).toBe('1 of 4 done · 1 in progress · 1 blocked');
   view.rerender(draw(withTodos(listOf(rows([{}, { status: 'pending' }, { status: 'pending' }])))));
-  expect(strip(screen.getByRole('button'))).toBe('1 of 4 done · 1 blocked');
+  expect(strip(screen.getByRole('button', { name: /^Todo / }))).toBe('1 of 4 done · 1 blocked');
   // No row in progress: the agent's words take Now's place.
   view.rerender(draw(withTodos(listOf(rows([{}, { status: 'pending' }, { status: 'pending' }]), { now: undefined }))));
   expect(screen.getByText('Working on the site', { ignore: '.sr-only' })).toBeTruthy();
@@ -400,9 +426,9 @@ test('the todo list is one sentence, "1 of 4 done · 2 in progress · 1 blocked"
     }),
   ).toBeTruthy();
   expect(said()).toBe('Working on the site');
-  // No list: no button, the intent alone.
+  // No list: the intent alone.
   view.rerender(draw(withTodos({ known: false, touched: false, todos: [], counts: {} })));
-  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Todo / })).toBeNull();
   expect(said()).toBe('Working on the site');
 });
 

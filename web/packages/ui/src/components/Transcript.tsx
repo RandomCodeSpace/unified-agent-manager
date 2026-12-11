@@ -174,6 +174,7 @@ export const Transcript = memo(function Transcript({
   const replies = scoped ?? unscoped;
   const tones = replies?.tones ?? NO_TONES;
   const liveIds = useLiveSubagentIds();
+  const stripTool = useScope((d) => d.stripTool);
   const { linked, loose, questions } = linkInteractions(items, interactions, agentId);
   const groupItems = useIdentityEntries(identityItems, loose, questions);
   const turnIds = useGroupIdentities(groupItems);
@@ -371,8 +372,9 @@ export const Transcript = memo(function Transcript({
           ownsProduct,
         )
       : null;
-  // A streaming thought is the strip's "Thinking" and its peek: the foot shows only a running call.
-  const current = step?.item?.kind === 'tool' && (
+  // Keep a distinct call or its progress here. The strip's current tool already opens in Activity.
+  const onStrip = !agentId && stripTool && stripTool === step?.item?.id && !step.item.tool?.progress;
+  const current = !onStrip && step?.item?.kind === 'tool' && (
     <LiveStep
       key={step.item.id}
       item={step.item}
@@ -385,7 +387,7 @@ export const Transcript = memo(function Transcript({
     <SessionContext.Provider value={sessionId}>
       <WorkdirContext.Provider value={workdir}>
         <CardedThreads.Provider value={carded}>{out}</CardedThreads.Provider>
-        {working && !showedWorking && (
+        {agentId && working && !showedWorking && (
           <TurnStatus working timing={turnTimings.at(-1)?.state === 'working' ? turnTimings.at(-1) : undefined} />
         )}
         {!agentId && liveCard && (inline || liveWork) && <LiveSubagents />}
