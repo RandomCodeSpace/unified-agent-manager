@@ -110,12 +110,15 @@ export function evictions(
 let db: Promise<IDBDatabase> | null = null;
 let quota: Promise<number> | null = null;
 const touched = new Map<string, Key>();
+// Each write owns a fresh key, even if a forgotten Task is read again before idle time.
+const pending = new Set<Key>();
 let scheduled = false;
 // The first pass after loading is the sweep.
 let evict = true;
 
 function open(): Promise<IDBDatabase> {
-  db ??= new Promise<IDBDatabase>((resolve, reject) => {
+  if (db) return db;
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     let failed = false;
     const request = indexedDB.open(ARCHIVE_DB, SCHEMA);
     request.onupgradeneeded = () => {
@@ -130,10 +133,10 @@ function open(): Promise<IDBDatabase> {
       // A clear or a newer schema elsewhere proceeds; the next use opens again.
       opened.onversionchange = () => {
         opened.close();
-        db = null;
+        if (db === opening) db = null;
       };
       opened.onclose = () => {
-        db = null;
+        if (db === opening) db = null;
       };
       resolve(opened);
     };
@@ -141,11 +144,14 @@ function open(): Promise<IDBDatabase> {
     // An older tab holds the database open: read from the network rather than wait.
     request.onblocked = () => {
       failed = true;
-      db = null;
       reject(new Error('The history cache is busy.'));
     };
   });
-  return db;
+  db = opening;
+  void opening.catch(() => {
+    if (db === opening) db = null;
+  });
+  return opening;
 }
 
 const settled = (tx: IDBTransaction) =>
@@ -228,19 +234,21 @@ async function maintain(shrink = 0) {
 }
 
 async function put(key: Key, stored: Stored) {
-  const tx = (await open()).transaction([PAGES, META], 'readwrite');
+  const database = await open();
+  if (!pending.has(key)) return;
+  const tx = database.transaction([PAGES, META], 'readwrite');
   tx.objectStore(PAGES).put(stored, key);
   tx.objectStore(META).put({ key, bytes: size(stored), used: Date.now() } satisfies Entry);
   await settled(tx);
 }
 
-async function store(key: Key, stored: Stored, at: number) {
+async function store(key: Key, stored: Stored) {
   try {
     await put(key, stored);
   } catch (error) {
     if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) return;
     await maintain(0.5);
-    if (at !== clearCount()) return;
+    if (!pending.has(key)) return;
     await put(key, stored);
   }
   schedule(true);
@@ -266,14 +274,19 @@ export async function read(
 
 /** Stores a page once the browser is idle: the page renders first, and storing clones it on the main thread. */
 export function write(task: string, agent: string, cursor: string, page: HistoryPage) {
-  const at = clearCount();
+  const key = cacheKey(task, agent, cursor);
+  pending.add(key);
   const stored: Stored = { items: page.items, before: page.before, after: page.after };
   idle(() => {
-    if (at === clearCount()) void store(cacheKey(task, agent, cursor), stored, at).catch(() => {});
+    if (pending.has(key))
+      void store(key, stored)
+        .catch(() => {})
+        .finally(() => pending.delete(key));
   });
 }
 
 export async function forget(task: string) {
+  for (const key of pending) if (key[0] === task) pending.delete(key);
   const tx = (await open()).transaction([PAGES, META], 'readwrite');
   const range = IDBKeyRange.bound([task], [task, []]);
   tx.objectStore(PAGES).delete(range);
@@ -283,6 +296,7 @@ export async function forget(task: string) {
 
 /** A clear: pending work is dropped and the connection closes so the database can be deleted. */
 export function close() {
+  pending.clear();
   touched.clear();
   void db?.then(
     (database) => database.close(),

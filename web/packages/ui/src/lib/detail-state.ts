@@ -1,6 +1,6 @@
 import type { BodyReference, DetailFrame, HistoryPage, Item } from '../api';
 import { boundItems, itemCursor, mergeItems, TAIL_ITEMS } from './historyWindow.ts';
-import { indexPage } from './historyState.ts';
+import { indexPage, liveEdge } from './historyState.ts';
 
 export const bodyKey = (ref: BodyReference) => JSON.stringify([ref.agentId, ref.itemId]);
 export type BodyStatus = 'unloaded' | 'loading' | 'loaded' | 'refreshing' | 'unavailable' | 'error';
@@ -364,7 +364,7 @@ export function detailReducer(state: DetailState, action: DetailAction): DetailS
   }
   const id = frameItemId(frame);
   if (id && frame.seq <= (agent.itemSeq[id] ?? -1)) return { ...state, agent: { ...agent, page, pageError } };
-  const bounded = boundItems(applyAgent(agent.items, frame, agent.id, !agent.after), agent.after ? 'older' : 'newer');
+  const bounded = boundItems(applyAgent(agent.items, frame, agent.id, !agent.after), liveEdge(agent.after, page));
   const tail = boundItems(applyAgent(agent.recentItems ?? agent.items, frame, agent.id, true), 'newer', TAIL_ITEMS);
   const itemSeq = { ...agent.itemSeq };
   const retained = new Set([...bounded.items, ...tail.items].map((item) => item.id));

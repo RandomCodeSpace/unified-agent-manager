@@ -148,6 +148,8 @@ export function useTaskHistory({
 
   const historyAbort = useRef<AbortController | null>(null);
   const historyLive = useRef(active);
+  // Resume with the committed window and cursors, never the handler that saw a busy read.
+  const waiting = useRef<((resume?: typeof bring) => void) | null>(null);
   const historyRetryAt = useRef(0);
   /** The page before the last one that landed, read as it landed: scrolling on finds it here instead of waiting for the network. */
   const readAhead = useRef<{ before: string; page: Promise<HistoryPage | null>; controller: AbortController } | null>(
@@ -166,6 +168,8 @@ export function useTaskHistory({
     historyLive.current = active;
     return () => {
       historyLive.current = false;
+      waiting.current?.();
+      waiting.current = null;
       historyAbort.current?.abort();
       historyAbort.current = null;
       readAhead.current?.controller.abort();
@@ -239,7 +243,7 @@ export function useTaskHistory({
     // locate needs its target in the DOM at once, so it commits synchronously.
     const commit: (update: () => void) => void = synchronous ? flushSync : startTransition;
     if (!hydrated && direction === 'older') commit(() => setHydrated(true));
-    if (widen) {
+    if (widen && !synchronous) {
       const start = transcriptWindowStart(session.items, visibleStart);
       commit(() => setFirstVisible(session.items[start]?.id));
       return null;
@@ -251,13 +255,14 @@ export function useTaskHistory({
     const loading = () => dispatch({ type: 'history_loading', sessionId: session.id, before, direction });
     if (synchronous) loading();
     else startTransition(loading);
+    const retry = direction === 'newer' ? 'Scroll down to retry.' : 'Scroll up to retry.';
     const timeout = window.setTimeout(() => {
       controller.abort();
       dispatch({
         type: 'history_failed',
         sessionId: session.id,
         before,
-        error: 'History took too long to load. Scroll up to retry.',
+        error: `History took too long to load. ${retry}`,
       });
     }, 10000);
     try {
@@ -291,7 +296,7 @@ export function useTaskHistory({
         type: 'history_failed',
         sessionId: session.id,
         before,
-        error: `${describeError(error)}. Scroll up to retry.`,
+        error: `${describeError(error)}. ${retry}`,
       });
       if (isStatus(error, 409)) onHistoryReset();
       return null;
@@ -360,8 +365,21 @@ export function useTaskHistory({
     return () => observer.disconnect();
   }, [scrollerRef]);
 
+  useLayoutEffect(() => {
+    if (!waiting.current || historyRequest?.loading || historyAbort.current || handed.current) return;
+    waiting.current(historyRequest?.error ? undefined : bring);
+    waiting.current = null;
+  });
+
   /** Page the transcript until item `id` is in the window, synchronously so it is in the DOM at once; false when the history held does not reach it. */
-  async function bring(id: string): Promise<boolean> {
+  async function bring(id: string): Promise<boolean | undefined> {
+    if (historyRequest?.loading || historyAbort.current || handed.current) {
+      const resume = await new Promise<typeof bring | undefined>((resolve) => {
+        waiting.current?.();
+        waiting.current = resolve;
+      });
+      return resume?.(id);
+    }
     let current = latestSession.current;
     let index = current.items.findIndex((item) => item.id === id);
     const known = current.history_index ?? current.items;
@@ -374,7 +392,7 @@ export function useTaskHistory({
       if (!cursor || visited.has(cursor)) break;
       visited.add(cursor);
       const page = await loadEarlier(cursor, true, direction);
-      if (!page) break;
+      if (!page) return undefined;
       current = latestSession.current;
       index = current.items.findIndex((item) => item.id === id);
     }
@@ -415,7 +433,9 @@ export function useTaskHistory({
     const subagents = latestSession.current.subagents;
     const spawned = parentMap(subagents).get(toolCallId);
     const call = (spawned && mainCall(spawned, subagents)) ?? toolCallId;
-    if (!(await bring(call))) {
+    const found = await bring(call);
+    if (found === undefined) return;
+    if (!found) {
       setLocateError(
         spawned
           ? 'Where this subagent was spawned is not in the retained history. Open it from the Subagents list on the status strip.'
@@ -424,10 +444,12 @@ export function useTaskHistory({
       return;
     }
     atBottom.current = false;
-    const own = () =>
-      document.getElementById(`item-${toolCallId}`) ??
-      log.current?.querySelector<HTMLElement>(`[data-history-anchor="${CSS.escape(toolCallId)}"]`) ??
-      null;
+    const own = () => {
+      const row = log.current?.querySelector<HTMLElement>(
+        `#${CSS.escape(`item-${toolCallId}`)}, [data-history-anchor="${CSS.escape(toolCallId)}"]`,
+      );
+      return row?.closest('[inert]') ? null : row;
+    };
     // Its row (the live rows at the foot), else what folds the call: the reply's subagent chip, else the turn's activity, opened.
     let fold: HTMLElement | undefined;
     if (!own()) {
@@ -453,12 +475,10 @@ export function useTaskHistory({
     if (!el) return;
     // A quarter of the view down, so the rows above it (the one that spawned it) stay in sight.
     land(el, Math.max(LAND_MARGIN, Math.round((scrollerRef.current?.clientHeight ?? 0) / 4)));
-    // A message takes focus itself, out of the tab order, so a keyboard reads on from where it landed.
-    const message = el.dataset.historyAnchor === toolCallId && !el.matches('button') ? el : null;
-    if (message) message.tabIndex = -1;
-    (el.querySelector<HTMLElement>('[data-subagent-toggle]') ?? (el.matches('button') ? el : message))?.focus({
-      preventScroll: true,
-    });
+    // A message or activity row takes focus outside the tab order so a keyboard can read on from there.
+    const target = el.querySelector<HTMLElement>('[data-subagent-toggle]') ?? el;
+    if (!target.matches('button')) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
   }
 
   /** Scroll to the reply a user message started ("start": the one before any) and flash its first entry. */
@@ -466,7 +486,9 @@ export function useTaskHistory({
     setLocateError('');
     const first = (latestSession.current.history_index ?? latestSession.current.items)[0]?.id;
     const id = key === 'start' ? first : key;
-    if (!id || !(await bring(id))) {
+    const found = id ? await bring(id) : false;
+    if (found === undefined) return;
+    if (!id || !found) {
       setLocateError('That reply is not in the retained history.');
       return;
     }

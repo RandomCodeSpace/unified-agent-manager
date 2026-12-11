@@ -106,10 +106,21 @@ export function recentProjection(detail: SessionDetail): SessionDetail {
     history_after: '',
   };
 }
+// During a read the requested boundary must survive until its page can join the window.
+export function liveEdge(after?: string, page?: { direction?: 'older' | 'newer' }) {
+  return page ? (page.direction ?? 'older') : after ? 'older' : 'newer';
+}
+
 /** Reapply limits after live changes, preserving the reader's end when detached. */
-export function liveWindow(detail: SessionDetail, items: Item[], tail: Item[], changed: Item[] = []): SessionDetail {
+export function liveWindow(
+  detail: SessionDetail,
+  edge: 'older' | 'newer',
+  items: Item[],
+  tail: Item[],
+  changed: Item[] = [],
+): SessionDetail {
   if (detail.representation !== 'compact-v1') return { ...detail, items };
-  const bounded = boundItems(items, detail.history_after ? 'older' : 'newer');
+  const bounded = boundItems(items, edge);
   const latest = boundItems(tail, 'newer', TAIL_ITEMS);
   return {
     ...detail,

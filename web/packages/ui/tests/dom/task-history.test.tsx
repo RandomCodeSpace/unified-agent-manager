@@ -1,0 +1,138 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useReducer, useRef, useState } from 'react';
+import { expect, onTestFinished, test, vi } from 'vitest';
+import { api, type HistoryPage, type Item, type SessionDetail } from '../../src/api';
+import { useTaskHistory } from '../../src/components/task/useTaskHistory';
+import { Collapse } from '../../src/components/ui/collapse';
+import { ACTIVE_BYTES } from '../../src/lib/historyWindow';
+import { initialState, reducer } from '../../src/state';
+import { openTask } from './render';
+
+const message = (id: string): Item => ({ id, time: '', kind: 'user', text: id });
+
+function Reader({ legacy = false }: Readonly<{ legacy?: boolean }>) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(true);
+  const [state, dispatch] = useReducer(reducer, {
+    ...initialState,
+    selectedId: 'task',
+    detail: {
+      id: 'task',
+      representation: legacy ? undefined : 'compact-v1',
+      history_before: 'cursor',
+      items: legacy ? Array.from({ length: 120 }, (_, i) => message(String(i))) : [message('call')],
+      interactions: [],
+      subagents: [],
+    } as SessionDetail,
+  });
+  const history = useTaskHistory({
+    session: state.detail!,
+    compactWindow: !legacy,
+    active: true,
+    working: false,
+    snapshotSeq: 0,
+    historyGeneration: 0,
+    itemSeq: 0,
+    historyRequest: state.historyRequest,
+    dispatch,
+    scrollerRef,
+    onHistoryReset: vi.fn(),
+    onClearSince: vi.fn(),
+  });
+  return (
+    <div ref={scrollerRef} {...history.scrollHandlers} data-testid="reader">
+      <button type="button" onClick={() => void history.locate('target')}>
+        Locate
+      </button>
+      <button type="button" onClick={() => void history.locate('call')}>
+        Locate call
+      </button>
+      <div ref={history.log}>
+        <button type="button" data-history-items='["call"]' aria-expanded={open} onClick={() => setOpen(!open)}>
+          Activity
+        </button>
+        <Collapse open={open}>
+          <div id="item-call">Call</div>
+        </Collapse>
+        {history.visibleItems
+          .filter((item) => item.id !== 'call')
+          .map((item) => (
+            <div key={item.id} data-history-anchor={item.id}>
+              {item.id}
+            </div>
+          ))}
+      </div>
+      {history.locateError}
+    </div>
+  );
+}
+
+test('Locate reopens a previously expanded activity before focusing its row', async () => {
+  render(<Reader />);
+  fireEvent.click(screen.getByText('Activity'));
+  const call = screen.getByText('Call');
+  expect(call.closest('[inert]')).toBeTruthy();
+  fireEvent.click(screen.getByText('Locate call'));
+  await waitFor(() => expect(document.activeElement).toBe(call));
+  expect(call.closest('[inert]')).toBeNull();
+});
+
+test('Locate waits for the scrolling page to commit, then continues at its next cursor', async () => {
+  const first = Promise.withResolvers<HistoryPage>();
+  const read = vi
+    .spyOn(api, 'history')
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce({
+      seq: 2,
+      items: [message('target')],
+      before: '',
+      after: 'next',
+    });
+  onTestFinished(() => read.mockRestore());
+  render(<Reader />);
+  fireEvent.wheel(screen.getByTestId('reader'), { deltaY: -100 });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByText('Locate'));
+  await act(async () => first.resolve({ seq: 1, items: [message('middle')], before: 'next', after: 'cursor' }));
+  await waitFor(() => expect(document.activeElement?.textContent).toBe('target'));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls[1][1]).toBe('next');
+  expect(screen.queryByText(/not in the retained history/)).toBeNull();
+});
+
+test('Locate pages beyond the initially hidden rows of a legacy transcript', async () => {
+  const read = vi.spyOn(api, 'history').mockResolvedValueOnce({ seq: 1, items: [message('target')], before: '' });
+  onTestFinished(() => read.mockRestore());
+  render(<Reader legacy />);
+  fireEvent.click(screen.getByText('Locate'));
+  await waitFor(() => expect(document.activeElement?.textContent).toBe('target'));
+});
+
+test('a failed forward read shows how to retry at the newer edge even with no older page', async () => {
+  await openTask('t15');
+  const read = vi
+    .spyOn(api, 'history')
+    .mockResolvedValueOnce({
+      seq: 1,
+      // A single oversized item fills the window and leaves only a newer edge.
+      items: [
+        {
+          id: 'old',
+          kind: 'tool',
+          time: '',
+          tool: { name: 'bash', status: 'completed', output: 'x'.repeat(ACTIVE_BYTES / 2) },
+        },
+      ],
+      before: '',
+      after: 'newer',
+    })
+    .mockRejectedValueOnce(new Error('Read failed'));
+  onTestFinished(() => read.mockRestore());
+  const view = screen.getByRole('region', { name: 'Conversation' });
+  fireEvent.wheel(view, { deltaY: -100 });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  expect(await screen.findByText('Scroll down for newer messages')).toBeTruthy();
+  expect(screen.queryByText('Scroll up for earlier messages')).toBeNull();
+  fireEvent.wheel(view, { deltaY: 100 });
+  expect(await screen.findByText('Read failed. Scroll down to retry.')).toBeTruthy();
+});

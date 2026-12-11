@@ -1,4 +1,11 @@
-import { initialWindow, liveWindow, recentProjection, upsertTranscriptItem, windowPage } from './lib/historyState.ts';
+import {
+  initialWindow,
+  liveEdge,
+  liveWindow,
+  recentProjection,
+  upsertTranscriptItem,
+  windowPage,
+} from './lib/historyState.ts';
 import { boundItems, idleSteerEcho, itemCursor, mergeItems, TAIL_ITEMS } from './lib/historyWindow.ts';
 import type {
   AccountUsage,
@@ -319,7 +326,13 @@ export function reducer(state: State, action: Action): State {
         return state;
       return {
         ...state,
-        historyRequest: { before: action.before, loading: false, error: action.error, buffered: [], bufferedChars: 0 },
+        historyRequest: {
+          ...state.historyRequest,
+          loading: false,
+          error: action.error,
+          buffered: [],
+          bufferedChars: 0,
+        },
       };
     case 'history_loaded': {
       const detail = state.detail;
@@ -586,7 +599,7 @@ export function reducer(state: State, action: Action): State {
               ? {
                   ...request,
                   loading: false,
-                  error: 'History changed too quickly. Scroll up to retry.',
+                  error: `History changed too quickly. Scroll ${request.direction === 'newer' ? 'down' : 'up'} to retry.`,
                   buffered: [],
                   bufferedChars: 0,
                 }
@@ -612,6 +625,7 @@ export function reducer(state: State, action: Action): State {
           return state;
         state = { ...state, historyItemSeq: { ...state.historyItemSeq, [id]: d.seq } };
       }
+      const edge = liveEdge(detail.history_after, state.historyRequest?.loading ? state.historyRequest : undefined);
       switch (d.name) {
         case 'history':
           return {
@@ -622,6 +636,7 @@ export function reducer(state: State, action: Action): State {
               ...detail,
               seq: d.seq,
               history: d.history,
+              outline: undefined,
               history_reason: d.history_reason,
               history_before: d.history_before,
               history_truncated: d.history_truncated,
@@ -646,6 +661,7 @@ export function reducer(state: State, action: Action): State {
             state,
             liveWindow(
               detail,
+              edge,
               detail.representation === 'compact-v1' &&
                 !detail.items.some((item) => item.id === d.item.id) &&
                 (detail.history_after || !d.append)
@@ -663,6 +679,7 @@ export function reducer(state: State, action: Action): State {
             state,
             liveWindow(
               detail,
+              edge,
               detail.representation !== 'compact-v1' || detail.items.some((item) => item.id === d.item_id)
                 ? appendDelta(detail.items, d.item_id, d.kind, d.text)
                 : detail.items,
@@ -677,6 +694,7 @@ export function reducer(state: State, action: Action): State {
             state,
             liveWindow(
               detail,
+              edge,
               appendToolOutput(detail.items, d.item_id, d.text),
               appendToolOutput(detail.recent_items ?? detail.items, d.item_id, d.text),
             ),

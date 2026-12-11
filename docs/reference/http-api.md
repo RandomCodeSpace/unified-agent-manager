@@ -140,10 +140,12 @@ snapshot. Reads do not open or prompt a provider conversation.
 Approaching the top while scrolling fetches the preceding page automatically;
 there is no “Show earlier messages” button. One page loads at a time, with a
 10-second timeout, cancellation on navigation, and the visible message anchored
-when rows are prepended. A failed read reports an inline status and retries on
-the next upward scroll. Older servers reveal already-downloaded rows through
-the same scrolling behavior. Locating an older subagent also loads preceding
-pages until its parent row is available.
+when rows are prepended. A failed read reports an inline status at the
+requested edge. Scroll up to retry an older page or down to retry a newer one.
+Older servers reveal already-downloaded rows through the same scrolling
+behavior. Locate waits for any pending page,
+loads further pages until the target is available, and reopens collapsed
+activity to reveal the row.
 
 Paged clients distinguish new `item` frames by `append: true`; updates to
 unfetched items wait for their page. During a page read the browser buffers
