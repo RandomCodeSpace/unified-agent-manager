@@ -11,78 +11,78 @@ Query or fetch sections with `./scripts/docs`:
 
 ## Design (`DESIGN.md` & `docs/design/`)
 
-| WikiLink | File | Lines | Status | Summary | Topics |
-|---|---|---:|---|---|---|
-| [[design/tokens]] | [DESIGN.md](../DESIGN.md) | 542 | current | Canonical YAML design tokens for uam web (@theme) and top-level index of all UI design specs under docs/design/. | design, tokens, colors, typography, shadows, ui |
-| [[design/composer-and-review]] | [docs/design/composer-and-review.md](design/composer-and-review.md) | 178 | current | Composer layout, toolbar folding, answer mode, background tasks, and Since you left / evidence review design. | design, composer, answer-mode, background-tasks, evidence-review, since-you-left |
-| [[design/controls-and-status]] | [docs/design/controls-and-status.md](design/controls-and-status.md) | 316 | current | Shared UI primitives, menus, dialogs, scrolling, floating panels, confirmations, folder picker, state marks, status line, todo reader, and Usage allowance. | design, menus, dialogs, scrolling, confirmations, folder-picker, buttons, status-line, todo-reader, state-marks, usage |
-| [[design/foundations]] | [docs/design/foundations.md](design/foundations.md) | 284 | current | Core visual principles, Light/Dark color system, typography scale, shell/side-panel layout, elevation, and shapes. | design, colors, typography, layout, elevation, shapes, badges, breakpoints |
-| [[design/motion-accessibility-csp]] | [docs/design/motion-accessibility-csp.md](design/motion-accessibility-csp.md) | 164 | current | Motion timings/springs, accessibility rules, CSP constraints, Do/Don't checklist, and iteration guide. | design, motion, accessibility, csp, do-dont, iteration |
-| [[design/shell-and-navigation]] | [docs/design/shell-and-navigation.md](design/shell-and-navigation.md) | 296 | current | Component specs for Sidebar, Home/loading states, Settings view, Thread header, and docked Terminal. | design, sidebar, home, settings, thread-header, terminal, navigation |
-| [[design/transcript]] | [docs/design/transcript.md](design/transcript.md) | 374 | current | Transcript design spec covering turns, rich replies, process notes, subagents, cards, receipts, and activity rows. | design, transcript, subagents, cards, receipts, rich-replies, activity |
+| WikiLink | File | Status | Summary | Topics |
+|---|---|---|---|---|
+| [[design/tokens]] | [DESIGN.md](../DESIGN.md) | current | Canonical YAML design tokens for uam web (@theme) and top-level index of all UI design specs under docs/design/. | design, tokens, colors, typography, shadows, ui |
+| [[design/composer-and-review]] | [docs/design/composer-and-review.md](design/composer-and-review.md) | current | Composer layout, toolbar folding, answer mode, background tasks, and Since you left / evidence review design. | design, composer, answer-mode, background-tasks, evidence-review, since-you-left |
+| [[design/controls-and-status]] | [docs/design/controls-and-status.md](design/controls-and-status.md) | current | Shared UI primitives, menus, dialogs, scrolling, floating panels, confirmations, folder picker, state marks, status line, todo reader, and Usage allowance. | design, menus, dialogs, scrolling, confirmations, folder-picker, buttons, status-line, todo-reader, state-marks, usage |
+| [[design/foundations]] | [docs/design/foundations.md](design/foundations.md) | current | Core visual principles, Light/Dark color system, typography scale, shell/side-panel layout, elevation, and shapes. | design, colors, typography, layout, elevation, shapes, badges, breakpoints |
+| [[design/motion-accessibility-csp]] | [docs/design/motion-accessibility-csp.md](design/motion-accessibility-csp.md) | current | Motion timings/springs, accessibility rules, CSP constraints, Do/Don't checklist, and iteration guide. | design, motion, accessibility, csp, do-dont, iteration |
+| [[design/shell-and-navigation]] | [docs/design/shell-and-navigation.md](design/shell-and-navigation.md) | current | Component specs for Sidebar, Home/loading states, Settings view, Thread header, and docked Terminal. | design, sidebar, home, settings, thread-header, terminal, navigation |
+| [[design/transcript]] | [docs/design/transcript.md](design/transcript.md) | current | Transcript design spec covering turns, rich replies, process notes, subagents, cards, receipts, and activity rows. | design, transcript, subagents, cards, receipts, rich-replies, activity |
 
 ## Architecture (`docs/architecture/`)
 
-| WikiLink | File | Lines | Status | Summary | Topics |
-|---|---|---:|---|---|---|
-| [[architecture/composer-and-media]] | [docs/architecture/composer-and-media.md](architecture/composer-and-media.md) | 414 | current | Architecture notes for slash commands, file references, Copilot discovery, browser attachments, sandboxed Mermaid diagrams, and tool images. | architecture, slash-commands, attachments, diagrams, sandbox, csp, images |
-| [[architecture/safety-and-workspace]] | [docs/architecture/safety-and-workspace.md](architecture/safety-and-workspace.md) | 281 | current | Architecture notes for Allow all / Assisted permission modes, Project branch, listening beyond loopback, folder browsing, and opt-in web terminal. | architecture, permissions, allow-all, assisted, safety, git-branch, loopback, folders, terminal |
-| [[architecture/settings-and-usage]] | [docs/architecture/settings-and-usage.md](architecture/settings-and-usage.md) | 250 | current | Architecture notes for Settings persistence/events, Utility/Background AI titling, and usage/credits accounting. | architecture, settings, utility-model, usage, credits |
-| [[architecture/tasks-and-lifecycle]] | [docs/architecture/tasks-and-lifecycle.md](architecture/tasks-and-lifecycle.md) | 512 | current | Architecture notes for Projects, Project badges, Tasks, models, effort/context, task lifecycle, defaults, and importing previous sessions. | architecture, tasks, projects, badges, lifecycle, models, defaults, import |
-| [[architecture/turns-and-subagents]] | [docs/architecture/turns-and-subagents.md](architecture/turns-and-subagents.md) | 380 | current | Architecture notes for steering/queueing messages, subagent stop/chat, tool calls/thinking/approvals in turns, and step times. | architecture, steer, queue, subagents, turns, tool-calls, approvals |
+| WikiLink | File | Status | Summary | Topics |
+|---|---|---|---|---|
+| [[architecture/composer-and-media]] | [docs/architecture/composer-and-media.md](architecture/composer-and-media.md) | current | Architecture notes for slash commands, file references, Copilot discovery, browser attachments, sandboxed Mermaid diagrams, and tool images. | architecture, slash-commands, attachments, diagrams, sandbox, csp, images |
+| [[architecture/safety-and-workspace]] | [docs/architecture/safety-and-workspace.md](architecture/safety-and-workspace.md) | current | Architecture notes for Allow all / Assisted permission modes, Project branch, listening beyond loopback, folder browsing, and opt-in web terminal. | architecture, permissions, allow-all, assisted, safety, git-branch, loopback, folders, terminal |
+| [[architecture/settings-and-usage]] | [docs/architecture/settings-and-usage.md](architecture/settings-and-usage.md) | current | Architecture notes for Settings persistence/events, Utility/Background AI titling, and usage/credits accounting. | architecture, settings, utility-model, usage, credits |
+| [[architecture/tasks-and-lifecycle]] | [docs/architecture/tasks-and-lifecycle.md](architecture/tasks-and-lifecycle.md) | current | Architecture notes for Projects, Project badges, Tasks, models, effort/context, task lifecycle, defaults, and importing previous sessions. | architecture, tasks, projects, badges, lifecycle, models, defaults, import |
+| [[architecture/turns-and-subagents]] | [docs/architecture/turns-and-subagents.md](architecture/turns-and-subagents.md) | current | Architecture notes for steering/queueing messages, subagent stop/chat, tool calls/thinking/approvals in turns, and step times. | architecture, steer, queue, subagents, turns, tool-calls, approvals |
 
 ## Guides (`docs/guide/`)
 
-| WikiLink | File | Lines | Status | Summary | Topics |
-|---|---|---:|---|---|---|
-| [[guide/index]] | [docs/guide/index.md](guide/index.md) | 42 | current | Entry point and topic map for the uam web user guide. | web, guide, overview |
-| [[guide/agents-and-automation]] | [docs/guide/agents-and-automation.md](guide/agents-and-automation.md) | 874 | current | Agent tools in UAM: spawned Threads, inter-thread messages, subagents, charts, forms, cards, published pages, and routines. | agents, subagents, messages, charts, forms, cards, publish, routines, pipelines |
-| [[guide/approvals-and-safety]] | [docs/guide/approvals-and-safety.md](guide/approvals-and-safety.md) | 319 | current | Approvals, questions, Allow all, Assisted, Autopilot, execution modes, git guard, and docked Terminal. | approvals, safety, allow-all, assisted, autopilot, git-guard, terminal |
-| [[guide/conversation]] | [docs/guide/conversation.md](guide/conversation.md) | 889 | current | Composer, replies, diagrams, file previews, attachments, commands, /btw, queueing, branch, rewind, edit, export, and receipts. | conversation, composer, btw, queue, rewind, edit, receipts, evidence |
-| [[guide/copilot]] | [docs/guide/copilot.md](guide/copilot.md) | 561 | current | GitHub Copilot sign-in, models, effort, agents, skills, configuration, custom models (BYOM), and MCP servers. | copilot, models, effort, skills, byom, mcp, configuration |
-| [[guide/getting-started]] | [docs/guide/getting-started.md](guide/getting-started.md) | 227 | current | Requirements, starting uam web, connecting over SSH/LAN, signing in, boot service, and installing as an app. | getting-started, install, sign-in, boot-service, pwa |
-| [[guide/git-and-gitlab]] | [docs/guide/git-and-gitlab.md](guide/git-and-gitlab.md) | 411 | current | Git branches and worktrees, Changes panel, revert safety, No Git handling, and GitLab integration. | git, worktrees, changes, revert, gitlab |
-| [[guide/limitations]] | [docs/guide/limitations.md](guide/limitations.md) | 110 | current | Known limitations and out-of-scope behaviours of uam web. | limitations, caveats |
-| [[guide/mind-map]] | [docs/guide/mind-map.md](guide/mind-map.md) | 101 | current | Build a map of how you think from the messages you typed in your Threads: runs, the inbox, rules and the models each step uses. | mind map, focus view, decision model, runs, inbox, rules |
-| [[guide/running-the-service]] | [docs/guide/running-the-service.md](guide/running-the-service.md) | 256 | current | Browser notifications, reconnecting, stopping/restarting uam web, listening beyond loopback, and reverse proxy setup. | service, notifications, reconnect, reverse-proxy, loopback, daemon |
-| [[guide/settings]] | [docs/guide/settings.md](guide/settings.md) | 73 | current | Settings view navigation rail and options across Threads, Models & AI, Accounts, Agent toolkit, Replies (Output styles), Server, and This browser. | settings, preferences, output-styles, task-defaults, configuration |
-| [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | 555 | current | Projects, Threads, titles, sidebar ordering, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, settle, archive, history, since-you-left |
-| [[guide/usage-and-budgets]] | [docs/guide/usage-and-budgets.md](guide/usage-and-budgets.md) | 527 | current | Context usage, compacting, Copilot credits, thread budgets, stats, Background AI, and token cost tracking. | usage, budgets, credits, context, background-ai, tokens, cost |
+| WikiLink | File | Status | Summary | Topics |
+|---|---|---|---|---|
+| [[guide/index]] | [docs/guide/index.md](guide/index.md) | current | Entry point and topic map for the uam web user guide. | web, guide, overview |
+| [[guide/agents-and-automation]] | [docs/guide/agents-and-automation.md](guide/agents-and-automation.md) | current | Agent tools in UAM: spawned Threads, inter-thread messages, subagents, charts, forms, cards, published pages, and routines. | agents, subagents, messages, charts, forms, cards, publish, routines, pipelines |
+| [[guide/approvals-and-safety]] | [docs/guide/approvals-and-safety.md](guide/approvals-and-safety.md) | current | Approvals, questions, Allow all, Assisted, Autopilot, execution modes, git guard, and docked Terminal. | approvals, safety, allow-all, assisted, autopilot, git-guard, terminal |
+| [[guide/conversation]] | [docs/guide/conversation.md](guide/conversation.md) | current | Composer, replies, diagrams, file previews, attachments, commands, /btw, queueing, branch, rewind, edit, export, and receipts. | conversation, composer, btw, queue, rewind, edit, receipts, evidence |
+| [[guide/copilot]] | [docs/guide/copilot.md](guide/copilot.md) | current | GitHub Copilot sign-in, models, effort, agents, skills, configuration, custom models (BYOM), and MCP servers. | copilot, models, effort, skills, byom, mcp, configuration |
+| [[guide/getting-started]] | [docs/guide/getting-started.md](guide/getting-started.md) | current | Requirements, starting uam web, connecting over SSH/LAN, signing in, boot service, and installing as an app. | getting-started, install, sign-in, boot-service, pwa |
+| [[guide/git-and-gitlab]] | [docs/guide/git-and-gitlab.md](guide/git-and-gitlab.md) | current | Git branches and worktrees, Changes panel, revert safety, No Git handling, and GitLab integration. | git, worktrees, changes, revert, gitlab |
+| [[guide/limitations]] | [docs/guide/limitations.md](guide/limitations.md) | current | Known limitations and out-of-scope behaviours of uam web. | limitations, caveats |
+| [[guide/mind-map]] | [docs/guide/mind-map.md](guide/mind-map.md) | current | Build a map of how you think from the messages you typed in your Threads: runs, the inbox, rules and the models each step uses. | mind map, focus view, decision model, runs, inbox, rules |
+| [[guide/running-the-service]] | [docs/guide/running-the-service.md](guide/running-the-service.md) | current | Browser notifications, reconnecting, stopping/restarting uam web, listening beyond loopback, and reverse proxy setup. | service, notifications, reconnect, reverse-proxy, loopback, daemon |
+| [[guide/settings]] | [docs/guide/settings.md](guide/settings.md) | current | Settings view navigation rail and options across Threads, Models & AI, Accounts, Agent toolkit, Replies (Output styles), Server, and This browser. | settings, preferences, output-styles, task-defaults, configuration |
+| [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | current | Projects, Threads, titles, sidebar ordering, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, settle, archive, history, since-you-left |
+| [[guide/usage-and-budgets]] | [docs/guide/usage-and-budgets.md](guide/usage-and-budgets.md) | current | Context usage, compacting, Copilot credits, thread budgets, stats, Background AI, and token cost tracking. | usage, budgets, credits, context, background-ai, tokens, cost |
 
 ## Reference (`docs/reference/`, `CONTEXT.md`)
 
-| WikiLink | File | Lines | Status | Summary | Topics |
-|---|---|---:|---|---|---|
-| [[reference/web-design-notes]] | [docs/reference/web-design-notes.md](reference/web-design-notes.md) | 27 | current | Index of architecture and design notes for features built on ADR 0004 (split into focused docs under docs/architecture/). | architecture, web, design-notes |
-| [[reference/terminology]] | [CONTEXT.md](../CONTEXT.md) | 30 | current | Core UAM domain terminology (Provider, Workspace, Project, Task, Active, Settled, Archived, Spawned Task, Routine). | terminology, glossary, tasks, projects, routines |
-| [[reference/http-api]] | [docs/reference/http-api.md](reference/http-api.md) | 383 | current | HTTP routes, authentication, SSE event stream, and JSON payloads of the uam web service. | http, api, sse, endpoints, payloads |
-| [[reference/settings-management]] | [docs/reference/settings-management.md](reference/settings-management.md) | 194 | current | Reference for managing Copilot agents, skills, hooks, and instruction files from UAM. | settings, agents, skills, hooks, instructions |
-| [[reference/web-commands]] | [docs/reference/web-commands.md](reference/web-commands.md) | 134 | current | Reference of slash commands and built-in commands accepted by a Thread in uam web. | commands, slash-commands, reference |
+| WikiLink | File | Status | Summary | Topics |
+|---|---|---|---|---|
+| [[reference/web-design-notes]] | [docs/reference/web-design-notes.md](reference/web-design-notes.md) | current | Index of architecture and design notes for features built on ADR 0004 (split into focused docs under docs/architecture/). | architecture, web, design-notes |
+| [[reference/terminology]] | [CONTEXT.md](../CONTEXT.md) | current | Core UAM domain terminology (Provider, Workspace, Project, Task, Active, Settled, Archived, Spawned Task, Routine). | terminology, glossary, tasks, projects, routines |
+| [[reference/http-api]] | [docs/reference/http-api.md](reference/http-api.md) | current | HTTP routes, authentication, SSE event stream, and JSON payloads of the uam web service. | http, api, sse, endpoints, payloads |
+| [[reference/settings-management]] | [docs/reference/settings-management.md](reference/settings-management.md) | current | Reference for managing Copilot agents, skills, hooks, and instruction files from UAM. | settings, agents, skills, hooks, instructions |
+| [[reference/web-commands]] | [docs/reference/web-commands.md](reference/web-commands.md) | current | Reference of slash commands and built-in commands accepted by a Thread in uam web. | commands, slash-commands, reference |
 
 ## Architecture Decision Records (`docs/adr/`)
 
-| WikiLink | File | Lines | Status | Summary | Topics |
-|---|---|---:|---|---|---|
-| [[adr/0004-web-interface]] | [docs/adr/0004-web-interface.md](adr/0004-web-interface.md) | 130 | current | Architectural decision to build uam web as a thin browser SPA backed by a persistent Go service over the Copilot SDK. | adr, web, architecture, copilot-sdk |
-| [[adr/0007-remove-the-planner]] | [docs/adr/0007-remove-the-planner.md](adr/0007-remove-the-planner.md) | 69 | current | Architectural decision to remove the separate UAM planner subsystem. | adr, planner, architecture |
+| WikiLink | File | Status | Summary | Topics |
+|---|---|---|---|---|
+| [[adr/0004-web-interface]] | [docs/adr/0004-web-interface.md](adr/0004-web-interface.md) | current | Architectural decision to build uam web as a thin browser SPA backed by a persistent Go service over the Copilot SDK. | adr, web, architecture, copilot-sdk |
+| [[adr/0007-remove-the-planner]] | [docs/adr/0007-remove-the-planner.md](adr/0007-remove-the-planner.md) | current | Architectural decision to remove the separate UAM planner subsystem. | adr, planner, architecture |
 
 ## Testing (`docs/testing/`, `web/e2e/COVERAGE.md`)
 
-| WikiLink | File | Lines | Status | Summary | Topics |
-|---|---|---:|---|---|---|
-| [[testing/overview]] | [docs/testing/overview.md](testing/overview.md) | 225 | current | Go unit/race tests, aimock Copilot CLI tests, web unit/DOM tests, and the Playwright browser regression pack. | testing, e2e, playwright, aimock, coverage, vitest |
-| [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | 374 | current | Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs. | testing, e2e, coverage, playwright, matrix |
+| WikiLink | File | Status | Summary | Topics |
+|---|---|---|---|---|
+| [[testing/overview]] | [docs/testing/overview.md](testing/overview.md) | current | Go unit/race tests, aimock Copilot CLI tests, web unit/DOM tests, and the Playwright browser regression pack. | testing, e2e, playwright, aimock, coverage, vitest |
+| [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | current | Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs. | testing, e2e, coverage, playwright, matrix |
 
 ## Contributing & Releases
 
-| WikiLink | File | Lines | Status | Summary | Topics |
-|---|---|---:|---|---|---|
-| [[contributing/releasing]] | [docs/contributing/releasing.md](contributing/releasing.md) | 150 | current | How release tags, generated web bundles, version scripts, and GoReleaser packaging work. | releasing, goreleaser, versioning, ci |
-| [[contributing/web]] | [web/README.md](../web/README.md) | 123 | current | Developing, mocking (?mock), building, linting, and testing the React/Vite SPA under web/. | web, vite, react, mock, frontend, contributing |
+| WikiLink | File | Status | Summary | Topics |
+|---|---|---|---|---|
+| [[contributing/releasing]] | [docs/contributing/releasing.md](contributing/releasing.md) | current | How release tags, generated web bundles, version scripts, and GoReleaser packaging work. | releasing, goreleaser, versioning, ci |
+| [[contributing/web]] | [web/README.md](../web/README.md) | current | Developing, mocking (?mock), building, linting, and testing the React/Vite SPA under web/. | web, vite, react, mock, frontend, contributing |
 
 ## Research & RFCs (`docs/research/`)
 
-| WikiLink | File | Lines | Status | Summary | Topics |
-|---|---|---:|---|---|---|
-| [[research/2026-10-04-multi-instance-web-feasibility]] | [docs/research/2026-10-04-multi-instance-web-feasibility.md](research/2026-10-04-multi-instance-web-feasibility.md) | 203 | archival | Feasibility study and phase-one design for a unified hosted web UI across multiple UAM instances (archival; only @uam/ui extraction is active on this branch). | research, multi-instance, federation, ui-package, feasibility |
+| WikiLink | File | Status | Summary | Topics |
+|---|---|---|---|---|
+| [[research/2026-10-04-multi-instance-web-feasibility]] | [docs/research/2026-10-04-multi-instance-web-feasibility.md](research/2026-10-04-multi-instance-web-feasibility.md) | archival | Feasibility study and phase-one design for a unified hosted web UI across multiple UAM instances (archival; only @uam/ui extraction is active on this branch). | research, multi-instance, federation, ui-package, feasibility |
 

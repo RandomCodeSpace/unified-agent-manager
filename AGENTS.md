@@ -109,9 +109,11 @@ Do not merge directly, and do not run `gh pr update-branch`.
   is green but not queued. It queues only what GitHub reports ready, pins the
   tested head commit, and is safe to run again; exit 3 means checks are still
   running.
-- **Overlapping pull requests go in one at a time.** If a queued pull request
-  touches the same files, wait for it to merge, rebase onto `main`
-  (`git rebase --gpg-sign`), push with `--force-with-lease` to your own
-  branch, and queue again.
+- **Queue every green pull request at once.** Touching the same files as a
+  queued one is fine: the queue tests each entry on top of the ones ahead of
+  it. Hold one back only on a real merge conflict, which `scripts/queue-pr`
+  checks for you (exit 3 names the pull request ahead). When that one merges,
+  rebase onto `main` (`git rebase --gpg-sign`), push with `--force-with-lease`
+  to your own branch, and queue again.
 - **Releases:** patch, minor and major releases are cut by hand
   ([[contributing/releasing]]).
