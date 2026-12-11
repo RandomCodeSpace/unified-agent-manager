@@ -5,6 +5,8 @@ name: CI
 # requests and the merge queue run lint, govulncheck and gosec always and the
 # rest only where the change reaches, with a new-code coverage gate. The merge
 # queue diffs the whole group against main, so a batch is tested as its union.
+# A queue commit with exactly the files its pull request's last green run
+# tested (nothing merged ahead of it since) reuses that result and runs nothing.
 # A push to main, a manual run and a release fallback run everything, enforce
 # the whole-project coverage floors and save the Go caches. A failed main run is
 # fixed with a follow-up pull request.
@@ -40,7 +42,12 @@ jobs:
   changes:
     name: changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read # the pull request's run and its tested-tree artifact
     outputs:
+      reused: ${{ steps.reuse.outputs.reused || 'false' }}
       base: ${{ steps.changes.outputs.base }}
       full: ${{ steps.changes.outputs.full }}
       go: ${{ steps.changes.outputs.go }}
@@ -64,12 +71,42 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      # The queue builds a group per entry on refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>.
+      # The newest CI run for the pull request's head must have passed, and the
+      # tree it tested must be this commit's tree.
+      - name: Reuse the pull request's result
+        id: reuse
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          set -euo pipefail
+          reused=false
+          # Any lookup that fails just means a normal run.
+          if [[ $HEAD_REF =~ /pr-([0-9]+)-[0-9a-f]+$ ]] &&
+            head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${BASH_REMATCH[1]}" --jq .head.sha) &&
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&per_page=1" \
+              --jq '.workflow_runs[0] | select(.conclusion == "success") | .id') &&
+            test -n "$run" &&
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n tested-tree -D "$RUNNER_TEMP/tested-tree" &&
+            test "$(cat "$RUNNER_TEMP/tested-tree/tree")" = "$(git rev-parse 'HEAD^{tree}')"; then
+            reused=true
+            echo "::notice::same files as pull request CI run $run, which passed; reusing its result"
+          fi
+          echo "reused=$reused" >> "$GITHUB_OUTPUT"
+
       - name: Classify the change
         id: changes
         env:
           BASE: ${{ (github.event_name == 'pull_request' && github.event.pull_request.base.sha) || (github.event_name == 'merge_group' && github.event.merge_group.base_sha) || '' }}
+          REUSED: ${{ steps.reuse.outputs.reused }}
         run: |
           set -euo pipefail
+          if test "$REUSED" = true; then
+            scripts/ci-changes --files - </dev/null | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if test -n "$BASE"; then git fetch --no-tags --depth=1 origin "$BASE"; fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           scripts/ci-changes ${BASE:+"$BASE"} | tee -a "$GITHUB_OUTPUT"
@@ -77,6 +114,21 @@ jobs:
       - name: Test the change classifier
         if: steps.changes.outputs.full == 'true'
         run: scripts/test-ci-changes
+
+      # The tree this pull request run tests, for the merge queue to compare.
+      - name: Record the tested tree
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p "$RUNNER_TEMP/tested-tree"
+          git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tested-tree/tree"
+
+      - name: Upload the tested tree
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-tree
+          path: ${{ runner.temp }}/tested-tree/tree
+          retention-days: 7
 
   web:
     name: web
@@ -204,6 +256,8 @@ jobs:
 
   lint:
     name: lint
+    needs: changes
+    if: needs.changes.outputs.reused != 'true'
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -739,6 +793,8 @@ jobs:
 
   govulncheck:
     name: govulncheck
+    needs: changes
+    if: needs.changes.outputs.reused != 'true'
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -759,6 +815,8 @@ jobs:
 
   gosec:
     name: gosec
+    needs: changes
+    if: needs.changes.outputs.reused != 'true'
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -816,10 +874,14 @@ jobs:
           CHANGES: ${{ toJSON(needs.changes.outputs) }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          # A job missing from $needed (changes, lint, govulncheck, gosec) is always needed.
+          # A job missing from $needed (changes) is always needed.
           bad="$(jq -r --arg event "$EVENT" --arg ref_type "$REF_TYPE" --argjson c "$CHANGES" '
             ($c.go == "true") as $go | ($c.web == "true") as $web | ($c.release == "true") as $release
+            | ($c.reused != "true") as $run
             | {
+                lint: $run,
+                govulncheck: $run,
+                gosec: $run,
                 web: ($go or $web or $release),
                 "web-tests": $web,
                 "test-race": $go,

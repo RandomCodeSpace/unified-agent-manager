@@ -131,6 +131,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read # ci.yml's changes job requests it
     uses: ./.github/workflows/ci.yml
 
   publish:
