@@ -1184,6 +1184,32 @@ func TestPromptPDFWithoutANamedCopy(t *testing.T) {
 	}
 }
 
+func TestNamedCopyFallback(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	u := &upload{ID: "upload", Name: "doc.pdf", MIME: mimePDF, Size: int64(len(pdfBytes))}
+	// No source link is available. Publish the bytes the caller already read.
+	path, err := namedCopy(dir, u, pdfBytes)
+	noErr(t, err)
+	got, err := os.ReadFile(path)
+	noErr(t, err)
+	if !bytes.Equal(got, pdfBytes) {
+		t.Fatal("fallback changed the upload")
+	}
+
+	// An occupied destination must survive a failed rename without staging debris.
+	noErr(t, os.Remove(path))
+	noErr(t, os.Mkdir(path, 0o700))
+	if _, err := namedCopy(dir, u, pdfBytes); err == nil {
+		t.Fatal("published over a directory")
+	}
+	files, err := os.ReadDir(filepath.Dir(path))
+	noErr(t, err)
+	if len(files) != 1 || files[0].Name() != u.Name || !files[0].IsDir() {
+		t.Fatalf("after failed publication: %v", files)
+	}
+}
+
 func TestNamedCopyConcurrentReaders(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

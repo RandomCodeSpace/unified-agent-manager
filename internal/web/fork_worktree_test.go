@@ -69,6 +69,39 @@ func TestForkWorktreeSurfaceMedia(t *testing.T) {
 	}
 }
 
+func TestForkWorktreeSurfaceCopyErrors(t *testing.T) {
+	t.Parallel()
+	m, p, _, source, _ := worktreeForkManager(t)
+	target := mustUUID(t)
+	noErr(t, m.copyWorktreeSurfaces(source.ID, target, source.Workdir))
+	video := filepath.ToSlash(filepath.Join(source.Workdir, "clip.mp4"))
+	root := `{"id":"root","component":"Video","url":"` + video + `"}`
+	if res := callSurface(t, p.Last(), "c1", string(surfaceArgs(surfaceCreate("a", root)))); res.Failed {
+		t.Fatal(res.Text)
+	}
+	// A relative base cannot rebase an absolute media path.
+	if err := m.copyWorktreeSurfaces(source.ID, target, "."); err == nil {
+		t.Fatal("copied a card without rebasing its media")
+	}
+	noErr(t, os.WriteFile(m.surfacesPath(source.ID), []byte("{"), 0o600))
+	if err := m.copyWorktreeSurfaces(source.ID, target, source.Workdir); err == nil {
+		t.Fatal("copied unreadable cards")
+	}
+	if _, err := os.Stat(m.surfacesPath(target)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected destination after missing or invalid cards: %v", err)
+	}
+}
+
+func TestForkWorktreeSurfaceSchemeLikeName(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	image := map[string]any{"component": "Image", "url": filepath.Join(dir, "chart:daily.png")}
+	noErr(t, makeMediaRelative(image, dir))
+	if image["url"] != "./chart:daily.png" {
+		t.Fatalf("media path looks like a URL: %v", image["url"])
+	}
+}
+
 func TestForkWorktreeThreadStartsANewWorktreeAtTheSourceHead(t *testing.T) {
 	t.Parallel()
 	m, _, st, source, repo := worktreeForkManager(t)
