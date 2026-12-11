@@ -1,6 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
-import { api, DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT } from '../../src/api';
+import { api, DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, type Settings } from '../../src/api';
+import { GitSettings } from '../../src/components/GitSettings';
 import { renderApp } from './render';
 
 async function openPage() {
@@ -61,4 +63,52 @@ test('the co-author name appears once the switch is on, and an empty one leaves 
   } finally {
     save.mockRestore();
   }
+});
+
+test('saved drafts clear after a successful save so later server updates show, while failures keep edits and never mask a failed reset', async () => {
+  const user = userEvent.setup();
+  const onSave = vi
+    .fn()
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true);
+  const base = { commit_prompt: 'Initial', coauthor: { enabled: true, name: 'Ada <ada@example.com>' } } as Settings;
+  const { rerender } = render(<GitSettings settings={base} saving={false} onSave={onSave} />);
+
+  const commit = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Commit messages' });
+  const commitForm = within(commit.closest('form')!);
+
+  // Failed save keeps the user's draft for retry.
+  await user.clear(commit);
+  await user.type(commit, 'Draft v2');
+  await user.click(commitForm.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  expect(commit.value).toBe('Draft v2');
+
+  // Successful save clears the local draft so subsequent server updates (e.g. SSE) are not masked.
+  await user.click(commitForm.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+  rerender(<GitSettings settings={{ ...base, commit_prompt: 'Updated elsewhere' }} saving={false} onSave={onSave} />);
+  expect(commit.value).toBe('Updated elsewhere');
+
+  // Failed Reset to default restores the saved value instead of masking the failure with an empty draft.
+  await user.click(commitForm.getByRole('button', { name: 'Reset to default' }));
+  await waitFor(() => expect(onSave).toHaveBeenLastCalledWith({ commit_prompt: '' }));
+  expect(commit.value).toBe('Updated elsewhere');
+
+  // Co-author name also clears its local draft on successful save.
+  const coauthor = screen.getByRole<HTMLInputElement>('textbox', { name: 'Co-author name' });
+  await user.clear(coauthor);
+  await user.type(coauthor, 'Grace <grace@example.com>');
+  await user.click(within(coauthor.closest('form')!).getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(4));
+  rerender(
+    <GitSettings
+      settings={{ ...base, commit_prompt: 'Updated elsewhere', coauthor: { enabled: true, name: 'Remote Coauthor' } }}
+      saving={false}
+      onSave={onSave}
+    />,
+  );
+  expect(coauthor.value).toBe('Remote Coauthor');
 });

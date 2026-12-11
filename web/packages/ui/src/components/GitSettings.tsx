@@ -7,13 +7,14 @@ import { Switch } from './ui/switch';
 import { Textarea } from './ui/textarea';
 
 type GitPatch = Pick<Settings, 'commit_prompt' | 'gitlab_mr_prompt' | 'coauthor'>;
+type SaveResult = boolean | void | Promise<boolean | void>;
 
 /** Agents' commit and pull or merge request instructions, and the co-author trailer of their commits. */
 export function GitSettings({
   settings,
   saving,
   onSave,
-}: Readonly<{ settings: Settings; saving: boolean; onSave: (patch: GitPatch) => void }>) {
+}: Readonly<{ settings: Settings; saving: boolean; onSave: (patch: GitPatch) => SaveResult }>) {
   const coauthor = settings.coauthor ?? { enabled: false, name: '' };
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -47,7 +48,7 @@ export function GitSettings({
           aria-describedby="git-coauthor-description"
           checked={coauthor.enabled}
           disabled={saving}
-          onCheckedChange={(enabled) => onSave({ coauthor: { ...coauthor, enabled } })}
+          onCheckedChange={(enabled) => void onSave({ coauthor: { ...coauthor, enabled } })}
           className="mt-0.5"
         />
       </div>
@@ -62,12 +63,19 @@ export function GitSettings({
   );
 }
 
-function useSavedDraft(saved: string, saving: boolean, onSave: (value: string) => void) {
+function useSavedDraft(saved: string, saving: boolean, onSave: (value: string) => SaveResult) {
   const [draft, setDraft] = useState<string | null>(null);
   const value = draft ?? saved;
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!saving && value.trim() !== saved) onSave(value.trim());
+    if (saving || value.trim() === saved) return;
+    const submitted = draft;
+    const clear = (ok: boolean | void) => {
+      if (ok !== false) setDraft((cur) => (cur === submitted ? null : cur));
+    };
+    const result = onSave(value.trim());
+    if (result instanceof Promise) void result.then(clear);
+    else clear(result);
   };
   return { value, setDraft, onSubmit };
 }
@@ -88,7 +96,7 @@ function Instructions({
   placeholder: string;
   saved: string;
   saving: boolean;
-  onSave: (text: string) => void;
+  onSave: (text: string) => SaveResult;
 }>) {
   const { value, setDraft, onSubmit } = useSavedDraft(saved, saving, onSave);
   return (
@@ -118,8 +126,8 @@ function Instructions({
           type="button"
           disabled={saving || (!saved && !value)}
           onClick={() => {
-            setDraft('');
-            if (saved) onSave('');
+            setDraft(null);
+            if (saved) void onSave('');
           }}
         >
           Reset to default
@@ -134,7 +142,7 @@ function CoAuthorName({
   saved,
   saving,
   onSave,
-}: Readonly<{ saved: string; saving: boolean; onSave: (name: string) => void }>) {
+}: Readonly<{ saved: string; saving: boolean; onSave: (name: string) => SaveResult }>) {
   const { value, setDraft, onSubmit } = useSavedDraft(saved, saving, onSave);
   return (
     <form className="flex min-w-0 flex-col gap-2" onSubmit={onSubmit}>

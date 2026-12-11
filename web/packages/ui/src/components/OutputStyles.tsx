@@ -160,7 +160,7 @@ export function OutputStyleSettings({
   settings: Settings;
   builtin?: readonly OutputStyle[];
   saving: boolean;
-  onSave: (patch: Pick<Settings, 'output_styles' | 'output_style'>) => void;
+  onSave: (patch: Pick<Settings, 'output_styles' | 'output_style'>) => boolean | void | Promise<boolean | void>;
 }>) {
   const saved = settings.output_styles ?? [];
   // Each row keeps its key while rows are added or removed: saved ones count down from -1, added ones up from 0.
@@ -193,7 +193,9 @@ export function OutputStyleSettings({
             { value: '', label: PROVIDER_LABEL },
             ...offered(settings, builtin).map((s) => ({ value: s.name, label: s.name })),
           ]}
-          onValueChange={(output_style) => output_style !== (settings.output_style ?? '') && onSave({ output_style })}
+          onValueChange={(output_style) =>
+            output_style !== (settings.output_style ?? '') && void onSave({ output_style })
+          }
         />
       </div>
       {builtin.length > 0 && (
@@ -211,7 +213,14 @@ export function OutputStyleSettings({
         className="flex min-w-0 flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!saving && changed && !invalid) onSave({ output_styles: trimmed });
+          if (saving || !changed || invalid) return;
+          const submitted = draft;
+          const clear = (ok: boolean | void) => {
+            if (ok !== false) setDraft((cur) => (cur === submitted ? null : cur));
+          };
+          const result = onSave({ output_styles: trimmed });
+          if (result instanceof Promise) void result.then(clear);
+          else clear(result);
         }}
       >
         <h3 className="text-ui font-medium text-ink">Library</h3>

@@ -1,7 +1,10 @@
 // Settings → Worktrees (src/mock/worktrees.ts): the disk, the Thread worktrees biggest first, and the removal log.
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { api } from '../../src/api';
+import { api, type Worktrees } from '../../src/api';
+import { ApiContext } from '../../src/ApiContext';
+import { TaskList } from '../../src/components/taskActions';
+import { WorktreesSettings } from '../../src/components/WorktreesSettings';
 import { renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -139,5 +142,67 @@ describe('Settings → Worktrees', () => {
     expect(rows[1].textContent).not.toContain('0 MB');
     const emptyBar = rows[1].querySelector<HTMLElement>('.bg-accent')!;
     expect(emptyBar.style.transform).toBe('scaleX(0)');
+  });
+
+  test('measuring worktree sizes keeps polling after a transient read failure until sizes arrive', async () => {
+    vi.useFakeTimers();
+    const pending: Worktrees = {
+      root: '/home/user/.uam/worktrees',
+      default_root: '/home/user/.uam/worktrees',
+      worktrees: [
+        {
+          path: '/home/user/.uam/worktrees/measuring',
+          branch: 'uam/measuring',
+          uncommitted: 0,
+          unpushed: 0,
+        },
+      ],
+      removed: [],
+    };
+    const measured: Worktrees = {
+      ...pending,
+      worktrees: [{ ...pending.worktrees[0], size_bytes: 8192 }],
+    };
+    const worktrees = vi
+      .fn<() => Promise<Worktrees>>()
+      .mockResolvedValueOnce(pending)
+      .mockRejectedValueOnce(new Error('transient read error'))
+      .mockResolvedValueOnce(measured);
+    const client = { ...api, worktrees };
+    try {
+      render(
+        <ApiContext.Provider value={client}>
+          <TaskList.Provider value={{ sessions: [], projects: [], openTask: () => {} }}>
+            <WorktreesSettings />
+          </TaskList.Provider>
+        </ApiContext.Provider>,
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText('Measuring…')).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(worktrees).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('alert').textContent).toContain('transient read error');
+      expect(screen.getByText('Measuring…')).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(worktrees).toHaveBeenCalledTimes(3);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByText('8 KB')).toBeTruthy();
+
+      // Once measured, polling stops.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000);
+      });
+      expect(worktrees).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

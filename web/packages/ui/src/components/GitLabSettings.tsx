@@ -153,7 +153,12 @@ function GitLabHosts({
                     disabled={saving}
                     placeholder={kept ? 'Leave blank to keep the saved token' : 'glpat-…'}
                     value={r.token}
-                    onChange={(e) => edit(r.key, { token: e.target.value })}
+                    onChange={(e) =>
+                      edit(r.key, {
+                        token: e.target.value,
+                        ...(e.target.value && r.clear ? { clear: false, replacing: true } : {}),
+                      })
+                    }
                   />
                   <Note>
                     {r.clear

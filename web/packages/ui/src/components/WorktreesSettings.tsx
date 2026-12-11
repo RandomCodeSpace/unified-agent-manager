@@ -56,14 +56,24 @@ export function WorktreesSettings({
   const api = useApi();
   const [list, setList] = useState<Worktrees | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const load = useCallback(
     () =>
       api.worktrees().then(
         (l) => {
+          if (!mounted.current) return;
           setList(l);
           setError(null);
         },
-        (e: unknown) => setError(describeError(e)),
+        (e: unknown) => {
+          if (mounted.current) setError(describeError(e));
+        },
       ),
     [api],
   );
@@ -73,9 +83,21 @@ export function WorktreesSettings({
   const measuring = !!list?.worktrees.some((w) => w.size_bytes === undefined);
   useEffect(() => {
     if (!measuring) return;
-    const timer = window.setTimeout(() => void load(), MEASURING_POLL_MS);
-    return () => window.clearTimeout(timer);
-  }, [measuring, list, load]);
+    let active = true;
+    let timer: number | undefined;
+    const schedule = () => {
+      timer = window.setTimeout(() => {
+        void load().finally(() => {
+          if (active) schedule();
+        });
+      }, MEASURING_POLL_MS);
+    };
+    schedule();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [measuring, load]);
   if (!list)
     return error ? (
       <Note tone="error" role="alert">

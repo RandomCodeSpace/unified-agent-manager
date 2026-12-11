@@ -1851,12 +1851,7 @@ export function SettingsView({
         title="Output styles"
         help="How agents write their replies: tone, length, formatting. A style replaces Copilot's own style instructions rather than adding to them, so it costs only its own length in the context. New Threads use a change; a started Thread keeps the style it began with."
       >
-        <OutputStyleSettings
-          settings={settings}
-          builtin={meta?.output_styles}
-          saving={saving}
-          onSave={(patch) => void save(patch)}
-        />
+        <OutputStyleSettings settings={settings} builtin={meta?.output_styles} saving={saving} onSave={save} />
       </Section>
     ) : (
       <PendingSection id="output-style" title="Output styles" label="Loading settings…" />
@@ -2047,7 +2042,7 @@ export function SettingsView({
           title="Commits & pull requests"
           help="UAM's own rules for every project, whatever the scope above. Agents and their subagents follow them when they commit and open pull or merge requests. A thread already open picks up a change the next time it reopens."
         >
-          <GitSettings settings={settings} saving={saving} onSave={(patch) => void save(patch)} />
+          <GitSettings settings={settings} saving={saving} onSave={save} />
         </Section>
       ) : (
         <PendingSection id="git" title="Commits & pull requests" label="Loading settings…" />

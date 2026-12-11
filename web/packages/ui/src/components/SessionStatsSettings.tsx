@@ -1,5 +1,5 @@
 import { Check, Copy, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type SessionStats } from '../api';
 import { useCopied } from '../lib/clipboard';
@@ -536,31 +536,55 @@ export function SessionStatsSettings() {
   const api = useApi();
   const [stats, setStats] = useState<SessionStats | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [startingScan, setStartingScan] = useState(false);
   const [view, setView] = useState('work');
   // Every counter is shown over the screen; closing it returns to the chart view it was opened from.
   const [every, setEvery] = useState(false);
   const [range, setRange] = useState('all');
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const load = useCallback(
     (scan = false) =>
       api.sessionStats(scan).then(
         (s) => {
+          if (!mounted.current) return;
           setStats(s);
           setError(s.error ?? null);
         },
-        (e: unknown) => setError(describeError(e)),
+        (e: unknown) => {
+          if (mounted.current) setError(describeError(e));
+        },
       ),
     [api],
   );
   useEffect(() => {
     void load();
   }, [load]);
-  const scanning = stats?.scanning ?? false;
-  // Each answer that still says scanning asks once more.
+  const serverScanning = stats?.scanning ?? false;
+  const scanning = serverScanning || startingScan;
+  // While the server reports an active scan, keep asking even if one poll fails transiently.
   useEffect(() => {
-    if (!scanning) return;
-    const timer = setTimeout(() => void load(), 2000);
-    return () => clearTimeout(timer);
-  }, [scanning, stats, load]);
+    if (!serverScanning) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      timer = setTimeout(() => {
+        void load().finally(() => {
+          if (active) schedule();
+        });
+      }, 2000);
+    };
+    schedule();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [serverScanning, load]);
   const [copied, copy] = useCopied();
   if (!stats?.stats.length)
     return error && !scanning ? (
@@ -599,8 +623,10 @@ export function SessionStatsSettings() {
           variant="secondary"
           disabled={scanning}
           onClick={() => {
-            setStats({ ...stats, scanning: true });
-            void load(true);
+            setStartingScan(true);
+            void load(true).finally(() => {
+              if (mounted.current) setStartingScan(false);
+            });
           }}
         >
           <RefreshCw aria-hidden="true" className={scanning ? 'animate-spin' : undefined} />

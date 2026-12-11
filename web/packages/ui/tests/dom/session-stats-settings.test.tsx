@@ -1,8 +1,9 @@
 // Settings → Session stats: the server's key=value counts as charts (Work, Spend) and listed whole (Every counter).
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { api } from '../../src/api';
+import { api, type SessionStats } from '../../src/api';
 import { SessionStatsSettings } from '../../src/components/SessionStatsSettings';
 import { renderApp } from './render';
 
@@ -130,5 +131,66 @@ describe('Settings → Session stats', () => {
     await user.click(sheet.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('img', { name: '1,711 tool calls, 137 failed' })).toBeTruthy();
+  });
+
+  test('a rejected background poll keeps polling until a later read succeeds, and a failed Scan again re-enables', async () => {
+    vi.useFakeTimers();
+    const base: SessionStats = {
+      path: '/home/user/.config/uam/session-stats.txt',
+      stats: [
+        { key: 'scan.at', value: '2026-10-04T12:00:00Z' },
+        { key: 'scan.journals', value: '10' },
+        { key: 'scan.journals_read', value: '10' },
+        { key: 'scan.skipped', value: '0' },
+        { key: 'work.tool_calls', value: '10' },
+        { key: 'friction.tool_failures', value: '1' },
+      ],
+      scanning: true,
+    };
+    const sessionStats = vi
+      .fn<(scan?: boolean) => Promise<SessionStats>>()
+      .mockResolvedValueOnce(base)
+      .mockRejectedValueOnce(new Error('temporary outage'))
+      .mockResolvedValueOnce({ ...base, scanning: false })
+      .mockRejectedValueOnce(new Error('scan request failed'));
+    const client = { ...api, sessionStats };
+    try {
+      render(
+        <ApiContext.Provider value={client}>
+          <SessionStatsSettings />
+        </ApiContext.Provider>,
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const scanAgain = screen.getByRole<HTMLButtonElement>('button', { name: 'Scan again' });
+      expect(scanAgain.disabled).toBe(true);
+
+      // First scheduled poll fails transiently: error shows, and polling restarts instead of stopping.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(sessionStats).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('alert').textContent).toContain('temporary outage');
+      expect(scanAgain.disabled).toBe(true);
+
+      // Next poll succeeds with scanning=false: error clears and Scan again re-enables.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(sessionStats).toHaveBeenCalledTimes(3);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(scanAgain.disabled).toBe(false);
+
+      // Clicking Scan again when the request rejects surfaces the error and re-enables the button.
+      vi.useRealTimers();
+      const user = userEvent.setup();
+      await user.click(scanAgain);
+      expect(sessionStats).toHaveBeenLastCalledWith(true);
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('scan request failed'));
+      expect(scanAgain.disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
