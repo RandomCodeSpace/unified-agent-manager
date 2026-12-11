@@ -204,13 +204,11 @@ type ChoiceQuestion = agentapi.ChoiceQuestion
 
 // ChoicesRequest asks a provider's decision model several choice questions
 // about one Input, as DecisionRequest does. Model is a decision model ID the
-// provider lists; "" asks the account default. Uncounted calls are logged but
-// neither refused by nor counted against the daily Background AI limit.
+// provider lists; "" asks the account default.
 type ChoicesRequest struct {
 	Purpose, Model, Input string
 	Questions             []ChoiceQuestion
 	TaskID                string
-	Uncounted             bool
 }
 
 // ChoicesResult maps question name to option ID to probability; a question
@@ -273,7 +271,7 @@ func (m *Manager) DecideChoices(ctx context.Context, req ChoicesRequest) (Choice
 	}
 	m.mu.Lock()
 	runner, provider, err := startDecisionLocked[agentapi.ChoicesRunner](m)
-	call := UtilityCall{Provider: provider, Purpose: "decision-" + req.Purpose, Uncounted: req.Uncounted}
+	call := UtilityCall{Provider: provider, Purpose: "decision-" + req.Purpose}
 	if s := m.sessions[req.TaskID]; s != nil {
 		call.TaskID, call.ProjectID = s.id, s.projectID
 	}
@@ -342,19 +340,4 @@ func choicesSummary(result ChoicesResult, questions []ChoiceQuestion) string {
 		}
 	}
 	return strings.Join(parts, "; ")
-}
-
-// mindMapDecisionModelLocked is the decision model Settings name for the
-// Mind map on provider while the provider still lists it, else "" (the
-// account default). The caller holds mu.
-func (m *Manager) mindMapDecisionModelLocked(provider string) string {
-	id := m.settings.MindMapDecisionModel[provider]
-	if id != "" && hasDecisionModel(m.infos[provider].Capabilities, id) {
-		return id
-	}
-	return ""
-}
-
-func hasDecisionModel(caps agentapi.Capabilities, id string) bool {
-	return caps.DecisionModels != nil && slices.ContainsFunc(*caps.DecisionModels, func(d agentapi.DecisionModelChoice) bool { return d.ID == id })
 }

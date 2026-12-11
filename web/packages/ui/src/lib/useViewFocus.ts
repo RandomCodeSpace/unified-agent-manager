@@ -25,7 +25,6 @@ export function useViewFocus({
   pushView: pushViewRef,
   setSettingsOpen,
   setRoutinesFor,
-  setMindMapOpen,
 }: {
   viewOpen: boolean;
   /** The same, as of the last commit. */
@@ -34,7 +33,6 @@ export function useViewFocus({
   pushView: RefObject<boolean>;
   setSettingsOpen: Dispatch<SetStateAction<boolean>>;
   setRoutinesFor: Dispatch<SetStateAction<string | null>>;
-  setMindMapOpen: Dispatch<SetStateAction<boolean>>;
 }) {
   // What opened Settings or Routines: closing the view gives it focus back.
   const opener = useRef<HTMLElement | null>(null);
@@ -56,9 +54,8 @@ export function useViewFocus({
     startTransition(() => {
       setSettingsOpen(false);
       setRoutinesFor(null);
-      setMindMapOpen(false);
     });
-  }, [pushViewRef, setSettingsOpen, setRoutinesFor, setMindMapOpen]);
+  }, [pushViewRef, setSettingsOpen, setRoutinesFor]);
   // After the close commits: until then the Thread is still inert under the view.
   useEffect(() => {
     if (viewOpen || restoreTo.current === undefined) return;

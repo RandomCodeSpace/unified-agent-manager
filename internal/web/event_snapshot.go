@@ -34,7 +34,6 @@ func snapshotSettings(settings Settings) Settings {
 		settings.HiddenModels[provider] = slices.Clone(models)
 	}
 	settings.TitleModel = maps.Clone(settings.TitleModel)
-	settings.MindMapDecisionModel = maps.Clone(settings.MindMapDecisionModel)
 	settings.CustomModels = slices.Clone(settings.CustomModels)
 	settings.GitLabHosts = slices.Clone(settings.GitLabHosts)
 	settings.UtilityDailyLimit = snapshotValue(settings.UtilityDailyLimit)

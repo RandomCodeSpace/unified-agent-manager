@@ -104,7 +104,6 @@ func cloneWebSettings(s *WebSettings) {
 	})
 	s.HiddenModels = cloneMap(s.HiddenModels, cloneStrings)
 	s.TitleModel = maps.Clone(s.TitleModel)
-	s.MindMapDecisionModel = maps.Clone(s.MindMapDecisionModel)
 	s.CustomModels = slices.Clone(s.CustomModels)
 	s.GitLabHosts = slices.Clone(s.GitLabHosts)
 	s.UtilityDailyLimit = clonePtr(s.UtilityDailyLimit)

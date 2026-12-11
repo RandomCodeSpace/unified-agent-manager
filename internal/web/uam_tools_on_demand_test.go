@@ -61,10 +61,6 @@ func TestUAMToolsOnDemandSetting(t *testing.T) {
 	if got := onDemand(conv); !slices.Equal(got, []string{createTaskToolName, publishToolName, formToolName, surfaceToolName}) {
 		t.Fatalf("on: on demand %v of %v", got, toolNames(conv.Request().Tools))
 	}
-	// A mind map run's prompt calls uam_mindmap by name, so it is never deferred.
-	if onDemandTools[mindMapToolName] {
-		t.Fatal("uam_mindmap is deferred")
-	}
 	// The tools' own definitions are untouched for the next Thread.
 	if createTaskTool.OnDemand || formTool.OnDemand {
 		t.Fatal("the setting changed the shared tool definitions")

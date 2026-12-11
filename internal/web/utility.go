@@ -163,7 +163,7 @@ type UtilityCall struct {
 	Valid        *bool     `json:"valid,omitempty"`
 	Retry        bool      `json:"retry,omitempty"`
 	Fallback     bool      `json:"fallback,omitempty"`
-	// Uncounted marks a call the daily limit neither refuses nor counts.
+	// Uncounted keeps exempt calls from older logs out of today's count.
 	Uncounted bool `json:"uncounted,omitempty"`
 }
 
@@ -277,7 +277,7 @@ func (m *Manager) runUtilityChecked(ctx context.Context, call UtilityCall, promp
 	limit, unlimited := m.utilityLimitLocked(), m.settings.UtilityUnlimited
 	m.mu.Unlock()
 	call.At = m.now()
-	if reason := m.utility.reserve(call.At, call.Purpose, limit, unlimited, call.Uncounted); reason != "" {
+	if reason := m.utility.reserve(call.At, call.Purpose, limit, unlimited); reason != "" {
 		if check != nil {
 			call.Fallback = true
 		}
@@ -326,24 +326,20 @@ func (m *Manager) runUtilityRequest(ctx context.Context, call UtilityCall, runne
 }
 
 // reserve counts a call starting at now, or says why it may not start.
-// unlimited lifts total; an uncounted call is neither checked against total
-// nor counted.
-func (l *utilityLog) reserve(now time.Time, purpose string, total int, unlimited, uncounted bool) string {
+// unlimited lifts the daily limit.
+func (l *utilityLog) reserve(now time.Time, purpose string, total int, unlimited bool) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.rollLocked(now)
-	limited := !unlimited && !uncounted
 	switch {
-	case limited && total <= 0:
+	case !unlimited && total <= 0:
 		return skippedOff
-	case limited && l.started >= total:
+	case !unlimited && l.started >= total:
 		return skippedLimit
 	case l.paused[purpose]:
 		return skippedInvalid
 	}
-	if !uncounted {
-		l.started++
-	}
+	l.started++
 	return ""
 }
 

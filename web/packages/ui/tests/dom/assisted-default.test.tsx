@@ -124,33 +124,3 @@ describe('the decision API line under a provider in Models', () => {
     expect((await line()).queryByText(/Decision API/)).toBeNull();
   });
 });
-
-describe('the Mind map decision model picker', () => {
-  const picker = /mind map decision model/i;
-  const models = [
-    { id: 'd1', name: 'Luna Decisions', default: true },
-    { id: 'd2', name: 'Sol Decisions' },
-  ];
-
-  test('is offered when the account lists more than one decision model, and saves the choice', async () => {
-    fixture('safe', { decision_model: 'Luna Decisions', decision_models: models });
-    const save = vi.spyOn(api, 'updateWebSettings');
-    const { user, region } = await openSettings('Models');
-    const group = within(region.getByRole('group', { name: 'GitHub Copilot models' }));
-    await user.click(group.getByRole('combobox', { name: 'GitHub Copilot mind map decision model' }));
-    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
-      'Account default (Luna Decisions)',
-      'Luna Decisions',
-      'Sol Decisions',
-    ]);
-    await user.click(screen.getByRole('option', { name: 'Sol Decisions' }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ mind_map_decision_model: { copilot: 'd2' } }));
-  });
-
-  test('is not offered with one decision model or none', async () => {
-    fixture('safe', { decision_model: 'Luna Decisions', decision_models: models.slice(0, 1) });
-    const { region } = await openSettings('Models');
-    expect(region.queryByRole('combobox', { name: picker })).toBeNull();
-    expect(region.queryByText('Mind map decision model')).toBeNull();
-  });
-});

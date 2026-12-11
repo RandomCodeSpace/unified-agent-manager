@@ -3,7 +3,6 @@
 // wire names (snake_case). Paths keep the `sessions` name; the UI calls them
 // Tasks.
 
-import { mindMapEndpoints } from './api/client-mindmap.ts';
 import { sessionEndpoints } from './api/client-sessions.ts';
 import { workspaceEndpoints } from './api/client-workspace.ts';
 import { createTransport } from './api/transport.ts';
@@ -20,7 +19,6 @@ import { visibleModels } from './lib/models.ts';
 
 export * from './api/types-events.ts';
 export * from './api/types-interactions.ts';
-export * from './api/types-mindmap.ts';
 export * from './api/types-platform.ts';
 export * from './api/types-session.ts';
 export * from './api/types-workspace.ts';
@@ -47,7 +45,6 @@ export function createApiClient() {
   return {
     ...workspaceEndpoints(transport),
     ...sessionEndpoints(transport),
-    ...mindMapEndpoints(transport),
   };
 }
 export type ApiClient = ReturnType<typeof createApiClient>;

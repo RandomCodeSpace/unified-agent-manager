@@ -48,8 +48,6 @@ needs, all in one step when it needs several:
   at the limit).
 - `references/commands.md`: the slash commands the owner can run, plan mode
   and autopilot.
-- `references/mind-map.md`: running the owner's mind map (`uam_mindmap`),
-  only in a Thread of the Mind map Project.
 
 A `uam_*` tool you were told only the name of is loaded on demand: before
 you call it, search for it by name with the tool search (`tool_search_tool`),

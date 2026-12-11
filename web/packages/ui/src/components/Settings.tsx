@@ -789,55 +789,11 @@ function utilityModelName(utility: ProviderInfo, choice: string): string {
   return cheapestLabel(utility);
 }
 
-/**
- * A provider's decision API under its Models heading, with the Mind map's decision model picker when the account offers
- * more than one; nothing when the service does not say (an older one).
- */
-function DecisionLine({
-  info,
-  settings,
-  saving,
-  onSave,
-}: Readonly<{
-  info: ProviderInfo | undefined;
-  settings: Settings;
-  saving: boolean;
-  onSave: (patch: Partial<Settings>) => void;
-}>) {
+/** A provider's decision API under its Models heading. */
+function DecisionLine({ info }: Readonly<{ info: ProviderInfo | undefined }>) {
   const caps = info?.capabilities;
-  const models = caps?.decision_models ?? [];
-  if (info && caps?.decision_model) {
-    const current = settings.mind_map_decision_model?.[info.name] ?? '';
-    return (
-      <>
-        <Note className="-mt-1 mb-1">Decision API · {caps.decision_model}</Note>
-        {models.length > 1 && (
-          <div className="mb-1 flex flex-wrap items-center gap-2">
-            <span className="text-meta text-muted">Mind map decision model</span>
-            <HelpTip label="Mind map decision model">
-              The decision model the Mind map asks. Its calls show in the Background AI log and don't count against the
-              daily limit.
-            </HelpTip>
-            <Select
-              aria-label={`${info.display_name} mind map decision model`}
-              value={current}
-              disabled={saving}
-              className="sm:w-72"
-              items={[
-                { value: '', label: `Account default (${caps.decision_model})` },
-                ...models.map((m) => ({ value: m.id, label: m.name })),
-                ...(current && !models.some((m) => m.id === current)
-                  ? [{ value: current, label: current, hidden: true }]
-                  : []),
-              ]}
-              onValueChange={(id) =>
-                onSave({ mind_map_decision_model: { ...settings.mind_map_decision_model, [info.name]: id } })
-              }
-            />
-          </div>
-        )}
-      </>
-    );
+  if (caps?.decision_model) {
+    return <Note className="-mt-1 mb-1">Decision API · {caps.decision_model}</Note>;
   }
   if (!caps?.decision_unavailable) return null;
   return (
@@ -1593,14 +1549,7 @@ export function SettingsView({
                     {p.custom && <span className="text-meta font-normal text-muted">Custom provider</span>}
                     {p.usage && <span className="text-meta font-normal text-muted">Prices in {MODEL_PRICE_UNIT}</span>}
                   </h3>
-                  {!p.custom && (
-                    <DecisionLine
-                      info={meta?.providers.find((x) => x.name === p.owner)}
-                      settings={settings}
-                      saving={saving}
-                      onSave={(patch) => void save(patch)}
-                    />
-                  )}
+                  {!p.custom && <DecisionLine info={meta?.providers.find((x) => x.name === p.owner)} />}
                   {p.custom?.key_present === false && (
                     <Note tone="error">
                       {p.custom.api_key_env
