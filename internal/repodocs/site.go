@@ -24,7 +24,7 @@ import (
 )
 
 //go:embed siteassets/style.css
-var siteStyleCSS []byte
+var siteStyleCSS string
 
 //go:embed siteassets/app.ts
 var siteAppTS string
@@ -148,9 +148,16 @@ func (r *Repo) BuildSite(opts SiteOptions) error {
 		Format:     api.FormatIIFE,
 		Target:     api.ES2022,
 	})
-	if len(app.Errors) > 0 {
-		messages := api.FormatMessages(app.Errors, api.FormatMessagesOptions{Kind: api.ErrorMessage})
-		return fmt.Errorf("compile docs site script: %s", strings.Join(messages, ""))
+	style := api.Transform(siteStyleCSS, api.TransformOptions{
+		Sourcefile:       "siteassets/style.css",
+		Loader:           api.LoaderCSS,
+		Supported:        map[string]bool{"nesting": false},
+		MinifyWhitespace: true,
+		MinifySyntax:     true,
+	})
+	if errors := append(app.Errors, style.Errors...); len(errors) > 0 {
+		messages := api.FormatMessages(errors, api.FormatMessagesOptions{Kind: api.ErrorMessage})
+		return fmt.Errorf("compile docs site assets: %s", strings.Join(messages, ""))
 	}
 
 	outDir := strings.TrimSpace(opts.OutDir)
@@ -179,7 +186,7 @@ func (r *Repo) BuildSite(opts SiteOptions) error {
 	if err := writeSiteFile(outRoot, ".nojekyll", []byte("\n")); err != nil {
 		return err
 	}
-	if err := writeSiteFile(outRoot, "assets/style.css", siteStyleCSS); err != nil {
+	if err := writeSiteFile(outRoot, "assets/style.css", style.Code); err != nil {
 		return err
 	}
 	if err := writeSiteFile(outRoot, "assets/app.js", app.Code); err != nil {
