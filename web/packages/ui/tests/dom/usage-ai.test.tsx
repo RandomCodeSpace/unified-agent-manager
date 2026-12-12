@@ -92,7 +92,7 @@ describe('the Usage and AI button', () => {
     const { button, said } = setup();
     expect(button().textContent).toBe('96% leftidle');
     expect(button().getAttribute('data-model-calls')).toBe('0');
-    // The faint glyph, no surface or shadow at rest, the Settings gear's tint on hover and while open, 44px to a touch (css.test.mjs).
+    // The faint glyph, no surface or shadow at rest, the Settings gear's tint on hover and while open, 44px to a touch (css.test.ts).
     expect(button().querySelector('.lucide-brain-circuit')).not.toBeNull();
     expect(said()).toMatch(/^AI credits: 96% left\. .*No model calls now$/);
     expect(button().getAttribute('aria-expanded')).toBe('false');
@@ -103,7 +103,7 @@ describe('the Usage and AI button', () => {
     const { button, said } = setup({ calls: BUSY });
     expect(button().textContent).toBe('96% left31');
     expect(button().getAttribute('data-model-calls')).toBe('3');
-    // The model calls in the accent, the local runs in green (css.test.mjs).
+    // The model calls in the accent, the local runs in green (css.test.ts).
     expect(button().querySelector('.lucide-brain-circuit')).not.toBeNull();
     expect(button().querySelector('.lucide-laptop')).not.toBeNull();
     expect(said()).toMatch(
@@ -133,7 +133,7 @@ describe('the Usage and AI button', () => {
     const { button, rerender } = setup({ variant: 'rail' });
     // Idle, the rail has room for the faint chip alone; the description says "No model calls now".
     expect(button().textContent).toBe('96%');
-    // The faint chip, the share over it (css.test.mjs).
+    // The faint chip, the share over it (css.test.ts).
     expect(button().querySelector('.lucide-brain-circuit')).not.toBeNull();
     rerender(BUSY);
     expect(button().textContent).toBe('96%31');

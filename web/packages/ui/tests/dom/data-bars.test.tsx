@@ -48,7 +48,7 @@ test('a numeric column draws one bar under each nonzero number; a year column an
   const svg = rect.closest('svg')!;
   expect(svg.getAttribute('aria-hidden')).toBe('true');
   expect(rect.getAttribute('x')).toBe('0%');
-  // On a slim track below the number's line (css.test.mjs), not behind its digits, where near-equal values read as a stuck selection.
+  // On a slim track below the number's line (css.test.ts), not behind its digits, where near-equal values read as a stuck selection.
   expect(svg.previousSibling?.textContent).toBe('48,210');
   expect(view.getByRole('cell', { name: '48,210' })).toBeTruthy();
 });

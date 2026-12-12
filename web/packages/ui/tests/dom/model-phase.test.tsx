@@ -187,7 +187,7 @@ describe('the live line at the strip', () => {
     });
     expect(command.view.container.textContent).toContain('42s');
     expect(screen.queryByText('PASS')).toBeNull();
-    // A phone hides the elapsed (css.test.mjs).
+    // A phone hides the elapsed (css.test.ts).
     expect(screen.getByText('42s')).toBeTruthy();
     command.view.unmount();
     vi.setSystemTime(NOW);
@@ -205,7 +205,7 @@ describe('the live line at the strip', () => {
     );
     expect(you.shown).toBe('Needs permission·approve bash·1m 12s');
     expect(you.moves).toEqual([]);
-    // The owner's turn: the permission glyph, in the attention tone (css.test.mjs).
+    // The owner's turn: the permission glyph, in the attention tone (css.test.ts).
     expect(you.view.container.querySelector('.lucide-shield-question-mark')).not.toBeNull();
     you.view.unmount();
   });
@@ -219,7 +219,7 @@ describe('the live line at the strip', () => {
     const late = strip(task({ kind: 'model', since: ago(64), calls: 1 }));
     expect(late.shown).toBe('Waiting for the model·1m 04s');
     expect(late.moves).toEqual([]);
-    // The still clock, its words muted (css.test.mjs).
+    // The still clock, its words muted (css.test.ts).
     expect(late.view.container.querySelector('.lucide-clock')).not.toBeNull();
   });
 

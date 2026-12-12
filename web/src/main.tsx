@@ -12,7 +12,7 @@ function render() {
 
 // Development only: `?mock` swaps fetch and EventSource for an in-browser fake of the
 // service. Vite drops this branch, and the module, from the production bundle unless it is
-// built with VITE_UAM_MOCK=1 to measure the production React build (scripts/perf.mjs).
+// built with VITE_UAM_MOCK=1 to measure the production React build (scripts/perf.ts).
 if (
   (import.meta.env.DEV || import.meta.env.VITE_UAM_MOCK === '1') &&
   new URLSearchParams(window.location.search).has('mock')

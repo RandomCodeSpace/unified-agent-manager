@@ -3,7 +3,7 @@
 //
 //   cd web && VITE_UAM_MOCK=1 pnpm exec vite build --outDir /tmp/uam-perf --emptyOutDir
 //   pnpm exec vite preview --outDir /tmp/uam-perf --port 5178 --strictPort   # in one shell, then
-//   node scripts/perf.mjs http://127.0.0.1:5178 [items=2000]     # SCROLL_STEP=120 for a fling-speed stress run
+//   node --experimental-strip-types scripts/perf.ts http://127.0.0.1:5178 [items=2000]     # SCROLL_STEP=120 for a fling-speed stress run
 //
 // Prints p95 (and max) of: Thread switch (click to the target's transcript painted), scroll frames while
 // scrolling to the top of the Thread (older pages load on the way), keydown-to-paint while a reply streams,
@@ -12,14 +12,37 @@
 import os from 'node:os';
 import { chromium } from '@playwright/test';
 
+declare global {
+  interface Window {
+    __longtasks: { start: number; duration: number }[];
+    __keys: number[];
+  }
+}
+
+interface Metric {
+  metric: string;
+  bar: string;
+  p95: string;
+  max: string;
+  n: number;
+  result: 'PASS' | 'FAIL';
+}
+
+interface ScrollResult {
+  frames: number[];
+  seconds: number;
+  settled: boolean;
+  top: string;
+}
+
 const base = (process.argv[2] ?? 'http://127.0.0.1:5178').replace(/\/+$/, '');
 const count = Number(process.argv[3] ?? 2000);
-const p95 = (xs) =>
+const p95 = (xs: number[]) =>
   xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil(xs.length * 0.95) - 1)] : NaN;
-const max = (xs) => (xs.length ? Math.max(...xs) : NaN);
-const ms = (x) => (Number.isNaN(x) ? '-' : `${x.toFixed(1)} ms`);
-const rows = [];
-const report = (metric, bar, values, ok) =>
+const max = (xs: number[]) => (xs.length ? Math.max(...xs) : NaN);
+const ms = (x: number) => (Number.isNaN(x) ? '-' : `${x.toFixed(1)} ms`);
+const rows: Metric[] = [];
+const report = (metric: string, bar: string, values: number[], ok: (values: number[]) => boolean) =>
   rows.push({
     metric,
     bar,
@@ -31,7 +54,7 @@ const report = (metric, bar, values, ok) =>
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 await page.addInitScript(() => {
   window.__longtasks = [];
@@ -46,9 +69,12 @@ await page.waitForTimeout(1500);
 // Each Thread's last transcript paragraph that no other of the three shows: a switch is done when it is painted.
 const conversation = 'section[aria-label="Conversation"]';
 const paragraphs = () =>
-  page.evaluate((sel) => [...document.querySelectorAll(`${sel} [role=log] p`)].map((p) => p.textContent), conversation);
+  page.evaluate(
+    (sel) => Array.from(document.querySelectorAll(`${sel} [role=log] p`), (p) => p.textContent),
+    conversation,
+  );
 const threads = ['t-perf', 't15', 't1'];
-const seen = {};
+const seen: Record<string, string[]> = {};
 for (const id of threads) {
   await page.click(`button[data-nav="${id}"]`);
   await page.waitForTimeout(2500);
@@ -64,18 +90,22 @@ if (Object.values(marker).some((text) => !text))
   throw new Error(`no Thread-unique paragraph: ${JSON.stringify(marker)}`);
 
 // Thread switch: click to the first frame after the target's last paragraph is in the DOM.
-const switches = [];
+const switches: number[] = [];
 for (let round = 0; round < 10; round++) {
   for (const id of threads) {
     await page.waitForTimeout(400);
     switches.push(
       await page.evaluate(
         ({ id, text, sel }) =>
-          new Promise((resolve) => {
+          new Promise<number>((resolve) => {
             const start = performance.now();
-            document.querySelector(`button[data-nav="${id}"]`).click();
+            const button = document.querySelector<HTMLButtonElement>(`button[data-nav="${id}"]`);
+            if (!button) throw new Error(`Thread button missing: ${id}`);
+            button.click();
             const check = () => {
-              const done = [...document.querySelectorAll(`${sel} [role=log] p`)].some((p) => p.textContent === text);
+              const done = Array.from(document.querySelectorAll(`${sel} [role=log] p`)).some(
+                (p) => p.textContent === text,
+              );
               if (done) requestAnimationFrame(() => resolve(performance.now() - start));
               else if (performance.now() - start > 10_000) resolve(Infinity);
               else requestAnimationFrame(check);
@@ -96,13 +126,14 @@ await page.waitForTimeout(2500);
 await page.mouse.move(900, 400);
 const scroll = await page.evaluate(
   ({ sel, step: px }) =>
-    new Promise((resolve) => {
+    new Promise<ScrollResult>((resolve) => {
       const el = document.querySelector(sel);
-      const frames = [];
+      if (!el) throw new Error(`Conversation missing: ${sel}`);
+      const frames: number[] = [];
       const start = performance.now();
       let last = start,
         stillSince = 0;
-      const step = (now) => {
+      const step = (now: number) => {
         if (!stillSince) frames.push(now - last);
         last = now;
         el.scrollTop -= px;

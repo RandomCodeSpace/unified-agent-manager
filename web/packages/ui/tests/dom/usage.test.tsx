@@ -227,7 +227,7 @@ describe('Usage popover', () => {
       await user.click(popover.getByRole('button', { name: period, exact: true }));
       const chosen = popover.getByRole('button', { name: period, exact: true });
       expect(chosen.getAttribute('aria-pressed')).toBe('true');
-      // The chosen fill replaces the ghost tint instead of losing to it (css.test.mjs).
+      // The chosen fill replaces the ghost tint instead of losing to it (css.test.ts).
     }
     expect(popover.getAllByText('1.6B').length).toBeGreaterThan(0);
     await user.click(popover.getByRole('button', { name: 'Close usage' }));

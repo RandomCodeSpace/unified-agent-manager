@@ -248,7 +248,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
   }
   if (new URLSearchParams(window.location.search).has('budget'))
     st.tasks.push(...budgetTasks(st.projects.find((p) => p.id === 'p1')!.dir));
-  // `?mock&perf=2000` adds Thread t-perf with that many items; a prompt there streams for about a minute (scripts/perf.mjs).
+  // `?mock&perf=2000` adds Thread t-perf with that many items; a prompt there streams for about a minute (scripts/perf.ts).
   const perf = Number(new URLSearchParams(window.location.search).get('perf')) || 0;
   if (perf > 0) st.tasks.push(perfTask(st.projects.find((p) => p.id === 'p1')!.dir, perf));
   // Background AI: today's limit (40 here) is reached, so Settings shows the paused notice.

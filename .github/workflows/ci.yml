@@ -217,7 +217,7 @@ jobs:
           node --experimental-strip-types --test --experimental-test-coverage \
             --test-reporter=lcov --test-reporter-destination=web/coverage/lcov.info \
             --test-reporter=spec --test-reporter-destination=stdout \
-            web/packages/ui/tests/*.test.mjs
+            web/packages/ui/tests/*.test.ts
 
       - name: Upload web unit coverage
         if: matrix.shard == 1
@@ -553,7 +553,7 @@ jobs:
           for lcov in web/coverage/coverage-web-dom-*/lcov.info; do
             if test -s "$lcov"; then args+=(--lcov "$lcov"); fi
           done
-          node web/scripts/coverage-gate.mjs "${args[@]}"
+          node --experimental-strip-types web/scripts/coverage-gate.ts "${args[@]}"
 
       - name: Require complete coverage reports
         if: env.NEW_CODE != 'true'
@@ -570,7 +570,7 @@ jobs:
       - name: Enforce complete-code coverage floors
         if: env.NEW_CODE != 'true'
         run: |
-          node web/scripts/coverage-gate.mjs \
+          node --experimental-strip-types web/scripts/coverage-gate.ts \
             --go coverage.out \
             --unit-lcov web/coverage/coverage-web-unit/lcov.info \
             --lcov web/coverage/coverage-web-dom-1/lcov.info \

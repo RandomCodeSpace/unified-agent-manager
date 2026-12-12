@@ -28,7 +28,7 @@ The build checks formatting, lint, unit tests and types, then produces
 the embedded assets. Release tags include them. See [[contributing/releasing]].
 
 For focused work, run a file from `web/` with
-`node --experimental-strip-types --test packages/ui/tests/theme.test.mjs`
+`node --experimental-strip-types --test packages/ui/tests/theme.test.ts`
 or `pnpm exec vitest run packages/ui/tests/dom/composer.test.tsx`.
 See [[testing/overview]] for the service and browser suites.
 

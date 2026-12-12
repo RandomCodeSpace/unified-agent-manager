@@ -366,7 +366,7 @@ export function budgetTasks(dir: string): MockTask[] {
 /**
  * `?mock&perf=2000`: Thread `t-perf`, a compact Thread with `count` items in turns of twenty, built
  * the same on every load: prompts, thoughts, reads, searches, edits with diffs, shell output,
- * subagents, todo writes, and replies with lists, code, tables and mermaid. scripts/perf.mjs measures it.
+ * subagents, todo writes, and replies with lists, code, tables and mermaid. scripts/perf.ts measures it.
  */
 export function perfTask(dir: string, count: number): MockTask {
   const items: Item[] = [];

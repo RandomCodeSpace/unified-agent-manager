@@ -112,7 +112,7 @@ checks its rules):
 | CI, `Makefile`, `scripts/ci-changes`, `scripts/test-ci-changes`, `scripts/go-test-split`, `scripts/docs`, any other script, `go.mod`, `go.sum`, `.gitignore`, `web/package.json`, the lockfile, `web/vite.config.ts`, the Node version, any other path, or a path with a character outside `A-Za-z0-9._/@+-` or a part starting with `-` | everything (`full`) |
 
 On those events `quality-gate` requires at least 90% of the new Go and web lines
-covered (`coverage-gate.mjs --diff-base`). A push to `main`, a manual run and a
+covered (`coverage-gate.ts --diff-base`). A push to `main`, a manual run and a
 release fallback run everything: six `web-tests` and six `test-ui` shards, the
 whole-tree `coverage`, `quality-gate` with the 90% complete-code floors for Go,
 Web and combined, the distro matrix and the snapshot, and they save the Go

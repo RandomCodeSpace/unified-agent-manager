@@ -24,7 +24,7 @@ describe('sidebar shelves', () => {
   test("Settled sits under the Task list's scroller and scrolls on its own within 40% of the screen; there is no Done section", async () => {
     renderApp();
     const side = await sidebar();
-    // Each list scrolls in its own box, and a settled row is quiet by colour, not opacity (css.test.mjs).
+    // Each list scrolls in its own box, and a settled row is quiet by colour, not opacity (css.test.ts).
     const tasks = document.querySelector('ul[aria-label="Unsettled threads"]')!.parentElement!;
     expect(tasks.contains(side.getByRole('button', { name: /^Settled/ }))).toBe(false);
     expect(side.queryByRole('button', { name: /^Done/ })).toBeNull();
@@ -191,14 +191,14 @@ describe('lightbox', () => {
     );
     // As wide as the room allows, and no wider than 78dvh tall at its aspect ratio.
     const image = screen.getByRole('img', { name: 'Diagram' });
-    // The box's width follows --fit, and a short window squeezes its height first, keeping the shape (css.test.mjs).
+    // The box's width follows --fit, and a short window squeezes its height first, keeping the shape (css.test.ts).
     expect(image.style.getPropertyValue('--fit')).toBe('53.625dvh');
   });
 
   test('a picture without a size shows at most at its own size, so it never blurs', () => {
     render(<Lightbox open onOpenChange={() => {}} title="shot.png" src="/shot.png" alt="shot.png" />);
     const image = screen.getByRole('img', { name: 'shot.png' });
-    // No --fit: its own width (css.test.mjs).
+    // No --fit: its own width (css.test.ts).
     expect(image.style.getPropertyValue('--fit')).toBe('');
   });
 });

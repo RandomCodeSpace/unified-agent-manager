@@ -9,7 +9,7 @@ covers:
   - web/e2e/playwright.config.ts
   - web/e2e/harness.ts
   - web/vitest.config.ts
-  - web/scripts/coverage-gate.mjs
+  - web/scripts/coverage-gate.ts
   - Makefile
 ---
 
@@ -36,7 +36,7 @@ base. From the repository root, reproduce the changed-line check with
 
 ```sh
 make cover cover-web
-node web/scripts/coverage-gate.mjs --diff-base origin/main \
+node --experimental-strip-types web/scripts/coverage-gate.ts --diff-base origin/main \
   --go coverage.out --lcov web/coverage/dom/lcov.info --unit-lcov web/coverage/lcov.info
 ```
 

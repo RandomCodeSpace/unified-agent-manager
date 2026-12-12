@@ -113,7 +113,7 @@ describe('settings in the toolbar', () => {
     };
     render(<UamApp />);
     const line = (await screen.findByText('Loading the model catalog…')).closest('output')!;
-    // Out of the flow over a bar in the pickers' 28px height (css.test.mjs), so the row, and the composer, do not move when they land.
+    // Out of the flow over a bar in the pickers' 28px height (css.test.ts), so the row, and the composer, do not move when they land.
     expect(line.parentElement!.firstElementChild!.getAttribute('aria-hidden')).toBe('true');
     release();
     expect(await screen.findByRole('button', { name: /^Model: Fusion/ })).toBeTruthy();
@@ -146,7 +146,7 @@ describe('settings in the toolbar', () => {
       const model = await screen.findByRole('button', { name: /^Model: Fusion/ });
       const row = model.parentElement!;
       await waitFor(() => expect(row.dataset.fold).toBe('execution tuning permissions more'));
-      // Each control names the fold that shortens it (css.test.mjs holds which): the mode loses its execution word, then its label;
+      // Each control names the fold that shortens it (css.test.ts holds which): the mode loses its execution word, then its label;
       // effort and context its label; both move into More; the model's name goes last and may truncate only to a few letters.
       const mode = document.getElementById('composer-mode')!;
       expect(within(mode).getByText('· Interactive', { exact: false })).toBeTruthy();

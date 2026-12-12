@@ -1,25 +1,24 @@
 // Run independent web build/check steps concurrently so the loop waits only for the slowest one.
 // Usage:
-//   node scripts/build.mjs           # typecheck (app + e2e) in parallel with vite build + precompress
-//   node scripts/build.mjs prebuild  # format check + lint + unit tests in parallel
+//   node --experimental-strip-types scripts/build.ts           # typecheck (app + e2e + scripts + worker) in parallel with vite build + precompress
+//   node --experimental-strip-types scripts/build.ts prebuild  # format check + lint + unit tests in parallel
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const mode = process.argv[2] ?? 'build';
 
 // Each tool's bin is a Node script, so it runs under this Node directly: no shell, and no
 // node_modules/.bin shim (a .cmd on Windows, which only cmd.exe can run).
-function node(pkg, binName, args) {
+function node(pkg: string, binName: string, args: string[]) {
   const dir = resolve('node_modules', pkg);
-  const { bin } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+  const { bin }: { bin: string | Record<string, string> } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
   const entry = typeof bin === 'string' ? bin : bin[binName];
   return run(process.execPath, [join(dir, entry), ...args], binName);
 }
 
-function run(cmd, args, label = cmd) {
-  return new Promise((resolvePromise, reject) => {
+function run(cmd: string, args: string[], label = cmd) {
+  return new Promise<void>((resolvePromise, reject) => {
     const child = spawn(cmd, args, { stdio: 'inherit' });
     child.on('error', reject);
     child.on('exit', (code, signal) => {
@@ -32,7 +31,7 @@ function run(cmd, args, label = cmd) {
   });
 }
 
-async function runAll(tasks) {
+async function runAll(tasks: (() => Promise<void>)[]) {
   const results = await Promise.allSettled(tasks.map((fn) => fn()));
   const failed = results.find((r) => r.status === 'rejected');
   if (failed) {
@@ -42,23 +41,20 @@ async function runAll(tasks) {
 }
 
 if (mode === 'prebuild') {
-  const testDir = join('packages', 'ui', 'tests');
-  const testFiles = (await readdir(testDir))
-    .filter((name) => name.endsWith('.test.mjs'))
-    .sort()
-    .map((name) => join(testDir, name));
   await runAll([
     () => node('oxfmt', 'oxfmt', ['--check', '.']),
     () => node('oxlint', 'oxlint', ['.']),
-    () => run(process.execPath, ['--experimental-strip-types', '--test', ...testFiles]),
+    () => run(process.execPath, ['--experimental-strip-types', '--test', 'packages/ui/tests/*.test.ts']),
   ]);
 } else if (mode === 'build') {
   await runAll([
     () => node('typescript', 'tsc', ['--noEmit']),
     () => node('typescript', 'tsc', ['--noEmit', '-p', 'e2e']),
+    () => node('typescript', 'tsc', ['--noEmit', '-p', 'tsconfig.scripts.json']),
+    () => node('typescript', 'tsc', ['--noEmit', '-p', 'packages/ui/worker']),
     async () => {
       await node('vite', 'vite', ['build']);
-      await run(process.execPath, ['scripts/precompress.mjs', '../internal/web/dist']);
+      await run(process.execPath, ['--experimental-strip-types', 'scripts/precompress.ts', '../internal/web/dist']);
     },
   ]);
 } else {

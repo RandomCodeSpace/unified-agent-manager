@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/evanw/esbuild/pkg/api"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -25,8 +26,8 @@ import (
 //go:embed siteassets/style.css
 var siteStyleCSS []byte
 
-//go:embed siteassets/app.js
-var siteAppJS []byte
+//go:embed siteassets/app.ts
+var siteAppTS string
 
 // SiteOptions configures static documentation site generation.
 type SiteOptions struct {
@@ -141,6 +142,17 @@ func normalizeBaseURL(raw string) string {
 // BuildSite renders the full developer documentation portal (interactive Mind
 // Map, Force Graph, per-page Local Graph, Backlinks, and search) to opts.OutDir.
 func (r *Repo) BuildSite(opts SiteOptions) error {
+	app := api.Transform(siteAppTS, api.TransformOptions{
+		Sourcefile: "siteassets/app.ts",
+		Loader:     api.LoaderTS,
+		Format:     api.FormatIIFE,
+		Target:     api.ES2022,
+	})
+	if len(app.Errors) > 0 {
+		messages := api.FormatMessages(app.Errors, api.FormatMessagesOptions{Kind: api.ErrorMessage})
+		return fmt.Errorf("compile docs site script: %s", strings.Join(messages, ""))
+	}
+
 	outDir := strings.TrimSpace(opts.OutDir)
 	if outDir == "" {
 		outDir = "_site"
@@ -170,7 +182,7 @@ func (r *Repo) BuildSite(opts SiteOptions) error {
 	if err := writeSiteFile(outRoot, "assets/style.css", siteStyleCSS); err != nil {
 		return err
 	}
-	if err := writeSiteFile(outRoot, "assets/app.js", siteAppJS); err != nil {
+	if err := writeSiteFile(outRoot, "assets/app.js", app.Code); err != nil {
 		return err
 	}
 	graphBytes, err := json.Marshal(graph)

@@ -156,7 +156,7 @@ test('the tab leads with the budget, then six figures for this Thread, then four
   await userEvent.click(budget.getByRole('button', { name: 'Change' }));
   expect((budget.getByLabelText(/Stop after/) as HTMLInputElement).value).toBe('20');
   expect(budget.getByRole('button', { name: 'Set budget' })).toBeTruthy();
-  // Six tiles, in order, with token counts in the one format and the code delta in two tones (css.test.mjs).
+  // Six tiles, in order, with token counts in the one format and the code delta in two tones (css.test.ts).
   const tiles = [
     ...within(panel).getByText('Model time', { selector: 'p' }).parentElement!.parentElement!.children,
   ].map((el) => el.textContent);

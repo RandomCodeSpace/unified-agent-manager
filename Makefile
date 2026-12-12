@@ -76,9 +76,9 @@ cover-web: web/node_modules/.modules.yaml
 	mkdir -p web/coverage
 	node --experimental-strip-types --test --experimental-test-coverage \
 		--test-reporter=lcov --test-reporter-destination=web/coverage/lcov.info \
-		web/packages/ui/tests/*.test.mjs >/dev/null
+		web/packages/ui/tests/*.test.ts >/dev/null
 	pnpm --dir web run test:dom --coverage
-	node web/scripts/coverage-gate.mjs --lcov web/coverage/dom/lcov.info --unit-lcov web/coverage/lcov.info
+	node --experimental-strip-types web/scripts/coverage-gate.ts --lcov web/coverage/dom/lcov.info --unit-lcov web/coverage/lcov.info
 
 fmt: web/node_modules/.modules.yaml
 	gofmt -w .

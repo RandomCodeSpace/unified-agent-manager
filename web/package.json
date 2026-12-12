@@ -8,11 +8,11 @@
     "fmt": "oxfmt --write .",
     "fmt:check": "oxfmt --check .",
     "lint": "oxlint .",
-    "test": "node --experimental-strip-types --test packages/ui/tests/*.test.mjs",
+    "test": "node --experimental-strip-types --test packages/ui/tests/*.test.ts",
     "test:dom": "vitest run",
     "test:e2e": "playwright test -c e2e",
-    "prebuild": "node scripts/build.mjs prebuild",
-    "build": "node scripts/build.mjs",
+    "prebuild": "node --experimental-strip-types scripts/build.ts prebuild",
+    "build": "node --experimental-strip-types scripts/build.ts",
     "preview": "vite preview"
   },
   "dependencies": {

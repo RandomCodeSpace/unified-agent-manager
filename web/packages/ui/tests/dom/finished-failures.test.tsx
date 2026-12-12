@@ -65,7 +65,7 @@ test('a clean finished turn says Finished in the header, green on its glyph alon
   await openTask('t-chart');
   await screen.findByRole('group', { name: 'State: Finished' });
   const label = within(bar()).getByText('Finished');
-  // Done: the glyph alone in green, the word muted (css.test.mjs); read, so the check, not the unread eye.
+  // Done: the glyph alone in green, the word muted (css.test.ts); read, so the check, not the unread eye.
   expect(label.getAttribute('data-rung')).toBe('done');
   expect(label.querySelector('.lucide-circle-check')).not.toBeNull();
 });

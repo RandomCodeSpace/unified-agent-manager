@@ -1,5 +1,5 @@
 // Path and breadcrumb logic for the folder picker (Add project → Browse). Pure, so the
-// tests in tests/folders.test.mjs cover it without a DOM.
+// tests in tests/folders.test.ts cover it without a DOM.
 
 export interface Crumb {
   /** Display: `/` for the root, else the path element. */

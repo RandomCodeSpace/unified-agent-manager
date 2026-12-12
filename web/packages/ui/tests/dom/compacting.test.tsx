@@ -66,7 +66,7 @@ test('automatic compaction beside the turn is a quiet note on a working line, no
   expect(container.textContent).toContain('Compacting in background');
   expect(container.textContent).not.toContain('Compacting the conversation');
   expect(screen.getByText('Reading the files. Compacting in background', { selector: '.sr-only' })).toBeTruthy();
-  // Words only, in the line's muted caption (css.test.mjs): no ring.
+  // Words only, in the line's muted caption (css.test.ts): no ring.
   expect(screen.getByText('Compacting in background')).toBeTruthy();
   expect(container.querySelector('[data-spinner]')).toBeNull();
 });

@@ -19,7 +19,7 @@ test('a close keeps the room while the content fades, then steps to 0fr once and
       Body
     </Collapse>,
   );
-  // Closing keeps the room while the content fades (css.test.mjs holds the classes, and the reduced-motion snap).
+  // Closing keeps the room while the content fades (css.test.ts holds the classes, and the reduced-motion snap).
   expect(box(container).dataset.state).toBe('closing');
   expect(box(container).firstElementChild?.getAttribute('aria-hidden')).toBe('true');
   act(() => vi.advanceTimersByTime(100));

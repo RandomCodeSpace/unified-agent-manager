@@ -1,23 +1,17 @@
-import { build, defineConfig, type Plugin, type ResolvedConfig, type Rollup } from 'vite';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { build, defineConfig, transformWithOxc, type Plugin, type ResolvedConfig, type Rollup } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   base: '/',
   publicDir: 'packages/ui/public',
-  plugins: [react(), tailwindcss(), diagramFrame(), mockAttachmentRoute()],
-  // The theme script must run before the first paint, so it stays a classic script, which Vite
-  // does not bundle (and warns so): a build copies it to assets/ under a content hash instead,
-  // cached for good like the bundle.
-  html: {
-    additionalAssetSources: {
-      script: { srcAttributes: ['src'], filter: ({ attributes }) => attributes.type !== 'module' },
-    },
-  },
+  plugins: [react(), tailwindcss(), classicScripts(), diagramFrame(), mockAttachmentRoute()],
   build: {
     outDir: '../internal/web/dist',
     emptyOutDir: true,
-    // precompress.mjs writes the actual .gz and .br files; skip Vite's extra gzip pass.
+    // precompress.ts writes the actual .gz and .br files; skip Vite's extra gzip pass.
     reportCompressedSize: false,
     // Never inline assets as data: URIs; the server's CSP allows fonts from 'self' only.
     assetsInlineLimit: 0,
@@ -55,6 +49,52 @@ export default defineConfig({
   server: { cors: { origin: [/^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/, 'null'] } },
   optimizeDeps: { include: ['mermaid'] },
 });
+
+// Theme must run before first paint. The service worker needs a stable URL at the site root.
+// Compile both as standalone scripts, without the module runtime or a dependency on the app.
+function classicScripts(): Plugin {
+  let building = false;
+  const scripts = new Map([
+    ['/theme.js', 'packages/ui/src/theme.ts'],
+    ['/sw.js', 'packages/ui/worker/sw.ts'],
+  ]);
+  async function compile(path: string) {
+    const source = await readFile(new URL(path, import.meta.url), 'utf8');
+    return (await transformWithOxc(source, path, { target: 'es2022' })).code;
+  }
+  return {
+    name: 'uam-classic-scripts',
+    configResolved(config) {
+      building = config.command === 'build';
+    },
+    async buildStart() {
+      if (!building) return;
+      for (const [url, path] of scripts) {
+        this.addWatchFile(fileURLToPath(new URL(path, import.meta.url)));
+        const source = await compile(path);
+        if (url === '/sw.js') this.emitFile({ type: 'asset', fileName: 'sw.js', source });
+        else this.emitFile({ type: 'asset', name: 'theme.js', source });
+      }
+    },
+    transformIndexHtml(_html, { bundle }) {
+      const theme = bundle && Object.values(bundle).find((f) => f.type === 'asset' && f.names.includes('theme.js'));
+      if (bundle && !theme) throw new Error('Missing pre-paint theme script');
+      return [{ tag: 'script', attrs: { src: '/' + (theme?.fileName ?? 'theme.js') } }];
+    },
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const path = scripts.get((req.url ?? '').split('?')[0]);
+        if (!path) return next();
+        try {
+          res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+          res.end(await compile(path));
+        } catch (err) {
+          next(err);
+        }
+      });
+    },
+  };
+}
 
 const FRAME_DOCUMENT = 'diagram-frame.html';
 const FRAME_ENTRY = 'packages/ui/src/diagram-frame/main.ts';
@@ -177,8 +217,7 @@ function diagramFrame(): Plugin {
  * attachment serve route natively, so the dev server answers it with a generated file. The
  * id decides the kind: `txt` and `pdf` in the id serve text and a one-page PDF, anything
  * else a small PNG whose colours follow the id; the Cards Thread's raw files redirect to the
- * mock's sample media. Written without node typings (the tsconfig
- * has none), hence the structural request and response types and the hand-rolled PNG.
+ * mock's sample media.
  */
 function mockAttachmentRoute(): Plugin {
   return {

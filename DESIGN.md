@@ -13,7 +13,7 @@ covers:
 # UAM Web Design System
 
 The [theme](web/packages/ui/src/index.css) and its
-[contrast tests](web/packages/ui/tests/theme.test.mjs) cover light and dark modes.
+[contrast tests](web/packages/ui/tests/theme.test.ts) cover light and dark modes.
 
 ## Sidebar
 

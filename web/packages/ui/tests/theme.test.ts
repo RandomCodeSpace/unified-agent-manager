@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import vm from 'node:vm';
 import { THEME_KEY, parseTheme, resolveTheme } from '../src/lib/theme.ts';
@@ -24,18 +25,19 @@ test('the theme matches the system unless the browser stored Light or Dark', () 
 });
 
 test('the pre-paint script picks the scheme lib/theme.ts does', () => {
-  const script = readFileSync(new URL('../src/theme.js', import.meta.url), 'utf8');
-  for (const stored of [null, 'light', 'dark', 'garbage']) {
+  const file = new URL('../src/theme.ts', import.meta.url);
+  const script = new vm.Script(stripTypeScriptTypes(readFileSync(file, 'utf8')), { filename: file.href });
+  for (const stored of [undefined, null, 'light', 'dark', 'garbage']) {
     for (const systemDark of [false, true]) {
       const root = { dataset: {} };
-      vm.runInNewContext(script, {
-        localStorage: { getItem: (key) => (key === THEME_KEY ? stored : null) },
+      script.runInNewContext({
+        localStorage: stored === undefined ? undefined : { getItem: (key) => (key === THEME_KEY ? stored : null) },
         window: { matchMedia: () => ({ matches: systemDark }) },
         document: { documentElement: root },
       });
       assert.equal(
         root.dataset.theme,
-        resolveTheme(parseTheme(stored), systemDark),
+        resolveTheme(parseTheme(stored ?? null), systemDark),
         `stored ${stored}, system dark ${systemDark}`,
       );
     }

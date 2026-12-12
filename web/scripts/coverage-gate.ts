@@ -18,8 +18,13 @@ const GENERATED_RE = /^\/\/ Code generated .* DO NOT EDIT\.$/m;
 // Uncovered files listed per failing area; two areas keep the output near 50 lines.
 const MAX_UNCOVERED_FILES = 25;
 
+type Counts = { total: number; covered: number };
+type LineHits = Map<number, number>;
+type CoverageLines = Map<string, LineHits>;
+type ChangedLines = Map<string, number[]>;
+
 /** Normalizes a report file path to a forward-slash, repo-relative path. */
-export function normalizePath(file, repoRoot = process.cwd()) {
+export function normalizePath(file: string, repoRoot = process.cwd()) {
   const slash = file.replaceAll('\\', '/');
   const rootSlash = repoRoot.replaceAll('\\', '/').replace(/\/$/, '') + '/';
   if (slash.startsWith(rootSlash)) return slash.slice(rootSlash.length);
@@ -31,10 +36,10 @@ export function normalizePath(file, repoRoot = process.cwd()) {
  * Identical (file, range) blocks merge by summing execution counts. `lines` maps
  * each file to the lines inside its blocks that hold statements, with their hits.
  */
-export function parseGoCoverage(content) {
-  const blocks = new Map();
-  const byFile = new Map();
-  const lines = new Map();
+export function parseGoCoverage(content: string) {
+  const blocks = new Map<string, { file: string; range: string; stmts: number; count: number }>();
+  const byFile = new Map<string, Counts>();
+  const lines: CoverageLines = new Map();
   for (const raw of content.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith('mode:')) continue;
@@ -54,7 +59,7 @@ export function parseGoCoverage(content) {
   let total = 0;
   let covered = 0;
   for (const { file, range, stmts, count } of blocks.values()) {
-    const fileLines = lines.get(file) ?? new Map();
+    const fileLines = lines.get(file) ?? new Map<number, number>();
     lines.set(file, fileLines);
     if (stmts > 0) {
       const [start, end] = range.split(',').map((pos) => Number.parseInt(pos, 10));
@@ -71,8 +76,8 @@ export function parseGoCoverage(content) {
   return { total, covered, pct: total ? (covered / total) * 100 : 0, files: byFile.size, byFile, lines };
 }
 
-function parseLcovInto(content, target, repoRoot, existingLinesOnly = false) {
-  let current = null;
+function parseLcovInto(content: string, target: CoverageLines, repoRoot: string, existingLinesOnly = false) {
+  let current: LineHits | null = null;
   let restrict = false;
   for (const raw of content.split(/\r?\n/)) {
     const line = raw.trim();
@@ -115,14 +120,14 @@ function parseLcovInto(content, target, repoRoot, existingLinesOnly = false) {
  * Vitest without inflating denominators with non-executable TS type/comment lines.
  * `lines` maps each file to its executable lines with their hits.
  */
-export function mergeLcov(domContents, unitContents = [], repoRoot = process.cwd()) {
-  const files = new Map();
+export function mergeLcov(domContents: string[], unitContents: string[] = [], repoRoot = process.cwd()) {
+  const files: CoverageLines = new Map();
   for (const content of domContents) parseLcovInto(content, files, repoRoot, false);
   for (const content of unitContents) parseLcovInto(content, files, repoRoot, true);
 
   let total = 0;
   let covered = 0;
-  const byFile = new Map();
+  const byFile = new Map<string, Counts>();
   for (const [file, lines] of files) {
     let fTotal = 0;
     let fCovered = 0;
@@ -138,9 +143,9 @@ export function mergeLcov(domContents, unitContents = [], repoRoot = process.cwd
 }
 
 /** Parses `git diff -U0` output into repo path -> added or modified line numbers, ascending. */
-export function parseDiff(diff) {
-  const changed = new Map();
-  let lines = null;
+export function parseDiff(diff: string) {
+  const changed: ChangedLines = new Map();
+  let lines: number[] | null = null;
   // File names are read only above a file's first hunk: an added line can start with `++ `.
   let header = false;
   for (const raw of diff.split('\n')) {
@@ -168,7 +173,7 @@ export function parseDiff(diff) {
 }
 
 /** Formats ascending line numbers as `3-5,9`. */
-function lineRanges(lines) {
+function lineRanges(lines: number[]) {
   const out = [];
   for (let i = 0; i < lines.length; i++) {
     const start = lines[i];
@@ -183,10 +188,15 @@ function lineRanges(lines) {
  * `lines` (repo path -> line -> hits), how many ran. A changed file in scope with
  * no report counts every changed line as uncovered when `unreported(file)` holds.
  */
-export function newCodeCoverage(changed, lines, inScope, unreported) {
+export function newCodeCoverage(
+  changed: ChangedLines,
+  lines: CoverageLines,
+  inScope: (file: string) => boolean,
+  unreported: (file: string) => boolean,
+) {
   let total = 0;
   let covered = 0;
-  const uncovered = [];
+  const uncovered: string[] = [];
   for (const [file, changedLines] of changed) {
     if (!inScope(file)) continue;
     const known = lines.get(file);
@@ -204,14 +214,24 @@ export function newCodeCoverage(changed, lines, inScope, unreported) {
   return { total, covered, pct: total ? (covered / total) * 100 : 100, uncovered };
 }
 
-function parseArgs(argv) {
-  const opts = {
+interface Options {
+  go: string;
+  lcov: string[];
+  unitLcov: string[];
+  minGo?: number;
+  minWeb?: number;
+  minTotal?: number;
+  diffBase: string;
+  minNewGo: number;
+  minNewWeb: number;
+  summary: string;
+}
+
+function parseArgs(argv: string[]) {
+  const opts: Options = {
     go: '',
     lcov: [],
     unitLcov: [],
-    minGo: undefined,
-    minWeb: undefined,
-    minTotal: undefined,
     diffBase: '',
     minNewGo: 90,
     minNewWeb: 90,
@@ -243,39 +263,39 @@ function parseArgs(argv) {
   return opts;
 }
 
-const fmt = (n) => `${n.toFixed(2)}%`;
-const floorCells = (pct, min) =>
+const fmt = (n: number) => `${n.toFixed(2)}%`;
+const floorCells = (pct: number, min: number | undefined) =>
   min === undefined ? ['not checked', '-'] : [`>= ${min}%`, pct >= min ? 'PASS' : 'FAIL'];
 
 /** The lines the commits on HEAD add or modify since its merge base with `base`. */
-function changedLines(base) {
+function changedLines(base: string) {
   // The prefixes and quotePath are pinned so that a local git configuration cannot hide files.
   const args = ['-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', '--no-ext-diff'];
   args.push('--src-prefix=a/', '--dst-prefix=b/', `${base}...HEAD`);
   return parseDiff(execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 ** 3 }));
 }
 
-const inSourceScope = (file) => !TEST_FILE_RE.test(file) && !GENERATED_RE.test(fs.readFileSync(file, 'utf8'));
+const inSourceScope = (file: string) => !TEST_FILE_RE.test(file) && !GENERATED_RE.test(fs.readFileSync(file, 'utf8'));
 
-function newGoCoverage(changed, goRes) {
+function newGoCoverage(changed: ChangedLines, goRes: ReturnType<typeof parseGoCoverage>) {
   const modulePath = /^module\s+(\S+)/m.exec(fs.readFileSync('go.mod', 'utf8'))?.[1];
   if (!modulePath) throw new Error('go.mod has no module line');
-  const lines = new Map();
+  const lines: CoverageLines = new Map();
   for (const [file, fileLines] of goRes.lines) {
     lines.set(file.startsWith(`${modulePath}/`) ? file.slice(modulePath.length + 1) : file, fileLines);
   }
   const measuredDirs = new Set([...lines.keys()].map((file) => path.posix.dirname(file)));
-  const inScope = (file) => file.endsWith('.go') && !GO_SKIP_DIR_RE.test(file) && inSourceScope(file);
+  const inScope = (file: string) => file.endsWith('.go') && !GO_SKIP_DIR_RE.test(file) && inSourceScope(file);
   // A measured package reports every file it builds that holds a statement, so a
   // file it leaves out has none (or another platform's build tag). A file of an
   // unmeasured package is uncovered unless it has no function to hold a statement.
-  const unreported = (file) =>
+  const unreported = (file: string) =>
     !measuredDirs.has(path.posix.dirname(file)) && /\bfunc\b/.test(fs.readFileSync(file, 'utf8'));
   return newCodeCoverage(changed, lines, inScope, unreported);
 }
 
-function newWebCoverage(changed, webRes) {
-  const inScope = (file) =>
+function newWebCoverage(changed: ChangedLines, webRes: ReturnType<typeof mergeLcov>) {
+  const inScope = (file: string) =>
     WEB_SOURCE_RE.test(file) && !WEB_EXCLUDE_RE.test(file) && /\.tsx?$/.test(file) && inSourceScope(file);
   return newCodeCoverage(changed, webRes.lines, inScope, () => true);
 }
@@ -286,8 +306,8 @@ function main() {
     throw new Error('pass at least one of --go <coverage.out>, --lcov <lcov.info>, or --unit-lcov <lcov.info>');
   }
 
-  const failures = [];
-  const rows = [];
+  const failures: string[] = [];
+  const rows: string[][] = [];
   let goRes = null;
   let webRes = null;
 
@@ -295,7 +315,8 @@ function main() {
     const content = fs.readFileSync(opts.go, 'utf8');
     goRes = parseGoCoverage(content);
     if (goRes.total === 0) failures.push(`Go coverage report ${opts.go} has 0 statements`);
-    else if (goRes.pct < opts.minGo) failures.push(`Go coverage ${fmt(goRes.pct)} is below floor ${opts.minGo}%`);
+    else if (opts.minGo !== undefined && goRes.pct < opts.minGo)
+      failures.push(`Go coverage ${fmt(goRes.pct)} is below floor ${opts.minGo}%`);
     rows.push([
       'Go (statements)',
       `${goRes.covered.toLocaleString()} / ${goRes.total.toLocaleString()}`,
@@ -309,7 +330,8 @@ function main() {
     const unitContents = opts.unitLcov.map((p) => fs.readFileSync(p, 'utf8'));
     webRes = mergeLcov(domContents, unitContents);
     if (webRes.total === 0) failures.push('Merged Web LCOV has 0 tracked lines');
-    else if (webRes.pct < opts.minWeb) failures.push(`Web coverage ${fmt(webRes.pct)} is below floor ${opts.minWeb}%`);
+    else if (opts.minWeb !== undefined && webRes.pct < opts.minWeb)
+      failures.push(`Web coverage ${fmt(webRes.pct)} is below floor ${opts.minWeb}%`);
     rows.push([
       'Web (merged lines)',
       `${webRes.covered.toLocaleString()} / ${webRes.total.toLocaleString()}`,
@@ -322,7 +344,8 @@ function main() {
     const total = goRes.total + webRes.total;
     const covered = goRes.covered + webRes.covered;
     const pct = total ? (covered / total) * 100 : 0;
-    if (pct < opts.minTotal) failures.push(`Combined coverage ${fmt(pct)} is below floor ${opts.minTotal}%`);
+    if (opts.minTotal !== undefined && pct < opts.minTotal)
+      failures.push(`Combined coverage ${fmt(pct)} is below floor ${opts.minTotal}%`);
     rows.push([
       '**Combined (complete code)**',
       `**${covered.toLocaleString()} / ${total.toLocaleString()}**`,
@@ -348,7 +371,7 @@ function main() {
       '| Area | Covered / Changed executable lines | Coverage | Floor | Status |',
       '|---|---:|---:|---:|---|',
     );
-    const check = (area, res, min) => {
+    const check = (area: string, res: ReturnType<typeof newCodeCoverage>, min: number) => {
       const ok = res.pct >= min;
       const share = `${res.covered.toLocaleString()} / ${res.total.toLocaleString()}`;
       const pass = res.total === 0 ? 'PASS (no executable changed lines)' : 'PASS';

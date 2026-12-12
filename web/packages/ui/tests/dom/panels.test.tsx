@@ -127,13 +127,13 @@ describe('changes', () => {
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
-    // A row shows the name under its folder's head, with the whole path in the tip; the count wraps (css.test.mjs).
+    // A row shows the name under its folder's head, with the whole path in the tip; the count wraps (css.test.ts).
     expect((await row(sheet, 'internal/vterm/redraw_test.go')).getAttribute('title')).toBe(
       'internal/vterm/redraw_test.go',
     );
     expect(sheet.getAllByText('internal/vterm/').length).toBeGreaterThan(0);
     expect(sheet.getByText(/^\d+ of \d+ viewed$/)).toBeTruthy();
-    // Open, the path is whole: a file reference (css.test.mjs).
+    // Open, the path is whole: a file reference (css.test.ts).
     const card = await openFile(user, sheet, 'internal/vterm/redraw_test.go');
     expect(card.getByText('redraw_test.go').parentElement!.textContent).toBe('internal/vterm/redraw_test.go');
   });

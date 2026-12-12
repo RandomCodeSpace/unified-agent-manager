@@ -498,7 +498,7 @@ describe('messages', () => {
       within(bubble).getByText('Add a line to', { exact: false }).compareDocumentPosition(foot) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    // Hover only, out of the flow, in the muted stamp (css.test.mjs): the row sits on the gap under the block.
+    // Hover only, out of the flow, in the muted stamp (css.test.ts): the row sits on the gap under the block.
   });
 
   test("the turn's sign-off follows its reply and says how long it took; when it ended and its time split are the tip, its tokens are in the waybill", async () => {
@@ -1834,7 +1834,7 @@ describe('activity', () => {
     const failing = render(<ToolRow item={run('b1', { passed: 12, failed: 2 })} live={false} />);
     const counts = failing.getByTitle('12 passed · 2 failed');
     expect(counts.dataset.tone).toBe('error');
-    // A phone keeps the failures alone (css.test.mjs).
+    // A phone keeps the failures alone (css.test.ts).
     expect(counts.textContent).toContain('12 passed · 2 failed');
     expect(failing.queryByText(/\d+\/\d+/)).toBeNull();
     failing.unmount();
@@ -2262,7 +2262,7 @@ describe('turn card', () => {
           [...run.querySelectorAll('[data-note]')].map((note) => note.getAttribute('data-history-anchor')),
         ),
       ).toEqual([['n1', 'n2'], ['n4']]);
-      // 13px and `muted`, never `faint`, under the words (css.test.mjs).
+      // 13px and `muted`, never `faint`, under the words (css.test.ts).
       const note = noteOf(view, /Confirmed the bug/)!;
       // Nothing of a note is folded away: both paragraphs, its code span and its link are there to read and use.
       expect(within(note as HTMLElement).getByText('Fixing it now:')).toBeTruthy();
