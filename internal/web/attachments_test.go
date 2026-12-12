@@ -215,6 +215,25 @@ func TestUploadsFollowTheModelGate(t *testing.T) {
 	}
 }
 
+func TestPromptCannotUseAnotherThreadsUploadInTheSameProject(t *testing.T) {
+	t.Parallel()
+	m, prov, owner, conv, _ := uploadTask(t, "docs")
+	upload := mustUpload(t, m, owner.ID, "note.txt", []byte("private note"))
+	other, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: owner.ProjectID, Model: "docs"})
+	noErr(t, err)
+	req := PromptRequest{Text: "read this", RequestID: mustUUID(t), Attachments: []string{upload.ID}}
+	if _, err := m.Submit(other.ID, req); statusOf(err) != http.StatusBadRequest || len(prov.Last().Prompts()) != 0 {
+		t.Fatalf("other thread submitted an upload: err %v, prompts %d", err, len(prov.Last().Prompts()))
+	}
+
+	req.RequestID = mustUUID(t)
+	_, err = m.Submit(owner.ID, req)
+	noErr(t, err)
+	if prompts := conv.Prompts(); len(prompts) != 1 || len(prompts[0].Attachments) != 1 || string(prompts[0].Attachments[0].Data) != "private note" {
+		t.Fatal("original thread lost its upload after the refused submission")
+	}
+}
+
 func TestPromptAttachmentsSendOnceAndStay(t *testing.T) {
 	t.Parallel()
 	m, _, sum, conv, dirs := uploadTask(t, "docs")

@@ -94,8 +94,9 @@ an interactive HTML report, ask the agent to save it as a file.
 
 Open a linked image to inspect the file on the host. UAM serves PNG,
 JPEG, GIF and WebP images up to 20 MiB inside the Thread's folder.
-External images stay links. For a saved screenshot from a tool, see
-[[#Images from tools]].
+HTTPS images from UAM and the Project's GitLab host can load automatically.
+For other HTTPS hosts, choosing **Load image** contacts that host.
+HTTP images stay links. See also [[#Images from tools]].
 
 ## File previews
 
@@ -124,7 +125,7 @@ need an explicit grant, and the link cannot recover a deleted file.
 ## Tables
 
 Sort or filter a table, or choose **Group rows by this column** to compare
-groups. Sorting then applies within each group. **Clear filters** and
+groups. Sorting can also change the order of groups. **Clear filters** and
 **Ungroup** restore the view. These actions leave the reply unchanged
 and send nothing to the agent.
 
@@ -137,7 +138,8 @@ blocks over 100,000 characters stay as code.
 Type `@` at the start of a message or after a space to find files and
 directories in the Git checkout, including non-ignored untracked files.
 Outside a Git working tree there's no picker. Choose up to 20 paths in
-the Thread's folder. Symbolic links and binary files are excluded.
+the Thread's folder. The picker skips symbolic links. A binary file can
+appear in suggestions but be refused when you send.
 
 Remove the selected file or delete its `@path` to drop the reference.
 Copilot receives a path and uses tools to read it. In Safe mode you may
@@ -156,8 +158,8 @@ text** to put it back in the composer.
 - For images and PDFs, choose a model that accepts them. UAM cannot
   precheck `auto`. If Send is blocked, switch models or remove the
   incompatible attachment.
-- Large text files over 8 KiB and other files such as archives, office
-  documents and audio reach the agent as paths. Reading them depends on
+- UAM normally passes text files over 8 KiB and other files such as archives,
+  office documents and audio as paths. Reading them depends on
   the tools installed on the host.
 
 Attachments travel with queued messages and steers. Open the stored copy
@@ -230,8 +232,8 @@ after its current assignment.
 In **Settings → Conversation**, choose **Send now** (default) or **After
 this turn** for Enter. Ctrl+Enter (Cmd+Enter on Mac) takes the other
 action. Steering requires support from the provider and the running
-turn's model settings. When unavailable, Send now explains why and Enter
-queues the draft.
+turn's model settings. If the first attempt fails, check the draft and
+choose **After this turn** to queue it.
 
 ## Paused queue
 
@@ -268,8 +270,10 @@ Read the failure and inspect partial work first. **Resend last prompt**
 puts the prompt and available attachments back in the composer for review.
 
 **Settings → Conversation → Retry failed turns** is off by default. When
-enabled, UAM asks the agent to continue before queued follow-ups. For
-temporary rate limits it waits 30 seconds, then two minutes, then five
+enabled, UAM asks the agent to continue before queued follow-ups.
+If the queue is full when the retry is due, UAM skips the retry and
+leaves those messages paused. For temporary rate limits UAM waits
+30 seconds, then two minutes, then five
 minutes. Weekly limits are excluded. For a full context it compacts and
 continues once.
 

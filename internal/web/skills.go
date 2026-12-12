@@ -5,9 +5,12 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
+	"strings"
 )
 
 // builtinSkills are the skills uam gives every Task, each skills/<name>/SKILL.md.
@@ -26,6 +29,9 @@ func installSkills(dir string) error {
 		if err != nil {
 			return err
 		}
+		if name == "skills/uam/references/surfaces.md" {
+			data = bytes.ReplaceAll(data, []byte("{{components}}"), []byte(surfaceComponentHelp()))
+		}
 		rel, err := filepath.Rel("skills", filepath.FromSlash(name))
 		if err != nil {
 			return err
@@ -42,4 +48,24 @@ func installSkills(dir string) error {
 		}
 		return nil
 	})
+}
+
+// Generate the installed reference from the same catalog that validates cards.
+func surfaceComponentHelp() string {
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(surfaceCatalog)) {
+		spec := surfaceCatalog[name]
+		b.WriteString("- " + name)
+		for i, prop := range spec.props {
+			b.WriteString(" " + prop)
+			if i >= spec.req {
+				b.WriteByte('?')
+			}
+			if values := surfaceEnums[name+"."+prop]; len(values) > 0 {
+				b.WriteString("=" + strings.Join(values, "|"))
+			}
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
 }

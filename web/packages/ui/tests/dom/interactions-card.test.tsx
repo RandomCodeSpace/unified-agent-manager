@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import type { Interaction, SessionDetail } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { ComposerQuestion, InteractionCard, permissionButtons } from '../../src/components/Interactions';
+import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { composer, openTask } from './render';
 
 const session = { id: 't', capabilities: { permissions: true, questions: true } } as unknown as SessionDetail;
@@ -158,6 +159,28 @@ test('permissionButtons keeps every option and changes no decision id', () => {
     ['approve_session', 'warning'],
     ['approve_once', 'positive'],
   ]);
+});
+
+test('a new permission request blocks stray Enter and Space even when it replaces an older request', () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  onTestFinished(() => clock.mockRestore());
+  const card = (id: string) => (
+    <InteractionCard session={session} interaction={{ ...read, id, options: [once, deny] }} onUpdate={() => {}} />
+  );
+  const { rerender } = render(card('first'));
+  const allow = () => screen.getByRole('button', { name: 'Allow once' });
+  clock.mockReturnValue(ARRIVAL_GUARD_MS + 1);
+  expect(fireEvent.keyDown(allow(), { key: 'Enter' })).toBe(true);
+
+  rerender(card('second'));
+  for (const key of ['Enter', ' ']) {
+    expect(fireEvent.keyDown(allow(), { key })).toBe(false);
+    expect(fireEvent.keyUp(allow(), { key })).toBe(false);
+  }
+  expect(fireEvent.keyDown(allow(), { key: 'Tab' })).toBe(true);
+  clock.mockReturnValue(2 * ARRIVAL_GUARD_MS + 2);
+  expect(fireEvent.keyDown(allow(), { key: 'Enter' })).toBe(true);
+  expect(fireEvent.keyUp(allow(), { key: ' ' })).toBe(true);
 });
 
 test('a double click on Allow once sends one decision', async () => {

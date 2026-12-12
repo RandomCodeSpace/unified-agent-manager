@@ -57,7 +57,8 @@ without implementing the plan.
 
 Approving a plan preserves the Thread's permissions. Both **Implement
 in autopilot** and **Implement with subagents** require Autopilot enabled.
-In an Allow all Thread either choice also requires confirmation.
+In an Allow all Thread, the app asks for confirmation before switching
+into Autopilot.
 
 ## Allow all
 
@@ -88,8 +89,8 @@ didn't name. These are instructions to a model. The separate checks
 below apply even if the reviewer approves.
 
 If you set Assisted as the default and the CLI, policy or reviewer
-cannot support it, new and imported Threads start in Safe with a
-notice. Routines cannot use Assisted. After a failed mode change,
+cannot support it, new and imported Threads start in Safe. Check the
+mode after importing. Routines cannot use Assisted. After a failed mode change,
 automatic approvals pause if UAM cannot confirm the current mode.
 If you retry Assisted and the CLI confirms it is off, check the
 menu for a return to Safe.
@@ -164,8 +165,9 @@ different subfolders. While another unfinished Thread shares them,
 avoid branch changes, `git commit -a`, unscoped `git add -u` and
 stashing without paths. Commit only your files.
 
-A Thread in its own worktree must stay on its branch and cannot
-redirect Git to another checkout. If the creating Thread will merge
+A Thread in its own worktree should stay on its branch. UAM checks
+direct Git commands for changes of checkout, but cannot follow every
+directory change inside a shell. If the creating Thread will merge
 the branch, commit there and report back. Pushing or opening a pull
 or merge request from the child is refused.
 

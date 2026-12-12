@@ -56,4 +56,4 @@ and [[reference/http-api#HTTP contract]] for file preview credentials.
 
 ## Reference
 
-[[reference/web-design-notes]] explains the decisions built on this one.
+[[reference/web-design-notes]] links this decision to the affected workflows.

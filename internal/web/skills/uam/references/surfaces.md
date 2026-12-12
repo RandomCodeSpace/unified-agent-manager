@@ -17,38 +17,15 @@ Pass `messages`, applied in order, all or none. Each is
   none or `/` = whole model), `value` (`null` deletes).
 - `deleteSurface`: `surfaceId`.
 
-Components are a flat list `{"id", "component", ...props}`; one has id
-`root`, and the others are referred to by id. Any component takes `weight`
-(above 0, up to 12): its share of a Row or Column. Catalog:
+Give one component the id `root`. Refer to others by id. A positive
+`weight` shares space in a Row or Column. Optional properties end in
+`?`. Choose one of the listed values after `=`.
 
-- Layout: `Card` child · `Column`/`Row` children, justify, align · `List`
-  children, direction · `Tabs` tabs [{title, child}] · `Divider` axis ·
-  `Modal` trigger (a Button; it needs no action), content.
-- Content: `Text` text, variant title|body|caption · `Icon` name (only
-  these: accountCircle add arrowBack arrowForward attachFile calendarToday
-  call camera check close delete download edit event error fastForward
-  favorite favoriteOff folder help home info locationOn lock lockOpen mail
-  menu moreVert moreHoriz notificationsOff notifications pause payment person
-  phone photo play print refresh rewind search send settings share
-  shoppingCart skipNext skipPrevious star starHalf starOff stop upload
-  visibility visibilityOff volumeDown volumeMute volumeOff volumeUp
-  warning) · `Status` label, tone
-  neutral|running|ok|warn|fail · `Progress` value, max, label · `Image` url,
-  description, fit · `Video` url, posterUrl · `AudioPlayer` url, description.
-- Input: `Button` child, action, variant default|primary|borderless ·
-  `CheckBox` label, value · `TextField` label, value, placeholder, variant
-  shortText|longText|number · `ChoicePicker` label, options [{label, value}],
-  value (list), variant mutuallyExclusive|multipleSelection · `Slider` label,
-  value, min, max · `DateTimeInput` label, value, enableDate, enableTime, min,
-  max (ISO 8601).
+{{components}}
 
-Media: a `url` is the path of a file in your working folder, relative with `/`
-separators, never a web URL. Save the file there first.
-
-Layout: one root `Card`; a `title` Text first; then one `Row` per item,
-sized with weights, never a Card in the Card. A job row is `Status`,
-`Progress` and a Button; a review row is its Text and a `ChoicePicker`.
-Repeat rows with a template rather than one component each.
+Tabs take `[{title, child}]`. A Modal trigger is a Button without an action.
+ChoicePicker takes `[{label, value}]` and a list of selected values. Use ISO
+8601 for dates and working-folder paths with forward slashes for media.
 
 Any text or value can be bound: `{"@path": "/build/state"}`. Input values are
 two-way: the owner's edits land in the data model. A template repeats one

@@ -23,9 +23,10 @@ Settings to compare token costs across models.
 ## Context usage
 
 Open `/context` for the latest token count, cached share and the point at
-which Copilot expects to compact. Reopening a conversation, changing the
-model selection or restarting UAM clears the live reading until Copilot
-reports again. An empty meter can mean usage is unknown.
+which Copilot expects to compact. After reopening a conversation or
+restarting UAM, the meter can show the last saved reading. Changing
+models clears it until Copilot reports again. An empty meter can mean
+usage is unknown.
 
 If a short conversation already uses much of the window, check **MCP tool
 cost** and **Instruction files** when available. Tool definitions and
@@ -41,7 +42,7 @@ details. Restate critical constraints, file names or decisions after
 compaction if the summary missed them.
 
 Copilot can also compact automatically while work continues. **Settings →
-New threads** sets the threshold (80% by default). Reopen an existing
+New threads** lets you override Copilot's default threshold. Reopen an existing
 Thread to pick up a change. Check the conversation for completion or a
 failure reason before relying on the extra space.
 
@@ -74,7 +75,7 @@ reading is the last successful check. Other clients can spend against the
 same quota. For this Thread's consumption, including subagents, open
 **Tools → Usage**.
 
-The estimate beside the balance and in the model picker prices the input
+The estimate in **Tools → Context** and the model picker prices the input
 for **one request** at the current context and cached share. A prompt can
 trigger many requests plus output charges. Without prices or a context
 reading, UAM leaves the estimate blank.
@@ -82,7 +83,7 @@ reading, UAM leaves the estimate blank.
 ## Budget
 
 Open **Tools → Usage**, even during a turn. Set either limit or both.
-The first one reached stops further work.
+UAM starts stopping work when it detects either limit.
 
 - **AI credits** allows that many more credits from the time you set the
   budget. Setting it again starts the count afresh.
@@ -90,10 +91,10 @@ The first one reached stops further work.
   limited quotas. Work elsewhere can bring this Thread to its limit.
 
 Allow headroom. Copilot reports credits after a call and quota readings
-can lag. At the limit UAM lets work in flight finish, blocks further tools
-and gives the agent up to two more model calls to write a handoff. These
-calls can take spending over budget. Autopilot between turns stops without
-a wrap-up.
+can lag. At the limit UAM blocks new tools and lets work in flight finish.
+The agent can still spend credits writing a handoff. UAM requests a stop
+if a third handoff call starts. Spending can exceed the limit. Autopilot
+between turns stops without a wrap-up.
 
 Subagent calls count toward the Thread as reported by Copilot. Background
 AI has its own limit. A new Thread has a separate budget. Approving

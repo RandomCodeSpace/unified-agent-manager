@@ -57,7 +57,7 @@ Threads in the same folder can see your changes.
 Sending the first message creates the Thread and its Copilot conversation.
 Until then, leaving or reloading keeps the text for the next draft in that
 Project. Reattach any files. Use `@` to reference Project files before
-sending. Commands and skills become available after the first message.
+sending. The `/` command and `$` skill menus open after the first message.
 If the Thread opens but sending fails, correct the reported problem and
 resend the message from the composer.
 
@@ -88,9 +88,9 @@ open one with Enter.
   Alt+K move to the next or previous Thread needing attention.
 - **Search** finds Threads by name, title, Project or branch, including
   archived Threads. From three characters, **In conversations** also
-  searches indexed prompts and replies for all your words. The last word
-  can be a prefix. Results are limited to 30 Threads and exclude tool
-  output.
+  searches Copilot's index. Use a short query of up to eight words.
+  All words must match, and the last can be a prefix. Results are
+  limited to 30 Threads.
 - Right-click or long-press a Thread for actions. **Pin** keeps it with
   the other pinned Threads and prevents automatic settlement. Settling
   or archiving clears the pin. Reopening leaves it unpinned.
@@ -122,9 +122,9 @@ summary clears it until there's new activity while you're away.
 
 ## Stop turn
 
-**Stop turn** cancels the current turn and asks Copilot to stop its
-background shells, including ones started earlier. Between turns, use
-**Stop thread** for running subagents and background shells. Both also
+**Stop turn** asks Copilot to cancel the turn and stop attached shells.
+Between turns, use **Stop thread** for running subagents and background
+shells. Both also
 stop running child Threads and prevent children still opening from
 starting work. A detached shell can survive. Check the notice and end
 it from a terminal if necessary. Changes already made remain on disk.
@@ -215,7 +215,7 @@ the sidebar. Unarchive before sending more messages to it.
 
 In **Edit project → Previous sessions**, import a Copilot conversation
 started in that exact directory. UAM lists up to 100 recent sessions
-with messages that aren't already Threads. Import requires Copilot
+reported by Copilot that aren't already Threads. Import requires Copilot
 support for history and in-use checks. It sends nothing. Check the mode
 before continuing. UAM uses your new-Thread mode and keeps the previous
 model when available.
@@ -235,9 +235,9 @@ Reading a closed conversation sends no prompt. If the record cannot be
 read or paged, UAM may show only recent history with a warning. Use
 **Show full message** for shortened messages or expand long tool output.
 
-This browser caches older pages for up to 14 days since last use, subject
-to storage limits. Signing out clears the cache. Deleting a Thread removes
-its cached pages.
+This browser caches older pages as space permits. Cleanup removes pages
+for Threads unused for 14 days. Signing out clears the cache. Deleting
+a Thread removes its cached pages.
 
 ## Loading indicators
 

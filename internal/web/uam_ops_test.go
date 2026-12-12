@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -89,12 +90,35 @@ func TestUAMReadProjectScope(t *testing.T) {
 	}
 }
 
+func TestUAMOperationContract(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	_, conv := createSession(t, m, prov)
+	props := uamTool.Parameters["properties"].(map[string]any)
+	ops := props["op"].(map[string]any)["enum"].([]string)
+	if !slices.Equal(slices.Sorted(slices.Values(ops)), slices.Sorted(maps.Keys(uamShapes))) {
+		t.Fatalf("advertised operations = %v", ops)
+	}
+	args := props["args"].(map[string]any)["description"].(string)
+	help := uamReadCall(t, conv, `{"op":"missing"}`)
+	for _, op := range ops {
+		shape := uamShapes[op]
+		if !strings.Contains(args, op+" "+shape) || !help.Failed || !strings.Contains(help.Text, op+" "+shape) {
+			t.Errorf("missing argument help for %s %s", op, shape)
+		}
+		bad := uamReadCall(t, conv, fmt.Sprintf(`{"op":%q,"args":{"unexpected":1}}`, op))
+		if !bad.Failed || !strings.Contains(bad.Text, "unknown field") || !strings.HasSuffix(bad.Text, "args: "+shape) {
+			t.Errorf("%s accepted unknown arguments or returned the wrong help: %+v", op, bad)
+		}
+	}
+}
+
 func TestUAMReadStrictArguments(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	_, conv := createSession(t, m, prov)
 	for _, tc := range []struct{ args, want string }{
-		{`{"op":"send"}`, "history {id, cursor?}"},
+		{`{"op":"send"}`, `history {"id": "thread ID", "cursor"?: string}`},
 		{`{"op":"search","args":{"query":" "}}`, "query is required"},
 		{`{"op":"search","args":{"q":"x"}}`, `"query": string`},
 		{`{"op":"history","args":{}}`, "id is required"},

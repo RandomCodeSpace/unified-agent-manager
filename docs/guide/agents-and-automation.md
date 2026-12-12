@@ -179,7 +179,7 @@ assignment, tool calls, permissions, result or failure. Use **Show older
 subagents** for earlier work. An idle subagent can be resumed by the
 main agent. To change its assignment, ask the main agent in the Thread.
 
-A result can reach a running turn or start a new one without a message
+A subagent finishing after a reply can start a new turn without a message
 from you. That's why a Thread can still say **Working** after a reply.
 Use **Stop** on the individual subagent to cancel just that work.
 A subagent you stop doesn't wake the main agent with a result.
@@ -218,8 +218,8 @@ leaves the previous rows intact. Agent-created pins always stay snapshots.
 ## Forms
 
 Ask for a form when several decisions belong together. The agent waits.
-Choosing a button submits it and all field values together. The answers
-remain visible in the conversation, so keep secrets out of these fields.
+Choosing a button sends your choice and all field values to the agent.
+Keep secrets out of these fields.
 **Dismiss** tells the agent you declined to answer. Stop, rewind or a
 service restart withdraws a pending form.
 
@@ -250,8 +250,8 @@ folders and 25 MiB.
 
 If a page works locally but fails here, ask for a self-contained build
 with relative paths and local assets. The [[guide/conversation#File previews|preview sandbox]]
-blocks outside resources. Root-relative paths, `localStorage` and fetching
-the page's own files won't work. Check the publish result for scripts
+blocks external scripts and images, `localStorage` and fetch requests.
+Paths starting with `/` point outside the snapshot. Check the result for scripts
 that couldn't be bundled.
 
 A Thread keeps up to 20 pages and the latest 10 versions of each.
@@ -294,10 +294,12 @@ for every run. Leaving it blank gives no credit cap.
 
 Use **Run now** to try the prompt, even while paused. It leaves the next
 scheduled time alone. Each run starts a Thread and gets the previous
-outcome when available. Check **History** for the last 100 attempts,
-including failures and skipped runs. A run is skipped while the previous
-Thread is busy, even on a follow-up you sent. Stop a running job in its
-Thread. **Pause** suspends scheduling.
+outcome when available. Stop a running job in its Thread. **Pause** suspends
+scheduling.
+
+**History** shows the last 100 attempts. UAM skips a run while the
+previous Thread is busy, including on a follow-up you sent. Skips don't
+count toward the daily limit, which resets at midnight on the server.
 
 After downtime UAM catches up once for missed scheduled runs. An interrupted
 run is marked failed and isn't replayed. Deleting a routine removes its
@@ -312,8 +314,9 @@ merge request, or a failed default-branch pipeline. Check that the Project's
 through `gh` or GitLab credentials.
 
 The first check records existing events without starting work. UAM then
-checks every five minutes, taking the oldest new event first. Resuming
-also starts from what's present. Skipped events can count as seen.
+checks every five minutes, taking the oldest new event it found first.
+A burst of events can push older ones out of the results. Resuming also
+starts from what's present. Skipped events can count as seen.
 **Run now** runs the prompt without an event.
 
 Fork requests are excluded. GitHub pipeline failures count for pushes,
@@ -329,15 +332,17 @@ pipelines back to the Thread** can start a paid turn that edits files,
 commits and pushes a fix. The agent is asked to stop if the branch didn't
 cause the failure. **Show log** reveals the excerpts sent to it.
 
-For GitHub Actions, UAM waits for the pushed commit's runs to finish on
-a non-default branch with that commit checked out. For GitLab it uses
+For GitHub Actions, UAM checks up to 20 runs for the pushed commit on
+a non-default branch with that commit checked out. It waits for the runs
+it finds to finish. For GitLab it uses
 [[guide/git-and-gitlab#GitLab links and pipelines|the pipeline monitor]]
 for commits UAM made for the Thread, excluding runner-only failures.
 In a shared folder check the most recently active Thread.
 
 Failures and review comments share a limit of **two automatic rounds
 before your next message**. UAM remembers deliveries across restarts.
-Pending work, your queued messages and a reached budget block new rounds.
+An active turn, queued messages or a reached budget block new rounds.
+Background shells and subagents alone don't block them.
 **Stop** cancels a round and holds further ones until you send a message.
 
 ## Review comments and merging
@@ -350,11 +355,12 @@ account's own comments. Large reviews can take multiple rounds.
 
 **Merge when green** authorizes a squash merge without another prompt.
 It applies to same-repository requests into the default branch. The
-Thread must be idle with the reviewed head checked out. UAM skips drafts,
-unresolved discussions and outstanding requests for changes from writers.
-It waits for a clean GitHub merge state or a mergeable GitLab request
-with a successful head pipeline. Incomplete review data defers the check.
+Thread must have the reviewed commit checked out. UAM skips drafts and
+unresolved discussions. On GitHub it checks for a clean merge state and
+outstanding requests for changes from writers. On GitLab it relies on
+GitLab's merge status and a successful pipeline for that commit.
 
-UAM attempts the merge once per head commit under the signed-in account's
-permissions. Check the conversation for the result and the hosting service
+Each Thread remembers the last commit it tried to merge. A different
+Thread or a change back to an earlier commit can trigger another attempt.
+Check the conversation for the result and the hosting service
 for final status, especially if auto-merge or a merge queue is involved.

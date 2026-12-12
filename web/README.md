@@ -41,6 +41,6 @@ the service.
 
 ## Layout
 
-Start with [[design/tokens]] for interaction goals and the live theme,
+Start with [[design/tokens]] for interface topics and the theme,
 [[reference/http-api]] for the client and server, and
-[[reference/web-design-notes]] for decisions that cross that boundary.
+[[reference/web-design-notes]] for the related workflows.

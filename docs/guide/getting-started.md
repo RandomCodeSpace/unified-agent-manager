@@ -87,8 +87,8 @@ block sign-in for up to ten minutes. Wait for the indicated retry time.
 **Treat file links as private.** Over HTTP, anyone with a signed link
 can use it until it expires or access is revoked, even without signing in.
 A Thread key covers that Thread's files for 12 hours. A temporary grant
-covers one file for five minutes. HTTPS also requires a companion cookie
-from the browser that opened the view. Use SSH forwarding or
+covers one file for five minutes. Over HTTPS, the browser also needs
+a valid cookie for that host and file grant or Thread. Use SSH forwarding or
 [[guide/running-the-service#Same-host HTTPS reverse proxy]] for remote access.
 
 Settings → Server → UAM and access → **Log out** revokes this session,

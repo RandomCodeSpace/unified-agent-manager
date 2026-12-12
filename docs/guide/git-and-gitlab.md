@@ -122,16 +122,16 @@ it yourself and resend. See [[guide/threads#Settle, archive, and delete]].
 
 ## Changes
 
-Open **Changes** to review up to 1,000 files attributed to this Thread,
-including subagent edits and committed changes. Filter by **Committed**
+Open **Changes** to review files attributed to this Thread, including
+subagent edits and committed changes. Filter by **Committed**
 or **Not committed**. Use a turn's **View changes** for that turn's
 snapshot. **Expand changes** opens a larger review when space permits.
 
 A file can include edits by other people or Threads. Files marked
 **Session tracking** may include shell writes and are read-only here.
-Without session tracking, shell writes may be missing. Check **Also
-changed in this folder** and Git status before assuming the list is
-complete.
+Large lists can be cut short. Without session tracking, shell writes
+may be missing. Check **Also changed in this folder** and Git status
+before assuming the list is complete.
 
 Mark files **Viewed** as you go. Changing a file clears its mark. Select
 diff lines to comment, then **Send N comments to the thread** to submit

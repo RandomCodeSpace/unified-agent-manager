@@ -2,34 +2,13 @@
 
 # Documentation Index
 
-Query or fetch sections with `./scripts/docs`:
-- `./scripts/docs query "<terms>"` — section-level full-text search
-- `./scripts/docs for-file <path>` — docs and cited sections covering a code or test file
-- `./scripts/docs get <id>[#<section>]` — read a single doc or section
-- `./scripts/docs links <id>` — show outgoing `[[wikilinks]]` and incoming backlinks
-- `./scripts/docs new --kind <kind> --slug <slug> --title "..." --summary "..."` — add a new doc in the right folder
+Run `./scripts/docs help` for search and editing commands.
 
-## Design (`DESIGN.md` & `docs/design/`)
+## Design
 
 | WikiLink | File | Status | Summary | Topics |
 |---|---|---|---|---|
-| [[design/tokens]] | [DESIGN.md](../DESIGN.md) | current | What people need to see and control while work runs, and where to find the live theme. | design, tokens, themes, navigation, accessibility |
-| [[design/composer-and-review]] | [docs/design/composer-and-review.md](design/composer-and-review.md) | current | Keeping drafts, answers and queued work separate and reviewing what changed. | design, composer, answer-mode, background-tasks, evidence-review, since-you-left |
-| [[design/controls-and-status]] | [docs/design/controls-and-status.md](design/controls-and-status.md) | current | Making actions, progress, decisions and reported usage understandable. | design, menus, dialogs, scrolling, confirmations, folder-picker, buttons, status-line, todo-reader, state-marks, usage |
-| [[design/foundations]] | [docs/design/foundations.md](design/foundations.md) | current | Reading, identifying work and keeping your place across themes and screen sizes. | design, themes, typography, layout, badges, contrast |
-| [[design/motion-accessibility-csp]] | [docs/design/motion-accessibility-csp.md](design/motion-accessibility-csp.md) | current | Respecting motion preferences, keeping controls accessible and isolating untrusted content. | design, motion, accessibility, csp, keyboard |
-| [[design/shell-and-navigation]] | [docs/design/shell-and-navigation.md](design/shell-and-navigation.md) | current | Finding work that needs attention and switching Threads, settings and terminals safely. | design, sidebar, home, settings, thread-header, terminal, navigation |
-| [[design/transcript]] | [docs/design/transcript.md](design/transcript.md) | current | Following live work, inspecting evidence and acting on the right request. | design, transcript, subagents, cards, receipts, rich-replies, activity |
-
-## Architecture (`docs/architecture/`)
-
-| WikiLink | File | Status | Summary | Topics |
-|---|---|---|---|---|
-| [[architecture/composer-and-media]] | [docs/architecture/composer-and-media.md](architecture/composer-and-media.md) | current | Why commands, local files, uploads and rendered content need different trust checks. | architecture, slash-commands, attachments, diagrams, sandbox, csp, images |
-| [[architecture/safety-and-workspace]] | [docs/architecture/safety-and-workspace.md](architecture/safety-and-workspace.md) | current | Where authority comes from for agent actions, host files, remote access and commands. | architecture, permissions, allow-all, assisted, safety, git-branch, loopback, folders, terminal |
-| [[architecture/settings-and-usage]] | [docs/architecture/settings-and-usage.md](architecture/settings-and-usage.md) | current | Scope of settings and the distinction between account usage, estimated cost and limits. | architecture, settings, utility-model, usage, credits |
-| [[architecture/tasks-and-lifecycle]] | [docs/architecture/tasks-and-lifecycle.md](architecture/tasks-and-lifecycle.md) | current | How Thread identity survives disconnects, interruption, reopening and import. | architecture, tasks, projects, badges, lifecycle, models, defaults, import |
-| [[architecture/turns-and-subagents]] | [docs/architecture/turns-and-subagents.md](architecture/turns-and-subagents.md) | current | Why steering, queued work, retries and subagent actions have different lifetimes. | architecture, steer, queue, subagents, turns, tool-calls, approvals |
+| [[design/tokens]] | [DESIGN.md](../DESIGN.md) | current | Guide to the web interface and theme. | design, tokens, themes, navigation, accessibility |
 
 ## Guides (`docs/guide/`)
 
@@ -52,11 +31,11 @@ Query or fetch sections with `./scripts/docs`:
 
 | WikiLink | File | Status | Summary | Topics |
 |---|---|---|---|---|
-| [[reference/web-design-notes]] | [docs/reference/web-design-notes.md](reference/web-design-notes.md) | current | Ownership and design decisions behind the web service. | architecture, web, design-notes |
-| [[reference/terminology]] | [CONTEXT.md](../CONTEXT.md) | current | How UAM names work, conversations, lifecycle states and automation. | terminology, glossary, tasks, projects, routines |
+| [[reference/terminology]] | [CONTEXT.md](../CONTEXT.md) | current | How the browser, service and HTTP API name the same conversation. | terminology, glossary, tasks, projects, routines |
 | [[reference/http-api]] | [docs/reference/http-api.md](reference/http-api.md) | current | Where to find the HTTP implementation and how to reason about retries, live updates and history. | http, api, authentication, events, history, retries |
 | [[reference/settings-management]] | [docs/reference/settings-management.md](reference/settings-management.md) | current | Reference for managing Copilot agents, skills, hooks, and instruction files from UAM. | settings, agents, skills, hooks, instructions |
 | [[reference/web-commands]] | [docs/reference/web-commands.md](reference/web-commands.md) | current | Choosing slash commands and understanding their effects, cancellation and ambiguous results. | commands, slash-commands, reference |
+| [[reference/web-design-notes]] | [docs/reference/web-design-notes.md](reference/web-design-notes.md) | current | Links between web service decisions and the workflows they affect. | architecture, web, design-notes |
 
 ## Architecture Decision Records (`docs/adr/`)
 

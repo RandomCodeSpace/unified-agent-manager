@@ -341,24 +341,44 @@ describe('changes', () => {
     expect(stored?.comments).toEqual([]);
   });
 
-  test('comments the Thread refuses keep a note saying so', async () => {
-    localStorage.setItem(
-      'uam.review.t1',
-      JSON.stringify({
-        viewed: {},
-        comments: [{ id: 'c1', path: '.github/workflows/ci.yml', line: 1, side: 'new', code: 'x', body: 'Please fix' }],
-      }),
-    );
-    const prompt = vi.spyOn(api, 'prompt').mockResolvedValueOnce({ status: 'rejected' } as never);
-    try {
-      const { user } = await openTask('t1');
-      await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
-      const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
-      await user.click(await sheet.findByRole('button', { name: 'Send 1 comment to the thread' }));
-      expect(await sheet.findByText('The thread did not take the comments.')).toBeTruthy();
-    } finally {
-      prompt.mockRestore();
-    }
+  test('review retries keep unsent comments and reuse the request ID only for the same message', async () => {
+    const path = '.github/workflows/ci.yml';
+    const comments = [
+      { id: 'c1', path, line: 1, side: 'new', code: 'x', body: 'Please fix' },
+      { id: 'c2', path, line: 2, side: 'new', code: 'y', body: 'Add a test' },
+    ];
+    const saved = JSON.stringify({ viewed: {}, comments });
+    localStorage.setItem('uam.review.t1', saved);
+    const prompt = vi
+      .spyOn(api, 'prompt')
+      .mockRejectedValueOnce(new Error('Connection lost'))
+      .mockResolvedValueOnce({ request_id: 'r', status: 'rejected', time: '' })
+      .mockResolvedValueOnce({ request_id: 's', status: 'queued', time: '' });
+    onTestFinished(() => prompt.mockRestore());
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
+    const send = await sheet.findByRole('button', { name: 'Send 2 comments to the thread' });
+    await user.click(send);
+    await sheet.findByText(/Could not send the comments: Connection lost/);
+    expect(localStorage.getItem('uam.review.t1')).toBe(saved);
+    await user.click(send);
+    await sheet.findByText('The thread did not take the comments.');
+    expect(localStorage.getItem('uam.review.t1')).toBe(saved);
+    const [first, retry] = prompt.mock.calls;
+    expect(first[2]).toBeTruthy();
+    expect(retry).toEqual(first);
+
+    await user.click(sheet.getByRole('button', { name: `Remove comment on ${path} line 1` }));
+    await user.click(sheet.getByRole('button', { name: 'Send 1 comment to the thread' }));
+    await sheet.findByText(/Comments queued/);
+    expect(prompt).toHaveBeenCalledTimes(3);
+    const [thread, text, id, mode] = prompt.mock.calls[2];
+    expect([thread, mode]).toEqual(['t1', 'queue']);
+    expect(text).toContain('Add a test');
+    expect(text).not.toContain('Please fix');
+    expect(id).not.toBe(first[2]);
+    expect(localStorage.getItem('uam.review.t1')).toBeNull();
   });
 
   test('a project without Git offers no changes, and says why', async () => {

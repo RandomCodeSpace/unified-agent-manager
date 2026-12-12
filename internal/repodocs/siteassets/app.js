@@ -346,8 +346,8 @@
 
     let mode = window.location.hash === '#graph' ? 'graph' : 'mindmap';
     let activeKind = 'all';
-    let selectedId = byId.has('design/shell-and-navigation')
-      ? 'design/shell-and-navigation'
+    let selectedId = byId.has('design/tokens')
+      ? 'design/tokens'
       : (data.nodes[0] && data.nodes[0].id) || '';
 
     const expandedKinds = new Set(['design']);

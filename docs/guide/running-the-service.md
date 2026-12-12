@@ -58,10 +58,10 @@ Stop UAM and keep a copy of the backup. To recover the previous state,
 repair or restore a valid copy as `sessions.json` before starting UAM.
 Restarting without that file starts empty.
 
-If just one Thread record is invalid, the others load without a banner.
-Look in the log for a `sessions.json.dropped.<hash>` file beside
-`sessions.json`. Stop UAM, back up the current file, correct the saved
-record and put it back under `sessions`, then start UAM.
+If UAM can read the file but skips an invalid Thread, the other Threads
+load without a banner. Look in the log for a `sessions.json.dropped.<hash>`
+file beside `sessions.json`. Stop UAM, back up the current file, correct
+the saved record and put it back under `sessions`, then start UAM.
 
 ## Stop
 
