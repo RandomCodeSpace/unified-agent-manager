@@ -212,19 +212,6 @@ func nextRun(s store.RoutineSchedule, prev, now time.Time) time.Time {
 	return now.Add(7 * 24 * time.Hour)
 }
 
-// runsToday counts r's runs since local midnight that started, or tried to
-// start, a Task: skips do not count.
-func runsToday(r *store.WebRoutine, now time.Time) int {
-	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	n := 0
-	for _, run := range r.Runs {
-		if run.Outcome != RunSkipped && !run.At.Before(midnight) {
-			n++
-		}
-	}
-	return n
-}
-
 // routineTaskName is a run's Task name: the routine's name and the firing's
 // local date and time.
 func routineTaskName(name string, at time.Time) string {
@@ -246,23 +233,35 @@ func (m *Manager) loadRoutines(cfg store.Config) {
 	for _, id := range slices.Sorted(maps.Keys(cfg.WebRoutines)) {
 		r := cfg.WebRoutines[id]
 		dirty := false
+		// Older saves have only the visible attempts. Recover what remains
+		// without reducing a count that already includes evicted launches.
+		day := now.Format(time.DateOnly)
+		if r.RunDay != day {
+			r.RunDay, r.RunsOnDay = day, 0
+		}
+		launches := 0
 		latest := -1
 		for i, run := range r.Runs {
+			if run.Outcome != RunSkipped && run.At.In(now.Location()).Format(time.DateOnly) == day {
+				launches++
+			}
 			if run.Outcome == RunRunning {
 				latest = i
 			}
 		}
+		r.RunsOnDay = max(r.RunsOnDay, launches)
 		for i := range r.Runs {
 			run := &r.Runs[i]
-			if run.Outcome != RunRunning {
-				continue
-			}
-			if run.TaskID == "" || i != latest {
+			if run.Outcome == RunRunning && (run.TaskID == "" || i != latest) {
 				run.Outcome, run.Reason, run.EndedAt = RunFailed, "the uam web service stopped before the thread started", now
 				dirty = true
-				continue
 			}
-			rs.active[id] = &activeRun{runID: run.ID, taskID: run.TaskID, started: run.At}
+			if run.TaskID != "" {
+				r.LastTask = store.RoutineTask{RunID: run.ID, TaskID: run.TaskID, At: run.At, Outcome: run.Outcome}
+			}
+		}
+		if run := r.LastTask; run.TaskID != "" && run.Outcome == RunRunning {
+			rs.active[id] = &activeRun{runID: run.RunID, taskID: run.TaskID, started: run.At}
 		}
 		if r.Enabled && r.NextRun.IsZero() {
 			r.NextRun = nextRun(r.Schedule, time.Time{}, now)
@@ -473,6 +472,9 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 
 // endRun records how r's run runID ended.
 func endRun(r *store.WebRoutine, runID, outcome, reason string, now time.Time) {
+	if r.LastTask.RunID == runID {
+		r.LastTask.Outcome = outcome
+	}
 	for i := range r.Runs {
 		if r.Runs[i].ID == runID {
 			r.Runs[i].Outcome, r.Runs[i].Reason, r.Runs[i].EndedAt = outcome, clipRunes(reason, maxDetailRunes), now
@@ -491,14 +493,18 @@ func (m *Manager) fireLocked(r *store.WebRoutine, trigger string, now time.Time)
 		return routineStart{}, false
 	}
 	run := store.WebRoutineRun{ID: id, At: now, Trigger: trigger}
+	if day := now.Format(time.DateOnly); r.RunDay != day {
+		r.RunDay, r.RunsOnDay = day, 0
+	}
 	switch {
 	case m.routines.active[r.ID] != nil || m.lastRunBusy(r):
 		run.Outcome, run.Reason, run.EndedAt = RunSkipped, "still running", now
-	case runsToday(r, now) >= r.MaxRunsPerDay:
+	case r.RunsOnDay >= r.MaxRunsPerDay:
 		run.Outcome, run.Reason, run.EndedAt = RunSkipped, fmt.Sprintf("the limit of %d %s a day was reached", r.MaxRunsPerDay, plural(r.MaxRunsPerDay, "run", "runs")), now
 	case r.Place != nil && m.routineWorktrees(r.ID) >= maxRoutineWorktrees:
 		run.Outcome, run.Reason, run.EndedAt = RunSkipped, fmt.Sprintf("%d earlier runs still have worktrees. Settle those threads, or remove the worktrees in Settings → Projects & worktrees.", maxRoutineWorktrees), now
 	default:
+		r.RunsOnDay++
 		run.Outcome = RunRunning
 		m.routines.active[r.ID] = &activeRun{runID: run.ID, started: now}
 	}
@@ -530,16 +536,13 @@ func (s *webSession) routineBusyLocked(limited bool) bool {
 // lastRunBusy reports whether the Task of r's latest run with one is still
 // working, for example on a follow-up the owner sent it.
 func (m *Manager) lastRunBusy(r *store.WebRoutine) bool {
-	for i := len(r.Runs) - 1; i >= 0; i-- {
-		if r.Runs[i].TaskID == "" {
-			continue
-		}
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		s := m.sessions[r.Runs[i].TaskID]
-		return s != nil && s.routineBusyLocked(r.Runs[i].Outcome == RunTimeLimit)
+	if r.LastTask.TaskID == "" {
+		return false
 	}
-	return false
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[r.LastTask.TaskID]
+	return s != nil && s.routineBusyLocked(r.LastTask.Outcome == RunTimeLimit)
 }
 
 // routineWorktrees counts the worktrees of the routine's runs that are on
@@ -601,25 +604,22 @@ func (m *Manager) startRun(start routineStart) {
 	if held == nil || run == nil || run.runID != start.run.ID {
 		return
 	}
+	// A Thread made before a failure (for example, enabling autopilot)
+	// stays linked. A failure before creation leaves the previous link alone.
+	if summary.ID != "" {
+		run.taskID = summary.ID
+		held.LastTask = store.RoutineTask{RunID: run.runID, TaskID: summary.ID, At: run.started, Outcome: RunRunning}
+		for i := range held.Runs {
+			if held.Runs[i].ID == run.runID {
+				held.Runs[i].TaskID = summary.ID
+			}
+		}
+	}
 	if err != nil {
 		log.Warn("routine run did not start its task", "routine", r.ID, "error", err)
 		_, msg := errorStatus(err)
 		endRun(held, run.runID, RunFailed, msg, m.now())
-		// A Thread made before the failure (autopilot that could not be
-		// turned on) stays linked to its run.
-		for i := range held.Runs {
-			if held.Runs[i].ID == run.runID {
-				held.Runs[i].TaskID = summary.ID
-			}
-		}
 		delete(rs.active, r.ID)
-	} else {
-		run.taskID = summary.ID
-		for i := range held.Runs {
-			if held.Runs[i].ID == run.runID {
-				held.Runs[i].TaskID = summary.ID
-			}
-		}
 	}
 	m.saveRoutinesLocked(r.ID)
 	m.kickRoutines()

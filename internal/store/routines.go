@@ -125,6 +125,15 @@ type WebRoutineRun struct {
 	Event RoutineEvent `json:"event,omitzero"`
 }
 
+// RoutineTask keeps the most recent run that created a Thread, even after
+// skipped attempts have pushed that run out of the visible history.
+type RoutineTask struct {
+	RunID   string    `json:"run_id"`
+	TaskID  string    `json:"task_id"`
+	At      time.Time `json:"at"`
+	Outcome string    `json:"outcome"`
+}
+
 // RoutineEvent is a repository event a routine fired on: its reference
 // ("issue #12", "pull request #7", "merge request !7", "pipeline #4182"),
 // title and web address, as the host gave them.
@@ -169,6 +178,10 @@ type WebRoutine struct {
 	CreatedAt     time.Time       `json:"created_at"`
 	NextRun       time.Time       `json:"next_run,omitzero"`
 	Runs          []WebRoutineRun `json:"runs,omitempty"`
+	// Launch attempts count on their local calendar day, including failures.
+	RunDay    string      `json:"run_day,omitempty"`
+	RunsOnDay int         `json:"runs_on_day,omitempty"`
+	LastTask  RoutineTask `json:"last_task,omitzero"`
 	// Events is what an event routine has seen; nil for a clock routine.
 	Events *WebRoutineEvents `json:"events,omitempty"`
 

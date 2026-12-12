@@ -88,7 +88,7 @@ func TestRoutineDeadlineWithUnknownShells(t *testing.T) {
 			calls++
 			return agentapi.BackgroundTasks{Tasks: tasks}, errors.New("list unavailable")
 		}
-		r := store.WebRoutine{MaxMinutes: 1, Runs: []store.WebRoutineRun{{TaskID: root.ID}}}
+		r := store.WebRoutine{MaxMinutes: 1, LastTask: store.RoutineTask{TaskID: root.ID}}
 		now := m.now()
 		run := activeRun{taskID: root.ID, started: now.Add(-time.Minute)}
 		if _, _, stop := m.runOutcome(&r, &run, now); !stop {
@@ -101,7 +101,7 @@ func TestRoutineDeadlineWithUnknownShells(t *testing.T) {
 		if end, _, _ := m.runOutcome(&r, &run, now); end != RunTimeLimit {
 			t.Errorf("deadline outcome %q", end)
 		}
-		r.Runs[0].Outcome = RunTimeLimit
+		r.LastTask.Outcome = RunTimeLimit
 		if m.lastRunBusy(&r) {
 			t.Error("stale shell list blocks next run")
 		}
