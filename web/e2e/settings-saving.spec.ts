@@ -249,7 +249,10 @@ test('Load models says why the endpoint failed, and a provider the service refus
     await form.getByRole('button', { name: 'Add ID' }).click();
     await form.getByRole('button', { name: 'Save provider' }).click();
     await expect(
-      page.getByRole('main').getByRole('alert').filter({ hasText: 'Could not save the custom models:' }),
+      page
+        .getByRole('dialog', { name: 'Settings', exact: true })
+        .getByRole('alert')
+        .filter({ hasText: 'Could not save the custom models:' }),
     ).toHaveText(
       "Could not save the custom models: provider name must be 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit",
     );

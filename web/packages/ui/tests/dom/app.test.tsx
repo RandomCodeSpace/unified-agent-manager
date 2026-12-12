@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { fill, openSubagentIndex, openTask, openSearch, renderApp, sidebar } from './render';
 const visibleH1s = () =>
   Array.from(document.querySelectorAll<HTMLElement>('h1')).filter((h) => !h.closest('[inert], [aria-hidden="true"]'));
@@ -24,6 +24,31 @@ function seen(match: (el: Element) => boolean) {
 }
 
 describe('app shell', () => {
+  test('the short scrollbar mark follows each pane and hides after scrolling stops', () => {
+    vi.useFakeTimers();
+    const supports = vi.spyOn(CSS, 'supports').mockReturnValue(true);
+    onTestFinished(() => {
+      supports.mockRestore();
+      vi.useRealTimers();
+    });
+    const { container } = renderApp();
+    const pane = container.appendChild(document.createElement('div'));
+    Object.defineProperties(pane, { clientHeight: { value: 400 }, scrollHeight: { value: 800, configurable: true } });
+    const move = () => {
+      pane.scrollTop = 200;
+      pane.dispatchEvent(new Event('scroll'));
+      return pane.style.getPropertyValue('--scroll-thumb-y');
+    };
+    expect(move()).toBe('50%');
+    vi.advanceTimersByTime(400);
+    Object.defineProperty(pane, 'scrollHeight', { value: 1200 });
+    expect(Math.abs(Number.parseFloat(move()) - 25)).toBeLessThan(1);
+    vi.advanceTimersByTime(400);
+    expect(pane.hasAttribute('data-scroll-active')).toBe(true);
+    vi.advanceTimersByTime(200);
+    expect(pane.hasAttribute('data-scroll-active')).toBe(false);
+  });
+
   test('lists the projects and tasks, with the Home launcher in the main pane', async () => {
     renderApp('', true);
     const side = await sidebar();
@@ -33,7 +58,7 @@ describe('app shell', () => {
     expect(side.queryByRole('button', { name: /^Archived/ })).toBeNull();
     expect(side.getByRole('status').textContent).toContain('Connected');
     // Seven tasks wait for the user: two for permission, five for an answer.
-    expect(document.title).toBe('(7) UAM');
+    expect(document.title).toBe('(7) UAM · 4 working');
   });
 
   test('a link to an unknown view lands on the home view', async () => {
@@ -165,6 +190,7 @@ describe('app shell', () => {
     const gear = side.getByRole('button', { name: 'Settings' });
     await user.click(gear);
     await waitFor(() => expect(header().textContent).toBe('Settings'));
+    await user.click(screen.getByRole('searchbox', { name: 'Find a setting' }));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(hasHeading('Settings')).toBe(false));
     await waitFor(() => expect(document.activeElement).toBe(gear));
@@ -189,11 +215,14 @@ describe('app shell', () => {
     await user.click(side.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(header().textContent).toBe('Settings'));
     expect(section.closest('[inert][aria-hidden="true"]')).not.toBeNull();
-    // While Settings is open, no Thread row stays highlighted as current.
-    expect(document.querySelectorAll('nav[aria-label="Threads"] [aria-current="true"]')).toHaveLength(0);
+    // The modal keeps the selected row in place while taking the background out of keyboard navigation.
+    const behind = document.querySelector('nav[aria-label="Threads"] [aria-current="true"]');
+    expect(behind?.textContent).toContain('Doctor: add terminal line');
+    expect(behind?.closest('[inert]')).toBeTruthy();
     await user.keyboard('{Alt>}p{/Alt}');
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(document.querySelector('[role="dialog"][aria-label="Go to file"]')).toBeNull();
+    await user.click(screen.getByRole('searchbox', { name: 'Find a setting' }));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(hasHeading('Settings')).toBe(false));
     expect(screen.getByRole('region', { name: 'Conversation' })).toBe(section);
@@ -328,6 +357,33 @@ describe('collapsed sidebar rail', () => {
     expect(nav.getByRole('button', { name: 'Needs you, 7' }).getAttribute('aria-current')).toBe('page');
   });
 
+  test('the logo lists only working threads and opens a selection without expanding the sidebar', async () => {
+    const { user, nav } = await rail();
+    const logo = nav.getByRole('button', { name: 'Show sidebar' });
+    expect(logo.textContent).toBe('4');
+    await user.hover(logo);
+    const list = within(await screen.findByRole('dialog', { name: '4 working' }));
+    expect(list.getByText('21 open')).toBeTruthy();
+    expect(list.getAllByRole('button')).toHaveLength(4);
+    expect(list.getByText('Audit every package for dead exports')).toBeTruthy();
+    await user.click(list.getByRole('button', { name: /Fix re-attach redraw regression/ }));
+    await waitFor(() => expect(header().textContent).toBe('Fix re-attach redraw regression'));
+    expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
+  });
+
+  test('the rail counts unsettled threads and opens one without expanding the sidebar', async () => {
+    const { user, nav } = await rail();
+    const threads = nav.getByRole('button', { name: 'Threads, 21 active' });
+    expect(threads.textContent).toBe('21');
+    await user.hover(threads);
+    const filter = await screen.findByRole('searchbox', { name: 'Filter threads' });
+    await user.type(filter, 'Doctor');
+    await user.click(await screen.findByRole('button', { name: /Doctor: add terminal line/ }));
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
+    expect(threads.textContent).toBe('21');
+  });
+
   test("New task opens the palette and the chosen project's draft", async () => {
     const { user, nav } = await rail();
     await user.click(nav.getByRole('button', { name: 'New thread' }));
@@ -349,6 +405,18 @@ describe('collapsed sidebar rail', () => {
     expect(await screen.findByRole('button', { name: 'Project filter: notes-site' })).toBeTruthy();
   });
 
+  test('Search precedes Add project on the rail and opens a thread without expanding the sidebar', async () => {
+    const { user, nav } = await rail();
+    const search = nav.getByRole('button', { name: 'Search threads' });
+    const buttons = nav.getAllByRole('button');
+    expect(buttons[buttons.indexOf(search) + 1]).toBe(nav.getByRole('button', { name: 'Add project' }));
+    await user.click(search);
+    await fill(user, await screen.findByRole('searchbox', { name: 'Search threads' }), 'Doctor: add terminal');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    expect(screen.getByRole('navigation', { name: 'Sidebar' })).toBeTruthy();
+  });
+
   test('Add project opens the Add project dialog', async () => {
     const { user, nav } = await rail();
     await user.click(nav.getByRole('button', { name: 'Add project' }));
@@ -358,8 +426,10 @@ describe('collapsed sidebar rail', () => {
   test('Settings and the connection sit at its foot', async () => {
     const { user, nav } = await rail();
     expect(nav.getByRole('status').textContent).toContain('Connected');
-    await user.click(nav.getByRole('button', { name: 'Settings' }));
+    const gear = nav.getByRole('button', { name: 'Settings' });
+    await user.click(gear);
     await waitFor(() => expect(header().textContent).toBe('Settings'));
-    expect(nav.getByRole('button', { name: 'Settings' }).getAttribute('aria-pressed')).toBe('true');
+    expect(gear.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull();
   });
 });

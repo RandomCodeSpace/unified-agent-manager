@@ -47,6 +47,9 @@ function Reader({ legacy = false }: Readonly<{ legacy?: boolean }>) {
       <button type="button" onClick={() => void history.locate('call')}>
         Locate call
       </button>
+      <button type="button" onClick={(event) => history.onPageToggle(event.currentTarget, !history.jump)}>
+        {history.jump ? 'Close page' : 'Show page'}
+      </button>
       <div ref={history.log}>
         <button type="button" data-history-items='["call"]' aria-expanded={open} onClick={() => setOpen(!open)}>
           Activity
@@ -66,6 +69,22 @@ function Reader({ legacy = false }: Readonly<{ legacy?: boolean }>) {
     </div>
   );
 }
+
+test('expanding an earlier page keeps its controls in view and collapse can rejoin the bottom without scrolling', () => {
+  render(<Reader />);
+  const view = screen.getByTestId('reader');
+  const page = screen.getByText('Show page');
+  let height = 1000;
+  Object.defineProperties(view, { clientHeight: { value: 600 }, scrollHeight: { get: () => height } });
+  view.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+  page.getBoundingClientRect = () => new DOMRect(0, 80, 760, 560);
+  fireEvent.click(page);
+  expect(view.scrollTop).toBeGreaterThan(0);
+  expect(view.scrollTop).toBeLessThan(80);
+  height = view.clientHeight + view.scrollTop;
+  fireEvent.click(screen.getByText('Close page'));
+  expect(screen.getByText('Show page')).toBe(page);
+});
 
 test('Locate reopens a previously expanded activity before focusing its row', async () => {
   render(<Reader />);

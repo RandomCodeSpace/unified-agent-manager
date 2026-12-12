@@ -4,11 +4,11 @@ import { plural } from './TimeSplit';
 
 /**
  * The service's model calls in flight across its Threads (`model_calls`); null until a snapshot carries them, as from
- * an older service. Its own context, so the counts changing re-render the sidebar's Usage and AI button alone.
+ * an older service. Its own context keeps sidebar updates local to the activity counters.
  */
 export const ModelCallsContext = createContext<ModelCalls | null>(null);
 
-/** The Usage and AI button's words for the work in flight, line by line: whether a model works now, for what, and what runs locally. */
+/** Tooltip and accessible description for model calls and local tool activity. */
 export function modelCallsLines(calls: ModelCalls): string[] {
   const count = calls.threads + calls.subagents + calls.background;
   const lines = [count ? 'Model working now' : 'No model calls now'];

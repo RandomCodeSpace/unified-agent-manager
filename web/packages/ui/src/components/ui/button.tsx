@@ -19,6 +19,10 @@ export const corner = {
   xl: `${SQUIRCLE} rounded-[calc(var(--radius-xl)*var(--sq))]`,
 };
 
+/** Counter at the top right of a sidebar icon. The caller supplies its status colour. */
+export const iconBadgeClass =
+  'absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-meta font-semibold text-on-primary tabular-nums ring-2 ring-rail';
+
 /**
  * One row of a list outside a popup (a Thread row, a todo, a reference, a listbox option): the tonal ramp of
  * DESIGN.md's Tactile controls on `md` corners, with no height of its own. Hover and the keyboard highlight are

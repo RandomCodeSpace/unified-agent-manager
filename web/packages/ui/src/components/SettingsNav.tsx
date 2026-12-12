@@ -391,8 +391,8 @@ export function SettingsRail({
                   onClick={() => onOpen(page.id)}
                   className={cn(
                     rowClass,
-                    'min-h-8 py-0 pointer-coarse:min-h-11',
-                    on && 'bg-fill font-medium text-ink shadow-highlight-tonal',
+                    'min-h-8 rounded-xs py-0 pointer-coarse:min-h-11',
+                    on && 'bg-selection font-semibold text-ink hover:bg-selection',
                   )}
                 >
                   <span className="flex min-w-0 flex-1 flex-col py-1">

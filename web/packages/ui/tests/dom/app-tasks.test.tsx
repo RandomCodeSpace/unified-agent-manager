@@ -288,13 +288,13 @@ describe('phone drawer', () => {
     const toggle = screen.getByRole('button', { name: /^Show sidebar/ });
     // Once the page is idle the closed drawer mounts the rows that fill it, so the first opening only slides it in;
     // the rest wait for it to open, or the opening would style and lay them all out at once.
-    const listed = () => document.querySelectorAll('ul[aria-label="Unsettled threads"] > li').length;
+    const listed = () => document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]').length;
     await waitFor(() => expect(listed()).toBeGreaterThan(0), { timeout: 3000 });
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(listed()).toBeLessThan(60);
     await user.click(toggle);
     const drawer = await screen.findByRole('dialog', { name: 'Projects' });
-    const rows = () => drawer.querySelectorAll('ul[aria-label="Unsettled threads"] > li').length;
+    const rows = () => drawer.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]').length;
     await waitFor(() => expect(drawer.querySelectorAll('[data-task-row^="more-"]')).toHaveLength(60));
     // Rows mount in batches of 16, so the clones can all be in before the last batch of the rest.
     await waitFor(() => expect(rows()).toBe(state.tasks.filter((t) => !readOnly(t)).length));

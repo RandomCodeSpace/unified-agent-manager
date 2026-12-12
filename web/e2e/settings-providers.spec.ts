@@ -16,7 +16,10 @@ const PNG = Buffer.from(
 
 const providers = (page: Page) => page.getByRole('region', { name: 'Custom providers' });
 const saveError = (page: Page) =>
-  page.getByRole('main').getByRole('alert').filter({ hasText: 'Could not save the custom models:' });
+  page
+    .getByRole('dialog', { name: 'Settings', exact: true })
+    .getByRole('alert')
+    .filter({ hasText: 'Could not save the custom models:' });
 const modelsOf = async (uam: Api, name: string) =>
   (await readSettings(uam)).custom_models!.filter((m) => m.name === name);
 

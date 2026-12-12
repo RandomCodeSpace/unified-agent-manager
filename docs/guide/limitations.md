@@ -18,8 +18,10 @@ Part of [[guide/index]].
   the last logout. To inspect explicit settings and drop-ins, run
   `systemd-analyze cat-config systemd/logind.conf | grep KillUserProcesses`.
   A commented setting leaves the distribution default in effect.
-- **Restart, crash or reboot.** UAM can reopen saved conversations but
-  never automatically replays an interrupted turn, even in Allow all.
+- **Restart, crash or reboot.** By default, interrupted turns wait
+  for you. With [[guide/running-the-service#Resume interrupted turns|automatic recovery]]
+  enabled, UAM asks agents to continue from their saved conversations.
+  An agent may repeat actions even when asked to check first.
   Without a boot service, run `uam web` again. A conversation with no
   first message may have no saved Copilot session to reopen.
 - **Before retrying, check what ran.** An **Interrupted** call may

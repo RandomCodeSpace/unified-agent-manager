@@ -1,11 +1,10 @@
-// Token usage: the Usage popover beside Settings and a Thread's Tools → Usage tab, with the scripted token counts.
+// Token usage: the Usage popover in the sidebar and a Thread's Tools → Usage tab, with the scripted token counts.
 import { type Page } from '@playwright/test';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
 import { keepSettings, quietBackground, readSettings, threadId, withUsage } from './settings-helpers';
 
 /** The Usage popover's opener in the sidebar. */
-const usageButton = (page: Page) =>
-  page.getByRole('complementary').getByRole('button', { name: 'Usage and AI', exact: true });
+const usageButton = (page: Page) => page.getByRole('complementary').getByRole('button', { name: 'Usage', exact: true });
 
 /** The popover's box lies inside the window, its body needs no scrolling of its own, and the page does not scroll sideways (#619). */
 async function expectFits(page: Page) {
@@ -104,10 +103,7 @@ test("the Usage popover shows a turn's exact tokens per period, adds the next tu
     await expect(threadState(page, 'Finished')).toBeVisible();
     // On a phone the sidebar is a drawer.
     await page.getByRole('button', { name: 'Show sidebar' }).click();
-    await page
-      .getByRole('dialog', { name: 'Projects' })
-      .getByRole('button', { name: 'Usage and AI', exact: true })
-      .click();
+    await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Usage', exact: true }).click();
     await expect(dialog.getByText('Total tokens')).toBeVisible();
     await expectFits(page);
   } finally {

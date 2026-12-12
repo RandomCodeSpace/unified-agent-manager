@@ -154,6 +154,11 @@ func TestInstalledSurfaceCatalog(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(dir, "uam", "references", "surfaces.md"))
 	noErr(t, err)
 	catalog := string(data)
+	for source, text := range map[string]string{"tool description": surfaceTool.Description, "installed reference": catalog} {
+		if !strings.Contains(text, "Do not track your own work in a card") || !strings.Contains(text, "`todos`") {
+			t.Errorf("%s must leave the agent's progress to the native todo list", source)
+		}
+	}
 	for name, spec := range surfaceCatalog {
 		_, line, found := strings.Cut(catalog, "\n- "+name+" ")
 		if !found {

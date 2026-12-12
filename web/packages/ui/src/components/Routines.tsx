@@ -81,6 +81,7 @@ const TONE: Record<OutcomeTone, string> = {
  */
 export function RoutinesView({
   leading,
+  onCountChange,
   projects,
   scope,
   onScope,
@@ -89,6 +90,7 @@ export function RoutinesView({
   onClose,
 }: Readonly<{
   leading?: React.ReactNode;
+  onCountChange?: (count: number) => void;
   projects: Project[];
   /** The Project the view is filtered to; null lists every Project. */ scope: string | null;
   onScope: (id: string | null) => void;
@@ -98,6 +100,10 @@ export function RoutinesView({
 }>) {
   const api = useApi();
   const [routines, setRoutines] = useState<Routine[] | null>(null);
+  const count = routines?.length;
+  useEffect(() => {
+    if (count !== undefined) onCountChange?.(count);
+  }, [count, onCountChange]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ routine?: Routine; project?: Project } | null>(null);
   const [editOpen, setEditOpen] = useState(false);

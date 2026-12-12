@@ -20,7 +20,10 @@ const showAll = (uam: Api) => uam.api('PATCH', '/api/settings', { hidden_models:
 const hidden = async (uam: Api) =>
   ((await readSettings(uam)).hidden_models as Record<string, string[]> | undefined)?.copilot ?? [];
 const settingsError = (page: Page) =>
-  page.getByRole('main').getByRole('alert').filter({ hasText: 'Could not save the setting:' });
+  page
+    .getByRole('dialog', { name: 'Settings', exact: true })
+    .getByRole('alert')
+    .filter({ hasText: 'Could not save the setting:' });
 
 test('a save the service refuses puts the old value back and says why', async ({ page, uam }) => {
   try {
@@ -142,7 +145,7 @@ test('Token costs: an unpriced model says so and has no cost; saved input and ou
     const usage = page.getByRole('dialog', { name: 'Usage' });
     // The model's line in the popover's All models view: its cost, tokens and cache hit in full.
     const costLine = async (cost: string) => {
-      await page.getByRole('complementary').getByRole('button', { name: 'Usage and AI', exact: true }).click();
+      await page.getByRole('complementary').getByRole('button', { name: 'Usage', exact: true }).click();
       await usage
         .getByRole('group', { name: 'Usage view' })
         .getByRole('button', { name: /^All models/ })
@@ -186,8 +189,11 @@ test('Token costs: an unpriced model says so and has no cost; saved input and ou
     await expect(costs.getByRole('spinbutton', { name: 'Output' })).toHaveValue('2000');
 
     // 1,234 input tokens at $1,000 and 66 output tokens at $2,000 per million.
+    await page.getByRole('button', { name: 'Close settings' }).click();
     await costLine('$1.37');
 
+    await openSettings(page, 'Models');
+    await costs.getByRole('checkbox', { name: 'Show all models' }).check();
     await pick();
     await costs.getByRole('button', { name: 'Remove override' }).click();
     await expect
@@ -200,6 +206,7 @@ test('Token costs: an unpriced model says so and has no cost; saved input and ou
       .toBeUndefined();
     await pick();
     await expect(costs.getByText('Unpriced. Add input and output prices to estimate cost.')).toBeVisible();
+    await page.getByRole('button', { name: 'Close settings' }).click();
     await costLine('—');
     expect(model.served()).toHaveLength(1);
   } finally {

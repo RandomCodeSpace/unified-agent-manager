@@ -29,7 +29,10 @@ export const usePreview = () => useContext(PreviewContext);
 export const TempRootContext = createContext<{ temp_root?: string; temp_root_aliases?: readonly string[] } | null>(
   null,
 );
-/** Opens the Thread's list of published pages beside the conversation (an artifact card's Versions). */
-export const ArtifactsContext = createContext<(() => void) | null>(null);
+/** Published pages can open beside the conversation or expand in place. */
+export const ArtifactsContext = createContext<{
+  openList: () => void;
+  onToggle: (card: HTMLElement, expanded: boolean) => void;
+} | null>(null);
 /** The Thread's `artifacts_revision`: artifact cards read the list again when it changes. */
 export const ArtifactsRevisionContext = createContext(0);

@@ -64,6 +64,26 @@ function isNote(item: Item): boolean {
   return held.prose;
 }
 
+// Older agents often followed a visual with a receipt or a list of readings. Only fold a whole
+// caption immediately after a successful call. A warning or explanation stays in the conversation.
+const published =
+  /^(?:re)?published(?: again| v(?:ersion )?\d+(?: with build \d+)?| (?:the |an? )?(?:(?:interactive|html|module) )?(?:site|page|report|dashboard))?\.?$/i;
+const reading = /^[\p{L}][\p{L}\d -]*(?: is |: )\d[\d,.]*%?(?: of [\d,]+)?(?: tokens?)?(?: \([\d.]+%\))?$/iu;
+function visualCaption(entries: Entry[], reply: Item): boolean {
+  if (entries.at(-1)?.item !== reply || reply.partial || reply.clipped || !reply.text || reply.text.length > 240)
+    return false;
+  const call = entries.at(-2)?.item;
+  if (!call || call.agent_id) return false;
+  const product = callProduct(call);
+  if (product !== 'artifact' && product !== 'chart') return false;
+  const text = reply.text.trim();
+  if (/^done\.?$/i.test(text)) return true;
+  if (product === 'artifact') return published.test(text);
+  if (/^here(?: is|'s) (?:the|your) (?:chart|graph)\.?$/i.test(text)) return true;
+  const readings = text.replace(/\.$/, '').split(/\.\s+/);
+  return readings.length > 1 && readings.every((part) => reading.test(part));
+}
+
 /** A run of process notes: 4px apart on a fading rail, 10px from the head above and the reply below. */
 const NOTES =
   "relative mt-0.5 -mb-0.5 flex flex-col gap-1 pl-3 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:fade-rule-y before:content-['']";
@@ -297,7 +317,14 @@ export const SettledTurn = memo(
           className={arrival(item.id)}
         />
       ) : null;
-    const body = renderCompact(entries, ctx, product, ownsProduct, final);
+    const caption =
+      !!sessionId &&
+      !agentId &&
+      !!lastReply &&
+      lastReply.id === final &&
+      (!timing || timing.state === 'completed') &&
+      visualCaption(entries, lastReply);
+    const body = renderCompact(caption ? entries.slice(0, -1) : entries, ctx, product, ownsProduct, final);
     // The turn's todo card stands under the message that started it: live while it works, one line once it ended.
     if (!agentId && timing)
       body.splice(
@@ -325,6 +352,7 @@ export const SettledTurn = memo(
               replyKey={replyKey}
               tones={tones}
               reply={end ? lastReply : undefined}
+              caption={caption}
               end={end}
               edits={edits}
               gitlab={refs}

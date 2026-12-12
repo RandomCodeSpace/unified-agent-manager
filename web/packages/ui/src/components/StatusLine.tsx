@@ -63,7 +63,6 @@ import {
   type SessionDetail,
   type Subagent,
   type TodoHistory,
-  type TodoView,
   type TurnTiming,
 } from '../api';
 import { useApi } from '../ApiContext';
@@ -411,7 +410,6 @@ export const StatusLine = memo(
     error,
     jump,
     onJump,
-    onKept,
   }: Readonly<{
     line: Line | null;
     session: SessionDetail;
@@ -424,8 +422,6 @@ export const StatusLine = memo(
     /** The reader is away from the bottom: the arrow shows. */
     jump: boolean;
     onJump: MouseEventHandler<HTMLButtonElement>;
-    /** The kept list that stands in for an unknown live one, as it changes: a reply's plan ticks off from it too. */
-    onKept?: (view: TodoView | undefined) => void;
   }>) {
     // A working line with nothing of its own (no list, no stated intent, no compaction, no retry) says "Working":
     // the strip is never blank while a turn works. Subagents that outlived the turn (`since`) also count their time.
@@ -473,7 +469,6 @@ export const StatusLine = memo(
       if (wantLive) read(session.id);
     }, [wantLive, turns.length, session.id, read]);
     const keptView = kept?.data?.live?.known && kept.data.live.counts.total ? kept.data.live : undefined;
-    useEffect(() => onKept?.(keptView), [keptView, onKept]);
     const shownView = known ?? keptView;
     const working = line?.kind === 'working';
     // Idle, the latest turn's todo card states these same counts (TurnTodoCard): the strip leaves them to it and keeps the history.

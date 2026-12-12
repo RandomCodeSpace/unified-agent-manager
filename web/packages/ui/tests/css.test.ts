@@ -275,7 +275,7 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /\{branch && \(?<span className="[^"]*\btext-meta font-normal text-muted\b/,
+    /font-normal text-muted'[^>]*>[\s\S]{0,350}?\{branch && \(?<span className=\{cn\('min-w-0 truncate text-meta'/,
     "a Thread row's branch is quiet: muted, normal weight",
   ],
   [
@@ -341,8 +341,8 @@ const LOOKS = [
   ],
   [
     'components/Subagents.tsx',
-    /<ul className="(?![^"]*\bcolumns-)[^"]*\bmax-w-2xl\b[^"]*">/,
-    'subagents at work are one column of rows, at most 2xl wide',
+    /<ul className="flex min-w-0 flex-col">\s*\{phases\.map/,
+    'subagents at work use one column that fits the conversation pane',
   ],
   [
     'components/Subagents.tsx',
@@ -411,27 +411,27 @@ const LOOKS = [
   ],
   [
     'components/UsageButton.tsx',
-    /<Button \{\.\.\.opener\} size="sm" className=\{cn\('(?![^']*(bg-raised|shadow-))[^']*\baria-expanded:bg-tint-selected\b/,
-    'the Usage and AI chip is flat, tinted while open',
+    /<Button \{\.\.\.opener\} size="icon" data-account-usage="" [^>]*className=\{cn\('aria-expanded:bg-tint-selected'/,
+    'the Usage icon is flat and takes a selection tint while open',
   ],
   [
     'components/UsageButton.tsx',
-    /<Button \{\.\.\.opener\} className=\{cn\('[^']*\bflex-col\b/,
-    "the rail's Usage and AI button stacks the share over the calls",
+    /iconBadgeClass, variant === 'rail' \? '-top-2\.5' : 'right-0\.5 translate-x-1\/2'/,
+    'the Usage percentage uses the same corner badge and rail offset as the other counts',
   ],
   [
     'components/UsageButton.tsx',
-    /<BrainCircuit aria-hidden="true" className=\{count \? 'text-accent' : 'text-faint'\} \/>/,
-    'the model calls glyph is accent while calls run, faint when idle',
+    /const Icon = local \? SquareTerminal : Brain;[\s\S]*?count \? \(local \? 'text-success' : 'text-activity'\) : 'text-muted'/,
+    'the terminal turns green and the brain uses the activity tone while busy, both muted when idle',
   ],
   [
     'components/UsageButton.tsx',
-    /<Laptop aria-hidden="true" className="text-success" \/>/,
-    'Threads running locally are green',
+    /iconBadgeClass, rail && '-top-2\.5', local \? 'bg-success' : 'bg-activity'/,
+    'the local and AI counts share the rail badge offset and the matching status colors',
   ],
   [
     'components/Sidebar.tsx',
-    /<div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto\b/,
+    /<div className="min-h-0 flex-1 scroll-pt-8 overflow-x-hidden overflow-y-auto\b/,
     'the Thread list scrolls in its own box',
   ],
   [
@@ -457,8 +457,8 @@ const LOOKS = [
   ],
   [
     'components/transcript/shared.tsx',
-    /<div className=\{cn\('absolute top-full [^']*\btext-stamp tabular-nums text-muted opacity-0 [^']*\bgroup-hover\/copy:opacity-100\b/,
-    "a message's time and copy sit under it out of the flow, in the muted stamp, shown on hover",
+    /<div className=\{cn\('[^']*\btext-stamp tabular-nums text-muted opacity-0 [^']*\bgroup-hover\/copy:opacity-100\b[^']*', side === 'left' \? 'mt-1 -mr-1 -mb-2 flex-row-reverse'/,
+    'a user message reserves space for its muted time and copy controls even before hover',
   ],
   [
     'components/ui/blocks.tsx',
@@ -502,7 +502,7 @@ const LOOKS = [
   ],
   [
     'components/transcript/messages.tsx',
-    /data-note=\{note \? '' : undefined\}\s+className=\{\s*note \? 'text-ui text-muted [^']*' : 'text-chat text-body'\s*\}/,
+    /data-note=\{note \? '' : undefined\}\s+className=\{\s*note \? 'min-w-0 text-ui text-muted [^']*' : 'min-w-0 text-chat text-body'\s*\}/,
     'a note is 13px and muted, never faint; a whole reply keeps the chat size',
   ],
   [

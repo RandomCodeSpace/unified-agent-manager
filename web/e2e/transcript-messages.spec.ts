@@ -101,8 +101,9 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
 
   // A numbered list of bold leads is a step list.
   await expect(reply.locator('ol.md-steps > li')).toHaveCount(2);
-  // A task list counts what is done.
-  await expect(reply.getByRole('progressbar', { name: '2 of 3 done' })).toBeVisible();
+  // A reply keeps the author's checkmarks. Only the native Todo tracks progress.
+  await expect(reply.locator('.task-list-item')).toHaveText(['write, done', 'test, done', 'ship, to do']);
+  await expect(reply.getByRole('progressbar')).toHaveCount(0);
   // Status marks: failures first, a count line, each mark said in words.
   await expect(reply.locator('ul.md-status > li')).toHaveText([
     'Sonar gate, failed',

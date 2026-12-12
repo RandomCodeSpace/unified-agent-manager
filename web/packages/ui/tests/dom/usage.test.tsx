@@ -50,7 +50,7 @@ describe('Usage popover', () => {
     await user.keyboard('{Enter}{Enter}');
     expect(await screen.findByRole('region', { name: 'Allowance' })).toBeTruthy();
     const nav = within(screen.getByRole('navigation', { name: collapsed ? 'Sidebar' : 'Threads' }));
-    expect(nav.getByRole('button', { name: 'Usage and AI', exact: true }).getAttribute('aria-expanded')).toBe('true');
+    expect(nav.getByRole('button', { name: 'Usage', exact: true }).getAttribute('aria-expanded')).toBe('true');
     expect(document.getElementById('composer-usage')).toBeNull();
   });
 
@@ -59,14 +59,14 @@ describe('Usage popover', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-10-14T12:00:00Z') });
     const { user } = renderApp('#task=t20');
     const nav = await sidebar();
-    const button = nav.getByRole('button', { name: 'Usage and AI', exact: true });
-    // The foot's button: a meter and the share left, then the work in flight; the tip and description carry the allowance, pace and reset.
-    await waitFor(() => expect(button.textContent).toMatch(/^96% left/));
+    const button = nav.getByRole('button', { name: 'Usage', exact: true });
+    // The header gauge shows the remaining percentage. Its description carries the allowance, pace and reset.
+    await waitFor(() => expect(button.textContent).toBe('96%'));
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain(
       'AI credits: 96% left',
     );
     expect(document.getElementById('composer-usage')).toBeNull();
-    expect(button.querySelector<HTMLElement>('[style]')?.style.transform).toBe('scaleX(0.96)');
+    expect(button.querySelector('.lucide-gauge')).not.toBeNull();
     await user.click(button);
     const allowance = within(await screen.findByRole('region', { name: 'Allowance' }));
     // The head carries what is left; the section, used of the whole, the month as a chart, the reset and the projection.
@@ -78,7 +78,7 @@ describe('Usage popover', () => {
     expect(allowance.getByText(/^(At this pace ~[\d,]+|Runs out ~.+|About .+ left)$/)).toBeTruthy();
   });
 
-  test('stale quota keeps the number but clears the pace assessment', async () => {
+  test('a full allowance keeps its MAX badge when stale but clears the pace assessment', async () => {
     // A weekday mid-month, so there is a pace to clear.
     vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-10-14T12:00:00Z') });
     const user = userEvent.setup();
@@ -99,12 +99,12 @@ describe('Usage popover', () => {
     );
     const view = render(renderQuota(false));
     const button = screen.getByRole('button', { name: 'Usage', exact: true });
-    expect(button.textContent).toBe('100%');
-    // The meter's fill carries the pace tone; the share stays in words.
+    expect(button.textContent).toBe('MAX');
+    expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain('100% left');
     expect(button.getAttribute('data-tone')).toBe('healthy');
     view.rerender(renderQuota(true));
     expect(button.getAttribute('data-tone')).toBe('muted');
-    expect(button.textContent).toBe('100%');
+    expect(button.textContent).toBe('MAX');
     await user.click(button);
     expect(await screen.findByText('Previous quota; refresh failed')).toBeTruthy();
     expect(screen.queryByText('Under pace')).toBeNull();
@@ -138,7 +138,7 @@ describe('Usage popover', () => {
     expect(allowance.getByRole('img').getAttribute('aria-label')).toMatch(/^157 used;/);
   });
 
-  test('the footer chip says each state that needs saying in words, not colour alone', () => {
+  test('the gauge describes the allowance in words even when the badge has no number', () => {
     const quota = {
       provider: 'copilot',
       type: 'premium_interactions',
@@ -155,16 +155,20 @@ describe('Usage popover', () => {
     );
     const view = render(row([quota]));
     const button = screen.getByRole('button', { name: 'Usage', exact: true });
-    expect(button.textContent).toBe('0% leftused up');
+    expect(button.textContent).toBe('0%');
+    expect(button.getAttribute('data-tone')).toBe('danger');
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toMatch(
       /^Premium requests: 0% left\. Allowance exhausted\. Resets in /,
     );
     view.rerender(row([{ ...quota, remaining_percent: 8 }]));
-    expect(button.textContent).toMatch(/^8% left(ahead)?$/);
+    expect(button.textContent).toBe('8%');
     view.rerender(row([{ ...quota, unlimited: true, remaining_percent: 100 }]));
-    expect(button.textContent).toBe('Unlimited');
+    expect(button.textContent).toBe('∞');
     view.rerender(row([]));
-    expect(button.textContent).toBe('Usage');
+    expect(button.textContent).toBe('');
+    expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Account usage unavailable',
+    );
   });
 
   test.each(['top', 'right'] as const)('keeps its %s anchor on the first click and after reopening', async (side) => {
@@ -189,11 +193,11 @@ describe('Usage popover', () => {
     }
   });
 
-  test('opens beside Settings, switches periods and shows input, output, cache and totals', async () => {
+  test('opens from the sidebar, switches periods and shows input, output, cache and totals', async () => {
     const { user } = renderApp();
     const nav = await sidebar();
     expect(nav.getByRole('button', { name: 'Settings' })).toBeTruthy();
-    const button = nav.getByRole('button', { name: 'Usage and AI' });
+    const button = nav.getByRole('button', { name: 'Usage' });
     const read = vi.spyOn(api, 'tokenUsage');
     expect(read).not.toHaveBeenCalled();
     expect(api.tokenPrices).not.toHaveBeenCalled();
@@ -235,8 +239,8 @@ describe('Usage popover', () => {
     await user.click(nav.getByRole('button', { name: /^Hide sidebar/ }));
     const rail = within(screen.getByRole('navigation', { name: 'Sidebar' }));
     // The rail stacks the share left, without its sign, over the work in flight.
-    expect(rail.getByRole('button', { name: 'Usage and AI' }).textContent).toMatch(/^96%/);
-    await user.click(rail.getByRole('button', { name: 'Usage and AI' }));
+    expect(rail.getByRole('button', { name: 'Usage' }).textContent).toMatch(/^96%/);
+    await user.click(rail.getByRole('button', { name: 'Usage' }));
     await screen.findByRole('dialog', { name: 'Usage' });
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
@@ -245,7 +249,7 @@ describe('Usage popover', () => {
   test('shows the server’s tokens', async () => {
     const { user } = renderApp();
     const nav = await sidebar();
-    await user.click(nav.getByRole('button', { name: 'Usage and AI', exact: true }));
+    await user.click(nav.getByRole('button', { name: 'Usage', exact: true }));
     const popover = within(await screen.findByRole('dialog', { name: 'Usage' }));
     await popover.findByRole('button', { name: 'Overview' });
     expect(summaryCost('Estimated cost').textContent).toBe('$1.87');
@@ -280,11 +284,14 @@ describe('Usage popover', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  test.each([false, true])('opens Token costs from the footer with Settings already open: %s', async (settingsOpen) => {
-    const { user } = renderApp(settingsOpen ? '#settings' : '');
+  test.each([false, true])('opens Token costs from Usage after a prior Settings visit: %s', async (visited) => {
+    const { user } = renderApp(visited ? '#settings' : '');
+    if (visited) {
+      await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
+      await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    }
     const nav = await sidebar();
-    if (settingsOpen) await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
-    await user.click(nav.getByRole('button', { name: 'Usage and AI', exact: true }));
+    await user.click(nav.getByRole('button', { name: 'Usage', exact: true }));
     const popover = within(await screen.findByRole('dialog', { name: 'Usage' }));
     const notice = await popover.findByText(/1 model unpriced/);
     expect(notice.closest('.sr-only')).toBeNull();

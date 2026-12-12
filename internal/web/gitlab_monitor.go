@@ -319,6 +319,9 @@ func (m *Manager) gitLabStateRefresh(ctx context.Context, id string, refresh, ba
 			out.Error = readErr.Error()
 		} else {
 			m.glab.clearNoAuth(gate.Host)
+			// Refresh replaces the header's entire state. Use the project already
+			// validated by this read, without a second trip to GitLab.
+			out.Origin = &snapshot.Origin
 			out.projectID, out.Pipeline, out.Jobs, out.MergeRequests = snapshot.ProjectID, snapshot.Pipeline, snapshot.Jobs, snapshot.MergeRequests
 			m.classifyGitLabJobs(ctx, gate, snapshot.ProjectID, key, out.Jobs)
 		}

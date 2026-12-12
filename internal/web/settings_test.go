@@ -120,6 +120,13 @@ func TestSettingsRoutes(t *testing.T) {
 		}
 		return strings.TrimSpace(w.Body.String())
 	}
+	patch(`{"resume_interrupted":null}`, http.StatusBadRequest)
+	patch(`{"resume_interrupted":"true"}`, http.StatusBadRequest)
+	patch(`{"resume_interrupted":true}`, http.StatusOK)
+	if got := get(); !strings.Contains(got, `"resume_interrupted":true`) {
+		t.Fatalf("resume setting missing: %s", got)
+	}
+	patch(`{"resume_interrupted":false}`, http.StatusOK)
 	if got := patch(queue, http.StatusOK); got != queued {
 		t.Fatalf("PATCH queue = %s", got)
 	}

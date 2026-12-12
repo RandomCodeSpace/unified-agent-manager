@@ -146,14 +146,16 @@ test("the logo's and the row's menus start the settle check, Settings keeps its 
 
     // The interval: under the switch, kept across a reload, gone with the switch.
     await openSettings(page, 'Conversation');
-    const every = page.getByRole('combobox', { name: 'Check finished threads every' });
-    await expect(every).toHaveText(/15 min \(default\)/);
-    await every.click();
-    await page.getByRole('option', { name: '30 min' }).click();
-    await expect(every).toHaveText(/30 min/);
+    const every = page.getByRole('radiogroup', { name: 'Check finished threads every' });
+    await expect(every).toHaveAccessibleDescription('15 min by default');
+    await expect(every.getByRole('radio')).toHaveCount(4);
+    await expect(every.getByRole('radio', { name: '15 min' })).toBeChecked();
+    const halfHour = every.getByRole('radio', { name: '30 min' });
+    await halfHour.click();
+    await expect(halfHour).toBeChecked();
     await page.reload();
     await openSettings(page, 'Conversation');
-    await expect(every).toHaveText(/30 min/);
+    await expect(halfHour).toBeChecked();
     await page.getByRole('switch', { name: 'Suggest settling' }).click();
     await expect(every).toHaveCount(0);
   } finally {

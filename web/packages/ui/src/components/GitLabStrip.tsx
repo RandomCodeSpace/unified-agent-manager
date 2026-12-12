@@ -399,7 +399,16 @@ function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
           aria-label="Refresh pipeline"
           className="text-muted"
           loading={busy === 'refresh'}
-          onClick={() => void act('refresh', async () => gl.update(await api.refreshGitlabPipeline(sessionId)))}
+          onClick={() =>
+            void act('refresh', async () => {
+              const next = await api.refreshGitlabPipeline(sessionId);
+              if (next.error && !next.pipeline) {
+                setError(`Showing the previous pipeline. ${next.error}`);
+                return;
+              }
+              gl.update(next);
+            })
+          }
         >
           <RefreshCw />
         </Button>

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -112,6 +113,69 @@ func TestPublishSnapshotsTheSiteAndServesOnlyIt(t *testing.T) {
 		}
 	}
 	ts.want(t, http.StatusUnauthorized, http.MethodGet, base+"/", "")
+}
+
+func TestPublishThemesOnlyFramedHTML(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
+	const prefix = "\ufeff<!doctype html>\n<!-- report --><HTML lang=en><head><meta charset=utf-8>"
+	const page = prefix + "<style>body{color:red}</style></head><body>Report</body>"
+	writeTree(t, dir, map[string]string{"site/index.html": page, "site/other.htm": "<p>Other</p>", "site/data.txt": "data"})
+	res := publishCall(t, conv, "report", `{"path":"site","title":"Report"}`)
+	match := artifactIDText.FindStringSubmatch(res.Text)
+	if res.Failed || match == nil {
+		t.Fatalf("publish = %+v", res)
+	}
+	view := authenticatedFileView(t, ts)
+	base := "/api/sessions/" + sum.ID + "/artifacts/" + match[1] + "/v/1/"
+	frame := withHeader("Sec-Fetch-Dest", "iframe")
+	framing := "<style data-uam-theme>" + artifactTheme + "</style>" + artifactSizer
+	w := view(http.MethodGet, base, frame)
+	if w.Code != http.StatusOK || w.Body.String() != prefix+framing+page[len(prefix):] ||
+		w.Header().Get(headerContentSecurity) != artifactSecurity || !slices.Contains(w.Header().Values("Vary"), "Sec-Fetch-Dest") {
+		t.Errorf("framed HTML = %d, headers %v, length %d", w.Code, w.Header(), w.Body.Len())
+	}
+	if got := view(http.MethodGet, base+"other.htm", frame).Body.String(); got != framing+"<p>Other</p>" {
+		t.Errorf("missing theme for HTML fragment")
+	}
+	if view(http.MethodGet, base).Body.String() != page || view(http.MethodGet, base+"?download=1", frame).Body.String() != page ||
+		view(http.MethodGet, base+"data.txt", frame).Body.String() != "data" {
+		t.Error("the theme changed source, download or non-HTML bytes")
+	}
+}
+
+func TestPublishSurvivesRestartWithoutSource(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	sum, conv, dir := chartTask(t, m, prov, "")
+	const page = `<script src="app.js"></script>`
+	const script = `document.title = "saved"`
+	writeTree(t, dir, map[string]string{"site/index.html": page, "site/app.js": script})
+	res := publishCall(t, conv, "publish-1", `{"path":"site","title":"Report"}`)
+	match := artifactIDText.FindStringSubmatch(res.Text)
+	if res.Failed || match == nil {
+		t.Fatalf("publish = %+v", res)
+	}
+	noErr(t, m.Shutdown(context.Background()))
+	noErr(t, os.RemoveAll(filepath.Join(dir, "site")))
+
+	// A restored conversation has the original tool call ID, not a current file key.
+	restarted := startManager(t, st, prov)
+	list, err := restarted.Artifacts(sum.ID)
+	if err != nil || len(list) != 1 || list[0].ID != match[1] || len(list[0].Versions) != 1 || list[0].Versions[0].CallID != "publish-1" {
+		t.Fatalf("restored pages = %+v, %v", list, err)
+	}
+	srv, err := NewServer(ServerConfig{Manager: restarted, Token: testToken, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	view := authenticatedFileView(t, &testServer{srv: srv, m: restarted, prov: prov})
+	base := "/api/sessions/" + sum.ID + "/artifacts/" + match[1] + "/v/1/"
+	for path, want := range map[string]string{"": page, "app.js": script} {
+		if w := view(http.MethodGet, base+path); w.Code != http.StatusOK || w.Body.String() != want {
+			t.Errorf("restored %q = %d %q, want %q", path, w.Code, w.Body, want)
+		}
+	}
 }
 
 func TestPublishRefusesPathsOutsideTheThreadAndOverTheCaps(t *testing.T) {

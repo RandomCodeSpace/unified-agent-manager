@@ -41,7 +41,11 @@ test('Home Needs you lists a question under Answers with inline Markdown strippe
   await expect(row).not.toContainText('](');
 });
 
-test('opening Settings clears the sidebar Thread highlight until Settings closes', async ({ page, uam, project }) => {
+test('the Settings dialog keeps the selected Thread and takes the sidebar out of navigation', async ({
+  page,
+  uam,
+  project,
+}) => {
   const id = (
     (await uam.api('POST', '/api/sessions', {
       project_id: project.id,
@@ -59,8 +63,8 @@ test('opening Settings clears the sidebar Thread highlight until Settings closes
 
   await nav.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
-  await expect(row).not.toHaveAttribute('aria-current', 'true');
-  await expect(nav.locator('button[aria-current="true"]')).toHaveCount(0);
+  await expect(nav).toBeHidden();
+  await expect(page.locator(`[inert] [data-task-row="${id}"] [aria-current="true"]`)).toHaveCount(1);
 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { level: 1, name: 'Sidebar highlight check' })).toBeVisible();

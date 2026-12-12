@@ -35,7 +35,7 @@ const unsettled = (page: Page) => page.getByRole('list', { name: 'Unsettled thre
 /** A sidebar row by its Thread's title: its name is "<project> [branch] [changes] <state> <title> <time>", the branch only off the Project folder's. */
 const rowOf = (page: Page, title: string) => unsettled(page).getByRole('button', { name: new RegExp(` ${title} `) });
 
-test('one flat list across Projects, latest activity first whatever the state; the Project filter is kept; search finds names, titles, Projects, branches and archived Threads', async ({
+test('Threads grouped by Project with latest activity first inside each group; the Project filter is kept; search finds names, titles, Projects, branches and archived Threads', async ({
   page,
   uam,
   project,
@@ -61,7 +61,14 @@ test('one flat list across Projects, latest activity first whatever the state; t
   await expect(rowOf(page, 'Lychee title oldest')).toHaveAccessibleName(new RegExp(`^${project.name} Finished `));
   const top = async (title: string) => (await rowOf(page, title).boundingBox())!.y;
   expect(await top('Lychee title oldest')).toBeLessThan(await top('Newest idle row'));
-  expect(await top('Newest idle row')).toBeLessThan(await top('Middle idle row'));
+  const projectRows = unsettled(page).getByRole('list', { name: project.name, exact: true });
+  await expect(projectRows.getByRole('listitem')).toHaveCount(2);
+  const group = unsettled(page).getByRole('button', { name: `Project ${project.name}, 2 threads` });
+  await group.click();
+  await expect(projectRows).toBeHidden();
+  await expect(rowOf(page, 'Middle idle row')).toBeVisible();
+  await group.click();
+  await expect(projectRows).toBeVisible();
 
   // The Project filter shows one Project's Threads and is kept per browser.
   await page.getByRole('button', { name: /^Project filter: / }).click();
@@ -433,7 +440,7 @@ test("the draft picks where the Thread runs; a Thread in its own worktree shows 
   await expect(page.getByRole('tooltip')).toContainText('main');
 });
 
-test("the header keeps its buttons as icons, each named in its tip: Search, the Project filter, Routines, Add project and New thread, in the phone's drawer too", async ({
+test("the header keeps its buttons as icons, each named in its tip: Search, Add project, the Project filter, Routines and New thread, in the phone's drawer too", async ({
   page,
   uam,
   project,
@@ -444,15 +451,17 @@ test("the header keeps its buttons as icons, each named in its tip: Search, the 
   const named = (name: string) => threads(page).getByRole('button', { name, exact: true });
   const tips: [string, string][] = [
     ['Search threads', 'Search'],
-    ['Project filter: all projects', 'All projects'],
-    ['Routines', 'Routines'],
     ['Add project', 'Add project'],
+    ['Project filter: all projects', 'All projects'],
+    ['Routines', '0 routines'],
     ['New thread', 'New thread'],
   ];
   const check = async () => {
     const boxes = await Promise.all(
       tips.map(async ([name]) => {
-        await expect(named(name)).toHaveText('');
+        if (name === 'Routines') await expect(named(name)).toHaveText('0');
+        else if (name.startsWith('Project filter')) await expect(named(name)).toHaveText(/^\d+$/);
+        else await expect(named(name)).toHaveText('');
         return (await named(name).boundingBox())!;
       }),
     );

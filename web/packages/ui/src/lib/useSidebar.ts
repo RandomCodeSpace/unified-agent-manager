@@ -17,7 +17,7 @@ import { readJSON, writeJSON } from './storage';
 
 const SIDEBAR_KEY = 'uam.sidebar';
 const SIDEBAR_WIDTH_KEY = 'uam.sidebar.width';
-export const SIDEBAR_DEFAULT_WIDTH = 384;
+export const SIDEBAR_DEFAULT_WIDTH = 320;
 export const SIDEBAR_MIN_WIDTH = 240;
 export const SIDEBAR_MAX_WIDTH = 560;
 /** The main pane keeps at least this much room beside the expanded desktop sidebar. */

@@ -67,6 +67,7 @@ type GitLabJobTrace struct {
 
 type gitLabSnapshot struct {
 	ProjectID     int64
+	Origin        GitLabOrigin
 	Pipeline      *GitLabPipeline
 	Jobs          []GitLabJob
 	MergeRequests []GitLabMergeRequest
@@ -134,6 +135,7 @@ func readGitLabPipelineSelection(ctx context.Context, gate glabGate, sha, branch
 		gate.Web = glabWebURL(gate, project.WebURL)
 	}
 	result.ProjectID = project.ID
+	result.Origin = GitLabOrigin{Host: gate.Host, Path: gate.Path, WebURL: gate.webURL()}
 	base := "projects/" + strconv.FormatInt(project.ID, 10)
 	if pipelineID == 0 {
 		query := url.Values{"sha": {sha}, "ref": {branch}, "order_by": {"id"}, "sort": {"desc"}, "per_page": {"1"}, "page": {"1"}}

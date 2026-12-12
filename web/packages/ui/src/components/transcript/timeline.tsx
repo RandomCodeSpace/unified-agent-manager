@@ -113,16 +113,20 @@ function StepRaw({ item, onCopy }: Readonly<{ item: Item; onCopy?: () => void }>
   const input = t?.input ? readableInput(t.name, t.input) : null;
   const command = input?.kind === 'command';
   return (
-    <div className="mt-0.5 mb-1.5 flex flex-col gap-0.5 rounded-md bg-sunken px-2 py-1.5">
+    <div className="mt-0.5 mb-1.5 flex min-w-0 flex-col gap-1 rounded-md bg-sunken px-3 py-2">
       <div className="flex min-w-0 items-center gap-2 text-meta text-muted">
         <span className="min-w-0 flex-1 truncate font-mono" title={command ? input.text : undefined}>
           {command ? `$ ${input.text}` : t?.name}
         </span>
         {t?.exit_code !== undefined && (
-          <span className={cn(t.exit_code !== 0 && 'text-error')}>exit {t.exit_code}</span>
+          <span className={cn('shrink-0', t.exit_code !== 0 && 'text-error')}>exit {t.exit_code}</span>
         )}
         {onCopy && (t?.output || t?.input) && (
-          <button type="button" className="flex items-center gap-1 rounded-xs hover:text-body" onClick={onCopy}>
+          <button
+            type="button"
+            className="flex shrink-0 items-center gap-1 rounded-xs hover:text-body"
+            onClick={onCopy}
+          >
             <Copy aria-hidden="true" className="size-3" />
             Copy
           </button>
@@ -276,7 +280,7 @@ const StepCall = memo(function StepCall({
       under={under}
       {...context.shell}
     >
-      <div className="group/tool relative">
+      <div className="group/tool relative min-w-0">
         {button}
         {menu}
       </div>
@@ -358,7 +362,7 @@ function StepThought({ item, streaming, edge }: Readonly<{ item: Item; streaming
         <Copyable
           text={text}
           label="Copy thinking"
-          className="mt-0.5 mb-1.5 pr-6 pl-3 text-caption text-muted before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-hairline-strong before:content-['']"
+          className="mt-0.5 mb-1.5 pl-3 text-caption text-muted before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-hairline-strong before:content-['']"
         >
           <Markdown text={text} className="md-quiet" streaming={streaming} />
         </Copyable>
@@ -524,7 +528,7 @@ export function Timeline({
     );
   });
   return (
-    <div ref={list} id={id} role="list" aria-label="Steps" className="flex max-w-[720px] flex-col pt-2 pb-1">
+    <div ref={list} id={id} role="list" aria-label="Steps" className="flex min-w-0 flex-col pt-2 pb-1">
       {out}
     </div>
   );

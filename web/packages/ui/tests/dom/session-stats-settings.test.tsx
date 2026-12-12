@@ -129,7 +129,7 @@ describe('Settings → Session stats', () => {
     expect(sheet.getByRole('region', { name: 'sessions' }).parentElement!.className).toContain('[column-fill:auto]');
     expect(sheet.getByRole('button', { name: 'Scan again' })).toBeTruthy();
     await user.click(sheet.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('Settings'));
     expect(screen.getByRole('img', { name: '1,711 tool calls, 137 failed' })).toBeTruthy();
   });
 

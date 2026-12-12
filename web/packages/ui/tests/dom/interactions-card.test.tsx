@@ -135,7 +135,7 @@ test('without a wider grant there is no scope note; Deny is neutral, not red', (
   expect(container.querySelector('.bg-error-tint')).toBeNull();
 });
 
-test('a risky request endorses nothing: Allow once is neutral and the session grant stays amber', () => {
+test('a risky request keeps all actions neutral and explains the wider grant', () => {
   const risky: Interaction = {
     ...read,
     title: 'Run shell command',
@@ -143,7 +143,12 @@ test('a risky request endorses nothing: Allow once is neutral and the session gr
     options: [once, sessionWide, deny],
   };
   render(<InteractionCard session={session} interaction={risky} onUpdate={() => {}} />);
-  expect(footer().map((b) => b.variant)).toEqual(['neutral', 'warning', 'neutral']);
+  expect(footer()).toEqual([
+    { name: 'Deny', variant: 'neutral' },
+    { name: 'Allow for this session', variant: 'neutral' },
+    { name: 'Allow once', variant: 'neutral' },
+  ]);
+  expect(screen.getByText(/Allows every file read without asking/)).toBeTruthy();
 });
 
 test('permissionButtons keeps every option and changes no decision id', () => {
