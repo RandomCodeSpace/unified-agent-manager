@@ -85,7 +85,7 @@ func aimockCLI() string {
 }
 
 // aimockModule is aimock's library beside its CLI, which
-// testdata/aimock-serve.mjs serves the fixtures with: the Copilot CLI ends
+// testdata/aimock-serve.ts serves the fixtures with: the Copilot CLI ends
 // each request with a reminder naming the tools behind tool search, and
 // aimock's own CLI would match a fixture's prompt against that message.
 func aimockModule(t *testing.T) string {
@@ -106,7 +106,7 @@ func startAimock(t *testing.T, fixtures []mockFixture) *aimockServer {
 	file := filepath.Join(t.TempDir(), "fixtures.json")
 	mustOK(t, os.WriteFile(file, data, 0o600))
 	s := &aimockServer{}
-	cmd := exec.Command("node", filepath.Join("testdata", "aimock-serve.mjs"), aimockModule(t), file) // #nosec G204 -- the test's own aimock and fixture file.
+	cmd := exec.Command("node", "--experimental-strip-types", filepath.Join("testdata", "aimock-serve.ts"), aimockModule(t), file) // #nosec G204 -- the test's own aimock and fixture file.
 	stdout, err := cmd.StdoutPipe()
 	mustOK(t, err)
 	cmd.Stderr = cmd.Stdout

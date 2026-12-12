@@ -62,7 +62,8 @@ can also work on their own branch or git worktree. See
   ([Install as an app](docs/guide/getting-started.md#install-as-an-app))
 - **Routines** run a prompt on a schedule.
   ([Routines](docs/guide/agents-and-automation.md#routines))
-- **Budgets** stop a Thread before it spends more than you set.
+- **Budgets** tell UAM when to stop a Thread. Work already in progress
+  and the final handoff can take spending over the limit.
   ([Budget](docs/guide/usage-and-budgets.md#budget))
 - **Notifications** tell you when a Thread needs you or finishes.
   ([Notifications](docs/guide/running-the-service.md#notifications))
@@ -71,9 +72,10 @@ can also work on their own branch or git worktree. See
 
 ## Get started
 
-You need Linux, Node.js, and
-[GitHub Copilot CLI](https://github.com/github/copilot-cli) 1.0.115 or newer,
-signed in to your Copilot account.
+You need Linux, Node.js, and a current
+[GitHub Copilot CLI](https://github.com/github/copilot-cli) signed in to
+your Copilot account. If your CLI is too old, UAM shows the minimum
+version you need.
 
 1. **Install UAM.** Download an archive from
    [Releases](https://github.com/RandomCodeSpace/unified-agent-manager/releases),

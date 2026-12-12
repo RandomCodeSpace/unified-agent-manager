@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "erasableSyntaxOnly": true,
+    "paths": { "@copilotkit/aimock": ["./node_modules/@copilotkit/aimock/dist/index.d.ts"] }
+  },
+  "include": [
+    "scripts/*.ts",
+    "packages/ui/tests/oxc.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "../internal/repodocs/siteassets/app.ts",
+    "../internal/adapter/copilot/testdata/aimock-serve.ts"
+  ]
+}

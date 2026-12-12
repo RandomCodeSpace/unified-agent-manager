@@ -256,7 +256,7 @@ describe('subagents', () => {
     expect(progress.compareDocumentPosition(subagents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(strip).getByText('3 of 8')).toBeTruthy();
     // ✗ failed, ● running, ✓ done: each its number behind its glyph, in its tone; none stopped, so no block for it.
-    // The wide screen's blocks, then the phone's (css.test.mjs).
+    // The wide screen's blocks, then the phone's (css.test.ts).
     const [wide, phone] = [...new Set([...subagents.querySelectorAll('[title]')].map((b) => b.parentElement!))];
     const cells = (blocks: Element) =>
       [...blocks.querySelectorAll('[title]')].map((b) => [
@@ -325,7 +325,7 @@ describe('subagents', () => {
   test("subagents at work are plain one-line rows in one column: glyph, name and caption, a failed one's error as its caption", async () => {
     await openTask('t8');
     const list = screen.getByRole('region', { name: 'Subagents at work' }).querySelector('ul')!;
-    // One column (css.test.mjs).
+    // One column (css.test.ts).
     expect(list.children.length).toBeGreaterThan(0);
     // No card: no head line of its own, no progress bar, no description beside the name.
     const row = live().getByRole('button', {

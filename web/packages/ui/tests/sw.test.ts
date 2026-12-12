@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+const file = new URL('../worker/sw.ts', import.meta.url);
+const script = new vm.Script(stripTypeScriptTypes(readFileSync(file, 'utf8')), { filename: file.href });
 
-/** Runs public/sw.js against fake window clients; returns its push handler's effects. */
+/** Runs worker/sw.ts against fake window clients; returns its push handler's effects. */
 function worker(
   windows,
   userAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36',
@@ -60,7 +62,7 @@ function worker(
       this.port2 = { postMessage: (data) => this.port1.onmessage?.({ data }) };
     }
   }
-  vm.runInNewContext(source, {
+  script.runInNewContext({
     self,
     navigator: self.navigator,
     MessageChannel,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import { parse, runModule } from './oxc.mjs';
+import { parse, runModule } from './oxc.ts';
 const require = createRequire(import.meta.url);
 
 // Execute the real sheet and selected-file component with a small effect runner.

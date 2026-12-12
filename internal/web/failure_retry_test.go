@@ -212,6 +212,36 @@ func TestFailureRetryKeepsTheQueueBehindIt(t *testing.T) {
 	}
 }
 
+func TestFailureRetryLeavesAFullQueuePausedAndIntact(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	retryOn(t, m, true)
+	_, err := m.Submit(sum.ID, PromptRequest{Text: "first", RequestID: mustUUID(t)})
+	noErr(t, err)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	waitUntil(t, "the turn", func() bool { return mustSummary(t, m, sum.ID).State == StateWorking })
+	var ids []string
+	for range maxQueue {
+		id := mustUUID(t)
+		_, err := m.Submit(sum.ID, PromptRequest{Text: "follow-up", RequestID: id, Mode: ModeQueue})
+		noErr(t, err)
+		ids = append(ids, id)
+	}
+	failTurn(conv, agentapi.ErrorRateLimit)
+	waitUntil(t, "the retry", func() bool { return pendingRetry(m, sum.ID) != nil })
+	fireRetry(t, m, sum.ID)
+	d := detail(t, m, sum.ID)
+	if d.Retry != nil || !d.QueuePaused || len(d.Queue) != len(ids) || len(conv.Sends()) != 1 {
+		t.Fatalf("retry %v, paused %v, queued %d, sent %d", d.Retry, d.QueuePaused, len(d.Queue), len(conv.Sends()))
+	}
+	for i, q := range d.Queue {
+		if q.RequestID != ids[i] {
+			t.Fatalf("queued request %d changed from %s to %s", i, ids[i], q.RequestID)
+		}
+	}
+}
+
 // A full context is compacted, then continued once, with no wait.
 func TestFailureRetryCompactsAFullContext(t *testing.T) {
 	t.Parallel()

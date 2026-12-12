@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { mergeLcov, normalizePath, parseDiff, parseGoCoverage } from '../../../scripts/coverage-gate.mjs';
+import { mergeLcov, normalizePath, parseDiff, parseGoCoverage } from '../../../scripts/coverage-gate.ts';
 
 test('parseGoCoverage merges identical blocks and computes statement percentage', () => {
   const profile = [
@@ -39,7 +39,7 @@ test('mergeLcov merges sharded DOM LCOV and credits unit hits without inflating 
     'DA:3,2',
     'DA:99,1', // non-executable TS type line from node --test
     'end_of_record',
-    'SF:web/packages/ui/tests/oxc.mjs',
+    'SF:web/packages/ui/tests/oxc.ts',
     'DA:1,1',
     'end_of_record',
   ].join('\n');
@@ -87,7 +87,7 @@ test('parseDiff reads added and modified lines, not deletions or content that lo
   );
 });
 
-const GATE = fileURLToPath(new URL('../../../scripts/coverage-gate.mjs', import.meta.url));
+const GATE = fileURLToPath(new URL('../../../scripts/coverage-gate.ts', import.meta.url));
 const numbered = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `// line ${from + i}\n`).join('');
 
 /** A git repository with a base commit and a HEAD commit; returns its path. */
@@ -114,7 +114,11 @@ function makeRepo(t, base, head) {
 function runGate(dir, reports, ...args) {
   for (const [name, lines] of Object.entries(reports)) fs.writeFileSync(path.join(dir, name), lines.join('\n'));
   const env = { ...process.env, GITHUB_STEP_SUMMARY: '' };
-  return spawnSync(process.execPath, [GATE, ...args], { cwd: dir, env, encoding: 'utf8' });
+  return spawnSync(process.execPath, ['--experimental-strip-types', GATE, ...args], {
+    cwd: dir,
+    env,
+    encoding: 'utf8',
+  });
 }
 
 test('new Go code passes at the floor and fails below it, listing the uncovered changed lines', (t) => {
@@ -214,7 +218,7 @@ test('changes with no executable line, test files and files outside the scope pa
       'web/e2e/a.spec.ts': 'export {};\n',
       'web/packages/ui/tests/dom/a.test.tsx': 'export {};\n',
       'web/packages/ui/src/mock/install.ts': 'export {};\n',
-      'web/scripts/tool.mjs': 'export {};\n',
+      'web/scripts/tool.ts': 'export {};\n',
       'docs/a.md': 'text\n',
     },
   );
@@ -254,6 +258,9 @@ test('without --diff-base the gate checks only the complete-code floors', (t) =>
     'ERROR: Go coverage 80.00% is below floor 85%\nERROR: Combined coverage 83.33% is below floor 85%\n',
   );
   assert.throws(() =>
-    execFileSync(process.execPath, [GATE, '--go', 'cover.out', '--diff-base', ''], { cwd: dir, stdio: 'pipe' }),
+    execFileSync(process.execPath, ['--experimental-strip-types', GATE, '--go', 'cover.out', '--diff-base', ''], {
+      cwd: dir,
+      stdio: 'pipe',
+    }),
   );
 });

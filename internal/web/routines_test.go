@@ -490,6 +490,107 @@ func TestRoutineDailyLimit(t *testing.T) {
 	}
 }
 
+func TestRoutineSkipsCannotDisplaceRunLimits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, reason string
+		limit        int
+	}{
+		{"daily", "limit of 1 run a day", 1},
+		{"follow-up", "still running", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, prov, st, project := newRoutineManager(t)
+			in := hourly("Keep the previous run")
+			in.MaxRunsPerDay = &tc.limit
+			r := mustRoutine(t, m, project, in)
+			first := runNow(t, m, project, r.ID)
+			taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
+			m.checkRoutines()
+			if tc.name == "follow-up" {
+				mustSubmit(t, m, first.TaskID, "more work", mustUUID(t), ModeSend, SubmissionAccepted)
+			}
+			for i := range store.MaxRoutineRuns + 1 {
+				got, err := m.RunRoutine(r.ID)
+				noErr(t, err)
+				if run := got.Runs[0]; run.Outcome != RunSkipped || !strings.Contains(run.Reason, tc.reason) {
+					t.Fatalf("after %d skips: %+v", i, run)
+				}
+			}
+			if tc.name == "follow-up" {
+				taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
+			}
+			noErr(t, m.Shutdown(context.Background()))
+			reopened, err := store.Open(st.Path())
+			noErr(t, err)
+			m = startManager(t, reopened, prov)
+			history := routine(t, m, project, r.ID).Runs
+			if len(history) != store.MaxRoutineRuns || history[len(history)-1].Outcome != RunSkipped {
+				t.Fatal("expected a full history of skipped runs")
+			}
+			if tc.name == "follow-up" {
+				mustSubmit(t, m, first.TaskID, "after restart", mustUUID(t), ModeSend, SubmissionAccepted)
+			}
+			if run := runNow(t, m, project, r.ID); run.Outcome != RunSkipped || !strings.Contains(run.Reason, tc.reason) {
+				t.Fatalf("after restart: %+v", run)
+			}
+			if tc.name == "follow-up" {
+				taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
+				if next := runNow(t, m, project, r.ID); next.TaskID == "" {
+					t.Fatalf("after follow-up finished: %+v", next)
+				}
+			}
+		})
+	}
+}
+
+func TestRoutineOldHistoryAndLocalMidnight(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 10, 2, 23, 59, 0, 0, time.FixedZone("local", 5*3600))
+	m := NewManager(openTestStore(t), nil)
+	m.now = func() time.Time { return now }
+	// A pre-upgrade record has no daily count or separate Thread link.
+	m.loadRoutines(store.Config{WebRoutines: map[string]store.WebRoutine{
+		"r": {ID: "r", MaxRunsPerDay: 2, Runs: []store.WebRoutineRun{
+			{At: now.Add(-24 * time.Hour), Outcome: RunFinished},
+			{At: now.Add(-time.Hour), Outcome: RunFinished, TaskID: "previous"},
+			{At: now.Add(-time.Minute), Outcome: RunFailed},
+			{At: now, Outcome: RunSkipped},
+		}},
+	}})
+	m.routines.mu.Lock()
+	defer m.routines.mu.Unlock()
+	r := m.routines.list["r"]
+	if r.RunsOnDay != 2 || r.LastTask.TaskID != "previous" {
+		t.Fatalf("restored %d attempts, last Thread %q", r.RunsOnDay, r.LastTask.TaskID)
+	}
+	if start, ok := m.fireLocked(r, TriggerSchedule, now); ok || start.run.Outcome != RunSkipped {
+		t.Fatalf("scheduled before midnight: %+v", start.run)
+	}
+	if start, ok := m.fireLocked(r, TriggerEvent, now.Add(time.Minute)); !ok || r.RunsOnDay != 1 {
+		t.Fatalf("event at local midnight: %+v, counted %d", start.run, r.RunsOnDay)
+	}
+}
+
+func TestRoutineRestartWithOnlySkipsInHistory(t *testing.T) {
+	t.Parallel()
+	m := NewManager(openTestStore(t), nil)
+	now := m.now()
+	last := store.RoutineTask{RunID: "run", TaskID: "thread", At: now.Add(-time.Hour), Outcome: RunRunning}
+	m.loadRoutines(store.Config{WebRoutines: map[string]store.WebRoutine{
+		"r": {ID: "r", LastTask: last, Runs: []store.WebRoutineRun{{At: now, Outcome: RunSkipped}}},
+	}})
+	active := m.routines.active["r"]
+	if active == nil || active.runID != last.RunID || active.taskID != last.TaskID || !active.started.Equal(last.At) {
+		t.Fatalf("restored active run: %+v", active)
+	}
+	r := m.routines.list["r"]
+	endRun(r, last.RunID, RunTimeLimit, "deadline", now)
+	if r.LastTask.Outcome != RunTimeLimit || r.Runs[0].Outcome != RunSkipped {
+		t.Fatalf("after deadline: last task %+v, history %+v", r.LastTask, r.Runs)
+	}
+}
+
 // Pausing clears the next run and stops firings; resuming sets the next one.
 func TestRoutinePauseAndResume(t *testing.T) {
 	t.Parallel()
@@ -1037,7 +1138,7 @@ func TestRoutineWaitsForWorkBetweenTurns(t *testing.T) {
 	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentRunning})
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	now := m.now()
-	r := store.WebRoutine{MaxMinutes: 1, Runs: []store.WebRoutineRun{{TaskID: sum.ID}}}
+	r := store.WebRoutine{MaxMinutes: 1, LastTask: store.RoutineTask{TaskID: sum.ID}}
 	run := activeRun{taskID: sum.ID, started: now}
 	if end, _, stop := m.runOutcome(&r, &run, now); end != "" || stop || !m.lastRunBusy(&r) {
 		t.Fatalf("ended with a running subagent: outcome=%q stop=%v", end, stop)

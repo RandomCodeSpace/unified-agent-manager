@@ -207,9 +207,13 @@ func TestAutoSettleUsesTheRecord(t *testing.T) {
 	}
 	ts.m.recordBranch(common, sum.Worktree.Branch)
 	ts.m.settleMerged()
-	waitUntil(t, "branch removed and forgotten", func() bool {
-		return !branchExists(t, repo, sum.Worktree.Branch) && !ts.m.madeBranch(common, sum.Worktree.Branch)
+	// git branch --list reads worktree metadata that cleanup is still deleting.
+	waitUntil(t, "removal logged", func() bool {
+		return len(ts.m.removedLog()) == 1
 	})
+	if branchExists(t, repo, sum.Worktree.Branch) {
+		t.Fatalf("kept merged branch %q", sum.Worktree.Branch)
+	}
 	if got := summaryOf(t, ts.m, sum.ID); got.Stage != StageSettled || ts.m.madeBranch(common, sum.Worktree.Branch) {
 		t.Fatalf("stage %q, still recorded %v", got.Stage, ts.m.madeBranch(common, sum.Worktree.Branch))
 	}

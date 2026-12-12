@@ -82,7 +82,7 @@ test('one Tools button carries the context bar and share and opens a tab per too
   expect(panel.queryByText(/not reported yet/)).toBeNull();
   expect(panel.queryByText(/AI credits/)).toBeNull();
   expect(panel.getByText('switch tab')).toBeTruthy();
-  // One fixed height for every tab (css.test.mjs): the body never takes its content's height.
+  // One fixed height for every tab (css.test.ts): the body never takes its content's height.
   const body = panel.getByRole('tabpanel');
   // Usage: the Thread's figures (the recorded AI credits first) and the native metrics.
   await userEvent.keyboard('{ArrowRight}');

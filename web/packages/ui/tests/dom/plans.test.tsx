@@ -224,7 +224,7 @@ describe('native plan review', () => {
     const reader = within(await screen.findByRole('dialog', { name: 'Plan' }));
     expect(reader.getByText('Revision 2')).toBeTruthy();
     expect(reader.getByText('Validate it.')).toBeTruthy();
-    // The shared anchored-reader parts: an eyebrow section and a keycap foot, no hairlines (css.test.mjs).
+    // The shared anchored-reader parts: an eyebrow section and a keycap foot, no hairlines (css.test.ts).
     expect(reader.getByRole('region', { name: 'Reviewed plan' })).toBeTruthy();
     expect(reader.getByText('Esc').tagName).toBe('KBD');
     await user.click(reader.getByRole('button', { name: 'Show changes', pressed: false }));

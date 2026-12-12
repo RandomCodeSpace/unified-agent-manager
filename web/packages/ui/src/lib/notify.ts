@@ -1,5 +1,5 @@
 // Notifications when a Task needs you or finishes, turned on per browser in Settings (`uam.notify`).
-// Where Web Push works the service worker (public/sw.js) shows them, with no page open too:
+// Where Web Push works the service worker (worker/sw.ts) shows them, with no page open too:
 // mode `push`; an open page still shows a notice whose push has not come within PUSH_GRACE_MS
 // (the service may not reach the push service). Where push does not work an open page shows the
 // service's `notify` events itself: mode `page`. Either way the open Task on a visible page is

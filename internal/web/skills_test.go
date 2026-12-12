@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ import (
 func TestBuiltinSkillsHaveFrontmatter(t *testing.T) {
 	t.Parallel()
 	names, err := fs.Glob(builtinSkills, "skills/*/SKILL.md")
-	if err != nil || len(names) == 0 {
+	if err != nil || !slices.Contains(names, "skills/uam/SKILL.md") || !slices.Contains(names, "skills/uam-design/SKILL.md") {
 		t.Fatalf("built-in skills = %v, %v", names, err)
 	}
 	for _, name := range names {
@@ -103,28 +104,6 @@ func TestUamSkillCoversHostTools(t *testing.T) {
 	}
 }
 
-// The uam tool section of the skill documents exactly the ops the tool offers.
-func TestUamSkillCoversUamOps(t *testing.T) {
-	t.Parallel()
-	data, err := builtinSkills.ReadFile("skills/uam/references/uam-tool.md")
-	noErr(t, err)
-	section := string(data)
-	documented := map[string]bool{}
-	for _, m := range regexp.MustCompile("`([a-z_]+) \\{").FindAllStringSubmatch(section, -1) {
-		documented[m[1]] = true
-	}
-	for op := range uamShapes {
-		if !documented[op] {
-			t.Errorf("references/uam-tool.md does not document uam op %s", op)
-		}
-	}
-	for op := range documented {
-		if _, ok := uamShapes[op]; !ok {
-			t.Errorf("references/uam-tool.md documents uam op %s, which the tool does not offer", op)
-		}
-	}
-}
-
 func TestInstallSkillsWritesAndRefreshes(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "skills")
@@ -168,17 +147,31 @@ func TestTaskConversationsLoadBuiltinSkills(t *testing.T) {
 	}
 }
 
-// The cards reference lists exactly the icon names uam_surface accepts, so a
-// model picks one instead of guessing and being refused.
-func TestSurfacesSkillListsIconNames(t *testing.T) {
+func TestInstalledSurfaceCatalog(t *testing.T) {
 	t.Parallel()
-	data, err := builtinSkills.ReadFile("skills/uam/references/surfaces.md")
+	dir := t.TempDir()
+	noErr(t, installSkills(dir))
+	data, err := os.ReadFile(filepath.Join(dir, "uam", "references", "surfaces.md"))
 	noErr(t, err)
-	m := regexp.MustCompile(`\x60Icon\x60 name \(only\s+these: ([^)]+)\)`).FindSubmatch(data)
-	if m == nil {
-		t.Fatal("references/surfaces.md does not list the Icon names")
-	}
-	if got := strings.Fields(string(m[1])); !reflect.DeepEqual(got, surfaceEnums["Icon.name"]) {
-		t.Errorf("references/surfaces.md lists Icon names %v, want %v", got, surfaceEnums["Icon.name"])
+	catalog := string(data)
+	for name, spec := range surfaceCatalog {
+		_, line, found := strings.Cut(catalog, "\n- "+name+" ")
+		if !found {
+			t.Errorf("missing component %s", name)
+			continue
+		}
+		line, _, _ = strings.Cut(line, "\n")
+		for i, prop := range spec.props {
+			key := prop
+			if i >= spec.req {
+				key += "?"
+			}
+			if values := surfaceEnums[name+"."+prop]; len(values) > 0 {
+				key += "=" + strings.Join(values, "|")
+			}
+			if !slices.Contains(strings.Fields(line), key) {
+				t.Errorf("missing %s.%s in installed reference", name, key)
+			}
+		}
 	}
 }

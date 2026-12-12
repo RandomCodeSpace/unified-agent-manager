@@ -45,7 +45,7 @@ describe('assist', () => {
     expect(box.placeholder).toBe('');
     expect(box.getAttribute('aria-describedby')).toBe('composer-suggestion');
     expect(ghost()!.textContent).toBe('Suggestion: Run the whole test suite, press Right Arrow to use it');
-    // The visible copy is hidden from screen readers and sits beside the textarea (css.test.mjs: over it, out of its flow).
+    // The visible copy is hidden from screen readers and sits beside the textarea (css.test.ts: over it, out of its flow).
     const shown = screen.getByText('Run the whole test suite');
     expect(shown.getAttribute('aria-hidden')).toBe('true');
     expect(shown.parentElement!.parentElement).toBe(box.parentElement);
@@ -83,7 +83,7 @@ describe('assist', () => {
   test('the visible Use button at the end of the ghost text uses the suggestion', async () => {
     const { user, mock } = await openTask('t3');
     const use = await screen.findByRole('button', { name: 'Use suggestion' });
-    // Shown on every pointer (css.test.mjs), so the ghost is never only a keyboard affordance; an arrow alone, named for assistive tech.
+    // Shown on every pointer (css.test.ts), so the ghost is never only a keyboard affordance; an arrow alone, named for assistive tech.
     expect(use.textContent).toBe('');
     expect(use.querySelector('svg')).toBeTruthy();
     await user.click(use);

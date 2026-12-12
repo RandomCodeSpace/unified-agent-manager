@@ -2,34 +2,13 @@
 
 # Documentation Index
 
-Query or fetch sections with `./scripts/docs`:
-- `./scripts/docs query "<terms>"` — section-level full-text search
-- `./scripts/docs for-file <path>` — docs and cited sections covering a code or test file
-- `./scripts/docs get <id>[#<section>]` — read a single doc or section
-- `./scripts/docs links <id>` — show outgoing `[[wikilinks]]` and incoming backlinks
-- `./scripts/docs new --kind <kind> --slug <slug> --title "..." --summary "..."` — add a new doc in the right folder
+Run `./scripts/docs help` for search and editing commands.
 
-## Design (`DESIGN.md` & `docs/design/`)
+## Design
 
 | WikiLink | File | Status | Summary | Topics |
 |---|---|---|---|---|
-| [[design/tokens]] | [DESIGN.md](../DESIGN.md) | current | Canonical YAML design tokens for uam web (@theme) and top-level index of all UI design specs under docs/design/. | design, tokens, colors, typography, shadows, ui |
-| [[design/composer-and-review]] | [docs/design/composer-and-review.md](design/composer-and-review.md) | current | Composer layout, toolbar folding, answer mode, background tasks, and Since you left / evidence review design. | design, composer, answer-mode, background-tasks, evidence-review, since-you-left |
-| [[design/controls-and-status]] | [docs/design/controls-and-status.md](design/controls-and-status.md) | current | Shared UI primitives, menus, dialogs, scrolling, floating panels, confirmations, folder picker, state marks, status line, todo reader, and Usage allowance. | design, menus, dialogs, scrolling, confirmations, folder-picker, buttons, status-line, todo-reader, state-marks, usage |
-| [[design/foundations]] | [docs/design/foundations.md](design/foundations.md) | current | Core visual principles, Light/Dark color system, typography scale, shell/side-panel layout, elevation, and shapes. | design, colors, typography, layout, elevation, shapes, badges, breakpoints |
-| [[design/motion-accessibility-csp]] | [docs/design/motion-accessibility-csp.md](design/motion-accessibility-csp.md) | current | Motion timings/springs, accessibility rules, CSP constraints, Do/Don't checklist, and iteration guide. | design, motion, accessibility, csp, do-dont, iteration |
-| [[design/shell-and-navigation]] | [docs/design/shell-and-navigation.md](design/shell-and-navigation.md) | current | Component specs for Sidebar, Home/loading states, Settings view, Thread header, and docked Terminal. | design, sidebar, home, settings, thread-header, terminal, navigation |
-| [[design/transcript]] | [docs/design/transcript.md](design/transcript.md) | current | Transcript design spec covering turns, rich replies, process notes, subagents, cards, receipts, and activity rows. | design, transcript, subagents, cards, receipts, rich-replies, activity |
-
-## Architecture (`docs/architecture/`)
-
-| WikiLink | File | Status | Summary | Topics |
-|---|---|---|---|---|
-| [[architecture/composer-and-media]] | [docs/architecture/composer-and-media.md](architecture/composer-and-media.md) | current | Architecture notes for slash commands, file references, Copilot discovery, browser attachments, sandboxed Mermaid diagrams, and tool images. | architecture, slash-commands, attachments, diagrams, sandbox, csp, images |
-| [[architecture/safety-and-workspace]] | [docs/architecture/safety-and-workspace.md](architecture/safety-and-workspace.md) | current | Architecture notes for Allow all / Assisted permission modes, Project branch, listening beyond loopback, folder browsing, and opt-in web terminal. | architecture, permissions, allow-all, assisted, safety, git-branch, loopback, folders, terminal |
-| [[architecture/settings-and-usage]] | [docs/architecture/settings-and-usage.md](architecture/settings-and-usage.md) | current | Architecture notes for Settings persistence/events, Utility/Background AI titling, and usage/credits accounting. | architecture, settings, utility-model, usage, credits |
-| [[architecture/tasks-and-lifecycle]] | [docs/architecture/tasks-and-lifecycle.md](architecture/tasks-and-lifecycle.md) | current | Architecture notes for Projects, Project badges, Tasks, models, effort/context, task lifecycle, defaults, and importing previous sessions. | architecture, tasks, projects, badges, lifecycle, models, defaults, import |
-| [[architecture/turns-and-subagents]] | [docs/architecture/turns-and-subagents.md](architecture/turns-and-subagents.md) | current | Architecture notes for steering/queueing messages, subagent stop/chat, tool calls/thinking/approvals in turns, and step times. | architecture, steer, queue, subagents, turns, tool-calls, approvals |
+| [[design/tokens]] | [DESIGN.md](../DESIGN.md) | current | Guide to the web interface and theme. | design, tokens, themes, navigation, accessibility |
 
 ## Guides (`docs/guide/`)
 
@@ -52,11 +31,11 @@ Query or fetch sections with `./scripts/docs`:
 
 | WikiLink | File | Status | Summary | Topics |
 |---|---|---|---|---|
-| [[reference/web-design-notes]] | [docs/reference/web-design-notes.md](reference/web-design-notes.md) | current | Index of architecture and design notes for features built on ADR 0004 (split into focused docs under docs/architecture/). | architecture, web, design-notes |
-| [[reference/terminology]] | [CONTEXT.md](../CONTEXT.md) | current | Core UAM domain terminology (Provider, Workspace, Project, Task, Active, Settled, Archived, Spawned Task, Routine). | terminology, glossary, tasks, projects, routines |
-| [[reference/http-api]] | [docs/reference/http-api.md](reference/http-api.md) | current | HTTP routes, authentication, SSE event stream, and JSON payloads of the uam web service. | http, api, sse, endpoints, payloads |
+| [[reference/terminology]] | [CONTEXT.md](../CONTEXT.md) | current | How the browser, service and HTTP API name the same conversation. | terminology, glossary, tasks, projects, routines |
+| [[reference/http-api]] | [docs/reference/http-api.md](reference/http-api.md) | current | Where to find the HTTP implementation and how to reason about retries, live updates and history. | http, api, authentication, events, history, retries |
 | [[reference/settings-management]] | [docs/reference/settings-management.md](reference/settings-management.md) | current | Reference for managing Copilot agents, skills, hooks, and instruction files from UAM. | settings, agents, skills, hooks, instructions |
-| [[reference/web-commands]] | [docs/reference/web-commands.md](reference/web-commands.md) | current | Reference of slash commands and built-in commands accepted by a Thread in uam web. | commands, slash-commands, reference |
+| [[reference/web-commands]] | [docs/reference/web-commands.md](reference/web-commands.md) | current | Choosing slash commands and understanding their effects, cancellation and ambiguous results. | commands, slash-commands, reference |
+| [[reference/web-design-notes]] | [docs/reference/web-design-notes.md](reference/web-design-notes.md) | current | Links between web service decisions and the workflows they affect. | architecture, web, design-notes |
 
 ## Architecture Decision Records (`docs/adr/`)
 
@@ -70,7 +49,7 @@ Query or fetch sections with `./scripts/docs`:
 | WikiLink | File | Status | Summary | Topics |
 |---|---|---|---|---|
 | [[testing/overview]] | [docs/testing/overview.md](testing/overview.md) | current | Go unit/race tests, aimock Copilot CLI tests, web unit/DOM tests, and the Playwright browser regression pack. | testing, e2e, playwright, aimock, coverage, vitest |
-| [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | current | Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs. | testing, e2e, coverage, playwright, matrix |
+| [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | current | Finding browser regression cases and recognising what the mock model cannot exercise. | testing, e2e, coverage, playwright |
 
 ## Contributing & Releases
 

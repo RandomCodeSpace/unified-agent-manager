@@ -29,7 +29,7 @@ test.each([false, true])(
     expect(region.tagName).toBe('SECTION');
     await user.tab();
     expect(document.activeElement).toBe(region);
-    // It scrolls down and, when the table is wider than the message, sideways in its own box (css.test.mjs): long cells still wrap.
+    // It scrolls down and, when the table is wider than the message, sideways in its own box (css.test.ts): long cells still wrap.
     expect(table.tagName).toBe('TABLE');
     expect(table.getAttribute('role')).toBeNull();
     expect(table.style.display).not.toBe('block');
@@ -38,7 +38,7 @@ test.each([false, true])(
     const headers = within(table).getAllByRole('columnheader');
     expect(headers.map((header) => header.tagName)).toEqual(['TH', 'TH']);
     expect(headers.map((header) => header.textContent)).toEqual(['Name', 'Value']);
-    // Streaming, the column's own alignment; whole, the table's (css.test.mjs).
+    // Streaming, the column's own alignment; whole, the table's (css.test.ts).
     expect(streaming ? headers[1].style.textAlign : 'right').toBe('right');
     const cells = within(table).getAllByRole('cell');
     expect(cells.map((cell) => cell.tagName)).toEqual(['TD', 'TD']);

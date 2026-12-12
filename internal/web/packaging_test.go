@@ -55,7 +55,11 @@ func TestEmbeddedFrontendPackaging(t *testing.T) {
 	if len(assets) < 2 {
 		t.Fatal("embedded index must reference compiled JS and CSS")
 	}
-	startup := []string{"/", "/" + frameDocument}
+	beforeStyles, _, hasStyles := strings.Cut(index.Body.String(), `rel="stylesheet"`)
+	if !hasStyles || !regexp.MustCompile(`<script src="/assets/theme-[^"]+\.js"></script>`).MatchString(beforeStyles) {
+		t.Fatal("the classic theme script must load before the first stylesheet")
+	}
+	startup := []string{"/", "/" + frameDocument, "/" + serviceWorker}
 	for _, asset := range assets {
 		if w := get(asset[1]); w.Code != http.StatusOK || w.Body.Len() == 0 {
 			t.Fatalf("embedded asset %s: %d, %d bytes", asset[1], w.Code, w.Body.Len())
@@ -63,7 +67,7 @@ func TestEmbeddedFrontendPackaging(t *testing.T) {
 		startup = append(startup, asset[1])
 	}
 	// The page, its scripts and styles and the diagram frame go as the build
-	// compressed them (web/scripts/precompress.mjs).
+	// compressed them (web/scripts/precompress.ts).
 	for _, path := range startup {
 		name := cmp.Or(strings.TrimPrefix(path, "/"), indexDocument)
 		for coding, suffix := range map[string]string{"br": ".br", "gzip": ".gz"} {

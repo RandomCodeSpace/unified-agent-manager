@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -126,7 +127,12 @@ Hello world with **bold** text.
 
 	// Verify static assets and .nojekyll.
 	_ = readOut(".nojekyll")
-	if css := readOut("assets/style.css"); !strings.Contains(css, "--canvas: #f3f1ec") || !strings.Contains(css, "data-theme='dark'") {
+	css := readOut("assets/style.css")
+	if len(css) >= len(siteStyleCSS) {
+		t.Fatal("expected the generated stylesheet to be minified")
+	}
+	if !regexp.MustCompile(`:root\s*\{[^}]*--canvas:\s*#f3f1ec`).MatchString(css) ||
+		!regexp.MustCompile(`:root\[data-theme=['"]?dark['"]?\]\s*\{[^}]*--canvas:\s*#000(000)?;`).MatchString(css) {
 		t.Fatalf("style.css missing Paper/Dark tokens")
 	}
 	if js := readOut("assets/app.js"); !strings.Contains(js, "initPortal") {

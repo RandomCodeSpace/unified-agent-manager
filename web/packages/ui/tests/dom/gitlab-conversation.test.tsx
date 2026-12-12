@@ -1,4 +1,4 @@
-// GitLab in the conversation (docs/design/transcript.md): a turn's item chips in its outcome bar, and the links a reply's prose makes.
+// GitLab in the conversation (docs/guide/git-and-gitlab.md, "GitLab links and pipelines"): a turn's item chips in its outcome bar, and the links a reply's prose makes.
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';

@@ -298,8 +298,6 @@
   :root {
     --spring-fast: 100ms;
     --spring-base: 140ms;
-  }
-  :root {
     color-scheme: light;
     --elevation-raised: 0 0 0 1px rgba(60, 60, 67, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06);
     --elevation-float: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 8px 24px -4px rgba(0, 0, 0, 0.16);
@@ -515,14 +513,7 @@
   /* Scope scrollbar hover/focus darkening to actual scroll containers so
      scrolling text under the pointer does not trigger universal *:hover
      style recalculations on every descendant element. */
-  .overflow-y-auto:hover::-webkit-scrollbar-thumb,
-  .overflow-auto:hover::-webkit-scrollbar-thumb,
-  .overflow-x-auto:hover::-webkit-scrollbar-thumb,
-  .overflow-y-scroll:hover::-webkit-scrollbar-thumb,
-  .overflow-y-auto:focus-within::-webkit-scrollbar-thumb,
-  .overflow-auto:focus-within::-webkit-scrollbar-thumb,
-  .overflow-x-auto:focus-within::-webkit-scrollbar-thumb,
-  .overflow-y-scroll:focus-within::-webkit-scrollbar-thumb,
+  :is(.overflow-y-auto, .overflow-auto, .overflow-x-auto, .overflow-y-scroll):is(:hover, :focus-within)::-webkit-scrollbar-thumb,
   ::-webkit-scrollbar-thumb:hover {
     background-color: var(--color-hairline-strong);
   }
@@ -650,54 +641,43 @@
     opacity: 1;
   }
 
-  /* The pane header (Task, Settings): no rule; once content is scrolled beneath it, `data-scrolled`
-     fades in (opacity) a short fade of the canvas below its edge. */
-  .pane-header {
+  /* Scrolling content fades into the header's own surface. */
+  :is(.pane-header, .panel-head) {
     position: relative;
     z-index: 10;
+
+    &::after {
+      content: '';
+      position: absolute;
+      top: 100%;
+      right: 0;
+      left: 0;
+      pointer-events: none;
+      background:
+        linear-gradient(to bottom, color-mix(in srgb, var(--color-ink) 5%, transparent), transparent 60%),
+        linear-gradient(to bottom, var(--header-surface), transparent);
+      opacity: 0;
+      transition: opacity 120ms var(--ease-app);
+    }
+
+    &[data-scrolled]::after {
+      opacity: 1;
+    }
+  }
+  .pane-header {
     background: var(--color-canvas);
   }
   .pane-header::after {
-    content: '';
-    position: absolute;
-    top: 100%;
-    right: 0;
-    left: 0;
+    --header-surface: var(--color-canvas);
     height: 24px;
-    pointer-events: none;
-    background:
-      linear-gradient(to bottom, color-mix(in srgb, var(--color-ink) 5%, transparent), transparent 60%),
-      linear-gradient(to bottom, var(--color-canvas), transparent);
-    opacity: 0;
-    transition: opacity 120ms var(--ease-app);
   }
-  .pane-header[data-scrolled]::after {
-    opacity: 1;
-  }
-  /* Floating panels (components/ui/panel.tsx): the head sits on the panel's surface with no rule; once the
-     body scrolls beneath it, `data-scrolled` fades in (opacity) a short fade below its edge. */
   .panel-head {
-    position: relative;
-    z-index: 10;
-    /* The fill starts 1px down: a head flush with a floating surface's top edge would paint over that surface's top highlight (Dark). */
+    /* Leave the floating panel's top highlight visible in Dark. */
     background: linear-gradient(var(--color-raised), var(--color-raised)) 0 1px no-repeat;
   }
   .panel-head::after {
-    content: '';
-    position: absolute;
-    top: 100%;
-    right: 0;
-    left: 0;
+    --header-surface: var(--color-raised);
     height: 20px;
-    pointer-events: none;
-    background:
-      linear-gradient(to bottom, color-mix(in srgb, var(--color-ink) 5%, transparent), transparent 60%),
-      linear-gradient(to bottom, var(--color-raised), transparent);
-    opacity: 0;
-    transition: opacity 120ms var(--ease-app);
-  }
-  .panel-head[data-scrolled]::after {
-    opacity: 1;
   }
   /* A panel's foot: a fading rule above it. */
   .panel-foot {
@@ -802,19 +782,19 @@
   .md ul:not(.contains-task-list) {
     padding-left: 16px;
     list-style: none;
-  }
-  .md ul:not(.contains-task-list) > li {
-    position: relative;
-  }
-  .md ul:not(.contains-task-list) > li::before {
-    content: '';
-    position: absolute;
-    top: 0.68em;
-    left: -12px;
-    width: 4px;
-    height: 4px;
-    border-radius: 9999px;
-    background: var(--color-faint);
+    & > li {
+      position: relative;
+    }
+    & > li::before {
+      content: '';
+      position: absolute;
+      top: 0.68em;
+      left: -12px;
+      width: 4px;
+      height: 4px;
+      border-radius: var(--radius-full);
+      background: var(--color-faint);
+    }
   }
   .md-callout {
     margin: 10px 0;
@@ -894,12 +874,12 @@
     flex-direction: column-reverse;
     min-width: 0;
     padding: 0 12px;
-  }
-  .md-tiles > div:first-child {
-    padding-left: 0;
-  }
-  .md-tiles > div + div {
-    border-left: 1px solid var(--color-hairline);
+    &:first-child {
+      padding-left: 0;
+    }
+    & + div {
+      border-left: 1px solid var(--color-hairline);
+    }
   }
   .md-tiles dt {
     padding: 0;
@@ -996,12 +976,12 @@
   }
   .md .md-status > li {
     padding-left: 22px;
-  }
-  .md .md-status > li > .md-mark {
-    top: calc(5px + 0.3em);
-  }
-  .md .md-status > li[data-status='ok'] {
-    color: var(--color-muted);
+    & > .md-mark {
+      top: calc(5px + 0.3em);
+    }
+    &[data-status='ok'] {
+      color: var(--color-muted);
+    }
   }
   .md .md-counts {
     margin-bottom: 4px;
@@ -1050,7 +1030,7 @@
   .md-file-bar {
     width: 40px;
     height: 4px;
-    border-radius: 9999px;
+    border-radius: var(--radius-full);
     background: var(--color-error-wash);
     overflow: hidden;
   }
@@ -1079,9 +1059,9 @@
     font-family: var(--font-mono);
     font-size: var(--text-code);
     color: var(--color-ink);
-  }
-  .md .md-cmds > li + li {
-    margin-top: 0;
+    & > li + li {
+      margin-top: 0;
+    }
   }
   .md-cmd {
     padding: 3px 0;
@@ -1206,12 +1186,12 @@
   .md-pair > div {
     min-width: 0;
     padding: 0 14px;
-  }
-  .md-pair > div:first-child {
-    padding-left: 0;
-  }
-  .md-pair > div + div {
-    border-left: 1px solid var(--color-hairline);
+    &:first-child {
+      padding-left: 0;
+    }
+    & + div {
+      border-left: 1px solid var(--color-hairline);
+    }
   }
   .md .md-pair-label {
     margin-bottom: 4px;
@@ -1271,26 +1251,26 @@
   .md-timeline-dot {
     position: relative;
     align-self: stretch;
-  }
-  .md-timeline-dot::before {
-    content: '';
-    position: absolute;
-    z-index: 1;
-    top: calc(3px + 0.75em - 4px);
-    left: 4px;
-    width: 8px;
-    height: 8px;
-    border: 1.5px solid var(--color-accent);
-    border-radius: 9999px;
-    background: var(--color-canvas);
-  }
-  .md-timeline-dot::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 7.5px;
-    border-left: 1px solid var(--color-hairline-strong);
+    &::before {
+      content: '';
+      position: absolute;
+      z-index: 1;
+      top: calc(3px + 0.75em - 4px);
+      left: 4px;
+      width: 8px;
+      height: 8px;
+      border: 1.5px solid var(--color-accent);
+      border-radius: var(--radius-full);
+      background: var(--color-canvas);
+    }
+    &::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 7.5px;
+      border-left: 1px solid var(--color-hairline-strong);
+    }
   }
   .md-timeline > li:first-child .md-timeline-dot::after {
     top: calc(3px + 0.75em);
@@ -1325,25 +1305,20 @@
     height: 3px;
     appearance: none;
     border: 0;
-    border-radius: 9999px;
+    border-radius: var(--radius-full);
     background: var(--color-hairline);
     overflow: hidden;
+    &::-webkit-progress-bar {
+      background: var(--color-hairline);
+    }
+    &::-webkit-progress-value {
+      background: var(--color-success);
+    }
+    &::-moz-progress-bar {
+      background: var(--color-success);
+    }
   }
-  .md-progress progress::-webkit-progress-bar {
-    background: var(--color-hairline);
-  }
-  .md-progress progress::-webkit-progress-value {
-    background: var(--color-success);
-  }
-  .md-progress progress::-moz-progress-bar {
-    background: var(--color-success);
-  }
-  .md h1,
-  .md h2,
-  .md h3,
-  .md h4,
-  .md h5,
-  .md h6 {
+  .md :is(h1, h2, h3, h4, h5, h6) {
     margin: 14px 0 6px;
     font-size: inherit;
     font-weight: 600;
@@ -1426,29 +1401,29 @@
   /* Subtle horizontal scroll edge fades on wide tables (DataTable.tsx). */
   .table-scroll-wrap {
     position: relative;
-  }
-  .table-scroll-wrap::before,
-  .table-scroll-wrap::after {
-    content: '';
-    position: absolute;
-    inset-block: 0;
-    z-index: 2;
-    width: 24px;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 120ms var(--ease-app);
-  }
-  .table-scroll-wrap::before {
-    left: 0;
-    background: linear-gradient(to right, color-mix(in srgb, var(--color-ink) 8%, transparent), transparent);
-  }
-  .table-scroll-wrap::after {
-    right: 0;
-    background: linear-gradient(to left, color-mix(in srgb, var(--color-ink) 8%, transparent), transparent);
-  }
-  .table-scroll-wrap[data-scroll-left]::before,
-  .table-scroll-wrap[data-scroll-right]::after {
-    opacity: 1;
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      inset-block: 0;
+      z-index: 2;
+      width: 24px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 120ms var(--ease-app);
+    }
+    &::before {
+      left: 0;
+      background: linear-gradient(to right, color-mix(in srgb, var(--color-ink) 8%, transparent), transparent);
+    }
+    &::after {
+      right: 0;
+      background: linear-gradient(to left, color-mix(in srgb, var(--color-ink) 8%, transparent), transparent);
+    }
+    &[data-scroll-left]::before,
+    &[data-scroll-right]::after {
+      opacity: 1;
+    }
   }
   .data-table,
   .md .data-table {

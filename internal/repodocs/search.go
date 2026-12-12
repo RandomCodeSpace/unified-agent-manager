@@ -224,10 +224,11 @@ func compactWhitespace(s string) string {
 
 // Citation is a reference to a doc (and optional section) found in code comments.
 type Citation struct {
-	File    string
-	Line    int
-	DocPath string
-	Section string
+	File     string
+	Line     int
+	DocPath  string
+	Section  string
+	inferred bool // An unquoted design topic is a search hint, not an exact heading.
 }
 
 var (
@@ -268,7 +269,7 @@ func ExtractCommentCitations(relFile, content string) []Citation {
 			if sec == "" {
 				sec = strings.TrimSpace(m[4])
 			}
-			out = append(out, Citation{File: relFile, Line: lineNum, DocPath: m[1], Section: sec})
+			out = append(out, Citation{File: relFile, Line: lineNum, DocPath: m[1], Section: sec, inferred: m[4] != ""})
 		}
 		if reContextCite.MatchString(comment) {
 			out = append(out, Citation{File: relFile, Line: lineNum, DocPath: "CONTEXT.md"})

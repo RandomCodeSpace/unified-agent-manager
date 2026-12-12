@@ -5,13 +5,51 @@
 (function () {
   'use strict';
 
+  interface DocEntry {
+    id: string;
+    title: string;
+    kind: string;
+    topics?: string[];
+  }
+
+  interface SearchEntry extends DocEntry {
+    section?: string;
+    anchor?: string;
+    summary?: string;
+    snippet?: string;
+    text?: string;
+  }
+
+  interface GraphSection {
+    level: number;
+    heading: string;
+    anchor: string;
+  }
+
+  interface GraphNode extends DocEntry {
+    path: string;
+    summary: string;
+    lines: number;
+    covers?: string[];
+    sections?: GraphSection[];
+  }
+
+  type GraphEdge = { source: string; target: string };
+  type GraphPayload = { nodes: GraphNode[]; edges: GraphEdge[] };
+  type Point = { x: number; y: number };
+
+  const site = window as Window & {
+    __UAM_SEARCH__?: SearchEntry[];
+    __UAM_GRAPH__?: GraphPayload;
+  };
+
   const BASE = document.documentElement.dataset.base || '/';
   const PAGE = document.documentElement.dataset.page || 'doc';
   const CURRENT_DOC_ID = document.documentElement.dataset.docId || '';
   const THEME_KEY = 'uam.docs.theme';
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
-  const KIND_LABELS = {
+  const KIND_LABELS: Record<string, string> = {
     design: 'Design',
     architecture: 'Architecture',
     guide: 'Guides',
@@ -22,24 +60,24 @@
     research: 'Research',
   };
 
-  function kindColor(kind) {
+  function kindColor(kind: string) {
     const val = getComputedStyle(document.documentElement)
       .getPropertyValue('--kind-' + kind)
       .trim();
     return val || '#3a4fd1';
   }
 
-  function cssVar(name) {
+  function cssVar(name: string) {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   }
 
-  function docHref(id, anchor) {
+  function docHref(id: string, anchor?: string) {
     let url = BASE + 'docs/' + id + '/';
     if (anchor) url += '#' + encodeURIComponent(anchor);
     return url;
   }
 
-  function svgEl(tag, attrs, text) {
+  function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs?: Record<string, string | number>, text?: string) {
     const el = document.createElementNS(SVG_NS, tag);
     if (attrs) {
       for (const [k, v] of Object.entries(attrs)) {
@@ -52,7 +90,7 @@
 
   // ---------- 1. Theme manager (Light | Dark | System) ----------
   const mql = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-  let themeListeners = [];
+  const themeListeners: (() => void)[] = [];
 
   function getStoredTheme() {
     try {
@@ -62,14 +100,14 @@
     return 'system';
   }
 
-  function applyTheme(mode) {
+  function applyTheme(mode: string) {
     const isDark = mode === 'dark' || (mode === 'system' && mql && mql.matches);
     if (isDark) {
       document.documentElement.setAttribute('data-theme', 'dark');
     } else {
       document.documentElement.removeAttribute('data-theme');
     }
-    document.querySelectorAll('[data-theme-set]').forEach((btn) => {
+    document.querySelectorAll<HTMLElement>('[data-theme-set]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.themeSet === mode);
       btn.setAttribute('aria-pressed', btn.dataset.themeSet === mode ? 'true' : 'false');
     });
@@ -79,7 +117,7 @@
   function initTheme() {
     const mode = getStoredTheme();
     applyTheme(mode);
-    document.querySelectorAll('[data-theme-set]').forEach((btn) => {
+    document.querySelectorAll<HTMLElement>('[data-theme-set]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = btn.dataset.themeSet || 'system';
         try {
@@ -97,7 +135,7 @@
 
   // ---------- 2. Left rail filter & mobile drawer ----------
   function initRail() {
-    const filter = document.getElementById('rail-filter');
+    const filter = document.querySelector<HTMLInputElement>('#rail-filter');
     const rail = document.getElementById('nav-rail');
     const toggle = document.getElementById('menu-toggle');
 
@@ -108,6 +146,7 @@
       document.addEventListener('click', (e) => {
         if (
           rail.classList.contains('is-open') &&
+          e.target instanceof Node &&
           !rail.contains(e.target) &&
           !toggle.contains(e.target)
         ) {
@@ -119,9 +158,9 @@
     if (filter && rail) {
       filter.addEventListener('input', () => {
         const q = filter.value.trim().toLowerCase();
-        rail.querySelectorAll('.rail-group').forEach((group) => {
+        rail.querySelectorAll<HTMLElement>('.rail-group').forEach((group) => {
           let visible = 0;
-          group.querySelectorAll('.rail-item').forEach((item) => {
+          group.querySelectorAll<HTMLElement>('.rail-item').forEach((item) => {
             const hay = (item.dataset.search || item.textContent || '').toLowerCase();
             const show = !q || hay.includes(q);
             item.style.display = show ? '' : 'none';
@@ -139,34 +178,34 @@
   }
 
   // ---------- 3. Command-palette Search (Cmd/Ctrl+K or /) ----------
-  let searchCache = null;
+  let searchCache: SearchEntry[] | null = null;
 
   async function loadSearchData() {
     if (searchCache) return searchCache;
-    if (window.__UAM_SEARCH__) {
-      searchCache = window.__UAM_SEARCH__;
+    if (site.__UAM_SEARCH__) {
+      searchCache = site.__UAM_SEARCH__;
       return searchCache;
     }
     const res = await fetch(BASE + 'data/search.json');
-    searchCache = await res.json();
+    searchCache = (await res.json()) as SearchEntry[];
     return searchCache;
   }
 
   function initSearch() {
     const modal = document.getElementById('search-modal');
-    const input = document.getElementById('search-input');
+    const input = document.querySelector<HTMLInputElement>('#search-input');
     const results = document.getElementById('search-results');
     const trigger = document.getElementById('search-trigger');
     if (!modal || !input || !results) return;
 
     let activeIdx = 0;
-    let currentHits = [];
+    let currentHits: SearchEntry[] = [];
 
-    function close() {
+    const close = () => {
       modal.classList.add('is-hidden');
-    }
+    };
 
-    async function open() {
+    const open = async () => {
       modal.classList.remove('is-hidden');
       input.value = '';
       input.focus();
@@ -174,9 +213,9 @@
         await loadSearchData();
       } catch (_) {}
       renderHits('');
-    }
+    };
 
-    function scoreItem(item, tokens) {
+    function scoreItem(item: SearchEntry, tokens: string[]) {
       const title = (item.title || '').toLowerCase();
       const id = (item.id || '').toLowerCase();
       const sec = (item.section || '').toLowerCase();
@@ -185,31 +224,46 @@
       let score = 0;
       for (const t of tokens) {
         let hit = false;
-        if (title.includes(t)) { score += 12; hit = true; }
-        if (id.includes(t)) { score += 10; hit = true; }
-        if (sec.includes(t)) { score += 8; hit = true; }
-        if (topics.includes(t)) { score += 7; hit = true; }
-        if (text.includes(t)) { score += 3; hit = true; }
+        if (title.includes(t)) {
+          score += 12;
+          hit = true;
+        }
+        if (id.includes(t)) {
+          score += 10;
+          hit = true;
+        }
+        if (sec.includes(t)) {
+          score += 8;
+          hit = true;
+        }
+        if (topics.includes(t)) {
+          score += 7;
+          hit = true;
+        }
+        if (text.includes(t)) {
+          score += 3;
+          hit = true;
+        }
         if (!hit) return 0;
       }
       return score;
     }
 
-    function renderHits(query) {
+    const renderHits = (query: string) => {
       results.innerHTML = '';
       const data = searchCache || [];
       const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      let hits;
+      let hits: SearchEntry[];
       if (tokens.length === 0) {
         hits = data.filter((d) => !d.section).slice(0, 14);
       } else {
-        hits = [];
+        const scored = [];
         for (const item of data) {
           const s = scoreItem(item, tokens);
-          if (s > 0) hits.push({ item, s });
+          if (s > 0) scored.push({ item, s });
         }
-        hits.sort((a, b) => b.s - a.s);
-        hits = hits.slice(0, 20).map((h) => h.item);
+        scored.sort((a, b) => b.s - a.s);
+        hits = scored.slice(0, 20).map((h) => h.item);
       }
       currentHits = hits;
       activeIdx = 0;
@@ -253,14 +307,14 @@
         });
         results.appendChild(a);
       });
-    }
+    };
 
-    function updateSelection() {
+    const updateSelection = () => {
       results.querySelectorAll('.search-hit').forEach((el, i) => {
         el.classList.toggle('is-selected', i === activeIdx);
         if (i === activeIdx) el.scrollIntoView({ block: 'nearest' });
       });
-    }
+    };
 
     if (trigger) trigger.addEventListener('click', open);
     modal.addEventListener('click', (e) => {
@@ -286,8 +340,9 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      const tag = (e.target && e.target.tagName) || '';
-      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable);
+      const tag = (e.target instanceof Element && e.target.tagName) || '';
+      const inInput =
+        tag === 'INPUT' || tag === 'TEXTAREA' || (e.target instanceof HTMLElement && e.target.isContentEditable);
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         if (modal.classList.contains('is-hidden')) open();
@@ -302,25 +357,25 @@
   }
 
   // ---------- 4. Graph data loader ----------
-  let graphCache = null;
+  let graphCache: GraphPayload | null = null;
 
   async function loadGraphData() {
     if (graphCache) return graphCache;
-    if (window.__UAM_GRAPH__) {
-      graphCache = window.__UAM_GRAPH__;
+    if (site.__UAM_GRAPH__) {
+      graphCache = site.__UAM_GRAPH__;
       return graphCache;
     }
     const res = await fetch(BASE + 'data/graph.json');
-    graphCache = await res.json();
+    graphCache = (await res.json()) as GraphPayload;
     return graphCache;
   }
 
   // ---------- 5. Portal: Mind Map & Force Graph ----------
   async function initPortal() {
-    const svg = document.getElementById('stage-svg');
+    const svg = document.querySelector<SVGSVGElement>('#stage-svg');
     if (!svg) return;
 
-    let data;
+    let data: GraphPayload;
     try {
       data = await loadGraphData();
     } catch (err) {
@@ -328,27 +383,25 @@
       return;
     }
 
-    const byId = new Map();
+    const byId = new Map<string, GraphNode>();
     data.nodes.forEach((n) => byId.set(n.id, n));
 
-    const outMap = new Map();
-    const inMap = new Map();
+    const outMap = new Map<string, Set<string>>();
+    const inMap = new Map<string, Set<string>>();
     data.nodes.forEach((n) => {
       outMap.set(n.id, new Set());
       inMap.set(n.id, new Set());
     });
     data.edges.forEach((e) => {
       if (outMap.has(e.source) && inMap.has(e.target) && e.source !== e.target) {
-        outMap.get(e.source).add(e.target);
-        inMap.get(e.target).add(e.source);
+        outMap.get(e.source)!.add(e.target);
+        inMap.get(e.target)!.add(e.source);
       }
     });
 
     let mode = window.location.hash === '#graph' ? 'graph' : 'mindmap';
     let activeKind = 'all';
-    let selectedId = byId.has('design/shell-and-navigation')
-      ? 'design/shell-and-navigation'
-      : (data.nodes[0] && data.nodes[0].id) || '';
+    let selectedId = byId.has('design/tokens') ? 'design/tokens' : (data.nodes[0] && data.nodes[0].id) || '';
 
     const expandedKinds = new Set(['design']);
     const expandedDocs = new Set(selectedId ? [selectedId] : []);
@@ -357,17 +410,17 @@
     let tx = 0;
     let ty = 0;
     let scale = 1;
-    let forcePositions = null;
+    let forcePositions: Map<string, Point> | null = null;
 
     const inspector = document.getElementById('inspector');
     const stageHint = document.getElementById('stage-hint');
 
-    function setMode(next) {
+    function setMode(next: string) {
       mode = next;
-      document.querySelectorAll('[data-view-mode]').forEach((btn) => {
+      document.querySelectorAll<HTMLElement>('[data-view-mode]').forEach((btn) => {
         btn.classList.toggle('is-active', btn.dataset.viewMode === mode);
       });
-      document.querySelectorAll('[data-mindmap-only]').forEach((el) => {
+      document.querySelectorAll<HTMLElement>('[data-mindmap-only]').forEach((el) => {
         el.style.display = mode === 'mindmap' ? '' : 'none';
       });
       if (stageHint) {
@@ -382,7 +435,7 @@
       render(true);
     }
 
-    function updateInspector(docId) {
+    function updateInspector(docId: string) {
       if (!inspector) return;
       const node = byId.get(docId);
       if (!node) {
@@ -396,14 +449,11 @@
       const summary = inspector.querySelector('#insp-summary');
       const stats = inspector.querySelector('#insp-stats');
       const chips = inspector.querySelector('#insp-chips');
-      const openBtn = inspector.querySelector('#insp-open');
+      const openBtn = inspector.querySelector<HTMLAnchorElement>('#insp-open');
 
       if (badge) {
         badge.innerHTML =
-          '<span class="kind-dot" data-kind="' +
-          node.kind +
-          '"></span> ' +
-          (KIND_LABELS[node.kind] || node.kind);
+          '<span class="kind-dot" data-kind="' + node.kind + '"></span> ' + (KIND_LABELS[node.kind] || node.kind);
       }
       if (title) title.textContent = node.title;
       if (pathEl) pathEl.textContent = node.path;
@@ -412,15 +462,7 @@
         const outC = (outMap.get(node.id) || new Set()).size;
         const inC = (inMap.get(node.id) || new Set()).size;
         const secC = (node.sections || []).length;
-        stats.textContent =
-          node.lines +
-          ' lines · ' +
-          secC +
-          ' sections · ' +
-          outC +
-          ' links · ' +
-          inC +
-          ' backlinks';
+        stats.textContent = node.lines + ' lines · ' + secC + ' sections · ' + outC + ' links · ' + inC + ' backlinks';
       }
       if (chips) {
         chips.innerHTML = '';
@@ -443,16 +485,14 @@
     }
 
     function getVisibleNodes() {
-      return activeKind === 'all'
-        ? data.nodes
-        : data.nodes.filter((n) => n.kind === activeKind);
+      return activeKind === 'all' ? data.nodes : data.nodes.filter((n) => n.kind === activeKind);
     }
 
-    function applyTransform(rootGroup) {
+    function applyTransform(rootGroup: Element) {
       rootGroup.setAttribute('transform', 'translate(' + tx + ',' + ty + ') scale(' + scale + ')');
     }
 
-    function fitBounds(bbox, pad) {
+    const fitBounds = (bbox: { minX: number; maxX: number; minY: number; maxY: number }, pad: number) => {
       const rect = svg.getBoundingClientRect();
       const vw = Math.max(rect.width, 400);
       const vh = Math.max(rect.height, 320);
@@ -465,18 +505,18 @@
       const cy = (bbox.minY + bbox.maxY) / 2;
       tx = vw / 2 - cx * scale;
       ty = vh / 2 - cy * scale;
-    }
+    };
 
-    function renderMindMap(autoFit) {
+    const renderMindMap = (autoFit: boolean) => {
       svg.innerHTML = '';
       const g = svgEl('g', { id: 'viewport-g' });
       svg.appendChild(g);
 
       const visible = getVisibleNodes();
-      const byKind = new Map();
+      const byKind = new Map<string, GraphNode[]>();
       visible.forEach((n) => {
         if (!byKind.has(n.kind)) byKind.set(n.kind, []);
-        byKind.get(n.kind).push(n);
+        byKind.get(n.kind)!.push(n);
       });
 
       const kinds = Array.from(byKind.keys());
@@ -488,18 +528,24 @@
       const docGap = 38;
       const kindGap = 48;
 
-      const kindLayouts = [];
+      type DocLayout = {
+        doc: GraphNode;
+        y: number;
+        sections: { sec: GraphSection; y: number }[];
+        open: boolean;
+      };
+      const kindLayouts: { kind: string; y: number; docs: DocLayout[]; count: number; expanded: boolean }[] = [];
       let cursorY = 0;
 
       kinds.forEach((k) => {
-        const docs = byKind.get(k);
+        const docs = byKind.get(k)!;
         const isExpanded = expandedKinds.has(k) || activeKind !== 'all';
         if (!isExpanded) {
           kindLayouts.push({ kind: k, y: cursorY, docs: [], count: docs.length, expanded: false });
           cursorY += kindGap;
           return;
         }
-        const docLayouts = [];
+        const docLayouts: DocLayout[] = [];
         const startY = cursorY;
         docs.forEach((d) => {
           const secs = (d.sections || []).filter((s) => s.level === 2);
@@ -524,16 +570,14 @@
         cursorY += 20;
       });
 
-      const rootY = kindLayouts.length
-        ? (kindLayouts[0].y + kindLayouts[kindLayouts.length - 1].y) / 2
-        : 0;
+      const rootY = kindLayouts.length ? (kindLayouts[0].y + kindLayouts[kindLayouts.length - 1].y) / 2 : 0;
 
       const edgeGroup = svgEl('g');
       const nodeGroup = svgEl('g');
       g.appendChild(edgeGroup);
       g.appendChild(nodeGroup);
 
-      function curve(x1, y1, x2, y2, stroke, width, opacity) {
+      function curve(x1: number, y1: number, x2: number, y2: number, stroke: string, width: number, opacity: number) {
         const mx = (x1 + x2) / 2;
         edgeGroup.appendChild(
           svgEl('path', {
@@ -542,7 +586,7 @@
             stroke: stroke,
             'stroke-width': width || 1.5,
             'stroke-opacity': opacity || 0.7,
-          })
+          }),
         );
       }
 
@@ -551,7 +595,7 @@
       let minY = rootY - 40;
       let maxY = rootY + 40;
 
-      function track(x, y, w) {
+      function track(x: number, y: number, w: number) {
         if (x < minX) minX = x;
         if (x + (w || 0) > maxX) maxX = x + (w || 0);
         if (y - 24 < minY) minY = y - 24;
@@ -572,7 +616,13 @@
       const rg = svgEl('g', { transform: 'translate(' + (xRoot - rootW / 2) + ',' + (rootY - rootH / 2) + ')' });
       rg.appendChild(svgEl('rect', { width: rootW, height: rootH, rx: 10, fill: accentFill }));
       rg.appendChild(svgEl('text', { x: 14, y: 19, fill: '#ffffff', 'font-size': 13, 'font-weight': 700 }, 'UAM Docs'));
-      rg.appendChild(svgEl('text', { x: 14, y: 34, fill: 'rgba(255,255,255,0.82)', 'font-size': 11, 'font-family': 'var(--font-mono)' }, visible.length + ' docs · ' + data.edges.length + ' links'));
+      rg.appendChild(
+        svgEl(
+          'text',
+          { x: 14, y: 34, fill: 'rgba(255,255,255,0.82)', 'font-size': 11, 'font-family': 'var(--font-mono)' },
+          visible.length + ' docs · ' + data.edges.length + ' links',
+        ),
+      );
       nodeGroup.appendChild(rg);
 
       kindLayouts.forEach((kl) => {
@@ -594,14 +644,22 @@
             fill: raised,
             stroke: kl.expanded ? col : hairline,
             'stroke-width': kl.expanded ? 1.8 : 1,
-          })
+          }),
         );
         kg.appendChild(svgEl('circle', { cx: 14, cy: kh / 2, r: 4.5, fill: col }));
         kg.appendChild(
-          svgEl('text', { x: 26, y: 21, class: 'graph-label', 'font-size': 12.5, 'font-weight': 600 }, KIND_LABELS[kl.kind] || kl.kind)
+          svgEl(
+            'text',
+            { x: 26, y: 21, class: 'graph-label', 'font-size': 12.5, 'font-weight': 600 },
+            KIND_LABELS[kl.kind] || kl.kind,
+          ),
         );
         kg.appendChild(
-          svgEl('text', { x: kw - 12, y: 21, 'text-anchor': 'end', class: 'graph-sublabel', 'font-size': 11 }, (kl.expanded ? '− ' : '+ ') + kl.count)
+          svgEl(
+            'text',
+            { x: kw - 12, y: 21, 'text-anchor': 'end', class: 'graph-sublabel', 'font-size': 11 },
+            (kl.expanded ? '− ' : '+ ') + kl.count,
+          ),
         );
         kg.addEventListener('click', () => {
           if (expandedKinds.has(kl.kind)) expandedKinds.delete(kl.kind);
@@ -630,16 +688,31 @@
               fill: isSel ? accentWash : raised,
               stroke: isSel ? accent : hairline,
               'stroke-width': isSel ? 1.8 : 1,
-            })
+            }),
           );
           const shortTitle = d.title.length > 29 ? d.title.slice(0, 28) + '…' : d.title;
           dg.appendChild(
-            svgEl('text', { x: 11, y: 19, fill: isSel ? accent : ink, 'font-size': 12, 'font-weight': isSel ? 650 : 500 }, shortTitle)
+            svgEl(
+              'text',
+              { x: 11, y: 19, fill: isSel ? accent : ink, 'font-size': 12, 'font-weight': isSel ? 650 : 500 },
+              shortTitle,
+            ),
           );
           const secCount = (d.sections || []).filter((s) => s.level === 2).length;
           if (secCount > 0) {
             dg.appendChild(
-              svgEl('text', { x: dw - 10, y: 19, 'text-anchor': 'end', fill: muted, 'font-size': 10.5, 'font-family': 'var(--font-mono)' }, dl.open ? '−' : '+' + secCount)
+              svgEl(
+                'text',
+                {
+                  x: dw - 10,
+                  y: 19,
+                  'text-anchor': 'end',
+                  fill: muted,
+                  'font-size': 10.5,
+                  'font-family': 'var(--font-mono)',
+                },
+                dl.open ? '−' : '+' + secCount,
+              ),
             );
           }
           dg.addEventListener('click', () => {
@@ -671,12 +744,10 @@
                 fill: raised,
                 stroke: hairline,
                 'stroke-width': 1,
-              })
+              }),
             );
             const secLabel = sl.sec.heading.length > 28 ? sl.sec.heading.slice(0, 27) + '…' : sl.sec.heading;
-            sg.appendChild(
-              svgEl('text', { x: 9, y: 15, class: 'graph-label', 'font-size': 11 }, '§ ' + secLabel)
-            );
+            sg.appendChild(svgEl('text', { x: 9, y: 15, class: 'graph-label', 'font-size': 11 }, '§ ' + secLabel));
             sg.addEventListener('click', () => {
               window.location.href = docHref(d.id, sl.sec.anchor);
             });
@@ -689,15 +760,15 @@
         fitBounds({ minX, maxX, minY, maxY }, 56);
       }
       applyTransform(g);
-    }
+    };
 
-    function computeForceLayout(nodes, edges) {
+    function computeForceLayout(nodes: GraphNode[], edges: GraphEdge[]) {
       const kinds = Array.from(new Set(nodes.map((n) => n.kind)));
-      const kindAngle = new Map();
+      const kindAngle = new Map<string, number>();
       kinds.forEach((k, i) => kindAngle.set(k, (i / Math.max(kinds.length, 1)) * Math.PI * 2));
 
-      const pos = new Map();
-      const vel = new Map();
+      const pos = new Map<string, Point>();
+      const vel = new Map<string, Point>();
       nodes.forEach((n, i) => {
         const a = (kindAngle.get(n.kind) || 0) + ((i % 7) - 3) * 0.14;
         const r = 170 + (i % 5) * 42;
@@ -712,12 +783,12 @@
         // Repulsion
         for (let i = 0; i < nodes.length; i++) {
           const a = nodes[i];
-          const pa = pos.get(a.id);
-          const va = vel.get(a.id);
+          const pa = pos.get(a.id)!;
+          const va = vel.get(a.id)!;
           for (let j = i + 1; j < nodes.length; j++) {
             const b = nodes[j];
-            const pb = pos.get(b.id);
-            const vb = vel.get(b.id);
+            const pb = pos.get(b.id)!;
+            const vb = vel.get(b.id)!;
             let dx = pa.x - pb.x;
             let dy = pa.y - pb.y;
             let d2 = dx * dx + dy * dy + 0.01;
@@ -739,8 +810,8 @@
         }
         // Attraction along wikilinks
         for (const e of validEdges) {
-          const pa = pos.get(e.source);
-          const pb = pos.get(e.target);
+          const pa = pos.get(e.source)!;
+          const pb = pos.get(e.target)!;
           const dx = pb.x - pa.x;
           const dy = pb.y - pa.y;
           const d = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -748,15 +819,15 @@
           const force = (d - desired) * 0.018;
           const fx = (dx / d) * force;
           const fy = (dy / d) * force;
-          vel.get(e.source).x += fx;
-          vel.get(e.source).y += fy;
-          vel.get(e.target).x -= fx;
-          vel.get(e.target).y -= fy;
+          vel.get(e.source)!.x += fx;
+          vel.get(e.source)!.y += fy;
+          vel.get(e.target)!.x -= fx;
+          vel.get(e.target)!.y -= fy;
         }
         // Integrate
         for (const n of nodes) {
-          const p = pos.get(n.id);
-          const v = vel.get(n.id);
+          const p = pos.get(n.id)!;
+          const v = vel.get(n.id)!;
           v.x *= 0.82;
           v.y *= 0.82;
           const step = Math.min(24, Math.hypot(v.x, v.y));
@@ -769,7 +840,7 @@
       return pos;
     }
 
-    function renderForceGraph(autoFit) {
+    const renderForceGraph = (autoFit: boolean) => {
       svg.innerHTML = '';
       const g = svgEl('g', { id: 'viewport-g' });
       svg.appendChild(g);
@@ -792,9 +863,10 @@
       const edgeBacklink = cssVar('--edge-backlink');
       const nodeStroke = cssVar('--node-stroke');
 
+      const positions = forcePositions;
       const edgeEls = visEdges.map((e) => {
-        const pa = forcePositions.get(e.source);
-        const pb = forcePositions.get(e.target);
+        const pa = positions.get(e.source)!;
+        const pb = positions.get(e.target)!;
         const line = svgEl('line', {
           x1: pa.x,
           y1: pa.y,
@@ -808,9 +880,9 @@
         return { e, line };
       });
 
-      const nodeEls = new Map();
+      const nodeEls = new Map<string, { ng: SVGGElement; p: Point }>();
 
-      function highlightHover(hoverId) {
+      function highlightHover(hoverId: string | null) {
         if (!hoverId) {
           edgeEls.forEach(({ line }) => {
             line.setAttribute('stroke', edgeDefault);
@@ -843,10 +915,13 @@
         });
       }
 
-      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      let minX = Infinity,
+        maxX = -Infinity,
+        minY = Infinity,
+        maxY = -Infinity;
 
       visible.forEach((n) => {
-        const p = forcePositions.get(n.id);
+        const p = positions.get(n.id)!;
         const deg = (outMap.get(n.id)?.size || 0) + (inMap.get(n.id)?.size || 0);
         const r = Math.min(16, 6 + Math.sqrt(deg) * 2.1);
         if (p.x - 90 < minX) minX = p.x - 90;
@@ -873,7 +948,7 @@
             'font-size': 11,
             'font-weight': n.id === selectedId ? 700 : 500,
           },
-          n.title.length > 24 ? n.title.slice(0, 23) + '…' : n.title
+          n.title.length > 24 ? n.title.slice(0, 23) + '…' : n.title,
         );
         ng.appendChild(circle);
         ng.appendChild(label);
@@ -899,18 +974,18 @@
           const startY = ev.clientY;
           const origX = p.x;
           const origY = p.y;
-          function onMove(me) {
+          function onMove(me: MouseEvent) {
             p.x = origX + (me.clientX - startX) / scale;
             p.y = origY + (me.clientY - startY) / scale;
             ng.setAttribute('transform', 'translate(' + p.x + ',' + p.y + ')');
             edgeEls.forEach(({ e, line }) => {
               if (e.source === n.id) {
-                line.setAttribute('x1', p.x);
-                line.setAttribute('y1', p.y);
+                line.setAttribute('x1', String(p.x));
+                line.setAttribute('y1', String(p.y));
               }
               if (e.target === n.id) {
-                line.setAttribute('x2', p.x);
-                line.setAttribute('y2', p.y);
+                line.setAttribute('x2', String(p.x));
+                line.setAttribute('y2', String(p.y));
               }
             });
           }
@@ -930,9 +1005,9 @@
         fitBounds({ minX, maxX, minY, maxY }, 52);
       }
       applyTransform(g);
-    }
+    };
 
-    function render(autoFit) {
+    function render(autoFit: boolean) {
       if (mode === 'mindmap') renderMindMap(autoFit);
       else renderForceGraph(autoFit);
     }
@@ -980,21 +1055,21 @@
         const g = svg.querySelector('#viewport-g');
         if (g) applyTransform(g);
       },
-      { passive: false }
+      { passive: false },
     );
 
     // Wire toolbar controls
-    document.querySelectorAll('[data-view-mode]').forEach((btn) => {
+    document.querySelectorAll<HTMLElement>('[data-view-mode]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();
-        setMode(btn.dataset.viewMode);
+        setMode(btn.dataset.viewMode!);
       });
     });
 
-    document.querySelectorAll('[data-kind-filter]').forEach((btn) => {
+    document.querySelectorAll<HTMLElement>('[data-kind-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         activeKind = btn.dataset.kindFilter || 'all';
-        document.querySelectorAll('[data-kind-filter]').forEach((b) => {
+        document.querySelectorAll<HTMLElement>('[data-kind-filter]').forEach((b) => {
           b.classList.toggle('is-active', b === btn);
         });
         forcePositions = null;
@@ -1056,17 +1131,17 @@
     }
 
     // Left rail items on portal focus the node on single click (cmd/ctrl-click opens directly)
-    document.querySelectorAll('#nav-rail .rail-item[data-doc-id]').forEach((item) => {
+    document.querySelectorAll<HTMLElement>('#nav-rail .rail-item[data-doc-id]').forEach((item) => {
       item.addEventListener('click', (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-        const id = item.dataset.docId;
+        const id = item.dataset.docId!;
         const node = byId.get(id);
         if (!node) return;
         e.preventDefault();
         selectedId = id;
         expandedKinds.add(node.kind);
         expandedDocs.add(id);
-        document.querySelectorAll('#nav-rail .rail-item').forEach((el) => {
+        document.querySelectorAll<HTMLElement>('#nav-rail .rail-item').forEach((el) => {
           el.classList.toggle('is-active', el.dataset.docId === id);
         });
         updateInspector(id);
@@ -1083,35 +1158,35 @@
 
   // ---------- 6. Doc Reader: Local Graph, Copy Code, TOC Scroll-Spy ----------
   async function initLocalGraph() {
-    const svg = document.getElementById('local-graph-svg');
+    const svg = document.querySelector<SVGSVGElement>('#local-graph-svg');
     if (!svg || !CURRENT_DOC_ID) return;
 
-    let data;
+    let data: GraphPayload;
     try {
       data = await loadGraphData();
     } catch (_) {
       return;
     }
 
-    const byId = new Map();
+    const byId = new Map<string, GraphNode>();
     data.nodes.forEach((n) => byId.set(n.id, n));
     const center = byId.get(CURRENT_DOC_ID);
     if (!center) return;
 
-    const neighbors = new Map();
+    const neighbors = new Map<string, { node: GraphNode; out: boolean; inc: boolean }>();
     data.edges.forEach((e) => {
       if (e.source === CURRENT_DOC_ID && e.target !== CURRENT_DOC_ID && byId.has(e.target)) {
-        const cur = neighbors.get(e.target) || { node: byId.get(e.target), out: false, inc: false };
+        const cur = neighbors.get(e.target) || { node: byId.get(e.target)!, out: false, inc: false };
         cur.out = true;
         neighbors.set(e.target, cur);
       } else if (e.target === CURRENT_DOC_ID && e.source !== CURRENT_DOC_ID && byId.has(e.source)) {
-        const cur = neighbors.get(e.source) || { node: byId.get(e.source), out: false, inc: false };
+        const cur = neighbors.get(e.source) || { node: byId.get(e.source)!, out: false, inc: false };
         cur.inc = true;
         neighbors.set(e.source, cur);
       }
     });
 
-    function draw() {
+    const draw = () => {
       svg.innerHTML = '';
       const w = 264;
       const h = 204;
@@ -1141,7 +1216,7 @@
             'stroke-width': 1.4,
             'stroke-dasharray': item.out ? '' : '3 3',
             'stroke-opacity': 0.8,
-          })
+          }),
         );
 
         const g = svgEl('g', { style: 'cursor:pointer' });
@@ -1153,7 +1228,7 @@
             fill: kindColor(item.node.kind),
             stroke: stroke,
             'stroke-width': 1.4,
-          })
+          }),
         );
         const short = item.node.id.split('/').pop() || item.node.title;
         g.appendChild(
@@ -1166,8 +1241,8 @@
               class: 'graph-label',
               'font-size': 9.5,
             },
-            short.length > 16 ? short.slice(0, 15) + '…' : short
-          )
+            short.length > 16 ? short.slice(0, 15) + '…' : short,
+          ),
         );
         g.addEventListener('click', () => {
           window.location.href = docHref(item.node.id);
@@ -1184,14 +1259,18 @@
           fill: kindColor(center.kind),
           stroke: cssVar('--ink'),
           'stroke-width': 2,
-        })
+        }),
       );
       if (list.length === 0) {
         svg.appendChild(
-          svgEl('text', { x: cx, y: cy + 28, 'text-anchor': 'middle', class: 'graph-sublabel', 'font-size': 10.5 }, 'No linked docs yet')
+          svgEl(
+            'text',
+            { x: cx, y: cy + 28, 'text-anchor': 'middle', class: 'graph-sublabel', 'font-size': 10.5 },
+            'No linked docs yet',
+          ),
         );
       }
-    }
+    };
 
     themeListeners.push(draw);
     draw();
@@ -1203,7 +1282,7 @@
       if (table.parentElement && table.parentElement.classList.contains('table-wrap')) return;
       const wrap = document.createElement('div');
       wrap.className = 'table-wrap';
-      table.parentNode.insertBefore(wrap, table);
+      table.parentNode!.insertBefore(wrap, table);
       wrap.appendChild(table);
     });
 
@@ -1235,15 +1314,15 @@
     if (scroller && tocLinks.length) {
       const targets = tocLinks
         .map((a) => ({ a, el: document.getElementById((a.getAttribute('href') || '').slice(1)) }))
-        .filter((x) => x.el);
-      function onScroll() {
+        .filter((x): x is { a: Element; el: HTMLElement } => x.el !== null);
+      const onScroll = () => {
         const top = scroller.scrollTop + 80;
         let current = targets[0];
         for (const t of targets) {
           if (t.el.offsetTop <= top) current = t;
         }
         tocLinks.forEach((a) => a.classList.toggle('is-active', current && a === current.a));
-      }
+      };
       scroller.addEventListener('scroll', onScroll, { passive: true });
       onScroll();
     }

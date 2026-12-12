@@ -356,25 +356,25 @@
       }
     },
     {
-      "files": ["packages/ui/public/sw.js"],
+      "files": ["packages/ui/worker/sw.ts"],
       "env": {
         "serviceworker": true
       }
     },
     {
-      "files": ["packages/ui/src/theme.js"],
+      "files": ["packages/ui/src/theme.ts"],
       "env": {
         "browser": true
       }
     },
     {
-      "files": ["packages/ui/tests/**/*.mjs", "scripts/**/*.mjs", "vite.config.ts", "vitest.config.ts"],
+      "files": ["packages/ui/tests/**/*.ts", "scripts/**/*.ts", "vite.config.ts", "vitest.config.ts"],
       "env": {
         "node": true
       }
     },
     {
-      "files": ["scripts/perf.mjs"],
+      "files": ["scripts/perf.ts"],
       "globals": {
         "window": "readonly",
         "document": "readonly",

@@ -137,7 +137,6 @@ Mermaid renders in a sandboxed iframe with an opaque origin.
 func serve() {}
 `)
 	writeTestFile(t, root, "web/packages/ui/src/components/Sidebar.tsx", `// Creation order (DESIGN.md "Sidebar").
-/* Additional note referencing CONTEXT.md */
 export const Sidebar = () => null;
 `)
 	writeTestFile(t, root, "web/e2e/workspace-worktrees.spec.ts", `// Threads in worktrees (docs/guide/worktrees.md, "Branches and worktrees").
@@ -336,13 +335,24 @@ See [missing](no-such-file.md) and [bad anchor](worktrees.md#no-such-anchor).
 // See (docs/guide/worktrees.md, "Missing section") and docs/guide/nonexistent.md.
 `)
 
+	writeTestFile(t, root, "web/packages/ui/tests/example.test.tsx", `// See DESIGN.md "Missing design" and DESIGN.md#stale-anchor.
+// An informal reference (DESIGN.md Button) is a search hint.
+// See docs/design/deleted.md and CONTEXT.md.
+`)
 	repo, err := Load(root)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	errs := repo.Check()
 	joined := strings.Join(errs, "\n")
+	if strings.Contains(joined, `cited section "Button"`) {
+		t.Fatal("unquoted design topic treated as an exact heading")
+	}
 	for _, want := range []string{
+		`cited section "Missing design" not found in DESIGN.md`,
+		`cited section "stale-anchor" not found in DESIGN.md`,
+		`cited doc "docs/design/deleted.md" does not exist`,
+		`cited doc "CONTEXT.md" does not exist`,
 		"STRAY.md: stray Markdown file",
 		"docs/guide/bad.md: missing YAML frontmatter",
 		"covers pattern \"internal/web/does_not_exist.go\" matches no file",

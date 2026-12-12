@@ -1695,7 +1695,7 @@ func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request, name string)
 	return true
 }
 
-// precompressed opens the build's compressed copy of name (web/scripts/precompress.mjs)
+// precompressed opens the build's compressed copy of name (web/scripts/precompress.ts)
 // that the request accepts, brotli before gzip, and sets its encoding and type.
 // Ranges keep the identity bytes, as response compression does, and so does a
 // name whose type its extension does not tell, so that no type is sniffed from

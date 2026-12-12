@@ -21,10 +21,10 @@ const TEXT = new Set(['.css', '.html', '.js', '.svg', '.webmanifest']);
 const RECIPE = `br${constants.BROTLI_MAX_QUALITY}-gz${constants.Z_BEST_COMPRESSION}-os3-zlib${process.versions.zlib}-brotli${process.versions.brotli}`;
 const CACHE = fileURLToPath(new URL('../node_modules/.cache/precompress/', import.meta.url));
 const dir = process.argv[2];
-if (!dir) throw new Error('usage: node scripts/precompress.mjs DIST_DIR');
+if (!dir) throw new Error('usage: node --experimental-strip-types scripts/precompress.ts DIST_DIR');
 const [toBrotli, toGzip] = [promisify(brotliCompress), promisify(gzip)];
 
-async function compress(data) {
+async function compress(data: Buffer) {
   const [br, gz] = await Promise.all([
     toBrotli(data, {
       params: {
@@ -42,7 +42,7 @@ async function compress(data) {
 
 // Written beside its final name and renamed into place, so a build stopped mid-write, or two
 // builds at once, never leave a truncated copy that a later build would reuse.
-async function writeAtomic(path, data) {
+async function writeAtomic(path: string, data: Buffer) {
   const tmp = `${path}.${process.pid}.tmp`;
   try {
     await writeFile(tmp, data);
@@ -53,7 +53,7 @@ async function writeAtomic(path, data) {
   }
 }
 
-async function cached(key, data) {
+async function cached(key: string, data: Buffer) {
   const [brPath, gzPath] = [join(CACHE, `${key}.br`), join(CACHE, `${key}.gz`)];
   try {
     return { br: await readFile(brPath), gz: await readFile(gzPath) };
@@ -65,7 +65,7 @@ async function cached(key, data) {
   }
 }
 
-async function precompress(file, data, key) {
+async function precompress(file: string, data: Buffer, key: string) {
   const { br, gz } = await cached(key, data);
   // A copy no smaller than the file saves nothing; the service then sends the file.
   if (br.length < data.length) await writeFile(`${file}.br`, br);

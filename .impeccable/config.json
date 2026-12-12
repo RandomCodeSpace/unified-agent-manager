@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "internal/repodocs/siteassets/style.css"
+        ],
+        "createdAt": "2026-12-12T07:18:14.698Z",
+        "reason": "Agent review: .prose blockquote uses the existing left rule to distinguish Markdown quotations and archival notes in the generated documentation."
+      }
+    ]
+  }
+}

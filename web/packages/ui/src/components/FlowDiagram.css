@@ -31,21 +31,21 @@
   width: 28px;
   height: 28px;
   box-sizing: border-box;
-}
-.flow-diagram .react-flow__controls-button:first-child {
-  border-top-left-radius: var(--radius-sm);
-  border-bottom-left-radius: var(--radius-sm);
-}
-.flow-diagram .react-flow__controls-button:last-child {
-  border-top-right-radius: var(--radius-sm);
-  border-bottom-right-radius: var(--radius-sm);
-}
-.flow-diagram .react-flow__controls-button:focus-visible {
-  position: relative;
-  z-index: 1;
-}
-.flow-diagram .react-flow__controls-button svg {
-  fill: currentColor;
+  &:first-child {
+    border-top-left-radius: var(--radius-sm);
+    border-bottom-left-radius: var(--radius-sm);
+  }
+  &:last-child {
+    border-top-right-radius: var(--radius-sm);
+    border-bottom-right-radius: var(--radius-sm);
+  }
+  &:focus-visible {
+    position: relative;
+    z-index: 1;
+  }
+  & svg {
+    fill: currentColor;
+  }
 }
 /* The zoom buttons show while the pointer or focus is on the diagram, so they never cover a node at rest; touch has none. */
 .flow-controls {
@@ -85,11 +85,11 @@
 
 .flow-diagram .react-flow__node:focus-visible {
   outline: none;
-}
-.flow-diagram .react-flow__node:focus-visible .flow-node,
-.flow-diagram .react-flow__node:focus-visible .flow-decision svg {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
+  & .flow-node,
+  & .flow-decision svg {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
 }
 
 .flow-anchor {
@@ -189,21 +189,21 @@
   height: 100%;
   display: grid;
   place-items: center;
-}
-.flow-decision svg {
-  position: absolute;
-  inset: 0;
-  overflow: visible;
-}
-.flow-decision path {
-  fill: color-mix(in oklab, var(--tone) var(--flow-wash), var(--color-raised));
-  stroke: color-mix(in oklab, var(--tone) 60%, transparent);
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-}
-.flow-decision.is-selected path {
-  stroke: var(--tone);
-  stroke-width: 2;
+  & svg {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+  }
+  & path {
+    fill: color-mix(in oklab, var(--tone) var(--flow-wash), var(--color-raised));
+    stroke: color-mix(in oklab, var(--tone) 60%, transparent);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+  &.is-selected path {
+    stroke: var(--tone);
+    stroke-width: 2;
+  }
 }
 
 .flow-diagram .react-flow__node-group {
@@ -271,10 +271,10 @@
   color: var(--color-body);
   background: var(--color-float);
   box-shadow: var(--elevation-raised);
-}
-.flow-edge-label.is-hot {
-  color: var(--color-accent);
-}
-.flow-edge-label.is-dim {
-  opacity: 0.3;
+  &.is-hot {
+    color: var(--color-accent);
+  }
+  &.is-dim {
+    opacity: 0.3;
+  }
 }

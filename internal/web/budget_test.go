@@ -289,7 +289,7 @@ func TestBudgetTurnNoteSaysWhatIsUsed(t *testing.T) {
 	}
 }
 
-// The pace rule is the Usage panel's (cost.test.mjs): on Friday 16 October
+// The pace rule is the Usage panel's (cost.test.ts): on Friday 16 October
 // 2026, 11 of the month's 22 working days are gone.
 func TestAccountFactFollowsThePanelsPace(t *testing.T) {
 	t.Parallel()

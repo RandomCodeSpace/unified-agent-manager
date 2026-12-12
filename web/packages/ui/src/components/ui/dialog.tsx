@@ -15,7 +15,7 @@ import { PanelHead } from './panel';
  * popup so app-level Esc handlers stand back while one is open.
  */
 
-/** The phone-width column, where readers and pickers become bottom sheets: the app's `max-sm`, so it is index.css's `--breakpoint-sm` (theme.test.mjs holds the two together). */
+/** The phone-width column, where readers and pickers become bottom sheets: the app's `max-sm`, so it is index.css's `--breakpoint-sm` (theme.test.ts holds the two together). */
 export const PHONE = '(width < 481px)';
 
 // `starting:` (CSS @starting-style) repeats each `data-starting-style` value: Base UI sets that attribute only when a mounted Root opens, so a popup that mounts open enters through it.

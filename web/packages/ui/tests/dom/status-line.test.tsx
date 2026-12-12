@@ -417,7 +417,7 @@ test('the todo list is one sentence, "1 of 4 done · 2 in progress · 1 blocked"
   view.rerender(draw(withTodos(listOf(rows([{}, { status: 'pending' }, { status: 'pending' }]), { now: undefined }))));
   expect(screen.getByText('Working on the site', { ignore: '.sr-only' })).toBeTruthy();
   expect(screen.queryByText('Now:')).toBeNull();
-  // The last turn's list, not touched yet: the same sentence, dimmed (css.test.mjs), "From the last turn", and the reader still opens.
+  // The last turn's list, not touched yet: the same sentence, dimmed (css.test.ts), "From the last turn", and the reader still opens.
   view.rerender(draw(withTodos(listOf(rows(), { touched: false }))));
   expect(screen.getByText('From the last turn')).toBeTruthy();
   expect(
@@ -653,7 +653,7 @@ test('idle, the list and its history stay on the strip as two buttons alone; the
   expect(said()).toBeNull();
   const todo = screen.getByRole('button', { name: /^Todo 1 of 4 done.*Show the list$/ });
   expect(strip(todo)).toBe('1 of 4 done · 2 in progress · 1 blocked');
-  // "1 turn" on a wide screen, "1" on a phone (css.test.mjs), behind the History glyph.
+  // "1 turn" on a wide screen, "1" on a phone (css.test.ts), behind the History glyph.
   const history = screen.getByRole('button', { name: /Show the history$/ });
   expect(history.getAttribute('aria-haspopup')).toBe('dialog');
   expect(within(history).getByText('1 turn')).toBeTruthy();

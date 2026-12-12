@@ -180,7 +180,10 @@ describe('answering from the composer', () => {
     q.images = { mime_types: ['image/png'], max_bytes: 3 << 20, max_count: 50 };
     const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
+    const draftImage = { id: 'private-upload', name: 'draft.png', kind: 'image', size: 42 };
+    localStorage.setItem('uam.draft.t16', JSON.stringify({ text: 'later', files: [], attachments: [draftImage] }));
     const { user, mock } = await openTask('t16');
+    expect(box().queryByRole('button', { name: 'Remove draft.png' })).toBeNull();
     const attach = box().getByRole('button', { name: /^Attach files/ });
     expect(attach.getAttribute('aria-disabled')).toBeNull();
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
@@ -208,6 +211,9 @@ describe('answering from the composer', () => {
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
     expect(mock.received[0].body.answers).toEqual([[]]);
     expect(mock.received[0].body.attachments).toHaveLength(1);
+    expect(mock.received[0].body.attachments).not.toContain(draftImage.id);
+    expect(box().getByRole('button', { name: 'Remove draft.png' })).toBeTruthy();
+    expect(composer().value).toBe('later');
   });
 
   test('several options may be chosen where the question allows it', async () => {
