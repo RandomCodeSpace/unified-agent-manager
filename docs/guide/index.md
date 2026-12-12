@@ -11,31 +11,32 @@ covers:
 
 # Web interface
 
-`uam web` runs a small background service on the Linux host that lets a
-browser start and follow GitHub Copilot conversations. The work
-runs on Linux. Closing the browser, VS Code, or the SSH connection does not
-stop it; when you reconnect, the page shows the current progress or the
-finished result.
-
-The web interface talks to Copilot through its structured API (the Copilot
-SDK). Copilot is the only supported integration. The former UAM TUI and
-terminal session harnesses have been removed; `uam` now prints help.
-See [[adr/0004-web-interface]] for the design.
+UAM lets you start GitHub Copilot work on a Linux host, leave and come
+back to the same conversation from a browser. The service keeps working
+while you are away as long as the host keeps it running.
+See [[guide/limitations]] before relying on it across logout or restart.
 
 ## Guide
 
-- [[guide/getting-started]]: requirements, starting the service, connecting, signing in, installing as an app
-- [[guide/copilot]]: Copilot sign-in, models, effort, agents, skills, configuration, custom models, MCP servers
-- [[guide/threads]]: Projects, Threads, titles, the sidebar, states, settle, archive and delete, history
-- [[guide/conversation]]: the composer, replies, files, commands, queueing, branch, rewind, edit, export, receipts
-- [[guide/approvals-and-safety]]: approvals and questions, Allow all, Assisted, Autopilot, the git guard, Terminal
-- [[guide/git-and-gitlab]]: branches and worktrees, Changes, GitLab
-- [[guide/agents-and-automation]]: what agents do through UAM: started Threads, messages, subagents, charts, forms, cards, published pages, routines
-- [[guide/usage-and-budgets]]: context, compacting, credits, budgets, stats, Background AI, token usage and cost
-- [[guide/settings]]: the Settings view (including Output styles)
-- [[guide/running-the-service]]: notifications, reconnecting, stop, restart, listening beyond loopback, reverse proxy
-- [[guide/limitations]]: what the web interface does not do
+1. [[guide/getting-started|Start UAM and connect]]. Sign in to
+   [[guide/copilot|Copilot]] and choose a model.
+2. [[guide/threads|Choose a Project and start a Thread]]. Threads can
+   share files. Use [[guide/git-and-gitlab#Branches and worktrees|a worktree]]
+   when changes need to stay separate.
+3. [[guide/conversation|Send a prompt]], attach context or use
+   [[reference/web-commands|a command]]. Choose whether a follow-up
+   should reach the current turn or wait.
+4. [[guide/approvals-and-safety|Review requests and control permissions]].
+   From **Needs you**, return to work waiting for your decision.
+5. [[guide/git-and-gitlab|Inspect changes]] and
+   [[guide/conversation#Receipts|check the evidence]]. When you are
+   done, [[guide/threads#Settle, archive, and delete|settle the Thread]].
 
-Commands are in [[reference/web-commands]]; agents, skills, hooks and
-instructions are in [[reference/settings-management]]. The HTTP routes are in
-[[reference/http-api]].
+## More ways to work
+
+- [[guide/agents-and-automation]] covers subagents, messages and routines.
+- [[guide/usage-and-budgets]] explains limits, credits and cost estimates.
+- [[guide/settings]] and [[reference/settings-management]] cover preferences
+  and Copilot configuration.
+- [[guide/running-the-service]] covers reconnecting, notifications, remote
+  access and upgrades.

@@ -83,8 +83,9 @@ cover-web: web/node_modules/.modules.yaml
 fmt: web/node_modules/.modules.yaml
 	gofmt -w .
 	pnpm --dir web run fmt
+	./scripts/docs index --write
 
-lint: web/node_modules/.modules.yaml
+lint: check-docs web/node_modules/.modules.yaml
 	golangci-lint run ./...
 	pnpm --dir web run fmt:check
 	pnpm --dir web run lint
