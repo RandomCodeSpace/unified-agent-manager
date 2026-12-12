@@ -66,6 +66,7 @@ type SettingsPatch struct {
 	ToolPrograms          *bool
 	CheckGate             *bool
 	FailureRetry          *bool
+	ResumeInterrupted     *bool
 	RepoTool              *bool
 	CheckDigest           *bool
 	UAMToolsOnDemand      *bool
@@ -345,6 +346,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.FailureRetry != nil {
 		next.FailureRetry = *p.FailureRetry
 	}
+	if p.ResumeInterrupted != nil {
+		next.ResumeInterrupted = *p.ResumeInterrupted
+	}
 	if p.RepoTool != nil {
 		next.RepoTool = *p.RepoTool
 	}
@@ -420,7 +424,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !slices.Equal(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
+	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -444,6 +448,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.ToolPrograms = next.ToolPrograms
 		cfg.WebSettings.CheckGate = next.CheckGate
 		cfg.WebSettings.FailureRetry = next.FailureRetry
+		cfg.WebSettings.ResumeInterrupted = next.ResumeInterrupted
 		cfg.WebSettings.RepoTool = next.RepoTool
 		cfg.WebSettings.CheckDigest = next.CheckDigest
 		cfg.WebSettings.UAMToolsOnDemand = next.UAMToolsOnDemand

@@ -24,11 +24,11 @@ describe('desktop sidebar width resize', () => {
     expect(previewEl().classList.contains('hidden')).toBe(true);
 
     // Pointer down shows the preview without changing the committed width.
-    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 384 });
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: SIDEBAR_DEFAULT_WIDTH });
     expect(document.body.classList.contains('cursor-col-resize')).toBe(true);
     expect(document.body.classList.contains('select-none')).toBe(true);
     expect(previewEl().classList.contains('hidden')).toBe(false);
-    expect(previewEl().style.getPropertyValue('--sidebar-preview-x')).toBe('384px');
+    expect(previewEl().style.getPropertyValue('--sidebar-preview-x')).toBe(`${SIDEBAR_DEFAULT_WIDTH}px`);
 
     // Pointer move updates only the preview position; committed width and storage stay put until release.
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 444 });
@@ -53,7 +53,7 @@ describe('desktop sidebar width resize', () => {
     const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
     handle.setPointerCapture = vi.fn();
 
-    fireEvent.pointerDown(handle, { pointerId: 2, button: 0, clientX: 384 });
+    fireEvent.pointerDown(handle, { pointerId: 2, button: 0, clientX: SIDEBAR_DEFAULT_WIDTH });
     fireEvent.pointerMove(handle, { pointerId: 2, clientX: 300 });
     expect(previewEl().style.getPropertyValue('--sidebar-preview-x')).toBe('300px');
     fireEvent.pointerCancel(handle, { pointerId: 2 });
@@ -99,7 +99,7 @@ describe('desktop sidebar width resize', () => {
     const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
     handle.setPointerCapture = vi.fn();
 
-    fireEvent.pointerDown(handle, { pointerId: 3, button: 0, clientX: 384 });
+    fireEvent.pointerDown(handle, { pointerId: 3, button: 0, clientX: SIDEBAR_DEFAULT_WIDTH });
     expect(document.body.classList.contains('cursor-col-resize')).toBe(true);
     await user.keyboard('{Control>}b{/Control}');
     await waitFor(() => expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).toBeNull());

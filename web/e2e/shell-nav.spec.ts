@@ -29,7 +29,10 @@ test('Settings survives a reload over its Thread; reload, deep link, Back and Fo
   await expect(other.getByRole('heading', { level: 1, name: 'History one' })).toBeVisible();
   await expect(conversation(other).getByText('Reply in history two.')).toHaveCount(0);
   await expect(
-    other.getByRole('list', { name: 'Unsettled threads' }).getByRole('listitem').filter({ hasText: 'History one' }),
+    other
+      .getByRole('list', { name: project.name, exact: true })
+      .getByRole('listitem')
+      .filter({ hasText: 'History one' }),
   ).toContainText(project.name);
   await other.close();
 

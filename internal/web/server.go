@@ -841,6 +841,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "failure_retry must be true or false")
 				return
 			}
+		case "resume_interrupted":
+			patch.ResumeInterrupted = new(bool)
+			if json.Unmarshal(raw, patch.ResumeInterrupted) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "resume_interrupted must be true or false")
+				return
+			}
 		case "review_feedback":
 			patch.ReviewFeedback = new(bool)
 			if json.Unmarshal(raw, patch.ReviewFeedback) != nil || string(raw) == "null" {
@@ -1295,6 +1301,13 @@ func (s *Server) serveView(w http.ResponseWriter, r *http.Request, f *ServedFile
 		h.Set(headerContentDisposition, value)
 	} else {
 		h.Set(headerContentDisposition, disposition)
+	}
+	if r.Pattern == artifactKeyRoute && disposition == "inline" && strings.HasPrefix(f.MIME, "text/html") {
+		h.Add("Vary", "Sec-Fetch-Dest")
+		if r.Header.Get("Sec-Fetch-Dest") == "iframe" {
+			serveArtifactFrame(w, r, f)
+			return
+		}
 	}
 	http.ServeContent(w, r, "", f.Info.ModTime(), f.File)
 }

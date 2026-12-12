@@ -207,6 +207,22 @@ test('Refresh reads the pipeline again and hands the new state up', async () => 
   expect(refresh).toHaveBeenCalledWith('thread');
 });
 
+test('a GitLab read error keeps the last pipeline open for a retry', async () => {
+  const next = failedPipeline();
+  vi.spyOn(api, 'refreshGitlabPipeline')
+    .mockResolvedValueOnce(base({ error: 'GitLab unavailable' }))
+    .mockResolvedValueOnce(next);
+  const { update } = show(failedPipeline());
+  const { user, panel } = await openPipeline();
+  const refresh = panel.getByRole('button', { name: 'Refresh pipeline' });
+  await user.click(refresh);
+  expect((await panel.findByRole('alert')).textContent).toContain('GitLab unavailable');
+  expect(update).not.toHaveBeenCalled();
+  await user.click(refresh);
+  await waitFor(() => expect(update).toHaveBeenCalledWith(next));
+  expect(panel.queryByRole('alert')).toBeNull();
+});
+
 test('Investigate starts an investigation of the exact commit and pipeline and opens it', async () => {
   const investigate = vi.spyOn(api, 'investigateGitlabPipeline').mockResolvedValue({ task_id: 'inv' });
   const { select } = show(failedPipeline({ can_investigate: true }));

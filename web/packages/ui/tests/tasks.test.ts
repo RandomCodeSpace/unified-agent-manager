@@ -9,6 +9,7 @@ import {
   showsFinish,
   shownState,
   tasksOf,
+  threadActivity,
   visibleProjects,
 } from '../src/lib/tasks.ts';
 
@@ -143,6 +144,29 @@ test('flat sidebar retains every lifecycle, filters projects and searches withou
   assert.equal(sessions[0].id, 'old');
 });
 
+test('working threads span projects and count once per row, excluding requests, shelves and missing projects', () => {
+  const { activeCount, working } = threadActivity(
+    [p1, p2],
+    [
+      s('start', 'p1', '1', { state: 'starting' }),
+      s('live', 'p2', '2', { state: 'working', subagents_running: 3 }),
+      s('children', 'p1', '3', { subagents_running: 4 }),
+      s('compact', 'p2', '4', { compacting: true }),
+      s('pending', 'p2', '5', { state: 'working', pending: 1 }),
+      s('permission', 'p1', '6', { state: 'awaiting_permission', subagents_running: 2 }),
+      s('done', 'p1', '7', { background_tasks_running: 1 }),
+      s('settled', 'p1', '8', { state: 'working', stage: 'settled' }),
+      s('archived', 'p2', '9', { state: 'working', stage: 'archived' }),
+      s('gone', 'gone', '10', { state: 'working' }),
+    ],
+  );
+  assert.equal(activeCount, 7);
+  assert.deepEqual(
+    working.map((thread) => thread.id),
+    ['start', 'live', 'children', 'compact'],
+  );
+});
+
 test('the needs-you count follows the sidebar rows: attention states and pending requests, never the shelves', async () => {
   const { needsYouCount, pageTitle } = await import('../src/lib/tasks.ts');
   const list = [
@@ -161,6 +185,8 @@ test('the needs-you count follows the sidebar rows: attention states and pending
   assert.equal(pageTitle(0, 'Fix redraw'), 'UAM - Fix redraw');
   assert.equal(pageTitle(2, 'Fix redraw'), '(2) UAM - Fix redraw');
   assert.equal(pageTitle(1, ''), '(1) UAM - New thread');
+  assert.equal(pageTitle(0, null, 1), 'UAM · 1 working');
+  assert.equal(pageTitle(3, 'Fix redraw', 4), '(3) UAM · 4 working - Fix redraw');
 });
 
 test('project search matches every word in the name or directory, names first', async () => {

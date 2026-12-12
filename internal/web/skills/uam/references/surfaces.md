@@ -1,10 +1,13 @@
 # uam: Surfaces: uam_surface
 
 `uam_surface` draws a live card in the conversation from A2UI v1.0 messages
-and returns at once. Prefer it to Markdown for structured data that changes
-or takes input: a multi-step job's progress, a table that fills in, a status
-board, a review queue, a choice with inputs. Keep Markdown for prose. To ask
-and wait for answers, use `uam_form`.
+and returns at once. Use it for changing data or owner input, such as CI
+results, a review queue or a choice with inputs. Keep Markdown for prose.
+To ask and wait for answers, use `uam_form`.
+
+Do not track your own work in a card. Keep your steps and their status in
+the session's `todos` table with the sql tool. UAM shows them in the
+turn's Todo list. Reserve Status and Progress for data such as CI jobs.
 
 Pass `messages`, applied in order, all or none. Each is
 `{"version":"1.0", <kind>: {...}}`:

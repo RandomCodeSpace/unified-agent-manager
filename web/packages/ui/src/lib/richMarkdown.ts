@@ -21,12 +21,6 @@ export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution', 'ques
 export type CalloutKind = (typeof CALLOUTS)[number];
 
 const ALERT = /^\[!(note|tip|important|warning|caution|question|blocker)\][ \t]*(?:\r?\n|$)/i;
-/** A plan item's or todo's title as a match key: lower case, letters and digits only, single spaces. */
-export const planKey = (title: string) =>
-  title
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
 // A short figure: "12", "98%", "1.2 s", "$40k", "~3 min", "1,024 KiB".
 const FIGURE = /^[~≈<>]?[$€£]?[-+−]?\d[\d,.]*(?:\s?(?:%|[a-zA-Z]{1,5}))?$/;
 
@@ -398,7 +392,7 @@ const PICK = /\b(?:pick|choose) one\b/i;
 /**
  * Choices, not steps: a list of 2–8 items whose bold leads run A, B, C… (the letter moves to the gutter),
  * or a numbered list of bold leads right after a line that says "pick one" or "choose one". Drawn like
- * steps with the letter, but never tied to the todo list: nothing to tick off, nothing to click.
+ * steps with the letter in place of the number.
  */
 function choices(list: MdNode, prev: MdNode | undefined): boolean {
   const items = list.children ?? [];
@@ -508,23 +502,11 @@ function numberedSteps(parent: MdNode) {
   }
 }
 
-/** A numbered list whose every item opens with bold text: steps, each keyed by its lead to track against the todo list. */
+/** A numbered list whose every item opens with bold text: steps. */
 function steps(list: MdNode) {
   const items = list.children ?? [];
   if (!list.ordered || items.length < 2 || !items.every(boldLead)) return;
   markProps(list, { className: ['md-steps'] });
-  for (const item of items) markProps(item, { dataPlan: planKey(plain(boldLead(item)!.children)) });
-}
-
-/** A task list: how many of its items are done, for the progress line above it; each item keyed by its text to track against the todo list. */
-function tasks(list: MdNode) {
-  const items = list.children ?? [];
-  if (!items.length || items.some((i) => i.checked == null)) return;
-  markProps(list, { dataDone: items.filter((i) => i.checked).length, dataTotal: items.length });
-  for (const item of items) {
-    const para = item.children?.[0];
-    if (para?.type === 'paragraph') markProps(item, { dataPlan: planKey(plain(para.children)) });
-  }
 }
 
 // Two lists side by side: the first label of a pair opens the left column, its partner the right.
@@ -612,7 +594,6 @@ export function remarkRich(options: { first?: boolean; tally?: boolean } = {}) {
       )
         return;
       steps(list);
-      tasks(list);
     });
   };
   return (tree: MdNode) => {

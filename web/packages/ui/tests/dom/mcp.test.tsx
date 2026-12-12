@@ -270,7 +270,7 @@ describe('MCP servers', () => {
     expect(reader.getByText('ECHO_TOKEN=')).toBeTruthy();
     expect(reader.getByRole('button', { name: 'Edit', exact: true })).toBeTruthy();
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('Settings'));
     expect(document.activeElement).toBe(list.getByRole('button', { name: 'View MCP server echo' }));
     // Terminal on: the form offers a command server.
     await user.click(section.getByRole('button', { name: 'Add server' }));
@@ -510,7 +510,7 @@ describe('MCP servers', () => {
     const reader = within(await screen.findByRole('dialog', { name: 'MCP server docs-search' }));
     await user.click(reader.getByRole('button', { name: 'Edit', exact: true }));
     const form = within(await section.findByRole('form', { name: 'Edit MCP server docs-search' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('Settings');
     const value = form.getByLabelText('Headers 1 value') as HTMLInputElement;
     expect(value.value).toBe('');
     expect(value.placeholder).toBe('•••• set');
@@ -570,7 +570,10 @@ describe('MCP servers', () => {
     confirm = within(await screen.findByRole('alertdialog', { name: 'Remove MCP server tracker?' }));
     await user.click(confirm.getByRole('button', { name: 'Remove server' }));
     await waitFor(() => expect(section.queryByRole('button', { name: 'View MCP server tracker' })).toBeNull());
-    await waitFor(() => expect(screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('Settings');
+    });
     expect(section.getByRole('heading', { name: 'Global · 2' })).toBeTruthy();
   });
 

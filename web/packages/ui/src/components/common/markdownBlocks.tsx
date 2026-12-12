@@ -3,7 +3,6 @@ import {
   Check,
   Circle,
   CircleAlert,
-  CircleDot,
   CircleHelp,
   Info,
   Lightbulb,
@@ -24,11 +23,9 @@ import {
 } from 'react';
 import { type ExtraProps } from 'react-markdown';
 import { FLASH_MS } from '../ui/collapse';
-import type { TodoStatus } from '../../api';
 import { cn } from '../../lib/cn';
 import { SEVERITY_ORDER, STATUS_ORDER, type CalloutKind, type Outline } from '../../lib/richMarkdown';
 import { FileIcon } from '../FileIcon';
-import { ReplyContext, type ReplyTools } from './codeBlock';
 import { LineCounts } from './status';
 
 const CALLOUT: Record<CalloutKind, { title: string; Icon: LucideIcon }> = {
@@ -57,56 +54,7 @@ export function MdQuote({ node, children }: Readonly<{ children?: ReactNode } & 
   );
 }
 
-/** A plan item's state: its glyph, colour and words. */
-const PLAN_MARK: Record<TodoStatus, { Icon: LucideIcon; tone: string; words: string }> = {
-  done: { Icon: Check, tone: 'text-success', words: 'done' },
-  in_progress: { Icon: CircleDot, tone: 'text-activity', words: 'in progress' },
-  blocked: { Icon: Ban, tone: 'text-warning', words: 'blocked' },
-  pending: { Icon: Circle, tone: 'text-faint', words: 'to do' },
-};
-
 type HastNode = NonNullable<ExtraProps['node']>;
-const checkedItem = (li: HastNode) =>
-  li.children.some((c) => c.type === 'element' && c.tagName === 'input' && !!c.properties.checked);
-
-/** An item's state: the todo list's row of the same title when there is one, else a task item's own box. */
-function itemState(li: HastNode, plan: ReplyTools['plan']): { state?: TodoStatus; live: boolean } {
-  const key = li.properties.dataPlan;
-  const live = typeof key === 'string' && key ? plan?.get(key) : undefined;
-  if (live) return { state: live, live: true };
-  const task = String(li.properties.className ?? '').includes('task-list-item');
-  return { state: task ? (checkedItem(li) ? 'done' : 'pending') : undefined, live: false };
-}
-
-/** "2 of 4 done", with a bar, and "from the todo list" while some items follow it. */
-function PlanProgress({ done, total, live }: Readonly<{ done: number; total: number; live: boolean }>) {
-  return (
-    <p className="md-progress">
-      <progress value={done} max={total} aria-label={`${done} of ${total} done`} />
-      <span className="tabular-nums">
-        {done} of {total} done
-      </span>
-      {live && <span>· from the todo list</span>}
-    </p>
-  );
-}
-
-/** A list's items' states, counted: done of total, and whether any follows the todo list. */
-function planTally(list: HastNode | undefined, plan: ReplyTools['plan']) {
-  let done = 0,
-    total = 0,
-    live = false;
-  for (const li of list?.children ?? []) {
-    if (li.type !== 'element' || li.tagName !== 'li') continue;
-    const item = itemState(li, plan);
-    total++;
-    live ||= item.live;
-    if (item.state === 'done') done++;
-  }
-  return { done, total, live };
-}
-
-/** A status list item's state (remarkRich `statusList`): its glyph, colour and words. */
 const STATUS_MARK: Record<
   (typeof STATUS_ORDER)[number],
   { Icon: LucideIcon; tone: string; words: string; count: string }
@@ -184,7 +132,7 @@ function FileItem({
   );
 }
 
-/** A task list or steps item: its state's glyph (a task item's box gives way to it), live from the todo list when a row has its title. Status, severity and file items draw their own rows. */
+/** Render list items from the reply as written. A Markdown checkbox preserves its author's mark. */
 export function MdItem({
   node,
   className,
@@ -219,7 +167,6 @@ export function MdItem({
         {children}
       </FileItem>
     );
-  // A choice (remarkRich `choices`) shows its letter in the gutter and is never tied to the todo list.
   if (node?.properties.dataOption)
     return (
       <li className={className} data-option={String(node.properties.dataOption)}>
@@ -235,46 +182,28 @@ export function MdItem({
       </li>
     );
   }
-  return (
-    <PlanItem node={node} className={className}>
-      {children}
-    </PlanItem>
-  );
-}
-
-function PlanItem({
-  node,
-  className,
-  children,
-}: Readonly<{ node?: HastNode; className?: string; children?: ReactNode }>) {
-  const { plan } = useContext(ReplyContext);
-  const item = node ? itemState(node, plan) : { live: false };
-  if (!item.state) return <li className={className}>{children}</li>;
-  const mark = PLAN_MARK[item.state];
+  if (!className?.includes('task-list-item')) return <li className={className}>{children}</li>;
+  const done = node?.children.some((c) => c.type === 'element' && c.tagName === 'input' && c.properties.checked);
+  const Icon = done ? Check : Circle;
   const rest = Children.toArray(children).filter((c) => !(isValidElement(c) && c.type === 'input'));
   return (
-    <li className={className} data-state={item.state} data-live={item.live || undefined}>
-      <mark.Icon
+    <li className={className} data-state={done ? 'done' : 'pending'}>
+      <Icon
         aria-hidden="true"
-        className={cn('md-mark', mark.tone)}
-        strokeWidth={item.state === 'done' ? 2.5 : undefined}
+        className={cn('md-mark', done ? 'text-success' : 'text-faint')}
+        strokeWidth={done ? 2.5 : undefined}
       />
       {rest}
-      <span className="sr-only">
-        , {mark.words}
-        {item.live && ' in the todo list'}
-      </span>
+      <span className="sr-only">, {done ? 'done' : 'to do'}</span>
     </li>
   );
 }
 
-/** Steps with the progress line above them once any follows the todo list. */
 export function MdOrdered({
   node,
   children,
   ...props
 }: Readonly<{ children?: ReactNode } & ExtraProps & Omit<ComponentProps<'ol'>, 'children'>>) {
-  const { plan } = useContext(ReplyContext);
   const list = <ol {...props}>{children}</ol>;
   if (/md-(status|severity)/.test(String(props.className ?? '')))
     return (
@@ -283,23 +212,14 @@ export function MdOrdered({
         {list}
       </>
     );
-  const tally = String(props.className ?? '').includes('md-steps') ? planTally(node, plan) : null;
-  if (!tally?.live) return list;
-  return (
-    <>
-      <PlanProgress {...tally} />
-      {list}
-    </>
-  );
+  return list;
 }
 
-/** A task list with how many of its items are done above it, each item live from the todo list when a row has its title. */
 export function MdList({
   node,
   className,
   children,
 }: Readonly<{ className?: string; children?: ReactNode } & ExtraProps>) {
-  const { plan } = useContext(ReplyContext);
   const list = <ul className={className}>{children}</ul>;
   if (/md-(status|severity)/.test(className ?? ''))
     return (
@@ -308,13 +228,7 @@ export function MdList({
         {list}
       </>
     );
-  if (!Number(node?.properties.dataTotal)) return list;
-  return (
-    <>
-      <PlanProgress {...planTally(node, plan)} />
-      {list}
-    </>
-  );
+  return list;
 }
 
 /**

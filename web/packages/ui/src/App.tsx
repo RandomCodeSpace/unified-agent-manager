@@ -44,7 +44,7 @@ import {
 } from './components/Sidebar';
 import { cn } from './lib/cn';
 import { newTaskKey, parseDraft, serializeDraft } from './lib/drafts';
-import { needsYouCount, putAwayWork, tasksOf } from './lib/tasks';
+import { needsYouCount, putAwayWork, tasksOf, threadActivity } from './lib/tasks';
 import { setViewing, startNotifications } from './lib/notify';
 import { clearArchive, forgetArchive } from './lib/historyArchive';
 import { RecentTasks } from './lib/recentTasks';
@@ -53,7 +53,7 @@ import { TaskActionsContext, TaskList, type Renaming, type TaskActions } from '.
 import { TryModelDialog } from './components/Assist';
 import { saveBlob } from './lib/assist';
 import { Button } from './components/ui/button';
-import { AlertDialog, Sheet } from './components/ui/dialog';
+import { AlertDialog, CommandDialog, Sheet } from './components/ui/dialog';
 import { CoveredContext } from './components/ui/reader';
 import { SettleGuard, useUnsavedGuard, type UnsavedTarget } from './components/SettleGuard';
 import { TooltipProvider } from './components/ui/tooltip';
@@ -97,6 +97,7 @@ const NARROW = '(max-width: 959px)';
 const SHEET_INLINE = '(min-width: 1280px)';
 
 const FILTER_KEY = 'uam.projectFilter';
+const COLLAPSED_PROJECTS_KEY = 'uam.collapsedProjects';
 /** When the owner last had each Task on screen, by this browser's clock: "Since you left" counts from it. */
 const LOOKED_KEY = 'uam.looked';
 const VIEWED_KEY = 'uam.viewed';
@@ -143,6 +144,9 @@ export default function App() {
   const [busyTasks, setBusyTasks] = useState<Readonly<Record<string, boolean>>>({});
   const emptyWorkspace = state.loaded && state.sessions.length === 0;
   const [filter, setFilter] = useState<string | null>(() => readJSON<string | null>(FILTER_KEY, null));
+  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>(() =>
+    readJSON(COLLAPSED_PROJECTS_KEY, {}),
+  );
   const applyFilter = useCallback((id: string | null) => {
     setFilter(id);
     writeJSON(FILTER_KEY, id);
@@ -155,6 +159,25 @@ export default function App() {
   // The provider whose account Settings opens on (the blocked app's Open Settings), or null.
   const [accountFocus, setAccountFocus] = useState<string | null>(null);
   const [routinesFor, setRoutinesFor] = useState<string | null>(() => hashRoutines());
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [routineCount, setRoutineCount] = useState<number | null>(null);
+  const routinesOpen = !!routinesFor && !settingsOpen;
+  const workspaceReady = auth === 'in' && state.loaded && state.projects.length > 0;
+  if (!workspaceReady && routineCount !== null) setRoutineCount(null);
+  // Switching threads briefly sets "connecting" too. Only refresh after a real disconnect.
+  const disconnected = state.connection === 'offline' || state.connection === 'reconnecting';
+  // The Routines view reports its own list while open. A failed read leaves the count unknown.
+  useEffect(() => {
+    if (!workspaceReady || routinesOpen || disconnected) return;
+    let current = true;
+    api.allRoutines().then(
+      ({ routines }) => current && setRoutineCount(routines.length),
+      () => current && setRoutineCount(null),
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, workspaceReady, disconnected, state.projects.length, routinesOpen]);
   // New task opens a draft for a Project on its defaults; nothing exists on the service until its first Send.
   // `tick` refocuses its composer when New task is chosen again.
   const [newTask, setNewTask] = useState<NewTaskDraft | null>(null);
@@ -363,7 +386,7 @@ export default function App() {
     () => ({ sessions: state.sessions, projects: state.projects, openTask }),
     [state.sessions, state.projects, openTask],
   );
-  /** Settings in the main pane, from the signed-out banner (like the sidebar's gear, it keeps the selected Task behind it). */
+  /** Open Settings over the workspace, keeping the selected Thread or new Thread draft mounted. */
   const showSettings = useCallback(() => {
     noteOpener();
     setDrawerOpen(false);
@@ -373,7 +396,6 @@ export default function App() {
       setAccountFocus(null);
       setSettingsOpen(true);
       setRoutinesFor(null);
-      setNewTask(null);
     });
   }, [noteOpener, setDrawerOpen]);
   // Providers whose runtime is signed out: a banner over the pane says so until one signs in.
@@ -390,7 +412,6 @@ export default function App() {
         setAccountFocus(name);
         setSettingsOpen(true);
         setRoutinesFor(null);
-        setNewTask(null);
       });
     },
     [noteOpener, setDrawerOpen],
@@ -630,15 +651,18 @@ export default function App() {
     ],
   );
 
-  const homeOpen = !state.selectedId && !settingsOpen && !routinesFor && !newTask && !mismatched;
+  const homeOpen = !state.selectedId && !routinesFor && !newTask && !mismatched;
 
   const actions: WorkspaceActions = useMemo(
     () => ({
+      searchOpen,
+      onSearchChange: setSearchOpen,
       onNewTask: openNewTask,
       onAddProject: () => openDialog({ kind: 'add' }),
       onEditProject: (project) => openDialog({ kind: 'edit', project }),
       onRoutines: (project) => showRoutines(project.id),
-      routinesOpen: !!routinesFor && !settingsOpen,
+      routinesOpen,
+      routineCount,
       onAllRoutines: () => {
         pushView.current = true;
         if (routinesFor && !settingsOpen) startTransition(() => setRoutinesFor(null));
@@ -646,6 +670,14 @@ export default function App() {
       },
       filter,
       onFilter: applyFilter,
+      collapsedProjects,
+      onToggleProject: (id) => {
+        const next = { ...collapsedProjects };
+        if (next[id]) delete next[id];
+        else next[id] = true;
+        setCollapsedProjects(next);
+        writeJSON(COLLAPSED_PROJECTS_KEY, next);
+      },
       sidebarOpen: narrow ? drawerOpen : sidebarOpen,
       onToggleSidebar: () => (narrow ? setDrawerOpen((o) => !o) : toggleSidebar()),
       homeOpen,
@@ -667,12 +699,15 @@ export default function App() {
           setAccountFocus(null);
           setSettingsOpen((o) => (target ? true : !o));
           setRoutinesFor(null);
-          setNewTask(null);
         });
       },
     }),
     [
+      searchOpen,
+      routinesOpen,
+      routineCount,
       filter,
+      collapsedProjects,
       narrow,
       drawerOpen,
       sidebarOpen,
@@ -693,7 +728,7 @@ export default function App() {
 
   const selected = state.sessions.find((s) => s.id === state.selectedId) ?? null;
 
-  // The tab title and the installed app's badge carry how many Tasks wait for the user; the title names the open Task.
+  const activity = useMemo(() => threadActivity(state.projects, state.sessions), [state.projects, state.sessions]);
   const needsYouTasks = useMemo(() => needsYouCount(state.sessions, hasNews), [state.sessions, hasNews]);
   // On a narrow screen the main pane's header starts with the drawer toggle; a collapsed wide sidebar keeps its toggle on the rail.
   // Held across renders, so the memoised Task header holds while the Task streams.
@@ -722,7 +757,7 @@ export default function App() {
   else if (selected) shownName = taskName(selected);
   // The sign-in screen has the plain title, also when the session ended under an open view.
   const loggedOut = auth === 'out';
-  usePageTitle(attention, shownName, loggedOut);
+  usePageTitle(attention, shownName, loggedOut, activity.working.length);
 
   if (auth === 'checking') {
     return (
@@ -777,6 +812,7 @@ export default function App() {
 
   const sidebar = (
     <Sidebar
+      activity={activity}
       loaded={state.loaded}
       projects={state.projects}
       sessions={state.sessions}
@@ -795,23 +831,38 @@ export default function App() {
     ? 'grid-cols-[var(--sidebar-w,var(--spacing-rail))_minmax(0,1fr)]'
     : 'grid-cols-[var(--spacing-rail-collapsed)_minmax(0,1fr)]';
 
-  // Settings and Routines are a layer over the pane: the Thread beneath stays mounted (scroll, open rows, side panels) and comes back as it was.
+  // Keep the workspace mounted behind the Settings dialog or the Routines pane.
   let view: React.ReactNode = null;
   if (settingsOpen) {
     view = (
-      <SettingsView
-        leading={leading}
-        onClose={closeView}
-        onLogout={authRequired ? logout : undefined}
-        tokenPricesRequest={tokenPricesRequest}
-        focusAccount={accountFocus ?? undefined}
-        threadProject={selected?.project_id}
-      />
+      <CommandDialog
+        open
+        centered
+        label="Settings"
+        onOpenChange={(open) => !open && closeView()}
+        finalFocus={false}
+        className="h-[min(86dvh,54rem)] max-w-[min(92vw,70rem)] overflow-hidden bg-canvas max-sm:h-full max-sm:pb-0"
+      >
+        <div data-view="" className="flex min-h-0 flex-1 flex-col">
+          <Contained what="Settings" of="settings">
+            <Suspense fallback={<ViewLoading leading={null} />}>
+              <SettingsView
+                onClose={closeView}
+                onLogout={authRequired ? logout : undefined}
+                tokenPricesRequest={tokenPricesRequest}
+                focusAccount={accountFocus ?? undefined}
+                threadProject={selected?.project_id}
+              />
+            </Suspense>
+          </Contained>
+        </div>
+      </CommandDialog>
     );
   } else if (routinesShown && !mismatched) {
     view = (
       <RoutinesView
         leading={leading}
+        onCountChange={setRoutineCount}
         projects={state.projects}
         scope={routinesFor === ALL_ROUTINES ? null : routinesFor}
         onScope={(id) => setRoutinesFor(id ?? ALL_ROUTINES)}
@@ -954,7 +1005,7 @@ export default function App() {
                     {!narrow && (
                       <aside
                         ref={aside}
-                        inert={expanded && sheetInline && taskPane}
+                        inert={settingsOpen || (expanded && sheetInline && taskPane)}
                         className="rail-edge relative min-h-0 overflow-clip"
                       >
                         <div
@@ -982,7 +1033,9 @@ export default function App() {
                         {!sidebarOpen && (
                           <div className="absolute inset-y-0 left-0 animate-fade-in">
                             <SidebarRail
-                              projects={state.projects}
+                              activity={activity}
+                              selectedId={routinesFor ? null : state.selectedId}
+                              hasNews={hasNews}
                               actions={actions}
                               connection={connection}
                               count={needsYouTasks}
@@ -1092,9 +1145,9 @@ export default function App() {
                             </output>
                           )}
                         </div>
-                        {/* A cached page is presentation only; actions and typing wait for confirmation. Under a view the pane is skipped, not unmounted: content-visibility keeps its scroll, display:none would not. */}
+                        {/* Settings dims the workspace. Only Routines fully covers it and can skip its paint. */}
                         <div
-                          className={cn('flex min-h-0 flex-1 flex-col', !!view && '[content-visibility:hidden]')}
+                          className={cn('flex min-h-0 flex-1 flex-col', routinesShown && '[content-visibility:hidden]')}
                           inert={stale || !!view}
                           aria-hidden={!!view || undefined}
                           aria-busy={stale || undefined}
@@ -1105,7 +1158,7 @@ export default function App() {
                             </Contained>
                           </CoveredContext.Provider>
                         </div>
-                        {/* Always mounted, so a view that opens in a transition waits here for its code instead of showing the fallback. */}
+                        {settingsOpen && view}
                         <Suspense
                           fallback={
                             <div className="absolute inset-0 flex flex-col bg-canvas">
@@ -1113,9 +1166,9 @@ export default function App() {
                             </div>
                           }
                         >
-                          {view && (
+                          {!settingsOpen && view && (
                             <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
-                              <Contained what="This view" of={settingsOpen ? 'settings' : routinesFor}>
+                              <Contained what="This view" of={routinesFor}>
                                 {view}
                               </Contained>
                             </div>

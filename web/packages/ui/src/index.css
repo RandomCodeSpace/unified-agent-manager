@@ -1,8 +1,6 @@
-/* Tailwind v4 theme built from DESIGN.md. Two schemes on one token set: Light, the neutral grey
-   palette (owner's pick, 2026-12-10: #f5f5f5 canvas, #444444 body, #1c1c1c ink, Gunmetal controls,
-   Even family hues), and Dark, the same monochrome ladder on pure black (`:root[data-theme='dark']`
-   below, lib/theme.ts). Every colour, size, radius and shadow in the app is one of these tokens;
-   the light values are here, the dark ones override them. */
+/* UAM's light and dark themes share a neutral scale, semantic status colours
+   and a single selection fill. Keep the rail, reading pane and raised controls
+   distinct even at low display brightness. */
 
 @import 'tailwindcss' source('.');
 
@@ -21,19 +19,19 @@
 @theme {
   /* Surfaces and text: only the DESIGN.md ladder exists; Tailwind's palette is removed. */
   --color-*: initial;
-  --color-rail: #ededed;
-  --color-canvas: #f5f5f5;
-  --color-surface: #ededed;
+  --color-rail: #e9edf1;
+  --color-canvas: #f8f9fa;
+  --color-surface: #edf0f3;
   --color-raised: #ffffff;
-  --color-sunken: #e9e9e9;
-  --color-bubble: #e9e9e9;
-  --color-ink: #1c1c1c;
-  --color-body: #444444;
-  --color-muted: #5a5a5a;
+  --color-sunken: #e7ebef;
+  --color-bubble: #e8edf2;
+  --color-ink: #16202a;
+  --color-body: #303c48;
+  --color-muted: #495766;
   /* Non-text only (glyphs, chevrons, rules): 3:1 on every surface, never under words. Text that read as faint is `muted`. */
-  --color-faint: #686868;
-  --color-hairline: #dcdcdc;
-  --color-hairline-strong: #c2c2c2;
+  --color-faint: #586674;
+  --color-hairline: #cdd4db;
+  --color-hairline-strong: #a5b0bb;
   --color-primary: #1c1c1c;
   --color-on-primary: #ffffff;
   /* Gunmetal marks selection and focus. Activity, links and outcomes carry their own colour. */
@@ -41,27 +39,27 @@
   --color-on-accent: #ffffff;
   --color-accent-wash: #e2e8ec;
   /* Web links and file references share teal. */
-  --color-link: #006965;
-  --color-file-link: #006965;
+  --color-link: #005f5b;
+  --color-file-link: #005f5b;
   --color-focus: #21292f;
-  --color-selection: #d4dce2;
-  --color-attention: #a04200;
-  --color-attention-wash: #ffe8d7;
-  --color-success: #006c40;
+  --color-selection: #cadce9;
+  --color-attention: #883700;
+  --color-attention-wash: #ffe4c9;
+  --color-success: #005935;
   --color-success-wash: #ddf6e8;
-  --color-warning: #795600;
+  --color-warning: #6d4b00;
   --color-warning-wash: #ffefbf;
-  --color-error: #b10a20;
+  --color-error: #a20e27;
   --color-error-wash: #ffe5e9;
-  --color-activity: #7032bf;
-  --color-activity-wash: #eee5ff;
+  --color-activity: #6030ab;
+  --color-activity-wash: #e9e2f8;
   --color-positive: #007e49;
   --color-on-positive: #ffffff;
   --color-destructive: #cb1331;
   --color-on-destructive: #ffffff;
   --color-info: #1c1c1c;
   --color-info-wash: #e9e9e9;
-  --color-code-bg: #ededed;
+  --color-code-bg: #e9edf1;
   --color-diff-add-bg: #ddf6e8;
   --color-diff-add-text: #006c40;
   --color-diff-del-bg: #ffe5e9;
@@ -70,9 +68,9 @@
   --color-scrim: rgba(10, 10, 10, 0.8);
   /* The three tint steps between the surfaces: hover on raised/canvas, selected row on the rail,
      and the well under chips and uploads, also the fill of settled question blocks and the finish card. */
-  --color-tint-hover: #e8e8e8;
-  --color-tint-selected: #e2e2e2;
-  --color-tint-well: #fafafa;
+  --color-tint-hover: #e3e8ed;
+  --color-tint-selected: #d7e1eb;
+  --color-tint-well: #f1f4f7;
 
   /* Tactile (2026-11-22): controls are tonal fills, not outlines. `float` is what floats (menus, popovers, dialogs).
      The `fill-*` ramp is translucent, so one value reads on the rail, the canvas and a raised surface alike: hover,
@@ -100,15 +98,15 @@
 
   /* Project badge tones (DESIGN.md Badges): fills under `on-primary` text, and the Project name's text on a
      Thread row (rail, raised, tint-hover, tint-selected); every pair at least 4.5:1. */
-  --color-badge-red: #c60b15;
-  --color-badge-orange: #9c4c05;
-  --color-badge-amber: #7e5d05;
+  --color-badge-red: #c30914;
+  --color-badge-orange: #994a05;
+  --color-badge-amber: #7b5b04;
   --color-badge-lime: #626602;
   --color-badge-green: #3e6e02;
   --color-badge-teal: #086e67;
-  --color-badge-cyan: #006c80;
+  --color-badge-cyan: #006a7e;
   --color-badge-blue: #0464ab;
-  --color-badge-violet: #754db1;
+  --color-badge-violet: #734aad;
   --color-badge-pink: #a7386b;
 
   --font-sans: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -195,7 +193,7 @@
   --breakpoint-lg: 1280px;
   --breakpoint-xl: 1800px;
 
-  --spacing-rail: 384px;
+  --spacing-rail: 320px;
   --spacing-rail-collapsed: 48px;
   --spacing-drawer: 300px;
   --spacing-header: 44px;
@@ -293,6 +291,13 @@
   }
 }
 
+/* Updating one scroll position must not invalidate styles throughout the transcript. */
+@property --scroll-thumb-y {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+
 @layer base {
   /* Crisp critically damped snap durations (3–4 frames at 30 FPS). Transform, scale and opacity only. */
   :root {
@@ -309,59 +314,58 @@
     --elevation-highlight-tonal: inset 0 1px 0 rgba(255, 255, 255, 0.7);
     --elevation-thumb: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.16);
   }
-  /* Dark (DESIGN.md Colors): pure black canvas and rail, neutral near-black raised controls, the ink ladder
-     inverted, a light Gunmetal accent and the Even family badge/signal tones on labels, no other added
-     colour. Every text pair keeps AA contrast. Shadows do not show on black, so each level's edge is a white 1px ring. */
+  /* Lift the rail and controls above the reading pane. Hairlines remain
+     visible where dark shadows disappear. */
   :root[data-theme='dark'] {
     color-scheme: dark;
-    --color-rail: #000000;
-    --color-canvas: #000000;
-    --color-surface: #1c1c1c;
-    --color-raised: #161616;
-    --color-sunken: #1c1c1c;
-    --color-bubble: #1c1c1c;
-    --color-ink: #f5f5f5;
-    --color-body: #d4d4d4;
-    --color-muted: #a9a9a9;
-    --color-faint: #8a8a8a;
-    --color-hairline: #222222;
-    --color-hairline-strong: #383838;
+    --color-rail: #1a1e23;
+    --color-canvas: #101317;
+    --color-surface: #242a31;
+    --color-raised: #22272e;
+    --color-sunken: #191e24;
+    --color-bubble: #28313b;
+    --color-ink: #f6f8fb;
+    --color-body: #dce2ea;
+    --color-muted: #bac4ce;
+    --color-faint: #9baaba;
+    --color-hairline: #3b444f;
+    --color-hairline-strong: #606d7c;
     --color-primary: #ffffff;
     --color-on-primary: #1c1c1c;
     --color-accent: #e0e9ef;
     --color-on-accent: #151515;
-    --color-accent-wash: #20272c;
+    --color-accent-wash: #273747;
     --color-link: #58dcd1;
     --color-file-link: #58dcd1;
     --color-focus: #e0e9ef;
-    --color-selection: #20272c;
-    --color-attention: #ff9954;
-    --color-attention-wash: #40200b;
-    --color-success: #50e19e;
+    --color-selection: #32485c;
+    --color-attention: #ffb47a;
+    --color-attention-wash: #502a12;
+    --color-success: #6de9ad;
     --color-success-wash: #103822;
-    --color-warning: #f5ce60;
-    --color-warning-wash: #372d0f;
-    --color-error: #ff8293;
+    --color-warning: #ffd77f;
+    --color-warning-wash: #433316;
+    --color-error: #ff9ea8;
     --color-error-wash: #40171d;
-    --color-activity: #bf9bff;
-    --color-activity-wash: #302047;
+    --color-activity: #d8baff;
+    --color-activity-wash: #382a52;
     --color-positive: #39df98;
     --color-on-positive: #05261a;
     --color-destructive: #ff6376;
     --color-on-destructive: #310710;
     --color-info: #f5f5f5;
     --color-info-wash: #262626;
-    --color-code-bg: #0c0c0c;
+    --color-code-bg: #191e24;
     --color-diff-add-bg: #103822;
     --color-diff-add-text: #50e19e;
     --color-diff-del-bg: #40171d;
     --color-diff-del-text: #ff8293;
     --color-backdrop: rgba(0, 0, 0, 0.6);
     --color-scrim: rgba(0, 0, 0, 0.85);
-    --color-tint-hover: #262626;
-    --color-tint-selected: #2c2c2c;
-    --color-tint-well: #111111;
-    --color-float: #232323;
+    --color-tint-hover: #2b333e;
+    --color-tint-selected: #374353;
+    --color-tint-well: #1b2027;
+    --color-float: #292f37;
     --color-fill-hover: rgba(120, 120, 120, 0.18);
     --color-fill: rgba(120, 120, 120, 0.24);
     --color-fill-strong: rgba(120, 120, 120, 0.32);
@@ -377,7 +381,7 @@
     --color-error-tint-hover: rgba(255, 130, 147, 0.18);
     --color-error-tint-press: rgba(255, 130, 147, 0.25);
     --color-warning-tint: rgba(223, 184, 103, 0.14);
-    --color-track: #737373;
+    --color-track: #797979;
     --color-switch-thumb: #ffffff;
     /* Badge fills under `on-primary` (#1c1c1c here), each at least 4.5:1. */
     --color-badge-red: #ffa195;
@@ -481,41 +485,59 @@
     color: var(--color-muted);
     opacity: 1;
   }
-  /* Scrollbars: thin, with no track or buttons; a faint thumb (`hairline`) that darkens to `hairline-strong`
-     while the pointer is over the scroller or focus is in it (where the browser repaints for it), and over the
-     thumb itself. Only the colour changes, so nothing moves. Chromium and
-     WebKit take the pseudo-elements (the standard properties would switch those off and draw arrow buttons), so
-     those are Firefox's only. iOS draws its own overlay bars while scrolling. Nothing scrolls sideways
-     (DESIGN.md Scrolling). */
-  @supports not selector(::-webkit-scrollbar) {
-    * {
-      scrollbar-width: thin;
-      scrollbar-color: var(--color-hairline) transparent;
+  /* Blend with the surface under each scrollbar. Leave contrast preferences to the browser. */
+  @media (forced-colors: none) and (prefers-contrast: no-preference) {
+    :root {
+      --scroll-thumb: color-mix(in srgb, var(--color-ink) 7%, transparent);
+      --scroll-thumb-emphasis: color-mix(in srgb, var(--color-ink) 16%, transparent);
     }
-    :where(.overflow-y-auto, .overflow-auto, .overflow-x-auto, .overflow-y-scroll):where(:hover, :focus-within) {
-      scrollbar-color: var(--color-hairline-strong) transparent;
+    /* Standard properties would override the custom thumb in Chromium and WebKit. */
+    @supports not selector(::-webkit-scrollbar) {
+      * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--scroll-thumb) transparent;
+      }
+      :where(.overflow-y-auto, .overflow-auto, .overflow-x-auto, .overflow-y-scroll, textarea, .md pre):is(:hover, :focus-within) {
+        scrollbar-color: var(--scroll-thumb-emphasis) transparent;
+      }
     }
-  }
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-  ::-webkit-scrollbar-track,
-  ::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    border: 2px solid transparent;
-    border-radius: var(--radius-full);
-    background: var(--color-hairline);
-    background-clip: content-box;
-  }
-  /* Scope scrollbar hover/focus darkening to actual scroll containers so
-     scrolling text under the pointer does not trigger universal *:hover
-     style recalculations on every descendant element. */
-  :is(.overflow-y-auto, .overflow-auto, .overflow-x-auto, .overflow-y-scroll):is(:hover, :focus-within)::-webkit-scrollbar-thumb,
-  ::-webkit-scrollbar-thumb:hover {
-    background-color: var(--color-hairline-strong);
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    /* Keep the whole 8px track draggable. */
+    ::-webkit-scrollbar-thumb {
+      border: 2px solid transparent;
+      border-radius: var(--radius-full);
+      background: var(--scroll-thumb) content-box;
+    }
+    :where(:focus-within)::-webkit-scrollbar-thumb {
+      background-color: var(--scroll-thumb-emphasis);
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: color-mix(in srgb, var(--color-ink) 50%, transparent);
+    }
+    /* Keep the native drag target. Painting at the same fraction within that
+       target as the target travels along its track gives the mark full travel. */
+    ::-webkit-scrollbar-thumb:vertical {
+      --scroll-thumb-y: inherit;
+      --mark: transparent;
+      min-height: 28px;
+      /* Center the 8px mark in the minimum thumb without changing its travel. */
+      border-block-width: 10px;
+      background: linear-gradient(var(--mark) 0 0) center var(--scroll-thumb-y) / 2px 8px no-repeat content-box;
+    }
+    [data-scroll-active]::-webkit-scrollbar-thumb:vertical {
+      --mark: color-mix(in srgb, var(--color-ink) 24%, transparent);
+    }
+    ::-webkit-scrollbar-thumb:vertical:hover,
+    ::-webkit-scrollbar-thumb:vertical:active {
+      --mark: color-mix(in srgb, var(--color-ink) 50%, transparent);
+    }
   }
   summary::-webkit-details-marker {
     display: none;
@@ -918,13 +940,6 @@
     font-weight: 500;
     color: var(--color-muted);
   }
-  /* A step the todo list tracks shows its state's glyph where its number was. */
-  .md-steps > li[data-state]:not([data-state='pending'])::before {
-    content: none;
-  }
-  .md-steps > li[data-state='pending'] > .md-mark {
-    display: none;
-  }
   .md-steps > li > p {
     margin: 0;
   }
@@ -934,17 +949,6 @@
     left: 0;
     width: 14px;
     height: 14px;
-  }
-  .md-steps > li > .md-mark {
-    top: calc(6px + 0.3em);
-  }
-  .md .md-progress {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 4px;
-    font-size: var(--text-caption);
-    color: var(--color-muted);
   }
   .md ul.contains-task-list {
     padding-left: 0;
@@ -1299,24 +1303,6 @@
     letter-spacing: 0.66px;
     text-transform: uppercase;
     color: var(--color-muted);
-  }
-  .md-progress progress {
-    width: 72px;
-    height: 3px;
-    appearance: none;
-    border: 0;
-    border-radius: var(--radius-full);
-    background: var(--color-hairline);
-    overflow: hidden;
-    &::-webkit-progress-bar {
-      background: var(--color-hairline);
-    }
-    &::-webkit-progress-value {
-      background: var(--color-success);
-    }
-    &::-moz-progress-bar {
-      background: var(--color-success);
-    }
   }
   .md :is(h1, h2, h3, h4, h5, h6) {
     margin: 14px 0 6px;

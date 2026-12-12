@@ -5,7 +5,6 @@ import { renderApp, sidebar } from './render';
 describe('model token prices', () => {
   test('defaults to models without prices and can show all catalog models', async () => {
     const { user } = renderApp('#settings');
-    await sidebar();
     await user.click(await screen.findByRole('button', { name: 'Models', exact: true }));
     const section = within(await screen.findByRole('region', { name: 'Token costs' }));
     await section.findByText('Unpriced. Add input and output prices to estimate cost.');
@@ -29,7 +28,6 @@ describe('model token prices', () => {
 
   test('saves input/output prices without cache, persists on reopening, and recalculates Usage', async () => {
     const { user } = renderApp('#settings');
-    await sidebar();
     await user.click(await screen.findByRole('button', { name: 'Models', exact: true }));
     const section = within(await screen.findByRole('region', { name: 'Token costs' }));
     await section.findByText('Unpriced. Add input and output prices to estimate cost.');
@@ -43,13 +41,15 @@ describe('model token prices', () => {
     await section.findByText('All models have prices. Select Show all models to edit them.');
     expect(section.queryByRole('combobox', { name: 'Model', exact: true })).toBeNull();
     expect(section.queryByRole('button', { name: 'Save token prices' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Usage and AI', exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    const nav = await sidebar();
+    await user.click(nav.getByRole('button', { name: 'Usage', exact: true }));
     const popover = within(await screen.findByRole('dialog', { name: 'Usage' }));
     await popover.findByText('$0.08');
     expect(popover.queryByText(/^Prices missing for/)).toBeNull();
     expect(popover.queryByRole('link', { name: 'Add prices' })).toBeNull();
     await user.click(popover.getByRole('button', { name: 'Close usage' }));
-    await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
+    await user.click(await nav.findByRole('button', { name: 'Settings', exact: true }));
     await user.click(await screen.findByRole('button', { name: 'Models', exact: true }));
     const reopened = within(await screen.findByRole('region', { name: 'Token costs' }));
     await reopened.findByText('All models have prices. Select Show all models to edit them.');

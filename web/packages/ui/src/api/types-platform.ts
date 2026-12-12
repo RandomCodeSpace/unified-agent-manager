@@ -735,6 +735,8 @@ export interface Settings {
   check_gate?: boolean;
   /** Whether a turn that failed on a rate limit is continued after 30 s, 2 min and 5 min, and one that filled the context compacted and continued once (`failure-retry-v1`); absent while off, the default. */
   failure_retry?: boolean;
+  /** Ask agents to continue turns interrupted by the last service stop. Absent while off, the default. */
+  resume_interrupted?: boolean;
   /** Whether Threads get the read-only `uam_repo` tool (branch state, checks already run, affected Go tests); absent while off, the default. A Thread gets the tool when its conversation next opens. */
   repo_tool?: boolean;
   /** Whether a test, build or lint command's output that was saved to a file for being over 8 KB gets a short digest (exit code, counts, first failing lines); absent while off, the default. It applies at once, to open Threads too. */

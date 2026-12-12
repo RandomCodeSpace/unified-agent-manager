@@ -431,6 +431,7 @@ describe('changes', () => {
     const overSettings = async (user: User, label: string) => {
       await user.click((await sidebar()).getByRole('button', { name: 'Settings' }));
       await screen.findByRole('heading', { level: 1, name: 'Settings' });
+      await user.click(screen.getByRole('searchbox', { name: 'Find a setting' }));
       await user.keyboard('{Escape}');
       await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Settings' })).toBeNull());
       expect(aside(label)).toBeTruthy();

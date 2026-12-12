@@ -206,7 +206,7 @@ export function InteractionCard({
 
   return (
     <section
-      className="rounded-lg bg-raised px-4 py-3 shadow-float animate-rise"
+      className="rounded-sm border border-hairline-strong bg-raised px-4 py-3 animate-rise"
       role="group"
       aria-labelledby={titleId}
       onKeyDownCapture={guard}
@@ -276,7 +276,7 @@ export function InteractionCard({
           {interaction.assisted && <Note className="mt-2">{assistedNote(interaction.assisted, meta)}</Note>}
           {!permitted && <Note className="mt-2">This agent does not take decisions from here.</Note>}
           {permitted && wider.length > 0 && (
-            // A wider grant says what it reaches in words, not only in its tooltip: the amber button alone does not.
+            // Keep the scope visible even when a risky request gives all actions equal weight.
             <div className="mt-2 flex flex-col gap-0.5 text-caption text-muted">
               {once && <p>{once.label} applies to this request only.</p>}
               {wider.map((o) => (
@@ -292,7 +292,8 @@ export function InteractionCard({
                 const button = (
                   <Button
                     key={o.id}
-                    variant={variant}
+                    variant={risk && variant === 'warning' ? 'secondary' : variant}
+                    className={o.reject ? 'sm:mr-auto' : undefined}
                     loading={busy === o.id}
                     disabled={!!busy}
                     onClick={() => respond({ decision: o.id }, o.id)}

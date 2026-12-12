@@ -118,7 +118,9 @@ test('UAM shows the running version; an installed binary that cannot be read giv
     await expect(card.getByText(`UAM v9.9.9-pack is installed (running ${running}).`, { exact: true })).toBeVisible();
     await expect(card.getByText(running, { exact: true })).toBeVisible();
     await expect(rail).toHaveAccessibleDescription('Restart available');
+    await page.getByRole('button', { name: 'Close settings' }).click();
     await expect(gear).toHaveAccessibleDescription(/UAM v9\.9\.9-pack installed; restart to run it/);
+    await openSettings(page, 'UAM and access');
     expect(await status()).toEqual({ running, installed: 'v9.9.9-pack', restart: 'available' });
 
     // No Thread works or waits, so Restart runs the installed file at once, in the same process.

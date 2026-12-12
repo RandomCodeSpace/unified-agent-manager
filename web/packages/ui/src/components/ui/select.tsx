@@ -17,8 +17,7 @@ export interface SelectOption {
 /**
  * A form select on Base UI, used where a labelled control belongs (the project dialogs): the text input's tonal
  * well (`raised` inside the focus ring under keyboard focus), a step darker under the pointer and while its list is open.
- * `items` drives both the list and the trigger's text. Renders below the trigger, aligned to
- * its start edge; the popup hides its scrollbar with a class, not Base UI's inline <style> (CSP).
+ * `items` drives both the list and the trigger's text. Renders below the trigger, aligned to its start edge.
  */
 export function Select({
   id,
@@ -69,7 +68,7 @@ export function Select({
             data-popup=""
             className={cn(popupClass, 'max-h-(--available-height) min-w-(--anchor-width) overflow-hidden')}
           >
-            <BaseSelect.List className="max-h-[min(320px,var(--available-height))] overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <BaseSelect.List className="max-h-[min(320px,var(--available-height))] overflow-y-auto overflow-x-hidden">
               {items.map((it) => (
                 <BaseSelect.Item
                   key={it.value}

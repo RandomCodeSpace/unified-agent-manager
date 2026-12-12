@@ -127,6 +127,23 @@ test('Retry failed turns is off by default and saves on', async () => {
   await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
 });
 
+test('Resume interrupted turns is opt-in and sends the service setting', async () => {
+  const { user } = renderApp('#settings');
+  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
+  const toggle = await screen.findByRole('switch', { name: 'Resume interrupted turns' });
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  const fetch = vi.spyOn(window, 'fetch');
+  await user.click(toggle);
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/settings',
+    expect.objectContaining({ method: 'PATCH', body: '{"resume_interrupted":true}' }),
+  );
+  await user.click(toggle);
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+});
+
 test('retryText counts seconds under a minute, whole minutes above, and "now" once due', () => {
   const at = Date.parse('2026-12-10T09:00:00Z');
   const retry = { at: new Date(at).toISOString(), attempt: 2, of: 3 };

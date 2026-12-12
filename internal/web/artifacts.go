@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/rand"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"golang.org/x/net/html"
 )
 
 // uam_publish (docs/guide/agents-and-automation.md "Published pages") publishes a file or folder of
@@ -60,6 +62,60 @@ const (
 // top-level navigation stay unrestricted; a path-scoped source would need
 // the browser's host, which a Host-rewriting proxy hides from r.Host.
 const artifactSecurity = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; form-action 'none'; frame-ancestors 'self'"
+
+//go:embed artifact_theme.css
+var artifactTheme string
+
+// The sandbox prevents the transcript from inspecting a page's DOM. Only an inline
+// preview reports its root box. scrollHeight would include the empty viewport.
+const artifactSizer = `<script>
+if (window.name === "uam-inline") {
+  document.addEventListener("DOMContentLoaded", () => {
+    const root = document.documentElement;
+    if (document.compatMode === "BackCompat") root.setAttribute("data-uam-quirks", "");
+    new ResizeObserver(() => {
+      parent.postMessage({type: "uam:page-height", height: Math.ceil(root.getBoundingClientRect().height)}, "*");
+    }).observe(root);
+  });
+}
+</script>`
+
+// Place the theme after the doctype and opening html/head tags, before authored styles.
+// Bound the scan even for a page with a huge inline script or data URL.
+func artifactThemeOffset(f io.ReaderAt) int64 {
+	z := html.NewTokenizer(io.NewSectionReader(f, 0, 8192))
+	var offset int64
+	for {
+		switch z.Next() {
+		case html.DoctypeToken, html.CommentToken:
+		case html.TextToken:
+			if strings.TrimSpace(strings.TrimPrefix(string(z.Raw()), "\ufeff")) != "" {
+				return offset
+			}
+		case html.StartTagToken:
+			name, _ := z.TagName()
+			if string(name) != "html" && string(name) != "head" && string(name) != "meta" {
+				return offset
+			}
+		default:
+			return offset
+		}
+		offset += int64(len(z.Raw()))
+	}
+}
+
+// Only the framed representation is themed. Source reads, downloads and snapshots retain
+// their original bytes. Stream the page so a long thread never buffers whole sites in Go.
+func serveArtifactFrame(w http.ResponseWriter, r *http.Request, f *ServedFile) {
+	const start, end = "<style data-uam-theme>", "</style>" + artifactSizer
+	w.Header().Del("ETag")
+	w.Header().Set("Content-Length", strconv.FormatInt(f.Info.Size()+int64(len(start)+len(artifactTheme)+len(end)), 10))
+	if r.Method == http.MethodHead {
+		return
+	}
+	offset := artifactThemeOffset(f.File)
+	_, _ = io.Copy(w, io.MultiReader(io.LimitReader(f.File, offset), strings.NewReader(start+artifactTheme+end), f.File))
+}
 
 // artifactPolicy is viewPolicy for a published version's file.
 func artifactPolicy(mime string) string {
@@ -178,7 +234,7 @@ func (s *snapshotter) snapshot(workdir, p, dst string) (entry, source string, er
 	if p == "" || len(p) > 4096 || !utf8.ValidString(p) || strings.ContainsRune(p, 0) {
 		return "", "", errors.New("path is required")
 	}
-	outside := errors.New("path must name a file or folder inside the thread's directory, other than the directory itself")
+	outside := errors.New("path must name a file or folder inside the thread's directory, other than the directory itself. For a page you generated in a temporary directory, copy only the finished HTML or site into the thread's directory first")
 	rel, ok := threadRel(workdir, p)
 	if !ok {
 		return "", "", outside
@@ -479,7 +535,7 @@ func (m *Manager) publish(ctx context.Context, taskID string, call agentapi.Host
 		removeUploads(m.taskUploadDir(taskID))
 		return "", newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	text := fmt.Sprintf("Published %q as version %d (%d files, %d KiB); the owner opens it from the card in this conversation. Its artifact id is %q: publish again with this id or the same title for a new version.",
+	text := fmt.Sprintf("Published %q as version %d (%d files, %d KiB). The card shows the page and version. Skip the caption and publishing confirmation. Mention any problems or other requested findings. Its artifact id is %q. Use this id or the same title for a new version.",
 		title, version, snap.files, (snap.size+1023)>>10, a.ID)
 	if n := len(snap.skipped); n > 0 {
 		shown := snap.skipped[:min(n, 10)]

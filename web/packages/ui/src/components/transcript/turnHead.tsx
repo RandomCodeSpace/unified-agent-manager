@@ -57,9 +57,9 @@ export function TurnShell({
   );
 }
 
-/** The turn sign-off (DESIGN.md turn sign-off): one caption line that wraps whole onto the next line, then within itself on a narrow screen. */
+/** The turn sign-off (DESIGN.md turn sign-off): one quiet caption row beneath the reply on desktop; on narrow screens it wraps whole onto the next line, then within itself. */
 const SIGN =
-  'inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 align-baseline text-caption tabular-nums text-muted select-none';
+  'inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 align-baseline text-caption tabular-nums text-muted select-none sm:flex sm:min-h-6';
 /** A ghost `xs` Button on the sign-off, kept to the caption line's 20px: its hit area reaches past the line. Its width may pass the line's by the 8px its margins take back, or a button alone on the line is clipped. */
 const SIGN_BUTTON =
   '-mx-1 flex h-5 min-w-0 max-w-[calc(100%+--spacing(2))] justify-start gap-1 px-1 text-left font-normal pointer-coarse:after:-inset-y-3 [&_svg]:size-3';
@@ -165,11 +165,13 @@ export const TurnHead = memo(
     replyKey,
     tones = NO_TONES,
     reply,
+    caption,
     end,
     edits,
     gitlab,
   }: Readonly<{
     /** The reply that ends the turn: the sign-off copies it. */ reply?: Item;
+    /** A visual's short caption stays available in the turn's activity. */ caption?: boolean;
     /** The turn's end, once a reply ends it: its outcome and menu. */ end?: ReplyEnd;
     /** The files the turn's edit calls named. */ edits?: TurnChange;
     /** The turn's items that can name GitLab items. */ gitlab?: Item[];
@@ -251,7 +253,7 @@ export const TurnHead = memo(
         className={SIGN}
       >
         {dotted(facts)}
-        {facts.length > 0 && counts.length > 0 && (
+        {facts.length > 0 && (activityOnly || counts.length > 0) && (
           <span aria-hidden="true" className="text-faint">
             ·
           </span>
@@ -270,7 +272,10 @@ export const TurnHead = memo(
                 ? 'Show the activity of this turn'
                 : `${[...counts, ...failures].map((p) => p.text).join(', ')}. Show the activity of this turn`
             }
-            className={cn(SIGN_BUTTON, 'text-muted', summary.tone === 'attention' && 'text-attention')}
+            className={cn(
+              SIGN_BUTTON,
+              summary.tone === 'attention' ? 'text-attention' : 'text-muted aria-expanded:text-ink',
+            )}
             onClick={toggle}
           >
             {activityOnly && 'Activity'}
@@ -306,7 +311,7 @@ export const TurnHead = memo(
             aria-controls={ledger.opened ? ledger.listId : undefined}
             title={ledger.summary}
             aria-label={`${ledger.summary.replaceAll(' · ', ', ')}. Show the references this reply cites`}
-            className={cn(SIGN_BUTTON, 'text-muted')}
+            className={cn(SIGN_BUTTON, 'text-muted aria-expanded:text-ink')}
             onClick={ledger.toggle}
           >
             <span className="min-w-0 truncate">{ledger.summary}</span>
@@ -352,19 +357,24 @@ export const TurnHead = memo(
     );
     return (
       <>
-        {slot ? createPortal(line, slot) : <div className="not-first:-mt-2 [[aria-label=Question]+&]:mt-0">{line}</div>}
+        {slot ? createPortal(line, slot) : <div className="not-first:-mt-1 [[aria-label=Question]+&]:mt-0">{line}</div>}
         {outcome.reader}
         {opened && (
-          <Collapse open={open} appear className="-mt-3" inner="pt-3">
+          <Collapse open={open} appear className="-mt-3" inner="pt-2">
             <div aria-hidden="true" className="fade-rule" />
             <DetailVisibility open={open}>
               <Timeline id={timelineId} entries={entries} ctx={ctx} agentId={agentId} />
+              {caption && reply && (
+                <p data-history-anchor={reply.id} className="pb-2 text-caption text-muted">
+                  {reply.text}
+                </p>
+              )}
             </DetailVisibility>
             <Button
               variant="ghost"
               size="xs"
               aria-controls={timelineId}
-              className="mb-1.5 ml-1.5 flex w-fit gap-1 font-normal text-muted pointer-coarse:min-h-11 [&_svg]:size-3"
+              className="mb-1 -ml-1.5 flex w-fit gap-1 font-normal text-muted pointer-coarse:min-h-11 [&_svg]:size-3"
               onClick={collapse}
             >
               <ChevronUp aria-hidden="true" />
@@ -397,6 +407,7 @@ export const TurnHead = memo(
       sameEntries(a.entries, b.entries) &&
       a.entries.every((e) => !e.item || a.ctx.subagentOf?.(e.item) === b.ctx.subagentOf?.(e.item)) &&
       a.reply === b.reply &&
+      a.caption === b.caption &&
       a.end === b.end &&
       a.edits === b.edits &&
       a.gitlab === b.gitlab

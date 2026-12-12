@@ -82,10 +82,12 @@ async function pageUp(page: Page, hold: Awaited<ReturnType<typeof holdHistory>>,
     for (const n of Object.keys(counts)) seen.add(n);
   };
   await sample();
+  const scrollHint = conversation(page).getByText('Scroll up for earlier messages');
   for (let i = 0; i < 40 && !(await done()); i++) {
     await wheelUp(page, 1500);
     await sample();
-    if (!hold.held.length) continue;
+    // The next page can already be in flight as a read-ahead. Keep scrolling until the reader requests it.
+    if (!hold.held.length || (await scrollHint.isVisible())) continue;
     await expect(conversation(page).getByText('Loading earlier messages…')).toBeVisible();
     const anchor = await topItem(page);
     await hold.held.shift()!.continue();

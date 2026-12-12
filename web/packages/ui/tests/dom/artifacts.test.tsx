@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Artifact } from '../../src/api';
 import { ArtifactCard, ArtifactsPanel } from '../../src/components/Artifacts';
@@ -40,35 +40,91 @@ beforeEach(() => {
     throw new Error(`Unexpected request: ${url}`);
   });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
-test('a publish card names its version, opens it and the latest in the preview, and opens the versions list', async () => {
+test('the card title opens its snapshot and only the history icon opens versions', async () => {
   const opened: PreviewTarget[] = [];
   const list = vi.fn();
   render(
     <PreviewContext.Provider value={(target) => opened.push(target)}>
-      <ArtifactsContext.Provider value={list}>
+      <ArtifactsContext.Provider value={{ openList: list, onToggle: vi.fn() }}>
         <ArtifactCard sessionId="task" callId="call-1" />
       </ArtifactsContext.Provider>
     </PreviewContext.Provider>,
   );
   const card = await screen.findByRole('region', { name: 'Published: Demo site' });
-  expect(card.textContent).toContain('Version 1 of 2');
-  fireEvent.click(within(card).getByRole('button', { name: 'Open' }));
-  fireEvent.click(within(card).getByRole('button', { name: 'Open version 2' }));
-  expect(opened.map((t) => t.url)).toEqual([
-    '/api/sessions/task/artifacts/0123456789abcdef/v/1/',
-    '/api/sessions/task/artifacts/0123456789abcdef/v/2/',
-  ]);
+  const header = within(card.querySelector('header')!);
+  const history = header.getByRole('button', { name: 'Version history, Version 1 of 2' });
+  const version = header.getByText('v1');
+  expect(version.closest('button')).toBeNull();
+  fireEvent.click(version);
+  expect(list).not.toHaveBeenCalled();
+  fireEvent.click(header.getByRole('button', { name: 'Open Demo site' }));
+  expect(opened.map((t) => t.url)).toEqual(['/api/sessions/task/artifacts/0123456789abcdef/v/1/']);
   expect(opened[0].frameable).toBe(true);
-  fireEvent.click(within(card).getByRole('button', { name: 'Versions' }));
+  fireEvent.click(history);
   expect(list).toHaveBeenCalledOnce();
+});
+
+test('HTML starts expanded and lazy, and collapsing unloads only the selected snapshot', async () => {
+  let enter: () => void;
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(handler: (items: { isIntersecting: boolean }[]) => void) {
+        enter = () => handler([{ isIntersecting: true }]);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const view = render(<ArtifactCard sessionId="task" callId="call-1" />);
+  const toggle = await screen.findByRole('button', { name: 'Hide inline', expanded: true });
+  expect(view.container.querySelector('iframe')).toBeNull();
+  act(() => enter());
+  const frame = screen.getByTitle('Inline preview of Demo site, version 1');
+  expect(frame.getAttribute('src')).toBe('/api/sessions/task/artifacts/0123456789abcdef/v/1/');
+  expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+  expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
+  expect(frame.getAttribute('name')).toBe('uam-inline');
+  const resize = (source: Window, height: number) =>
+    window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'uam:page-height', height } }));
+  resize(window, 177);
+  expect(frame.style.height).toBe('');
+  const source = (frame as HTMLIFrameElement).contentWindow!;
+  resize(source, 185);
+  expect(frame.style.height).toBe('185px');
+  resize(source, -1);
+  expect(frame.style.height).toBe('185px');
+  fireEvent.click(toggle);
+  expect(view.container.querySelector('iframe')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Show inline', expanded: false }));
+  act(() => enter());
+  expect(screen.getByTitle('Inline preview of Demo site, version 1')).not.toBe(frame);
+  fireEvent.click(toggle);
+  view.rerender(<ArtifactCard sessionId="task" callId="call-2" />);
+  act(() => enter());
+  expect(screen.getByTitle('Inline preview of Demo site, version 2').getAttribute('src')).toBe(
+    '/api/sessions/task/artifacts/0123456789abcdef/v/2/',
+  );
+});
+
+test('a non-HTML publication keeps Open without an inline frame', async () => {
+  artifacts[0].versions[0].entry = 'report.pdf';
+  render(<ArtifactCard sessionId="task" callId="call-1" />);
+  expect(await screen.findByRole('button', { name: 'Open Demo site' })).toBeTruthy();
+  expect(document.querySelector('iframe')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Show inline' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Hide inline' })).toBeNull();
 });
 
 test('a card for the latest version offers no other, and a deleted version says it is gone', async () => {
   const view = render(<ArtifactCard sessionId="task" callId="call-2" />);
   const card = await screen.findByRole('region', { name: 'Published: Demo site' });
-  expect(card.textContent).toContain('Version 2');
+  expect(card.textContent).toContain('v2');
   expect(card.textContent).not.toContain('of 2');
   expect(within(card).queryByRole('button', { name: /^Open version/ })).toBeNull();
   view.unmount();
@@ -109,22 +165,31 @@ test('the published pages panel lists versions newest first, opens one and delet
 });
 
 test("a card reads the list again when the Thread's artifacts change, a version deleted included", async () => {
+  vi.stubGlobal('IntersectionObserver', undefined);
   const view = render(
     <ArtifactsRevisionContext.Provider value={1}>
       <ArtifactCard sessionId="task" callId="call-1" />
     </ArtifactsRevisionContext.Provider>,
   );
   const card = await screen.findByRole('region', { name: 'Published: Demo site' });
-  expect(card.textContent).toContain('Version 1 of 2');
+  expect(within(card).getByTitle('Version 1 of 2')).toBeTruthy();
+  const frame = screen.getByTitle('Inline preview of Demo site, version 1');
   artifacts = [{ ...artifacts[0], versions: [artifacts[0].versions[0]] }];
   view.rerender(
     <ArtifactsRevisionContext.Provider value={2}>
       <ArtifactCard sessionId="task" callId="call-1" />
     </ArtifactsRevisionContext.Provider>,
   );
-  await waitFor(() =>
-    expect(screen.getByRole('region', { name: 'Published: Demo site' }).textContent).not.toContain('of 2'),
+  expect(await within(card).findByTitle('Version 1')).toBeTruthy();
+  expect(card.querySelector('iframe')).toBe(frame);
+  artifacts = [];
+  view.rerender(
+    <ArtifactsRevisionContext.Provider value={3}>
+      <ArtifactCard sessionId="task" callId="call-1" />
+    </ArtifactsRevisionContext.Provider>,
   );
+  expect(await screen.findByText('This published version is no longer kept.')).toBeTruthy();
+  expect(view.container.querySelector('iframe')).toBeNull();
 });
 
 test('the cards and the panel of one Thread share one list request per revision', async () => {

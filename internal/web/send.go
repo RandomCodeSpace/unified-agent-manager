@@ -26,6 +26,8 @@ type turnInput struct {
 	settings           *PromptSettings
 	// peer is the peer message the prompt delivers (messages.go).
 	peer *store.TurnPeer
+	// resume identifies a startup continuation, which an intervening turn cancels.
+	resume *interruptedTurn
 	// woke names the started Threads whose notes a wake turn delivers.
 	woke []store.TurnWoke
 	// ci names the failed pipeline a ci turn sends back (ci_loop.go).
@@ -334,6 +336,10 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if busy(s.state()) {
 		m.mu.Unlock()
 		return Submission{}, errTurnRunning
+	}
+	if in.resume != nil && !m.canResumeLocked(in.resume) {
+		m.mu.Unlock()
+		return Submission{}, errStoppedFirst
 	}
 	// The budget may have been reached while this send waited for the open
 	// or the git action; nothing was sent, and a queued prompt stays queued.

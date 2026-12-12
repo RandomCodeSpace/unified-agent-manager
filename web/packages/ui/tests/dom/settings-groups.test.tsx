@@ -70,11 +70,11 @@ test('with the OS asking for reduced motion, Settings → Motion carries a dot u
   const media = reducedMotion();
   localStorage.setItem(MOTION_KEY, 'on');
   try {
-    const { user } = renderApp('#settings');
+    const { user } = renderApp();
+    const gear = await screen.findByRole('button', { name: 'Settings' });
+    expect(description(gear)).toContain('Your system asks for reduced motion');
+    await user.click(gear);
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    expect(description(screen.getByRole('button', { name: 'Settings' }))).toContain(
-      'Your system asks for reduced motion',
-    );
     const page = rail().getByRole('button', { name: 'Appearance & alerts' });
     expect(description(page)).toBe('Your system asks for reduced motion; Motion can match it');
     await user.click(page);

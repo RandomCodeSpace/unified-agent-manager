@@ -25,14 +25,12 @@ import {
   type SessionSummary,
   type TaskDefaults,
   type ThreadPlace,
-  type TodoView,
 } from '../api';
 import { autopilotAction } from '../lib/composer';
 import { failureNoticeItem, failureWords } from '../lib/failure';
 import { byCodeUnit } from '../lib/order';
 import { ArtifactsContext, ArtifactsRevisionContext, PreviewContext, TempRootContext } from '../lib/previewContext';
 import { lastTurnContradicted } from '../lib/receipts';
-import { planKey } from '../lib/richMarkdown';
 import { backgroundCommands, commandRunning } from '../lib/subagents';
 import { outcomeFailures, showsFinish, shownState } from '../lib/tasks';
 import { awaitsUser, interruptedCall } from '../lib/transcript';
@@ -49,8 +47,9 @@ import { DraftPlaceFoot, PlaceFoot } from './PlacePicker';
 import { Schedules } from './Schedules';
 import { StatusLine, statusLine, stripHasAgents, stripHasTodos } from './StatusLine';
 import { SubagentScope } from './Subagents';
+import { LiveTodosContext } from './Todos';
 import { WaitingLine } from './WaitingLine';
-import { BAR_BOX, BAR_ROW, ProjectBadge, ReplyContext, SessionContext, WorkdirContext, useApp } from './common';
+import { BAR_BOX, BAR_ROW, ProjectBadge, SessionContext, WorkdirContext, useApp } from './common';
 import { NewTaskIntro, TaskConversation } from './task/TaskConversation';
 import { TaskHeader } from './task/TaskHeader';
 import { TaskSidePanels, useTaskSidePanels } from './task/TaskSidePanels';
@@ -256,6 +255,10 @@ export const Task = memo(
       scrollerRef: scroller,
       onClearSince: () => setSinceMark(undefined),
     });
+    const artifactActions = useMemo(
+      () => ({ openList: panels.openArtifacts, onToggle: history.onPageToggle }),
+      [panels.openArtifacts, history.onPageToggle],
+    );
 
     const [gitlabState, updateGitlab] = useGitLabOrigin(session.id, working);
     const gitlabItems = useMemo<GitLabItems | null>(() => {
@@ -362,17 +365,6 @@ export const Task = memo(
     // The strip stays while the Thread has agents or commands, or linked threads, which it counts at its right end, or a todo list (live or kept) at its left.
     const links = useLinks(session.id);
     const strip = !!line || stripHasAgents(session) || stripHasTodos(session) || links.available;
-    // A reply's plan ticks off from the live todo list, else (a closed Thread) from the kept list the strip shows.
-    const [keptTodos, setKeptTodos] = useState<TodoView>();
-    const liveTodos = session.turn_activity?.todos?.known ? session.turn_activity.todos : undefined;
-    const todoView = liveTodos ?? keptTodos;
-    const replyTools = useMemo(
-      () => ({
-        plan: todoView ? new Map(todoView.todos.map((t) => [planKey(t.title), t.status])) : undefined,
-        todos: liveTodos,
-      }),
-      [todoView, liveTodos],
-    );
     // A subagent in the Conversation pane (DESIGN.md subagent view): the Thread's conversation stays beneath, where it was.
     const viewed = subagent ? session.subagents.find((s) => s.id === subagent) : undefined;
     const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
@@ -396,7 +388,7 @@ export const Task = memo(
         <SessionContext.Provider value={session.id}>
           <WorkdirContext.Provider value={session.workdir}>
             <PreviewContext.Provider value={panels.preview.open}>
-              <ArtifactsContext.Provider value={panels.openArtifacts}>
+              <ArtifactsContext.Provider value={artifactActions}>
                 <ArtifactsRevisionContext.Provider value={session.artifacts_revision ?? 0}>
                   <TempRootContext.Provider value={tempRoots}>
                     <SubagentScope
@@ -410,7 +402,7 @@ export const Task = memo(
                       onOutput={panels.showOutput}
                     >
                       <GitLabItemsContext.Provider value={gitlabItems}>
-                        <ReplyContext.Provider value={replyTools}>
+                        <LiveTodosContext.Provider value={session.turn_activity?.todos}>
                           <div className="flex min-h-0 flex-1">
                             <div className="flex min-w-0 flex-1 flex-col" inert={expanded && sidePanelInline}>
                               {viewed ? (
@@ -546,7 +538,6 @@ export const Task = memo(
                                     error={history.locateError}
                                     jump={history.jump && strip && !viewed}
                                     onJump={history.jumpToBottom}
-                                    onKept={setKeptTodos}
                                   />
                                   <Schedules snapshot={session.schedules} open={session.open} />
                                 </div>
@@ -631,7 +622,7 @@ export const Task = memo(
                               panels={panels}
                             />
                           </div>
-                        </ReplyContext.Provider>
+                        </LiveTodosContext.Provider>
                       </GitLabItemsContext.Provider>
                     </SubagentScope>
                   </TempRootContext.Provider>

@@ -179,12 +179,21 @@ test('the todo list counts each stage live on the status line, and the turn keep
     'Paused on the test.',
   ]);
   await startYoloThread(page, project, 'plan the steps');
-  await expect(page.getByRole('button', { name: /^Todo 0 of 3 done, 1 in progress, 2 to do/ })).toBeVisible();
+  const conv = conversation(page);
+  const turn = conv.getByRole('region', { name: 'Todo for this turn' });
+  const sessionTodos = page.getByRole('button', { name: /^Todo 0 of 3 done, 1 in progress, 2 to do/ });
+  await expect(sessionTodos).toBeVisible();
+  await expect(turn).toContainText('Read code');
+  await sessionTodos.click();
+  const reader = page.getByRole('dialog', { name: 'Todo', exact: true });
+  await expect(reader).toContainText('Write fix');
+  await page.keyboard.press('Escape');
+  await expect(reader).toBeHidden();
   // The strip above the composer says the counts in one sentence, not glyph counts; rows to do are the rest of the total.
   await expect(page.getByRole('button', { name: /^Todo 1 of 3 done, 1 in progress, 1 to do/ })).toContainText(
     '1 of 3 done · 1 in progress',
   );
-  const conv = conversation(page);
+  await expect(turn.getByRole('group', { name: /^Todo, live: 1 of 3 done/ })).toBeVisible();
   await expect(conv.getByText('Paused on the test.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 

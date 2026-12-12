@@ -1,4 +1,4 @@
-// Unsettled Tasks share one flat list; status stays in each row.
+// Unsettled Tasks are grouped by project, with pins above every group.
 // Alt+J / Alt+K still visit only Tasks needing attention.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -25,14 +25,15 @@ const header = () => screen.getByRole('heading', { level: 1 });
 afterEach(() => vi.restoreAllMocks());
 
 describe('the Task list', () => {
-  test('keeps every unsettled Task in one flat list with its status', async () => {
+  test('groups unsettled Tasks by Project and keeps each status in the row', async () => {
     // Tasks never opened here and changed since the first visit are unread: t4 failed, t5 was interrupted, t3 finished.
     // Finished and unread also holds t-chart, the chart demo (mock/charts.ts), t-cards, the cards demo (mock/surfaces.ts), and t21, which called an MCP server's tools;
     // Working holds t22, whose subagents still run after its turn.
     localStorage.setItem('uam.viewedSince', JSON.stringify('2020-01-01T00:00:00Z'));
     const { user } = renderApp();
     const side = await sidebar();
-    expect(side.queryAllByRole('heading', { level: 2 })).toHaveLength(0);
+    expect(side.getAllByRole('heading', { level: 2 })).toHaveLength(3);
+    expect(side.getByRole('list', { name: 'dotfiles' }).querySelectorAll('[data-task-row]')).toHaveLength(2);
     expect(side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll('[data-task-row]')).toHaveLength(21);
     const you = within(side.getByRole('list', { name: 'Unsettled threads' }));
     expect(you.getByRole('button', { name: /Error.*Bump GitHub Actions pins/ })).toBeTruthy();
@@ -46,8 +47,32 @@ describe('the Task list', () => {
     expect(
       you.getByRole('button', { name: /Finished.*Doctor: add terminal line/ }).querySelector('.lucide-eye'),
     ).not.toBeNull();
-    // The title and app badge still count only Tasks needing attention.
-    await waitFor(() => expect(document.title).toBe('(9) UAM'));
+    // The attention count stays separate from threads that are working.
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
+  });
+
+  test('folding a project keeps global pins visible once and carries over to the collapsed picker', async () => {
+    const state = data.seed();
+    for (const id of ['t3', 't6']) state.tasks.find((t) => t.id === id)!.pinned = true;
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    const { user } = renderApp();
+    const side = await sidebar();
+    const pins = side.getByRole('list', { name: 'Pinned threads' });
+    expect(pins.querySelectorAll('[data-task-row]')).toHaveLength(2);
+    expect(side.getByRole('list', { name: 'dotfiles' }).querySelector('[data-task-row="t6"]')).toBeNull();
+    const project = side.getByRole('button', { name: 'Project dotfiles, 1 thread' });
+    await user.click(project);
+    expect(project.getAttribute('aria-expanded')).toBe('false');
+    expect(side.queryByRole('list', { name: 'dotfiles' })).toBeNull();
+    expect(pins.querySelector('[data-task-row="t6"]')).toBeTruthy();
+    await user.click(side.getByRole('button', { name: 'Hide sidebar' }));
+    const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
+    await user.hover(rail.getByRole('button', { name: /^Threads, / }));
+    const picker = within(await screen.findByRole('dialog', { name: 'All threads' }));
+    expect(picker.getByRole('button', { name: 'Project dotfiles, 1 thread' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    );
+    expect(picker.getByRole('list', { name: 'Pinned threads' }).children).toHaveLength(2);
   });
 
   test('the Needs you count is split from the logo collapse button and opens actionable Home while keeping the sidebar open', async () => {
@@ -55,10 +80,12 @@ describe('the Task list', () => {
     const side = await sidebar();
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     // The logo collapse button no longer carries the Needs you count.
-    await waitFor(() => expect(document.title).toBe('(7) UAM - Doctor: add terminal line'));
+    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Doctor: add terminal line'));
     const hide = side.getByRole('button', { name: 'Hide sidebar' });
-    expect(hide.textContent).toBe('UAM');
+    expect(within(hide).getByText('4').getAttribute('aria-hidden')).toBe('true');
     const needsBtn = side.getByRole('button', { name: 'Needs you, 7' });
+    expect(needsBtn.closest('header')?.contains(side.getByRole('button', { name: 'Search threads' }))).toBe(true);
+    expect(needsBtn.textContent).toBe('7');
     expect(needsBtn.getAttribute('aria-current')).toBeNull();
     expect(within(needsBtn).getByText('7').getAttribute('aria-hidden')).toBe('true');
     // One click opens actionable Home and keeps the desktop sidebar put.
@@ -75,19 +102,40 @@ describe('the Task list', () => {
     renderApp();
     const quiet = await sidebar();
     const toggle = quiet.getByRole('button', { name: 'Hide sidebar' });
-    expect(toggle.textContent).toBe('UAM');
+    expect(within(toggle).getByText('1')).toBeTruthy();
     const quietNeeds = quiet.getByRole('button', { name: 'Needs you' });
-    expect(quietNeeds.textContent).toBe('Needs you');
+    expect(quietNeeds.textContent).toBe('');
+    expect(quietNeeds.querySelector('svg')).toBeTruthy();
   });
 
-  test('the header keeps New thread, the Project filter, Routines and Add project in its bar as icons, named but not in words', async () => {
+  test('the last working thread finishing clears the logo count, list and title together', async () => {
+    const state = data.seed();
+    state.tasks = state.tasks.filter((t) => t.id === 't1');
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    const { mock, user } = renderApp();
+    const logo = (await sidebar()).getByRole('button', { name: 'Hide sidebar' });
+    logo.focus();
+    await user.keyboard('{ArrowDown}');
+    await screen.findByRole('dialog', { name: '1 working' });
+    expect(document.title).toBe('UAM · 1 working');
+    mock.broadcast('session', { session: { ...state.tasks[0], state: 'completed' } });
+    await waitFor(() => expect(document.title).toBe('UAM'));
+    expect(logo.textContent).toBe('UAM');
+    expect(screen.queryByRole('dialog', { name: '1 working' })).toBeNull();
+  });
+
+  test('the header pairs Search with Add project and shows only counts on the project and routine icons', async () => {
     renderApp();
     const side = await sidebar();
-    for (const name of ['New thread', 'Project filter: all projects', 'Routines', 'Add project']) {
-      const button = side.getByRole('button', { name });
-      expect(button.textContent).toBe('');
-      expect(button.closest('header')).toBeTruthy();
-    }
+    const search = side.getByRole('button', { name: 'Search threads' });
+    const bar = within(search.closest('header')!);
+    const buttons = bar.getAllByRole('button');
+    const add = bar.getByRole('button', { name: 'Add project' });
+    expect(buttons[buttons.indexOf(search) + 1]).toBe(add);
+    expect(add.textContent).toBe('');
+    expect(bar.getByRole('button', { name: 'New thread' }).textContent).toBe('');
+    expect(bar.getByRole('button', { name: 'Project filter: all projects' }).textContent).toBe('3');
+    await waitFor(() => expect(bar.getByRole('button', { name: 'Routines' }).textContent).toBe('3'));
   });
 
   test('a Needs you row only says what it waits on; answering happens in the Task', async () => {
@@ -101,14 +149,14 @@ describe('the Task list', () => {
     await waitFor(() => expect(header().textContent).toBe('Set up the dependency lockfile'));
   });
 
-  test('a Task row keeps title and time first, with project and semantic state underneath, and leaves its folder’s branch to the tip', async () => {
+  test('a grouped row leads with title and time, keeps the project accessible and leaves its folder’s branch to the tip', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     const rows = side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll<HTMLElement>('[data-task-row]');
     expect(rows.length).toBeGreaterThan(2);
     for (const el of rows) {
       const button = el.querySelector<HTMLButtonElement>('button[data-nav]')!;
-      // Title and time are the first line; project and semantic state share the second.
+      // Title and time lead visually. The second line has status and any branch or file count.
       expect(button.children).toHaveLength(2);
       const first = button.children[1] as HTMLElement;
       const second = button.children[0] as HTMLElement;
@@ -116,8 +164,6 @@ describe('the Task list', () => {
       const status = second.lastElementChild as HTMLElement;
       expect(first.querySelector('time')?.getAttribute('dateTime')).toBeTruthy();
       expect(second.querySelector('[aria-hidden="true"]')).toBeTruthy();
-      // The Project's name after its badge is shown, not only read out.
-      expect(second.querySelector('[aria-hidden="true"] + span')?.classList.contains('sr-only')).toBe(false);
       expect(second.querySelector('time')).toBeNull();
       expect(status.textContent!.replace(/^, /, '')).toMatch(
         /^(Needs answer|Needs permission|Starting|Working|Compacting|Review|Finished|Error|Interrupted|Stopped|Closed|Idle)$/,
@@ -128,9 +174,7 @@ describe('the Task list', () => {
     const example = row('t1').getByRole('button', { name: /Fix re-attach redraw regression/ });
     const [projectLine, taskLine] = Array.from(example.children) as HTMLElement[];
     expect(within(taskLine).getByText('Fix re-attach redraw regression')).toBeTruthy();
-    expect(within(projectLine).getByText('unified-agent-manager')).toBeTruthy();
-    // The Project's name is quiet and the title is the row's ink: no badge tone on the name.
-    expect(within(projectLine).getByText('unified-agent-manager').closest('[class*="text-muted"]')).toBeTruthy();
+    expect(within(projectLine).getByText('unified-agent-manager').classList.contains('sr-only')).toBe(true);
     expect(projectLine.querySelector('[class*="text-badge-"]')).toBeNull();
     expect(example.className).toMatch(/(^| )text-ink( |$)/);
     // On its Project folder's branch (off the default one), the row leaves the branch to its tip.
@@ -151,7 +195,7 @@ describe('the Task list', () => {
     const { user } = renderApp();
     await sidebar();
     const worktree = document.querySelector<HTMLElement>('[data-task-row="t15"] button[data-nav]')!;
-    // Beside the Project's name on the second line, quiet.
+    // Beside the state on the second line.
     expect(within(worktree.children[0] as HTMLElement).getByText('uam/remove-unused-exports')).toBeTruthy();
     expect(within(worktree).queryByText('feat/web-project-defaults-and-sidebar-revamp')).toBeNull();
     const tip = await tipOf(user, worktree);
@@ -289,7 +333,7 @@ describe('the Task list', () => {
       localStorage.setItem('uam.viewedSince', JSON.stringify('2020-01-01T00:00:00Z'));
       renderApp();
       await sidebar();
-      await waitFor(() => expect(document.title).toBe('(9) UAM'));
+      await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
       expect(badges).toEqual([]);
       visibility.mockReturnValue('visible');
       document.dispatchEvent(new Event('visibilitychange'));

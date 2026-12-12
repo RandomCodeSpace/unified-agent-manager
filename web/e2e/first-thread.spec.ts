@@ -27,7 +27,7 @@ test('a Project added with the folder picker gets its first Thread on the first 
   await expect(review).toBeHidden();
 
   await newThread(page, { id: '', name, dir: workdir });
-  const rows = page.getByRole('list', { name: 'Unsettled threads' }).getByRole('listitem');
+  const rows = page.getByRole('list', { name, exact: true }).getByRole('listitem');
   await expect(page).not.toHaveURL(/#task=/);
 
   await send(page, 'first message here');

@@ -520,7 +520,7 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
     <section
       ref={frame}
       aria-label={`Started thread ${name}`}
-      className="flex max-w-[720px] flex-col gap-1.5 rounded-md bg-tint-well px-3 pt-2.5 pb-2 shadow-raised"
+      className="flex min-w-0 flex-col gap-1.5 rounded-md bg-tint-well px-3 pt-2.5 pb-2 shadow-raised"
     >
       <div className="grid min-h-6 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 max-sm:grid-cols-[14px_minmax(0,1fr)]">
         {ended || waiting ? (
@@ -530,7 +530,7 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
         )}
         <button
           type="button"
-          className="min-w-0 justify-self-start truncate text-left text-ui font-medium text-ink underline decoration-hairline-strong underline-offset-2 hover:decoration-ink max-sm:whitespace-normal pointer-coarse:min-h-11"
+          className="min-w-0 max-w-full justify-self-start truncate text-left text-ui font-medium text-ink underline decoration-hairline-strong underline-offset-2 hover:decoration-ink max-sm:whitespace-normal pointer-coarse:min-h-11"
           onClick={() => actions.select(thread.id)}
         >
           {name}

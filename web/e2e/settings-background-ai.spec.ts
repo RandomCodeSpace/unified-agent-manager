@@ -29,7 +29,7 @@ test("with no priced model the Thread's own model writes its title; Utility mode
     await expect(
       page
         .getByRole('list', { name: 'Unsettled threads' })
-        .getByRole('listitem')
+        .locator('[data-task-row]')
         .filter({ hasText: 'Utility default title' }),
     ).toHaveCount(1);
     const titled = model.served().find((s) => s.fixture === 'title utility model titles this thread')!;
@@ -104,7 +104,12 @@ test('Background AI logs a title call with its Thread; a daily limit of 0 skips 
     const limit = page.getByRole('form', { name: 'Daily limit' });
     await limit.getByRole('spinbutton', { name: 'Daily limit (calls)' }).fill('0');
     await limit.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('main').getByRole('status').filter({ hasText: 'Background AI is off.' })).toBeVisible();
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Settings', exact: true })
+        .getByRole('status')
+        .filter({ hasText: 'Background AI is off.' }),
+    ).toBeVisible();
 
     model
       .reply('background off keeps this message', 'Reply with Background AI off.')

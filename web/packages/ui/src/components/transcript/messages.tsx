@@ -138,7 +138,7 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, 
   const attachments = item.attachments ?? [];
   const chips = attachments.length > 0 && !!sessionId;
   const accepted = item.steer_status === 'accepted';
-  const width = 'max-w-[min(88%,720px)] max-sm:max-w-[88%]';
+  const width = 'min-w-0 max-w-[min(88%,720px)] max-sm:max-w-[88%]';
   // A card's Button press is stored and copied as the line the model reads, and shown as a chip.
   const action = peer ? null : parseActionLine(text);
   const bubble = action ? (
@@ -147,7 +147,7 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, 
     // A steer the provider accepted but has not recorded yet reads bold italic; delivered, it settles to normal text.
     <div
       className={cn(
-        'flex flex-col gap-2 rounded-lg bg-bubble px-3.5 py-1.5 text-chat text-ink',
+        'flex min-w-0 max-w-full flex-col gap-2 rounded-lg bg-bubble px-3.5 py-1.5 text-chat text-ink',
         accepted && 'font-semibold italic',
       )}
       title={accepted ? 'Accepted: sent to the agent, delivery not confirmed yet' : undefined}
@@ -201,8 +201,8 @@ function assistantMessage({
   signOff,
 }: MessageParts) {
   // A reply has no foot: the turn's sign-off copies the reply that ends the turn, and any reply copies from its right-click menu.
-  // The sign-off follows the last paragraph's last words, else takes its own line under the last block; after plain text, under it.
-  const sign = signOff && <span ref={signOff} className="md-sign" />;
+  // On desktop the sign-off takes its own quiet row beneath the reply; on narrow screens it follows the last paragraph's words.
+  const sign = signOff && <span ref={signOff} className="md-sign sm:[&:not(:empty)]:mt-2 sm:[&:not(:empty)]:block" />;
   const inline = sign && !whole;
   const after = inline ? <> {sign}</> : undefined;
   return (
@@ -217,21 +217,22 @@ function assistantMessage({
         data-history-anchor={item.id}
         data-note={note ? '' : undefined}
         className={
-          note ? 'text-ui text-muted [&_:not(a)>code]:text-body [&_p:not(:last-child)]:mb-1' : 'text-chat text-body'
+          note
+            ? 'min-w-0 text-ui text-muted [&_:not(a)>code]:text-body [&_p:not(:last-child)]:mb-1'
+            : 'min-w-0 text-chat text-body'
         }
       >
         {/* A reply that ends its turn: each number it cites opens the turn's references (`sessionId` is given only then). */}
-        {/* In regular Figtree, 43em fits about 95 prose characters. Leave rich blocks the full row. */}
         <ReferenceProse sessionId={sessionId} reply={item}>
           {whole?.status === 'whole' ? (
-            <div className="sm:max-w-[43em]">{plainText(text)}</div>
+            plainText(text)
           ) : (
             <Markdown
               text={text}
               streaming={streaming}
               after={after}
               uam
-              className="sm:[&>p]:block sm:[&>:is(p,ul,ol,blockquote):not(:has(pre,table,figure))]:max-w-[43em]"
+              className="sm:[&>p:not(.md-head,.md-progress):has(+.md-sign:not(:empty))]:block"
             />
           )}
         </ReferenceProse>
@@ -472,7 +473,7 @@ export function Thinking({
           <Copyable
             text={text}
             label="Copy thinking"
-            className="mt-1 pr-6 pl-3 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:fade-rule-y before:content-['']"
+            className="mt-1 pl-3 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:fade-rule-y before:content-['']"
           >
             <Markdown text={text} className="md-quiet" streaming={streaming} />
           </Copyable>

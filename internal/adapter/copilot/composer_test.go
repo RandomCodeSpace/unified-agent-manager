@@ -129,6 +129,7 @@ func TestTaskSystemCarriesTheAlwaysNeededRules(t *testing.T) {
 		"ask it with ask_user, not as a question at the end of your reply, and first say in your reply what you found",
 		` (Recommended)"`,
 		"\n\nFor work with more than two steps, keep a todo list in the session's `todos` table with the sql tool",
+		"UAM shows your progress in Todo. Do not repeat the tracker in replies or cards.",
 		"not in Markdown files in the project, unless the owner asks for a file.",
 		"Output over 8 KB is saved to a file and you get a preview and the file's path",
 	} {

@@ -225,10 +225,11 @@ service restart withdraws a pending form.
 
 ## Cards (uam_surface)
 
-An agent can keep a card updated as it works, for example to track
-progress or let you choose a next step. Typing alone leaves input on the
-card. Pressing a button queues a message for the agent and can start work
-that spends credits. Submitted values can persist across reloads.
+An agent can update a card with CI results or let you choose a next step.
+Follow the agent's own work in [[guide/conversation#Each turn's todo list|Todo]].
+Typing alone leaves input on the card. Pressing a button queues a message
+for the agent and can start work that spends credits. Submitted values can
+persist across reloads.
 
 If the card changed before your press arrived, nothing was queued. Review
 the new values before pressing again. A Thread can have up to eight
@@ -237,9 +238,25 @@ stored cards.
 
 ## Published pages
 
-Ask the agent to publish a file or a folder containing `index.html`.
-Open the result in UAM or find it later under **Pages**. Publication
-takes a snapshot. Editing the source doesn't update an open page.
+Ask the agent to publish a file or a folder containing `index.html` from
+the Thread's directory. For a page generated in a temporary folder outside
+that directory, have the agent copy just the finished HTML or site into the
+Thread's directory first.
+
+Published HTML opens inline as you scroll to it. Short pages fit their
+content. Longer pages scroll inside the preview. The chevron hides or shows
+the page. Hiding it discards unsaved input. Select the title for a larger
+preview. The top right shows the saved version. Select the history icon
+beside it to see other versions. Each message keeps its own version.
+
+Both previews follow UAM's light or dark theme. Pages can use the CSS
+variables `--uam-bg`, `--uam-surface`, `--uam-ink`, `--uam-muted`,
+`--uam-border`, `--uam-accent`, `--uam-success`, `--uam-warning` and
+`--uam-error`. A page's own styles take precedence. Downloads and source
+views keep the saved HTML.
+
+UAM stores a snapshot with the Thread. It survives a restart and removal of
+the original files. A temporary file preview alone doesn't save a snapshot.
 Publish again with the same title to add a version.
 
 **Check the whole folder for sensitive material first.** The snapshot

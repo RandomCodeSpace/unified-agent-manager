@@ -1,14 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
 import { expect, test, vi } from 'vitest';
-import { Markdown, ReplyContext, type ReplyTools } from '../../src/components/common';
-import { planKey } from '../../src/lib/richMarkdown';
-
-/** Markdown with the Thread's reply tools, as the transcript renders it. */
-const inReply = (tools: ReplyTools, children: ReactNode) => (
-  <ReplyContext.Provider value={tools}>{children}</ReplyContext.Provider>
-);
+import { Markdown } from '../../src/components/common';
 
 test('a GitHub alert renders as a titled callout without its marker', () => {
   const { container } = render(<Markdown text={'> [!WARNING]\n> The cache is stale.'} />);
@@ -55,11 +48,11 @@ test('a numbered list of bold leads renders as steps', () => {
   expect(other.querySelector('ol')?.className).toBeFalsy();
 });
 
-test('a task list shows how many items are done', () => {
-  render(<Markdown text={'- [x] write\n- [x] test\n- [ ] ship'} />);
-  const bar = screen.getByRole('progressbar', { name: '2 of 3 done' });
-  expect(bar.getAttribute('value')).toBe('2');
-  expect(bar.getAttribute('max')).toBe('3');
+test('a Markdown checklist preserves its marks without a second progress tracker', () => {
+  const { container } = render(<Markdown text={'- [x] write\n- [x] test\n- [ ] ship'} />);
+  expect([...container.querySelectorAll('li')].map((li) => li.dataset.state)).toEqual(['done', 'done', 'pending']);
+  expect(container.querySelector('input')).toBeNull();
+  expect(screen.queryByRole('progressbar')).toBeNull();
 });
 
 test('rich blocks wait for a streaming block to finish', () => {
@@ -118,29 +111,6 @@ test('a question or blocker is a callout like the others: its options stay a lis
   ]);
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.queryByRole('button')).toBeNull();
-});
-
-test("a reply's plan follows the todo list: items whose title a row has take its state, the others keep their own", () => {
-  const plan = new Map([
-    [planKey('Bump the SDK'), 'done' as const],
-    [planKey('Run the suites'), 'in_progress' as const],
-  ]);
-  const { container } = render(
-    inReply({ plan }, <Markdown text={'- [ ] Bump the SDK\n- [ ] Run the suites\n- [x] Write notes\n- [ ] Deploy'} />),
-  );
-  expect([...container.querySelectorAll('li')].map((li) => [li.dataset.state, li.dataset.live ?? ''])).toEqual([
-    ['done', 'true'],
-    ['in_progress', 'true'],
-    ['done', ''],
-    ['pending', ''],
-  ]);
-  expect(container.querySelector('input')).toBeNull();
-  expect(container.querySelector('.md-progress')?.textContent).toBe('2 of 4 done· from the todo list');
-  const { container: steps } = render(
-    inReply({ plan }, <Markdown text={'1. **Bump the SDK.** then tidy\n2. **Deploy.** to dev'} />),
-  );
-  expect([...steps.querySelectorAll('li')].map((li) => li.dataset.state ?? '')).toEqual(['done', '']);
-  expect(steps.querySelector('.md-progress')?.textContent).toBe('1 of 2 done· from the todo list');
 });
 
 test('a list whose every item opens with ✅ ❌ ⚠️ is a status list: failures first, a count line, each mark a glyph', () => {
@@ -471,24 +441,15 @@ test('paragraphs numbered **1.** **2.** in bold are steps, also after streaming 
   expect(container.querySelector('ol')).toBeNull();
 });
 
-test('choices are drawn like steps with their letter, never tied to the todo list', () => {
-  const plan = new Map([[planKey('Retry with luna'), 'done' as const]]);
+test('choices are drawn like steps with their letter', () => {
   const { container } = render(
-    inReply(
-      { plan },
-      <Markdown
-        text={'**To unblock, pick one:**\n\n1. **Retry with luna** — cheaper\n2. **Split the file** — two PRs'}
-      />,
-    ),
+    <Markdown
+      text={'**To unblock, pick one:**\n\n1. **Retry with luna** — cheaper\n2. **Split the file** — two PRs'}
+    />,
   );
   const list = container.querySelector('ol.md-options')!;
-  expect(
-    [...list.querySelectorAll('li')].map((li) => [li.dataset.option, li.dataset.state ?? '', li.dataset.plan ?? '']),
-  ).toEqual([
-    ['A', '', ''],
-    ['B', '', ''],
-  ]);
-  expect(container.querySelector('.md-progress')).toBeNull();
+  expect([...list.querySelectorAll('li')].map((li) => li.dataset.option)).toEqual(['A', 'B']);
+  expect(container.querySelector('progress')).toBeNull();
   expect(container.querySelector('button, [role="radio"]')).toBeNull();
   const { container: lettered } = render(<Markdown text={'- **A · Ledger:** quiet\n- **B · Cards:** loud'} />);
   expect(lettered.querySelector('dl')).toBeNull();

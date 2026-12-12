@@ -348,6 +348,14 @@ func TestGitLabMonitorNoAuthBackoffClearedByManualRefresh(t *testing.T) {
 	if refreshed.Pipeline == nil || refreshed.Pipeline.ID != 91 || refreshed.Error != "" {
 		t.Fatalf("refreshed state = %+v", refreshed)
 	}
+	// Refresh replaces the whole state in the thread header. Without the
+	// same project as a page load, the pipeline and its open menu disappear.
+	w = f.ts.do(http.MethodGet, "/api/sessions/"+f.source.ID+"/gitlab", "", withCookie(f.ts))
+	var loaded GitLabPipelineState
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &loaded))
+	if loaded.Origin == nil || refreshed.Origin == nil || *refreshed.Origin != *loaded.Origin {
+		t.Fatalf("GitLab origin after refresh = %+v, after page load = %+v", refreshed.Origin, loaded.Origin)
+	}
 	if f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
 		t.Fatal("manual refresh did not clear unauthenticated backoff")
 	}

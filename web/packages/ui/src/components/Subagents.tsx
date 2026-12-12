@@ -1035,7 +1035,7 @@ export function LiveSubagents() {
             />
           </div>
         )}
-        <ul className="flex max-w-2xl flex-col">
+        <ul className="flex min-w-0 flex-col">
           {phases.map((p, i) => (
             <li key={`phase-${p.id || i}`}>
               <FusionPhaseRow phase={p} />

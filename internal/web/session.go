@@ -169,6 +169,7 @@ type webSession struct {
 	// interruptedAt is when uam's own stop interrupted the turn, while the
 	// state it set stands; zero otherwise. It survives a restart.
 	interruptedAt time.Time
+	resumeTurn    string // written only on shutdown, consumed on startup
 
 	subagents []*agentapi.Subagent
 	subIdx    map[string]*agentapi.Subagent

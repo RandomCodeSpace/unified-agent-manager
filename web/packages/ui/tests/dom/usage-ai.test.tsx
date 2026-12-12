@@ -1,4 +1,4 @@
-// The sidebar foot's one button for the account allowance and the AI work in flight, and the Now section its Usage
+// The header allowance, the footer's AI and local activity, and the Now section that the Usage
 // popover opens with. Mock: t8's main agent and t7's compaction call the model, t8's subagent and t22's three audits
 // run after its turn, t1 runs a tool locally, and one Background AI call runs.
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -8,7 +8,7 @@ import { api, type ModelCalls, type Quota, type SessionSummary } from '../../src
 import { AppContext, type AppContextValue } from '../../src/components/common';
 import { ModelCallsContext } from '../../src/components/ModelPhase';
 import { TaskList } from '../../src/components/taskActions';
-import { UsageButton } from '../../src/components/UsageButton';
+import { CallsStatus, UsageButton } from '../../src/components/UsageButton';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
 import { renderApp, sidebar } from './render';
 
@@ -71,72 +71,85 @@ function setup({
       <TaskList.Provider value={{ sessions: SESSIONS, projects: [], openTask }}>
         <ModelCallsContext.Provider value={c}>
           <UsageButton variant={variant} />
+          <CallsStatus rail={variant === 'rail'} />
         </ModelCallsContext.Provider>
       </TaskList.Provider>
     </AppContext.Provider>
   );
   const view = render(tree(calls, quotas));
-  const button = () => screen.getByRole('button', { name: calls ? 'Usage and AI' : 'Usage', exact: true });
+  const button = () => screen.getByRole('button', { name: 'Usage', exact: true });
+  const activity = () => screen.getByRole('group', { name: 'AI and local activity' });
   const said = () => document.getElementById(button().getAttribute('aria-describedby')!)!.textContent;
   return {
     view,
     button,
     said,
+    activity,
     openTask,
     rerender: (c: ModelCalls | null, q: Quota[] = quotas) => view.rerender(tree(c, q)),
   };
 }
 
-describe('the Usage and AI button', () => {
-  test('idle: the share left, a hairline, a faint chip and "idle"; flat until hovered', () => {
-    const { button, said } = setup();
-    expect(button().textContent).toBe('96% leftidle');
-    expect(button().getAttribute('data-model-calls')).toBe('0');
-    // The faint glyph, no surface or shadow at rest, the Settings gear's tint on hover and while open, 44px to a touch (css.test.ts).
-    expect(button().querySelector('.lucide-brain-circuit')).not.toBeNull();
-    expect(said()).toMatch(/^AI credits: 96% left\. .*No model calls now$/);
+describe('Usage and the AI and local status indicators', () => {
+  test('the idle indicators remain visible and expose their status separately from the allowance', () => {
+    const { button, said, activity } = setup();
+    expect(button().textContent).toBe('96%');
+    expect(button().hasAttribute('data-model-calls')).toBe(false);
+    expect(said()).toMatch(/^AI credits: 96% left\./);
     expect(button().getAttribute('aria-expanded')).toBe('false');
+    expect(activity().getAttribute('data-model-calls')).toBe('0');
+    expect(activity().querySelectorAll('svg')).toHaveLength(2);
+    expect(activity().textContent).toBe('');
+    expect(document.getElementById(activity().getAttribute('aria-describedby')!)!.textContent).toBe(
+      'No model calls now. No local tools running',
+    );
     expect(document.querySelector('[data-spinner]')).toBeNull();
   });
 
-  test('busy: the model calls in flight in the accent, the Threads running locally in green, all said in words', () => {
-    const { button, said } = setup({ calls: BUSY });
-    expect(button().textContent).toBe('96% left31');
-    expect(button().getAttribute('data-model-calls')).toBe('3');
-    // The model calls in the accent, the local runs in green (css.test.ts).
-    expect(button().querySelector('.lucide-brain-circuit')).not.toBeNull();
-    expect(button().querySelector('.lucide-laptop')).not.toBeNull();
-    expect(said()).toMatch(
+  test('the model and local counts have their own badges and neither opens Usage', async () => {
+    const { button, activity } = setup({ calls: BUSY });
+    expect(activity().getAttribute('data-model-calls')).toBe('3');
+    expect(Array.from(activity().children, (icon) => icon.textContent)).toEqual(['3', '1']);
+    const user = userEvent.setup();
+    for (const icon of Array.from(activity().children)) await user.click(icon);
+    expect(button().getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull();
+    expect(document.getElementById(activity().getAttribute('aria-describedby')!)!.textContent).toMatch(
       /Model working now\. 2 Threads · 1 subagent · Background AI idle\. Local: 1 Thread running a tool$/,
     );
   });
 
-  test('a low or spent allowance keeps its pace word; unknown and unlimited say so', () => {
-    const { button, rerender } = setup();
+  test('spent, unlimited and unknown allowances have distinct descriptions', () => {
+    const { button, rerender, said } = setup();
     rerender(IDLE, [{ ...QUOTA, used: 7000, remaining_percent: 0 }]);
-    expect(button().textContent).toBe('0% leftused upidle');
+    expect(button().textContent).toBe('0%');
+    expect(said()).toContain('Allowance exhausted');
     rerender(IDLE, [{ ...QUOTA, unlimited: true, remaining_percent: 100 }]);
-    expect(button().textContent).toBe('Unlimitedidle');
+    expect(button().textContent).toBe('∞');
+    expect(said()).toMatch(/unlimited/i);
     rerender(IDLE, []);
-    expect(button().textContent).toBe('Usageidle');
+    expect(button().textContent).toBe('');
+    expect(said()).toBe('Account usage unavailable');
   });
 
-  test('a service that does not count model calls shows the allowance alone', () => {
-    const { button, said } = setup({ calls: null });
-    expect(button().textContent).toBe('96% left');
-    expect(button().hasAttribute('data-model-calls')).toBe(false);
-    expect(button().querySelector('.lucide-brain-circuit')).toBeNull();
+  test('an unknown activity count stays distinct from idle', () => {
+    const { button, activity, said } = setup({ calls: null });
+    expect(button().textContent).toBe('96%');
+    expect(activity().hasAttribute('data-model-calls')).toBe(false);
+    expect(activity().querySelectorAll('svg')).toHaveLength(2);
+    expect(document.getElementById(activity().getAttribute('aria-describedby')!)!.textContent).toBe(
+      'Activity unavailable',
+    );
     expect(said()).not.toMatch(/model/i);
   });
 
-  test('the rail stacks the share over its meter, then the work in flight', () => {
-    const { button, rerender } = setup({ variant: 'rail' });
-    // Idle, the rail has room for the faint chip alone; the description says "No model calls now".
+  test('on the rail, activity updates leave the allowance unchanged', () => {
+    const { button, activity, rerender } = setup({ variant: 'rail' });
     expect(button().textContent).toBe('96%');
-    // The faint chip, the share over it (css.test.ts).
-    expect(button().querySelector('.lucide-brain-circuit')).not.toBeNull();
+    expect(activity().textContent).toBe('');
     rerender(BUSY);
-    expect(button().textContent).toBe('96%31');
+    expect(button().textContent).toBe('96%');
+    expect(Array.from(activity().children, (icon) => icon.textContent)).toEqual(['3', '1']);
   });
 
   test('Now names the Threads at work in the list’s order, each opening its Thread', async () => {
@@ -189,14 +202,17 @@ describe('the Usage and AI button', () => {
     expect(screen.queryByRole('region', { name: 'Now' })).toBeNull();
   });
 
-  test('is the one button in the sidebar foot and the rail, from the service snapshot; Now opens a Thread', async () => {
+  test('keeps Usage in the header and activity in the footer and rail, and opens a thread from Now', async () => {
     const { user } = renderApp();
     const nav = await sidebar();
     const foot = within(screen.getByRole('navigation', { name: 'Threads' }).querySelector('footer')!);
-    const button = await foot.findByRole('button', { name: 'Usage and AI' });
+    const button = nav.getByRole('button', { name: 'Usage', exact: true });
+    expect(button.closest('header')).toBeTruthy();
+    const calls = foot.getByRole('group', { name: 'AI and local activity' });
     expect(foot.queryByRole('button', { name: /^AI/ })).toBeNull();
-    await waitFor(() => expect(button.textContent).toBe('96% left71'));
-    expect(document.getElementById(button.getAttribute('aria-describedby')!)!.textContent).toMatch(
+    await waitFor(() => expect(button.textContent).toBe('96%'));
+    await waitFor(() => expect(Array.from(calls.children, (icon) => icon.textContent)).toEqual(['7', '1']));
+    expect(document.getElementById(calls.getAttribute('aria-describedby')!)!.textContent).toMatch(
       /Model working now\. 2 Threads · 4 subagents · Background AI: 1 call\. Local: 1 Thread running a tool$/,
     );
     await user.click(button);
@@ -208,7 +224,8 @@ describe('the Usage and AI button', () => {
     await waitFor(() => expect(location.hash).toBe('#task=t1'));
     await user.click(nav.getByRole('button', { name: /^Hide sidebar/ }));
     const rail = within(screen.getByRole('navigation', { name: 'Sidebar' }));
-    expect(rail.getAllByRole('button', { name: 'Usage and AI' })).toHaveLength(1);
+    expect(rail.getAllByRole('button', { name: 'Usage' })).toHaveLength(1);
+    expect(rail.getByRole('group', { name: 'AI and local activity' })).toBeTruthy();
     expect(rail.queryByRole('button', { name: /^AI/ })).toBeNull();
   });
 });

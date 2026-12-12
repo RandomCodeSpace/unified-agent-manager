@@ -89,9 +89,12 @@ const FolderPicker = lazy(() => import('./FolderPicker').then((m) => ({ default:
 /** Minimum Settings pane width for the rail beside the page (keeps >= 512px for cards beside the 256px rail). */
 const WIDE_PX = 768;
 const WIDE = `(min-width: ${WIDE_PX}px)`;
+// Fit short choices to their labels. On a phone, let longer labels like “Match system” wrap within the track.
+const SETTINGS_SEGMENTS =
+  'h-auto min-h-7 w-fit max-w-full pointer-coarse:h-auto pointer-coarse:min-h-11 [&_[role=radio]]:px-1.5 [&_[role=radio]]:whitespace-normal';
 
 /**
- * One titled group of settings, a floating card (DESIGN.md Settings view); a new group is another `Section` below the last.
+ * One titled group inside the Settings dialog.
  * A card that is one switch or one select takes it as `control`: the title labels it, in the rows' column system. Its
  * Add button reaches the header's right through `SectionAction`.
  */
@@ -137,7 +140,7 @@ function Section({
     <section
       hidden={hidden}
       aria-labelledby={`${id}-title`}
-      className="flex flex-col gap-4 rounded-lg bg-raised p-5 shadow-raised"
+      className="flex flex-col gap-4 rounded-sm border border-hairline bg-raised p-5"
     >
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
@@ -169,7 +172,7 @@ function PendingSection({
       hidden={hidden}
       aria-labelledby={`${id}-title`}
       aria-busy="true"
-      className="flex flex-col gap-4 rounded-lg bg-raised p-5 shadow-raised"
+      className="flex flex-col gap-4 rounded-sm border border-hairline bg-raised p-5"
     >
       <h2 id={`${id}-title`} className="text-title text-ink">
         {title}
@@ -519,6 +522,7 @@ function CustomModels({
           </div>
           <Segmented
             aria-label="API key source"
+            className={SETTINGS_SEGMENTS}
             value={draft.key_source}
             disabled={busy}
             items={[
@@ -965,14 +969,12 @@ function PageSlot({
 }
 
 export function SettingsView({
-  leading,
   onClose,
   onLogout,
   tokenPricesRequest = 0,
   focusAccount,
   threadProject,
 }: Readonly<{
-  leading?: ReactNode;
   onClose: () => void;
   onLogout?: () => void;
   tokenPricesRequest?: number;
@@ -989,8 +991,7 @@ export function SettingsView({
   const { projects } = useContext(TaskList);
   // The catalogs are not here yet and have not failed: their sections are skeletons, never absent or empty.
   const catalogPending = !meta && !metaError;
-  // Measure the Settings pane itself so opening the Thread sidebar at 960–1151px never squeezes Settings cards
-  // beside the 256px Settings rail; fall back to the viewport media query when unmeasured (headless DOM tests).
+  // Measure the available width inside the safe area before placing the Settings rail beside the cards.
   const mediaWide = useMedia(WIDE);
   const [paneWidth, setPaneWidth] = useState(0);
   const paneRef = useCallback((el: HTMLDivElement | null) => {
@@ -1316,6 +1317,13 @@ export function SettingsView({
     add('composer', 'failure-retry', 'Retry failed turns', 'rate limit context full', !!settings.failure_retry);
     add(
       'composer',
+      'resume-interrupted',
+      'Resume interrupted turns',
+      'restart reboot crash',
+      !!settings.resume_interrupted,
+    );
+    add(
+      'composer',
       'handoff-evidence',
       "Report child Threads' checks and merge conflicts",
       'handoff hand-off evidence children',
@@ -1556,6 +1564,7 @@ export function SettingsView({
               >
                 <Select
                   id="compact-threshold"
+                  className="w-40 max-w-full"
                   aria-describedby="compact-threshold-hint"
                   value={String(settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD)}
                   disabled={saving}
@@ -1588,6 +1597,7 @@ export function SettingsView({
             <Segmented
               aria-labelledby="send-default-label"
               aria-describedby="send-default-help"
+              className={SETTINGS_SEGMENTS}
               disabled={saving}
               value={settings.send_default}
               onValueChange={(v) => void save({ send_default: v as SendDefault })}
@@ -1625,21 +1635,32 @@ export function SettingsView({
           </Row>
           {settings.suggest_settle !== false && (
             // Part of Suggest settling, so it sits under its switch rather than in a row of its own.
-            <div className="-mt-2 ml-1 flex items-center gap-2 border-l-2 border-hairline py-1 pl-3">
-              <span className="text-ui text-body">Check finished threads every</span>
-              <Select
-                id="settle-check-minutes"
-                aria-label="Check finished threads every"
-                value={String(settings.settle_check_minutes ?? DEFAULT_SETTLE_CHECK_MINUTES)}
-                disabled={saving}
-                items={SETTLE_CHECK_MINUTES.map((n) => ({
-                  value: String(n),
-                  label: n === DEFAULT_SETTLE_CHECK_MINUTES ? `${n} min (default)` : `${n} min`,
-                }))}
-                onValueChange={(v) =>
-                  void save({ settle_check_minutes: Number(v) === DEFAULT_SETTLE_CHECK_MINUTES ? null : Number(v) })
-                }
-              />
+            <div
+              id="settle-check-minutes"
+              data-setting="settle-check-minutes"
+              className={cn(ROW_GRID, '-mt-2 items-center')}
+            >
+              <div className="flex flex-col border-l-2 border-hairline pl-3">
+                <span id="settle-check-label" className="text-ui text-body">
+                  Check finished threads every
+                </span>
+                <span id="settle-check-default" className="text-caption text-muted">
+                  {DEFAULT_SETTLE_CHECK_MINUTES} min by default
+                </span>
+              </div>
+              <div>
+                <Segmented
+                  aria-labelledby="settle-check-label"
+                  aria-describedby="settle-check-default"
+                  className={SETTINGS_SEGMENTS}
+                  value={String(settings.settle_check_minutes ?? DEFAULT_SETTLE_CHECK_MINUTES)}
+                  disabled={saving}
+                  items={SETTLE_CHECK_MINUTES.map((n) => ({ value: String(n), label: `${n} min` }))}
+                  onValueChange={(v) =>
+                    void save({ settle_check_minutes: Number(v) === DEFAULT_SETTLE_CHECK_MINUTES ? null : Number(v) })
+                  }
+                />
+              </div>
             </div>
           )}
           <Row
@@ -1666,6 +1687,19 @@ export function SettingsView({
               checked={!!settings.failure_retry}
               disabled={saving}
               onCheckedChange={(failure_retry) => void save({ failure_retry })}
+            />
+          </Row>
+          <Row
+            id="resume-interrupted"
+            label="Resume interrupted turns"
+            help="When UAM starts, ask agents to continue work interrupted by the last shutdown or crash. Agents use their saved permissions and may repeat actions or use more tokens. Unanswered questions are requested again. Queued messages stay paused."
+          >
+            <Switch
+              aria-label="Resume interrupted turns"
+              aria-describedby="resume-interrupted-help"
+              checked={!!settings.resume_interrupted}
+              disabled={saving}
+              onCheckedChange={(resume_interrupted) => void save({ resume_interrupted })}
             />
           </Row>
           <Row
@@ -2140,6 +2174,7 @@ export function SettingsView({
           <Segmented
             aria-labelledby="theme-label"
             aria-describedby="theme-help"
+            className={SETTINGS_SEGMENTS}
             value={theme}
             onValueChange={(v) => {
               setTheme(v as Theme);
@@ -2160,6 +2195,7 @@ export function SettingsView({
           <Segmented
             aria-labelledby="motion-label"
             aria-describedby="motion-help"
+            className={SETTINGS_SEGMENTS}
             value={motion}
             onValueChange={(v) => {
               setMotion(v as Motion);
@@ -2208,7 +2244,6 @@ export function SettingsView({
       <div ref={paneRef} className={cn('flex min-h-0 flex-1 flex-col', 'animate-rise')}>
         <header className={VIEW_BAR} data-scrolled={((wide || shown) && scrolled) || undefined}>
           <div className={BAR_BOX}>
-            {leading}
             <div className="flex min-w-0 flex-1 items-center gap-1">
               {!wide && current ? (
                 <>

@@ -1,7 +1,7 @@
 // Published pages (uam_publish): the card, the page opened from its snapshot, a republish adding a version, and the Thread's published pages panel.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test } from './harness';
+import { conversation, expect, send, startThread, test, threadState } from './harness';
 
 test('a published site opens from its card, republishing adds a version, and the published pages panel lists and deletes versions', async ({
   page,
@@ -35,14 +35,36 @@ test('a published site opens from its card, republishing adds a version, and the
   model.toolRound(
     'publish it again',
     [{ id: 'call_pub2', name: 'uam_publish', arguments: { path: 'site', title: 'Demo site' } }],
-    'Published again.',
+    'Published version 2 with build 129.',
   );
   await startThread(page, project, 'publish the site');
   const conv = conversation(page);
-  await expect(conv.getByText('Published the site.')).toBeVisible();
   const cards = conv.getByRole('region', { name: 'Published: Demo site' });
   await expect(cards).toHaveCount(1);
-  await expect(cards.first()).toContainText('Version 1');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const receipt = conv.getByText('Published the site.');
+  await expect(receipt).toHaveCount(0);
+  const activity = conv.getByRole('button', { name: /Show the activity of this turn/ });
+  await activity.click();
+  await expect(receipt).toBeVisible();
+  await activity.click();
+  await expect(cards.first().getByText('v1', { exact: true })).toBeVisible();
+  const inline = cards.first().locator('iframe');
+  await cards.first().scrollIntoViewIfNeeded();
+  await expect(inline.contentFrame().getByText('first build')).toBeVisible();
+  // The short report should fit its contents, including after a dynamic change.
+  const report = inline.contentFrame().locator('html');
+  const expectFit = async () => {
+    const height = await report.evaluate((root) => Math.ceil(root.getBoundingClientRect().height));
+    await expect.poll(() => inline.evaluate((frame) => frame.clientHeight)).toBe(height);
+  };
+  await expectFit();
+  await report.evaluate(() => document.querySelector('h1')!.remove());
+  await expectFit();
+  await cards.first().getByRole('button', { name: 'Hide inline' }).click();
+  await expect(inline).toHaveCount(0);
+  await cards.first().getByRole('button', { name: 'Show inline' }).click();
+  await expect(inline.contentFrame().getByText('first build')).toBeVisible();
 
   await cards.first().getByRole('button', { name: 'Open' }).click();
   const preview = page.getByRole('complementary', { name: 'Preview Demo site' });
@@ -64,23 +86,17 @@ test('a published site opens from its card, republishing adds a version, and the
   await expect(frame.getByText('first build')).toBeVisible();
   await preview.getByRole('button', { name: 'Close preview' }).click();
   await send(page, 'publish it again');
-  await expect(conv.getByText('Published again.')).toBeVisible();
   await expect(cards).toHaveCount(2);
-  await expect(cards.last()).toContainText('Version 2');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(conv.getByText('Published version 2 with build 129.')).toHaveCount(0);
+  await expect(cards.last().getByText('v2', { exact: true })).toBeVisible();
   await page.reload();
-  await expect(cards.first()).toContainText('Version 1 of 2');
-  await cards.first().getByRole('button', { name: 'Open version 2' }).click();
-  await expect(
-    page
-      .getByRole('complementary', { name: 'Preview Demo site' })
-      .locator('iframe')
-      .contentFrame()
-      .getByText('second build'),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Close preview' }).click();
-
-  // The header's Pages opens the Thread's published pages, each version newest first.
-  await page.getByRole('button', { name: 'Published pages, 1' }).click();
+  await cards.first().scrollIntoViewIfNeeded();
+  await expect(inline.contentFrame().getByText('first build')).toBeVisible();
+  await cards.last().scrollIntoViewIfNeeded();
+  await expect(cards.last().locator('iframe').contentFrame().getByText('second build')).toBeVisible();
+  await expect(conv.getByText('Published version 2 with build 129.')).toHaveCount(0);
+  await cards.first().getByRole('button', { name: 'Version history, Version 1 of 2' }).click();
   const panel = page.getByRole('complementary', { name: 'Published pages' });
   const versions = panel.getByRole('list', { name: 'Versions of Demo site' });
   await expect(versions.getByRole('listitem')).toHaveCount(2);
@@ -131,11 +147,11 @@ test('a published module page runs in the preview: its imports, JSON and CSS are
   model.toolRound(
     'publish the module site',
     [{ id: 'call_mod1', name: 'uam_publish', arguments: { path: 'modsite', title: 'Module site' } }],
-    'Published the module site.',
+    'Published the module site. I could not check the fallback font.',
   );
   await startThread(page, project, 'publish the module site');
   const conv = conversation(page);
-  await expect(conv.getByText('Published the module site.')).toBeVisible();
+  await expect(conv.getByText('Published the module site. I could not check the fallback font.')).toBeVisible();
   await conv.getByRole('region', { name: 'Published: Module site' }).getByRole('button', { name: 'Open' }).click();
   const frame = page.getByRole('complementary', { name: 'Preview Module site' }).locator('iframe').contentFrame();
   await expect(frame.locator('#out')).toHaveText('module says hello from JSON');

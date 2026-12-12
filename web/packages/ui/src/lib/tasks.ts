@@ -72,6 +72,22 @@ export function needsYouCount(sessions: readonly SessionSummary[], unread: Unrea
   return sessions.filter((s) => needsYouNow(s, unread)).length;
 }
 
+/** One entry per working thread across projects, even if several of its subagents are running. */
+export function threadActivity(projects: readonly Project[], sessions: readonly SessionSummary[]) {
+  const projectOf = new Map(projects.map((p) => [p.id, p]));
+  const working: SessionSummary[] = [];
+  let activeCount = 0;
+  for (const s of sessions) {
+    if (readOnly(s) || !projectOf.has(s.project_id)) continue;
+    activeCount++;
+    const state = shownState(s);
+    if ((state === 'starting' || state === 'working') && !taskNeed(s)) working.push(s);
+  }
+  return { projectOf, activeCount, working };
+}
+
+export type ThreadActivity = ReturnType<typeof threadActivity>;
+
 /** Alt+J / Alt+K: the next (or previous) Task in `ids` after the open one, wrapping; the first (or last) when the open one is not among them. */
 export function cycleTask(ids: readonly string[], current: string | null, step: 1 | -1): string | null {
   if (!ids.length) return null;
@@ -227,10 +243,11 @@ export function taskStatus(s: SessionSummary, unread: boolean, now = Date.now())
   }
 }
 
-/** The document title: the needs-you count first, then the app, then what the pane shows (a Task's name, '' for an untitled one, or a view). */
-export function pageTitle(needsYou: number, shown: string | null): string {
+/** Keep both counts near the start so narrow tabs still show work in progress. */
+export function pageTitle(needsYou: number, shown: string | null, working = 0): string {
   const count = needsYou > 0 ? `(${needsYou}) ` : '';
-  return shown === null ? `${count}UAM` : `${count}UAM - ${shown || 'New thread'}`;
+  const title = working ? `${count}UAM · ${working} working` : `${count}UAM`;
+  return shown === null ? title : `${title} - ${shown || 'New thread'}`;
 }
 
 /** A project's Tasks, newest first. */
@@ -336,20 +353,42 @@ export function matchesTask(task: SessionSummary, project: Project, query: strin
   return words.every((word) => text.includes(word));
 }
 
-/** One flat Task list across the visible Projects, newest first, including both shelves. */
+/** Matches newest first. Active pins stay above every Project filter; explicit searches respect the filter. */
 export function sidebarTasks(
   projects: Project[],
   sessions: SessionSummary[],
   filter: string | null,
   query = '',
 ): SessionSummary[] {
-  const visible = new Map(visibleProjects(projects, filter).map((project) => [project.id, project]));
+  const visible = new Map(projects.map((project) => [project.id, project]));
+  const scope = filteredProject(projects, filter);
   return sessions
     .filter((task) => {
+      if (scope && task.project_id !== scope.id && (query || !task.pinned || readOnly(task))) return false;
       const project = visible.get(task.project_id);
       return !!project && matchesTask(task, project, query);
     })
     .sort(byActivity);
+}
+
+/** One global Pinned list, then nonempty Projects in picker order. Keep the input order within each. */
+export function projectThreadGroups(projects: Project[], threads: SessionSummary[]) {
+  const pinned: SessionSummary[] = [];
+  const byProject = new Map<string, SessionSummary[]>();
+  for (const thread of threads) {
+    if (thread.pinned && !readOnly(thread)) {
+      pinned.push(thread);
+      continue;
+    }
+    const group = byProject.get(thread.project_id);
+    if (group) group.push(thread);
+    else byProject.set(thread.project_id, [thread]);
+  }
+  const groups = projects.flatMap((project) => {
+    const rows = byProject.get(project.id);
+    return rows ? [{ project, threads: rows }] : [];
+  });
+  return { pinned, groups };
 }
 
 /** Latest activity first (`updated_at` moves on durable state, item and queue changes, not on viewing), then newest first. */

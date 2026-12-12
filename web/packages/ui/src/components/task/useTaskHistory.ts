@@ -333,6 +333,28 @@ export function useTaskHistory({
     [scrollToBottom, scrollerRef],
   );
 
+  // Show the whole page when it fits, keeping its Hide button reachable on short screens.
+  // Recheck the pin on collapse too: the bottom can return to the reader without a scroll event.
+  const onPageToggle = useCallback(
+    (card: HTMLElement, expanded: boolean) => {
+      const view = scrollerRef.current;
+      if (!view || !view.contains(card)) return;
+      if (expanded) {
+        const bounds = view.getBoundingClientRect();
+        const page = card.getBoundingClientRect();
+        const available = page.top - bounds.top - LAND_MARGIN;
+        if (atBottom.current && view.scrollHeight - view.clientHeight - view.scrollTop <= available) return;
+        // Leave room for the composer's fade at the foot of the conversation.
+        view.scrollTop += Math.min(available, Math.max(0, page.bottom - bounds.bottom + 48));
+      }
+      atBottom.current =
+        !latestSession.current.history_after && view.scrollHeight - view.clientHeight - view.scrollTop < BOTTOM_SLACK;
+      jumpShown.current = !atBottom.current;
+      setJump(jumpShown.current);
+    },
+    [scrollerRef],
+  );
+
   // Follow new content only while the reader is at the bottom; otherwise offer a way back.
   useLayoutEffect(() => {
     const el = scrollerRef.current;
@@ -621,6 +643,7 @@ export function useTaskHistory({
     visibleItems,
     knownIds,
     visibleInteractions,
+    onPageToggle,
     scrollToBottom,
     jumpToBottom,
     locate,

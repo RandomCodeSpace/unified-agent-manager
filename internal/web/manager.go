@@ -479,7 +479,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	m.settings = Settings{TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, TitleModel: cfg.WebSettings.TitleModel,
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
-		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, GitHubMCP: cfg.WebSettings.GitHubMCP, ToolPrograms: cfg.WebSettings.ToolPrograms, RoutineEvents: cfg.WebSettings.RoutineEvents, CIFixLoop: cfg.WebSettings.CIFixLoop, MergeWhenGreen: cfg.WebSettings.MergeWhenGreen, ReviewFeedback: cfg.WebSettings.ReviewFeedback, UAMToolsOnDemand: cfg.WebSettings.UAMToolsOnDemand, CheckDigest: cfg.WebSettings.CheckDigest, RepoTool: cfg.WebSettings.RepoTool, CheckGate: cfg.WebSettings.CheckGate, FailureRetry: cfg.WebSettings.FailureRetry, ThreadMessages: cfg.WebSettings.ThreadMessages, HandoffEvidence: cfg.WebSettings.HandoffEvidence, Autopilot: cfg.WebSettings.Autopilot, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
+		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, GitHubMCP: cfg.WebSettings.GitHubMCP, ToolPrograms: cfg.WebSettings.ToolPrograms, RoutineEvents: cfg.WebSettings.RoutineEvents, CIFixLoop: cfg.WebSettings.CIFixLoop, MergeWhenGreen: cfg.WebSettings.MergeWhenGreen, ReviewFeedback: cfg.WebSettings.ReviewFeedback, UAMToolsOnDemand: cfg.WebSettings.UAMToolsOnDemand, CheckDigest: cfg.WebSettings.CheckDigest, RepoTool: cfg.WebSettings.RepoTool, CheckGate: cfg.WebSettings.CheckGate, FailureRetry: cfg.WebSettings.FailureRetry, ResumeInterrupted: cfg.WebSettings.ResumeInterrupted, ThreadMessages: cfg.WebSettings.ThreadMessages, HandoffEvidence: cfg.WebSettings.HandoffEvidence, Autopilot: cfg.WebSettings.Autopilot, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,
 		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts)}
 	if p := cfg.WebSettings.BranchPrefix; p != nil {
@@ -494,6 +494,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.settings.SendDefault = store.WebSendSteer
 	}
 	var interrupted []*webSession
+	var resume []interruptedTurn
 	for _, rec := range cfg.Sessions {
 		if rec.Surface != store.SurfaceWeb || rec.ID == "" {
 			continue
@@ -502,13 +503,23 @@ func (m *Manager) Start(ctx context.Context) error {
 		if rec.Web != nil {
 			s.place = m.loadedPlace(rec.Web.Place)
 		}
-		// A turn cannot survive the service that drove it: report it as
-		// interrupted, never resume or replay it. No page has seen that end.
+		// An unclean exit leaves the running state on disk. A clean stop
+		// stores it separately so an old interruption never becomes new work.
+		prior := s.base
+		if rec.Web != nil && rec.Web.ResumeTurn != "" {
+			if s.base == StateInterrupted {
+				prior = rec.Web.ResumeTurn
+			}
+			m.dirty[s.id] = struct{}{}
+		}
 		if busy(s.base) {
 			interrupted = append(interrupted, s)
 			s.setBase(StateInterrupted, interruptedDetail)
 			s.updatedAt, s.unseenEnd = m.now(), true
 			m.dirty[s.id] = struct{}{}
+		}
+		if m.settings.ResumeInterrupted && turnRunning(prior) && !s.budget.WrapUp {
+			resume = append(resume, interruptedTurn{s, prior, s.turnSeq})
 		}
 		s.persisted = s.key()
 		m.sessions[s.id] = s
@@ -584,6 +595,10 @@ func (m *Manager) Start(ctx context.Context) error {
 	go m.supervise("image loop", m.imageLoop)
 	if err := m.flush(); err != nil {
 		log.Warn("persist interrupted web sessions failed", "error", err)
+	} else if len(resume) != 0 {
+		// Consume the markers durably before contacting any provider.
+		m.wg.Add(1)
+		go m.resumeInterrupted(resume)
 	}
 	return nil
 }
@@ -642,6 +657,9 @@ func (m *Manager) shutdown(ctx context.Context, idleOnly bool) (bool, error) {
 			s.setBase(StateInterrupted, interruptedDetail)
 			// Before the conversations close: what the CLI records after it is this stop's doing.
 			s.interruptedAt = m.now()
+			if m.settings.ResumeInterrupted {
+				s.resumeTurn = st
+			}
 		}
 		if s.conv != nil {
 			convs = append(convs, s.conv)

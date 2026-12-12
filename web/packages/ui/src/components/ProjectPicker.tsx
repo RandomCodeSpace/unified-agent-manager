@@ -7,7 +7,7 @@ import { cn } from '../lib/cn';
 import { filteredProject, newTaskProject, searchProjects } from '../lib/tasks';
 import { HostMark, ProjectBadge, Skeleton, useApp } from './common';
 import { Key } from './InlinePicker';
-import { Button, buttonVariants } from './ui/button';
+import { Button, buttonVariants, iconBadgeClass } from './ui/button';
 import { CommandDialog } from './ui/dialog';
 import { itemClass, labelClass } from './ui/menu';
 import { Popover } from './ui/popover';
@@ -25,8 +25,8 @@ const inputClass = 'h-8 min-w-0 flex-1 bg-transparent text-ui text-ink outline-n
 /* ---------- Sidebar filter ---------- */
 
 /**
- * The header's Project button is the filter: the filtered Project's badge, or a layers glyph
- * for all of them, with the choice in words beside it in the sidebar (the collapsed rail keeps the glyph alone).
+ * The header's Project filter shows the selected project's badge or a layers glyph, plus
+ * the number of configured projects. The built-in No Project workspace stays selectable.
  * It opens a searchable list with All projects first; each Project row
  * carries a gear that opens Edit project once the list has closed, so focus returns to the button,
  * and a link to the Project's page on the web when the server knows its address (`web_url`).
@@ -49,6 +49,8 @@ export function ProjectFilterPicker({
     | 'right';
 }>) {
   const chosen = filteredProject(projects, filter);
+  const count = projects.filter((project) => !project.scratch).length;
+  const description = `${count} ${count === 1 ? 'project' : 'projects'}`;
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   // Routines or Edit, run once the list has closed so focus lands back on the button.
@@ -85,11 +87,15 @@ export function ProjectFilterPicker({
             <Button
               size="icon"
               aria-label={chosen ? `Project filter: ${chosen.name}` : 'Project filter: all projects'}
+              aria-description={description}
               className="text-muted"
             />
           }
         >
           {chosen ? <ProjectBadge badge={chosen.badge} /> : <Layers />}
+          <span aria-hidden="true" className={cn(iconBadgeClass, 'bg-muted', side === 'right' && '-top-2.5')}>
+            {count}
+          </span>
         </Popover.Trigger>
       </Tip>
       {/* Wider than the Routines picker's list: each row also carries its Routines, web link and Edit buttons. */}

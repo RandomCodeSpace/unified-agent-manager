@@ -79,6 +79,25 @@ restore the recorded model, effort and context size, it reports the
 problem and withholds the prompt. Check [[guide/limitations]] before
 retrying interrupted work.
 
+## Resume interrupted turns
+
+Turn on **Settings → Conversation → Resume interrupted turns** to
+continue unfinished work when the web service starts. The setting is
+off by default. If your shell runs `uam web` in `.bashrc`, the first
+shell that starts UAM after a reboot triggers recovery. Opening another
+shell while the service is running does nothing to your turns.
+
+After a stop or crash, UAM sends one new continuation to each eligible
+active Thread in its saved conversation. It asks the agent to check
+what finished and to ask unanswered questions or request permission
+again. The agent uses the Thread's existing permissions and can spend
+tokens or repeat side effects. Review any uncertain results.
+
+Queued messages stay paused. Stopped turns, older interruptions,
+routine runs, exhausted budgets and unconfirmed submissions are
+skipped. If the provider cannot reopen a conversation, check its
+status and continue manually.
+
 ## Restart onto a new version
 
 Install the update yourself, for example with `make install`. UAM

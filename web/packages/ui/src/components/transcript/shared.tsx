@@ -275,19 +275,19 @@ export function Copyable({
       data-foot={foot ? '' : undefined}
       className={cn(
         'group/copy relative flex flex-col',
-        side === 'left' && 'items-end',
-        foot && 'not-last:mb-3',
+        side === 'left' ? 'items-end' : foot && 'not-last:mb-3',
         className,
       )}
       {...(items.length ? context.shell : undefined)}
     >
       {children}
-      {/* A message's foot: the copy glyph and the time under the block, at its start (the agent) or its end (the user). It keeps its row and fades in while the block is hovered or focused; a coarse pointer has no hover, so there it stays. */}
+      {/* Keep the user's actions in flow even while hidden. The last 8px share the
+          transcript's 12–16px gap, leaving clearance above the next block. */}
       {foot && (
         <div
           className={cn(
-            'absolute top-full z-[1] -mt-1 flex h-6 items-center gap-1 text-stamp tabular-nums text-muted opacity-0 transition-opacity duration-100 group-hover/copy:opacity-100 group-focus-within/copy:opacity-100 pointer-coarse:opacity-100',
-            side === 'left' ? 'right-0 -mr-1 flex-row-reverse' : 'left-0 -ml-1',
+            'z-[1] flex h-6 items-center gap-1 text-stamp tabular-nums text-muted opacity-0 transition-opacity duration-100 group-hover/copy:opacity-100 group-focus-within/copy:opacity-100 pointer-coarse:opacity-100',
+            side === 'left' ? 'mt-1 -mr-1 -mb-2 flex-row-reverse' : 'absolute top-full left-0 -mt-1 -ml-1',
             (copied || asides) && 'opacity-100',
           )}
         >

@@ -1,0 +1,28 @@
+/* Published HTML runs in an opaque frame. The embedding page supplies its color scheme.
+   Keep defaults in the first cascade layer so the author's rules take precedence. */
+@layer uam {
+  :root {
+    color-scheme: light dark;
+    --uam-bg: light-dark(#fff, #161616);
+    --uam-surface: light-dark(#ededed, #242424);
+    --uam-ink: light-dark(#1c1c1c, #f5f5f5);
+    --uam-muted: light-dark(#5a5a5a, #b8b8b8);
+    --uam-border: light-dark(#dcdcdc, #383838);
+    --uam-accent: light-dark(#006965, #58dcd1);
+    --uam-success: light-dark(#006c40, #50e19e);
+    --uam-warning: light-dark(#795600, #f5ce60);
+    --uam-error: light-dark(#b10a20, #ff8293);
+    font: 14px/1.5 system-ui, sans-serif;
+    color: var(--uam-ink);
+    accent-color: var(--uam-accent);
+  }
+  /* HTML fragments without a doctype otherwise stretch to the frame height. */
+  html[data-uam-quirks], html[data-uam-quirks] body { height: fit-content; }
+  body { background-color: var(--uam-bg); }
+  a { color: var(--uam-accent); }
+  small, caption { color: var(--uam-muted); }
+  button, input, select, textarea { font: inherit; }
+  table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--uam-border); }
+  th { text-align: start; background-color: var(--uam-surface); }
+}

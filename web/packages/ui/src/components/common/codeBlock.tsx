@@ -1,6 +1,5 @@
 import { Check, Copy } from 'lucide-react';
 import { Suspense, createContext, lazy, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { TodoStatus, TodoView } from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { fenceTable } from '../../lib/fence-table';
@@ -142,13 +141,6 @@ export interface MdSource {
 }
 
 export const MdContext = createContext<MdSource>({ text: '', streaming: false });
-
-/** What a reply's rich blocks reach in their Thread: `plan`, the todo list's states by title key (`planKey`; the live list, else the kept one), which a reply's task list or steps tick off; `todos`, the live list, which the working turn's todo card shows. */
-export interface ReplyTools {
-  plan?: ReadonlyMap<string, TodoStatus>;
-  todos?: TodoView;
-}
-export const ReplyContext = createContext<ReplyTools>({});
 
 /** In a reply, the subagent its turn spawned that a whole bold (`code` false) or inline code span names, drawn as a link to it; null when it names none. */
 export const SubagentLinkContext = createContext<((text: string, code: boolean) => ReactNode) | null>(null);

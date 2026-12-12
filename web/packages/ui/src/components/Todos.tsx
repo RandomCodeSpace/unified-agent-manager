@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { flushSync } from 'react-dom';
 import {
+  createContext,
   useContext,
   useEffect,
   useId,
@@ -37,6 +38,7 @@ import {
   type TodoCounts,
   type TodoHistory,
   type TodoStatus,
+  type TodoView,
   type TurnTiming,
   type TurnTodos,
 } from '../api';
@@ -61,7 +63,7 @@ import {
   type TurnOrigin,
   type TurnSection,
 } from '../lib/todos';
-import { ReplyContext, SessionContext, clockTime } from './common';
+import { SessionContext, clockTime } from './common';
 import { Key } from './InlinePicker';
 import { SubagentTag, useActions, useScope } from './Subagents';
 import { plural } from './TimeSplit';
@@ -807,6 +809,8 @@ function rowCounts(rows: readonly Todo[]): TodoCounts {
   };
 }
 
+export const LiveTodosContext = createContext<TodoView | undefined>(undefined);
+
 /**
  * A turn's todo card at its top (DESIGN.md turn todo): while the turn works, the rows it changed and
  * those still open, live from the list the strip reads, open; once it ended, one line with its counts
@@ -817,7 +821,7 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
   const working = runs || timing?.state === 'working';
   const api = useApi();
   const sessionId = useContext(SessionContext);
-  const live = useContext(ReplyContext).todos;
+  const live = useContext(LiveTodosContext);
   const id = useId();
   const [openKept, setOpenKept] = useState(false);
   const [snap, setSnap] = useState<TurnTodos | { error: string } | null>(null);
@@ -890,8 +894,8 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
       aria-label={working ? 'Todo for this turn' : 'Todo at the end of this turn'}
       data-turn-todo={working ? 'live' : 'kept'}
       className={cn(
-        'w-fit min-w-[min(340px,100%)] max-w-[min(560px,100%)] overflow-hidden rounded-lg',
-        working ? 'bg-raised shadow-raised' : 'border border-hairline bg-tint-well',
+        'max-w-full overflow-hidden rounded-sm border border-hairline',
+        open ? 'w-full min-w-0 bg-raised' : 'w-fit min-w-[min(340px,100%)] bg-tint-well',
       )}
     >
       {working ? (
@@ -917,21 +921,21 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
         <span className="bg-warning" style={{ width: share(blocked) }} />
       </div>
       {open && (
-        <div id={id} className="p-1.5">
+        <div id={id}>
           {rows ? (
-            <ul>
+            <ul className="divide-y divide-hairline">
               {rows.map((t) => (
                 <TodoRow
                   key={t.id}
                   todo={t}
                   name={agents.get(t.id)}
                   now={t.id === now}
-                  className={cn('rounded-md px-2', t.id === now && 'bg-activity-wash')}
+                  className={cn('px-3 py-1.5', t.id === now && 'bg-activity-wash')}
                 />
               ))}
             </ul>
           ) : (
-            <p className="px-2 py-1 text-caption text-muted">
+            <p className="px-3 py-2 text-caption text-muted">
               {snap && 'error' in snap ? snap.error : 'Loading the list…'}
             </p>
           )}

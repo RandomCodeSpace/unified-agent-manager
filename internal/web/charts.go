@@ -56,10 +56,12 @@ const (
 	chartsDir = "charts"
 )
 
+const chartReply = "The chart and its rows appear inline. Skip captions, repeated values and duplicate tables. Add text only for requested analysis, a separate copy the owner asked for, or an important caveat."
+
 var chartTool = agentapi.HostTool{
 	Name: chartToolName,
 	Description: "Show the owner a chart in this conversation; their browser draws it. " +
-		"The card already contains the chart and its inspectable data. Give only a brief interpretation around it; do not emit a duplicate Markdown table before or after this call unless the owner explicitly requests a separate copy. " +
+		chartReply + " " +
 		"uam runs no command for a chart: compute the rows with your shell tool, aggregated to what the chart shows, and pass them as `data`; you get back a short summary (row count, ranges). " +
 		fmt.Sprintf("Line and bar charts take at most %d rows and %d series; x values must be unique, y values numbers. ", maxChartRows, maxChartSeries) +
 		"Use line, bar, scatter, heatmap, pie/donut, boxplot, treemap or sankey charts. For charts beyond line/bar, use kind echarts with options. " +
@@ -486,7 +488,7 @@ func readChart(ctx context.Context, spec ChartSpec, dir string, inline chartInpu
 // rows.
 func chartSummary(spec ChartSpec, data ChartData) string {
 	if spec.Kind == "echarts" {
-		return fmt.Sprintf("Charted %q (echarts) for the owner. The chart and its data are available in the conversation card; do not repeat the data as a Markdown table. Give only a brief interpretation unless the owner asks for a separate copy. Pinning keeps a snapshot.", spec.Title)
+		return fmt.Sprintf("Charted %q (echarts) for the owner. Pinning keeps a snapshot. %s", spec.Title, chartReply)
 	}
 	var b strings.Builder
 	noun := "rows"
@@ -506,7 +508,7 @@ func chartSummary(spec ChartSpec, data ChartData) string {
 		}
 		fmt.Fprintf(&b, " %s: min %s, max %s, total %s, last %s.", s.Name, chartNumber(lo), chartNumber(hi), chartNumber(sum), chartNumber(s.Values[len(s.Values)-1]))
 	}
-	b.WriteString(" The chart shows in the conversation with a sortable, filterable table of the rows; do not repeat them as a Markdown table. Give only a brief interpretation unless the owner asks for a separate copy.")
+	b.WriteString(" " + chartReply)
 	return b.String()
 }
 

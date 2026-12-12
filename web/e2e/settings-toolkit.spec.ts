@@ -23,7 +23,8 @@ async function openToolkit(page: Page, label: string, project: Project) {
   await expect(scope).toHaveText(project.name);
 }
 
-const saved = (page: Page, text: string) => page.getByRole('main').getByRole('status').filter({ hasText: text });
+const saved = (page: Page, text: string) =>
+  page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('status').filter({ hasText: text });
 
 test('Terminal gates agents, skills and hooks but not instructions; turned on, an agent and a hook file are added, viewed and edited, and an edit of a file changed elsewhere is refused', async ({
   page,

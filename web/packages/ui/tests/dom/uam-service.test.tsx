@@ -29,10 +29,11 @@ describe('UAM version and restart', () => {
   });
 
   test('a newer version installed puts a dot on Settings and UAM and access, names both versions and offers Restart', async () => {
-    const { user } = renderApp('?uam=installed#settings');
+    const { user } = renderApp('?uam=installed');
     const settings = await screen.findByRole('button', { name: 'Settings', description: NOTICE });
     expect(settings.querySelector('[data-tone="warning"][aria-hidden="true"]')).toBeTruthy();
-    const tab = screen.getByRole('button', { name: 'UAM and access', description: 'Restart available' });
+    await user.click(settings);
+    const tab = await screen.findByRole('button', { name: 'UAM and access', description: 'Restart available' });
     expect(tab.querySelector('[data-tone="warning"][aria-hidden="true"]')).toBeTruthy();
     const group = await card();
     expect(await group.findByText('UAM v0.16.0 is installed (running dev-mock).')).toBeTruthy();

@@ -1,4 +1,4 @@
-// The UAM wordmark sits beside the brand mark, and the tab title says "UAM - <what the pane shows>".
+// The UAM wordmark and title reflect work across projects and the current view.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { Markdown } from '../../src/components/common';
@@ -32,33 +32,33 @@ describe('the UAM wordmark', () => {
 });
 
 describe('the tab title', () => {
-  test('is UAM on the home screen and UAM - <name> for an open Task, after the Needs you count', async () => {
+  test('keeps the Needs you and working counts while naming the current view', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    await waitFor(() => expect(document.title).toBe('(7) UAM'));
+    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working'));
     await user.click(side.getByRole('button', { name: /unified-agent-manager.*Doctor: add terminal line/ }));
-    await waitFor(() => expect(document.title).toBe('(7) UAM - Doctor: add terminal line'));
+    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Doctor: add terminal line'));
   });
 
   test('a Task still waiting for a title, and a new Task, read UAM - New task', async () => {
     const { user } = renderApp('#task=t7');
     const side = await sidebar();
-    await waitFor(() => expect(document.title).toBe('(7) UAM - New thread'));
+    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - New thread'));
     await user.click(side.getByRole('button', { name: /unified-agent-manager.*Doctor: add terminal line/ }));
-    await waitFor(() => expect(document.title).toBe('(7) UAM - Doctor: add terminal line'));
+    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Doctor: add terminal line'));
     await user.click(side.getByRole('button', { name: 'New thread' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(document.title).toBe('(7) UAM - New thread'));
+    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - New thread'));
   });
 
   test('names Settings and Routines', async () => {
     const { user } = renderApp('#settings');
-    await sidebar();
-    await waitFor(() => expect(document.title).toBe('(7) UAM - Settings'));
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await waitFor(() => expect(document.title).toBe('(7) UAM'));
+    const close = await screen.findByRole('button', { name: 'Close settings' });
+    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Settings'));
+    await user.click(close);
+    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working'));
     await user.click(screen.getByRole('button', { name: 'Routines' }));
-    await waitFor(() => expect(document.title).toBe('(7) UAM - Routines'));
+    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Routines'));
   });
 });
 

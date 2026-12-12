@@ -1218,6 +1218,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'tool_programs' &&
           key !== 'check_gate' &&
           key !== 'failure_retry' &&
+          key !== 'resume_interrupted' &&
           key !== 'repo_tool' &&
           key !== 'check_digest' &&
           key !== 'uam_tools_on_demand' &&
@@ -1328,6 +1329,11 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         const { check_gate: _, ...rest } = st.settings;
         st.settings = body.check_gate ? { ...rest, check_gate: true } : rest;
         broadcast('settings', { settings: st.settings });
+      }
+      if (body.resume_interrupted !== undefined) {
+        if (typeof body.resume_interrupted !== 'boolean') return fail(400, 'resume_interrupted must be true or false');
+        const { resume_interrupted: _, ...rest } = st.settings;
+        st.settings = body.resume_interrupted ? { ...rest, resume_interrupted: true } : rest;
       }
       if (body.failure_retry !== undefined) {
         if (typeof body.failure_retry !== 'boolean') return fail(400, 'failure_retry must be true or false');

@@ -78,9 +78,13 @@ replace even a name you typed. Wait for any title already in progress.
 
 ## Sidebar
 
-Active Threads appear by latest activity across Projects. The **Project
-filter** narrows the list and search, and preselects the Project for a
-new Thread. This browser remembers the filter. Use Ctrl+B (Cmd+B on Mac)
+Active Threads are grouped by Project, newest activity first within
+each group. Select a Project heading to collapse or expand its Threads.
+The sidebar and its collapsed picker remember the same groups in this
+browser. **Pinned** stays above the groups, even when you filter by
+Project. The **Project filter** narrows the groups and search, and
+preselects the Project for a new Thread. This browser remembers the
+filter. Use Ctrl+B (Cmd+B on Mac)
 to toggle the sidebar. Move between Threads with the arrow keys and
 open one with Enter.
 
@@ -109,7 +113,7 @@ The file count belongs to this Thread. Check
 | Finished | Review the reply and check for background work. |
 | Stopped | Check the reason. You, Copilot or a routine limit may have stopped the turn. |
 | Error | Read the failure and check what ran before retrying. |
-| Interrupted | UAM stopped mid-turn. It did not resume or resend the turn. Inspect any partial work before continuing. |
+| Interrupted | UAM stopped mid-turn. Check for partial work before continuing. See [[guide/running-the-service#Resume interrupted turns|automatic recovery]]. |
 | Idle or closed | Send a message to continue. An imported session starts closed. |
 
 ## Since you left

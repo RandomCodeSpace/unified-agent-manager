@@ -174,22 +174,24 @@ export function CommandDialog({
   onClosed,
   initialFocus,
   finalFocus,
+  centered,
   label,
   className,
   children,
 }: Omit<DialogProps, 'title' | 'description' | 'footer'> & {
   label: string;
+  centered?: boolean;
   finalFocus?: ComponentProps<typeof BaseDialog.Popup>['finalFocus'];
 }) {
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && onClosed?.()}>
       <BaseDialog.Portal>
         <BaseDialog.Backdrop forceRender className={backdropClass} />
-        <BaseDialog.Viewport className={cn(viewportClass, 'sm:items-start sm:pt-[12dvh]')}>
+        <BaseDialog.Viewport className={cn(viewportClass, !centered && 'sm:items-start sm:pt-[12dvh]')}>
           <BaseDialog.Popup
             data-popup=""
             aria-label={label}
-            className={cn(popupClass, 'max-w-sheet-wide p-0', className)}
+            className={cn(popupClass, !centered && 'max-w-sheet-wide', 'p-0', className)}
             initialFocus={initialFocus}
             finalFocus={finalFocus}
           >

@@ -33,10 +33,11 @@ describe('Copilot CLI version and update', () => {
   });
 
   test('an update on offer puts a dot on Settings and on GitHub Copilot, said in words, and names both versions', async () => {
-    const { user } = renderApp('?cli=outdated#settings');
+    const { user } = renderApp('?cli=outdated');
     const settings = await screen.findByRole('button', { name: 'Settings', description: NOTICE });
     expect(settings.querySelector('[data-tone="warning"][aria-hidden="true"]')).toBeTruthy();
-    const tab = screen.getByRole('button', { name: 'GitHub Copilot', description: NOTICE });
+    await user.click(settings);
+    const tab = await screen.findByRole('button', { name: 'GitHub Copilot', description: NOTICE });
     expect(tab.querySelector('[data-tone="warning"][aria-hidden="true"]')).toBeTruthy();
     const group = await cli(user);
     expect(await group.findByText('1.0.89')).toBeTruthy();
@@ -57,9 +58,13 @@ describe('Copilot CLI version and update', () => {
     expect(group.getByText('1.0.92')).toBeTruthy();
     expect(group.getByText(/^Up to date/)).toBeTruthy();
     expect(group.queryByText(/^Still running/)).toBeNull();
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Settings', description: NOTICE })).toBeNull());
-    expect(screen.getByRole('button', { name: 'Settings' }).querySelector('[data-tone]')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'GitHub Copilot', description: NOTICE })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'GitHub Copilot', description: NOTICE })).toBeNull(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    const gear = await screen.findByRole('button', { name: 'Settings' });
+    expect(gear.querySelector('[data-tone]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Settings', description: NOTICE })).toBeNull();
   });
 
   test('an update already running is picked up when Settings opens again', async () => {

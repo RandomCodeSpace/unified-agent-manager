@@ -16,7 +16,8 @@ import {
   type TurnTiming,
   type TurnTodos,
 } from '../../src/api';
-import { Markdown, ReplyContext } from '../../src/components/common';
+import { Markdown } from '../../src/components/common';
+import { LiveTodosContext } from '../../src/components/Todos';
 import { EChart } from '../../src/components/EChart';
 import { chartOption } from '../../src/lib/chart';
 import { ToolDetails, ToolRow, Transcript, replyEnds } from '../../src/components/Transcript';
@@ -665,10 +666,14 @@ describe('messages', () => {
       const runs = timings[0]?.state === 'working';
       return (
         <ApiContext.Provider value={{ ...api, turnTodos }}>
-          <ReplyContext.Provider value={{ todos }}>
+          <LiveTodosContext.Provider value={todos}>
             <Transcript
               sessionId={sessionId}
-              items={runs ? [items[0], { id: 'a0', kind: 'assistant', time: at(2), text: 'On it.' }] : items}
+              items={
+                runs
+                  ? [items[0], { id: 'a0', kind: 'assistant', time: at(2), text: '- [ ] Build the index page' }]
+                  : items
+              }
               turnTimings={timings}
               interactions={[]}
               subagents={[]}
@@ -678,7 +683,7 @@ describe('messages', () => {
               workdir="/w"
               liveCard
             />
-          </ReplyContext.Provider>
+          </LiveTodosContext.Provider>
         </ApiContext.Provider>
       );
     };
@@ -705,6 +710,9 @@ describe('messages', () => {
       draw([working], live(rows.map((t) => (t.id === 'y' ? { ...t, status: 'done', changed_at: at(4) } : t)))),
     );
     expect(within(card()).getByRole('group', { name: /^Todo, live: 2 of 4 done/ })).toBeTruthy();
+    // Updating the native list leaves the same title in the reply unchecked.
+    expect(view.container.querySelector('.md .task-list-item')?.getAttribute('data-state')).toBe('pending');
+    expect(view.container.querySelector('.md progress')).toBeNull();
     expect(turnTodos).not.toHaveBeenCalled();
 
     // Ended: one closed line with the kept counts; opened, the rows uam kept when the turn ended.
@@ -2224,6 +2232,42 @@ describe('turn card', () => {
     const running = headOf(view.getByText(/Fixed both/));
     expect(running.querySelector('[data-no-record]')).toBeNull();
     expect(running.querySelector('[data-outcome]')!.childElementCount).toBe(0);
+  });
+
+  test.each([
+    ['uam_chart', 'completed', 'Context use is 256 of 1,024 tokens (25%). AI-unit usage is 0.5.', true],
+    ['uam_chart', 'completed', 'Here is the chart.', true],
+    ['uam_publish', 'completed', 'Published version 2 with build 129.', true],
+    ['uam_publish', 'completed', 'Done.', true],
+    ['uam_chart', 'completed', 'The error rate is 5%. Check the last deploy.', false],
+    ['uam_chart', 'completed', 'The exit code is 1.', false],
+    ['uam_publish', 'completed', 'Published the report. The last page is missing.', false],
+    ['uam_publish', 'failed', 'Done.', false],
+    ['bash', 'completed', 'Published the report.', false],
+  ] as const)('%s %s with "%s" folds only a redundant caption', (name, status, text, folded) => {
+    const call: Item = { id: 'c1', kind: 'tool', time: at(1), ended_at: at(2), tool: { name, status } };
+    // The placement comes from the saved turn, even before the preview has loaded.
+    const chart = () => new Promise<never>(() => {});
+    const view = render(
+      <ApiContext.Provider value={{ ...api, chart, artifacts: async () => [] }}>
+        <Transcript
+          sessionId="s"
+          items={[items[0], call, { ...items[3], text }]}
+          turnTimings={[ended]}
+          interactions={[]}
+          subagents={[]}
+          live={false}
+          working={false}
+          provider="copilot"
+          workdir="/w"
+        />
+      </ApiContext.Provider>,
+    );
+    if (folded) {
+      expect(view.queryByText(text)).toBeNull();
+      fireEvent.click(view.getByRole('button', { name: /activity of this turn/ }));
+    }
+    expect(view.getByText(text)).toBeTruthy();
   });
 
   describe('process notes', () => {

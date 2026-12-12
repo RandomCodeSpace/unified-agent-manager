@@ -146,8 +146,8 @@ test('a uam_chart card draws, shows its rows as a table, copies CSV, survives a 
   );
   await startThread(page, project, 'chart the commits');
   const conv = conversation(page);
-  await expect(conv.getByText('Here is the chart.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(conv.getByText('Here is the chart.')).toHaveCount(0);
   const card = conv.getByRole('figure', { name: 'Chart: Commits per day' });
   const drawn = card.locator('canvas, svg').first();
   await expect(drawn).toBeVisible();
@@ -243,7 +243,8 @@ test('a reload restores a finished rich conversation: table, diagram, code, char
       '```go\nfunc main() {}\n```',
     ].join('\n\n'),
   );
-  model.toolRound('rich turn two', [{ id: 'call_rich', name: 'uam_chart', arguments: COMMITS }], 'Done');
+  const readings = 'Mon: 3. Tue: 5. Wed: 2.';
+  model.toolRound('rich turn two', [{ id: 'call_rich', name: 'uam_chart', arguments: COMMITS }], readings);
   await startThread(page, project, 'rich turn one');
   const conv = conversation(page);
   await expect(conv.getByRole('figure', { name: 'Diagram' }).getByText('A', { exact: true })).toBeVisible({
@@ -251,8 +252,9 @@ test('a reload restores a finished rich conversation: table, diagram, code, char
   });
   await expect(threadState(page, 'Finished')).toBeVisible();
   await send(page, 'rich turn two');
-  await expect(conv.getByText('Done', { exact: true })).toBeVisible();
+  await expect(conv.getByRole('figure', { name: 'Chart: Commits per day' })).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(conv.getByText(readings)).toHaveCount(0);
   await expect(conv.getByRole('button', { name: /^Took \S+\. Show this turn's waybill$/ }).last()).toBeVisible();
 
   await page.reload();
@@ -264,10 +266,16 @@ test('a reload restores a finished rich conversation: table, diagram, code, char
   await expect(conv.locator('pre', { hasText: 'func main() {}' })).toBeAttached();
   await expect(conv.getByRole('button', { name: 'Copy code' })).toHaveCount(2);
   await expect(conv.getByRole('figure', { name: 'Chart: Commits per day' })).toBeVisible();
+  await expect(conv.getByText(readings)).toHaveCount(0);
   await expect(conv.getByRole('button', { name: /^Took \S+\. Show this turn's waybill$/ }).last()).toBeVisible();
   for (const prompt of ['rich turn one', 'rich turn two'])
     await expect(conv.getByText(prompt, { exact: true })).toHaveCount(1);
   await expectPinned(page);
+  await conv
+    .getByRole('button', { name: /Show the activity of this turn/ })
+    .last()
+    .click();
+  await expect(conv.getByText(readings)).toBeVisible();
 });
 
 test('uam_chart runs no command in Safe or Yolo mode and tells the agent to use its shell tool', async ({

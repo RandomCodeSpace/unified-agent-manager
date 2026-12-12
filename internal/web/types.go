@@ -242,6 +242,8 @@ type Settings struct {
 	// FailureRetry continues a turn that failed on a rate limit or a full
 	// context by itself (failure_retry.go); omitted while off, the default.
 	FailureRetry bool `json:"failure_retry,omitempty"`
+	// ResumeInterrupted asks agents to continue turns interrupted by the last service stop.
+	ResumeInterrupted bool `json:"resume_interrupted,omitempty"`
 	// RepoTool gives Threads the read-only uam_repo tool (uam_repo.go);
 	// omitted while off, the default.
 	RepoTool bool `json:"repo_tool,omitempty"`
