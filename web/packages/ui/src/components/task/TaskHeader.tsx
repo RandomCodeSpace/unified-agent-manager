@@ -25,7 +25,7 @@ import {
 } from '../../api';
 import { cn } from '../../lib/cn';
 import { failureWords } from '../../lib/failure';
-import { commandsLeft } from '../../lib/tasks';
+import { BUDGET_REACHED, commandsLeft } from '../../lib/tasks';
 import type { GitLabRef } from '../../lib/gitlabRefs';
 import { stopWords } from '../../lib/stop';
 import { askShown } from '../../lib/transcript';
@@ -152,6 +152,10 @@ function headerState(
     detail = 'Branched; starts with your first message';
   } else if (state !== session.state) {
     detail = `${session.subagents_running} ${session.subagents_running === 1 ? 'subagent' : 'subagents'} running`;
+  } else if (state === 'completed' && session.budget?.reached) {
+    // Held at its budget: no reply runs until the budget changes (lib/tasks taskStatus).
+    word = BUDGET_REACHED;
+    detail = [failures, commandsLeft(session)].filter(Boolean).join(' · ') || undefined;
   } else if (state === 'completed' && (failures || commandsLeft(session))) {
     detail = [failures, commandsLeft(session)].filter(Boolean).join(' · ');
   } else if (state === 'completed' && session.settle_suggestion) {
@@ -288,12 +292,10 @@ function HeaderState({
   state,
   shown,
   phone,
-  labels,
 }: Readonly<{
   session: SessionDetail;
   state: HeaderProps['state'];
   shown: ReturnType<typeof headerState>;
-  labels: boolean;
   phone: boolean;
 }>) {
   if (readOnly(session)) {
@@ -303,17 +305,14 @@ function HeaderState({
   if (askShown(session.interactions)) return null;
   const finished = shown.word === STATE_LABELS.completed;
   return (
-    <>
-      <StateLabel
-        status={STATE_LABELS[state] as StatusWord}
-        bare={phone}
-        text={shown.word}
-        icon={shown.icon}
-        title={shown.detail ?? (finished ? 'Turn finished · You can reply' : undefined)}
-        className={phone ? undefined : 'ml-1'}
-      />
-      {finished && labels && <span className="shrink-0 text-caption text-muted">· You can reply</span>}
-    </>
+    <StateLabel
+      status={STATE_LABELS[state] as StatusWord}
+      bare={phone}
+      text={shown.word}
+      icon={shown.icon}
+      title={shown.detail ?? (finished ? 'Turn finished' : undefined)}
+      className={cn(!phone && 'ml-1', (finished || shown.word === BUDGET_REACHED) && 'text-muted')}
+    />
   );
 }
 
@@ -473,7 +472,7 @@ export const TaskHeader = memo(
               </h1>
             )}
             {/* The state, in the Thread list's label (StateLabel). A phone keeps the glyph alone, and a Settled Thread says so in its composer row, so the squeezed title keeps the room. */}
-            <HeaderState session={session} state={state} shown={shown} phone={phone} labels={labels} />
+            <HeaderState session={session} state={state} shown={shown} phone={phone} />
             {/* A Task action in flight is words: nothing in the header turns. */}
             {busy && <output className="shrink-0 text-caption text-muted">Updating…</output>}
             {/* The pencil keeps its slot after the state chip and only fades in when the title is hovered or it is focused: nothing beside it moves. */}

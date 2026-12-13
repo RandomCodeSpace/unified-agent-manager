@@ -41,6 +41,7 @@ export {
 
 export {
   ASSISTED_RESOLUTION,
+  DECLINED_ANSWER,
   DECLINED_OUTPUT,
   REVIEWED_RESOLUTION,
   STATE_TEXT,
@@ -78,6 +79,7 @@ export {
   timingForTurn,
   todoTimingForTurn,
   turnElapsed,
+  turnWithFollowUps,
   type ActivityContext,
   type Step,
   type SummaryPart,

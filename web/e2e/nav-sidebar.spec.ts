@@ -294,7 +294,7 @@ test('a row counts only the files its own Thread changed, at page load and when 
   await expect(threads(page)).not.toContainText(/not committed|not pushed/);
 });
 
-test('Settled: settling while it is closed flashes its header; open, it lists the newest ten, then Show all, scrolling within 40% of the height', async ({
+test('Settled: settling while it is closed flashes its header; open, it lists the newest ten, then Show all, scrolling within 40% of the height or 12rem on a short screen', async ({
   page,
   uam,
   project,
@@ -334,14 +334,14 @@ test('Settled: settling while it is closed flashes its header; open, it lists th
   await threads(page).getByRole('button', { name: 'Show all 11' }).click();
   await expect(shelfRow(names[0])).toHaveCount(1);
   await expect(threads(page).getByRole('button', { name: 'Show fewer' })).toBeAttached();
-  // The open rows scroll on their own within 40% of the window; the page itself does not scroll.
+  // The open rows scroll on their own within 40% of the window, at most 12rem (192px) under 720px tall; the page itself does not scroll.
   const scroller = await shelfRow(names[0]).evaluate((el) => {
     let box = el.parentElement;
     while (box && getComputedStyle(box).overflowY !== 'auto') box = box.parentElement;
     return box ? { client: box.clientHeight, scroll: box.scrollHeight, window: window.innerHeight } : null;
   });
   expect(scroller).not.toBeNull();
-  expect(scroller!.client).toBeLessThanOrEqual(scroller!.window * 0.4 + 1);
+  expect(scroller!.client).toBeLessThanOrEqual(Math.min(scroller!.window * 0.4, 192) + 1);
   expect(scroller!.scroll).toBeGreaterThan(scroller!.client);
   await shelfRow(names[10]).scrollIntoViewIfNeeded();
   await expect(shelfRow(names[0])).not.toBeInViewport();
@@ -490,7 +490,7 @@ test('below 960px the rail stays: from 760px the sidebar opens into a column, be
   await page.setViewportSize({ width: 945, height: 1040 });
   await openHome(page);
   await expect(show).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'Projects' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Threads' })).toHaveCount(0);
   await expect.poll(width).toBe(945 - 48);
   await show.click();
   await expect.poll(width).toBe(945 - 320);
@@ -520,6 +520,14 @@ test('below 960px the rail stays: from 760px the sidebar opens into a column, be
   await show.click();
   await expect(show).toBeHidden();
   await page.mouse.click(600, 400);
+  await expect(show).toBeVisible();
+  // With a tip open inside it, one Esc still closes it.
+  await show.click();
+  await threads(page)
+    .getByRole('button', { name: /^New thread/ })
+    .hover();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(show).toBeVisible();
   await show.click();
   await rowOf(page, 'Band thread').click();

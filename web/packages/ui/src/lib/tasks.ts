@@ -143,6 +143,9 @@ type TaskStatus = {
   tone: 'attention' | 'accent' | 'success' | 'error' | 'warning' | 'muted';
 };
 
+/** A Thread held at its budget: its turn ended and uam refuses sends until the budget changes. */
+export const BUDGET_REACHED = 'Budget reached';
+
 /**
  * A completed turn's status. The last turn's outcome line ("Fixed the flaky test; 3 files changed; tests fail") says
  * what finished, in the detail only: what the turn found is no state.
@@ -151,6 +154,7 @@ function finishedStatus(s: SessionSummary, unread: boolean): TaskStatus {
   // A background command still running does not make the Thread Working (it may be a server): the detail says it runs.
   const left = commandsLeft(s);
   const tail = left ? ` · ${left}` : '';
+  if (s.budget?.reached) return { label: 'Finished', text: BUDGET_REACHED + tail, tone: 'warning' };
   if (unread)
     return {
       label: 'Finished',
@@ -242,6 +246,9 @@ export function taskStatus(s: SessionSummary, unread: boolean, now = Date.now())
       return { label: 'Idle', text: 'Waiting for your message', tone: 'muted' };
   }
 }
+
+/** A Thread held at its budget: its turn finished and uam refuses sends until the budget changes. */
+export const budgetHeld = (s: SessionSummary) => !!s.budget?.reached && taskStatus(s, false).label === 'Finished';
 
 /** Keep both counts near the start so narrow tabs still show work in progress. */
 export function pageTitle(needsYou: number, shown: string | null, working = 0): string {

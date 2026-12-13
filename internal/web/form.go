@@ -321,6 +321,10 @@ func (m *Manager) showForm(ctx context.Context, taskID string, call agentapi.Hos
 		// The answer was checked against every field before it got here.
 		values := make(map[string]any, len(ix.Questions))
 		for i, q := range ix.Questions {
+			if len(answer.Answers[i]) == 0 && !primaryAction(ix, answer.Decision) {
+				values[q.Field.Name] = nil
+				continue
+			}
 			v, ok, err := q.FieldValue(answer.Answers[i])
 			if err != nil {
 				return "", fmt.Errorf("field %q: %w", q.Field.Name, err)

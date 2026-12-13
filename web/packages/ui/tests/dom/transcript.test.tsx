@@ -703,6 +703,18 @@ describe('messages', () => {
     const current = within(card()).getByText('Build the index page').closest('li')!;
     expect(current.className).toContain('bg-activity-wash');
     expect(current.textContent).toContain('now');
+    // The bar draws only the stages it has, parted by a gap.
+    const bar = card().querySelector('[data-todo-bar]')!;
+    expect(bar.className).toContain('gap-0.5');
+    expect(bar.children).toHaveLength(3);
+    // Two rows in progress: the card marks the row the list names as now, as the strip and reader do.
+    const two = [...rows, { id: 'x', title: 'Survey the templates', status: 'in_progress' } satisfies Todo];
+    view.rerender(draw([working], { ...live(two), now: 'x' }));
+    expect(within(card()).getByText('Survey the templates').closest('li')!.className).toContain('bg-activity-wash');
+    expect(within(card()).getByText('Build the index page').closest('li')!.className).not.toContain('bg-activity-wash');
+    view.rerender(draw([working], live(rows.map((t) => (t.status === 'blocked' ? { ...t, status: 'pending' } : t)))));
+    expect(card().querySelector('[data-todo-bar]')!.children).toHaveLength(2);
+    view.rerender(draw([working], live(rows)));
     expect(within(card()).queryByText('Pick a theme')).toBeNull();
     expect(within(card()).getByText('No token on this machine')).toBeTruthy();
     // A row ticks off in place.
@@ -2795,7 +2807,10 @@ describe('requests', () => {
   test('a permission card is decided in place and the turn goes on', async () => {
     const { user } = await openTask('t14');
     const card = within(screen.getByRole('group', { name: 'Run a shell command outside the project' }));
-    expect(card.getByText('chmod 0644 ~/sky-dodge.png')).toBeTruthy();
+    // The command's words are separate unbreakable spans, so match the whole <pre>.
+    expect(
+      card.getByText((_, el) => el?.tagName === 'PRE' && el.textContent === 'chmod 0644 ~/sky-dodge.png'),
+    ).toBeTruthy();
     await user.click(card.getByRole('button', { name: 'Allow once' }));
     await waitFor(() =>
       expect(screen.queryByRole('group', { name: 'Run a shell command outside the project' })).toBeNull(),

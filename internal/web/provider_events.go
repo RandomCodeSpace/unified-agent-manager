@@ -39,6 +39,7 @@ func (k sink) Emit(ev agentapi.Event) {
 // handleEvent applies one provider event. It only takes Manager.mu and never
 // waits on browsers: subscriber queues are fed without blocking.
 func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
+	primeSpill(ev)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s.gen != gen {
@@ -109,6 +110,10 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 		if ev.Execution != nil {
 			state := *ev.Execution
 			s.execution = &state
+			if state.Known && state.Mode != "" && state.Mode != s.executionMode {
+				s.executionMode = state.Mode
+				m.persistLocked(s)
+			}
 		}
 	case agentapi.EventSandbox:
 		s.sandbox = ev.Sandbox

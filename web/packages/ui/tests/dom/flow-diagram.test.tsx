@@ -123,6 +123,15 @@ describe('React Flow view', () => {
     await waitFor(() => expect(within(figure).queryByRole('button', { name: 'Reset layout' })).toBeNull());
   });
 
+  test('a chart on the page leaves Space to page the conversation', async () => {
+    card('flowchart LR\n  a[One] --> b[Two]');
+    const figure = await screen.findByRole('figure', { name: 'Diagram' });
+    await waitFor(() => expect(within(figure).getByText('Two')).toBeTruthy());
+    const space = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(false);
+  });
+
   test('a chart too wide to read top to bottom is laid out left to right; a small one is laid out once', async () => {
     vi.mocked(layoutFlow).mockClear();
     // A mindmap's shape: a root, 5 branches and 15 leaves, all leaves in one row top to bottom.
@@ -156,7 +165,7 @@ describe('React Flow view', () => {
     ]);
   });
 
-  test('in a Thread, another box-and-arrow diagram opens in React Flow: the Utility model draws it, once per source', async () => {
+  test('in a Thread, a state diagram opens in Mermaid; in React Flow the Utility model draws it, once per source', async () => {
     const graph: FlowGraph = {
       direction: 'TB',
       groups: [],
@@ -169,7 +178,10 @@ describe('React Flow view', () => {
     const diagramGraph = vi.fn(async () => graph);
     const user = userEvent.setup();
     card('stateDiagram-v2\n  Idle --> Busy: start', { diagramGraph }, 'thread-1');
-    expect(pressed()).toEqual(['React Flow']);
+    // Mermaid draws a state diagram's start marker and order; React Flow is a click away.
+    expect(pressed()).toEqual(['Mermaid']);
+    expect(diagramGraph).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'React Flow' }));
     const figure = await screen.findByRole('figure', { name: 'Diagram' });
     await waitFor(() => expect(within(figure).getByText('Busy')).toBeTruthy());
     // The model's further lines are details under the name.
@@ -180,6 +192,51 @@ describe('React Flow view', () => {
     await user.click(screen.getByRole('button', { name: 'React Flow' }));
     await waitFor(() => expect(within(screen.getByRole('figure', { name: 'Diagram' })).getByText('Busy')).toBeTruthy());
     expect(diagramGraph).toHaveBeenCalledTimes(1);
+  });
+
+  test('a chart waiting for its layout shows a spinner, not an empty box', async () => {
+    vi.mocked(layoutFlow).mockImplementationOnce(() => new Promise(() => {}));
+    card('flowchart LR\n  a --> b');
+    const figure = await screen.findByRole('figure', { name: 'Diagram' });
+    expect(figure.getAttribute('aria-busy')).toBe('true');
+    expect(figure.querySelector('[data-spinner]')).toBeTruthy();
+    expect(figure.textContent).toBe('');
+  });
+
+  test('a fitted chart fits its card again when the card changes width', async () => {
+    const observers: { cb: ResizeObserverCallback; target: Element }[] = [];
+    const Observer = globalThis.ResizeObserver;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class extends Observer {
+        constructor(cb: ResizeObserverCallback) {
+          super(cb);
+          observers.push({ cb, target: document.body });
+        }
+        observe(target: Element) {
+          observers.at(-1)!.target = target;
+          super.observe(target);
+        }
+      },
+    );
+    let width = 640;
+    const clientWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    try {
+      card('flowchart LR\n  a[Alpha] --> b[Beta] --> c[Gamma] --> d[Delta]');
+      const figure = await screen.findByRole('figure', { name: 'Diagram' });
+      await waitFor(() => expect(within(figure).getByText('Delta')).toBeTruthy());
+      const viewport = figure.querySelector<HTMLElement>('.react-flow__viewport')!;
+      await waitFor(() => expect(viewport.style.transform).toMatch(/scale/));
+      const pane = figure.querySelector('.react-flow')!;
+      const resize = () => observers.filter((o) => o.target === pane).forEach((o) => o.cb([], {} as ResizeObserver));
+      const before = viewport.style.transform;
+      width = 200;
+      resize();
+      await waitFor(() => expect(viewport.style.transform).not.toBe(before));
+    } finally {
+      clientWidth.mockRestore();
+      vi.stubGlobal('ResizeObserver', Observer);
+    }
   });
 
   test('a failed conversion goes back to Mermaid and says why', async () => {

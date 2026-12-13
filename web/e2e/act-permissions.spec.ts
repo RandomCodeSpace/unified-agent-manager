@@ -31,8 +31,9 @@ test('a file write asks with its diff and the path once; a long reason is cut', 
   const change = card.getByRole('region', { name: 'Proposed change' });
   await expect(change.getByRole('cell', { name: '+first proposed line' })).toBeVisible();
   await expect(change.getByRole('cell', { name: '+second proposed line' })).toBeVisible();
-  // The path stands once, as the diff's caption, with none of the patch's own headers.
-  await expect(card.getByText(path.join(workdir, 'proposed.txt'))).toHaveCount(1);
+  // The path stands once, as the diff's caption, relative to the Thread's folder, with none of the patch's own headers.
+  await expect(card.getByText('proposed.txt', { exact: true })).toHaveCount(1);
+  await expect(card).not.toContainText(workdir);
   await expect(card).not.toContainText('+++ b/');
   expect(fs.existsSync(path.join(workdir, 'proposed.txt'))).toBe(false);
   await card.getByRole('button', { name: 'Allow once' }).click();
@@ -142,6 +143,16 @@ test('a destructive shell request says why and has no main button; a harmless on
 
   const risky = cards.filter({ hasText: 'rm -f' });
   await expect(risky.getByText('Outside the project · Deletes files · Changes file permissions')).toBeVisible();
+  // The command wraps only at spaces, so no line break splits "rm -f"; the card spans the column, Deny at its left and Allow once at its right.
+  const flag = risky.locator('pre span', { hasText: /^-f$/ });
+  expect(await flag.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+  const box = (await risky.boundingBox())!;
+  const column = (await risky.evaluate((el) => el.parentElement!.getBoundingClientRect().width))!;
+  expect(Math.abs(box.width - column)).toBeLessThan(2);
+  const denyBox = (await risky.getByRole('button', { name: 'Deny' }).boundingBox())!;
+  const onceBox = (await risky.getByRole('button', { name: 'Allow once' }).boundingBox())!;
+  expect(denyBox.x - box.x).toBeLessThan(box.width / 4);
+  expect(box.x + box.width - (onceBox.x + onceBox.width)).toBeLessThan(box.width / 4);
   // No option is the main button: Allow once looks like Deny, and stays last.
   // The previous approval leaves the pointer over this card. Compare both buttons at rest.
   await page.mouse.move(0, 0);

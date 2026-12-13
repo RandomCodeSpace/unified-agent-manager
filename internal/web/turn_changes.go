@@ -120,6 +120,7 @@ func (m *Manager) captureTurnChanges(s *webSession, reader agentapi.TurnChangeRe
 	if retry && (s.activeTiming >= 0 || rec.Counts.Status == "busy") {
 		return true
 	}
+	rec = ownTurnChanges(rec, s.workdir, s.realWorkdir)
 	current := s.turnTimings[i]
 	current.Changes = &rec.Counts
 	s.turnTimings[i] = current
@@ -163,6 +164,30 @@ func checkedTurnChanges(t TurnTiming, f agentapi.NativeTurnChanges) TurnChanges 
 		return unknown
 	}
 	return TurnChanges{TimingID: t.ID, EndedAt: t.EndedAt, Counts: store.TurnChangeCounts{Status: "available", EventID: strings.Clone(f.EventID), Files: f.Files, Additions: f.Additions, Deletions: f.Deletions, Omitted: f.Omitted}, Files: files}
+}
+
+// ownTurnChanges leaves out the files outside the Thread's folder: a scratch
+// file the agent wrote elsewhere (its session state, the temp folder) is no
+// change of the Thread's. The omitted rows stay counted.
+func ownTurnChanges(rec TurnChanges, dirs ...string) TurnChanges {
+	own := func(path string) bool {
+		return slices.ContainsFunc(dirs, func(dir string) bool { return dir != "" && withinOwnDir(dir, path) })
+	}
+	if rec.Counts.Status != "available" || !slices.ContainsFunc(rec.Files, func(f agentapi.NativeTurnFile) bool { return !own(f.Path) }) {
+		return rec
+	}
+	files := make([]agentapi.NativeTurnFile, 0, len(rec.Files))
+	for _, f := range rec.Files {
+		if own(f.Path) {
+			files = append(files, f)
+			continue
+		}
+		rec.Counts.Files--
+		rec.Counts.Additions -= f.Additions
+		rec.Counts.Deletions -= f.Deletions
+	}
+	rec.Files = files
+	return rec
 }
 
 type keptTurnChanges struct {

@@ -66,7 +66,7 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
       '> [!WARNING]\n> The cache is stale.',
       '- **Branch:** `main`\n- **Owner:** the web team\n- **SDK:** v1.0.26 → v1.0.28',
       'Stats:',
-      '- **Tests:** 742\n- **Coverage:** 81%\n- **Time:** 1.2 s',
+      '- **Memory:** 742 MB\n- **Coverage:** 81%\n- **Time:** 1.2 s',
       '1. **Build** the binary\n2. **Deploy** it',
       'Tasks:',
       '- [x] write\n- [x] test\n- [ ] ship',
@@ -91,14 +91,14 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   await expect(note).toHaveText(/^\s*Warning\s+The cache is stale\.\s*$/);
   await expect(reply).not.toContainText('[!WARNING]');
 
-  // Bold labels make a label/value grid (a change shows old and new); short figures make tiles.
+  // Bold labels make a label/value grid; a version change stays as written (only a change of figures in one unit shows old and new); short figures with units make tiles.
   const [facts, tiles] = [reply.locator('dl').nth(0), reply.locator('dl').nth(1)];
   await expect(facts.locator('dt')).toHaveText(['Branch', 'Owner', 'SDK']);
   await expect(facts.locator('dd').nth(0)).toHaveText('main');
-  await expect(facts.locator('dd').nth(2).locator('del')).toHaveText('v1.0.26');
-  await expect(facts.locator('dd').nth(2).locator('strong')).toHaveText('v1.0.28');
+  await expect(facts.locator('dd').nth(2)).toHaveText('v1.0.26 → v1.0.28');
+  await expect(facts.locator('dd').nth(2).locator('del')).toHaveCount(0);
   await expect(tiles).toHaveClass(/\bmd-tiles\b/);
-  await expect(tiles.locator('dd')).toHaveText(['742', '81%', '1.2 s']);
+  await expect(tiles.locator('dd')).toHaveText(['742 MB', '81%', '1.2 s']);
   await expect(facts).not.toHaveClass(/\bmd-tiles\b/);
 
   // A numbered list of bold leads is a step list.
@@ -106,19 +106,20 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   // A reply keeps the author's checkmarks. Only the native Todo tracks progress.
   await expect(reply.locator('.task-list-item')).toHaveText(['write, done', 'test, done', 'ship, to do']);
   await expect(reply.getByRole('progressbar')).toHaveCount(0);
-  // Status marks: failures first, a count line, each mark said in words.
+  // Status marks: in the order written, a count line, each mark said in words.
   await expect(reply.locator('ul.md-status > li')).toHaveText([
+    'Go tests, passed',
     'Sonar gate, failed',
     'Not tried live, warning',
-    'Go tests, passed',
   ]);
   await expect(reply.locator('.md-counts').filter({ hasText: 'passed' })).toHaveText('1 failed · 1 warning · 1 passed');
-  // Severity labels: most severe first.
-  await expect(reply.locator('ul.md-severity > li .md-level')).toHaveText(['High:', 'Medium:', 'Low:']);
+  // Severity labels: in the order written.
+  await expect(reply.locator('ul.md-severity > li .md-level')).toHaveText(['Medium:', 'High:', 'Low:']);
 
-  // Short blocks fit their content, with one shared width for the rows in each list.
-  const blocks = reply.locator('.md-tiles, .md-steps, .md-status, .md-severity, .md-files');
-  await expect(blocks).toHaveCount(5);
+  // Short blocks fit their content, with one shared width for the rows in each list; status, severity and file
+  // lists span the reading width so their counts line up at its edge.
+  const blocks = reply.locator('.md-tiles, .md-steps');
+  await expect(blocks).toHaveCount(2);
   const paneWidth = await conv.evaluate((pane) => pane.clientWidth);
   for (const block of await blocks.all()) {
     expect(await block.evaluate((el) => el.clientWidth)).toBeLessThan(paneWidth / 2);

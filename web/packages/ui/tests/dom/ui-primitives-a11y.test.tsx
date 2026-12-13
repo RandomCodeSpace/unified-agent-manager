@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { AlertDialog, Sheet } from '../../src/components/ui/dialog';
 import { Tip, TooltipProvider } from '../../src/components/ui/tooltip';
 
@@ -92,6 +93,44 @@ test('a tip whose press-to-open turns on and off keeps opening both ways', async
   errors.mockRestore();
 });
 
+test('a press closes the tip, and the pointer coming back as the pressed button is re-enabled does not reopen it', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  function Queue() {
+    const [busy, setBusy] = useState(false);
+    return (
+      <TooltipProvider>
+        <Tip label="Queue: sent when the current turn ends">
+          <button type="button" disabled={busy} onClick={() => setBusy(true)}>
+            Queue
+          </button>
+        </Tip>
+        <button type="button" onClick={() => setBusy(false)}>
+          Done
+        </button>
+      </TooltipProvider>
+    );
+  }
+  render(<Queue />);
+  const queue = screen.getByRole('button', { name: 'Queue' });
+  fireEvent.pointerEnter(queue);
+  await act(async () => vi.advanceTimersByTime(500));
+  expect(screen.getByRole('tooltip')).toBeTruthy();
+  fireEvent.pointerDown(queue);
+  fireEvent.click(queue);
+  // Chrome moves the pointer out of a button that turns disabled, and back in once it is enabled, without a move.
+  fireEvent.pointerLeave(queue);
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  fireEvent.pointerEnter(queue);
+  await act(async () => vi.advanceTimersByTime(1000));
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  // A real leave and return shows it again.
+  fireEvent.pointerLeave(queue);
+  fireEvent.pointerEnter(queue);
+  await act(async () => vi.advanceTimersByTime(500));
+  expect(screen.getByRole('tooltip')).toBeTruthy();
+});
+
 test('the anchored confirmation is a modal alert dialog', async () => {
   const anchor = document.createElement('button');
   document.body.append(anchor);
@@ -172,4 +211,23 @@ test('a phone confirmation sheet backdrop stacks above an open side-panel Sheet'
   expect(sheetZ).toBeGreaterThan(0);
   expect(backdropZ).toBeGreaterThan(sheetZ);
   expect(viewportZ).toBeGreaterThan(sheetZ);
+});
+
+test('an open tip does not follow its list while it scrolls, so a scrolled sidebar does not reposition it per event', async () => {
+  const { container } = render(
+    <TooltipProvider>
+      <div style={{ overflow: 'auto', height: '40px' }}>
+        <Tip label="Row">
+          <button type="button" aria-label="Open row">
+            R
+          </button>
+        </Tip>
+      </div>
+    </TooltipProvider>,
+  );
+  const list = container.querySelector('div')!;
+  const listen = vi.spyOn(list, 'addEventListener');
+  await userEvent.tab();
+  await screen.findByRole('tooltip');
+  expect(listen.mock.calls.filter(([type]) => type === 'scroll')).toEqual([]);
 });

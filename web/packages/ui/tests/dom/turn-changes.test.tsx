@@ -231,3 +231,31 @@ test('the lifted copy of a foot chip keeps the small type its row gives it, so t
   expect([host.style.fontSize, host.style.lineHeight, host.style.color]).toEqual(['10px', '10px', 'rgb(1, 2, 3)']);
   foot.remove();
 });
+
+test("Changes opened for an older turn's files leaves out the last turn's evidence", async () => {
+  const { ChangesSheet } = await import('../../src/components/Changes');
+  const changes = { scope: 'task', label: 'This thread', supported: true, files: [] } as never;
+  const draw = (turn: { files: string[]; latest: boolean; at: number } | null) => (
+    <ChangesSheet
+      turn={turn}
+      evidence={<p>Last turn evidence</p>}
+      session={{ id: 's1', project_id: 'p1', created_at: at, updated_at: at, state: 'completed' } as never}
+      changes={changes}
+      changesError={null}
+      isDefaultPending={() => false}
+      inline
+      open
+      active={false}
+      onChanges={() => {}}
+      onClose={() => {}}
+      onClosed={() => {}}
+      onOpenFile={() => {}}
+    />
+  );
+  const view = render(draw(null));
+  expect(await screen.findByText('Last turn evidence')).toBeTruthy();
+  view.rerender(draw({ files: ['/work/gone.txt'], latest: false, at: 1 }));
+  expect(screen.queryByText('Last turn evidence')).toBeNull();
+  view.rerender(draw({ files: ['/work/gone.txt'], latest: true, at: 2 }));
+  expect(screen.getByText('Last turn evidence')).toBeTruthy();
+});

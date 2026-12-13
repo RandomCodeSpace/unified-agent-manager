@@ -6,7 +6,7 @@ import { useTaskHistory } from '../../src/components/task/useTaskHistory';
 import { Collapse } from '../../src/components/ui/collapse';
 import { ACTIVE_BYTES } from '../../src/lib/historyWindow';
 import { initialState, reducer } from '../../src/state';
-import { openTask } from './render';
+import { composer, openTask } from './render';
 
 const message = (id: string): Item => ({ id, time: '', kind: 'user', text: id });
 
@@ -154,4 +154,61 @@ test('a failed forward read shows how to retry at the newer edge even with no ol
   expect(screen.queryByText('Scroll up for earlier messages')).toBeNull();
   fireEvent.wheel(view, { deltaY: 100 });
   expect(await screen.findByText('Read failed. Scroll down to retry.')).toBeTruthy();
+});
+
+test('Space pages toward newer history after older pages loaded, as PageDown does', async () => {
+  await openTask('t15');
+  const read = vi
+    .spyOn(api, 'history')
+    .mockResolvedValueOnce({
+      seq: 1,
+      items: [
+        {
+          id: 'old',
+          kind: 'tool',
+          time: '',
+          tool: { name: 'bash', status: 'completed', output: 'x'.repeat(ACTIVE_BYTES / 2) },
+        },
+      ],
+      before: '',
+      after: 'newer',
+    })
+    .mockRejectedValueOnce(new Error('Read failed'));
+  onTestFinished(() => read.mockRestore());
+  const view = screen.getByRole('region', { name: 'Conversation' });
+  fireEvent.wheel(view, { deltaY: -100 });
+  expect(await screen.findByText('Scroll down for newer messages')).toBeTruthy();
+  fireEvent.keyDown(view, { key: ' ', shiftKey: true });
+  expect(read).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(view, { key: ' ' });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(read.mock.calls[1][3]).toBe('newer');
+});
+
+test('a prompt sent while scrolled up lands on the latest; a steer leaves the reader where they are', async () => {
+  const { user, mock } = await openTask('t20');
+  const view = screen.getByRole('region', { name: 'Conversation' });
+  Object.defineProperties(view, {
+    scrollHeight: { configurable: true, value: 5000 },
+    clientHeight: { configurable: true, value: 600 },
+  });
+  const scrollUp = () => {
+    view.scrollTop = 4400;
+    fireEvent.scroll(view);
+    view.scrollTop = 1000;
+    fireEvent.scroll(view);
+  };
+  scrollUp();
+  await user.type(composer(), 'Next step');
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(mock.received.map((r) => r.route)).toEqual(['prompt']));
+  await waitFor(() => expect(view.scrollTop).toBe(5000));
+  // The turn now runs: Enter steers it.
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Send now/ })).toBeTruthy());
+  scrollUp();
+  await user.type(composer(), 'Also this');
+  await user.click(screen.getByRole('button', { name: /^Send now/ }));
+  await waitFor(() => expect(mock.received).toHaveLength(2));
+  expect(mock.received[1].body.mode).toBe('steer');
+  expect(view.scrollTop).toBe(1000);
 });

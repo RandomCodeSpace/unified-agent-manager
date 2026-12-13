@@ -456,6 +456,7 @@ export function ChangesSheet({
       onClosed={onClosed}
       label="Changes"
       defaultWidth={560}
+      focusSheet
     >
       <PanelHeader>
         {openFile ? (
@@ -575,7 +576,8 @@ export function ChangesSheet({
       <div className="flex min-h-0 flex-1">
         {listShown && (
           <div className={cn('flex min-h-0 min-w-0 flex-col', openFile ? 'w-[28%] min-w-80 bg-rail pt-2' : 'flex-1')}>
-            {!openFile && evidence}
+            {/* The evidence is the last turn's: an older turn's files show without it. */}
+            {!openFile && (!turn || turn.latest) && evidence}
             {!openFile && data?.supported && data.reason && (
               <Note tone="warn" className="shrink-0 px-3 pb-1">
                 {data.reason.charAt(0).toUpperCase() + data.reason.slice(1)}.

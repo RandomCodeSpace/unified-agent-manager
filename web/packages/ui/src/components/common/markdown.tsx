@@ -221,6 +221,7 @@ function renderUnifiedMarkdown(
     streaming: boolean;
     first: boolean;
     tally: boolean;
+    rich: boolean;
     uam: boolean;
     origin?: GitLabOrigin;
     cited?: ReadonlyMap<string, number>;
@@ -230,7 +231,7 @@ function renderUnifiedMarkdown(
   const mdast = mdParser.parse(text) as unknown as MdNode;
   if (opts.breaks) (breaksTransform as (tree: MdNode) => void)(mdast);
   dropCommentsTransform(mdast);
-  if (!opts.streaming) {
+  if (!opts.streaming && opts.rich) {
     const key = `${opts.first ? 't' : 'f'}${opts.tally ? 't' : 'f'}` as keyof typeof richTransforms;
     richTransforms[key](mdast);
   }
@@ -267,6 +268,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
   first,
   breaks,
   tally,
+  rich,
   uam,
   rehypePlugins,
 }: {
@@ -275,6 +277,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
   first: boolean;
   breaks: boolean;
   tally: boolean;
+  rich: boolean;
   uam: boolean;
   rehypePlugins?: Options['rehypePlugins'];
 }) {
@@ -288,7 +291,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
     !rehypePlugins &&
     !origin &&
     (!uam || !UAM_NAME.test(text)) &&
-    (streaming || !tally || !TALLY_WORD.test(text));
+    (streaming || !rich || !tally || !TALLY_WORD.test(text));
   const simple = canFast ? parseSimpleParagraph(text) : null;
   let content: ReactNode;
   if (simple) {
@@ -309,7 +312,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
         </p>
       );
   } else {
-    content = renderUnifiedMarkdown(text, { breaks, streaming, first, tally, uam, origin, cited, rehypePlugins });
+    content = renderUnifiedMarkdown(text, { breaks, streaming, first, tally, rich, uam, origin, cited, rehypePlugins });
   }
   return <MdContext.Provider value={source}>{content}</MdContext.Provider>;
 });
@@ -321,12 +324,16 @@ const MarkdownBlock = memo(function MarkdownBlock({
  * is parsed again per delta; it keeps those boundaries after completion to retain DOM state.
  * `breaks` keeps single newlines as line breaks, for text the owner typed; provider text stays CommonMark.
  */
-/** `tally`: false for text a person wrote (a user message, a GitLab comment), whose counts get no test tally. */
+/**
+ * `tally`: false for text a person wrote (a user message, a GitLab comment), whose counts get no test tally.
+ * `rich`: false to show the text as typed, without the rich blocks (`remarkRich`), as for a user message.
+ */
 export function Markdown({
   text,
   streaming = false,
   breaks = false,
   tally = true,
+  rich = true,
   uam = false,
   rehypePlugins,
   className,
@@ -336,6 +343,7 @@ export function Markdown({
   streaming?: boolean;
   breaks?: boolean;
   tally?: boolean;
+  rich?: boolean;
   /** The conversation's prose: each "UAM" or "uam" gets the mark. */ uam?: boolean;
   rehypePlugins?: Options['rehypePlugins'];
   className?: string;
@@ -390,6 +398,7 @@ export function Markdown({
             first={i === 0}
             breaks={breaks}
             tally={tally}
+            rich={rich}
             uam={uam}
             rehypePlugins={rehypePlugins}
           />

@@ -18,11 +18,11 @@ test('a plain quote and an unknown alert kind stay quotes', () => {
   expect(container.textContent).toContain('[!DANGER] nope');
 });
 
-test('a list of bold labels becomes a label/value grid; short figures become tiles', () => {
+test('a list of bold labels becomes a label/value grid; short figures with units become tiles', () => {
   const { container } = render(
     <Markdown
       text={
-        '- **Branch:** `main`\n- **Status**: green, see [CI](https://example.test)\n\nNext\n\n- **Tests:** 742\n- **Coverage:** 81%\n- **Time:** 1.2 s'
+        '- **Branch:** `main`\n- **Status**: green, see [CI](https://example.test)\n\nNext\n\n- **Size:** 742 KB\n- **Coverage:** 81%\n- **Time:** 1.2 s'
       }
     />,
   );
@@ -31,8 +31,17 @@ test('a list of bold labels becomes a label/value grid; short figures become til
   expect([...facts.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['Branch', 'Status']);
   expect([...facts.querySelectorAll('dd')].map((d) => d.textContent)).toEqual(['main', 'green, see CI']);
   expect(tiles.className).toBe('md-facts md-tiles');
-  expect([...tiles.querySelectorAll('dd')].map((d) => d.textContent)).toEqual(['742', '81%', '1.2 s']);
+  expect([...tiles.querySelectorAll('dd')].map((d) => d.textContent)).toEqual(['742 KB', '81%', '1.2 s']);
   expect(container.querySelector('ul')).toBeNull();
+});
+
+test('settings and ids stay a label/value grid: a figure without a unit is not a measurement', () => {
+  const { container } = render(
+    <Markdown text={'- **Port:** 8080\n- **Workers:** 4\n- **Timeout:** 30 s\n- **PR:** 1144'} />,
+  );
+  const grid = container.querySelector('dl')!;
+  expect(grid.className).toBe('md-facts');
+  expect([...grid.querySelectorAll('dd')].map((d) => d.textContent)).toEqual(['8080', '4', '30 s', '1144']);
 });
 
 test('a list where one item lacks a bold label stays an ordinary list', () => {
@@ -83,16 +92,14 @@ test('one label paragraph, or one without a value, stays a paragraph', () => {
   expect(container.querySelector('dl')).toBeNull();
 });
 
-test('one paragraph of label lines becomes facts; short figures become tiles', () => {
+test('one paragraph of label lines becomes facts; short figures with units become tiles', () => {
   const { container } = render(
-    <Markdown
-      text={'**Tracked files:** 5\n**Python files:** 2\n**Lines of Python:** 62\n\nThen **Branch:** main\nand more.'}
-    />,
+    <Markdown text={'**Bundle:** 5 MB\n**Cold load:** 2 s\n**Coverage:** 62%\n\nThen **Branch:** main\nand more.'} />,
   );
   const grids = container.querySelectorAll('dl');
   expect(grids).toHaveLength(1);
   expect(grids[0].className).toBe('md-facts md-tiles');
-  expect([...grids[0].querySelectorAll('dd')].map((d) => d.textContent)).toEqual(['5', '2', '62']);
+  expect([...grids[0].querySelectorAll('dd')].map((d) => d.textContent)).toEqual(['5 MB', '2 s', '62%']);
   expect(container.textContent).toContain('Then Branch: main');
 });
 
@@ -113,13 +120,13 @@ test('a question or blocker is a callout like the others: its options stay a lis
   expect(screen.queryByRole('button')).toBeNull();
 });
 
-test('a list whose every item opens with ✅ ❌ ⚠️ is a status list: failures first, a count line, each mark a glyph', () => {
+test('a list whose every item opens with ✅ ❌ ⚠️ is a status list in the order written, a count line, each mark a glyph', () => {
   const { container } = render(<Markdown text={'- ✅ Go tests\n- ❌ Sonar gate\n- ⚠️ Not tried live\n- ✔ ESLint'} />);
   const list = container.querySelector('ul.md-status')!;
   expect([...list.querySelectorAll('li')].map((li) => [li.dataset.status, li.textContent])).toEqual([
+    ['ok', 'Go tests, passed'],
     ['fail', 'Sonar gate, failed'],
     ['warn', 'Not tried live, warning'],
-    ['ok', 'Go tests, passed'],
     ['ok', 'ESLint, passed'],
   ]);
   expect(container.querySelector('.md-counts')?.textContent).toBe('1 failed · 1 warning · 2 passed');
@@ -141,7 +148,7 @@ test('a numbered list keeps its order: status marks and severity labels do not r
   expect(severity).toEqual(['Low: typo', 'High: token in the log']);
 });
 
-test('a list of severity labels is grouped most severe first with a count line; the label leaves the text', () => {
+test('a list of severity labels keeps the order written with a count line, most severe first; the label leaves the text', () => {
   const { container } = render(
     <Markdown
       text={'- **Medium:** retry has no cap\n- **High:** token in the log\n- **Low**: typo\n- **P1:** race on close'}
@@ -155,35 +162,69 @@ test('a list of severity labels is grouped most severe first with a count line; 
       li.lastElementChild?.textContent,
     ]),
   ).toEqual([
-    ['high', 'High:', 'token in the log'],
-    ['high', 'P1:', 'race on close'],
     ['medium', 'Medium:', 'retry has no cap'],
+    ['high', 'High:', 'token in the log'],
     ['low', 'Low:', 'typo'],
+    ['high', 'P1:', 'race on close'],
   ]);
   expect(container.querySelector('.md-counts')?.textContent).toBe('2 high · 1 medium · 1 low');
   expect(container.querySelector('dl')).toBeNull();
 });
 
-test('a list of file paths is file rows; "(+a −d)" becomes counts and leaves the text', () => {
+test('a list of file paths is file rows; "(+a −d)" becomes counts and the words after the path a muted note', () => {
   const { container } = render(
     <Markdown
-      text={'- `internal/web/turn_activity.go` (+4 −6)\n- `web/src/lib/todos.ts` (+18 -3): newest first\n- `DESIGN.md`'}
+      text={
+        '- `internal/web/turn_activity.go` (+4 −6)\n- `web/src/lib/todos.ts` (+18 -3): newest first\n- `DESIGN.md`\n- `server.go` — 1,764 lines\n- `tests/test_inventory.py` (+120 −0)\n- `cmd/server.go` (+3 −58) handler removed'
+      }
     />,
   );
   const rows = [...container.querySelectorAll('ul.md-files > li')];
-  expect(rows).toHaveLength(3);
-  expect(rows.map((li) => li.querySelector('.md-file-counts')?.textContent ?? '')).toEqual(['+4 −6', '+18 −3', '']);
-  expect(rows[1].textContent).toContain('todos.ts: newest first');
+  expect(rows).toHaveLength(6);
+  // A zero side is not drawn.
+  expect(rows.map((li) => li.querySelector('.md-file-counts')?.textContent ?? '')).toEqual([
+    '+4 −6',
+    '+18 −3',
+    '',
+    '',
+    '+120',
+    '+3 −58',
+  ]);
+  expect(rows.map((li) => li.querySelector('.md-file-note')?.textContent ?? '')).toEqual([
+    '',
+    'newest first',
+    '',
+    '1,764 lines',
+    '',
+    'handler removed',
+  ]);
   expect(rows[0].textContent).not.toContain('(+4');
+  // Each side that changed keeps at least 3px of the bar.
+  const bars = rows.map((li) => li.querySelector<HTMLElement>('.md-file-bar > i')?.style);
+  expect([bars[4]?.width, bars[4]?.minWidth]).toEqual(['100%', '']);
+  expect(bars[5]?.width).toMatch(/^4\.918\d*%$/);
+  expect(bars[5]?.minWidth).toBe('3px');
   const { container: other } = render(<Markdown text={'- `npm ci` first\n- `src/a.ts`'} />);
   expect(other.querySelector('.md-files')).toBeNull();
 });
 
-test('a fact whose value reads "old → new" shows the change, with the signed delta for figures in one unit', () => {
+test('a list of method or host names in code stays a bullet list, not file rows', () => {
   const { container } = render(
     <Markdown
       text={
-        '- **SDK:** v1.0.26 → v1.0.28\n- **Bundle:** 14.6 MB → 19.6 MB\n- **Cold load:** 1.9 s -> 1.4 s\n- **Owner:** the web team'
+        '- `Inventory.add` overwrites the count\n- `Inventory.remove` never checks\n\nHosts:\n\n- `api.example.com` returns 502\n- `cdn.example.com` is fine'
+      }
+    />,
+  );
+  expect(container.querySelector('.md-files')).toBeNull();
+  expect(container.querySelectorAll('ul > li')).toHaveLength(4);
+});
+
+test('a fact whose value reads "old → new" in figures of one unit shows the change and its signed delta; any other arrow stays as written', () => {
+  const { container } = render(
+    <Markdown
+      text={
+        '- **SDK:** v1.0.26 → v1.0.28\n- **Bundle:** 14.6 MB → 19.6 MB\n- **Cold load:** 1.9 s -> 1.4 s\n- **Owner:** the web team\n- **Data flow:** browser → server\n- **Fallback:** cache -> disk'
       }
     />,
   );
@@ -195,12 +236,16 @@ test('a fact whose value reads "old → new" shows the change, with the signed d
       dd.querySelector('.md-delta')?.textContent ?? '',
     ]),
   ).toEqual([
-    ['v1.0.26', 'v1.0.28', ''],
+    ['', '', ''],
     ['14.6 MB', '19.6 MB', '+5.0 MB'],
     ['1.9 s', '1.4 s', '−0.5 s'],
     ['', '', ''],
+    ['', '', ''],
+    ['', '', ''],
   ]);
-  expect(dds[3].textContent).toBe('the web team');
+  expect(dds.map((dd) => dd.textContent)).toEqual(
+    expect.arrayContaining(['v1.0.26 → v1.0.28', 'the web team', 'browser → server', 'cache -> disk']),
+  );
 });
 
 test('a shell fence written as a session is a row per command, each copying alone; the block copies the commands', async () => {
@@ -242,7 +287,7 @@ test('a value with several changes stays as written; a figure with a Unicode min
   const { container } = render(
     <Markdown
       text={
-        '- **React:** 18.2.0 → 19.0.0, bundle 142 KB → 118 KB\n- **Vite:** 5.2.0 → 6.0.1\n\nStats:\n\n- **Tests:** 742\n- **Build time:** 38 s\n- **Bundle delta:** −45 KB'
+        '- **React:** 18.2.0 → 19.0.0, bundle 142 KB → 118 KB\n- **Vite:** 5.2.0 → 6.0.1\n\nStats:\n\n- **Coverage:** 74%\n- **Build time:** 38 s\n- **Bundle delta:** −45 KB'
       }
     />,
   );
@@ -250,13 +295,13 @@ test('a value with several changes stays as written; a figure with a Unicode min
   const dds = [...changes.querySelectorAll('dd')];
   expect(dds[0].querySelector('del')).toBeNull();
   expect(dds[0].textContent).toBe('18.2.0 → 19.0.0, bundle 142 KB → 118 KB');
-  expect(dds[1].querySelector('del')?.textContent).toBe('5.2.0');
+  expect(dds[1].querySelector('del')).toBeNull();
   expect(stats.className).toBe('md-facts md-tiles');
 });
 
 test('a list whose every item opens with a time is a timeline: the time on the rail, a gap of over an hour marked', () => {
   const { container } = render(
-    <Markdown text={'- 06:58 #708 merged\n- **07:04** — dev on `c2934028`\n- 09:11: v0.21.12 published'} />,
+    <Markdown text={'- 06:58 — #708 merged\n- **07:04** — dev on `c2934028`\n- 09:11: v0.21.12 published'} />,
   );
   const items = [...container.querySelectorAll('ul.md-timeline > li')] as HTMLElement[];
   expect(
@@ -268,6 +313,31 @@ test('a list whose every item opens with a time is a timeline: the time on the r
   ]);
   const { container: mixed } = render(<Markdown text={'- 06:58 merged\n- then deployed\n- 1:5 ratio'} />);
   expect(mixed.querySelector('.md-timeline')).toBeNull();
+  // A bare clock time with no separator after it is a ratio, not a time.
+  const { container: ratios } = render(<Markdown text={'- 16:10 laptops\n- 21:09 ultrawide monitors'} />);
+  expect(ratios.querySelector('.md-timeline')).toBeNull();
+  expect([...ratios.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+    '16:10 laptops',
+    '21:09 ultrawide monitors',
+  ]);
+});
+
+test('pasted command output keeps its lines; prose keeps Markdown, a single newline is a space', () => {
+  const { container } = render(
+    <Markdown
+      text={
+        '6e04270c4 feat(displaytext): add truncation\n51d512198 test(web): find first threads (#1144)\n0fb4a8163 feat(web): add project icons (#1143)'
+      }
+    />,
+  );
+  expect(container.querySelectorAll('p')).toHaveLength(1);
+  expect(container.querySelectorAll('p > br')).toHaveLength(2);
+  const { container: counts } = render(
+    <Markdown text={'1764 internal/web/server.go\n1701 internal/web/messages_test.go'} />,
+  );
+  expect(counts.querySelectorAll('p > br')).toHaveLength(1);
+  const { container: prose } = render(<Markdown text={'This sentence wraps\nonto the next line.'} />);
+  expect(prose.querySelector('br')).toBeNull();
 });
 
 test('Pros and Cons lists sit side by side, also after streaming split the text', () => {
@@ -441,14 +511,14 @@ test('paragraphs numbered **1.** **2.** in bold are steps, also after streaming 
   expect(container.querySelector('ol')).toBeNull();
 });
 
-test('choices are drawn like steps with their letter', () => {
+test('choices are drawn like steps with their letter, or the number the agent wrote', () => {
   const { container } = render(
     <Markdown
       text={'**To unblock, pick one:**\n\n1. **Retry with luna** — cheaper\n2. **Split the file** — two PRs'}
     />,
   );
   const list = container.querySelector('ol.md-options')!;
-  expect([...list.querySelectorAll('li')].map((li) => li.dataset.option)).toEqual(['A', 'B']);
+  expect([...list.querySelectorAll('li')].map((li) => li.dataset.option)).toEqual(['1', '2']);
   expect(container.querySelector('progress')).toBeNull();
   expect(container.querySelector('button, [role="radio"]')).toBeNull();
   const { container: lettered } = render(<Markdown text={'- **A · Ledger:** quiet\n- **B · Cards:** loud'} />);

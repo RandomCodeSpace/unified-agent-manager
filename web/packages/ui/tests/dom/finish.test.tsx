@@ -6,7 +6,7 @@ import { UamApp } from '@uam/ui';
 import { api, newRequestId, type TurnEvidence } from '../../src/api';
 import { install } from '../../src/mock/install';
 import * as data from '../../src/mock/data';
-import { log, openTask, sidebar } from './render';
+import { composer, log, openTask, sidebar } from './render';
 
 const before = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString();
 /** Marks t20 as last looked at `minutes` ago, as an earlier visit would have. */
@@ -30,6 +30,42 @@ describe('since you left', () => {
     expect(screen.queryByText(/^Since you left/)).toBeNull();
     into.mockRestore();
     delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
+  });
+
+  test('a prompt sent from the composer clears it: the new turn is not part of the last visit', async () => {
+    seen(69.5);
+    const { user, mock } = await openTask('t20');
+    await screen.findByText(/^Since you left/);
+    await user.type(composer(), 'Next step');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(mock.received.map((r) => r.route)).toEqual(['prompt']));
+    await waitFor(() => expect(screen.queryByText(/^Since you left/)).toBeNull());
+  });
+
+  test('deciding a card in the conversation clears it too', async () => {
+    seen(69.5);
+    const state = data.seed();
+    state.tasks
+      .find((t) => t.id === 't20')!
+      .interactions.push({
+        id: 'perm-since',
+        kind: 'permission',
+        title: 'Run a shell command outside the project',
+        detail: 'chmod 0644 ~/sky-dodge.png',
+        state: 'pending',
+        time: new Date().toISOString(),
+        options: [
+          { id: 'once', label: 'Allow once' },
+          { id: 'deny', label: 'Deny', reject: true },
+        ],
+      });
+    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    const { user } = await openTask('t20');
+    await screen.findByText(/^Since you left/);
+    const card = within(screen.getByRole('group', { name: 'Run a shell command outside the project' }));
+    await user.click(card.getByRole('button', { name: 'Allow once' }));
+    await waitFor(() => expect(screen.queryByText(/^Since you left/)).toBeNull());
   });
 
   test('it can be dismissed, and a Task with nothing new has none', async () => {

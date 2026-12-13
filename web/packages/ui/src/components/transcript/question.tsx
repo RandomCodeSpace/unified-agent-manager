@@ -65,6 +65,13 @@ export const QuestionBlock = memo(
   (a, b) => a.id === b.id && a.className === b.className && JSON.stringify(a.asked) === JSON.stringify(b.asked),
 );
 
+/** Short agent text (a choice, a question on one line) with its `inline code` drawn as the question's Markdown draws it, the rest as written. */
+export function CodeText({ text }: Readonly<{ text: string }>) {
+  const parts = text.split(/`([^`\n]+)`/);
+  if (parts.length === 1) return text;
+  return <span className="md">{parts.map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</span>;
+}
+
 /** What a settled question got, in plain words: a marker ("You chose", "You wrote") and the answer, or the outcome alone. */
 function settledAnswer(asked: AskedQuestion): { marker?: string; answer: string; tone: string } {
   const answer = asked.answer ?? '';
@@ -140,12 +147,12 @@ function SettledQuestion({ id, asked }: Readonly<{ id: string; asked: AskedQuest
           <span className="flex min-w-0 flex-1 flex-col @2xl:flex-row @2xl:items-baseline @2xl:gap-3">
             <span className="min-w-0 truncate text-ink" title={question}>
               {lead && <span className="mr-1.5 text-muted">{lead}</span>}
-              {question}
+              <CodeText text={question} />
             </span>
             <span className="flex min-w-0 items-baseline gap-1.5 @2xl:max-w-[50cqi] @2xl:shrink-0">
               {marker && <span className="shrink-0 text-caption text-muted">{marker}</span>}
               <span className={cn('min-w-0 truncate', tone)} title={answer}>
-                {answer}
+                {marker === 'You chose' ? <CodeText text={answer} /> : answer}
               </span>
             </span>
           </span>
@@ -192,7 +199,9 @@ function QuestionDetail({ asked }: Readonly<{ asked: AskedQuestion }>) {
                         />
                       )}
                     </span>
-                    <span className={cn(chosen && 'font-medium')}>{c}</span>
+                    <span className={cn(chosen && 'font-medium')}>
+                      <CodeText text={c} />
+                    </span>
                     {chosen && <span className="sr-only">(chosen)</span>}
                   </li>
                 );

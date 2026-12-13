@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"os"
@@ -103,8 +104,12 @@ func activityOf(it agentapi.Item) activity {
 		}
 		a.exit, a.output = exitOf(tc), tc.Output != ""
 		if a.checks != nil {
-			a.counts = countsOf(tc.Output)
-			a.partial = it.Clipped || strings.Contains(tc.Output, truncatedMarker)
+			if counts, whole, ok := spilledCounts(tc.Output); ok {
+				a.counts, a.partial = counts, !whole
+			} else {
+				a.counts = countsOf(tc.Output)
+				a.partial = it.Clipped || strings.Contains(tc.Output, truncatedMarker)
+			}
 		}
 	}
 	return a
@@ -433,6 +438,67 @@ func countsOf(output string) *testCounts {
 	return &testCounts{passed: ok, failed: failedPkgs + failedTests, label: strings.Join(parts, ", ")}
 }
 
+var (
+	// spillNoteRE matches the note Copilot gives in place of an output over
+	// its cap: the size, the saved file and a 500-character preview.
+	spillNoteRE = regexp.MustCompile(`^Output too large to read at once \([\d.]+ KB\)\. Saved to: (\S+)\n`)
+	// spillFileRE matches the names of the files it saves in the temp folder.
+	spillFileRE = regexp.MustCompile(`^\d+-copilot-tool-output-[\w-]+\.txt$`)
+)
+
+// maxSpillRead bounds how much of a saved output spilledCounts reads.
+const maxSpillRead = 4 << 20
+
+// spillCache keeps what spilledCounts read from each saved output, by path.
+// Copilot never rewrites a saved output, and a replay of the item must not
+// read the file again while it holds Manager.mu.
+var spillCache sync.Map
+
+type spillRead struct {
+	counts *testCounts
+	whole  bool
+}
+
+// primeSpill reads a finished command's saved output, if any, before the
+// event that carries it takes Manager.mu.
+func primeSpill(ev agentapi.Event) {
+	if ev.Kind != agentapi.EventItem || ev.Item == nil || ev.Item.Tool == nil {
+		return
+	}
+	if tc := ev.Item.Tool; tc.Status == agentapi.ToolCompleted || tc.Status == agentapi.ToolFailed {
+		spilledCounts(tc.Output)
+	}
+}
+
+// spilledCounts reads the counts of an output Copilot saved to a file
+// instead of the preview its note holds; ok is false for any other output.
+// whole is false when the file is gone, and the counts say they are
+// unavailable, or longer than maxSpillRead, and the counts are partial.
+func spilledCounts(output string) (counts *testCounts, whole, ok bool) {
+	m := spillNoteRE.FindStringSubmatch(output)
+	if m == nil {
+		return nil, false, false
+	}
+	unavailable := &testCounts{label: "counts unavailable, output truncated"}
+	path := m[1]
+	if !spillFileRE.MatchString(filepath.Base(path)) || filepath.Dir(path) != filepath.Clean(os.TempDir()) {
+		return unavailable, false, true
+	}
+	if r, hit := spillCache.Load(path); hit {
+		read := r.(spillRead)
+		return read.counts, read.whole, true
+	}
+	f, err := os.Open(path) // #nosec G304 -- Copilot's saved output: a name of its pattern in the temp folder.
+	if err != nil {
+		return unavailable, false, true
+	}
+	defer func() { _ = f.Close() }()
+	data, _ := io.ReadAll(io.LimitReader(f, maxSpillRead+1))
+	read := spillRead{countsOf(string(data[:min(len(data), maxSpillRead)])), len(data) <= maxSpillRead}
+	spillCache.Store(path, read)
+	return read.counts, read.whole, true
+}
+
 // Check outcomes.
 const (
 	outcomePass    = "pass"
@@ -707,7 +773,7 @@ var (
 	vetWordRE   = regexp.MustCompile(`\b(?:go vet|vet)\b`)
 	lintWordRE  = regexp.MustCompile(`\b(?:lint|linter|linters|linting|eslint|golangci-lint|clippy|ruff)\b`)
 	typeWordRE  = regexp.MustCompile(`\b(?:type[- ]?check(?:s|ed|ing)?|types? check|tsc|mypy|pyright)\b`)
-	docWordRE   = regexp.MustCompile(`\b(?:readme|changelog|docs?|documentation|[\w-]+\.(?:md|mdx|rst))\b`)
+	docWordRE   = regexp.MustCompile(`\b(?:readme|changelog|docs|documentation|[\w-]+\.(?:md|mdx|rst))\b`)
 	docVerbRE   = regexp.MustCompile(`\b(?:updat(?:e|es|ed)|add(?:s|ed)?|document(?:s|ed)?|describ(?:e|es|ed)|mention(?:s|ed)?|not(?:e|es|ed)|wrote|written|rewr(?:ote|itten)|fix(?:es|ed)?|chang(?:e|es|ed)|explain(?:s|ed)?|cover(?:s|ed)?)\b`)
 	docNameRE   = regexp.MustCompile(`(?i)\b(README|CHANGELOG|CONTRIBUTING|[\w./-]+\.(?:md|mdx|rst))\b`)
 	// notOwnRE marks a clause whose work is not the reply's own: someone
@@ -997,8 +1063,9 @@ func count(n int, word string) string {
 // sinceYouLeft says what changed in s after mark (the owner's last look)
 // and up to until (when they came back; what happens while they watch is
 // seen): turns that finished, failed or stopped, the main agent's commands
-// (the tests named), the files the Task's edit tools changed and the
-// questions asked. Nil when the main agent did nothing in between.
+// (the tests named) except those held for permission, the files the Task's
+// edit tools changed, and the permissions and questions asked. Nil when the
+// main agent did nothing in between.
 func (s *webSession) sinceYouLeft(mark, until time.Time) *SinceSummary {
 	after := func(t time.Time) bool { return t.After(mark) && !t.After(until) }
 	fresh := s.sortedActivity(func(a activity) bool { return a.agent == "" && after(a.at) })
@@ -1029,11 +1096,26 @@ func (s *webSession) sinceYouLeft(mark, until time.Time) *SinceSummary {
 	case last == StateCancelled:
 		parts = append(parts, "the turn was stopped")
 	}
+	// A main-agent command still waiting for permission, or denied it, did
+	// not run; the permission it waits for is news of its own.
+	held, permissions := map[string]bool{}, 0
+	for _, ix := range s.interactions {
+		if ix.Kind != agentapi.InteractionPermission || ix.AgentID != "" {
+			continue
+		}
+		if ix.State == agentapi.InteractionPending || ix.State == agentapi.InteractionRejected {
+			held[ix.ToolCallID] = true
+		}
+		// One allowed by yolo or an assisted review never asked the owner.
+		if !ix.yolo && after(ix.Time) {
+			permissions++
+		}
+	}
 	commands, tests := 0, 0
 	asked := map[string]bool{}
 	for _, id := range fresh {
 		a := s.activity[id]
-		if a.shell {
+		if a.shell && !held[id] {
 			commands++
 			if slices.ContainsFunc(a.checks, func(r checkRun) bool { return r.kind == checkTest }) {
 				tests++
@@ -1067,6 +1149,9 @@ func (s *webSession) sinceYouLeft(mark, until time.Time) *SinceSummary {
 		if ix.Kind == agentapi.InteractionQuestion && after(ix.Time) {
 			asked[cmp.Or(ix.ToolCallID, ix.ID)] = true
 		}
+	}
+	if permissions > 0 {
+		parts = append(parts, "asked for permission")
 	}
 	switch n := len(asked); {
 	case n == 1:

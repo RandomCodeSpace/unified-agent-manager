@@ -24,6 +24,7 @@ export function SidePanel({
   className,
   defaultWidth = 440,
   preferWidth = 0,
+  focusSheet = false,
 }: Readonly<{
   id: string;
   inline: boolean;
@@ -36,6 +37,8 @@ export function SidePanel({
   className?: string;
   defaultWidth?: number;
   /** Widens the inline panel to at least this much while set, as far as the row allows (a wide view inside it). */ preferWidth?: number;
+  /** As a sheet, it takes focus itself as it opens, not its first button, whose tip would cover the content. */
+  focusSheet?: boolean;
 }>) {
   const { narrow } = useApp();
   const { panelRef, handleProps } = useResizable(id, defaultWidth, undefined, undefined, preferWidth);
@@ -46,6 +49,7 @@ export function SidePanel({
     const frame = requestAnimationFrame(() => setShown(open));
     return () => cancelAnimationFrame(frame);
   }, [inline, open]);
+  const sheet = useRef<HTMLDivElement>(null);
   const closed = useEffectEvent(onClosed);
   const wasInline = useRef(inline);
   useEffect(() => {
@@ -66,6 +70,8 @@ export function SidePanel({
         onClosed={onClosed}
         side="right"
         label={label}
+        ref={sheet}
+        initialFocus={focusSheet ? sheet : undefined}
         className={cn(
           'w-full max-w-none bg-canvas',
           !narrow && !expanded && 'w-[min(var(--spacing-panel),100vw)]',

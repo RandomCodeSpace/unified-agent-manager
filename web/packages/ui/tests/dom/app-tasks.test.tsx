@@ -293,7 +293,7 @@ describe('phone drawer', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(listed()).toBeLessThan(60);
     await user.click(toggle);
-    const drawer = await screen.findByRole('dialog', { name: 'Projects' });
+    const drawer = await screen.findByRole('dialog', { name: 'Threads' });
     const rows = () => drawer.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]').length;
     await waitFor(() => expect(drawer.querySelectorAll('[data-task-row^="more-"]')).toHaveLength(60));
     // Rows mount in batches of 16, so the clones can all be in before the last batch of the rest.
@@ -302,7 +302,7 @@ describe('phone drawer', () => {
     expect(all).toBeGreaterThan(60);
     await user.click(within(drawer).getByRole('button', { name: /^Hide sidebar/ }));
     await waitFor(() =>
-      expect(document.querySelector('[role="dialog"][aria-label="Projects"]:not([aria-hidden="true"])')).toBeNull(),
+      expect(document.querySelector('[role="dialog"][aria-label="Threads"]:not([aria-hidden="true"])')).toBeNull(),
     );
     expect(drawer.isConnected).toBe(true);
     expect(drawer.getAttribute('aria-hidden')).toBe('true');
@@ -310,7 +310,7 @@ describe('phone drawer', () => {
     expect(drawer.hasAttribute('data-popup')).toBe(false);
     expect(rows()).toBe(all);
     await user.click(toggle);
-    expect(await screen.findByRole('dialog', { name: 'Projects' })).toBe(drawer);
+    expect(await screen.findByRole('dialog', { name: 'Threads' })).toBe(drawer);
     expect(drawer.hasAttribute('aria-hidden')).toBe(false);
   });
 
@@ -325,12 +325,12 @@ describe('phone drawer', () => {
     const toggle = screen.getByRole('button', { name: /^Show sidebar/ });
     for (let i = 0; i < 3; i++) {
       await user.click(toggle);
-      const drawer = await screen.findByRole('dialog', { name: 'Projects' });
+      const drawer = await screen.findByRole('dialog', { name: 'Threads' });
       // The drawer holds focus, not its Hide button: a tip shown there would take the first Esc.
       await waitFor(() => expect(document.activeElement).toBe(drawer));
       await user.keyboard('{Escape}');
       await waitFor(() =>
-        expect(document.querySelector('[role="dialog"][aria-label="Projects"]:not([aria-hidden="true"])')).toBeNull(),
+        expect(document.querySelector('[role="dialog"][aria-label="Threads"]:not([aria-hidden="true"])')).toBeNull(),
       );
       await waitFor(() => expect(document.activeElement).toBe(toggle));
     }

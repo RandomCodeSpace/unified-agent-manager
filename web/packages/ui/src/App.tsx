@@ -44,7 +44,15 @@ import {
 } from './components/Sidebar';
 import { cn } from './lib/cn';
 import { newTaskKey, parseDraft, serializeDraft } from './lib/drafts';
-import { filteredProject, needsYouCount, putAwayWork, tasksOf, threadActivity } from './lib/tasks';
+import {
+  BUDGET_REACHED,
+  budgetHeld,
+  filteredProject,
+  needsYouCount,
+  putAwayWork,
+  tasksOf,
+  threadActivity,
+} from './lib/tasks';
 import { setViewing, startNotifications } from './lib/notify';
 import { clearArchive, forgetArchive } from './lib/historyArchive';
 import { RecentTasks } from './lib/recentTasks';
@@ -735,7 +743,8 @@ export default function App() {
   else if (mismatched) shownName = null;
   else if (routinesFor) shownName = 'Routines';
   else if (newTask) shownName = '';
-  else if (selected) shownName = taskName(selected);
+  else if (selected)
+    shownName = budgetHeld(selected) ? `${taskName(selected)} · ${BUDGET_REACHED}` : taskName(selected);
   // The sign-in screen has the plain title, also when the session ended under an open view.
   const loggedOut = auth === 'out';
   usePageTitle(attention, shownName, loggedOut, activity.working.length);
@@ -948,7 +957,7 @@ export default function App() {
   } else if (state.selectedId || !state.loaded) {
     // The Task's detail, or the first snapshot, is on its way: a skeleton, never the placeholder that says there is nothing.
     skeletonPane = true;
-    pane = <LoadingPane leading={leading} />;
+    pane = <LoadingPane leading={leading} thread={!!state.selectedId} />;
   } else {
     pane = (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -1044,7 +1053,7 @@ export default function App() {
                         open={drawerOpen}
                         onOpenChange={setDrawerOpen}
                         side="left"
-                        label="Projects"
+                        label="Threads"
                         className="w-rail"
                         backdropClassName={DRAWER_BACKDROP}
                         keepMounted

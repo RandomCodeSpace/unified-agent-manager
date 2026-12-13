@@ -61,7 +61,8 @@ test('under a credit budget the composer warns when a prompt may use more than i
   expect(note.getAttribute('role')).toBe('status');
   await user.type(composer(), 'One more fixture');
   expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBeNull();
-  expect(screen.queryByText(/Budget reached/)).toBeNull();
+  // The Thread's pane says nothing of a reached budget; the sidebar may, for another Thread held at its own.
+  expect(within(composer().closest('main')!).queryByText(/Budget reached/)).toBeNull();
 });
 
 test('a Thread at its budget shows no estimate, disables Send with the reason beside the composer, keeps the draft and opens the budget', async () => {

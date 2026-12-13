@@ -57,6 +57,31 @@ describe('Settings → Session stats', () => {
     }
   });
 
+  test("a phone's tool flow fits its card: the chart takes the card's width and its right labels end inside it", async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly report: (entries: { contentRect: { width: number } }[]) => void) {}
+        observe() {
+          this.report([{ contentRect: { width: 293 } }]);
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      renderApp('#settings');
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Session stats', exact: true }));
+      const flow = await screen.findByRole('img', { name: '1,711 tool calls, 137 failed' });
+      expect(flow.getAttribute('width')).toBe('293');
+      // The right labels start where their 96px slot does, so about 80px of "1,574 · 92.0%" stays inside 293.
+      const share = within(flow as unknown as HTMLElement).getByText('1,574 · 92.0%');
+      expect(Number(share.getAttribute('x'))).toBeLessThanOrEqual(293 - 88);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test('Every counter lists every count under its group with the file it was written to', async () => {
     const { user } = renderApp('#settings');
     await screen.findByRole('heading', { level: 1, name: 'Settings' });

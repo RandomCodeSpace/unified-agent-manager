@@ -16,6 +16,7 @@ import { flushSync } from 'react-dom';
 import { useApi } from '../../ApiContext';
 import { describeError, isStatus, type HistoryPage, type Item, type SessionDetail } from '../../api';
 import { historyPage } from '../../lib/historyArchive';
+import { editing } from '../../lib/overlays';
 import { mainCall, parentMap } from '../../lib/subagents';
 import { transcriptWindowStart, windowInteractions } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
@@ -587,11 +588,13 @@ export function useTaskHistory({
 
   function onKeyDown(e: KeyboardEvent<HTMLElement>) {
     if (e.defaultPrevented) return;
-    if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) {
+    // Space pages like PageDown, Shift+Space like PageUp, unless it types a space.
+    const space = e.key === ' ' && !editing();
+    if (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (space && e.shiftKey)) {
       toward('older');
       if (nearEarlier(e.currentTarget)) void loadEarlier();
     }
-    if (['ArrowDown', 'PageDown', 'End'].includes(e.key)) {
+    if (['ArrowDown', 'PageDown', 'End'].includes(e.key) || (space && !e.shiftKey)) {
       toward('newer');
       if (nearEdge(e.currentTarget, 'newer')) void loadNewer();
     }

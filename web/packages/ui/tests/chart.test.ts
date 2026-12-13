@@ -549,6 +549,21 @@ test('crowded axis labels thin out while categories and tooltip labels stay inta
   assert.ok(shown > 1 && shown < 8);
 });
 
+test('eight or fewer categories keep every label on a phone, wrapped to their band', () => {
+  const labels = ['North', 'South', 'East Coast', 'West'];
+  const option = chartOption(
+    { ...chart, kind: 'bar', labels, series: [{ name: 'sales', values: [7, 8, 8, 6] }] },
+    {
+      width: 340,
+      height: 240,
+    },
+  );
+  assert.equal(option.xAxis.axisLabel.interval, 0);
+  assert.equal(option.xAxis.axisLabel.hideOverlap, false);
+  assert.equal(option.xAxis.axisLabel.overflow, 'break');
+  assert.equal(option.xAxis.axisLabel.width, 65);
+});
+
 test("CSV quotes what needs it; the headline is a line's latest value or a bar's total", () => {
   assert.equal(
     chartCsv({ x: 'day', labels: ['a,b', 'c'], series: [{ name: 'n "1"', values: [1, 2.5] }] }),

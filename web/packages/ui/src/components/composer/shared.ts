@@ -10,6 +10,7 @@ import {
   type Model,
   type PermissionMode,
   type PlanReview,
+  type PromptMode,
   type Project,
   type Question,
   type QueuedPrompt,
@@ -220,6 +221,8 @@ export interface ComposerProps {
   onThread?: () => void;
   /** The Thread's Project: with it, the branch sits on the control row, left of the actions. */
   project?: Project;
+  /** A prompt the service accepted or queued, in the mode it went. */
+  onSent?: (mode: PromptMode) => void;
 }
 
 /**
@@ -243,7 +246,8 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.editing !== b.editing ||
     a.subagent !== b.subagent ||
     a.onThread !== b.onThread ||
-    a.project !== b.project
+    a.project !== b.project ||
+    a.onSent !== b.onSent
   )
     return false;
   if (a.session === b.session) return true;

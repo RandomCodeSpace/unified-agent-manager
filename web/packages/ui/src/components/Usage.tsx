@@ -358,7 +358,7 @@ export function UsageContent({
             {unpriced} {unpriced === 1 ? 'model' : 'models'} unpriced ·{' '}
             <a
               href="#settings"
-              className="text-ink underline underline-offset-2"
+              className="relative text-ink underline underline-offset-2 after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] pointer-coarse:after:-inset-y-3"
               onClick={(event) => {
                 if (onAddPrices) {
                   event.preventDefault();
@@ -372,7 +372,10 @@ export function UsageContent({
           </p>
         )}
         <Tip label="Estimates include known costs only. They are not provider bills.">
-          <button type="button" className="flex shrink-0 items-center gap-1 rounded-xs hover:text-body">
+          <button
+            type="button"
+            className="relative flex shrink-0 items-center gap-1 rounded-xs after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] hover:text-body pointer-coarse:after:-inset-y-3"
+          >
             <Info aria-hidden="true" className="size-3" />
             Estimates
           </button>

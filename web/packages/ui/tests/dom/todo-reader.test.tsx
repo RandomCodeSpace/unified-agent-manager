@@ -91,3 +91,15 @@ test('Go to turn closes the reader and lands on the prompt that started the turn
     expect(document.querySelector('[data-reply="i1"] .animate-flash, [data-reply="i1"].animate-flash')).toBeTruthy(),
   );
 });
+
+test('a row toggle and a subagent dot are targets of at least 24px, larger on touch', async () => {
+  const { reader } = await openReader();
+  const lint = within(reader).getByRole('button', { name: /^Run the accessibility linter/ });
+  expect(lint.className).toContain('min-h-6');
+  expect(lint.className).toContain('pointer-coarse:min-h-11');
+  const dot = within(reader).getAllByRole('button', { name: /^Open subagent / })[0];
+  // The hit area reaches past the 6px dot on both axes: the tag fills the row's 20px line, and ::after goes 8px beyond each side.
+  expect(dot.className).toContain('self-stretch');
+  expect(dot.className).toContain('after:-inset-x-2');
+  expect(dot.className).toContain('pointer-coarse:after:-inset-x-4');
+});

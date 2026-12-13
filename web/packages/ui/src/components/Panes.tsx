@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type Ref } from 'react';
 import type { Project, SessionDetail } from '../api';
 import type { State } from '../state';
-import { BAR_BOX, Loading, Spinner, TranscriptSkeleton, VIEW_BAR, useLate } from './common';
+import { BAR_BOX, Loading, Skeleton, Spinner, TranscriptSkeleton, VIEW_BAR, useLate } from './common';
 import { cn } from '../lib/cn';
 import { useResizable } from '../lib/useResizable';
 import { Appear } from './ui/appear';
@@ -131,14 +131,21 @@ export function ViewLoading({ leading }: Readonly<{ leading: React.ReactNode }>)
   );
 }
 
-/** While the selected Task's detail (or the first snapshot) is on its way and nothing was on screen before: the header holds its height over a transcript-shaped skeleton. */
-export function LoadingPane({ leading }: Readonly<{ leading: React.ReactNode }>) {
+/**
+ * While the selected Task's detail (or the first snapshot) is on its way and nothing was on screen before: the header
+ * holds its height over a transcript-shaped skeleton, or a plain one when no Thread is selected (Home comes next).
+ */
+export function LoadingPane({ leading, thread }: Readonly<{ leading: React.ReactNode; thread: boolean }>) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col" aria-busy="true" aria-label="Loading conversation">
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      aria-busy="true"
+      aria-label={thread ? 'Loading conversation' : 'Loading'}
+    >
       <header className={VIEW_BAR}>
         <div className={BAR_BOX}>{leading}</div>
       </header>
-      <TranscriptSkeleton />
+      {thread ? <TranscriptSkeleton /> : <Skeleton label="Loading…" className="px-3 pt-6 sm:px-4 md:px-6" />}
     </div>
   );
 }

@@ -50,9 +50,9 @@ func TestTurnTodosScopeCapAndCountsOnTheTiming(t *testing.T) {
 	}
 	conv.Emit(todosEvent(true, found...))
 
-	// The rows the turn changed and the rows still open: blocked, in
-	// progress, pending, then done rows newest first. A done row the turn
-	// did not change is out of scope.
+	// The rows the turn created or changed: blocked, in progress, pending,
+	// then done rows newest first. A row the turn did not change, done or
+	// still open, is out of scope.
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.Emit(agentapi.Event{Kind: agentapi.EventActivity, Activity: &agentapi.Activity{Intent: "Building the page"}})
 	conv.Emit(agentapi.Event{Kind: agentapi.EventActivity, Activity: &agentapi.Activity{}})
@@ -66,20 +66,21 @@ func TestTurnTodosScopeCapAndCountsOnTheTiming(t *testing.T) {
 	conv.Emit(todosEvent(true, left...))
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	first := lastTiming(t, m, sum.ID)
-	if want := (TodoCounts{Total: 4, Done: 2, Blocked: 1, InProgress: 1, Open: 1}); first.Todo != want {
+	if want := (TodoCounts{Total: 3, Done: 2, Blocked: 1}); first.Todo != want {
 		t.Fatalf("timing counts = %+v, want %+v", first.Todo, want)
 	}
 	rec, err := m.TurnTodos(sum.ID, first.ID)
 	noErr(t, err)
-	if got := snapshotIDs(rec); got != "z,y,w,x" || rec.Counts != first.Todo || rec.Intent != "Building the page" || !rec.EndedAt.Equal(first.EndedAt) {
+	if got := snapshotIDs(rec); got != "z,w,x" || rec.Counts != first.Todo || rec.Intent != "Building the page" || !rec.EndedAt.Equal(first.EndedAt) {
 		t.Fatalf("snapshot = %s %+v", got, rec)
 	}
-	if y, z := rec.Todos[1], rec.Todos[0]; y.Agent != "explore "+strings.Repeat("x", maxSnapshotAgentRunes-len("explore "))+"…" || y.AgentID != "sub-1" || z.Agent != "" || z.Note != "needs sign-in" {
+	if z := rec.Todos[0]; z.Agent != "" || z.Note != "needs sign-in" {
 		t.Fatalf("rows = %+v", rec.Todos[:2])
 	}
 
 	// Past maxSnapshotTodos rows the rest are counted; a cancelled turn
-	// keeps its list too.
+	// keeps its list too. The open rows of the turn before, blocked or in
+	// progress, are not this turn's.
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	more := append([]agentapi.Todo(nil), left...)
 	for i := range 60 {
@@ -88,11 +89,11 @@ func TestTurnTodosScopeCapAndCountsOnTheTiming(t *testing.T) {
 	conv.Emit(todosEvent(true, more...))
 	conv.Emit(cancelledTurn(""))
 	second := lastTiming(t, m, sum.ID)
-	if want := (TodoCounts{Total: 62, Blocked: 1, InProgress: 1, Pending: 60, Open: 61, Omitted: 62 - maxSnapshotTodos}); second.Todo != want {
+	if want := (TodoCounts{Total: 60, Pending: 60, Open: 60, Omitted: 60 - maxSnapshotTodos}); second.Todo != want {
 		t.Fatalf("capped counts = %+v, want %+v", second.Todo, want)
 	}
 	rec, err = m.TurnTodos(sum.ID, second.ID)
-	if err != nil || len(rec.Todos) != maxSnapshotTodos || !strings.HasPrefix(snapshotIDs(rec), "z,y,p00,p01,") || rec.Intent != "" {
+	if err != nil || len(rec.Todos) != maxSnapshotTodos || !strings.HasPrefix(snapshotIDs(rec), "p00,p01,") || rec.Intent != "" {
 		t.Fatalf("capped snapshot = %s %+v, %v", snapshotIDs(rec), rec.Counts, err)
 	}
 
@@ -212,7 +213,7 @@ func TestTurnTodosOneAppendNoSecondWriteAndReload(t *testing.T) {
 	conv.EmitSubagent(agentapi.Subagent{ID: "sub-1", Name: "explore", Status: agentapi.SubagentRunning})
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	frameOf(t, sub, "turn_timing") // the turn's start
-	conv.Emit(todosEvent(true, agentapi.Todo{ID: "a", Title: "Page", Status: agentapi.TodoDone, AgentID: "sub-1", ChangedAt: time.Unix(10, 0)}, agentapi.Todo{ID: "b", Title: "README", Status: agentapi.TodoPending}))
+	conv.Emit(todosEvent(true, agentapi.Todo{ID: "a", Title: "Page", Status: agentapi.TodoDone, AgentID: "sub-1", ChangedAt: time.Unix(10, 0)}, agentapi.Todo{ID: "b", Title: "README", Status: agentapi.TodoPending, ChangedAt: time.Unix(10, 0)}))
 	noErr(t, m.flush())
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
@@ -436,7 +437,7 @@ func TestTodoHistoryMergesTurnsAndKeepsTheLastList(t *testing.T) {
 	}
 	// Turn 1 keeps its record on disk, with the whole list beside it.
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	conv.Emit(todosEvent(true, agentapi.Todo{ID: "a", Title: "Plan", Status: agentapi.TodoDone, ChangedAt: at(10)}, agentapi.Todo{ID: "b", Title: "Build", Status: agentapi.TodoPending}))
+	conv.Emit(todosEvent(true, agentapi.Todo{ID: "a", Title: "Plan", Status: agentapi.TodoDone, ChangedAt: at(10)}, agentapi.Todo{ID: "b", Title: "Build", Status: agentapi.TodoPending, ChangedAt: at(10)}))
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	first := lastTiming(t, ts.m, sum.ID)
 	noErr(t, ts.m.flush())

@@ -45,6 +45,19 @@ test('only the activity ring and dots loop, with continuous timing even at low r
   );
 });
 
+test('the busy pause names the two marks, so toggling it on <html> restyles them and not the whole page', () => {
+  const css = source('index.css');
+  assert.doesNotMatch(css, /\[data-motion-busy\][^{,]*\*\s*[,{]/);
+  for (const mark of ['data-spinner', 'data-breathing-dot']) {
+    assert.match(
+      css,
+      new RegExp(
+        `\\[data-motion-busy\\] \\[data-live-progress\\] \\[${mark}\\][^{]*\\{\\s*animation-play-state: paused`,
+      ),
+    );
+  }
+});
+
 test('a table cell never breaks inside a word, so an identifier stays whole and a wide table scrolls in its box', () => {
   const css = styles.build([]);
   const cells = css.match(/\.data-table :is\(th, td\)[^{]*\{([^}]*)\}/);
@@ -431,8 +444,64 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /<div className="max-h-\[40dvh\] overflow-y-auto /,
-    'an open shelf (Settled) scrolls on its own within 40% of the screen',
+    /<div className="max-h-\[40dvh\] overflow-y-auto overscroll-contain \[@media\(height<720px\)\]:max-h-\[min\(40dvh,12rem\)\]">/,
+    'an open shelf (Settled) scrolls on its own within 40% of the screen, at most 12rem on a short one',
+  ],
+  [
+    'components/Settings.tsx',
+    /\bborder border-hairline bg-raised p-5\b/,
+    'a Settings section draws no card of its own inside the dialog',
+    false,
+  ],
+  [
+    'components/Settings.tsx',
+    /<section hidden=\{hidden\} aria-labelledby=\{`\$\{id\}-title`\} className="flex flex-col gap-4 px-1 \[&_button\[role=combobox\]\]:max-w-80"/,
+    "a Settings section's selects are at most 320px wide",
+  ],
+  [
+    'components/Settings.tsx',
+    /<span aria-hidden="true" className="sm:hidden"> ?System ?<\/span><span className="max-sm:sr-only">\{label\}<\/span>/,
+    'Motion reads System on a phone, where four segments share the width, and keeps the name Match system',
+  ],
+  [
+    'components/SettingsNav.tsx',
+    /className="pointer-events-none sticky -bottom-6 -mt-5 -mb-6 h-6 shrink-0 bg-linear-to-t from-canvas"/,
+    'the Settings rail fades at its foot while pages are below, and the fade rests in the bottom padding at the end',
+  ],
+  [
+    'components/composer/Picker.tsx',
+    /const SHRINK =\s*'[^']*\bin-data-\[fold~=model\]:shrink-0!'/,
+    'the icon-only Model picker never shrinks, so the row takes the wrap fold instead',
+  ],
+  [
+    'components/ui/menu.tsx',
+    /'max-h-\(--available-height\) max-w-\[min\(var\(--available-width\),calc\(100vw-16px\)\)\] /,
+    'a menu is no wider than the screen inside its collision padding',
+  ],
+  [
+    'components/ui/menu.tsx',
+    /<span className="min-w-0 flex-1 break-words">\{it\.label\}/,
+    "an action's long label wraps inside the menu",
+  ],
+  [
+    'components/Home.tsx',
+    /<div className="flex min-w-0 flex-1 flex-col max-\[960px\]:basis-full /,
+    "Home's title and scope take a row of their own under 960px",
+  ],
+  [
+    'components/Usage.tsx',
+    /href="#settings" className="relative [^"]*\bafter:-inset-y-1\.5 after:content-\[''\] pointer-coarse:after:-inset-y-3"/,
+    "the Usage footer's Add prices takes a 24px press, 44px to a touch",
+  ],
+  [
+    'components/Usage.tsx',
+    /<button type="button" className="relative flex shrink-0 [^"]*\bafter:-inset-y-1\.5 [^"]*pointer-coarse:after:-inset-y-3" ?><Info /,
+    "the Usage footer's Estimates takes a 24px press, 44px to a touch",
+  ],
+  [
+    'components/WorktreesSettings.tsx',
+    /className="relative flex min-w-0 [^"]*\bafter:-inset-y-1 [^"]*pointer-coarse:after:-inset-y-3"[^]*?<span className="min-w-0 truncate">\{w\.thread \|\| 'New thread'\}/,
+    "a worktree's Thread link takes a 24px press, 44px to a touch, its name truncating inside so the hit area is not clipped",
   ],
   [
     'components/Sidebar.tsx',

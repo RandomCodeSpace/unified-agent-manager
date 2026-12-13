@@ -447,3 +447,31 @@ func TestWebSubagentFollowUpIgnoresTheIdleFromBeforeIt(t *testing.T) {
 		t.Fatalf("after a newer idle entry = %+v", sa)
 	}
 }
+
+// A subagent the log records running but the reopened CLI does not run (a
+// restart killed it) is cancelled, not left running for good.
+func TestWebReopenCancelsASubagentTheCLINoLongerRuns(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		tasks []rpc.TaskInfo
+		want  agentapi.SubagentStatus
+	}{
+		{"listed running", []rpc.TaskInfo{agentTaskInfo("agent-1", rpc.TaskStatusRunning, rpc.TaskExecutionModeBackground)}, agentapi.SubagentRunning},
+		{"listed idle", []rpc.TaskInfo{agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeBackground)}, agentapi.SubagentIdle},
+		{"not listed", nil, agentapi.SubagentCancelled},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := openWeb(t)
+			h.fs.events = []copilot.SessionEvent{agentEv("e1", "agent-1", &rpc.SubagentStartedData{ToolCallID: "call_1"})}
+			h.fs.setTasks(c.tasks...)
+			recorded, err := h.conv.History(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(recorded.Subagents) != 1 || recorded.Subagents[0].Status != c.want || h.fs.lists() != 1 {
+				t.Fatalf("history = %+v after %d reads", recorded.Subagents, h.fs.lists())
+			}
+		})
+	}
+}

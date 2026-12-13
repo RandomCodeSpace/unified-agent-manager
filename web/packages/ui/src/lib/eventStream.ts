@@ -9,6 +9,7 @@
 // connection after a Wi-Fi or mobile handover, a laptop back from sleep, a proxy that stopped forwarding) stays
 // "open" for minutes while nothing arrives. The service writes a heartbeat every KEEP_ALIVE_MS; a stream that has
 // carried nothing for STREAM_SILENCE_MS is dropped, reported as an error while connecting, and reopened.
+// The browser going offline drops it at once, and coming back online reopens it at once.
 
 let sockets = false;
 /** Set when sockets fail before any opened on this page (a proxy that does not pass them): EventSource from then on. */
@@ -80,6 +81,8 @@ export class SocketEventSource extends EventTarget {
   constructor(url: string) {
     super();
     this.url = url;
+    window.addEventListener('offline', this.offline);
+    window.addEventListener('online', this.online);
     this.connect();
   }
 
@@ -94,6 +97,8 @@ export class SocketEventSource extends EventTarget {
   }
 
   close(): void {
+    window.removeEventListener('offline', this.offline);
+    window.removeEventListener('online', this.online);
     this.readyState = CLOSED;
     clearTimeout(this.timer);
     clearTimeout(this.quiet);
@@ -184,6 +189,25 @@ export class SocketEventSource extends EventTarget {
     this.fire(new Event('error'));
     if (this.readyState === CONNECTING) this.timer = setTimeout(() => this.connect(), delay);
   }
+
+  /** No network: the connection is gone, whatever it looks like. */
+  private readonly offline = () => this.stalled();
+
+  /**
+   * The network is back: a stream waiting to reconnect does it now, not after its retry time. An attempt begun while
+   * offline may hang until the silence timer, so it is dropped and a new one made.
+   */
+  private readonly online = () => {
+    if (this.readyState !== CONNECTING) return;
+    clearTimeout(this.timer);
+    const { socket, native } = this;
+    // Their close events are not this stream's any more.
+    this.socket = null;
+    this.native = null;
+    socket?.close();
+    native?.close();
+    this.connect();
+  };
 
   private heard(): void {
     clearTimeout(this.quiet);

@@ -26,6 +26,9 @@ const GRAPH = header(
   'flowchart|graph|stateDiagram|classDiagram|erDiagram|mindmap|block|architecture|requirementDiagram|C4\\w*',
 );
 
+/** A state diagram: Mermaid draws its start and end markers and its order; it opens there, React Flow on request. */
+const STATE = header('stateDiagram');
+
 /** Why the React Flow view could not draw the source: Pele cannot read it, it is too big, or the model's conversion failed. */
 export type FlowMiss = 'unreadable' | 'too-big' | { error: string };
 
@@ -43,7 +46,7 @@ function convertGraph(api: ApiClient, sessionId: string, source: string): Promis
 
 /**
  * A fenced `mermaid` block: the code-block chrome with a React Flow / Mermaid / Code toggle. A
- * box-and-arrow diagram opens in the React Flow view (FlowDiagram.tsx): Pele reads a flowchart, and
+ * box-and-arrow diagram other than a state diagram opens in the React Flow view (FlowDiagram.tsx): Pele reads a flowchart, and
  * in a Thread the Utility model converts any other one, or a flowchart Pele cannot read. When neither
  * can, or the conversion fails, the card falls back to the Mermaid view, which also takes every other
  * diagram. The Mermaid view is rendered in the sandboxed frame and shown only as a `data:` image, never as inline markup, which opens the lightbox on a click. Mermaid renders
@@ -64,7 +67,9 @@ export function DiagramCard({
   const flowable = readable || (GRAPH.test(source) && !!sessionId && miss !== 'too-big');
   const [chosen, setView] = useState<View | null>(null);
   const view: View =
-    chosen === 'flow' && !flowable ? 'mermaid' : (chosen ?? (flowable && !failed ? 'flow' : 'mermaid'));
+    chosen === 'flow' && !flowable
+      ? 'mermaid'
+      : (chosen ?? (flowable && !failed && !STATE.test(source) ? 'flow' : 'mermaid'));
   const unavailable = useCallback((why: FlowMiss) => {
     setMiss(why);
     if (typeof why === 'object') setView(null);

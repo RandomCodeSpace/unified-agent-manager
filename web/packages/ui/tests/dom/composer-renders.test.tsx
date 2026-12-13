@@ -1,5 +1,5 @@
 // The composer is typed in while a turn streams: a streamed text delta must not re-render it.
-import { act } from '@testing-library/react';
+import { act, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { composer, fill, log, openTask } from './render';
 
@@ -12,6 +12,19 @@ vi.mock('../../src/components/Assist', async (importOriginal) => {
     useSuggestion: (...args: Parameters<typeof actual.useSuggestion>) => {
       renders.count++;
       return actual.useSuggestion(...args);
+    },
+  };
+});
+
+const toolbar = vi.hoisted(() => ({ renders: 0 }));
+vi.mock('../../src/components/composer/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/components/composer/shared')>();
+  // In a Thread only the toolbar calls this, once each time it renders.
+  return {
+    ...actual,
+    effortReason: (...args: Parameters<typeof actual.effortReason>) => {
+      toolbar.renders++;
+      return actual.effortReason(...args);
     },
   };
 });
@@ -56,4 +69,19 @@ test('a streamed text delta does not re-render the composer; a new item does', a
   await log().findByText('Cover TERM=vt100 too');
   expect(renders.count).toBeGreaterThan(0);
   expect(composer().disabled).toBe(false);
+});
+
+test('a keystroke re-renders the text box, not the toolbar; its Send still sends what was typed', async () => {
+  const { mock, user } = await openTask('t15');
+  await fill(user, composer(), 'a');
+  await frame();
+  toolbar.renders = 0;
+  await user.type(composer(), 'bcdef');
+  await frame();
+  expect(composer().value).toBe('abcdef');
+  expect(toolbar.renders).toBe(0);
+  const form = composer().closest('form')!;
+  await user.click(within(form).getAllByRole('button', { name: /^(Send|Queue)\b/ })[0]);
+  await waitFor(() => expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(1));
+  expect(mock.received.find((r) => r.route === 'prompt')!.body.text).toBe('abcdef');
 });

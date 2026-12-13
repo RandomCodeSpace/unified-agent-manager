@@ -26,7 +26,7 @@ import { FLASH_MS } from '../ui/collapse';
 import { cn } from '../../lib/cn';
 import { SEVERITY_ORDER, STATUS_ORDER, type CalloutKind, type Outline } from '../../lib/richMarkdown';
 import { FileIcon } from '../FileIcon';
-import { LineCounts } from './status';
+import { Num } from './status';
 
 const CALLOUT: Record<CalloutKind, { title: string; Icon: LucideIcon }> = {
   note: { title: 'Note', Icon: Info },
@@ -107,7 +107,10 @@ function ListCounts({ node }: Readonly<{ node?: HastNode }>) {
   );
 }
 
-/** A file row (remarkRich `fileList`): the file's icon, the item as written (its path a file link), then its line counts with a bar. */
+/**
+ * A file row (remarkRich `fileList`): the file's icon, the item as written (its path a file link, its note muted),
+ * then its line counts without a zero side, with a bar on which each side that changed keeps at least 3px.
+ */
 function FileItem({
   node,
   className,
@@ -122,9 +125,24 @@ function FileItem({
       <span className="md-file-body min-w-0 flex-1">{children}</span>
       {add != null && (
         <span className="md-file-counts">
-          <LineCounts additions={add} deletions={del} />
+          {add > 0 && (
+            <span className="text-success">
+              +<Num value={add} />
+            </span>
+          )}
+          {add > 0 && del > 0 && ' '}
+          {del > 0 && (
+            <span className="text-error">
+              −<Num value={del} />
+            </span>
+          )}
           <span aria-hidden="true" className="md-file-bar">
-            <i style={{ width: `${add + del ? (add / (add + del)) * 100 : 0}%` }} />
+            <i
+              style={{
+                width: `${add + del ? (add / (add + del)) * 100 : 0}%`,
+                ...(add && del ? { minWidth: '3px', maxWidth: 'calc(100% - 3px)' } : {}),
+              }}
+            />
           </span>
         </span>
       )}

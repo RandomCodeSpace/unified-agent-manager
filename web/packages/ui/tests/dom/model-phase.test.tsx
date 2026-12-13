@@ -71,7 +71,13 @@ describe('the live line at the strip', () => {
         ] as SessionDetail['turn_timings'],
       },
     );
-    expect(liveLine(writing, false)).toEqual({ mark: 'dot', phase: 'Writing the reply', detail: '52 tok/s' });
+    // Its clock counts from the model call, as the other phases' do, not from the turn's start.
+    expect(liveLine(writing, false)).toEqual({
+      mark: 'dot',
+      phase: 'Writing the reply',
+      since: ago(5),
+      detail: '52 tok/s',
+    });
     // A newest item from before this call began is the last call's: nothing back yet is a wait.
     expect(
       liveLine(

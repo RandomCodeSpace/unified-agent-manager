@@ -172,7 +172,7 @@ function ModelName({ model, names }: Readonly<{ model: UsageModel; names?: Names
 
 /**
  * Model rows, one line each (name, then cost, tokens and cache hit) over the model's token bar. With
- * `limit`, the rows past it fold into one "Other n models" row; without it, every model shows.
+ * `limit`, the rows past it fold into one "n other models" row (or "1 other model"); without it, every model shows.
  */
 export function ModelRows({
   models,
@@ -182,7 +182,10 @@ export function ModelRows({
 }: Readonly<{ models: UsageModel[]; colors: Colors; names?: Names; limit?: number }>) {
   const remainder = limit === undefined ? [] : models.slice(limit);
   const rows = remainder.length
-    ? [...models.slice(0, limit), aggregateUsageModels(remainder, `Other ${remainder.length} models`)]
+    ? [
+        ...models.slice(0, limit),
+        aggregateUsageModels(remainder, remainder.length === 1 ? '1 other model' : `${remainder.length} other models`),
+      ]
     : models;
   const other = remainder.length ? rows.length - 1 : -1;
   return (

@@ -123,7 +123,7 @@ export function Home({
           </div>
         ) : (
           <div className="mb-2.5 flex min-h-9 flex-wrap items-center gap-3 px-1 min-[960px]:mb-3.5 min-[960px]:px-2.5">
-            <div className="flex min-w-0 flex-1 flex-col min-[960px]:flex-row min-[960px]:items-baseline min-[960px]:gap-3">
+            <div className="flex min-w-0 flex-1 flex-col max-[960px]:basis-full min-[960px]:flex-row min-[960px]:items-baseline min-[960px]:gap-3">
               <h1 className="text-display-md text-ink">
                 Needs you
                 {needs.length > 0 && (

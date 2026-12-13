@@ -41,6 +41,7 @@ export {
   useLate,
   useMedia,
   useMinuteTick,
+  useOffScreen,
   useScrolled,
   type AppContextValue,
 } from './common/primitives';

@@ -21,6 +21,7 @@ import {
   type Interaction,
   type Item,
   type Project,
+  type PromptMode,
   type SessionDetail,
   type SessionSummary,
   type TaskDefaults,
@@ -255,6 +256,15 @@ export const Task = memo(
       scrollerRef: scroller,
       onClearSince: () => setSinceMark(undefined),
     });
+    // A prompt sent or queued from the composer brings the latest into view; a steer leaves the reader where they are.
+    const { scrollToBottom } = history;
+    const onSent = useCallback(
+      (mode: PromptMode) => {
+        setSinceMark(undefined);
+        if (mode !== 'steer') scrollToBottom();
+      },
+      [scrollToBottom, setSinceMark],
+    );
     const artifactActions = useMemo(
       () => ({ openList: panels.openArtifacts, onToggle: history.onPageToggle }),
       [panels.openArtifacts, history.onPageToggle],
@@ -283,9 +293,21 @@ export const Task = memo(
     const plan = session.capabilities.plan
       ? session.interactions.find((i) => awaitsUser(i) && i.kind === 'plan_review' && i.plan)
       : undefined;
+    // Answering from the composer starts a new turn: "Since you left" is about the visit before it.
     const onAnswered = useCallback(
-      (i: Interaction) => onInteractionUpdate(session.id, i),
-      [onInteractionUpdate, session.id],
+      (i: Interaction) => {
+        setSinceMark(undefined);
+        onInteractionUpdate(session.id, i);
+      },
+      [onInteractionUpdate, session.id, setSinceMark],
+    );
+    // So does deciding a card in the conversation (a permission, a form).
+    const onCardDecided = useCallback(
+      (id: string, i: Interaction) => {
+        setSinceMark(undefined);
+        onInteractionUpdate(id, i);
+      },
+      [onInteractionUpdate, setSinceMark],
     );
     // While the Autopilot setting is off a plan offers no autopilot action (the service refuses one); a recommended one then recommends nothing.
     const autopilotOffered = !!settings.autopilot;
@@ -514,7 +536,7 @@ export const Task = memo(
                                   cards={cards}
                                   carded={carded}
                                   onRemoveLingering={(id) => setLingering((l) => l.filter((x) => x.id !== id))}
-                                  onInteractionUpdate={onInteractionUpdate}
+                                  onInteractionUpdate={onCardDecided}
                                   cutCall={cutCall}
                                   why={why}
                                   failureDetail={failureDetail}
@@ -598,6 +620,7 @@ export const Task = memo(
                                   subagent={viewed}
                                   onThread={backToThread}
                                   project={project}
+                                  onSent={onSent}
                                 />
                               </div>
                             </div>

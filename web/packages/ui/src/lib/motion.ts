@@ -38,10 +38,19 @@ export function applyMotion(motion: Motion): void {
   if (motion === 'minimal' && globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')) {
     const root = document.documentElement;
     let resume: number | undefined;
-    const observer = new PerformanceObserver(() => {
-      root.dataset.motionBusy = '';
+    // A task that starts just after the flag changes is the restyle the change caused, not new work.
+    let changed = -Infinity;
+    const observer = new PerformanceObserver((list) => {
+      if (list.getEntries().every((task) => task.startTime >= changed && task.startTime < changed + 50)) return;
+      if (root.dataset.motionBusy === undefined) {
+        root.dataset.motionBusy = '';
+        changed = performance.now();
+      }
       window.clearTimeout(resume);
-      resume = window.setTimeout(() => delete root.dataset.motionBusy, 1000);
+      resume = window.setTimeout(() => {
+        delete root.dataset.motionBusy;
+        changed = performance.now();
+      }, 1000);
     });
     observer.observe({ type: 'longtask' });
     stopObserving = () => {

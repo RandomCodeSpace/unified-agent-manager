@@ -563,7 +563,9 @@
   :root[data-motion='minimal'] [data-live-progress] [data-breathing-dot] {
     animation: var(--animate-breathe) !important;
   }
-  :root[data-motion='minimal'][data-motion-busy] [data-live-progress] *,
+  /* Name the marks: a root attribute over a bare * restyles every element on each toggle. */
+  :root[data-motion='minimal'][data-motion-busy] [data-live-progress] [data-spinner],
+  :root[data-motion='minimal'][data-motion-busy] [data-live-progress] [data-breathing-dot],
   :root[data-motion='minimal'] [data-live-progress='offscreen'] * {
     animation-play-state: paused !important;
   }
@@ -818,7 +820,8 @@
       background: var(--color-faint);
     }
   }
-  .transcript .md :is(.md-callout, .md-outline, blockquote, .md-tiles, .md-steps, .md-status, .md-files, .md-severity) {
+  /* Rows between hairlines (status, severity and file lists) span the reading width, so stacked lists draw rules of one length. */
+  .transcript .md :is(.md-callout, .md-outline, blockquote, .md-tiles, .md-steps) {
     width: fit-content;
     max-width: 100%;
   }
@@ -1024,9 +1027,14 @@
     margin-top: 4px;
   }
   /* A resolved file/folder link chip renders its own icon; hide that leading duplicate inside a file-list row so each row keeps one gutter icon. */
+  .md-file-body > :is(p, strong):first-child > span[data-file-reference]:first-child > :is(a, button).text-file-link > svg:first-child,
+  .md-file-body > span[data-file-reference]:first-child > :is(a, button).text-file-link > svg:first-child,
   .md-file-body > :is(a, button).text-file-link:first-child > svg:first-child,
   .md-file-body > :is(p, strong):first-child > :is(a, button).text-file-link:first-child > svg:first-child {
     display: none;
+  }
+  .md-file-note {
+    color: var(--color-muted);
   }
   .md-file-counts {
     display: flex;
@@ -1191,7 +1199,7 @@
   }
   .md .md-pair {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 320px));
     margin: 0 0 10px;
   }
   .md-pair > div {
@@ -1329,12 +1337,17 @@
     font-weight: 600;
     color: var(--color-ink);
   }
-  .md a {
+  /* Underlined at rest, so a link is found without its colour; a file chip is its own mark. */
+  .md a:not(.text-file-link) {
     color: var(--color-link);
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
     text-underline-offset: 3px;
   }
   .md a:hover {
-    text-decoration: underline;
+    text-decoration-line: underline;
+    text-decoration-color: currentColor;
   }
   .md code {
     padding: 1px 4px;
@@ -1447,6 +1460,10 @@
     color: var(--color-muted);
   }
   .data-table tbody th { font-weight: 400; }
+  /* On a phone a column of sentences keeps 16 characters a line; the table scrolls sideways instead. */
+  @media (max-width: 640px) {
+    .data-table td[data-prose] { min-width: 16ch; }
+  }
   /* Cells by name, not `> *`: a universal subject would make any element that stops being a last child (a popup
      opened beside it) restyle its whole subtree. */
   .data-table tbody tr:last-child > :is(th, td) { border-bottom: 0; }

@@ -5,8 +5,7 @@ const KEYBOARD_MIN = 100;
 export function trackScrollThumbs() {
   if (!globalThis.CSS?.supports?.('selector(::-webkit-scrollbar)')) return;
   const timers = new Map<HTMLElement, number>();
-  const scroll = ({ target }: Event) => {
-    if (!(target instanceof HTMLElement)) return;
+  const update = (target: HTMLElement) => {
     const height = target.clientHeight;
     const content = target.scrollHeight;
     const range = content - height;
@@ -30,9 +29,24 @@ export function trackScrollThumbs() {
       }, 600),
     );
   };
+  // Scroll events can outnumber frames, and the reads above force layout: read each target once per frame.
+  const pending = new Set<HTMLElement>();
+  let frame = 0;
+  const flush = () => {
+    frame = 0;
+    for (const target of pending) update(target);
+    pending.clear();
+  };
+  const scroll = ({ target }: Event) => {
+    if (!(target instanceof HTMLElement)) return;
+    pending.add(target);
+    frame ||= requestAnimationFrame(flush);
+  };
   document.addEventListener('scroll', scroll, { capture: true, passive: true });
   return () => {
     document.removeEventListener('scroll', scroll, true);
+    cancelAnimationFrame(frame);
+    pending.clear();
     for (const [target, timer] of timers) {
       window.clearTimeout(timer);
       delete target.dataset.scrollActive;

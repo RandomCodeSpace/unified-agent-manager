@@ -512,7 +512,7 @@ export function SubagentTag({
       aria-label={`Open subagent ${name}`}
       onClick={() => show(id)}
       className={cn(
-        "relative -mx-0.5 inline-flex min-w-0 items-center gap-1 rounded-sm px-0.5 after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] hover:bg-fill-hover active:bg-fill-strong pointer-coarse:after:-inset-y-3",
+        "relative -mx-0.5 inline-flex min-w-0 items-center gap-1 rounded-sm px-0.5 after:absolute after:-inset-x-2 after:-inset-y-1 after:content-[''] hover:bg-fill-hover active:bg-fill-strong pointer-coarse:after:-inset-x-4 pointer-coarse:after:-inset-y-3",
         className,
       )}
     >

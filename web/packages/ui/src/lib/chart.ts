@@ -197,7 +197,16 @@ export function chartOption(
       nameLocation: 'middle',
       nameGap: 28,
       boundaryGap: chart.kind === 'bar',
-      axisLabel: { interval: labelInterval(chart.labels, look.width) },
+      // Eight or fewer categories each keep their label, wrapped to its band when the card is narrow (a phone).
+      axisLabel:
+        chart.labels.length <= 8
+          ? {
+              interval: 0,
+              hideOverlap: false,
+              width: Math.max(32, Math.floor((look.width - 80) / Math.max(1, chart.labels.length))),
+              overflow: 'break',
+            }
+          : { interval: labelInterval(chart.labels, look.width) },
       axisTick: { alignWithLabel: true },
     },
     yAxis: {

@@ -185,6 +185,8 @@ export function useComposerModes({
     setDismissed(null);
   } else if (!bufferOwner && parked) {
     setParked(null);
+    // An answer's failure is stale once the question is gone, answered elsewhere or withdrawn.
+    if (!parked.id.startsWith('edit:')) setError(null);
     // Leaving an edit always discards its buffer: the parked draft comes back as it was.
     if (parked.id.startsWith('edit:') || hasParkedDraft || !(text.trim() || files.length || uploads.length)) {
       setText(parked.text);

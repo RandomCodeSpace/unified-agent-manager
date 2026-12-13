@@ -124,7 +124,7 @@ function Section({
         <h2
           id={`${id}-title`}
           tabIndex={id === 'token-prices' || id.startsWith('account-') ? -1 : undefined}
-          className="text-title text-ink"
+          className="text-display-sm text-ink"
         >
           {title}
         </h2>
@@ -142,7 +142,7 @@ function Section({
     <section
       hidden={hidden}
       aria-labelledby={`${id}-title`}
-      className="flex flex-col gap-4 rounded-sm border border-hairline bg-raised p-5"
+      className="flex flex-col gap-4 px-1 [&_button[role=combobox]]:max-w-80"
     >
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
@@ -170,13 +170,8 @@ function PendingSection({
   hidden = false,
 }: Readonly<{ id: string; title: string; label: string; hidden?: boolean }>) {
   return (
-    <section
-      hidden={hidden}
-      aria-labelledby={`${id}-title`}
-      aria-busy="true"
-      className="flex flex-col gap-4 rounded-sm border border-hairline bg-raised p-5"
-    >
-      <h2 id={`${id}-title`} className="text-title text-ink">
+    <section hidden={hidden} aria-labelledby={`${id}-title`} aria-busy="true" className="flex flex-col gap-4 px-1">
+      <h2 id={`${id}-title`} className="text-display-sm text-ink">
         {title}
       </h2>
       <Skeleton label={label} rows={3} />
@@ -235,7 +230,21 @@ const motionLabels: Record<Motion, string> = {
   on: 'Always on',
   system: 'Match system',
 };
-const motionItems = Object.entries(motionLabels).map(([value, label]) => ({ value, label }));
+// Four segments share a phone's width, so Match system reads System there; its name stays Match system.
+const motionItems = Object.entries(motionLabels).map(([value, label]) => ({
+  value,
+  label:
+    value === 'system' ? (
+      <>
+        <span aria-hidden="true" className="sm:hidden">
+          System
+        </span>
+        <span className="max-sm:sr-only">{label}</span>
+      </>
+    ) : (
+      label
+    ),
+}));
 
 const COMPACT_THRESHOLDS = [50, 55, 60, 65, 70, 75, 80, 85, 90];
 /** How often finished Threads are checked for the settle suggestion, in minutes (store.SettleCheckMinutes). */

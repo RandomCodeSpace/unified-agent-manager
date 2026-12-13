@@ -131,14 +131,51 @@ function hastToReact(nodes: HighlightTree['children'], prefix = ''): ReactNode[]
   });
 }
 
-/** The code with `hljs-*` spans once the highlighter has loaded and knows the language; plain until then. */
+/** While streaming, a block is highlighted again at most this often. */
+const STREAM_HIGHLIGHT_MS = 250;
+
+/** `value` while `on` is false; while it is true, `value` as it was at most `ms` ago. */
+function useThrottled(value: string, ms: number, on: boolean): string {
+  const [held, setHeld] = useState(value);
+  const latest = useRef(value);
+  useEffect(() => {
+    latest.current = value;
+  });
+  const behind = on && held !== value;
+  useEffect(() => {
+    if (!behind) return;
+    const timer = window.setTimeout(() => setHeld(latest.current), ms);
+    return () => window.clearTimeout(timer);
+  }, [behind, held, ms]);
+  return on ? held : value;
+}
+
+/**
+ * The code with `hljs-*` spans once the highlighter has loaded and knows the language; plain until then. While the
+ * reply streams, only its finished lines are highlighted, at most every STREAM_HIGHLIGHT_MS, and the rest follows
+ * as plain text; the whole block is highlighted once the reply ends.
+ */
 export function Highlighted({ language, code }: { language: string; code: string }) {
   const h = useHighlighter();
-  const tree = useMemo(
-    () => (h && code.length <= MAX_HIGHLIGHT ? h.highlight(language, code) : null),
-    [h, language, code],
+  const { streaming } = useContext(MdContext);
+  const lines = useThrottled(
+    streaming ? code.slice(0, code.lastIndexOf('\n') + 1) : code,
+    STREAM_HIGHLIGHT_MS,
+    streaming,
   );
-  return tree ? <>{hastToReact(tree.children)}</> : <>{code}</>;
+  const done = code.startsWith(lines) ? lines : '';
+  const tree = useMemo(
+    () => (h && done && done.length <= MAX_HIGHLIGHT ? h.highlight(language, done) : null),
+    [h, language, done],
+  );
+  return tree ? (
+    <>
+      {hastToReact(tree.children)}
+      {code.slice(done.length)}
+    </>
+  ) : (
+    <>{code}</>
+  );
 }
 
 export interface MdSource {

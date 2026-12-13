@@ -558,6 +558,9 @@ type WebState struct {
 	// ModeInherited is set while such a Task still has the yolo mode it
 	// took from its creator; the owner setting its mode clears it.
 	ModeInherited bool `json:"mode_inherited,omitempty"`
+	// ExecutionMode is the execution mode ("interactive", "autopilot") the
+	// Thread's conversation last reported, shown while none is open.
+	ExecutionMode string `json:"execution_mode,omitempty"`
 	// WakeCreator is set when that call asked uam to start a turn in its
 	// creator, when the creator is not running, to deliver this Task's end
 	// notes.

@@ -474,6 +474,16 @@ test("a finished Task stays in the active list and reads Finished, even with an 
   assert.deepEqual(taskStatus(old, false), { label: 'Finished', text: 'Finished · Fixed it', tone: 'muted' });
 });
 
+test('a Thread held at its budget says Budget reached, not Finished', async () => {
+  const { budgetHeld, taskStatus } = await import('../src/lib/tasks.ts');
+  const held = s('t', 'p1', '2026-10-01T12:00:00Z', { outcome: 'Answered', budget: { spent: 0.4, reached: true } });
+  assert.deepEqual(taskStatus(held, true), { label: 'Finished', text: 'Budget reached', tone: 'warning' });
+  assert.equal(budgetHeld(held), true);
+  // A turn still wrapping up at its budget works; a Thread under its budget is not held.
+  assert.equal(budgetHeld({ ...held, state: 'working' }), false);
+  assert.equal(budgetHeld({ ...held, budget: { spent: 0.1 } }), false);
+});
+
 test('Alt+J and Alt+K cycle through the Needs you Tasks and wrap', async () => {
   const { cycleTask } = await import('../src/lib/tasks.ts');
   assert.equal(cycleTask([], 'a', 1), null);

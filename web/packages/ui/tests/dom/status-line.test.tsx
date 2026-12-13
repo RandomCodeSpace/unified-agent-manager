@@ -14,6 +14,7 @@ import {
   type TurnTiming,
 } from '../../src/api';
 import { shownState } from '../../src/lib/tasks';
+import { CoveredContext } from '../../src/components/ui/reader';
 
 afterEach(() => vi.useRealTimers());
 
@@ -890,4 +891,13 @@ test('with the kept records the live reader groups rows by the turn that added t
   await user.click(folded);
   expect(folded.getAttribute('aria-expanded')).toBe('true');
   expect(within(reader).getByText('Plan the pages')).toBeTruthy();
+});
+
+test('the live mark pauses while Settings or Routines cover the Thread', () => {
+  const compacting = task({ compacting: true });
+  const view = render(draw(compacting));
+  const mark = () => document.querySelector('[data-live-progress]')?.getAttribute('data-live-progress');
+  expect(mark()).toBe('visible');
+  view.rerender(<CoveredContext.Provider value>{draw(compacting)}</CoveredContext.Provider>);
+  expect(mark()).toBe('offscreen');
 });

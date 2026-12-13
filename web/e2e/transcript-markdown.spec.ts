@@ -1,4 +1,6 @@
 // How a reply's Markdown renders: structure, code highlighting and copy, unsafe HTML, wide and long tables, data fences as tables.
+import fs from 'node:fs';
+import path from 'node:path';
 import { conversation, expect, startThread, test, threadState } from './harness';
 import { pageErrors } from './transcript-helpers';
 
@@ -46,6 +48,38 @@ test('Markdown structure renders, and a code block is highlighted and copies its
   await expect(reply.getByRole('button', { name: 'Copied' })).toBeVisible();
   // The fence's text as written, with the newline that ends its last line.
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('def f():\n    return 1\n');
+});
+
+test('file rows draw one icon and a muted note, status rows keep the order written, and links are underlined at rest', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  fs.mkdirSync(path.join(workdir, 'src'));
+  fs.writeFileSync(path.join(workdir, 'src', 'server.go'), 'package main\n');
+  fs.writeFileSync(path.join(workdir, 'notes.md'), '# Notes\n');
+  model.reply(
+    'list files',
+    [
+      'Largest files:',
+      '- `src/server.go` — 1,764 lines\n- `notes.md`: the guide',
+      'Checks:',
+      '- ✅ cloned the repo\n- ❌ first test run failed',
+      'See [the docs](https://example.com/docs).',
+    ].join('\n\n'),
+  );
+  await startThread(page, project, 'list files');
+  const conv = conversation(page);
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const rows = conv.locator('ul.md-files > li');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().getByRole('link', { name: /^Open \S*src\/server\.go$/ })).toBeVisible();
+  for (const row of await rows.all()) await expect(row.locator('svg:visible')).toHaveCount(1);
+  await expect(conv.locator('.md-file-note')).toHaveText(['1,764 lines', 'the guide']);
+  await expect(conv.locator('ul.md-status > li')).toHaveText([/cloned the repo/, /first test run failed/]);
+  const link = conv.getByRole('link', { name: 'the docs' });
+  await expect(link).toHaveCSS('text-decoration-line', 'underline');
 });
 
 test('unsafe HTML in a reply stays inert text', async ({ page, project, model }) => {

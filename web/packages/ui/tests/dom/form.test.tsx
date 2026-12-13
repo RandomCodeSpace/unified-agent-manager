@@ -147,6 +147,20 @@ describe('a uam form', () => {
     await waitFor(() => expect(sent).toEqual([{ cancel: true }]));
   });
 
+  test("the agent's own Cancel goes without the required fields, and uam adds no Dismiss beside it", async () => {
+    const { sent, user, card } = drawCard({
+      ...release,
+      options: [
+        { id: 'submit', label: 'Submit requirements' },
+        { id: 'cancel', label: 'Cancel' },
+      ],
+    });
+    expect(card.getAllByRole('button').map((b) => b.textContent)).toEqual(['Submit requirements', 'Cancel']);
+    await user.click(card.getByRole('button', { name: 'Cancel' }));
+    expect(card.queryByText('Fill this in to continue.')).toBeNull();
+    await waitFor(() => expect(sent).toEqual([{ decision: 'cancel', answers: [[], [], ['staging'], [], ['No']] }]));
+  });
+
   test('a button card sends the button it was given', async () => {
     const { sent, user, card } = drawCard(buttons);
     await user.click(card.getByRole('button', { name: 'Wait' }));
