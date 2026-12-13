@@ -42,6 +42,32 @@ describe('since you left', () => {
     await waitFor(() => expect(screen.queryByText(/^Since you left/)).toBeNull());
   });
 
+  test('deciding a card in the conversation clears it too', async () => {
+    seen(69.5);
+    const state = data.seed();
+    state.tasks
+      .find((t) => t.id === 't20')!
+      .interactions.push({
+        id: 'perm-since',
+        kind: 'permission',
+        title: 'Run a shell command outside the project',
+        detail: 'chmod 0644 ~/sky-dodge.png',
+        state: 'pending',
+        time: new Date().toISOString(),
+        options: [
+          { id: 'once', label: 'Allow once' },
+          { id: 'deny', label: 'Deny', reject: true },
+        ],
+      });
+    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    const { user } = await openTask('t20');
+    await screen.findByText(/^Since you left/);
+    const card = within(screen.getByRole('group', { name: 'Run a shell command outside the project' }));
+    await user.click(card.getByRole('button', { name: 'Allow once' }));
+    await waitFor(() => expect(screen.queryByText(/^Since you left/)).toBeNull());
+  });
+
   test('it can be dismissed, and a Task with nothing new has none', async () => {
     seen(69.5);
     const { user } = await openTask('t20');

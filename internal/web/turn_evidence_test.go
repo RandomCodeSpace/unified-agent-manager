@@ -573,6 +573,11 @@ func TestSpilledOutputCountsTheSavedFile(t *testing.T) {
 			t.Errorf("%s: check = %+v, want counts %q", tc.path, c, tc.want)
 		}
 	}
+	// The file is read once: a replay of the item keeps its counts without reading it again.
+	_ = os.Remove(f.Name())
+	if counts, whole, ok := spilledCounts(note(f.Name())); !ok || !whole || counts.label != "9 packages ok, 2 packages failed" {
+		t.Errorf("replayed counts = %v, %v, %v", counts, whole, ok)
+	}
 }
 
 // A command waiting for permission has not run: the owner reads that the

@@ -48,7 +48,8 @@ test('a Thread held at its budget says Budget reached in the header, its sidebar
   expect(within(bar()).queryByText('Finished')).toBeNull();
   expect(bar().textContent).not.toContain('You can reply');
   const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];
-  expect(within(row).getByText('Budget reached')).toBeTruthy();
+  // Shown on the row, not only read out: the glyph alone cannot say the Thread is held.
+  expect(within(row).getByText('Budget reached').classList.contains('sr-only')).toBe(false);
   await waitFor(() => expect(document.title).toContain("Chart this month's commits · Budget reached"));
 });
 

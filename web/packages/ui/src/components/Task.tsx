@@ -301,6 +301,14 @@ export const Task = memo(
       },
       [onInteractionUpdate, session.id, setSinceMark],
     );
+    // So does deciding a card in the conversation (a permission, a form).
+    const onCardDecided = useCallback(
+      (id: string, i: Interaction) => {
+        setSinceMark(undefined);
+        onInteractionUpdate(id, i);
+      },
+      [onInteractionUpdate, setSinceMark],
+    );
     // While the Autopilot setting is off a plan offers no autopilot action (the service refuses one); a recommended one then recommends nothing.
     const autopilotOffered = !!settings.autopilot;
     const answering = useMemo<Answering | null>(
@@ -528,7 +536,7 @@ export const Task = memo(
                                   cards={cards}
                                   carded={carded}
                                   onRemoveLingering={(id) => setLingering((l) => l.filter((x) => x.id !== id))}
-                                  onInteractionUpdate={onInteractionUpdate}
+                                  onInteractionUpdate={onCardDecided}
                                   cutCall={cutCall}
                                   why={why}
                                   failureDetail={failureDetail}

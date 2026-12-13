@@ -975,7 +975,7 @@ export function TaskRowContent({
             status={status.label}
             unread={unread}
             text={held ? BUDGET_REACHED : suggested ? 'Can settle' : undefined}
-            bare={!live && !owner}
+            bare={!live && !owner && !held}
             solid={owner}
             icon={icon}
             className={cn('justify-end', live && 'text-activity', !live && !owner && 'text-muted')}

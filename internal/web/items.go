@@ -1219,6 +1219,10 @@ func validateAnswer(ix agentapi.Interaction, a agentapi.Answer) error {
 		}
 		for i, q := range ix.Questions {
 			if q.Field != nil {
+				// Required fields bind the form's first action; another (the agent's own Cancel) may leave them empty.
+				if len(a.Answers[i]) == 0 && !primaryAction(ix, a.Decision) {
+					continue
+				}
 				if err := validateFieldAnswer(i, q, a.Answers[i]); err != nil {
 					return err
 				}
@@ -1268,6 +1272,11 @@ func validateQuestionAnswer(i int, q agentapi.Question, values []string) error {
 		}
 	}
 	return nil
+}
+
+// primaryAction reports whether decision is the form's first action, the one its required fields are for.
+func primaryAction(ix agentapi.Interaction, decision string) bool {
+	return len(ix.Options) == 0 || decision == ix.Options[0].ID
 }
 
 // validateFieldAnswer checks a form field's answer against the field's type

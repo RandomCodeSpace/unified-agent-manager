@@ -137,6 +137,16 @@ func TestFormAsksOnceAndReturnsEveryValue(t *testing.T) {
 		t.Fatalf("button card = %+v", res)
 	}
 
+	// The required fields are for the first action; another (the agent's own way out) goes without them.
+	done, ix = show("form-later", args)
+	got, err = m.Answer(task.ID, ix.ID, agentapi.Answer{Decision: "later", Answers: [][]string{{}, {}, {}, {"Yes"}}})
+	if err != nil || got.State != agentapi.InteractionAnswered {
+		t.Fatalf("later = %+v, %v", got, err)
+	}
+	if res := <-done; res.Failed || res.Text != `{"action":"later","status":"submitted","values":{"checks":null,"env":null,"notes":null,"tag":true}}` {
+		t.Fatalf("later = %+v", res)
+	}
+
 	done, ix = show("form-3", args)
 	if _, err := m.Answer(task.ID, ix.ID, agentapi.Answer{Cancel: true}); err != nil {
 		t.Fatal(err)

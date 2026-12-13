@@ -449,6 +449,27 @@ var (
 // maxSpillRead bounds how much of a saved output spilledCounts reads.
 const maxSpillRead = 4 << 20
 
+// spillCache keeps what spilledCounts read from each saved output, by path.
+// Copilot never rewrites a saved output, and a replay of the item must not
+// read the file again while it holds Manager.mu.
+var spillCache sync.Map
+
+type spillRead struct {
+	counts *testCounts
+	whole  bool
+}
+
+// primeSpill reads a finished command's saved output, if any, before the
+// event that carries it takes Manager.mu.
+func primeSpill(ev agentapi.Event) {
+	if ev.Kind != agentapi.EventItem || ev.Item == nil || ev.Item.Tool == nil {
+		return
+	}
+	if tc := ev.Item.Tool; tc.Status == agentapi.ToolCompleted || tc.Status == agentapi.ToolFailed {
+		spilledCounts(tc.Output)
+	}
+}
+
 // spilledCounts reads the counts of an output Copilot saved to a file
 // instead of the preview its note holds; ok is false for any other output.
 // whole is false when the file is gone, and the counts say they are
@@ -463,14 +484,19 @@ func spilledCounts(output string) (counts *testCounts, whole, ok bool) {
 	if !spillFileRE.MatchString(filepath.Base(path)) || filepath.Dir(path) != filepath.Clean(os.TempDir()) {
 		return unavailable, false, true
 	}
+	if r, hit := spillCache.Load(path); hit {
+		read := r.(spillRead)
+		return read.counts, read.whole, true
+	}
 	f, err := os.Open(path) // #nosec G304 -- Copilot's saved output: a name of its pattern in the temp folder.
 	if err != nil {
 		return unavailable, false, true
 	}
 	defer func() { _ = f.Close() }()
 	data, _ := io.ReadAll(io.LimitReader(f, maxSpillRead+1))
-	whole = len(data) <= maxSpillRead
-	return countsOf(string(data[:min(len(data), maxSpillRead)])), whole, true
+	read := spillRead{countsOf(string(data[:min(len(data), maxSpillRead)])), len(data) <= maxSpillRead}
+	spillCache.Store(path, read)
+	return read.counts, read.whole, true
 }
 
 // Check outcomes.

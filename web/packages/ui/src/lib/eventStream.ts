@@ -193,10 +193,19 @@ export class SocketEventSource extends EventTarget {
   /** No network: the connection is gone, whatever it looks like. */
   private readonly offline = () => this.stalled();
 
-  /** The network is back: a stream waiting to reconnect does it now, not after its retry time. */
+  /**
+   * The network is back: a stream waiting to reconnect does it now, not after its retry time. An attempt begun while
+   * offline may hang until the silence timer, so it is dropped and a new one made.
+   */
   private readonly online = () => {
-    if (this.readyState !== CONNECTING || this.socket || this.native) return;
+    if (this.readyState !== CONNECTING) return;
     clearTimeout(this.timer);
+    const { socket, native } = this;
+    // Their close events are not this stream's any more.
+    this.socket = null;
+    this.native = null;
+    socket?.close();
+    native?.close();
     this.connect();
   };
 

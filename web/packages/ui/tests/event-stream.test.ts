@@ -295,14 +295,16 @@ test('going offline drops the stream at once, and coming back online reopens it 
   assert.ok(mine()[0].closed);
   window.dispatchEvent(new Event('online'));
   assert.equal(mine().length, 2);
-  // Online with a connection on its way changes nothing.
+  // An attempt begun offline may hang: online again replaces it rather than waiting on it.
   window.dispatchEvent(new Event('online'));
-  assert.equal(mine().length, 2);
+  assert.equal(mine().length, 3);
+  assert.ok(mine()[1].closed);
+  assert.ok(!mine()[2].closed);
   t.mock.timers.tick(5000);
-  assert.equal(mine().length, 2);
+  assert.equal(mine().length, 3);
   source.close();
   window.dispatchEvent(new Event('offline'));
   window.dispatchEvent(new Event('online'));
-  assert.equal(mine().length, 2);
+  assert.equal(mine().length, 3);
   assert.deepEqual(log, ['open@1', 'error@0']);
 });
