@@ -36,6 +36,7 @@ async function home() {
   renderApp();
   const Source = window.EventSource;
   let sessions: SessionSummary[] = [];
+  let snapshot: Record<string, unknown> = {};
   let stream: EventSource | undefined;
   window.EventSource = class extends Source {
     constructor(url: string | URL, options?: EventSourceInit) {
@@ -44,7 +45,8 @@ async function home() {
       if (String(url).startsWith('/api/events?'))
         this.addEventListener('snapshot', (e) => {
           stream = e.target as EventSource;
-          sessions = (JSON.parse((e as MessageEvent).data) as { sessions: SessionSummary[] }).sessions;
+          snapshot = JSON.parse((e as MessageEvent).data) as Record<string, unknown>;
+          sessions = snapshot.sessions as SessionSummary[];
         });
     }
   };
@@ -59,7 +61,7 @@ async function home() {
       stream!.dispatchEvent(new MessageEvent(name, { data: JSON.stringify({ seq: ++seq, ...payload }) }));
     });
   const active = sessions.find((s) => (s.stage ?? 'active') === 'active' && s.state !== 'failed')!;
-  return { send, active, completed: sessions.find((s) => s.id === 't3')! };
+  return { send, active, completed: sessions.find((s) => s.id === 't3')!, sessions, snapshot };
 }
 
 const row = (id: string) => document.querySelector(`nav[aria-label="Threads"] [data-task-row="${id}"]`);
@@ -102,7 +104,7 @@ describe('Task list quiet regrouping', () => {
     expect(startViewTransition).not.toHaveBeenCalled();
   });
 
-  test('an automatic Settled move waits for five quiet seconds while status stays live', async () => {
+  test('an automatic Settled move waits for ten quiet seconds while status stays live', async () => {
     const { send, completed } = await home();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -116,7 +118,7 @@ describe('Task list quiet regrouping', () => {
       expect(row(completed.id)?.textContent).toContain('Settled');
       expect(startViewTransition).not.toHaveBeenCalled();
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(4999);
+        await vi.advanceTimersByTimeAsync(9999);
       });
       expect(
         document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
@@ -141,14 +143,14 @@ describe('Task list quiet regrouping', () => {
       });
       await act(async () => {});
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(6000);
+        await vi.advanceTimersByTimeAsync(12000);
       });
       expect(
         document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
       ).not.toBeNull();
       document.querySelector<HTMLButtonElement>('button[aria-label="Search threads"]')!.focus();
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(4999);
+        await vi.advanceTimersByTimeAsync(9999);
       });
       expect(
         document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
@@ -177,7 +179,7 @@ describe('Task list quiet regrouping', () => {
       send('session', { session: { ...completed, state: 'working' } });
       await act(async () => {});
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(6000);
+        await vi.advanceTimersByTimeAsync(12000);
       });
       expect(
         document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
@@ -187,6 +189,50 @@ describe('Task list quiet regrouping', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('the order by activity holds while the list is in use and lands ten seconds after the last use', async () => {
+    const { send, sessions } = await home();
+    const order = () =>
+      [...document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]')].map((r) =>
+        r.getAttribute('data-task-row'),
+      );
+    const before = order();
+    expect(before.length).toBeGreaterThan(2);
+    const last = before.at(-1)!;
+    const list = document.querySelector('nav[aria-label="Threads"] [class*="@container/threads"]')!;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // The last row works again: its row repaints in place at once, and the list keeps its order.
+      const now = new Date(Date.now() + 60_000).toISOString();
+      send('session', { session: { ...sessions.find((s) => s.id === last)!, state: 'failed', updated_at: now } });
+      await act(async () => {});
+      expect(row(last)?.textContent).toContain('Error');
+      expect(order()).toEqual(before);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      // A pointer moving over the list starts the ten seconds again.
+      list.dispatchEvent(new Event('pointermove', { bubbles: true }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9900);
+      });
+      expect(order()).toEqual(before);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(order()[0]).toBe(last);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a Thread listed twice renders one row and keeps the page up', async () => {
+    const { send, sessions, snapshot } = await home();
+    const twice = sessions[0];
+    send('snapshot', { ...snapshot, sessions: [...sessions, { ...twice }] });
+    await waitFor(() => expect(document.querySelectorAll(`[data-task-row="${twice.id}"]`)).toHaveLength(1));
+    expect(document.body.textContent).not.toContain('UAM could not show this page');
   });
 
   test('a Task entering the list appears immediately without an animation', async () => {

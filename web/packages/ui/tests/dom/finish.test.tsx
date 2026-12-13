@@ -26,7 +26,8 @@ describe('since you left', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Jump to where you stopped' }));
     await waitFor(() => expect(scroll).toHaveBeenCalled());
-    expect(into).not.toHaveBeenCalled();
+    // The sidebar may bring the opened Thread's row into view; nothing in the conversation uses scrollIntoView.
+    expect(into.mock.contexts.filter((el) => !(el as Element).closest('[data-task-row]'))).toEqual([]);
     expect(screen.queryByText(/^Since you left/)).toBeNull();
     into.mockRestore();
     delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;

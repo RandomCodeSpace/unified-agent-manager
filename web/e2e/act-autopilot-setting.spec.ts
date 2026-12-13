@@ -8,6 +8,7 @@ import {
   conversation,
   expect,
   lastUserText,
+  newThread,
   openHome,
   openRoutines,
   send,
@@ -125,6 +126,57 @@ test('with the setting off a Thread offers no Autopilot and refuses it; Settings
     await trigger.click();
     await expect(menu.getByRole('menuitemradio', { name: /^Autopilot\b/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
+  } finally {
+    await restore();
+  }
+});
+
+test('a new thread draft chooses Autopilot and a budget where a running Thread does, and its launch starts with both', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  const restore = await keepSettings(uam, ['autopilot']);
+  try {
+    await uam.api('PATCH', '/api/settings', { autopilot: true });
+    model.reply('launch in autopilot', 'First pass done.');
+    script(
+      model,
+      { predicate: continued },
+      [[{ id: 'call_done', name: 'task_complete', arguments: { summary: 'Both passes done.' } }], 'Second pass done.'],
+      {},
+      'continue',
+    );
+    await openHome(page);
+    await newThread(page, project);
+    const trigger = page.getByRole('button', { name: /^Permissions and execution: / });
+    const menu = page.getByRole('menu', { name: /^Permissions and execution/ });
+    await expect(trigger).toHaveAccessibleName('Permissions and execution: Safe · Interactive');
+    await trigger.click();
+    await expect(menu.getByText('Execution mode')).toBeVisible();
+    await menu.getByRole('menuitemradio', { name: /^Autopilot\b/ }).click();
+    await expect(menu).toBeHidden();
+    await expect(trigger).toHaveAccessibleName('Permissions and execution: Safe · Autopilot');
+
+    await page.getByRole('button', { name: /^Tools/ }).click();
+    const tools = page.getByRole('dialog', { name: 'Tools' });
+    await tools.getByRole('tab', { name: 'Usage' }).click();
+    const budget = tools.getByRole('region', { name: 'Budget' });
+    await expect(budget).toContainText('Starts with the first message');
+    await budget.getByRole('button', { name: 'Set a budget' }).click();
+    await budget.getByLabel('Stop after').fill('40');
+    await budget.getByRole('button', { name: 'Set budget' }).click();
+    await expect(budget).toContainText('stops at 40');
+    await page.keyboard.press('Escape');
+    await expect(tools).toBeHidden();
+
+    await send(page, 'launch in autopilot');
+    await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
+    const id = page.url().split('#task=')[1];
+    // Autopilot was on before the first message: the run went on past its first reply.
+    await expect(conversation(page).getByText('Autopilot continued.')).toBeVisible();
+    expect(await uam.api('GET', `/api/sessions/${id}`)).toMatchObject({ budget: { credits: 40 } });
   } finally {
     await restore();
   }

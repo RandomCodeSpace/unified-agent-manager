@@ -190,8 +190,10 @@ test('the todo list counts each stage live on the status line, and the turn keep
   await page.keyboard.press('Escape');
   await expect(reader).toBeHidden();
   // The strip above the composer says the counts in one sentence, not glyph counts; rows to do are the rest of the total.
+  // innerText: the strip's compact copies (by its own width) are in the DOM, hidden.
   await expect(page.getByRole('button', { name: /^Todo 1 of 3 done, 1 in progress, 1 to do/ })).toContainText(
     '1 of 3 done · 1 in progress',
+    { useInnerText: true },
   );
   await expect(turn.getByRole('group', { name: /^Todo, live: 1 of 3 done/ })).toBeVisible();
   await expect(conv.getByText('Paused on the test.')).toBeVisible();
@@ -206,6 +208,78 @@ test('the todo list counts each stage live on the status line, and the turn keep
   await expect(card.getByRole('listitem').filter({ hasText: 'Write fix' })).toContainText('In progress');
   await expect(card.getByRole('listitem').filter({ hasText: 'Test' })).toContainText('Blocked');
   await expect(card.getByRole('listitem').filter({ hasText: 'Read code' })).toContainText('Done');
+});
+
+test('the status strip compacts by its own width: Changes open at 1366 and a phone keep the live line whole', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  const sql = (id: string, query: string) => [{ id, name: 'sql', arguments: { description: 'Update todos', query } }];
+  script(model, { userMessage: 'narrow strip' }, [
+    sql(
+      'call_add',
+      "INSERT INTO todos (id, title, status) VALUES ('a','Read code','in_progress'),('b','Write fix','pending'),('c','Test','blocked');",
+    ),
+    [{ id: 'call_file', name: 'create', arguments: { path: path.join(workdir, 'strip.txt'), file_text: 'one\n' } }],
+    [{ id: 'call_wait', name: 'bash', arguments: { command: 'sleep 40', description: 'Wait' } }],
+    'Done waiting.',
+  ]);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await startYoloThread(page, project, 'narrow strip');
+  // What the todo button shows; its name is the whole sentence at every width.
+  const todo = page.getByRole('button', { name: /^Todo 0 of 3 done/ }).locator(':scope > [aria-hidden="true"]');
+  const live = page.locator('[data-live-progress]');
+  await expect(live).toContainText('Running sleep 40');
+  // Wide, the strip says the whole sentence.
+  await expect(todo).toHaveText('0 of 3 done · 1 in progress · 1 blocked', { useInnerText: true });
+  await page
+    .getByRole('main')
+    .getByRole('button', { name: /^Open changes/ })
+    .click();
+  await expect(page.getByRole('complementary', { name: 'Changes' })).toBeVisible();
+  // The Changes panel narrows the strip on a wide screen: the counts compact and the live line keeps the command.
+  await expect(todo).toHaveText('0/3 · 1 blocked', { useInnerText: true });
+  await expect(live).toContainText('Running sleep 40', { useInnerText: true });
+  // Below 1280px Changes is a sheet over the pane: closed, a phone shows the strip.
+  await page.getByRole('button', { name: 'Close changes' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(todo).toHaveText(/^0\/3\s*1$/, { useInnerText: true });
+  // A phone keeps the elapsed time.
+  await expect(live).toHaveText(/Running sleep.*·\s*\d+s$/s, { useInnerText: true });
+});
+
+test("a later turn's live todo card counts only the rows it changes, as its kept card does", async ({
+  page,
+  project,
+  model,
+}) => {
+  const sql = (id: string, query: string) => [{ id, name: 'sql', arguments: { description: 'Update todos', query } }];
+  script(model, { userMessage: 'start the list' }, [
+    sql(
+      'call_first',
+      "INSERT INTO todos (id, title, status) VALUES ('a','Read code','done'),('b','Write fix','pending'),('c','Test','pending');",
+    ),
+    'Two left open.',
+  ]);
+  script(model, { userMessage: 'add the docs step' }, [
+    sql('call_docs', "INSERT INTO todos (id, title, status) VALUES ('d','Write docs','in_progress');"),
+    [{ id: 'call_wait', name: 'bash', arguments: { command: 'sleep 4', description: 'Work' } }],
+    sql('call_docs_done', "UPDATE todos SET status='done' WHERE id='d';"),
+    'Docs written.',
+  ]);
+  await startYoloThread(page, project, 'start the list');
+  const conv = conversation(page);
+  await expect(conv.getByText('Two left open.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await send(page, 'add the docs step');
+  // The rows the first turn left open are not this turn's, live or kept.
+  const live = conv.getByRole('region', { name: 'Todo for this turn' });
+  await expect(live.getByRole('group', { name: /^Todo, live: 0 of 1 done, 1 in progress/ })).toBeVisible();
+  await expect(live).not.toContainText('Write fix');
+  await expect(conv.getByText('Docs written.')).toBeVisible();
+  await expect(conv.getByRole('button', { name: 'Todo: 1 of 1 done' })).toBeVisible();
 });
 
 test('plan review: Plan ready asks for an answer, feedback revises the plan, and Approve plan implements it', async ({

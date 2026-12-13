@@ -390,7 +390,12 @@ const blocks = (root: HTMLElement) =>
   );
 
 /** The todo button's words on screen, its name left out. */
-const strip = (button: HTMLElement) => button.querySelector(':scope > [aria-hidden="true"]')!.textContent;
+// The wide strip's words: the compact copies a narrow strip shows instead (`@min-[…]/strip:hidden`) left out.
+const strip = (button: HTMLElement) => {
+  const words = button.querySelector(':scope > [aria-hidden="true"]')!.cloneNode(true) as HTMLElement;
+  for (const compact of words.querySelectorAll('[class*="@min-["]')) compact.remove();
+  return words.textContent;
+};
 
 test('the todo list is one sentence, "1 of 4 done · 2 in progress · 1 blocked", then Now on the progress line; no glyph counts, no meter, no made-up verb', () => {
   vi.useFakeTimers();

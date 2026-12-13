@@ -74,6 +74,12 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
       '- ✅ Go tests\n- ❌ Sonar gate\n- ⚠️ Not tried live',
       'Findings:',
       '- **Medium:** retry has no cap\n- **High:** token in the log\n- **Low:** typo',
+      'Risks:',
+      '- **Medium — Negative sale amounts** (`inventory.py:25`): `sell` accepts a negative amount.\n- **Low — Duplicate SKU overwrites**: `add` replaces an item.',
+      '| Severity | Risk |\n| --- | --- |\n| High | `restock` accepts a negative amount |\n| Low | money uses float |',
+      'Timeline:',
+      '- **2026-10-05 — `6b37ea6`:** Seeded the repository.\n- **2026-11-30 — `11d11bd`:** Added the probe test.',
+      '**Pros**\n- no new dependency\n\n**Cons**\n- needs exact titles',
       'Files:',
       '- `src/a.ts` (+4 -6)\n- `src/longer-name.ts` (+18 -3)\n- `DESIGN.md`',
       'Plain:',
@@ -91,15 +97,14 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   await expect(note).toHaveText(/^\s*Warning\s+The cache is stale\.\s*$/);
   await expect(reply).not.toContainText('[!WARNING]');
 
-  // Bold labels make a label/value grid; a version change stays as written (only a change of figures in one unit shows old and new); short figures with units make tiles.
-  const [facts, tiles] = [reply.locator('dl').nth(0), reply.locator('dl').nth(1)];
+  // Bold labels make a label/value grid; a version change stays as written (only a change of figures in one unit shows old and new); short figures with units stay a grid.
+  const [facts, stats] = [reply.locator('dl').nth(0), reply.locator('dl').nth(1)];
   await expect(facts.locator('dt')).toHaveText(['Branch', 'Owner', 'SDK']);
   await expect(facts.locator('dd').nth(0)).toHaveText('main');
   await expect(facts.locator('dd').nth(2)).toHaveText('v1.0.26 → v1.0.28');
   await expect(facts.locator('dd').nth(2).locator('del')).toHaveCount(0);
-  await expect(tiles).toHaveClass(/\bmd-tiles\b/);
-  await expect(tiles.locator('dd')).toHaveText(['742 MB', '81%', '1.2 s']);
-  await expect(facts).not.toHaveClass(/\bmd-tiles\b/);
+  await expect(stats).toHaveClass('md-facts');
+  await expect(stats.locator('dd')).toHaveText(['742 MB', '81%', '1.2 s']);
 
   // A numbered list of bold leads is a step list.
   await expect(reply.locator('ol.md-steps > li')).toHaveCount(2);
@@ -113,13 +118,24 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
     'Not tried live, warning',
   ]);
   await expect(reply.locator('.md-counts')).toHaveCount(0);
-  // Severity labels: in the order written.
-  await expect(reply.locator('ul.md-severity > li .md-level')).toHaveText(['Medium:', 'High:', 'Low:']);
+  // Severity labels: in the order written; a bold lead that opens with the level is a row too, the rest of it bold.
+  await expect(reply.locator('ul.md-severity').nth(0).locator('li .md-level')).toHaveText(['Medium:', 'High:', 'Low:']);
+  const risks = reply.locator('ul.md-severity').nth(1).locator('li');
+  await expect(risks.locator('.md-level')).toHaveText(['Medium:', 'Low:']);
+  await expect(risks.locator('strong')).toHaveText(['Negative sale amounts', 'Duplicate SKU overwrites']);
+  // A Severity column takes the same tones.
+  await expect(reply.locator('td span.text-error')).toHaveText('High');
+  await expect(reply.locator('td span.text-muted')).toHaveText('Low');
+  // Dated items and Pros/Cons read as written: no rail, no grid, no columns.
+  await expect(reply.locator('.md-timeline, .md-pair, time')).toHaveCount(0);
+  await expect(reply.locator('li', { hasText: 'Seeded the repository.' })).toHaveText(
+    '2026-10-05 — 6b37ea6: Seeded the repository.',
+  );
 
   // Short blocks fit their content, with one shared width for the rows in each list; status, severity and file
   // lists span the reading width so their counts line up at its edge.
-  const blocks = reply.locator('.md-tiles, .md-steps');
-  await expect(blocks).toHaveCount(2);
+  const blocks = reply.locator('.md-steps');
+  await expect(blocks).toHaveCount(1);
   const paneWidth = await conv.evaluate((pane) => pane.clientWidth);
   for (const block of await blocks.all()) {
     expect(await block.evaluate((el) => el.clientWidth)).toBeLessThan(paneWidth / 2);
@@ -131,6 +147,46 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   const plain = reply.locator('ul').filter({ hasText: 'plain item' });
   await expect(plain.locator('li')).toHaveText(['Label: one', 'plain item']);
   await expect(reply.locator('dl')).toHaveCount(2);
+});
+
+test('running text wraps at a readable measure while a table keeps the pane width; LaTeX is typeset and prices stay text', async ({
+  page,
+  project,
+  model,
+}) => {
+  const sentence = 'The cache keeps every reply it renders so a long reading session stays fast on a wide screen. ';
+  model.reply(
+    'show measure and math',
+    [
+      sentence.repeat(6).trim(),
+      `| Step | Note |\n| --- | --- |\n| one | ${sentence.repeat(3).trim()} |`,
+      'The roots are\n\n$$\nx = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\n$$\n\nand Euler wrote \\(e^{i\\pi} + 1 = 0\\). It costs $5 and $10.',
+    ].join('\n\n'),
+  );
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await startThread(page, project, 'show measure and math');
+  const conv = conversation(page);
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const reply = conv.locator('[data-reply]');
+
+  const paragraph = reply.locator('.md > p').first();
+  const table = reply.locator('table').first();
+  const [text, measure, wide] = await paragraph.evaluate((p) => [
+    p.getBoundingClientRect().width,
+    Number.parseFloat(getComputedStyle(p).maxWidth),
+    (p.parentElement as HTMLElement).clientWidth,
+  ]);
+  // On a wide screen the paragraph stops at its measure (92ch), short of the pane; the table is not held to it.
+  expect(text).toBeLessThanOrEqual(measure);
+  expect(text).toBeLessThan(wide - 100);
+  expect((await table.boundingBox())!.width).toBeGreaterThan(text);
+
+  await expect(reply.locator('.md-math-block .katex-display')).toBeVisible();
+  await expect(reply.locator('.md-math-block annotation')).toHaveText('x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}');
+  await expect(reply.locator('p .md-math annotation')).toHaveText('e^{i\\pi} + 1 = 0');
+  await expect(reply.locator('.md-math')).toHaveCount(1);
+  await expect(reply).toContainText('It costs $5 and $10.');
+  await expect(reply).not.toContainText('$$');
 });
 
 test('the turn line counts thoughts and calls; each step is one line with its result, opening onto its text or its input and output', async ({

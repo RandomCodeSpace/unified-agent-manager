@@ -65,3 +65,28 @@ test('a row dropped below the window keeps its own height when the last kept row
   );
   expect(document.querySelector<HTMLElement>('[data-history-bottom-spacer]')!.style.height).toBe('1000px');
 });
+
+test('items that arrive past an unchanged window do not scan its rows; a removed item still does', () => {
+  layout();
+  const scroller = createRef<HTMLDivElement>();
+  const rows: [string, number, number][] = [
+    ['a', 0, 100],
+    ['b', 100, 100],
+  ];
+  const view = (known: string[]) => (
+    <div ref={scroller}>
+      <HistoryAnchor scroller={scroller} firstItem="a" lastItem="b" itemIds={['a', 'b']} knownIds={known}>
+        <Rows rows={rows} />
+      </HistoryAnchor>
+    </div>
+  );
+  const { rerender } = render(view(['a', 'b', 'c']));
+  const scan = vi.spyOn(scroller.current!, 'querySelectorAll');
+  // A turn adds items below the window the reader has scrolled up to.
+  rerender(view(['a', 'b', 'c', 'd']));
+  rerender(view(['a', 'b', 'c', 'd', 'e']));
+  expect(scan).not.toHaveBeenCalled();
+  // An item leaves the index: the window anchors again.
+  rerender(view(['a', 'b', 'e']));
+  expect(scan).toHaveBeenCalled();
+});

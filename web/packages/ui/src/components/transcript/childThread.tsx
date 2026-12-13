@@ -1,15 +1,21 @@
 import {
   Archive,
+  ArrowUp,
   ArrowUpRight,
+  Check,
   ChevronRight,
   CircleCheck,
   CircleStop,
+  ClipboardCheck,
   CornerDownRight,
+  Gauge,
   FileDiff,
   MessageCircle,
   MessageCircleQuestion,
   Pause,
+  RotateCw,
   TriangleAlert,
+  X,
   Zap,
   type LucideIcon,
 } from 'lucide-react';
@@ -25,7 +31,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { ChildEvent, ChildThread, SessionSummary, TurnTiming } from '../../api';
+import type { ChildEvent, ChildThread, HandoffReport, SessionSummary, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { shownState, taskNeed } from '../../lib/tasks';
 import { FileRef, Markdown, Summary, clockTime, dateTime } from '../common';
@@ -347,6 +353,20 @@ function ChildEventRow({
         </StepFrame>
       );
     }
+    case 'report':
+      return (
+        <StepFrame
+          tabIndex={tabIndex}
+          at={event.at}
+          icon={<ClipboardCheck aria-hidden="true" />}
+          iconClass="text-faint"
+          edge={edge}
+          className={grid}
+          under={event.report && <ReportRows report={event.report} />}
+        >
+          <div className={words}>Hand-off report</div>
+        </StepFrame>
+      );
     default:
       return (
         <StepFrame
@@ -363,6 +383,122 @@ function ChildEventRow({
   }
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const Ref = ({ name }: Readonly<{ name: string }>) => <code className="font-mono text-code-sm text-body">{name}</code>;
+
+/** A hand-off report's rows under its event: the checks it lists (failed and unverified only), the commits ahead, the merge check. */
+function ReportRows({ report: r }: Readonly<{ report: HandoffReport }>) {
+  const more = (r.failed ?? 0) + (r.unverified ?? 0) - (r.checks?.length ?? 0);
+  const rows: [string, ReactNode][] = [];
+  if (r.checks?.length)
+    rows.push([
+      'Checks',
+      <>
+        {r.checks.map((c, i) => (
+          <span key={i} className="block">
+            <Ref name={c.command} />{' '}
+            <span className={cn(c.failed && 'text-error')}>{c.failed ? 'failed' : 'unverified'}</span>
+            {c.detail && c.detail !== 'failed' && `, ${c.detail}`}
+          </span>
+        ))}
+        {more > 0 && <span className="block">{plural(more, 'more check', 'more checks')}</span>}
+      </>,
+    ]);
+  if (r.ahead !== undefined)
+    rows.push([
+      'Commits',
+      <>
+        {r.ahead} ahead of {r.base ? <Ref name={r.base} /> : 'its base'}
+        {r.branch && (
+          <>
+            {' '}
+            on <Ref name={r.branch} />
+          </>
+        )}
+      </>,
+    ]);
+  if (r.merge)
+    rows.push([
+      'Merge',
+      r.merge === 'clean' ? (
+        <>Merges into {r.base ? <Ref name={r.base} /> : 'its base'} without conflicts (read-only check)</>
+      ) : r.merge === 'merged' ? (
+        <>Already merged into {r.base ? <Ref name={r.base} /> : 'its base'}</>
+      ) : r.merge === 'conflicts' ? (
+        <span className="text-error">
+          Conflicts
+          {r.conflicts?.length ? (
+            <>
+              {' '}
+              in{' '}
+              {r.conflicts.map((f, i) => (
+                <Fragment key={f}>
+                  {i > 0 && ', '}
+                  <Ref name={f} />
+                </Fragment>
+              ))}
+            </>
+          ) : null}
+        </span>
+      ) : (
+        'Merge check unavailable'
+      ),
+    ]);
+  return (
+    <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 pb-1 text-caption text-body">
+      {rows.map(([term, value]) => (
+        <Fragment key={term}>
+          <dt className="text-muted">{term}</dt>
+          <dd className="m-0 break-words">{value}</dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
+/** A hand-off report on the card's second line: a failed check in red, the commits ahead, how it merges. Passes are never listed, so none are counted. */
+function reportFacts(r: HandoffReport): ReactNode[] {
+  const facts: ReactNode[] = [];
+  if (r.failed)
+    facts.push(
+      <span className="inline-flex items-center gap-1 font-medium text-error">
+        <X aria-hidden="true" className="size-3" />
+        {plural(r.failed, 'check', 'checks')} failed
+      </span>,
+    );
+  if (r.unverified) facts.push(<>{plural(r.unverified, 'check', 'checks')} unverified</>);
+  if (r.ahead !== undefined)
+    facts.push(
+      <span className="inline-flex items-center gap-1">
+        <ArrowUp aria-hidden="true" className="size-3 text-faint" />
+        {r.ahead ? plural(r.ahead, 'commit', 'commits') : 'no commits'} ahead
+        {r.base && (
+          <>
+            {' '}
+            of <Ref name={r.base} />
+          </>
+        )}
+      </span>,
+    );
+  if (r.merge === 'clean' || r.merge === 'merged')
+    facts.push(
+      <span className="inline-flex items-center gap-1">
+        <Check aria-hidden="true" className="size-3 text-faint" />
+        {r.merge === 'clean' ? 'merges clean' : 'already merged'}
+      </span>,
+    );
+  if (r.merge === 'conflicts')
+    facts.push(
+      <span className="inline-flex items-center gap-1 text-error">
+        <TriangleAlert aria-hidden="true" className="size-3" />
+        merge conflicts
+      </span>,
+    );
+  return facts;
+}
+
+/** A hand-off report is no event of a turn. */
+const notReport = (e: ChildEvent) => e.kind !== 'report';
 /** A question nobody answered and nobody gave up on. */
 const openAsk = (e: ChildEvent) => e.kind === 'ask' && !e.answer && !e.expired;
 
@@ -413,7 +549,8 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
   const newName = live?.name || live?.title || newest.name || 'New thread';
   const listId = useId();
   const frame = useRef<HTMLElement>(null);
-  const next = childNow(newest.events, live);
+  // A hand-off report follows an end and is no turn's event: the state reads the others.
+  const next = childNow(newest.events.filter(notReport), live);
   const sig = `${next.waiting} ${next.working} ${next.end} ${next.question}`;
   // What the card draws: the newest, except where the browser does not anchor the scroll (iOS WebKit) and the card is
   // above the view. There a change of its height would move what the owner reads, so it waits until the card is in view.
@@ -453,7 +590,12 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
   } = view;
   const list = useRef<HTMLDivElement>(null);
   const { events } = thread;
+  const turns = events.filter(notReport);
   const ended = view.now.end ? childEnd(view.now.end) : undefined;
+  // The report of the last end, while the Thread rests: none is made of a turn still running.
+  const kinds = events.map((e) => e.kind);
+  const reportAt = kinds.lastIndexOf('report');
+  const report = ended && reportAt > kinds.lastIndexOf('end') ? events[reportAt].report : undefined;
   const [all, setAll] = useState(false);
   // "Show all" replaces its own button: the focus goes to the first event it revealed.
   useEffect(() => {
@@ -496,7 +638,7 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
         key={`${event.kind}-${event.ix ?? event.at}-${i}`}
         tabIndex={-1}
         event={event}
-        pending={waiting && openAsk(event) && events.indexOf(event) > lastEnd}
+        pending={waiting && openAsk(event) && turns.indexOf(event) > lastEnd}
         edge={edgeOf(i === 0, i === shown.length - 1)}
       />,
     );
@@ -509,12 +651,13 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
       </>
     ),
     !ended && lastTurn && <>Last turn {childEnd(lastTurn.end).words}</>,
-    !!events[lastEnd]?.files && (
+    !!turns[lastEnd]?.files && (
       <span className="inline-flex items-center gap-1">
         <FileDiff aria-hidden="true" className="size-3 text-faint" />
-        {filesChanged(events[lastEnd].files!)}
+        {filesChanged(turns[lastEnd].files!)}
       </span>
     ),
+    ...(report ? reportFacts(report) : []),
   ].filter(Boolean);
   return (
     <section
@@ -640,6 +783,111 @@ export function WakeCaption({ timing, className }: Readonly<{ timing: Wake; clas
           {clockTime(timing.started_at)}
         </time>
       </span>
+    </div>
+  );
+}
+
+/** A prompt uam sent on its own, and when: its turn's timing and the text the agent got. */
+export interface UamPromptTurn {
+  timing: TurnTiming;
+  text?: string;
+}
+
+/** What each prompt uam sends on its own asked the agent: one caption, several folded, and a row of the opened list. */
+const UAM_PROMPTS: Record<NonNullable<TurnTiming['uam_prompt']>, { one: string; fold: string; row: string }> = {
+  resume_answer: {
+    one: 'asked the agent to repeat its question',
+    fold: 'while this question waited · asked again each time',
+    row: 'The question was asked again.',
+  },
+  resume_permission: {
+    one: 'asked the agent to retry the action that needed permission',
+    fold: 'while this permission waited · asked again each time',
+    row: 'The action that needed permission was tried again.',
+  },
+  resume: {
+    one: 'asked the agent to continue the unfinished work',
+    fold: '· asked the agent to continue each time',
+    row: 'The agent was asked to continue.',
+  },
+  wrap: { one: 'asked the agent for a handoff', fold: '', row: '' },
+};
+
+/**
+ * The prompts uam sent on its own: the note after a restart and the budget's wrap-up. A muted caption as the wake caption
+ * is, never the owner's message, so it has no Edit; its chevron opens the exact text the agent got. Restarts in a row fold
+ * into one caption with their count, which opens to one row per restart.
+ */
+export function UamPromptCaption({ turns, className }: Readonly<{ turns: UamPromptTurn[]; className?: string }>) {
+  const [open, setOpen] = useState(false);
+  const textId = useId();
+  const last = turns.at(-1)!;
+  const kind = last.timing.uam_prompt ?? 'resume';
+  const wrap = kind === 'wrap';
+  const Icon = wrap ? Gauge : RotateCw;
+  const dot = <span className="text-faint"> · </span>;
+  const same = turns.every((t) => t.timing.uam_prompt === kind);
+  const at = last.timing.started_at;
+  return (
+    <div role="note" className={cn('flex flex-col gap-1 text-caption text-muted', className)}>
+      <div className="flex min-h-7 items-start gap-1.5">
+        <Icon aria-hidden="true" className="mt-1.5 size-3 shrink-0 text-faint" />
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={textId}
+          className="py-1 text-left hover:text-body pointer-coarse:min-h-11"
+          onClick={() => setOpen(!open)}
+        >
+          <Uam />
+          {wrap ? ' stopped the work at the budget' : ' restarted'}
+          {turns.length > 1 ? (
+            <>
+              {` ${turns.length} times `}
+              {same ? UAM_PROMPTS[kind].fold : '· asked the agent to pick up each time'}
+              {dot}
+              {'last '}
+            </>
+          ) : (
+            <>
+              {dot}
+              {UAM_PROMPTS[kind].one}
+              {dot}
+            </>
+          )}
+          <time dateTime={at} title={dateTime(at)} className="text-meta">
+            {clockTime(at)}
+          </time>
+          <ChevronRight
+            aria-hidden="true"
+            className={cn(
+              'ml-1 inline size-3 align-[-0.1em] text-faint transition-transform duration-120 ease-app',
+              open && 'rotate-z-90',
+            )}
+          />
+        </button>
+      </div>
+      {open && (
+        <div id={textId} className="ml-4.5 flex flex-col gap-1 border-l border-hairline pl-3">
+          {turns.length > 1 && (
+            <ol aria-label="Restarts" className="m-0 flex list-none flex-col p-0">
+              {turns.map((t) => (
+                <li key={t.timing.id} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+                  <time dateTime={t.timing.started_at} className="text-meta tabular-nums">
+                    {clockTime(t.timing.started_at, true)}
+                  </time>
+                  <span>Restarted. {UAM_PROMPTS[t.timing.uam_prompt ?? 'resume'].row}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+          {last.text && (
+            <pre className="m-0 max-h-80 overflow-auto rounded-sm bg-sunken p-2 font-sans text-caption whitespace-pre-wrap [overflow-wrap:anywhere] text-body">
+              {last.text}
+            </pre>
+          )}
+        </div>
+      )}
     </div>
   );
 }

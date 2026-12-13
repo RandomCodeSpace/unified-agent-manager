@@ -151,6 +151,8 @@ export interface SessionSummary {
   /** The continuation UAM sends the failed turn at `at`, the `attempt`-th of `of` in a row (`failure-retry-v1`); absent when none is pending. */
   retry?: { at: string; attempt: number; of: number };
   queued?: number;
+  /** The queue waits for the owner to resume or clear it; never set with an empty queue. */
+  queue_paused?: boolean;
   state: SessionState;
   state_detail?: string;
   /** When uam's own stop interrupted the turn, while the Thread stays interrupted; absent otherwise, also after a crash. */
@@ -591,7 +593,6 @@ export interface SessionDetail extends SessionSummary, Representation {
   /** Every user message and subagent call of the transcript the server holds, in order (compact-v1), so subagents find their reply before its page is loaded. */
   outline?: OutlineItem[];
   queue?: QueuedPrompt[];
-  queue_paused?: boolean;
   /** Main agent items only; subagent items come from the subagent route. */
   items: Item[];
   interactions: Interaction[];

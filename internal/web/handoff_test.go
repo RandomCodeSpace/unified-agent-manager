@@ -11,6 +11,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 func enableHandoffEvidence(t *testing.T, m *Manager) {
@@ -175,6 +176,27 @@ func TestHandoffEvidenceOnReportsOutcomeChecksCommitsAndCleanMerge(t *testing.T)
 		if !strings.Contains(note, want) {
 			t.Fatalf("handoff note missing %q:\n%s", want, note)
 		}
+	}
+	// The creator's card of the child has the same report as its third
+	// event, failed and unverified checks only, and it is saved with it.
+	report := func(threads []store.WebChildThread) *store.WebHandoffReport {
+		for _, th := range threads {
+			if th.ID == child.ID && len(th.Events) > 0 && th.Events[len(th.Events)-1].Kind == "report" {
+				return th.Events[len(th.Events)-1].Report
+			}
+		}
+		return nil
+	}
+	r := report(detail(t, ts.m, caller.ID).ChildThreads)
+	if r == nil || r.Failed != 1 || r.Unverified != 1 || len(r.Checks) != 2 || !r.Checks[0].Failed || r.Checks[0].Command != "go test ./..." ||
+		r.Checks[0].Detail != "exit 1, 1 package failed, 1 test failed" || r.Checks[1].Failed || r.Checks[1].Detail != "piped" ||
+		r.Ahead == nil || *r.Ahead != 2 || r.Branch != child.Worktree.Branch || r.Base != caller.Worktree.Branch || r.Merge != "clean" {
+		t.Fatalf("hand-off report on the card = %+v", r)
+	}
+	noErr(t, ts.m.Shutdown(t.Context()))
+	rec, _ := loadRecord(t, ts.m.store, ts.prov.Name(), caller.ID)
+	if saved := report(rec.Web.ChildThreads); saved == nil || *saved.Ahead != 2 || saved.Merge != "clean" || saved.Failed != 1 {
+		t.Fatalf("saved hand-off report = %+v", saved)
 	}
 }
 

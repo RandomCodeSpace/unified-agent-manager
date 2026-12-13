@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
-import type { PlanReview, SessionDetail } from '../../src/api';
+import { api, type PlanReview, type SessionDetail } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 import { composer, openMenu, openTask, renderApp } from './render';
@@ -218,4 +218,40 @@ test('the mock, as the service, takes any word but off as an objective: refused 
   expect(await mode()).toBe('interactive');
   expect((await run('off')).status).toBe(202);
   expect(await mode()).toBe('interactive');
+});
+
+describe('a new thread draft', () => {
+  test('offers the Execution mode group and the budget form a running Thread has, and its launch carries both', async () => {
+    const state = fixture(true);
+    const copilot = state.meta.providers.find((p) => p.name === 'copilot')!;
+    copilot.capabilities = { ...copilot.capabilities, execution_modes: true, usage: true };
+    const create = vi.spyOn(api, 'createSession');
+    localStorage.setItem('uam.sidebar', 'false');
+    const { user } = renderApp();
+    const nav = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
+    await user.click(await nav.findByRole('button', { name: 'New thread' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
+    await screen.findByText('New thread in notes-site');
+
+    const menu = await openMenu(user, 'Permissions and execution: Safe · Interactive');
+    expect(menu.getByText('Execution mode')).toBeTruthy();
+    await user.click(menu.getByRole('menuitemradio', { name: /^Autopilot/ }));
+    expect(await screen.findByRole('button', { name: 'Permissions and execution: Safe · Autopilot' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /^Tools/ }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
+    await user.click(panel.getByRole('tab', { name: 'Usage' }));
+    const budget = within(panel.getByRole('region', { name: 'Budget' }));
+    expect(budget.getByText('Starts with the first message')).toBeTruthy();
+    await user.click(budget.getByRole('button', { name: 'Set a budget' }));
+    await user.type(budget.getByLabelText('Stop after'), '40');
+    await user.click(budget.getByRole('button', { name: 'Set budget' }));
+    expect(budget.getByText('stops at 40')).toBeTruthy();
+    await user.keyboard('{Escape}');
+
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0][0]).toMatchObject({ autopilot: true, budget: { credits: 40, quota_percent: 0 } });
+  });
 });

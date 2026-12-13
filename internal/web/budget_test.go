@@ -190,6 +190,10 @@ func TestBudgetLimitMidReplySendsOneWrapUpPrompt(t *testing.T) {
 			t.Fatalf("wrap-up prompt = %q", got)
 		}
 		conv.EmitTurn(agentapi.TurnWorking, "")
+		// The wrap-up turn is uam's, not the owner's message.
+		if tt := detail(t, m, sum.ID).TurnTimings; len(tt) < 2 || tt[len(tt)-1].UAMPrompt != "wrap" || tt[len(tt)-2].UAMPrompt != "" {
+			t.Fatalf("turn timings of the wrap-up = %+v", tt)
+		}
 		wrapping(t, m, conv, sum.ID)
 		if v := m.preToolUse(t.Context(), budgetSession(t, m, sum.ID), agentapi.ToolUse{Tool: "view"}); v.Deny != wrapDeny {
 			t.Fatalf("tool in the wrap-up turn = %+v", v)

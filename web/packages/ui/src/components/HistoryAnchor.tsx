@@ -50,6 +50,15 @@ function groupIds(node: HTMLElement): string[] {
   return held.ids;
 }
 
+function sameIds(a: string[], b: string[] | undefined): boolean {
+  return a === b || (!!b && a.length === b.length && a.every((id, i) => id === b[i]));
+}
+
+/** `next` is `previous` with IDs added at its end. */
+function grew(previous: string[] | undefined, next: string[] | undefined): boolean {
+  return !!previous && !!next && next.length > previous.length && previous.every((id, i) => id === next[i]);
+}
+
 /** The anchor row as it stands after the commit: the same node when it survived, else the row with its key or id. */
 function anchorNode(el: HTMLElement, anchor: Anchor): HTMLElement | null {
   if (anchor.node?.isConnected && el.contains(anchor.node)) return anchor.node;
@@ -91,7 +100,14 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
     const knownChanged =
       previous.knownIds !== this.props.knownIds &&
       (previous.knownIds?.length !== this.props.knownIds?.length ||
-        previous.knownIds?.some((id, i) => id !== this.props.knownIds?.[i]));
+        previous.knownIds?.some((id, i) => id !== this.props.knownIds?.[i])) &&
+      // Items that arrive past an unchanged window (the reader is scrolled up while a turn runs) move no row
+      // and drop no band: no need to scan the rows.
+      !(
+        previous.itemIds &&
+        sameIds(previous.itemIds, this.props.itemIds) &&
+        grew(previous.knownIds, this.props.knownIds)
+      );
     if (
       !el ||
       (!reset &&

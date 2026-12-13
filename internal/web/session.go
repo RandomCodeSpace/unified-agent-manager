@@ -363,6 +363,9 @@ type webSession struct {
 	// that turn starts; ciLoop is what the loop remembers (ci_loop.go).
 	ciArm  *store.TurnCI
 	ciLoop *store.WebCILoop
+	// promptArm names the prompt uam sends on its own (turnInput.uamPrompt)
+	// a send is starting a turn with, until that turn starts.
+	promptArm string
 	// review is what the review loop remembers (review_loop.go).
 	review *store.WebReviewLoop
 	// wokeTook is set once a delivery replaced wokeArm with the Threads it

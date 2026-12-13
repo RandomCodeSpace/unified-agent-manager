@@ -31,6 +31,15 @@ func TestResumeInterruptedCleanStop(t *testing.T) {
 	if d := detail(t, next, session.ID); !d.QueuePaused || queueTexts(d) != "later" {
 		t.Fatalf("queue paused=%t, messages=%q", d.QueuePaused, queueTexts(d))
 	}
+	// The list's row says so too: the summary carries the pause.
+	if !summaryOf(t, next, session.ID).QueuePaused {
+		t.Fatal("the summary does not say the queue is paused")
+	}
+	// The turn the continuation starts is uam's, not the owner's message.
+	p.Last().EmitTurn(agentapi.TurnWorking, "")
+	if tt := detail(t, next, session.ID).TurnTimings; len(tt) == 0 || tt[len(tt)-1].UAMPrompt != "resume_answer" {
+		t.Fatalf("turn timings after the continuation = %+v", tt)
+	}
 	rec, _ := loadRecord(t, st, p.Name(), session.ID)
 	if rec.Web.ResumeTurn != "" {
 		t.Fatal("startup did not consume the restart marker")

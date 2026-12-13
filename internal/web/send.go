@@ -52,6 +52,18 @@ type turnInput struct {
 	compactFirst bool
 }
 
+// uamPrompt names the prompt uam sends on its own, for its turn's timing
+// (TurnTiming.UAMPrompt): "" for any other prompt.
+func (in turnInput) uamPrompt() string {
+	switch {
+	case in.wrap:
+		return "wrap"
+	case in.resume != nil:
+		return in.resume.kind()
+	}
+	return ""
+}
+
 // stopMarkOf reads s's stop sequence for an owner action, before the action
 // waits for s.op: a Stop that comes while it waits is newer.
 func (m *Manager) stopMarkOf(s *webSession) uint64 {
@@ -377,6 +389,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.endCheckGateLocked(s, reqID)
 	m.cancelRetryLocked(s, reqID)
 	s.ciArm = in.ci
+	s.promptArm = in.uamPrompt()
 	if !isPeerRequest(reqID) && s.ciLoop != nil {
 		// The owner's message starts the failed-pipeline rounds again.
 		s.ciLoop.Rounds = 0
@@ -451,6 +464,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	if in.ci != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.ciArm = nil
+	}
+	if s.promptArm != "" && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		s.promptArm = ""
 	}
 	if plan != nil && s.titleWait == plan {
 		s.titleWait = nil

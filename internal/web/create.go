@@ -38,6 +38,12 @@ type CreateRequest struct {
 	Mode string `json:"mode"`
 	// Place is where the Thread runs; nil is the Project's current branch.
 	Place *PlaceRequest `json:"place,omitempty"`
+	// Budget is the budget the Thread starts with, as PATCH sets it; nil or
+	// both limits zero is none.
+	Budget *LaunchBudget `json:"budget,omitempty"`
+	// Autopilot turns autopilot on before the first message. It is refused
+	// while Settings → Autopilot is off.
+	Autopilot bool `json:"autopilot,omitempty"`
 	// spawnedBy is the Task whose uam_create_task call creates this one, and
 	// id the new Task's ID that call chose. Only that call sets them.
 	id, spawnedBy string
@@ -65,6 +71,13 @@ type CreateRequest struct {
 	sameWorkdir string
 	// gitlabRegister binds the reserved investigation atomically with its Task.
 	gitlabRegister func(*store.Config) error
+}
+
+// LaunchBudget is CreateRequest's budget: AI credits and the account quota
+// percent the Thread may use up to; zero is no limit.
+type LaunchBudget struct {
+	Credits      float64 `json:"credits"`
+	QuotaPercent float64 `json:"quota_percent"`
 }
 
 // Create opens a new provider conversation in a Project's directory, records
@@ -141,6 +154,20 @@ func (m *Manager) checkCreate(req *CreateRequest) (agentapi.Provider, string, st
 	}
 	if req.Skills, err = cleanSkillChoice(req.Skills); err != nil {
 		return nil, "", "", err
+	}
+	if b := req.Budget; b != nil {
+		if err := checkBudgetLimits(b.Credits, b.QuotaPercent); err != nil {
+			return nil, "", "", err
+		}
+		req.budget = store.Budget{Credits: b.Credits, QuotaPercent: b.QuotaPercent}
+	}
+	// A routine's run sets autopilot itself (startAutopilot); the owner's
+	// launch asks for it and needs the setting.
+	if req.Autopilot {
+		if !m.autopilotOn() {
+			return nil, "", "", errAutopilotOff
+		}
+		req.autopilot = true
 	}
 	return prov, workdir, mode, nil
 }
@@ -319,9 +346,10 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	m.mu.Unlock()
 	if req.autopilot {
 		if err := m.startAutopilot(s, stopMark); err != nil {
-			// The routine chose autopilot: its run fails with the reason and
-			// never starts as one ordinary turn. The Thread stays, unsent.
-			log.Warn("routine run could not turn autopilot on", "session", id, "error", err)
+			// The routine or the owner chose autopilot: the launch fails with
+			// the reason and never starts as one ordinary turn. The Thread
+			// stays, unsent.
+			log.Warn("launch could not turn autopilot on", "session", id, "error", err)
 			summary, _ := m.Summary(id)
 			return summary, newError(http.StatusBadGateway, "autopilot could not be turned on, so the run did not start: %s", shortError(err))
 		}

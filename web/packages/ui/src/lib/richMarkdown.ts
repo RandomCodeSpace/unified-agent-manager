@@ -4,10 +4,12 @@
 // A shape that does not match exactly renders as ordinary Markdown.
 
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { fileKind } from './fileIcons';
 import { looksLikePath } from './markdown';
+import { displayMath, MATH_OPTIONS, texDelimiters } from './math';
 import { fileLabel } from './preview';
 
 interface MdNode {
@@ -23,8 +25,6 @@ export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution', 'ques
 export type CalloutKind = (typeof CALLOUTS)[number];
 
 const ALERT = /^\[!(note|tip|important|warning|caution|question|blocker)\][ \t]*(?:\r?\n|$)/i;
-// A short figure: "12", "98%", "1.2 s", "$40k", "~3 min", "1,024 KiB".
-const FIGURE = /^[~≈<>]?[$€£]?[-+−]?\d[\d,.]*(?:\s?(?:%|[a-zA-Z]{1,5}))?$/;
 
 const markProps = (node: MdNode, props: Record<string, unknown>, hName?: string) => {
   node.data = { ...node.data, ...(hName ? { hName } : {}), hProperties: { ...node.data?.hProperties, ...props } };
@@ -60,6 +60,9 @@ interface Fact {
 
 // "**Label** — value": an em or en dash between spaces (a hyphen stays prose).
 const DASH = /^\s+[—–]\s+/;
+// A date ("2026-10-28", optionally with a time) or a clock time ("06:58", "14:02:10", "9:05 pm").
+const WHEN =
+  /^(\d{4}-[01]\d-[0-3]\d(?:[ T](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?|(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:\s?[ap]m)?)(?=$|[\s,:—–-])/i;
 
 /** A paragraph that opens `**Label:** value` (the colon inside or right after the bold) or `**Label** — value`, split into its label and value. */
 function labelled(para: MdNode | undefined): Omit<Fact, 'rest'> | null {
@@ -78,7 +81,9 @@ function labelled(para: MdNode | undefined): Omit<Fact, 'rest'> | null {
     value = [{ ...after[0], value: after[0].value!.replace(DASH, '') }, ...after.slice(1)];
   } else return null;
   if (value[0]?.type === 'text') value[0] = { ...value[0], value: value[0].value!.trimStart() };
-  return plain(label).trim() ? { label, value: value.filter((n) => n.type !== 'text' || n.value) } : null;
+  const text = plain(label).trim();
+  // A label that opens with a date or a time is an event, as written ("**2026-10-05 — `6b37ea6`:** Seeded"), not a fact.
+  return text && !WHEN.test(text) ? { label, value: value.filter((n) => n.type !== 'text' || n.value) } : null;
 }
 
 /** A figure split into its number and unit: "14.6 MB" → 14.6, "MB"; null when it is not one. */
@@ -122,25 +127,15 @@ function change(value: MdNode[]): MdNode[] {
   return out;
 }
 
-/** Facts as a label/value grid; two to four that are each one short figure with a unit (a measurement, not a port or an id): stat tiles. */
+/** Facts as a label/value grid. */
 function factsNode(node: MdNode, rows: Fact[]) {
-  const tiles =
-    rows.length <= 4 &&
-    rows.every(
-      (r) =>
-        !r.rest.length &&
-        r.value.length === 1 &&
-        r.value[0].type === 'text' &&
-        FIGURE.test(r.value[0].value!.trim()) &&
-        /[%a-zA-Z$€£]/.test(r.value[0].value!),
-    );
-  markProps(node, { className: tiles ? ['md-facts', 'md-tiles'] : ['md-facts'] }, 'dl');
+  markProps(node, { className: ['md-facts'] }, 'dl');
   node.children = rows.map((row) => ({
     type: 'fact',
     data: { hName: 'div' },
     children: [
       { type: 'paragraph', data: { hName: 'dt' }, children: row.label },
-      { type: 'paragraph', data: { hName: 'dd' }, children: [...(tiles ? row.value : change(row.value)), ...row.rest] },
+      { type: 'paragraph', data: { hName: 'dd' }, children: [...change(row.value), ...row.rest] },
     ],
   }));
 }
@@ -268,23 +263,99 @@ const SEVERITY: Record<string, string> = {
 /** The order a severity list's count line names its levels, most severe first. */
 export const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low'] as const;
 
-/** A bullet list whose every item opens `**High:**` (Critical, High, Medium, Low or P0–P3): the label leaves the text for the row's own, in the order written. */
+// A bold lead that opens with the level and goes on: "**Medium — Negative amounts** (`a.py:25`): …", "**High: Token leak**".
+const SEVERITY_LEAD = /^(critical|high|medium|low|p[0-3])(?:\s+[—–]\s+|:\s+)(?=\S)/i;
+
+/** An item's severity: a bold label that is the level alone (`**High:** text`), or a bold lead that opens with it. */
+function severityOf(item: MdNode): { level: string; label: string; strip: () => void } | null {
+  const para = item.children?.[0];
+  const row = labelled(para);
+  const label = row && plain(row.label).trim();
+  if (row && label && SEVERITY[label.toLowerCase()] && row.value.length)
+    return { level: SEVERITY[label.toLowerCase()], label, strip: () => (para!.children = row.value) };
+  const lead = boldLead(item);
+  const first = lead?.children?.[0];
+  const m = first?.type === 'text' ? SEVERITY_LEAD.exec(first.value ?? '') : null;
+  if (!m || !first) return null;
+  return {
+    level: SEVERITY[m[1].toLowerCase()],
+    label: m[1],
+    strip: () => (first.value = first.value!.slice(m[0].length)),
+  };
+}
+
+/** A bullet list whose every item opens with a severity (Critical, High, Medium, Low or P0–P3): the level leaves the text for the row's own, in the order written. */
 function severityList(list: MdNode): boolean {
   const items = list.children ?? [];
   if (list.ordered || items.length < 2 || items.some((i) => i.checked != null)) return false;
-  const rows = items.map((i) => {
-    const row = labelled(i.children?.[0]);
-    const level = row && SEVERITY[plain(row.label).trim().toLowerCase()];
-    return row && level && row.value.length ? { row, level } : null;
-  });
+  const rows = items.map(severityOf);
   if (rows.some((r) => !r)) return false;
   items.forEach((item, i) => {
-    const { row, level } = rows[i]!;
-    item.children![0].children = row.value;
-    markProps(item, { dataSeverity: level, dataLabel: plain(row.label).trim() });
+    const { level, label, strip } = rows[i]!;
+    strip();
+    markProps(item, { dataSeverity: level, dataLabel: label });
   });
   markProps(list, { className: ['md-severity'] });
   return true;
+}
+
+// A table column headed Severity (levels) or Status or Result (outcomes): its cells in their tone.
+const LEVEL_TONE: Record<string, string> = {
+  critical: 'text-error',
+  high: 'text-error',
+  medium: 'text-warning',
+  low: 'text-muted',
+};
+const OUTCOME_TONE: Record<string, string> = {
+  pass: 'text-success',
+  passed: 'text-success',
+  ok: 'text-success',
+  done: 'text-success',
+  fixed: 'text-success',
+  fail: 'text-error',
+  failed: 'text-error',
+  error: 'text-error',
+  warning: 'text-warning',
+  skipped: 'text-muted',
+};
+const MARK_TONE: Record<string, string> = {
+  ok: 'text-success',
+  fail: 'text-error',
+  warn: 'text-warning',
+  skip: 'text-muted',
+};
+
+/** An outcome cell's tone: an outcome word ("Passed"), or text that opens with a status mark (✅ ❌ ⚠️ ⏭). */
+function outcomeTone(text: string): string | undefined {
+  const mark = STATUS_LEAD.exec(text);
+  return mark ? MARK_TONE[STATUS_OF[mark[1]]] : OUTCOME_TONE[text.toLowerCase()];
+}
+
+/** A table with a Severity, Status or Result column: each cell of it that names a level or an outcome, in its tone. */
+function toneTable(table: MdNode) {
+  const [head, ...rows] = table.children ?? [];
+  head?.children?.forEach((th, col) => {
+    const name = plain(th.children).trim().toLowerCase();
+    const toneOf =
+      name === 'severity'
+        ? (text: string) => LEVEL_TONE[SEVERITY[text.toLowerCase()]]
+        : name === 'status' || name === 'result'
+          ? outcomeTone
+          : null;
+    if (!toneOf) return;
+    for (const row of rows) {
+      const cell = row.children?.[col];
+      const tone = cell && toneOf(plain(cell.children).trim());
+      if (!cell || !tone) continue;
+      cell.children = [
+        {
+          type: 'tone',
+          data: { hName: 'span', hProperties: { className: ['font-semibold', tone] } },
+          children: cell.children,
+        },
+      ];
+    }
+  });
 }
 
 const COUNTS = /^\s*\(\+(\d+)\s*[−-](\d+)\)/;
@@ -332,74 +403,6 @@ function fileList(list: MdNode): boolean {
     markProps(item, { dataPath: path, ...(m ? { dataAdd: Number(m[1]), dataDel: Number(m[2]) } : {}) });
   });
   markProps(list, { className: ['md-files'] });
-  return true;
-}
-
-// A clock time ("06:58", "14:02:10", "9:05 pm") or a date ("2026-10-28"), optionally with a time.
-const WHEN =
-  /^(\d{4}-[01]\d-[0-3]\d(?:[ T](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?|(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:\s?[ap]m)?)(?=$|[\s,:—–-])/i;
-// What may sit between the time and the event: "06:58 — merged", "06:58: merged", "06:58 - merged".
-const WHEN_GAP = /^\s*(?:[—–:-]\s*)?/;
-
-/** A time's minutes, to measure the gap to the next: a clock time within its day, a date-time since the epoch; null for a date alone. */
-function minutesOf(when: string): { n: number; clock: boolean } | null {
-  const date = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})/.exec(when);
-  if (date) return { n: Date.UTC(+date[1], +date[2] - 1, +date[3], +date[4], +date[5]) / 60000, clock: false };
-  const clock = /^(\d{1,2}):(\d{2})(?::\d{2})?\s?([ap]m)?$/i.exec(when);
-  if (!clock) return null;
-  const pm = clock[3]?.toLowerCase() === 'pm',
-    am = clock[3]?.toLowerCase() === 'am';
-  const h = (+clock[1] % (am || pm ? 12 : 24)) + (pm ? 12 : 0);
-  return { n: h * 60 + +clock[2], clock: true };
-}
-
-/** An item's time when its first paragraph opens with one (in bold, or a clock time followed by " — ", " - " or ":"); the rest of the item is the event. */
-function whenOf(item: MdNode): { when: string; strip: () => void } | null {
-  const para = item.children?.[0];
-  const first = para?.type === 'paragraph' ? para.children?.[0] : undefined;
-  if (!first || !para?.children) return null;
-  if (first.type === 'strong') {
-    const text = plain(first.children).trim();
-    const m = WHEN.exec(text);
-    if (!m || m[0] !== text) return null;
-    return {
-      when: text,
-      strip: () => {
-        para.children!.shift();
-        const next = para.children![0];
-        if (next?.type === 'text') next.value = next.value!.replace(WHEN_GAP, '');
-      },
-    };
-  }
-  const m = first.type === 'text' ? WHEN.exec(first.value ?? '') : null;
-  if (!m) return null;
-  // A bare clock time needs a separator before the event: "16:10 laptops" is a ratio, "06:58 — merged" a time.
-  if (!/^\d{4}-/.test(m[1]) && !/^(?:\s+[—–-]\s|:\s)/.test(first.value!.slice(m[1].length))) return null;
-  return {
-    when: m[1],
-    strip: () => {
-      first.value = first.value!.slice(m[0].length).replace(WHEN_GAP, '');
-      if (!first.value) para.children!.shift();
-    },
-  };
-}
-
-/** A list whose every item opens with a time or date: a timeline, each item's time on the rail, a gap of more than an hour to the next marked. */
-function timeline(list: MdNode): boolean {
-  const items = list.children ?? [];
-  if (items.length < 2 || items.some((i) => i.checked != null)) return false;
-  const whens = items.map(whenOf);
-  if (whens.some((w) => !w)) return false;
-  items.forEach((item, i) => {
-    whens[i]!.strip();
-    markProps(item, { dataWhen: whens[i]!.when });
-    const [a, b] = [minutesOf(whens[i]!.when), i + 1 < items.length ? minutesOf(whens[i + 1]!.when) : null];
-    if (!a || !b || a.clock !== b.clock) return;
-    // Clock times may run either way and past midnight: the shorter way round the day.
-    const d = Math.abs(b.n - a.n);
-    if ((a.clock ? Math.min(d, 1440 - d) : d) > 60) markProps(item, { dataGap: true });
-  });
-  markProps(list, { className: ['md-timeline'] });
   return true;
 }
 
@@ -573,15 +576,6 @@ function steps(list: MdNode) {
   markProps(list, { className: ['md-steps'] });
 }
 
-// Two lists side by side: the first label of a pair opens the left column, its partner the right.
-const PAIRS: Record<string, string> = {
-  pros: 'cons',
-  keep: 'drop',
-  do: "don't",
-  advantages: 'disadvantages',
-  for: 'against',
-};
-
 /** A paragraph that is bold text alone ("**Pros**", "**Pros:**", "**Pros**:"): its label in lower case, else null. */
 function boldLine(node: MdNode | undefined): string | null {
   if (node?.type !== 'paragraph') return null;
@@ -593,27 +587,6 @@ function boldLine(node: MdNode | undefined): string | null {
   )
     return null;
   return plain(lead.children).trim().replace(/:$/, '').replace('’', "'").toLowerCase();
-}
-
-/** `**Pros**` and a list, then `**Cons**` and a list (Keep/Drop, Do/Don't, …): the two side by side. */
-function pairs(parent: MdNode) {
-  const kids = parent.children ?? [];
-  for (let i = 0; i + 3 < kids.length; i++) {
-    const left = boldLine(kids[i]);
-    const right = boldLine(kids[i + 2]);
-    if (!left || !right || PAIRS[left] !== right || kids[i + 1].type !== 'list' || kids[i + 3].type !== 'list')
-      continue;
-    const column = (label: MdNode, list: MdNode): MdNode => ({
-      type: 'side',
-      data: { hName: 'div' },
-      children: [{ ...label, data: { hProperties: { className: ['md-pair-label'] } } }, list],
-    });
-    kids.splice(i, 4, {
-      type: 'pair',
-      data: { hName: 'div', hProperties: { className: ['md-pair'] } },
-      children: [column(kids[i], kids[i + 1]), column(kids[i + 2], kids[i + 3])],
-    });
-  }
 }
 
 const LEADS = new Set(['tl;dr', 'tldr', 'summary', 'result', 'in short', 'bottom line']);
@@ -644,6 +617,7 @@ export function remarkRich(options: { first?: boolean; tally?: boolean } = {}) {
   const visit = (node: MdNode) => {
     node.children?.forEach(visit);
     if (node.type === 'blockquote') alert(node);
+    if (node.type === 'table') toneTable(node);
     const tallied = node.type === 'paragraph' && options.tally !== false && tally(node);
     if (node.type === 'paragraph') logLines(node);
     if (tallied) toneFailures(node);
@@ -654,7 +628,6 @@ export function remarkRich(options: { first?: boolean; tally?: boolean } = {}) {
         statusList(list) ||
         severityList(list) ||
         fileList(list) ||
-        timeline(list) ||
         choices(list, node.children![i - 1]) ||
         factList(list)
       )
@@ -669,7 +642,6 @@ export function remarkRich(options: { first?: boolean; tally?: boolean } = {}) {
     const paragraphs = (node: MdNode) => {
       // A facts grid's own rows are done; a value that opens in bold is not another fact.
       if (node.data?.hName === 'dl' || !node.children) return;
-      pairs(node);
       factParagraphs(node);
       node.children.forEach(paragraphs);
     };
@@ -679,17 +651,23 @@ export function remarkRich(options: { first?: boolean; tally?: boolean } = {}) {
 }
 
 // A reply's text parsed as its view parses it: the same grammar, then the rich rules.
-const parsed = unified().use(remarkParse).use(remarkGfm).use(remarkRich).freeze();
+const parsed = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkMath, MATH_OPTIONS)
+  .use(() => displayMath)
+  .use(remarkRich)
+  .freeze();
 const hasImage = (node: MdNode): boolean =>
   node.type === 'image' || node.type === 'imageReference' || !!node.children?.some(hasImage);
 
 /**
  * Whether a reply is prose alone (DESIGN.md process notes): every block of its parsed Markdown is a plain
- * paragraph. A heading, list, table, code block (a chart's or a diagram's fence is one), quote, rule, image
+ * paragraph. A heading, list, table, code block (a chart's or a diagram's fence is one), display math, quote, rule, image
  * or any block the rich rules reshape (facts, a lead, a tally) makes it more than prose; so does no text.
  */
 export function proseOnly(text: string): boolean {
-  const tree = parsed.runSync(parsed.parse(text)) as MdNode;
+  const tree = parsed.runSync(parsed.parse(texDelimiters(text))) as MdNode;
   return (
     !!tree.children?.length && tree.children.every((node) => node.type === 'paragraph' && !node.data && !hasImage(node))
   );

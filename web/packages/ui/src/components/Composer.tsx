@@ -521,6 +521,11 @@ function ComposerView({
           agent: session.agent,
           output_style: session.output_style,
           skills: session.skills,
+          ...(session.budget && {
+            budget: { credits: session.budget.credits ?? 0, quota_percent: session.budget.quota_percent ?? 0 },
+          }),
+          // The setting turned off since the choice: the Thread starts Interactive rather than be refused.
+          ...(autopilot && autopilotOffered && { autopilot: true }),
         },
         text: t,
         files,
@@ -661,7 +666,19 @@ function ComposerView({
     return action('settings', async () => onSessionUpdate(await api.settings(session.id, { agent })));
   }
 
+  /** A new Thread's budget, held in its draft until the launch sets it; both limits zero is none. */
+  function chooseBudget(budget: { credits: number; quota_percent: number }) {
+    if (!newTask) return;
+    const none = !budget.credits && !budget.quota_percent;
+    onSessionUpdate({
+      ...session,
+      budget: none ? undefined : { credits: budget.credits, quota_percent: budget.quota_percent, spent: 0 },
+    });
+  }
+
   async function changeExecution(next: 'interactive' | 'autopilot') {
+    // A draft holds the choice until its launch turns autopilot on before the first message.
+    if (newTask) return onSessionUpdate({ ...session, execution: { known: true, mode: next } });
     if (
       busy ||
       pickers.executionReason ||
@@ -825,6 +842,7 @@ function ComposerView({
     onChooseAgent: (agent: string) => void chooseAgent(agent),
     onChooseStyle: chooseStyle,
     onChooseSkills: chooseSkills,
+    onChooseBudget: chooseBudget,
     onRetryCommands: () => pickers.setCommandVersion((v) => v + 1),
     onChooseMode: chooseMode,
     onChooseExecution: chooseExecution,
@@ -1125,6 +1143,7 @@ function ComposerView({
         onChooseAgent={toolbarHandlers.onChooseAgent}
         onChooseStyle={toolbarHandlers.onChooseStyle}
         onChooseSkills={toolbarHandlers.onChooseSkills}
+        onChooseBudget={toolbarHandlers.onChooseBudget}
         mode={mode}
         modeUnknown={modeUnknown}
         autopilot={autopilot}

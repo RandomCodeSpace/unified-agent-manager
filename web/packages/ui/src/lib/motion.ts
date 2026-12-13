@@ -61,6 +61,10 @@ export function applyMotion(motion: Motion): void {
   }
   if (motion !== 'on') document.documentElement.dataset.motion = motion;
   else delete document.documentElement.dataset.motion;
+  // index.css turns transitions off under these two: menus and dialogs need not ask the browser for animations
+  // (a style flush) before they open or close.
+  (globalThis as { BASE_UI_ANIMATIONS_DISABLED?: boolean }).BASE_UI_ANIMATIONS_DISABLED =
+    motion === 'minimal' || motion === 'off';
 }
 
 /** Stores the choice and applies it at once; storage that refuses still changes this page. */

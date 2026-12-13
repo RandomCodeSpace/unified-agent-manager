@@ -362,8 +362,9 @@ export function todoBlocks(tally: TodoTally): Block[] {
 
 /**
  * The strip's todo counts as one sentence, "3 of 6 done · 1 in progress · 1 blocked", stages with no rows left out
- * (rows to do are the rest of the total). A phone keeps "3 of 6" and the blocked part. `idle`: no turn runs, so
- * only the rows left open count ("1 blocked", "1 in progress · 2 to do"); what is done is history.
+ * (rows to do are the rest of the total). A strip under 760px keeps "3/6 · 1 blocked", one under 400px "3/6 ⊘1": the
+ * strip's own width decides, so the Changes panel narrowing it compacts it too. `idle`: no turn runs, so only the
+ * rows left open count ("1 blocked", "1 in progress · 2 to do"); what is done is history.
  */
 function TodoCountLine({ tally, idle = false }: Readonly<{ tally: TodoTally; idle?: boolean }>) {
   const n = (status: string) => tally.stages.find((s) => s.status === status)?.n ?? 0;
@@ -390,17 +391,23 @@ function TodoCountLine({ tally, idle = false }: Readonly<{ tally: TodoTally; idl
   return (
     <span className="shrink-0 tabular-nums">
       <span className="text-body">
-        {`${tally.done} of ${tally.total}`}
-        <span className="max-sm:hidden"> done</span>
+        <span className="@max-[760px]/strip:hidden">{`${tally.done} of ${tally.total} done`}</span>
+        <span className="@min-[760px]/strip:hidden">{`${tally.done}/${tally.total}`}</span>
       </span>
-      {working > 0 && <span className="max-sm:hidden">{` · ${working} in progress`}</span>}
+      {working > 0 && <span className="@max-[760px]/strip:hidden">{` · ${working} in progress`}</span>}
       {blocked > 0 && (
         <>
-          {' · '}
-          <span className="text-warning">{`${blocked} blocked`}</span>
+          <span className="@max-[400px]/strip:hidden">
+            {' · '}
+            <span className="text-warning">{`${blocked} blocked`}</span>
+          </span>
+          <span className="inline-flex items-center gap-0.5 pl-1.5 text-warning @min-[400px]/strip:hidden">
+            <Ban className="size-3" />
+            {blocked}
+          </span>
         </>
       )}
-      {tally.open > 0 && <span className="max-sm:hidden">{` · ${tally.open} open`}</span>}
+      {tally.open > 0 && <span className="@max-[760px]/strip:hidden">{` · ${tally.open} open`}</span>}
     </span>
   );
 }
@@ -691,7 +698,13 @@ export const StatusLine = memo(
         </div>
         {rowShown ? (
           // Three sections on one row: the list and its history, the progress line, then the arrow and the subagents, each lit and lifted on its own.
-          <div ref={row} className="flex h-8 min-w-0 flex-1 items-center gap-1 bg-canvas pointer-coarse:h-11">
+          // The row is a container: the counts compact by its width, not the screen's, so the progress line keeps its room
+          // when the Changes panel narrows the pane. Under 760px the todo reads "3/8" and the history its count; under 560px
+          // the subagents keep the failed block and "3/5"; under 400px the todo reads "3/8 ⊘1" and the history its glyph.
+          <div
+            ref={row}
+            className="@container/strip flex h-8 min-w-0 flex-1 items-center gap-1 bg-canvas pointer-coarse:h-11"
+          >
             {view && tally && (
               <button
                 type="button"
@@ -731,8 +744,8 @@ export const StatusLine = memo(
                 <span aria-hidden="true" className="flex items-center gap-2">
                   <History className="size-3.5 shrink-0 text-muted" />
                   <span className="shrink-0 tabular-nums">
-                    <span className="max-sm:hidden">{`Todo history (${turns.length})`}</span>
-                    <span className="sm:hidden">{turns.length}</span>
+                    <span className="@max-[760px]/strip:hidden">{`Todo history (${turns.length})`}</span>
+                    <span className="@min-[760px]/strip:hidden @max-[400px]/strip:hidden">{turns.length}</span>
                   </span>
                 </span>
                 <span className="sr-only">{`Todo history: ${plural(turns.length, 'turn')} changed the list. Show the history`}</span>
@@ -768,10 +781,12 @@ export const StatusLine = memo(
                   aria-hidden="true"
                   className={cn('size-3.5 shrink-0', !links.waiting && 'text-muted')}
                 />
-                {/* A phone keeps the glyph, the count and the tone. */}
+                {/* A narrow strip keeps the glyph, the count and the tone. */}
                 <span aria-hidden="true" className="shrink-0 tabular-nums">
                   {links.count}
-                  {links.waiting > 0 && <span className="max-sm:hidden">{` · ${links.waiting} waiting`}</span>}
+                  {links.waiting > 0 && (
+                    <span className="@max-[560px]/strip:hidden">{` · ${links.waiting} waiting`}</span>
+                  )}
                 </span>
                 <span className="sr-only">{`Linked threads, ${links.count}${links.waiting ? `, ${links.waiting} waiting` : ''}`}</span>
               </button>
@@ -799,22 +814,22 @@ export const StatusLine = memo(
                 <Workflow aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
                 {subagents ? (
                   <>
-                    {/* While some run, a phone keeps the glyph, a failed cell and "3/5" (running of all), so the live line keeps its room; with none running it shows the desktop's cells. */}
+                    {/* While some run, a strip under 560px keeps the glyph, a failed cell and "3/5" (running of all), so the live line keeps its room; with none running it shows every cell. */}
                     <Blocks
                       aria-hidden="true"
                       items={subagentBlocks(subagents)}
-                      className={cn(running > 0 && 'max-sm:hidden')}
+                      className={cn(running > 0 && '@max-[560px]/strip:hidden')}
                     />
                     {running > 0 && (
                       <>
                         <Blocks
                           aria-hidden="true"
                           items={subagentBlocks(subagents).filter((b) => b.key === 'failed')}
-                          className="sm:hidden"
+                          className="@min-[560px]/strip:hidden"
                         />
                         <span
                           aria-hidden="true"
-                          className="shrink-0 tabular-nums sm:hidden"
+                          className="shrink-0 tabular-nums @min-[560px]/strip:hidden"
                         >{`${running}/${subagents.length}`}</span>
                       </>
                     )}
@@ -1431,9 +1446,9 @@ function LiveSlot({ live }: Readonly<{ live: Live }>) {
           <span className={cn('min-w-0 shrink-1000 truncate', waited && 'text-muted')}>{live.detail}</span>
         </>
       )}
-      {/* The detail gives way first, then the phase; the clock stays whole (the line clips past it). */}
+      {/* The detail gives way first, then the phase; the clock stays whole at every width. */}
       {elapsed && (
-        <span className={cn('shrink-0 tabular-nums max-sm:hidden', !you && 'text-muted')}>
+        <span className={cn('shrink-0 tabular-nums', !you && 'text-muted')}>
           <span className="pr-2 text-faint">·</span>
           {elapsed}
         </span>

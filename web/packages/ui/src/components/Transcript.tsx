@@ -22,10 +22,13 @@ import {
   CHECK_GATE_PROMPT,
   CICaption,
   ChildCard,
+  RESUME_WARNING,
   UAM_NOTES,
+  UamPromptCaption,
   WakeCaption,
   cardedNote,
   noteParts,
+  type UamPromptTurn,
 } from './transcript/childThread';
 import { Thinking, Turn, UserBubble } from './transcript/messages';
 import { QuestionBlock } from './transcript/question';
@@ -219,6 +222,12 @@ export const Transcript = memo(function Transcript({
   const ciTurns = new Map<string, TurnTiming>(
     agentId ? [] : turnTimings.flatMap((t) => (t.ci && t.user_item_id ? [[t.user_item_id, t] as const] : [])),
   );
+  // The turns uam started with a prompt of its own (a restart's note, the budget's wrap-up), by their prompt's item.
+  const uamTurns = new Map<string, TurnTiming>(
+    agentId ? [] : turnTimings.flatMap((t) => (t.uam_prompt && t.user_item_id ? [[t.user_item_id, t] as const] : [])),
+  );
+  // Restarts in a row fold into one caption: the one last drawn, while nothing was drawn after it.
+  let restarts: { at: number; turns: UamPromptTurn[]; className: string } | undefined;
   const streamingId = working ? liveItems.at(-1)?.id : undefined;
   const replyEnd = useMemo(() => replyEnds(identityItems, turnTimings, working), [identityItems, turnTimings, working]);
   const subagentOf = useCallback((item: Item) => (inline ? byParent.get(item.id) : undefined), [inline, byParent]);
@@ -240,13 +249,15 @@ export const Transcript = memo(function Transcript({
   let ownMessage = false;
   let footLive = live;
   const flush = (last = false, boundary = true) => {
-    const timing = timingForTurn(turnTimings, userItemId);
+    const own = timingForTurn(turnTimings, userItemId);
+    // The turn with the ones the provider began on its own after it: its end is the last of theirs, and their rows are its own.
+    const timing = agentId ? own : turnWithFollowUps(turnTimings, own);
     // A turn that ended is over, also while the next one starts before its message lands: it keeps its
     // end, and a call it left running is not the running step. A row begun after its end is a turn's that came without one.
     // So is a turn the service cut off (unknown without an end) while the stream is up, up to the next turn's start.
     const turn = turnState(timing, connected);
     const cut = turn === 'cut';
-    const end = cut ? turnTimings[turnTimings.indexOf(timing!) + 1]?.started_at : timing?.ended_at;
+    const end = cut ? turnTimings[turnTimings.indexOf(own!) + 1]?.started_at : timing?.ended_at;
     const ended = end ? Date.parse(end) : cut ? Infinity : Number.NaN;
     const begunSince = (entry: Entry) => !!entry.item && !(Date.parse(entry.item.time) < ended);
     const open = turn === 'idle' || turn === 'running' || group.some(begunSince);
@@ -288,8 +299,8 @@ export const Transcript = memo(function Transcript({
         sessionId={sessionId}
         planVersion={planVersion}
         planAvailable={planAvailable}
-        timing={agentId ? timing : turnWithFollowUps(turnTimings, timing)}
-        todoTiming={agentId ? undefined : todoTimingForTurn(turnTimings, timing)}
+        timing={timing}
+        todoTiming={agentId ? undefined : todoTimingForTurn(turnTimings, own)}
         open={open}
         runs={runs}
         showEnd={showEnd}
@@ -333,9 +344,33 @@ export const Transcript = memo(function Transcript({
       group.push(entry);
       return;
     }
-    flush();
+    const uam = uamTurns.get(entry.item.id);
+    // A question or a permission a restart cut off is asked again: the calls it cut and the CLI's warning about them go.
+    const again = uam?.uam_prompt === 'resume_answer' || uam?.uam_prompt === 'resume_permission';
+    const noise = again && group.length > 0 && group.every(restartNoise);
+    if (again) group = group.filter((e) => !restartNoise(e));
+    flush(false, !noise);
     userItemId = entry.item.id;
     ownMessage = true;
+    if (uam) {
+      const turn = { timing: uam, text: entry.item.text };
+      const restart = uam.uam_prompt !== 'wrap';
+      if (restart && restarts?.at === out.length - 1) {
+        restarts.turns = [...restarts.turns, turn];
+        out[restarts.at] = (
+          <UamPromptCaption
+            key={`uam-${restarts.turns[0].timing.id}`}
+            turns={restarts.turns}
+            className={restarts.className}
+          />
+        );
+        return;
+      }
+      const className = arrival(entry.item.id);
+      out.push(<UamPromptCaption key={`uam-${uam.id}`} turns={[turn]} className={className} />);
+      restarts = restart ? { at: out.length - 1, turns: [turn], className } : undefined;
+      return;
+    }
     const woke = wakes.get(entry.item.id);
     if (woke) {
       out.push(<WakeCaption key={`wake-${entry.item.id}`} timing={woke} className={arrival(entry.item.id)} />);
@@ -399,6 +434,13 @@ export const Transcript = memo(function Transcript({
     </SessionContext.Provider>
   );
 });
+
+/** A tool call a restart cut before its result, as the CLI records it, and the CLI's warning about such calls. */
+const INTERRUPTED = 'interrupted before a result was recorded';
+function restartNoise({ item }: Entry): boolean {
+  if (item?.kind === 'notice') return RESUME_WARNING.test(item.text ?? '');
+  return item?.kind === 'tool' && item.tool?.status === 'failed' && !!item.tool.output?.includes(INTERRUPTED);
+}
 
 /** A subagent's own transcript in the Conversation pane: the same rows, blocks, bubbles and sizes as a Thread's, with its own requests. */
 export function AgentItems({

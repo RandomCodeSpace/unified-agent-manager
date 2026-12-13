@@ -129,7 +129,8 @@ The toolbar shows permissions and execution together. **Safe · Interactive**
 keeps you involved in both. **Plan** is for reviewing a proposed approach.
 **Autopilot** lets Copilot continue working across turns. Safe still
 holds permission requests in Autopilot. **Execution unknown** means
-the current execution mode could not be confirmed.
+the current execution mode could not be confirmed. A new Thread's draft
+offers the same choice, and Autopilot then starts before the first message.
 
 **Allow all · Autopilot** combines continued execution with automatic
 permission grants. UAM asks you to confirm this combination, including

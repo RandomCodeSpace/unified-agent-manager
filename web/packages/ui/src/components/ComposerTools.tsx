@@ -57,6 +57,7 @@ export function ComposerTools({
   onStyle,
   styleReason,
   onSkills,
+  onBudget,
   subagent,
   ref,
 }: Readonly<{
@@ -71,6 +72,8 @@ export function ComposerTools({
   styleReason?: string;
   /** Sets a new Thread's skill list; the Skills tab shows for a new Thread or a pinned list. A started Thread keeps it, like its style (`styleReason`). */
   onSkills?: (skills: string[] | undefined) => void;
+  /** Sets a new Thread's budget, which its launch sets; a started Thread's budget is saved on the service. */
+  onBudget?: (budget: { credits: number; quota_percent: number }) => void;
   subagent?: Subagent;
   ref?: Ref<ToolsHandle>;
 }>) {
@@ -184,7 +187,7 @@ export function ComposerTools({
               </ContextTab>
             )}
             {tab === 'folders' && <DirectoryAccess key={session.id} id={session.id} />}
-            {tab === 'usage' && <UsageTab session={session} />}
+            {tab === 'usage' && <UsageTab session={session} onBudget={onBudget} />}
             {tab === 'agent' &&
               (skills.length || sandbox ? (
                 <>

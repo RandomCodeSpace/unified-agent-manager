@@ -170,7 +170,14 @@ export const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []
 
 /** A new Task's first message with the settings chosen for it; attachments are the files themselves, uploaded once the Task exists. */
 export interface FirstMessage {
-  settings: TaskSettings & { agent?: string; output_style?: string; skills?: string[] };
+  /** `budget` and `autopilot` are the draft's Tools > Usage budget and Execution mode, set at the launch. */
+  settings: TaskSettings & {
+    agent?: string;
+    output_style?: string;
+    skills?: string[];
+    budget?: { credits: number; quota_percent: number };
+    autopilot?: boolean;
+  };
   text: string;
   files: string[];
   uploads: { file: File; kind: Kind }[];
@@ -188,7 +195,7 @@ export interface NewTask {
   onLeave?: () => void;
 }
 
-/** A new Task has no provider conversation yet, so no commands or skills; its execution mode shows once it exists. */
+/** A new Task has no provider conversation yet, so no commands or skills; its execution mode is chosen in the draft and set at the launch. */
 export const NO_COMMANDS: Command[] = [];
 
 /**

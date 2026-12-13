@@ -3,6 +3,7 @@ import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { AlertDialog, Sheet } from '../../src/components/ui/dialog';
+import { Menu } from '../../src/components/ui/menu';
 import { Tip, TooltipProvider } from '../../src/components/ui/tooltip';
 
 test('an open tip describes its trigger, so text the accessible name lacks reaches a screen reader', async () => {
@@ -229,5 +230,23 @@ test('an open tip does not follow its list while it scrolls, so a scrolled sideb
   const listen = vi.spyOn(list, 'addEventListener');
   await userEvent.tab();
   await screen.findByRole('tooltip');
+  expect(listen.mock.calls.filter(([type]) => type === 'scroll')).toEqual([]);
+});
+
+test('an open menu does not follow its trigger while its list scrolls', async () => {
+  const { container } = render(
+    <div style={{ overflow: 'auto', height: '40px' }}>
+      <Menu.Root>
+        <Menu.Trigger>Actions</Menu.Trigger>
+        <Menu.Content>
+          <Menu.Item>Rename</Menu.Item>
+        </Menu.Content>
+      </Menu.Root>
+    </div>,
+  );
+  const list = container.querySelector('div')!;
+  const listen = vi.spyOn(list, 'addEventListener');
+  await userEvent.click(screen.getByRole('button', { name: 'Actions' }));
+  await screen.findByRole('menuitem', { name: 'Rename' });
   expect(listen.mock.calls.filter(([type]) => type === 'scroll')).toEqual([]);
 });

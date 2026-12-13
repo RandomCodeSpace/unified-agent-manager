@@ -155,7 +155,14 @@ function limit(text: string): number {
  * may be used. At either the Thread wraps up with a handoff; it then takes no messages until the budget changes.
  * A set budget is a meter; the form opens under it on Change (Set a budget without one) and closes once saved.
  */
-function Budget({ session }: Readonly<{ session: SessionDetail }>) {
+function Budget({
+  session,
+  onBudget,
+}: Readonly<{
+  session: SessionDetail;
+  /** A draft's: the budget is held for the launch instead of saved on the service. */
+  onBudget?: (budget: { credits: number; quota_percent: number }) => void;
+}>) {
   const api = useApi();
   const id = useId();
   const b = session.budget;
@@ -166,6 +173,11 @@ function Budget({ session }: Readonly<{ session: SessionDetail }>) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const save = (budget: { credits: number; quota_percent: number }) => {
+    if (onBudget) {
+      onBudget(budget);
+      setEditing(false);
+      return;
+    }
     setSaving(true);
     api
       .settings(session.id, { budget })
@@ -187,6 +199,7 @@ function Budget({ session }: Readonly<{ session: SessionDetail }>) {
   return (
     <PanelSection
       label="Budget"
+      meta={onBudget ? 'Starts with the first message' : undefined}
       action={
         <Button
           type="button"
@@ -319,7 +332,14 @@ function Budget({ session }: Readonly<{ session: SessionDetail }>) {
  * only while shown. The native metrics live only inside the open reader: close/navigation aborts and drops them, and
  * they are read again when the Thread's pushed usage, context report or state changes, so the counts stay current.
  */
-export function UsageTab({ session }: Readonly<{ session: SessionDetail }>) {
+export function UsageTab({
+  session,
+  onBudget,
+}: Readonly<{
+  session: SessionDetail;
+  /** A draft's budget setter: the draft shows the budget form too, held for the launch. */
+  onBudget?: (budget: { credits: number; quota_percent: number }) => void;
+}>) {
   const api = useApi();
   const { meta } = useApp();
   // The picker's name for a reported model id; the raw id stays in the tooltip.
@@ -399,7 +419,7 @@ export function UsageTab({ session }: Readonly<{ session: SessionDetail }>) {
     : [];
   return (
     <>
-      {session.id && !inactive && <Budget session={session} />}
+      {((session.id && !inactive) || onBudget) && <Budget session={session} onBudget={onBudget} />}
       <PanelSection
         label="This Thread"
         meta={

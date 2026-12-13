@@ -1,20 +1,19 @@
-import { ChevronRight, CircleX, Clock3, FolderOpen, SquarePen } from 'lucide-react';
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { ChevronRight, CircleX, Clock3, FolderOpen, MessageCircleQuestion, SquarePen } from 'lucide-react';
+import { Fragment, useMemo, type ReactNode } from 'react';
 import { readOnly, type Project, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { formatCredits } from '../lib/cost';
 import { hintPath } from '../lib/fileReferences';
-import { byActivity, needsYouNow, taskNeed, taskStatus, type Unread } from '../lib/tasks';
+import { byActivity, filteredProject, needsYouNow, taskNeed, taskStatus, type Unread } from '../lib/tasks';
 import { Num, ProjectBadge, Sep, TaskTitle, TONE_TEXT, dateTime, timeAgo, useMinuteTick, type Tone } from './common';
 import { Button, rowClass } from './ui/button';
-import { Select } from './ui/select';
-
-const ALL_PROJECTS = '__all__';
 
 export function Home({
   projects,
   sessions,
   hasNews,
+  filter = null,
+  onShowAll,
   newTaskReady = true,
   onNewTask,
   onAddProject,
@@ -24,6 +23,10 @@ export function Home({
   projects: Project[];
   sessions: SessionSummary[];
   hasNews: Unread;
+  /** The sidebar's Project scope (one per shell): Home lists that Project alone, and says what needs you elsewhere. */
+  filter?: string | null;
+  /** Clears the sidebar's Project scope. */
+  onShowAll?: () => void;
   newTaskReady?: boolean;
   onNewTask: () => void;
   onAddProject: () => void;
@@ -33,26 +36,23 @@ export function Home({
 }>) {
   useMinuteTick();
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
-  const [selectedScope, setSelectedScope] = useState(ALL_PROJECTS);
-  // Fall back to all projects if the chosen project was removed.
-  const scope = selectedScope !== ALL_PROJECTS && projectById.has(selectedScope) ? selectedScope : ALL_PROJECTS;
-  const scopedProject = scope === ALL_PROJECTS ? null : projectById.get(scope)!;
+  // The sidebar's scope; a removed Project falls back to all of them, as the sidebar does.
+  const scopedProject = filteredProject(projects, filter);
 
   // Active Threads only, newest first; Home shows what needs your action and active budgets.
-  const active = useMemo(
+  const everywhere = useMemo(
     () =>
       sessions
-        .filter(
-          (session) =>
-            !readOnly(session) &&
-            projectById.has(session.project_id) &&
-            (scope === ALL_PROJECTS || session.project_id === scope),
-        )
+        .filter((session) => !readOnly(session) && projectById.has(session.project_id))
         .map((session) => ({ session, project: projectById.get(session.project_id)! }))
         .sort((a, b) => byActivity(a.session, b.session)),
-    [sessions, projectById, scope],
+    [sessions, projectById],
   );
+  const inScope = (row: Row) => !scopedProject || row.project.id === scopedProject.id;
+  const active = everywhere.filter(inScope);
   const needs = active.filter(({ session }) => needsYouNow(session, hasNews));
+  // What the scope hides still needs you: the header's badges count it, and Home says where.
+  const elsewhere = scopedProject ? everywhere.filter((row) => !inScope(row) && needsYouNow(row.session, hasNews)) : [];
   const budgets = active.filter(({ session }) => session.budget?.credits || session.budget?.quota_percent);
   const realProjects = useMemo(() => projects.filter((project) => !project.scratch), [projects]);
   const scratchProject = useMemo(() => projects.find((project) => project.scratch), [projects]);
@@ -67,15 +67,8 @@ export function Home({
       projectCount === 1 ? 'Start your first thread in this project.' : 'Choose a project and start your first thread.';
   else if (!needs.length)
     introduction = scopedProject ? `Nothing needs you in ${scopedProject.name}.` : 'Nothing needs you.';
-  // The filter already says All projects: only a chosen Project is named beside the headings.
+  // Only a chosen Project is named beside the headings.
   const where = scopedProject?.name ?? '';
-  const scopeItems = useMemo(
-    () => [
-      { value: ALL_PROJECTS, label: 'All projects' },
-      ...projects.map((project) => ({ value: project.id, label: project.name })),
-    ],
-    [projects],
-  );
 
   return (
     <section aria-label="Home" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
@@ -139,15 +132,6 @@ export function Home({
                 <p className="text-caption text-muted">{needs.length > 0 ? where : introduction}</p>
               )}
             </div>
-            {projects.length > 1 && (
-              <Select
-                aria-label="Filter by project"
-                value={scope}
-                onValueChange={setSelectedScope}
-                items={scopeItems}
-                className="h-7 w-auto max-w-48 bg-transparent px-2 text-caption text-muted shadow-none hover:not-data-disabled:bg-fill-hover hover:text-ink data-popup-open:bg-fill-hover"
-              />
-            )}
             <Button variant="primary" size="lg" disabled={!newTaskReady} onClick={onNewTask}>
               <SquarePen aria-hidden="true" />
               New thread
@@ -155,6 +139,7 @@ export function Home({
           </div>
         )}
 
+        {!firstRun && elsewhere.length > 0 && <Elsewhere rows={elsewhere} onShowAll={onShowAll} />}
         {!firstRun && needs.length > 0 && <NeedsYou rows={needs} hasNews={hasNews} onOpen={onSelect} />}
         {!firstRun && budgets.length > 0 && (
           <section aria-label="Budgets" className="mt-8">
@@ -180,6 +165,35 @@ const GROUPS = [
   // Needs you without a request: an unread error or interruption, or a Thread message held for your OK.
   { kind: 'other', label: 'Other', note: 'Stopped, or holding a message' },
 ] as const;
+
+/** "4 need you in other projects · UAM Playground 2, ui-ledger 2", and the way back to every Project. */
+function Elsewhere({ rows, onShowAll }: Readonly<{ rows: Row[]; onShowAll?: () => void }>) {
+  const counts = new Map<string, { project: Project; n: number }>();
+  for (const { project } of rows) {
+    const count = counts.get(project.id) ?? { project, n: 0 };
+    count.n++;
+    counts.set(project.id, count);
+  }
+  return (
+    <section
+      aria-label="Needs you in other projects"
+      className="mb-5.5 flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-attention-wash px-3 py-2 text-caption text-attention"
+    >
+      <MessageCircleQuestion aria-hidden="true" className="size-4 shrink-0" />
+      <p className="min-w-0 flex-1">
+        <span className="font-semibold">{`${rows.length} need${rows.length === 1 ? 's' : ''} you in other projects`}</span>
+        {' · '}
+        {[...counts.values()].map(({ project, n }) => `${project.name} ${n}`).join(', ')}
+      </p>
+      {onShowAll && (
+        <Button variant="ghost" size="sm" className="text-ink" onClick={onShowAll}>
+          Show all projects
+          <ChevronRight aria-hidden="true" />
+        </Button>
+      )}
+    </section>
+  );
+}
 
 /** Leading icon for an Other row: error for failed, warning for interrupted or held. */
 function needLeading(session: SessionSummary): ReactNode {

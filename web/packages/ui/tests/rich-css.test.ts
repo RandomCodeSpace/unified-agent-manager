@@ -21,8 +21,21 @@ test('prose links are underlined at rest, 1px in their colour at 40%, 3px below;
   assert.match(link, /text-underline-offset: 3px;/);
 });
 
-test('Pros and Cons columns sit side by side at up to 320px each, not spread across the reading width', () => {
-  assert.match(rule('  .md .md-pair'), /grid-template-columns: repeat\(2, minmax\(0, 320px\)\);/);
+test('running text stops at 92ch on any pane width; the row lists, tables, code and charts keep the full width', () => {
+  assert.match(rule('  .md > :is(p, ul, ol, blockquote):not(.md-status, .md-severity, .md-files)'), /max-width: 92ch;/);
+  // A quote in the transcript fits its content, still within the measure.
+  assert.match(
+    css,
+    /blockquote, \.md-steps\) \{\s*width: fit-content;\s*max-width: 100%;\s*&:is\(blockquote\) \{\s*max-width: min\(100%, 92ch\);/,
+  );
+  assert.doesNotMatch(css, /\.md-(?:tiles|pair|timeline)\b/);
+});
+
+test('a block formula is aligned left and scrolls sideways when wider than the pane', () => {
+  assert.match(rule('  .md-math-block'), /overflow-x: auto;/);
+  // Outside any layer: KaTeX's own centring rule is unlayered and would win over a layered one.
+  assert.match(rule('\n.md-math-block .katex-display'), /text-align: left;/);
+  assert.match(rule('\n.md-math-block .katex-display > .katex'), /text-align: left;/);
 });
 
 test('rows between hairlines span the reading width, so stacked lists draw rules of one length', () => {

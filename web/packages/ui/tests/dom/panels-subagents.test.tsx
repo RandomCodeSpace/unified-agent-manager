@@ -275,7 +275,9 @@ describe('subagents', () => {
     expect(progress.getAttribute('aria-haspopup')).toBe('dialog');
     expect(strip.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(progress.compareDocumentPosition(subagents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(strip).getByText('3 of 8')).toBeTruthy();
+    // Wide strips say the sentence, narrow ones the fraction (container queries pick one).
+    expect(within(strip).getByText('3 of 8 done')).toBeTruthy();
+    expect(within(strip).getByText('3/8')).toBeTruthy();
     // ✗ failed, ● running, ✓ done: each its number behind its glyph, in its tone; none stopped, so no block for it.
     // The wide screen's blocks, then the phone's (css.test.ts).
     const [wide, phone] = [...new Set([...subagents.querySelectorAll('[title]')].map((b) => b.parentElement!))];

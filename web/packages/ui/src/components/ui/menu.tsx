@@ -203,6 +203,8 @@ export const Menu = {
           align={align}
           sideOffset={sideOffset}
           collisionPadding={8}
+          // A menu is open for one choice: following its trigger would watch every scrolling ancestor while it is.
+          disableAnchorTracking
           className="z-50 outline-hidden"
         >
           <BaseMenu.Popup
@@ -273,7 +275,7 @@ export const ContextMenu = {
     const { finalFocus } = useContext(DeferContext);
     return (
       <BaseContextMenu.Portal>
-        <BaseContextMenu.Positioner collisionPadding={8} className="z-50 outline-hidden">
+        <BaseContextMenu.Positioner collisionPadding={8} disableAnchorTracking className="z-50 outline-hidden">
           <BaseContextMenu.Popup data-popup="" className={cn(menuClass, className)} finalFocus={finalFocus} {...props}>
             {children}
           </BaseContextMenu.Popup>

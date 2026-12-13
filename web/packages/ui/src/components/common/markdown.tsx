@@ -5,6 +5,7 @@ import { defaultUrlTransform, type Components, type Options } from 'react-markdo
 import { Fragment as JsxFragment, jsx, jsxs } from 'react/jsx-runtime';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
@@ -12,6 +13,7 @@ import { cn } from '../../lib/cn';
 import { TABLE_FENCES } from '../../lib/fence-table';
 import { remarkGitLabRefs, type GitLabOrigin } from '../../lib/gitlabRefs';
 import { parseSimpleParagraph, splitBlocks } from '../../lib/markdown';
+import { displayMath, MATH_OPTIONS, texDelimiters } from '../../lib/math';
 import { remarkReferences } from '../../lib/references';
 import { commandsOf, outlineOf, remarkRich } from '../../lib/richMarkdown';
 import { useFileDemand } from '../FileReferences';
@@ -45,6 +47,7 @@ import {
 } from './markdownBlocks';
 import { MdImage } from './markdownImages';
 import { InlineCode, MdLink } from './markdownLinks';
+import { MdMath } from './markdownMath';
 
 interface MdNode {
   type: string;
@@ -70,7 +73,7 @@ function remarkDropComments() {
 
 // Frozen unified pipelines reused across every MarkdownBlock render: avoids rebuilding remarkParse,
 // remarkGfm, and remarkRehype per block or streaming delta without retaining any rendered VNodes.
-const mdParser = unified().use(remarkParse).use(remarkGfm).freeze();
+const mdParser = unified().use(remarkParse).use(remarkGfm).use(remarkMath, MATH_OPTIONS).freeze();
 const dropCommentsTransform = remarkDropComments();
 const breaksTransform = remarkBreaks();
 const uamTransform = remarkUam();
@@ -171,6 +174,8 @@ const mdComponents: Components = {
   code({ className, children }) {
     const language = languageOf(className);
     const code = textOf(children);
+    // `$$x$$` in a line (remark-math); a display formula is its `pre`'s.
+    if (language === 'math' && code !== null) return <MdMath tex={code} display={false} />;
     // Fenced code ends in a newline and so never looks like a path: only inline code links.
     if (!language && code !== null) return <InlineCode text={code} className={className} />;
     if (!language || code === null) return <code className={className}>{children}</code>;
@@ -183,6 +188,11 @@ const mdComponents: Components = {
   pre({ node, children }) {
     const code = node?.children[0];
     const language = code?.type === 'element' ? languageOf(code.properties.className) : undefined;
+    // A `$$` block, a formula alone on its line, or a ```math fence.
+    if (language === 'math' && code?.type === 'element') {
+      const first = code.children[0];
+      return <MdMath tex={first?.type === 'text' ? first.value : ''} display />;
+    }
     if (language === 'mermaid' && code?.type === 'element') {
       const first = code.children[0];
       return (
@@ -228,7 +238,8 @@ function renderUnifiedMarkdown(
     rehypePlugins?: Options['rehypePlugins'];
   },
 ): ReactNode {
-  const mdast = mdParser.parse(text) as unknown as MdNode;
+  const mdast = mdParser.parse(texDelimiters(text)) as unknown as MdNode;
+  displayMath(mdast);
   if (opts.breaks) (breaksTransform as (tree: MdNode) => void)(mdast);
   dropCommentsTransform(mdast);
   if (!opts.streaming && opts.rich) {
@@ -288,6 +299,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
   const cited = useCites()?.cited;
   const canFast =
     !cited &&
+    !text.includes('$$') &&
     !rehypePlugins &&
     !origin &&
     (!uam || !UAM_NAME.test(text)) &&

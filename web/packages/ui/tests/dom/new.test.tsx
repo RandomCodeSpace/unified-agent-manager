@@ -51,3 +51,36 @@ test('New routine opens the filtered editor even without matches and All routine
   expect(window.location.hash).toBe('#routines');
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+test('Search and New thread list a Project in one row, name over its folder, and end in the same key hints', async () => {
+  const state = data.seed();
+  const project = state.projects[2];
+  const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+  onTestFinished(() => seed.mockRestore());
+  localStorage.clear();
+  history.replaceState(null, '', '/');
+  const { user } = renderApp();
+  const rail = await sidebar();
+  const hints = (dialog: HTMLElement) => dialog.querySelector('footer')?.textContent;
+  const rowText = (row: HTMLElement) =>
+    [...row.querySelectorAll('span.flex-col > span')].map((part) => part.textContent);
+
+  await user.click(rail.getByRole('button', { name: 'Search threads' }));
+  const search = await screen.findByRole('dialog', { name: 'Search threads' });
+  const scope = search.querySelector<HTMLElement>(`[data-scope="${project.id}"]`)!;
+  expect(scope.className).toContain('h-11');
+  expect(rowText(scope)).toEqual([project.name, project.dir]);
+  // The trailing slot holds the Project's actions.
+  expect(within(scope.parentElement!).getByRole('button', { name: `Routines of ${project.name}` })).toBeTruthy();
+  const searchHints = hints(search);
+  expect(searchHints).toContain('Navigate');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  await user.click(rail.getByRole('button', { name: 'New thread' }));
+  const picker = await screen.findByRole('dialog', { name: 'New thread' });
+  const option = within(picker).getByRole('option', { name: new RegExp(project.name) });
+  expect(option.className).toContain('h-11');
+  expect(rowText(option)).toEqual([project.name, project.dir]);
+  expect(hints(picker)).toBe(searchHints);
+});

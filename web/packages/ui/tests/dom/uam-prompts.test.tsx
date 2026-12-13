@@ -1,0 +1,214 @@
+// The prompts UAM sends on its own (a restart's note, the budget's wrap-up) are captions, never the owner's message;
+// restarts in a row fold into one; a started Thread's hand-off report is on its card; a turn's follow-ups close it.
+import { fireEvent, render, within } from '@testing-library/react';
+import { describe, expect, test } from 'vitest';
+import type { ChildThread, Item, TurnTiming } from '../../src/api';
+import { Transcript } from '../../src/components/Transcript';
+
+const at = (s: number) => new Date(Date.UTC(2026, 11, 13, 15, 41, 0) + s * 1000).toISOString();
+const resumeText =
+  'UAM restarted while you were waiting for my answer. Ask the unanswered question again now by calling the same tool that asked it.';
+const ask = (id: string, s: number, status: 'failed' | 'pending' = 'failed'): Item => ({
+  id,
+  kind: 'tool',
+  time: at(s),
+  tool: {
+    name: 'bash',
+    status,
+    input: '{"command":"deploy --pick"}',
+    output:
+      status === 'failed'
+        ? 'Tool execution was interrupted before a result was recorded. Its effects may be absent or partial.'
+        : undefined,
+  },
+});
+const warning = (id: string, s: number): Item => ({
+  id,
+  kind: 'notice',
+  time: at(s),
+  text: 'Warning: 1 tool call(s) had no recorded result at resume.',
+});
+const resume = (n: number, s: number): [Item, TurnTiming] => [
+  { id: `r${n}`, kind: 'user', time: at(s), text: resumeText },
+  { id: `tr${n}`, user_item_id: `r${n}`, started_at: at(s), state: 'unknown', uam_prompt: 'resume_answer' },
+];
+
+const show = (items: Item[], turnTimings: TurnTiming[], childThreads: ChildThread[] = []) =>
+  render(
+    <Transcript
+      sessionId="s"
+      items={items}
+      turnTimings={turnTimings}
+      childThreads={childThreads}
+      interactions={[]}
+      subagents={[]}
+      live={false}
+      working={false}
+      provider="copilot"
+      workdir="/w"
+      onEdit={() => {}}
+    />,
+  );
+
+describe("UAM's own prompts", () => {
+  const owner: Item = { id: 'u', kind: 'user', time: at(0), text: 'Deploy the relay fix. Ask me first.' };
+  const found: Item = { id: 'a', kind: 'assistant', time: at(2), text: 'I found three targets.' };
+  const first: TurnTiming = { id: 't0', user_item_id: 'u', started_at: at(0), state: 'unknown' };
+
+  test("a restart's note is one muted caption with no Edit, and its chevron opens the exact text", () => {
+    const [r1, t1] = resume(1, 60);
+    const view = show([owner, found, ask('q0', 3), warning('w0', 59), r1, ask('q1', 61, 'pending')], [first, t1]);
+    const note = view.getByRole('note');
+    expect(note.textContent).toMatch(/^UAM restarted · asked the agent to repeat its question · \d{1,2}:42/);
+    // Only the owner's own message has Edit; the note is no bubble.
+    expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
+    expect(view.queryByText(resumeText)).toBeNull();
+    const chevron = within(note).getByRole('button', { expanded: false });
+    fireEvent.click(chevron);
+    expect(chevron.getAttribute('aria-expanded')).toBe('true');
+    expect(note.querySelector('pre')?.textContent).toBe(resumeText);
+    // The call the restart cut and the CLI's warning about it go: the question is asked again below.
+    expect(view.queryByText(/had no result at resume/)).toBeNull();
+    expect(view.queryByText(/1 failed/)).toBeNull();
+  });
+
+  test('restarts in a row fold into one row with their count, opening to one row per restart', () => {
+    const [r1, t1] = resume(1, 60);
+    const [r2, t2] = resume(2, 120);
+    const [r3, t3] = resume(3, 180);
+    const view = show(
+      [
+        owner,
+        found,
+        ask('q0', 3),
+        warning('w0', 59),
+        r1,
+        ask('q1', 61),
+        warning('w1', 119),
+        r2,
+        ask('q2', 121),
+        warning('w2', 179),
+        r3,
+        ask('q3', 181, 'pending'),
+      ],
+      [first, t1, t2, t3],
+    );
+    const notes = view.getAllByRole('note');
+    expect(notes).toHaveLength(1);
+    expect(notes[0].textContent).toMatch(
+      /^UAM restarted 3 times while this question waited · asked again each time · last \d{1,2}:44/,
+    );
+    expect(view.queryByText(/had no result at resume/)).toBeNull();
+    expect(view.queryByText(/failed/)).toBeNull();
+    expect(view.getByText('I found three targets.')).toBeTruthy();
+    fireEvent.click(within(notes[0]).getByRole('button', { expanded: false }));
+    const rows = within(within(notes[0]).getByRole('list', { name: 'Restarts' })).getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent?.replace(/^\S+ (AM|PM)/, ''))).toEqual(
+      Array(3).fill('Restarted. The question was asked again.'),
+    );
+  });
+
+  test("the budget's wrap-up is a caption too", () => {
+    const wrap: Item = { id: 'w', kind: 'user', time: at(30), text: 'uam: this Thread reached the spending limit.' };
+    const view = show(
+      [owner, found, wrap, { id: 'h', kind: 'assistant', time: at(32), text: '## Done\nDeployed.' }],
+      [
+        { ...first, ended_at: at(10), state: 'completed' },
+        { id: 'tw', user_item_id: 'w', started_at: at(30), ended_at: at(35), state: 'completed', uam_prompt: 'wrap' },
+      ],
+    );
+    expect(view.getByRole('note').textContent).toMatch(
+      /^UAM stopped the work at the budget · asked the agent for a handoff · \d{1,2}:41/,
+    );
+    expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
+  });
+});
+
+describe('hand-off report', () => {
+  const spawn: Item = {
+    id: 'call',
+    kind: 'tool',
+    time: at(1),
+    tool: { name: 'uam_create_task', status: 'completed', input: '{"prompt":"go"}' },
+  };
+  const child: ChildThread = {
+    id: 'child',
+    name: 'Document the Inventory class',
+    call_id: 'call',
+    events: [
+      { at: at(2), kind: 'started' },
+      { at: at(90), kind: 'end', end: 'completed', files: 1 },
+      {
+        at: at(91),
+        kind: 'report',
+        report: {
+          failed: 1,
+          checks: [{ command: 'python3 -m pytest -q tests/', failed: true, detail: 'exit 1' }],
+          ahead: 1,
+          branch: 'uam/document-the-inventory-class',
+          base: 'main',
+          merge: 'clean',
+        },
+      },
+    ],
+  };
+  const items: Item[] = [
+    { id: 'u', kind: 'user', time: at(0), text: 'Start a thread' },
+    spawn,
+    { id: 'a', kind: 'assistant', time: at(3), text: 'Started it.' },
+  ];
+  const timings: TurnTiming[] = [
+    { id: 't', user_item_id: 'u', started_at: at(0), ended_at: at(4), state: 'completed' },
+  ];
+
+  test("the card's second line carries the report, a failed check in red, and its third event lists the rows", () => {
+    const view = show(items, timings, [child]);
+    const card = view.getByRole('region', { name: 'Started thread Document the Inventory class' });
+    expect(within(card).getByText('Completed')).toBeTruthy();
+    const failed = within(card).getByText(/1 check failed/);
+    expect(failed.className).toContain('text-error');
+    expect(card.textContent).toContain('1 commit ahead of main');
+    expect(card.textContent).toContain('merges clean');
+    // Passes are never counted: the report lists failed and unverified checks only.
+    expect(card.textContent).not.toMatch(/passed/);
+    fireEvent.click(within(card).getByRole('button', { name: '3 events' }));
+    const list = within(within(card).getByRole('list', { name: 'Events of Document the Inventory class' }));
+    const report = list.getAllByRole('listitem')[2];
+    expect(report.textContent).toContain('Hand-off report');
+    const terms = [...report.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+    expect(terms).toEqual([
+      ['Checks', 'python3 -m pytest -q tests/ failed, exit 1'],
+      ['Commits', '1 ahead of main on uam/document-the-inventory-class'],
+      ['Merge', 'Merges into main without conflicts (read-only check)'],
+    ]);
+  });
+
+  test('a report is no turn event: the card stays Completed, with no report line while a new turn runs', () => {
+    const working = { ...child, events: [...child.events, { at: at(120), kind: 'message' as const }] };
+    const view = show(items, timings, [working]);
+    const card = view.getByRole('region', { name: 'Started thread Document the Inventory class' });
+    expect(within(card).getByText('Working')).toBeTruthy();
+    expect(card.textContent).not.toContain('check failed');
+  });
+});
+
+describe('a turn with follow-ups', () => {
+  test('ends when its last follow-up ends: the final reply gets its receipts', () => {
+    const items: Item[] = [
+      { id: 'u', kind: 'user', time: at(0), text: 'Build it' },
+      { id: 'a1', kind: 'assistant', time: at(5), text: 'Started the build in the background.' },
+      {
+        id: 'b',
+        kind: 'tool',
+        time: at(32),
+        tool: { name: 'bash', status: 'failed', input: '{"command":"make t1"}', exit_code: 2 },
+      },
+      { id: 'a2', kind: 'assistant', time: at(35), text: 'Ran `make t1`.' },
+    ];
+    const view = show(items, [
+      { id: 't', user_item_id: 'u', started_at: at(0), ended_at: at(10), state: 'completed' },
+      { id: 'f', started_at: at(30), ended_at: at(40), state: 'completed' },
+    ]);
+    expect(within(view.getByRole('list', { name: 'Receipts' })).getByText(/make t1/)).toBeTruthy();
+  });
+});

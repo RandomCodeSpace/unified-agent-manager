@@ -18,7 +18,7 @@ test('a plain quote and an unknown alert kind stay quotes', () => {
   expect(container.textContent).toContain('[!DANGER] nope');
 });
 
-test('a list of bold labels becomes a label/value grid; short figures with units become tiles', () => {
+test('a list of bold labels becomes a label/value grid; short figures with units stay a grid, no tiles', () => {
   const { container } = render(
     <Markdown
       text={
@@ -30,7 +30,7 @@ test('a list of bold labels becomes a label/value grid; short figures with units
   expect(facts.className).toBe('md-facts');
   expect([...facts.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['Branch', 'Status']);
   expect([...facts.querySelectorAll('dd')].map((d) => d.textContent)).toEqual(['main', 'green, see CI']);
-  expect(tiles.className).toBe('md-facts md-tiles');
+  expect(tiles.className).toBe('md-facts');
   expect([...tiles.querySelectorAll('dd')].map((d) => d.textContent)).toEqual(['742 KB', '81%', '1.2 s']);
   expect(container.querySelector('ul')).toBeNull();
 });
@@ -92,13 +92,13 @@ test('one label paragraph, or one without a value, stays a paragraph', () => {
   expect(container.querySelector('dl')).toBeNull();
 });
 
-test('one paragraph of label lines becomes facts; short figures with units become tiles', () => {
+test('one paragraph of label lines becomes facts; short figures with units stay a grid', () => {
   const { container } = render(
     <Markdown text={'**Bundle:** 5 MB\n**Cold load:** 2 s\n**Coverage:** 62%\n\nThen **Branch:** main\nand more.'} />,
   );
   const grids = container.querySelectorAll('dl');
   expect(grids).toHaveLength(1);
-  expect(grids[0].className).toBe('md-facts md-tiles');
+  expect(grids[0].className).toBe('md-facts');
   expect([...grids[0].querySelectorAll('dd')].map((d) => d.textContent)).toEqual(['5 MB', '2 s', '62%']);
   expect(container.textContent).toContain('Then Branch: main');
 });
@@ -182,6 +182,59 @@ test('a list of severity labels keeps the order written, with a count line from 
     />,
   );
   expect(five.container.querySelector('.md-counts')?.textContent).toBe('2 high · 1 medium · 2 low');
+});
+
+test('a bold lead that opens with the level then " — " or ": " is a severity row; the rest of the bold stays bold', () => {
+  const { container } = render(
+    <Markdown
+      text={
+        '- **Medium — Negative sale amounts** (`inventory.py:25`): `sell` accepts a negative amount.\n- **Low: Duplicate SKU overwrites** (`inventory.py:17`): `add` replaces an item.\n- **High:** token in the log'
+      }
+    />,
+  );
+  const rows = [...container.querySelectorAll('ul.md-severity > li')];
+  expect(
+    rows.map((li) => [
+      li.dataset.severity,
+      li.querySelector('.md-level')?.textContent,
+      li.lastElementChild?.querySelector('strong')?.textContent ?? '',
+      li.lastElementChild?.textContent,
+    ]),
+  ).toEqual([
+    [
+      'medium',
+      'Medium:',
+      'Negative sale amounts',
+      'Negative sale amounts (inventory.py:25): sell accepts a negative amount.',
+    ],
+    ['low', 'Low:', 'Duplicate SKU overwrites', 'Duplicate SKU overwrites (inventory.py:17): add replaces an item.'],
+    ['high', 'High:', '', 'token in the log'],
+  ]);
+  // A level word that runs on into the words ("High availability", "Medium-sized") is not a level.
+  const plain = render(<Markdown text={'- **High availability** for the API\n- **Medium-sized** files'} />).container;
+  expect(plain.querySelector('.md-severity')).toBeNull();
+});
+
+test('a table column headed Severity, Status or Result is toned by level or outcome; other columns and words stay plain', () => {
+  const { container } = render(
+    <Markdown
+      text={
+        '| Severity | Risk | Status |\n| --- | --- | --- |\n| High | `restock` accepts a negative amount | ✅ Fixed |\n| Medium | `add` overwrites a SKU | Failed |\n| Low | money uses float | open |\n\n| Area | Result |\n| --- | --- |\n| Go | Passed |\n| Web | High |'
+      }
+    />,
+  );
+  const tones = [...container.querySelectorAll('td span.font-semibold')].map((span) => [
+    span.textContent,
+    span.className,
+  ]);
+  expect(tones).toEqual([
+    ['High', 'font-semibold text-error'],
+    ['✅ Fixed', 'font-semibold text-success'],
+    ['Medium', 'font-semibold text-warning'],
+    ['Failed', 'font-semibold text-error'],
+    ['Low', 'font-semibold text-muted'],
+    ['Passed', 'font-semibold text-success'],
+  ]);
 });
 
 test('a list of file paths is file rows; "(+a −d)" becomes counts and the words after the path a muted note', () => {
@@ -296,7 +349,7 @@ test('a table column of pass/fail words or marks shows toned labels; the words s
   ]);
 });
 
-test('a value with several changes stays as written; a figure with a Unicode minus still makes a tile', () => {
+test('a value with several changes stays as written; figures with a Unicode minus stay a grid', () => {
   const { container } = render(
     <Markdown
       text={
@@ -309,29 +362,28 @@ test('a value with several changes stays as written; a figure with a Unicode min
   expect(dds[0].querySelector('del')).toBeNull();
   expect(dds[0].textContent).toBe('18.2.0 → 19.0.0, bundle 142 KB → 118 KB');
   expect(dds[1].querySelector('del')).toBeNull();
-  expect(stats.className).toBe('md-facts md-tiles');
+  expect(stats.className).toBe('md-facts');
 });
 
-test('a list whose every item opens with a time is a timeline: the time on the rail, a gap of over an hour marked', () => {
+test('a dated list reads as written: no timeline rail, and a date is not a fact label', () => {
   const { container } = render(
-    <Markdown text={'- 06:58 — #708 merged\n- **07:04** — dev on `c2934028`\n- 09:11: v0.21.12 published'} />,
+    <Markdown
+      text={
+        '- **2026-10-05 — `6b37ea6`:** Seeded the playground repository.\n- **2026-11-30 — `11d11bd`:** Added the probe test.\n\nToday:\n\n- 06:58 — #708 merged\n- **07:04** — dev on `c2934028`'
+      }
+    />,
   );
-  const items = [...container.querySelectorAll('ul.md-timeline > li')] as HTMLElement[];
-  expect(
-    items.map((li) => [li.querySelector('time')?.textContent, li.lastElementChild?.textContent, li.dataset.gap ?? '']),
-  ).toEqual([
-    ['06:58', '#708 merged', ''],
-    ['07:04', 'dev on c2934028', 'true'],
-    ['09:11', 'v0.21.12 published', ''],
+  expect(container.querySelector('dl, time, .md-timeline')).toBeNull();
+  expect([...container.querySelectorAll('li > strong')].map((b) => b.textContent)).toEqual([
+    '2026-10-05 — 6b37ea6:',
+    '2026-11-30 — 11d11bd:',
+    '07:04',
   ]);
-  const { container: mixed } = render(<Markdown text={'- 06:58 merged\n- then deployed\n- 1:5 ratio'} />);
-  expect(mixed.querySelector('.md-timeline')).toBeNull();
-  // A bare clock time with no separator after it is a ratio, not a time.
-  const { container: ratios } = render(<Markdown text={'- 16:10 laptops\n- 21:09 ultrawide monitors'} />);
-  expect(ratios.querySelector('.md-timeline')).toBeNull();
-  expect([...ratios.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
-    '16:10 laptops',
-    '21:09 ultrawide monitors',
+  expect([...container.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+    '2026-10-05 — 6b37ea6: Seeded the playground repository.',
+    '2026-11-30 — 11d11bd: Added the probe test.',
+    '06:58 — #708 merged',
+    '07:04 — dev on c2934028',
   ]);
 });
 
@@ -353,25 +405,13 @@ test('pasted command output keeps its lines; prose keeps Markdown, a single newl
   expect(prose.querySelector('br')).toBeNull();
 });
 
-test('Pros and Cons lists sit side by side, also after streaming split the text', () => {
-  const text = 'Options:\n\n**Pros**\n- no new dependency\n- deterministic\n\n**Cons:**\n- needs exact titles';
-  for (const streamed of [false, true]) {
-    const { container, rerender, unmount } = render(<Markdown text={text} streaming={streamed} />);
-    if (streamed) rerender(<Markdown text={text} />);
-    const columns = [...container.querySelectorAll('.md-pair > div')];
-    expect(
-      columns.map((c) => [
-        c.querySelector('.md-pair-label')?.textContent,
-        [...c.querySelectorAll('li')].map((li) => li.textContent),
-      ]),
-    ).toEqual([
-      ['Pros', ['no new dependency', 'deterministic']],
-      ['Cons:', ['needs exact titles']],
-    ]);
-    unmount();
-  }
-  const { container } = render(<Markdown text={'**Pros**\n- a\n\n**Risks**\n- b'} />);
+test('Pros and Cons lists stay as written, one after the other', () => {
+  const { container } = render(
+    <Markdown text={'Options:\n\n**Pros**\n- no new dependency\n- deterministic\n\n**Cons:**\n- needs exact titles'} />,
+  );
   expect(container.querySelector('.md-pair')).toBeNull();
+  expect([...container.querySelectorAll('p > strong')].map((b) => b.textContent)).toEqual(['Pros', 'Cons:']);
+  expect(container.querySelectorAll('ul')).toHaveLength(2);
 });
 
 test('a reply that opens with **Result:** sets its gist apart; the same label later, or as one of several label lines, does not', () => {
@@ -489,7 +529,7 @@ test('a bold line alone over a list is a head only when it says what was or was 
   expect(plain.querySelector('p.md-head')).toBeNull();
   expect([...plain.querySelectorAll('p > strong')].map((b) => b.textContent)).toEqual(['Notes:', 'Run the code:']);
   expect(container.textContent).toContain('Unverified: ran nothing');
-  expect(container.querySelector('.md-pair')).not.toBeNull();
+  expect(container.querySelector('.md-pair')).toBeNull();
 });
 
 test('**Label** — value items are facts; a hyphen is not a separator', () => {

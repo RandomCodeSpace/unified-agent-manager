@@ -225,7 +225,7 @@ describe('Home', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  test('Home filters Needs you items by project when multiple projects exist', async () => {
+  test("Home follows the sidebar's Project scope, has no scope of its own, and says what needs you elsewhere", async () => {
     const { projects, tasks } = data.seed();
     const base = {
       ...tasks[0],
@@ -255,22 +255,41 @@ describe('Home', () => {
       },
     ];
     const user = userEvent.setup();
-    render(
+    const showAll = vi.fn();
+    const view = render(
       <Home
         projects={projects}
         sessions={sessions}
         hasNews={() => false}
+        filter={projects[1].id}
+        onShowAll={showAll}
+        onNewTask={() => {}}
+        onAddProject={() => {}}
+        onSelect={() => {}}
+      />,
+    );
+    expect(screen.queryByRole('combobox', { name: 'Filter by project' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Needs you 1' })).toBeTruthy();
+    expect(screen.queryByText('Question in UAM')).toBeNull();
+    expect(screen.getByText('Permission in dotfiles')).toBeTruthy();
+    const elsewhere = screen.getByRole('region', { name: 'Needs you in other projects' });
+    expect(elsewhere.textContent).toContain(`1 needs you in other projects · ${projects[0].name} 1`);
+    await user.click(within(elsewhere).getByRole('button', { name: 'Show all projects' }));
+    expect(showAll).toHaveBeenCalledOnce();
+    // Every Project in scope: both rows, and nothing said about elsewhere.
+    view.rerender(
+      <Home
+        projects={projects}
+        sessions={sessions}
+        hasNews={() => false}
+        filter={null}
+        onShowAll={showAll}
         onNewTask={() => {}}
         onAddProject={() => {}}
         onSelect={() => {}}
       />,
     );
     expect(screen.getByRole('heading', { level: 1, name: 'Needs you 2' })).toBeTruthy();
-    const filter = screen.getByRole('combobox', { name: 'Filter by project' });
-    await user.click(filter);
-    await user.click(await screen.findByRole('option', { name: projects[1].name }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Needs you 1' })).toBeTruthy();
-    expect(screen.queryByText('Question in UAM')).toBeNull();
-    expect(screen.getByText('Permission in dotfiles')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Needs you in other projects' })).toBeNull();
   });
 });
