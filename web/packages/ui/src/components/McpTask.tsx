@@ -412,7 +412,7 @@ export function McpTaskDialog({
         <Note>Live status is unavailable from this provider. Use Refresh to read it again.</Note>
       )}
       {status?.ready && servers?.length === 0 && (
-        <Note>This thread has no MCP servers. Add one in Settings → MCP servers, then apply current settings.</Note>
+        <Note>This thread has no MCP servers. Add one with Copilot on the server, then apply current settings.</Note>
       )}
       {servers && servers.length > 0 && (
         <ul aria-label="This thread's MCP servers" className="flex flex-col">

@@ -45,7 +45,7 @@ import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import { Tip } from './ui/tooltip';
 import { PLAN_ACTION_LABEL, ReadPlan } from './Plan';
-import { Uam } from './ui/uam';
+import { ToolText, Uam } from './ui/uam';
 
 /** A touch screen, where focusing a field would raise the keyboard over the conversation. */
 const COARSE = '(pointer: coarse)';
@@ -128,7 +128,9 @@ export function DecidedRow({ interaction, className }: Readonly<{ interaction: I
       <span className="flex size-4 shrink-0 items-center justify-center">
         <Icon aria-hidden="true" className="size-3.5 text-faint" strokeWidth={2} />
       </span>
-      <span className="shrink-0 text-ui text-body">{interaction.title}</span>
+      <span className="shrink-0 text-ui text-body">
+        <ToolText text={interaction.title} />
+      </span>
       {detail && (
         <span className="min-w-0 truncate font-mono" title={detail}>
           {detail}
@@ -215,7 +217,9 @@ export function InteractionCard({
     >
       <h3 id={titleId} className="flex items-start gap-2 text-title text-ink">
         <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-attention" />
-        {interaction.title}
+        <span>
+          <ToolText text={interaction.title} />
+        </span>
       </h3>
       {write ? (
         <div role="region" aria-label="Proposed change" className="mt-2 overflow-x-auto rounded-sm bg-sunken">

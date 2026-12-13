@@ -139,7 +139,6 @@ the [web guide](docs/guide/index.md).
 - [Web guide](docs/guide/index.md): one page per topic, from getting started to
   budgets and GitLab
 - [Commands a Thread accepts](docs/reference/web-commands.md)
-- [Agents, skills, hooks and instructions](docs/reference/settings-management.md)
 - [All documentation](docs/README.md)
 
 ## Build from source

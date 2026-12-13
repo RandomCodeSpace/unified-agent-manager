@@ -1,7 +1,7 @@
 ---
 id: guide/settings
 kind: guide
-summary: Settings view navigation rail and options across Threads, Models & AI, Accounts, Agent toolkit, Replies (Output styles), Server, and This browser.
+summary: Settings view navigation rail and options across Threads, Models & AI, Accounts, Replies (Output styles), Server, and This browser.
 status: current
 topics: [settings, preferences, output-styles, task-defaults, configuration]
 covers:
@@ -37,6 +37,9 @@ Settings apply across browsers unless marked **This browser**.
   which command each Project will run after edits.
 - **Archived** lets you unarchive a Thread without starting work. See
   [[guide/threads#Settle, archive, and delete]] before deleting one.
+- **Commits & pull requests** holds UAM's own
+  [[guide/copilot#Copilot configuration|rules for commits and pull requests]].
+  They apply to every Project.
 
 ## Models & AI
 
@@ -51,12 +54,6 @@ CLI updates and runtime restarts. Its **Pipelines and reviews** controls
 let repository events start work or trigger a merge. See
 [[guide/agents-and-automation#Failed pipelines]]. Use [[guide/git-and-gitlab|GitLab]]
 to configure and check access per host.
-
-## Agent toolkit
-
-Manage [[guide/copilot#Copilot configuration|Agents, Skills, Hooks and Instructions]]
-globally or per Project. **MCP servers** controls external tools and which
-built-in tools agents can use.
 
 ## Replies
 

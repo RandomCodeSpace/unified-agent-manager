@@ -83,7 +83,16 @@ import {
   type TodoLine,
   type TodoTally,
 } from '../lib/todos';
-import { askShown, awaitsUser, duration, elapsedSince, isSubagentCall, toolKind, turnElapsed } from '../lib/transcript';
+import {
+  askShown,
+  awaitsUser,
+  duration,
+  elapsedSince,
+  isSubagentCall,
+  toolKind,
+  turnElapsed,
+  uamCallText,
+} from '../lib/transcript';
 import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
 import { BreathingDot, Markdown, STATE_LABELS, WorkingMark, clockTime } from './common';
 import { useItemBody } from './Details';
@@ -102,6 +111,7 @@ import { PanelHead } from './ui/panel';
 import { plural } from './TimeSplit';
 import { AnchoredReader } from './ui/reader';
 import { Tip } from './ui/tooltip';
+import { ToolText } from './ui/uam';
 
 /** What the line says. */
 export type Line =
@@ -938,7 +948,7 @@ function retrySentence(retry: Retry): string {
 /** The working line's one slot in words, as the progress line's name starts. */
 function slotWords(line: Extract<Line, { kind: 'working' }>): string {
   const now = line.todo?.kind === 'list' ? line.todo.now : undefined;
-  if (line.live) return [line.live.phase, line.live.detail].filter(Boolean).join(', ');
+  if (line.live) return [uamCallText(line.live.phase), line.live.detail].filter(Boolean).join(', ');
   if (line.compacting) return line.lead;
   if (line.todo?.kind !== 'carried' && now) return `Now: ${now}`;
   return line.lead || 'Working';
@@ -1062,7 +1072,11 @@ function Peek({ live, timing }: Readonly<{ live?: Live | null; timing?: TurnTimi
               )}
             </div>
           )}
-          {live?.mark === 'ring' && <p className="px-3 pb-1 text-ui break-words text-ink">{live.phase}</p>}
+          {live?.mark === 'ring' && (
+            <p className="px-3 pb-1 text-ui break-words text-ink">
+              <ToolText text={live.phase} />
+            </p>
+          )}
           {item && (thought ? <Thought item={item} /> : <LiveOutput lines={lines} className="mx-2" />)}
         </BasePopover.Popup>
       </BasePopover.Positioner>
@@ -1352,7 +1366,7 @@ function LiveSlot({ live }: Readonly<{ live: Live }>) {
           you ? 'font-semibold' : waited ? 'text-muted' : 'text-activity',
         )}
       >
-        {live.phase}
+        <ToolText text={live.phase} />
       </span>
       {live.detail && (
         <>

@@ -1,19 +1,61 @@
 import { Children, type ReactNode } from 'react';
+import { cn } from '../../lib/cn';
+import { uamCallParts } from '../../lib/transcript';
 
 const MARK_CLASS = 'inline-block size-[1em] shrink-0 align-[-0.15em]';
 const STEM = 'M6 5.4V10.4A4 4 0 0 0 14 10.4V9.4';
+
+/** The u mark alone, sized by the text around it unless `className` sizes it; its dot is always the accent. */
+export function UamMark({ className }: Readonly<{ className?: string }>) {
+  return (
+    <svg aria-hidden="true" viewBox="3 3 14 14" className={cn(MARK_CLASS, className)}>
+      <path d={STEM} fill="none" strokeWidth="2.6" strokeLinecap="round" className="stroke-current" />
+      <circle cx="14" cy="5.4" r="1.9" className="fill-accent" />
+    </svg>
+  );
+}
 
 /** UAM named in the conversation: the u mark stands for the U (kept for screen readers and copying), then AM, sized by the text around it. "uam" reads the same: the name is always in capitals. */
 export function Uam() {
   return (
     <span className="whitespace-nowrap">
-      <svg aria-hidden="true" viewBox="3 3 14 14" className={MARK_CLASS}>
-        <path d={STEM} fill="none" strokeWidth="2.6" strokeLinecap="round" className="stroke-current" />
-        <circle cx="14" cy="5.4" r="1.9" className="fill-accent" />
-      </svg>
+      <UamMark />
       <span className="sr-only">U</span>
       AM
     </span>
+  );
+}
+
+/**
+ * A call of UAM's own tool by name: the u mark, then its plain word (`uamToolWord`), in the accent, so UAM's actions
+ * stand apart from other tools. The tool's own name is its tooltip; a screen reader hears "UAM Publish". A word that
+ * starts with UAM ("UAM", "UAM guide") lets the mark stand for its U.
+ */
+export function UamTool({ name, word, className }: Readonly<{ name: string; word: string; className?: string }>) {
+  const own = word.startsWith('UAM');
+  return (
+    <span
+      title={name}
+      data-uam-tool={name}
+      className={cn('inline-flex shrink-0 items-center whitespace-nowrap text-accent', !own && 'gap-1', className)}
+    >
+      <UamMark className="size-3.5" />
+      <span className="sr-only">{own ? 'U' : 'UAM '}</span>
+      {own ? word.slice(1) : word}
+    </span>
+  );
+}
+
+/** A line that names a tool's call (a caption, a request's title, the live line): a UAM tool after its lead drawn as UamTool (`uamCallParts`), any other line as it is. */
+export function ToolText({ text }: Readonly<{ text: string }>) {
+  const parts = uamCallParts(text);
+  if (!parts) return text;
+  return (
+    <>
+      {parts.lead}
+      <UamTool name={parts.name} word={parts.word} />
+      {parts.rest}
+    </>
   );
 }
 

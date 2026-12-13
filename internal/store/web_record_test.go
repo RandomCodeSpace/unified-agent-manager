@@ -419,6 +419,7 @@ func TestValidCustomModels(t *testing.T) {
 		"empty model":         with(func(m *WebCustomModel) { m.ModelID = "" }),
 		"spaced model":        with(func(m *WebCustomModel) { m.ModelID = "a b" }),
 		"wire api":            with(func(m *WebCustomModel) { m.WireAPI = "chat" }),
+		"chat system one":     with(func(m *WebCustomModel) { m.SystemOne = true }),
 		"unknown role":        with(func(m *WebCustomModel) { m.Role = "unknown" }),
 		"vision without chat": with(func(m *WebCustomModel) { m.Role = "decision"; m.Vision = true }),
 		"env digit":           with(func(m *WebCustomModel) { m.APIKeyEnv = "1KEY" }),

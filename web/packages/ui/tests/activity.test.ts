@@ -550,3 +550,20 @@ test("an agent tool's step names the subagent its agent_id matches exactly, else
   }
   assert.equal(agentIdOf(tool('bash', JSON.stringify({ agent_id: id }))), '');
 });
+
+test("a UAM tool's step carries its word for the mark; the uam skill drops its repeated argument; other steps keep their names", () => {
+  const publish = callWords(call('u1', tool('uam_publish', '{"path":"report.html"}')), false);
+  assert.equal(publish.label, 'Publish · report.html');
+  assert.equal(publish.icon, 'tool');
+  assert.deepEqual(publish.uam, { name: 'uam_publish', word: 'Publish', arg: 'report.html' });
+  const guide = callWords(call('u2', tool('skill', '{"skill":"uam"}')), false);
+  assert.equal(guide.label, 'UAM guide');
+  assert.equal(guide.icon, 'skill');
+  assert.deepEqual(guide.uam, { name: 'skill', word: 'UAM guide', arg: '' });
+  const other = callWords(call('u3', tool('skill', '{"skill":"docs"}')), false);
+  assert.equal(other.label, 'Loaded skill docs');
+  assert.equal(other.uam, undefined);
+  const mcp = callWords(call('u4', tool('github-list_issues', '{"query":"uam"}')), false);
+  assert.equal(mcp.label, 'github-list_issues · uam');
+  assert.equal(mcp.uam, undefined);
+});

@@ -77,7 +77,7 @@ test('the commit and pull request instructions save and reset in Settings and re
     expect(byDefault).toContain('Follow Conventional Commits');
     expect(byDefault).toContain('no Co-authored-by trailer and no line crediting an AI, agent or tool');
 
-    await openSettings(page, 'Instructions');
+    await openSettings(page, 'Commits & pull requests');
     const commits = page.getByRole('textbox', { name: 'Commit messages' });
     const requests = page.getByRole('textbox', { name: 'Pull and merge requests' });
     const formOf = (box: typeof commits) => page.locator('form').filter({ has: box });
@@ -102,7 +102,7 @@ test('the commit and pull request instructions save and reset in Settings and re
       .poll(async () => ((await uam.api('GET', '/api/settings')) as { coauthor?: unknown }).coauthor)
       .toEqual({ enabled: true, name: 'Ada <ada@example.com>' });
     await page.reload();
-    await openSettings(page, 'Instructions');
+    await openSettings(page, 'Commits & pull requests');
     await expect(commits).toHaveValue('Start every subject with WIDGET.');
     await expect(requests).toHaveValue('Title merge requests with GADGET.');
 
@@ -113,7 +113,7 @@ test('the commit and pull request instructions save and reset in Settings and re
     expect(saved).not.toContain('Follow Conventional Commits');
     expect(saved).toContain('End every commit message with the trailer \\"Co-authored-by: Ada <ada@example.com>\\"');
 
-    await openSettings(page, 'Instructions');
+    await openSettings(page, 'Commits & pull requests');
     await formOf(commits).getByRole('button', { name: 'Reset to default' }).click();
     await expect(commits).toHaveValue('');
     await formOf(requests).getByRole('button', { name: 'Reset to default' }).click();

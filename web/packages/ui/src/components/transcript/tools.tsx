@@ -18,6 +18,7 @@ import {
   stepResult,
   toolKind,
   toolLabel,
+  uamToolWord,
 } from '../../lib/transcript';
 import { openCall } from '../../lib/turnState';
 import { ImageThumbs } from '../Attachments';
@@ -31,6 +32,7 @@ import { Chip } from '../ui/chip';
 import { Collapse, usePresence } from '../ui/collapse';
 import { ContextMenu, Menu, useLazyContextMenu, type ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
+import { UamTool } from '../ui/uam';
 import { isDiff } from './shared';
 
 /** A chart card loads with the first chart shown, never with the app; meanwhile it stands as the card does while its rows load. */
@@ -99,10 +101,21 @@ export function toolProgress(tool: Item['tool'], named = false) {
   if (!tool?.progress || !openCall(tool.status)) return null;
   return (
     <p className="ml-6 break-words whitespace-pre-wrap text-caption text-muted">
-      {named && `${toolLabel(tool).name}: `}
+      {named && (
+        <>
+          <ToolName tool={tool} />:{' '}
+        </>
+      )}
       {tool.progress}
     </p>
   );
+}
+
+/** A call's tool by name: UAM's own tools as the u mark and their word (`UamTool`), any other by its name as is. */
+export function ToolName({ tool }: Readonly<{ tool: Item['tool'] }>) {
+  const { name, arg } = toolLabel(tool);
+  const word = uamToolWord(name, arg);
+  return word ? <UamTool name={name} word={word} /> : name;
 }
 
 /** A call's state as a glyph: three dots that light in turn while it runs, a still dashed circle while it waits to start, a check, a cross, or a dash for a call that never reported. */
@@ -302,7 +315,10 @@ export const ToolRow = memo(function ToolRow({
   // Display only: a tool still pending/running after the turn ended never reported a result.
   const ended = !live && openCall(status);
   const tone = ended || t?.budget_stopped ? 'ended' : status;
-  const { name, arg } = toolLabel(t);
+  const { name, arg: raw } = toolLabel(t);
+  const uam = uamToolWord(name, raw);
+  // A load of the uam skill says so in its word: its argument would repeat it.
+  const arg = uam && name === 'skill' ? '' : raw;
   const word = statusWord(status, ended);
   const images = item.images ?? [];
   const decided = approvals?.filter((ix) => ix.state !== 'pending') ?? [];
@@ -327,7 +343,11 @@ export const ToolRow = memo(function ToolRow({
             <span className="flex size-4 shrink-0 items-center justify-center">
               <ToolMark tone={tone} />
             </span>
-            <span className={cn('shrink-0 font-medium', tone !== 'failed' && 'text-body')}>{name}</span>
+            {uam ? (
+              <UamTool name={name} word={uam} className="font-medium" />
+            ) : (
+              <span className={cn('shrink-0 font-medium', tone !== 'failed' && 'text-body')}>{name}</span>
+            )}
             {arg && (
               <span className="min-w-0 truncate" title={arg}>
                 {arg}

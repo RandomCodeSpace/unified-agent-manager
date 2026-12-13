@@ -23,7 +23,7 @@ Run `./scripts/docs help` for search and editing commands.
 | [[guide/git-and-gitlab]] | [docs/guide/git-and-gitlab.md](guide/git-and-gitlab.md) | current | Git branches and worktrees, Changes panel, revert safety, No Git handling, and GitLab integration. | git, worktrees, changes, revert, gitlab |
 | [[guide/limitations]] | [docs/guide/limitations.md](guide/limitations.md) | current | Known limitations and out-of-scope behaviours of uam web. | limitations, caveats |
 | [[guide/running-the-service]] | [docs/guide/running-the-service.md](guide/running-the-service.md) | current | Browser notifications, reconnecting, stopping/restarting uam web, listening beyond loopback, and reverse proxy setup. | service, notifications, reconnect, reverse-proxy, loopback, daemon |
-| [[guide/settings]] | [docs/guide/settings.md](guide/settings.md) | current | Settings view navigation rail and options across Threads, Models & AI, Accounts, Agent toolkit, Replies (Output styles), Server, and This browser. | settings, preferences, output-styles, task-defaults, configuration |
+| [[guide/settings]] | [docs/guide/settings.md](guide/settings.md) | current | Settings view navigation rail and options across Threads, Models & AI, Accounts, Replies (Output styles), Server, and This browser. | settings, preferences, output-styles, task-defaults, configuration |
 | [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | current | Projects, Threads, titles, sidebar ordering, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, settle, archive, history, since-you-left |
 | [[guide/usage-and-budgets]] | [docs/guide/usage-and-budgets.md](guide/usage-and-budgets.md) | current | Context usage, compacting, Copilot credits, thread budgets, stats, Background AI, and token cost tracking. | usage, budgets, credits, context, background-ai, tokens, cost |
 
@@ -33,7 +33,6 @@ Run `./scripts/docs help` for search and editing commands.
 |---|---|---|---|---|
 | [[reference/terminology]] | [CONTEXT.md](../CONTEXT.md) | current | How the browser, service and HTTP API name the same conversation. | terminology, glossary, tasks, projects, routines |
 | [[reference/http-api]] | [docs/reference/http-api.md](reference/http-api.md) | current | Where to find the HTTP implementation and how to reason about retries, live updates and history. | http, api, authentication, events, history, retries |
-| [[reference/settings-management]] | [docs/reference/settings-management.md](reference/settings-management.md) | current | Reference for managing Copilot agents, skills, hooks, and instruction files from UAM. | settings, agents, skills, hooks, instructions |
 | [[reference/web-commands]] | [docs/reference/web-commands.md](reference/web-commands.md) | current | Choosing slash commands and understanding their effects, cancellation and ambiguous results. | commands, slash-commands, reference |
 | [[reference/web-design-notes]] | [docs/reference/web-design-notes.md](reference/web-design-notes.md) | current | Links between web service decisions and the workflows they affect. | architecture, web, design-notes |
 

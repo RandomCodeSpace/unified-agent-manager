@@ -57,6 +57,7 @@ import { Input } from './ui/input';
 import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
 import { Tip } from './ui/tooltip';
+import { ToolText } from './ui/uam';
 import { Key } from './InlinePicker';
 import {
   CommandRow,
@@ -733,7 +734,9 @@ function SubagentReader({
   else if (s.status === 'cancelled') outcome = <Note>{s.error || 'Stopped before it finished.'}</Note>;
   else if (s.status === 'running')
     outcome = (
-      <p className={cn('text-ui', needsYou(caption) ? 'text-warning' : 'text-body')}>{caption || 'Working…'}</p>
+      <p className={cn('text-ui', needsYou(caption) ? 'text-warning' : 'text-body')}>
+        <ToolText text={caption || 'Working…'} />
+      </p>
     );
   else if (result)
     outcome = (

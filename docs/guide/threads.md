@@ -90,7 +90,11 @@ replace even a name you typed. Wait for any title already in progress.
 ## Sidebar
 
 The sidebar lists active Threads across Projects, newest activity first.
-Each row shows the Project name. **Pinned** stays at the top, even when
+Each row shows the Project and one state above the Thread's title. A Thread
+that waits on you shows **Needs answer**, **Needs permission** or **Error**,
+a running one shows **Working**, and any other shows its state mark and the
+time of its last activity. Hover a row for the full title, its branch and
+the files the Thread changed. **Pinned** stays at the top, even when
 you filter by Project. The collapsed sidebar's **All threads** picker
 shows running Threads first below the pins.
 

@@ -470,3 +470,23 @@ describe('project filter', () => {
     expect(side.getByRole('button', { name: /Fix re-attach redraw regression/, hidden: true })).toBeTruthy();
   });
 });
+
+test('existing project and task deletion stay bodyless', async () => {
+  const fetchBefore = globalThis.fetch;
+  const requests: RequestInit[] = [];
+  globalThis.fetch = vi.fn(async (_input, init) => {
+    requests.push(init!);
+    return new Response(null, { status: 204 });
+  });
+  try {
+    await api.deleteProject('example');
+    await api.deleteSession('example');
+    expect(requests).toHaveLength(2);
+    for (const request of requests) {
+      expect(request.body).toBeUndefined();
+      expect(request.headers).toBeUndefined();
+    }
+  } finally {
+    globalThis.fetch = fetchBefore;
+  }
+});

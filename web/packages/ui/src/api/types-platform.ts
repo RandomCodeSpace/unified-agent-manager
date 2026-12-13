@@ -58,7 +58,7 @@ export interface Capabilities {
   account?: boolean;
   /** The runtime can sign in with a GitHub device code (`api.startDeviceSignIn`). */
   device_sign_in?: boolean;
-  /** The provider's MCP servers can be listed and managed (Settings → MCP servers, a Task's MCP servers). */
+  /** The provider's MCP servers can be listed and managed (a Task's MCP servers). */
   mcp?: boolean;
   /** The runtime's CLI version shows in Settings, which can update it (`api.providerCli`). */
   cli_update?: boolean;
@@ -662,6 +662,8 @@ export type SendDefault = 'steer' | 'queue';
 export interface CustomModel {
   /** Omitted for a chat model. */
   role?: 'decision' | 'chat-decision';
+  /** Send decisions to /systemone independently of the chat API. */
+  system_one?: boolean;
   /** Provider name: letters, digits, `.`, `_`, `-`. Models with one name share its URL and key variable. */
   name: string;
   display_name?: string;

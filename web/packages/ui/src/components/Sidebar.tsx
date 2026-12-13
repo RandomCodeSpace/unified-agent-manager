@@ -2,8 +2,9 @@ import {
   Check,
   CheckCheck,
   ChevronRight,
+  CircleCheck,
+  Eye,
   Plus,
-  FilePen,
   CloudOff,
   FolderPlus,
   GitBranch,
@@ -670,7 +671,7 @@ function RailThreads({ selectedId, hasNews, activity }: RailSelection) {
                   aria-current={s.id === selectedId || undefined}
                   className={cn(
                     baseRowClass,
-                    'h-11.5 flex-col items-stretch justify-center gap-0.5 text-ink aria-[current=true]:bg-selection aria-[current=true]:shadow-none focus-visible:-outline-offset-2',
+                    'h-11 flex-col items-stretch justify-center gap-0.5 text-ink aria-[current=true]:bg-selection aria-[current=true]:shadow-none focus-visible:-outline-offset-2',
                   )}
                   onClick={() => {
                     setOpen(false);
@@ -905,7 +906,16 @@ function rowTip(s: SessionSummary, project: Project, status: string, diff?: Diff
   );
 }
 
-/** Shared task presentation; owner-specific actions stay with each caller. */
+/** The states that wait on the owner: the row's slot shows them as a solid tag, with no time. */
+const NEEDS_OWNER = new Set(['Needs answer', 'Needs permission', 'Error']);
+/** The states with nothing left to do: a read row with one is quiet (muted title and glyph). */
+const QUIET = new Set(['Finished', 'Idle', 'Stopped', 'Settled', 'Archived']);
+
+/**
+ * Shared task presentation; owner-specific actions stay with each caller. Line 1: the Project, then one slot at the
+ * right edge (a solid tag when the Thread needs the owner, Working while it runs, else the state's glyph and the time).
+ * Line 2: the title on one line. The branch and changed files are in the row's tip.
+ */
 export function TaskRowContent({
   session,
   project,
@@ -920,81 +930,62 @@ export function TaskRowContent({
   settleable?: boolean;
 }>) {
   const status = taskStatus(session, unread);
-  const changed = session.diff?.files ?? 0;
-  // On the row only off the Project folder's current branch (the tip always names it); a folder on no named branch (a detached head) compares the Project's default.
-  const own = taskBranch(session, project);
-  const branch = own === (project?.branch ?? project?.default_branch) ? undefined : own;
-  // Active threads take the semantic activity token; only a waiting state keeps a filled tag.
   const live = status.label === 'Working' || status.label === 'Starting';
-  // The settle suggestion replaces Finished. The row's separate Settle action appears on hover.
+  const owner = NEEDS_OWNER.has(status.label);
+  // The settle suggestion replaces Finished. The row's separate Settle action takes the slot on hover.
   const suggested = status.label === 'Finished' && !!session.settle_suggestion;
-  const finishedRead = status.label === 'Finished' && !unread && !suggested;
+  // Read quiet rows are muted; Finished keeps its glyph's shape, never green.
+  const quiet = QUIET.has(status.label) && !unread && !selected;
+  const when = relTime(session.updated_at);
+  let icon: ReactNode;
+  if (live) icon = <WorkingMark className="text-activity" />;
+  else if (status.label === 'Finished' && unread)
+    icon = <Eye aria-hidden="true" strokeWidth={2.5} className="size-3.5 shrink-0 text-ink" />;
+  else if (suggested) icon = <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />;
+  else if (status.label === 'Finished')
+    icon = <CircleCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />;
   return (
     <>
-      <span className="flex w-full min-w-0 items-center gap-1.5">
-        {project && <ProjectBadge badge={project.badge} />}
-        <span className="flex min-w-0 items-center gap-1.5 font-normal text-muted">
-          <span className={cn('truncate', branch && 'max-w-[60%] shrink-0 @max-[21rem]/threads:max-w-full')}>
-            {project?.name ?? 'Project'}
-          </span>
-          {branch && (
-            <span className="min-w-0 truncate text-meta @max-[21rem]/threads:sr-only">
-              <span aria-hidden="true" className="mr-1.5 text-faint">
-                ·
-              </span>
-              <GitBranch aria-hidden="true" className="mr-1 inline-block size-3 align-text-bottom" />
-              <span>{branch}</span>
-            </span>
+      <span className="flex w-full min-w-0 items-center gap-1.5 text-meta font-normal text-muted">
+        {project && <ProjectBadge badge={project.badge} className="size-3.5 rounded-[3px] text-caption" />}
+        <span className="min-w-0 truncate">{project?.name ?? 'Project'}</span>
+        <span className="flex-1" />
+        <span
+          data-slot=""
+          className={cn(
+            'flex shrink-0 items-center gap-1',
+            settleable && 'group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0',
+          )}
+        >
+          <StateLabel
+            status={status.label}
+            unread={unread}
+            text={suggested ? 'Can settle' : undefined}
+            bare={!live && !owner}
+            solid={owner}
+            icon={icon}
+            className={cn('justify-end', live && 'text-activity', !live && !owner && 'text-muted')}
+          />
+          {/* Hidden from the accessible name: the time is read once, after the title, on every row. */}
+          {!live && !owner && (
+            <time aria-hidden="true" dateTime={session.updated_at} className="text-meta text-muted tabular-nums">
+              {when}
+            </time>
           )}
         </span>
-        {/* The files this Thread changed, after its name: its own, never its folder's. Glyph and count, the words for screen readers. */}
-        {changed > 0 && (
-          <span className="flex shrink-0 items-center gap-0.5 text-meta font-normal text-warning tabular-nums @max-[21rem]/threads:sr-only">
-            <FilePen aria-hidden="true" className="size-3" />
-            {changed}
-            <span className="sr-only">
-              {changed} {changed === 1 ? 'file' : 'files'} changed by this thread
-            </span>
-          </span>
-        )}
-        <span className="flex-1" />
-        <StateLabel
-          status={status.label}
-          unread={unread}
-          text={suggested ? 'Can settle' : undefined}
-          icon={
-            live ? (
-              <WorkingMark className="text-activity" />
-            ) : suggested && !unread ? (
-              <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
-            ) : undefined
-          }
-          className={cn(
-            'justify-end',
-            live && 'text-activity',
-            finishedRead && 'text-success',
-            settleable && 'min-w-14 group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0',
-          )}
-        />
       </span>
-      {/* Keep Project and state first in the accessible name while the title leads visually. */}
-      <span className="order-first flex w-full min-w-0 items-baseline gap-1.5">
+      <span className="flex w-full min-w-0 items-center gap-1.5">
         {session.routine_id && (
           <>
-            <Repeat aria-hidden="true" className="size-3 shrink-0 self-center text-badge-violet" />
+            <Repeat aria-hidden="true" className="size-3 shrink-0 text-badge-violet" />
             <span className="sr-only">Started by a routine: </span>
           </>
         )}
         <TaskTitle
           session={session}
-          className={cn(
-            'min-w-0 flex-1 truncate text-ui @max-[21rem]/threads:line-clamp-2 @max-[21rem]/threads:whitespace-normal @max-[21rem]/threads:[overflow-wrap:anywhere]',
-            selected && 'font-semibold',
-          )}
+          className={cn('min-w-0 flex-1 truncate text-ui', selected && 'font-semibold', quiet && 'text-muted')}
         />
-        <time dateTime={session.updated_at} className="shrink-0 text-meta font-normal text-muted tabular-nums">
-          {relTime(session.updated_at)}
-        </time>
+        <span className="sr-only"> {when}</span>
       </span>
     </>
   );
@@ -1002,8 +993,8 @@ export function TaskRowContent({
 
 /**
  * `compact`: a Settled shelf row, the Project badge and title on one line, faded until hovered, focused or selected; the tip holds the rest.
- * The title and time sit above the project and state. Below 336px the title can wrap to a second line
- * and the tip keeps the branch and changed files available.
+ * The Project and the state sit above the title, which stays on one line; the tip holds the full title, the branch
+ * and the changed files.
  * `tabStop`: the row holds the list's one tab stop.
  */
 /** The name matches the search shows; the status line counts the rest. */
@@ -1156,7 +1147,7 @@ const TaskRow = memo(function TaskRow({
   const diff = (s as SessionSummary & { diff?: DiffStat }).diff;
   // One class string for the button and for the plain container that replaces it while renaming, so the swap never shifts layout.
   // The whole row, including Settle, uses `fill-hover` under the pointer. The open Thread keeps `bg-selection`.
-  // Its title leads on line 1 in `ink`; the Project and semantic status sit underneath.
+  // The Project and the state slot lead on line 1; the title sits underneath in `ink`, muted on a read quiet row.
   const weight = strong ? 'font-medium text-ink' : 'text-body';
   const selectedRow = 'bg-selection text-ink aria-[current=true]:bg-selection aria-[current=true]:shadow-none';
   let rowClass: string;
@@ -1173,7 +1164,7 @@ const TaskRow = memo(function TaskRow({
   } else {
     rowClass = cn(
       baseRowClass,
-      'min-h-11.5 flex-col items-stretch justify-center gap-0.5 rounded-xs px-2.5 py-0 text-caption focus-visible:-outline-offset-2 @max-[21rem]/threads:py-1',
+      'h-11 flex-col items-stretch justify-center gap-0.5 rounded-xs px-2.5 py-0 text-caption focus-visible:-outline-offset-2',
       selected ? selectedRow : 'group-hover/row:bg-fill-hover',
       readOnly(s) && !selected ? 'text-muted' : 'text-ink',
       strong && 'font-medium',
@@ -1184,8 +1175,14 @@ const TaskRow = memo(function TaskRow({
     <div ref={rowRef} data-task-row={s.id} className={compact ? undefined : 'group/row relative'}>
       {renaming ? (
         // Not a button while the input is inside: interactive content cannot nest in one.
-        // gap-0: the 28px input and the project line beneath fit the row's 46px, so the rows below stay put.
+        // gap-0: the project line and the 28px input beneath fit the row's 44px, so the rows below stay put.
         <div className={cn(rowClass, !compact && 'gap-0')}>
+          {!compact && (
+            <span className="flex w-full min-w-0 items-center gap-1.5 text-meta text-muted">
+              <ProjectBadge badge={project.badge} className="size-3.5 rounded-[3px] text-caption" />
+              <span className="truncate">{project.name}</span>
+            </span>
+          )}
           <InlineName
             initial={s.name}
             onSave={(v) => {
@@ -1199,12 +1196,6 @@ const TaskRow = memo(function TaskRow({
             className="h-7 w-full"
             label="Thread name"
           />
-          {!compact && (
-            <span className="flex w-full min-w-0 items-center gap-1.5 text-meta text-muted">
-              <ProjectBadge badge={project.badge} />
-              <span className="truncate text-caption">{project.name}</span>
-            </span>
-          )}
         </div>
       ) : (
         <Tip label={compact ? shelfTip(s, project) : rowTip(s, project, status.text, diff)} side="right">
@@ -1253,7 +1244,7 @@ const TaskRow = memo(function TaskRow({
             data-settle=""
             aria-label={`Settle ${taskName(s) || 'New thread'}`}
             variant="link"
-            className="pointer-events-none absolute right-1.5 bottom-px min-w-16 justify-end px-1 font-medium text-muted opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0"
+            className="pointer-events-none absolute top-0 right-1.5 min-w-16 justify-end px-1 font-medium text-muted opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0"
             onClick={() => settle.onSelect()}
           >
             <SettleIcon aria-hidden="true" />

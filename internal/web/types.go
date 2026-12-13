@@ -336,6 +336,7 @@ type CustomModel struct {
 	ModelID     string `json:"model_id"`
 	Vision      bool   `json:"vision,omitempty"`
 	Role        string `json:"role,omitempty"`
+	SystemOne   bool   `json:"system_one,omitempty"`
 	WireAPI     string `json:"wire_api,omitempty"`
 	APIKeyEnv   string `json:"api_key_env"`
 	KeyPresent  bool   `json:"key_present"`

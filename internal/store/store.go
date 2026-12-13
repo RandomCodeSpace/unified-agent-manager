@@ -1005,6 +1005,7 @@ type WebCustomModel struct {
 	ModelID     string `json:"model_id"`
 	Vision      bool   `json:"vision,omitempty"`
 	Role        string `json:"role,omitempty"`
+	SystemOne   bool   `json:"system_one,omitempty"`
 	// WireAPI is "", "completions" (the default) or "responses".
 	WireAPI   string `json:"wire_api,omitempty"`
 	APIKeyEnv string `json:"api_key_env"`
@@ -1039,7 +1040,11 @@ var (
 // can ride in it.
 func ValidCustomModel(m WebCustomModel) error {
 	switch m.Role {
-	case "", "chat-decision":
+	case "":
+		if m.SystemOne {
+			return errors.New("System One requires a decision role")
+		}
+	case "chat-decision":
 	case "decision":
 		if m.Vision {
 			return errors.New("only chat models support vision")

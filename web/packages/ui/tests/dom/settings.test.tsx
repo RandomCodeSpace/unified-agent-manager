@@ -161,6 +161,20 @@ describe('settings', () => {
     expect(toggle.hasAttribute('data-setting-match')).toBe(false);
   });
 
+  test('the rail has no Agent toolkit pages, and Commits & pull requests opens under Threads', async () => {
+    const { user } = await openSettings();
+    const rail = settingsRail();
+    expect(rail.queryByRole('group', { name: 'Agent toolkit' })).toBeNull();
+    for (const name of ['Agents', 'Skills', 'Hooks', 'Instructions', 'MCP servers'])
+      expect(rail.queryByRole('button', { name, exact: true })).toBeNull();
+    const threads = within(rail.getByRole('group', { name: 'Threads' }));
+    expect(threads.getAllByRole('button').at(-1)?.textContent).toBe('Commits & pull requests');
+    await user.click(threads.getByRole('button', { name: 'Commits & pull requests' }));
+    expect(await section('Commits & pull requests')).toBeTruthy();
+    await fill(user, rail.getByRole('searchbox', { name: 'Find a setting' }), 'co-author');
+    expect(rail.getByRole('option', { name: /Threads › Commits & pull requests.*Co-author/ })).toBeTruthy();
+  });
+
   test('Find a setting jumps to a field on a page that loads on demand', async () => {
     const { user } = await openSettings();
     const find = settingsRail().getByRole('searchbox', { name: 'Find a setting' });
@@ -666,16 +680,28 @@ describe('settings', () => {
     await user.click(await screen.findByRole('option', { name: 'Decision only' }));
     const probe = vi.spyOn(api, 'testDecisionModel').mockRejectedValueOnce(new Error('Wrong decision'));
     const button = form.getByRole('button', { name: 'Test decision for gemma3:27b' });
+    const decisionAPI = form.getByRole('combobox', { name: 'Decision API for gemma3:27b' });
+    expect(decisionAPI.textContent).toContain('/systemone');
+    await user.click(decisionAPI);
+    await user.click(await screen.findByRole('option', { name: /Chat Completions/ }));
     await user.click(button);
     expect((await form.findByRole('alert')).textContent).toContain('Wrong decision');
+    expect(probe).toHaveBeenLastCalledWith(expect.objectContaining({ system_one: false }));
+    await user.click(decisionAPI);
+    await user.click(await screen.findByRole('option', { name: /System One/ }));
+    expect(form.queryByRole('alert')).toBeNull();
     await user.click(button);
     expect(await form.findByText('Decision test passed.')).toBeTruthy();
     expect(probe).toHaveBeenCalledWith(
-      expect.objectContaining({ model_id: 'gemma3:27b', base_url: 'https://test.example/v1' }),
+      expect.objectContaining({ model_id: 'gemma3:27b', base_url: 'https://test.example/v1', system_one: true }),
     );
     expect((await api.webSettings()).custom_models?.some((m) => m.name === 'local')).toBe(false);
     await user.click(form.getByRole('button', { name: 'Save provider' }));
-    await card.findByRole('region', { name: 'local models' });
+    const saved = within(await card.findByRole('region', { name: 'local models' }));
+    await user.click(saved.getByRole('button', { name: 'Edit', exact: true }));
+    expect(card.getByRole('combobox', { name: 'Decision API for gemma3:27b' }).textContent).toContain('/systemone');
+    await user.click(card.getByRole('button', { name: 'Cancel' }));
+    expect((await api.webSettings()).custom_models?.find((m) => m.name === 'local')?.system_one).toBe(true);
     expect((await api.meta()).providers[0].models.some((m) => m.id === 'local/gemma3:27b')).toBe(false);
     await user.click(page_('Models'));
     const models = await section('Models');

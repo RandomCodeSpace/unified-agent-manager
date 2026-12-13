@@ -37,9 +37,7 @@ test('every rail group is named by its label, a label with spaces too', async ()
       .map((id) => document.getElementById(id)?.textContent);
     return parts.includes(undefined) ? undefined : parts.join(' ');
   });
-  expect(names).toEqual(
-    expect.arrayContaining([expect.stringMatching(/^Models & AI/), 'Agent toolkit', 'This browser']),
-  );
+  expect(names).toEqual(expect.arrayContaining([expect.stringMatching(/^Models & AI/), 'This browser']));
   expect(names.every(Boolean)).toBe(true);
 });
 
@@ -54,15 +52,15 @@ test('Output styles is a page in its own rail group, and Find a setting finds it
   ).toEqual(['Output styles']);
   await user.click(within(group).getByRole('button', { name: 'Output styles' }));
   expect(await screen.findByRole('region', { name: 'Output styles' })).toBeTruthy();
-  // Instructions no longer holds the styles card.
-  await user.click(rail().getByRole('button', { name: 'Instructions', exact: true }));
+  // Commits & pull requests does not hold the styles card.
+  await user.click(rail().getByRole('button', { name: 'Commits & pull requests', exact: true }));
   await screen.findByRole('region', { name: 'Commits & pull requests' });
   expect(screen.queryByRole('region', { name: 'Output styles' })).toBeNull();
   for (const words of ['output style', 'tone', 'simplified technical english']) {
     await user.clear(rail().getByRole('searchbox', { name: 'Find a setting' }));
     await user.type(rail().getByRole('searchbox', { name: 'Find a setting' }), words);
     expect(rail().getByRole('button', { name: 'Output styles' })).toBeTruthy();
-    expect(rail().queryByRole('button', { name: 'Instructions', exact: true })).toBeNull();
+    expect(rail().queryByRole('button', { name: 'Commits & pull requests', exact: true })).toBeNull();
   }
 });
 
