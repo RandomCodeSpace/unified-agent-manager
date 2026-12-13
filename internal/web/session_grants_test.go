@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -41,6 +42,20 @@ func TestClearSessionGrants(t *testing.T) {
 	if _, err := m.ClearSessionGrants(sum.ID); statusOf(err) != http.StatusConflict {
 		t.Fatalf("a refused clear = %v", err)
 	}
+	live.err = agentapi.ErrClosed
+	if _, err := m.ClearSessionGrants(sum.ID); statusOf(err) != http.StatusConflict {
+		t.Fatalf("a conversation that closed meanwhile = %v", err)
+	}
+	live.err = errors.New("pipe broke")
+	if _, err := m.ClearSessionGrants(sum.ID); statusOf(err) != http.StatusBadGateway {
+		t.Fatalf("a failed clear = %v", err)
+	}
+	live.err = nil
+	setSession(m, sum.ID, func(s *webSession) { s.stage = StageSettled })
+	if _, err := m.ClearSessionGrants(sum.ID); statusOf(err) != http.StatusConflict {
+		t.Fatalf("a settled thread = %v", err)
+	}
+	setSession(m, sum.ID, func(s *webSession) { s.stage = StageActive })
 	setSession(m, sum.ID, func(s *webSession) { s.conv = nil })
 	if _, err := m.ClearSessionGrants(sum.ID); statusOf(err) != http.StatusConflict {
 		t.Fatalf("a closed conversation = %v", err)
@@ -48,6 +63,20 @@ func TestClearSessionGrants(t *testing.T) {
 	if _, err := m.ClearSessionGrants("missing"); statusOf(err) != http.StatusNotFound {
 		t.Fatalf("a missing thread = %v", err)
 	}
+}
+
+// Clear all is the owner's DELETE on the Thread's session grants.
+func TestClearSessionGrantsRoute(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	sum, conv := createTask(t, ts.m, ts.prov, "safe")
+	live := &resettingConversation{Conversation: conv}
+	setSession(ts.m, sum.ID, func(s *webSession) { s.conv = live })
+	ts.want(t, http.StatusOK, http.MethodDelete, "/api/sessions/"+sum.ID+"/session-grants", "", withCookie(ts))
+	if live.resets != 1 {
+		t.Fatalf("resets = %d", live.resets)
+	}
+	ts.want(t, http.StatusNotFound, http.MethodDelete, "/api/sessions/missing/session-grants", "", withCookie(ts))
 }
 
 // A question carries its agent's own text before it as Lead, the main
@@ -102,6 +131,8 @@ func TestDeniedNamesTheRequestThatEndedTheTurn(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
+	// Text from before the request does not answer it.
+	conv.EmitItem(agentapi.Item{ID: "before", Kind: agentapi.ItemAssistant, Text: "Checking the folder.", Time: time.Now().Add(-time.Minute)})
 	p := permissionRequest("p1")
 	p.Title, p.Detail = "Run shell command", "git status --short\nls -ld t2-perm\n\nWarning: reads files"
 	conv.EmitInteraction(p)
@@ -126,6 +157,22 @@ func TestDeniedNamesTheRequestThatEndedTheTurn(t *testing.T) {
 	conv.EmitItem(agentapi.Item{ID: "r1", Kind: agentapi.ItemAssistant, Text: "I could not run it.", Time: time.Now()})
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	waitUntil(t, "a later turn", func() bool {
+		s := mustSummary(t, m, sum.ID)
+		return s.State == StateCompleted && s.Denied == ""
+	})
+
+	// A reply in the same turn, after the denial, also clears it.
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	p2 := permissionRequest("p2")
+	p2.Title, p2.Detail = "Run shell command", "rm -rf build"
+	conv.EmitInteraction(p2)
+	waitUntil(t, "second permission", func() bool { return mustSummary(t, m, sum.ID).Ask != nil })
+	if _, err := m.Answer(sum.ID, "p2", agentapi.Answer{Decision: "deny"}); err != nil {
+		t.Fatal(err)
+	}
+	conv.EmitItem(agentapi.Item{ID: "r2", Kind: agentapi.ItemAssistant, Text: "Leaving the build folder alone.", Time: time.Now().Add(time.Second)})
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "a reply after the denial", func() bool {
 		s := mustSummary(t, m, sum.ID)
 		return s.State == StateCompleted && s.Denied == ""
 	})
