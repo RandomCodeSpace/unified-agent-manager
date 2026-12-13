@@ -444,10 +444,12 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       epoch?: string,
       agentUntil?: string,
     ) => `/api/events/detail?${detailEventsQuery(id, agentId, bodies, agentBefore, epoch, agentUntil)}`,
+    /** The page's one event stream, opened on Thread `id` (none for null); `watch=1` names it, so watchEvents moves it to another Thread. */
     eventsUrl: (id: string | null) =>
-      id
-        ? `/api/events?session=${enc(id)}&tool_output=delta&history=recent&view=compact-v1&page=${PAGE_ID}`
-        : `/api/events?page=${PAGE_ID}`,
+      `/api/events?${id ? `session=${enc(id)}&` : ''}tool_output=delta&history=recent&view=compact-v1&page=${PAGE_ID}&watch=1`,
+    /** Points the event stream named `stream` at Thread `id` (none for null); it then sends a `thread` frame. `order` rises with each call, so a late one changes nothing. */
+    watchEvents: (stream: string, id: string | null, order: number) =>
+      call<void>('POST', '/api/events/watch', { stream, session: id ?? '', order }),
 
     /** The chart a Task drew with the `uam_chart` call `callId`. */
     chart: (id: string, callId: string, signal?: AbortSignal) =>

@@ -36,6 +36,11 @@ type Subscriber struct {
 	// by Manager.mu (notePage, SetViewing).
 	page    string
 	viewing string
+	// stream names the stream for POST /api/events/watch, "" when its
+	// browser did not ask for one; order is the newest watch it applied.
+	// Both guarded by Manager.mu, as is session once the stream is named.
+	stream string
+	order  uint64
 }
 
 // Frames returns the queue of encoded events for this subscriber.
@@ -66,6 +71,21 @@ type snapshotEvent struct {
 	MessageOutcomes []store.WebPeerMessage `json:"message_outcomes"`
 	// SaveError is why saving the Threads failed, until a save succeeds.
 	SaveError string `json:"save_error,omitempty"`
+	// Stream names this stream for POST /api/events/watch; absent unless
+	// the stream was opened with watch=1.
+	Stream string `json:"stream,omitempty"`
+}
+
+// threadEvent is the detail of the Thread a stream follows after POST
+// /api/events/watch: a snapshot's session part, with its seq, the
+// workspace state the stream already carries left out. Session is null for
+// none.
+type threadEvent struct {
+	Seq            uint64 `json:"seq"`
+	Representation string `json:"representation,omitempty"`
+	Epoch          string `json:"epoch,omitempty"`
+	DetailStream   bool   `json:"detail_stream,omitempty"`
+	Session        any    `json:"session"`
 }
 
 type modelCallsEvent struct {
@@ -283,7 +303,13 @@ func (m *Manager) subscribeHistory(sessionID string, toolDeltas, recentHistory b
 }
 
 func (m *Manager) subscribeView(sessionID string, toolDeltas, recentHistory, compact bool) (*Subscriber, []byte, error) {
-	sub, payload, err := m.captureSubscription(sessionID, toolDeltas, recentHistory, compact)
+	return m.subscribeStream(sessionID, "", toolDeltas, recentHistory, compact)
+}
+
+// subscribeStream is subscribeView for a stream named stream ("" for none),
+// which Watch can point at another Thread.
+func (m *Manager) subscribeStream(sessionID, stream string, toolDeltas, recentHistory, compact bool) (*Subscriber, []byte, error) {
+	sub, payload, err := m.captureSubscription(sessionID, stream, toolDeltas, recentHistory, compact)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -297,50 +323,28 @@ func (m *Manager) subscribeView(sessionID string, toolDeltas, recentHistory, com
 
 // Capture and register together so every later event is queued after the
 // snapshot's sequence. The payload owns its mutable fields before encoding.
-func (m *Manager) captureSubscription(sessionID string, toolDeltas, recentHistory, compact bool) (*Subscriber, any, error) {
+func (m *Manager) captureSubscription(sessionID, stream string, toolDeltas, recentHistory, compact bool) (*Subscriber, any, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
 		return nil, nil, errShuttingDown
 	}
 	m.refreshBranchesLaterLocked()
-	var detail *SessionDetail
+	var detail any
 	if sessionID != "" {
 		s := m.sessions[sessionID]
 		if s == nil {
 			return nil, nil, newError(http.StatusNotFound, msgSessionNotFound)
 		}
-		m.viewHistoryLocked(s)
-		if s.unseenEnd && s.stage == StageActive {
-			// Read now, across a restart too; opening is not Task activity,
-			// so updated_at stays. Only an active Task counts, so viewing a
-			// settled or archived one writes nothing.
-			m.dirty[s.id] = struct{}{}
-		}
-		s.unseenEnd = false
-		var d SessionDetail
-		switch {
-		case compact:
-			d = m.detailControlsLocked(s)
-		case recentHistory:
-			d = recentDetail(m.detailLocked(s))
-		default:
-			d = m.detailLocked(s)
-		}
-		detail = &d
+		detail = m.streamDetailLocked(s, recentHistory, compact)
 	}
-	snapshot := snapshotEvent{Seq: m.seq, Projects: m.projectsLocked(), Settings: snapshotSettings(m.settings), Usage: m.accountUsageLocked(), ModelCalls: m.modelCallsLocked(), Sessions: m.summariesLocked(), summaries: &m.summaryJSON, MessagePairs: m.pairListLocked(), MessageOutcomes: m.outcomeListLocked(), SaveError: m.saveError}
+	snapshot := snapshotEvent{Seq: m.seq, Projects: m.projectsLocked(), Settings: snapshotSettings(m.settings), Usage: m.accountUsageLocked(), ModelCalls: m.modelCallsLocked(), Sessions: m.summariesLocked(), summaries: &m.summaryJSON, MessagePairs: m.pairListLocked(), MessageOutcomes: m.outcomeListLocked(), SaveError: m.saveError, Stream: stream}
 	for i := range snapshot.Sessions {
 		snapshot.Sessions[i] = snapshotSummary(snapshot.Sessions[i])
 	}
 	var payload any = snapshot
 	if compact {
-		var d *compactSessionDetail
-		if detail != nil {
-			projected := m.compactDetailLocked(m.sessions[sessionID], *detail)
-			projected = snapshotCompactDetail(projected)
-			d = &projected
-		}
+		d, _ := detail.(*compactSessionDetail)
 		payload = struct {
 			snapshotEvent
 			Representation string                `json:"representation"`
@@ -349,13 +353,87 @@ func (m *Manager) captureSubscription(sessionID string, toolDeltas, recentHistor
 			Session        *compactSessionDetail `json:"session"`
 		}{snapshot, compactRepresentation, m.epoch, true, d}
 	} else if detail != nil {
-		d := snapshotDetail(*detail)
-		snapshot.Session = &d
+		snapshot.Session = detail.(*SessionDetail)
 		payload = snapshot
 	}
-	sub := &Subscriber{session: sessionID, compact: compact, toolDeltas: toolDeltas, recentHistory: recentHistory, ch: make(chan []byte, subscriberQueue), gone: make(chan struct{})}
+	sub := &Subscriber{session: sessionID, stream: stream, compact: compact, toolDeltas: toolDeltas, recentHistory: recentHistory, ch: make(chan []byte, subscriberQueue), gone: make(chan struct{})}
 	m.addSubLocked(sub)
 	return sub, payload, nil
+}
+
+// streamDetailLocked views s for a stream and returns its detail as the
+// stream's snapshot carries it, owning its mutable fields: a
+// *compactSessionDetail when compact, a *SessionDetail otherwise.
+func (m *Manager) streamDetailLocked(s *webSession, recentHistory, compact bool) any {
+	m.viewHistoryLocked(s)
+	if s.unseenEnd && s.stage == StageActive {
+		// Read now, across a restart too; opening is not Task activity,
+		// so updated_at stays. Only an active Task counts, so viewing a
+		// settled or archived one writes nothing.
+		m.dirty[s.id] = struct{}{}
+	}
+	s.unseenEnd = false
+	if compact {
+		d := snapshotCompactDetail(m.compactDetailLocked(s, m.detailControlsLocked(s)))
+		return &d
+	}
+	d := m.detailLocked(s)
+	if recentHistory {
+		d = recentDetail(d)
+	}
+	d = snapshotDetail(d)
+	return &d
+}
+
+// Watch points the stream named stream at Thread id ("" for none) and
+// queues that Thread's detail on it as a thread frame, in order with the
+// stream's other frames. From then on the stream carries the Thread's
+// events in place of the one it followed; the workspace state it already
+// carries is not sent again. A watch whose order is not above the newest the
+// stream applied came late, after a newer one, and changes nothing.
+func (m *Manager) Watch(stream, id string, order uint64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return errShuttingDown
+	}
+	var sub *Subscriber
+	for candidate := range m.subs {
+		if stream != "" && candidate.stream == stream {
+			sub = candidate
+			break
+		}
+	}
+	if sub == nil {
+		return newError(http.StatusGone, "event stream ended")
+	}
+	var s *webSession
+	if id != "" {
+		if s = m.sessions[id]; s == nil {
+			return newError(http.StatusNotFound, msgSessionNotFound)
+		}
+	}
+	if order <= sub.order {
+		return nil
+	}
+	sub.order = order
+	m.leaveSessionLocked(sub)
+	sub.session = id
+	m.addSubLocked(sub)
+	event := threadEvent{Seq: m.seq}
+	if sub.compact {
+		event.Representation, event.Epoch, event.DetailStream = compactRepresentation, m.epoch, true
+	}
+	if s != nil {
+		event.Session = m.streamDetailLocked(s, sub.recentHistory, sub.compact)
+	}
+	frame, err := encodeFrame("thread", event)
+	if err != nil {
+		m.dropLocked(sub)
+		return err
+	}
+	m.queueLocked(sub, frame)
+	return nil
 }
 
 // refreshBranchesLaterLocked re-reads stale Project branches without making
@@ -410,6 +488,12 @@ func (m *Manager) dropLocked(sub *Subscriber) {
 	}
 	sub.dropped = true
 	delete(m.subs, sub)
+	m.leaveSessionLocked(sub)
+	close(sub.gone)
+}
+
+// leaveSessionLocked takes sub off the viewers of the session it follows.
+func (m *Manager) leaveSessionLocked(sub *Subscriber) {
 	if set := m.sessionSubs[sub.session]; set != nil {
 		delete(set, sub)
 		if len(set) == 0 {
@@ -423,7 +507,6 @@ func (m *Manager) dropLocked(sub *Subscriber) {
 			m.releaseClosedHistoryLocked(s)
 		}
 	}
-	close(sub.gone)
 }
 
 // broadcastLocked assigns the next sequence number and queues the event for
@@ -460,15 +543,21 @@ func (m *Manager) broadcastFilteredLocked(event, sessionID string, accepts func(
 		if accepts != nil && !accepts(sub) {
 			continue
 		}
-		if sub.queued.Load()+int64(len(frame)) > int64(subscriberBytes) {
-			m.dropLocked(sub)
-			continue
-		}
-		select {
-		case sub.ch <- frame:
-			sub.queued.Add(int64(len(frame)))
-		default:
-			m.dropLocked(sub)
-		}
+		m.queueLocked(sub, frame)
+	}
+}
+
+// queueLocked queues frame for sub without blocking, dropping a subscriber
+// that cannot keep up.
+func (m *Manager) queueLocked(sub *Subscriber, frame []byte) {
+	if sub.queued.Load()+int64(len(frame)) > int64(subscriberBytes) {
+		m.dropLocked(sub)
+		return
+	}
+	select {
+	case sub.ch <- frame:
+		sub.queued.Add(int64(len(frame)))
+	default:
+		m.dropLocked(sub)
 	}
 }

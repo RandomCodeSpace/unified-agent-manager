@@ -178,6 +178,8 @@ function later(fn: () => void, ms: number) {
   }, ms);
 }
 
+let streams = 0;
+
 class FakeEventSource extends EventTarget {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
@@ -189,7 +191,11 @@ class FakeEventSource extends EventTarget {
   onopen: ((e: Event) => void) | null = null;
   onerror: ((e: Event) => void) | null = null;
   onmessage: ((e: MessageEvent) => void) | null = null;
-  readonly session: string | null;
+  /** The Thread the stream follows: the one it opened on, until a watch moves it. */
+  session: string | null;
+  /** The stream's name for watches (`watch=1`), and the newest watch's order. */
+  readonly stream: string | null;
+  order = 0;
   /** The query of a detail stream (`/api/events/detail`), null on the main stream. */
   readonly detail: URLSearchParams | null;
   private detach: () => void = () => {};
@@ -198,6 +204,7 @@ class FakeEventSource extends EventTarget {
     super();
     const parsed = new URL(url, window.location.origin);
     this.session = parsed.searchParams.get('session');
+    this.stream = parsed.searchParams.get('watch') === '1' ? `stream-${++streams}` : null;
     this.detail = parsed.pathname === '/api/events/detail' ? parsed.searchParams : null;
     later(() => {
       if (this.readyState === 2) return;
@@ -762,7 +769,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       const emitSnapshot = () =>
         src.emit('snapshot', {
           seq,
-          ...(src.session ? { representation: 'compact-v1', epoch, detail_stream: true } : {}),
+          ...(src.session || src.stream ? { representation: 'compact-v1', epoch, detail_stream: true } : {}),
+          ...(src.stream ? { stream: src.stream } : {}),
           projects: st.projects,
           settings: st.settings,
           usage: {
@@ -786,18 +794,22 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         });
       if (slow) later(emitSnapshot, slow);
       else emitSnapshot();
-      if (t && !started.has(t.id)) {
-        if (t.id === 't8') {
-          started.add(t.id);
-          void runSubagents(t);
-        } else if (t.id === 't7') {
-          started.add(t.id);
-          void runThinking(t);
-        }
-      }
+      run(t);
       return () => sources.delete(src);
     },
   };
+  /** The scripted Threads start once one is opened. */
+  function run(t: MockTask | undefined) {
+    if (t && !started.has(t.id)) {
+      if (t.id === 't8') {
+        started.add(t.id);
+        void runSubagents(t);
+      } else if (t.id === 't7') {
+        started.add(t.id);
+        void runThinking(t);
+      }
+    }
+  }
 
   window.EventSource = class extends FakeEventSource {
     constructor(url: string) {
@@ -1527,6 +1539,27 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     if (path === '/api/fs/dirs') return method === 'POST' ? makeDir(body) : listDirs(url);
     // Which Task this tab shows: the real service skips pushes for it; the mock sends none.
     if (path === '/api/viewing' && method === 'POST') return json(204);
+    // The stream named `stream` follows another Thread: its detail goes out as a thread frame, as the service sends it.
+    if (path === '/api/events/watch' && method === 'POST') {
+      const src = [...sources].find((s) => s.stream !== null && s.stream === body.stream);
+      if (!src) return fail(410, 'event stream ended');
+      const id = String(body.session ?? '');
+      const t = id ? find(id) : undefined;
+      if (id && !t) return fail(404, 'session not found');
+      const order = Number(body.order);
+      if (order <= src.order) return json(204);
+      src.order = order;
+      src.session = id || null;
+      src.emit('thread', {
+        seq,
+        representation: 'compact-v1',
+        epoch,
+        detail_stream: true,
+        session: t ? detail(t) : null,
+      });
+      run(t);
+      return json(204);
+    }
     // Search in conversations: every word in a Thread's prompts or replies, the last also as a prefix (the service
     // asks the Copilot CLI's index); one hit per Thread, its first matching message as the snippet.
     if (path === '/api/search' && method === 'GET') {

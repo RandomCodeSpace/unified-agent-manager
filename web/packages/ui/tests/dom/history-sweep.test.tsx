@@ -1,24 +1,29 @@
 import { act, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import type { SnapshotData } from '../../src/api';
+import type { SnapshotData, ThreadData } from '../../src/api';
 import { renderApp, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
-/** Capture the current list stream, including the new stream opened when selection changes. */
+/** Capture the current list stream, its snapshot and the thread frame a selection change brings on it. */
 async function home() {
   const rendered = renderApp();
   const Source = window.EventSource;
   let stream: EventSource | undefined;
   let snapshot: SnapshotData | undefined;
+  let thread: ThreadData | undefined;
   window.EventSource = class extends Source {
     constructor(url: string | URL, options?: EventSourceInit) {
       super(url, options);
-      if (String(url).startsWith('/api/events?'))
+      if (String(url).startsWith('/api/events?')) {
         this.addEventListener('snapshot', (e) => {
           stream = e.target as EventSource;
           snapshot = JSON.parse((e as MessageEvent).data) as SnapshotData;
         });
+        this.addEventListener('thread', (e) => {
+          thread = JSON.parse((e as MessageEvent).data) as ThreadData;
+        });
+      }
     }
   };
   await sidebar();
@@ -28,6 +33,7 @@ async function home() {
   return {
     ...rendered,
     snapshot: () => snapshot!,
+    thread: () => thread,
     send: (data: SnapshotData) =>
       act(() => {
         stream!.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify({ ...data, seq: ++seq }) }));
@@ -77,7 +83,7 @@ test('stable membership skips storage enumeration and archive sweeps across snap
       .getAllByRole('button', { name: /Doctor: add terminal line/ })
       .find((button) => button.hasAttribute('data-nav'))!,
   );
-  await waitFor(() => expect(app.snapshot().session?.id).toBe('t3'));
+  await waitFor(() => expect(app.thread()?.session?.id).toBe('t3'));
   await act(async () => {});
   expect({
     repeated,

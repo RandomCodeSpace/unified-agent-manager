@@ -176,7 +176,7 @@ func TestFirstSnapshotReportsAStateFileSetAsideAtStart(t *testing.T) {
 	if err := m.flush(); err != nil {
 		t.Fatalf("flush with nothing to write = %v", err)
 	}
-	sub, payload, err := m.captureSubscription("", true, false, false)
+	sub, payload, err := m.captureSubscription("", "", true, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

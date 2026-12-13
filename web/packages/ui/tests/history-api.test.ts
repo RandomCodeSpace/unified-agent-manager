@@ -17,9 +17,12 @@ hooks.deregister();
 test('selected task streams request and listen for incremental tool output', () => {
   assert.equal(
     api.eventsUrl('task/id'),
-    `/api/events?session=task%2Fid&tool_output=delta&history=recent&view=compact-v1&page=${PAGE_ID}`,
+    `/api/events?session=task%2Fid&tool_output=delta&history=recent&view=compact-v1&page=${PAGE_ID}&watch=1`,
   );
-  assert.equal(api.eventsUrl(null), `/api/events?page=${PAGE_ID}`);
+  assert.equal(
+    api.eventsUrl(null),
+    `/api/events?tool_output=delta&history=recent&view=compact-v1&page=${PAGE_ID}&watch=1`,
+  );
   assert.ok(UPDATE_EVENTS.includes('tool_output'));
   assert.ok(UPDATE_EVENTS.includes('items_trimmed'));
 });
