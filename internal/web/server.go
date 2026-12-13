@@ -109,6 +109,9 @@ type ServerConfig struct {
 
 // Server is the HTTP handler for the web interface.
 type Server struct {
+	probeMu      sync.Mutex
+	probeTargets [16]probeTarget
+
 	m         *Manager
 	token     string
 	signKey   []byte // signs cookies and file keys (signingKey)
@@ -956,7 +959,14 @@ func (s *Server) handleDiscoverModels(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	respond(w, http.StatusOK)(s.m.DiscoverModels(r.Context(), req))
+	result, err := s.m.DiscoverModels(r.Context(), req)
+	if err == nil && len(result.Models) > 0 {
+		s.probeMu.Lock()
+		copy(s.probeTargets[1:], s.probeTargets[:])
+		s.probeTargets[0] = probeTarget{req.Name, req.BaseURL, req.WireAPI, req.APIKeyEnv, time.Now().Add(10 * time.Minute)}
+		s.probeMu.Unlock()
+	}
+	respond(w, http.StatusOK)(result, err)
 }
 
 // hiddenModelsBody decodes a hidden_models object, or

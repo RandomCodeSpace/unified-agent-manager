@@ -42,6 +42,10 @@ func TestCustomDecisionEndpoint(t *testing.T) {
 	const key = "fake-test-key"
 	var reply atomic.Value
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {
+			_, _ = w.Write([]byte(`{"data":[{"id":"decider"}]}`))
+			return
+		}
 		if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer "+key {
 			t.Error("missing provider authentication")
 		}
@@ -85,9 +89,15 @@ func TestCustomDecisionEndpoint(t *testing.T) {
 	ts.want(t, 401, http.MethodPost, path, probe)
 	reply.Store(`{"colour":{"blue":0.9,"red":0.1}}`)
 	ts.want(t, 200, http.MethodPost, path, probe, auth)
-	ts.want(t, 200, http.MethodPost, path, fmt.Sprintf(`{"wire_api":"responses","model_id":"decider","base_url":%q,"api_key":%q}`, base, key), auth)
+	draft := fmt.Sprintf(`{"wire_api":"responses","model_id":"decider","base_url":%q,"api_key":%q}`, base, key)
+	ts.want(t, 400, http.MethodPost, path, draft, auth)
+	ts.want(t, 200, http.MethodPost, "/api/settings/custom-models/discover", draft, auth)
+	ts.want(t, 200, http.MethodPost, path, draft, auth)
+	bad := fmt.Sprintf(`{"model_id":"decider","base_url":%q,"api_key":%q}`, base+"/error", key)
+	ts.want(t, 400, http.MethodPost, path, bad, auth)
 	ts.want(t, 400, http.MethodPost, path, strings.Replace(probe, base, base+"/error", 1), auth)
-	w = ts.want(t, 502, http.MethodPost, path, fmt.Sprintf(`{"model_id":"decider","base_url":%q,"api_key":%q}`, base+"/error", key), auth)
+	ts.want(t, 200, http.MethodPost, "/api/settings/custom-models/discover", bad, auth)
+	w = ts.want(t, 502, http.MethodPost, path, bad, auth)
 	if strings.Contains(w.Body.String(), key) {
 		t.Fatal("leaked upstream error")
 	}
@@ -133,6 +143,10 @@ func TestDecisionProbeFailures(t *testing.T) {
 	ts.want(t, 400, http.MethodPost, path, "{", auth)
 	ts.want(t, 400, http.MethodPost, path, `{"model_id":"invalid id"}`, auth)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {
+			_, _ = w.Write([]byte(`{"data":[{"id":"sample"}]}`))
+			return
+		}
 		switch r.URL.Path {
 		case "/invalid/chat/completions":
 			_, _ = w.Write([]byte("not JSON"))
@@ -151,14 +165,15 @@ func TestDecisionProbeFailures(t *testing.T) {
 		return fmt.Sprintf(`{"model_id":"sample","api_key":"fixture","base_url":%q}`, upstream.URL+"/"+kind)
 	}
 	for _, kind := range []string{"invalid", "empty", "large", "redirect"} {
+		ts.want(t, 200, http.MethodPost, "/api/settings/custom-models/discover", probe(kind), auth)
 		ts.want(t, 502, http.MethodPost, path, probe(kind), auth)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	ts.want(t, 504, http.MethodPost, path, probe("cancelled"), auth, func(r *http.Request) { *r = *r.WithContext(ctx) })
+	ts.want(t, 504, http.MethodPost, path, probe("empty"), auth, func(r *http.Request) { *r = *r.WithContext(ctx) })
 	for range cap(discoverSlots) {
 		discoverSlots <- struct{}{}
 		defer func() { <-discoverSlots }()
 	}
-	ts.want(t, 429, http.MethodPost, path, probe("busy"), auth)
+	ts.want(t, 429, http.MethodPost, path, probe("empty"), auth)
 }

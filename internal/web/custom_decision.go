@@ -35,7 +35,7 @@ func (c customDecision) RunChoices(ctx context.Context, req agentapi.ChoicesRequ
 	if err != nil {
 		return answer, err
 	}
-	return (modelEndpoint{conn, model.ModelID, key}).decide(ctx, req)
+	return (modelEndpoint{baseURL: conn.BaseURL, wireAPI: conn.WireAPI, model: model.ModelID, key: key}).decide(ctx, req)
 }
 
 func (e modelEndpoint) decide(ctx context.Context, req agentapi.ChoicesRequest) (agentapi.ChoicesAnswer, error) {

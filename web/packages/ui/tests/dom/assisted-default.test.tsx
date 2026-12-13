@@ -112,26 +112,33 @@ describe('Assisted as the New threads default', () => {
   });
 });
 
-describe('the decision API line under a provider in Models', () => {
-  const line = async () =>
-    within((await openSettings('Models')).region.getByRole('group', { name: 'GitHub Copilot models' }));
-
-  test('names the decision model when it is available', async () => {
+describe('the decision model in Models', () => {
+  test('names the account default when it is available', async () => {
     fixture('safe', { decision_model: 'GPT-6 Luna Decisions' });
-    expect((await line()).getByText('Decision API · GPT-6 Luna Decisions')).toBeTruthy();
+    const { region } = await openSettings('Models');
+    expect(region.getByRole('combobox', { name: 'Decision model' }).textContent).toContain(
+      'Account default · GPT-6 Luna Decisions',
+    );
   });
 
-  test('says why it is unavailable and what does not run', async () => {
-    fixture('safe', { decision_unavailable: 'this Copilot CLI has no decisions API; update the Copilot CLI' });
-    expect(
-      (await line()).getByText(
-        "Decision API unavailable: this Copilot CLI has no decisions API; update the Copilot CLI. Suggested replies and CI failure kinds don't run without it.",
-      ),
-    ).toBeTruthy();
+  test('says why it is unavailable and which features need a decision model', async () => {
+    fixture('safe', {
+      decision_model: undefined,
+      decision_models: undefined,
+      decision_unavailable: 'this Copilot CLI has no decisions API; update the Copilot CLI',
+    });
+    const { region } = await openSettings('Models');
+    const warning = region.getByText(
+      /Decision API unavailable: this Copilot CLI has no decisions API; update the Copilot CLI/,
+    );
+    expect(warning.textContent).toContain('CI failure classification and settle checks need a decision model');
+    expect(warning.textContent).toContain('Project icons use a local choice');
   });
 
-  test('shows nothing when the service does not say (an older one)', async () => {
-    fixture('safe');
-    expect((await line()).queryByText(/Decision API/)).toBeNull();
+  test('shows no warning when an older service omits decision capabilities', async () => {
+    fixture('safe', { decision_model: undefined, decision_models: undefined });
+    const { region } = await openSettings('Models');
+    expect(region.queryByText(/Decision API/)).toBeNull();
+    expect(region.getByRole('combobox', { name: 'Decision model' }).textContent).toBe('Account default');
   });
 });

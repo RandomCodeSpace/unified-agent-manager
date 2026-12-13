@@ -169,7 +169,8 @@ and excerpts of conversations for settle checks. Choose a provider you
 trust with that data.
 
 For a custom model, select the endpoint API under **Custom providers**.
-Choose a role that includes decisions and press **Test**. UAM sends one
+Choose a role that includes decisions. For a new endpoint, use **Load models**
+or save the provider first. Press **Test** to send one
 sample question through Chat Completions or Responses. It checks the
 returned probabilities and the winning option. The provider may charge
 for this request. The test uses no conversation data. Save the provider,

@@ -737,8 +737,8 @@ function CustomModels({
           )}
           {draft.selected.some((id) => draft.roles.get(id)) && (
             <Note>
-              Test sends one sample decision to this endpoint and may use credits. Save the provider, then choose the
-              active decision model in Models.
+              Load models or save this provider before testing. Test sends one sample decision and may use credits.
+              Choose the active decision model in Models.
             </Note>
           )}
           <div className="flex flex-wrap items-end gap-2">
@@ -932,7 +932,12 @@ function DecisionSelect({
         disabled={disabled}
         onValueChange={onChange}
       />
-      {!first && !active && unavailable && <Note tone="warn">Decision API unavailable: {unavailable}</Note>}
+      {!first && !active && unavailable && (
+        <Note tone="warn">
+          Decision API unavailable: {unavailable}. CI failure classification and settle checks need a decision model.
+          Project icons use a local choice.
+        </Note>
+      )}
     </Field>
   );
 }

@@ -14,9 +14,9 @@ import (
 // The key is resolved by endpointKey for this connection only. Neither
 // endpoint errors nor generated text are passed through to the caller.
 type modelEndpoint struct {
-	conn  DiscoverRequest
-	model string
-	key   string
+	baseURL, wireAPI string
+	model            string
+	key              string
 }
 
 func (e modelEndpoint) postJSON(ctx context.Context, path string, payload any) ([]byte, error) {
@@ -24,7 +24,7 @@ func (e modelEndpoint) postJSON(ctx context.Context, path string, payload any) (
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(e.conn.BaseURL, "/")+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(e.baseURL, "/")+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, newError(400, "invalid model endpoint")
 	}
@@ -49,7 +49,7 @@ func (e modelEndpoint) postJSON(ctx context.Context, path string, payload any) (
 }
 
 func (e modelEndpoint) complete(ctx context.Context, instructions, input string, usage func(agentapi.UtilityUsage)) (string, error) {
-	responses := e.conn.WireAPI == "responses"
+	responses := e.wireAPI == "responses"
 	user := map[string]any{"role": "user", "content": input}
 	path := "/chat/completions"
 	payload := map[string]any{"model": e.model}
