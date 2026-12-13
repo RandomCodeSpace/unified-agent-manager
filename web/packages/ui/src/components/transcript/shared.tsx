@@ -4,7 +4,7 @@ import type { ChildThread, ForkWake, Interaction, Item, Subagent, TurnPeer, Turn
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { gitLabCandidates, type GitLabOrigin } from '../../lib/gitlabRefs';
-import { receipts, type Stamp } from '../../lib/receipts';
+import { checkReceipt, receipts, type Stamp } from '../../lib/receipts';
 import type { IdentityTone } from '../../lib/subagents';
 import type { Entry } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
@@ -155,7 +155,9 @@ export function stampsFor(reply: Item, items: Item[]): Stamp[] {
     .join('|');
   const held = stampsOf.get(reply);
   if (held?.key === key) return held.stamps;
-  const stamps = receipts(reply.text ?? '', items);
+  // A failed test run the sign-off already names (checkReceipt, which opens it) gets no second stamp under the reply.
+  const check = checkReceipt(items);
+  const stamps = receipts(reply.text ?? '', items).filter((s) => check?.tone !== 'error' || s.itemId !== check.id);
   stampsOf.set(reply, { key, stamps });
   return stamps;
 }

@@ -146,6 +146,9 @@ type TaskStatus = {
 /** A Thread held at its budget: its turn ended and uam refuses sends until the budget changes. */
 export const BUDGET_REACHED = 'Budget reached';
 
+/** A turn the owner's Deny ended, with no reply after it (`denied`): stopped by them, not finished. */
+export const STOPPED_BY_YOU = 'Stopped by you';
+
 /**
  * A completed turn's status. The last turn's outcome line ("Fixed the flaky test; 3 files changed; tests fail") says
  * what finished, in the detail only: what the turn found is no state.
@@ -179,12 +182,14 @@ export function commandsLeft(s: Pick<SessionSummary, 'background_tasks_running'>
  * What a Task that waits on you asks, without the "Needs …" words (Home's groups say the kind once): `text` is the
  * request, '' when the service named none. Null when nothing waits. Plan reviews are answers.
  */
-export function taskNeed(s: SessionSummary): { kind: 'answer' | 'permission'; text: string } | null {
+export function taskNeed(s: SessionSummary): { kind: 'answer' | 'permission'; text: string; detail?: string } | null {
   const ask = s.ask;
   if (ask?.kind === 'permission')
     return {
       kind: 'permission',
       text: PERMISSION_WORDS[ask.title] ?? ask.title.charAt(0).toLowerCase() + ask.title.slice(1),
+      // The command, path or URL, on one line: a row says what would happen without opening the Thread.
+      ...(ask.detail?.trim() ? { detail: ask.detail.trim().split('\n')[0] } : {}),
     };
   if (ask?.kind === 'question') return { kind: 'answer', text: stripInlineMarkdown(ask.title) };
   if (ask?.kind === 'plan_review') return { kind: 'answer', text: 'plan ready' };
@@ -229,6 +234,8 @@ export function taskStatus(s: SessionSummary, unread: boolean, now = Date.now())
       };
     }
     case 'completed':
+      if (s.denied && !s.budget?.reached)
+        return { label: 'Stopped', text: `${STOPPED_BY_YOU}: you denied ${s.denied}`, tone: 'muted' };
       return finishedStatus(s, unread);
     // It names the cause when the provider gave one (lib/failure).
     case 'failed':

@@ -10,6 +10,7 @@ import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { FileIcon } from '../FileIcon';
 import { useFileDemand, useFileReference } from '../FileReferences';
 import { GitLabItemsContext } from '../GitLabStrip';
+import { InTableContext } from '../DataTable';
 import { chipVariants } from '../ui/chip';
 import { MdBaseContext, MdContext, SessionContext, SubagentLinkContext, WorkdirContext } from './codeBlock';
 import { GitLabMark } from './status';
@@ -63,11 +64,15 @@ const FILE_CHIP = cn(
 
 function FileLink({ path, url, label: words }: Readonly<{ path: string; url: string; label?: string }>) {
   const preview = usePreview();
+  // In a table the whole path shows in code, its folder muted, with no chip or icon: two README.md read apart, and a column of paths alike.
+  const inTable = useContext(InTableContext);
   const label = fileLabel(path);
   const [, line, end] = /#L(\d+)(?:-L?(\d+))?$/.exec(url) ?? [];
   // A cited range shows whole ("25-30"); the label names its first line, where the preview opens.
   const lines = end ? `${line}-${end}` : line;
   const image = IMAGE_FILE.test(path);
+  const folder = label.path.slice(0, label.path.length - label.name.length);
+  const lineText = line && <span className="text-muted">:{lines}</span>;
   return (
     <a
       href={url}
@@ -75,7 +80,7 @@ function FileLink({ path, url, label: words }: Readonly<{ path: string; url: str
       rel="noopener noreferrer"
       title={line ? `${label.path}:${lines}` : label.path}
       aria-label={`Open ${label.path}${line ? ` at line ${line}` : ''}`}
-      className={FILE_CHIP}
+      className={inTable ? 'md-file' : FILE_CHIP}
       onClick={(event) => {
         if (preview && previewClick(event)) {
           event.preventDefault();
@@ -86,15 +91,29 @@ function FileLink({ path, url, label: words }: Readonly<{ path: string; url: str
         }
       }}
     >
-      <FileIcon path={label.path} className="size-3.5" />
-      <span className="min-w-0 truncate">
-        {words ?? (
-          <>
-            {label.name}
-            {line && <span className="text-muted">:{lines}</span>}
-          </>
-        )}
-      </span>
+      {inTable ? (
+        <code>
+          {words ?? (
+            <>
+              {folder && <span className="text-muted">{folder}</span>}
+              {label.name}
+              {lineText}
+            </>
+          )}
+        </code>
+      ) : (
+        <>
+          <FileIcon path={label.path} className="size-3.5" />
+          <span className="min-w-0 truncate">
+            {words ?? (
+              <>
+                {label.name}
+                {lineText}
+              </>
+            )}
+          </span>
+        </>
+      )}
     </a>
   );
 }

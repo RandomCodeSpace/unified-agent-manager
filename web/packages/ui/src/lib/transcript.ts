@@ -54,14 +54,17 @@ export {
   linkInteractions,
   mergeByTime,
   questionOf,
+  sessionGrants,
   transcriptWindowStart,
   windowInteractions,
   type AskedQuestion,
   type Entry,
+  type SessionGrant,
   type Links,
 } from './transcript/interactions.ts';
 
 export {
+  callTook,
   changedFiles,
   completedDuration,
   currentStep,

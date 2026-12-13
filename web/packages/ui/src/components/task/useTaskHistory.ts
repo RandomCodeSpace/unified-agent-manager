@@ -25,8 +25,8 @@ import { EXIT_MS, FLASH_MS } from '../ui/collapse';
 
 /** Distance from the bottom, in px, under which the view counts as "at the bottom". */
 const BOTTOM_SLACK = 32;
-/** 2-phase mount: short/legacy threads render in one pass; compact-v1 and long threads paint the bottom viewport first, then fill the rest. */
-const INITIAL_MOUNT_ITEMS = 40;
+/** 2-phase mount: short/legacy threads render in one pass; compact-v1 and long threads paint the bottom viewport first, then fill the rest. The compact count stays under the service's first page (internal/web firstPageItems, 24). */
+const INITIAL_MOUNT_ITEMS = 16;
 const INITIAL_MOUNT_LEGACY_ITEMS = 60;
 const INITIAL_MOUNT_TURNS = 1;
 const INITIAL_MOUNT_CHARS = 1200;
@@ -394,8 +394,11 @@ export function useTaskHistory({
     waiting.current = null;
   });
 
-  /** Page the transcript until item `id` is in the window, synchronously so it is in the DOM at once; false when the history held does not reach it. */
-  async function bring(id: string): Promise<boolean | undefined> {
+  /**
+   * Page the transcript until item `id` is in the window, synchronously so it is in the DOM at once; false when the history held does not reach it.
+   * `null` brings the first item: every older page, then the window widened to its start.
+   */
+  async function bring(id: string | null): Promise<boolean | undefined> {
     if (historyRequest?.loading || historyAbort.current || handed.current) {
       const resume = await new Promise<typeof bring | undefined>((resolve) => {
         waiting.current?.();
@@ -404,11 +407,13 @@ export function useTaskHistory({
       return resume?.(id);
     }
     let current = latestSession.current;
-    let index = current.items.findIndex((item) => item.id === id);
+    const at = (c: SessionDetail) =>
+      id === null ? (c.history_before ? -1 : 0) : c.items.findIndex((item) => item.id === id);
+    let index = at(current);
     const known = current.history_index ?? current.items;
     const target = known.findIndex((item) => item.id === id);
     const end = known.findIndex((item) => item.id === current.items.at(-1)?.id);
-    const direction = target > end && end >= 0 ? 'newer' : 'older';
+    const direction = id !== null && target > end && end >= 0 ? 'newer' : 'older';
     const visited = new Set<string>();
     while (index < 0 && visited.size < 200) {
       const cursor = direction === 'older' ? current.history_before : current.history_after;
@@ -417,7 +422,7 @@ export function useTaskHistory({
       const page = await loadEarlier(cursor, true, direction);
       if (!page) return undefined;
       current = latestSession.current;
-      index = current.items.findIndex((item) => item.id === id);
+      index = at(current);
     }
     if (index < 0) return false;
     if (!hydrated) flushSync(() => setHydrated(true));
@@ -590,6 +595,25 @@ export function useTaskHistory({
     if (e.defaultPrevented) return;
     // Space pages like PageDown, Shift+Space like PageUp, unless it types a space.
     const space = e.key === ' ' && !editing();
+    // Home reaches the first turn in one press, as End reaches the last: every older page, then the top.
+    if (
+      e.key === 'Home' &&
+      !editing() &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      (session.history_before || (!compactWindow && visibleStart > 0))
+    ) {
+      e.preventDefault();
+      toward('older');
+      const el = e.currentTarget;
+      void bring(null).then((found) => {
+        if (!found) return;
+        atBottom.current = false;
+        el.scrollTop = 0;
+      });
+      return;
+    }
     if (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (space && e.shiftKey)) {
       toward('older');
       if (nearEarlier(e.currentTarget)) void loadEarlier();

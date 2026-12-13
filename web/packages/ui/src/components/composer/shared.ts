@@ -184,6 +184,8 @@ export interface NewTask {
   /** The branch the `@` picker lists files from: a new worktree's base, whose files the Thread will hold. */
   filesBase?: string;
   send: (first: FirstMessage) => Promise<void>;
+  /** Leaves the draft for Home: Esc in an empty composer with no files. */
+  onLeave?: () => void;
 }
 
 /** A new Task has no provider conversation yet, so no commands or skills; its execution mode shows once it exists. */
@@ -223,6 +225,8 @@ export interface ComposerProps {
   project?: Project;
   /** A prompt the service accepted or queued, in the mode it went. */
   onSent?: (mode: PromptMode) => void;
+  /** Text to put in the composer, each time `n` changes ("Tell the agent why" after a Deny). */
+  fill?: { text: string; n: number };
 }
 
 /**
@@ -247,7 +251,8 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.subagent !== b.subagent ||
     a.onThread !== b.onThread ||
     a.project !== b.project ||
-    a.onSent !== b.onSent
+    a.onSent !== b.onSent ||
+    a.fill !== b.fill
   )
     return false;
   if (a.session === b.session) return true;

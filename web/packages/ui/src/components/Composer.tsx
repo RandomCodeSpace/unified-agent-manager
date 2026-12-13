@@ -66,6 +66,7 @@ import { useComposerAttachments } from './composer/useComposerAttachments';
 import { useComposerModes } from './composer/useComposerModes';
 import { useComposerPickers } from './composer/useComposerPickers';
 import { TaskList, useTaskActions } from './taskActions';
+import { Button } from './ui/button';
 import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
 
 export {
@@ -111,6 +112,7 @@ function ComposerView({
   onThread,
   project,
   onSent,
+  fill,
 }: Readonly<ComposerProps>) {
   const api = useApi();
   const answerFirst = answering?.kind === 'plan' ? 'Review the plan first.' : ANSWER_FIRST;
@@ -293,6 +295,19 @@ function ComposerView({
     askRiskConfirm: (run) => riskConfirm.ask({ run }),
     clearBuffer,
   });
+
+  // "Tell the agent why": the start of a reply goes first in the text box, once per press, with the caret at its end;
+  // a draft already there stays after it.
+  const [filled, setFilled] = useState(fill?.n);
+  if (fill && fill.n !== filled) {
+    setFilled(fill.n);
+    const next = text.startsWith(fill.text) ? text : text.trim() ? `${fill.text}\n\n${text}` : fill.text;
+    setText(next);
+    setCaret(next === text ? text.length : fill.text.length);
+  }
+  useEffect(() => {
+    if (fill?.n) textarea.current?.focus();
+  }, [fill?.n]);
 
   function updateText(next: string, nextCaret: number) {
     setText(next);
@@ -691,12 +706,14 @@ function ComposerView({
     else void changeExecution(next);
   };
 
-  // A settled Task reopens from its notice (the same action as the Task menu's Reopen); the composer then takes focus.
+  // A settled Task reopens from its notice (the same action as the Task menu's Reopen), an archived one unarchives
+  // (the menu's Unarchive); the composer then takes focus.
   const taskActions = useTaskActions();
   const reopening = useRef(false);
   function reopen() {
     reopening.current = true;
-    taskActions.reopen(session.id);
+    if (session.stage === 'archived') taskActions.unarchive?.(session.id);
+    else taskActions.reopen(session.id);
   }
   useEffect(() => {
     if (locked || !reopening.current) return;
@@ -773,6 +790,12 @@ function ComposerView({
     if (e.key === 'Escape' && modes.editing && !busy) {
       e.preventDefault();
       modes.editing.onDone();
+      return;
+    }
+    // Esc in an empty new-Thread draft goes back Home; typed text or a held file keeps it open.
+    if (e.key === 'Escape' && newTask?.onLeave && !text.trim() && !attachments.uploads.length) {
+      e.preventDefault();
+      newTask.onLeave();
       return;
     }
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -901,6 +924,27 @@ function ComposerView({
           }}
         />
       )}
+      {answering?.kind === 'question' &&
+        modes.parked &&
+        !modes.parked.id.startsWith('edit:') &&
+        (modes.parked.text.trim() || modes.parked.files.length > 0 || modes.parked.uploads.length > 0) && (
+          // The draft typed before the question came is kept for after it; it can wait in the queue instead.
+          <div className="flex min-w-0 items-center gap-2 px-3.5 pt-1.5 text-caption text-muted">
+            <span className="min-w-0 truncate" title={modes.parked.text}>
+              Draft kept{modes.parked.text.trim() ? `: ${modes.parked.text.trim().split('\n')[0]}` : ''}
+            </span>
+            <Button
+              size="xs"
+              variant="secondary"
+              className="shrink-0"
+              loading={busy === 'queue'}
+              disabled={!!busy || locked}
+              onClick={() => void modes.queueParked()}
+            >
+              Queue it
+            </Button>
+          </div>
+        )}
       {answering?.kind === 'plan' && (
         <ComposerPlan
           plan={answering.plan}

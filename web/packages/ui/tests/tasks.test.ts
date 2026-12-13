@@ -345,6 +345,23 @@ test('a Task row says in plain words what it needs or how it stands', async () =
     { kind: 'permission', text: 'run a shell command' },
   );
   assert.deepEqual(need({ state: 'awaiting_permission' }), { kind: 'permission', text: '' });
+  // A permission row names its command or path, on one line.
+  assert.deepEqual(
+    need({
+      state: 'awaiting_permission',
+      ask: { kind: 'permission', title: 'Run shell command', detail: 'git status --short\nls -ld t2-perm' },
+    }),
+    { kind: 'permission', text: 'run a shell command', detail: 'git status --short' },
+  );
+  // A turn the owner's Deny ended is stopped by them, never Finished.
+  assert.deepEqual(
+    taskStatus(s('t', 'p1', '2026-10-01T12:00:00Z', { state: 'completed', denied: 'rm -rf x' }), false),
+    {
+      label: 'Stopped',
+      text: 'Stopped by you: you denied rm -rf x',
+      tone: 'muted',
+    },
+  );
   assert.equal(need({ state: 'failed' }), null);
   assert.equal(status({ state: 'working', updated_at: at(30), event_at: at(12) }), 'Working · quiet 12m');
   assert.equal(status({ state: 'working', updated_at: at(30), event_at: at(1) }), 'Working');

@@ -511,6 +511,21 @@ describe('Usage popover', () => {
     );
   });
 
+  test('draws every model bar in ink, Cache as its lightest shade', async () => {
+    vi.spyOn(api, 'tokenUsage').mockResolvedValue(tokenUsageFixture());
+    const user = userEvent.setup();
+    render(<UsageButton />);
+    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    const bars = within(await screen.findByRole('figure')).getAllByRole('img', { name: /token split:/ });
+    expect(bars.length).toBeGreaterThan(1);
+    for (const bar of bars) {
+      const parts = [...bar.children].map((part) => part.className);
+      expect(parts).toHaveLength(3);
+      for (const part of parts) expect(part).toMatch(/\bbg-ink\b/);
+      expect(parts[2]).toMatch(/\bopacity-25\b/);
+    }
+  });
+
   test('combines the same model across tools, shows the top five in Overview and every model the same way in All models', async () => {
     const report = tokenUsageFixture();
     const sonnet = report.periods.today.models[0];

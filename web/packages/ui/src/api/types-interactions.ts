@@ -98,12 +98,18 @@ export interface Interaction {
   /** The provider's assisted review of a permission request; absent when it was not reviewed. */
   assisted?: { recommendation: string; model?: string; reason?: string };
   elicitation?: Elicitation;
+  /** On a question: the asking agent's own text just before it in the turn, set by the service; absent when it wrote none. */
+  lead?: string;
+  /** When the request stopped waiting, set by the service: with `time`, how long it waited. */
+  decided_at?: string;
 }
 
 /** A summary's `ask`: a permission's title, or the first line of a question's first prompt. The Task's detail holds the request whole. */
 export interface Ask {
   kind: InteractionKind;
   title: string;
+  /** A permission's command, path or URL (its first paragraph); absent when it has none. */
+  detail?: string;
 }
 
 export interface Answer {
@@ -382,4 +388,6 @@ export interface TurnTiming {
   todo?: TodoCounts;
   /** Immutable native captured changes as this owner turn left them, never current Git. */
   changes?: TurnChangeCounts;
+  /** The share of the Thread's budget used, in percent, when uam told the agent in this turn to wrap up; absent when it did not. */
+  budget_wrap_at?: number;
 }

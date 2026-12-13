@@ -385,7 +385,7 @@ func (m *Manager) register(s *webSession, conv agentapi.Conversation, rec store.
 	if p := m.sessions[s.spawnedBy]; s.modeInherited && (p == nil || p.mode != store.ModeYolo || p.modeUnknown || p.leftYolo != s.creatorLeftYolo) {
 		s.mode, s.modeInherited = store.ModeSafe, false
 	}
-	m.autoAllowPendingLocked(s)
+	m.autoAllowPendingLocked(s, false)
 	// Announce the new session. Events that arrived during Open may have
 	// changed its state before the record existed; this also persists that.
 	m.changedLocked(s, SessionSummary{})

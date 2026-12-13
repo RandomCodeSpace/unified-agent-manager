@@ -487,6 +487,13 @@ type SessionSummary struct {
 	// Ask is the request the Task waits on, for the Task list to answer in
 	// place; omitted when nothing waits for the user.
 	Ask *Ask `json:"ask,omitempty"`
+	// Denied names the request the owner denied when that denial ended the
+	// last turn with no reply (deniedLast); omitted otherwise.
+	Denied string `json:"denied,omitempty"`
+	// GrantsClearedAt is when the owner last cleared the conversation's
+	// "Allow for this session" grants; grants given before it no longer
+	// hold. Not persisted.
+	GrantsClearedAt time.Time `json:"grants_cleared_at,omitzero"`
 	// EventAt is when the provider last reported anything for the open
 	// conversation, to the minute, so a quiet Task can say how long it has
 	// been quiet. It is not persisted.
@@ -682,7 +689,9 @@ type TurnTodos struct {
 	TimingID string    `json:"timing_id"`
 	EndedAt  time.Time `json:"ended_at"`
 	// Intent is the turn's last intent.
-	Intent string         `json:"intent,omitempty"`
+	Intent string `json:"intent,omitempty"`
+	// Prompt is the first line of the owner prompt behind the turn.
+	Prompt string         `json:"prompt,omitempty"`
 	Todos  []snapshotTodo `json:"todos"`
 	// Counts counts every row in scope; Omitted those past Todos.
 	Counts TodoCounts `json:"counts"`

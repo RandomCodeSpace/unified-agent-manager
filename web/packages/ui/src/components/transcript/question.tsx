@@ -2,9 +2,11 @@ import { Check, ChevronRight, Copy, MessageCircleQuestion } from 'lucide-react';
 import { memo, useId, useState } from 'react';
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
+import { subagentName } from '../../lib/subagents';
 import type { AskedQuestion } from '../../lib/transcript';
 import { Markdown } from '../common';
 import { useDisclosure } from '../Details';
+import { SubagentTag, useScope } from '../Subagents';
 import { rowClass } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import { ContextMenu, useLazyContextMenu, type ActionItem } from '../ui/menu';
@@ -19,7 +21,18 @@ import { ContextMenu, useLazyContextMenu, type ActionItem } from '../ui/menu';
  */
 // `asked` is rebuilt on every transcript render; equal content means nothing to redraw.
 export const QuestionBlock = memo(
-  function QuestionBlock({ id, asked, className }: { id: string; asked: AskedQuestion; className?: string }) {
+  function QuestionBlock({
+    id,
+    asked,
+    agentId,
+    className,
+  }: {
+    id: string;
+    asked: AskedQuestion;
+    /** The subagent that asked, when one did: the block names it. */
+    agentId?: string;
+    className?: string;
+  }) {
     const [, copy] = useCopied();
     const text = asked.questions.map((q) => q.text).join('\n') || 'The agent asked a question.';
     const items: ActionItem[] = [
@@ -56,13 +69,17 @@ export const QuestionBlock = memo(
             <QuestionDetail asked={asked} />
           </>
         ) : (
-          <SettledQuestion id={id} asked={asked} />
+          <SettledQuestion id={id} asked={asked} agentId={agentId} />
         )}
         {context.menu(<ContextMenu.Actions items={items} />)}
       </section>
     );
   },
-  (a, b) => a.id === b.id && a.className === b.className && JSON.stringify(a.asked) === JSON.stringify(b.asked),
+  (a, b) =>
+    a.id === b.id &&
+    a.agentId === b.agentId &&
+    a.className === b.className &&
+    JSON.stringify(a.asked) === JSON.stringify(b.asked),
 );
 
 /** Short agent text (a choice, a question on one line) with its `inline code` drawn as the question's Markdown draws it, the rest as written. */
@@ -111,8 +128,10 @@ const NAME_MAX = 80;
 /** `text` cut to `max` characters, an ellipsis marking the cut. */
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
-function SettledQuestion({ id, asked }: Readonly<{ id: string; asked: AskedQuestion }>) {
+function SettledQuestion({ id, asked, agentId }: Readonly<{ id: string; asked: AskedQuestion; agentId?: string }>) {
   const [open, setOpen] = useDisclosure(`question:${id}`);
+  const agent = useScope((d) => d.subagents.find((s) => s.id === agentId));
+  const asker = agentId ? (agent ? subagentName(agent) : 'A subagent') : '';
   const [opened, setOpened] = useState(open);
   const bodyId = useId();
   const many = asked.questions.length > 1;
@@ -124,7 +143,7 @@ function SettledQuestion({ id, asked }: Readonly<{ id: string; asked: AskedQuest
   const lead = many ? `${asked.questions.length} questions` : '';
   // The name stays short (at most NAME_MAX): the whole question and answer are in the body it opens.
   const said = clip(`${marker ? `${marker}: ` : ''}${answer}`, NAME_MAX / 2);
-  const head = `${lead || 'Question'}: `;
+  const head = `${asker ? `${asker} asked` : lead || 'Question'}: `;
   const short = clip(question, NAME_MAX - head.length - said.length - 2);
   const name = `${head}${short}${/[.?!:…]$/.test(short) ? '' : '.'} ${said}`;
   return (
@@ -141,6 +160,12 @@ function SettledQuestion({ id, asked }: Readonly<{ id: string; asked: AskedQuest
         }}
       >
         <MessageCircleQuestion aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
+        {agentId && (
+          <span className="flex shrink-0 items-baseline gap-1 text-caption text-muted">
+            <SubagentTag id={agentId} name={asker} still />
+            asked
+          </span>
+        )}
         {open ? (
           <span className="min-w-0 flex-1 text-caption text-muted">{lead || 'Question'}</span>
         ) : (

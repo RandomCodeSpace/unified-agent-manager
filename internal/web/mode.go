@@ -13,10 +13,13 @@ import (
 )
 
 // yoloResolution and assistedResolution are the recorded resolutions of a
-// permission request that yolo mode or an approving assisted review allowed.
+// permission request that yolo mode or an approving assisted review allowed;
+// switchedResolution, of one that waited for the owner until they switched
+// the Thread to Allow all.
 const (
 	yoloResolution     = "allowed (yolo)"
 	assistedResolution = "allowed (assisted review)"
+	switchedResolution = "allowed (switched to Allow all)"
 )
 
 // assistedApprovalModel is the only reviewer assisted Tasks use. A
@@ -26,6 +29,9 @@ const assistedApprovalModel = "gpt-6-luna"
 func autoResolution(ix *interaction) string {
 	if ix.assisted {
 		return assistedResolution
+	}
+	if ix.switched {
+		return switchedResolution
 	}
 	return yoloResolution
 }
@@ -157,10 +163,12 @@ func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, assisted bool)
 
 // autoAllowPendingLocked applies yolo mode to every pending permission
 // request of s; the browser learns each claimed one no longer waits for the
-// user.
-func (m *Manager) autoAllowPendingLocked(s *webSession) {
+// user. With switched, the owner has just switched s to Allow all, and a
+// request yolo mode claims is recorded as allowed by that switch.
+func (m *Manager) autoAllowPendingLocked(s *webSession, switched bool) {
 	for _, ix := range s.interactions {
 		if m.autoAllowLocked(s, ix) {
+			ix.switched = switched && s.mode == store.ModeYolo && !ix.assisted
 			m.publishInteractionLocked(s, ix)
 		}
 	}
@@ -225,7 +233,7 @@ func (m *Manager) setMode(id, mode string, opHeld bool) (SessionSummary, error) 
 		s.fuses = nil
 	}
 	s.mode, s.modeInherited = md, false
-	m.autoAllowPendingLocked(s)
+	m.autoAllowPendingLocked(s, before.Mode != string(store.ModeYolo))
 	m.changedLocked(s, before)
 	m.safeChildrenLocked(s, before.Mode)
 	return m.summaryLocked(s), nil
@@ -304,7 +312,7 @@ func (m *Manager) setAssistedMode(s *webSession, md store.Mode) (SessionSummary,
 		s.fuses = nil
 	}
 	s.mode, s.modeUnknown, s.modeInherited = md, false, false
-	m.autoAllowPendingLocked(s)
+	m.autoAllowPendingLocked(s, before.Mode != string(store.ModeYolo))
 	m.changedLocked(s, before)
 	m.safeChildrenLocked(s, before.Mode)
 	return m.summaryLocked(s), nil
@@ -357,7 +365,7 @@ func (m *Manager) assistedModeFailed(s *webSession, conv agentapi.Conversation, 
 	if string(s.mode) != before.Mode {
 		s.fuses = nil
 	}
-	m.autoAllowPendingLocked(s)
+	m.autoAllowPendingLocked(s, before.Mode != string(store.ModeYolo))
 	m.changedLocked(s, before)
 	m.safeChildrenLocked(s, before.Mode)
 	if uncertain && readErr == nil && on == (md == store.ModeAssisted) {

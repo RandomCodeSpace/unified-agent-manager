@@ -1,8 +1,9 @@
-import { ChevronRight, CircleX, Clock3, FolderOpen, MessageCircleQuestion, ShieldCheck, SquarePen } from 'lucide-react';
+import { ChevronRight, CircleX, Clock3, FolderOpen, SquarePen } from 'lucide-react';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { readOnly, type Project, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { formatCredits } from '../lib/cost';
+import { hintPath } from '../lib/fileReferences';
 import { byActivity, needsYouNow, taskNeed, taskStatus, type Unread } from '../lib/tasks';
 import { Num, ProjectBadge, Sep, TaskTitle, TONE_TEXT, dateTime, timeAgo, useMinuteTick, type Tone } from './common';
 import { Button, rowClass } from './ui/button';
@@ -66,7 +67,8 @@ export function Home({
       projectCount === 1 ? 'Start your first thread in this project.' : 'Choose a project and start your first thread.';
   else if (!needs.length)
     introduction = scopedProject ? `Nothing needs you in ${scopedProject.name}.` : 'Nothing needs you.';
-  const where = scopedProject ? scopedProject.name : 'Across all projects';
+  // The filter already says All projects: only a chosen Project is named beside the headings.
+  const where = scopedProject?.name ?? '';
   const scopeItems = useMemo(
     () => [
       { value: ALL_PROJECTS, label: 'All projects' },
@@ -133,7 +135,9 @@ export function Home({
                   </>
                 )}
               </h1>
-              <p className="text-caption text-muted">{needs.length > 0 ? where : introduction}</p>
+              {(needs.length > 0 ? where : introduction) && (
+                <p className="text-caption text-muted">{needs.length > 0 ? where : introduction}</p>
+              )}
             </div>
             {projects.length > 1 && (
               <Select
@@ -156,7 +160,7 @@ export function Home({
           <section aria-label="Budgets" className="mt-8">
             <div className="mb-1.5 flex items-center justify-between px-1 min-[960px]:px-2.5">
               <h2 className="text-title font-semibold text-ink">Budgets</h2>
-              <p className="text-caption text-muted">{where}</p>
+              {where && <p className="text-caption text-muted">{where}</p>}
             </div>
             <Rows rows={budgets} onOpen={onSelect} line={({ session }) => budgetStatus(session.budget!)} />
           </section>
@@ -167,7 +171,7 @@ export function Home({
 }
 
 type Row = { session: SessionSummary; project: Project };
-type Line = { text: ReactNode; tone: Tone };
+type Line = { text: ReactNode; tone: Tone; detail?: string };
 
 /** The Needs you groups, in order. The heading says what a row owes, in the attention tone, so the row carries the request alone. */
 const GROUPS = [
@@ -177,11 +181,8 @@ const GROUPS = [
   { kind: 'other', label: 'Other', note: 'Stopped, or holding a message' },
 ] as const;
 
-/** Leading semantic icon for a Needs you row: attention for questions/permissions, error for failed, warning for interrupted/held. */
+/** Leading icon for an Other row: error for failed, warning for interrupted or held. */
 function needLeading(session: SessionSummary): ReactNode {
-  const kind = taskNeed(session)?.kind;
-  if (kind === 'answer') return <MessageCircleQuestion aria-hidden="true" className="size-4 shrink-0 text-attention" />;
-  if (kind === 'permission') return <ShieldCheck aria-hidden="true" className="size-4 shrink-0 text-attention" />;
   if (session.state === 'failed') return <CircleX aria-hidden="true" className="size-4 shrink-0 text-error" />;
   return <Clock3 aria-hidden="true" className="size-4 shrink-0 text-warning" />;
 }
@@ -193,6 +194,8 @@ function NeedsYou({ rows, hasNews, onOpen }: Readonly<{ rows: Row[]; hasNews: Un
       {GROUPS.map(({ kind, label, note }) => {
         const owed = rows.filter(({ session }) => (taskNeed(session)?.kind ?? 'other') === kind);
         if (!owed.length) return null;
+        // A glyph every row shares says nothing the heading does not: those rows lead with their Project, as Budgets.
+        const mixed = kind === 'other' && new Set(owed.map(({ session }) => session.state === 'failed')).size > 1;
         return (
           <section key={kind} aria-label={label} className="mt-5.5 first:mt-0">
             <div className="mb-1.5 flex items-baseline gap-2 px-1 text-caption min-[960px]:px-2.5">
@@ -204,7 +207,7 @@ function NeedsYou({ rows, hasNews, onOpen }: Readonly<{ rows: Row[]; hasNews: Un
             <Rows
               rows={owed}
               onOpen={onOpen}
-              leading={({ session }) => needLeading(session)}
+              leading={mixed ? ({ session }) => needLeading(session) : undefined}
               line={(row) => needLine(row, hasNews)}
             />
           </section>
@@ -216,8 +219,11 @@ function NeedsYou({ rows, hasNews, onOpen }: Readonly<{ rows: Row[]; hasNews: Un
 
 /** What a Needs you row says under its title: the request alone, else (nothing asked) the Thread's status. */
 function needLine({ session }: Row, hasNews: Unread): Line {
-  const text = taskNeed(session)?.text ?? taskStatus(session, hasNews(session)).text;
-  return { text: text.charAt(0).toUpperCase() + text.slice(1), tone: 'muted' };
+  const need = taskNeed(session);
+  const text = need?.text ?? taskStatus(session, hasNews(session)).text;
+  // A permission's command or path under it, a path relative to the Thread's folder.
+  const detail = need?.detail && (hintPath(need.detail, session.workdir) ?? need.detail);
+  return { text: text.charAt(0).toUpperCase() + text.slice(1), tone: 'muted', ...(detail ? { detail } : {}) };
 }
 
 /** A Thread budget in a few words: reached, else what is spent of each limit set. */
@@ -313,6 +319,14 @@ function Rows({
                   <Sep />
                   {shown.text}
                 </span>
+                {shown.detail && (
+                  <span
+                    title={shown.detail}
+                    className="col-span-2 col-start-2 row-start-3 block min-w-0 truncate font-mono text-code-sm text-muted"
+                  >
+                    {shown.detail}
+                  </span>
+                )}
               </span>
               <span className="col-start-3 row-start-1 inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
                 <time

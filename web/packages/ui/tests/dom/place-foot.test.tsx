@@ -188,9 +188,9 @@ describe('a draft Thread', () => {
       remote: true,
       about: 'Try the new parser',
     });
-    // Once it exists: the worktree icon and the branch it started from; its own branch is in the name and tip.
+    // Once it exists: the worktree icon and its own branch; the branch it started from is in the name and tip.
     const wt = await screen.findByLabelText(new RegExp(`^Worktree from ${FOLDER}, branch uam/[0-9a-f]{8}$`));
-    expect(wt.textContent).toBe(FOLDER);
+    expect(wt.textContent).toMatch(/^uam\/[0-9a-f]{8}$/);
   });
 
   test('a new worktree on an existing branch checks it out, hides the toggle, and its Thread shows that branch', async () => {
@@ -247,10 +247,10 @@ describe('a draft Thread', () => {
 });
 
 describe('a started Thread', () => {
-  test('in its own worktree: the worktree icon and the branch it started from, its own branch and the path on hover', async () => {
+  test('in its own worktree: the worktree icon and its own branch, the branch it started from and the path on hover', async () => {
     const { user } = await openTask('t15');
     const wt = screen.getByRole('button', { name: 'Worktree from main, branch uam/remove-unused-exports' });
-    expect(wt.textContent).toBe('main');
+    expect(wt.textContent).toBe('uam/remove-unused-exports');
     expect(wt.parentElement!.textContent).toBe(wt.textContent);
     expect(screen.queryByRole('button', { name: /^Branch / })).toBeNull();
     await user.hover(wt);

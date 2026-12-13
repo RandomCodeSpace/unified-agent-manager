@@ -39,6 +39,7 @@ import {
   type LucideProps,
 } from 'lucide-react';
 import {
+  Fragment,
   Suspense,
   forwardRef,
   lazy,
@@ -72,6 +73,7 @@ import { retryWords, stopWords } from '../lib/stop';
 import { backgroundCommands, commandRunning, countSubagents, subagentName } from '../lib/subagents';
 import { fusionStep, reviews } from '../lib/fusion';
 import {
+  changedTurns,
   ledgerSections,
   ledgerStamp,
   stampAt,
@@ -85,7 +87,6 @@ import {
   type TodoTally,
 } from '../lib/todos';
 import {
-  askShown,
   awaitsUser,
   duration,
   elapsedSince,
@@ -219,9 +220,17 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
       phase: 'Compacting the conversation',
       since: phase?.by === 'compaction' ? phase.since : undefined,
     };
+  // A request waits on you, a subagent's too while the main agent still works: the card (the composer, for one
+  // question) says what is asked; the line says which kind and who asks, and keeps the wait's clock.
+  const asking = waitingAsk(session);
+  if (asking)
+    return {
+      mark: 'you',
+      phase: 'Waiting on you',
+      detail: asking.detail,
+      since: phase?.kind === 'waiting' ? phase.since : asking.since,
+    };
   if (phase?.kind === 'waiting') {
-    // The request's card (the composer, for one question) says what is asked: the line keeps the wait's clock, which nothing else shows.
-    if (askShown(session.interactions)) return { mark: 'you', phase: 'Waiting on you', since: phase.since };
     // Only a plan review is left to wait on here, and it is an answer.
     const permission = session.state === 'awaiting_permission' && !session.interactions.some(awaitsUser);
     return {
@@ -297,6 +306,28 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
   return { mark: 'wait', phase: 'Waiting for the model', since: phase.since };
 }
 
+/**
+ * The request the live line says waits on you, as the Thread list ranks them (a permission first): "Needs permission"
+ * or "Needs answer", or the subagent that asks ("Sales region analysis asks"), and since when. Null when none waits.
+ */
+export function waitingAsk(session: Pick<SessionDetail, 'interactions' | 'subagents'>): {
+  detail: string;
+  since: string;
+} | null {
+  const waiting = session.interactions.filter((ix) => awaitsUser(ix) && ix.kind !== 'plan_review');
+  const ask = waiting.find((ix) => ix.kind === 'permission') ?? waiting[0];
+  if (!ask) return null;
+  const permission = ask.kind === 'permission';
+  const agent = ask.agent_id ? session.subagents.find((s) => s.id === ask.agent_id) : undefined;
+  const who = ask.agent_id ? (agent ? subagentName(agent) : 'A subagent') : '';
+  const detail = who
+    ? `${who} ${permission ? 'needs permission' : 'asks'}`
+    : permission
+      ? 'Needs permission'
+      : 'Needs answer';
+  return { detail, since: ask.time };
+}
+
 /** "41s", "1m 04s", "1h 02m": the live line's elapsed time, to the second under an hour. */
 export function liveClock(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -331,12 +362,31 @@ export function todoBlocks(tally: TodoTally): Block[] {
 
 /**
  * The strip's todo counts as one sentence, "3 of 6 done · 1 in progress · 1 blocked", stages with no rows left out
- * (rows to do are the rest of the total). A phone keeps "3 of 6" and the blocked part.
+ * (rows to do are the rest of the total). A phone keeps "3 of 6" and the blocked part. `idle`: no turn runs, so
+ * only the rows left open count ("1 blocked", "1 in progress · 2 to do"); what is done is history.
  */
-function TodoCountLine({ tally }: Readonly<{ tally: TodoTally }>) {
+function TodoCountLine({ tally, idle = false }: Readonly<{ tally: TodoTally; idle?: boolean }>) {
   const n = (status: string) => tally.stages.find((s) => s.status === status)?.n ?? 0;
   const working = n('in_progress');
   const blocked = n('blocked');
+  if (idle) {
+    const open = [
+      working > 0 && <span key="in_progress">{`${working} in progress`}</span>,
+      blocked > 0 && <span key="blocked" className="text-warning">{`${blocked} blocked`}</span>,
+      n('pending') > 0 && <span key="pending">{`${n('pending')} to do`}</span>,
+      tally.open > 0 && <span key="open">{`${tally.open} open`}</span>,
+    ].filter(Boolean);
+    return (
+      <span className="shrink-0 tabular-nums">
+        {open.map((part, i) => (
+          <Fragment key={i}>
+            {i > 0 && ' · '}
+            {part}
+          </Fragment>
+        ))}
+      </span>
+    );
+  }
   return (
     <span className="shrink-0 tabular-nums">
       <span className="text-body">
@@ -377,7 +427,7 @@ function subagentSentence(subagents: readonly Subagent[], before?: string): stri
 const Sep = () => <span className="shrink-0 text-faint">·</span>;
 
 /** The timings of the turns that changed the todo list, in order: the history button's count. */
-const todoTurns = (session: SessionDetail) => (session.turn_timings ?? []).filter((t) => t.todo?.total);
+const todoTurns = (session: SessionDetail) => changedTurns(session.turn_timings);
 
 /**
  * The strip draws the button to its list of agents and commands: the Thread has subagents, background
@@ -495,7 +545,9 @@ export const StatusLine = memo(
       !!latest?.ended_at &&
       latest === turns.at(-1) &&
       tallyWords(todoTally(latest.todo!)) === tallyWords(todoTally(shownView.counts));
-    const view = hideTodos || told ? undefined : shownView;
+    // Idle, a list with every row done is history: the strip shows a list only while rows are left open.
+    const settled = !working && !!shownView && (shownView.counts.done ?? 0) >= (shownView.counts.total ?? 0);
+    const view = hideTodos || told || settled ? undefined : shownView;
     const list = line?.kind === 'working' ? line.todo : undefined;
     // Idle, or working with a list the line says nothing of (untouched, all done), the counts alone draw the blocks.
     const tally = view ? (list ?? todoTally(view.counts)) : undefined;
@@ -606,7 +658,7 @@ export const StatusLine = memo(
       counts: {},
       glyph: History,
       right: (
-        <span className="shrink-0 text-caption tabular-nums text-muted">{`${plural(ledger.length, 'row')} · ${plural(kept?.data?.turns.length ?? turns.length, 'turn')}`}</span>
+        <span className="shrink-0 text-caption tabular-nums text-muted">{`${plural(ledger.length, 'row')} · ${plural(turns.length, 'turn')}`}</span>
       ),
       facts: [
         kept?.data
@@ -659,7 +711,7 @@ export const StatusLine = memo(
                   className={cn('flex items-center gap-2', list?.kind === 'carried' && 'opacity-55')}
                 >
                   <ListChecks className="size-3.5 shrink-0 text-muted" />
-                  <TodoCountLine tally={tally} />
+                  <TodoCountLine tally={tally} idle={!working} />
                 </span>
                 <span className="sr-only">{`${list ? todoWords(list, plan) : `Todo ${tallyWords(tally)}`}. Show the list`}</span>
               </button>
@@ -679,7 +731,7 @@ export const StatusLine = memo(
                 <span aria-hidden="true" className="flex items-center gap-2">
                   <History className="size-3.5 shrink-0 text-muted" />
                   <span className="shrink-0 tabular-nums">
-                    <span className="max-sm:hidden">{plural(turns.length, 'turn')}</span>
+                    <span className="max-sm:hidden">{`Todo history (${turns.length})`}</span>
                     <span className="sm:hidden">{turns.length}</span>
                   </span>
                 </span>
@@ -1198,8 +1250,8 @@ function Ended({ line }: Readonly<{ line: Extract<Line, { kind: 'ended' }> }>) {
 /**
  * The background work that last ended (a background command, a subagent launched in the background or ending with
  * no turn running), for the strip to say so where its "In the background" line stood, whenever nothing else is
- * live there: kept through the turn Copilot starts by itself to report it, until the owner's next message or
- * another Thread, and only from what this page saw end (nothing after a reload). A command's exit code is not
+ * live there: kept through the turn Copilot starts by itself to report it, until that turn (or any later one) ends,
+ * the owner's next message or another Thread, and only from what this page saw end (nothing after a reload). A command's exit code is not
  * known, so a completed one "ended".
  */
 function useEnded(session: SessionDetail): Extract<Line, { kind: 'ended' }> | null {
@@ -1216,6 +1268,7 @@ function useEnded(session: SessionDetail): Extract<Line, { kind: 'ended' }> | nu
             ? ('stopped' as const)
             : ('finished' as const),
       took: (a.started_at && a.ended_at && duration(a.started_at, a.ended_at)) || undefined,
+      endedAt: a.ended_at,
     })),
     ...backgroundCommands(session.background_tasks).map((c) => ({
       id: `command ${c.id}`,
@@ -1229,6 +1282,7 @@ function useEnded(session: SessionDetail): Extract<Line, { kind: 'ended' }> | nu
             ? ('stopped' as const)
             : ('ended' as const),
       took: (c.started_at && c.ended_at && duration(c.started_at, c.ended_at)) || undefined,
+      endedAt: c.ended_at,
     })),
   ];
   const running = work
@@ -1246,7 +1300,14 @@ function useEnded(session: SessionDetail): Extract<Line, { kind: 'ended' }> | nu
     setSeen({ asked, running, ended: done?.id ?? seen.ended });
   }
   const last = seen.asked === asked ? work.find((w) => w.id === seen.ended && !w.running) : undefined;
-  return last ? { kind: 'ended', id: last.id, name: last.name, how: last.how, took: last.took } : null;
+  // A turn that ended after the work did (the one Copilot starts to report it) clears the line.
+  const turn = session.turn_timings?.at(-1);
+  const reported =
+    !!turn?.ended_at &&
+    turn.state !== 'working' &&
+    !!last?.endedAt &&
+    Date.parse(turn.ended_at) > Date.parse(last.endedAt);
+  return last && !reported ? { kind: 'ended', id: last.id, name: last.name, how: last.how, took: last.took } : null;
 }
 
 function Paused({ text }: Readonly<{ text: string }>) {

@@ -25,10 +25,10 @@ import {
 } from '../../api';
 import { cn } from '../../lib/cn';
 import { failureWords } from '../../lib/failure';
-import { BUDGET_REACHED, commandsLeft } from '../../lib/tasks';
+import { BUDGET_REACHED, STOPPED_BY_YOU, commandsLeft } from '../../lib/tasks';
 import type { GitLabRef } from '../../lib/gitlabRefs';
 import { stopWords } from '../../lib/stop';
-import { askShown } from '../../lib/transcript';
+import { awaitsUser } from '../../lib/transcript';
 import { turnBusy } from '../../lib/turnState';
 import { sameOutsideTranscript } from '../../state';
 import { ChangesButton } from '../Finish';
@@ -152,6 +152,10 @@ function headerState(
     detail = 'Branched; starts with your first message';
   } else if (state !== session.state) {
     detail = `${session.subagents_running} ${session.subagents_running === 1 ? 'subagent' : 'subagents'} running`;
+  } else if (state === 'completed' && session.denied && !session.budget?.reached) {
+    // The turn ended on the owner's Deny with no reply: stopped by them, not finished (lib/tasks taskStatus).
+    word = STOPPED_BY_YOU;
+    detail = `You denied ${session.denied}`;
   } else if (state === 'completed' && session.budget?.reached) {
     // Held at its budget: no reply runs until the budget changes (lib/tasks taskStatus).
     word = BUDGET_REACHED;
@@ -302,16 +306,26 @@ function HeaderState({
     const settled = session.stage === 'settled';
     return <StateLabel status={settled ? 'Settled' : 'Archived'} className={settled ? 'ml-1 max-sm:hidden' : 'ml-1'} />;
   }
-  if (askShown(session.interactions)) return null;
+  // A request waiting on you keeps its pill: a permission card can scroll out of view, and a subagent's question does not change the state.
+  const waiting = session.interactions.filter((ix) => awaitsUser(ix) && ix.kind !== 'plan_review');
+  if (waiting.length)
+    return (
+      <StateLabel
+        status={waiting.some((ix) => ix.kind === 'permission') ? 'Needs permission' : 'Needs answer'}
+        bare={phone}
+        className={cn(!phone && 'ml-1')}
+      />
+    );
   const finished = shown.word === STATE_LABELS.completed;
+  const stopped = shown.word === STOPPED_BY_YOU;
   return (
     <StateLabel
-      status={STATE_LABELS[state] as StatusWord}
+      status={stopped ? 'Stopped' : (STATE_LABELS[state] as StatusWord)}
       bare={phone}
       text={shown.word}
       icon={shown.icon}
       title={shown.detail ?? (finished ? 'Turn finished' : undefined)}
-      className={cn(!phone && 'ml-1', (finished || shown.word === BUDGET_REACHED) && 'text-muted')}
+      className={cn(!phone && 'ml-1', (finished || stopped || shown.word === BUDGET_REACHED) && 'text-muted')}
     />
   );
 }

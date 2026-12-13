@@ -11,11 +11,12 @@ import {
   Paperclip,
   Square,
   Star,
+  TriangleAlert,
   Undo2,
-  X,
 } from 'lucide-react';
-import { memo, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
+  describeError,
   modelName,
   providerLabel,
   type Meta,
@@ -29,10 +30,12 @@ import {
   type Settings,
   type Subagent,
 } from '../../api';
+import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { effortLabel } from '../../lib/composer';
 import { estimateTurnCost, formatCount, formatCredits } from '../../lib/cost';
 import { foldToFit } from '../../lib/toolbarFold';
+import { awaitsUser, sessionGrants, type SessionGrant } from '../../lib/transcript';
 import { ASIDE_COMMAND } from '../AskAside';
 import { BackgroundTasks } from '../BackgroundTasks';
 import { type CommandOutput } from '../CommandOutput';
@@ -40,7 +43,7 @@ import { ComposerTools, type ToolsHandle } from '../ComposerTools';
 import { ExecutionItems } from '../ExecutionStatus';
 import { ModelIcon } from '../ModelIcon';
 import { PlaceFoot } from '../PlacePicker';
-import { Loading, useMedia } from '../common';
+import { Loading, clockTime, useApp, useMedia } from '../common';
 import { Appear } from '../ui/appear';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -257,6 +260,9 @@ function ComposerToolbarView({
   const recentRoute =
     session.model === 'auto' && session.last_model ? models.find((m) => m.id === session.last_model) : undefined;
   const favorite = appSettings.task_defaults?.provider === session.provider ? appSettings.task_defaults.model : '';
+  // The models hidden in Settings are not in the menu: its last row counts them and opens Settings on Models.
+  const { openModels } = useApp();
+  const hiddenCount = subagent ? 0 : catalog.length - models.length;
   const listedModels = favorite
     ? [...models.filter((m) => m.id === favorite), ...models.filter((m) => m.id !== favorite)]
     : models;
@@ -278,6 +284,32 @@ function ComposerToolbarView({
   }
   const sendLabel = describeSend();
 
+  // Allow all also answers the requests already waiting (the service claims each one it can allow once): the item names them.
+  const allowedOnSwitch =
+    mode === 'yolo' || modeUnknown
+      ? []
+      : session.interactions.filter(
+          (ix) => awaitsUser(ix) && ix.kind === 'permission' && ix.options?.some((o) => o.allow_once && !o.reject),
+        );
+  const yoloDescription = allowedOnSwitch.length ? (
+    <>
+      {MODE_TEXT.yolo}
+      <span className="mt-1 flex items-start gap-1 text-warning">
+        <TriangleAlert aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+        Also allows {allowedOnSwitch.length === 1 ? '1 waiting request' : `${allowedOnSwitch.length} waiting requests`}
+      </span>
+      {allowedOnSwitch.slice(0, 3).map((ix) => (
+        <span key={ix.id} className="block truncate pl-4 font-mono text-code-sm text-body">
+          {ix.detail?.split('\n').find((l) => l.trim()) ?? ix.title}
+        </span>
+      ))}
+    </>
+  ) : (
+    MODE_TEXT.yolo
+  );
+  // "Allow for this session" grants bypass Safe and Assisted; in Allow all they allow nothing more, so they are not listed.
+  const grants =
+    newTask || subagent || mode === 'yolo' ? [] : sessionGrants(session.interactions, session.grants_cleared_at);
   const modeChoices: Choice[] = [
     { value: 'safe', label: 'Safe', description: MODE_TEXT.safe },
     // Opt-in where the provider supports it; a Task already in it keeps showing it. A runtime that refused it shows why, disabled.
@@ -291,7 +323,7 @@ function ComposerToolbarView({
           },
         ]
       : []),
-    { value: 'yolo', label: 'Allow all', description: MODE_TEXT.yolo },
+    { value: 'yolo', label: 'Allow all', description: yoloDescription },
   ];
   // The permission group, shared by the toolbar's permissions and execution menu and the phone's More menu.
   const permissionItems = (
@@ -310,6 +342,12 @@ function ComposerToolbarView({
       ))}
     </Menu.RadioGroup>
   );
+  const grantItems = grants.length > 0 && (
+    <>
+      <Menu.Separator />
+      <SessionGrantItems sessionId={session.id} grants={grants} />
+    </>
+  );
   const executionSupported = !newTask && !!session.capabilities.execution_modes;
   // The execution choice shows only while Autopilot is offered; a Thread still in Autopilot keeps it, to leave.
   const executionChoice = executionSupported && (autopilotOffered || autopilot);
@@ -324,12 +362,14 @@ function ComposerToolbarView({
         ? `was ${lastMode.charAt(0).toUpperCase()}${lastMode.slice(1)}`
         : 'Execution unknown'
       : executionMode.charAt(0).toUpperCase() + executionMode.slice(1);
-  const runLabel = [permission, execution].filter(Boolean).join(' · ');
+  const allowed = grants.length ? `${grants.length} allowed` : '';
+  const runLabel = [permission, execution, allowed].filter(Boolean).join(' · ');
   // The toolbar's folds shorten it to the permission, then to the glyph alone.
   const runFace = (
-    <span className="max-w-40 truncate in-data-[fold~=permissions]:hidden">
+    <span className="max-w-56 truncate in-data-[fold~=permissions]:hidden">
       {permission}
       {execution && <span className="in-data-[fold~=execution]:hidden"> · {execution}</span>}
+      {allowed && <span className="in-data-[fold~=execution]:hidden"> · {allowed}</span>}
     </span>
   );
   const risk = modeUnknown
@@ -487,14 +527,11 @@ function ComposerToolbarView({
             <Archive aria-hidden="true" className="size-3.5 text-muted" />
             {session.stage === 'settled' ? 'Settled' : 'Archived'}
           </span>
-          {session.stage === 'settled' ? (
-            <Button size="sm" variant="secondary" loading={reopenBusy} onClick={onReopen}>
-              <ArchiveRestore />
-              Reopen
-            </Button>
-          ) : (
-            <span className="text-caption text-muted">This thread is read-only.</span>
-          )}
+          <Button size="sm" variant="secondary" loading={reopenBusy} onClick={onReopen}>
+            <ArchiveRestore />
+            {session.stage === 'settled' ? 'Reopen' : 'Unarchive'}
+          </Button>
+          {session.stage === 'archived' && <span className="text-caption text-muted">This thread is read-only.</span>}
           <span className="flex-1" />
         </>
       )}
@@ -623,6 +660,14 @@ function ComposerToolbarView({
                 };
               })}
               columns={priced ? <PriceHead /> : undefined}
+              footer={
+                hiddenCount && openModels
+                  ? {
+                      label: `${hiddenCount} hidden ${hiddenCount === 1 ? 'model' : 'models'} · Manage`,
+                      onSelect: openModels,
+                    }
+                  : undefined
+              }
               disabled={settingsLocked}
               // On a phone it wraps the row by its 44px target, not its label, and grows back to the label where there is room.
               className="pointer-coarse:min-w-11 max-sm:min-w-11 max-sm:max-w-max max-sm:grow max-sm:basis-11"
@@ -787,6 +832,7 @@ function ComposerToolbarView({
                   {riskLine}
                   <Menu.Separator />
                   {permissionItems}
+                  {grantItems}
                   {executionItems}
                 </Menu.Content>
               </Menu.Root>
@@ -827,6 +873,7 @@ function ComposerToolbarView({
                 <Menu.Separator />
                 {riskLine}
                 {permissionItems}
+                {grantItems}
                 {executionItems}
               </Menu.Content>
             </Menu.Root>
@@ -855,7 +902,8 @@ function ComposerToolbarView({
             </Chip>
           )}
           {(busy === 'stop' || stopping) && <output className="mr-1 text-caption text-muted">Stopping…</output>}
-          <Appear show={stopShown}>
+          {/* A phone answering a question keeps Stop away from Decline and Answer: a slip there would stop the turn. */}
+          <Appear show={stopShown && !(phone && answering?.kind === 'question')}>
             <Tip
               label={
                 !session.capabilities.cancel
@@ -895,10 +943,10 @@ function ComposerToolbarView({
             </Tip>
           </Appear>
           <Appear show={answering?.kind === 'question'}>
-            {/* Neutral, in words beside the red Stop: declining is an answer, not an alarm. A phone keeps the round glyph. */}
+            {/* Neutral and in words, on a phone too: declining is an answer, not an alarm, and an X would read as closing the card. */}
             <Tip label="Decline to answer this question">
               <Button
-                size={phone ? 'icon-md' : 'md'}
+                size="md"
                 variant={phone ? 'secondary' : 'ghost'}
                 aria-label="Decline"
                 className="ml-1 rounded-full"
@@ -906,7 +954,7 @@ function ComposerToolbarView({
                 disabled={!!busy || locked}
                 onClick={() => onDecline()}
               >
-                {phone ? <X aria-hidden="true" strokeWidth={2.25} /> : 'Decline'}
+                Decline
               </Button>
             </Tip>
           </Appear>
@@ -1026,5 +1074,71 @@ function ComposerToolbarView({
         </span>
       </span>
     </div>
+  );
+}
+
+/**
+ * The "Allow for this session" grants, under the permissions they bypass: each with the request that gave it and
+ * when. Copilot clears its session grants only all at once, so Revoke on one clears them all, and says so.
+ */
+function SessionGrantItems({ sessionId, grants }: Readonly<{ sessionId: string; grants: SessionGrant[] }>) {
+  const api = useApi();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function clear() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.clearSessionGrants(sessionId);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Menu.Group aria-label="Allowed for this session">
+      <div className="flex items-center justify-between gap-2 pr-1">
+        <Menu.Label>Allowed for this session</Menu.Label>
+        <Menu.Item
+          closeOnClick={false}
+          disabled={busy}
+          className="w-auto text-caption text-accent"
+          onClick={() => void clear()}
+        >
+          Clear all
+        </Menu.Item>
+      </div>
+      {grants.map((g) => (
+        <Menu.Item
+          key={g.id}
+          closeOnClick={false}
+          disabled={busy}
+          aria-label={`Revoke ${g.what}. Copilot clears every session grant at once.`}
+          className="items-start"
+          onClick={() => void clear()}
+        >
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span>{g.what}</span>
+            <span className="truncate text-caption text-muted">
+              Since {g.first ? `${g.first}, ` : ''}
+              {clockTime(g.time)}
+            </span>
+          </span>
+          <span className="shrink-0 rounded-sm bg-fill px-1.5 text-caption text-body">Revoke</span>
+        </Menu.Item>
+      ))}
+      <p className="max-w-72 px-2 pb-1 text-caption text-muted">
+        {grants.length > 1
+          ? 'Revoke clears every grant: Copilot cannot drop one alone.'
+          : 'Until the Copilot session ends.'}
+      </p>
+      {error && (
+        <p role="alert" className="max-w-72 px-2 pb-1 text-caption text-error">
+          {error}
+        </p>
+      )}
+    </Menu.Group>
   );
 }

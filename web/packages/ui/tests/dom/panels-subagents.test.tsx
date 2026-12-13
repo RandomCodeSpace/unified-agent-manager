@@ -181,6 +181,27 @@ describe('subagents', () => {
     expect(index.getAllByRole('button', { name: /\), |, (running|completed|failed|stopped|idle)/ })).toEqual([row]);
     vi.restoreAllMocks();
   });
+  test('a slug of the Utility name is not repeated, a background run is an icon, and the reader names the model', async () => {
+    const state = mockData.seed();
+    const t8 = state.tasks.find((t) => t.id === 't8')!;
+    t8.subagents = t8.subagents.map((x) =>
+      x.id === 'a3'
+        ? { ...x, name: 'run-the-accessibility_linter', label: 'Run the Accessibility linter', background: true }
+        : x,
+    );
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    const { user } = await openTask('t8');
+    const index = await openSubagentIndex(user);
+    await user.click(index.getByRole('button', { name: 'All 5' }));
+    const row = index.getByRole('button', { name: /^Run the Accessibility linter in the background, failed/ });
+    expect(row.textContent).not.toContain('run-the-accessibility_linter');
+    expect(row.textContent).not.toContain('background');
+    expect(within(row).getByTitle('In the background')).toBeTruthy();
+    await user.click(row);
+    const peek = within(await screen.findByRole('region', { name: 'Run the Accessibility linter' }));
+    expect(peek.getByText(/Claude Haiku 4\.5/)).toBeTruthy();
+    vi.restoreAllMocks();
+  });
   test('one subagent reads "1 subagent"', async () => {
     const state = mockData.seed();
     const t8 = state.tasks.find((t) => t.id === 't8')!;

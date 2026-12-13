@@ -56,6 +56,49 @@ test('todo dependencies draw as rails beside the list: a row to do with a rail w
   expect(created).toBeLessThan(Date.now() + 60_000);
 });
 
+test("the todo reader counts the turns that changed the list, as the strip does, and quotes each turn's prompt", async ({
+  page,
+  project,
+  model,
+}) => {
+  const sql = (id: string, query: string) => [{ id, name: 'sql', arguments: { description: 'Update todos', query } }];
+  script(
+    model,
+    { userMessage: 'plan two rows' },
+    [
+      sql(
+        'call_plan',
+        "INSERT INTO todos (id, title, status) VALUES ('a','Read code','pending'),('b','Write fix','pending');",
+      ),
+      'Planned two rows.',
+    ],
+    {},
+    'plan',
+  );
+  script(
+    model,
+    { userMessage: 'finish the reading' },
+    [sql('call_finish', "UPDATE todos SET status = 'done' WHERE id = 'a';"), 'Read it.'],
+    {},
+    'finish',
+  );
+  await startThread(page, project, 'plan two rows');
+  const conv = conversation(page);
+  await expect(conv.getByText('Planned two rows.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await send(page, 'finish the reading');
+  await expect(conv.getByText('Read it.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  // Both turns changed the list; only the first added rows, so the reader draws one turn section.
+  await expect(
+    page.getByRole('button', { name: 'Todo history: 2 turns changed the list. Show the history' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: /^Todo .*Show the list$/ }).click();
+  const reader = page.getByRole('dialog', { name: 'Todo' });
+  await expect(reader.getByRole('region', { name: /^Turn 1/ })).toContainText('“plan two rows”');
+  await expect(reader.getByText(/^As the last turn left it, .* · 2 turns$/)).toBeVisible();
+});
+
 test('/compact reads Compacting the conversation on the status line of a working Thread, then leaves a quiet note', async ({
   page,
   project,

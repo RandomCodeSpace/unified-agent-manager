@@ -28,7 +28,7 @@ test('the live reader groups the rows by the turn that added them, newest first,
   // One gutter across the sections links the open rows: the linter's two waits and the summary's three (a wait on a done row is met).
   await waitFor(() => expect(reader.querySelectorAll('svg[aria-hidden] > g')).toHaveLength(5));
   const [latest, second, first] = regions.map((r) => within(r));
-  // A row no record holds yet is the running turn's; the prompt is the held user message's first line, else the record's intent.
+  // A row no record holds yet is the running turn's; the prompt is the held user message's first line, else the one the record kept.
   expect(latest.getAllByRole('listitem').map((li) => li.getAttribute('data-row'))).toEqual(['install', 'tokens']);
   expect(latest.getByText('1 done · 1 open')).toBeTruthy();
   expect(latest.getByText(/^“Audit templates\/post.html/)).toBeTruthy();
@@ -38,7 +38,8 @@ test('the live reader groups the rows by the turn that added them, newest first,
     'headings',
   ]);
   expect(second.getByText('1 done · 1 open · 1 blocked')).toBeTruthy();
-  expect(second.getByText('“Fixing the markup”')).toBeTruthy();
+  // A turn whose prompt is neither loaded nor kept quotes nothing: never the agent's intent in its place.
+  expect(second.queryByText('“Fixing the markup”')).toBeNull();
   expect(first.getAllByRole('listitem').map((li) => li.getAttribute('data-row'))).toEqual(['alt', 'summary', 'plan']);
 });
 

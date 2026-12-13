@@ -13,6 +13,11 @@ import (
 const historyPageItems = 50
 const historyPageBytes = 64 << 10
 
+// The first page a Thread opens with is smaller, so the browser lays out
+// less before the newest turns show; older pages load on scroll-up.
+const firstPageItems = 24
+const firstPageBytes = 24 << 10
+
 // HistoryPage is a backwards page of complete items, oldest first. Before is
 // opaque and empty at the beginning of retained history. One oversized item
 // is returned alone, rather than silently truncating it or preventing progress.

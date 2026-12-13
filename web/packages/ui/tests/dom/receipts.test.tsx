@@ -47,7 +47,7 @@ describe('receipts', () => {
     render(<Receipts stamps={stamps} />);
     // Nothing shows before the read: a stamp appears only once the record proves the claim wrong.
     expect(screen.queryByRole('list', { name: 'Receipts' })).toBeNull();
-    await waitFor(() => expect(stampTexts()).toEqual(['all 4 tests passlast test run reported failures']));
+    await waitFor(() => expect(stampTexts()).toEqual(['last test run reported failures']));
     expect(reads).toContain('b1');
   });
 

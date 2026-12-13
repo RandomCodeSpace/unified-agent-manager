@@ -120,7 +120,7 @@ test('a question or blocker is a callout like the others: its options stay a lis
   expect(screen.queryByRole('button')).toBeNull();
 });
 
-test('a list whose every item opens with ✅ ❌ ⚠️ is a status list in the order written, a count line, each mark a glyph', () => {
+test('a list whose every item opens with ✅ ❌ ⚠️ is a status list in the order written, each mark a glyph, a count line from five rows', () => {
   const { container } = render(<Markdown text={'- ✅ Go tests\n- ❌ Sonar gate\n- ⚠️ Not tried live\n- ✔ ESLint'} />);
   const list = container.querySelector('ul.md-status')!;
   expect([...list.querySelectorAll('li')].map((li) => [li.dataset.status, li.textContent])).toEqual([
@@ -129,7 +129,12 @@ test('a list whose every item opens with ✅ ❌ ⚠️ is a status list in the 
     ['warn', 'Not tried live, warning'],
     ['ok', 'ESLint, passed'],
   ]);
-  expect(container.querySelector('.md-counts')?.textContent).toBe('1 failed · 1 warning · 2 passed');
+  // Four rows read at a glance: no count line over them.
+  expect(container.querySelector('.md-counts')).toBeNull();
+  const five = render(
+    <Markdown text={'- ✅ Go tests\n- ❌ Sonar gate\n- ⚠️ Not tried live\n- ✔ ESLint\n- ✅ Vitest'} />,
+  );
+  expect(five.container.querySelector('.md-counts')?.textContent).toBe('1 failed · 1 warning · 3 passed');
   // One plain item keeps the list as written.
   const { container: plain } = render(<Markdown text={'- ✅ done\n- plain'} />);
   expect(plain.querySelector('.md-status')).toBeNull();
@@ -148,7 +153,7 @@ test('a numbered list keeps its order: status marks and severity labels do not r
   expect(severity).toEqual(['Low: typo', 'High: token in the log']);
 });
 
-test('a list of severity labels keeps the order written with a count line, most severe first; the label leaves the text', () => {
+test('a list of severity labels keeps the order written, with a count line from five rows, most severe first; the label leaves the text', () => {
   const { container } = render(
     <Markdown
       text={'- **Medium:** retry has no cap\n- **High:** token in the log\n- **Low**: typo\n- **P1:** race on close'}
@@ -167,8 +172,16 @@ test('a list of severity labels keeps the order written with a count line, most 
     ['low', 'Low:', 'typo'],
     ['high', 'P1:', 'race on close'],
   ]);
-  expect(container.querySelector('.md-counts')?.textContent).toBe('2 high · 1 medium · 1 low');
+  expect(container.querySelector('.md-counts')).toBeNull();
   expect(container.querySelector('dl')).toBeNull();
+  const five = render(
+    <Markdown
+      text={
+        '- **Medium:** retry has no cap\n- **High:** token in the log\n- **Low**: typo\n- **P1:** race on close\n- **Low:** spacing'
+      }
+    />,
+  );
+  expect(five.container.querySelector('.md-counts')?.textContent).toBe('2 high · 1 medium · 2 low');
 });
 
 test('a list of file paths is file rows; "(+a −d)" becomes counts and the words after the path a muted note', () => {
@@ -456,7 +469,7 @@ test('a reply that fits its pane gets no index and its title stays a plain headi
   vi.restoreAllMocks();
 });
 
-test('a bold line alone over a list is its head: toned when it says what was or was not verified', () => {
+test('a bold line alone over a list is a head only when it says what was or was not verified, without its colon', () => {
   const { container } = render(
     <Markdown
       text={
@@ -468,10 +481,13 @@ test('a bold line alone over a list is its head: toned when it says what was or 
     [...container.querySelectorAll('p.md-head')].map((p) => [p.textContent, (p as HTMLElement).dataset.tone ?? '']),
   ).toEqual([
     ['Verified', 'ok'],
-    ['Not verified:', 'warn'],
-    ['Next steps', ''],
+    ['Not verified', 'warn'],
   ]);
   expect(container.querySelector('p.md-head svg')).not.toBeNull();
+  // Any other bold line stays as the author wrote it, colon and all.
+  const plain = render(<Markdown text={'**Notes:**\n- one\n\n**Run the code:**\n- two'} />).container;
+  expect(plain.querySelector('p.md-head')).toBeNull();
+  expect([...plain.querySelectorAll('p > strong')].map((b) => b.textContent)).toEqual(['Notes:', 'Run the code:']);
   expect(container.textContent).toContain('Unverified: ran nothing');
   expect(container.querySelector('.md-pair')).not.toBeNull();
 });
@@ -531,22 +547,31 @@ test('choices are drawn like steps with their letter, or the number the agent wr
   );
 });
 
-test('a line with counts of two kinds gets a count line, failures first; one kind does not', () => {
+test('a line with counts of two kinds tones its failures in the sentence, with no count line; one kind does not', () => {
   const { container } = render(<Markdown text={'Ran the suite: 979 passed, 3 skipped, 1 failed.\n\nAll 12 passed.'} />);
-  expect([...container.querySelectorAll('.md-counts')].map((p) => p.textContent)).toEqual([
-    '1 failed · 3 skipped · 979 passed',
+  expect(container.querySelector('.md-counts')).toBeNull();
+  const [ran, all] = [...container.querySelectorAll('p')];
+  expect(ran.textContent).toBe('Ran the suite: 979 passed, 3 skipped, 1 failed.');
+  expect(ran.dataset.tally).toBe('1 failed,3 skipped,979 passed');
+  expect([...ran.querySelectorAll('.text-error')].map((s) => [s.textContent, s.className])).toEqual([
+    ['1 failed', 'font-semibold text-error'],
   ]);
-  expect(container.querySelector('.md-counts .text-error')?.textContent).toBe('1 failed');
+  expect(all.querySelector('.text-error')).toBeNull();
+  // "0 failed" is not a failure.
+  expect(render(<Markdown text={'5 passed, 0 failed.'} />).container.querySelector('.text-error')).toBeNull();
   // Hard breaks alone do not turn it off; only `tally={false}` (a user message, a GitLab comment) does.
   const broken = render(<Markdown text={'Ran the suite:\n3 passed, 1 failed.'} breaks />).container;
-  expect(broken.querySelector('.md-counts')?.textContent).toBe('1 failed · 3 passed');
+  expect(broken.querySelector('.text-error')?.textContent).toBe('1 failed');
   expect(
-    render(<Markdown text={'3 passed, 1 failed.'} breaks tally={false} />).container.querySelector('.md-counts'),
+    render(<Markdown text={'3 passed, 1 failed.'} breaks tally={false} />).container.querySelector('.text-error'),
   ).toBeNull();
 });
 
 test("a GitLab item's number is never a test count", () => {
-  const counts = (text: string) => render(<Markdown text={text} />).container.querySelector('.md-counts')?.textContent;
+  const counts = (text: string) =>
+    render(<Markdown text={text} />)
+      .container.querySelector<HTMLElement>('p[data-tally]')
+      ?.dataset.tally?.replaceAll(',', ' · ');
   // The regression: two pipeline IDs drew "2213456790 failed · 2213456789 passed".
   expect(counts('The pipeline #2213456789 passed on main, but #2213456790 failed on the branch.')).toBeUndefined();
   expect(counts('MR !72 passed review; pipeline 2283401 failed and job 501 skipped.')).toBeUndefined();

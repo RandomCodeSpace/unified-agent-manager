@@ -38,6 +38,8 @@ export const YOLO_RESOLUTION = 'allowed (yolo)';
 export const ASSISTED_RESOLUTION = 'allowed (assisted review)';
 /** A request Allow all held for the owner and a reviewer model then approved. */
 export const REVIEWED_RESOLUTION = 'allowed (reviewed)';
+/** A request that waited for the owner until they switched the Thread to Allow all. */
+export const SWITCHED_RESOLUTION = 'allowed (switched to Allow all)';
 
 /** A question's mark by its state: answered is fine, declined is a denial, the rest is gone. */
 const QUESTION_TONE: Record<InteractionState, 'ok' | 'denied' | 'gone'> = {
@@ -64,6 +66,8 @@ export function approvalMark(ix: Interaction): { word: string; full: string; ton
       tone: QUESTION_TONE[ix.state],
     };
   if (ix.resolution === YOLO_RESOLUTION) return { word: 'auto', full, tone: 'ok' };
+  if (ix.resolution === SWITCHED_RESOLUTION)
+    return { word: 'allowed when you switched to Allow all', full, tone: 'ok' };
   if (ix.resolution === ASSISTED_RESOLUTION || ix.resolution === REVIEWED_RESOLUTION)
     return { word: 'reviewed', full, tone: 'ok' };
   switch (ix.state) {
@@ -156,6 +160,11 @@ function placeInteractions(items: Item[], interactions: Interaction[], agentId: 
     if (ix.kind === 'question' || ix.state === 'pending' || (ix.tool_call_id && tools.has(ix.tool_call_id))) continue;
     loose.push(ix);
   }
+  // A subagent's question, once settled, stays in the main conversation too: it was asked of the owner there.
+  if (!agentId)
+    for (const ix of interactions)
+      if (ix.kind === 'question' && ix.agent_id && ix.state !== 'pending') questions.push(ix);
+  questions.sort((a, b) => a.time.localeCompare(b.time));
   return { linked, loose, questions };
 }
 
@@ -354,6 +363,42 @@ function answered(q: AskedQuestion, answer: string): AskedQuestion {
   return q;
 }
 
+/** The resolution a permission gets when the owner chose its "Allow for this session" option (the option's label). */
+const SESSION_GRANT = 'Allow for this session';
+
+/** One "Allow for this session" grant: what it allows ("Every file write"), the request that gave it, and when. */
+export interface SessionGrant {
+  id: string;
+  what: string;
+  first: string;
+  time: string;
+}
+
+/**
+ * The grants the owner gave with "Allow for this session" since they last cleared them, oldest first, one per kind
+ * of grant (two grants of every file write are one). What each allows comes from the option's own hint ("Allows every
+ * rm command without asking until this Copilot session ends."); a grant without one says the request's title.
+ */
+export function sessionGrants(interactions: readonly Interaction[], clearedAt?: string): SessionGrant[] {
+  const out: SessionGrant[] = [];
+  for (const ix of interactions) {
+    if (ix.kind !== 'permission' || ix.state !== 'answered' || ix.resolution !== SESSION_GRANT) continue;
+    const at = ix.decided_at ?? ix.time;
+    if (clearedAt && at <= clearedAt) continue;
+    const hint = ix.options?.find((o) => o.label === SESSION_GRANT)?.hint ?? '';
+    const allows = /^Allows (.+?) without asking/.exec(hint)?.[1];
+    const what = allows ? allows.charAt(0).toUpperCase() + allows.slice(1) : ix.title;
+    if (out.some((g) => g.what === what)) continue;
+    const first =
+      (ix.detail ?? '')
+        .split('\n')
+        .find((l) => l.trim())
+        ?.trim() ?? '';
+    out.push({ id: ix.id, what, first, time: at });
+  }
+  return out.sort((a, b) => a.time.localeCompare(b.time));
+}
+
 /** The request waits for the user: pending, and not one yolo mode is already answering. */
 export const awaitsUser = (ix: Interaction) => ix.state === 'pending' && !ix.auto;
 
@@ -364,8 +409,16 @@ export const awaitsUser = (ix: Interaction) => ix.state === 'pending' && !ix.aut
 export const askShown = (interactions: readonly Interaction[]) =>
   interactions.some((ix) => awaitsUser(ix) && ix.kind !== 'plan_review');
 
-/** Work between two messages: thinking, tool calls, decided requests and questions that no longer wait. Prose, the user's bubbles and notices bound it. */
+/** An agent's `sql` call on its own todo list (the session's `todos` and `todo_deps` tables): the todo card reports it. */
+export const todoSql = (item: Item) =>
+  item.tool?.name.toLowerCase() === 'sql' &&
+  /\btodo(?:s|_deps)\b/i.test(item.tool.input || item.tool.display_arg || '');
+
+/**
+ * Work between two messages: thinking, tool calls, decided requests and questions that no longer wait. Prose, the user's
+ * bubbles and notices bound it. A call on the todo list is not work here: the todo card already reports it.
+ */
 export function isWork(entry: Entry): boolean {
   if (entry.interaction) return entry.interaction.state !== 'pending';
-  return entry.item.kind === 'reasoning' || entry.item.kind === 'tool';
+  return entry.item.kind === 'reasoning' || (entry.item.kind === 'tool' && !todoSql(entry.item));
 }

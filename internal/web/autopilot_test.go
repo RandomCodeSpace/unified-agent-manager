@@ -338,3 +338,46 @@ func TestExecutionModeOutlivesSettleAndRestart(t *testing.T) {
 		t.Fatalf("after a restart = %+v", got)
 	}
 }
+
+// The saved mode is shown only: reopening a settled Thread, and its next
+// prompt with the Autopilot setting on, sends the provider no autopilot
+// choice, and the open conversation's own report decides what is shown.
+func TestReopenShowsTheLastModeButNeverResumesAutopilot(t *testing.T) {
+	t.Parallel()
+	m, p, st := newTestManager(t)
+	sum, conv := createSession(t, m, p)
+	conv.Emit(agentapi.Event{Kind: agentapi.EventExecution, Execution: &agentapi.ExecutionState{Known: true, Mode: "autopilot"}})
+	if _, err := m.Settle(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the conversation closed", func() bool { return !summaryOf(t, m, sum.ID).Open })
+	noErr(t, m.Shutdown(context.Background()))
+	opened := make(chan *agenttest.Conversation, 1)
+	p.SetOpenHook(func(c *agenttest.Conversation) { opened <- c })
+	restarted := startManager(t, st, p)
+	autopilotSetting(t, restarted, true)
+	reopened, err := restarted.Reopen(sum.ID)
+	noErr(t, err)
+	if e := reopened.Execution; reopened.Open || e == nil || e.Known || e.Mode != "autopilot" {
+		t.Fatalf("reopened = open %v, execution %+v", reopened.Open, e)
+	}
+	mustSubmit(t, restarted, sum.ID, "next", mustUUID(t), ModeSend, SubmissionAccepted)
+	var next *agenttest.Conversation
+	select {
+	case next = <-opened:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the prompt opened no conversation")
+	}
+	waitUntil(t, "the prompt sent", func() bool { return len(next.Prompts()) == 1 })
+	if runs := next.CommandRuns(); len(runs) != 0 {
+		t.Fatalf("reopening ran commands %+v", runs)
+	}
+	if e := summaryOf(t, restarted, sum.ID).Execution; e != nil && e.Known {
+		t.Fatalf("an open conversation that has not reported shows the saved mode: %+v", e)
+	}
+	next.Emit(agentapi.Event{Kind: agentapi.EventExecution, Execution: &agentapi.ExecutionState{Known: true, Mode: "interactive"}})
+	waitUntil(t, "the live report shown", func() bool {
+		e := summaryOf(t, restarted, sum.ID).Execution
+		return e != nil && e.Known && e.Mode == "interactive"
+	})
+}

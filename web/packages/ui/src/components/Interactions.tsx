@@ -3,6 +3,7 @@ import { useApi } from '../ApiContext';
 import {
   MessageCircleQuestion,
   Shield,
+  Sparkles,
   ShieldCheck,
   ShieldQuestion,
   ShieldX,
@@ -14,6 +15,7 @@ import {
   Suspense,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -33,7 +35,8 @@ import {
   type SessionDetail,
 } from '../api';
 import { cn } from '../lib/cn';
-import { fieldHint } from '../lib/answer';
+import { choiceParts, fieldHint } from '../lib/answer';
+import { subagentName } from '../lib/subagents';
 import { hintPath } from '../lib/fileReferences';
 import { useArrivalGuard } from '../lib/arrivalGuard';
 import { shellRisk } from '../lib/shellRisk';
@@ -48,6 +51,7 @@ import { Tip } from './ui/tooltip';
 import { PLAN_ACTION_LABEL, ReadPlan } from './Plan';
 import { ToolText, Uam } from './ui/uam';
 import { CodeText } from './transcript/question';
+import { SubagentTag, useScope } from './Subagents';
 
 /** A touch screen, where focusing a field would raise the keyboard over the conversation. */
 const COARSE = '(pointer: coarse)';
@@ -234,6 +238,7 @@ export function InteractionCard({
           <ToolText text={interaction.title} />
         </span>
       </h3>
+      {!permission && interaction.agent_id && <AskedBy agentId={interaction.agent_id} className="mt-1" />}
       {write ? (
         <div role="region" aria-label="Proposed change" className="mt-2 overflow-x-auto rounded-sm bg-sunken">
           {/^@@ /m.test(write.patch) ? (
@@ -445,6 +450,8 @@ function ChoiceRow({
   onToggle?: () => void;
 }>) {
   const control = { 'aria-label': choice, 'aria-describedby': describedBy };
+  // An agent's choice reads as its label, what the agent recommends and what destroys something marked, and what picking it changes.
+  const parts = code ? choiceParts(choice) : null;
   return (
     <label
       data-selected={on || undefined}
@@ -456,8 +463,83 @@ function ChoiceRow({
       ) : (
         <Radio value={value} onKeyDown={submitOnEnter} {...control} />
       )}
-      <span className="min-w-0 flex-1">{code ? <CodeText text={choice} /> : choice}</span>
+      {parts ? (
+        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 py-1">
+          <span className={cn(parts.destructive && 'text-warning')}>
+            <CodeText text={parts.label} />
+          </span>
+          {parts.recommended && (
+            <Chip tone="success" fill="well" className="self-center">
+              <Sparkles aria-hidden="true" className="size-3" />
+              Recommended
+            </Chip>
+          )}
+          {parts.destructive && (
+            <Chip tone="warning" fill="well" className="self-center">
+              <TriangleAlert aria-hidden="true" className="size-3" />
+              Destructive
+            </Chip>
+          )}
+          {parts.consequence && (
+            <span className="text-caption text-muted">
+              <CodeText text={parts.consequence} />
+            </span>
+          )}
+        </span>
+      ) : (
+        <span className="min-w-0 flex-1">{choice}</span>
+      )}
     </label>
+  );
+}
+
+/** The subagent that asks, as its row names it: its dot and its name. */
+function AskedBy({ agentId, className }: Readonly<{ agentId: string; className?: string }>) {
+  const agent = useScope((d) => d.subagents.find((s) => s.id === agentId));
+  return (
+    <span className={cn('flex min-w-0 items-center gap-1 text-caption text-muted', className)}>
+      Asked by
+      <SubagentTag
+        id={agentId}
+        name={agent ? subagentName(agent) : 'a subagent'}
+        still
+        className="min-w-0 truncate text-accent"
+      />
+    </span>
+  );
+}
+
+/**
+ * Why the agent asks: its own text just before the question in the turn (`lead`), three lines and More. The
+ * conversation keeps it too; the card has it where the owner answers.
+ */
+function AskReason({ lead, subagent }: Readonly<{ lead: string; subagent: boolean }>) {
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1);
+  }, [lead, open]);
+  return (
+    <section aria-label="Why the agent asks" className="mb-1.5 rounded-sm bg-tint-well px-2.5 py-1.5 text-ui">
+      <span className="block text-caption font-medium text-body">
+        {subagent ? 'Why it’s asking' : 'Why I’m asking'}
+      </span>
+      <div ref={body} className={cn('min-w-0 text-ink', !open && 'line-clamp-3')}>
+        <Markdown text={lead} />
+      </div>
+      {(long || open) && (
+        <button
+          type="button"
+          aria-expanded={open}
+          className="text-caption text-accent hover:underline"
+          onClick={() => setOpen((o) => !o)}
+        >
+          {open ? 'Less' : 'More'}
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -495,11 +577,15 @@ export function ComposerQuestion({
           <MessageCircleQuestion aria-hidden="true" className="size-3.5" />
           Needs answer
         </Chip>
+        {interaction.agent_id && <AskedBy agentId={interaction.agent_id} />}
         {question.multiple && !question.field && <span className="text-caption text-muted">Choose any that apply</span>}
         {hint && <span className="text-caption text-muted">{hint}</span>}
       </div>
       {/* A short viewport (a 600px laptop screen) caps it lower, so the conversation above keeps room to read. */}
       <div className="max-h-[min(240px,30dvh)] overflow-y-auto overflow-x-hidden [@media(max-height:720px)]:max-h-[20dvh]">
+        {interaction.lead && !interaction.elicitation && (
+          <AskReason key={interactionId} lead={interaction.lead} subagent={!!interaction.agent_id} />
+        )}
         {interaction.elicitation && (
           // A form's own words, as sent: plain text, never markdown links.
           <div className="mb-1.5 text-ui">

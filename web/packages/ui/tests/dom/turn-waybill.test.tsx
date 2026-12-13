@@ -60,11 +60,12 @@ const sections = (dialog: HTMLElement) =>
 
 test("the sign-off's Took is a dialog button that opens nothing until pressed, after the reply's last words", () => {
   show(luna);
-  const button = screen.getByRole('button', { name: "Took 48s. Show this turn's waybill" });
+  const button = screen.getByRole('button', { name: "Took 48s, waited 6s for you. Show this turn's waybill" });
   expect(button.getAttribute('aria-haspopup')).toBe('dialog');
   expect(button.getAttribute('aria-expanded')).toBe('false');
   expect(button.title).toMatch(/^Ended .+ · model 31s · waiting on you 6s$/);
-  expect(button.textContent).toBe('Took 48s');
+  // The owner's wait stays out of Took and is said beside it.
+  expect(button.textContent).toBe('Took 48s · waited 6s for you');
   expect(button.closest('[data-history-anchor^="turn-head-"]')).toBeTruthy();
   // The reply that ends the turn holds the sign-off after its last paragraph.
   expect(button.closest('[data-history-anchor="answer"] .md > .md-sign')).toBeTruthy();
@@ -80,10 +81,10 @@ test('a priced turn opens and closes by keyboard: weight, carrier, postage with 
   const dialog = await screen.findByRole('dialog', { name: "This turn's waybill" });
   expect(button.getAttribute('aria-expanded')).toBe('true');
   expect(sections(dialog)).toEqual({
-    Weight: '128.4K in · 116.9K cache reads (91%) · 1,214 out',
-    Carrier: 'gpt-6-luna',
-    Postage: '0.42 AI credits · 1 premium request',
-    Route: '3 model calls · 31s generating · 6s paused',
+    Tokens: '128.4K in · 116.9K cache reads (91%) · 1,214 out',
+    Model: 'gpt-6-luna',
+    Cost: '0.42 AI credits · 1 premium request',
+    Steps: '3 model calls · 31s generating · 6s paused',
   });
   expect(dialog.textContent).toContain('took 48s');
   await user.keyboard('{Escape}');
@@ -97,8 +98,8 @@ test('a turn without credits reads Unpriced, with no premium line and no paused 
   await user.click(screen.getByRole('button', { name: /^Took 6s/ }));
   const dialog = await screen.findByRole('dialog', { name: "This turn's waybill" });
   const read = sections(dialog);
-  expect(read.Postage).toBe('Unpriced · the provider reported no cost for this turn');
-  expect(read.Route).toBe('1 model call · 2s generating');
+  expect(read.Cost).toBe('Unpriced · the provider reported no cost for this turn');
+  expect(read.Steps).toBe('1 model call · 2s generating');
   expect(within(dialog).queryByText(/premium/)).toBeNull();
 });
 
@@ -107,7 +108,7 @@ test('credits with no premium cost show no premium line', async () => {
   show({ ...luna, premium_cost: 0 });
   await user.click(screen.getByRole('button', { name: /^Took 48s/ }));
   const dialog = await screen.findByRole('dialog', { name: "This turn's waybill" });
-  expect(sections(dialog).Postage).toBe('0.42 AI credits');
+  expect(sections(dialog).Cost).toBe('0.42 AI credits');
 });
 
 test('a background result the provider delivered in a turn of its own counts toward Took and the waybill', async () => {
@@ -122,7 +123,7 @@ test('a background result the provider delivered in a turn of its own counts tow
     generation_ms: 1800,
     output_tokens: 86,
   });
-  await user.click(screen.getByRole('button', { name: "Took 53s. Show this turn's waybill" }));
+  await user.click(screen.getByRole('button', { name: "Took 53s, waited 6s for you. Show this turn's waybill" }));
   const dialog = await screen.findByRole('dialog', { name: "This turn's waybill" });
-  expect(sections(dialog).Route).toBe('5 model calls · 33s generating · 6s paused');
+  expect(sections(dialog).Steps).toBe('5 model calls · 33s generating · 6s paused');
 });

@@ -441,7 +441,7 @@ export function DraftPlaceFoot({
 
 /**
  * A Thread's place on the composer's control row once it exists. In its own worktree: one read-only run, the worktree icon and the
- * branch it started from (its own `uam/…` branch says nothing), or the existing branch it checked out, with its own branch and the path in a tooltip. In the Project folder: the branch
+ * Thread's branch, with the branch it started from and the path in a tooltip. In the Project folder: the branch
  * dropdown alone, which switches the folder at once under the same rule as a draft (the Thread itself must have
  * finished too); read-only text when the Thread is settled or archived, or the service cannot switch. A draft on a
  * service without places shows its branch. The row caps its width (Composer), so the whole name is also in its tip or title.
@@ -457,7 +457,7 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
   if (!branch || !project || project.no_git) return null;
   if (worktree) {
     const base = worktree.existing ? undefined : worktree.base;
-    const shown = base ?? (worktree.existing ? branch : undefined);
+    const shown = base || worktree.existing ? branch : undefined;
     return (
       <div data-place="" className="flex min-w-0 items-center">
         {/* Read-only: it only shows its branch and path, on hover, focus or a press. */}

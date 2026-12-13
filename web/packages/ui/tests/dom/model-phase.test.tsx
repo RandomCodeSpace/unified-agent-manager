@@ -128,8 +128,35 @@ describe('the live line at the strip', () => {
         ] as SessionDetail['interactions'],
       },
     );
-    // The permission card says what is asked: the line keeps the wait's clock and repeats neither the state nor the tool.
-    expect(liveLine(you, false)).toEqual({ mark: 'you', phase: 'Waiting on you', since: ago(72) });
+    // The permission card says what is asked: the line says which kind waits and keeps the wait's clock, never the tool.
+    expect(liveLine(you, false)).toEqual({
+      mark: 'you',
+      phase: 'Waiting on you',
+      detail: 'Needs permission',
+      since: ago(72),
+    });
+    // A subagent's question waits on you while the main agent works: the line names who asks, not Working.
+    const sub = task({ kind: 'model', since: ago(5), calls: 1, subagents: 1 }, {
+      state: 'working',
+      subagents: [{ id: 'sa', name: 'sales-region', label: 'Sales region analysis', status: 'running' }],
+      interactions: [
+        {
+          id: 'q',
+          kind: 'question',
+          title: 'Question from Copilot',
+          agent_id: 'sa',
+          questions: [{ text: 'Which region?', custom: true }],
+          state: 'pending',
+          time: ago(22),
+        },
+      ] as SessionDetail['interactions'],
+    } as Partial<SessionDetail>);
+    expect(liveLine(sub, false)).toEqual({
+      mark: 'you',
+      phase: 'Waiting on you',
+      detail: 'Sales region analysis asks',
+      since: ago(22),
+    });
     // A read of a background shell counts from the shell's start, as the shell's own row does.
     const read = tool('r', 'read_bash', 'running', { shell_id: '3' });
     const shell = task(
@@ -469,6 +496,14 @@ describe('background work once the turn ended', () => {
     expect(shown()).not.toContain('ended');
     view.rerender(drawn(done, false));
     expect(shown()).toBe('Build watcher ended·1m 1s');
+    // Once that turn has ended, after the work did, the line clears.
+    const reported = {
+      ...done,
+      turn_timings: [{ id: 'report', state: 'completed', started_at: ago(0), ended_at: ago(-1) }],
+    } as SessionDetail;
+    view.rerender(drawn(reported, false));
+    expect(shown()).toBeNull();
+    view.rerender(drawn(done, false));
     // The owner's next message ends it.
     const asked = { ...done, items: [{ id: 'u2', kind: 'user', time: ago(0), text: 'thanks' } as Item] };
     view.rerender(drawn({ ...asked, state: 'working' }, true));

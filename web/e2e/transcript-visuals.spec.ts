@@ -29,7 +29,7 @@ test('a Mermaid flowchart opens in the React Flow view, toggles to the Mermaid i
   await startThread(page, project, 'draw a flow');
   const conv = conversation(page);
   const view = conv.getByRole('group', { name: 'View' });
-  await expect(view.getByRole('button', { name: 'React Flow' })).toHaveAttribute('aria-pressed', 'true', {
+  await expect(view.getByRole('button', { name: 'Diagram' })).toHaveAttribute('aria-pressed', 'true', {
     timeout: 30_000,
   });
   const flow = conv.getByRole('figure', { name: 'Diagram' });
@@ -48,17 +48,17 @@ test('a Mermaid flowchart opens in the React Flow view, toggles to the Mermaid i
   await flow.getByRole('button', { name: 'Reset layout' }).click();
   await expect(flow.getByRole('button', { name: 'Reset layout' })).toHaveCount(0);
 
-  await view.getByRole('button', { name: 'Mermaid' }).click();
+  await view.getByRole('button', { name: 'Static' }).click();
   const diagram = conv.getByRole('img', { name: 'Diagram' });
   await expect(diagram).toBeVisible({ timeout: 30_000 });
   await expect(flow).toHaveCount(0);
   expect(await diagram.getAttribute('src')).toMatch(/^data:image\/svg\+xml/);
   await expect(page.locator('iframe[sandbox="allow-scripts"][src$="/diagram-frame.html"]')).toBeAttached();
 
-  await view.getByRole('button', { name: 'Code' }).click();
+  await view.getByRole('button', { name: 'Source' }).click();
   await expect(diagram).toHaveCount(0);
   await expect(conv.locator('pre')).toContainText('A[Start]-->|go| B{Ready?}');
-  await view.getByRole('button', { name: 'Mermaid' }).click();
+  await view.getByRole('button', { name: 'Static' }).click();
   await expect(diagram).toBeVisible();
 
   await conv.getByRole('button', { name: 'Open diagram' }).click();
@@ -135,29 +135,29 @@ test('a state diagram opens in Mermaid and in React Flow through one Utility-mod
     const conv = conversation(page);
     const view = conv.getByRole('group', { name: 'View' });
     // Mermaid draws a state diagram's start marker and order, so it opens there; React Flow converts it on request.
-    await expect(view.getByRole('button', { name: 'Mermaid' })).toHaveAttribute('aria-pressed', 'true', {
+    await expect(view.getByRole('button', { name: 'Static' })).toHaveAttribute('aria-pressed', 'true', {
       timeout: 30_000,
     });
     await expect(conv.getByRole('img', { name: 'Diagram' })).toBeVisible({ timeout: 30_000 });
     expect(asked).toBe(0);
-    await view.getByRole('button', { name: 'React Flow' }).click();
+    await view.getByRole('button', { name: 'Diagram' }).click();
     const flow = conv.getByRole('figure', { name: 'Diagram' });
     for (const label of ['Idle', 'Busy', 'start'])
       await expect(flow.getByText(label, { exact: true })).toBeVisible({ timeout: 60_000 });
     // Back and forth costs nothing more: the graph is kept per source.
-    await view.getByRole('button', { name: 'Mermaid' }).click();
-    await view.getByRole('button', { name: 'React Flow' }).click();
+    await view.getByRole('button', { name: 'Static' }).click();
+    await view.getByRole('button', { name: 'Diagram' }).click();
     await expect(flow.getByText('Busy', { exact: true })).toBeVisible();
     expect(asked).toBe(1);
 
     // A flowchart neither Pele nor the model can read falls back to Mermaid, which says why it cannot draw it either; React Flow stays a click away.
     await send(page, 'draw a broken flow');
     await expect(threadState(page, 'Finished')).toBeVisible();
-    await expect(conv.getByText(/^React Flow view unavailable: \S/)).toBeVisible({ timeout: 60_000 });
+    await expect(conv.getByText(/^Diagram view unavailable: \S/)).toBeVisible({ timeout: 60_000 });
     await expect(conv.getByText(/^Diagram could not be rendered: \S/)).toBeVisible({ timeout: 30_000 });
     await expect(conv.locator('pre', { hasText: 'graph TD; A-->' }).last()).toBeVisible();
-    await expect(view.last().getByRole('button')).toHaveText(['React Flow', 'Mermaid', 'Code']);
-    await expect(view.last().getByRole('button', { name: 'Mermaid' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(view.last().getByRole('button')).toHaveText(['Diagram', 'Static', 'Source']);
+    await expect(view.last().getByRole('button', { name: 'Static' })).toHaveAttribute('aria-pressed', 'true');
     expect(asked).toBe(2);
     const log = (await uam.api('GET', '/api/utility')) as { calls: { purpose: string; valid?: boolean }[] };
     // Newest first: the broken flowchart's failed conversion, then the state diagram's.

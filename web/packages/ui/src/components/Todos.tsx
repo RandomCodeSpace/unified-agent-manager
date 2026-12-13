@@ -46,6 +46,7 @@ import { cn } from '../lib/cn';
 import {
   DONE_ROWS,
   METER_ROWS,
+  changedTurns,
   firstLine,
   keepSnapshot,
   recallSnapshot,
@@ -591,9 +592,11 @@ function TodoBody({
   // Rails link open rows only, as the stages do: a wait on a done row is met.
   const railRows = shownTurns?.flatMap((s) => s.todos.filter((t) => t.status !== 'done')) ?? openRows;
   const rails = parts.rows ? todoLinks(railRows) : null;
+  // The turns that changed the list, as the strip counts them; not the sections drawn, which group the rows on screen.
+  const changed = changedTurns(parts.timings).length;
   const facts = [
     ...parts.facts,
-    turns && !parts.right ? plural(turns.length, 'turn') : '',
+    turns && !parts.right && changed ? plural(changed, 'turn') : '',
     rails?.loops ? (rails.loops === 1 ? '1 loop' : `${rails.loops} loops`) : '',
     rails?.hidden ? `${rails.hidden} more links not drawn` : '',
   ].filter(Boolean);
@@ -662,7 +665,7 @@ function TodoBody({
     );
   };
   const prompt = (s: TurnSection) =>
-    firstLine(messages?.find((m) => m.id === s.timing?.user_item_id)?.text) ?? firstLine(s.record?.intent);
+    firstLine(messages?.find((m) => m.id === s.timing?.user_item_id)?.text) ?? firstLine(s.record?.prompt);
   const turnList = turns?.map((s) => (
     <TurnSectionView
       key={s.key}

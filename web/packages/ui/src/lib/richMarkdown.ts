@@ -441,18 +441,44 @@ const TALLY =
   /(?<![#!&\w,]|\b(?:pipeline|job|issue|MR|merge request|epic)\s+)(\d[\d,]*)\s+(passed|failed|skipped|errors?)\b/gi;
 const TALLY_ORDER = ['failed', 'errors', 'skipped', 'passed'];
 
-/** A paragraph with counts of two or more kinds ("979 passed, 3 skipped, 1 failed"): the tally for a count line above it, failures first. */
-function tally(para: MdNode) {
+/** A paragraph with counts of two or more kinds ("979 passed, 3 skipped, 1 failed"): marked as a tally, failures first. */
+function tally(para: MdNode): boolean {
   const counts = new Map<string, number>();
   for (const m of plain(para.children).matchAll(TALLY)) {
     const kind = m[2].toLowerCase().replace(/^error$/, 'errors');
     counts.set(kind, (counts.get(kind) ?? 0) + Number(m[1].replaceAll(',', '')));
   }
-  if (counts.size < 2) return;
+  if (counts.size < 2) return false;
   markProps(para, {
     dataTally: TALLY_ORDER.filter((k) => counts.has(k))
       .map((k) => `${counts.get(k)} ${k}`)
       .join(','),
+  });
+  return true;
+}
+
+/** A tally's failures toned where the sentence says them ("1 failed" in bold error colour): the counts show once, in the reply's words. */
+function toneFailures(node: MdNode) {
+  node.children = node.children?.flatMap((kid): MdNode[] => {
+    if (kid.type !== 'text') {
+      if (kid.type !== 'inlineCode') toneFailures(kid);
+      return [kid];
+    }
+    const out: MdNode[] = [];
+    let at = 0;
+    for (const m of kid.value!.matchAll(TALLY)) {
+      if (!/^(?:failed|errors?)$/i.test(m[2]) || !/[1-9]/.test(m[1])) continue;
+      if (m.index > at) out.push({ type: 'text', value: kid.value!.slice(at, m.index) });
+      out.push({
+        type: 'tallyFail',
+        data: { hName: 'span', hProperties: { className: ['font-semibold', 'text-error'] } },
+        children: [{ type: 'text', value: m[0] }],
+      });
+      at = m.index + m[0].length;
+    }
+    if (!out.length) return [kid];
+    if (at < kid.value!.length) out.push({ type: 'text', value: kid.value!.slice(at) });
+    return out;
   });
 }
 
@@ -475,8 +501,8 @@ const HEAD_WARN = new Set(['unverified', 'not verified', 'not run', 'not tested'
 const HEAD_OK = new Set(['verified', 'tested']);
 
 /**
- * A line of bold text alone directly followed by a list is the list's head: an eyebrow, toned when it
- * says what was or was not verified. Other heads only when short (four words, 32 characters, no code).
+ * A line of bold text alone directly followed by a list is the list's head when it says what was or was
+ * not verified: an eyebrow in its tone, without its trailing colon. Any other bold line stays as written.
  */
 function heads(parent: MdNode) {
   const kids = parent.children ?? [];
@@ -484,9 +510,13 @@ function heads(parent: MdNode) {
     const label = boldLine(kid);
     if (!label || kids[i + 1]?.type !== 'list') return;
     const tone = HEAD_WARN.has(label) ? 'warn' : HEAD_OK.has(label) ? 'ok' : undefined;
-    const code = kid.children![0].children?.some((c) => c.type !== 'text');
-    if (!tone && (code || label.length > 32 || label.split(/\s+/).length > 4)) return;
-    markProps(kid, { className: ['md-head'], ...(tone ? { dataTone: tone } : {}) });
+    if (!tone) return;
+    // "**Verified:**" or "**Verified**:": the colon goes; the strong's text is plain (boldLine read it).
+    const strong = kid.children![0];
+    kid.children = [strong];
+    const last = strong.children?.at(-1);
+    if (last?.type === 'text') last.value = last.value!.replace(/\s*:\s*$/, '');
+    markProps(kid, { className: ['md-head'], dataTone: tone });
   });
 }
 
@@ -614,8 +644,9 @@ export function remarkRich(options: { first?: boolean; tally?: boolean } = {}) {
   const visit = (node: MdNode) => {
     node.children?.forEach(visit);
     if (node.type === 'blockquote') alert(node);
-    if (node.type === 'paragraph' && options.tally !== false) tally(node);
+    const tallied = node.type === 'paragraph' && options.tally !== false && tally(node);
     if (node.type === 'paragraph') logLines(node);
+    if (tallied) toneFailures(node);
     // Lists from their parent, so a list sees the line before it ("pick one:").
     node.children?.forEach((list, i) => {
       if (

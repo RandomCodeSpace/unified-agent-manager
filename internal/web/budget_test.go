@@ -97,6 +97,10 @@ func TestBudgetLimitMidToolWrapsUpWithTheHandoffReply(t *testing.T) {
 	if v := m.preToolUse(t.Context(), s, use); v.Context != "" {
 		t.Fatalf("warning repeated: %+v", v)
 	}
+	// The turn that got the note keeps the share used then, for its sign-off.
+	if tt := detail(t, m, sum.ID).TurnTimings; len(tt) == 0 || tt[len(tt)-1].BudgetWrapAt != 85 {
+		t.Fatalf("turn timings after the note = %+v", tt)
+	}
 	conv.Emit(agentapi.Event{Kind: agentapi.EventTodos, Todos: &agentapi.TodoList{Known: true, Todos: []agentapi.Todo{
 		{ID: "1", Title: "Write the parser", Status: agentapi.TodoDone}, {ID: "2", Title: "Add the tests", Status: agentapi.TodoInProgress}, {ID: "3", Title: "Update the docs", Status: agentapi.TodoPending},
 	}}})

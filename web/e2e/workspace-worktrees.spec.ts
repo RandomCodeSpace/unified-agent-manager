@@ -37,9 +37,10 @@ test("a Thread in a new worktree works on its own uam/ branch, and the Project f
   expect(fs.existsSync(path.join(workdir, 'where.txt'))).toBe(false);
   expect(git(workdir, 'branch', '--show-current')).toBe('main');
 
-  await expect(
-    page.getByRole('button', { name: `Worktree from main, branch ${tree.branch}`, exact: true }),
-  ).toBeVisible();
+  // The chip shows the Thread's own branch; the branch it started from is in its name and tip.
+  const chip = page.getByRole('button', { name: `Worktree from main, branch ${tree.branch}`, exact: true });
+  await expect(chip).toBeVisible();
+  await expect(chip).toHaveText(tree.branch);
   await page.getByRole('button', { name: /^Open changes, 2 files/ }).click();
   const files = page
     .getByRole('complementary', { name: 'Changes' })

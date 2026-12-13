@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  answerFromComposer,
-  answerPlaceholder,
-  canAnswer,
-  fieldHint,
-  initialChoice,
-  recommendedChoice,
-} from '../src/lib/answer.ts';
+import { answerFromComposer, answerPlaceholder, canAnswer, choiceParts, fieldHint } from '../src/lib/answer.ts';
 
 const both = { custom: true };
 const optionsOnly = { custom: false };
@@ -45,17 +38,45 @@ test('the placeholder invites a typed answer, which replaces a staged option', (
   assert.equal(answerPlaceholder(both, false), 'Type your answer…');
   assert.equal(answerPlaceholder(both, true), 'Or type your own answer…');
   assert.equal(answerPlaceholder(optionsOnly, false), 'Choose an option above…');
+  assert.equal(
+    answerPlaceholder({ custom: true, choices: ['CSV', 'Markdown'] }, false),
+    'Choose an option above, or type your answer…',
+  );
 });
 
-test('the recommended option is the first whose label ends with "(Recommended)", in any case', () => {
-  assert.equal(
-    recommendedChoice(['Arcade / reflex game (Recommended)', 'Puzzle']),
-    'Arcade / reflex game (Recommended)',
-  );
-  assert.equal(recommendedChoice(['npm', 'pnpm (recommended)  ', 'yarn (RECOMMENDED)']), 'pnpm (recommended)  ');
-  assert.equal(recommendedChoice(['Recommended defaults', '(Recommended) first', 'npm']), undefined);
-  assert.equal(recommendedChoice([]), undefined);
-  assert.equal(recommendedChoice(undefined), undefined);
+test('a choice splits into its label and what picking it changes; "(Recommended)" is a mark, not words', () => {
+  assert.deepEqual(choiceParts('West (Recommended) — Largest region, 31% of Q3 sales.'), {
+    label: 'West',
+    consequence: 'Largest region, 31% of Q3 sales.',
+    recommended: true,
+    destructive: false,
+  });
+  assert.deepEqual(choiceParts('Keep it – the next run overwrites it (recommended)'), {
+    label: 'Keep it',
+    consequence: 'the next run overwrites it',
+    recommended: true,
+    destructive: false,
+  });
+  assert.deepEqual(choiceParts('pnpm (RECOMMENDED)  '), {
+    label: 'pnpm',
+    consequence: '',
+    recommended: true,
+    destructive: false,
+  });
+  // Only a label that ends with the mark is recommended; a dash inside a word or a flag splits nothing.
+  assert.equal(choiceParts('Recommended defaults').recommended, false);
+  assert.equal(choiceParts('(Recommended) first').recommended, false);
+  assert.equal(choiceParts('rm -rf build').consequence, '');
+  assert.equal(choiceParts('re-run the build').label, 're-run the build');
+});
+
+test('only a label that starts by destroying something is destructive', () => {
+  assert.equal(choiceParts('Yes, delete it — the 12 Dec snapshot is gone').destructive, true);
+  assert.equal(choiceParts('Overwrite the file').destructive, true);
+  assert.equal(choiceParts('Force push').destructive, true);
+  assert.equal(choiceParts("No, don't delete it").destructive, false);
+  assert.equal(choiceParts('Keep it — nothing is deleted').destructive, false);
+  assert.equal(choiceParts('Removed lines only').destructive, false);
 });
 
 const optionalCount = { custom: true, field: { name: 'count', type: 'integer', minimum: 1, maximum: 5 } };
@@ -67,11 +88,6 @@ test('an optional form field may be sent empty; a required one may not', () => {
   assert.deepEqual(answerFromComposer(optionalCount, '3', []), [['3']]);
   assert.equal(canAnswer(requiredName, [], ''), false);
   assert.equal(answerFromComposer(requiredName, '', []), null);
-});
-
-test('a form field starts with nothing staged, even a choice', () => {
-  assert.equal(initialChoice({ choices: ['Yes', 'No'], field: { name: 'ok', type: 'boolean' } }), undefined);
-  assert.equal(initialChoice({ choices: ['Yes', 'No'] }), 'Yes');
 });
 
 test('a form field says what it takes', () => {

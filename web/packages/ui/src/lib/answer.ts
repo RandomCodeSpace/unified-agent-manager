@@ -5,21 +5,41 @@
 
 import type { FormField, Question } from '../api';
 
-/** How an option the agent recommends ends: "(Recommended)", in any case, trailing space allowed. */
-const RECOMMENDED = /\(recommended\)\s*$/i;
+/** How the agent marks the option it recommends: "(Recommended)", in any case, at the end of the label. */
+const RECOMMENDED = /\s*\(recommended\)\s*$/i;
+/** What separates a choice's label from what picking it changes ("Keep it — the next run overwrites it"), as agents are asked to write it. */
+const CONSEQUENCE = /\s+[—–]\s+/;
+/** A label that starts by destroying something ("Delete it", "Yes, overwrite"): the only destructive option UAM can tell from the words. */
+const DESTRUCTIVE = /^(?:yes[,:]?\s+)?(?:delete|remove|overwrite|force|discard|wipe|erase)\b/i;
 
-/** The first option the agent marked as recommended, staged when its question arrives; undefined when none is. */
-export const recommendedChoice = (choices: readonly string[] | undefined): string | undefined =>
-  choices?.find((c) => RECOMMENDED.test(c));
+/** One choice as the card shows it: its label, what picking it changes, whether the agent recommends it, whether it destroys something. */
+export interface ChoiceParts {
+  label: string;
+  consequence: string;
+  recommended: boolean;
+  destructive: boolean;
+}
 
 /**
- * The option staged when a question arrives: the recommended one, else the first of a single-choice question; a "choose any"
- * question starts empty. A form field starts empty too: it is the user's data, never a guess.
+ * A choice split as the agent wrote it: the label before " — ", what picking it changes after it, and the
+ * "(Recommended)" mark taken off the label (or off the end, when the agent put it last). The choice itself is
+ * still what the answer sends.
  */
-export const initialChoice = (question: Pick<Question, 'choices' | 'multiple' | 'field'>): string | undefined =>
-  question.field
-    ? undefined
-    : (recommendedChoice(question.choices) ?? (question.multiple ? undefined : question.choices?.[0]));
+export function choiceParts(choice: string): ChoiceParts {
+  const cut = CONSEQUENCE.exec(choice);
+  let label = cut ? choice.slice(0, cut.index) : choice;
+  let consequence = cut ? choice.slice(cut.index + cut[0].length).trim() : '';
+  let recommended = false;
+  if (RECOMMENDED.test(label)) {
+    recommended = true;
+    label = label.replace(RECOMMENDED, '');
+  } else if (RECOMMENDED.test(consequence)) {
+    recommended = true;
+    consequence = consequence.replace(RECOMMENDED, '');
+  }
+  label = label.trim() || choice;
+  return { label, consequence, recommended, destructive: DESTRUCTIVE.test(label) };
+}
 
 /** A form field the user may leave empty. */
 const optional = (question: Pick<Question, 'field'>): boolean => !!question.field && !question.field.required;
@@ -32,9 +52,10 @@ export const canAnswer = (
 ): boolean => staged.length > 0 || (question.custom && !!text.trim()) || optional(question);
 
 /** The textarea's invitation: typed text is the answer, replacing a staged option; a question without free text takes only an option. */
-export function answerPlaceholder(question: Pick<Question, 'custom' | 'field'>, staged: boolean): string {
+export function answerPlaceholder(question: Pick<Question, 'custom' | 'field' | 'choices'>, staged: boolean): string {
   if (!question.custom) return 'Choose an option above…';
   if (staged) return 'Or type your own answer…';
+  if (question.choices?.length && !question.field) return 'Choose an option above, or type your answer…';
   const number = question.field?.type === 'number' || question.field?.type === 'integer';
   const ask = number ? 'Type a number' : 'Type your answer';
   return optional(question) ? `${ask}, or leave it empty…` : `${ask}…`;

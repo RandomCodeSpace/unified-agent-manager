@@ -65,8 +65,10 @@ test('a started Thread is one live card in its parent: its question with Answer,
   // Answer opens the child, where the question is answered.
   await answer.click();
   const question = page.getByRole('group', { name: 'Which port?' });
-  // The recommended option is staged: Answer sends it.
-  await expect(question.getByRole('radio', { name: '8080 (Recommended)' })).toBeChecked();
+  // The recommended option is marked, not staged: the owner picks it, then Answer sends it.
+  const recommended = question.getByRole('radio', { name: '8080 (Recommended)' });
+  await expect(recommended).not.toBeChecked();
+  await recommended.click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Port noted.')).toBeVisible();
 

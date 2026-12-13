@@ -45,7 +45,13 @@ describe('Home', () => {
         state: 'awaiting_permission',
         pending: 1,
         updated_at: '2026-10-08T12:00:00Z',
-        ask: { id: 'p', kind: 'permission', title: 'Run shell command' },
+        workdir: '/w',
+        ask: {
+          id: 'p',
+          kind: 'permission',
+          title: 'Run shell command',
+          detail: '/w/scripts/clean.sh --all\nrm -rf tmp',
+        },
       },
       { ...base, id: 'settled-asks', name: 'Settled asker', stage: 'settled', state: 'awaiting_answer', pending: 1 },
       { ...base, id: 'spends', name: 'Spends credits', budget: { credits: 25_000, spent: 12_345 } },
@@ -84,11 +90,21 @@ describe('Home', () => {
       'Has a plan',
     ]);
     expect(within(answers[0]).getByText('Ship today or later?')).toBeTruthy();
+    // Every row of a group sharing one glyph says nothing the heading does not: the rows lead with their Project.
+    expect(needs.getByRole('region', { name: 'Answers' }).querySelector('svg.text-attention')).toBeNull();
+    expect(needs.getByRole('region', { name: 'Permissions' }).querySelector('svg.text-attention')).toBeNull();
+    // The filter says All projects; the headings do not say it again.
+    expect(screen.queryByText('Across all projects')).toBeNull();
     expect(within(answers[1]).getByText('Plan ready')).toBeTruthy();
     expect(
       within(needs.getByRole('region', { name: 'Permissions' })).getByRole('button', { name: /Wants a shell/ })
         .textContent,
     ).toContain('Run a shell command');
+    // The permission's command under it, its first line, a path in the Thread's folder relative to it.
+    const shell = within(needs.getByRole('region', { name: 'Permissions' })).getByRole('button', {
+      name: /Wants a shell/,
+    });
+    expect(within(shell).getByText('scripts/clean.sh --all')).toBeTruthy();
     expect(needs.queryByText(/Needs answer|Needs permission/)).toBeNull();
     await user.click(needs.getByRole('button', { name: /Asks a question/ }));
     expect(onSelect).toHaveBeenCalledWith('asks');
@@ -112,6 +128,20 @@ describe('Home', () => {
     expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
     expect(screen.getByText('New thread in notes-site')).toBeTruthy();
     expect(create).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('#new=p3');
+  });
+
+  test('Esc in an empty new thread draft goes back Home; with text it stays', async () => {
+    const { user } = renderApp('#new=p3');
+    const box = await screen.findByRole('textbox', { name: 'Message' });
+    expect(screen.getByText('New thread in notes-site')).toBeTruthy();
+    await user.type(box, 'keep me');
+    await user.keyboard('{Escape}');
+    expect(screen.getByText('New thread in notes-site')).toBeTruthy();
+    await user.clear(box);
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('region', { name: 'Home' })).toBeTruthy();
+    expect(screen.queryByText('New thread in notes-site')).toBeNull();
     expect(window.location.hash).toBe('');
   });
 

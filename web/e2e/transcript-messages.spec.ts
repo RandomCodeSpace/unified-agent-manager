@@ -106,13 +106,13 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   // A reply keeps the author's checkmarks. Only the native Todo tracks progress.
   await expect(reply.locator('.task-list-item')).toHaveText(['write, done', 'test, done', 'ship, to do']);
   await expect(reply.getByRole('progressbar')).toHaveCount(0);
-  // Status marks: in the order written, a count line, each mark said in words.
+  // Status marks: in the order written, each mark said in words; three rows read at a glance, so no count line.
   await expect(reply.locator('ul.md-status > li')).toHaveText([
     'Go tests, passed',
     'Sonar gate, failed',
     'Not tried live, warning',
   ]);
-  await expect(reply.locator('.md-counts').filter({ hasText: 'passed' })).toHaveText('1 failed · 1 warning · 1 passed');
+  await expect(reply.locator('.md-counts')).toHaveCount(0);
   // Severity labels: in the order written.
   await expect(reply.locator('ul.md-severity > li .md-level')).toHaveText(['Medium:', 'High:', 'Low:']);
 

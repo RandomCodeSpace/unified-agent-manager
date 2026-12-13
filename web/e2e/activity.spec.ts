@@ -48,7 +48,7 @@ test('Deny refuses the shell command and the turn ends cleanly', async ({ page, 
   await startThread(page, project, 'run the denied');
   const card = conversation(page).getByRole('group', { name: 'Run shell command' });
   await card.getByRole('button', { name: 'Deny' }).click();
-  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(threadState(page, 'Stopped').getByText('Stopped by you')).toBeVisible();
   await expect(card).toBeHidden();
   expect(fs.existsSync(path.join(workdir, 'denied.txt'))).toBe(false);
   expect(model.served()).toHaveLength(1);
@@ -68,7 +68,8 @@ test('a question is answered from the composer and the turn continues', async ({
   );
   await startThread(page, project, 'ask me a colour');
   const choices = page.getByRole('group', { name: 'Which colour?' });
-  await expect(choices.getByRole('radio', { name: 'Blue (Recommended)' })).toBeChecked();
+  // Recommended is a mark, not a pick: nothing is staged.
+  await expect(choices.getByRole('radio', { name: 'Blue (Recommended)' })).not.toBeChecked();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
 
   await page.getByRole('textbox', { name: 'Your answer' }).fill('Green');
@@ -103,6 +104,7 @@ test('the turn line under a question keeps its words and its gap', async ({ page
   await expect(counts).toBeVisible();
   expect(await counts.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 
+  await page.getByRole('radio', { name: 'Spaces (Recommended)' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   const question = conversation(page).getByRole('region', { name: 'Question' });
   await expect(question).toContainText('You chose');

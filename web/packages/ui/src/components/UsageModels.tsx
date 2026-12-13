@@ -4,19 +4,8 @@ import { formatCount, fullNumber } from '../lib/cost';
 import { aggregateUsageModels, cacheHitRate, splitTokens, type UsageModel } from '../lib/token-usage';
 import { HelpTip } from './ui/tooltip';
 
-export const MODEL_COLORS = [
-  'bg-badge-blue',
-  'bg-badge-orange',
-  'bg-badge-teal',
-  'bg-badge-pink',
-  'bg-badge-violet',
-  'bg-badge-cyan',
-  'bg-badge-green',
-  'bg-badge-amber',
-  'bg-badge-lime',
-  'bg-muted',
-  'bg-ink',
-];
+/** One neutral hue for every model's bar: the row's name tells the models apart (Output and Cache shade it lighter). */
+export const MODEL_COLORS = ['bg-ink'];
 const PARTS = [
   { key: 'input', label: 'Input', shade: 'opacity-100' },
   { key: 'output', label: 'Output', shade: 'opacity-60' },

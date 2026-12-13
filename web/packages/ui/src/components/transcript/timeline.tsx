@@ -27,6 +27,7 @@ import {
   agentIdOf,
   approvalMark,
   askedOn,
+  callTook,
   callWords,
   firstLine,
   foldLabel,
@@ -179,7 +180,7 @@ const StepCall = memo(function StepCall({
   const words = callWords(full ?? item, live, approvals, agent);
   const Icon = STEP_ICONS[words.icon];
   const glyph = running ? <ToolMark tone={t?.status ?? 'pending'} /> : <Icon aria-hidden="true" />;
-  const took = running ? null : itemTook(item);
+  const took = running ? null : callTook(item, approvals);
   const ended = !live && openCall(t?.status);
   const title = ended ? 'The turn ended before this tool reported a result' : undefined;
   const under = (

@@ -289,6 +289,15 @@ func (v transcriptView) page(end int) compactHistoryPage {
 	return page
 }
 
+// first is the newest page of v's items that a Thread opens with,
+// firstPageItems and firstPageBytes at most.
+func (v transcriptView) first() compactHistoryPage {
+	end := len(v.items)
+	page := compactPageWithin(v.items, end, firstPageItems, firstPageBytes)
+	v.recursor(&page, end-len(page.Items), end)
+	return page
+}
+
 // forward is the page of v's items from start on.
 func (v transcriptView) forward(start int) compactHistoryPage {
 	page := compactForwardPage(v.items, start)

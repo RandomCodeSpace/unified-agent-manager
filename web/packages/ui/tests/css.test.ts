@@ -324,8 +324,8 @@ const LOOKS = [
   ],
   [
     'components/StatusLine.tsx',
-    /<span className="max-sm:hidden">\{plural\(turns\.length, 'turn'\)\}<\/span>\s*<span className="sm:hidden">\{turns\.length\}<\/span>/,
-    'the history button: "1 turn" on a wide screen, "1" on a phone',
+    /<span className="max-sm:hidden">\{`Todo history \(\$\{turns\.length\}\)`\}<\/span>\s*<span className="sm:hidden">\{turns\.length\}<\/span>/,
+    'the history button: "Todo history (1)" on a wide screen, "1" on a phone',
   ],
   [
     'components/StatusLine.tsx',
@@ -567,7 +567,7 @@ const LOOKS = [
   [
     'components/transcript/messages.tsx',
     /data-note=\{note \? '' : undefined\}\s+className=\{\s*note \? 'min-w-0 text-ui text-muted [^']*' : 'min-w-0 text-chat text-body'\s*\}/,
-    'a note is 13px and muted, never faint; a whole reply keeps the chat size',
+    'a note is 14px and muted, never faint; a whole reply keeps the chat size',
   ],
   [
     'components/transcript/turnHead.tsx',

@@ -39,6 +39,32 @@ var artifactIDText = regexp.MustCompile(`artifact id is "([0-9a-f]{16})"`)
 
 // A snapshot copies the site's regular files and leaves out repository data,
 // packages, environment files and links; the page reaches only its snapshot.
+// uam_publish says when to publish unasked, in the tool description and the
+// uam skill's reference alike: the four cases and never for a short answer.
+func TestPublishSaysWhenToPublishUnasked(t *testing.T) {
+	t.Parallel()
+	ref, err := builtinSkills.ReadFile("skills/uam/references/publish.md")
+	noErr(t, err)
+	if !strings.Contains(publishTool.Description, publishWhen) {
+		t.Errorf("the uam_publish description lacks when to publish: %q", publishTool.Description)
+	}
+	for _, text := range []string{
+		"Publish without being asked only for",
+		"a long write-up meant for other people",
+		"a comparison or table the owner will revisit",
+		"a dashboard built from data",
+		"a reply that would run past one screen of structured content",
+		"Never publish a short answer: answer it in the chat.",
+	} {
+		if !strings.Contains(publishWhen, text) {
+			t.Errorf("the uam_publish description lacks %q", text)
+		}
+		if !strings.Contains(strings.Join(strings.Fields(string(ref)), " "), text) {
+			t.Errorf("references/publish.md lacks %q", text)
+		}
+	}
+}
+
 func TestPublishSnapshotsTheSiteAndServesOnlyIt(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})

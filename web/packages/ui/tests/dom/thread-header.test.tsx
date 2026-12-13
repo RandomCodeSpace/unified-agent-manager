@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { PHONE } from '../../src/components/ui/dialog';
-import { openMenu, openTask, sidebar } from './render';
+import { composer, openMenu, openTask, sidebar } from './render';
 import { STATE_LABELS } from '../../src/components/common';
 
 afterEach(() => vi.restoreAllMocks());
@@ -53,14 +53,34 @@ test('a Thread held at its budget says Budget reached in the header, its sidebar
   await waitFor(() => expect(document.title).toContain("Chart this month's commits · Budget reached"));
 });
 
-// The request's card, or the composer's question, says the state where it is answered: the bar is named for it and repeats no label.
+// A request waiting on you keeps its pill beside the title: a permission card scrolls out of view with the conversation.
 test.each([
   ['t2', 'Needs answer'],
   ['t6', 'Needs permission'],
-])('%s shows its request, so the bar has no %s label', async (id, word) => {
+])('%s waits on a request, and the bar says %s', async (id, word) => {
   await openTask(id);
   expect(bar().getAttribute('aria-label')).toBe(`State: ${word}`);
-  expect(within(bar()).queryByText(word)).toBeNull();
+  expect(within(bar()).getByText(word).dataset.rung).toBe('now');
+});
+
+test('a turn the owner ended with a Deny says Stopped by you, muted, in the header and the sidebar, never Finished', async () => {
+  const state = data.seed();
+  state.tasks.find((t) => t.id === 't-chart')!.denied = 'git status --short';
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  const { user } = await openTask('t-chart');
+  const word = within(bar()).getByText('Stopped by you');
+  expect(word.className).toContain('text-muted');
+  expect(word.title).toBe('You denied git status --short');
+  expect(within(bar()).queryByText('Finished')).toBeNull();
+  const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];
+  expect(within(row).queryByText('Finished')).toBeNull();
+  // Under the turn: what was denied, and Tell the agent why starts the reply in the composer.
+  const conversation = within(screen.getByRole('region', { name: 'Conversation' }));
+  expect(conversation.getByText('Stopped: you denied')).toBeTruthy();
+  expect(conversation.getByText('git status --short')).toBeTruthy();
+  await user.click(conversation.getByRole('button', { name: 'Tell the agent why' }));
+  await waitFor(() => expect(composer().value).toBe('I denied `git status --short` because '));
+  expect(document.activeElement).toBe(composer());
 });
 
 test("an idle Thread's header label has no colour", async () => {
@@ -89,12 +109,12 @@ test("on a phone the state is also a glyph after the title, the Thread list's ow
   expect(word.parentElement!.querySelector('.lucide-triangle-alert')).not.toBeNull();
 });
 
-test('on a phone a Thread waiting on a permission its card shows has no state glyph in the bar', async () => {
+test('on a phone a Thread waiting on a permission shows its glyph in the bar', async () => {
   onPhone();
   await openTask('t6');
   expect(bar().getAttribute('aria-label')).toBe('State: Needs permission');
-  expect(within(bar()).queryByText('Needs permission')).toBeNull();
-  expect(bar().querySelector('.lucide-shield-question-mark')).toBeNull();
+  expect(within(bar()).getByText('Needs permission', { selector: '.sr-only' })).toBeTruthy();
+  expect(bar().querySelector('.lucide-shield-question-mark')).not.toBeNull();
 });
 
 test('one state vocabulary: a waiting Thread reads Needs answer or Needs permission, never Input or Needs you', () => {

@@ -274,7 +274,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		if withHistory && histErr == nil {
 			m.rereadRewindLocked(s)
 		}
-		m.autoAllowPendingLocked(s)
+		m.autoAllowPendingLocked(s, false)
 	case err != nil && s.gen == gen:
 		s.setBase(StateFailed, openFailureDetail(err, s.convID))
 		// The failed conversation's schedules are not this Task's.

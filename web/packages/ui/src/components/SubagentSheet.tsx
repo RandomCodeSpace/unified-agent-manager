@@ -690,7 +690,7 @@ const NO_CALL: Item = { id: '', kind: 'tool', time: '' };
 const READER_ROOM = 440 + 22;
 
 /**
- * A subagent's quick read (DESIGN.md subagent sheet): its state, type, time and tokens, then what it
+ * A subagent's quick read (DESIGN.md subagent sheet): its state, type, model, time and tokens, then what it
  * is doing or waits on, its result or its error, whole. "Open as conversation" shows its transcript
  * in the Conversation pane; Stop while it runs. With `sheet` it is an anchored reader left of the
  * sheet, level with its row, over the sheet's own dim; Esc, the close button or a press outside close
@@ -716,6 +716,7 @@ function SubagentReader({
 }>) {
   const actions = useActions();
   const task = useScope((d) => d.task);
+  const { meta } = useApp();
   const caption = useScope((d) => rowSummary(d.summaries, s, d.task.interactions)) ?? '';
   const call = useScope((d) => d.summaries.calls.get(s.parent_tool_call_id ?? ''));
   const stopping = useScope((d) => d.stops[s.id]) ?? NOT_STOPPING;
@@ -748,6 +749,7 @@ function SubagentReader({
   const facts = [
     needsYou(caption) ? caption.split(':')[0] : STATUS_LABEL[s.status],
     s.type,
+    s.model ? modelName(meta, task.provider, s.model) : '',
     s.tokens ? `${formatCount(s.tokens)} tokens` : '',
   ]
     .filter(Boolean)

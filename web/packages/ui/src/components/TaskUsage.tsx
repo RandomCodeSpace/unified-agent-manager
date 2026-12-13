@@ -403,7 +403,8 @@ export function UsageTab({ session }: Readonly<{ session: SessionDetail }>) {
       <PanelSection
         label="This Thread"
         meta={
-          split && split.waiting_ms > 0
+          // Under a second in all, nobody waited: the requests were answered at once (auto-approved).
+          split && split.waiting_ms >= 1000
             ? `${time(split.waiting_ms)} waiting on you (${plural(split.waits, 'request')}), not counted`
             : undefined
         }

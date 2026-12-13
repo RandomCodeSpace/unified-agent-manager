@@ -81,9 +81,9 @@ removed items.
 
 ## Diagrams and code
 
-Ask for a fenced Mermaid diagram to explore a flow. Use **React Flow**
+Ask for a fenced Mermaid diagram to explore a flow. Use **Diagram**
 where available to move nodes and **Reset layout** to undo those moves.
-Switch to **Mermaid** or **Code** to check the original. Some diagrams
+Switch to **Static** or **Source** to check the original. Some diagrams
 use the Utility model for conversion, which can miss details. If drawing
 fails, use the source and any parse error to request a correction.
 

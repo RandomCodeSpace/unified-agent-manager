@@ -406,6 +406,17 @@ function argOf(tool: NonNullable<Item['tool']>): string {
   return (tool.input ? mainArgument(tool.name.toLowerCase(), tool.input) : '') || tool.display_arg || '';
 }
 
+/** A test command's runner as a person says it ("go test", "pytest", "npm test"), "Tests" when none is named. */
+function runnerOf(command: string): string {
+  const m = TEST_COMMAND.exec(command.trim());
+  if (!m) return 'Tests';
+  return m[0]
+    .slice(m[1].length)
+    .replace(/^rtk\s+/, '')
+    .replace(/^(?:python3?\s+-m|npx)\s+/, '')
+    .replace(/\s+/g, ' ');
+}
+
 /** Only the last matching command in this turn. Counts can also be Go packages, so never label them as individual tests. */
 export function checkReceipt(items: readonly Item[]) {
   let item: Item | undefined;
@@ -424,8 +435,11 @@ export function checkReceipt(items: readonly Item[]) {
   if (tool.budget_stopped || tool.status === 'stopped') return result('Test command stopped', 'muted');
   if (tool.status === 'pending') return result('Tests pending', 'warning');
   if (tool.status === 'running') return result('Test result pending', 'warning');
-  if (tool.tests?.failed) return result(`Last check · ${tool.tests.failed} failed`, 'error');
-  if (tool.status === 'failed' || tool.exit_code) return result('Check command failed', 'error');
+  // A failure names the test runner with the counts, so the receipts under the reply need not say it again.
+  const runner = runnerOf(argOf(tool));
+  if (tool.tests?.failed) return result(`${runner}: ${tool.tests.failed} failed`, 'error');
+  if (tool.status === 'failed' || tool.exit_code)
+    return result(`${runner} failed${tool.exit_code ? ` · exit ${tool.exit_code}` : ''}`, 'error');
   if (tool.status === 'completed' && !item.clipped && tool.tests?.passed)
     return result(`Last check · ${tool.tests.passed} passed`, 'success');
   // An exit code describes the shell, not necessarily the test command in a pipeline.
@@ -510,7 +524,10 @@ function testStamp(claim: string, last: Run): Stamp {
       claim,
       kind,
       verdict: 'contradicted',
-      note: `last test run ${last.failed ? exitNote(last) : 'reported failures'}`,
+      // The record's own counts when it has them ("1 failed of 404 · exit 1"), never the reply's words.
+      note: last.tests?.failed
+        ? `${last.tests.failed} failed of ${last.tests.failed + last.tests.passed}${last.exit !== undefined ? ` · exit ${last.exit}` : ''}`
+        : `last test run ${last.failed ? exitNote(last) : 'reported failures'}`,
       itemId: last.itemId,
     };
   if (!last.tests && !last.whole)

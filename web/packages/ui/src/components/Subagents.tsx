@@ -8,7 +8,7 @@ import {
   toolLabel,
   uamCallText,
 } from '../lib/transcript';
-import { Check, ChevronRight, CornerDownRight, Diamond, Minus, Terminal, Workflow, X } from 'lucide-react';
+import { Check, ChevronRight, CornerDownRight, Diamond, Layers, Minus, Terminal, Workflow, X } from 'lucide-react';
 import {
   createContext,
   memo,
@@ -692,6 +692,13 @@ export function SubagentChip({
   );
 }
 
+/** A name for comparing a subagent's own name with its Utility name: lower case, with runs of spaces, hyphens and underscores as one space. */
+const sameName = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replaceAll(/[\s_-]+/g, ' ');
+
 /** A note under a subagent row (a failed stop, a retry) starts where its name does: 32px in, 18px more a level (`--depth` on the row). */
 const UNDER_NAME = 'pl-[calc(var(--spacing)*(8+var(--depth)*4.5))]';
 
@@ -727,9 +734,8 @@ export const SubagentRow = memo(function SubagentRow({
   const text = caption || (s.status === 'cancelled' ? 'Stopped' : '');
   const parentId = s.parent_tool_call_id;
   const runs = (s.runs?.length ?? 0) > 1 ? `${s.runs!.length}${s.runs!.length >= RUNS_KEPT ? '+' : ''} runs` : '';
-  // Its own name beside the Utility name, unless they say the same.
-  const own = s.label && s.name && s.name.trim().toLowerCase() !== s.label.trim().toLowerCase() ? s.name : '';
-  const tag = [own, s.background && 'background'].filter(Boolean).join(' · ');
+  // Its own name beside the Utility name, unless they say the same apart from case, spaces, hyphens and underscores.
+  const own = s.label && s.name && sameName(s.name) !== sameName(s.label) ? s.name : '';
   return (
     // `--depth` indents the row 18px a level; its notes start under its name, 24px further in.
     <div
@@ -765,9 +771,14 @@ export const SubagentRow = memo(function SubagentRow({
           )}
         >
           {name}
-          {tag && (
+          {own && (
             <span translate="no" className="ml-1.5 font-mono text-code-sm text-muted">
-              {tag}
+              {own}
+            </span>
+          )}
+          {s.background && (
+            <span title="In the background" className="ml-1.5 inline-flex align-middle text-muted">
+              <Layers aria-hidden="true" className="size-3" />
             </span>
           )}
         </span>

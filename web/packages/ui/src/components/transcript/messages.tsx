@@ -250,6 +250,9 @@ function assistantMessage({
 
 /** The summary a completion receipt of older uam also wrote into its line, as a code span (completion.go's fence never occurs inside it). */
 const LINE_SUMMARY = / · Summary: (`+) [\s\S]*? \1(?= · |$)/;
+/** An accepted completion receipt's line names who decided: the agent said it is done, so Autopilot stopped. */
+const ACCEPTED = /^Completion accepted\b/;
+const ACCEPTED_WORDS = 'Autopilot stopped: the agent said it is done';
 
 /** A receipt's summary, folded. Its Markdown is parsed and mounted only while open: it may be long, and most stay shut. */
 function SummaryFold({ summary }: Readonly<{ summary: string }>) {
@@ -265,7 +268,8 @@ function SummaryFold({ summary }: Readonly<{ summary: string }>) {
 function noticeRow({ item, text, className, whole, replied }: MessageParts) {
   // A completion receipt's summary is the agent's Markdown, whole: folded under the line, not in it.
   const summary = replied ? undefined : item.completion?.summary;
-  const line = item.completion?.summary ? text.replace(LINE_SUMMARY, '') : text;
+  const kept = item.completion?.summary ? text.replace(LINE_SUMMARY, '') : text;
+  const line = item.completion?.decision === 'accepted' ? kept.replace(ACCEPTED, ACCEPTED_WORDS) : kept;
   const row = (
     <div
       className={cn(

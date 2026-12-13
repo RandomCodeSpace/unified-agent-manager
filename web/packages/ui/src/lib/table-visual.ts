@@ -55,13 +55,14 @@ function unit(v: Value): string {
 const LABEL_HEADER = /(?:^|[^a-z])(?:id|ids|port|pid|line|year|version)(?:$|[^a-z])|#/i;
 const MAX_ROWS = 500;
 const MAX_COLUMNS = 12;
-const MIN_ROWS = 3;
+const MIN_ROWS = 4;
 
 /**
  * Each column's largest value when its cells read as one quantity, else null: every non-empty cell
- * numeric and ≥ 0, at least 3 of them, one unit (the same currency symbol and percent sign, or
- * none), not a label header, not all years (1900–2100 integers), not the row numbers 1..n, and a
- * largest value above 0. Tables past 500 rows or 12 columns get no bars.
+ * numeric and ≥ 0, at least 4 of them, one unit (the same currency symbol and percent sign, or
+ * none), not a label header, not all years (1900–2100 integers), not the row numbers 1..n, not all
+ * plain whole numbers of one or two digits (small counts read as text), and a largest value above 0.
+ * Tables past 500 rows or 12 columns get no bars.
  */
 export function barColumns(
   columns: readonly { name: string }[],
@@ -87,6 +88,7 @@ export function barColumns(
     }
     if (values.every((n) => Number.isInteger(n) && n >= 1900 && n <= 2100)) return null;
     if (values.every((n, i) => n === i + 1)) return null;
+    if (!unit(cells[0]) && values.every((n) => Number.isInteger(n) && n < 100)) return null;
     const max = Math.max(...values);
     return max > 0 ? max : null;
   });

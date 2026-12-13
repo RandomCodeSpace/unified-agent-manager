@@ -289,6 +289,9 @@ export const turnTally = (s: Pick<TurnSection, 'done' | 'open' | 'blocked'>) =>
     .filter(Boolean)
     .join(' · ');
 
+/** The timings of the turns that changed the todo list, in order: the count the strip and both readers show. */
+export const changedTurns = (timings?: readonly TurnTiming[]) => (timings ?? []).filter((t) => t.todo?.total);
+
 /** The first line of a prompt, or undefined for none. */
 export const firstLine = (text?: string) => text?.trim().split('\n', 1)[0].trim() || undefined;
 

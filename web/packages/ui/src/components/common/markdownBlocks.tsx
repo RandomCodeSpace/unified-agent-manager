@@ -73,12 +73,13 @@ const SEVERITY_TONE: Record<(typeof SEVERITY_ORDER)[number], string> = {
 
 /**
  * A status or severity list's count line: each state with rows, in the list's order, the
- * failures and warnings (critical, high, medium) in their tone. Null for any other list.
+ * failures and warnings (critical, high, medium) in their tone. Null for a list of fewer than
+ * five rows, which reads at a glance, and for any other list.
  */
 function ListCounts({ node }: Readonly<{ node?: HastNode }>) {
   const kind = String(node?.properties.className ?? '');
   const key = kind.includes('md-status') ? 'dataStatus' : kind.includes('md-severity') ? 'dataSeverity' : null;
-  if (!key || !node) return null;
+  if (!key || !node || node.children.filter((li) => li.type === 'element').length < 5) return null;
   const order: readonly string[] = key === 'dataStatus' ? STATUS_ORDER : SEVERITY_ORDER;
   const counts = new Map<string, number>();
   for (const li of node.children)
@@ -336,8 +337,8 @@ export function MdTitle({
 }
 
 /**
- * A list's head (remarkRich `heads`), its glyph in its tone when it says what was or was not verified; a
- * paragraph with a test tally gets the count line above it, failures in their tone. Any other paragraph as written.
+ * A list's head (remarkRich `heads`), its glyph in its tone when it says what was or was not verified. Any
+ * other paragraph as written: a test tally's failures are toned inside its sentence (remarkRich `toneFailures`).
  */
 export function MdParagraph({
   node,
@@ -345,7 +346,6 @@ export function MdParagraph({
   ...props
 }: Readonly<{ children?: ReactNode } & ExtraProps & Omit<ComponentProps<'p'>, 'children'>>) {
   const tone = node?.properties.dataTone;
-  const tally = node?.properties.dataTally;
   if (tone === 'ok' || tone === 'warn') {
     const Icon = tone === 'ok' ? Check : TriangleAlert;
     return (
@@ -355,19 +355,5 @@ export function MdParagraph({
       </p>
     );
   }
-  if (typeof tally !== 'string') return <p {...props}>{children}</p>;
-  const parts = tally.split(',');
-  return (
-    <>
-      <p className="md-counts" aria-hidden="true">
-        {parts.map((part, i) => (
-          <span key={part}>
-            {i > 0 && ' · '}
-            <span className={cn(/^[1-9][\d]* (failed|errors)$/.test(part) && 'font-semibold text-error')}>{part}</span>
-          </span>
-        ))}
-      </p>
-      <p {...props}>{children}</p>
-    </>
-  );
+  return <p {...props}>{children}</p>;
 }

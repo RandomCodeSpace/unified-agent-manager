@@ -220,7 +220,7 @@ func (m *Manager) publishHistoryLocked(s *webSession) {
 	})
 	m.broadcastFilteredLocked("history", s.id, compactMain, func(seq uint64) any {
 		v := m.viewLocked(s, "", nil)
-		page := v.page(len(v.items))
+		page := v.first()
 		return struct {
 			historyEvent
 			Epoch           string            `json:"epoch"`

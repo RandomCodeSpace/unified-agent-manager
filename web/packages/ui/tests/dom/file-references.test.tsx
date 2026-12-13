@@ -176,6 +176,39 @@ test('a bare name opens the one file the server says it means', async () => {
   expect(screen.getByText('dup.txt').tagName).toBe('CODE');
 });
 
+test('in a table every path is code with its folder, a link when the file exists, never a chip', async () => {
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.endsWith('/files/resolve'))
+      return Response.json({
+        files: [
+          { path: 'fixtures/README.md', exists: true, kind: 'file' },
+          { path: 'README.md', exists: true, kind: 'file' },
+          { path: 'docs/gone.md', exists: false, kind: 'file' },
+        ],
+      });
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  const table =
+    '| File | Change |\n| --- | --- |\n| `fixtures/README.md` | edited |\n| `README.md` | edited |\n| `docs/gone.md` | deleted |\n| `fixtures/README.md` | again |';
+  render(<Conversation entries={[{ ...items[1], text: `${table}\n\nSee \`README.md\`.` }]} />);
+  const cells = within(await screen.findByRole('table'));
+  const nested = (await cells.findAllByRole('link', { name: 'Open fixtures/README.md' }))[0];
+  const root = cells.getByRole('link', { name: 'Open README.md' });
+  expect([nested.textContent, root.textContent]).toEqual(['fixtures/README.md', 'README.md']);
+  for (const link of [nested, root]) {
+    expect(link.className).toBe('md-file');
+    expect(link.firstElementChild?.tagName).toBe('CODE');
+    expect(link.querySelector('svg')).toBeNull();
+  }
+  expect(within(nested).getByText('fixtures/').className).toBe('text-muted');
+  expect(cells.getByText('docs/gone.md').tagName).toBe('CODE');
+  // In prose the same file is the short chip with its icon.
+  const prose = screen.getAllByRole('link', { name: 'Open README.md' }).find((link) => !link.closest('table'))!;
+  expect(prose.textContent).toBe('README.md');
+  expect(prose.querySelector('svg')).toBeTruthy();
+});
+
 test('a link keeps its own words on the chip', async () => {
   render(<Conversation entries={[items[0], { ...items[1], text: `See [the review](${path}).` }]} />);
   const link = await screen.findByRole('link', { name: `Open ${path}` });

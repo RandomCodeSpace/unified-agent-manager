@@ -165,6 +165,10 @@ export interface SessionSummary {
   artifacts_revision?: number;
   /** The request the Task waits on, for the Task list's status line and notices; absent when nothing waits, and from older servers. */
   ask?: Ask;
+  /** The request the owner denied when that denial ended the last turn with no reply; absent otherwise. */
+  denied?: string;
+  /** When the owner last cleared the "Allow for this session" grants; grants given before it no longer hold. */
+  grants_cleared_at?: string;
   /** When the provider last reported anything for the open conversation, to the minute; absent until it does. */
   event_at?: string;
   created_at: string;
@@ -367,6 +371,8 @@ export interface TurnTodos {
   timing_id: string;
   ended_at: string;
   intent?: string;
+  /** The first line of the owner prompt behind the turn, for a reader whose loaded history no longer holds it. */
+  prompt?: string;
   todos: (Todo & { agent?: string })[];
   counts: TodoCounts;
 }

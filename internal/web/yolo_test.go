@@ -242,7 +242,11 @@ func TestModeSwitchAnswersPendingAndAppliesToLaterRequests(t *testing.T) {
 	if frame.Mode != "yolo" || !frame.UpdatedAt.Equal(later) {
 		t.Fatalf("session frame = %+v", frame)
 	}
-	waitAllowed(t, m, sum.ID, "p1") // pending when the switch happened
+	// Pending when the switch happened: allowed by the switch, and recorded so.
+	waitUntil(t, "p1 allowed by the switch", func() bool {
+		ix := interactionOf(t, m, sum.ID, "p1")
+		return ix.State == agentapi.InteractionAnswered && ix.Resolution == switchedResolution
+	})
 	waitUntil(t, "mode stored", func() bool {
 		rec, _ := loadRecord(t, st, "fake", sum.ID)
 		return rec.Mode == store.ModeYolo && rec.Web.UpdatedAt.Equal(later)

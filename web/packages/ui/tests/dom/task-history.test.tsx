@@ -10,7 +10,7 @@ import { composer, openTask } from './render';
 
 const message = (id: string): Item => ({ id, time: '', kind: 'user', text: id });
 
-function Reader({ legacy = false }: Readonly<{ legacy?: boolean }>) {
+function Reader({ legacy = false, items }: Readonly<{ legacy?: boolean; items?: Item[] }>) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(true);
   const [state, dispatch] = useReducer(reducer, {
@@ -20,7 +20,7 @@ function Reader({ legacy = false }: Readonly<{ legacy?: boolean }>) {
       id: 'task',
       representation: legacy ? undefined : 'compact-v1',
       history_before: 'cursor',
-      items: legacy ? Array.from({ length: 120 }, (_, i) => message(String(i))) : [message('call')],
+      items: items ?? (legacy ? Array.from({ length: 120 }, (_, i) => message(String(i))) : [message('call')]),
       interactions: [],
       subagents: [],
     } as SessionDetail,
@@ -86,6 +86,23 @@ test('expanding an earlier page keeps its controls in view and collapse can rejo
   expect(screen.getByText('Show page')).toBe(page);
 });
 
+test("the service's first page of a long Thread paints its newest turn first, then the rest", async () => {
+  // Three turns of eight items: 24, the service's first page (internal/web firstPageItems).
+  const items = Array.from({ length: 3 }, (_, turn) => [
+    message(`ask-${turn}`),
+    ...Array.from({ length: 7 }, (_, i): Item => ({
+      id: `reply-${turn}-${i}`,
+      time: '',
+      kind: 'assistant',
+      text: 'x'.repeat(300),
+    })),
+  ]).flat();
+  render(<Reader items={items} />);
+  const shown = () => document.querySelectorAll('[data-history-anchor]').length;
+  expect(shown()).toBe(8);
+  await waitFor(() => expect(shown()).toBe(24));
+});
+
 test('Locate reopens a previously expanded activity before focusing its row', async () => {
   render(<Reader />);
   fireEvent.click(screen.getByText('Activity'));
@@ -117,6 +134,19 @@ test('Locate waits for the scrolling page to commit, then continues at its next 
   expect(read).toHaveBeenCalledTimes(2);
   expect(read.mock.calls[1][1]).toBe('next');
   expect(screen.queryByText(/not in the retained history/)).toBeNull();
+});
+
+test('Home reads every older page in one press, as End reaches the latest', async () => {
+  const read = vi
+    .spyOn(api, 'history')
+    .mockResolvedValueOnce({ seq: 1, items: [message('middle')], before: 'next', after: 'cursor' })
+    .mockResolvedValueOnce({ seq: 2, items: [message('first')], before: '', after: 'next' });
+  onTestFinished(() => read.mockRestore());
+  render(<Reader />);
+  fireEvent.keyDown(screen.getByTestId('reader'), { key: 'Home' });
+  expect(await screen.findByText('first')).toBeTruthy();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls.map((call) => call[1])).toEqual(['cursor', 'next']);
 });
 
 test('Locate pages beyond the initially hidden rows of a legacy transcript', async () => {

@@ -126,7 +126,12 @@ function renderCompact(
       push(
         contained(
           ix,
-          <QuestionBlock id={ix.id} asked={questionOf(undefined, ix, ctx.live)!} className={ctx.arrival(ix.id)} />,
+          <QuestionBlock
+            id={ix.id}
+            asked={questionOf(undefined, ix, ctx.live)!}
+            agentId={ix.agent_id}
+            className={ctx.arrival(ix.id)}
+          />,
         ),
       );
       continue;

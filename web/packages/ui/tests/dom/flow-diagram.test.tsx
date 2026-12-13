@@ -92,7 +92,7 @@ describe('React Flow view', () => {
     card(
       'flowchart LR\n  a([Start]) -->|go| b{Ok?}\n  subgraph s[Store]\n    c[(Orders)]\n  end\n  b -.-> c\n  b <==> a\n  u["User<br>id PK<br>name"]',
     );
-    expect(pressed()).toEqual(['React Flow']);
+    expect(pressed()).toEqual(['Diagram']);
     const figure = await screen.findByRole('figure', { name: 'Diagram' });
     await waitFor(() => expect(within(figure).getByText('Orders')).toBeTruthy());
     expect(figure.querySelector('.flow-terminal')?.textContent).toBe('Start');
@@ -160,8 +160,8 @@ describe('React Flow view', () => {
     card('sequenceDiagram\n  A->>B: hi');
     card('stateDiagram-v2\n  [*] --> Idle');
     expect(screen.getAllByRole('group', { name: 'View' }).map((g) => g.textContent)).toEqual([
-      'MermaidCode',
-      'MermaidCode',
+      'StaticSource',
+      'StaticSource',
     ]);
   });
 
@@ -179,17 +179,17 @@ describe('React Flow view', () => {
     const user = userEvent.setup();
     card('stateDiagram-v2\n  Idle --> Busy: start', { diagramGraph }, 'thread-1');
     // Mermaid draws a state diagram's start marker and order; React Flow is a click away.
-    expect(pressed()).toEqual(['Mermaid']);
+    expect(pressed()).toEqual(['Static']);
     expect(diagramGraph).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'React Flow' }));
+    await user.click(screen.getByRole('button', { name: 'Diagram' }));
     const figure = await screen.findByRole('figure', { name: 'Diagram' });
     await waitFor(() => expect(within(figure).getByText('Busy')).toBeTruthy());
     // The model's further lines are details under the name.
     expect(figure.classList.contains('flow-details')).toBe(true);
     expect(figure.querySelector('.flow-detail')?.textContent).toBe('waits for a prompt');
     expect(diagramGraph).toHaveBeenCalledWith('thread-1', 'stateDiagram-v2\n  Idle --> Busy: start');
-    await user.click(screen.getByRole('button', { name: 'Code' }));
-    await user.click(screen.getByRole('button', { name: 'React Flow' }));
+    await user.click(screen.getByRole('button', { name: 'Source' }));
+    await user.click(screen.getByRole('button', { name: 'Diagram' }));
     await waitFor(() => expect(within(screen.getByRole('figure', { name: 'Diagram' })).getByText('Busy')).toBeTruthy());
     expect(diagramGraph).toHaveBeenCalledTimes(1);
   });
@@ -246,11 +246,11 @@ describe('React Flow view', () => {
     const user = userEvent.setup();
     card('classDiagram\n  Animal <|-- Duck', { diagramGraph }, 'thread-2');
     expect(
-      await screen.findByText('React Flow view unavailable: the model could not turn this diagram into a graph'),
+      await screen.findByText('Diagram view unavailable: the model could not turn this diagram into a graph'),
     ).toBeTruthy();
-    expect(pressed()).toEqual(['Mermaid']);
+    expect(pressed()).toEqual(['Static']);
     // React Flow stays a click away, and asks again.
-    await user.click(screen.getByRole('button', { name: 'React Flow' }));
+    await user.click(screen.getByRole('button', { name: 'Diagram' }));
     await waitFor(() => expect(diagramGraph).toHaveBeenCalledTimes(2));
   });
 });

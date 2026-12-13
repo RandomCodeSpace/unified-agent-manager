@@ -23,6 +23,29 @@ export function itemTook(item: Item): string | null {
   return item.ended_at ? duration(item.time, item.ended_at) : null;
 }
 
+/** How long a call's decided requests waited for the owner, in milliseconds: from each request to its decision. */
+export function waitedMs(interactions: readonly Interaction[] | undefined): number {
+  let ms = 0;
+  for (const ix of interactions ?? []) {
+    if (ix.state === 'pending' || !ix.decided_at) continue;
+    const span = Date.parse(ix.decided_at) - Date.parse(ix.time);
+    if (span > 0) ms += span;
+  }
+  return ms;
+}
+
+/**
+ * A call's time on its row: "waited 36s for you · <1s" when its requests waited for the owner a second or more, so
+ * the wait is not taken for the call's own work; else what `itemTook` says. Null while it runs or when unrecorded.
+ */
+export function callTook(item: Item, approvals: readonly Interaction[] | undefined): string | null {
+  if (!item.ended_at) return null;
+  const total = Date.parse(item.ended_at) - Date.parse(item.time);
+  const waited = Math.min(waitedMs(approvals), total);
+  if (!(waited >= 1000)) return itemTook(item);
+  return `waited ${formatMs(waited)} for you · ${formatMs(total - waited)}`;
+}
+
 /** A span in milliseconds as "12s", "1m 4s", "1h 15m" or "<1s"; null when it is not a span. */
 export function formatMs(ms: number): string | null {
   if (!Number.isFinite(ms) || ms < 0) return null;

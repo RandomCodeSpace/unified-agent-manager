@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   Children,
+  createContext,
   isValidElement,
   memo,
   useCallback,
@@ -329,9 +330,15 @@ export const DataTable = memo(function DataTable({
                       aria-sort={selected ? (sort.descending ? 'descending' : 'ascending') : 'none'}
                       className={alignment(column.align)}
                     >
-                      <div className={cn('flex items-center gap-1.5', column.align === 'right' && 'justify-end')}>
+                      <div
+                        className={cn(
+                          'group/head flex items-center gap-1.5',
+                          column.align === 'right' && 'justify-end',
+                        )}
+                      >
                         <span className="min-w-0">{column.heading ?? column.name}</span>
-                        {/* One small control per column: 20px so the head row stays 28px, with the `icon-sm` hit area (32px, 44px on a coarse pointer) without taking width. */}
+                        {/* One small control per column: 20px so the head row stays 28px, with the `icon-sm` hit area (32px, 44px on a coarse pointer) without taking width.
+                            It keeps its place but shows only on the head's hover or its focus, while it holds a sort, filter or group or its menu is open, and on a touch screen. */}
                         <Popover.Root open={menu === index} onOpenChange={(open) => setMenu(open ? index : null)}>
                           <Popover.Trigger
                             render={
@@ -345,6 +352,8 @@ export const DataTable = memo(function DataTable({
                                   corner.xs,
                                   selected || filter || grouped ? 'text-accent' : 'text-faint',
                                   filter && 'bg-accent-wash',
+                                  !(selected || filter || grouped || menu === index) &&
+                                    'opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
                                 )}
                               />
                             }
@@ -625,6 +634,9 @@ function cellText(node: ReactNode): string {
     .join('');
 }
 
+/** Set inside a reply's table: a file there is a path in code, not a chip, so a column of paths reads alike. */
+export const InTableContext = createContext(false);
+
 /** Use the parser's React cells unchanged; only row order and visibility change. */
 export function MarkdownTable({ children, streaming }: Readonly<{ children?: ReactNode; streaming: boolean }>) {
   const data = useMemo(() => {
@@ -655,15 +667,19 @@ export function MarkdownTable({ children, streaming }: Readonly<{ children?: Rea
   // The bars are drawn inside a boundary: a throw while working them out shows today's plain table.
   if (data)
     return (
-      <VisualBoundary fallback={<DataTable {...data} />}>
-        <DataTable {...data} visual />
-      </VisualBoundary>
+      <InTableContext.Provider value>
+        <VisualBoundary fallback={<DataTable {...data} />}>
+          <DataTable {...data} visual />
+        </VisualBoundary>
+      </InTableContext.Provider>
     );
   // While streaming, skip indexing, controls and sorting entirely.
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard-accessible overflow, as for completed tables.
-    <section aria-label="Table" tabIndex={0} className="my-2.5 max-w-full overflow-auto in-[.transcript]:w-fit">
-      <table className="!my-0 w-full">{children}</table>
-    </section>
+    <InTableContext.Provider value>
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard-accessible overflow, as for completed tables. */}
+      <section aria-label="Table" tabIndex={0} className="my-2.5 max-w-full overflow-auto in-[.transcript]:w-fit">
+        <table className="!my-0 w-full">{children}</table>
+      </section>
+    </InTableContext.Provider>
   );
 }

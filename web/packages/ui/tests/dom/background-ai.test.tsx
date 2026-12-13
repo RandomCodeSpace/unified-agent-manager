@@ -136,7 +136,7 @@ describe('Background AI', () => {
     await user.click(
       await rail.findByRole('button', { name: 'Conversation', description: 'Suggested replies are paused for today' }),
     );
-    const composer = within(await screen.findByRole('region', { name: 'Composer' }));
+    const composer = within(await screen.findByRole('region', { name: 'Conversation' }));
     expect(
       composer.getByText(
         /^Paused until tomorrow \(midnight on the server, .+ here\) after repeated unusable answers from the Utility model\./,
