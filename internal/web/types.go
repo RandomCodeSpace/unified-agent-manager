@@ -173,10 +173,12 @@ type TaskDefaults struct {
 }
 
 // Badge is a Project's badge: Text is two uppercase ASCII letters or digits,
-// unique among Projects; Color is one of badgeColors.
+// unique among Projects. Color is one of badgeColors. The browser derives
+// an icon from Text when Icon is empty.
 type Badge struct {
 	Text  string `json:"text"`
 	Color string `json:"color"`
+	Icon  string `json:"icon,omitempty"`
 }
 
 // Settings are the web interface's settings, shared by every browser.
@@ -199,6 +201,8 @@ type Settings struct {
 	// provider without an entry uses ProviderInfo.CheapestModel. Omitted when
 	// no provider has an entry.
 	TitleModel map[string]string `json:"title_model,omitempty"`
+	// DecisionModel is provider/id or custom:name/id. Empty uses the account default.
+	DecisionModel string `json:"decision_model,omitempty"`
 	// CustomModels are the OpenAI-compatible models the owner brought;
 	// omitted when there are none. Their model IDs are name/model_id.
 	CustomModels []CustomModel `json:"custom_models,omitempty"`
@@ -331,6 +335,7 @@ type CustomModel struct {
 	BaseURL     string `json:"base_url"`
 	ModelID     string `json:"model_id"`
 	Vision      bool   `json:"vision,omitempty"`
+	Role        string `json:"role,omitempty"`
 	WireAPI     string `json:"wire_api,omitempty"`
 	APIKeyEnv   string `json:"api_key_env"`
 	KeyPresent  bool   `json:"key_present"`

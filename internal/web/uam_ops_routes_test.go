@@ -47,6 +47,7 @@ var uamRouteExclusions = map[string]string{
 	"DELETE /api/projects/{id}":                                         "destroys a project and its Threads",
 	"POST /api/projects/{id}/directories":                               "only the owner can change trusted folders for every Thread in a Project",
 	"POST /api/sessions/{id}/directories":                               "only the owner can change a Thread's trusted folders",
+	"POST /api/projects/{id}/icon":                                      "project settings",
 	"POST /api/projects/{id}/branch-link/detect":                        "project settings",
 	"POST /api/projects/{id}/previous/{conversation_id}/import":         "imports the owner's provider history",
 	"POST /api/projects/{id}/routines":                                  "routines run unattended on a schedule; the owner sets them",
@@ -60,6 +61,7 @@ var uamRouteExclusions = map[string]string{
 	"DELETE /api/sessions/{id}/artifacts/{artifact}/versions/{version}": "deletes what the owner was shown; uam_publish adds versions and keeps the last ones",
 
 	"PATCH /api/settings":                                       "settings",
+	"POST /api/settings/custom-models/test-decision":            "settings, with provider keys",
 	"POST /api/settings/custom-models/discover":                 "settings, with provider keys",
 	"POST /api/configuration/{kind}/draft":                      "agent, skill and instruction files that change what agents can do",
 	"POST /api/configuration/skills/list":                       "agent, skill and instruction files that change what agents can do",

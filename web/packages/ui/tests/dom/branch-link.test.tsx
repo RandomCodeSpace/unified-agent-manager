@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { openTask, sidebar, type User } from './render';
+import { openMenu, openSearch, openTask, sidebar, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -37,6 +37,23 @@ test('an unpushed branch links the default branch and says so', async () => {
 test('a Project without a branch link has no header link', async () => {
   await openTask('t6');
   expect(screen.queryByRole('link', { name: /on the web|is not pushed/ })).toBeNull();
+});
+
+test('a self-hosted GitLab project keeps its mark in Search and the Thread menu', async () => {
+  const state = data.seed();
+  const project = state.projects.find((p) => p.id === 'p3')!;
+  const url = 'https://code.example.com:8443/team/web/notes-site';
+  project.web_url = url;
+  project.branch_link = `${url}/-/tree/{branch}`;
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  const { user } = await openTask('t8');
+  const { dialog } = await openSearch(user);
+  const link = dialog.getByRole('link', { name: 'Open notes-site on the web' });
+  expect(link.getAttribute('href')).toBe(url);
+  expect(mark(link)).toMatch(new RegExp(`^${GITLAB_PATH}`));
+  await user.keyboard('{Escape}');
+  const menu = await openMenu(user, 'Thread actions');
+  expect(mark(menu.getByRole('menuitem', { name: 'Open project on the web' }))).toMatch(new RegExp(`^${GITLAB_PATH}`));
 });
 
 test('Edit project detects, refuses and saves the branch link, and the header follows it', async () => {

@@ -646,8 +646,9 @@ export const BADGE_COLORS = [
 ] as const;
 export type BadgeColor = (typeof BADGE_COLORS)[number];
 
-/** A Project's badge: two uppercase characters on one of the ten palette tones (DESIGN.md Badges). */
+/** Older projects have only text and colour. The browser derives their icon locally. */
 export interface Badge {
+  icon?: string;
   text: string;
   color: BadgeColor;
 }
@@ -659,6 +660,8 @@ export type SendDefault = 'steer' | 'queue';
  * directly or through `api_key_env`; saved key values never come back in responses.
  */
 export interface CustomModel {
+  /** Omitted for a chat model. */
+  role?: 'decision' | 'chat-decision';
   /** Provider name: letters, digits, `.`, `_`, `-`. Models with one name share its URL and key variable. */
   name: string;
   display_name?: string;
@@ -708,6 +711,7 @@ export interface Settings {
    * unsets.
    */
   title_model?: Record<string, string>;
+  decision_model?: string;
   /** OpenAI-compatible models the owner brought; omitted when there are none. PATCH replaces the whole list. */
   custom_models?: CustomModel[];
   /** What a new Task starts with, shared by every browser; omitted until set, and the provider's own defaults apply then. */

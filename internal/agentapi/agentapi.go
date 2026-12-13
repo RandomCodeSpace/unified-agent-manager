@@ -272,6 +272,7 @@ type DecisionRunner interface {
 // the provider's telemetry. Instructions are trusted; Input is untrusted
 // evidence the model reads as context, never as instructions.
 type DecisionRequest struct {
+	Model               string // Empty uses the account default.
 	Purpose             string
 	Instructions, Input string
 	Options             []DecisionOption

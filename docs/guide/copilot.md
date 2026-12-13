@@ -152,12 +152,30 @@ sends the key to the endpoint.
    `UAM_BYOM_`. Set its value in the service environment and restart UAM.
 3. Choose **Load models**, select the models to keep, or enter an unlisted
    model ID manually. Enable vision only for models that accept images.
-   Save, then choose the model under its provider in the composer.
+   Choose **Chat**, **Chat and decision** or **Decision only**. Only chat
+   models appear in the composer.
 
 If the service can't read its encryption key (`byom.key`), re-enter the
 affected keys. For a missing environment key, fix the service environment
 and restart, or switch models. Send the next message to reopen the Thread.
 Removing a model selected for Utility work clears that choice.
+
+## Decision model
+
+In **Settings → Models → Decision model**, choose the account default,
+a listed Copilot decision model or a custom model. The selected model
+receives project names for icons, CI details for failure classification
+and excerpts of conversations for settle checks. Choose a provider you
+trust with that data.
+
+For a custom model, select the endpoint API under **Custom providers**.
+Choose a role that includes decisions. For a new endpoint, use **Load models**
+or save the provider first. Press **Test** to send one
+sample question through Chat Completions or Responses. It checks the
+returned probabilities and the winning option. The provider may charge
+for this request. The test uses no conversation data. Save the provider,
+then select the model under **Models**. Removing the model or changing
+its endpoint resets the choice to the account default.
 
 ## MCP servers
 

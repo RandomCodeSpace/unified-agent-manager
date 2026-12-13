@@ -221,7 +221,7 @@ func (m *Manager) customModel(id string) bool {
 }
 
 func (m *Manager) customModelLocked(id string) bool {
-	return slices.ContainsFunc(m.settings.CustomModels, func(c CustomModel) bool { return c.Name+"/"+c.ModelID == id })
+	return slices.ContainsFunc(m.settings.CustomModels, func(c CustomModel) bool { return customChat(c.Role) && c.Name+"/"+c.ModelID == id })
 }
 
 // signedOutOK reports whether err is only a signed-out refusal and model is

@@ -86,7 +86,7 @@ export function SearchProjects({
                 aria-label={`Open ${p.name} on the web`}
                 className={buttonVariants({ size: 'icon', className: 'text-muted' })}
               >
-                <HostMark href={p.web_url} />
+                <HostMark href={p.web_url} branchLink={p.branch_link} />
               </a>
             </Tip>
           )}

@@ -1,8 +1,9 @@
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
-import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History } from 'lucide-react';
+import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History, RefreshCw } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState, type SubmitEvent } from 'react';
 import {
+  BADGE_COLORS,
   DEFAULT_BRANCH_PREFIX,
   describeError,
   offers,
@@ -19,6 +20,8 @@ import { SkillChoices } from './SkillChoices';
 import { PreviousSessionsDialog, canImport } from './PreviousSessions';
 import { Field } from './TaskDefaults';
 import { Button } from './ui/button';
+import { Checkbox } from './ui/checkbox';
+import { BADGE_TEXT, PROJECT_ICONS, PROJECT_EMOJI, projectIcon } from './common/status';
 import { usePresence } from './ui/collapse';
 import { AlertDialog, Dialog } from './ui/dialog';
 import { Input } from './ui/input';
@@ -55,6 +58,7 @@ export function AddProjectDialog({
   const [browseKey, setBrowseKey] = useState(0);
   const [review, setReview] = useState(false);
   const [name, setName] = useState('');
+  const [suggestIcon, setSuggestIcon] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ready = !!dir?.trim().startsWith('/');
@@ -94,6 +98,8 @@ export function AddProjectDialog({
     try {
       const added = await api.createProject({ dir: dir.trim(), name: name.trim() || undefined });
       onAdded(added);
+      // The project already has a local icon. A failed suggestion needs no retry.
+      if (suggestIcon) void api.suggestProjectIcon(added.id, { assign: true }).catch(() => {});
       onClose();
     } catch (err) {
       const existing = isStatus(err, 409) ? err.body.project_id : undefined;
@@ -226,7 +232,10 @@ export function AddProjectDialog({
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
-          <Note>Colour assigned when added, from those still available.</Note>
+          <label htmlFor="add-suggest-icon" className="flex items-center gap-2 text-ui text-body">
+            <Checkbox id="add-suggest-icon" checked={suggestIcon} disabled={busy} onCheckedChange={setSuggestIcon} />
+            Let AI choose an icon using only the project name
+          </label>
           {error && (
             <Note tone="error" role="alert">
               {error}
@@ -270,6 +279,24 @@ export function EditProjectDialog({
   const { meta, settings } = useApp();
   const first = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(project.name);
+  const [badge, setBadge] = useState(project.badge);
+  const [choosing, setChoosing] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [localChoice, setLocalChoice] = useState(false);
+  const [icon, iconName] = projectIcon(badge);
+  async function regenerate() {
+    setGenerating(true);
+    setError(null);
+    try {
+      const choice = await api.suggestProjectIcon(project.id, { exclude: icon });
+      setBadge({ ...badge, icon: choice.icon });
+      setLocalChoice(choice.local);
+    } catch (err) {
+      setError(describeError(err));
+    } finally {
+      setGenerating(false);
+    }
+  }
   const [link, setLink] = useState(project.branch_link ?? '');
   const [style, setStyle] = useState(project.output_style ?? '');
   const [prefix, setPrefix] = useState(project.branch_prefix ?? '');
@@ -289,6 +316,7 @@ export function EditProjectDialog({
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
+    if (generating || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -297,6 +325,9 @@ export function EditProjectDialog({
       onUpdated(
         await api.updateProject(project.id, {
           name: name.trim(),
+          ...((badge.icon !== project.badge.icon || badge.color !== project.badge.color) && {
+            badge: { icon, color: badge.color },
+          }),
           ...(changed && { branch_link: link.trim() }),
           ...(style !== (project.output_style ?? '') && { output_style: style }),
           ...(skillsChanged && { skills: skills ?? null }),
@@ -334,7 +365,7 @@ export function EditProjectDialog({
       initialFocus={first}
       title={
         <span className="flex items-center gap-2">
-          <ProjectBadge badge={project.badge} />
+          <ProjectBadge badge={badge} />
           Edit project
         </span>
       }
@@ -344,7 +375,13 @@ export function EditProjectDialog({
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="edit-project" variant="positive" loading={busy} disabled={!name.trim()}>
+          <Button
+            type="submit"
+            form="edit-project"
+            variant="positive"
+            loading={busy}
+            disabled={!name.trim() || generating}
+          >
             Save
           </Button>
         </>
@@ -361,6 +398,66 @@ export function EditProjectDialog({
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
+        <fieldset className="@container flex min-w-0 flex-col gap-2" disabled={busy || generating}>
+          <legend className="mb-1 text-ui font-medium text-ink">Project icon</legend>
+          <div className="flex flex-wrap items-center gap-2">
+            <ProjectBadge badge={badge} className="size-8 rounded-sm text-display-md" />
+            <Button variant="secondary" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
+              Choose icon
+            </Button>
+            <Button
+              variant="ghost"
+              loading={generating}
+              onClick={regenerate}
+              title="Use AI to suggest an icon based on the saved project name"
+            >
+              <RefreshCw aria-hidden="true" />
+              Regenerate
+            </Button>
+          </div>
+          <span role="status" className={localChoice ? 'text-caption text-muted' : 'sr-only'}>
+            {localChoice ? 'Picked locally. ' : ''}
+            {iconName}, {badge.color}
+          </span>
+          {choosing && (
+            <div className="grid grid-cols-5 justify-items-center gap-1 @min-[356px]:grid-cols-10 pointer-coarse:@max-[480px]:grid-cols-5">
+              {[...PROJECT_ICONS, ...PROJECT_EMOJI].map(([value, label]) => (
+                <Button
+                  key={value}
+                  variant={value === icon ? 'secondary' : 'ghost'}
+                  size="icon-md"
+                  aria-label={label}
+                  title={label}
+                  aria-pressed={value === icon}
+                  className="aria-pressed:ring-2 aria-pressed:ring-primary"
+                  onClick={() => {
+                    setBadge({ ...badge, icon: value });
+                    setLocalChoice(false);
+                  }}
+                >
+                  <ProjectBadge badge={{ ...badge, icon: value }} className="size-6 bg-transparent text-chat-lg" />
+                </Button>
+              ))}
+              {BADGE_COLORS.map((color) => (
+                <Button
+                  key={color}
+                  variant="ghost"
+                  size="icon-md"
+                  aria-label={`Use ${color}`}
+                  title={color}
+                  aria-pressed={badge.color === color}
+                  onClick={() => setBadge({ ...badge, color })}
+                >
+                  <span
+                    className={cn('flex size-5 items-center justify-center rounded-full bg-current', BADGE_TEXT[color])}
+                  >
+                    {badge.color === color && <Check aria-hidden="true" className="text-canvas" />}
+                  </span>
+                </Button>
+              ))}
+            </div>
+          )}
+        </fieldset>
         {!project.scratch && (
           <Field
             id="edit-branch-link"

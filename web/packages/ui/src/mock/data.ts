@@ -618,6 +618,11 @@ export function seed(): MockState {
         available: true,
         capabilities: {
           ...CAPS,
+          decision_model: 'Small',
+          decision_models: [
+            { id: 'small', name: 'Small', default: true },
+            { id: 'large', name: 'Large' },
+          ],
           titles: true,
           host_tools: true,
           github_mcp: true,

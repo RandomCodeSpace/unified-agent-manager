@@ -799,10 +799,11 @@ type WebChart struct {
 }
 
 // WebBadge is a Project's badge: Text is two uppercase ASCII letters or
-// digits, Color a palette key the browser maps to a colour.
+// digits. Color names a palette entry. Icon is an optional symbol key or emoji.
 type WebBadge struct {
 	Text  string `json:"text"`
 	Color string `json:"color"`
+	Icon  string `json:"icon,omitempty"`
 }
 
 // WebTaskDefaults are the settings a new Task starts with, shared by every
@@ -850,6 +851,8 @@ type WebSettings struct {
 	// first name, title_model. A provider without an entry uses its cheapest
 	// priced model; WebTitleModelNone opts it out (it keeps its own title).
 	TitleModel map[string]string `json:"title_model,omitempty"`
+	// DecisionModel is provider/id or custom:name/id. Empty uses the account default.
+	DecisionModel string `json:"decision_model,omitempty"`
 	// CustomModels are the OpenAI-compatible models the owner brought
 	// (BYOM), valid as ValidCustomModels checks. Direct keys are kept in this
 	// private store, encrypted with the key file beside it; environment-backed
@@ -1001,6 +1004,7 @@ type WebCustomModel struct {
 	BaseURL     string `json:"base_url"`
 	ModelID     string `json:"model_id"`
 	Vision      bool   `json:"vision,omitempty"`
+	Role        string `json:"role,omitempty"`
 	// WireAPI is "", "completions" (the default) or "responses".
 	WireAPI   string `json:"wire_api,omitempty"`
 	APIKeyEnv string `json:"api_key_env"`
@@ -1034,6 +1038,15 @@ var (
 // http or https URL without credentials, query or fragment, so no secret
 // can ride in it.
 func ValidCustomModel(m WebCustomModel) error {
+	switch m.Role {
+	case "", "chat-decision":
+	case "decision":
+		if m.Vision {
+			return errors.New("only chat models support vision")
+		}
+	default:
+		return errors.New("unknown custom model role")
+	}
 	switch {
 	case len(m.Name) > MaxCustomModelNameBytes || !customModelName.MatchString(m.Name):
 		return fmt.Errorf("provider name must be 1 to %d letters, digits, '.', '_' or '-', starting with a letter or digit", MaxCustomModelNameBytes)

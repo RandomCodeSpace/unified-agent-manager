@@ -100,22 +100,61 @@ func checkDecision(answer agentapi.DecisionAnswer, options []DecisionOption) (De
 	return DecisionResult{}, ErrInvalidDecision
 }
 
-// startDecisionLocked claims the first available provider, in order, that
-// implements R (a decision model runner), counted in titles so Shutdown
-// waits for the call; the caller calls titles.Done when it ends. The caller
-// holds mu.
-func startDecisionLocked[R any](m *Manager) (R, string, error) {
-	var none R
-	if m.closed {
-		return none, "", errShuttingDown
-	}
-	for _, name := range m.order {
-		if runner, ok := m.providers[name].(R); ok && m.infos[name].Available {
-			m.titles.Add(1)
-			return runner, name, nil
+func customChat(role string) bool { return role == "" || role == "chat-decision" }
+
+func customDecisionModel(list []CustomModel, selection string) (CustomModel, bool) {
+	for _, c := range list {
+		if (c.Role == "decision" || c.Role == "chat-decision") && selection == "custom:"+c.Name+"/"+c.ModelID {
+			return c, true
 		}
 	}
-	return none, "", errDecisionUnavailable
+	return CustomModel{}, false
+}
+
+func (m *Manager) validDecisionModelLocked(selection string, list []CustomModel) bool {
+	if selection == "" {
+		return true
+	}
+	if strings.HasPrefix(selection, "custom:") {
+		_, ok := customDecisionModel(list, selection)
+		return ok
+	}
+	provider, id, _ := strings.Cut(selection, "/")
+	models := m.infos[provider].Capabilities.DecisionModels
+	return models != nil && slices.ContainsFunc(*models, func(c agentapi.DecisionModelChoice) bool { return c.ID == id })
+}
+
+// startDecisionLocked pins explicit choices to their provider. Never forward
+// evidence to a different endpoint when the selected one is unavailable.
+// The caller holds mu and calls titles.Done after a successful claim.
+func startDecisionLocked[R any](m *Manager, override string) (R, string, string, error) {
+	var none R
+	if m.closed {
+		return none, "", "", errShuttingDown
+	}
+	selection := m.settings.DecisionModel
+	if override != "" {
+		selection = ""
+	}
+	if c, ok := customDecisionModel(m.settings.CustomModels, selection); ok {
+		runner := any(customDecision{m, c}).(R)
+		m.titles.Add(1)
+		return runner, c.Name, c.ModelID, nil
+	}
+	owner, model, _ := strings.Cut(selection, "/")
+	if override != "" {
+		model = override
+	}
+	for _, name := range m.order {
+		if owner != "" && name != owner {
+			continue
+		}
+		if runner, ok := m.providers[name].(R); ok && m.infos[name].Available {
+			m.titles.Add(1)
+			return runner, name, model, nil
+		}
+	}
+	return none, "", "", errDecisionUnavailable
 }
 
 // Decide makes one call to a provider's decision model, with no retry and no
@@ -133,7 +172,7 @@ func (m *Manager) Decide(ctx context.Context, input DecisionRequest) (DecisionRe
 		return DecisionResult{}, err
 	}
 	m.mu.Lock()
-	runner, provider, err := startDecisionLocked[agentapi.DecisionRunner](m)
+	runner, provider, model, err := startDecisionLocked[agentapi.DecisionRunner](m, "")
 	call := UtilityCall{Provider: provider, Purpose: "decision-" + input.Purpose}
 	if s := m.sessions[input.TaskID]; s != nil {
 		call.TaskID, call.ProjectID = s.id, s.projectID
@@ -162,7 +201,7 @@ func (m *Manager) Decide(ctx context.Context, input DecisionRequest) (DecisionRe
 	_, err = m.runUtilityChecked(ctx, call, input.Instructions+input.Input,
 		func(ctx context.Context, usage func(agentapi.UtilityUsage)) (string, error) {
 			var err error
-			answer, err = runner.RunDecision(ctx, agentapi.DecisionRequest{Purpose: input.Purpose, Instructions: input.Instructions, Input: input.Input, Options: input.Options, OnUsage: usage})
+			answer, err = runner.RunDecision(ctx, agentapi.DecisionRequest{Model: model, Purpose: input.Purpose, Instructions: input.Instructions, Input: input.Input, Options: input.Options, OnUsage: usage})
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}
@@ -270,7 +309,7 @@ func (m *Manager) DecideChoices(ctx context.Context, req ChoicesRequest) (Choice
 		return ChoicesResult{}, err
 	}
 	m.mu.Lock()
-	runner, provider, err := startDecisionLocked[agentapi.ChoicesRunner](m)
+	runner, provider, model, err := startDecisionLocked[agentapi.ChoicesRunner](m, req.Model)
 	call := UtilityCall{Provider: provider, Purpose: "decision-" + req.Purpose}
 	if s := m.sessions[req.TaskID]; s != nil {
 		call.TaskID, call.ProjectID = s.id, s.projectID
@@ -302,7 +341,7 @@ func (m *Manager) DecideChoices(ctx context.Context, req ChoicesRequest) (Choice
 	_, err = m.runUtilityChecked(ctx, call, prompt,
 		func(ctx context.Context, usage func(agentapi.UtilityUsage)) (string, error) {
 			var err error
-			answer, err = runner.RunChoices(ctx, agentapi.ChoicesRequest{Purpose: req.Purpose, Model: req.Model, Input: req.Input, Questions: req.Questions, OnUsage: usage})
+			answer, err = runner.RunChoices(ctx, agentapi.ChoicesRequest{Purpose: req.Purpose, Model: model, Input: req.Input, Questions: req.Questions, OnUsage: usage})
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}

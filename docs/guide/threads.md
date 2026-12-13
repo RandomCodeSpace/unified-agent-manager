@@ -27,7 +27,17 @@ create one. Turn on **Show hidden** for dot-folders. If only the first
 Choose **Continue**, review the path, name the Project and add it.
 Selecting a directory already in UAM takes you to its Project.
 
-In **Search**, choose **Edit project** beside a Project to change its name,
+Each Project gets a local icon. When you add a Project, you can let the
+decision model choose an icon using only the Project name. Clear the
+checkbox to skip the call. Existing Projects keep their local icon until
+you change it.
+
+In **Search**, open **Edit project** and select **Choose icon** to pick a
+symbol, emoji or colour. **Regenerate** asks the decision model for a
+different icon using the saved name. If the model cannot choose, UAM picks
+one locally. **Save** applies the preview.
+
+You can also use **Edit project** to change the Project name,
 branch link, branch prefix, output style or skills. Renaming leaves the
 directory in place. This is also where you can import a previous session
 or remove the Project.
@@ -79,12 +89,13 @@ replace even a name you typed. Wait for any title already in progress.
 
 ## Sidebar
 
-Active Threads are grouped by Project, newest activity first within
-each group. Select a Project heading to collapse or expand its Threads.
-The sidebar and its collapsed picker remember the same groups in this
-browser. **Pinned** stays above the groups, even when you filter by
-Project. Open **Search** and choose a Project to narrow the groups and
-search results. Type in the same box to search within that Project. The
+The sidebar lists active Threads across Projects, newest activity first.
+Each row shows the Project name. **Pinned** stays at the top, even when
+you filter by Project. The collapsed sidebar's **All threads** picker
+shows running Threads first below the pins.
+
+Open **Search** and choose a Project to filter the list and search results.
+Type in the same box to search within that Project. The
 browser remembers the filter and preselects the Project for a new Thread.
 Choose **All projects** to clear the filter. Use Ctrl+B (Cmd+B on Mac)
 to toggle the sidebar. Move between Threads with the arrow keys and

@@ -1,4 +1,4 @@
-// Unsettled Tasks are grouped by project, with pins above every group.
+// Unsettled Tasks share one activity list below the pins.
 // Alt+J / Alt+K still visit only Tasks needing attention.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -25,17 +25,20 @@ const header = () => screen.getByRole('heading', { level: 1 });
 afterEach(() => vi.restoreAllMocks());
 
 describe('the Task list', () => {
-  test('groups unsettled Tasks by Project and keeps each status in the row', async () => {
+  test('lists unsettled threads across projects by latest activity and keeps each status in the row', async () => {
     // Tasks never opened here and changed since the first visit are unread: t4 failed, t5 was interrupted, t3 finished.
     // Finished and unread also holds t-chart, the chart demo (mock/charts.ts), t-cards, the cards demo (mock/surfaces.ts), and t21, which called an MCP server's tools;
     // Working holds t22, whose subagents still run after its turn.
     localStorage.setItem('uam.viewedSince', JSON.stringify('2020-01-01T00:00:00Z'));
     const { user } = renderApp();
     const side = await sidebar();
-    expect(side.getAllByRole('heading', { level: 2 })).toHaveLength(3);
-    expect(side.getByRole('list', { name: 'dotfiles' }).querySelectorAll('[data-task-row]')).toHaveLength(2);
-    expect(side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll('[data-task-row]')).toHaveLength(21);
-    const you = within(side.getByRole('list', { name: 'Unsettled threads' }));
+    const list = side.getByRole('list', { name: 'Unsettled threads' });
+    const you = within(list);
+    expect(you.queryByRole('heading')).toBeNull();
+    expect(you.queryByRole('list')).toBeNull();
+    const times = Array.from(list.querySelectorAll('time'), (time) => time.dateTime);
+    expect(times).toHaveLength(21);
+    expect(times).toEqual([...times].sort().reverse());
     expect(you.getByRole('button', { name: /Error.*Bump GitHub Actions pins/ })).toBeTruthy();
     expect(await tipOf(user, you.getByRole('button', { name: /Needs permission.*Tidy zsh startup/ }))).toContain(
       'Needs permission to run a shell command outside the project',
@@ -51,27 +54,37 @@ describe('the Task list', () => {
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
   });
 
-  test('folding a project keeps global pins visible once and carries over to the collapsed picker', async () => {
+  test('both sidebar widths list pins once and ignore previously folded projects', async () => {
     const state = data.seed();
+    localStorage.setItem(
+      'uam.collapsedProjects',
+      JSON.stringify(Object.fromEntries(state.projects.map((p) => [p.id, true]))),
+    );
     for (const id of ['t3', 't6']) state.tasks.find((t) => t.id === id)!.pinned = true;
     vi.spyOn(data, 'seed').mockReturnValue(state);
     const { user } = renderApp();
     const side = await sidebar();
     const pins = side.getByRole('list', { name: 'Pinned threads' });
     expect(pins.querySelectorAll('[data-task-row]')).toHaveLength(2);
-    expect(side.getByRole('list', { name: 'dotfiles' }).querySelector('[data-task-row="t6"]')).toBeNull();
-    const project = side.getByRole('button', { name: 'Project dotfiles, 1 thread' });
-    await user.click(project);
-    expect(project.getAttribute('aria-expanded')).toBe('false');
-    expect(side.queryByRole('list', { name: 'dotfiles' })).toBeNull();
-    expect(pins.querySelector('[data-task-row="t6"]')).toBeTruthy();
+    const icon = pins.querySelector('[data-task-row="t6"] [data-project-icon]')?.getAttribute('data-project-icon');
+    expect(icon).toBeTruthy();
+    const list = side.getByRole('list', { name: 'Unsettled threads' });
+    expect(list.querySelectorAll('[data-task-row]')).toHaveLength(19);
+    for (const id of ['t3', 't6']) {
+      expect(list.querySelector(`[data-task-row="${id}"]`)).toBeNull();
+      expect(pins.querySelector(`[data-task-row="${id}"]`)).toBeTruthy();
+    }
     await user.click(side.getByRole('button', { name: 'Hide sidebar' }));
     const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
     await user.hover(rail.getByRole('button', { name: 'All threads' }));
     const picker = within(await screen.findByRole('dialog', { name: 'All threads' }));
-    expect(picker.getByRole('button', { name: 'Project dotfiles, 1 thread' }).getAttribute('aria-expanded')).toBe(
-      'false',
-    );
+    const pinned = picker.getByRole('button', { name: /Tidy zsh startup/ });
+    expect(pinned.querySelector('[data-project-icon]')?.getAttribute('data-project-icon')).toBe(icon);
+    const all = within(picker.getByRole('list', { name: 'All threads' }));
+    expect(all.queryByRole('list')).toBeNull();
+    expect(all.getByRole('button', { name: /Fix re-attach redraw regression/ })).toBeTruthy();
+    expect(all.queryByRole('button', { name: /Tidy zsh startup/ })).toBeNull();
+    expect(picker.getAllByRole('button', { name: /Tidy zsh startup/ })).toHaveLength(1);
     expect(picker.getByRole('list', { name: 'Pinned threads' }).children).toHaveLength(2);
   });
 
@@ -145,14 +158,14 @@ describe('the Task list', () => {
     await waitFor(() => expect(header().textContent).toBe('Set up the dependency lockfile'));
   });
 
-  test('a grouped row leads with title and time, keeps the project accessible and leaves its folder’s branch to the tip', async () => {
+  test('a thread row leads with title and time, shows the project and leaves its folder’s branch to the tip', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     const rows = side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll<HTMLElement>('[data-task-row]');
     expect(rows.length).toBeGreaterThan(2);
     for (const el of rows) {
       const button = el.querySelector<HTMLButtonElement>('button[data-nav]')!;
-      // Title and time lead visually. The second line has status and any branch or file count.
+      // Title and time lead visually. The second line has the project, status and any branch or file count.
       expect(button.children).toHaveLength(2);
       const first = button.children[1] as HTMLElement;
       const second = button.children[0] as HTMLElement;
@@ -170,8 +183,8 @@ describe('the Task list', () => {
     const example = row('t1').getByRole('button', { name: /Fix re-attach redraw regression/ });
     const [projectLine, taskLine] = Array.from(example.children) as HTMLElement[];
     expect(within(taskLine).getByText('Fix re-attach redraw regression')).toBeTruthy();
-    expect(within(projectLine).getByText('unified-agent-manager').classList.contains('sr-only')).toBe(true);
-    expect(projectLine.querySelector('[class*="text-badge-"]')).toBeNull();
+    expect(within(projectLine).getByText('unified-agent-manager').closest('.sr-only')).toBeNull();
+    expect(projectLine.querySelector('[class*="bg-badge-"]')).toBeTruthy();
     expect(example.className).toMatch(/(^| )text-ink( |$)/);
     // On its Project folder's branch (off the default one), the row leaves the branch to its tip.
     expect(within(example).queryByText('feat/web-project-defaults-and-sidebar-revamp')).toBeNull();
@@ -232,7 +245,7 @@ describe('the Task list', () => {
     expect(label('t6', 'Needs permission').className).toContain('bg-attention-wash');
   });
 
-  test('every Task row in every group is flat on the rail; only the open one takes bg-selection', async () => {
+  test('only the open thread has the selected background', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     await user.click(row('t17').getByRole('button', { name: /Set up the dependency lockfile/ }));

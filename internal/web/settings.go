@@ -50,6 +50,7 @@ type SettingsPatch struct {
 	Terminal          *bool
 	HiddenModels      map[string][]string
 	TitleModel        map[string]string
+	DecisionModel     *string
 	CustomModels      *[]store.WebCustomModel
 	TaskDefaults      *TaskDefaults
 	UtilityLimit      **int
@@ -266,6 +267,24 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	m.mu.Lock()
 	current := m.settings
+	decision := current.DecisionModel
+	models := current.CustomModels
+	if p.CustomModels != nil {
+		models = customModelsView(*p.CustomModels)
+	}
+	if p.DecisionModel != nil {
+		decision = *p.DecisionModel
+		if !m.validDecisionModelLocked(decision, models) {
+			m.mu.Unlock()
+			return Settings{}, newError(http.StatusBadRequest, "choose a listed decision model")
+		}
+	} else if p.CustomModels != nil && strings.HasPrefix(decision, "custom:") {
+		old, _ := customDecisionModel(current.CustomModels, decision)
+		updated, ok := customDecisionModel(models, decision)
+		if !ok || old.BaseURL != updated.BaseURL || old.WireAPI != updated.WireAPI {
+			decision = ""
+		}
+	}
 	for provider, ids := range hidden {
 		info := m.infos[provider]
 		if listed := info.Models; len(listed) > 0 && !slices.ContainsFunc(listed, func(mo agentapi.Model) bool { _, found := slices.BinarySearch(ids, mo.ID); return !found }) {
@@ -291,6 +310,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		titles = withoutRemovedCustom(current, *p.CustomModels, hidden, titles)
 	}
 	next := current
+	next.DecisionModel = decision
 	if p.TokenPrices != nil {
 		next.TokenPrices = *p.TokenPrices
 	}
@@ -386,7 +406,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		next.TitleModel = withProviders(current.TitleModel, titles)
 	}
 	if p.CustomModels != nil {
-		next.CustomModels = customModelsView(*p.CustomModels)
+		next.CustomModels = models
 	}
 	if p.GitLabHosts != nil {
 		next.GitLabHosts = gitLabHostsView(gitLabHosts)
@@ -424,7 +444,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !slices.Equal(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
+	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -474,6 +494,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.CompactionThreshold = next.CompactionThreshold
 		cfg.WebSettings.SettleCheckMinutes = next.SettleCheckMinutes
 		cfg.WebSettings.HiddenModels = withProviders(cfg.WebSettings.HiddenModels, hidden)
+		cfg.WebSettings.DecisionModel = decision
 		cfg.WebSettings.TitleModel = withProviders(cfg.WebSettings.TitleModel, titles)
 		if p.CustomModels != nil {
 			cfg.WebSettings.CustomModels = slices.Clone(*p.CustomModels)

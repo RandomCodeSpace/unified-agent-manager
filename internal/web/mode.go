@@ -71,6 +71,7 @@ func (m *Manager) syncAssisted(provider string) {
 		return
 	}
 	info.Capabilities.AssistedPermissions, info.Capabilities.AssistedUnavailable = caps.AssistedPermissions, caps.AssistedUnavailable
+	info.Capabilities.DecisionModels = caps.DecisionModels
 	info.Capabilities.DecisionModel, info.Capabilities.DecisionUnavailable = caps.DecisionModel, caps.DecisionUnavailable
 	m.infos[provider] = info
 }

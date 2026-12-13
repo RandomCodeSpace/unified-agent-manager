@@ -31,7 +31,7 @@ func gateThreadIn(t *testing.T, on bool, mode store.Mode) (*Manager, SessionSumm
 	dir := t.TempDir()
 	project := addProject(t, m, dir)
 	command := gateCommand
-	if _, err := m.patchProject(project, nil, nil, nil, nil, nil, &command); err != nil {
+	if _, err := m.patchProject(project, projectPatch{CheckCommand: &command}); err != nil {
 		t.Fatal(err)
 	}
 	if on {
@@ -246,7 +246,7 @@ func TestCheckGateIsCancelled(t *testing.T) {
 			setCheck(t, dir, "", 1)
 			command := "sleep 30"
 			project := mustSummary(t, m, sum.ID).ProjectID
-			_, err := m.patchProject(project, nil, nil, nil, nil, nil, &command)
+			_, err := m.patchProject(project, projectPatch{CheckCommand: &command})
 			noErr(t, err)
 			ownerPrompt(t, m, sum, conv, "fix", editItem("e1"))
 			waitUntil(t, "the check", func() bool { return gateRunning(m, sum.ID) })
@@ -273,7 +273,7 @@ func TestCheckGateWithoutACommand(t *testing.T) {
 	t.Parallel()
 	m, sum, conv, _ := gateThread(t, true)
 	empty := ""
-	_, err := m.patchProject(mustSummary(t, m, sum.ID).ProjectID, nil, nil, nil, nil, nil, &empty)
+	_, err := m.patchProject(mustSummary(t, m, sum.ID).ProjectID, projectPatch{CheckCommand: &empty})
 	noErr(t, err)
 	ownerPrompt(t, m, sum, conv, "fix", editItem("e1"))
 	waitUntil(t, "the gate's end", func() bool { return !busy(mustSummary(t, m, sum.ID).State) && !gateRunning(m, sum.ID) })

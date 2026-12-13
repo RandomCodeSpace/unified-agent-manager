@@ -37,7 +37,7 @@ const unsettled = (page: Page) => page.getByRole('list', { name: 'Unsettled thre
 /** A sidebar row by its Thread's title: its name is "<project> [branch] [changes] <state> <title> <time>", the branch only off the Project folder's. */
 const rowOf = (page: Page, title: string) => unsettled(page).getByRole('button', { name: new RegExp(` ${title} `) });
 
-test('Threads grouped by Project with latest activity first inside each group; the Project filter is kept; search finds names, titles, Projects, branches and archived Threads', async ({
+test('Threads across Projects share one list in latest activity order; the Project filter is kept; search finds names, titles, Projects, branches and archived Threads', async ({
   page,
   uam,
   project,
@@ -52,8 +52,15 @@ test('Threads grouped by Project with latest activity first inside each group; t
   model.reply('busy oldest prompt', 'Oldest reply.').title('busy oldest prompt', 'Lychee title oldest');
   await startThread(page, project, 'busy oldest prompt');
   await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(rowOf(page, 'Lychee title oldest')).toBeVisible();
   const middle = await idleThread(uam.api, other, 'Middle idle row');
   const newest = await idleThread(uam.api, project, 'Newest idle row');
+  // The middle Thread belongs to another Project. Arrow keys visit it between the other two.
+  await rowOf(page, 'Newest idle row').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(rowOf(page, 'Middle idle row')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(rowOf(page, 'Lychee title oldest')).toBeFocused();
   // The oldest Thread changes last and moves to the top, above the newer Idle ones.
   model.reply('oldest changes again', 'Oldest changed last.');
   await send(page, 'oldest changes again');
@@ -63,14 +70,8 @@ test('Threads grouped by Project with latest activity first inside each group; t
   await expect(rowOf(page, 'Lychee title oldest')).toHaveAccessibleName(new RegExp(`^${project.name} Finished `));
   const top = async (title: string) => (await rowOf(page, title).boundingBox())!.y;
   expect(await top('Lychee title oldest')).toBeLessThan(await top('Newest idle row'));
-  const projectRows = unsettled(page).getByRole('list', { name: project.name, exact: true });
-  await expect(projectRows.getByRole('listitem')).toHaveCount(2);
-  const group = unsettled(page).getByRole('button', { name: `Project ${project.name}, 2 threads` });
-  await group.click();
-  await expect(projectRows).toBeHidden();
-  await expect(rowOf(page, 'Middle idle row')).toBeVisible();
-  await group.click();
-  await expect(projectRows).toBeVisible();
+  expect(await top('Newest idle row')).toBeLessThan(await top('Middle idle row'));
+  await expect(unsettled(page).getByRole('list')).toHaveCount(0);
 
   // The Project filter shows one Project's Threads and is kept per browser.
   await filterTo(page, other);
