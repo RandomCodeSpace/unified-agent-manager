@@ -1042,7 +1042,7 @@ func ValidCustomModel(m WebCustomModel) error {
 	switch m.Role {
 	case "":
 		if m.SystemOne {
-			return errors.New("System One requires a decision role")
+			return errors.New("system one requires a decision role")
 		}
 	case "chat-decision":
 	case "decision":
