@@ -52,7 +52,7 @@ var discoverSlots = make(chan struct{}, 2)
 // Never forward a custom provider credential to a redirect target.
 var discoverClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return errRedirect }}
 
-// DiscoverModels lists the models an OpenAI-compatible endpoint serves with
+// DiscoverModels lists the models a custom endpoint serves with
 // one GET of base_url + "/models", authenticated with a supplied or saved
 // key, or the key read from the named UAM_BYOM_ variable. Only the IDs come back; an upstream failure is
 // reported by status line or kind, never by its body.
@@ -103,16 +103,23 @@ func (m *Manager) DiscoverModels(ctx context.Context, req DiscoverRequest) (Disc
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
 	}
-	if json.Unmarshal(body, &list) != nil || list.Data == nil {
-		return DiscoverResult{}, newError(http.StatusBadGateway, "the endpoint did not return an OpenAI model list (data[].id)")
+	if json.Unmarshal(body, &list) != nil || (list.Data == nil && list.Models == nil) {
+		return DiscoverResult{}, newError(http.StatusBadGateway, "the endpoint did not return an OpenAI model list (data[].id) or a System One list (models[].name)")
 	}
-	ids := make([]string, 0, len(list.Data))
+	ids := make([]string, 0, len(list.Data)+len(list.Models))
 	for _, d := range list.Data {
-		if store.ValidHiddenModel(d.ID) && !strings.ContainsFunc(d.ID, unicode.IsSpace) {
-			ids = append(ids, d.ID)
-		}
+		ids = append(ids, d.ID)
 	}
+	for _, model := range list.Models {
+		ids = append(ids, model.Name)
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool {
+		return !store.ValidHiddenModel(id) || strings.ContainsFunc(id, unicode.IsSpace)
+	})
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
 	out := DiscoverResult{Models: ids, KeyPresent: true}

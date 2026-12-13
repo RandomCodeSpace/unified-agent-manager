@@ -279,17 +279,18 @@ test('a row counts only the files its own Thread changed, at page load and when 
   await conversation(page).getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('Counted file made.')).toBeVisible();
   const row = rowOf(page, 'Counted thread');
-  await expect(row).toContainText('1 file changed by this thread');
+  await expect(row).not.toContainText('changed');
+  expect(await tipOf(page, 'Counted thread')).toContain('1 file changed');
 
   // Work in the folder that is not the Thread's never counts, also after a reload.
   fs.writeFileSync(path.join(workdir, 'README.md'), '# Changed by hand\n');
   fs.writeFileSync(path.join(workdir, 'by-hand.txt'), 'by hand\n');
   await page.reload();
-  await expect(row).toContainText('1 file changed by this thread');
+  expect(await tipOf(page, 'Counted thread')).toContain('1 file changed');
   await send(page, 'nothing more to change');
   await expect(conversation(page).getByText('Nothing changed.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(row).toContainText('1 file changed by this thread');
+  expect(await tipOf(page, 'Counted thread')).toContain('1 file changed');
   await expect(threads(page)).not.toContainText(/not committed|not pushed/);
 });
 
@@ -389,7 +390,7 @@ test('from 3 characters search also lists the Threads whose conversation holds e
   await expect(dialog).toBeHidden();
 });
 
-test("the draft picks where the Thread runs; a Thread in its own worktree shows the worktree's branch in its row, one on the folder's branch shows none", async ({
+test("the draft picks where the Thread runs; a row's tip names the worktree's branch for a Thread in its own worktree and the folder's for one in the folder", async ({
   page,
   uam,
   project,
@@ -416,10 +417,11 @@ test("the draft picks where the Thread runs; a Thread in its own worktree shows 
   expect(trees).toHaveLength(1);
   const branch = /^branch refs\/heads\/(.*)$/m.exec(trees[0])![1];
   expect(branch).toMatch(/^uam\//);
-  // The branch follows the Project's name, before the state.
+  // The row is the Project, the state, the title and the time; the branch is in its tip.
   await expect(rowOf(page, 'Worktree row thread')).toHaveAccessibleName(
-    new RegExp(`^${project.name} ${branch.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')} `),
+    new RegExp(`^${project.name} .+ Worktree row thread \\S+$`),
   );
+  expect(await tipOf(page, 'Worktree row thread')).toContain(branch);
   expect(execFileSync('git', ['branch', '--show-current'], { cwd: workdir }).toString().trim()).toBe('main');
   // A Thread in the folder is on the folder's branch (main, which has no origin to call it the default): only its tip names it.
   await expect(rowOf(page, 'Folder row thread')).toHaveAccessibleName(
@@ -472,4 +474,60 @@ test('Search and New thread share one header row on desktop and in the phone dra
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: /^Show sidebar/ }).click();
   await check();
+});
+
+test('below 960px the rail stays: from 760px the sidebar opens into a column, below that over the content', async ({
+  page,
+  uam,
+  project,
+}) => {
+  await idleThread(uam.api, project, 'Band thread');
+  const saved = () => page.evaluate(() => localStorage.getItem('uam.sidebar'));
+  const width = async () => (await page.locator('main').boundingBox())!.width;
+  const show = page.locator('aside').getByRole('button', { name: /^Show sidebar/ });
+
+  // 945px: the sidebar starts collapsed to the 48px rail and opens into a column, as on desktop.
+  await page.setViewportSize({ width: 945, height: 1040 });
+  await openHome(page);
+  await expect(show).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Projects' })).toHaveCount(0);
+  await expect.poll(width).toBe(945 - 48);
+  await show.click();
+  await expect.poll(width).toBe(945 - 320);
+  await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toBeVisible();
+  await page.locator('main').click({ position: { x: 300, y: 400 } });
+  await expect.poll(width).toBe(945 - 320);
+  await threads(page)
+    .getByRole('button', { name: /^Hide sidebar/ })
+    .click();
+  await expect.poll(width).toBe(945 - 48);
+  // The band's start-collapsed default and its toggles leave the saved desktop state alone.
+  expect(await saved()).toBeNull();
+
+  // 700px: the sidebar lays over the rail and the content, which keeps its width.
+  await page.setViewportSize({ width: 700, height: 900 });
+  await expect.poll(width).toBe(700 - 48);
+  await show.click();
+  await expect(threads(page)).toBeInViewport();
+  const panel = (await threads(page).boundingBox())!;
+  expect(panel.x).toBe(0);
+  expect(panel.width).toBeGreaterThanOrEqual(319);
+  await expect.poll(width).toBe(700 - 48);
+  await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveCount(0);
+  // Esc, a press outside and picking a Thread each close it.
+  await page.keyboard.press('Escape');
+  await expect(show).toBeVisible();
+  await show.click();
+  await expect(show).toBeHidden();
+  await page.mouse.click(600, 400);
+  await expect(show).toBeVisible();
+  await show.click();
+  await rowOf(page, 'Band thread').click();
+  await expect(show).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Band thread' })).toBeVisible();
+  expect(await saved()).toBeNull();
+
+  // Back at 960px the desktop default (open) returns.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect.poll(width).toBe(1280 - 320);
 });

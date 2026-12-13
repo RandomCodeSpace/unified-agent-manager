@@ -47,6 +47,10 @@ test('a published site opens from its card, republishing adds a version, and the
   const activity = conv.getByRole('button', { name: /Show the activity of this turn/ });
   await activity.click();
   await expect(receipt).toBeVisible();
+  // UAM's own tool steps as the u mark and a plain word, keeping the tool's name as the tooltip.
+  const step = conv.locator('[data-uam-tool="uam_publish"]').first();
+  await expect(step).toHaveText('UAM Publish');
+  await expect(step).toHaveAttribute('title', 'uam_publish');
   await activity.click();
   await expect(cards.first().getByText('v1', { exact: true })).toBeVisible();
   const inline = cards.first().locator('iframe');

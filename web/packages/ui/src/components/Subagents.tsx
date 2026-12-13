@@ -1,5 +1,13 @@
 import { useApi } from '../ApiContext';
-import { awaitsUser, isSubagentCall, subagentSummary, duration, formatMs, toolLabel } from '../lib/transcript';
+import {
+  awaitsUser,
+  isSubagentCall,
+  subagentSummary,
+  duration,
+  formatMs,
+  toolLabel,
+  uamCallText,
+} from '../lib/transcript';
 import { Check, ChevronRight, CornerDownRight, Diamond, Minus, Terminal, Workflow, X } from 'lucide-react';
 import {
   createContext,
@@ -66,6 +74,7 @@ import { Button, rowClass } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
 import type { CommandOutput } from './CommandOutput';
 import { SidePanel, PanelHeader } from './ui/side-panel';
+import { ToolText } from './ui/uam';
 export { SidePanel, PanelHeader };
 
 /** A stop request for one subagent; the provider's SSE still owns its terminal status. */
@@ -733,7 +742,7 @@ export const SubagentRow = memo(function SubagentRow({
         type="button"
         data-subagent-toggle=""
         data-index-row=""
-        aria-label={`${name}${own ? ` (${own})` : ''}${s.background ? ' in the background' : ''}, ${STATUS_WORD[s.status]}${runs ? `, ${runs}` : ''}${text ? `: ${text}` : ''}`}
+        aria-label={`${name}${own ? ` (${own})` : ''}${s.background ? ' in the background' : ''}, ${STATUS_WORD[s.status]}${runs ? `, ${runs}` : ''}${text ? `: ${uamCallText(text)}` : ''}`}
         aria-haspopup={onOpen ? 'dialog' : undefined}
         aria-expanded={onOpen ? open : undefined}
         className={cn(
@@ -770,7 +779,7 @@ export const SubagentRow = memo(function SubagentRow({
             )}
             title={onOpen ? undefined : text}
           >
-            {text}
+            <ToolText text={text} />
           </span>
         )}
         {runs && <Blocks items={[{ key: 'runs', tone: 'none', label: runs, title: runs }]} />}

@@ -144,6 +144,7 @@ export function StateLabel({
   unread = false,
   bare = false,
   text = status,
+  solid = false,
   icon,
   title,
   className,
@@ -151,6 +152,7 @@ export function StateLabel({
   status: StatusWord;
   unread?: boolean;
   /** The glyph alone, the word for screen readers (the phone's Thread header). */ bare?: boolean;
+  /** A state that needs the owner (waiting, Error) as a solid tag, readable at low brightness (the Thread row). */ solid?: boolean;
   /** The word in place of the state's ("Stopped: credit limit"). */ text?: string;
   /** The glyph in place of the state's. */ icon?: ReactNode;
   title?: string;
@@ -158,12 +160,13 @@ export function StateLabel({
 }>) {
   const { icon: Icon, tone, rung } = STATUS_MARKS[status];
   const fresh = unread && status === 'Finished';
+  const filled = solid && !bare && (rung === 'now' || status === 'Error');
   const glyph =
     icon ??
     (fresh ? (
       <Eye aria-hidden="true" className="size-3.5 shrink-0 text-badge-teal" />
     ) : (
-      <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', tone)} />
+      <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', !filled && tone)} />
     ));
   // The glyph springs in when the state changes in place, never when the label first appears: lists and Thread switches stay immediate.
   const shown = `${status}:${fresh}`;
@@ -180,8 +183,14 @@ export function StateLabel({
       className={cn(
         'flex shrink-0 items-center gap-1 text-caption font-normal whitespace-nowrap transition-colors duration-120 ease-app',
         // The one filled tag is the attention Chip's own classes. -my-0.5: the 20px tag takes a text line's room, so a row with one keeps its two lines where every row has them.
-        rung === 'now' && !bare && [chipVariants({ tone: 'attention' }), '-my-0.5 gap-1 rounded-full font-medium'],
-        (rung === 'live' || rung === 'bad' || rung === 'done') && tone,
+        !filled &&
+          rung === 'now' &&
+          !bare && [chipVariants({ tone: 'attention' }), '-my-0.5 gap-1 rounded-full font-medium'],
+        filled && [
+          '-my-0.5 h-5 gap-1 rounded-full px-1.5 font-medium text-on-primary',
+          status === 'Error' ? 'bg-error' : 'bg-attention',
+        ],
+        !filled && (rung === 'live' || rung === 'bad' || rung === 'done') && tone,
         rung === 'off' && 'text-muted',
         fresh && 'font-medium',
         className,

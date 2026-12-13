@@ -750,6 +750,75 @@ describe('messages', () => {
     expect(screen.queryByRole('region', { name: /^Todo / })).toBeNull();
   });
 
+  test("a turn the agent resumes on its own shows the todo list as that later part left it, not as the prompt's part did", async () => {
+    const user = userEvent.setup();
+    const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
+    const items: Item[] = [
+      { id: 'u1', kind: 'user', time: at(0), text: 'Remove the skills' },
+      { id: 'a1', kind: 'assistant', time: at(5), text: 'A subagent is removing them.' },
+      { id: 'a2', kind: 'assistant', time: at(20), text: 'All records are gone.' },
+    ];
+    // The prompt's part ended with a background subagent at work; its result began a part with no message.
+    const prompt: TurnTiming = {
+      id: 't1',
+      user_item_id: 'u1',
+      started_at: at(0),
+      ended_at: at(6),
+      state: 'completed',
+      todo: { done: 1, total: 4, in_progress: 2, pending: 1, open: 3 },
+    };
+    const follow: TurnTiming = { id: 't2', started_at: at(15), state: 'working' };
+    const ended: TurnTiming = { ...follow, ended_at: at(21), state: 'completed', todo: { done: 4, total: 4 } };
+    const rows: Todo[] = ['Confirm the scope', 'Remove the folders', 'Remove the records', 'Verify'].map(
+      (title, i) => ({
+        id: `r${i}`,
+        title,
+        status: 'done',
+        changed_at: at(16 + i),
+      }),
+    );
+    const turnTodos = vi.fn(async (_task: string, id: string): Promise<TurnTodos> => {
+      const kept = id === 't2' ? ended : prompt;
+      return { timing_id: id, ended_at: kept.ended_at!, counts: kept.todo!, todos: rows };
+    });
+    const draw = (timings: TurnTiming[], runs = false) => (
+      <ApiContext.Provider value={{ ...api, turnTodos }}>
+        <LiveTodosContext.Provider value={undefined}>
+          <Transcript
+            sessionId="follow-task"
+            items={items}
+            turnTimings={timings}
+            interactions={[]}
+            subagents={[]}
+            live={runs}
+            working={runs}
+            provider="copilot"
+            workdir="/w"
+            liveCard
+          />
+        </LiveTodosContext.Provider>
+      </ApiContext.Provider>
+    );
+    const card = () => screen.getByRole('region', { name: /^Todo / });
+    // Between the two parts the card states what the prompt's part left.
+    const view = render(draw([prompt]));
+    expect(within(card()).getByRole('button', { name: /^Todo: 1 of 4 done/ })).toBeTruthy();
+    // While the later part works the card is never the earlier kept line, also when the Thread's state lands first.
+    view.rerender(draw([prompt, follow]));
+    expect(screen.queryByRole('button', { name: /^Todo: 1 of 4 done/ })).toBeNull();
+    // Ended: the turn's one card states the later counts and opens the later rows.
+    view.rerender(draw([prompt, ended]));
+    expect(screen.getAllByRole('region', { name: /^Todo / })).toHaveLength(1);
+    const line = within(card()).getByRole('button', { name: 'Todo: 4 of 4 done' });
+    await user.click(line);
+    expect(await within(card()).findByText('Verify')).toBeTruthy();
+    expect(turnTodos).toHaveBeenCalledWith('follow-task', 't2', expect.any(AbortSignal));
+    // The next prompt's turn ends the group: a part after it is not this turn's.
+    const next: TurnTiming = { id: 't3', user_item_id: 'u2', started_at: at(30), ended_at: at(31), state: 'completed' };
+    view.rerender(draw([prompt, next, { ...ended, id: 't4' }]));
+    expect(within(card()).getByRole('button', { name: /^Todo: 1 of 4 done/ })).toBeTruthy();
+  });
+
   test('a line break typed with Shift+Enter stays a line break in the sent message', async () => {
     const { user } = await openTask('t3');
     await user.type(composer(), 'first line{Shift>}{Enter}{/Shift}second line');

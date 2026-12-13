@@ -2,6 +2,8 @@
 
 import type { CustomModel } from '../api';
 
+export type DecisionRole = { role: NonNullable<CustomModel['role']>; system_one: boolean };
+
 /** A provider connection and its enabled models; entries with one name share the connection. */
 export interface CustomProvider {
   name: string;
@@ -53,14 +55,15 @@ export function withProvider(
   provider: Omit<CustomProvider, 'models' | 'key_present'>,
   ids: readonly string[],
   vision?: readonly string[],
-  roles?: ReadonlyMap<string, CustomModel['role']>,
+  roles?: ReadonlyMap<string, DecisionRole>,
 ): CustomModel[] {
   const stored = storedModels(models);
   const old = stored.filter((m) => m.name === original);
   const entries: CustomModel[] = [...new Set(ids)].map((model_id) => {
     const previous = old.find((m) => m.model_id === model_id);
     const display_name = previous?.display_name || model_id;
-    const role = roles ? roles.get(model_id) : previous?.role;
+    const decision = roles ? roles.get(model_id) : previous;
+    const role = decision?.role;
     const images = vision ? vision.includes(model_id) : previous?.vision;
     return {
       name: provider.name,
@@ -71,6 +74,7 @@ export function withProvider(
       model_id,
       display_name,
       ...(role ? { role } : {}),
+      ...(role && decision?.system_one ? { system_one: true } : {}),
       ...(images && role !== 'decision' ? { vision: true } : {}),
     };
   });

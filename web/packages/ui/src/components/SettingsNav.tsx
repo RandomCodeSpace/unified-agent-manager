@@ -6,7 +6,7 @@ import { rowClass } from './ui/button';
 import { Input } from './ui/input';
 
 /** Where a group's settings are kept: the server's after its rail heading, the others' under each of its pages. */
-export type SettingsScope = 'service' | 'browser' | 'copilot';
+export type SettingsScope = 'service' | 'browser';
 
 /**
  * The Settings pages, in groups (DESIGN.md Settings view). `keywords` are words a page holds that its label does not
@@ -42,6 +42,13 @@ export const SETTINGS_GROUPS = [
         label: 'Archived',
         blurb: 'Archived threads, read-only until you unarchive them.',
         keywords: 'archive archived read-only delete export run again old threads',
+      },
+      {
+        id: 'git',
+        label: 'Commits & pull requests',
+        blurb: 'Rules agents follow when they commit and open pull or merge requests.',
+        keywords:
+          'git commit commits message conventional pull request pr merge request mr title description co-author coauthor co-authored-by trailer attribution rules',
       },
     ],
   },
@@ -88,44 +95,6 @@ export const SETTINGS_GROUPS = [
         blurb: 'Pipeline investigation and GitLab sign-in.',
         keywords:
           'glab gitlab pipeline commit investigate automatic utility account host instance token personal access pat credential manager gcm environment scopes permissions expiry expires access authentication',
-      },
-    ],
-  },
-  {
-    label: 'Agent toolkit',
-    scope: 'copilot',
-    pages: [
-      {
-        id: 'agents',
-        label: 'Agents',
-        blurb: 'Named agents a thread can switch to.',
-        keywords: 'custom agent persona',
-      },
-      {
-        id: 'skills',
-        label: 'Skills',
-        blurb: 'Know-how and scripts agents load when they need them.',
-        keywords: 'skill npx install SKILL.md',
-      },
-      {
-        id: 'hooks',
-        label: 'Hooks',
-        blurb: 'Commands that run on agent events.',
-        keywords: 'hook event pre tool post command',
-      },
-      {
-        id: 'instructions',
-        label: 'Instructions',
-        blurb: 'AGENTS.md, copilot-instructions.md, and rules for commits and pull requests.',
-        keywords:
-          'agents.md copilot-instructions system prompt rules git commit commits message conventional pull request pr merge request mr title description co-author coauthor co-authored-by trailer attribution',
-      },
-      {
-        id: 'mcp',
-        label: 'MCP servers',
-        blurb: 'Tools agents call from other programs and services.',
-        keywords:
-          'mcp server servers tools skills load loading on demand search program programs repository repo git branch checks tests uam defer deferred rarely used form publish surface thread http sse command github check test digest summary failing output',
       },
     ],
   },

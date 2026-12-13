@@ -9,7 +9,6 @@ covers:
   - internal/web/mcp.go
   - web/e2e/settings-copilot.spec.ts
   - web/e2e/settings-models.spec.ts
-  - web/e2e/settings-mcp.spec.ts
 ---
 
 # Copilot, models and configuration
@@ -109,9 +108,6 @@ Agents can search for skills by purpose and load instructions when needed.
 Check **Tools → Agent** to see which skills the agent and its subagents
 actually loaded.
 
-See [[reference/settings-management#Install skills with npx]] to add
-skills from a trusted repository.
-
 ## Copilot configuration
 
 Review a Project's configuration before running it. Copilot reads the
@@ -119,12 +115,10 @@ host user's settings and the working folder's agents, skills, instructions
 and hooks. **Hooks can run commands without asking for approval.** Check
 `.github/hooks/` in particular.
 
-Use **Settings → Agent toolkit** to inspect or edit configuration in the
-intended scope. Where AI drafting is available, it requires Terminal and
-uses the [[guide/usage-and-budgets#Background AI|Utility model]]. Review
-the suggested skills and editable draft before saving.
+UAM doesn't edit these files. Change them with Copilot or an editor on
+the service host, then reopen the Thread to pick up the change.
 
-**Instructions → Commits & pull requests** applies across
+**Settings → Commits & pull requests** applies across
 all Projects, including subagents. Set commit and PR guidance here.
 **Co-author** defaults off. Enable it with a name to specify the trailer,
 or leave the name blank for Copilot to choose. Reopen the Thread to use
@@ -138,7 +132,7 @@ so check current status before acting on an old warning.
 
 ## Custom models (bring your own model)
 
-Under **Settings → Custom providers**, add an OpenAI-compatible endpoint.
+Under **Settings → Custom providers**, add an OpenAI-compatible or System One endpoint.
 The endpoint handles your prompts and charges for usage separately from
 Copilot. UAM contacts the endpoint from the service host, which can
 reach loopback or private addresses unavailable to your browser.
@@ -168,34 +162,32 @@ receives project names for icons, CI details for failure classification
 and excerpts of conversations for settle checks. Choose a provider you
 trust with that data.
 
-For a custom model, select the endpoint API under **Custom providers**.
-Choose a role that includes decisions. For a new endpoint, use **Load models**
-or save the provider first. Press **Test** to send one
-sample question through Chat Completions or Responses. It checks the
-returned probabilities and the winning option. The provider may charge
+Under **Custom providers**, choose **Decision only** or **Chat and decision**.
+For a new decision role, **Decision API** defaults to **System One**.
+UAM appends `/systemone` to the base URL. For example, a base URL ending
+in `/v1` sends decisions to `/v1/systemone`. For a model that answers
+through chat, choose the provider's Chat Completions or Responses API.
+Existing models keep their saved routing. The chat API stays independent
+of the decision API.
+
+Use **Load models** or save the provider before testing a new connection.
+**Test** sends one sample question to the selected decision API and checks
+the probabilities and winning option. A failure never triggers a retry through
+another API. The provider may charge
 for this request. The test uses no conversation data. Save the provider,
 then select the model under **Models**. Removing the model or changing
 its endpoint resets the choice to the account default.
 
 ## MCP servers
 
-**Settings → MCP servers** manages extra tools shared with the service
-user's Copilot CLI. Changes can reach open conversations. The built-in
-GitHub server has a separate UAM-only switch, off by default.
+Threads use the MCP servers in the service user's Copilot CLI
+configuration. UAM doesn't add or edit servers. Configure them with
+Copilot on the service host. A **Command** server runs as the UAM host user.
 
-- For **HTTP** or **SSE**, put credentials in headers. Anyone signed in
-  can see the address. Leaving a stored header or environment value blank
-  on edit keeps it.
-- A **Command** server runs as the UAM host user. Adding or editing one
-  requires **Terminal**, which also gives signed-in users shell access.
-  Disabling or removing a server doesn't require Terminal.
-
-**Load tools and skills on demand** saves context by letting agents search
-before loading definitions. Choose **Always loaded** for a server whose
-tools should accompany every request. This page also lets you enable
-[[guide/agents-and-automation#Repository tool|repository access]], summaries
-of large checks, and tool programs that call several tools in one step.
-Each call still goes through permission checks.
+Settings no longer shows UAM's tool switches: tools and skills on demand,
+tool programs, the [[guide/agents-and-automation#Repository tool|repository tool]],
+summaries of large checks, UAM tools on demand and the built-in GitHub
+server. Each keeps its saved value and still applies.
 
 For one Thread, open **… → MCP servers…**. Use **Show tools** to check
 availability or **Restart** on a failed server. Per-Thread switches last

@@ -45,9 +45,21 @@ var snapshotRank = map[string]int{agentapi.TodoBlocked: 0, agentapi.TodoInProgre
 // is the rows the turn changed (against todoBase, as todosTouched compares)
 // and the rows still open. A turn that did not touch the list, a list not
 // known and an empty scope keep nothing and count zero.
+//
+// A turn the provider began on its own (a background subagent's result, an
+// autopilot continuation) is its prompt's work, shown in the prompt's turn:
+// its scope is the rows changed since that prompt's turn started, so its
+// list is the whole turn's as it stands now, not the part it changed.
 func (m *Manager) snapshotTodosLocked(s *webSession, timing TurnTiming) TodoCounts {
-	v, base := s.turnActivity.Todos, s.todoBase
-	if !v.Known || !v.Touched {
+	v, base, touched := s.turnActivity.Todos, s.todoBase, s.turnActivity.Todos.Touched
+	switch {
+	case timing.UserItemID != "":
+		s.promptTodoBase = &base
+	case s.promptTodoBase != nil:
+		base = *s.promptTodoBase
+		touched = todosTouched(base, v)
+	}
+	if !v.Known || !touched {
 		return TodoCounts{}
 	}
 	was := make(map[string]agentapi.Todo, len(base.Todos))

@@ -388,7 +388,7 @@ export type McpType = 'stdio' | 'http' | 'sse';
 /** How the runtime loads a server's tools: on demand behind tool search (`auto`), always (`never` deferred); none leaves it to the runtime. */
 export type McpDeferTools = '' | 'auto' | 'never';
 
-/** One server of the provider's user-wide MCP configuration (Settings → MCP servers). `source` other than `user` is read-only. */
+/** One server of the provider's user-wide MCP configuration. `source` other than `user` is read-only. */
 export interface McpServer {
   name: string;
   type: McpType | '';

@@ -19,27 +19,35 @@ type probeTarget struct {
 	expires                        time.Time
 }
 
-func (s *Server) probeURL(req DiscoverRequest) string {
+func (s *Server) probeTarget(req DiscoverRequest, modelID string) (string, bool) {
+	var savedURL string
 	for _, c := range s.m.Settings().CustomModels {
 		if c.Name == req.Name && c.BaseURL == req.BaseURL && c.WireAPI == req.WireAPI && c.APIKeyEnv == req.APIKeyEnv {
-			return c.BaseURL
+			if c.ModelID == modelID {
+				return c.BaseURL, c.SystemOne
+			}
+			savedURL = c.BaseURL
 		}
+	}
+	if savedURL != "" {
+		return savedURL, false
 	}
 	s.probeMu.Lock()
 	defer s.probeMu.Unlock()
 	for _, c := range s.probeTargets {
 		if c.name == req.Name && c.baseURL == req.BaseURL && c.wireAPI == req.WireAPI && c.keyEnv == req.APIKeyEnv && time.Now().Before(c.expires) {
-			return c.baseURL
+			return c.baseURL, false
 		}
 	}
-	return ""
+	return "", false
 }
 
 // The owner can test a draft connection with fixed evidence, never a Thread.
 func (s *Server) handleTestDecisionModel(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		DiscoverRequest
-		Model string `json:"model_id"`
+		Model     string `json:"model_id"`
+		SystemOne *bool  `json:"system_one"`
 	}
 	if !decodeBody(w, r, &req) {
 		return
@@ -48,7 +56,10 @@ func (s *Server) handleTestDecisionModel(w http.ResponseWriter, r *http.Request)
 		writeError(w, 400, "invalid model ID")
 		return
 	}
-	baseURL := s.probeURL(req.DiscoverRequest)
+	baseURL, systemOne := s.probeTarget(req.DiscoverRequest, req.Model)
+	if req.SystemOne != nil {
+		systemOne = *req.SystemOne
+	}
 	if baseURL == "" {
 		writeError(w, http.StatusBadRequest, "load models or save this provider before testing its decision model")
 		return
@@ -67,7 +78,7 @@ func (s *Server) handleTestDecisionModel(w http.ResponseWriter, r *http.Request)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	endpoint := modelEndpoint{baseURL: baseURL, wireAPI: req.WireAPI, model: req.Model, key: key}
+	endpoint := modelEndpoint{baseURL: baseURL, wireAPI: req.WireAPI, model: req.Model, key: key, systemOne: systemOne}
 	q := ChoiceQuestion{Name: "colour", Instructions: "Which colour is explicitly named?", Options: []DecisionOption{{ID: "blue", Description: "Blue"}, {ID: "red", Description: "Red"}}}
 	result, err := endpoint.decide(ctx, agentapi.ChoicesRequest{Input: "The car is blue.", Questions: []ChoiceQuestion{q}})
 	winner, _ := topChoice(result.Probabilities[q.Name], q.Options)

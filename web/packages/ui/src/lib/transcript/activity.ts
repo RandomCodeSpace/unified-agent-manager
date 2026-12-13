@@ -55,6 +55,19 @@ export function timingForTurn(timings: TurnTiming[], userItemId: string | undefi
 }
 
 /**
+ * The timing a turn's todo card reads: the turn's own, or the latest one the provider began on its
+ * own after it (a background subagent's result, an autopilot continuation; no user message, so the
+ * same visible turn) that still works or kept a list. That one holds the turn's list as it stands.
+ */
+export function todoTimingForTurn(timings: TurnTiming[], timing: TurnTiming | undefined): TurnTiming | undefined {
+  let out = timing;
+  const from = timing ? timings.indexOf(timing) : -1;
+  for (let i = from + 1; from >= 0 && i < timings.length && !timings[i].user_item_id; i++)
+    if (timings[i].state === 'working' || timings[i].todo?.total) out = timings[i];
+  return out;
+}
+
+/**
  * A stopped clock requires both observed boundaries and a terminal outcome. It rounds like the
  * turn's steps (formatMs), so a thought never reads longer than the turn that holds it.
  */

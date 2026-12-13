@@ -32,15 +32,15 @@ test('the composer toolbar folds (lib/toolbarFold) match the row attribute, and 
   assert.ok(hidden >= 0 && shown > hidden, 'the More fold comes after sm:hidden');
 });
 
-test("only the ring, the live line's breathing dot and the step dots loop: the stylesheet has no other endless animation", () => {
+test('only the activity ring and dots loop, with continuous timing even at low refresh rates', () => {
   const source = readFileSync(`${base}/index.css`, 'utf8');
   const endless = source.split('\n').filter((line) => /\binfinite\b/.test(line));
   assert.deepEqual(
     endless.map((line) => line.trim()),
     [
-      '--animate-spin: spin 800ms steps(8, end) infinite;',
-      '--animate-breathe: breathe 1.6s steps(4, end) infinite;',
-      '--animate-step: step 900ms steps(3, end) infinite;',
+      '--animate-spin: spin 800ms linear infinite;',
+      '--animate-breathe: breathe 1.6s ease-in-out infinite;',
+      '--animate-step: step 900ms ease-in-out infinite;',
     ],
   );
 });
@@ -275,8 +275,13 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /font-normal text-muted">[\s\S]{0,350}?\{branch && \(<span className="min-w-0 truncate text-meta /,
-    "a Thread row's branch is quiet: muted, normal weight",
+    /<TaskTitle\s+session=\{session\}\s+className=\{cn\((?![^)]*line-clamp)[^)]*\)\}/,
+    "a Thread row's title never wraps to a second line",
+  ],
+  [
+    'components/common/status.tsx',
+    /filled && \[\s*'-my-0\.5 h-5 gap-1 rounded-full px-1\.5 font-medium text-on-primary',\s*status === 'Error' \? 'bg-error' : 'bg-attention',/,
+    'a solid state tag fills with its tone and reads in on-primary, so it holds at low brightness',
   ],
   [
     'components/Sidebar.tsx',
@@ -285,7 +290,7 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /rowClass = cn\(\s*baseRowClass,\s*'min-h-11\.5 (?:(?!;)[\s\S])*?(shadow-raised|shadow-float|ring-|bg-raised|\blift\b)/,
+    /rowClass = cn\(\s*baseRowClass,\s*'h-11 (?:(?!;)[\s\S])*?(shadow-raised|shadow-float|ring-|bg-raised|\blift\b)/,
     'a Thread row is flat on the rail: no elevation shadow, ring or raised surface',
     false,
   ],

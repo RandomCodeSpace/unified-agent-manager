@@ -13,6 +13,7 @@ import {
   noun,
   stepResult,
   toolLabel,
+  uamToolWord,
 } from './tools.ts';
 
 // ---------------------------------------------------------------------------------------
@@ -50,6 +51,8 @@ export interface StepWords {
   fold?: 'read' | 'search' | 'edit' | 'command';
   /** The subagent an agent tool's call acts on, named after `label`: "Read result · ‹name›". */
   agent?: Subagent;
+  /** A call of UAM's own tool: its name, the word drawn after the u mark (`uamToolWord`) and the argument after it; `label` reads the same in plain text. */
+  uam?: { name: string; word: string; arg: string };
 }
 
 /** The tools that act on one subagent by its `agent_id`, and what their step says before its name. */
@@ -73,8 +76,16 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
   const n = name.toLowerCase();
   const running = live && openCall(t?.status);
   const words = (icon: StepIcon, label: string, fold?: StepWords['fold']) => ({ icon, label, fold });
-  let w: ReturnType<typeof words> & { agent?: Subagent };
-  if (COMMAND_TOOLS.has(n))
+  let w: ReturnType<typeof words> & Pick<StepWords, 'agent' | 'uam'>;
+  const uam = uamToolWord(name, arg);
+  if (uam) {
+    // A load of the uam skill says so in its word: its argument would repeat it.
+    const rest = n === 'skill' ? '' : arg;
+    w = {
+      ...words(n === 'skill' ? 'skill' : 'tool', rest ? `${uam} · ${rest}` : uam),
+      uam: { name, word: uam, arg: rest },
+    };
+  } else if (COMMAND_TOOLS.has(n))
     w = words(
       'command',
       `${!running ? 'Ran' : t?.status === 'pending' ? 'Pending' : 'Running'} ${arg || name}`,

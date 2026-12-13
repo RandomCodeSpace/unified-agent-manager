@@ -206,14 +206,14 @@
   --spacing-picker: min(320px, 40dvh);
   --spacing-picker-phone: 40dvh;
 
-  --animate-spin: spin 800ms steps(8, end) infinite;
+  --animate-spin: spin 800ms linear infinite;
   --animate-rise: rise 150ms var(--ease-app);
   --animate-fade-in: fade-in 120ms var(--ease-app);
   --animate-glyph-in: glyph-in 130ms var(--ease-spring);
   --animate-pop-in: pop-in 110ms var(--ease-spring);
   --animate-step-in: step-in 120ms var(--ease-app);
-  --animate-breathe: breathe 1.6s steps(4, end) infinite;
-  --animate-step: step 900ms steps(3, end) infinite;
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
+  --animate-step: step 900ms ease-in-out infinite;
 
   @keyframes spin {
     to {

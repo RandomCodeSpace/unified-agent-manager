@@ -17,6 +17,7 @@ type modelEndpoint struct {
 	baseURL, wireAPI string
 	model            string
 	key              string
+	systemOne        bool
 }
 
 func (e modelEndpoint) postJSON(ctx context.Context, path string, payload any) ([]byte, error) {
@@ -46,6 +47,12 @@ func (e modelEndpoint) postJSON(ctx context.Context, path string, payload any) (
 		return nil, newError(502, "could not read the model response within 1 MiB")
 	}
 	return data, nil
+}
+
+func (e modelEndpoint) reportUsage(usage func(agentapi.UtilityUsage), in, out int64) {
+	if usage != nil && (in > 0 || out > 0) {
+		usage(agentapi.UtilityUsage{InputTokens: in, OutputTokens: out, Tokens: []agentapi.TokenUsage{{Model: e.model, Input: in, Output: out}}})
+	}
 }
 
 func (e modelEndpoint) complete(ctx context.Context, instructions, input string, usage func(agentapi.UtilityUsage)) (string, error) {
@@ -80,14 +87,10 @@ func (e modelEndpoint) complete(ctx context.Context, instructions, input string,
 	if json.Unmarshal(data, &result) != nil {
 		return "", newError(502, "invalid JSON from %s", path)
 	}
-	if usage != nil {
-		in, out := result.Usage.Prompt, result.Usage.Completion
-		if responses {
-			in, out = result.Usage.Input, result.Usage.Output
-		}
-		if in > 0 || out > 0 {
-			usage(agentapi.UtilityUsage{InputTokens: in, OutputTokens: out, Tokens: []agentapi.TokenUsage{{Model: e.model, Input: in, Output: out}}})
-		}
+	if responses {
+		e.reportUsage(usage, result.Usage.Input, result.Usage.Output)
+	} else {
+		e.reportUsage(usage, result.Usage.Prompt, result.Usage.Completion)
 	}
 	if !responses && len(result.Choices) > 0 && result.Choices[0].Message.Content != "" {
 		return result.Choices[0].Message.Content, nil

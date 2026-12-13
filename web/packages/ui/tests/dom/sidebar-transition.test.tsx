@@ -71,7 +71,8 @@ describe('Task list quiet regrouping', () => {
     const now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
     try {
-      const { send, active } = await home();
+      // A finished Thread: its row shows the time (a Working row does not).
+      const { send, completed: active } = await home();
       const updatedAt = new Date(now - 3 * 60_000).toISOString();
       send('session', { session: { ...active, updated_at: updatedAt } });
       await waitFor(() => expect(row(active.id)?.querySelector('time')?.textContent).toBe('3m'));

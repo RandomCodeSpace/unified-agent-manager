@@ -281,7 +281,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	} else if p.CustomModels != nil && strings.HasPrefix(decision, "custom:") {
 		old, _ := customDecisionModel(current.CustomModels, decision)
 		updated, ok := customDecisionModel(models, decision)
-		if !ok || old.BaseURL != updated.BaseURL || old.WireAPI != updated.WireAPI {
+		if !ok || old.BaseURL != updated.BaseURL || old.SystemOne != updated.SystemOne || (!old.SystemOne && old.WireAPI != updated.WireAPI) {
 			decision = ""
 		}
 	}

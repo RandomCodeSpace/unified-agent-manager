@@ -206,6 +206,8 @@ export interface SettledTurnProps {
   planVersion?: number;
   planAvailable?: boolean;
   timing?: TurnTiming;
+  /** The timing the turn's todo card reads its kept list from (`todoTimingForTurn`). */
+  todoTiming?: TurnTiming;
   /** The turn has not ended: its reply has no receipts yet. */
   open: boolean;
   /** The Thread's running turn: its head says it works. */
@@ -249,6 +251,7 @@ export const SettledTurn = memo(
     planVersion,
     planAvailable,
     timing,
+    todoTiming,
     open,
     runs,
     showEnd,
@@ -330,7 +333,8 @@ export const SettledTurn = memo(
       body.splice(
         entries[0]?.item?.kind === 'user' ? 1 : 0,
         0,
-        <TurnTodoCard key="turn-todo" timing={timing} working={runs} />,
+        // Keyed by the timing it reads, so a list opened from an earlier part of the turn is never shown under the later counts.
+        <TurnTodoCard key={`turn-todo-${todoTiming?.id ?? ''}`} timing={timing} last={todoTiming} working={runs} />,
       );
     return (
       <TurnShell

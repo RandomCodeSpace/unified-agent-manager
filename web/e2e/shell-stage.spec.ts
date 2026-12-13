@@ -4,7 +4,7 @@ import { conversation, expect, newThread, send, startThread, test, threadState, 
 import type { Page } from '@playwright/test';
 
 const unsettled = (page: Page) => page.getByRole('list', { name: 'Unsettled threads' });
-/** The sidebar row of the Thread titled `title`: its name is "<project> [changes] <state> <title> <branch> <time>". */
+/** The sidebar row of the Thread titled `title`: its name is "<project> <state> <title> <time>". */
 const row = (page: Page, project: Project, title: string, state = '\\S+') =>
   unsettled(page).getByRole('button', { name: new RegExp(`^${project.name} (.* )?${state} ${title} `) });
 /** The open Thread's compact row under the Settled shelf (pinned below it while the shelf is closed). */
@@ -64,7 +64,10 @@ test("Settle with the Thread's own unsaved file asks once beside the row; Settle
   await conversation(page).getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
   const own = row(page, project, 'Notes thread', 'Finished');
-  await expect(own).toContainText('1 file changed by this thread');
+  await own.hover();
+  await expect(page.getByRole('tooltip')).toContainText('1 file changed');
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('tooltip')).toBeHidden();
 
   const guard = page.getByRole('alertdialog', { name: 'Settle with unsaved work?' });
   const settle = page.getByRole('button', { name: 'Settle Notes thread' });

@@ -49,6 +49,7 @@ import { SubagentTag, useScope } from '../Subagents';
 import { Button, rowClass } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import { ContextMenu, Menu, useLazyContextMenu } from '../ui/menu';
+import { UamTool } from '../ui/uam';
 import { Copyable, isDiff, type RenderContext } from './shared';
 import { STEP_LINE, StepButton, StepFrame, StepGap, edgeOf, type Edge } from './stepFrame';
 import { NativeEdits, ToolImages, ToolMark, toolProgress, useToolActions } from './tools';
@@ -210,6 +211,11 @@ const StepCall = memo(function StepCall({
         words.agent ? (
           <>
             {words.label} · <SubagentTag id={words.agent.id} name={words.agent.name} still />
+          </>
+        ) : words.uam ? (
+          <>
+            <UamTool name={words.uam.name} word={words.uam.word} className="align-bottom" />
+            {words.uam.arg && ` · ${words.uam.arg}`}
           </>
         ) : (
           words.label

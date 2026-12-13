@@ -816,9 +816,18 @@ export const LiveTodosContext = createContext<TodoView | undefined>(undefined);
  * those still open, live from the list the strip reads, open; once it ended, one line with its counts
  * that opens the rows as uam kept them when the turn ended (a list read stays in a small memory cache).
  */
-export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: TurnTiming; working: boolean }>) {
+export function TurnTodoCard({
+  timing,
+  last = timing,
+  working: runs,
+}: Readonly<{
+  timing?: TurnTiming;
+  /** The turn's latest timing that works or kept a list (`todoTimingForTurn`): the list as the whole turn left it. */
+  last?: TurnTiming;
+  working: boolean;
+}>) {
   // Live until the turn's end lands with its kept counts, so the card never drops out between the two.
-  const working = runs || timing?.state === 'working';
+  const working = runs || last?.state === 'working';
   const api = useApi();
   const sessionId = useContext(SessionContext);
   const live = useContext(LiveTodosContext);
@@ -828,8 +837,8 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
   const reading = useRef<AbortController | null>(null);
   useEffect(() => () => reading.current?.abort(), []);
   const liveRows = working && timing && live?.known && live.touched ? turnRows(live.todos, timing.started_at) : [];
-  const kept = !working && timing?.todo?.total ? timing.todo : undefined;
-  if (!sessionId || !timing || (!liveRows.length && !kept)) return null;
+  const kept = !working && last?.todo?.total ? last.todo : undefined;
+  if (!sessionId || !timing || !last || (!liveRows.length && !kept)) return null;
   // Open while the turn works (its live state is the point); once it ended, one line that opens.
   const open = working || openKept;
   const counts = kept ?? rowCounts(liveRows);
@@ -837,14 +846,14 @@ export function TurnTodoCard({ timing, working: runs }: Readonly<{ timing?: Turn
     setOpenKept(!openKept);
     if (openKept) return;
     reading.current?.abort();
-    const recalled = recallSnapshot(sessionId, timing.id);
+    const recalled = recallSnapshot(sessionId, last.id);
     setSnap(recalled ?? null);
     if (recalled) return;
     const controller = new AbortController();
     reading.current = controller;
-    api.turnTodos(sessionId, timing.id, controller.signal).then(
+    api.turnTodos(sessionId, last.id, controller.signal).then(
       (s) => {
-        keepSnapshot(sessionId, timing.id, s);
+        keepSnapshot(sessionId, last.id, s);
         setSnap(s);
       },
       (err: unknown) => {

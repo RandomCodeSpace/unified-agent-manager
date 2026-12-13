@@ -119,6 +119,89 @@ func TestTurnTodosScopeCapAndCountsOnTheTiming(t *testing.T) {
 	}
 }
 
+// A turn the provider begins on its own after a prompt's turn (a background
+// subagent's result) is that prompt's work: it keeps the whole list since
+// the prompt's turn started, so the card of the visible turn shows it as it
+// stands. The next prompt starts a scope of its own.
+func TestTurnTodosFollowUpKeepsThePromptsList(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	at := func(sec int64) time.Time { return time.Unix(sec, 0) }
+	row := func(id, status string, sec int64) agentapi.Todo {
+		return agentapi.Todo{ID: id, Title: id, Status: status, ChangedAt: at(sec)}
+	}
+	conv.Emit(todosEvent(true, row("old", agentapi.TodoDone, 1)))
+
+	conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "remove the skills"})
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.Emit(todosEvent(true,
+		row("old", agentapi.TodoDone, 1),
+		row("scope", agentapi.TodoDone, 10),
+		row("remove", agentapi.TodoInProgress, 11),
+		row("sub", agentapi.TodoInProgress, 12),
+		row("verify", agentapi.TodoPending, 0),
+	))
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	prompt := lastTiming(t, m, sum.ID)
+	if want := (TodoCounts{Total: 4, Done: 1, InProgress: 2, Pending: 1, Open: 3}); prompt.UserItemID != "u1" || prompt.Todo != want {
+		t.Fatalf("prompt timing = %+v", prompt)
+	}
+
+	// The subagent closes its row between the turns; the follow-up closes
+	// the rest. Its list holds the row the prompt's turn closed too.
+	conv.Emit(todosEvent(true,
+		row("old", agentapi.TodoDone, 1),
+		row("scope", agentapi.TodoDone, 10),
+		row("remove", agentapi.TodoInProgress, 11),
+		row("sub", agentapi.TodoDone, 20),
+		row("verify", agentapi.TodoPending, 0),
+	))
+	done := todosEvent(true,
+		row("old", agentapi.TodoDone, 1),
+		row("scope", agentapi.TodoDone, 10),
+		row("remove", agentapi.TodoDone, 30),
+		row("sub", agentapi.TodoDone, 20),
+		row("verify", agentapi.TodoDone, 31),
+	)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.Emit(done)
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	follow := lastTiming(t, m, sum.ID)
+	if want := (TodoCounts{Total: 4, Done: 4}); follow.UserItemID != "" || follow.ID == prompt.ID || follow.Todo != want {
+		t.Fatalf("follow-up timing = %+v", follow)
+	}
+	rec, err := m.TurnTodos(sum.ID, follow.ID)
+	if err != nil || snapshotIDs(rec) != "verify,remove,sub,scope" || rec.Counts != follow.Todo {
+		t.Fatalf("follow-up snapshot = %s %+v, %v", snapshotIDs(rec), rec.Counts, err)
+	}
+	// The prompt's own record stays as that part of the turn left it.
+	if rec, err = m.TurnTodos(sum.ID, prompt.ID); err != nil || rec.Counts != prompt.Todo {
+		t.Fatalf("prompt snapshot = %+v, %v", rec.Counts, err)
+	}
+
+	// A follow-up that finds the list as the prompt's turn left it and
+	// changes nothing still keeps the turn's list; the next prompt's turn,
+	// which changes nothing, keeps none.
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	if again := lastTiming(t, m, sum.ID); again.Todo != follow.Todo {
+		t.Fatalf("idle follow-up kept %+v", again.Todo)
+	}
+	conv.EmitItem(agentapi.Item{ID: "u2", Kind: agentapi.ItemUser, Text: "thanks"})
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	if next := lastTiming(t, m, sum.ID); next.UserItemID != "u2" || next.Todo != (TodoCounts{}) {
+		t.Fatalf("next prompt's timing = %+v", next)
+	}
+	// Its follow-up has that prompt's scope: nothing changed since.
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	if last := lastTiming(t, m, sum.ID); last.Todo != (TodoCounts{}) {
+		t.Fatalf("second prompt's follow-up kept %+v", last.Todo)
+	}
+}
+
 func TestTurnTodosOneAppendNoSecondWriteAndReload(t *testing.T) {
 	t.Parallel()
 	m, prov, st := newTestManager(t)

@@ -321,7 +321,7 @@ test('skills cost a request their names and one search tool, however many are in
   expect(served(2)).toContain('Write three lines about the crossing.');
 });
 
-test("Load tools and skills on demand is turned off in Settings: a Thread opened afterwards gets Copilot's own tool list, and its described skill list is back once the service restarts", async ({
+test("Load tools and skills on demand is saved off: a Thread opened afterwards gets Copilot's own tool list, and its described skill list is back once the service restarts", async ({
   browser,
   uam,
   workdir,
@@ -352,11 +352,7 @@ test("Load tools and skills on demand is turned off in Settings: a Thread opened
     };
     expect(await ask('on demand')).toEqual({ search: true, skillSearch: true, described: false });
 
-    await openSettings(page, 'MCP servers');
-    const toggle = page.getByRole('switch', { name: 'Load tools and skills on demand' });
-    await expect(toggle).toBeChecked();
-    await toggle.click();
-    await expect(toggle).not.toBeChecked();
+    await own.context.request.patch(`${own.url}/api/settings`, { data: { tools_on_demand: false } });
     const stored = async () =>
       (await (await own.context.request.get(`${own.url}/api/settings`)).json()).tools_on_demand;
     await expect.poll(stored).toBe(false);
@@ -370,7 +366,7 @@ test("Load tools and skills on demand is turned off in Settings: a Thread opened
   }
 });
 
-test('Let agents run tool programs is off until Settings turns it on: a Thread opened afterwards is offered run_program, each call of a program asks for its own permission and has its own row, and a restart keeps it', async ({
+test('Let agents run tool programs is off until it is saved on: a Thread opened afterwards is offered run_program, each call of a program asks for its own permission and has its own row, and a restart keeps it', async ({
   browser,
   uam,
   workdir,
@@ -411,11 +407,7 @@ return r.resultType + ' ' + big.content.split(' Saved to: ')[0];`;
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(offered('reply programs off')).toBe(false);
 
-    await openSettings(page, 'MCP servers');
-    const toggle = page.getByRole('switch', { name: 'Let agents run tool programs' });
-    await expect(toggle).not.toBeChecked();
-    await toggle.click();
-    await expect(toggle).toBeChecked();
+    await own.context.request.patch(`${own.url}/api/settings`, { data: { tool_programs: true } });
     const stored = async () => (await (await own.context.request.get(`${own.url}/api/settings`)).json()).tool_programs;
     await expect.poll(stored).toBe(true);
 

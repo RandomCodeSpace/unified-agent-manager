@@ -11,6 +11,7 @@ import {
   scratchPlan,
   showTurnEnd,
   timingForTurn,
+  todoTimingForTurn,
   type Entry,
 } from '../lib/transcript';
 import { isRealUserTurn, turnState } from '../lib/turnState';
@@ -287,6 +288,7 @@ export const Transcript = memo(function Transcript({
         planVersion={planVersion}
         planAvailable={planAvailable}
         timing={timing}
+        todoTiming={agentId ? undefined : todoTimingForTurn(turnTimings, timing)}
         open={open}
         runs={runs}
         showEnd={showEnd}

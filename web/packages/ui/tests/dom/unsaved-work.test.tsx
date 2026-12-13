@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import * as data from '../../src/mock/data';
 import { openTask, renderApp, sidebar } from './render';
@@ -16,12 +16,18 @@ describe("a Thread's own changes", () => {
   )!;
   const mine = st.changes.p1.filter((f) => f.by?.includes(inP1.id)).length;
 
-  test("a row shows the files its Thread changed after the Project name, never its folder's counts", async () => {
-    renderApp();
+  test("a row leaves the files its Thread changed to its tip, never its folder's counts", async () => {
+    const { user } = renderApp();
     await sidebar();
-    const line = row(inP1.id).querySelector('button[data-nav]')!.firstElementChild as HTMLElement;
-    expect(line.textContent).toMatch(/^.*unified-agent-manager(\d+)\1 files? changed by this thread/);
-    expect(within(line).getByText(/changed by this thread$/).className).toContain('sr-only');
+    const button = row(inP1.id).querySelector<HTMLElement>('button[data-nav]')!;
+    expect(button.textContent).not.toMatch(/changed/);
+    await user.hover(button);
+    const tip = await waitFor(() => {
+      const text = document.querySelector('[data-popup="tooltip"]')?.textContent;
+      expect(text).toBeTruthy();
+      return text!;
+    });
+    expect(tip).toContain(`${mine} ${mine === 1 ? 'file' : 'files'} changed`);
     expect(document.querySelector('nav[aria-label="Threads"]')!.textContent).not.toMatch(/not committed|not pushed/);
   });
 

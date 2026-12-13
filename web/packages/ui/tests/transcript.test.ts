@@ -22,6 +22,10 @@ import {
   summarizeTurn,
   toolLabel,
   transcriptWindowStart,
+  UAM_TOOL_WORDS,
+  uamCallParts,
+  uamCallText,
+  uamToolWord,
   windowInteractions,
 } from '../src/lib/transcript.ts';
 
@@ -1020,4 +1024,63 @@ test('a piped command’s exit 0 is the pipe’s last command’s, never a pass'
     { kind: 'exit', code: 1 },
     'a failure is a failure, piped or not',
   );
+});
+
+test("UAM's own tools have a plain word after the u mark; every other tool and skill keeps its name", () => {
+  assert.deepEqual(UAM_TOOL_WORDS, {
+    uam: 'UAM',
+    uam_publish: 'Publish',
+    uam_chart: 'Chart',
+    uam_form: 'Form',
+    uam_surface: 'Card',
+    uam_show_file: 'Show file',
+    uam_repo: 'Repo check',
+    uam_send: 'Message thread',
+    uam_create_task: 'New thread',
+  });
+  assert.equal(uamToolWord('uam_publish'), 'Publish');
+  assert.equal(uamToolWord('skill', 'uam'), 'UAM guide');
+  for (const [name, arg] of [
+    ['skill', 'docs'],
+    ['bash', 'uam'],
+    ['uam_echo', ''],
+    ['skill_search', 'uam'],
+    ['Uam_publish', ''],
+    ['github-mcp-server-list_issues', ''],
+    ['toString', ''],
+  ])
+    assert.equal(uamToolWord(name, arg), '', name);
+  // The skill's argument comes from its input, as the row reads it.
+  const skill = toolLabel(tool('skill', '{"skill":"uam"}'));
+  assert.equal(uamToolWord(skill.name, skill.arg), 'UAM guide');
+});
+
+test('a line naming a UAM tool after its lead splits for the mark and reads as "UAM <word>"; other lines stay as they are', () => {
+  assert.deepEqual(uamCallParts('Running: uam_publish report.html'), {
+    lead: 'Running: ',
+    name: 'uam_publish',
+    word: 'Publish',
+    rest: ' report.html',
+  });
+  assert.deepEqual(uamCallParts('Needs permission: uam_send'), {
+    lead: 'Needs permission: ',
+    name: 'uam_send',
+    word: 'Message thread',
+    rest: '',
+  });
+  assert.deepEqual(uamCallParts('Run tool uam_form'), { lead: 'Run tool ', name: 'uam_form', word: 'Form', rest: '' });
+  assert.equal(uamCallParts('Running: skill uam')?.word, 'UAM guide');
+  assert.equal(uamCallParts('Running uam status')?.name, 'uam');
+  for (const line of [
+    'Running: bash uam_publish',
+    'Running: uam_echo',
+    'Running: uam-web restart',
+    'Running: skill uamx',
+    'Published with uam_publish',
+    'Run tool github/list_issues',
+  ])
+    assert.equal(uamCallParts(line), null, line);
+  assert.equal(uamCallText('Running: uam_publish x'), 'Running: UAM Publish x');
+  assert.equal(uamCallText('Running: skill uam'), 'Running: UAM guide');
+  assert.equal(uamCallText('Running: bash ls'), 'Running: bash ls');
 });

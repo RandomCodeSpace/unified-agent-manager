@@ -53,7 +53,7 @@ import { TaskActionsContext, TaskList, type Renaming, type TaskActions } from '.
 import { TryModelDialog } from './components/Assist';
 import { saveBlob } from './lib/assist';
 import { Button } from './components/ui/button';
-import { AlertDialog, CommandDialog, Sheet } from './components/ui/dialog';
+import { AlertDialog, CommandDialog, PHONE, Sheet } from './components/ui/dialog';
 import { CoveredContext } from './components/ui/reader';
 import { SettleGuard, useUnsavedGuard, type UnsavedTarget } from './components/SettleGuard';
 import { TooltipProvider } from './components/ui/tooltip';
@@ -91,8 +91,10 @@ const RoutinesView = lazy(() => import('./components/Routines').then((m) => ({ d
 type ProjectDialog = { kind: 'add' } | { kind: 'edit'; project: Project } | null;
 type TaskDialog = { kind: 'delete' | 'close'; id: string } | null;
 
-/** Below this the sidebar is a drawer (DESIGN.md breakpoints). */
+/** Below this the Changes sheet covers the column, and the sidebar starts collapsed to its rail. Phones use a drawer instead of the sidebar (PHONE). */
 const NARROW = '(max-width: 959px)';
+/** Below this an opened sidebar lays over the rail and the content instead of taking a column. */
+const SIDEBAR_OVER = '(max-width: 759px)';
 /** From this width the Changes sheet sits beside the column instead of over it. */
 const SHEET_INLINE = '(min-width: 1280px)';
 
@@ -130,9 +132,11 @@ export default function App() {
       auth === 'in' && state.connection === 'connected' ? state.detail && recentProjection(state.detail) : null;
   }, [auth, state.connection, state.detail]);
   const narrow = useMedia(NARROW);
+  const phone = useMedia(PHONE);
+  const over = useMedia(SIDEBAR_OVER) && !phone;
   const sheetInline = useMedia(SHEET_INLINE);
   const [notice, setNotice] = useState<string | null>(null);
-  const { drawerOpen, setDrawerOpen, drawerKept, drawer } = useDrawer(narrow, state.loaded);
+  const { drawerOpen, setDrawerOpen, drawerKept, drawer } = useDrawer(phone, state.loaded);
   const [dialog, setDialog] = useState<ProjectDialog>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [taskDialog, setTaskDialog] = useState<TaskDialog>(null);
@@ -204,8 +208,15 @@ export default function App() {
     customModels: state.loaded ? JSON.stringify(state.settings.custom_models ?? []) : null,
   });
 
-  const { sidebarOpen, toggleSidebar, aside } = useSidebar({ auth, narrow, emptyWorkspace, setDrawerOpen });
-  const sidebarResize = useSidebarWidth({ enabled: !narrow && sidebarOpen, aside });
+  const { sidebarOpen, toggleSidebar, closeOver, aside } = useSidebar({
+    auth,
+    phone,
+    band: narrow,
+    over,
+    emptyWorkspace,
+    setDrawerOpen,
+  });
+  const sidebarResize = useSidebarWidth({ enabled: !phone && !over && sidebarOpen, aside });
 
   useTypeToCompose(auth);
 
@@ -248,7 +259,7 @@ export default function App() {
   });
 
   const openUsage = useCallback(() => {
-    if (narrow) setDrawerOpen(true);
+    if (phone) setDrawerOpen(true);
     // The drawer's portal mounts before the next frame.
     requestAnimationFrame(() => {
       const buttons = document.querySelectorAll<HTMLElement>('[data-account-usage]');
@@ -256,7 +267,7 @@ export default function App() {
         .find((button) => !button.closest('[inert], [aria-hidden="true"]'))
         ?.click();
     });
-  }, [narrow, setDrawerOpen]);
+  }, [phone, setDrawerOpen]);
 
   // Focus the composer of a Task that was just created or chosen, once its detail is on screen; a read-only Task has nothing to type into,
   // and a rename the choosing double-click started keeps its input.
@@ -326,11 +337,12 @@ export default function App() {
       setNotice(null);
       setSheetOpen(false);
       setDrawerOpen(false);
+      closeOver();
       setSettingsOpen(false);
       setRoutinesFor(null);
       setNewTask(null);
     },
-    [recentTasks, setSheetOpen, setDrawerOpen],
+    [recentTasks, setSheetOpen, setDrawerOpen, closeOver],
   );
 
   const openTask = useCallback((id: string) => select(id), [select]);
@@ -651,8 +663,8 @@ export default function App() {
       onRoutines: (project) => showRoutines(project.id, false, sidebarOpener.current),
       filter,
       onFilter: applyFilter,
-      sidebarOpen: narrow ? drawerOpen : sidebarOpen,
-      onToggleSidebar: () => (narrow ? setDrawerOpen((o) => !o) : toggleSidebar()),
+      sidebarOpen: phone ? drawerOpen : sidebarOpen,
+      onToggleSidebar: () => (phone ? setDrawerOpen((o) => !o) : toggleSidebar()),
       homeOpen,
       onHome: () => select(null),
       onSuggestSettle: () =>
@@ -678,7 +690,7 @@ export default function App() {
     [
       searchOpen,
       filter,
-      narrow,
+      phone,
       drawerOpen,
       sidebarOpen,
       homeOpen,
@@ -699,11 +711,11 @@ export default function App() {
 
   const activity = useMemo(() => threadActivity(state.projects, state.sessions), [state.projects, state.sessions]);
   const needsYouTasks = useMemo(() => needsYouCount(state.sessions, hasNews), [state.sessions, hasNews]);
-  // On a narrow screen the main pane's header starts with the drawer toggle; a collapsed wide sidebar keeps its toggle on the rail.
+  // On a phone the main pane's header starts with the drawer toggle; a collapsed sidebar keeps its toggle on the rail.
   // Held across renders, so the memoised Task header holds while the Task streams.
   const leading = useMemo(
     () =>
-      narrow ? (
+      phone ? (
         <SidebarToggle
           id="sidebar-show"
           size="icon-md"
@@ -714,7 +726,7 @@ export default function App() {
           onSuggestSettle={actions.onSuggestSettle}
         />
       ) : null,
-    [narrow, drawerOpen, needsYouTasks, setDrawerOpen, actions.onSuggestSettle],
+    [phone, drawerOpen, needsYouTasks, setDrawerOpen, actions.onSuggestSettle],
   );
   const attention = needsYouTasks;
   // The title names what the pane shows, in the pane's own order; a new or untitled Task shows as "New task". Only real Tasks count as needing you.
@@ -791,14 +803,17 @@ export default function App() {
       connection={connection}
       version={meta?.version}
       count={needsYouTasks}
-      progressive={narrow}
+      progressive={phone}
     />
   );
 
   // The sidebar's column steps between its user-chosen width and the collapsed rail's; the track never animates.
-  const columns = sidebarOpen
-    ? 'grid-cols-[var(--sidebar-w,var(--spacing-rail))_minmax(0,1fr)]'
-    : 'grid-cols-[var(--spacing-rail-collapsed)_minmax(0,1fr)]';
+  // Below 760px the column keeps the rail's width and the opened sidebar lays over the content.
+  const laidOver = over && sidebarOpen;
+  const columns =
+    sidebarOpen && !over
+      ? 'grid-cols-[var(--sidebar-w,var(--spacing-rail))_minmax(0,1fr)]'
+      : 'grid-cols-[var(--spacing-rail-collapsed)_minmax(0,1fr)]';
 
   // Keep the workspace mounted behind the Settings dialog or the Routines pane.
   let view: React.ReactNode = null;
@@ -820,7 +835,6 @@ export default function App() {
                 onLogout={authRequired ? logout : undefined}
                 tokenPricesRequest={tokenPricesRequest}
                 focusAccount={accountFocus ?? undefined}
-                threadProject={selected?.project_id}
               />
             </Suspense>
           </Contained>
@@ -969,17 +983,21 @@ export default function App() {
                   >
                     Skip to main content
                   </button>
-                  <div ref={sidebarResize.shellRef} className={cn(SHELL, narrow ? 'grid-cols-1' : columns)}>
+                  <div ref={sidebarResize.shellRef} className={cn(SHELL, phone ? 'grid-cols-1' : columns)}>
                     {/* The column steps to the collapsed rail's width at once (its width never animates); the sidebar keeps its width inside, fades in when it opens, and is inert once collapsed, under the rail that fades in. */}
-                    {!narrow && (
+                    {!phone && (
                       <aside
                         ref={aside}
                         inert={settingsOpen || (expanded && sheetInline && taskPane)}
-                        className="rail-edge relative min-h-0 overflow-clip"
+                        data-over={laidOver ? '' : undefined}
+                        className={cn('relative min-h-0', laidOver ? 'z-30' : 'rail-edge overflow-clip')}
                       >
                         <div
                           className={cn(
-                            'h-full w-[var(--sidebar-w,var(--spacing-rail))] transition-opacity duration-150 ease-app',
+                            'h-full transition-opacity duration-150 ease-app',
+                            over
+                              ? 'absolute inset-y-0 left-0 box-content w-rail border-r border-hairline shadow-float'
+                              : 'w-[var(--sidebar-w,var(--spacing-rail))]',
                             !sidebarOpen && 'opacity-0',
                           )}
                           inert={!sidebarOpen}
@@ -987,7 +1005,7 @@ export default function App() {
                         >
                           {sidebar}
                         </div>
-                        {sidebarOpen && (
+                        {sidebarOpen && !over && (
                           <div
                             {...sidebarResize.handleProps}
                             className="group/handle absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize items-center justify-end outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
@@ -1013,7 +1031,7 @@ export default function App() {
                         )}
                       </aside>
                     )}
-                    {!narrow && (
+                    {!phone && (
                       <div
                         ref={sidebarResize.previewRef}
                         aria-hidden="true"
@@ -1021,7 +1039,7 @@ export default function App() {
                         className="pointer-events-none absolute inset-y-0 left-0 z-40 hidden w-0.5 translate-x-(--sidebar-preview-x) bg-accent"
                       />
                     )}
-                    {narrow && (
+                    {phone && (
                       <Sheet
                         open={drawerOpen}
                         onOpenChange={setDrawerOpen}

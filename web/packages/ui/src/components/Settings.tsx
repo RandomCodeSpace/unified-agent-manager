@@ -5,7 +5,6 @@ import {
   lazy,
   Suspense,
   useCallback,
-  useContext,
   useEffect,
   useRef,
   useState,
@@ -18,7 +17,6 @@ import {
   DEFAULT_COMPACT_THRESHOLD,
   describeError,
   resolveTaskDefaults,
-  type ConfigurationKind,
   type CustomModel,
   type Model,
   type ProviderInfo,
@@ -34,9 +32,6 @@ import { GitLabSettings } from './GitLabSettings';
 import { GitSettings } from './GitSettings';
 import { OutputStyleSettings } from './OutputStyles';
 import { restartOffered, UamService } from './UamService';
-import { ConfigurationSettings } from './ConfigurationSettings';
-import { McpServersSettings } from './McpServers';
-import { TaskList } from './taskActions';
 import { BAR_BOX, Note, Skeleton, Spinner, VIEW_BAR, useApp, useMedia, useScrolled, ScrollSentinel } from './common';
 import {
   SETTINGS_PAGES,
@@ -63,7 +58,13 @@ import {
   modeItems,
   useInlineForm,
 } from './TaskDefaults';
-import { customProviders, matchingIds, withProvider, type CustomProvider } from '../lib/customModels';
+import {
+  customProviders,
+  matchingIds,
+  withProvider,
+  type CustomProvider,
+  type DecisionRole,
+} from '../lib/customModels';
 import { MODEL_PRICE_UNIT, modelCostLine } from '../lib/cost';
 import { TokenPricing } from './TokenPricing';
 import { SessionStatsSettings } from './SessionStatsSettings';
@@ -254,7 +255,7 @@ interface ProviderDraft {
   ids: string[];
   selected: string[];
   vision: string[];
-  roles: Map<string, CustomModel['role']>;
+  roles: Map<string, DecisionRole>;
   query: string;
   manual: string;
 }
@@ -295,7 +296,7 @@ function removalDescription(pending: Removal | null): string | undefined {
 }
 
 /**
- * Custom (BYOM) models, by provider: an OpenAI-compatible endpoint whose models are chosen
+ * Custom (BYOM) models, by provider: an endpoint whose models are chosen
  * from what it lists (the service loads the list) or typed in. Direct keys are write-only;
  * the edit form can keep a saved key without receiving its value.
  */
@@ -318,7 +319,7 @@ function CustomModels({
   async function testDecision(d: ProviderDraft, id: string) {
     setTest({ id, pending: true });
     try {
-      await api.testDecisionModel({ ...connection(d), model_id: id });
+      await api.testDecisionModel({ ...connection(d), model_id: id, system_one: d.roles.get(id)?.system_one });
       setTest({ id });
     } catch (error) {
       setTest({ id, error: describeError(error) });
@@ -356,7 +357,11 @@ function CustomModels({
             wire_api: p.wire_api,
             ids: p.models.map((m) => m.model_id),
             selected: p.models.map((m) => m.model_id),
-            roles: new Map(p.models.map((m) => [m.model_id, m.role])),
+            roles: new Map(
+              p.models.flatMap((m) =>
+                m.role ? [[m.model_id, { role: m.role, system_one: !!m.system_one }] as const] : [],
+              ),
+            ),
             vision: p.models.filter((m) => m.vision).map((m) => m.model_id),
           }
         : newProvider,
@@ -428,8 +433,8 @@ function CustomModels({
       <div className="flex items-center gap-1">
         <h3 className="text-ui font-medium">Custom models</h3>
         <HelpTip label="Custom models">
-          OpenAI-compatible endpoints, offered with GitHub Copilot's models. Enter an API key here, or use a
-          UAM_BYOM_&lt;NAME&gt; environment variable from the service.
+          Use OpenAI-compatible endpoints for chat and System One or the chat API for decisions. Enter an API key here,
+          or use a UAM_BYOM_&lt;NAME&gt; environment variable from the service.
         </HelpTip>
       </div>
       {!draft && (
@@ -539,7 +544,7 @@ function CustomModels({
             {field(draft, 'name', 'Provider name', 'my-provider')}
             {field(draft, 'base_url', 'Base URL', 'https://api.example.com/v1')}
           </div>
-          <Field id="custom-wire" label="Endpoint API">
+          <Field id="custom-wire" label="Chat API">
             <Select
               id="custom-wire"
               value={draft.wire_api ?? 'completions'}
@@ -679,31 +684,17 @@ function CustomModels({
                         { value: 'chat-decision', label: 'Chat and decision' },
                         { value: 'decision', label: 'Decision only' },
                       ]}
-                      value={draft.roles.get(id) ?? 'chat'}
-                      onValueChange={(value) =>
-                        setDraft({
-                          ...draft,
-                          roles: new Map(draft.roles).set(
-                            id,
-                            value === 'chat' ? undefined : (value as CustomModel['role']),
-                          ),
-                        })
-                      }
+                      value={draft.roles.get(id)?.role ?? 'chat'}
+                      onValueChange={(value) => {
+                        const roles = new Map(draft.roles);
+                        if (value === 'decision' || value === 'chat-decision') {
+                          roles.set(id, { role: value, system_one: roles.get(id)?.system_one ?? true });
+                        } else roles.delete(id);
+                        setDraft({ ...draft, roles });
+                      }}
                     />
                   )}
-                  {draft.selected.includes(id) && draft.roles.get(id) && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={busy}
-                      loading={test?.id === id && test.pending}
-                      aria-label={`Test decision for ${id}`}
-                      onClick={() => void testDecision(draft, id)}
-                    >
-                      Test
-                    </Button>
-                  )}
-                  {draft.roles.get(id) !== 'decision' && (
+                  {draft.roles.get(id)?.role !== 'decision' && (
                     <Tip label="Only for models that support image input">
                       <label htmlFor={`custom-vision-${id}`} className="flex shrink-0 items-center gap-2 text-muted">
                         <Checkbox
@@ -722,6 +713,45 @@ function CustomModels({
                       </label>
                     </Tip>
                   )}
+                  {draft.selected.includes(id) && draft.roles.has(id) && (
+                    <div className="flex w-full flex-wrap items-center gap-2 pl-6">
+                      <span className="text-muted">Decision API</span>
+                      <Select
+                        aria-label={`Decision API for ${id}`}
+                        className="min-w-0 flex-1"
+                        disabled={busy}
+                        items={[
+                          { value: 'systemone', label: 'System One · /systemone' },
+                          {
+                            value: 'chat',
+                            label:
+                              draft.wire_api === 'responses'
+                                ? 'Responses · /responses'
+                                : 'Chat Completions · /chat/completions',
+                          },
+                        ]}
+                        value={draft.roles.get(id)?.system_one ? 'systemone' : 'chat'}
+                        onValueChange={(value) => {
+                          const role = draft.roles.get(id);
+                          if (role)
+                            setDraft({
+                              ...draft,
+                              roles: new Map(draft.roles).set(id, { ...role, system_one: value === 'systemone' }),
+                            });
+                        }}
+                      />
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy}
+                        loading={test?.id === id && test.pending}
+                        aria-label={`Test decision for ${id}`}
+                        onClick={() => void testDecision(draft, id)}
+                      >
+                        Test
+                      </Button>
+                    </div>
+                  )}
                   {test?.id === id && !test.pending && (
                     <Note
                       className="w-full"
@@ -735,7 +765,7 @@ function CustomModels({
               ))}
             </fieldset>
           )}
-          {draft.selected.some((id) => draft.roles.get(id)) && (
+          {draft.selected.some((id) => draft.roles.has(id)) && (
             <Note>
               Load models or save this provider before testing. Test sends one sample decision and may use credits.
               Choose the active decision model in Models.
@@ -1008,7 +1038,6 @@ function pageSummary({
     ]
       .filter(Boolean)
       .join(' · '),
-    mcp: `Tools and skills on demand ${settings.tools_on_demand === false ? 'off' : 'on'} · Tool programs ${settings.tool_programs ? 'on' : 'off'} · Repository tool ${settings.repo_tool ? 'on' : 'off'} · Check digest ${settings.check_digest ? 'on' : 'off'} · UAM tools on demand ${settings.uam_tools_on_demand ? 'on' : 'off'}`,
     providers: configured.length
       ? `${configured.map((p) => p.name).join(', ')} · ${customCount} ${customNoun}`
       : 'None added',
@@ -1029,15 +1058,8 @@ function pageSummary({
 function offeredPages(meta: Catalog, accounts: boolean): readonly (typeof SETTINGS_PAGES)[number][] {
   return SETTINGS_PAGES.filter((p) => {
     if (p.id === 'copilot') return !meta || accounts;
-    if (p.id === 'mcp') return !meta || meta.providers.some((provider) => provider.capabilities.mcp);
     return true;
   });
-}
-
-/** Where the Agent toolkit pages start: the Thread's project when it is registered, else Global. */
-function initialToolkitScope(threadProject: string | undefined, projects: readonly { id: string }[]): string {
-  if (!threadProject) return '';
-  return projects.some((p) => p.id === threadProject) ? threadProject : '';
 }
 
 /** The pages mounted only while on screen. */
@@ -1094,13 +1116,11 @@ export function SettingsView({
   onLogout,
   tokenPricesRequest = 0,
   focusAccount,
-  threadProject,
 }: Readonly<{
   onClose: () => void;
   onLogout?: () => void;
   tokenPricesRequest?: number;
   focusAccount?: string;
-  /** The project of the Thread open behind Settings: the Agent toolkit pages start at its scope. */ threadProject?: string;
 }>) {
   const api = useApi();
   const { settings, dispatch, meta, metaError, loaded, refreshMeta } = useApp();
@@ -1109,7 +1129,6 @@ export function SettingsView({
   const projectPicker = usePresence(projectBrowsing);
   const projectInput = useRef<HTMLInputElement>(null);
   const projectBrowse = useRef<HTMLButtonElement>(null);
-  const { projects } = useContext(TaskList);
   // The catalogs are not here yet and have not failed: their sections are skeletons, never absent or empty.
   const catalogPending = !meta && !metaError;
   // Measure the available width inside the safe area before placing the Settings rail beside the cards.
@@ -1184,16 +1203,6 @@ export function SettingsView({
     [],
   );
   const repliesPaused = settings.suggest_replies !== false && pausedPurposes.purposes.includes('suggest-replies');
-  // Agents, Skills, Hooks and Instructions share one scope, the Thread's project to start with; a kind with a form open holds it.
-  const [toolkitScope, setToolkitScope] = useState(() => initialToolkitScope(threadProject, projects));
-  const [held, setHeld] = useState<readonly ConfigurationKind[]>([]);
-  const hold = useCallback(
-    (kind: ConfigurationKind, on: boolean) =>
-      setHeld((before) =>
-        before.includes(kind) === on ? before : on ? [...before, kind] : before.filter((k) => k !== kind),
-      ),
-    [],
-  );
   // A phone opening a page moves focus to its back button; going back returns it to the page's row.
   const back = useRef<HTMLButtonElement>(null);
   const returnTo = useRef<SettingsPage | null>(null);
@@ -1501,31 +1510,14 @@ export function SettingsView({
     );
     add('copilot', 'routine-events', 'Event triggers for routines', 'issue label', !!settings.routine_events);
     add('gitlab', 'gitlab-auto', 'Automatic investigation', 'failed pipelines', !!settings.gitlab_auto_investigate);
-    add('instructions', 'git-commit-prompt', 'Commit messages', 'git conventional prompt');
-    add('instructions', 'git-mr-prompt', 'Pull and merge requests', 'git pr mr description prompt');
+    add('git', 'git-commit-prompt', 'Commit messages', 'git conventional prompt');
+    add('git', 'git-mr-prompt', 'Pull and merge requests', 'git pr mr description prompt');
     add(
-      'instructions',
+      'git',
       'git-coauthor',
       'Co-author',
       'coauthor co-authored-by attribution trailer',
       !!settings.coauthor?.enabled,
-    );
-    add('mcp', 'tools-on-demand', 'Load tools and skills on demand', 'tool search', settings.tools_on_demand !== false);
-    add('mcp', 'tool-programs', 'Let agents run tool programs', 'run_program', !!settings.tool_programs);
-    add('mcp', 'repo-tool', 'Give agents the repository tool', 'git uam_repo', !!settings.repo_tool);
-    add(
-      'mcp',
-      'check-digest',
-      'Summarise large check output',
-      'digest summarize test summary',
-      !!settings.check_digest,
-    );
-    add(
-      'mcp',
-      'uam-tools-on-demand',
-      'Load rarely used UAM tools on demand',
-      'defer form publish surface',
-      !!settings.uam_tools_on_demand,
     );
     add(
       'output-styles',
@@ -1561,7 +1553,6 @@ export function SettingsView({
   // the server, which the rail's group heading says once.
   const scopeLine = (scope: SettingsScope) => {
     if (scope === 'browser') return 'Saved in this browser only.';
-    if (scope === 'copilot') return "Copilot's own files on the server, global or for one project.";
     return '';
   };
   const pageLine = (p: (typeof pages)[number]) =>
@@ -1888,6 +1879,18 @@ export function SettingsView({
     ) : (
       <PendingSection id="archived" title="Archived" label="Loading threads…" />
     ),
+    // UAM's own rules for commits and pull requests, saved on the server for every project.
+    git: loaded ? (
+      <Section
+        id="git"
+        title="Commits & pull requests"
+        help="UAM's own rules for every project. Agents and their subagents follow them when they commit and open pull or merge requests. A thread already open picks up a change the next time it reopens."
+      >
+        <GitSettings settings={settings} saving={saving} onSave={save} />
+      </Section>
+    ) : (
+      <PendingSection id="git" title="Commits & pull requests" label="Loading settings…" />
+    ),
     models: (
       <>
         {!loaded || catalogPending ? (
@@ -2141,7 +2144,7 @@ export function SettingsView({
       <Section
         id="providers"
         title="Custom providers"
-        help="OpenAI-compatible endpoints and their keys. Choose which of their models the menus offer in Models."
+        help="Configure chat and decision endpoints, API keys and available models."
       >
         {catalogPending && <Note role="status">Loading provider accounts…</Note>}
         {metaError && (
@@ -2161,10 +2164,6 @@ export function SettingsView({
     ) : (
       <PendingSection id="providers" title="Custom providers" label="Loading settings…" />
     ),
-    agents: null,
-    skills: null,
-    hooks: null,
-    instructions: null,
     'output-styles': loaded ? (
       <Section
         id="output-style"
@@ -2175,83 +2174,6 @@ export function SettingsView({
       </Section>
     ) : (
       <PendingSection id="output-style" title="Output styles" label="Loading settings…" />
-    ),
-    mcp: loaded && (meta?.providers ?? []).some((p) => p.capabilities.mcp) && (
-      <Section id="mcp" title="MCP servers">
-        <Row
-          id="tools-on-demand"
-          label="Load tools and skills on demand"
-          help="MCP tools and skill descriptions stay out of every request until the agent searches for one. Off restores Copilot's own lists. Tool loading changes for Threads opened afterwards; the skill list changes when Copilot CLI next starts."
-        >
-          <Switch
-            aria-label="Load tools and skills on demand"
-            aria-describedby="tools-on-demand-help"
-            checked={settings.tools_on_demand !== false}
-            disabled={saving}
-            onCheckedChange={(tools_on_demand) => void save({ tools_on_demand })}
-          />
-        </Row>
-        <Row
-          id="tool-programs"
-          label="Let agents run tool programs"
-          help="The agent can write a short program that calls several tools in one step, with no model call between them. Every call in a program still asks for its own permission and passes the same checks. The tool adds about 1,000 tokens to each request. Applies to Threads opened or reopened afterwards, on Copilot CLI 1.0.123 or newer."
-        >
-          <Switch
-            aria-label="Let agents run tool programs"
-            aria-describedby="tool-programs-help"
-            checked={!!settings.tool_programs}
-            disabled={saving}
-            onCheckedChange={(tool_programs) => void save({ tool_programs })}
-          />
-        </Row>
-        <Row
-          id="repo-tool"
-          label="Give agents the repository tool"
-          help="Adds uam_repo: one call returns the branch state, the checks already run, or the Go tests a change needs, in place of several git and go commands. It only reads, and runs git and go list without asking. The tool adds about 250 tokens to each request. Applies to Threads opened or reopened afterwards."
-        >
-          <Switch
-            aria-label="Give agents the repository tool"
-            aria-describedby="repo-tool-help"
-            checked={!!settings.repo_tool}
-            disabled={saving}
-            onCheckedChange={(repo_tool) => void save({ repo_tool })}
-          />
-        </Row>
-        <Row
-          id="check-digest"
-          label="Summarise large check output"
-          help="When a test, build or lint command prints more than 8 KB, the agent gets a saved file and a short preview. On, UAM adds the exit code, the pass and fail counts and the first failing lines, so the agent need not search the file. Adds up to about 700 tokens to such a result and nothing to any other request. Applies at once, to open Threads too."
-        >
-          <Switch
-            aria-label="Summarise large check output"
-            aria-describedby="check-digest-help"
-            checked={!!settings.check_digest}
-            disabled={saving}
-            onCheckedChange={(check_digest) => void save({ check_digest })}
-          />
-        </Row>
-        <Row
-          id="uam-tools-on-demand"
-          label="Load rarely used UAM tools on demand"
-          help="uam_create_task, uam_form, uam_publish and uam_surface stay out of every request until the agent searches for one, as MCP tools do. Saves about 2,400 tokens on each request. Until it searches, the agent sees only their names, so it may reach for them less readily. Needs Load tools and skills on demand. Applies to Threads opened or reopened afterwards."
-        >
-          <Switch
-            aria-label="Load rarely used UAM tools on demand"
-            aria-describedby="uam-tools-on-demand-help"
-            checked={!!settings.uam_tools_on_demand}
-            disabled={saving}
-            onCheckedChange={(uam_tools_on_demand) => void save({ uam_tools_on_demand })}
-          />
-        </Row>
-        <McpServersSettings
-          terminal={!!settings.terminal}
-          githubMcp={
-            (meta?.providers ?? []).some((p) => p.capabilities.github_mcp)
-              ? { on: !!settings.github_mcp, saving, onChange: (github_mcp) => void save({ github_mcp }) }
-              : undefined
-          }
-        />
-      </Section>
     ),
     uam: (
       <>
@@ -2337,38 +2259,6 @@ export function SettingsView({
       </Section>
     ),
   };
-  for (const kind of ['agents', 'skills', 'hooks', 'instructions'] as const)
-    cards[kind] = (
-      <Section id={kind} title={SETTINGS_PAGES.find((p) => p.id === kind)!.label}>
-        <ConfigurationSettings
-          kind={kind}
-          projects={projects}
-          terminal={!!settings.terminal}
-          scope={toolkitScope}
-          onScope={setToolkitScope}
-          heldBy={held.find((k) => k !== kind)}
-          onHold={hold}
-        />
-      </Section>
-    );
-  // UAM's own rules for commits and pull requests, beside the instruction files but saved on the server for every project.
-  cards.instructions = (
-    <>
-      {cards.instructions}
-      {loaded ? (
-        <Section
-          id="git"
-          title="Commits & pull requests"
-          help="UAM's own rules for every project, whatever the scope above. Agents and their subagents follow them when they commit and open pull or merge requests. A thread already open picks up a change the next time it reopens."
-        >
-          <GitSettings settings={settings} saving={saving} onSave={save} />
-        </Section>
-      ) : (
-        <PendingSection id="git" title="Commits & pull requests" label="Loading settings…" />
-      )}
-    </>
-  );
-
   return (
     <FieldHelpProvider>
       <div ref={paneRef} className={cn('flex min-h-0 flex-1 flex-col', 'animate-rise')}>

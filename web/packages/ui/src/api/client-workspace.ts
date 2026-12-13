@@ -211,6 +211,7 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
       api_key?: string;
       wire_api?: string;
       model_id: string;
+      system_one?: boolean;
     }) => call<{ ok: true }>('POST', '/api/settings/custom-models/test-decision', body),
     /** The cached account quotas; never calls the provider. */
     usage: () => call<AccountUsage>('GET', '/api/usage'),

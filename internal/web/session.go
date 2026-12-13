@@ -235,6 +235,10 @@ type webSession struct {
 	workPhase *agentapi.Phase
 	// todoBase is the todo list as the running or last turn found it.
 	todoBase TodoView
+	// promptTodoBase is the list as the last ended turn with an owner
+	// prompt found it; nil before one ends. The turns the provider begins
+	// on its own after it keep their list against it (turn_todos.go).
+	promptTodoBase *TodoView
 	// turnIntent is the running turn's last intent, for its todo snapshot.
 	turnIntent string
 	// turnTodos are the todo snapshots of ended turns that flush has yet to

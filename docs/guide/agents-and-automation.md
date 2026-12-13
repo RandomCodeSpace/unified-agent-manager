@@ -61,10 +61,10 @@ keep. See [[guide/threads#Settle, archive, and delete]].
 
 ## Repository tool
 
-Enable **Settings → MCP servers → Give agents the repository tool** and
-open or reopen the Thread. Ask for a branch comparison, recent check
-results or tests affected by a change. Turning it off blocks further calls
-even in open Threads.
+The repository tool is off by default. Settings no longer shows its switch,
+so a saved choice stays as it is. When it is on, open or reopen the Thread.
+Ask for a branch comparison, recent check results or tests affected by a
+change.
 
 The tool reads the Thread's repository without asking for each command.
 It doesn't run the suggested tests. As with **Changes**, Git configuration
