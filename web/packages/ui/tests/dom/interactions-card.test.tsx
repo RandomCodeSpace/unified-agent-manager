@@ -7,7 +7,10 @@ import { ComposerQuestion, InteractionCard, permissionButtons } from '../../src/
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { composer, openTask } from './render';
 
-const session = { id: 't', capabilities: { permissions: true, questions: true } } as unknown as SessionDetail;
+const session = {
+  id: 't',
+  capabilities: { permissions: true, directory_grants: true, questions: true },
+} as unknown as SessionDetail;
 const PATH = '/tmp/uam-fixture-probe.txt';
 // The adapter's write detail: the path, a blank line, then the CLI's git patch as it sends it.
 const PATCH = `diff --git a${PATH} b${PATH}\ncreate file mode 100644\nindex 0000000..0000000\n--- a/dev/null\n+++ b${PATH}\n@@ -1,0 +1,1 @@\n+hi\n`;

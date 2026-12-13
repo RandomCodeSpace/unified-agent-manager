@@ -92,6 +92,9 @@ func TestOnDemandHostTools(t *testing.T) {
 
 func TestDirectoryGrantsOnCreateAndResume(t *testing.T) {
 	h := openWeb(t)
+	if !h.p.Capabilities().DirectoryGrants {
+		t.Fatal("Copilot did not advertise directory grants")
+	}
 	req := agentapi.OpenRequest{SessionID: "s-2", Workdir: "/work", AdditionalDirectories: []string{"/shared"}, Events: &recSink{}}
 	if _, err := h.p.Open(t.Context(), req); err != nil {
 		t.Fatal(err)

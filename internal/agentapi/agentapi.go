@@ -72,6 +72,8 @@ type Capabilities struct {
 	Cancel      bool `json:"cancel"`
 	Permissions bool `json:"permissions"`
 	Questions   bool `json:"questions"`
+	// DirectoryGrants supports additional trusted folders for a conversation.
+	DirectoryGrants bool `json:"directory_grants,omitempty"`
 	// SessionDiff is true when the provider records per-conversation file
 	// changes (Conversation.Diff). Workspace Git diffs are separate.
 	SessionDiff bool `json:"session_diff"`

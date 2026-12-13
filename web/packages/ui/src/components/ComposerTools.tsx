@@ -111,7 +111,7 @@ export function ComposerTools({
         ...(agentShown || skills.length || sandbox ? ['agent' as const] : []),
         ...(styleShown ? ['style' as const] : []),
         ...(skillsShown ? ['skills' as const] : []),
-        ...(session.conversation_id && session.capabilities.permissions ? ['folders' as const] : []),
+        ...(session.conversation_id && session.capabilities.directory_grants ? ['folders' as const] : []),
       ];
   const [chosen, setChosen] = useState<Tool>('context');
   if (reader && (reader.scope !== scope || reader.owner !== api)) setReader(null);

@@ -81,7 +81,7 @@ test('Tools opens one panel of tabs that the arrow keys switch and Esc closes; t
   await button.click();
   const tools = panel(page);
   const tabs = tools.getByRole('tablist', { name: 'Tool' }).getByRole('tab');
-  await expect(tabs).toHaveText(['Context', 'Usage', 'Agent', 'Style']);
+  await expect(tabs).toHaveText(['Context', 'Usage', 'Agent', 'Style', 'Folders']);
   await expect(tools.getByRole('tab', { name: 'Context' })).toHaveAttribute('aria-selected', 'true');
   await expect(tools.getByRole('tab', { name: 'Context' })).toBeFocused();
   const context = tools.getByRole('tabpanel', { name: 'Context' });
@@ -105,12 +105,15 @@ test('Tools opens one panel of tabs that the arrow keys switch and Esc closes; t
   const messages = await count('Messages');
   expect(messages).toBeGreaterThan(0);
 
-  for (const name of ['Usage', 'Agent', 'Style', 'Context']) {
+  for (const name of ['Usage', 'Agent', 'Style', 'Folders', 'Context']) {
     await page.keyboard.press('ArrowRight');
     await expect(tools.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(tools.getByRole('tabpanel', { name })).toBeVisible();
     await expect(tools.getByRole('tabpanel')).toHaveCount(1);
   }
+  await page.keyboard.press('ArrowLeft');
+  await expect(tools.getByRole('tab', { name: 'Folders', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(tools.getByRole('textbox', { name: 'Additional folder' })).toBeVisible();
   await page.keyboard.press('ArrowLeft');
   await expect(tools.getByRole('tab', { name: 'Style', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Escape');

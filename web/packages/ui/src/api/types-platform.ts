@@ -20,6 +20,7 @@ export const ATTENTION: readonly SessionState[] = ['awaiting_permission', 'await
 export interface Capabilities {
   cancel: boolean;
   permissions: boolean;
+  directory_grants?: boolean;
   questions: boolean;
   plan?: boolean;
   session_diff: boolean;

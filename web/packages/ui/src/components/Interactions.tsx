@@ -287,7 +287,7 @@ export function InteractionCard({
               ))}
             </div>
           )}
-          {permitted && interaction.path_access && once?.allow_once && (
+          {permitted && session.capabilities.directory_grants && interaction.path_access && once?.allow_once && (
             <DirectoryAccess key={session.id} id={session.id} collapsed pending />
           )}
           {permitted && buttons.length > 0 && (
