@@ -411,23 +411,13 @@ const LOOKS = [
   ],
   [
     'components/UsageButton.tsx',
-    /<Button \{\.\.\.opener\} size="icon" data-account-usage="" [^>]*className=\{cn\('aria-expanded:bg-tint-selected'/,
-    'the Usage icon is flat and takes a selection tint while open',
+    /<Button \{\.\.\.opener\} size="sm" data-account-usage="" [^>]*className=\{cn\(\s*'aria-expanded:bg-tint-selected/,
+    'the Usage gauge takes a selection tint while open',
   ],
   [
     'components/UsageButton.tsx',
-    /iconBadgeClass, variant === 'rail' \? '-top-2\.5' : 'right-0\.5 translate-x-1\/2'/,
-    'the Usage percentage uses the same corner badge and rail offset as the other counts',
-  ],
-  [
-    'components/UsageButton.tsx',
-    /const Icon = local \? SquareTerminal : Brain;[\s\S]*?count \? \(local \? 'text-success' : 'text-activity'\) : 'text-muted'/,
-    'the terminal turns green and the brain uses the activity tone while busy, both muted when idle',
-  ],
-  [
-    'components/UsageButton.tsx',
-    /iconBadgeClass, rail && '-top-2\.5', local \? 'bg-success' : 'bg-activity'/,
-    'the local and AI counts share the rail badge offset and the matching status colors',
+    /ai \? 'text-activity' : 'text-muted'[\s\S]*?local \? 'text-success' : 'text-muted'/,
+    'the AI and local counts use their activity and success colors while busy and stay muted when idle',
   ],
   [
     'components/Sidebar.tsx',

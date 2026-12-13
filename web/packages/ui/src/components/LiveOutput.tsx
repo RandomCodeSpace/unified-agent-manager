@@ -17,6 +17,7 @@ export function LiveOutput({ lines, className }: Readonly<{ lines?: OutputLine[]
       aria-label="Live output, last lines"
       className={cn(
         'flex max-h-[188px] flex-col justify-end overflow-hidden rounded-sm border-y-4 border-transparent bg-code-bg pr-2 font-mono text-code-sm max-sm:max-h-[134px]',
+        'in-[.transcript]:w-fit in-[.transcript]:max-w-full',
         className,
       )}
     >

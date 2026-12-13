@@ -44,7 +44,7 @@ import {
 } from './components/Sidebar';
 import { cn } from './lib/cn';
 import { newTaskKey, parseDraft, serializeDraft } from './lib/drafts';
-import { needsYouCount, putAwayWork, tasksOf, threadActivity } from './lib/tasks';
+import { filteredProject, needsYouCount, putAwayWork, tasksOf, threadActivity } from './lib/tasks';
 import { setViewing, startNotifications } from './lib/notify';
 import { clearArchive, forgetArchive } from './lib/historyArchive';
 import { RecentTasks } from './lib/recentTasks';
@@ -139,8 +139,8 @@ export default function App() {
   const [taskDialog, setTaskDialog] = useState<TaskDialog>(null);
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [renaming, setRenaming] = useState<Renaming | null>(null);
-  // The New task palette (the pen, or Alt+N); it chooses the draft's Project.
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const sidebarOpener = useRef<Element | null>(null);
   const [busyTasks, setBusyTasks] = useState<Readonly<Record<string, boolean>>>({});
   const emptyWorkspace = state.loaded && state.sessions.length === 0;
   const [filter, setFilter] = useState<string | null>(() => readJSON<string | null>(FILTER_KEY, null));
@@ -159,25 +159,8 @@ export default function App() {
   // The provider whose account Settings opens on (the blocked app's Open Settings), or null.
   const [accountFocus, setAccountFocus] = useState<string | null>(null);
   const [routinesFor, setRoutinesFor] = useState<string | null>(() => hashRoutines());
+  const [newRoutineRequest, setNewRoutineRequest] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [routineCount, setRoutineCount] = useState<number | null>(null);
-  const routinesOpen = !!routinesFor && !settingsOpen;
-  const workspaceReady = auth === 'in' && state.loaded && state.projects.length > 0;
-  if (!workspaceReady && routineCount !== null) setRoutineCount(null);
-  // Switching threads briefly sets "connecting" too. Only refresh after a real disconnect.
-  const disconnected = state.connection === 'offline' || state.connection === 'reconnecting';
-  // The Routines view reports its own list while open. A failed read leaves the count unknown.
-  useEffect(() => {
-    if (!workspaceReady || routinesOpen || disconnected) return;
-    let current = true;
-    api.allRoutines().then(
-      ({ routines }) => current && setRoutineCount(routines.length),
-      () => current && setRoutineCount(null),
-    );
-    return () => {
-      current = false;
-    };
-  }, [api, workspaceReady, disconnected, state.projects.length, routinesOpen]);
   // New task opens a draft for a Project on its defaults; nothing exists on the service until its first Send.
   // `tick` refocuses its composer when New task is chosen again.
   const [newTask, setNewTask] = useState<NewTaskDraft | null>(null);
@@ -433,11 +416,12 @@ export default function App() {
   );
   /** Routines in the main pane, one Project's or `all` (like Settings, it keeps the selected Task behind it). */
   const showRoutines = useCallback(
-    (projectId: string) => {
-      noteOpener();
+    (projectId: string, create = false, opener = document.activeElement) => {
+      noteOpener(opener);
       setDrawerOpen(false);
       startTransition(() => {
         setRoutinesFor(projectId);
+        setNewRoutineRequest((request) => (create ? request + 1 : 0));
         setSettingsOpen(false);
         setNewTask(null);
       });
@@ -478,15 +462,20 @@ export default function App() {
     dispatch,
   });
 
-  /** New task: the palette chooses the Project, unless there is only one. */
-  const projectCount = state.projects.length;
-  const onlyProject = projectCount === 1 ? state.projects[0] : null;
-  const openNewTask = useCallback(() => {
+  const openPalette = useCallback(() => {
     // Blocked: no draft, no palette; leaving Settings shows the block.
     if (mismatched) select(null);
-    else if (onlyProject) startTask(onlyProject.id);
-    else if (projectCount > 0) setPaletteOpen(true);
-  }, [mismatched, select, onlyProject, projectCount, startTask]);
+    else {
+      sidebarOpener.current = document.activeElement;
+      setPaletteOpen(true);
+    }
+  }, [mismatched, select]);
+  // Alt+N and Home skip the picker for a single Project. Sidebar New always offers the other actions.
+  const onlyProject = state.projects.length === 1 ? state.projects[0] : null;
+  const openNewTask = useCallback(() => {
+    if (onlyProject && !mismatched) startTask(onlyProject.id);
+    else if (state.projects.length || mismatched) openPalette();
+  }, [onlyProject, mismatched, startTask, state.projects.length, openPalette]);
   useThreadKeys({
     auth,
     openNewTask,
@@ -656,18 +645,14 @@ export default function App() {
   const actions: WorkspaceActions = useMemo(
     () => ({
       searchOpen,
-      onSearchChange: setSearchOpen,
-      onNewTask: openNewTask,
+      onSearchChange: (open) => {
+        if (open) sidebarOpener.current = document.activeElement;
+        setSearchOpen(open);
+      },
+      onNewTask: openPalette,
       onAddProject: () => openDialog({ kind: 'add' }),
       onEditProject: (project) => openDialog({ kind: 'edit', project }),
-      onRoutines: (project) => showRoutines(project.id),
-      routinesOpen,
-      routineCount,
-      onAllRoutines: () => {
-        pushView.current = true;
-        if (routinesFor && !settingsOpen) startTransition(() => setRoutinesFor(null));
-        else showRoutines(ALL_ROUTINES);
-      },
+      onRoutines: (project) => showRoutines(project.id, false, sidebarOpener.current),
       filter,
       onFilter: applyFilter,
       collapsedProjects,
@@ -704,8 +689,6 @@ export default function App() {
     }),
     [
       searchOpen,
-      routinesOpen,
-      routineCount,
       filter,
       collapsedProjects,
       narrow,
@@ -713,12 +696,11 @@ export default function App() {
       sidebarOpen,
       homeOpen,
       settingsOpen,
-      openNewTask,
+      openPalette,
       openDialog,
       toggleSidebar,
       select,
       showRoutines,
-      routinesFor,
       noteOpener,
       applyFilter,
       setDrawerOpen,
@@ -862,7 +844,7 @@ export default function App() {
     view = (
       <RoutinesView
         leading={leading}
-        onCountChange={setRoutineCount}
+        newRoutineRequest={newRoutineRequest}
         projects={state.projects}
         scope={routinesFor === ALL_ROUTINES ? null : routinesFor}
         onScope={(id) => setRoutinesFor(id ?? ALL_ROUTINES)}
@@ -1209,6 +1191,14 @@ export default function App() {
                       filter={filter}
                       onPick={startTask}
                       onAddProject={actions.onAddProject}
+                      onNewRoutine={() =>
+                        showRoutines(
+                          filteredProject(state.projects, filter)?.id ?? ALL_ROUTINES,
+                          true,
+                          sidebarOpener.current,
+                        )
+                      }
+                      onAllRoutines={() => showRoutines(ALL_ROUTINES, false, sidebarOpener.current)}
                     />
                     {dialog?.kind === 'add' && (
                       <Suspense fallback={null}>

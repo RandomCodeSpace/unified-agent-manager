@@ -44,7 +44,14 @@ export function CodeBlock({
   const items: ActionItem[] = [{ key: 'copy', label: 'Copy code', icon: <Copy />, onSelect: () => copy(read()) }];
   const context = useLazyContextMenu();
   return (
-    <div className={cn('group/code relative my-2.5 rounded-md bg-code-bg shadow-well', className)} {...context.shell}>
+    <div
+      className={cn(
+        'group/code relative my-2.5 rounded-md bg-code-bg shadow-well',
+        language !== 'mermaid' && 'in-[.transcript]:w-fit in-[.transcript]:max-w-full',
+        className,
+      )}
+      {...context.shell}
+    >
       <div className="flex min-h-8 items-center gap-2 px-3 py-1 text-code-sm text-muted">
         <span className="font-mono">{language ?? 'code'}</span>
         {head ?? <span className="flex-1" />}
@@ -293,7 +300,7 @@ export function DataFence({
       </CodeBlock>
     );
   return (
-    <div className="min-w-0 max-w-full">
+    <div className="min-w-0 max-w-full in-[.transcript]:w-fit">
       <VisualBoundary fallback={<DataTable {...data} />}>
         <DataTable {...data} visual />
       </VisualBoundary>

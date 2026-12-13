@@ -2,7 +2,7 @@ import {
   Check,
   CheckCheck,
   ChevronRight,
-  Clock,
+  Plus,
   FilePen,
   CloudOff,
   FolderPlus,
@@ -14,7 +14,7 @@ import {
   Repeat,
   Settings as SettingsIcon,
   Search,
-  SquarePen,
+  X,
 } from 'lucide-react';
 import {
   memo,
@@ -64,7 +64,7 @@ import {
   useMinuteTick,
 } from './common';
 import { lineCountsText } from '../lib/cost';
-import { ProjectFilterPicker } from './ProjectPicker';
+import { SearchProjects } from './ProjectPicker';
 import { canRename, TaskList, taskMenuItems, useTaskActions } from './taskActions';
 import { Button, iconBadgeClass, rowClass as baseRowClass } from './ui/button';
 import { Collapse, FLASH_MS, usePresence } from './ui/collapse';
@@ -74,7 +74,7 @@ import { ContextMenu, useLazyContextMenu, type ActionItem } from './ui/menu';
 import { Popover } from './ui/popover';
 import { Tip } from './ui/tooltip';
 import { Uam } from './ui/uam';
-import { CallsStatus, UsageButton } from './UsageButton';
+import { UsageButton } from './UsageButton';
 import { restartNotice } from './UamService';
 import { BUILD_VERSION, shortVersion } from '../lib/update';
 
@@ -82,17 +82,13 @@ import { BUILD_VERSION, shortVersion } from '../lib/update';
 export interface WorkspaceActions {
   searchOpen: boolean;
   onSearchChange: (open: boolean) => void;
-  /** Opens the New task palette (or the draft at once when there is one Project). */
+  /** Opens the New palette for threads, projects and routines. */
   onNewTask: () => void;
   onAddProject: () => void;
   /** Edit project: the one place for a Project's name, defaults, previous sessions and removal. */
   onEditProject: (p: Project) => void;
   /** A Project's routines, in the main pane. */
   onRoutines: (p: Project) => void;
-  /** Whether Routines is showing; the sidebar's Routines button opens every Project's, or closes the view. */
-  routinesOpen: boolean;
-  routineCount: number | null;
-  onAllRoutines: () => void;
   /** The Project the sidebar is filtered to; null shows every Project. Remembered per browser. */
   filter: string | null;
   onFilter: (id: string | null) => void;
@@ -384,7 +380,7 @@ function NewTaskButton({ actions, id, side }: Readonly<{ actions: WorkspaceActio
       side={side}
       label={
         <>
-          New thread<span className="block text-on-primary/70">Alt+N</span>
+          New thread, project or routine<span className="block text-on-primary/70">New thread · Alt+N</span>
         </>
       }
     >
@@ -393,78 +389,41 @@ function NewTaskButton({ actions, id, side }: Readonly<{ actions: WorkspaceActio
         variant="ghost"
         size="icon"
         aria-label="New thread"
+        aria-description="Also add a project or manage routines"
+        aria-haspopup="dialog"
         aria-keyshortcuts="Alt+N"
         className="text-muted"
         onClick={actions.onNewTask}
       >
-        <SquarePen />
+        <Plus />
       </Button>
     </Tip>
   );
 }
 
-function SearchButton({ actions, side }: Readonly<{ actions: WorkspaceActions; side?: TipSide }>) {
+function SearchButton({
+  actions,
+  project,
+  rail = false,
+}: Readonly<{ actions: WorkspaceActions; project?: Project | null; rail?: boolean }>) {
+  const label = project ? `Search in ${project.name}` : 'Search projects, threads and conversations';
   return (
-    <Tip label="Search" side={side}>
+    <Tip label={label} side={rail ? 'right' : undefined}>
       <Button
-        size="icon"
+        size={rail ? 'icon' : 'sm'}
+        variant={rail ? 'ghost' : 'secondary'}
         aria-label="Search threads"
+        aria-description={label}
         aria-haspopup="dialog"
-        className="text-muted"
+        className={cn(
+          'text-muted',
+          !rail && 'mx-1.5 h-8 min-w-0 flex-1 justify-start px-2',
+          project && 'bg-selection text-ink',
+        )}
         onClick={() => actions.onSearchChange(true)}
       >
         <Search />
-      </Button>
-    </Tip>
-  );
-}
-
-function AddProjectButton({ actions, side }: Readonly<{ actions: WorkspaceActions; side?: TipSide }>) {
-  return (
-    <Tip label="Add project" side={side}>
-      <Button size="icon" aria-label="Add project" className="text-muted" onClick={actions.onAddProject}>
-        <FolderPlus />
-      </Button>
-    </Tip>
-  );
-}
-
-function FilterButton({
-  projects,
-  actions,
-  side,
-}: Readonly<{ projects: Project[]; actions: WorkspaceActions; side?: TipSide }>) {
-  return (
-    <ProjectFilterPicker
-      projects={projects}
-      filter={actions.filter}
-      onFilter={actions.onFilter}
-      onEdit={actions.onEditProject}
-      onRoutines={actions.onRoutines}
-      side={side === 'right' ? 'right' : undefined}
-    />
-  );
-}
-
-function RoutinesButton({ actions, side }: Readonly<{ actions: WorkspaceActions; side?: TipSide }>) {
-  const count = actions.routineCount;
-  const description = count === null ? undefined : `${count} ${count === 1 ? 'routine' : 'routines'}`;
-  return (
-    <Tip label={description ?? 'Routines'} side={side}>
-      <Button
-        size="icon"
-        aria-label="Routines"
-        aria-description={description}
-        aria-pressed={actions.routinesOpen}
-        className="text-muted"
-        onClick={actions.onAllRoutines}
-      >
-        <Clock />
-        {count !== null && (
-          <span aria-hidden="true" className={cn(iconBadgeClass, 'bg-muted', side === 'right' && '-top-2.5')}>
-            {count}
-          </span>
-        )}
+        {!rail && <span className="truncate">{project?.name ?? 'Search'}</span>}
       </Button>
     </Tip>
   );
@@ -656,7 +615,6 @@ function ProjectThreads({
       <>
         <ProjectBadge badge={project.badge} />
         <span className="min-w-0 truncate">{project.name}</span>
-        <span className="shrink-0 font-normal text-muted tabular-nums">{threads.length}</span>
       </>
     );
     lists.push(
@@ -724,7 +682,7 @@ function RailThreads({
   const { projects, sessions, openTask } = useContext(TaskList);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const { activeCount, working } = activity;
+  const { working } = activity;
   const sections = useMemo(() => {
     if (!open) return { pinned: [], groups: [] };
     const { active, settled, archived } = groupTasks(sidebarTasks(projects, sessions, null, query));
@@ -744,20 +702,9 @@ function RailThreads({
         openOnHover
         delay={180}
         closeDelay={220}
-        render={
-          <Button
-            size="icon"
-            aria-label={`Threads, ${activeCount} active`}
-            className={activeCount ? 'text-badge-blue' : 'text-muted'}
-          />
-        }
+        render={<Button size="icon" aria-label="All threads" className="text-muted" />}
       >
         <MessagesSquare />
-        {activeCount > 0 && (
-          <span aria-hidden="true" className={cn(iconBadgeClass, '-top-2.5 bg-badge-blue')}>
-            {activeCount}
-          </span>
-        )}
       </Popover.Trigger>
       <Popover.Content
         side="right"
@@ -765,10 +712,7 @@ function RailThreads({
         initialFocus={(type) => type === 'keyboard'}
         className="max-h-[min(70dvh,var(--available-height))] w-88 gap-2 p-2"
       >
-        <div className="flex items-center justify-between px-1 pt-1">
-          <Popover.Title>All threads</Popover.Title>
-          {activeCount > 0 && <span className="text-caption text-badge-blue">{activeCount} active</span>}
-        </div>
+        <Popover.Title className="px-1 pt-1">All threads</Popover.Title>
         <Input
           type="search"
           size="md"
@@ -845,23 +789,17 @@ export function SidebarRail({
           side="right"
           onSuggestSettle={actions.onSuggestSettle}
         />
+        <div className="relative flex w-rail-collapsed justify-center">
+          <NewTaskButton actions={actions} side="right" />
+          <CanSettleButton sessions={sessions} rail />
+        </div>
+        <SearchButton actions={actions} project={filteredProject(projects, actions.filter)} rail />
         {anyProject && <NeedsYouButton count={count} actions={actions} rail />}
         {anyProject && <RailThreads selectedId={selectedId} hasNews={hasNews} activity={activity} actions={actions} />}
-        <UsageButton variant="rail" onAddPrices={() => actions.onSettings('token-prices')} />
-        {anyProject && <FilterButton projects={projects} actions={actions} side="right" />}
-        {projects.length > 0 && <RoutinesButton actions={actions} side="right" />}
-        {anyProject && (
-          <div className="relative flex w-rail-collapsed justify-center">
-            <NewTaskButton actions={actions} side="right" />
-            <CanSettleButton sessions={sessions} rail />
-          </div>
-        )}
-        <SearchButton actions={actions} side="right" />
-        <AddProjectButton actions={actions} side="right" />
       </div>
       <div className="mt-auto flex shrink-0 flex-col items-center gap-[inherit]">
         <ConnectionMark connection={connection} side="right" />
-        <CallsStatus rail />
+        <UsageButton variant="rail" onAddPrices={() => actions.onSettings('token-prices')} />
         <SettingsButton actions={actions} side="right" />
       </div>
     </nav>
@@ -1659,6 +1597,12 @@ export const Sidebar = memo(function Sidebar({
   const { searchOpen: spotlight, onSearchChange: setSpotlight } = actions;
   // A pick moves focus to the Thread it opens, not back to the search button.
   const picked = useRef(false);
+  // Wait for the search dialog to return focus before opening another view.
+  const afterSearch = useRef<(() => void) | null>(null);
+  const leaveSearch = (run: () => void) => {
+    afterSearch.current = run;
+    setSpotlight(false);
+  };
   const searching = !!query.trim();
   const matches = useMemo(() => (spotlight && searching ? rowsFor(query) : []), [spotlight, searching, rowsFor, query]);
   const { active, settled } = useSidebarGroups(rows, list);
@@ -1800,22 +1744,47 @@ export const Sidebar = memo(function Sidebar({
   // The search, spotlight-style: the names that match (cut at SPOTLIGHT_CAP), then the conversations that hold the words.
   const spotlightBody = searching && (
     <>
-      <p className="px-2 py-2 text-caption text-muted" role="status">
-        {matches.length === 0
-          ? 'No thread names match'
-          : `${matches.length} matching ${matches.length === 1 ? 'thread' : 'threads'}${matches.length > SPOTLIGHT_CAP ? `, the latest ${SPOTLIGHT_CAP} shown` : ''}`}
-      </p>
-      {matches.length === 0 && (
-        <p className="px-2 text-caption text-muted">{`Searches names, projects, folders, branches${chosen ? ` in ${chosen.name}` : ''}.`}</p>
-      )}
+      <h2 className="px-2 py-2 text-caption font-medium text-muted" aria-live="polite">
+        {matches.length ? 'Threads' : 'No thread names match'}
+      </h2>
       <ul aria-label="Matching threads" className="flex flex-col gap-0.5">
         {matches.slice(0, SPOTLIGHT_CAP).map((r) => renderRow(r))}
       </ul>
-      <ConversationHits query={query} sessions={sessions} />
+      <ConversationHits
+        query={query}
+        sessions={chosen ? sessions.filter((s) => s.project_id === chosen.id) : sessions}
+      />
     </>
   );
-  const firstResult = (from: HTMLElement) =>
-    from.closest('[data-popup]')?.querySelector<HTMLElement>(`${NAV}, [data-hit]`);
+  const pickProject = (id: string | null) => {
+    actions.onFilter(id);
+    if (id) setQuery('');
+    search.current?.focus();
+  };
+  const searchKeys = (event: KeyboardEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    if (event.nativeEvent.isComposing) return;
+    if (target === search.current && event.key === 'Backspace' && !query && chosen) {
+      event.preventDefault();
+      pickProject(null);
+      return;
+    }
+    if (
+      event.key !== 'ArrowDown' &&
+      event.key !== 'ArrowUp' &&
+      !(target === search.current && event.key === 'Enter' && searching)
+    ) {
+      if (target.closest('[data-task-row]')) onListKeyDown(event);
+      return;
+    }
+    const results = target.closest('[data-popup]')?.querySelectorAll<HTMLElement>(`[data-scope], ${NAV}, [data-hit]`);
+    if (!results?.length) return;
+    event.preventDefault();
+    if (event.key === 'Enter') return results[0].click();
+    const index = Array.from(results).indexOf(target);
+    if (event.key === 'ArrowUp' && index <= 0) search.current?.focus();
+    else results[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+  };
 
   return (
     <nav aria-label="Threads" className="flex h-full min-h-0 flex-col bg-rail text-body">
@@ -1830,21 +1799,14 @@ export const Sidebar = memo(function Sidebar({
             onToggle={actions.onToggleSidebar}
             onSuggestSettle={actions.onSuggestSettle}
           />
-          <span className="flex-1" />
-          <SearchButton actions={actions} />
-          <AddProjectButton actions={actions} />
+          <SearchButton actions={actions} project={chosen} />
           {loaded && (sessions.length > 0 || projects.some((p) => !p.scratch)) && (
             <NeedsYouButton count={count} actions={actions} />
           )}
-          <UsageButton onAddPrices={() => actions.onSettings('token-prices')} />
-          {anyProject && <FilterButton projects={projects} actions={actions} />}
-          {projects.length > 0 && <RoutinesButton actions={actions} />}
-          {anyProject && (
-            <div className="flex shrink-0 items-center max-sm:ml-auto">
-              <NewTaskButton actions={actions} id="new-task" />
-              <CanSettleButton sessions={sessions} />
-            </div>
-          )}
+          <div className="ml-1 flex shrink-0 items-center">
+            <NewTaskButton actions={actions} id="new-task" />
+            <CanSettleButton sessions={sessions} />
+          </div>
         </div>
       </header>
       <CommandDialog
@@ -1853,35 +1815,43 @@ export const Sidebar = memo(function Sidebar({
         onClosed={() => {
           setQuery('');
           picked.current = false;
+          const run = afterSearch.current;
+          afterSearch.current = null;
+          run?.();
         }}
         initialFocus={search}
         finalFocus={() => !picked.current}
         label="Search threads"
       >
-        <label className="flex items-center gap-2 border-b border-hairline px-3 text-muted">
+        <div className="flex items-center gap-2 border-b border-hairline px-3 text-muted">
           <Search aria-hidden="true" className="size-4 shrink-0" />
+          {chosen && (
+            <Button
+              size="xs"
+              className="max-w-[42%] bg-selection text-ink"
+              aria-label={`Clear project filter: ${chosen.name}`}
+              onClick={() => pickProject(null)}
+            >
+              <ProjectBadge badge={chosen.badge} />
+              <span className="truncate">{chosen.name}</span>
+              <X />
+            </Button>
+          )}
           <input
             ref={search}
             type="search"
             aria-label="Search threads"
-            placeholder="Search threads and conversations"
+            placeholder={chosen ? 'Search threads and conversations' : 'Search projects, threads and conversations'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              // Down enters the results; Enter opens the first.
-              const first = (e.key === 'ArrowDown' || e.key === 'Enter') && firstResult(e.currentTarget);
-              if (!first) return;
-              e.preventDefault();
-              if (e.key === 'ArrowDown') first.focus();
-              else first.click();
-            }}
+            onKeyDown={searchKeys}
             className="h-11 min-w-0 w-full bg-transparent text-ui text-ink outline-none placeholder:text-muted"
           />
-        </label>
+        </div>
         {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this relays arrow keys and closes the search once one opens its Thread. */}
         <div
           className="max-h-[min(60dvh,32rem)] overflow-y-auto overscroll-contain p-2 empty:hidden"
-          onKeyDown={(e) => onListKeyDown(e)}
+          onKeyDown={searchKeys}
           // On bubble, after the row's own click: closed in capture, the dialog can unmount before the row hears it.
           onClick={(e) => {
             if (!(e.target as Element).closest('[data-nav], [data-hit]')) return;
@@ -1889,6 +1859,16 @@ export const Sidebar = memo(function Sidebar({
             setSpotlight(false);
           }}
         >
+          {spotlight && (
+            <SearchProjects
+              projects={projects}
+              query={query}
+              filter={chosen?.id ?? null}
+              onPick={pickProject}
+              onEdit={(p) => leaveSearch(() => actions.onEditProject(p))}
+              onRoutines={(p) => leaveSearch(() => actions.onRoutines(p))}
+            />
+          )}
           {spotlightBody}
         </div>
       </CommandDialog>
@@ -1926,7 +1906,7 @@ export const Sidebar = memo(function Sidebar({
         <div className="fade-rule mx-1 mb-1" aria-hidden="true" />
         <div className="flex min-w-0 items-center gap-1">
           <SettingsButton actions={actions} />
-          <CallsStatus />
+          <UsageButton side="top" onAddPrices={() => actions.onSettings('token-prices')} />
           <span className="flex-1" />
           {version && <VersionMeta version={version} />}
           {connection === 'connected' && <output className="sr-only">{CONNECTION_TEXT.connected}</output>}

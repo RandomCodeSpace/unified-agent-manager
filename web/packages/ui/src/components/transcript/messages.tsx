@@ -63,7 +63,10 @@ function RanAgain({ id, at, call, className }: Readonly<{ id: string; at: string
     <section
       aria-label="Interrupted, ran again"
       data-history-anchor={id}
-      className={cn('flex min-w-0 flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised', className)}
+      className={cn(
+        'flex w-fit min-w-0 max-w-full flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised',
+        className,
+      )}
     >
       <h3 className="text-eyebrow uppercase text-muted">
         Interrupted · <span className="text-accent">Ran again {clockTime(at)}</span>

@@ -2,7 +2,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, send, test, threadState, type Project } from './harness';
+import {
+  conversation,
+  editProject,
+  expect,
+  newThread,
+  openHome,
+  send,
+  test,
+  threadState,
+  type Project,
+} from './harness';
 import { openSettings } from './settings-helpers';
 import { allowEach, bash, git, startWorktreeThread, worktrees } from './workspace-helpers';
 
@@ -46,12 +56,7 @@ test('a repository without a commit offers no place to choose; one without a rem
   await expect(branchButton(page)).toHaveAccessibleName('Branch New branch from main');
   await expect(toggle(page)).toHaveCount(0);
 
-  await page.getByRole('button', { name: /^Project filter: / }).click();
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: `Edit ${project.name}`, exact: true })
-    .click();
-  const edit = page.getByRole('dialog', { name: /Edit project/ });
+  const edit = await editProject(page, project.name);
   await expect(edit.getByRole('textbox', { name: 'Branch link' })).toBeVisible();
   await expect(edit.getByRole('button', { name: 'Detect from git remote' })).toHaveCount(0);
 });

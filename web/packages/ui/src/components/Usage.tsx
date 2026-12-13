@@ -19,9 +19,10 @@ import { Count, costText, MODEL_COLORS, modelNames, ModelRows, TokenSplitValues 
 import { Button, rowClass } from './ui/button';
 import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { HelpTip, Tip } from './ui/tooltip';
-import { ModelCallsContext, modelCallsLines } from './ModelPhase';
+import { callsInFlight, ModelCallsContext, modelCallDetails } from './ModelPhase';
+import { plural } from './TimeSplit';
 import { TaskList } from './taskActions';
-import { allowanceName, callsInFlight, daysText, QUOTA_FILLS, QUOTA_TONES } from './UsageButton';
+import { allowanceName, daysText, QUOTA_FILLS, QUOTA_TONES } from './UsageButton';
 
 const PERIODS: { key: TokenPeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -575,19 +576,18 @@ function NowSection({ calls, onClose }: Readonly<{ calls: ModelCalls; onClose: (
     }));
   // Threads counted but not listed: past the service's cap, or not in this browser's list.
   const more = Math.max(0, (calls.busy ?? 0) - rows.length);
-  const idle = callsInFlight(calls) === 0 && calls.local === 0;
+  const ai = callsInFlight(calls);
+  const idle = ai === 0 && calls.local === 0;
+  const totals = idle ? 'Nothing running' : `${plural(ai, 'AI call')} · ${plural(calls.local, 'local thread')}`;
   return (
     // Idle, "Nothing running" sits beside the label, so the section is one row and the top five models still fit.
-    <PanelSection label="Now" meta={idle ? 'Nothing running' : modelCallsLines(calls)[0]} className="shrink-0">
-      {!idle &&
-        !named &&
-        modelCallsLines(calls)
-          .slice(1)
-          .map((line) => (
-            <p key={line} className="text-caption text-body">
-              {line}
-            </p>
-          ))}
+    <PanelSection label="Now" meta={totals} className="shrink-0">
+      {!named &&
+        modelCallDetails(calls).map((line) => (
+          <p key={line} className="text-caption text-body">
+            {line}
+          </p>
+        ))}
       {!idle && named && (
         <ul className="-mx-2 flex flex-col">
           {rows.map((b) => {

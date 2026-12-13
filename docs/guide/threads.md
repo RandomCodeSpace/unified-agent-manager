@@ -20,14 +20,14 @@ Part of [[guide/index]].
 
 ## Projects
 
-A Project points to one directory on the Linux host. Choose **Add project**
-and browse, enter an absolute **Folder path**, or use **New folder** to
+A Project points to one directory on the Linux host. Open **New thread** with the
+plus button and choose **Add project**. Browse, enter an absolute **Folder path**, or use **New folder** to
 create one. Turn on **Show hidden** for dot-folders. If only the first
 1,000 folders appear, **Filter folders** searches the full directory.
 Choose **Continue**, review the path, name the Project and add it.
 Selecting a directory already in UAM takes you to its Project.
 
-Open **Edit project** from the Project filter to change its name,
+In **Search**, choose **Edit project** beside a Project to change its name,
 branch link, branch prefix, output style or skills. Renaming leaves the
 directory in place. This is also where you can import a previous session
 or remove the Project.
@@ -48,7 +48,8 @@ may remain. Run again cannot recover a missing folder.
 
 ## Threads
 
-Choose **New thread** (Alt+N), then search by Project name or path.
+Choose **New thread**, then search by Project name or path. Alt+N opens
+the same list or starts a draft directly if you have one Project.
 Alt+1 through Alt+9 select from the first nine results. Choose the
 model, effort, context size, mode and, for a repository,
 [[guide/git-and-gitlab#Branches and worktrees|where to work]]. Other
@@ -82,9 +83,10 @@ Active Threads are grouped by Project, newest activity first within
 each group. Select a Project heading to collapse or expand its Threads.
 The sidebar and its collapsed picker remember the same groups in this
 browser. **Pinned** stays above the groups, even when you filter by
-Project. The **Project filter** narrows the groups and search, and
-preselects the Project for a new Thread. This browser remembers the
-filter. Use Ctrl+B (Cmd+B on Mac)
+Project. Open **Search** and choose a Project to narrow the groups and
+search results. Type in the same box to search within that Project. The
+browser remembers the filter and preselects the Project for a new Thread.
+Choose **All projects** to clear the filter. Use Ctrl+B (Cmd+B on Mac)
 to toggle the sidebar. Move between Threads with the arrow keys and
 open one with Enter.
 

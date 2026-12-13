@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, openHome, test, type Project } from './harness';
+import { editProject, expect, openHome, openNewThread, openSearch, test, type Project } from './harness';
 import { git } from './workspace-helpers';
 
 /** The mock model as the provider lists it. */
@@ -11,21 +11,12 @@ const unsettled = (page: Page) => page.getByRole('list', { name: 'Unsettled thre
 
 /** Opens Add project with the folder picker showing `dir`. */
 async function pickerAt(page: Page, dir: string) {
-  await page.getByRole('complementary').getByRole('button', { name: 'Add project', exact: true }).click();
+  const palette = await openNewThread(page);
+  await palette.getByRole('button', { name: 'Add project', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Choose a project folder' });
   await picker.getByRole('textbox', { name: 'Folder path' }).fill(dir);
   await picker.getByRole('button', { name: 'Open folder path' }).click();
   return picker;
-}
-
-/** Opens Edit project for `name` from the Project filter. */
-async function editProject(page: Page, name: string) {
-  await page.getByRole('button', { name: /^Project filter: / }).click();
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: `Edit ${name}`, exact: true })
-    .click();
-  return page.getByRole('dialog', { name: /Edit project/ });
 }
 
 test('a folder past the listing cap shows the first 1,000 and Filter folders finds the rest', async ({
@@ -64,7 +55,9 @@ test('adding a folder that already has a Project opens that Project; a relative 
   const review = page.getByRole('dialog', { name: 'Add a project' });
   await review.getByRole('button', { name: 'Add project' }).click();
   await expect(review).toBeHidden();
-  await expect(page.getByRole('button', { name: `Project filter: ${project.name}`, exact: true })).toBeVisible();
+  const show = page.getByRole('button', { name: /^Show sidebar/ });
+  if (await show.isVisible()) await show.click();
+  await expect(page.getByRole('button', { name: 'Search threads', exact: true })).toHaveText(project.name);
   const projects = ((await uam.api('GET', '/api/projects')) as { projects: Project[] }).projects;
   expect(projects.filter((p) => p.dir === project.dir)).toHaveLength(1);
 
@@ -93,8 +86,7 @@ test('the Project filter opens a Project on the web in a new tab; a Project with
   // The new tab is answered here: the test never reaches the real host.
   await context.route('https://github.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'site' }));
   await openHome(page);
-  await page.getByRole('button', { name: /^Project filter: / }).click();
-  const list = page.getByRole('dialog', { name: 'Project filter' });
+  const { dialog: list } = await openSearch(page);
   await expect(list.getByRole('button', { name: `Edit ${bare.name}`, exact: true })).toBeVisible();
   await expect(list.getByRole('link', { name: `Open ${bare.name} on the web`, exact: true })).toHaveCount(0);
   const link = list.getByRole('link', { name: `Open ${linked.name} on the web`, exact: true });

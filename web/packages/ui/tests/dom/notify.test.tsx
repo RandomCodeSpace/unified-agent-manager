@@ -177,7 +177,7 @@ describe('notifications', () => {
     localStorage.setItem(NOTIFY_KEY, 'page');
     const { user } = renderApp('#task=t3');
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Project filter: all projects' }));
+    await user.click(side.getByRole('button', { name: 'Search threads' }));
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Routines of unified-agent-manager' }),
     );

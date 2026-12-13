@@ -33,7 +33,7 @@ Clear and save the field to disable automatic linking.
 
 ## Project web link
 
-Choose **Open on the web** in the Project filter or **Open project on the
+Choose **Open on the web** beside a Project in **Search** or **Open project on the
 web** in a Thread's menu. UAM uses the repository address from a standard
 GitHub or GitLab branch link, falling back to `origin`. With neither
 address available, the action is absent.

@@ -39,7 +39,7 @@ export const QuestionBlock = memo(
         id={`item-${id}`}
         aria-label="Question"
         className={cn(
-          'rounded-md text-ui shadow-raised',
+          'w-fit min-w-0 max-w-full rounded-md text-ui shadow-raised [overflow-wrap:anywhere]',
           pending ? 'flex flex-col gap-1.5 bg-raised px-3.5 py-3' : 'bg-tint-well',
           className,
         )}
@@ -121,7 +121,7 @@ function SettledQuestion({ id, asked }: Readonly<{ id: string; asked: AskedQuest
   const short = clip(question, NAME_MAX - head.length - said.length - 2);
   const name = `${head}${short}${/[.?!:…]$/.test(short) ? '' : '.'} ${said}`;
   return (
-    <div className="@container">
+    <>
       <button
         type="button"
         aria-expanded={open}
@@ -142,7 +142,7 @@ function SettledQuestion({ id, asked }: Readonly<{ id: string; asked: AskedQuest
               {lead && <span className="mr-1.5 text-muted">{lead}</span>}
               {question}
             </span>
-            <span className="flex min-w-0 items-baseline gap-1.5 @2xl:max-w-1/2 @2xl:shrink-0">
+            <span className="flex min-w-0 items-baseline gap-1.5 @2xl:max-w-[50cqi] @2xl:shrink-0">
               {marker && <span className="shrink-0 text-caption text-muted">{marker}</span>}
               <span className={cn('min-w-0 truncate', tone)} title={answer}>
                 {answer}
@@ -156,13 +156,13 @@ function SettledQuestion({ id, asked }: Readonly<{ id: string; asked: AskedQuest
         />
       </button>
       {opened && (
-        <Collapse open={open} appear>
+        <Collapse open={open} appear className={open ? undefined : '[contain:inline-size]'}>
           <div id={bodyId} className="flex flex-col gap-1.5 pt-0.5 pr-3.5 pb-3 pl-[2.125rem]">
             <QuestionDetail asked={asked} />
           </div>
         </Collapse>
       )}
-    </div>
+    </>
   );
 }
 

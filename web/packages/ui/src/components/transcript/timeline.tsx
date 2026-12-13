@@ -113,7 +113,7 @@ function StepRaw({ item, onCopy }: Readonly<{ item: Item; onCopy?: () => void }>
   const input = t?.input ? readableInput(t.name, t.input) : null;
   const command = input?.kind === 'command';
   return (
-    <div className="mt-0.5 mb-1.5 flex min-w-0 flex-col gap-1 rounded-md bg-sunken px-3 py-2">
+    <div className="mt-0.5 mb-1.5 flex w-fit min-w-0 max-w-full flex-col gap-1 rounded-md bg-sunken px-3 py-2">
       <div className="flex min-w-0 items-center gap-2 text-meta text-muted">
         <span className="min-w-0 flex-1 truncate font-mono" title={command ? input.text : undefined}>
           {command ? `$ ${input.text}` : t?.name}

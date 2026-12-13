@@ -1,7 +1,7 @@
 // Leaving a Thread and coming back: the Since you left line, and Settings or Routines over the Thread, which is not leaving.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, openHome, send, startThread, test, threadState } from './harness';
+import { conversation, expect, openHome, openRoutines, send, startThread, test, threadState } from './harness';
 import { line, lines, offsetOf, settledScrollTop, threadId, topItem, yolo } from './transcript-helpers';
 
 test('a Thread that worked while you were away says what happened, and Jump to where you stopped shows the first new message', async ({
@@ -137,7 +137,7 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
   await page.getByRole('button', { name: 'Close settings' }).click();
   await backAsLeft();
 
-  await sidebar.getByRole('button', { name: 'Routines', exact: true }).click();
+  await openRoutines(page);
   await expect(page.getByRole('button', { name: 'New routine', exact: true })).toBeVisible();
   await expect(conv).toBeHidden();
   await page.keyboard.press('Escape');
@@ -146,7 +146,7 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
   // A turn that ends while Routines covers the Thread is not news when it comes back.
   await send(page, 'say more');
   await expect(threadState(page, 'Working')).toBeVisible();
-  await sidebar.getByRole('button', { name: 'Routines', exact: true }).click();
+  await openRoutines(page);
   await expect(conv).toBeHidden();
   await expect(
     page

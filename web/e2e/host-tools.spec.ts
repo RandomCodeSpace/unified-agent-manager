@@ -98,6 +98,9 @@ test('uam_surface draws a card; pressing its button reaches the model, which upd
   await startThread(page, project, 'draw the card');
   const card = conversation(page).getByRole('region', { name: 'Press the button below' });
   await expect(conversation(page).getByText('Card drawn.')).toBeVisible();
+  await expect(card).toBeVisible();
+  const paneWidth = await conversation(page).evaluate((pane) => pane.clientWidth);
+  expect(await card.evaluate((el) => el.clientWidth)).toBeLessThan(paneWidth / 2);
   await card.getByRole('button', { name: 'Press me' }).click();
 
   await expect(conversation(page).getByText('Card updated.')).toBeVisible();

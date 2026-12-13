@@ -43,10 +43,11 @@ function renderRoutines(scope: string | null, events = false) {
 }
 
 describe('routines', () => {
-  test('the project filter opens a project’s routines with their next run and last outcome', async () => {
+  test('Search opens a project’s routines with their next run and last outcome', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Project filter: all projects' }));
+    const search = side.getByRole('button', { name: 'Search threads' });
+    await user.click(search);
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Routines of unified-agent-manager' }),
     );
@@ -62,6 +63,8 @@ describe('routines', () => {
     const paused = within(screen.getByRole('region', { name: 'Flaky test sweep' }));
     expect(paused.getByText('Paused')).toBeTruthy();
     expect(paused.getByText(/paused, no next run/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Close routines' }));
+    await waitFor(() => expect(document.activeElement).toBe(search));
   });
 
   // Whether a firing runs or is skipped is the service's rule (routines_test.go); the mock stands in for it. This checks the
@@ -234,11 +237,11 @@ describe('routines', () => {
   test('the sidebar’s Routines lists every project’s routines under its name, and closes again', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    const button = side.getByRole('button', { name: 'Routines' });
+    const button = side.getByRole('button', { name: 'New thread' });
     await user.click(button);
+    await user.click(await screen.findByRole('button', { name: 'All routines' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Routines' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines');
-    expect(button.getAttribute('aria-pressed')).toBe('true');
     const uam = within(await screen.findByRole('region', { name: 'unified-agent-manager' }));
     expect(uam.getByRole('heading', { level: 3, name: 'Dependency check' })).toBeTruthy();
     expect(uam.getByRole('region', { name: 'Flaky test sweep' })).toBeTruthy();
@@ -246,16 +249,17 @@ describe('routines', () => {
     expect(notes.getByRole('region', { name: 'Broken link check' })).toBeTruthy();
     // A Project without routines gets no heading.
     expect(screen.queryByRole('region', { name: 'dotfiles' })).toBeNull();
-    await user.click(button);
+    await user.click(screen.getByRole('button', { name: /^Close/ }));
     await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Routines' })).toBeNull());
-    expect(button.getAttribute('aria-pressed')).toBe('false');
+    await waitFor(() => expect(document.activeElement).toBe(button));
   });
 
   test('the collapsed rail has Routines too', async () => {
     localStorage.setItem('uam.sidebar', 'false');
     const { user } = renderApp();
     const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
-    await user.click(await rail.findByRole('button', { name: 'Routines' }));
+    await user.click(await rail.findByRole('button', { name: 'New thread' }));
+    await user.click(await screen.findByRole('button', { name: 'All routines' }));
     expect(await screen.findByRole('region', { name: 'notes-site' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines');
   });
@@ -338,9 +342,9 @@ describe('routines', () => {
     const { user } = renderApp();
     const side = await sidebar();
     for (const id of ['r1', 'r2', 'r3']) await fetch(`/api/routines/${id}`, { method: 'DELETE' });
-    await user.click(side.getByRole('button', { name: 'Routines' }));
+    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(await screen.findByRole('button', { name: 'All routines' }));
     expect(await screen.findByRole('heading', { name: 'No routines yet' })).toBeTruthy();
-    await waitFor(() => expect(side.getByRole('button', { name: 'Routines' }).textContent).toBe('0'));
     expect(screen.getByText(/Start a thread on a schedule/)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
@@ -360,7 +364,7 @@ describe('routines', () => {
   test('Edit project → Routines opens that project’s routines', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Project filter: all projects' }));
+    await user.click(side.getByRole('button', { name: 'Search threads' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Edit notes-site' }));
     const edit = within(await screen.findByRole('dialog', { name: /Edit project/ }));
     await user.click(edit.getByRole('button', { name: 'Routines' }));

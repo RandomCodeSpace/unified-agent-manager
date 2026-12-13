@@ -36,13 +36,15 @@ export function useViewFocus({
 }) {
   // What opened Settings or Routines: closing the view gives it focus back.
   const opener = useRef<HTMLElement | null>(null);
-  const noteOpener = useCallback(() => {
-    pushViewRef.current = true;
-    const el = document.activeElement;
-    // A move inside the open view keeps the button that opened it.
-    if (viewShown.current && el?.closest('main')) return;
-    opener.current = el instanceof HTMLElement && el !== document.body ? el : null;
-  }, [pushViewRef, viewShown]);
+  const noteOpener = useCallback(
+    (el = document.activeElement) => {
+      pushViewRef.current = true;
+      // A move inside the open view keeps the button that opened it.
+      if (viewShown.current && el?.closest('main')) return;
+      opener.current = el instanceof HTMLElement && el !== document.body ? el : null;
+    },
+    [pushViewRef, viewShown],
+  );
   // What gets focus back once a closed view has left the screen (undefined: no close pending).
   const restoreTo = useRef<HTMLElement | null | undefined>(undefined);
   /** Closes Settings or Routines (their ×, or Esc): focus goes back to what opened the view, or to the Task's conversation once that is gone. */

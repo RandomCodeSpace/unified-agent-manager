@@ -9,6 +9,7 @@ import { memo, useCallback, useContext, useEffect, useRef, useState } from 'reac
 import { flushSync } from 'react-dom';
 import { describeError, type ApiClient, type Artifact, type ArtifactVersion } from '../api';
 import { useInlineEscape } from '../lib/overlays';
+import { cn } from '../lib/cn';
 import { formatSize } from '../lib/attachments';
 import {
   ArtifactsContext,
@@ -154,7 +155,10 @@ export const ArtifactCard = memo(function ArtifactCard({
     <section
       ref={card}
       aria-label={`Published: ${artifact.title}`}
-      className="min-w-0 overflow-hidden rounded-sm bg-raised ring-1 ring-hairline"
+      className={cn(
+        'min-w-0 max-w-full overflow-hidden rounded-sm bg-raised ring-1 ring-hairline',
+        !expanded && 'w-fit',
+      )}
     >
       <header className="flex min-w-0 items-center gap-1 px-2 py-1.5">
         {html && (

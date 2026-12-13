@@ -231,11 +231,14 @@ describe('attachments', () => {
     await waitFor(() => expect(sendButton('Send now').getAttribute('aria-disabled')).toBeNull(), { timeout: 3000 });
     await user.click(composer());
     await user.keyboard('{Control>}{Enter}{/Control}');
-    expect(await screen.findByText('2 waiting')).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: '2 waiting' }));
     await user.click(screen.getByRole('button', { name: 'Cancel waiting message: build.log' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Cancel this waiting message?' });
     expect(within(dialog).getByText('It will not be sent; nothing else changes.')).toBeTruthy();
     expect(within(dialog).getByText('build.log')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel message' }));
+    expect(await screen.findByText('1 waiting')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Edit waiting message: Then describe/ })).toBeTruthy();
   });
 
   test('after a stopped attachment-only turn, Resend puts its upload back', async () => {

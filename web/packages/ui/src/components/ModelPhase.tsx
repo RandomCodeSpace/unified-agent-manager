@@ -8,11 +8,13 @@ import { plural } from './TimeSplit';
  */
 export const ModelCallsContext = createContext<ModelCalls | null>(null);
 
-/** Tooltip and accessible description for model calls and local tool activity. */
-export function modelCallsLines(calls: ModelCalls): string[] {
-  const count = calls.threads + calls.subagents + calls.background;
-  const lines = [count ? 'Model working now' : 'No model calls now'];
-  if (count) {
+/** Live model calls include main agents, subagents and Background AI. */
+export const callsInFlight = (calls: ModelCalls) => calls.threads + calls.subagents + calls.background;
+
+/** Activity details for services without Thread lists. */
+export function modelCallDetails(calls: ModelCalls): string[] {
+  const lines: string[] = [];
+  if (callsInFlight(calls)) {
     const parts = [
       calls.threads && plural(calls.threads, 'Thread'),
       calls.subagents && plural(calls.subagents, 'subagent'),

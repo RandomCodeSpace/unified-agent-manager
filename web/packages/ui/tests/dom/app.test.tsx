@@ -194,12 +194,13 @@ describe('app shell', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(hasHeading('Settings')).toBe(false));
     await waitFor(() => expect(document.activeElement).toBe(gear));
-    const routines = side.getByRole('button', { name: 'Routines' });
-    await user.click(routines);
+    const opener = side.getByRole('button', { name: 'New thread' });
+    await user.click(opener);
+    await user.click(await screen.findByRole('button', { name: 'All routines' }));
     await waitFor(() => expect(header().textContent).toBe('Routines'));
     await user.click(screen.getByRole('button', { name: /^Close/ }));
     await waitFor(() => expect(hasHeading('Routines')).toBe(false));
-    await waitFor(() => expect(document.activeElement).toBe(routines));
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
   test('Settings covers the Thread, which stays mounted and comes back as it was; its Alt+P stands back meanwhile', async () => {
@@ -306,7 +307,7 @@ describe('sidebar list keyboard', () => {
     expect(document.activeElement).toBe(side.getByRole('textbox', { name: 'Thread name' }));
   });
 
-  test("search opens on the sidebar's icon, counts its matches in words, opens the first with Enter, and starts empty again", async () => {
+  test("search opens on the sidebar's icon, lists its matches, opens the first with Enter, and starts empty again", async () => {
     const { user } = renderApp();
     const { box, dialog } = await openSearch(user);
     expect(document.activeElement).toBe(box);
@@ -314,7 +315,9 @@ describe('sidebar list keyboard', () => {
     expect(dialog.getByText('No thread names match')).toBeTruthy();
     await user.clear(box);
     await fill(user, box, 'Doctor: add terminal');
-    expect(await dialog.findByText('1 matching thread')).toBeTruthy();
+    expect(within(await dialog.findByRole('list', { name: 'Matching threads' })).getAllByRole('listitem')).toHaveLength(
+      1,
+    );
     await user.keyboard('{Enter}');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Search threads"]')).toBeNull());
@@ -371,17 +374,17 @@ describe('collapsed sidebar rail', () => {
     expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
   });
 
-  test('the rail counts unsettled threads and opens one without expanding the sidebar', async () => {
+  test('All threads opens a thread without expanding the sidebar', async () => {
     const { user, nav } = await rail();
-    const threads = nav.getByRole('button', { name: 'Threads, 21 active' });
-    expect(threads.textContent).toBe('21');
+    const threads = nav.getByRole('button', { name: 'All threads' });
+    expect(threads.textContent).toBe('');
     await user.hover(threads);
     const filter = await screen.findByRole('searchbox', { name: 'Filter threads' });
     await user.type(filter, 'Doctor');
     await user.click(await screen.findByRole('button', { name: /Doctor: add terminal line/ }));
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
-    expect(threads.textContent).toBe('21');
+    expect(threads.textContent).toBe('');
   });
 
   test("New task opens the palette and the chosen project's draft", async () => {
@@ -393,23 +396,32 @@ describe('collapsed sidebar rail', () => {
     expect(screen.getByText('New thread in notes-site')).toBeTruthy();
   });
 
-  test("Projects opens the project filter, and the choice is the sidebar's", async () => {
+  test('Search keeps the chosen project across sidebar widths', async () => {
     const { user, nav } = await rail();
-    await user.click(nav.getByRole('button', { name: 'Project filter: all projects' }));
-    const search = await screen.findByRole('combobox', { name: 'Search projects' });
-    await fill(user, search, 'notes');
+    const button = nav.getByRole('button', { name: 'Search threads' });
+    await user.click(button);
+    await fill(user, await screen.findByRole('searchbox', { name: 'Search threads' }), 'notes');
     await user.keyboard('{Enter}');
-    expect(await nav.findByRole('button', { name: 'Project filter: notes-site' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Clear project filter: notes-site' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(button.getAttribute('aria-description')).toBe('Search in notes-site'));
     expect(localStorage.getItem('uam.projectFilter')).toBe('"p3"');
     await user.click(nav.getByRole('button', { name: /^Show sidebar/ }));
-    expect(await screen.findByRole('button', { name: 'Project filter: notes-site' })).toBeTruthy();
+    expect((await screen.findByRole('button', { name: 'Search threads' })).textContent).toBe('notes-site');
   });
 
-  test('Search precedes Add project on the rail and opens a thread without expanding the sidebar', async () => {
+  test('the seven rail controls include Search, which opens a thread without expanding', async () => {
     const { user, nav } = await rail();
     const search = nav.getByRole('button', { name: 'Search threads' });
-    const buttons = nav.getAllByRole('button');
-    expect(buttons[buttons.indexOf(search) + 1]).toBe(nav.getByRole('button', { name: 'Add project' }));
+    expect(nav.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Show sidebar',
+      'New thread',
+      'Search threads',
+      'Needs you, 7',
+      'All threads',
+      'Usage',
+      'Settings',
+    ]);
     await user.click(search);
     await fill(user, await screen.findByRole('searchbox', { name: 'Search threads' }), 'Doctor: add terminal');
     await user.keyboard('{Enter}');
@@ -419,7 +431,8 @@ describe('collapsed sidebar rail', () => {
 
   test('Add project opens the Add project dialog', async () => {
     const { user, nav } = await rail();
-    await user.click(nav.getByRole('button', { name: 'Add project' }));
+    await user.click(nav.getByRole('button', { name: 'New thread' }));
+    await user.click(await screen.findByRole('button', { name: 'Add project' }));
     expect(await screen.findByRole('dialog', { name: 'Choose a project folder' })).toBeTruthy();
   });
 

@@ -1,5 +1,5 @@
-import { ListEnd, Pencil, X } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronDown, ListEnd, Pencil, X } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { modelName, type Meta, type QueuedPrompt, type SessionDetail } from '../../api';
 import { cn } from '../../lib/cn';
@@ -9,6 +9,7 @@ import { QueuedExtras } from '../Attachments';
 import { Button } from '../ui/button';
 import { Collapse, usePresence } from '../ui/collapse';
 import { AlertDialog, useConfirm } from '../ui/dialog';
+import { Popover } from '../ui/popover';
 import { Textarea } from '../ui/textarea';
 import { ownQueued, queuedLabel, sizeLabel } from './shared';
 
@@ -55,7 +56,6 @@ export function ComposerQueue({
   // One waiting message's text, edited in its row; it ends when the message leaves the queue.
   const [queueEdit, setQueueEdit] = useState<{ id: string; text: string } | null>(null);
   if (queueEdit && !queue.some((q) => q.request_id === queueEdit.id)) setQueueEdit(null);
-
   /** The confirmation for a discard: the one prompt, or the whole queue. */
   function describeDiscard(): string {
     if (discard.target?.kind !== 'all') return 'Cancel this waiting message?';
@@ -75,44 +75,45 @@ export function ComposerQueue({
     <>
       {!subagent && queueStrip.mounted && (
         <Collapse open={queue.length > 0} appear={!queueAtMount} onClosed={queueStrip.onClosed}>
-          <details className="group/queue px-3.5 py-1.5" open>
-            <summary className="flex h-6 list-none items-center gap-2 text-caption text-muted select-none [&::-webkit-details-marker]:hidden">
-              {/* The waiting messages carry the queue's amber, the colour of the Queue button that put them here. */}
-              <span className="flex items-center gap-1.5 font-medium text-warning">
-                <ListEnd aria-hidden="true" className="size-3.5" />
-                <span className="tabular-nums">{shownQueue.length} waiting</span>
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {session.queue_paused
-                  ? 'Paused'
-                  : shownQueue[0]?.compact_first
-                    ? 'Sent after compacting'
-                    : 'Sent after this turn'}
-              </span>
-              <span className="flex-1" />
-              {session.queue_paused && (
+          <QueueStrip
+            count={shownQueue.length}
+            editing={!!queueEdit}
+            controls={
+              <>
+                <span className="min-w-0 flex-1 truncate">
+                  {session.queue_paused
+                    ? 'Paused'
+                    : shownQueue[0]?.compact_first
+                      ? 'Sent after compacting'
+                      : 'Sent after this turn'}
+                </span>
+                {session.queue_paused && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="h-6"
+                    disabled={!!busy || locked}
+                    onClick={() => void action('queue', () => api.queueAction(session.id, 'resume'))}
+                  >
+                    Resume
+                  </Button>
+                )}
                 <Button
                   size="sm"
-                  variant="secondary"
-                  className="h-6"
+                  variant="subtle"
+                  className={cn('h-6', REMOVE)}
                   disabled={!!busy || locked}
-                  onClick={() => void action('queue', () => api.queueAction(session.id, 'resume'))}
+                  onClick={() => discard.ask({ kind: 'all', count: shownQueue.length })}
                 >
-                  Resume
+                  Clear
                 </Button>
-              )}
-              <Button
-                size="sm"
-                variant="subtle"
-                className={cn('h-6', REMOVE)}
-                disabled={!!busy || locked}
-                onClick={() => discard.ask({ kind: 'all', count: shownQueue.length })}
-              >
-                Clear
-              </Button>
-            </summary>
-            <ol className="flex flex-col gap-0.5 pb-1">
+              </>
+            }
+          >
+            <ol
+              aria-label="Queued messages"
+              className={cn('flex flex-col pb-1', shownQueue.length > 1 ? 'gap-3' : 'gap-0.5')}
+            >
               {shownQueue.map((q, i) => (
                 <li key={q.request_id} className="flex items-start gap-2 text-ui text-body">
                   <span className="mt-0.5 w-4 shrink-0 text-right text-caption tabular-nums text-muted">{i + 1}</span>
@@ -159,7 +160,12 @@ export function ComposerQueue({
                       </>
                     ) : (
                       q.text && (
-                        <span className="truncate" title={q.text}>
+                        <span
+                          className={
+                            shownQueue.length > 1 ? 'whitespace-pre-wrap [overflow-wrap:anywhere]' : 'truncate'
+                          }
+                          title={q.text}
+                        >
                           {q.from ? peerText(q.text) : q.text}
                         </span>
                       )
@@ -197,7 +203,7 @@ export function ComposerQueue({
                 </li>
               ))}
             </ol>
-          </details>
+          </QueueStrip>
         </Collapse>
       )}
       {(discard.target || discard.props.open) && (
@@ -220,5 +226,50 @@ export function ComposerQueue({
         </AlertDialog>
       )}
     </>
+  );
+}
+
+function QueueStrip({
+  count,
+  editing,
+  controls,
+  children,
+}: Readonly<{ count: number; editing: boolean; controls: ReactNode; children: ReactNode }>) {
+  const row = 'flex items-center gap-2 px-3.5 py-1.5 text-caption text-muted';
+  const label = (
+    <>
+      <ListEnd aria-hidden="true" className="size-3.5" />
+      <span className="tabular-nums">{count} waiting</span>
+      <ChevronDown
+        aria-hidden="true"
+        className="size-3.5 group-open/queue:rotate-180 group-aria-expanded/queue:rotate-180"
+      />
+    </>
+  );
+  if (count === 1) {
+    return (
+      <details className="group/queue" open>
+        <summary className={cn(row, 'list-none select-none [&::-webkit-details-marker]:hidden')}>
+          <span className="flex items-center gap-1.5 font-medium text-warning">{label}</span>
+          {controls}
+        </summary>
+        <div className="px-3.5">{children}</div>
+      </details>
+    );
+  }
+  return (
+    <div className={row}>
+      {/* If another message arrives during an inline edit, keep the draft visible in the popup. */}
+      <Popover.Root defaultOpen={editing}>
+        <Popover.Trigger render={<Button size="xs" variant="warning" className="group/queue rounded-full px-2.5" />}>
+          {label}
+        </Popover.Trigger>
+        <Popover.Content className="w-[30rem] max-h-[min(60dvh,var(--available-height))] gap-2">
+          <Popover.Title>Queued messages</Popover.Title>
+          <div className="-mx-3 overflow-y-auto overscroll-contain px-3 py-1">{children}</div>
+        </Popover.Content>
+      </Popover.Root>
+      {controls}
+    </div>
   );
 }

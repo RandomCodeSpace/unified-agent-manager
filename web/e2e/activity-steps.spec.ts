@@ -66,23 +66,23 @@ test('the sidebar and the status line tell the model phase from a local tool, an
     { latency: 3000, chunkSize: 100_000 },
   );
   await startThread(page, project, 'phase check');
-  const sidebar = page.getByRole('navigation', { name: 'Threads' });
+  const usage = page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: 'Usage', exact: true });
   // The status line's screen-reader sentence is the same words until its clock ticks; the shown words come first.
   await expect(page.getByText('Waiting for the model', { exact: true }).first()).toBeVisible();
-  await expect(sidebar.getByText(/Model working now/)).toBeVisible();
+  await expect(usage.getByText(/^AI [1-9]\d*$/)).toBeVisible();
 
   await expect(threadState(page, 'Needs permission')).toBeVisible();
-  await expect(sidebar.getByText(/No model calls now/)).toBeVisible();
+  await expect(usage.getByText('AI 0', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Allow once' }).click();
 
   await expect(
     page.getByRole('button', { name: 'Running printf x > phase.txt && sleep 3, under a minute. Show the output' }),
   ).toBeVisible();
-  await expect(sidebar.getByText(/Local: 1 Thread running a tool/)).toBeVisible();
+  await expect(usage.getByText('Local 1', { exact: true })).toBeVisible();
 
   await expect(conversation(page).getByText('Phases done.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(sidebar.getByText(/No model calls now/)).toBeVisible();
+  await expect(usage.getByText('AI 0', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Running / })).toHaveCount(0);
 });
 

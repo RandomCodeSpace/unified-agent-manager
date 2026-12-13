@@ -58,7 +58,20 @@ test('After this turn queues two prompts; they run one turn each, oldest first',
     await box.press('Control+Enter');
     await expect(box).toHaveValue('');
   }
-  await expect(page.getByText('2 waiting', { exact: true })).toBeVisible();
+  const pill = page.getByRole('button', { name: '2 waiting' });
+  const popup = page.getByRole('dialog', { name: 'Queued messages' });
+  const list = popup.getByRole('list');
+  await expect(pill).toHaveAttribute('aria-expanded', 'false');
+  await expect(popup).toBeHidden();
+  const before = await box.boundingBox();
+  await pill.click();
+  await expect(popup).toBeVisible();
+  expect(await box.boundingBox()).toEqual(before);
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list.getByRole('listitem').first()).toContainText('queued one');
+  await expect(list.getByRole('listitem').last()).toContainText('queued two');
+  await pill.click();
+  await expect(popup).toBeHidden();
   await expect(page.getByText('Sent after this turn', { exact: true })).toBeVisible();
   expect(model.served().map((s) => s.fixture)).toEqual(['tools for first job']);
 

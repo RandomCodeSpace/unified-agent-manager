@@ -207,7 +207,7 @@ export function InteractionCard({
 
   return (
     <section
-      className="rounded-sm border border-hairline-strong bg-raised px-4 py-3 animate-rise"
+      className="w-fit min-w-0 max-w-full rounded-sm border border-hairline-strong bg-raised px-4 py-3 [overflow-wrap:anywhere] animate-rise"
       role="group"
       aria-labelledby={titleId}
       onKeyDownCapture={guard}

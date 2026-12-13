@@ -10,7 +10,7 @@ const GITLAB_PATH = 'M21 14l';
 
 async function editProject(user: User, name: string) {
   const side = await sidebar();
-  await user.click(side.getByRole('button', { name: 'Project filter: all projects' }));
+  await user.click(side.getByRole('button', { name: 'Search threads' }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: `Edit ${name}` }));
   return within(await screen.findByRole('dialog', { name: /Edit project/ }));
 }

@@ -57,7 +57,8 @@ describe('the tab title', () => {
     await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Settings'));
     await user.click(close);
     await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working'));
-    await user.click(screen.getByRole('button', { name: 'Routines' }));
+    await user.click((await sidebar()).getByRole('button', { name: 'New thread' }));
+    await user.click(await screen.findByRole('button', { name: 'All routines' }));
     await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Routines'));
   });
 });

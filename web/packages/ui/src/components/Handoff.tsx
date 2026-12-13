@@ -46,7 +46,7 @@ export function HandoffCard({
   return (
     <section
       aria-label="Handoff"
-      className="flex min-w-0 flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised"
+      className="flex w-fit min-w-0 max-w-full flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised"
     >
       <h3 className="text-eyebrow uppercase text-muted">Handoff</h3>
       <p className="text-ui text-body">{lead}</p>
@@ -108,7 +108,7 @@ export function InterruptedCard({
   return (
     <section
       aria-label="Interrupted"
-      className="flex min-w-0 flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised"
+      className="flex w-fit min-w-0 max-w-full flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised"
     >
       <h3 className="text-eyebrow uppercase text-muted">Interrupted</h3>
       <p className="text-ui text-body">

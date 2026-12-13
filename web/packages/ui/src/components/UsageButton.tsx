@@ -1,11 +1,12 @@
-import { Brain, Gauge, SquareTerminal } from 'lucide-react';
+import { Gauge } from 'lucide-react';
 import { lazy, Suspense, useContext, useEffect, useId, useState } from 'react';
-import type { ModelCalls, Quota } from '../api';
+import type { Quota } from '../api';
 import { cn } from '../lib/cn';
 import { accountQuota, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
 import { Skeleton, useApp } from './common';
-import { ModelCallsContext, modelCallsLines } from './ModelPhase';
-import { Button, iconBadgeClass } from './ui/button';
+import { callsInFlight, ModelCallsContext } from './ModelPhase';
+import { plural } from './TimeSplit';
+import { Button } from './ui/button';
 import { PHONE } from './ui/dialog';
 import { AnchoredReader } from './ui/reader';
 import { Tip } from './ui/tooltip';
@@ -41,9 +42,6 @@ export function allowanceName(quota: Pick<Quota, 'type' | 'unit'>): string {
   const label = quotaLabel(quota).replace(/\bai\b/, 'AI');
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
-
-/** Live model calls include main agents, subagents and Background AI. */
-export const callsInFlight = (calls: ModelCalls) => calls.threads + calls.subagents + calls.background;
 
 type UsageSide = 'top' | 'bottom' | 'right';
 
@@ -100,13 +98,15 @@ function useUsageReader(side: UsageSide, onAddPrices?: () => void) {
   return { opener, panel, open, now };
 }
 
-/** One account allowance badge among the toolbar actions. */
+/** Account allowance and live activity share one Usage reader. */
 export function UsageButton({
   variant = 'chip',
   side = variant === 'rail' ? 'right' : 'bottom',
   onAddPrices,
 }: Readonly<{ side?: UsageSide; variant?: 'chip' | 'rail'; onAddPrices?: () => void }>) {
   const { usage } = useApp();
+  const calls = useContext(ModelCallsContext);
+  const rail = variant === 'rail';
   const { opener, panel, open, now } = useUsageReader(side, onAddPrices);
   const descriptionId = useId();
   // Fetched once the page is idle, so the first opening is as fast as the next.
@@ -121,100 +121,66 @@ export function UsageButton({
   }, []);
   const quota = accountQuota(usage?.quotas);
   const pace = quotaPace(quota, now, usage?.stale);
-  const remaining = pace.remaining === null ? null : quota?.unlimited ? '∞' : `${Math.round(pace.remaining)}%`;
-  const description =
-    quota && remaining
-      ? `${allowanceName(quota)}: ${quotaFace(quota)}. ${pace.label}${!quota.unlimited && pace.daysUntilReset !== null ? `. Resets in ${daysText(pace.daysUntilReset)}` : ''}`
-      : 'Account usage unavailable';
+  const available = quota && pace.remaining !== null;
+  const remaining = pace.remaining === null ? 'N/A' : quota?.unlimited ? '∞' : `${Math.round(pace.remaining)}%`;
+  const allowance = available ? `${allowanceName(quota)}: ${quotaFace(quota)}` : 'Account usage unavailable';
+  const reset =
+    available && !quota.unlimited && pace.daysUntilReset !== null ? `. Resets in ${daysText(pace.daysUntilReset)}` : '';
+  const assessment = available ? pace.label + reset : '';
+  const ai = calls ? callsInFlight(calls) : null;
+  const local = calls?.local;
+  const breakdown =
+    calls && ai
+      ? `${plural(calls.threads, 'thread')} · ${plural(calls.subagents, 'subagent')} · ${calls.background} background`
+      : '';
+  const activity = calls ? `Active AI calls · ${ai}` : 'Activity unavailable';
+  const tools = calls ? `Local tools · ${plural(calls.local, 'thread')}` : '';
+  const hint = (
+    <span className="flex flex-col gap-1 py-0.5 tabular-nums">
+      <span>
+        <span className="block font-medium">{allowance}</span>
+        {assessment && <span className="block text-on-primary/80">{assessment}</span>}
+      </span>
+      <span>
+        <span className="block font-medium">{activity}</span>
+        {breakdown && <span className="block text-on-primary/80">{breakdown}</span>}
+      </span>
+      {tools && <span className="font-medium">{tools}</span>}
+    </span>
+  );
   return (
     <>
-      <Tip label={`Usage · ${description}`} side={side} disabled={open}>
+      <Tip label={hint} side={side} disabled={open}>
         <Button
           {...opener}
-          size="icon"
+          size="sm"
           data-account-usage=""
           data-tone={pace.tone}
           aria-label="Usage"
           aria-describedby={descriptionId}
-          className={cn('aria-expanded:bg-tint-selected', variant === 'chip' && 'mx-1 @max-[19rem]:mx-2')}
-        >
-          <Gauge aria-hidden="true" className={QUOTA_TONES[pace.tone]} />
-          {remaining && (
-            <span
-              aria-hidden="true"
-              className={cn(
-                iconBadgeClass,
-                variant === 'rail' ? '-top-2.5' : 'right-0.5 translate-x-1/2',
-                pace.tone === 'healthy' ? 'bg-success' : pace.tone === 'danger' ? 'bg-error' : 'bg-muted',
-              )}
-            >
-              {remaining === '100%' ? 'MAX' : remaining}
-            </span>
+          className={cn(
+            'aria-expanded:bg-tint-selected tabular-nums',
+            rail
+              ? 'h-auto w-11 flex-col gap-0.5 px-0 py-1.5 text-meta [&>span]:max-w-full [&>span]:whitespace-normal'
+              : 'h-8 gap-2 px-1.5 text-caption',
           )}
+        >
+          <span className={cn('flex items-center', QUOTA_TONES[pace.tone], rail ? 'flex-col gap-0.5' : 'gap-1.5')}>
+            <Gauge aria-hidden="true" />
+            <span>
+              {remaining}
+              {!rail && available && !quota.unlimited ? ' left' : ''}
+            </span>
+          </span>
+          {!rail && <span className="h-3 w-px bg-hairline-strong" aria-hidden="true" />}
+          <span className={ai ? 'text-activity' : 'text-muted'}>AI {ai ?? '?'}</span>
+          <span className={local ? 'text-success' : 'text-muted'}>Local {local ?? '?'}</span>
         </Button>
       </Tip>
       <span id={descriptionId} className="sr-only">
-        {description}
+        {[allowance, assessment, activity, breakdown, tools].filter(Boolean).join('. ')}
       </span>
       {panel}
-    </>
-  );
-}
-
-function CallIndicator({ count, rail, local = false }: Readonly<{ count: number; rail: boolean; local?: boolean }>) {
-  const Icon = local ? SquareTerminal : Brain;
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'relative flex size-7 items-center justify-center',
-        count ? (local ? 'text-success' : 'text-activity') : 'text-muted',
-      )}
-    >
-      <Icon className={rail ? 'size-4' : 'size-3.5'} />
-      {count > 0 && (
-        <span className={cn(iconBadgeClass, rail && '-top-2.5', local ? 'bg-success' : 'bg-activity')}>{count}</span>
-      )}
-    </span>
-  );
-}
-
-/** Keep both icons in place even before the first activity snapshot arrives. */
-export function CallsStatus({ rail = false }: Readonly<{ rail?: boolean }>) {
-  const calls = useContext(ModelCallsContext);
-  const descriptionId = useId();
-  const count = calls ? callsInFlight(calls) : 0;
-  const lines = calls ? modelCallsLines(calls) : ['Activity unavailable'];
-  if (calls && !calls.local) lines.push('No local tools running');
-  return (
-    <>
-      <Tip
-        label={lines.map((line) => (
-          <span key={line} className="block">
-            {line}
-          </span>
-        ))}
-        side={rail ? 'right' : 'top'}
-      >
-        <span
-          role="group"
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard focus exposes the same live activity details as hover.
-          tabIndex={0}
-          data-model-calls={calls ? count : undefined}
-          aria-label="AI and local activity"
-          aria-describedby={descriptionId}
-          className={cn(
-            'flex shrink-0 cursor-default items-center text-caption',
-            rail ? 'flex-col gap-[inherit]' : 'gap-2 pr-2 pl-0.5',
-          )}
-        >
-          <CallIndicator count={count} rail={rail} />
-          <CallIndicator count={calls?.local ?? 0} rail={rail} local />
-        </span>
-      </Tip>
-      <span id={descriptionId} className="sr-only">
-        {lines.join('. ')}
-      </span>
     </>
   );
 }

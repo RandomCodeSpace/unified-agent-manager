@@ -37,8 +37,14 @@ describe('sending', () => {
     expect(await log().findByText('Also check the resize path')).toBeTruthy();
     await fill(user, composer(), 'Then update the changelog');
     await user.keyboard('{Control>}{Enter}{/Control}');
-    expect(await screen.findByText('2 waiting')).toBeTruthy();
+    const pill = await screen.findByRole('button', { name: '2 waiting', expanded: false });
+    expect(screen.queryByRole('list', { name: 'Queued messages' })).toBeNull();
+    await user.click(pill);
+    expect(pill.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByTitle('Then update the changelog')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Queued messages' })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(pill));
   });
 
   test('while a turn runs, Queue and Send now sit side by side in words, each with its key', async () => {
@@ -64,11 +70,12 @@ describe('sending', () => {
     expect(await screen.findByText('2 waiting')).toBeTruthy();
     // The waiting strip carries the queue's amber; removing a waiting message is red.
     expect(screen.getByText('2 waiting').closest('.text-warning')).not.toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(composer()));
+    await user.click(sendButton('2 waiting'));
     expect(screen.getByRole('button', { name: /^Cancel waiting message: Queue by button/ }).className).toContain(
       'text-error',
     );
     expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual(['steer', 'queue']);
-    await waitFor(() => expect(document.activeElement).toBe(composer()));
   });
 
   test('with Queue as the default, Enter queues and Ctrl+Enter steers; the buttons keep their places', async () => {
@@ -199,7 +206,8 @@ describe('sending', () => {
     ];
     const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => spy.mockRestore());
-    await openTask('t1');
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: '2 waiting', expanded: false }));
     expect(await screen.findByRole('button', { name: /^Edit waiting message: Then describe/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Cancel waiting message: \[uam\]/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Edit waiting message: \[uam\]/ })).toBeNull();
