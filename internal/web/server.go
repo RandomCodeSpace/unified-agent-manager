@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
@@ -336,6 +337,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/sessions/{id}/git/branch", s.handleSwitchBranch)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/events/detail", s.handleDetailEvents)
+	mux.HandleFunc("POST /api/events/watch", s.handleWatch)
 	mux.HandleFunc("GET "+eventSocketPath, s.handleEventSocket)
 	mux.HandleFunc("GET /api/sessions/{id}/items/{item_id}", s.handleItemBody)
 	mux.HandleFunc("GET /api/sessions/{id}/items/{item_id}/diff", s.handleItemDiff)
@@ -1513,7 +1515,13 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	sub, snapshot, err := s.m.subscribeView(id, r.URL.Query().Get("tool_output") == "delta", r.URL.Query().Get("history") == "recent", r.URL.Query().Get("view") == compactRepresentation)
+	// watch=1 names the stream, so POST /api/events/watch can point it at
+	// another Thread without the workspace state being sent again.
+	var stream string
+	if r.URL.Query().Get("watch") == "1" {
+		stream = rand.Text()
+	}
+	sub, snapshot, err := s.m.subscribeStream(id, stream, r.URL.Query().Get("tool_output") == "delta", r.URL.Query().Get("history") == "recent", r.URL.Query().Get("view") == compactRepresentation)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -1538,6 +1546,36 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.streamEvents(r.Context(), sub, write)
+}
+
+// handleWatch is POST /api/events/watch with {"stream","session","order"}:
+// the event stream named stream (its snapshot's "stream") follows Thread
+// session from now on, none for "", and sends its detail as a thread frame.
+// order rises with each watch a page sends, so a late one changes nothing.
+func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Stream  string `json:"stream"`
+		Session string `json:"session"`
+		Order   uint64 `json:"order"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if !validPageID(body.Stream) || body.Order == 0 {
+		writeError(w, http.StatusBadRequest, "invalid stream or order")
+		return
+	}
+	if body.Session != "" {
+		if err := s.m.View(r.Context(), body.Session); err != nil {
+			writeFailure(w, err)
+			return
+		}
+	}
+	if err := s.m.Watch(body.Stream, body.Session, body.Order); err != nil {
+		writeFailure(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // keepAliveFrame is the heartbeat of the main and detail streams: an event,

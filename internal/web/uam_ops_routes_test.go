@@ -37,6 +37,7 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/login":             "sign-in",
 	"POST /api/logout":            "sign-out",
 	"POST /api/viewing":           "the owner's viewing presence",
+	"POST /api/events/watch":      "points the owner's event stream at another Thread",
 	"POST /api/fs/dirs":           "makes folders anywhere for the folder picker; agents use their shell",
 	"POST /api/push/subscribe":    "browser push subscription",
 	"POST /api/push/unsubscribe":  "browser push subscription",

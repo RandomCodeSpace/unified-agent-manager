@@ -21,6 +21,7 @@ import type {
   SessionSummary,
   Settings,
   SnapshotData,
+  ThreadData,
   Subagent,
   SubagentDetail,
   SubagentPage,
@@ -141,6 +142,8 @@ export type Action =
   | { type: 'select'; id: string | null; cached?: SessionDetail }
   | { type: 'connection'; status: Connection }
   | { type: 'snapshot'; data: SnapshotData }
+  /** The Thread the stream follows now (watchEvents): its detail, the workspace left as it is. */
+  | { type: 'thread'; data: ThreadData }
   | { type: 'update'; data: UpdateData }
   /** Frames batched by the stream handler (deltas, one animation frame's worth), applied in order in one render. */
   | { type: 'updates'; data: UpdateData[] }
@@ -240,17 +243,19 @@ export function reducer(state: State, action: Action): State {
         save_error,
       } = action.data;
       const detail = session?.id === state.selectedId ? initialWindow(session) : null;
+      // A stream opened on another Thread than the one selected since: a thread frame brings this one, the pane loads until then.
+      const pending = !!state.selectedId && !detail;
       // A fresh snapshot invalidates subagent transcripts loaded under the old stream;
       // expanded blocks reload them (see SubagentBlock).
       return {
         ...state,
         loaded: true,
-        // Every new stream (each Thread opened) starts with a snapshot; unchanged rows keep their objects, so they do not re-render.
+        // A reopened stream starts with a snapshot; unchanged rows keep their objects, so they do not re-render.
         projects: keepSame(state.projects, projects ?? []),
         sessions: keepSame(state.sessions, sessions),
         detail,
-        previous: null,
-        previousCached: false,
+        previous: pending ? state.previous : null,
+        previousCached: pending && state.previousCached,
         snapshotSeq: seq,
         detailSeq: seq,
         bodyVersions: {},
@@ -258,7 +263,7 @@ export function reducer(state: State, action: Action): State {
         historyRequest: null,
         historyItemSeq: {},
         itemSeq: -1,
-        connection: 'connected',
+        connection: pending ? 'connecting' : 'connected',
         agents: {},
         agentSteps: {},
         // Equal workspace fields keep their objects too, so a Thread switch does not wake every context reader.
@@ -268,6 +273,27 @@ export function reducer(state: State, action: Action): State {
         messagePairs: same(state.messagePairs, message_pairs ?? []),
         messageOutcomes: same(state.messageOutcomes, message_outcomes ?? []),
         saveError: save_error ?? '',
+      };
+    }
+    case 'thread': {
+      const { seq, session } = action.data;
+      // A frame for a Thread left since: the watch of the selected one follows it on the stream.
+      if ((session?.id ?? null) !== state.selectedId) return state;
+      // As a snapshot's detail; the workspace and snapshotSeq stay, as every frame up to seq reached them on this stream.
+      return {
+        ...state,
+        detail: session && initialWindow(session),
+        previous: null,
+        previousCached: false,
+        detailSeq: seq,
+        bodyVersions: {},
+        detailGeneration: state.detailGeneration + 1,
+        historyRequest: null,
+        historyItemSeq: {},
+        itemSeq: -1,
+        connection: 'connected',
+        agents: {},
+        agentSteps: {},
       };
     }
     case 'settings':

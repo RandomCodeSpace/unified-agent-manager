@@ -6,6 +6,7 @@ import {
   type Aside,
   type SessionDetail,
   type SnapshotData,
+  type ThreadData,
   type UpdateData,
 } from '../api';
 import { loggedIn, type Action, type Auth } from '../state';
@@ -25,12 +26,12 @@ const STREAM_STALL_MS = 20_000;
 /** Hoisted: the stream's retry timer sits five functions deep, and its updater would be a sixth. */
 export const increment = (n: number) => n + 1;
 
-/** What the Task list's storage sweep last covered: selection restarts the stream, and only a changed membership needs another full sweep. */
+/** What the Task list's storage sweep last covered: each reopened stream starts with a snapshot, and only a changed membership needs another full sweep. */
 export type SweptMembership = { tasks: Set<string>; projects: Set<string> } | null;
 
 /**
- * The service's event stream for the selected Thread: it feeds the reducer, keeps this browser's caches, drafts and marks in step with what the service lists, and reopens itself
- * after a stall or a lost connection. Returns the setter that reopens it.
+ * The service's event stream, one per page: it feeds the reducer, keeps this browser's caches, drafts and marks in step with what the service lists, follows the selected
+ * Thread without reopening (watchEvents), and reopens itself after a stall or a lost connection. Returns the setter that reopens it.
  */
 export function useEventStream({
   api,
@@ -70,14 +71,52 @@ export function useEventStream({
   const [streamKey, setStreamKey] = useState(0);
   // Whether the stream has been down since it last opened.
   const wasDown = useRef(false);
+  // The selected Thread, which the stream opens on and its frames are checked against; and the open stream's way to follow it.
+  const selected = useRef(selectedId);
+  const follow = useRef<(() => void) | null>(null);
 
-  // One EventSource at a time, scoped to the selected session. Opened in a layout effect so the request
+  // A switch moves the open stream to the selected Thread; the workspace it carries is not sent again. Declared before the
+  // stream's effect, so a stream opening on mount reads this selection. A layout effect, as the stream's below.
+  useLayoutEffect(() => {
+    selected.current = selectedId;
+    follow.current?.();
+  }, [selectedId]);
+
+  // One EventSource at a time, opened on the selected Thread. Opened in a layout effect so the request
   // starts before the browser repaints the outgoing pane rather than waiting for passive effects after paint.
   useLayoutEffect(() => {
     if (auth !== 'in') return;
-    const es = openEventStream(api.eventsUrl(selectedId));
+    const openedOn = selected.current;
+    const es = openEventStream(api.eventsUrl(openedOn));
     let alive = true;
     let retry: number | undefined;
+    // The stream's name from its latest snapshot (none from a service older than watchEvents), the Thread it follows or was
+    // last asked to, and the count of watches sent, which orders them at the service.
+    let name: string | undefined;
+    let following = openedOn;
+    let order = 0;
+    let snapshotted = false;
+    const followSelected = () => {
+      const target = selected.current;
+      // Before the first snapshot the stream's name is unknown: the snapshot calls this again.
+      if (!alive || !snapshotted || target === following) return;
+      // A service that cannot move a stream gets a new one on the selected Thread.
+      if (!name) return setStreamKey(increment);
+      following = target;
+      const sent = name;
+      api.watchEvents(sent, target, ++order).catch((err: unknown) => {
+        // A newer snapshot (a reconnect) or watch took over; a closed stream is no longer this page's.
+        if (!alive || sent !== name || following !== target) return;
+        if (!isStatus(err, 404)) return setStreamKey(increment);
+        // The Thread is gone (a stale link, one deleted elsewhere): dropped with a notice, as when a stream opens on it.
+        if (!target || selected.current !== target) return;
+        recentTasks.remove(target);
+        forgetArchive(target);
+        dispatch({ type: 'select', id: null });
+        setNotice('That thread no longer exists.');
+      });
+    };
+    follow.current = followSelected;
     // Opening a stream is a load; a retry after a failure keeps that failure on screen until the snapshot.
     // On normal thread switches `select` already set `connecting`, so this dispatch is a no-op.
     if (!wasDown.current) dispatch({ type: 'connection', status: 'connecting' });
@@ -134,7 +173,9 @@ export function useEventStream({
           })
           .catch(later);
       };
-      const opened = selectedId;
+      const opened = selected.current;
+      // The browser reconnected on the Thread this stream opened on, which a switch has left since: a new stream opens on the selected one.
+      if (opened !== openedOn) return setStreamKey(increment);
       if (!opened) return reconnect();
       api.session(opened).then(reconnect, (err: unknown) => {
         if (!alive) return;
@@ -145,7 +186,6 @@ export function useEventStream({
         setNotice('That thread no longer exists.');
       });
     };
-    const selected = selectedId;
     // Transcript updates wait for the next animation frame and land in one dispatch; any other
     // frame (and a snapshot) flushes them first, so the order on the wire is kept.
     let queue: UpdateData[] = [];
@@ -174,7 +214,12 @@ export function useEventStream({
         localStorage.removeItem(FILTER_KEY);
         return null;
       });
-      if (data.session?.id === selected) markViewed(selected, data.session.updated_at);
+      if (data.session && data.session.id === selected.current) markViewed(data.session.id, data.session.updated_at);
+      // A reconnect opens on the Thread the stream first opened on; a switch since then moves it on.
+      snapshotted = true;
+      name = data.stream;
+      following = data.session?.id ?? null;
+      followSelected();
       // This stream is new to the service: it learns again which Task this tab shows.
       streamOpened();
       if (!sweepsStale(data)) return;
@@ -226,6 +271,16 @@ export function useEventStream({
         return next;
       });
     });
+    // The Thread a watch moved the stream to: its detail, after every frame of the Thread it followed before.
+    es.addEventListener('thread', (e) => {
+      if (!alive) return;
+      const data = JSON.parse((e as MessageEvent).data) as ThreadData;
+      flush();
+      confirmedDetail.current = null;
+      if (data.session) recentTasks.remember(data.session);
+      dispatch({ type: 'thread', data });
+      if (data.session && data.session.id === selected.current) markViewed(data.session.id, data.session.updated_at);
+    });
     // An aside kept with the selected Task, from this page or another (AskAside).
     es.addEventListener('aside', (e) => {
       if (!alive) return;
@@ -273,11 +328,13 @@ export function useEventStream({
             return null;
           });
         }
-        if (data.name === 'session' && data.session.id === selected) markViewed(selected, data.session.updated_at);
+        if (data.name === 'session' && data.session.id === selected.current)
+          markViewed(data.session.id, data.session.updated_at);
       });
     }
     return () => {
       alive = false;
+      if (follow.current === followSelected) follow.current = null;
       es.close();
       window.clearTimeout(retry);
       window.clearTimeout(stalled);
@@ -286,7 +343,6 @@ export function useEventStream({
     };
   }, [
     auth,
-    selectedId,
     streamKey,
     markViewed,
     checkVersion,

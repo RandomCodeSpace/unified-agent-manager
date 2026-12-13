@@ -140,7 +140,7 @@ export default function App() {
     latestSessions.current = state.sessions;
   }, [state.sessions]);
   const [recentTasks] = useState(() => new RecentTasks());
-  // Selection restarts the stream; only a changed membership needs another full storage sweep.
+  // Each reopened stream starts with a snapshot; only a changed membership needs another full storage sweep.
   const sweptMembership = useRef<SweptMembership>(null);
   const confirmedDetail = useRef<SessionDetail | null>(null);
   useLayoutEffect(() => {

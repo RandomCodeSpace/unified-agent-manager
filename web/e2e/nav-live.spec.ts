@@ -101,6 +101,44 @@ test('a stream that goes silent without closing is shown as lost and reopened, a
   await expect(conversation(page).getByText('Live again after the silence.')).toBeVisible();
 });
 
+test('switching Threads keeps the one event stream open: the service moves it, and the new Thread stays live', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
+  const first = await idleThread(uam.api, project, 'Stream first thread');
+  const second = await idleThread(uam.api, project, 'Stream second thread');
+  model.reply('after the switch', 'Live on the second Thread.');
+  const sockets: string[] = [];
+  const watches: string[] = [];
+  page.on('websocket', (ws) => sockets.push(new URL(ws.url()).searchParams.get('path') ?? ''));
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/events/watch') watches.push(r.method());
+  });
+  const connected = page.getByRole('status').filter({ hasText: /^Connected$/ });
+  await page.goto(`/#task=${first}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Stream first thread' })).toBeVisible();
+  await expect(connected).toBeAttached();
+  expect(sockets).toHaveLength(1);
+  expect(sockets[0]).toContain(`session=${first}`);
+
+  for (const [id, name] of [
+    [second, 'Stream second thread'],
+    [first, 'Stream first thread'],
+    [second, 'Stream second thread'],
+  ]) {
+    await page.evaluate((hash) => (location.hash = hash), `#task=${id}`);
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    await expect(connected).toBeAttached();
+  }
+  // No stream reopened, so no snapshot of the whole workspace: one watch per switch on the stream already open.
+  expect(sockets).toHaveLength(1);
+  expect(watches).toEqual(['POST', 'POST', 'POST']);
+  await send(page, 'after the switch');
+  await expect(conversation(page).getByText('Live on the second Thread.')).toBeVisible();
+});
+
 /** A browser with page notifications and no service worker; every notification shown and permission request is recorded. */
 async function notifyingContext(context: BrowserContext) {
   await context.addInitScript(() => {

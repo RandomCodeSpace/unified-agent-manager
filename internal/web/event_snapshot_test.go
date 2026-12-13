@@ -82,7 +82,7 @@ func TestCapturedSubscriptionOwnsMutablePayload(t *testing.T) {
 			if mode == "home" {
 				id = ""
 			}
-			sub, payload, err := m.captureSubscription(id, true, mode == "recent", mode == "compact")
+			sub, payload, err := m.captureSubscription(id, "", true, mode == "recent", mode == "compact")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,7 +105,7 @@ func TestCapturedSubscriptionQueuesLaterEventsBeforeEncoding(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitDelta("answer", agentapi.ItemAssistant, "before")
-	sub, payload, err := m.captureSubscription(sum.ID, true, false, false)
+	sub, payload, err := m.captureSubscription(sum.ID, "", true, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestCapturedSubscriptionQueuesLaterEventsBeforeEncoding(t *testing.T) {
 func TestCapturedSubscriptionConcurrentMutation(t *testing.T) {
 	t.Parallel()
 	m, id, mutate := snapshotFixture(t)
-	sub, payload, err := m.captureSubscription(id, true, false, false)
+	sub, payload, err := m.captureSubscription(id, "", true, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

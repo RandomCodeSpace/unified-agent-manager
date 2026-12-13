@@ -38,6 +38,14 @@ A subscription starts with a snapshot and then carries changes. On
 reconnect, use the new snapshot as the starting point. Reconnecting
 doesn't submit a prompt or restart interrupted work.
 
+`GET /api/events?watch=1` names the stream in its snapshot's `stream`.
+`POST /api/events/watch` with `{"stream","session","order"}` then points
+that stream at another Thread, or at none for an empty `session`. The
+stream sends the Thread's detail as a `thread` frame and carries its
+events from then on. The workspace state is not sent again. `order` rises
+with each watch; the service ignores one that arrives after a newer one.
+A stream that ended answers 410, and a missing Thread answers 404.
+
 ### Compact transcript and revealed bodies
 
 A summary may omit the body of a tool call. Fetch the detail before

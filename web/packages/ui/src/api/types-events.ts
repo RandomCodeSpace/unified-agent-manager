@@ -85,6 +85,14 @@ export interface SnapshotData extends Representation {
   save_error?: string;
   sessions: SessionSummary[];
   session: SessionDetail | null;
+  /** Names the stream for watchEvents; absent from a service older than it, which reopens the stream on a Thread switch. */
+  stream?: string;
+}
+
+/** The Thread an event stream follows after watchEvents: a snapshot's session part, without the workspace the stream already carried. */
+export interface ThreadData extends Representation {
+  seq: number;
+  session: SessionDetail | null;
 }
 
 export type UpdateData =
