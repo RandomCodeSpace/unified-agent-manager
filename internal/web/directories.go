@@ -18,34 +18,41 @@ type directoryAccess struct {
 }
 
 func (s *Server) directoryRoutes(mux *http.ServeMux) {
-	for _, scope := range []string{"sessions", "projects"} {
-		path := "/api/" + scope + "/{id}/directories"
-		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
-			s.m.mu.Lock()
-			dirs, thread, err := s.m.directoryScopeLocked(r.PathValue("id"), scope == "projects")
-			out := directoryAccess{Directories: dirs}
-			if thread != nil {
-				if p := s.m.projects[thread.projectID]; p != nil && !p.Scratch {
-					out.ProjectID, out.ProjectDirectories = p.ID, p.directories
-				}
+	mux.HandleFunc("GET /api/sessions/{id}/directories", s.handleDirectories(false))
+	mux.HandleFunc("POST /api/sessions/{id}/directories", s.handleDirectoryChange(false))
+	mux.HandleFunc("GET /api/projects/{id}/directories", s.handleDirectories(true))
+	mux.HandleFunc("POST /api/projects/{id}/directories", s.handleDirectoryChange(true))
+}
+
+func (s *Server) handleDirectories(project bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.m.mu.Lock()
+		dirs, thread, err := s.m.directoryScopeLocked(r.PathValue("id"), project)
+		out := directoryAccess{Directories: dirs}
+		if thread != nil {
+			if p := s.m.projects[thread.projectID]; p != nil && !p.Scratch {
+				out.ProjectID, out.ProjectDirectories = p.ID, p.directories
 			}
-			s.m.mu.Unlock()
-			if err != nil {
-				writeFailure(w, err)
-				return
-			}
-			writeJSON(w, http.StatusOK, out)
-		})
-		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
-			var change struct {
-				Action string `json:"action"`
-				Dir    string `json:"dir"`
-			}
-			if !decodeBody(w, r, &change) {
-				return
-			}
-			respond(w, http.StatusOK)(s.m.changeDirectory(r.PathValue("id"), scope == "projects", change.Action, change.Dir))
-		})
+		}
+		s.m.mu.Unlock()
+		if err != nil {
+			writeFailure(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+func (s *Server) handleDirectoryChange(project bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var change struct {
+			Action string `json:"action"`
+			Dir    string `json:"dir"`
+		}
+		if !decodeBody(w, r, &change) {
+			return
+		}
+		respond(w, http.StatusOK)(s.m.changeDirectory(r.PathValue("id"), project, change.Action, change.Dir))
 	}
 }
 

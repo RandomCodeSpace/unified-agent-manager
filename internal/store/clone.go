@@ -40,6 +40,7 @@ func cloneSessionRecord(r *SessionRecord) {
 }
 
 func cloneWebState(w *WebState) {
+	w.Directories = slices.Clone(w.Directories)
 	var changes []TurnChangeCounts // one allocation for the change counts of every turn
 	turns := len(w.TurnTimings)
 	w.TurnTimings = cloneSlice(w.TurnTimings, func(t *TurnTiming) {
@@ -88,6 +89,7 @@ func cloneForkLineage(l *ForkLineage) {
 }
 
 func cloneWebProject(p *WebProject) {
+	p.Directories = slices.Clone(p.Directories)
 	p.Charts = cloneSlice(p.Charts, func(c *WebChart) { c.Y = slices.Clone(c.Y) })
 	p.BranchLink = clonePtr(p.BranchLink)
 	p.Skills = cloneDeep(p.Skills, cloneStrings)
