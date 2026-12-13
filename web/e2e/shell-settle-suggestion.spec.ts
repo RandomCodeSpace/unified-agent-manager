@@ -1,7 +1,7 @@
 import type { Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, newThread, send, test, threadState } from './harness';
+import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
 import { ownService } from './shell-helpers';
 import { openSettings } from './settings-helpers';
 
@@ -110,7 +110,7 @@ test("the logo's and the row's menus start the settle check, Settings keeps its 
   try {
     const { page } = own;
     const rows = page.getByRole('list', { name: 'Unsettled threads' });
-    await page.goto('/');
+    await openHome(page);
     await newThread(page, own.project);
     await send(page, 'write the note');
     await expect(conversation(page).getByText('The note is written.')).toBeVisible();
@@ -121,6 +121,8 @@ test("the logo's and the row's menus start the settle check, Settings keeps its 
     await page.getByRole('menuitem', { name: 'Suggest auto settle' }).click();
     await expect(page.getByText(/^Could not suggest auto settle:/)).toBeVisible();
 
+    // The title is generated separately from the reply. Let it arrive before stopping the service.
+    await expect(rows.getByRole('button', { name: / Finished The note / })).toBeVisible();
     await own.restart(() => {
       const file = path.join(own.root, 'config', 'sessions.json');
       const state = JSON.parse(fs.readFileSync(file, 'utf8')) as { sessions: Record<string, { web: object }> };
