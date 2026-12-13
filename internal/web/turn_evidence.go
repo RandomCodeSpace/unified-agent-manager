@@ -1106,7 +1106,8 @@ func (s *webSession) sinceYouLeft(mark, until time.Time) *SinceSummary {
 		if ix.State == agentapi.InteractionPending || ix.State == agentapi.InteractionRejected {
 			held[ix.ToolCallID] = true
 		}
-		if !ix.Auto && after(ix.Time) {
+		// One allowed by yolo or an assisted review never asked the owner.
+		if !ix.yolo && after(ix.Time) {
 			permissions++
 		}
 	}

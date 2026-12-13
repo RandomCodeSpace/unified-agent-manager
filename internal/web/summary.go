@@ -224,8 +224,9 @@ func (m *Manager) Detail(id string) (SessionDetail, error) {
 
 // shownExecution is the conversation's execution state; while no
 // conversation is open (settled, archived, closed idle or not yet reopened
-// after a restart), the mode it last reported stands in for it, until a
-// live conversation reports again.
+// after a restart), it carries the mode the conversation last reported,
+// still not known: nothing runs in that mode until a live conversation
+// reports again.
 func (s *webSession) shownExecution() *agentapi.ExecutionState {
 	if s.conv != nil || s.executionMode == "" || s.execution != nil && s.execution.Known {
 		return s.execution
@@ -234,6 +235,6 @@ func (s *webSession) shownExecution() *agentapi.ExecutionState {
 	if s.execution != nil {
 		state = *s.execution
 	}
-	state.Known, state.Mode = true, s.executionMode
+	state.Known, state.Mode = false, s.executionMode
 	return &state
 }

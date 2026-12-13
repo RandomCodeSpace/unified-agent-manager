@@ -596,6 +596,11 @@ func TestSinceYouLeftDoesNotCountACommandHeldForPermission(t *testing.T) {
 	if since := e.s.sinceYouLeft(mark, e.at.Add(time.Hour)); since == nil || since.Text != "ran 1 command and asked for permission" {
 		t.Fatalf("allowed command = %+v", since)
 	}
+	// Allowed by yolo (Allow all): the owner was never asked.
+	e.s.interactions[0].yolo = true
+	if since := e.s.sinceYouLeft(mark, e.at.Add(time.Hour)); since == nil || since.Text != "ran 1 command" {
+		t.Fatalf("command allowed by yolo = %+v", since)
+	}
 }
 
 // A background subagent's result comes in a turn the provider begins on its

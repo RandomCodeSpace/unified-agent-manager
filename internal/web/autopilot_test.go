@@ -329,12 +329,12 @@ func TestExecutionModeOutlivesSettleAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the conversation closed", func() bool { return !summaryOf(t, m, sum.ID).Open })
-	if got := shown(m); !got.Known || got.Mode != "autopilot" {
+	if got := shown(m); got.Known || got.Mode != "autopilot" {
 		t.Fatalf("settled = %+v", got)
 	}
 	noErr(t, m.Shutdown(context.Background()))
 	restarted := startManager(t, st, agenttest.NewProvider(p.Name(), allCaps))
-	if got := shown(restarted); !got.Known || got.Mode != "autopilot" {
+	if got := shown(restarted); got.Known || got.Mode != "autopilot" {
 		t.Fatalf("after a restart = %+v", got)
 	}
 }

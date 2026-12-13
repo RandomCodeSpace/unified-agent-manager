@@ -80,7 +80,7 @@ describe('the Autopilot setting, off', () => {
       task.execution = { known: false, mode: 'autopilot' };
     });
     const { user } = await openTask('t1');
-    const menu = await openMenu(user, /^Permissions and execution: Safe · Execution unknown/);
+    const menu = await openMenu(user, /^Permissions and execution: Safe · was Autopilot/);
     const interactive = await menu.findByRole('menuitemradio', { name: /^Interactive/ });
     await waitFor(() => expect(interactive.hasAttribute('aria-disabled')).toBe(false));
     const autopilot = menu.getByRole('menuitemradio', { name: /^Autopilot/ });
@@ -201,7 +201,7 @@ test('a stale execution reading says so in the label, beside the glyph that stil
   });
   await openTask('t1');
   expect(
-    await screen.findByRole('button', { name: /^Permissions and execution: Allow all · Execution unknown/ }),
+    await screen.findByRole('button', { name: /^Permissions and execution: Allow all · was Autopilot/ }),
   ).toBeTruthy();
 });
 

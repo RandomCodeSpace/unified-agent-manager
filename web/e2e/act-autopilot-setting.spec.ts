@@ -221,7 +221,7 @@ test('a plan offers no autopilot action while the setting is off; on, approving 
 
     // A reading that is no longer current says so in the label, beside the glyph that still rates it.
     await uam.api('POST', `/api/sessions/${id}/close`);
-    await expect(trigger).toHaveAccessibleName(/^Permissions and execution: Safe · Execution unknown/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions and execution: Safe · was Autopilot/);
   } finally {
     await restore();
   }

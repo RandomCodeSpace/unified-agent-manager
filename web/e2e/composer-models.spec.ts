@@ -158,10 +158,8 @@ test('Permissions and execution: Yolo runs a tool without asking, Safe asks agai
     await trigger.click();
     await expect(menu).toBeVisible();
   };
-  /** A choice leaves the menu open, also behind the confirmation. */
+  /** A choice closes the menu; a confirmed one closes it before the confirmation asks. */
   const close = async () => {
-    await expect(menu).toBeVisible();
-    await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
   };
   /** Opens the menu, picks `name`, and leaves the menu closed. */
