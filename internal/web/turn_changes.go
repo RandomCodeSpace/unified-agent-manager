@@ -120,15 +120,15 @@ func (m *Manager) captureTurnChanges(s *webSession, reader agentapi.TurnChangeRe
 	if retry && (s.activeTiming >= 0 || rec.Counts.Status == "busy") {
 		return true
 	}
-	before := m.summaryLocked(s)
 	current := s.turnTimings[i]
 	current.Changes = &rec.Counts
 	s.turnTimings[i] = current
 	if rec.Counts.Status == "available" {
 		s.turnChanges = append(s.turnChanges, rec)
 	}
-	m.publishTurnTimingLocked(s, current)
-	m.changedLocked(s, before)
+	// Late file counts describe the finished turn. They must not make a read Thread unread again.
+	m.broadcastTurnTimingLocked(s, current)
+	m.persistLocked(s)
 	return false
 }
 
