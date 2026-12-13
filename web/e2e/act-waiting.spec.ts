@@ -128,10 +128,10 @@ test('an Enter on its way to a draft does not answer the question that arrives o
     seen.observe(label, { childList: true, characterData: true, subtree: true });
   });
   const question = page.getByRole('group', { name: 'Which port?' });
-  await expect(question.getByRole('radio', { name: '8080 (Recommended)' })).toBeChecked();
+  await expect(question.getByRole('radio', { name: '8080 (Recommended)' })).not.toBeChecked();
   await expect(page.locator('body')).toHaveAttribute('data-stray-enter', 'pressed');
 
-  // The staged option was not sent: the question still waits, and the owner's own choice is the answer.
+  // The stray Enter sent nothing: the question still waits, and the owner's own choice is the answer.
   await question.getByRole('radio', { name: '9090' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Port noted.')).toBeVisible();

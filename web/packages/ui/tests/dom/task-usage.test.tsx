@@ -209,6 +209,16 @@ test('the tab leads with the budget, then six figures for this Thread, then four
   ]);
 });
 
+test('requests answered at once (auto-approved, under a second in all) put no waiting line on This Thread', async () => {
+  vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
+  vi.spyOn(api, 'taskTimeSplit').mockResolvedValue({ ...split, waiting_ms: 400, waits: 8 });
+  draw();
+  await openUsage();
+  await screen.findByText('Current model: auto → native-current');
+  await waitFor(() => expect(tile('Local time')).toContain('112 runs'));
+  expect(screen.getByRole('region', { name: 'This Thread' }).textContent).not.toContain('waiting on you');
+});
+
 test('a subagent row is named by what it was asked to do, with its kind, not its ID', async () => {
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue({
     ...metrics,

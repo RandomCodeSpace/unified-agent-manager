@@ -282,6 +282,10 @@ export const Task = memo(
     const { startRename } = actions;
     const renameInHeader = useCallback(() => startRename(session.id, 'header'), [startRename, session.id]);
 
+    // "Tell the agent why" after a Deny puts the start of a reply in the composer; `n` tells one press from the next.
+    const [fill, setFill] = useState<{ text: string; n: number } | undefined>();
+    const explain = useCallback((text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 })), []);
+
     // A pending question with one question is the composer's extension (DESIGN.md Composer, answer mode),
     // never a card: the composer shows it, holds the text and files, and answers or declines it. A form
     // with actions (`uam_form`) is always its card.
@@ -540,6 +544,7 @@ export const Task = memo(
                                   cutCall={cutCall}
                                   why={why}
                                   failureDetail={failureDetail}
+                                  onExplain={explain}
                                 />
                               </div>
 
@@ -621,6 +626,7 @@ export const Task = memo(
                                   onThread={backToThread}
                                   project={project}
                                   onSent={onSent}
+                                  fill={fill}
                                 />
                               </div>
                             </div>
@@ -682,11 +688,14 @@ export function NewTaskPane({
   project,
   defaults,
   onSend,
+  onLeave,
   leading,
 }: Readonly<{
   project: Project;
   defaults: TaskDefaults;
   onSend: (projectId: string, first: FirstMessage) => Promise<void>;
+  /** Leaves the empty draft for Home (Esc in its composer). */
+  onLeave?: () => void;
   leading?: ReactNode;
 }>) {
   const { meta } = useApp();
@@ -741,8 +750,9 @@ export function NewTaskPane({
       projectId: project.id,
       ...(filesBase ? { filesBase } : {}),
       send: (first: FirstMessage) => onSend(project.id, placed ? { ...first, place } : first),
+      onLeave,
     }),
-    [project.id, onSend, placed, place, filesBase],
+    [project.id, onSend, onLeave, placed, place, filesBase],
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col animate-rise">

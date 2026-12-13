@@ -19,6 +19,23 @@ describe('settings in the toolbar', () => {
     expect(within(form).getByRole('button', { name: /^Send/ })).toBeTruthy();
   });
 
+  test('the model menu counts the models hidden in Settings and its last row opens Settings on Models', async () => {
+    const state = mockData.seed();
+    state.settings.hidden_models = { copilot: ['gpt-5-mini'] };
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { user } = await openTask('t3');
+    const menu = await openMenu(user, /^Model: Fusion/);
+    expect(menu.queryByRole('menuitemradio', { name: /GPT-5 mini/ })).toBeNull();
+    await user.click(menu.getByRole('menuitem', { name: '1 hidden model · Manage' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Settings sections' }))
+        .getByRole('button', { name: 'Models', exact: true })
+        .getAttribute('aria-current'),
+    ).toBe('page');
+  });
+
   test('choosing a model on an idle task saves it on the task', async () => {
     const { user } = await openTask('t3');
     await choose(user, 'Model: Fusion', /GPT-5 mini/);
@@ -97,11 +114,19 @@ describe('settings in the toolbar', () => {
     });
     expect(values.textContent).toBe('Fusion · Default · Safe');
     const row = values.closest('[data-fold]')!;
-    expect(row.textContent).toMatch(/^ArchivedThis thread is read-only\./);
+    expect(row.textContent).toMatch(/^ArchivedUnarchiveThis thread is read-only\./);
     expect(within(row as HTMLElement).queryByRole('button', { name: 'Reopen' })).toBeNull();
     for (const id of ['composer-model', 'composer-effort-context', 'composer-mode', 'composer-text'])
       expect(document.getElementById(id)).toBeNull();
     expect(row.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
+  });
+
+  test("an archived thread's bar unarchives it in one press, as a settled one's Reopen", async () => {
+    const { user } = renderApp('#task=t12');
+    expect(await screen.findByText('This thread is read-only.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Unarchive' }));
+    await waitFor(() => expect(screen.queryByText('This thread is read-only.')).toBeNull());
+    expect(await screen.findByRole('textbox', { name: 'Message' })).toHaveProperty('disabled', false);
   });
 
   test("while the catalogs load, the pickers' slot keeps their height: one bar with the Loading line over it", async () => {
@@ -597,5 +622,63 @@ describe('changing the execution mode', () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(oldest()).toBe(true);
+  });
+});
+
+describe('the permissions picker and the requests it bypasses', () => {
+  const grant = (id: string, hint: string, detail: string, time: string) => ({
+    id,
+    kind: 'permission' as const,
+    title: 'Run shell command',
+    detail,
+    state: 'answered' as const,
+    resolution: 'Allow for this session',
+    time,
+    decided_at: time,
+    options: [
+      { id: 'approve_once', label: 'Allow once', allow_once: true },
+      { id: 'approve_session', label: 'Allow for this session', hint },
+      { id: 'reject', label: 'Deny', reject: true },
+    ],
+  });
+
+  test('Allow all names the waiting request it also allows; the grants list each with Revoke, and Clear all drops them', async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't6')!;
+    task.open = true;
+    const waiting = task.interactions[0];
+    waiting.options = [
+      { id: 'once', label: 'Allow once', allow_once: true },
+      { id: 'deny', label: 'Deny', reject: true },
+    ];
+    const at = new Date(Date.now() - 60_000).toISOString();
+    task.interactions = [
+      grant('g1', 'Allows every file write without asking until this Copilot session ends.', 'notes.txt\n\ndiff', at),
+      grant(
+        'g2',
+        'Allows every mkdir or touch command without asking until this Copilot session ends.',
+        'mkdir -p tmp',
+        at,
+      ),
+      grant('g3', 'Allows every file write without asking until this Copilot session ends.', 'b.txt\n\ndiff', at),
+      waiting,
+    ];
+    const seed = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    const { user } = await openTask('t6');
+    const menu = await openMenu(user, /^Permissions and execution: Safe · .*2 allowed$/);
+    const allowAll = menu.getByRole('menuitemradio', { name: /^Allow all/ });
+    expect(allowAll.textContent).toContain('Also allows 1 waiting request');
+    expect(allowAll.textContent).toContain('chmod 0644 ~/.config/zsh/aliases.zsh && rm -f ~/.zcompdump*');
+    const grants = menu.getByRole('group', { name: 'Allowed for this session' });
+    const rows = within(grants).getAllByRole('menuitem', { name: /^Revoke/ });
+    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual([
+      'Revoke Every file write. Copilot clears every session grant at once.',
+      'Revoke Every mkdir or touch command. Copilot clears every session grant at once.',
+    ]);
+    expect(rows[0].textContent).toContain('Since notes.txt');
+    expect(grants.textContent).toContain('Revoke clears every grant: Copilot cannot drop one alone.');
+    await user.click(within(grants).getByRole('menuitem', { name: 'Clear all' }));
+    expect(await screen.findByRole('button', { name: /^Permissions and execution: Safe(?!.*allowed)/ })).toBeTruthy();
   });
 });

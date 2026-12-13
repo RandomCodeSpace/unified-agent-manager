@@ -167,7 +167,7 @@ describe('diagrams', () => {
     vi.spyOn(data, 'seed').mockReturnValue(state);
     const { user } = await openTask('t3');
     // A flowchart opens in React Flow; the lightbox belongs to the Mermaid view.
-    await user.click(await log().findByRole('button', { name: 'Mermaid' }));
+    await user.click(await log().findByRole('button', { name: 'Static' }));
     await user.click(await log().findByRole('button', { name: 'Open diagram' }));
     const image = within(await screen.findByRole('dialog')).getByRole('img', { name: 'Diagram' });
     expect(image.style.getPropertyValue('--fit')).toBe('53.625dvh');

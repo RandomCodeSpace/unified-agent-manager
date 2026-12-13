@@ -67,15 +67,16 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
 }) => {
   fs.writeFileSync(
     path.join(workdir, 'package.json'),
-    JSON.stringify({ name: 'fixture', scripts: { test: 'exit 1' } }),
+    JSON.stringify({ name: 'fixture', scripts: { test: 'exit 1', lint: 'exit 1' } }),
   );
   model.toolRound(
     'claim things',
     [
       { id: 'call_create', name: 'create', arguments: { path: path.join(workdir, 'a.py'), file_text: 'x=1\n' } },
       { id: 'call_test', name: 'bash', arguments: { command: 'npm test', description: 'Run the tests' } },
+      { id: 'call_lint', name: 'bash', arguments: { command: 'npm run lint', description: 'Run the linter' } },
     ],
-    'I updated `b.py` and created `a.py`. I ran `npm test` and all tests pass.',
+    'I updated `b.py` and created `a.py`. I ran `npm test` and `npm run lint`; all tests pass.',
   );
   await startThread(page, project, 'claim things');
   await yolo(page, uam.api);
@@ -83,10 +84,11 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(fs.readFileSync(path.join(workdir, 'a.py'), 'utf8')).toBe('x=1\n');
 
+  // The failed test run is said once, on the sign-off, which opens it; no stamp repeats it.
+  await expect(conv.getByRole('button', { name: 'npm test failed · exit 1. Show the command' })).toBeVisible();
   const stamps = conv.getByRole('list', { name: 'Receipts' }).getByRole('listitem');
-  await expect(stamps).toHaveCount(2);
-  await expect(stamps.filter({ hasText: 'npm test' })).toContainText('exit 1');
-  await expect(stamps.filter({ hasText: /all tests pass/i })).toContainText('last test run exit 1');
+  await expect(stamps).toHaveCount(1);
+  await expect(stamps.filter({ hasText: 'npm run lint' })).toContainText('exit 1');
   await expect(stamps.filter({ hasText: 'a.py' })).toHaveCount(0);
   await expect(stamps.filter({ hasText: 'b.py' })).toHaveCount(0);
   // b.py was never touched: "no record", not a contradiction.
@@ -94,11 +96,11 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   await none.click();
   await expect(conv.getByRole('list', { name: 'Claims with no record in this turn' })).toContainText('b.py');
 
-  // A stamp opens the call that is its evidence: the turn's activity unfolds to the npm test row.
-  const call = conv.locator('[id^="item-"]', { hasText: 'npm test' });
+  // A stamp opens the call that is its evidence: the turn's activity unfolds to the npm run lint row.
+  const call = conv.locator('[id^="item-"]', { hasText: 'npm run lint' });
   await expect(call).toHaveCount(0);
   // Why a stamp is red is a tip on keyboard focus, not a native title.
-  const stamp = stamps.filter({ hasText: /all tests pass/i }).getByRole('button');
+  const stamp = stamps.filter({ hasText: 'npm run lint' }).getByRole('button');
   await expect(stamp).not.toHaveAttribute('title');
   await page.keyboard.press('Shift');
   await stamp.focus();
@@ -107,7 +109,7 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   await expect(call).toBeInViewport();
 
   await page.reload();
-  await expect(conv.getByRole('list', { name: 'Receipts' }).getByRole('listitem')).toHaveCount(2);
+  await expect(conv.getByRole('list', { name: 'Receipts' }).getByRole('listitem')).toHaveCount(1);
 });
 
 // A reference renders only once its block stops streaming: that alone, with no new text, must ask for it.

@@ -7,12 +7,20 @@ export const SETTINGS_HASH = '#settings';
 export const ROUTINES_HASH = '#routines';
 export const ROUTINES_PREFIX = '#routines=';
 export const ALL_ROUTINES = 'all';
+/** A new Thread draft for a Project: `#new=<project id>`. */
+export const NEW_PREFIX = '#new=';
 
 /** The routines the fragment shows: a Project id, `all`, or null for another view. */
 export function hashRoutines(path = window.location.hash): string | null {
   const h = path.split('&')[0];
   if (h === ROUTINES_HASH) return ALL_ROUTINES;
   return h.startsWith(ROUTINES_PREFIX) ? decodePath(h.slice(ROUTINES_PREFIX.length)) || ALL_ROUTINES : null;
+}
+
+/** The Project whose new Thread draft the fragment shows, or null for another view. */
+export function hashNewTask(path = window.location.hash): string | null {
+  const h = path.split('&')[0];
+  return h.startsWith(NEW_PREFIX) ? decodePath(h.slice(NEW_PREFIX.length)) || null : null;
 }
 
 export function hashSelection(path = window.location.hash): string | null {
@@ -37,9 +45,11 @@ export function useHashRoute({
   shownAgent,
   settingsOpen,
   routinesFor,
+  newTaskFor,
   select,
   showSettings,
   showRoutines,
+  startTask,
   setAgentView,
 }: {
   /** Set by a move between views; named as a ref inside, which is what lets the lint rules allow writing it. */
@@ -48,16 +58,20 @@ export function useHashRoute({
   shownAgent: string | null;
   settingsOpen: boolean;
   routinesFor: string | null;
+  /** The Project of the new Thread draft on screen. */
+  newTaskFor: string | null;
   select: (id: string | null) => void;
   showSettings: () => void;
   showRoutines: (projectId: string) => void;
+  startTask: (projectId: string) => void;
   setAgentView: Dispatch<SetStateAction<{ task: string; agent: string } | null>>;
 }) {
-  // Keep the view in the URL fragment so a reload lands on it: `#settings`, `#routines…`, else the selected task.
+  // Keep the view in the URL fragment so a reload lands on it: `#settings`, `#routines…`, `#new=…`, else the selected task.
   let viewHash = '';
   if (settingsOpen) viewHash = SETTINGS_HASH;
   else if (routinesFor)
     viewHash = routinesFor === ALL_ROUTINES ? ROUTINES_HASH : `${ROUTINES_PREFIX}${encodeURIComponent(routinesFor)}`;
+  else if (newTaskFor) viewHash = `${NEW_PREFIX}${encodeURIComponent(newTaskFor)}`;
   else if (selectedId)
     viewHash = `${HASH_PREFIX}${encodeURIComponent(selectedId)}${shownAgent ? `&agent=${encodeURIComponent(shownAgent)}` : ''}`;
   // Written when the view changes, never over a fragment the user just navigated to (its event may come
@@ -80,12 +94,14 @@ export function useHashRoute({
   const followHash = useEffectEvent((h: string, force = false) => {
     if (!force && h === viewHash) return;
     const routines = hashRoutines(h);
+    const draft = hashNewTask(h);
     if (h === SETTINGS_HASH) showSettings();
     else if (routines) showRoutines(routines);
+    else if (draft) startTask(draft);
     else {
       // Back from a subagent to its Thread (or Forward again) keeps the Thread selected.
       const id = hashSelection(h);
-      if (id !== selectedId || settingsOpen || routinesFor) select(id);
+      if (id !== selectedId || settingsOpen || routinesFor || newTaskFor) select(id);
       setAgentView(hashAgent(h));
     }
     // The entry is already in history.

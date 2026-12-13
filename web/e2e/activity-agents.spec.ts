@@ -364,7 +364,9 @@ test("autopilot's nudge reads as a note, and a completion summary shows whole un
   await pickMode(page, 'Autopilot');
   await expect(page.getByRole('button', { name: 'Permissions and execution: Safe · Autopilot' })).toBeVisible();
   await send(page, 'write both parts');
-  await expect(conversation(page).getByText('Completion accepted', { exact: true })).toBeVisible();
+  await expect(
+    conversation(page).getByText('Autopilot stopped: the agent said it is done', { exact: true }),
+  ).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   // As it arrived, then as the record reads after a reload.
@@ -374,7 +376,7 @@ test("autopilot's nudge reads as a note, and a completion summary shows whole un
     // The CLI's nudge has no text of its own: no bubble of the owner saying "No text".
     await expect(log.getByText('Autopilot continued.')).toBeVisible();
     await expect(log.getByText('No text')).toHaveCount(0);
-    await expect(log.getByText('Completion accepted', { exact: true })).toBeVisible();
+    await expect(log.getByText('Autopilot stopped: the agent said it is done', { exact: true })).toBeVisible();
     const heading = log.getByRole('heading', { name: 'What changed' });
     await expect(heading).toBeHidden();
     await log.getByText('Summary', { exact: true }).click();

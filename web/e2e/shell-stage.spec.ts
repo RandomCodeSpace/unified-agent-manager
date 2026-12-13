@@ -210,6 +210,12 @@ test('an archived Thread is found in Settings, unarchives as Finished without a 
     .click();
   await expect(page).toHaveURL(new RegExp(`#task=${id}$`));
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
+  // Its bottom bar unarchives it in one press, as a settled Thread's Reopen.
+  await page.getByRole('button', { name: 'Unarchive', exact: true }).click();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+  expect(turns()).toBe(served);
+  await archive();
 
   list = await archived();
   await list

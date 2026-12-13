@@ -136,6 +136,14 @@ test('a test claim with a failing test run is contradicted; with no test command
   );
   assert.equal(receipts('tests pass', [bash('b1', 'go test ./... || true', 0)])[0].verdict, 'verified');
   assert.equal(reported[0].note, 'last test run reported failures');
+  // With the service's counts the stamp says what the record shows, not the reply's "403 passed".
+  const counted = receipts('403 passed', [
+    bash('b1', 'python3 -m pytest -q', 1, { tests: { passed: 403, failed: 1 } }),
+  ]);
+  assert.deepEqual(
+    counted.map((s) => [s.verdict, s.note]),
+    [['contradicted', '1 failed of 404 · exit 1']],
+  );
 });
 
 test('a command the record lacks is unseen, whether the reply says it ran it or only names it; a failed run is contradicted', () => {
@@ -212,10 +220,16 @@ test('the outcome uses the latest main check, with no pass inferred from shell s
   }
   assert.equal(checkReceipt([green, bash('later', 'npm test | tail')]).tone, 'muted');
   assert.equal(checkReceipt([green, bash('later', 'npm test', 1, { tests: { passed: 4, failed: 0 } })]).tone, 'error');
+  // A failure names the runner with the counts, or with the exit when there are none.
   assert.equal(
     checkReceipt([green, bash('later', 'npm test', 0, { tests: { passed: 4, failed: 1 } })]).text,
-    'Last check · 1 failed',
+    'npm test: 1 failed',
   );
+  assert.equal(
+    checkReceipt([bash('py', 'python3 -m pytest -q tests', 1, { tests: { passed: 403, failed: 1 } })]).text,
+    'pytest: 1 failed',
+  );
+  assert.equal(checkReceipt([bash('go', 'go test ./...', 1)]).text, 'go test failed · exit 1');
   assert.equal(checkReceipt([{ ...green, clipped: true }]).tone, 'muted');
   assert.equal(receipts('Tests passed.', [call('none', 'bash', { command: 'npm test' })])[0].verdict, 'unseen');
 });

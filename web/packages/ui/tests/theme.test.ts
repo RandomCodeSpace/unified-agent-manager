@@ -215,6 +215,68 @@ for (const [scheme, tokens] of [
   });
 }
 
+test('light is warm paper and dark is pure black with one raised step', () => {
+  assert.deepEqual([light.canvas, light.raised, light.float, light.rail], ['#efece6', '#f6f4ef', '#f6f4ef', '#e6e2da']);
+  assert.deepEqual(
+    [dark.canvas, dark.raised, dark.surface, dark.float, dark.rail],
+    ['#000000', '#15181c', '#15181c', '#15181c', '#0a0b0d'],
+  );
+  assert.equal(light.accent, '#21292f');
+});
+
+test('the type scale is one step up: UI text is 14px and chat 15px', () => {
+  const size = (name) => Number(css.match(new RegExp(`--text-${name}: (\\d+)px;`))[1]);
+  assert.deepEqual(
+    ['stamp', 'meta', 'eyebrow', 'keycap', 'caption', 'code-sm', 'ui', 'code', 'title', 'chat', 'chat-lg'].map(size),
+    [11, 12, 12, 12, 13, 13, 14, 14, 15, 15, 17],
+  );
+  assert.deepEqual(['display-sm', 'display-md'].map(size), [18, 22]);
+  assert.match(css, /\n {2}body \{[^}]*font-size: 14px;/);
+});
+
+// A dim screen (15% backlight, 1% flare, half the colourfulness) in OKLab: states that sit side by side must stay apart.
+const dimmed = (c) => {
+  const [r, g, b] = rgba(c)
+    .slice(0, 3)
+    .map((v) => v / 255)
+    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * 0.15 + 0.01);
+  const [l, m, s] = [
+    0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b,
+    0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b,
+    0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b,
+  ].map(Math.cbrt);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    (1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s) * 0.5,
+    (0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s) * 0.5,
+  ];
+};
+
+for (const [scheme, tokens] of [
+  ['light', light],
+  ['dark', dark],
+]) {
+  test(`${scheme} state colours stay apart on a dimmed screen`, () => {
+    // Todo bar segments, Thread row states and chips, the rail's count badges, a file link beside a done mark.
+    const pairs = [
+      ['activity', 'success'],
+      ['activity', 'warning'],
+      ['success', 'warning'],
+      ['activity', 'attention'],
+      ['error', 'attention'],
+      ['activity', 'positive'],
+      ['attention', 'positive'],
+      ['link', 'success'],
+      ['activity', 'muted'],
+    ];
+    const close = pairs
+      .map(([a, b]) => [a, b, Math.hypot(...dimmed(tokens[a]).map((v, i) => v - dimmed(tokens[b])[i]))])
+      .filter(([, , d]) => d < 0.028)
+      .map(([a, b, d]) => `${a} / ${b}: ${d.toFixed(3)}`);
+    assert.deepEqual(close, []);
+  });
+}
+
 test('the tinted button has no caller: its accent-tint pairs join the contrast test with its first one', () => {
   assert.deepEqual(
     sources()

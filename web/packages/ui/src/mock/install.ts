@@ -2072,6 +2072,13 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       broadcast('message_pairs', { message_pairs: st.messagePairs });
       return r[2] === 'reset' ? json(204) : json(200, p);
     }
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/session-grants$/)) && method === 'DELETE') {
+      const t = find(decodeURIComponent(r[1]));
+      if (!t) return fail(404, 'session not found');
+      if (!t.open) return fail(409, 'the provider conversation is not open');
+      touch(t, { grants_cleared_at: now() });
+      return json(200, summary(t));
+    }
     if ((r = m(/^\/api\/sessions\/([^/]+)\/queue\/([^/]+)$/)) && method === 'DELETE') {
       const t = find(decodeURIComponent(r[1]));
       if (!t) return fail(404, 'session not found');

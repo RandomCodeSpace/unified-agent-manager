@@ -195,13 +195,27 @@ func (m *Manager) budgetToolLocked(s *webSession) (deny, note string) {
 		return "", ""
 	}
 	near := b.Credits > 0 && s.budgetSpent() >= b.Credits*budgetWarnShare
+	share := 0.0
+	if b.Credits > 0 {
+		share = s.budgetSpent() / b.Credits
+	}
 	if used, ok := m.quotaUsedLocked(s.provider); ok && b.QuotaPercent > 0 && used >= b.QuotaPercent-budgetWarnPoints {
 		near = true
+		share = max(share, used/b.QuotaPercent)
 	}
 	if !near {
 		return "", ""
 	}
 	s.budgetWarned = true
+	// The turn that got the note says so on its sign-off.
+	if s.activeTiming >= 0 {
+		timing := s.turnTimings[s.activeTiming]
+		timing.BudgetWrapAt = max(1, int(share*100+1e-9))
+		s.turnTimings[s.activeTiming] = timing
+		m.dirty[s.id] = struct{}{}
+		m.flushLaterLocked()
+		m.publishTurnTimingLocked(s, timing)
+	}
 	return "", "uam budget: this Thread is close to the spending limit its owner set. At the limit uam denies tools and asks for a handoff. Wrap up: finish the current step and report."
 }
 

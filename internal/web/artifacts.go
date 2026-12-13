@@ -127,9 +127,14 @@ func artifactPolicy(mime string) string {
 
 var artifactIDRE = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
+// publishWhen is when to publish without being asked; the uam skill's
+// publish reference repeats it.
+const publishWhen = "Publish without being asked only for a long write-up meant for other people, a comparison or table the owner will revisit, a dashboard built from data, or a reply that would run past one screen of structured content. Never publish a short answer: answer it in the chat."
+
 var publishTool = agentapi.HostTool{
 	Name: publishToolName,
 	Description: "Publish a page you built in the thread's directory so the owner can open it from uam: a folder with index.html at its top (with its own CSS, scripts, images and fonts) or one file. " +
+		publishWhen + " " +
 		"uam copies a snapshot of it, so later edits do not change what was published; publish again with the same title or id for a new version. " +
 		fmt.Sprintf("A snapshot leaves out .git, node_modules and .env files, links and hard-linked files and holds at most %d files and folders and %d MiB; an artifact keeps its last %d versions. ", maxArtifactFiles, maxArtifactBytes>>20, maxArtifactVersions) +
 		"The page runs sandboxed: use relative paths. uam bundles its ES module scripts, with their relative JavaScript, TypeScript, JSX, JSON and CSS imports, into classic scripts and inlines the fonts its style sheets name, keeping the original files; imports of packages are not bundled (copy the library into the folder and import it by a relative path). fetch of its own files, localStorage, root-relative / paths, network calls and files from other hosts do not work. " +

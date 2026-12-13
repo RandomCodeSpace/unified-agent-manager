@@ -114,7 +114,11 @@ test('a model hidden in Settings leaves the model menu; a Thread already on it k
         .filter({ has: page.getByText('Mock', { exact: true }) }),
     ).toBeVisible();
     await expect(page.getByRole('menu').getByRole('menuitemradio', { name })).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    // The menu's last row counts the models Settings hides and opens Settings on Models.
+    await page.getByRole('menu').getByRole('menuitem', { name: '1 hidden model · Manage' }).click();
+    await expect(
+      page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Models', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
   } finally {
     await showAll(uam);
     await restore();

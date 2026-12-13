@@ -1125,11 +1125,14 @@ export function SettingsView({
   onLogout,
   tokenPricesRequest = 0,
   focusAccount,
+  focusModels = false,
 }: Readonly<{
   onClose: () => void;
   onLogout?: () => void;
   tokenPricesRequest?: number;
   focusAccount?: string;
+  /** Opened on Models (the model menu's Manage). */
+  focusModels?: boolean;
 }>) {
   const api = useApi();
   const { settings, dispatch, meta, metaError, loaded, refreshMeta } = useApp();
@@ -1159,7 +1162,7 @@ export function SettingsView({
   // Opened for Token costs, or on a provider's account (`focusAccount`, the blocked app's Open Settings); none is the
   // phone's list, or New tasks beside the rail.
   const [page, setPage] = useState<SettingsPage | null>(() => {
-    if (tokenPricesRequest) return 'models';
+    if (tokenPricesRequest || focusModels) return 'models';
     if (focusAccount) return 'copilot';
     return null;
   });
@@ -1708,7 +1711,7 @@ export function SettingsView({
       ),
     composer: loaded ? (
       <>
-        <Section id="composer" title="Composer">
+        <Section id="composer" title="Conversation">
           <Row
             id="send-default"
             label="Enter while a thread is running"
@@ -1864,7 +1867,7 @@ export function SettingsView({
         </Section>
       </>
     ) : (
-      <PendingSection id="composer" title="Composer" label="Loading settings…" />
+      <PendingSection id="composer" title="Conversation" label="Loading settings…" />
     ),
     worktrees: (
       <WorktreesSettings

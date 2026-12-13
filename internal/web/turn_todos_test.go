@@ -134,7 +134,7 @@ func TestTurnTodosFollowUpKeepsThePromptsList(t *testing.T) {
 	}
 	conv.Emit(todosEvent(true, row("old", agentapi.TodoDone, 1)))
 
-	conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "remove the skills"})
+	conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "  remove the skills\nand their tests"})
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.Emit(todosEvent(true,
 		row("old", agentapi.TodoDone, 1),
@@ -173,12 +173,14 @@ func TestTurnTodosFollowUpKeepsThePromptsList(t *testing.T) {
 		t.Fatalf("follow-up timing = %+v", follow)
 	}
 	rec, err := m.TurnTodos(sum.ID, follow.ID)
-	if err != nil || snapshotIDs(rec) != "verify,remove,sub,scope" || rec.Counts != follow.Todo {
-		t.Fatalf("follow-up snapshot = %s %+v, %v", snapshotIDs(rec), rec.Counts, err)
+	// Both records quote the prompt's first line, for a reader whose loaded
+	// history no longer holds it.
+	if err != nil || snapshotIDs(rec) != "verify,remove,sub,scope" || rec.Counts != follow.Todo || rec.Prompt != "remove the skills" {
+		t.Fatalf("follow-up snapshot = %s %+v %q, %v", snapshotIDs(rec), rec.Counts, rec.Prompt, err)
 	}
 	// The prompt's own record stays as that part of the turn left it.
-	if rec, err = m.TurnTodos(sum.ID, prompt.ID); err != nil || rec.Counts != prompt.Todo {
-		t.Fatalf("prompt snapshot = %+v, %v", rec.Counts, err)
+	if rec, err = m.TurnTodos(sum.ID, prompt.ID); err != nil || rec.Counts != prompt.Todo || rec.Prompt != "remove the skills" {
+		t.Fatalf("prompt snapshot = %+v %q, %v", rec.Counts, rec.Prompt, err)
 	}
 
 	// A follow-up that finds the list as the prompt's turn left it and

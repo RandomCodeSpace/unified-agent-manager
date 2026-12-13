@@ -83,6 +83,13 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     await palette.getByRole('option', { name: new RegExp(`^${project.name} `) }).click();
     await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+    // The draft is in the URL like the other views: a reload keeps it, and Esc in its empty composer goes Home.
+    await expect(page).toHaveURL(new RegExp(`#new=${project.id}$`));
+    await page.reload();
+    await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+    await page.getByRole('textbox', { name: 'Message' }).press('Escape');
+    await expect(heading('Needs you')).toBeVisible();
+    await expect(page).not.toHaveURL(/#new=/);
     await page.goto('/');
     await expect(
       home.getByRole('region', { name: 'Budgets' }).getByRole('button', { name: /Budgeted idle/ }),
@@ -110,6 +117,9 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
       needs.getByRole('region', { name: 'Permissions' }).getByRole('button', { name: /Waiting two/ }),
     ).toContainText('Write a file');
     await expect(needs.getByText(/Needs permission/)).toHaveCount(0);
+    // Every Permissions row would show the same glyph, so the rows lead with their Project; the filter alone says All projects.
+    await expect(needs.getByRole('region', { name: 'Permissions' }).locator('svg.text-attention')).toHaveCount(0);
+    await expect(home.getByText('Across all projects')).toHaveCount(0);
     await expect(home.getByText('Nothing needs you.')).toHaveCount(0);
     await expect.poll(badge).toBe(2);
 

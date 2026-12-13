@@ -96,9 +96,14 @@ function TurnTook({ timing, at, entries }: Readonly<{ timing?: TurnTiming; at?: 
   if (!elapsed && !at) return null;
   const split = elapsed && timing ? timeSplit(timing, entries) : '';
   const title = [at ? `Ended ${dateTime(at)}` : '', elapsed ? split : durationTitle(null)].filter(Boolean).join(' · ');
+  // A turn the owner stopped says so: it did not finish.
+  const lead = timing?.state === 'cancelled' ? 'Stopped after' : 'Took';
+  // The time the turn waited for the owner is not in Took: said beside it, so the two add up to the wall time.
+  const waited = (timing?.paused_ms ?? 0) >= 1000 ? formatMs(timing!.paused_ms!) : null;
   const words = elapsed ? (
     <>
-      Took <span className="font-medium text-muted">{elapsed}</span>
+      {lead} <span className="font-medium text-muted">{elapsed}</span>
+      {waited && <> · waited {waited} for you</>}
     </>
   ) : (
     <time dateTime={at}>{clockTime(at!)}</time>
@@ -118,7 +123,7 @@ function TurnTook({ timing, at, entries }: Readonly<{ timing?: TurnTiming; at?: 
         size="xs"
         aria-haspopup="dialog"
         aria-expanded={!!reader?.open}
-        aria-label={`Took ${elapsed}. Show this turn's waybill`}
+        aria-label={`${lead} ${elapsed}${waited ? `, waited ${waited} for you` : ''}. Show this turn's waybill`}
         title={title}
         className={cn(SIGN_BUTTON, 'text-muted aria-expanded:bg-fill-strong aria-expanded:text-ink')}
         onClick={() => setReader({ open: true, phone: window.matchMedia(PHONE).matches })}
@@ -237,6 +242,15 @@ export const TurnHead = memo(
       working && agentId && agentWorking,
       working && !agentId && route && <span title={route.hint}>{route.text}</span>,
       took && <TurnTook timing={timing} at={at} entries={entries} />,
+      // The agent was told to wrap up near the budget: the reply's early stop has its reason in the turn.
+      !working && !agentId && timing?.budget_wrap_at && (
+        <span
+          className="whitespace-nowrap text-warning"
+          title="uam told the agent to wrap up near the Thread's budget. Change it in Tools > Usage."
+        >
+          {`Budget: wrap-up at ${timing.budget_wrap_at}%`}
+        </span>
+      ),
       ...failures.map((p) => (
         <span className="min-w-0 max-w-full truncate whitespace-nowrap text-error" title={p.reason}>
           {p.reason ? `${p.text}: ${p.reason}` : p.text}

@@ -166,3 +166,45 @@ func TestDirectoryGrantUnsupportedAndClosed(t *testing.T) {
 		t.Fatalf("closed grant = %v", err)
 	}
 }
+
+// Clear all on the session grants asks the runtime to drop its session tool
+// approvals and keep location grants, which hold the Thread's directories.
+func TestResetSessionApprovalsRPC(t *testing.T) {
+	t.Parallel()
+	rt := startFakeRuntime(t)
+	client := startFakeSDK(t, rt)
+	rt.set("session.create", `{"sessionId":"s-1","workspacePath":"/ws"}`)
+	s, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{
+		SessionID: "s-1", Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &conversation{id: s.ID(), client: client, sess: s}
+	const reset = "session.permissions.resetSessionApprovals"
+	rt.set(reset, `{"success":true}`)
+	if err := c.ResetSessionApprovals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if params := rt.last(reset); params["sessionId"] != c.id || params["includeLocation"] != false {
+		t.Fatalf("reset params = %v", params)
+	}
+	rt.set(reset, `{"success":false}`)
+	if err := c.ResetSessionApprovals(t.Context()); err != agentapi.ErrUnsupported {
+		t.Fatalf("refused reset = %v", err)
+	}
+	rt.fail(reset, "no such method")
+	if err := c.ResetSessionApprovals(t.Context()); err == nil {
+		t.Fatal("lost reset error")
+	}
+	closed := openWeb(t).conv.(*conversation)
+	if err := closed.ResetSessionApprovals(t.Context()); err != agentapi.ErrUnsupported {
+		t.Fatalf("unsupported reset = %v", err)
+	}
+	if err := closed.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := closed.ResetSessionApprovals(t.Context()); err != agentapi.ErrClosed {
+		t.Fatalf("closed reset = %v", err)
+	}
+}

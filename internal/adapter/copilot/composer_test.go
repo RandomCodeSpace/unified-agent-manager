@@ -128,6 +128,8 @@ func TestTaskSystemCarriesTheAlwaysNeededRules(t *testing.T) {
 		"as its own entry in choices",
 		"ask it with ask_user, not as a question at the end of your reply, and first say in your reply what you found",
 		` (Recommended)"`,
+		// The composer shows what each option changes from the text after " — ".
+		`Write each choice as a short label, then " — " and what picking it changes`,
 		"\n\nFor work with more than two steps, keep a todo list in the session's `todos` table with the sql tool",
 		"UAM shows your progress in Todo. Do not repeat the tracker in replies or cards.",
 		"not in Markdown files in the project, unless the owner asks for a file.",

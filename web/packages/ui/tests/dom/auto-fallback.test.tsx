@@ -67,21 +67,24 @@ async function fallback() {
   return { ...rendered, replies, request };
 }
 
-test('Auto fallback defaults to No in Yolo, and a second request needs a new explicit Yes choice', async () => {
+test('Auto fallback stages neither answer in Yolo, and a second request needs a new explicit Yes choice', async () => {
   const { user, replies, request } = await fallback();
   const box = () => within(composer().form!);
   expect(box().getByText(warning)).toBeTruthy();
   expect(box().getAllByRole('radio')).toHaveLength(2);
-  expect(box().getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('true');
+  expect(box().getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('false');
   expect(box().getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('false');
+  // Nothing is staged, so Enter sends nothing.
+  await user.keyboard('{Enter}');
   expect(replies).toEqual([]);
   await user.click(box().getByRole('radio', { name: 'Yes' }));
   expect(replies).toEqual([]);
   await user.click(box().getByRole('button', { name: 'Answer' }));
   await waitFor(() => expect(replies).toEqual([{ answers: [['Yes']] }]));
   request('auto-second');
-  await waitFor(() => expect(box().getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('true'));
+  await waitFor(() => expect(box().getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('false'));
   expect(box().getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('false');
+  await user.click(box().getByRole('radio', { name: 'No' }));
   await user.keyboard('{Enter}');
   await waitFor(() => expect(replies).toEqual([{ answers: [['Yes']] }, { answers: [['No']] }]));
 });

@@ -186,6 +186,23 @@ test('a table is named by the heading above it, and its header controls are one 
   expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Table: Tool, Tokens' }));
 });
 
+test("a column's sort control shows on the head's hover or focus, and stays while it holds a sort", async () => {
+  const user = userEvent.setup();
+  render(<Markdown text={source} />);
+  const hidden = (column: string) =>
+    screen
+      .getByRole('button', { name: `Sort or filter ${column}` })
+      .className.split(/\s+/)
+      .includes('opacity-0');
+  expect(['File', 'Count', 'Status'].map(hidden)).toEqual([true, true, true]);
+  expect(screen.getByRole('button', { name: 'Sort or filter Count' }).className).toContain(
+    'group-hover/head:opacity-100',
+  );
+  await choose(user, 'Count', 'Sort ascending');
+  await user.keyboard('{Escape}');
+  expect(['File', 'Count', 'Status'].map(hidden)).toEqual([true, false, true]);
+});
+
 test('an overflowing table pins a bar naming the rows below its visible bottom, which scrolls to the end', async () => {
   const user = userEvent.setup();
   // happy-dom has no layout: the region shows 300px of a 360px table whose rows are 30px apart, below a 30px header.

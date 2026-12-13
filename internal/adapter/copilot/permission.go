@@ -55,6 +55,30 @@ func (a sdkSessionAdapter) GrantDirectory(ctx context.Context, dir string) error
 	return nil
 }
 
+// ResetSessionApprovals clears the tool grants "Allow for this session"
+// made. Location grants and the Thread's directory grants stay.
+func (c *conversation) ResetSessionApprovals(ctx context.Context) error {
+	if c.isClosed() {
+		return agentapi.ErrClosed
+	}
+	r, ok := c.sess.(agentapi.SessionApprovalsResetter)
+	if !ok {
+		return agentapi.ErrUnsupported
+	}
+	return r.ResetSessionApprovals(ctx)
+}
+
+func (a sdkSessionAdapter) ResetSessionApprovals(ctx context.Context) error {
+	result, err := a.s.RPC.Permissions.ResetSessionApprovals(ctx, &rpc.PermissionsResetSessionApprovalsRequest{IncludeLocation: copilot.Bool(false)})
+	if err != nil {
+		return err
+	}
+	if result == nil || !result.Success {
+		return agentapi.ErrUnsupported
+	}
+	return nil
+}
+
 func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData, at time.Time, agentID string) {
 	if sa := c.subs.byID[agentID]; agentID != "" && (c.stoppedSubagents[agentID] || sa != nil && sa.Status == agentapi.SubagentCancelled) {
 		return

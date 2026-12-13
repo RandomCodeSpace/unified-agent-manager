@@ -10,6 +10,7 @@ import {
   type TouchEvent,
   type WheelEvent,
 } from 'react';
+import { MessageSquareText, ShieldX } from 'lucide-react';
 import { useApi } from '../../ApiContext';
 import {
   newRequestId,
@@ -33,6 +34,7 @@ import { Transcript } from '../Transcript';
 import { Contained } from '../VisualBoundary';
 import { INTERRUPTED_TEXT, Note, Spinner, Summary, TranscriptSkeleton } from '../common';
 import { useTaskActions } from '../taskActions';
+import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import { uamText } from '../ui/uam';
 
@@ -120,6 +122,7 @@ export function TaskConversation({
   cutCall,
   why,
   failureDetail,
+  onExplain,
 }: Readonly<{
   session: SessionDetail;
   project: Project | undefined;
@@ -178,6 +181,8 @@ export function TaskConversation({
   cutCall: InterruptedCall | null;
   why: FailureWords | null;
   failureDetail: string;
+  /** Puts the start of a reply in the composer: why the owner denied the request that ended the turn. */
+  onExplain?: (text: string) => void;
 }>) {
   const api = useApi();
   const actions = useTaskActions();
@@ -395,6 +400,9 @@ export function TaskConversation({
             />
           </Collapse>
         ))}
+        {session.denied && session.state === 'completed' && !session.history_after && !viewed && (
+          <DeniedLine denied={session.denied} onExplain={onExplain} />
+        )}
         {cutCall && !session.history_after ? (
           <InterruptedCard
             lead={INTERRUPTED_TEXT}
@@ -455,4 +463,30 @@ function RetryCountdown({ retry }: Readonly<{ retry: NonNullable<SessionDetail['
     return () => window.clearInterval(id);
   }, []);
   return <>{retryText(retry, now)}.</>;
+}
+
+/**
+ * The turn the owner's Deny ended, with no reply after it: what was denied, and a way to say why that puts the start
+ * of the reply in the composer. The agent gets nothing until the owner sends it.
+ */
+function DeniedLine({ denied, onExplain }: Readonly<{ denied: string; onExplain?: (text: string) => void }>) {
+  const fence = denied.includes('`') ? '``' : '`';
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui text-body">
+      <ShieldX aria-hidden="true" className="size-4 shrink-0 text-faint" />
+      <span className="shrink-0">Stopped: you denied</span>
+      <code
+        title={denied}
+        className="min-w-0 max-w-full truncate rounded-sm bg-tint-well px-1.5 font-mono text-code-sm"
+      >
+        {denied}
+      </code>
+      {onExplain && (
+        <Button size="sm" variant="secondary" onClick={() => onExplain(`I denied ${fence}${denied}${fence} because `)}>
+          <MessageSquareText aria-hidden="true" />
+          Tell the agent why
+        </Button>
+      )}
+    </div>
+  );
 }

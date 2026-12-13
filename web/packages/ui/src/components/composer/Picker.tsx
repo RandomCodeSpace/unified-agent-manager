@@ -43,6 +43,7 @@ export function Picker({
   hint,
   lock,
   columns,
+  footer,
   className,
   onChange,
 }: Readonly<{
@@ -62,6 +63,8 @@ export function Picker({
   lock?: boolean;
   /** A head over the choices' columns (the model prices), aligned with the rows' text in the menu and the sheet. */
   columns?: ReactNode;
+  /** A last row under the choices that opens somewhere else (the models hidden in Settings). */
+  footer?: { label: string; onSelect: () => void };
   className?: string;
   onChange: (value: string) => void;
 }>) {
@@ -187,6 +190,20 @@ export function Picker({
                 </PanelSection>
               ))}
             </RadioGroup>
+            {footer && (
+              <div className="-mt-2 flex flex-col px-2 pb-4">
+                <button
+                  type="button"
+                  className={cn(rowClass, 'min-h-11 text-muted')}
+                  onClick={() => {
+                    setSheet(false);
+                    footer.onSelect();
+                  }}
+                >
+                  {footer.label}
+                </button>
+              </div>
+            )}
           </BottomSheet>
         )}
       </>
@@ -235,6 +252,14 @@ export function Picker({
             </Menu.Group>,
           ])}
         </Menu.RadioGroup>
+        {footer && (
+          <>
+            <Menu.Separator />
+            <Menu.Item className="text-muted" onClick={footer.onSelect}>
+              {footer.label}
+            </Menu.Item>
+          </>
+        )}
       </Menu.Content>
     </Menu.Root>
   );

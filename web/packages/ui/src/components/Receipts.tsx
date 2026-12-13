@@ -110,15 +110,21 @@ export function Receipts({ stamps: given }: Readonly<{ stamps: readonly Stamp[] 
       {shown.length > 0 && (
         <ul aria-label="Receipts" className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
           {(more ? shown.slice(0, MAX_STAMPS) : shown).map((s) => {
-            const body = (
-              <>
-                <X aria-hidden="true" className="size-3 shrink-0 text-error" strokeWidth={2.5} />
-                <span className={cn('min-w-0 truncate', s.kind === 'tests' ? '' : 'font-mono text-code-sm')}>
-                  {s.claim}
-                </span>
-                <span className="shrink-0 text-muted">{s.by ? `${s.note} · by ${s.by.name}` : s.note}</span>
-              </>
-            );
+            const note = s.by ? `${s.note} · by ${s.by.name}` : s.note;
+            // A test claim's stamp says what the record shows ("1 failed of 404 · exit 1"), not the reply's words beside a cross.
+            const body =
+              s.kind === 'tests' ? (
+                <>
+                  <X aria-hidden="true" className="size-3 shrink-0 text-error" strokeWidth={2.5} />
+                  <span className="min-w-0 truncate">{note}</span>
+                </>
+              ) : (
+                <>
+                  <X aria-hidden="true" className="size-3 shrink-0 text-error" strokeWidth={2.5} />
+                  <span className="min-w-0 truncate font-mono text-code-sm">{s.claim}</span>
+                  <span className="shrink-0 text-muted">{note}</span>
+                </>
+              );
             const className =
               'flex h-6 max-w-full items-center gap-1.5 rounded-sm bg-error-tint px-1.5 text-meta tabular-nums text-error';
             return (

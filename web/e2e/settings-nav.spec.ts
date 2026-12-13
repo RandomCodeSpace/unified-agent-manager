@@ -48,7 +48,7 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
   const name = page.getByRole('form', { name: 'Add a provider' }).getByRole('textbox', { name: 'Provider name' });
   await name.fill('kept-while-away');
   await railPage(page, 'Conversation').click();
-  await expect(page.getByRole('region', { name: 'Composer' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Conversation' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Custom providers' })).toBeHidden();
   await expect(providers).toHaveCount(1);
   await railPage(page, 'Custom providers').click();
@@ -62,6 +62,26 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
   await expect(find(page)).toHaveValue('');
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   await expect(name).toHaveValue('kept-while-away');
+});
+
+test('the rail is one tab stop on the open page: arrow keys, Home and End move between the pages, and Tab leaves for the page', async ({
+  page,
+}) => {
+  await page.goto('/#settings');
+  await expect(railPage(page, 'New threads')).toHaveAttribute('aria-current', 'page');
+  await find(page).focus();
+  await page.keyboard.press('Tab');
+  await expect(railPage(page, 'New threads')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(railPage(page, 'Conversation')).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(railPage(page, 'Appearance & alerts')).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(railPage(page, 'New threads')).toBeFocused();
+  // Moving opens nothing; one Tab leaves the rail.
+  await expect(railPage(page, 'New threads')).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Tab');
+  await expect(rail(page).locator(':focus')).toHaveCount(0);
 });
 
 test.describe('at phone width', () => {
@@ -90,7 +110,7 @@ test.describe('at phone width', () => {
       await expect(back).toBeFocused();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Conversation · Settings');
       await expect(rail(page)).toBeHidden();
-      await page.getByRole('region', { name: 'Composer' }).getByRole('switch', { name: 'Suggest replies' }).click();
+      await page.getByRole('region', { name: 'Conversation' }).getByRole('switch', { name: 'Suggest replies' }).click();
       await expect.poll(async () => (await readSettings(uam)).suggest_replies).toBe(false);
 
       await back.click();
@@ -98,7 +118,7 @@ test.describe('at phone width', () => {
       await expect(conversation).toHaveAccessibleDescription(
         'Enter while running: Send now · Suggested replies off · Child hand-offs off · Autopilot off · Retry failed turns off',
       );
-      await expect(page.getByRole('region', { name: 'Composer' })).toBeHidden();
+      await expect(page.getByRole('region', { name: 'Conversation' })).toBeHidden();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
     } finally {
       await restore();
@@ -114,7 +134,7 @@ test.describe('help tips', () => {
     page,
   }) => {
     await openSettings(page, 'Conversation');
-    const composer = page.getByRole('region', { name: 'Composer' });
+    const composer = page.getByRole('region', { name: 'Conversation' });
     const help = composer.getByRole('button', { name: 'About Suggest replies' });
     const toggle = composer.getByRole('switch', { name: 'Suggest replies' });
     const tip = page.getByRole('tooltip').filter({ hasText: 'written by the Utility model' });

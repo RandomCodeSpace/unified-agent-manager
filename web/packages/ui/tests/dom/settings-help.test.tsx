@@ -95,7 +95,7 @@ describe('settings help', () => {
     const { user } = renderApp('#settings');
     await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
     const help = await screen.findByRole('button', { name: 'About Suggest replies' });
-    const composer = within(screen.getByRole('region', { name: 'Composer' }));
+    const composer = within(screen.getByRole('region', { name: 'Conversation' }));
     const toggle = composer.getByRole('switch', { name: 'Suggest replies' });
     const description = document.getElementById(toggle.getAttribute('aria-describedby')!);
     expect(description?.className).toBe('sr-only');

@@ -5,6 +5,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
+import { PHONE } from '../../src/components/ui/dialog';
 import { composer, log, openTask } from './render';
 
 /** The composer's surface, where the question sits (the transcript's question block repeats the text once answered). */
@@ -28,12 +29,15 @@ describe('answering from the composer', () => {
     expect(screen.queryByRole('group', { name: 'How should the retry be bounded?' })).toBeNull();
     expect(box().getByText('Needs answer')).toBeTruthy();
     expect(box().getByText('Pick a bound for the retry, or describe one')).toBeTruthy();
-    // The first option arrives staged: Answer is live and the placeholder offers the alternative.
-    expect(composer().placeholder).toBe('Or type your own answer…');
-    expect(answerButton().getAttribute('aria-disabled')).toBeNull();
+    // Nothing arrives staged: Answer waits for a pick or typed text, and the placeholder offers both.
+    expect(composer().placeholder).toBe('Choose an option above, or type your answer…');
+    expect(answerButton().getAttribute('aria-disabled')).toBe('true');
     const once = box().getByRole('radio', { name: 'Retry once' });
     const thrice = box().getByRole('radio', { name: 'Retry up to 3 times' });
-    expect(once.getAttribute('aria-checked')).toBe('true');
+    expect(once.getAttribute('aria-checked')).toBe('false');
+    await user.click(once);
+    expect(composer().placeholder).toBe('Or type your own answer…');
+    expect(answerButton().getAttribute('aria-disabled')).toBeNull();
     await user.click(thrice);
     expect(once.getAttribute('aria-checked')).toBe('false');
     expect(thrice.getAttribute('aria-checked')).toBe('true');
@@ -56,6 +60,7 @@ describe('answering from the composer', () => {
 
   test('an answer that could not reach the server stops saying so once the question is answered elsewhere', async () => {
     const { user } = await openTask('t16');
+    await user.click(box().getByRole('radio', { name: 'Retry once' }));
     const real = window.fetch;
     let sent: [RequestInfo | URL, RequestInit | undefined] | null = null;
     window.fetch = async (input, init) => {
@@ -79,6 +84,7 @@ describe('answering from the composer', () => {
 
   test('a double click on Answer sends one answer', async () => {
     const { user, mock } = await openTask('t16');
+    await user.click(box().getByRole('radio', { name: 'Retry once' }));
     await user.dblClick(answerButton());
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -117,6 +123,21 @@ describe('answering from the composer', () => {
     expect(answerButton().textContent).toContain('Answer');
   });
 
+  test('on a phone Decline is a word and Stop leaves the row while the question waits', async () => {
+    const original = window.matchMedia.bind(window);
+    const media = vi
+      .spyOn(window, 'matchMedia')
+      .mockImplementation((query) =>
+        query === PHONE
+          ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+          : original(query),
+      );
+    onTestFinished(() => media.mockRestore());
+    await openTask('t16');
+    expect(declineButton().textContent).toBe('Decline');
+    expect(within(screen.getByRole('main')).queryByRole('button', { name: 'Stop turn' })).toBeNull();
+  });
+
   test('typed text answers a free-text question on Enter; nothing is steered', async () => {
     const { user, mock } = await openTask('t18');
     expect(composer().placeholder).toBe('Type your answer…');
@@ -152,7 +173,6 @@ describe('answering from the composer', () => {
     expect(thrice.getAttribute('aria-checked')).toBe('true');
     await user.type(composer(), 'Only on CI');
     expect(thrice.getAttribute('aria-checked')).toBe('false');
-    expect(composer().placeholder).toBe('Type your answer…');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -311,14 +331,55 @@ describe('answering from the composer', () => {
 });
 
 // An option whose label ends with "(Recommended)" is staged when its question arrives, once; the owner still sends.
+describe('the question card', () => {
+  test('says why the agent asks, who asks, what each option changes, which it recommends and which destroys something; nothing is staged', async () => {
+    const state = data.seed();
+    const task = state.tasks.find((t) => t.id === 't16')!;
+    task.subagents = [
+      ...task.subagents,
+      {
+        id: 'sa',
+        parent_tool_call_id: 'call-sa',
+        name: 'sales-region',
+        label: 'Sales region analysis',
+        status: 'running',
+        started_at: new Date().toISOString(),
+      },
+    ];
+    const ix = task.interactions[0];
+    ix.agent_id = 'sa';
+    ix.lead = 'The old job left `reports/low_stock.txt`. Nothing reads it any more.';
+    ix.questions![0].choices = [
+      'Yes, delete it — The 12 Dec snapshot is gone.',
+      'No, keep it (Recommended) — The file stays.',
+    ];
+    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    await openTask('t16');
+    const why = box().getByRole('region', { name: 'Why the agent asks' });
+    expect(why.textContent).toContain('Why it’s asking');
+    expect(why.textContent).toContain('Nothing reads it any more.');
+    expect(box().getByText('Asked by').textContent).toContain('Sales region analysis');
+    const remove = box().getByRole('radio', { name: 'Yes, delete it — The 12 Dec snapshot is gone.' });
+    const keep = box().getByRole('radio', { name: 'No, keep it (Recommended) — The file stays.' });
+    expect(remove.closest('label')!.textContent).toBe('Yes, delete itDestructiveThe 12 Dec snapshot is gone.');
+    expect(keep.closest('label')!.textContent).toBe('No, keep itRecommendedThe file stays.');
+    expect([remove, keep].map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'false']);
+    expect(answerButton().getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
 describe('a recommended option', () => {
   const recommended = () => box().getByRole('radio', { name: 'pnpm (Recommended)' });
 
-  test('arrives staged, sends nothing by itself, and Answer sends its label as offered', async () => {
+  test('is marked Recommended but not staged; Answer waits for a pick and sends its label as offered', async () => {
     const { user, mock } = await openTask('t17');
-    expect(recommended().getAttribute('aria-checked')).toBe('true');
-    expect(answerButton().getAttribute('aria-disabled')).toBeNull();
+    expect(recommended().getAttribute('aria-checked')).toBe('false');
+    expect(recommended().closest('label')!.textContent).toBe('pnpmRecommended');
+    expect(answerButton().getAttribute('aria-disabled')).toBe('true');
+    await user.keyboard('{Enter}');
     expect(mock.received).toEqual([]);
+    await user.click(recommended());
     await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -373,14 +434,14 @@ describe('a recommended option', () => {
     expect(mock.received[0].body.answers).toEqual([['yarn']]);
   });
 
-  test('without one, the first option is staged; a question that takes several starts empty', async () => {
+  test('without one, nothing is staged either; a question that takes several starts empty', async () => {
     await openTask('t16');
     expect(
       box()
         .getAllByRole('radio')
         .map((r) => r.getAttribute('aria-checked') === 'true'),
-    ).toEqual([true, false, false]);
-    expect(answerButton().getAttribute('aria-disabled')).toBeNull();
+    ).toEqual([false, false, false]);
+    expect(answerButton().getAttribute('aria-disabled')).toBe('true');
     await switchTo('t4', 'Bump GitHub Actions pins');
     await switchTo('t19');
     expect(
@@ -390,13 +451,32 @@ describe('a recommended option', () => {
     ).toBe(false);
   });
 
+  test('a draft typed before the question waits in the queue on Queue it, and the composer comes back empty', async () => {
+    localStorage.setItem(
+      'uam.draft.t17',
+      JSON.stringify({ text: 'Also total the returns', files: [], attachments: [] }),
+    );
+    const { user, mock } = await openTask('t17');
+    await user.click(box().getByRole('button', { name: 'Queue it' }));
+    await waitFor(() => expect(box().queryByText(/^Draft kept/)).toBeNull());
+    expect(mock.received.map((r) => [r.route, r.body.mode, r.body.text])).toEqual([
+      ['prompt', 'queue', 'Also total the returns'],
+    ]);
+    await user.click(recommended());
+    await user.click(answerButton());
+    await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
+    expect(composer().value).toBe('');
+  });
+
   test('typing replaces it, the typed text alone is sent, and the task draft comes back', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'], shouldAdvanceTime: true });
     onTestFinished(() => vi.useRealTimers());
     localStorage.setItem('uam.draft.t17', JSON.stringify({ text: 'half a thought', files: [], attachments: [] }));
     const { user, mock } = await openTask('t17');
     expect(composer().value).toBe('');
-    expect(recommended().getAttribute('aria-checked')).toBe('true');
+    // The draft is kept for after the question, and says so.
+    expect(box().getByText('Draft kept: half a thought')).toBeTruthy();
+    await user.click(recommended());
     await user.type(composer(), 'bun');
     // Wait past both the 250ms draft debounce and the 600ms arrival guard (the question arrived over a saved draft).
     await vi.advanceTimersByTimeAsync(ARRIVAL_GUARD_MS + 50);

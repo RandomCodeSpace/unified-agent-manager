@@ -20,7 +20,8 @@ type Ask struct {
 	// Detail is a permission's most specific text for a notice body: the
 	// first paragraph of the request's detail (the command, path or URL),
 	// empty when that is JSON arguments, which say less than the title.
-	Detail string `json:"-"`
+	// The Needs you rows show it under the title.
+	Detail string `json:"detail,omitempty"`
 }
 
 // pendingAsk is the Ask for the request the state reports: the first pending

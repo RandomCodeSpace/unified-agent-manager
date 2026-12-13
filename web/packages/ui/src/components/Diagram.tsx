@@ -14,7 +14,7 @@ import type { FlowGraph } from '../lib/flowGraph';
 const FlowDiagram = lazy(() => import('./FlowDiagram'));
 
 type View = 'flow' | 'mermaid' | 'code';
-const VIEW_LABELS: Record<View, string> = { flow: 'React Flow', mermaid: 'Mermaid', code: 'Code' };
+const VIEW_LABELS: Record<View, string> = { flow: 'Diagram', mermaid: 'Static', code: 'Source' };
 
 /** A diagram's header, after any front matter, directives and comments. */
 const header = (types: string) =>
@@ -203,7 +203,7 @@ export function DiagramCard({
           (error || failed) && (
             <>
               {error && <Note className={cn('px-3 py-1.5')}>Diagram could not be rendered: {errorReason(error)}</Note>}
-              {failed && <Note className={cn('px-3 py-1.5')}>React Flow view unavailable: {miss.error}</Note>}
+              {failed && <Note className={cn('px-3 py-1.5')}>Diagram view unavailable: {miss.error}</Note>}
             </>
           )
         }

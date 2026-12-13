@@ -151,6 +151,9 @@ type webSession struct {
 
 	interactions []*interaction
 	ixIdx        map[string]*interaction
+	// grantsClearedAt is when the owner last cleared the session grants
+	// (ClearSessionGrants); not persisted.
+	grantsClearedAt time.Time
 	// askedCalls are the tool calls preToolUse made ask; their requests
 	// wait for the owner until answered; not persisted.
 	askedCalls []string
@@ -477,7 +480,12 @@ type interaction struct {
 	// assisted is also set, claimed the interaction; it no longer waits for
 	// the user.
 	yolo, assisted bool
-	autoRetried    bool
+	// switched is set on a request yolo mode claimed because the owner
+	// switched the Thread to Allow all while it waited.
+	switched    bool
+	autoRetried bool
+	// ownerDenied is set once the owner denied this permission request.
+	ownerDenied bool
 	// told is set once the creator of a started Thread was told the owner
 	// has this request (childAskLocked).
 	told bool

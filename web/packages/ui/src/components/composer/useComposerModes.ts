@@ -12,7 +12,7 @@ import {
   type SessionDetail,
   type Submission,
 } from '../../api';
-import { answerFromComposer, initialChoice } from '../../lib/answer';
+import { answerFromComposer } from '../../lib/answer';
 import { useArrivalGuard } from '../../lib/arrivalGuard';
 import { kindOf } from '../../lib/attachments';
 import { autopilotAction } from '../../lib/composer';
@@ -109,8 +109,8 @@ export function useComposerModes({
   // when the question arrives and comes back when it resolves, however it resolves. The parked draft
   // is what the storage keeps meanwhile. An answer left unsent stays only where the draft was empty.
   const answeringId = answering?.interaction.id ?? null;
-  // The options chosen on the question, its own: another question starts with its recommended option
-  // staged, else its first (a "choose any" question with none). Once per question, so a pick the owner changes or clears stays that way: the
+  // The options chosen on the question, its own: a question starts with nothing staged, even an option the agent
+  // recommends (its card marks that one); a plan stages its recommended action. Once per question, so a pick the owner changes or clears stays that way: the
   // tab's storage keeps it per Task (one question at a time), so leaving the Task or reloading restores it.
   const choicesKey = `uam:question-choices:${session.id}`;
   const [chosen, setChosen] = useState<{ id: string; choices: string[] }>(() => {
@@ -153,11 +153,9 @@ export function useComposerModes({
   }, [answeringId, choicesKey]);
   if (answering && chosen.id !== answering.interaction.id) {
     const first =
-      answering.kind === 'plan'
-        ? answering.plan.actions?.includes(answering.plan.recommended!)
-          ? answering.plan.recommended
-          : undefined
-        : initialChoice(answering.question);
+      answering.kind === 'plan' && answering.plan.actions?.includes(answering.plan.recommended!)
+        ? answering.plan.recommended
+        : undefined;
     setChosen({ id: answering.interaction.id, choices: first ? [first] : NO_CHOICES });
   }
   const staged = answeringId && chosen.id === answeringId ? chosen.choices : NO_CHOICES;
@@ -330,6 +328,34 @@ export function useComposerModes({
     }
   }
 
+  /**
+   * Queues the draft a question parked, as it is (its text, `@` files and finished uploads, with the composer's
+   * settings): it goes when the turn ends, and the composer comes back empty once the question resolves.
+   */
+  async function queueParked() {
+    if (!parked || parked.id.startsWith('edit:') || busy) return;
+    const t = parked.text.trim();
+    const attachments = parked.uploads.flatMap((u) => (u.status === 'done' && u.id ? [u.id] : []));
+    if (!t && !parked.files.length && !attachments.length) return;
+    setBusy('queue');
+    setError(null);
+    setNotice(null);
+    try {
+      const sub = await api.prompt(session.id, t, newRequestId(), 'queue', {
+        ...(parked.files.length ? { files: parked.files } : {}),
+        ...(attachments.length ? { attachments } : {}),
+        settings: selection,
+      });
+      setOutcome(sub);
+      if (sub.status === 'accepted' || sub.status === 'queued')
+        setParked((p) => p && { id: p.id, text: '', files: [], uploads: [] });
+    } catch (e) {
+      setError(`${describeError(e)}. Your draft is still kept.`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   /** Declines the question (or cancels a form) from the action row; the card's rules (a 409 or 410 is a note, not a failure). */
   async function decline(how: 'decline' | 'cancel' = 'decline') {
     if (!answering || answering.kind !== 'question' || busy || answerInFlight.current) return;
@@ -424,6 +450,7 @@ export function useComposerModes({
     answerGuard,
     clearLatestDraft,
     sendAnswer,
+    queueParked,
     decline,
     sendEdited,
   };

@@ -798,7 +798,7 @@ const navRows = (root: Element) =>
  * The list is one tab stop (roving `tabIndex`). Arrow keys move between the Task and shelf rows on screen (a
  * closed shelf's rows are inert), Home/End jump; Right reaches a row's Settle and Left comes back.
  */
-function onListKeyDown(e: KeyboardEvent<HTMLElement>) {
+export function onListKeyDown(e: KeyboardEvent<HTMLElement>) {
   const target = e.target as HTMLElement;
   if (target.tagName === 'INPUT') return;
   const rows = navRows(e.currentTarget);

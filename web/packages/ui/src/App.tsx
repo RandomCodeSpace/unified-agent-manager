@@ -72,7 +72,15 @@ import { useMeta } from './lib/useMeta';
 import { COARSE, useNewTask, type NewTaskDraft } from './lib/useNewTask';
 import { usePageTitle } from './lib/usePageTitle';
 import { useReadMarks } from './lib/useReadMarks';
-import { ALL_ROUTINES, SETTINGS_HASH, hashAgent, hashRoutines, hashSelection, useHashRoute } from './lib/useHashRoute';
+import {
+  ALL_ROUTINES,
+  SETTINGS_HASH,
+  hashAgent,
+  hashNewTask,
+  hashRoutines,
+  hashSelection,
+  useHashRoute,
+} from './lib/useHashRoute';
 import { useDrawer, useSidebar, useSidebarWidth } from './lib/useSidebar';
 import { useThreadKeys } from './lib/useThreadKeys';
 import { useTypeToCompose } from './lib/useTypeToCompose';
@@ -166,6 +174,8 @@ export default function App() {
   const [tokenPricesRequest, setTokenPricesRequest] = useState(0);
   // The provider whose account Settings opens on (the blocked app's Open Settings), or null.
   const [accountFocus, setAccountFocus] = useState<string | null>(null);
+  // Settings opens on Models (the model menu's Manage), else on its usual page.
+  const [modelsFocus, setModelsFocus] = useState(false);
   const [routinesFor, setRoutinesFor] = useState<string | null>(() => hashRoutines());
   const [newRoutineRequest, setNewRoutineRequest] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -354,6 +364,7 @@ export default function App() {
   );
 
   const openTask = useCallback((id: string) => select(id), [select]);
+  const goHome = useCallback(() => select(null), [select]);
   /** Opens one of the selected Thread's subagents in its Conversation pane, or (null) goes back to the Thread: a move between views. */
   const showAgent = useCallback(
     (agent: string | null) => {
@@ -393,6 +404,7 @@ export default function App() {
     startTransition(() => {
       setTokenPricesRequest(0);
       setAccountFocus(null);
+      setModelsFocus(false);
       setSettingsOpen(true);
       setRoutinesFor(null);
     });
@@ -409,12 +421,25 @@ export default function App() {
       startTransition(() => {
         setTokenPricesRequest(0);
         setAccountFocus(name);
+        setModelsFocus(false);
         setSettingsOpen(true);
         setRoutinesFor(null);
       });
     },
     [noteOpener, setDrawerOpen],
   );
+  /** Settings on Models, where the menus' models are shown or hidden. */
+  const openModels = useCallback(() => {
+    noteOpener();
+    setDrawerOpen(false);
+    startTransition(() => {
+      setTokenPricesRequest(0);
+      setAccountFocus(null);
+      setModelsFocus(true);
+      setSettingsOpen(true);
+      setRoutinesFor(null);
+    });
+  }, [noteOpener, setDrawerOpen]);
   const ctx = useMemo(
     () => ({
       meta,
@@ -427,8 +452,20 @@ export default function App() {
       refreshMeta,
       openUsage,
       openAccount,
+      openModels,
     }),
-    [meta, metaError, state.loaded, narrow, state.settings, state.usage, refreshMeta, openUsage, openAccount],
+    [
+      meta,
+      metaError,
+      state.loaded,
+      narrow,
+      state.settings,
+      state.usage,
+      refreshMeta,
+      openUsage,
+      openAccount,
+      openModels,
+    ],
   );
   /** Routines in the main pane, one Project's or `all` (like Settings, it keeps the selected Task behind it). */
   const showRoutines = useCallback(
@@ -453,18 +490,6 @@ export default function App() {
     if (auth === 'in') setViewing(settingsOpen || routinesFor || mismatched ? null : state.selectedId);
   }, [auth, state.selectedId, settingsOpen, routinesFor, mismatched]);
 
-  useHashRoute({
-    pushView,
-    selectedId: state.selectedId,
-    shownAgent,
-    settingsOpen,
-    routinesFor,
-    select,
-    showSettings,
-    showRoutines,
-    setAgentView,
-  });
-
   const { startTask, latestStartTask, createTask } = useNewTask({
     api,
     meta,
@@ -477,6 +502,30 @@ export default function App() {
     refreshMeta,
     dispatch,
   });
+
+  useHashRoute({
+    pushView,
+    selectedId: state.selectedId,
+    shownAgent,
+    settingsOpen,
+    routinesFor,
+    newTaskFor: newTask?.projectId ?? null,
+    select,
+    showSettings,
+    showRoutines,
+    startTask,
+    setAgentView,
+  });
+  // A reload on a new Thread draft opens it again once the providers and Projects are known, in the same history entry.
+  const draftOnLoad = useRef(hashNewTask());
+  useEffect(() => {
+    const projectId = draftOnLoad.current;
+    if (!projectId || !meta || !state.loaded) return;
+    draftOnLoad.current = null;
+    if (!state.projects.some((p) => p.id === projectId)) return;
+    startTask(projectId);
+    pushView.current = false;
+  }, [meta, state.loaded, state.projects, startTask]);
 
   const openPalette = useCallback(() => {
     // Blocked: no draft, no palette; leaving Settings shows the block.
@@ -690,6 +739,7 @@ export default function App() {
         startTransition(() => {
           setTokenPricesRequest((request) => (target === 'token-prices' ? request + 1 : 0));
           setAccountFocus(null);
+          setModelsFocus(false);
           setSettingsOpen((o) => (target ? true : !o));
           setRoutinesFor(null);
         });
@@ -844,6 +894,7 @@ export default function App() {
                 onLogout={authRequired ? logout : undefined}
                 tokenPricesRequest={tokenPricesRequest}
                 focusAccount={accountFocus ?? undefined}
+                focusModels={modelsFocus}
               />
             </Suspense>
           </Contained>
@@ -886,6 +937,7 @@ export default function App() {
         project={newTaskProject}
         defaults={newTask.defaults}
         onSend={createTask}
+        onLeave={goHome}
         leading={leading}
       />
     );

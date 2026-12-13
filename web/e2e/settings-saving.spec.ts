@@ -17,7 +17,7 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     'terminal',
   ]);
   try {
-    const composer = page.getByRole('region', { name: 'Composer' });
+    const composer = page.getByRole('region', { name: 'Conversation' });
     const threads = page.getByRole('region', { name: 'New threads' });
     const threshold = threads.getByRole('combobox', { name: 'Compact the conversation when its context reaches' });
     const limit = page

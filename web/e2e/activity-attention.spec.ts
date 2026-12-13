@@ -4,7 +4,7 @@ import path from 'node:path';
 import { conversation, expect, newThread, send, startThread, test, threadState, toolResult } from './harness';
 import { script } from './activity-helpers';
 
-test('questions: Enter sends the recommended choice, several choices go together, and Decline declines', async ({
+test('questions: nothing is staged, Enter sends the picked choice, several choices go together, and Decline declines', async ({
   page,
   project,
   model,
@@ -26,10 +26,14 @@ test('questions: Enter sends the recommended choice, several choices go together
   ]);
   await startThread(page, project, 'ask the colour');
   const answer = page.getByRole('textbox', { name: 'Your answer' });
-  await expect(
-    page.getByRole('group', { name: 'Which colour?' }).getByRole('radio', { name: 'Blue (Recommended)' }),
-  ).toBeChecked();
+  const blue = page.getByRole('group', { name: 'Which colour?' }).getByRole('radio', { name: 'Blue (Recommended)' });
+  await expect(blue).not.toBeChecked();
   await expect(answer).toBeFocused();
+  // Enter in the empty box sends nothing: no option is staged, even the recommended one.
+  await answer.press('Enter');
+  await expect(threadState(page, 'Needs answer')).toBeVisible();
+  expect(toolResult(model, 'call_colour')).toBeUndefined();
+  await blue.click();
   await answer.press('Enter');
   await expect(conversation(page).getByText('Colour noted.')).toBeVisible();
   expect(toolResult(model, 'call_colour')).toContain('Blue');
@@ -217,6 +221,7 @@ test('a draft typed before a question comes back once it is answered, and a past
   });
   await expect(page.getByText('Answer the question first.')).toBeVisible();
 
+  await page.getByRole('radio', { name: '8080 (Recommended)' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Port noted.')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('my kept draft');

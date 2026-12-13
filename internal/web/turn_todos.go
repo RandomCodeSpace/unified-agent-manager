@@ -26,8 +26,9 @@ const (
 	todosFile = "todos.json"
 	// maxSnapshotTodos bounds the rows a snapshot keeps; its counts count
 	// all in scope.
-	maxSnapshotTodos      = 50
-	maxSnapshotAgentRunes = 64
+	maxSnapshotTodos       = 50
+	maxSnapshotAgentRunes  = 64
+	maxSnapshotPromptRunes = 200
 	// Past maxTurnTodosBytes flush rewrites the file with at most
 	// keptTurnTodosBytes of the newest records of turns the Task holds.
 	maxTurnTodosBytes  = 4 << 20
@@ -94,7 +95,7 @@ func (m *Manager) snapshotTodosLocked(s *webSession, timing TurnTiming) TodoCoun
 	if len(rows) > maxSnapshotTodos {
 		rows, counts.Omitted = rows[:maxSnapshotTodos], len(rows)-maxSnapshotTodos
 	}
-	rec := TurnTodos{TimingID: timing.ID, EndedAt: timing.EndedAt, Intent: s.turnIntent, Todos: make([]snapshotTodo, len(rows)), Counts: counts}
+	rec := TurnTodos{TimingID: timing.ID, EndedAt: timing.EndedAt, Intent: s.turnIntent, Prompt: turnPromptLocked(s, timing), Todos: make([]snapshotTodo, len(rows)), Counts: counts}
 	for i, t := range rows {
 		rec.Todos[i].Todo = t
 		if sa := s.subIdx[t.AgentID]; t.AgentID != "" && sa != nil {
@@ -103,6 +104,21 @@ func (m *Manager) snapshotTodosLocked(s *webSession, timing TurnTiming) TodoCoun
 	}
 	s.turnTodos = append(s.turnTodos, rec)
 	return counts
+}
+
+// turnPromptLocked is the first line of the owner prompt behind timing, for
+// a reader whose loaded history no longer holds it: the turn's own user item,
+// else, for a turn the provider began on its own, the last owner prompt.
+func turnPromptLocked(s *webSession, timing TurnTiming) string {
+	if i, ok := s.itemIdx[timing.UserItemID]; ok && timing.UserItemID != "" {
+		return clipRunes(firstLine(s.items[i].Text), maxSnapshotPromptRunes)
+	}
+	for _, it := range slices.Backward(s.items) {
+		if it.Kind == agentapi.ItemUser && it.AgentID == "" && it.Delivery == "" {
+			return clipRunes(firstLine(it.Text), maxSnapshotPromptRunes)
+		}
+	}
+	return ""
 }
 
 // keptTodos is a Task's snapshots for flush to append, with the timings it

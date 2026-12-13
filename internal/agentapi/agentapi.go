@@ -792,6 +792,12 @@ type ToolHooks struct {
 	SubagentModel func(picked string, usable []string) string
 }
 
+// SessionApprovalsResetter clears every "allow for this session" grant
+// the owner gave in the open conversation.
+type SessionApprovalsResetter interface {
+	ResetSessionApprovals(context.Context) error
+}
+
 // DirectoryGranter adds a trusted directory without answering a pending tool request.
 type DirectoryGranter interface {
 	GrantDirectory(context.Context, string) error
@@ -1797,6 +1803,13 @@ type Interaction struct {
 	// is the call that needs it; for a question, the tool call that asked
 	// (Copilot's ask_user). It is empty when unknown.
 	ToolCallID string `json:"tool_call_id,omitempty"`
+	// Lead is set by the web service, never by a provider: on a question,
+	// the asking agent's own text that directly precedes it in the turn,
+	// so the owner reads why it asks beside the question.
+	Lead string `json:"lead,omitempty"`
+	// DecidedAt is set by the web service when the request stopped
+	// waiting: with Time, how long it waited.
+	DecidedAt time.Time `json:"decided_at,omitzero"`
 	// Auto is set by the web service, never by a provider: yolo mode or an
 	// approving assisted review is answering this pending request, so it
 	// does not wait for the user.

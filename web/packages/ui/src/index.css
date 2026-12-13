@@ -19,65 +19,65 @@
 @theme {
   /* Surfaces and text: only the DESIGN.md ladder exists; Tailwind's palette is removed. */
   --color-*: initial;
-  --color-rail: #e9edf1;
-  --color-canvas: #f8f9fa;
-  --color-surface: #edf0f3;
-  --color-raised: #ffffff;
-  --color-sunken: #e7ebef;
-  --color-bubble: #e8edf2;
+  --color-rail: #e6e2da;
+  --color-canvas: #efece6;
+  --color-surface: #eae6df;
+  --color-raised: #f6f4ef;
+  --color-sunken: #e2ded6;
+  --color-bubble: #e3dfd7;
   --color-ink: #16202a;
   --color-body: #303c48;
   --color-muted: #495766;
   /* Non-text only (glyphs, chevrons, rules): 3:1 on every surface, never under words. Text that read as faint is `muted`. */
   --color-faint: #586674;
-  --color-hairline: #cdd4db;
-  --color-hairline-strong: #a5b0bb;
+  --color-hairline: #d1cdc4;
+  --color-hairline-strong: #aaa59b;
   --color-primary: #1c1c1c;
   --color-on-primary: #ffffff;
   /* Gunmetal marks selection and focus. Activity, links and outcomes carry their own colour. */
   --color-accent: #21292f;
   --color-on-accent: #ffffff;
-  --color-accent-wash: #e2e8ec;
+  --color-accent-wash: #d6dce0;
   /* Web links and file references share teal. */
-  --color-link: #005f5b;
-  --color-file-link: #005f5b;
+  --color-link: #0e6763;
+  --color-file-link: #0e6763;
   --color-focus: #21292f;
-  --color-selection: #cadce9;
-  --color-attention: #883700;
-  --color-attention-wash: #ffe4c9;
-  --color-success: #005935;
-  --color-success-wash: #ddf6e8;
-  --color-warning: #6d4b00;
-  --color-warning-wash: #ffefbf;
-  --color-error: #a20e27;
-  --color-error-wash: #ffe5e9;
-  --color-activity: #6030ab;
-  --color-activity-wash: #e9e2f8;
+  --color-selection: #c9dbe8;
+  --color-attention: #6e2b01;
+  --color-attention-wash: #f5d7b8;
+  --color-success: #162f21;
+  --color-success-wash: #ceeadb;
+  --color-warning: #6c4703;
+  --color-warning-wash: #f5e2ab;
+  --color-error: #a50b1f;
+  --color-error-wash: #f5d7dc;
+  --color-activity: #7238ca;
+  --color-activity-wash: #ddd5ee;
   --color-positive: #007e49;
   --color-on-positive: #ffffff;
   --color-destructive: #cb1331;
   --color-on-destructive: #ffffff;
   --color-info: #1c1c1c;
-  --color-info-wash: #e9e9e9;
-  --color-code-bg: #e9edf1;
-  --color-diff-add-bg: #ddf6e8;
+  --color-info-wash: #e2ded6;
+  --color-code-bg: #e6e2da;
+  --color-diff-add-bg: #ceeadb;
   --color-diff-add-text: #006c40;
-  --color-diff-del-bg: #ffe5e9;
+  --color-diff-del-bg: #f5d7dc;
   --color-diff-del-text: #b10a20;
   --color-backdrop: rgba(17, 17, 17, 0.35);
   --color-scrim: rgba(10, 10, 10, 0.8);
   /* The three tint steps between the surfaces: hover on raised/canvas, selected row on the rail,
      and the well under chips and uploads, also the fill of settled question blocks and the finish card. */
-  --color-tint-hover: #e3e8ed;
-  --color-tint-selected: #d7e1eb;
-  --color-tint-well: #f1f4f7;
+  --color-tint-hover: #dedad2;
+  --color-tint-selected: #d9d4ca;
+  --color-tint-well: #f2f0ea;
 
   /* Tactile (2026-11-22): controls are tonal fills, not outlines. `float` is what floats (menus, popovers, dialogs).
      The `fill-*` ramp is translucent, so one value reads on the rail, the canvas and a raised surface alike: hover,
      a control at rest, selected, pressed. It never sits under a scroller's sticky head (use the opaque tints there).
      `accent-fill` is the primary button (contrasting label in each scheme); the `*-tint` ramps are the tinted and
      destructive buttons at rest, hover and press; `track` is a switch's off track (3:1 on every surface). */
-  --color-float: #ffffff;
+  --color-float: #f6f4ef;
   --color-fill-hover: rgba(110, 110, 110, 0.08);
   --color-fill: rgba(110, 110, 110, 0.12);
   --color-fill-strong: rgba(110, 110, 110, 0.18);
@@ -93,58 +93,58 @@
   --color-error-tint-hover: rgba(200, 18, 25, 0.16);
   --color-error-tint-press: rgba(200, 18, 25, 0.22);
   --color-warning-tint: rgba(134, 99, 2, 0.14);
-  --color-track: #878787;
+  --color-track: #808080;
   --color-switch-thumb: #ffffff;
 
   /* Project badge tones (DESIGN.md Badges): fills under `on-primary` text, and the Project name's text on a
      Thread row (rail, raised, tint-hover, tint-selected); every pair at least 4.5:1. */
-  --color-badge-red: #c30914;
-  --color-badge-orange: #994a05;
-  --color-badge-amber: #7b5b04;
-  --color-badge-lime: #626602;
-  --color-badge-green: #3e6e02;
-  --color-badge-teal: #086e67;
-  --color-badge-cyan: #006a7e;
-  --color-badge-blue: #0464ab;
-  --color-badge-violet: #734aad;
-  --color-badge-pink: #a7386b;
+  --color-badge-red: #b90f15;
+  --color-badge-orange: #92470a;
+  --color-badge-amber: #765709;
+  --color-badge-lime: #5d6005;
+  --color-badge-green: #3a6703;
+  --color-badge-teal: #096761;
+  --color-badge-cyan: #076578;
+  --color-badge-blue: #065ea1;
+  --color-badge-violet: #7046a9;
+  --color-badge-pink: #a03265;
 
   --font-sans: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 
   /* Type scale: the DESIGN.md names, used as text-<name>. */
   --text-*: initial;
-  --text-eyebrow: 11px;
+  --text-eyebrow: 12px;
   --text-eyebrow--line-height: 1.2;
-  --text-eyebrow--letter-spacing: 0.66px;
+  --text-eyebrow--letter-spacing: 0.72px;
   --text-eyebrow--font-weight: 600;
-  --text-keycap: 11px;
+  --text-keycap: 12px;
   --text-keycap--line-height: 1;
   --text-keycap--font-weight: 500;
-  --text-meta: 11px;
+  --text-meta: 12px;
   --text-meta--line-height: 1.3;
-  --text-stamp: 10px;
+  --text-stamp: 11px;
   --text-stamp--line-height: 1;
-  --text-caption: 12px;
+  --text-caption: 13px;
   --text-caption--line-height: 1.4;
-  --text-code-sm: 12px;
+  --text-code-sm: 13px;
   --text-code-sm--line-height: 1.5;
-  --text-ui: 13px;
+  --text-ui: 14px;
   --text-ui--line-height: 1.4;
-  --text-code: 13px;
+  --text-code: 14px;
   --text-code--line-height: 1.55;
-  --text-title: 14px;
+  --text-title: 15px;
   --text-title--line-height: 1.4;
   --text-title--font-weight: 600;
-  --text-chat: 14px;
+  --text-chat: 15px;
   --text-chat--line-height: 1.7;
-  --text-chat-lg: 16px;
+  --text-chat-lg: 17px;
   --text-chat-lg--line-height: 1.6;
-  --text-display-sm: 17px;
+  --text-display-sm: 18px;
   --text-display-sm--line-height: 1.35;
   --text-display-sm--letter-spacing: -0.1px;
   --text-display-sm--font-weight: 600;
-  --text-display-md: 20px;
+  --text-display-md: 22px;
   --text-display-md--line-height: 1.3;
   --text-display-md--letter-spacing: -0.2px;
   --text-display-md--font-weight: 600;
@@ -318,36 +318,36 @@
      visible where dark shadows disappear. */
   :root[data-theme='dark'] {
     color-scheme: dark;
-    --color-rail: #1a1e23;
-    --color-canvas: #101317;
-    --color-surface: #242a31;
-    --color-raised: #22272e;
-    --color-sunken: #191e24;
-    --color-bubble: #28313b;
+    --color-rail: #0a0b0d;
+    --color-canvas: #000000;
+    --color-surface: #15181c;
+    --color-raised: #15181c;
+    --color-sunken: #0f1114;
+    --color-bubble: #1a1e23;
     --color-ink: #f6f8fb;
     --color-body: #dce2ea;
     --color-muted: #bac4ce;
     --color-faint: #9baaba;
-    --color-hairline: #3b444f;
+    --color-hairline: #262b32;
     --color-hairline-strong: #606d7c;
     --color-primary: #ffffff;
     --color-on-primary: #1c1c1c;
     --color-accent: #e0e9ef;
     --color-on-accent: #151515;
     --color-accent-wash: #273747;
-    --color-link: #58dcd1;
-    --color-file-link: #58dcd1;
+    --color-link: #59d4cd;
+    --color-file-link: #59d4cd;
     --color-focus: #e0e9ef;
     --color-selection: #32485c;
-    --color-attention: #ffb47a;
+    --color-attention: #feb582;
     --color-attention-wash: #502a12;
-    --color-success: #6de9ad;
+    --color-success: #dbf6e7;
     --color-success-wash: #103822;
-    --color-warning: #ffd77f;
+    --color-warning: #fdca67;
     --color-warning-wash: #433316;
-    --color-error: #ff9ea8;
+    --color-error: #fe979b;
     --color-error-wash: #40171d;
-    --color-activity: #d8baff;
+    --color-activity: #c4a4fe;
     --color-activity-wash: #382a52;
     --color-positive: #39df98;
     --color-on-positive: #05261a;
@@ -355,17 +355,17 @@
     --color-on-destructive: #310710;
     --color-info: #f5f5f5;
     --color-info-wash: #262626;
-    --color-code-bg: #191e24;
+    --color-code-bg: #0f1114;
     --color-diff-add-bg: #103822;
     --color-diff-add-text: #50e19e;
     --color-diff-del-bg: #40171d;
     --color-diff-del-text: #ff8293;
     --color-backdrop: rgba(0, 0, 0, 0.6);
     --color-scrim: rgba(0, 0, 0, 0.85);
-    --color-tint-hover: #2b333e;
-    --color-tint-selected: #374353;
-    --color-tint-well: #1b2027;
-    --color-float: #292f37;
+    --color-tint-hover: #191d23;
+    --color-tint-selected: #262d38;
+    --color-tint-well: #0c0d10;
+    --color-float: #15181c;
     --color-fill-hover: rgba(120, 120, 120, 0.18);
     --color-fill: rgba(120, 120, 120, 0.24);
     --color-fill-strong: rgba(120, 120, 120, 0.32);
@@ -429,7 +429,7 @@
     background: var(--color-canvas);
     color: var(--color-body);
     font-family: var(--font-sans);
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.4;
     -webkit-font-smoothing: antialiased;
   }
@@ -917,7 +917,7 @@
     padding: 0;
   }
   .md-tiles dd {
-    font-size: 20px;
+    font-size: 22px;
     font-weight: 600;
     line-height: 1.2;
     color: var(--color-ink);
@@ -946,7 +946,7 @@
     top: 8px;
     left: 0;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 500;
     color: var(--color-muted);
   }
@@ -1043,7 +1043,7 @@
     gap: 6px;
     margin-top: 3px;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 13px;
     font-variant-numeric: tabular-nums;
   }
   .md-file-bar {
@@ -1100,7 +1100,7 @@
     border-radius: 0;
     background: none;
     box-shadow: none;
-    font-size: 12px;
+    font-size: 13px;
     color: var(--color-muted);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -1151,7 +1151,7 @@
     border-radius: 0;
     background: none;
     font-family: var(--font-sans);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--color-muted);
   }
@@ -1194,7 +1194,7 @@
   .md-outline-n {
     padding-top: 1px;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 13px;
     color: var(--color-muted);
   }
   .md .md-pair {
@@ -1259,7 +1259,7 @@
   .md-timeline time {
     padding: 3px 0;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 13px;
     line-height: inherit;
     font-variant-numeric: tabular-nums;
     color: var(--color-muted);
@@ -1371,7 +1371,7 @@
     border-radius: var(--radius-md);
     background: var(--color-code-bg);
     box-shadow: var(--shadow-well);
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.55;
   }
   .md pre code {
@@ -1389,7 +1389,7 @@
   .md table {
     margin: 10px 0;
     border-collapse: collapse;
-    font-size: 13px;
+    font-size: 14px;
   }
   /* Every table row is 28px for one line (3 + 21 + 3 + its rule); a wrapped cell keeps the 21px leading (owner, 2026-11-09). */
   .md th,
@@ -1436,7 +1436,7 @@
     width: 100%;
     margin: 0;
     border-collapse: collapse;
-    font-size: 13px;
+    font-size: 14px;
   }
   .data-table :is(th, td),
   .md .data-table :is(th, td) {
@@ -1455,7 +1455,7 @@
     border-bottom-color: var(--color-hairline-strong);
     background: var(--color-canvas);
     /* Caption in muted, so the figures lead. */
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 500;
     color: var(--color-muted);
   }
@@ -1551,7 +1551,7 @@
     width: 100%;
     background: var(--color-code-bg);
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.5;
     font-variant-ligatures: none;
   }

@@ -22,9 +22,9 @@ test('starting a Thread waits on the launch card, naming the Project and its fol
     `Start a new thread in project "${project.name}" (~/projects/${path.basename(project.dir)}), in Safe mode, on Mock? Its first message: helper thread task`,
   );
   await expect(row(page, project.name, 'Launched helper')).toHaveCount(0);
-  // Use subagents instead comes first and is staged; Start thread is second.
+  // Use subagents instead comes first and Start thread second; neither is staged.
   await expect(card.getByRole('radio').first()).toHaveAccessibleName(/^Use subagents instead/);
-  await expect(card.getByRole('radio', { name: 'Use subagents instead' })).toBeChecked();
+  await expect(card.getByRole('radio', { name: 'Use subagents instead' })).not.toBeChecked();
   await expect(card.getByRole('radio').nth(1)).toHaveAccessibleName(/^Start thread/);
 
   await card.getByRole('radio', { name: 'Start thread' }).check();
@@ -34,7 +34,7 @@ test('starting a Thread waits on the launch card, naming the Project and its fol
   await expect(row(page, project.name, 'Launched helper')).toBeVisible();
 });
 
-test('Use subagents instead, staged on the launch card, starts nothing and sends the agent to the task tool', async ({
+test('Use subagents instead, picked on the launch card, starts nothing and sends the agent to the task tool', async ({
   page,
   project,
   model,
@@ -46,7 +46,7 @@ test('Use subagents instead, staged on the launch card, starts nothing and sends
   await startThread(page, project, 'start another helper');
   const conv = conversation(page);
   const card = page.getByRole('group', { name: /^Start a new thread in project / });
-  await expect(card.getByRole('radio', { name: 'Use subagents instead' })).toBeChecked();
+  await card.getByRole('radio', { name: 'Use subagents instead' }).check();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conv.getByText('Working here instead.')).toBeVisible();
   expect(toolResult(model, 'call_decline')).toContain(
@@ -117,11 +117,11 @@ test("a Thread with a budget starts a Thread only as the owner's exception: the 
   await expect(card).toHaveAccessibleName(
     /, on Mock\? This thread has a budget; the new thread starts without a limit, outside it\. Its first message: capped helper task$/,
   );
-  // Use subagents instead is still first and staged; the second choice names the exception, and plain Start thread is not offered.
+  // Use subagents instead is still first; the second choice names the exception, and plain Start thread is not offered.
   await expect(card.getByRole('radio')).toHaveCount(2);
   await expect(card.getByRole('radio').first()).toHaveAccessibleName(/^Use subagents instead/);
-  await expect(card.getByRole('radio', { name: 'Use subagents instead' })).toBeChecked();
   await expect(card.getByRole('radio').nth(1)).toHaveAccessibleName(/^Start thread outside this thread's budget/);
+  await card.getByRole('radio', { name: 'Use subagents instead' }).check();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Staying in this thread.')).toBeVisible();
   expect(toolResult(model, 'call_capped')).toContain(

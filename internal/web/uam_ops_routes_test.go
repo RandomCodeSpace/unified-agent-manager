@@ -47,6 +47,7 @@ var uamRouteExclusions = map[string]string{
 	"DELETE /api/projects/{id}":                                         "destroys a project and its Threads",
 	"POST /api/projects/{id}/directories":                               "only the owner can change trusted folders for every Thread in a Project",
 	"POST /api/sessions/{id}/directories":                               "only the owner can change a Thread's trusted folders",
+	"DELETE /api/sessions/{id}/session-grants":                          "only the owner clears the permissions they granted for the session",
 	"POST /api/projects/{id}/icon":                                      "project settings",
 	"POST /api/projects/{id}/branch-link/detect":                        "project settings",
 	"POST /api/projects/{id}/previous/{conversation_id}/import":         "imports the owner's provider history",

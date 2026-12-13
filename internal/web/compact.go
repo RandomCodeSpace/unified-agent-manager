@@ -203,12 +203,18 @@ func sameCompactRow(a, b agentapi.Item) bool {
 	return reflect.DeepEqual(ra, rb)
 }
 func compactPage(items []agentapi.Item, end int) compactHistoryPage {
+	return compactPageWithin(items, end, historyPageItems, historyPageBytes)
+}
+
+// compactPageWithin is the page of at most maxItems items and maxBytes
+// bytes that ends before end; one oversized item still makes a page.
+func compactPageWithin(items []agentapi.Item, end, maxItems, maxBytes int) compactHistoryPage {
 	start, size := end, 0
-	projected := make([]compactItem, 0, historyPageItems)
-	for start > 0 && end-start < historyPageItems {
+	projected := make([]compactItem, 0, maxItems)
+	for start > 0 && end-start < maxItems {
 		it := projectItem(items[start-1])
 		raw, _ := json.Marshal(it)
-		if start < end && size+len(raw)+1 > historyPageBytes {
+		if start < end && size+len(raw)+1 > maxBytes {
 			break
 		}
 		size += len(raw) + 1
@@ -385,7 +391,7 @@ func (s *webSession) compactSubagents() []compactSubagent {
 }
 func (m *Manager) compactDetailLocked(s *webSession, d SessionDetail) compactSessionDetail {
 	v := m.viewLocked(s, "", nil)
-	page := v.page(len(v.items))
+	page := v.first()
 	d.HistoryBefore, d.HistoryTruncated = &page.Before, v.truncated(s)
 	return compactSessionDetail{SessionDetail: d, Representation: compactRepresentation, Epoch: m.epoch, DetailStream: true, Items: page.Items, Subagents: s.compactSubagents(), SubagentsBefore: m.subagentsBeforeLocked(s), Outline: s.compactOutline(v.items)}
 }

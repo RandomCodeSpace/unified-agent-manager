@@ -216,7 +216,7 @@ func TestCompactPagesAndLegacyOptIn(t *testing.T) {
 	w := ts.do("GET", path+"?view=compact-v1", "", withCookie(ts))
 	var d compactSessionDetail
 	noErr(t, json.Unmarshal(w.Body.Bytes(), &d))
-	if w.Code != 200 || d.Epoch == "" || d.Representation != compactRepresentation || !d.DetailStream || len(d.Items) != 50 || strings.Contains(w.Body.String(), "private-output") {
+	if w.Code != 200 || d.Epoch == "" || d.Representation != compactRepresentation || !d.DetailStream || len(d.Items) != firstPageItems || strings.Contains(w.Body.String(), "private-output") {
 		t.Fatalf("compact response %d %d items", w.Code, len(d.Items))
 	}
 	ids := map[string]bool{}
@@ -725,6 +725,39 @@ func TestCompactBackgroundSubagentReportsItsOwnLastMessage(t *testing.T) {
 	}
 	if got := s.compactSubagent(agentapi.Subagent{ID: "bg", ParentToolCallID: "parent", Status: agentapi.SubagentCompleted}); got.ResultSummary != ack {
 		t.Fatalf("sync result = %q", got.ResultSummary)
+	}
+}
+
+// A Thread opens with a first page smaller than the older pages: at most
+// firstPageItems and firstPageBytes of its newest items, its cursor leading
+// to the full-size page before it.
+func TestCompactDetailOpensWithTheSmallerFirstPage(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, _ := createSession(t, m, prov)
+	for _, size := range []int{100, 1600} {
+		m.mu.Lock()
+		s := m.sessions[sum.ID]
+		items := historyPageFixture(240, size)
+		m.applyHistoryLocked(s, agentapi.History{Items: items}, false)
+		m.mu.Unlock()
+		d, err := m.CompactDetail(sum.ID)
+		noErr(t, err)
+		raw, _ := json.Marshal(d.Items)
+		if len(d.Items) == 0 || len(d.Items) > firstPageItems || len(raw) > firstPageBytes+2 || d.Items[len(d.Items)-1].ID != items[239].ID {
+			t.Fatalf("%d-byte items: first page of %d items, %d bytes", size, len(d.Items), len(raw))
+		}
+		if size == 100 && len(d.Items) != firstPageItems {
+			t.Fatalf("small items fill %d of %d first-page items", len(d.Items), firstPageItems)
+		}
+		older, err := m.CompactOlderHistory(sum.ID, "", *d.HistoryBefore)
+		noErr(t, err)
+		if want := items[len(items)-len(d.Items)-1].ID; len(older.Items) == 0 || older.Items[len(older.Items)-1].ID != want {
+			t.Fatalf("older page does not join the first page: %d items", len(older.Items))
+		}
+		if size == 100 && len(older.Items) != historyPageItems {
+			t.Fatalf("older page = %d items, want %d", len(older.Items), historyPageItems)
+		}
 	}
 }
 

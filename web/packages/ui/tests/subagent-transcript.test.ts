@@ -247,7 +247,9 @@ test('subagent transcripts use turn heads, follow-up boundaries and lazy timelin
     React.createElement(exports.Transcript, { ...props, agentId: undefined, items: [], subagents: [], working: false }),
   );
   assert.match(main, /Parent question/);
-  assert.doesNotMatch(main, /Child question|Other child question/);
+  // A subagent's settled question stays in the main conversation too, naming who asked.
+  assert.match(main, /A subagent<\/span>\s*asked[\s\S]*Child question/);
+  assert.match(main, /Other child question/);
 });
 
 test('a compact turn line with nothing counted yet draws no bare chevron; the foot leaves a call waiting for permission to the strip', () => {

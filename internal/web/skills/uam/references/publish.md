@@ -1,5 +1,19 @@
 # Publishing a page
 
+## When to publish
+
+Publish when the owner asks for a page. Publish without being asked only for
+these:
+
+- a long write-up meant for other people;
+- a comparison or table the owner will revisit;
+- a dashboard built from data;
+- a reply that would run past one screen of structured content.
+
+Never publish a short answer: answer it in the chat.
+
+## How to publish
+
 Use `uam_publish` for a version the owner can revisit. Publish a single file
 or a clean output directory with `index.html`. Check for secrets and private
 data first. Use the same title or artifact ID for the next version.

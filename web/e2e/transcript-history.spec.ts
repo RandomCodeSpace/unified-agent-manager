@@ -1,5 +1,5 @@
-// Older history: the service sends the newest 64 KiB of a conversation (internal/web/history_page.go,
-// 50 items or 64 KiB a page) and the page reads older pages as the reader scrolls up. Twelve turns
+// Older history: the service opens a conversation with its newest 24 items or 24 KiB and sends older
+// pages of 50 items or 64 KiB (internal/web/history_page.go) as the reader scrolls up. Twelve turns
 // of about 16 KiB each make a history of four or more pages without sixty scripted turns; each
 // reply's bulk is one code block, which the page caps at 480 px, so the history stays a few screens tall.
 import type { Browser, Page, Route } from '@playwright/test';
@@ -136,9 +136,13 @@ test('scrolling up pages older history to the first message, holds still while a
   const liveConv = conversation(live);
   await expect(liveConv.getByText(answer(TURNS), { exact: true })).toBeVisible();
   await pageUp(live, liveHold, async () => (await liveConv.getByText(answer(4), { exact: true }).count()) > 0);
-  // Let any further page land, then hold the reader's place.
+  // Let any further page land, then hold the reader's place. Unrouting lets a request still held
+  // (a read-ahead the last page started) go on, so such a route is already handled.
   await live.unroute(/\/api\/sessions\/[^/]+\/history\?/);
-  for (const r of liveHold.held.splice(0)) await r.continue();
+  for (const r of liveHold.held.splice(0))
+    await r.continue().catch((err: Error) => {
+      if (!err.message.includes('Route is already handled')) throw err;
+    });
   await expect(liveConv.getByText('Loading earlier messages…')).toHaveCount(0);
   await settledScrollTop(live);
   const anchor = await topItem(live);
@@ -160,6 +164,27 @@ test('scrolling up pages older history to the first message, holds still while a
   const counts = await replyCounts(live);
   expect(Object.entries(counts).filter(([, c]) => c > 1)).toEqual([]);
   await live.context().close();
+});
+
+test('Home reaches the first message in one press, reading every older page', async ({
+  page,
+  project,
+  model,
+  browser,
+  uam,
+}) => {
+  test.setTimeout(120_000);
+  const url = await history(page, project, model);
+  const reader = await freshReader(browser, url, uam.token);
+  await reader.goto(url);
+  const conv = conversation(reader);
+  await expect(conv.getByText(answer(TURNS), { exact: true })).toBeVisible();
+  await expect(conv.getByText(ask(1), { exact: true })).toHaveCount(0);
+  await conv.focus();
+  await reader.keyboard.press('Home');
+  await expect(conv.getByText(ask(1), { exact: true })).toBeInViewport();
+  await expect(conv.getByText('Scroll up for earlier messages')).toHaveCount(0);
+  await reader.context().close();
 });
 
 test("after a service restart the conversation is read back from Copilot's record, to its first message", async ({

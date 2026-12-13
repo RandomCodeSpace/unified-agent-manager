@@ -83,7 +83,7 @@ test('Allow for this session, where Copilot offers it, stays secondary after two
   await expect(fetch.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(fetch.getByRole('button', { name: 'Allow for this session' })).toHaveCount(0);
   await fetch.getByRole('button', { name: 'Deny' }).click();
-  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(threadState(page, 'Stopped').getByText('Stopped by you')).toBeVisible();
 
   await send(page, 'four writes');
   const card = (n: number) => conv.getByRole('group', { name: 'Write file' }).filter({ hasText: `s${n}.txt` });
@@ -243,7 +243,7 @@ test('Assisted is refused with the reason while its reviewer model is not offere
   const card = conversation(page).getByRole('group', { name: 'Run shell command' });
   await expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await card.getByRole('button', { name: 'Deny' }).click();
-  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(threadState(page, 'Stopped').getByText('Stopped by you')).toBeVisible();
   expect(fs.existsSync(path.join(workdir, 'assisted.txt'))).toBe(false);
 });
 

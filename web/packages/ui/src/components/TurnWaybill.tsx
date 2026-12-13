@@ -42,11 +42,11 @@ function lines(timing: TurnTiming, meta: Meta | null): { label: string; value: R
     .filter(Boolean)
     .join(' · ');
   return [
-    { label: 'Weight', value: weight },
+    { label: 'Tokens', value: weight },
     ...(timing.model
       ? [
           {
-            label: 'Carrier',
+            label: 'Model',
             value: (
               <span title={timing.model} className="text-ink">
                 {modelDisplayName(meta, timing.model)}
@@ -55,8 +55,8 @@ function lines(timing: TurnTiming, meta: Meta | null): { label: string; value: R
           },
         ]
       : []),
-    { label: 'Postage', value: postage },
-    ...(route ? [{ label: 'Route', value: route }] : []),
+    { label: 'Cost', value: postage },
+    ...(route ? [{ label: 'Steps', value: route }] : []),
   ];
 }
 

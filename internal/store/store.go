@@ -355,6 +355,9 @@ type TurnTiming struct {
 	Woke []TurnWoke `json:"woke,omitempty"`
 	// CI is set when uam started the turn to send a failed pipeline back.
 	CI *TurnCI `json:"ci,omitempty"`
+	// BudgetWrapAt is the share of the Thread's budget used, in percent,
+	// when uam told the agent in this turn to wrap up; zero when it did not.
+	BudgetWrapAt int `json:"budget_wrap_at,omitempty"`
 }
 
 // TurnCI names the failed pipeline a uam turn sent back to its Thread. A

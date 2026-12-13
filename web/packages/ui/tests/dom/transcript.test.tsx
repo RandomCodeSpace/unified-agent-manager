@@ -278,7 +278,9 @@ describe('messages', () => {
         workdir="/w"
       />,
     );
-    expect(view.getByText('Completion accepted')).toBeTruthy();
+    // The line names who decided, not the provider's "Completion accepted".
+    expect(view.getByText('Autopilot stopped: the agent said it is done')).toBeTruthy();
+    expect(view.queryByText('Completion accepted')).toBeNull();
     const fold = view.getByText('Summary').closest('details')!;
     expect(fold.open).toBe(false);
     // Nothing of the summary is parsed or mounted until the fold opens.
@@ -315,7 +317,7 @@ describe('messages', () => {
         workdir="/w"
       />,
     );
-    expect(view.getByText('Completion accepted')).toBeTruthy();
+    expect(view.getByText('Autopilot stopped: the agent said it is done')).toBeTruthy();
     expect(view.getAllByText('Fixed the parser.')).toHaveLength(1);
     expect(view.queryByText('Summary')).toBeNull();
   });
@@ -412,7 +414,7 @@ describe('messages', () => {
       />,
     );
     expect(view.queryByRole('list', { name: 'Receipts' })).toBeNull();
-    // The test run failed: that claim alone is stamped.
+    // The test run failed: the sign-off says so once, and opens the run; no stamp says it again.
     const red: Item = { ...green, tool: { ...green.tool!, status: 'failed', exit_code: 1, output: 'FAIL' } };
     view.rerender(
       <Transcript
@@ -427,10 +429,27 @@ describe('messages', () => {
         turnTimings={[timing]}
       />,
     );
+    expect(view.getByRole('button', { name: 'go test failed · exit 1. Show the command' })).toBeTruthy();
+    expect(view.queryByRole('list', { name: 'Receipts' })).toBeNull();
+    // A run that exited 0 but printed a failure: the stamp says what the record shows, not the reply's words.
+    const printed: Item = { ...green, tool: { ...green.tool!, output: '--- FAIL: TestCharts' } };
+    view.rerender(
+      <Transcript
+        sessionId="s"
+        items={[...base, printed, reply('Changed `charts.go`; all tests pass.')]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        turnTimings={[timing]}
+      />,
+    );
     const stamps = within(view.getByRole('list', { name: 'Receipts' }))
       .getAllByRole('listitem')
       .map((li) => li.textContent);
-    expect(stamps).toEqual(['all tests passlast test run exit 1']);
+    expect(stamps).toEqual(['last test run reported failures']);
     // A reply that makes no claim gets nothing.
     view.rerender(
       <Transcript
@@ -466,8 +485,8 @@ describe('messages', () => {
         workdir="/w"
       />,
     );
-    expect([...view.container.querySelectorAll('.md-counts')].map((p) => p.textContent)).toEqual([
-      '2 skipped · 5 passed',
+    expect([...view.container.querySelectorAll<HTMLElement>('p[data-tally]')].map((p) => p.dataset.tally)).toEqual([
+      '2 skipped,5 passed',
     ]);
     expect(view.getByText('Last time: 3 passed, 1 failed')).toBeTruthy();
   });
@@ -1744,11 +1763,12 @@ describe('activity', () => {
       />
     );
     const view = render(draw([stopped], false));
+    // A stopped turn's sign-off says it stopped, not that it took the time like a finished one.
     const ends = () => [
-      view.container.textContent?.includes('Took 5s'),
+      view.container.textContent?.includes('Stopped after 5s'),
       !!outcomeOf(view.getByText('Counting.')) &&
         !!within(headOf(view.getByText('Counting.'))).queryByRole('button', {
-          name: "Took 5s. Show this turn's waybill",
+          name: "Stopped after 5s. Show this turn's waybill",
         }),
     ];
     expect(ends()).toEqual([true, true]);
@@ -1761,7 +1781,43 @@ describe('activity', () => {
     view.rerender(
       draw([stopped, { id: 't2', started_at: at(10), state: 'working' }], true, [...items, bash('c2', 12)]),
     );
+    expect(view.container.textContent).not.toContain('Stopped after 5s');
     expect(view.container.textContent).not.toContain('Took 5s');
+  });
+
+  test('a turn uam told to wrap up near its budget says so on its sign-off', () => {
+    const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
+    const items: Item[] = [
+      { id: 'u1', kind: 'user', time: at(0), text: 'Read the files' },
+      { id: 'a1', kind: 'assistant', time: at(2), text: 'I stopped before reading the rest.' },
+    ];
+    const timing: TurnTiming = {
+      id: 't1',
+      user_item_id: 'u1',
+      started_at: at(0),
+      ended_at: at(5),
+      state: 'completed',
+      budget_wrap_at: 99,
+    };
+    const draw = (t: TurnTiming) => (
+      <Transcript
+        sessionId="s"
+        items={items}
+        turnTimings={[t]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />
+    );
+    const view = render(draw(timing));
+    expect(
+      within(headOf(view.getByText('I stopped before reading the rest.'))).getByText('Budget: wrap-up at 99%'),
+    ).toBeTruthy();
+    view.rerender(draw({ ...timing, budget_wrap_at: undefined }));
+    expect(view.queryByText(/Budget: wrap-up/)).toBeNull();
   });
 
   test('a call a turn the service cut off left running is not the running step while the next turn starts; a dropped stream keeps it', () => {
@@ -2248,7 +2304,7 @@ describe('turn card', () => {
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label'))
         .filter(Boolean),
-    ).toEqual(["Took 8s. Show this turn's waybill", 'Copy message']);
+    ).toEqual(["Took 8s, waited 1s for you. Show this turn's waybill", 'Copy message']);
     expect(bar.querySelector('[data-outcome]')!.childElementCount).toBe(0);
   });
 
@@ -2463,6 +2519,8 @@ describe('turn card', () => {
     expect(within(head).getByRole('button', { name: /^Took 8s/ }).title).toMatch(
       / · model 4s · local 1s · waiting on you 1s$/,
     );
+    // The wait is not in Took: the sign-off says it beside it.
+    expect(within(head).getByRole('button', { name: /^Took 8s/ }).textContent).toBe('Took 8s · waited 1s for you');
     // The counts are the toggle, after the time.
     expect(
       within(head).getByRole('button', { name: '2 files changed. Show the activity of this turn' }).textContent,

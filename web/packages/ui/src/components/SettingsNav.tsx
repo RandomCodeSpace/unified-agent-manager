@@ -2,6 +2,7 @@ import { ChevronRight, Search } from 'lucide-react';
 import { Fragment, useId, useState, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn';
 import { Dot, Note } from './common';
+import { onListKeyDown } from './Sidebar';
 import { rowClass } from './ui/button';
 import { Input } from './ui/input';
 
@@ -118,7 +119,7 @@ export const SETTINGS_GROUPS = [
       {
         id: 'uam',
         label: 'UAM and access',
-        blurb: 'The version and restart, terminal access, and signing out.',
+        blurb: 'The version, a restart when an update is installed, terminal access, and signing out.',
         keywords: 'version restart update binary terminal shell access log out logout sign out session',
       },
       {
@@ -245,6 +246,10 @@ export function SettingsRail({
     group,
     pages: pages.filter((page) => page.group === group),
   })).filter((g) => g.pages.length);
+  // The pages are one tab stop, as the sidebar's list: the page last focused, else the open one, else the first.
+  const shownPage = results[active]?.page ?? current;
+  const [focused, setFocused] = useState<SettingsPage | null>(null);
+  const tabStop = [focused, shownPage].find((key) => key && pages.some((page) => page.id === key)) ?? pages[0]?.id;
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
     // Escape clears the search first; an empty field lets it through (it closes Settings).
@@ -267,8 +272,10 @@ export function SettingsRail({
     }
   }
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Arrow keys, Home and End move focus between the pages, as in the sidebar's list.
     <nav
       aria-label="Settings sections"
+      onKeyDown={onListKeyDown}
       className={cn(
         'flex min-h-0 shrink-0 flex-col gap-5 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-6',
         list ? 'w-full' : 'w-64',
@@ -345,7 +352,7 @@ export function SettingsRail({
           </div>
           {items.map((page) => {
             const mark = attention[page.id];
-            const on = page.id === (results[active]?.page ?? current);
+            const on = page.id === shownPage;
             // The current values describe the row on a phone; the button's name stays the page's.
             const describedBy =
               [list && `${id}-${page.id}-values`, mark && `${id}-${page.id}-mark`].filter(Boolean).join(' ') ||
@@ -355,8 +362,11 @@ export function SettingsRail({
                 <button
                   type="button"
                   data-settings-page={page.id}
+                  data-nav=""
+                  tabIndex={page.id === tabStop ? 0 : -1}
                   aria-current={on ? 'page' : undefined}
                   aria-describedby={describedBy}
+                  onFocus={() => setFocused(page.id)}
                   onClick={() => onOpen(page.id)}
                   className={cn(
                     rowClass,

@@ -6,6 +6,7 @@ import { api, type Meta } from '../../src/api';
 import { AppContext, type AppContextValue } from '../../src/components/common';
 import { SettingsView } from '../../src/components/Settings';
 import { TaskList } from '../../src/components/taskActions';
+import { SETTINGS_PAGES } from '../../src/components/SettingsNav';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 import { fill, renderApp } from './render';
@@ -173,6 +174,28 @@ describe('settings', () => {
     expect(await section('Commits & pull requests')).toBeTruthy();
     await fill(user, rail.getByRole('searchbox', { name: 'Find a setting' }), 'co-author');
     expect(rail.getByRole('option', { name: /Threads › Commits & pull requests.*Co-author/ })).toBeTruthy();
+  });
+
+  test('the rail is one tab stop on the open page; arrow keys, Home and End move between its pages', async () => {
+    const { user } = await openSettings('Conversation', 'Conversation');
+    const pages = settingsRail().getAllByRole('button');
+    expect(pages.filter((b) => b.tabIndex === 0).map((b) => b.textContent)).toEqual(['Conversation']);
+    page_('Conversation').focus();
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(page_('Projects & worktrees'));
+    await user.keyboard('{ArrowUp}{ArrowUp}');
+    expect(document.activeElement).toBe(page_('New threads'));
+    await user.keyboard('{End}');
+    expect(document.activeElement).toBe(page_('Appearance & alerts'));
+    await user.keyboard('{Home}');
+    expect(document.activeElement).toBe(page_('New threads'));
+    // Moving does not open a page; the page last focused keeps the tab stop.
+    expect(page_('Conversation').getAttribute('aria-current')).toBe('page');
+    expect(pages.filter((b) => b.tabIndex === 0).map((b) => b.textContent)).toEqual(['New threads']);
+  });
+
+  test('each rail blurb says what its page holds: UAM and access offers a restart only once an update is installed', () => {
+    expect(SETTINGS_PAGES.find((p) => p.id === 'uam')!.blurb).not.toMatch(/version and restart/);
   });
 
   test('Find a setting jumps to a field on a page that loads on demand', async () => {
@@ -607,7 +630,7 @@ describe('settings', () => {
   });
 
   test('the Enter default switches between steer and queue, saved on the service', async () => {
-    const { user, card: composer } = await openSettings('Conversation', 'Composer');
+    const { user, card: composer } = await openSettings('Conversation', 'Conversation');
     const steer = composer.getByRole('radio', { name: 'Send now' });
     expect(steer.getAttribute('aria-checked')).toBe('true');
     await user.click(composer.getByRole('radio', { name: 'After this turn' }));

@@ -653,11 +653,12 @@ test('idle, the list and its history stay on the strip as two buttons alone; the
   // No progress line, and the blocks undimmed: the list is the Thread's, not a running turn's carry-over.
   expect(said()).toBeNull();
   const todo = screen.getByRole('button', { name: /^Todo 1 of 4 done.*Show the list$/ });
-  expect(strip(todo)).toBe('1 of 4 done · 2 in progress · 1 blocked');
-  // "1 turn" on a wide screen, "1" on a phone (css.test.ts), behind the History glyph.
+  // Idle, the strip counts only the rows left open; what is done is history.
+  expect(strip(todo)).toBe('2 in progress · 1 blocked');
+  // "Todo history (1)" on a wide screen, "1" on a phone (css.test.ts), behind the History glyph.
   const history = screen.getByRole('button', { name: /Show the history$/ });
   expect(history.getAttribute('aria-haspopup')).toBe('dialog');
-  expect(within(history).getByText('1 turn')).toBeTruthy();
+  expect(within(history).getByText('Todo history (1)')).toBeTruthy();
   expect(within(history).getByText('1')).toBeTruthy();
   // Away from the bottom the arrow joins the row.
   view.rerender(draw(idle, { jump: true }));
@@ -682,6 +683,10 @@ test('idle, the list and its history stay on the strip as two buttons alone; the
   // Hidden (editing a message), both buttons go with the rest; the arrow stays.
   view.rerender(<StatusLine line={null} session={idle} hidden jump onJump={() => {}} />);
   expect(names()).toEqual(['Jump to bottom']);
+  // A list with every row done leaves the idle strip; its history stays.
+  const done = rows([{}, { status: 'done' }, { status: 'done' }, { status: 'done' }]);
+  view.rerender(draw(task({ ...idle, turn_activity: { todos: listOf(done, { touched: false }) } })));
+  expect(names()).toEqual(['Todo history: 1 turn changed the list. Show the history']);
 });
 
 test("idle, a list the latest turn's card states with the same counts is not repeated on the strip; its history stays, and a working turn brings the list back", () => {
@@ -849,7 +854,7 @@ test('a closed Thread shows the last list uam kept; the history button opens the
   expect(await screen.findByText('the service is away')).toBeTruthy();
 });
 
-test('with the kept records the live reader groups rows by the turn that added them; a turn all done folds to one line that opens', async () => {
+test('with the kept records the live reader groups rows by the turn that added them, counts the turns the strip counts, and quotes the kept prompt; a turn all done folds to one line that opens', async () => {
   const user = userEvent.setup();
   const first = {
     id: 'turn-1',
@@ -862,9 +867,19 @@ test('with the kept records the live reader groups rows by the turn that added t
   const todos = rows();
   const todoHistory = vi.fn(async (): Promise<TodoHistory> => ({
     live: null,
-    turns: [{ timing_id: 'turn-1', ended_at: at(20), intent: 'Planning the pages', todos: [todos[0]], counts: {} }],
+    turns: [
+      {
+        timing_id: 'turn-1',
+        ended_at: at(20),
+        intent: 'Planning the pages',
+        prompt: 'Make the site',
+        todos: [todos[0]],
+        counts: {},
+      },
+    ],
   }));
   render(draw(withTodos(listOf(todos), 'Working on the site', { turn_timings: [first, timing] }), { todoHistory }));
+  expect(screen.getByRole('button', { name: 'Todo history: 1 turn changed the list. Show the history' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: /Show the list$/ }));
   const reader = await screen.findByRole('dialog', { name: 'Todo' });
   await waitFor(() =>
@@ -874,7 +889,8 @@ test('with the kept records the live reader groups rows by the turn that added t
         .map((r) => r.getAttribute('aria-label')),
     ).toEqual([`Turn 2 · ${clock(timing.started_at)}`, `Turn 1 · ${clock(first.started_at)}`]),
   );
-  expect(within(reader).getByText('2 turns', { selector: 'p' })).toBeTruthy();
+  // Two sections, but one turn changed the list so far: the reader says what the strip says.
+  expect(within(reader).getByText('1 turn', { selector: 'p' })).toBeTruthy();
   // The running turn's rows: no record holds them yet.
   const latest = within(reader).getAllByRole('region')[0];
   expect(within(latest).getByText('2 open · 1 blocked')).toBeTruthy();
@@ -883,10 +899,10 @@ test('with the kept records the live reader groups rows by the turn that added t
       .getAllByRole('listitem')
       .map((li) => li.getAttribute('data-row')),
   ).toEqual(['b', 'c', 'd']);
-  // Turn 1 is all done: one line with its tally and the record's intent, its rows hidden until it opens.
+  // Turn 1 is all done: one line with its tally and the prompt's first line the record kept (its prompt is not loaded), never the intent; its rows hidden until it opens.
   const folded = within(reader).getByRole('button', { name: /^Turn 1/ });
   expect(folded.getAttribute('aria-expanded')).toBe('false');
-  expect(folded.textContent).toBe(`Turn 1 · ${clock(first.started_at)}1 done“Planning the pages”`);
+  expect(folded.textContent).toBe(`Turn 1 · ${clock(first.started_at)}1 done“Make the site”`);
   expect(within(reader).queryByText('Plan the pages')).toBeNull();
   await user.click(folded);
   expect(folded.getAttribute('aria-expanded')).toBe('true');

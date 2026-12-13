@@ -8,7 +8,7 @@ describe('Child hand-off evidence setting', () => {
     const opened = async () => {
       const view = renderApp('#settings');
       await view.user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
-      const section = within(await screen.findByRole('region', { name: 'Composer' }));
+      const section = within(await screen.findByRole('region', { name: 'Conversation' }));
       return {
         ...view,
         toggle: section.getByRole('switch', { name: "Report child Threads' checks and merge conflicts" }),

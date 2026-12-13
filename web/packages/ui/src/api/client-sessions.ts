@@ -306,6 +306,8 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       call<PlanDraft>('GET', `/api/sessions/${enc(id)}/plan`, undefined, false, signal),
     respond: (id: string, iid: string, answer: Answer) =>
       call<Interaction>('POST', `/api/sessions/${enc(id)}/interactions/${enc(iid)}`, answer),
+    /** Drops every "Allow for this session" grant of the open conversation: Copilot cannot drop one alone. */
+    clearSessionGrants: (id: string) => call<SessionSummary>('DELETE', `/api/sessions/${enc(id)}/session-grants`),
     /** The latest turn's evidence; with `since`, also what changed between `since` and `until`. */
     turnChanges: (id: string, timingId: string, signal?: AbortSignal) =>
       call<TurnChanges>('GET', `/api/sessions/${enc(id)}/turns/${enc(timingId)}/changes`, undefined, false, signal),

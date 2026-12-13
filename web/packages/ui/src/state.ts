@@ -1022,6 +1022,8 @@ export const SUMMARY_KEYS = Object.keys({
   artifacts: 1,
   artifacts_revision: 1,
   ask: 1,
+  denied: 1,
+  grants_cleared_at: 1,
   event_at: 1,
   created_at: 1,
   updated_at: 1,

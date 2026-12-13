@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   agentIdOf,
+  callTook,
   callWords,
   changedFiles,
   currentStep,
@@ -137,6 +138,25 @@ test('the turn line counts thoughts, and what the tools did by kind and distinct
       { live: true, streamingId: 'r2' },
     ).parts,
     [{ text: '2 searches', tone: 'muted' }],
+  );
+});
+
+test("the agent's sql on its todo list is neither a row nor a count: the todo card reports it", () => {
+  const turn = entries(
+    call('s1', tool('sql', JSON.stringify({ query: "INSERT INTO todos (id, title) VALUES ('a', 'A')" })), at(1)),
+    bash('c1', 'git status', at(2)),
+    call('s2', tool('sql', JSON.stringify({ query: "UPDATE todos SET status = 'done' WHERE id = 'a'" })), at(3)),
+    call('s3', tool('sql', JSON.stringify({ query: 'INSERT INTO todo_deps VALUES (1, 2)' })), at(4)),
+    call('s4', tool('sql', JSON.stringify({ query: 'SELECT count(*) FROM orders' })), at(5)),
+    prose('m1', at(6)),
+  );
+  assert.deepEqual(
+    summarizeTurn(turn, { live: false }).parts.map((p) => p.text),
+    ['1 command', '1 tool'],
+  );
+  assert.deepEqual(
+    timelineRows(turn, { live: false }).map((r) => (r.type === 'entry' ? r.entry.item.id : r.type)),
+    ['c1', 's4'],
   );
 });
 
@@ -478,6 +498,25 @@ test('a step took the span from its recorded start to its recorded end; nothing 
   assert.equal(itemTook({ ...bash('c1', 'npm test', at(2)), ended_at: at(12) }), '10s');
   assert.equal(itemTook(bash('c2', 'ls', at(2))), null);
   assert.equal(itemTook(thought('r2', at(5))), null);
+});
+
+test("a call's row keeps the time its requests waited for the owner apart from its own", () => {
+  const edit = { ...bash('c1', 'rm -rf tmp', at(0)), ended_at: at(37) };
+  const asked = (time: string, decided_at?: string) =>
+    ({
+      id: 'p',
+      kind: 'permission',
+      title: 'Run',
+      state: decided_at ? 'answered' : 'pending',
+      time,
+      decided_at,
+    }) as const;
+  assert.equal(callTook(edit, [asked(at(1), at(37))]), 'waited 36s for you · 1s');
+  // Under a second of waiting, or none recorded, the row keeps its plain time.
+  assert.equal(callTook(edit, [asked(at(1), at(1))]), '37s');
+  assert.equal(callTook(edit, [asked(at(1))]), '37s');
+  assert.equal(callTook(edit, undefined), '37s');
+  assert.equal(callTook(bash('c2', 'ls', at(2)), [asked(at(2), at(9))]), null);
 });
 
 test('an apply_patch call changes every file its patch names, framed loosely or not', async () => {
