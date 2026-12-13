@@ -67,10 +67,13 @@ describe('settings in the toolbar', () => {
 
   test('Yolo with Autopilot is confirmed before it applies', async () => {
     const { user } = await openTask('t1');
-    await choose(user, 'Permissions and execution: Safe · Interactive', /^Allow all/);
+    const safe = await openMenu(user, 'Permissions and execution: Safe · Interactive');
+    await user.click(await safe.findByRole('menuitemradio', { name: /^Allow all/ }));
     expect(
       await screen.findByRole('button', { name: 'Permissions and execution: Allow all · Interactive' }),
     ).toBeTruthy();
+    // A choice closes the menu, as the Model menu does: it no longer covers the conversation.
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     const menu = await openMenu(user, 'Permissions and execution: Allow all · Interactive');
     const autopilot = await menu.findByRole('menuitemradio', { name: /^Autopilot/ });
     // The execution controls wait for the command list that carries /autopilot.
@@ -82,6 +85,7 @@ describe('settings in the toolbar', () => {
       await screen.findByRole('button', { name: 'Permissions and execution: Allow all · Autopilot' }),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Stop autopilot' })).toBeTruthy();
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   test('a read-only task is one row: its state, why nothing can change, and its model and mode as text, not pickers', async () => {

@@ -51,6 +51,21 @@ describe('a settled question', () => {
     expect(card().getByTitle(long)).toBeTruthy();
   });
 
+  test('inline code in the question and its choices shows as code, as the waiting question shows it', async () => {
+    draw(
+      ask('Should I delete `reports/low_stock.txt`?', ['Delete only `w1-probe.txt` (Recommended)', 'Keep both'], {
+        output: 'User selected: Delete only `w1-probe.txt` (Recommended)',
+      }),
+    );
+    const codes = () =>
+      [...screen.getByRole('region', { name: 'Question' }).querySelectorAll('code')].map((c) => c.textContent);
+    expect(codes()).toEqual(['reports/low_stock.txt', 'w1-probe.txt']);
+    expect(screen.getByRole('region', { name: 'Question' }).textContent).not.toContain('`');
+    await userEvent.setup().click(toggle());
+    expect(codes()).toContain('w1-probe.txt');
+    expect(card().getByText('Keep both')).toBeTruthy();
+  });
+
   test('typed text reads "You wrote" with the text, whole in its tooltip', () => {
     const long = 'Only the viewport, at 1280 by 800, so the game fills the frame';
     draw(ask('Whole page or viewport?', ['Whole page', 'Viewport only'], { output: `User responded: ${long}` }));

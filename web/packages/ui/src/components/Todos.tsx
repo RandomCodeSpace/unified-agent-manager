@@ -118,7 +118,12 @@ function AgentTag({
     <span className="flex h-5 max-w-36 shrink-0 items-center text-caption text-muted">
       <span className="sr-only">, by </span>
       {/* The tag's -mx-0.5 reaches 4px past the box; its cap must too, or its name is cut by them. */}
-      <SubagentTag id={id} name={name || 'subagent'} still={!name} className="max-w-[calc(100%+--spacing(1))]">
+      <SubagentTag
+        id={id}
+        name={name || 'subagent'}
+        still={!name}
+        className="max-w-[calc(100%+--spacing(1))] self-stretch"
+      >
         {quiet ? <span className="sr-only">{name}</span> : undefined}
       </SubagentTag>
     </span>
@@ -190,7 +195,7 @@ function TodoRow({
             onClick={onToggle}
             className={cn(
               rowClass,
-              '-mx-1 -my-0.5 w-auto flex-1 flex-col items-stretch gap-0 px-1 py-0.5 text-[length:inherit] text-[color:inherit]',
+              '-mx-1 -my-0.5 min-h-6 w-auto flex-1 flex-col items-stretch justify-center gap-0 px-1 py-0.5 text-[length:inherit] text-[color:inherit] pointer-coarse:min-h-11',
               open && 'bg-fill text-ink shadow-highlight-tonal',
             )}
           >
@@ -875,7 +880,13 @@ export function TurnTodoCard({
   const agents = new Map(snap && 'todos' in snap ? snap.todos.map((r) => [r.id, r.agent]) : []);
   const { done = 0, total = 0, blocked = 0, in_progress = 0 } = counts;
   const words = tallyWords(todoTally(counts), 'left open');
-  const now = working ? rows?.find((t) => t.status === 'in_progress')?.id : undefined;
+  // The row the work is at, as the strip and the reader name it; else the first in progress.
+  const now = working
+    ? (
+        rows?.find((t) => t.id === live?.now && t.status === 'in_progress') ??
+        rows?.find((t) => t.status === 'in_progress')
+      )?.id
+    : undefined;
   const share = (n: number) => `${total ? (n / total) * 100 : 0}%`;
   const head = (
     <>
@@ -923,11 +934,11 @@ export function TurnTodoCard({
           {head}
         </button>
       )}
-      {/* One bar for the whole list: done, then in progress, then blocked; the rest is to do. */}
-      <div aria-hidden="true" data-todo-bar="" className="flex h-[3px] w-full bg-sunken">
-        <span className="bg-success" style={{ width: share(done) }} />
-        <span className="bg-activity" style={{ width: share(in_progress) }} />
-        <span className="bg-warning" style={{ width: share(blocked) }} />
+      {/* One bar for the whole list: done, then in progress, then blocked; the rest is to do. A 2px gap parts the segments where colour alone does not. */}
+      <div aria-hidden="true" data-todo-bar="" className="flex h-[3px] w-full gap-0.5 bg-sunken">
+        {done > 0 && <span className="bg-success" style={{ width: share(done) }} />}
+        {in_progress > 0 && <span className="bg-activity" style={{ width: share(in_progress) }} />}
+        {blocked > 0 && <span className="bg-warning" style={{ width: share(blocked) }} />}
       </div>
       {open && (
         <div id={id}>

@@ -99,9 +99,15 @@ func TestResumeInterruptedSkipsChangedTurn(t *testing.T) {
 	m.settings.ResumeInterrupted = true
 	s.setBase(StateInterrupted, interruptedDetail)
 	r := interruptedTurn{s, StateAwaitingPermission, s.turnSeq}
-	if !m.canResumeLocked(&r) || !strings.Contains(r.prompt(), "fresh permission") {
+	// The tool asks again through the permission gate, never through ask_user.
+	if !m.canResumeLocked(&r) || !strings.Contains(r.prompt(), "call the tool that needed permission again directly") || !strings.Contains(r.prompt(), "Do not ask me for permission with ask_user") {
 		m.mu.Unlock()
 		t.Fatal("permission needs a fresh request")
+	}
+	// A form is asked again with the tool that asked it, not as a plain question.
+	if a := (interruptedTurn{s, StateAwaitingAnswer, s.turnSeq}).prompt(); !strings.Contains(a, "the same tool that asked it (ask_user, uam_form") || strings.Contains(a, "using ask_user again") {
+		m.mu.Unlock()
+		t.Fatalf("answer prompt = %q", a)
 	}
 	s.setBase(StateWorking, "")
 	s.setBase(StateInterrupted, interruptedDetail)

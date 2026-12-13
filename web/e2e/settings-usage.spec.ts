@@ -103,7 +103,7 @@ test("the Usage popover shows a turn's exact tokens per period, adds the next tu
     await expect(threadState(page, 'Finished')).toBeVisible();
     // On a phone the sidebar is a drawer.
     await page.getByRole('button', { name: 'Show sidebar' }).click();
-    await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Usage', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Threads' }).getByRole('button', { name: 'Usage', exact: true }).click();
     await expect(dialog.getByText('Total tokens')).toBeVisible();
     await expectFits(page);
   } finally {

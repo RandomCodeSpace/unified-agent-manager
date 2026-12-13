@@ -199,9 +199,9 @@ test('inline code names a file of the Task folder only when it is inside it', ()
   assert.deepEqual(codeFile('src/a#b.txt', dir), { path: 'src/a#b.txt', hash: '' });
   assert.deepEqual(codeFile('src/main.go:3', dir), { path: 'src/main.go', hash: '#L3' });
   assert.deepEqual(codeFile('main.go:3:1', dir), { path: 'main.go', hash: '#L3' });
-  // Each way a place in a file is cited links the file at its first line.
+  // Each way a place in a file is cited links the file at its first line; a range keeps its end.
   for (const [text, path, hash] of [
-    ['src/a.go:12-20', 'src/a.go', '#L12'],
+    ['src/a.go:12-20', 'src/a.go', '#L12-L20'],
     ['src/a.test.tsx:12:5:', 'src/a.test.tsx', '#L12'],
     ['src/a.go:12:', 'src/a.go', '#L12'],
     ['src/a.go:', 'src/a.go', ''],
@@ -215,7 +215,7 @@ test('inline code names a file of the Task folder only when it is inside it', ()
     ['./internal/web/', 'internal/web', ''],
   ])
     assert.deepEqual(codeFile(text, dir), { path, hash }, text);
-  assert.deepEqual(taskFile('main.go:12-20', dir), { path: 'main.go', hash: '#L12' });
+  assert.deepEqual(taskFile('main.go:12-20', dir), { path: 'main.go', hash: '#L12-L20' });
   assert.equal(localPath('main.go:12-20'), 'main.go:12-20');
   for (const other of ['foo(a/b)', 'useState()', 'a[0]', '$id.tsx', '$HOME/bin/x.sh', 'tel:', 'a.go#L1#L2'])
     assert.equal(codeFile(other, dir), null, other);

@@ -72,15 +72,15 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 /**
  * `ref` without a trailing `:line`, `:line:column` or `:line-line` (as compilers and agents cite a
  * place in a file: `src/a.go:12`, `src/a.go:12-20`, `a.ts:3:5:`) or a bare trailing `:`, with the
- * first line as a `#L<line>` fragment. Only a file-like remainder (a
+ * first line as a `#L<line>` fragment, a range as `#L<line>-L<line>`. Only a file-like remainder (a
  * "/" or a `.ext` ending) loses it, so `tel:123` stays an address; a ref with its own `?` or
  * `#` keeps everything.
  */
 function splitLine(ref: string): { ref: string; hash: string } {
-  const m = /[?#]/.test(ref) ? null : /:(?:(\d+)(?:[:-]\d+)?:?)?$/.exec(ref);
+  const m = /[?#]/.test(ref) ? null : /:(?:(\d+)(?:-(\d+)|:\d+)?:?)?$/.exec(ref);
   const rest = m ? ref.slice(0, m.index) : ref;
   return m && (rest.includes('/') || /\.[A-Za-z0-9]{1,10}$/.test(rest))
-    ? { ref: rest, hash: m[1] ? `#L${m[1]}` : '' }
+    ? { ref: rest, hash: m[1] ? `#L${m[1]}${m[2] ? `-L${m[2]}` : ''}` : '' }
     : { ref, hash: '' };
 }
 

@@ -41,7 +41,7 @@ class FakeEventSource extends EventTarget {
     this.readyState = 2;
   }
 }
-globalThis.window = { location: { protocol: 'http:', host: 'uam.test:8260' } };
+globalThis.window = Object.assign(new EventTarget(), { location: { protocol: 'http:', host: 'uam.test:8260' } });
 globalThis.WebSocket = FakeSocket;
 globalThis.EventSource = FakeEventSource;
 
@@ -278,4 +278,31 @@ test('after a socket has opened, a socket that cannot connect is a dropped conne
   assert.equal(natives.length, 0);
   assert.equal(sockets.length, 3);
   assert.ok(later instanceof SocketEventSource);
+});
+
+test('going offline drops the stream at once, and coming back online reopens it without waiting for the retry', (t) => {
+  reset();
+  enableSocketStreams();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // Streams earlier cases left open hear the window too: count this one's sockets only.
+  const source = openEventStream('/api/events?network');
+  const mine = () => sockets.filter((s) => s.url.includes('network'));
+  const log = heard(source, 'snapshot');
+  mine()[0].status(200);
+  mine()[0].send('retry: 5000\n\n');
+  window.dispatchEvent(new Event('offline'));
+  assert.deepEqual(log, ['open@1', 'error@0']);
+  assert.ok(mine()[0].closed);
+  window.dispatchEvent(new Event('online'));
+  assert.equal(mine().length, 2);
+  // Online with a connection on its way changes nothing.
+  window.dispatchEvent(new Event('online'));
+  assert.equal(mine().length, 2);
+  t.mock.timers.tick(5000);
+  assert.equal(mine().length, 2);
+  source.close();
+  window.dispatchEvent(new Event('offline'));
+  window.dispatchEvent(new Event('online'));
+  assert.equal(mine().length, 2);
+  assert.deepEqual(log, ['open@1', 'error@0']);
 });

@@ -44,6 +44,7 @@ import {
   lazy,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -94,7 +95,7 @@ import {
   uamCallText,
 } from '../lib/transcript';
 import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
-import { BreathingDot, Markdown, STATE_LABELS, WorkingMark, clockTime } from './common';
+import { BreathingDot, Markdown, STATE_LABELS, WorkingMark, clockTime, useOffScreen } from './common';
 import { useItemBody } from './Details';
 import { Key } from './InlinePicker';
 import { LiveOutput } from './LiveOutput';
@@ -109,7 +110,7 @@ import { PHONE } from './ui/dialog';
 import { popupClass } from './ui/menu';
 import { PanelHead } from './ui/panel';
 import { plural } from './TimeSplit';
-import { AnchoredReader } from './ui/reader';
+import { AnchoredReader, CoveredContext } from './ui/reader';
 import { Tip } from './ui/tooltip';
 import { ToolText } from './ui/uam';
 
@@ -286,7 +287,12 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
   if (fresh === 'assistant') {
     const t = session.turn_timings?.at(-1);
     const rate = t?.output_tokens && t.generation_ms ? Math.round(t.output_tokens / (t.generation_ms / 1000)) : 0;
-    return { mark: 'dot', phase: 'Writing the reply', ...(rate > 0 ? { detail: `${rate} tok/s` } : {}) };
+    return {
+      mark: 'dot',
+      phase: 'Writing the reply',
+      since: phase.since,
+      ...(rate > 0 ? { detail: `${rate} tok/s` } : {}),
+    };
   }
   return { mark: 'wait', phase: 'Waiting for the model', since: phase.since };
 }
@@ -1307,27 +1313,17 @@ function useHeld<T>(value: T | null | undefined, on: boolean, ms: number): T | n
   return on ? (value ?? held) : null;
 }
 
-/** True while `el` is off screen (the dock under a phone's keyboard), so its animation pauses. */
-function useOffScreen(el: HTMLElement | null): boolean {
-  const [off, setOff] = useState(false);
-  useEffect(() => {
-    if (!el || typeof IntersectionObserver === 'undefined') return;
-    const watch = new IntersectionObserver(([entry]) => setOff(!entry.isIntersecting));
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [el]);
-  return off;
-}
-
 /**
  * The live line (DESIGN.md Status line, live line): [mark] phase · detail · elapsed (the elapsed hidden on a phone).
  * Its mark is the one animated element in the pane besides the sidebar's glyph: model work breathes, local work
  * turns, a wait past WAIT_STILL_MS is a still clock in muted words, a wait on you is a still amber shield, subagents
- * a still glyph. Paused off screen; still under reduced motion.
+ * a still glyph. Paused off screen and under Settings; still under reduced motion.
  */
 function LiveSlot({ live }: Readonly<{ live: Live }>) {
   const [el, setEl] = useState<HTMLSpanElement | null>(null);
-  const off = useOffScreen(el);
+  // Settings and Routines cover the pane: a mark under them pauses too.
+  const covered = useContext(CoveredContext);
+  const off = useOffScreen(el) || covered;
   const now = useNow(live.since);
   const ms = live.since ? now - Date.parse(live.since) : Number.NaN;
   const elapsed = Number.isFinite(ms) ? liveClock(ms) : '';

@@ -20,6 +20,7 @@ import {
   type EdgeProps,
   type Node,
   type NodeProps,
+  type ReactFlowInstance,
 } from '@xyflow/react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { flowGraph, type FlowGraph } from '../lib/flowGraph';
@@ -33,6 +34,8 @@ const MAX_HEIGHT = 560;
 const PAD = 24;
 /** Below this zoom a chart's text is too small to read, so the other direction is tried. */
 const READABLE = 0.75;
+// A small chart keeps its own size; only a large one shrinks to the card.
+const FIT = { padding: `${PAD / 2}px` as const, maxZoom: 1 };
 
 /** The zoom the card draws `layout` at: fitted to the card's width and its tallest height, never above 1. */
 const fit = (layout: FlowLayout, width: number) =>
@@ -212,8 +215,39 @@ function Flow({ layout }: Readonly<{ layout: FlowLayout }>) {
   );
   // A drag moves a node or pans with a mouse; on touch it scrolls the conversation, as over any other block.
   const fine = useMemo(() => globalThis.matchMedia?.('(pointer: fine)').matches ?? true, []);
+  // When the card changes width (a window resize, a phone turned), the chart fits it again, unless the owner panned or zoomed.
+  const pane = useRef<HTMLDivElement>(null);
+  const flow = useRef<Pick<ReactFlowInstance, 'fitView'> | null>(null);
+  const viewed = useRef(false);
+  useEffect(() => {
+    const element = pane.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    let width = element.clientWidth;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!viewed.current) void flow.current?.fitView(FIT);
+      }, 100);
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, []);
   return (
     <ReactFlow
+      ref={pane}
+      onInit={(instance) => {
+        flow.current = instance;
+      }}
+      // Only a move with an event is the owner's own: the fit itself moves without one.
+      onMoveStart={(event) => {
+        if (event) viewed.current = true;
+      }}
       nodes={nodes}
       edges={edges}
       onNodesChange={onNodesChange}
@@ -232,15 +266,30 @@ function Flow({ layout }: Readonly<{ layout: FlowLayout }>) {
       zoomOnScroll={false}
       zoomOnDoubleClick={false}
       preventScrolling={false}
+      // Space is the page's: React Flow would take it on the whole document to pan, and the conversation would not page.
+      panActivationKeyCode={null}
       fitView
-      // A small chart keeps its own size; only a large one shrinks to the card.
-      fitViewOptions={{ padding: `${PAD / 2}px`, maxZoom: 1 }}
+      fitViewOptions={FIT}
       minZoom={0.2}
       maxZoom={2}
       proOptions={{ hideAttribution: true }}
     >
       <Background variant={BackgroundVariant.Dots} gap={18} size={1} className="flow-dots" />
-      <Controls showInteractive={false} position="top-right" orientation="horizontal" className="flow-controls">
+      <Controls
+        showInteractive={false}
+        position="top-right"
+        orientation="horizontal"
+        className="flow-controls"
+        onZoomIn={() => {
+          viewed.current = true;
+        }}
+        onZoomOut={() => {
+          viewed.current = true;
+        }}
+        onFitView={() => {
+          viewed.current = false;
+        }}
+      >
         {moved.size > 0 && (
           <ControlButton
             title="Reset layout"
@@ -324,15 +373,16 @@ export default function FlowDiagram({
       ref={box}
       role="figure"
       aria-label="Diagram"
-      aria-busy={converting}
+      aria-busy={!laid}
       className={read === null ? 'flow-diagram flow-details' : 'flow-diagram'}
       style={{ height: laid?.height ?? MIN_HEIGHT }}
     >
       {laid && <Flow layout={laid.layout} />}
-      {converting && (
+      {/* Until the layout is in, the card shows a spinner, and says so while the Utility model converts. */}
+      {!laid && (
         <p className="flex h-full items-center justify-center gap-2 text-caption text-muted">
           <Spinner className="border-muted" />
-          Converting with the Utility model…
+          {converting && 'Converting with the Utility model…'}
         </p>
       )}
     </div>

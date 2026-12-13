@@ -78,7 +78,6 @@ export function delegate(model: Model, match: FixtureMatch, steps: Step[], name:
 export async function pickMode(page: Page, item: string) {
   await page.getByRole('button', { name: /^Permissions and execution/ }).click();
   await page.getByRole('menuitemradio', { name: new RegExp(`^${item} `) }).click();
-  const menu = page.getByRole('menu', { name: /^Permissions and execution/ });
-  if (await menu.isVisible()) await page.keyboard.press('Escape');
-  await expect(menu).toBeHidden();
+  // A choice closes the menu, as the Model menu does, so it does not cover the conversation.
+  await expect(page.getByRole('menu', { name: /^Permissions and execution/ })).toBeHidden();
 }

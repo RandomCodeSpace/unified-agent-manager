@@ -14,7 +14,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { memo, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import {
   modelName,
   providerLabel,
@@ -77,7 +77,10 @@ const MAC = MODIFIED_KEY.startsWith('⌘');
 const KEY_TEXT = { enter: '↵', modified: MAC ? '⌘↵' : 'Ctrl ↵' } as const;
 const KEY_ARIA = { enter: 'Enter', modified: MAC ? 'Meta+Enter' : 'Control+Enter' } as const;
 
-export function ComposerToolbar({
+/** Memoized: a keystroke changes only the text box, and the composer keeps every other prop the same. */
+export const ComposerToolbar = memo(ComposerToolbarView);
+
+function ComposerToolbarView({
   session,
   meta,
   appSettings,
@@ -86,7 +89,7 @@ export function ComposerToolbar({
   subagent,
   answering,
   editing,
-  text,
+  hasText,
   staged,
   cmd,
   asideOK,
@@ -153,7 +156,8 @@ export function ComposerToolbar({
   subagent?: Subagent;
   answering: Answering | null;
   editing: boolean;
-  text: string;
+  /** The text box holds more than blanks. */
+  hasText: boolean;
   staged: string[];
   cmd: { name: string; args: string } | null;
   asideOK: boolean;
@@ -262,7 +266,7 @@ export function ComposerToolbar({
     if (answering) {
       if (busy === 'answer') return 'Submitting…';
       if (answering.kind === 'question') return 'Answer';
-      if (text.trim()) return 'Send plan feedback';
+      if (hasText) return 'Send plan feedback';
       return staged.includes('exit_only') ? 'Leave planning' : 'Approve plan';
     }
     if (editing) return busy === 'send' ? 'Submitting…' : 'Rewind and send';
@@ -294,7 +298,13 @@ export function ComposerToolbar({
     <Menu.RadioGroup value={modeUnknown ? '' : mode} onValueChange={(v) => onChooseMode(v as PermissionMode)}>
       <Menu.Label>Permissions</Menu.Label>
       {modeChoices.map((c) => (
-        <Menu.RadioItem key={c.value} value={c.value} description={c.description} disabled={!!busy || c.disabled}>
+        <Menu.RadioItem
+          key={c.value}
+          value={c.value}
+          description={c.description}
+          disabled={!!busy || c.disabled}
+          closeOnClick
+        >
           {c.label}
         </Menu.RadioItem>
       ))}

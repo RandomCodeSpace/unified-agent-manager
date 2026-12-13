@@ -80,7 +80,8 @@ function ToolFlow({ c }: Readonly<{ c: Counts }>) {
   if (!total) return <p className="text-caption text-muted">No tool calls.</p>;
   // Each node keeps a label slot so its text fits; on narrow containers (phone) use stacked 2-line slots and tighter margins so bands stay readable.
   const compact = w < 460;
-  const svgW = Math.max(w, 320);
+  // The label slots keep their widths and the bands between them narrow, so a phone's card (about 290px) fits whole.
+  const svgW = Math.max(w, 260);
   const gap = 6,
     slot = compact ? 34 : 18,
     lw = compact ? 124 : 172,

@@ -39,6 +39,7 @@ import { cn } from '../lib/cn';
 import { diskLowText } from '../lib/worktrees';
 import { MOTION_NOTICE, motionNoticeDue } from '../lib/motion';
 import {
+  BUDGET_REACHED,
   filteredProject,
   groupTasks,
   needsYouNow,
@@ -63,6 +64,7 @@ import {
   relTime,
   useApp,
   useMinuteTick,
+  useOffScreen,
 } from './common';
 import { lineCountsText } from '../lib/cost';
 import { SearchProjects } from './ProjectPicker';
@@ -911,6 +913,17 @@ const NEEDS_OWNER = new Set(['Needs answer', 'Needs permission', 'Error']);
 /** The states with nothing left to do: a read row with one is quiet (muted title and glyph). */
 const QUIET = new Set(['Finished', 'Idle', 'Stopped', 'Settled', 'Archived']);
 
+/** A working row's ring, paused while the row is scrolled out of the sidebar. */
+function RowWorkingMark() {
+  const [el, setEl] = useState<HTMLSpanElement | null>(null);
+  const off = useOffScreen(el);
+  return (
+    <span ref={setEl} className={cn('inline-flex shrink-0', off && '[&_*]:[animation-play-state:paused]')}>
+      <WorkingMark className="text-activity" />
+    </span>
+  );
+}
+
 /**
  * Shared task presentation; owner-specific actions stay with each caller. Line 1: the Project, then one slot at the
  * right edge (a solid tag when the Thread needs the owner, Working while it runs, else the state's glyph and the time).
@@ -932,13 +945,14 @@ export function TaskRowContent({
   const status = taskStatus(session, unread);
   const live = status.label === 'Working' || status.label === 'Starting';
   const owner = NEEDS_OWNER.has(status.label);
-  // The settle suggestion replaces Finished. The row's separate Settle action takes the slot on hover.
-  const suggested = status.label === 'Finished' && !!session.settle_suggestion;
+  // A Thread held at its budget says so in place of Finished; otherwise the settle suggestion replaces Finished. The row's separate Settle action takes the slot on hover.
+  const held = status.label === 'Finished' && !!session.budget?.reached;
+  const suggested = status.label === 'Finished' && !held && !!session.settle_suggestion;
   // Read quiet rows are muted; Finished keeps its glyph's shape, never green.
   const quiet = QUIET.has(status.label) && !unread && !selected;
   const when = relTime(session.updated_at);
   let icon: ReactNode;
-  if (live) icon = <WorkingMark className="text-activity" />;
+  if (live) icon = <RowWorkingMark />;
   else if (status.label === 'Finished' && unread)
     icon = <Eye aria-hidden="true" strokeWidth={2.5} className="size-3.5 shrink-0 text-ink" />;
   else if (suggested) icon = <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />;
@@ -960,7 +974,7 @@ export function TaskRowContent({
           <StateLabel
             status={status.label}
             unread={unread}
-            text={suggested ? 'Can settle' : undefined}
+            text={held ? BUDGET_REACHED : suggested ? 'Can settle' : undefined}
             bare={!live && !owner}
             solid={owner}
             icon={icon}
@@ -1340,7 +1354,8 @@ function Shelf({
         />
       </button>
       <Collapse open={open} onClosed={list.onClosed}>
-        <div className="max-h-[40dvh] overflow-y-auto overscroll-contain">
+        {/* A short screen (a phone, a small laptop) keeps most of its height for the Thread list. */}
+        <div className="max-h-[40dvh] overflow-y-auto overscroll-contain [@media(height<720px)]:max-h-[min(40dvh,12rem)]">
           <ul className="flex flex-col gap-px pt-px">
             {/* The pinned copy below owns the selected row while the shelf is closed. */}
             {shown.filter((r) => r !== pinned).map((r) => render(r, true))}

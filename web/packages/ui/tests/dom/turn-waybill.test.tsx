@@ -39,12 +39,12 @@ const flash: TurnTiming = {
   generation_ms: 1825,
 };
 
-const show = (timing: TurnTiming) =>
+const show = (timing: TurnTiming, ...followUps: TurnTiming[]) =>
   render(
     <Transcript
       sessionId="task"
       items={items}
-      turnTimings={[timing]}
+      turnTimings={[timing, ...followUps]}
       interactions={[]}
       subagents={[]}
       live={false}
@@ -108,4 +108,21 @@ test('credits with no premium cost show no premium line', async () => {
   await user.click(screen.getByRole('button', { name: /^Took 48s/ }));
   const dialog = await screen.findByRole('dialog', { name: "This turn's waybill" });
   expect(sections(dialog).Postage).toBe('0.42 AI credits');
+});
+
+test('a background result the provider delivered in a turn of its own counts toward Took and the waybill', async () => {
+  const user = userEvent.setup();
+  // No user message: the same visible turn, ended after the owner's part.
+  show(luna, {
+    id: 'follow',
+    started_at: at(57),
+    ended_at: at(59),
+    state: 'completed',
+    calls: 2,
+    generation_ms: 1800,
+    output_tokens: 86,
+  });
+  await user.click(screen.getByRole('button', { name: "Took 53s. Show this turn's waybill" }));
+  const dialog = await screen.findByRole('dialog', { name: "This turn's waybill" });
+  expect(sections(dialog).Route).toBe('5 model calls · 33s generating · 6s paused');
 });

@@ -33,13 +33,19 @@ export function ExecutionItems({
         }}
       >
         <Menu.Label>Execution mode</Menu.Label>
-        <Menu.RadioItem value="interactive" disabled={!!reason || busy} description="Waits for each message">
+        <Menu.RadioItem
+          value="interactive"
+          disabled={!!reason || busy}
+          description="Waits for each message"
+          closeOnClick
+        >
           Interactive
         </Menu.RadioItem>
         <Menu.RadioItem
           value="autopilot"
           disabled={!!reason || busy || !autopilotOffered}
           description={autopilotOffered ? 'Keeps working between turns' : 'Off in Settings'}
+          closeOnClick
         >
           Autopilot
         </Menu.RadioItem>

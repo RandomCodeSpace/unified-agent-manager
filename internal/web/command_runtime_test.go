@@ -338,7 +338,9 @@ func TestCommandRuntimeStopInvalidatesInFlightHolderCheck(t *testing.T) {
 	}
 }
 
-func TestCommandRuntimeCloseMakesExecutionObservationUnknown(t *testing.T) {
+// A closed conversation's execution mode reads as the one it last reported,
+// never a mode it did not report; the permission mode stays its own.
+func TestCommandRuntimeCloseKeepsTheLastReportedExecutionMode(t *testing.T) {
 	t.Parallel()
 	m, _, _, sum, conv, _ := commandManager(t)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventExecution, Execution: &agentapi.ExecutionState{Known: true, Mode: "autopilot", Objective: &agentapi.AutopilotObjective{ID: 1, Objective: "objective", Status: "paused", TurnCount: 2}}})
@@ -346,7 +348,7 @@ func TestCommandRuntimeCloseMakesExecutionObservationUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := detail(t, m, sum.ID)
-	if current.Execution == nil || current.Execution.Known || current.Execution.Objective.Status != "paused" || current.Mode != "safe" {
+	if current.Execution == nil || !current.Execution.Known || current.Execution.Mode != "autopilot" || current.Execution.Objective.Status != "paused" || current.Mode != "safe" {
 		t.Fatalf("close fabricated runtime or permission state: %+v", current.Execution)
 	}
 }

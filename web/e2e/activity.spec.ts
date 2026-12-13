@@ -136,6 +136,32 @@ test('Stop ends a slow turn and the next prompt completes', async ({ page, proje
   await expect(threadState(page, 'Finished')).toBeVisible();
 });
 
+test('the live mark pauses while Settings covers the working Thread and runs again after', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('slow under settings', Array.from({ length: 60 }, (_, i) => `slow line ${i + 1}`).join('\n\n'), {
+    latency: 250,
+    chunkSize: 4,
+  });
+  await startThread(page, project, 'slow under settings');
+  await expect(threadState(page, 'Working')).toBeVisible();
+  const mark = page.locator('[data-live-progress]');
+  await expect(mark).toHaveAttribute('data-live-progress', 'visible');
+  await page
+    .getByRole('navigation', { name: 'Threads' })
+    .getByRole('button', { name: 'Settings', exact: true })
+    .click();
+  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
+  await expect(mark).toHaveAttribute('data-live-progress', 'offscreen');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeHidden();
+  await expect(mark).toHaveAttribute('data-live-progress', 'visible');
+  await page.getByRole('button', { name: 'Stop turn' }).click();
+  await expect(threadState(page, 'Stopped')).toBeVisible();
+});
+
 test('an upstream failure ends the turn with its error and the next prompt succeeds', async ({
   page,
   project,

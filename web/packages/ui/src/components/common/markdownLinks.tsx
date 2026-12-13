@@ -58,20 +58,22 @@ export const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg)$/i;
 /** A file's or folder's chip: 20px in its line, pressed over 24px (44px on a coarse pointer) through `after:`, so the line keeps its height. */
 const FILE_CHIP = cn(
   chipVariants({ fill: 'well' }),
-  'relative max-w-full min-w-0 align-middle text-file-link hover:bg-sunken after:absolute after:inset-x-0 after:-inset-y-0.5 pointer-coarse:after:-inset-y-3',
+  'relative max-w-full min-w-0 px-1 align-middle text-file-link hover:bg-sunken after:absolute after:inset-x-0 after:-inset-y-0.5 pointer-coarse:after:-inset-y-3',
 );
 
 function FileLink({ path, url, label: words }: Readonly<{ path: string; url: string; label?: string }>) {
   const preview = usePreview();
   const label = fileLabel(path);
-  const line = /#L(\d+)(?:-L?\d+)?$/.exec(url)?.[1];
+  const [, line, end] = /#L(\d+)(?:-L?(\d+))?$/.exec(url) ?? [];
+  // A cited range shows whole ("25-30"); the label names its first line, where the preview opens.
+  const lines = end ? `${line}-${end}` : line;
   const image = IMAGE_FILE.test(path);
   return (
     <a
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      title={line ? `${label.path}:${line}` : label.path}
+      title={line ? `${label.path}:${lines}` : label.path}
       aria-label={`Open ${label.path}${line ? ` at line ${line}` : ''}`}
       className={FILE_CHIP}
       onClick={(event) => {
@@ -89,7 +91,7 @@ function FileLink({ path, url, label: words }: Readonly<{ path: string; url: str
         {words ?? (
           <>
             {label.name}
-            {line && <span className="text-muted">:{line}</span>}
+            {line && <span className="text-muted">:{lines}</span>}
           </>
         )}
       </span>

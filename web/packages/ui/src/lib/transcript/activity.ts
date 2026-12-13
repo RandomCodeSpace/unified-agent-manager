@@ -67,6 +67,57 @@ export function todoTimingForTurn(timings: TurnTiming[], timing: TurnTiming | un
   return out;
 }
 
+const folded = new WeakMap<TurnTiming, { tail: TurnTiming[]; out: TurnTiming }>();
+const sum = (
+  parts: TurnTiming[],
+  key:
+    | 'paused_ms'
+    | 'input_tokens'
+    | 'output_tokens'
+    | 'generation_ms'
+    | 'cache_read_tokens'
+    | 'calls'
+    | 'nano_aiu'
+    | 'premium_cost',
+) => parts.reduce((n, t) => n + (t[key] ?? 0), 0) || undefined;
+
+/**
+ * A prompt's turn with the ended turns the provider began on its own after it (a background subagent's result: no
+ * user message, so the same visible turn) folded in: its end, pauses and model calls run to the last of them, so its
+ * duration is the time the owner waited. One still working is not folded until it ends. The same object comes back
+ * while nothing changed, so memoized rows keep their props.
+ */
+export function turnWithFollowUps(timings: TurnTiming[], timing: TurnTiming | undefined): TurnTiming | undefined {
+  const from = timing ? timings.indexOf(timing) : -1;
+  if (from < 0) return timing;
+  const tail: TurnTiming[] = [];
+  // A turn uam began to wake the Thread, send a pipeline back or deliver a message is no follow-up.
+  const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !!t.ended_at;
+  for (let i = from + 1; i < timings.length && followUp(timings[i]); i++) tail.push(timings[i]);
+  if (!tail.length || !timing!.ended_at) return timing;
+  const kept = folded.get(timing!);
+  if (kept && kept.tail.length === tail.length && kept.tail.every((t, i) => t === tail[i])) return kept.out;
+  const all = [timing!, ...tail];
+  const last = tail.at(-1)!;
+  const out: TurnTiming = {
+    ...timing!,
+    ended_at: last.ended_at,
+    paused_at: last.paused_at,
+    state: last.state,
+    paused_ms: sum(all, 'paused_ms'),
+    input_tokens: sum(all, 'input_tokens'),
+    output_tokens: sum(all, 'output_tokens'),
+    generation_ms: sum(all, 'generation_ms'),
+    cache_read_tokens: sum(all, 'cache_read_tokens'),
+    calls: sum(all, 'calls'),
+    nano_aiu: sum(all, 'nano_aiu'),
+    premium_cost: sum(all, 'premium_cost'),
+    model: timing!.model || last.model,
+  };
+  folded.set(timing!, { tail, out });
+  return out;
+}
+
 /**
  * A stopped clock requires both observed boundaries and a terminal outcome. It rounds like the
  * turn's steps (formatMs), so a thought never reads longer than the turn that holds it.

@@ -266,6 +266,19 @@ test('an overflowing table pins a bar naming the rows below its visible bottom, 
   }
 });
 
+test('only a table of more than 12 rows folds to a scrolling box; a column of sentences is marked to keep its width on a phone', () => {
+  const table = (n: number) =>
+    `| Step | Note |\n| --- | --- |\n${Array.from({ length: n }, (_, i) => `| ${i} | the step that ran ${i} |`).join('\n')}`;
+  const { unmount } = render(<Markdown text={table(7)} />);
+  const short = screen.getByRole('region', { name: 'Table: Step, Note' });
+  expect(short.hasAttribute('data-fold')).toBe(false);
+  const cells = [...short.querySelectorAll('tbody tr:first-child td')];
+  expect(cells.map((td) => td.hasAttribute('data-prose'))).toEqual([false, true]);
+  unmount();
+  render(<Markdown text={table(13)} />);
+  expect(screen.getByRole('region', { name: 'Table: Step, Note' }).hasAttribute('data-fold')).toBe(true);
+});
+
 test('a column of figures left unaligned is right-aligned; text and an alignment the author chose stay', () => {
   render(
     <Markdown

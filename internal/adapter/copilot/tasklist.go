@@ -94,10 +94,15 @@ func (c *conversation) readTasks(sess sdkSession) {
 }
 
 // restoreIdle reads the task list once for a reopened conversation's
-// completed subagents. Recorded events never say that one still takes
-// follow-ups; only the live list does.
+// completed and running subagents. Recorded events never say that one still
+// takes follow-ups; only the live list does. Nor do they end a subagent the
+// CLI stopped without recording its end (a restart killed it): one recorded
+// running that the live list holds idle is idle, and one it does not hold
+// running is cancelled.
 func (c *conversation) restoreIdle(ctx context.Context, subs []agentapi.Subagent) {
-	if !slices.ContainsFunc(subs, func(sa agentapi.Subagent) bool { return sa.Status == agentapi.SubagentCompleted }) {
+	if !slices.ContainsFunc(subs, func(sa agentapi.Subagent) bool {
+		return sa.Status == agentapi.SubagentCompleted || sa.Status == agentapi.SubagentRunning
+	}) {
 		return
 	}
 	c.taskRPC.Lock()
@@ -110,10 +115,19 @@ func (c *conversation) restoreIdle(ctx context.Context, subs []agentapi.Subagent
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i := range subs {
-		if sa := c.subs.byID[subs[i].ID]; sa != nil && sa.Status == agentapi.SubagentCompleted &&
-			subs[i].Status == agentapi.SubagentCompleted && takesFollowUps(agentTask(tasks, sa.ID)) {
+		sa := c.subs.byID[subs[i].ID]
+		if sa == nil || sa.Status != subs[i].Status || sa.Status != agentapi.SubagentCompleted && sa.Status != agentapi.SubagentRunning {
+			continue
+		}
+		task := agentTask(tasks, sa.ID)
+		switch {
+		case takesFollowUps(task):
 			sa.Status, subs[i].Status = agentapi.SubagentIdle, agentapi.SubagentIdle
 			subs[i] = subs[i].Snapshot()
+		case sa.Status == agentapi.SubagentRunning && (task == nil || task.Status != rpc.TaskStatusRunning):
+			sa.Status, subs[i].Status = agentapi.SubagentCancelled, agentapi.SubagentCancelled
+			subs[i] = subs[i].Snapshot()
+			c.expireSubagentLocked(sa.ID)
 		}
 	}
 }

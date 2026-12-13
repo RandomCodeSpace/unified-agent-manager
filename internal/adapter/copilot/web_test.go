@@ -1754,8 +1754,8 @@ func TestWebQuestionAnswers(t *testing.T) {
 	if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{Reject: true}); err != nil {
 		t.Fatalf("reject: %v", err)
 	}
-	if r := <-done; r.err == nil || r.resp.Answer != "" {
-		t.Fatalf("rejected question handler got %+v %v, want error", r.resp, r.err)
+	if r := <-done; r.err != nil || r.resp.Answer != declinedAnswer || !r.resp.WasFreeform {
+		t.Fatalf("rejected question handler got %+v %v, want the declined answer", r.resp, r.err)
 	}
 	if h.sink.question().State != agentapi.InteractionRejected {
 		t.Fatalf("rejected question = %+v", h.sink.question())

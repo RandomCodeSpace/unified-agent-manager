@@ -95,6 +95,13 @@ test('After this turn: a queued message is sent when the turn ends; a stop or a 
   await sendAfterThisTurn(page, 'queued follow-up');
   await expect(page.getByText('1 waiting')).toBeVisible();
   await expect(page.getByText('Sent after this turn')).toBeVisible();
+  // The press closed the Queue tip; it stays closed while the pointer rests on the button (hover opens one after 400 ms).
+  const pressed = Date.now();
+  await expect
+    .poll(async () => Date.now() - pressed > 1000 && (await page.getByRole('tooltip').count()) === 0, {
+      intervals: [250],
+    })
+    .toBe(true);
   // It is held until the turn completes.
   expect(sent('queued follow-up')).toBe(false);
   await allow(page).click();

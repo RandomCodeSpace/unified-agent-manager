@@ -6,7 +6,9 @@
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
+import { fileKind } from './fileIcons';
 import { looksLikePath } from './markdown';
+import { fileLabel } from './preview';
 
 interface MdNode {
   type: string;
@@ -88,15 +90,17 @@ function figureOf(text: string): { n: number; unit: string; decimals: number } |
 }
 
 /**
- * A fact's value that reads "old → new" (or "->"), as text alone with one arrow: the old value struck, an arrow,
- * the new in bold, and the signed change when both are figures in one unit. Else the value as written.
+ * A fact's value that reads "old → new" (or "->"), as text alone with one arrow, both sides figures in one unit:
+ * the old value struck, an arrow, the new in bold, and the signed change. Else the value as written: an arrow
+ * between words is a flow or a mapping ("browser → server"), not a change.
  */
 function change(value: MdNode[]): MdNode[] {
   if (value.length !== 1 || value[0].type !== 'text') return value;
   // One change only: a value listing several ("1 → 2, size 3 → 4") stays as written.
   if (value[0].value!.split(/→|->/).length !== 2) return value;
   const m = /^(.+?)\s*(?:→|->)\s*(.+)$/.exec(value[0].value!.trim());
-  if (!m) return value;
+  const [a, b] = m ? [figureOf(m[1]), figureOf(m[2])] : [null, null];
+  if (!m || !a || !b || a.unit !== b.unit) return value;
   const out: MdNode[] = [
     { type: 'delete', children: [{ type: 'text', value: m[1] }] },
     {
@@ -106,8 +110,7 @@ function change(value: MdNode[]): MdNode[] {
     },
     { type: 'strong', children: [{ type: 'text', value: m[2] }] },
   ];
-  const [a, b] = [figureOf(m[1]), figureOf(m[2])];
-  if (a && b && a.unit === b.unit && a.n !== b.n) {
+  if (a.n !== b.n) {
     const d = b.n - a.n;
     const words = `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(Math.max(a.decimals, b.decimals))}${b.unit ? (b.unit === '%' ? '%' : ` ${b.unit}`) : ''}`;
     out.push({
@@ -119,13 +122,17 @@ function change(value: MdNode[]): MdNode[] {
   return out;
 }
 
-/** Facts as a label/value grid; two to four that are each one short figure: stat tiles. */
+/** Facts as a label/value grid; two to four that are each one short figure with a unit (a measurement, not a port or an id): stat tiles. */
 function factsNode(node: MdNode, rows: Fact[]) {
   const tiles =
     rows.length <= 4 &&
     rows.every(
       (r) =>
-        !r.rest.length && r.value.length === 1 && r.value[0].type === 'text' && FIGURE.test(r.value[0].value!.trim()),
+        !r.rest.length &&
+        r.value.length === 1 &&
+        r.value[0].type === 'text' &&
+        FIGURE.test(r.value[0].value!.trim()) &&
+        /[%a-zA-Z$€£]/.test(r.value[0].value!),
     );
   markProps(node, { className: tiles ? ['md-facts', 'md-tiles'] : ['md-facts'] }, 'dl');
   node.children = rows.map((row) => ({
@@ -226,17 +233,10 @@ const STATUS_OF: Record<string, string> = {
   '⚠': 'warn',
   '⏭': 'skip',
 };
-/** The order a status list's items take: what failed first, what passed last. */
+/** The order a status list's count line names its states: what failed first, what passed last. */
 export const STATUS_ORDER = ['fail', 'warn', 'skip', 'ok'] as const;
 
-/** Stable order by `rank`, lowest first. */
-const ranked = (items: MdNode[], rank: (item: MdNode) => number) =>
-  items
-    .map((item, i) => ({ item, i }))
-    .sort((a, b) => rank(a.item) - rank(b.item) || a.i - b.i)
-    .map(({ item }) => item);
-
-/** A bullet list whose every item opens with ✅ ❌ ⚠️ (or ✔ ✗ ⏭): each item's mark gives way to its state, failures first. */
+/** A bullet list whose every item opens with ✅ ❌ ⚠️ (or ✔ ✗ ⏭): each item's mark gives way to its state, in the order written. */
 function statusList(list: MdNode): boolean {
   const items = list.children ?? [];
   if (list.ordered || items.length < 2 || items.some((i) => i.checked != null)) return false;
@@ -251,9 +251,6 @@ function statusList(list: MdNode): boolean {
     text.value = text.value!.slice(m[0].length);
     markProps(item, { dataStatus: STATUS_OF[m[1]] });
   });
-  list.children = ranked(items, (i) =>
-    STATUS_ORDER.indexOf(i.data!.hProperties!.dataStatus as (typeof STATUS_ORDER)[number]),
-  );
   markProps(list, { className: ['md-status'] });
   return true;
 }
@@ -268,10 +265,10 @@ const SEVERITY: Record<string, string> = {
   p2: 'medium',
   p3: 'low',
 };
-/** The order findings take, most severe first. */
+/** The order a severity list's count line names its levels, most severe first. */
 export const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low'] as const;
 
-/** A bullet list whose every item opens `**High:**` (Critical, High, Medium, Low or P0–P3): the label leaves the text for the row's own, most severe first. */
+/** A bullet list whose every item opens `**High:**` (Critical, High, Medium, Low or P0–P3): the label leaves the text for the row's own, in the order written. */
 function severityList(list: MdNode): boolean {
   const items = list.children ?? [];
   if (list.ordered || items.length < 2 || items.some((i) => i.checked != null)) return false;
@@ -286,23 +283,33 @@ function severityList(list: MdNode): boolean {
     item.children![0].children = row.value;
     markProps(item, { dataSeverity: level, dataLabel: plain(row.label).trim() });
   });
-  list.children = ranked(items, (i) =>
-    SEVERITY_ORDER.indexOf(i.data!.hProperties!.dataSeverity as (typeof SEVERITY_ORDER)[number]),
-  );
   markProps(list, { className: ['md-severity'] });
   return true;
 }
 
 const COUNTS = /^\s*\(\+(\d+)\s*[−-](\d+)\)/;
 
-/** A list whose every item opens with inline code naming a file, then optionally "(+12 −3)": file rows with the counts drawn. */
+/**
+ * Whether inline code names a file for a file row: it looks like a path and has a "/" or a known file type
+ * (`go.mod`, `README.md`). `Inventory.add` and `api.example.com` look like paths but are a method and a host.
+ */
+function filePath(text: string): boolean {
+  if (!looksLikePath(text)) return false;
+  const name = text.replace(/[:#].*$/, '');
+  return name.includes('/') || fileKind(name) !== 'file' || fileLabel(name).format !== 'file';
+}
+
+/**
+ * A list whose every item opens with inline code naming a file, then optionally "(+12 −3)": file rows with the
+ * counts drawn. The words after the path ("— 1,764 lines", ": newest first") are the row's note, without their separator.
+ */
 function fileList(list: MdNode): boolean {
   const items = list.children ?? [];
   if (items.length < 2 || items.some((i) => i.checked != null)) return false;
   const paths = items.map((i) => {
     const para = i.children?.[0];
     const code = para?.type === 'paragraph' ? para.children?.[0] : undefined;
-    return code?.type === 'inlineCode' && looksLikePath(code.value ?? '') ? { para: para!, path: code.value! } : null;
+    return code?.type === 'inlineCode' && filePath(code.value ?? '') ? { para: para!, path: code.value! } : null;
   });
   if (paths.some((p) => !p)) return false;
   items.forEach((item, i) => {
@@ -313,6 +320,15 @@ function fileList(list: MdNode): boolean {
       after.value = after.value!.slice(m[0].length);
       if (!after.value) para.children!.splice(1, 1);
     }
+    const note = para.children!.slice(1);
+    if (note[0]?.type === 'text') note[0] = { ...note[0], value: note[0].value!.replace(/^\s*(?:[—–-]\s|:)?\s*/, '') };
+    if (!note[0]?.value && note[0]?.type === 'text') note.shift();
+    if (note.length)
+      para.children = [
+        para.children![0],
+        { type: 'text', value: ' ' },
+        { type: 'fileNote', data: { hName: 'span', hProperties: { className: ['md-file-note'] } }, children: note },
+      ];
     markProps(item, { dataPath: path, ...(m ? { dataAdd: Number(m[1]), dataDel: Number(m[2]) } : {}) });
   });
   markProps(list, { className: ['md-files'] });
@@ -337,7 +353,7 @@ function minutesOf(when: string): { n: number; clock: boolean } | null {
   return { n: h * 60 + +clock[2], clock: true };
 }
 
-/** An item's time when its first paragraph opens with one (in bold or not); the rest of the item is the event. */
+/** An item's time when its first paragraph opens with one (in bold, or a clock time followed by " — ", " - " or ":"); the rest of the item is the event. */
 function whenOf(item: MdNode): { when: string; strip: () => void } | null {
   const para = item.children?.[0];
   const first = para?.type === 'paragraph' ? para.children?.[0] : undefined;
@@ -357,6 +373,8 @@ function whenOf(item: MdNode): { when: string; strip: () => void } | null {
   }
   const m = first.type === 'text' ? WHEN.exec(first.value ?? '') : null;
   if (!m) return null;
+  // A bare clock time needs a separator before the event: "16:10 laptops" is a ratio, "06:58 — merged" a time.
+  if (!/^\d{4}-/.test(m[1]) && !/^(?:\s+[—–-]\s|:\s)/.test(first.value!.slice(m[1].length))) return null;
   return {
     when: m[1],
     strip: () => {
@@ -392,7 +410,7 @@ const PICK = /\b(?:pick|choose) one\b/i;
 /**
  * Choices, not steps: a list of 2–8 items whose bold leads run A, B, C… (the letter moves to the gutter),
  * or a numbered list of bold leads right after a line that says "pick one" or "choose one". Drawn like
- * steps with the letter in place of the number.
+ * steps with the letter, or the number the agent wrote (its text and the answer refer to it), in the gutter.
  */
 function choices(list: MdNode, prev: MdNode | undefined): boolean {
   const items = list.children ?? [];
@@ -410,7 +428,9 @@ function choices(list: MdNode, prev: MdNode | undefined): boolean {
       if (!first.value) lead.children!.shift();
       if (!lead.children!.length) item.children![0].children!.shift();
     }
-    markProps(item, { dataOption: 'ABCDEFGH'[i] });
+    markProps(item, {
+      dataOption: lettered ? 'ABCDEFGH'[i] : String(((list as { start?: number | null }).start ?? 1) + i),
+    });
   });
   markProps(list, { className: ['md-steps', 'md-options'] });
   return true;
@@ -434,6 +454,20 @@ function tally(para: MdNode) {
       .map((k) => `${counts.get(k)} ${k}`)
       .join(','),
   });
+}
+
+// A line of command output: it opens with a commit hash ("6e04270c4 feat: …"), a count ("1764 server.go") or a date.
+const LOG_LINE = /^(?:[0-9a-f]{7,40}|\d[\d,.:-]*)\s+\S/;
+
+/**
+ * Output pasted as plain text (`git log --oneline`, `wc -l`): a paragraph of text alone whose every line (two or
+ * more) opens like a log line keeps its lines. Other prose keeps Markdown's rule that a single newline is a space.
+ */
+function logLines(para: MdNode) {
+  const only = para.children?.length === 1 ? para.children[0] : undefined;
+  const rows = only?.type === 'text' ? only.value!.split('\n') : [];
+  if (rows.length < 2 || !rows.every((row) => LOG_LINE.test(row))) return;
+  para.children = rows.flatMap((value, i) => [...(i ? [{ type: 'break' }] : []), { type: 'text', value }]);
 }
 
 // Section heads that say what was not proven, in warning; only these two vouch, in success.
@@ -581,6 +615,7 @@ export function remarkRich(options: { first?: boolean; tally?: boolean } = {}) {
     node.children?.forEach(visit);
     if (node.type === 'blockquote') alert(node);
     if (node.type === 'paragraph' && options.tally !== false) tally(node);
+    if (node.type === 'paragraph') logLines(node);
     // Lists from their parent, so a list sees the line before it ("pick one:").
     node.children?.forEach((list, i) => {
       if (

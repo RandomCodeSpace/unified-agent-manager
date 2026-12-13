@@ -1,9 +1,9 @@
 // The Thread header is a card bar whose still left edge is the Thread's state (DESIGN.md Thread header): no state word or dot on it.
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { PHONE } from '../../src/components/ui/dialog';
-import { openMenu, openTask } from './render';
+import { openMenu, openTask, sidebar } from './render';
 import { STATE_LABELS } from '../../src/components/common';
 
 afterEach(() => vi.restoreAllMocks());
@@ -23,10 +23,13 @@ test.each([
   expect(within(bar()).getByText(word).dataset.rung).toBe(rung);
 });
 
-test('a finished turn invites a reply and the menu explains where Settle and Archive lead', async () => {
+test('a finished turn says Finished once, muted, and the menu explains where Settle and Archive lead', async () => {
   const { user } = await openTask('t-chart');
-  expect(within(bar()).getByText('Finished').title).toBe('Turn finished · You can reply');
-  expect(within(bar()).getByText('· You can reply')).toBeTruthy();
+  const finished = within(bar()).getByText('Finished');
+  expect(finished.title).toBe('Turn finished');
+  expect(finished.className).toContain('text-muted');
+  // The sidebar row and the composer already say a reply is welcome.
+  expect(bar().textContent).not.toContain('You can reply');
   const menu = await openMenu(user, 'Thread actions');
   expect(
     menu.getByRole('menuitem', { name: /^Settle…?$/, description: /sidebar, read-only until reopened/ }),
@@ -34,6 +37,19 @@ test('a finished turn invites a reply and the menu explains where Settle and Arc
   expect(
     menu.getByRole('menuitem', { name: 'Archive', description: /Settings → Archived until unarchived/ }),
   ).toBeTruthy();
+});
+
+test('a Thread held at its budget says Budget reached in the header, its sidebar row and the page title', async () => {
+  const state = data.seed();
+  state.tasks.find((t) => t.id === 't-chart')!.budget = { credits: 0.3, spent: 0.39, reached: true };
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  await openTask('t-chart');
+  expect(within(bar()).getByText('Budget reached')).toBeTruthy();
+  expect(within(bar()).queryByText('Finished')).toBeNull();
+  expect(bar().textContent).not.toContain('You can reply');
+  const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];
+  expect(within(row).getByText('Budget reached')).toBeTruthy();
+  await waitFor(() => expect(document.title).toContain("Chart this month's commits · Budget reached"));
 });
 
 // The request's card, or the composer's question, says the state where it is answered: the bar is named for it and repeats no label.

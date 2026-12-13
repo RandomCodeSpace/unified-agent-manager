@@ -109,6 +109,10 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 		if ev.Execution != nil {
 			state := *ev.Execution
 			s.execution = &state
+			if state.Known && state.Mode != "" && state.Mode != s.executionMode {
+				s.executionMode = state.Mode
+				m.persistLocked(s)
+			}
 		}
 	case agentapi.EventSandbox:
 		s.sandbox = ev.Sandbox

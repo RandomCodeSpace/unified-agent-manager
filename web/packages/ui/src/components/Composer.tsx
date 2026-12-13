@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useApi } from '../ApiContext';
 import {
   ACCOUNT_NOT_LINKED,
@@ -80,6 +80,25 @@ export {
 
 export const Composer = memo(ComposerView, sameComposerProps);
 
+type Handler = (...args: never[]) => unknown;
+
+/**
+ * Functions that keep their identity across renders and call the latest of `handlers`, so a memoized child can skip
+ * a keystroke's render without calling a stale closure. The set of names is fixed at the first render.
+ */
+function useStableHandlers<T extends Record<string, Handler>>(handlers: T): T {
+  const latest = useRef(handlers);
+  useLayoutEffect(() => {
+    latest.current = handlers;
+  });
+  const [stable] = useState(() => {
+    const out: Record<string, Handler> = {};
+    for (const name of Object.keys(handlers)) out[name] = (...args: never[]) => latest.current[name](...args);
+    return out as T;
+  });
+  return stable;
+}
+
 function ComposerView({
   session,
   onRename,
@@ -91,6 +110,7 @@ function ComposerView({
   subagent,
   onThread,
   project,
+  onSent,
 }: Readonly<ComposerProps>) {
   const api = useApi();
   const answerFirst = answering?.kind === 'plan' ? 'Review the plan first.' : ANSWER_FIRST;
@@ -159,17 +179,23 @@ function ComposerView({
       /* Dismissal still works when browser storage is unavailable. */
     }
   };
-  const selection: PromptSettings = promptSettings ?? {
-    model: session.model,
-    effort: session.effort ?? '',
-    context_size: session.context_size || 'default',
-  };
+  // Kept across keystrokes, with the catalog and models below, so the memoized toolbar skips a key's render.
+  const selection: PromptSettings = useMemo(
+    () =>
+      promptSettings ?? {
+        model: session.model,
+        effort: session.effort ?? '',
+        context_size: session.context_size || 'default',
+      },
+    [promptSettings, session.model, session.effort, session.context_size],
+  );
   const selectionChanged =
     selection.model !== session.model ||
     selection.effort !== (session.effort ?? '') ||
     selection.context_size !== (session.context_size || 'default');
-  const catalog = modelCatalog(meta, session.provider);
-  const models = visibleModels(catalog, appSettings.hidden_models?.[session.provider]);
+  const catalog = useMemo(() => modelCatalog(meta, session.provider), [meta, session.provider]);
+  const hiddenModels = appSettings.hidden_models?.[session.provider];
+  const models = useMemo(() => visibleModels(catalog, hiddenModels), [catalog, hiddenModels]);
   const hiddenModel = appSettings.hidden_models?.[session.provider]?.includes(selection.model);
   const selectedModel = catalog.find((m) => m.id === selection.model);
   const modelLabel = modelName(meta, session.provider, selection.model);
@@ -554,6 +580,7 @@ function ComposerView({
         setCompactFirst(false);
         // Gone at once, not after the debounce: a reload right after sending must not bring the prompt back.
         writeDraft(storageKey, { text: prefill, files: [], attachments: [] });
+        if (!cmd) onSent?.(promptMode);
       }
     } catch (e) {
       if (!cmd && promptMode === 'steer' && isStatus(e, 409) && e.message.includes('cannot steer a running turn')) {
@@ -767,6 +794,32 @@ function ComposerView({
       ? 'Send now to guide this turn, or after it…'
       : 'Send after this turn, or now to guide it…';
   }
+
+  const toolbarHandlers = useStableHandlers({
+    onReopen: reopen,
+    onAddFiles: attachments.addFiles,
+    onSettings: (body: Parameters<typeof settings>[0]) => void settings(body),
+    onChooseAgent: (agent: string) => void chooseAgent(agent),
+    onChooseStyle: chooseStyle,
+    onChooseSkills: chooseSkills,
+    onRetryCommands: () => pickers.setCommandVersion((v) => v + 1),
+    onChooseMode: chooseMode,
+    onChooseExecution: chooseExecution,
+    onStop: () =>
+      void action('stop', async () => {
+        // Marked at the press: the turn's end can arrive before the cancel request answers.
+        stopRefocus.current = true;
+        try {
+          onSessionUpdate(await api.cancel(session.id));
+        } catch (err) {
+          stopRefocus.current = false;
+          throw err;
+        }
+        setStopping(true);
+      }),
+    onDecline: (how?: 'decline' | 'cancel') => void modes.decline(how),
+    onSend: (m: PromptMode) => void send(m),
+  });
 
   return (
     <form
@@ -996,7 +1049,7 @@ function ComposerView({
         subagent={subagent}
         answering={answering}
         editing={!!modes.editing}
-        text={text}
+        hasText={!!text.trim()}
         staged={modes.staged}
         cmd={cmd}
         asideOK={pickers.asideOK}
@@ -1008,12 +1061,12 @@ function ComposerView({
         stopShown={stopShown}
         backgroundRunning={backgroundRunning}
         reopenBusy={!!taskActions.busy[session.id]}
-        onReopen={reopen}
+        onReopen={toolbarHandlers.onReopen}
         fileInput={attachments.fileInput}
         answerImages={answerImages}
         attachReason={attachments.attachReason}
         gateNote={attachments.gateNote}
-        onAddFiles={attachments.addFiles}
+        onAddFiles={toolbarHandlers.onAddFiles}
         catalogPending={catalogPending}
         catalog={catalog}
         models={models}
@@ -1024,36 +1077,24 @@ function ComposerView({
         routed={routed}
         settingsLocked={settingsLocked}
         tools={tools}
-        onSettings={(body) => void settings(body)}
-        onChooseAgent={(agent) => void chooseAgent(agent)}
-        onChooseStyle={chooseStyle}
-        onChooseSkills={chooseSkills}
+        onSettings={toolbarHandlers.onSettings}
+        onChooseAgent={toolbarHandlers.onChooseAgent}
+        onChooseStyle={toolbarHandlers.onChooseStyle}
+        onChooseSkills={toolbarHandlers.onChooseSkills}
         mode={mode}
         modeUnknown={modeUnknown}
         autopilot={autopilot}
         autopilotOffered={autopilotOffered}
         executionReason={pickers.executionReason}
         commandsError={pickers.commandsError}
-        onRetryCommands={() => pickers.setCommandVersion((v) => v + 1)}
+        onRetryCommands={toolbarHandlers.onRetryCommands}
         onExecutionOpenChange={setExecutionOpen}
-        onChooseMode={chooseMode}
-        onChooseExecution={chooseExecution}
+        onChooseMode={toolbarHandlers.onChooseMode}
+        onChooseExecution={toolbarHandlers.onChooseExecution}
         onCommandOutput={onCommandOutput}
         stopButton={stopButton}
-        onStop={() =>
-          void action('stop', async () => {
-            // Marked at the press: the turn's end can arrive before the cancel request answers.
-            stopRefocus.current = true;
-            try {
-              onSessionUpdate(await api.cancel(session.id));
-            } catch (err) {
-              stopRefocus.current = false;
-              throw err;
-            }
-            setStopping(true);
-          })
-        }
-        onDecline={(how) => void modes.decline(how)}
+        onStop={toolbarHandlers.onStop}
+        onDecline={toolbarHandlers.onDecline}
         twoChoices={twoChoices}
         enter={enter}
         modified={modified}
@@ -1065,7 +1106,7 @@ function ComposerView({
         sendOff={sendOff}
         settingsSteerReason={settingsSteerReason}
         steerBlocked={steerBlocked}
-        onSend={(m) => void send(m)}
+        onSend={toolbarHandlers.onSend}
       />
       {busy && busy !== 'settings' && <output className="sr-only">Updating {busy}…</output>}
     </form>

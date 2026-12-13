@@ -466,12 +466,13 @@ function WorktreeList({
                       <span aria-hidden="true" className="mx-1 inline-block size-2 shrink-0" />
                     )}
                     {w.task_id ? (
+                      // The name truncates inside, so the button's own hit area (::after) is not clipped with it.
                       <button
                         type="button"
-                        className="min-w-0 truncate text-left text-ui text-ink hover:underline"
+                        className="relative flex min-w-0 text-left text-ui text-ink after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] hover:underline pointer-coarse:after:-inset-y-3"
                         onClick={() => actions.select(w.task_id!)}
                       >
-                        {w.thread || 'New thread'}
+                        <span className="min-w-0 truncate">{w.thread || 'New thread'}</span>
                       </button>
                     ) : (
                       <span className="min-w-0 truncate text-ui text-muted">No Thread</span>

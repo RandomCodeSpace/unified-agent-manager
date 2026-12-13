@@ -420,6 +420,10 @@ test('at a reached budget /btw with a question is blocked with the reason and th
       .getByRole('status')
       .filter({ hasText: 'Budget reached. Your draft is kept; raise or remove the budget to send it.' }),
   ).toBeVisible();
+  // The header and the tab say the Thread is held at its budget, not that a reply is welcome.
+  await expect(threadState(page, 'Budget reached')).toBeVisible();
+  await expect(threadState(page, 'Budget reached')).not.toContainText('You can reply');
+  await expect(page).toHaveTitle(/· Budget reached$/);
   await box.fill('/btw what is left?');
   const ask = page.getByRole('button', { name: 'Ask aside. The budget is reached', exact: true });
   await expect(ask).toHaveAttribute('aria-disabled', 'true');

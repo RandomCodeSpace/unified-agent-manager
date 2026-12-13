@@ -15,8 +15,13 @@ import { BottomSheet } from '../ui/reader';
 import { Tip } from '../ui/tooltip';
 import { PHONE_PICKER, type Choice } from './shared';
 
-/** The picker gives up width only once the lower-priority controls have folded away (on a phone they always have). */
-const SHRINK = 'max-sm:min-w-0 max-sm:shrink in-data-[fold~=more]:min-w-0 in-data-[fold~=more]:shrink';
+/**
+ * The picker gives up width only once the lower-priority controls have folded away (on a phone they always have).
+ * As a bare glyph (the `model` fold) it keeps its width, so the row overflows and takes the `wrap` fold instead;
+ * important, since the `more` fold's rule comes later in the stylesheet.
+ */
+const SHRINK =
+  'max-sm:min-w-0 max-sm:shrink in-data-[fold~=more]:min-w-0 in-data-[fold~=more]:shrink in-data-[fold~=model]:shrink-0!';
 
 /**
  * One compact toolbar picker: the current value on a small ghost trigger, a radio menu to

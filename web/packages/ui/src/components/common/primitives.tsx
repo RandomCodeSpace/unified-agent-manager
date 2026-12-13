@@ -129,6 +129,18 @@ export function useScrolled(): [boolean, (el: HTMLElement | null) => void] {
   return [scrolled, ref];
 }
 
+/** True while `el` is off screen (scrolled away, or the dock under a phone's keyboard), so its animation pauses. */
+export function useOffScreen(el: HTMLElement | null): boolean {
+  const [off, setOff] = useState(false);
+  useEffect(() => {
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const watch = new IntersectionObserver(([entry]) => setOff(!entry.isIntersecting));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [el]);
+  return off;
+}
+
 /** The sentinel `useScrolled` watches: the first child of the scroll container, taking no room. */
 export function ScrollSentinel({ sentinelRef }: Readonly<{ sentinelRef: (el: HTMLElement | null) => void }>) {
   return <div ref={sentinelRef} aria-hidden="true" className="-mb-px h-px" />;

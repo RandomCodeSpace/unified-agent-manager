@@ -44,6 +44,8 @@ interface TipRuntime {
   openAtPress: boolean;
   hoverOpenAt: number;
   pointerDown: boolean;
+  /** `down` from a press until the pointer leaves; `disabled` when it left because the pressed button turned disabled. */
+  press: '' | 'down' | 'disabled';
   hoverTimer: number | undefined;
 }
 
@@ -60,7 +62,15 @@ const runtimes = new Map<string, TipRuntime>();
 function runtimeOf(id: string): TipRuntime {
   let rt = runtimes.get(id);
   if (!rt) {
-    rt = { anchor: null, shown: false, openAtPress: false, hoverOpenAt: 0, pointerDown: false, hoverTimer: undefined };
+    rt = {
+      anchor: null,
+      shown: false,
+      openAtPress: false,
+      hoverOpenAt: 0,
+      pointerDown: false,
+      press: '',
+      hoverTimer: undefined,
+    };
     runtimes.set(id, rt);
   }
   return rt;
@@ -152,7 +162,8 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
     if (!open) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      event.stopPropagation();
+      // A tip opened by a press owns Esc. A hover or focus hint closes and lets Esc go on to the panel it sits in.
+      if (openOnClick) event.stopPropagation();
       lastOpenAt = 0;
       close();
     };
@@ -189,6 +200,11 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
       const rt = runtimeOf(popupId);
       rt.anchor = target;
       ownEnter?.(event);
+      // A button disabled while its press runs gets the pointer back without a move once enabled: no tip for that.
+      if (rt.press === 'disabled') {
+        rt.press = '';
+        return;
+      }
       if (event.pointerType === 'touch' || rt.shown) return;
       clearRuntimeTimer(rt);
       const warm = activeTip !== null || Date.now() - lastOpenAt < WARM_WINDOW_MS;
@@ -202,10 +218,12 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
 
   const handlePointerLeave = useCallback(
     (event: PointerEvent) => {
+      const rt = runtimes.get(popupId);
+      if (rt) rt.press = rt.press === 'down' && (event.currentTarget as HTMLButtonElement).disabled ? 'disabled' : '';
       ownLeave?.(event);
       close(true);
     },
-    [ownLeave, close],
+    [popupId, ownLeave, close],
   );
 
   const handlePointerDown = useCallback(
@@ -213,6 +231,7 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
       const rt = runtimeOf(popupId);
       rt.anchor = event.currentTarget;
       rt.pointerDown = true;
+      rt.press = 'down';
       clearRuntimeTimer(rt);
       if (openOnClick) rt.openAtPress = rt.shown && Date.now() - rt.hoverOpenAt > 20;
       else if (rt.shown) close();
@@ -289,6 +308,8 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
               sideOffset={6}
               collisionPadding={8}
               collisionAvoidance={{ side: 'flip', align: 'shift' }}
+              // A tip lasts one hover: following its anchor would reposition it on every scroll of a long list.
+              disableAnchorTracking
               className="pointer-events-none z-60"
             >
               <BaseTooltip.Popup

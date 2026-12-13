@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { useRef } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -307,9 +309,46 @@ test('a cited line range links the file and marks its first line', async () => {
   render(<Conversation entries={[{ ...items[1], text: `See \`${code}:2-3\` and [the range](${code}#L2-L3).` }]} />);
   const links = await screen.findAllByRole('link', { name: `Open ${code} at line 2` });
   expect(links).toHaveLength(2);
+  // The chip shows the whole range it cites.
+  expect(links.map((link) => link.textContent)).toEqual(['a.go:2-3', 'the range']);
+  expect(links[0].getAttribute('title')).toBe(`${code}:2-3`);
   fireEvent.click(links[1]);
   await screen.findByRole('button', { name: 'Close preview' });
   await waitFor(() => expect(document.querySelector('li[data-marked]')?.textContent).toBe('2'));
+});
+
+test('a file row draws one file icon: the chip inside it, wrapped for its reference, hides its own', async () => {
+  const css = readFileSync(join(import.meta.dirname, '../../src/index.css'), 'utf8');
+  const rule = /\/\* A resolved file\/folder link chip renders its own icon[^*]*\*\/\s*([^{]+)\{\s*display: none;/.exec(
+    css,
+  );
+  expect(rule).toBeTruthy();
+  const hidden = rule![1].trim();
+  render(<Conversation entries={[{ ...items[1], text: `- \`${path}\` — 12 lines\n- \`src/other.go\`` }]} />);
+  const link = await screen.findByRole('link', { name: `Open ${path}` });
+  const row = link.closest('li')!;
+  expect(row.querySelector('.md-file-icon')).toBeTruthy();
+  expect(link.parentElement?.dataset.fileReference).toBe(path);
+  expect(link.querySelector('svg')!.matches(hidden)).toBe(true);
+  expect(row.querySelector('.md-file-note')?.textContent).toBe('12 lines');
+  // The chip's side padding is 4px, so punctuation after it does not float away.
+  expect(link.className.split(' ')).toContain('px-1');
+  expect(link.className.split(' ')).not.toContain('px-1.5');
+});
+
+test('a message the owner wrote shows as typed: no rich blocks, no reordering', () => {
+  const user = {
+    id: 'mine',
+    kind: 'user',
+    time: '2026-10-05T10:00:02Z',
+    text: '- ❌ deploy failed\n- ✅ cloned the repo',
+  } as Item;
+  const { container } = render(<Conversation entries={[user]} />);
+  expect(container.querySelector('.md-status')).toBeNull();
+  expect([...container.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+    '❌ deploy failed',
+    '✅ cloned the repo',
+  ]);
 });
 
 test('a page reloads when a file in its folder changes, and shows its source or a phone width', async () => {

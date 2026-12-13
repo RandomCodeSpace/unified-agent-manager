@@ -54,6 +54,29 @@ describe('answering from the composer', () => {
     expect(mock.received[0].body.answers).toEqual([['Retry up to 3 times']]);
   });
 
+  test('an answer that could not reach the server stops saying so once the question is answered elsewhere', async () => {
+    const { user } = await openTask('t16');
+    const real = window.fetch;
+    let sent: [RequestInfo | URL, RequestInit | undefined] | null = null;
+    window.fetch = async (input, init) => {
+      if (String(input).includes('/interactions/') && init?.method === 'POST') {
+        sent = [input, init];
+        throw new TypeError('Failed to fetch');
+      }
+      return real(input, init);
+    };
+    onTestFinished(() => {
+      window.fetch = real;
+    });
+    await user.click(answerButton());
+    expect((await box().findByRole('alert')).textContent).toContain('Could not reach the server');
+    // Another tab answers it; this one hears the question resolve over its stream.
+    window.fetch = real;
+    await real(...sent!);
+    await waitFor(() => expect(box().queryByText('Needs answer')).toBeNull());
+    expect(box().queryByText(/Could not reach the server/)).toBeNull();
+  });
+
   test('a double click on Answer sends one answer', async () => {
     const { user, mock } = await openTask('t16');
     await user.dblClick(answerButton());

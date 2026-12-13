@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { AppContext, dateTime, timeAgo, type AppContextValue } from '../../src/components/common';
 import { UsageButton } from '../../src/components/UsageButton';
+import { ModelRows } from '../../src/components/UsageModels';
+import { groupUsageModels } from '../../src/lib/token-usage';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
 import { composer, renderApp, sidebar } from './render';
 
@@ -556,7 +558,7 @@ describe('Usage popover', () => {
     await user.click(screen.getByRole('button', { name: 'Usage' }));
     const info = await screen.findByRole('button', { name: 'About claude-sonnet-5 token split' });
     expect(screen.getAllByRole('button', { name: 'About claude-sonnet-5 token split' })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'About Other 2 models token split' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'About 2 other models token split' })).toBeTruthy();
     expect(screen.getByRole('figure').textContent).toContain('$2.87 · 1.5M');
     expect(screen.queryByRole('button', { name: 'About model-5 token split' })).toBeNull();
     await user.click(info);
@@ -583,7 +585,7 @@ describe('Usage popover', () => {
     expect(region().getAttribute('tabindex')).toBeNull();
     const overview = rowsIn(region());
     expect(overview).toHaveLength(6);
-    expect(overview[5].name).toBe('Other 2 models');
+    expect(overview[5].name).toBe('2 other models');
     await user.click(screen.getByRole('button', { name: 'All models · 7' }));
     expect(screen.getByRole('heading', { name: 'All models' })).toBeTruthy();
     expect(region().getAttribute('tabindex')).toBe('0');
@@ -592,7 +594,12 @@ describe('Usage popover', () => {
     // The same rows, in the same order, carrying the same values; All models only goes on past the top five.
     expect(all.slice(0, 5)).toEqual(overview.slice(0, 5));
     expect(all[0].line).toContain('$2.87 · 1.5M');
-    expect(all.map((row) => row.name)).not.toContain('Other 2 models');
+    expect(all.map((row) => row.name)).not.toContain('2 other models');
+    // One model past the top five reads in the singular.
+    const sixth = render(<ModelRows models={groupUsageModels(models).slice(0, 6)} colors={new Map()} limit={5} />);
+    expect(sixth.container.textContent).toContain('1 other model');
+    expect(sixth.container.textContent).not.toContain('1 other models');
+    sixth.unmount();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
   });

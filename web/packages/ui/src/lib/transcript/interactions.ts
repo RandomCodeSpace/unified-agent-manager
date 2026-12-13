@@ -196,6 +196,9 @@ const ANSWER = /^User\s+(?:selected|responded|answered)\s*:\s*/i;
 export const DECLINED_OUTPUT = 'The user was unable to respond due to an error';
 /** What UAM's adapter tells the CLI when the user declines; a failed call may carry it. */
 const DECLINED_ERROR = 'the user declined to answer';
+/** The answer UAM's adapter gives the model for a declined question (the adapter's `declinedAnswer`), so it does not ask again. */
+export const DECLINED_ANSWER =
+  'The owner declined this question. Do not ask it again; continue without it or stop and say what you need.';
 /** Legacy answered resolution, "Answered: a, b; c". */
 const RESOLVED = /^Answered:\s*/;
 
@@ -257,7 +260,7 @@ export function questionOf(
   }
   if (isAsk && tool.status === 'completed') {
     const answer = out.replace(ANSWER, '').trim();
-    if (state === 'rejected' || answer === DECLINED_OUTPUT) {
+    if (state === 'rejected' || answer === DECLINED_OUTPUT || answer === DECLINED_ANSWER) {
       q.outcome = 'declined';
       return q;
     }

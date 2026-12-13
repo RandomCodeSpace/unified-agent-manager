@@ -42,9 +42,10 @@ var snapshotRank = map[string]int{agentapi.TodoBlocked: 0, agentapi.TodoInProgre
 
 // snapshotTodosLocked keeps the todo list as the ending turn left it, for
 // flush to append, and returns its counts for the turn's timing. Its scope
-// is the rows the turn changed (against todoBase, as todosTouched compares)
-// and the rows still open. A turn that did not touch the list, a list not
-// known and an empty scope keep nothing and count zero.
+// is the rows the turn created or changed (against todoBase, as todosTouched
+// compares): an open row an earlier turn left stays in the strip and the
+// reader, not in each later turn's card. A turn that did not touch the
+// list, a list not known and an empty scope keep nothing and count zero.
 //
 // A turn the provider began on its own (a background subagent's result, an
 // autopilot continuation) is its prompt's work, shown in the prompt's turn:
@@ -76,7 +77,7 @@ func (m *Manager) snapshotTodosLocked(s *webSession, timing TurnTiming) TodoCoun
 	}
 	var rows []agentapi.Todo
 	for _, t := range v.Todos {
-		if t.Status != agentapi.TodoDone || changed(t) {
+		if changed(t) {
 			rows = append(rows, t)
 		}
 	}

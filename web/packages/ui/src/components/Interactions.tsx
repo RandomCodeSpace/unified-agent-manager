@@ -34,6 +34,7 @@ import {
 } from '../api';
 import { cn } from '../lib/cn';
 import { fieldHint } from '../lib/answer';
+import { hintPath } from '../lib/fileReferences';
 import { useArrivalGuard } from '../lib/arrivalGuard';
 import { shellRisk } from '../lib/shellRisk';
 import { approvalMark } from '../lib/transcript';
@@ -46,6 +47,7 @@ import { Textarea } from './ui/textarea';
 import { Tip } from './ui/tooltip';
 import { PLAN_ACTION_LABEL, ReadPlan } from './Plan';
 import { ToolText, Uam } from './ui/uam';
+import { CodeText } from './transcript/question';
 
 /** A touch screen, where focusing a field would raise the keyboard over the conversation. */
 const COARSE = '(pointer: coarse)';
@@ -171,6 +173,13 @@ export function InteractionCard({
   const link = elicitation?.mode === 'url' && elicitation.url?.startsWith('https://') ? elicitation.url : undefined;
   // A write shows its change as the Changes diff: the path once, as its caption, and no git headers.
   const write = permission ? writePatch(interaction.detail) : null;
+  // A path in the Thread's folder reads relative to it.
+  const inFolder = (path: string) =>
+    [session.workdir, session.real_workdir].map((root) => root && hintPath(path, root)).find(Boolean) ?? path;
+  const detail =
+    permission && interaction.title === 'Read file' && interaction.detail
+      ? inFolder(interaction.detail)
+      : interaction.detail;
 
   async function respond(answer: Answer, action: string) {
     // One decision per request: a second press that lands before the first one's render (a double click) is dropped.
@@ -209,7 +218,11 @@ export function InteractionCard({
 
   return (
     <section
-      className="w-fit min-w-0 max-w-full rounded-sm border border-hairline-strong bg-raised px-4 py-3 [overflow-wrap:anywhere] animate-rise"
+      className={cn(
+        'min-w-0 rounded-sm border border-hairline-strong bg-raised px-4 py-3 [overflow-wrap:anywhere] animate-rise',
+        // A permission spans the column, so every card puts Deny and the allow options in the same places.
+        permission ? 'w-full' : 'w-fit max-w-full',
+      )}
       role="group"
       aria-labelledby={titleId}
       onKeyDownCapture={guard}
@@ -231,11 +244,11 @@ export function InteractionCard({
                 </p>
               }
             >
-              <InlinePatch path={write.path} text={write.patch} />
+              <InlinePatch path={inFolder(write.path)} text={write.patch} />
             </Suspense>
           ) : (
             <p className="px-3 py-2 text-caption text-muted">
-              <span className="font-mono text-ink">{write.path}</span>: no text change to show.
+              <span className="font-mono text-ink">{inFolder(write.path)}</span>: no text change to show.
             </p>
           )}
         </div>
@@ -243,12 +256,23 @@ export function InteractionCard({
         // A form's body is the agent's plain text, never markdown.
         <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-ui text-body">{interaction.detail}</p>
       ) : (
-        interaction.detail && (
+        detail && (
           <pre
             translate="no"
-            className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere] rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink"
+            className="mt-2 overflow-x-auto whitespace-pre-wrap rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink"
           >
-            {interaction.detail}
+            {/* A permission's lines wrap at spaces only: a break after a hyphen ("rm -" / "f") would misstate what is allowed. A word wider than the card scrolls. */}
+            {permission
+              ? detail.split(/(\s+)/).map((part, i) =>
+                  i % 2 || !part ? (
+                    part
+                  ) : (
+                    <span key={i} className="whitespace-nowrap">
+                      {part}
+                    </span>
+                  ),
+                )
+              : detail}
           </pre>
         )
       )}
@@ -406,6 +430,7 @@ function ChoiceRow({
   on,
   describedBy,
   disabled,
+  code = false,
   onToggle,
 }: Readonly<{
   name: string;
@@ -415,6 +440,8 @@ function ChoiceRow({
   on: boolean;
   describedBy?: string;
   disabled?: boolean;
+  /** The agent's Markdown choice (a question's, not a form's plain text): its `inline code` shows as code. */
+  code?: boolean;
   onToggle?: () => void;
 }>) {
   const control = { 'aria-label': choice, 'aria-describedby': describedBy };
@@ -429,7 +456,7 @@ function ChoiceRow({
       ) : (
         <Radio value={value} onKeyDown={submitOnEnter} {...control} />
       )}
-      <span className="min-w-0 flex-1">{choice}</span>
+      <span className="min-w-0 flex-1">{code ? <CodeText text={choice} /> : choice}</span>
     </label>
   );
 }
@@ -471,7 +498,8 @@ export function ComposerQuestion({
         {question.multiple && !question.field && <span className="text-caption text-muted">Choose any that apply</span>}
         {hint && <span className="text-caption text-muted">{hint}</span>}
       </div>
-      <div className="max-h-[min(240px,30dvh)] overflow-y-auto overflow-x-hidden">
+      {/* A short viewport (a 600px laptop screen) caps it lower, so the conversation above keeps room to read. */}
+      <div className="max-h-[min(240px,30dvh)] overflow-y-auto overflow-x-hidden [@media(max-height:720px)]:max-h-[20dvh]">
         {interaction.elicitation && (
           // A form's own words, as sent: plain text, never markdown links.
           <div className="mb-1.5 text-ui">
@@ -503,6 +531,7 @@ export function ComposerQuestion({
                 multiple={!!question.multiple}
                 on={chosen.includes(c)}
                 disabled={disabled}
+                code
                 onToggle={() => toggle(c)}
               />
             ))}
@@ -600,6 +629,8 @@ function ActionForm({
   const [values, setValues] = useState<string[][]>(() => questions.map((q) => q.field?.default ?? []));
   const [tried, setTried] = useState(false);
   const missing = questions.map((q, i) => !!q.field?.required && fieldAnswer(q, values[i] ?? []).length === 0);
+  // An agent that offers its own way out (Cancel, Skip) gets no second one from uam.
+  const ownExit = actions.slice(1).some((a) => /\b(cancel|skip|dismiss)\b/i.test(`${a.id} ${a.label}`));
   const set = (i: number, v: string[]) => setValues((prev) => prev.map((x, k) => (k === i ? v : x)));
 
   useEffect(() => {
@@ -620,7 +651,8 @@ function ActionForm({
     if (sending || disabled) return;
     // The button pressed, or the first action for Enter in a line.
     const decision = (e.nativeEvent.submitter as HTMLButtonElement | null)?.value || actions[0].id;
-    const first = missing.indexOf(true);
+    // The required fields are for the first action, the answer; another (the agent's Cancel, Later) goes without them.
+    const first = decision === actions[0].id ? missing.indexOf(true) : -1;
     if (first >= 0) {
       setTried(true);
       formRef.current?.querySelector<HTMLElement>(`[data-field="${first}"] :is(input, textarea)`)?.focus();
@@ -728,9 +760,11 @@ function ActionForm({
       })}
       {!disabled && (
         <div className="flex flex-wrap justify-end gap-2 max-sm:[&>button]:flex-1">
-          <Button variant="secondary" loading={sending === 'cancel'} disabled={!!sending} onClick={onDismiss}>
-            Dismiss
-          </Button>
+          {!ownExit && (
+            <Button variant="secondary" loading={sending === 'cancel'} disabled={!!sending} onClick={onDismiss}>
+              Dismiss
+            </Button>
+          )}
           {actions.map((a, k) => (
             <Button
               key={a.id}

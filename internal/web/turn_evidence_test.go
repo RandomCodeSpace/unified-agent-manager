@@ -324,6 +324,8 @@ func TestClaimsAreJudgedAgainstTheWholeTurn(t *testing.T) {
 		"I changed Add to return a + b.":                  nil,
 		"I updated the README to describe Add.":           {claimDocs},
 		"I did not update the README.":                    nil,
+		"Updated the doc comment.":                        nil,
+		"It checks whether a doc file changed.":           nil,
 	} {
 		if got := claimTopics(sentence); !slices.Equal(got, want) {
 			t.Errorf("claimTopics(%q) = %q, want %q", sentence, got, want)
@@ -541,6 +543,53 @@ func TestSinceYouLeftCountsWhatHappenedAfterTheMark(t *testing.T) {
 	e.s.base = StateWorking
 	if got := e.s.sinceYouLeft(mark, mark.Add(1700*time.Millisecond)); got == nil || got.Text != "the agent is still working, changed 1 file, and asked you a question" {
 		t.Fatalf("working = %+v", got)
+	}
+}
+
+// An output over Copilot's cap reaches the item as a note with a 500-character
+// preview: the counts come from the saved file, or say they are unavailable.
+func TestSpilledOutputCountsTheSavedFile(t *testing.T) {
+	t.Parallel()
+	whole := strings.Repeat(goOK, 9) + "FAIL\texample.com/y\t0.1s\nFAIL\texample.com/z\t0.1s\n"
+	f, err := os.CreateTemp("", "1765000000000-copilot-tool-output-*.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(f.Name()) })
+	if _, err := f.WriteString(whole); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	note := func(path string) string {
+		return "Output too large to read at once (70.1 KB). Saved to: " + path + "\nConsider using tools like grep.\n\nPreview (first 500 chars):\n" + goOK + goOK
+	}
+	for _, tc := range []struct{ path, want string }{
+		{f.Name(), "9 packages ok, 2 packages failed"},
+		{filepath.Join(filepath.Dir(f.Name()), "1765000000000-copilot-tool-output-gone.txt"), "counts unavailable, output truncated"},
+	} {
+		e := newEvidenceTurn()
+		e.bash("t1", "go test ./...", 1, note(tc.path))
+		if c := e.facts(t).checks[0]; c.Counts != tc.want || c.Outcome != outcomeFail {
+			t.Errorf("%s: check = %+v, want counts %q", tc.path, c, tc.want)
+		}
+	}
+}
+
+// A command waiting for permission has not run: the owner reads that the
+// agent asked, not that it ran the command.
+func TestSinceYouLeftDoesNotCountACommandHeldForPermission(t *testing.T) {
+	t.Parallel()
+	e := newEvidenceTurn()
+	mark := e.at
+	input, _ := json.Marshal(map[string]string{"command": "echo hi"})
+	e.note(agentapi.Item{ID: "c1", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolRunning, Input: string(input)}})
+	e.s.interactions = []*interaction{{Interaction: agentapi.Interaction{ID: "p1", Kind: agentapi.InteractionPermission, ToolCallID: "c1", State: agentapi.InteractionPending, Time: e.at}}}
+	if since := e.s.sinceYouLeft(mark, e.at.Add(time.Hour)); since == nil || since.Text != "asked for permission" {
+		t.Fatalf("held command = %+v", since)
+	}
+	e.s.interactions[0].State = agentapi.InteractionAnswered
+	if since := e.s.sinceYouLeft(mark, e.at.Add(time.Hour)); since == nil || since.Text != "ran 1 command and asked for permission" {
+		t.Fatalf("allowed command = %+v", since)
 	}
 }
 

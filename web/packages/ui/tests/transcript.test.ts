@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   BUDGET_STOPPED,
+  DECLINED_ANSWER,
   DECLINED_OUTPUT,
   approvalMark,
   callProduct,
@@ -353,6 +354,9 @@ test('a declined question reads as declined from its rejected interaction or the
   assert.equal(questionOf(recorded, rejected, false).outcome, 'declined');
   assert.equal(questionOf(recorded, undefined, false).outcome, 'declined');
   assert.equal(questionOf(recorded, undefined, false).answer, undefined);
+  // The decline as UAM answers it to the model reads as declined after a reload too.
+  const told = tool('ask_user', input, { output: `User responded: ${DECLINED_ANSWER}` });
+  assert.equal(questionOf(told, undefined, false).outcome, 'declined');
   assert.equal(
     questionOf(tool('ask_user', input, { status: 'failed', output: 'the user declined to answer' }), undefined, false)
       .outcome,
@@ -429,6 +433,46 @@ test('completed duration excludes recorded time waiting for user input', async (
     paused_ms: 60_000,
   };
   assert.equal(completedDuration(timing), '10s');
+});
+
+test('a turn the provider began on its own after a prompt folds into the time the owner waited', async () => {
+  const { completedDuration, turnWithFollowUps } = await import('../src/lib/transcript.ts');
+  const at = (s) => new Date(Date.parse('2026-12-13T12:00:00Z') + s * 1000).toISOString();
+  const own = {
+    id: 'a',
+    user_item_id: 'u',
+    state: 'completed',
+    started_at: at(0),
+    ended_at: at(67),
+    calls: 10,
+    generation_ms: 40_000,
+  };
+  const followUp = {
+    id: 'b',
+    state: 'completed',
+    started_at: at(120),
+    ended_at: at(170),
+    paused_ms: 5_000,
+    calls: 15,
+    generation_ms: 60_000,
+  };
+  const woke = {
+    id: 'c',
+    state: 'completed',
+    started_at: at(900),
+    ended_at: at(960),
+    woke: [{ thread: 't', name: 'n', end: 'finished' }],
+  };
+  const timings = [own, followUp, woke];
+  const whole = turnWithFollowUps(timings, own);
+  assert.equal(completedDuration(whole), '2m 45s');
+  assert.equal(whole.calls, 25);
+  assert.equal(whole.generation_ms, 100_000);
+  assert.equal(whole.id, 'a');
+  // The same object while nothing changed; a follow-up still working is not folded yet.
+  assert.equal(turnWithFollowUps(timings, own), whole);
+  assert.equal(turnWithFollowUps([own, { ...followUp, ended_at: undefined, state: 'working' }], own), own);
+  assert.equal(turnWithFollowUps([own], own), own);
 });
 
 test('a turn and its thoughts are timed alike, so a part never reads longer than its whole', async () => {

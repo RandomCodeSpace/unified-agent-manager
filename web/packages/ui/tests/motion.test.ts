@@ -31,7 +31,7 @@ test('the default matches the system on a coarse pointer (phones) and is minimal
   assert.equal(defaultMotion(), 'minimal');
 });
 
-test('minimal pauses after long tasks, resumes after quiet and disconnects on a mode change', async (t) => {
+test('minimal pauses after long tasks, resumes after quiet, ignores its own restyle and disconnects on a mode change', async (t) => {
   const { applyMotion } = await import('../src/lib/motion.ts');
   const dataset = {};
   let onTask;
@@ -60,17 +60,23 @@ test('minimal pauses after long tasks, resumes after quiet and disconnects on a 
     });
     Object.defineProperty(globalThis, key, { configurable: true, value });
   }
+  // A long task that started `after` ms from now (negative: in the past).
+  const task = (after = -200) => onTask({ getEntries: () => [{ startTime: performance.now() + after }] });
   t.mock.timers.enable({ apis: ['setTimeout'] });
   applyMotion('minimal');
   assert.deepEqual(dataset, { motion: 'minimal' });
-  onTask();
+  task();
   t.mock.timers.tick(800);
-  onTask();
+  task();
   t.mock.timers.tick(800);
   assert.equal(dataset.motionBusy, '');
   t.mock.timers.tick(200);
   assert.equal(dataset.motionBusy, undefined);
-  onTask();
+  // The restyle that clearing the flag causes does not set it again; later work does.
+  task(10);
+  assert.equal(dataset.motionBusy, undefined);
+  task(100);
+  assert.equal(dataset.motionBusy, '');
   applyMotion('off');
   assert.equal(disconnected, true);
   assert.deepEqual(dataset, { motion: 'off' });

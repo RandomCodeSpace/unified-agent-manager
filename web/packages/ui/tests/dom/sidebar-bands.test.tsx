@@ -46,7 +46,7 @@ describe('sidebar from 760 to 959px', () => {
     expect(aside()).not.toBeNull();
     expect(shell().className).toContain(RAIL_COLUMN);
     expect(list()?.getAttribute('aria-hidden')).toBe('true');
-    expect(screen.queryByRole('dialog', { name: 'Projects' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Threads' })).toBeNull();
 
     await user.click(showButton());
     await waitFor(() => expect(shell().className).toContain(SIDEBAR_COLUMN));
@@ -91,7 +91,7 @@ describe('sidebar from the phone width to 759px', () => {
     expect(shell().className).toContain(RAIL_COLUMN);
     expect(list()?.getAttribute('aria-hidden')).not.toBe('true');
     expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).toBeNull();
-    expect(screen.queryByRole('dialog', { name: 'Projects' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Threads' })).toBeNull();
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(false));
@@ -112,13 +112,35 @@ describe('sidebar from the phone width to 759px', () => {
     await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(false));
     expect(shell().className).toContain(RAIL_COLUMN);
   });
+
+  test('one Esc closes it with a tip open inside: the tip does not keep the key', async () => {
+    const { user } = await start(700);
+    await user.click(showButton());
+    await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(true));
+    await user.hover(within(aside()!).getByRole('button', { name: /^New thread/ }));
+    await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')).not.toBeNull());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(false));
+  });
 });
 
 describe('sidebar on a phone', () => {
-  test('keeps the drawer: no rail, and the header toggle opens the Projects drawer', async () => {
+  test('keeps the drawer: no rail, and the header toggle opens the Threads drawer', async () => {
     const { user } = await start(390);
     expect(aside()).toBeNull();
     await user.click(showButton());
-    expect(await screen.findByRole('dialog', { name: 'Projects' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Threads' })).toBeTruthy();
+  });
+
+  test('one Esc closes the drawer with a tip open inside it', async () => {
+    const { user } = await start(390);
+    await user.click(showButton());
+    const drawer = await screen.findByRole('dialog', { name: 'Threads' });
+    await user.hover(within(drawer).getByRole('button', { name: /^New thread/ }));
+    await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')).not.toBeNull());
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(document.querySelector('[role="dialog"][aria-label="Threads"]:not([aria-hidden="true"])')).toBeNull(),
+    );
   });
 });

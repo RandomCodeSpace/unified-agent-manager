@@ -308,3 +308,33 @@ func TestAutopilotTurnedOffDuringACommandCounts(t *testing.T) {
 		t.Fatalf("the command went with NoAutopilot = %v, setting on = %v", marked, m.Settings().Autopilot)
 	}
 }
+
+// A settled Thread, and one a restart left closed, shows the execution mode
+// its conversation last reported, not "unknown"; a live conversation's own
+// report replaces it.
+func TestExecutionModeOutlivesSettleAndRestart(t *testing.T) {
+	t.Parallel()
+	m, p, st := newTestManager(t)
+	sum, conv := createSession(t, m, p)
+	shown := func(m *Manager) agentapi.ExecutionState {
+		t.Helper()
+		e := summaryOf(t, m, sum.ID).Execution
+		if e == nil {
+			t.Fatal("no execution state")
+		}
+		return *e
+	}
+	conv.Emit(agentapi.Event{Kind: agentapi.EventExecution, Execution: &agentapi.ExecutionState{Known: true, Mode: "autopilot"}})
+	if _, err := m.Settle(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the conversation closed", func() bool { return !summaryOf(t, m, sum.ID).Open })
+	if got := shown(m); !got.Known || got.Mode != "autopilot" {
+		t.Fatalf("settled = %+v", got)
+	}
+	noErr(t, m.Shutdown(context.Background()))
+	restarted := startManager(t, st, agenttest.NewProvider(p.Name(), allCaps))
+	if got := shown(restarted); !got.Known || got.Mode != "autopilot" {
+		t.Fatalf("after a restart = %+v", got)
+	}
+}

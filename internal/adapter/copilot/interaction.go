@@ -122,8 +122,12 @@ func (c *conversation) Respond(ctx context.Context, id string, ans agentapi.Answ
 	return nil
 }
 
+// declinedAnswer is what the model reads when the owner declines a question. A
+// handler error would reach the model as a failed prompt, and it would ask again.
+const declinedAnswer = "The owner declined this question. Do not ask it again; continue without it or stop and say what you need."
+
 // answerLocked releases a blocked ask_user handler. A rejected question
-// returns an error to the CLI instead of inventing an answer.
+// answers with declinedAnswer; the interaction stays Rejected.
 func (c *conversation) answerLocked(in *interaction, ans agentapi.Answer) error {
 	if in.auto && ans.Auto {
 		return errors.New("copilot: Auto fallback needs an explicit user answer")
@@ -137,7 +141,7 @@ func (c *conversation) answerLocked(in *interaction, ans agentapi.Answer) error 
 	q := in.Questions[0]
 	var r userReply
 	if ans.Reject {
-		r.err = errDeclined
+		r.resp = copilot.AttributedUserInputResponse{UserInputResponse: copilot.UserInputResponse{Answer: declinedAnswer, WasFreeform: true}, DecisionContext: humanAnswer()}
 		in.State = agentapi.InteractionRejected
 	} else {
 		if len(ans.Images) > 0 && q.Images == nil {

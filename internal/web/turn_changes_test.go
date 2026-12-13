@@ -46,6 +46,8 @@ func ownTurnChangeReader(m *Manager, id string, c *agenttest.Conversation, read 
 	s := m.sessions[id]
 	s.nativeChanges = true
 	s.conv = &turnChangeConversation{Conversation: c, read: read}
+	// The native rows name files in /work: the Thread's folder for them.
+	s.workdir, s.realWorkdir = "/work", ""
 }
 
 // The capture keeps one read slot until after its final locked application.
@@ -431,5 +433,30 @@ func TestTurnChangesEmptyDetailPreservesTimingArray(t *testing.T) {
 	}
 	if !strings.Contains(string(encoded), `"turn_timings":[]`) {
 		t.Fatalf("empty timing array changed: %s", encoded)
+	}
+}
+
+// A file the agent wrote outside the Thread's folder (its session state, the
+// temp folder) is no change of the Thread's: the counts leave it out.
+func TestTurnChangesLeaveOutFilesOutsideTheThreadFolder(t *testing.T) {
+	t.Parallel()
+	m, p, _ := newTestManager(t)
+	sum, c := createSession(t, m, p)
+	ownTurnChangeReader(m, sum.ID, c, func(context.Context, string) (agentapi.NativeTurnChanges, error) {
+		return agentapi.NativeTurnChanges{Status: "available", EventID: "native", Files: 2, Additions: 25, Deletions: 1, Entries: []agentapi.NativeTurnFile{
+			{Path: "/home/u/.copilot/session-state/s1/go-test-all.log", Kind: "created", Additions: 23},
+			{Path: "/work/same.txt", Kind: "modified", Additions: 2, Deletions: 1},
+		}}, nil
+	})
+	c.EmitTurn(agentapi.TurnWorking, "")
+	c.EmitItem(agentapi.Item{ID: "first", Kind: agentapi.ItemUser})
+	c.EmitTurn(agentapi.TurnCompleted, "")
+	timing := waitTurnChanges(t, m, sum.ID, "available")
+	if got := *timing.Changes; got.Files != 1 || got.Additions != 2 || got.Deletions != 1 {
+		t.Fatalf("counts = %+v", got)
+	}
+	got, err := m.TurnChanges(sum.ID, timing.ID)
+	if err != nil || len(got.Files) != 1 || got.Files[0].Path != "/work/same.txt" {
+		t.Fatalf("files = %+v, %v", got, err)
 	}
 }

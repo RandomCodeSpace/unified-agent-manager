@@ -89,7 +89,7 @@ test('on a phone the sidebar is a drawer: Esc closes it every time and a tap ope
     const page = await context.newPage();
     await openHome(page);
     const toggle = page.getByRole('button', { name: /^Show sidebar/ });
-    const sheet = page.getByRole('dialog', { name: 'Projects' });
+    const sheet = page.getByRole('dialog', { name: 'Threads' });
     const drawer = sheet.getByRole('navigation', { name: 'Threads' });
     const rows = drawer.getByRole('list', { name: 'Unsettled threads' });
     for (let i = 0; i < 3; i++) {

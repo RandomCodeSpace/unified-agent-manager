@@ -389,6 +389,11 @@ export function SettingsRail({
           })}
         </div>
       ))}
+      {/* A scroll cue: while pages are below, this fade stays on the rail's foot over them (past the bottom padding, where sticky stops); at the end it rests in that padding, over nothing. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none sticky -bottom-6 -mt-5 -mb-6 h-6 shrink-0 bg-linear-to-t from-canvas"
+      />
     </nav>
   );
 }

@@ -176,10 +176,11 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
         const rect = content.getBoundingClientRect();
         if (edges.droppedBefore.length) {
           const first = edges.first && this.row(edges.first);
+          // A kept edge row that no longer renders on its own (folded into another) keeps its earlier measure.
           const height =
             first && anchor.firstOffset !== undefined
               ? anchor.firstOffset - (first.getBoundingClientRect().top - rect.top)
-              : (anchor.contentHeight ?? 0);
+              : (anchor.firstOffset ?? anchor.contentHeight ?? 0);
           const ids = edges.droppedBefore.filter(keep);
           if (ids.length)
             this.before.push({ ids, height: (Math.max(0, height) * ids.length) / edges.droppedBefore.length });
@@ -191,7 +192,7 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
               ? (anchor.contentHeight ?? 0) -
                 anchor.lastBottom -
                 (rect.height - (last.getBoundingClientRect().bottom - rect.top))
-              : (anchor.contentHeight ?? 0);
+              : (anchor.contentHeight ?? 0) - (anchor.lastBottom ?? 0);
           const ids = edges.droppedAfter.filter(keep);
           if (ids.length)
             this.after.unshift({ ids, height: (Math.max(0, height) * ids.length) / edges.droppedAfter.length });

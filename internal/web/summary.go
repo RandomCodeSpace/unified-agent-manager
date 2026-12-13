@@ -37,7 +37,7 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 		ID: s.id, ProjectID: s.projectID, Provider: s.provider, Model: s.model, Name: s.name, Title: s.title,
 		Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default"), Agent: s.agent, OutputStyle: s.style, Skills: s.skillChoice, Context: s.context, Usage: s.usage, Budget: m.budgetViewLocked(s), Handoff: s.handoff,
 		LastModel: s.lastModel, SubagentsRunning: s.runningSubagents(), BackgroundTasksRunning: s.runningBackgroundTasks(), Workdir: s.workdir, RealWorkdir: s.realWorkdir, ConversationID: s.convID,
-		Execution: s.execution, Sandbox: s.sandbox, State: s.state(), StateDetail: s.detail, InterruptedAt: s.interruptedAt, Open: s.conv != nil, Pending: permissions + questions,
+		Execution: s.shownExecution(), Sandbox: s.sandbox, State: s.state(), StateDetail: s.detail, InterruptedAt: s.interruptedAt, Open: s.conv != nil, Pending: permissions + questions,
 		CreatedAt: s.createdAt, UpdatedAt: s.updatedAt, Capabilities: capabilities, Queued: len(s.queue),
 		Mode: string(s.mode), ModeUnknown: s.modeUnknown, Stage: s.stage, SettledAt: s.settledAt, SettledBy: s.settledBy, ArchivedAt: s.archivedAt, SpawnedBy: s.spawnedBy, RoutineID: s.routineID, Pinned: s.pinned,
 		Ask: s.pendingAsk(), EventAt: s.eventAt, Compacting: s.compacting && s.conv != nil, CompactingBackground: s.compactingBackground && s.conv != nil, CompactThreshold: s.openCompactAt(), CompactFirstAt: s.compactFirstFrom(),
@@ -220,4 +220,20 @@ func (m *Manager) Detail(id string) (SessionDetail, error) {
 	}
 	m.viewHistoryLocked(s)
 	return m.detailLocked(s), nil
+}
+
+// shownExecution is the conversation's execution state; while no
+// conversation is open (settled, archived, closed idle or not yet reopened
+// after a restart), the mode it last reported stands in for it, until a
+// live conversation reports again.
+func (s *webSession) shownExecution() *agentapi.ExecutionState {
+	if s.conv != nil || s.executionMode == "" || s.execution != nil && s.execution.Known {
+		return s.execution
+	}
+	state := agentapi.ExecutionState{}
+	if s.execution != nil {
+		state = *s.execution
+	}
+	state.Known, state.Mode = true, s.executionMode
+	return &state
 }

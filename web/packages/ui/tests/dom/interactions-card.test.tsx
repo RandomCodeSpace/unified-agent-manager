@@ -62,7 +62,54 @@ test('a shell request the provider lets you allow for the session offers it', ()
   };
   render(<InteractionCard session={session} interaction={shell} onUpdate={() => {}} />);
   expect(screen.getByRole('button', { name: 'Allow for this session' })).toBeTruthy();
-  expect(screen.getByText('go test ./...')).toBeTruthy();
+  expect(document.querySelector('pre')!.textContent).toBe('go test ./...');
+});
+
+test('a permission card spans the column and wraps a command only at its spaces, so no line break splits a flag', () => {
+  const command = 'chmod 0644 ~/.config/zsh/aliases.zsh && rm -f ~/.zcompdump*';
+  render(
+    <InteractionCard
+      session={session}
+      interaction={{ ...write, id: 's', title: 'Run shell command', detail: command }}
+      onUpdate={() => {}}
+    />,
+  );
+  const pre = document.querySelector('pre')!;
+  expect(pre.textContent).toBe(command);
+  expect(pre.className).toContain('overflow-x-auto');
+  expect(pre.className).not.toContain('[overflow-wrap:anywhere]');
+  // Each word is unbreakable, so the line can wrap only at its spaces.
+  const words = [...pre.querySelectorAll('span.whitespace-nowrap')].map((s) => s.textContent);
+  expect(words).toEqual(command.split(' '));
+  const card = screen.getByRole('group', { name: 'Run shell command' });
+  expect(card.className).toContain('w-full');
+  expect(card.className).not.toContain('w-fit');
+});
+
+test('paths in the Thread folder read relative to it on read and write cards', async () => {
+  const inFolder = { ...session, workdir: '/tmp' } as SessionDetail;
+  const { container, unmount } = render(<InteractionCard session={inFolder} interaction={write} onUpdate={() => {}} />);
+  await screen.findByRole('table');
+  expect(container.textContent).toContain('uam-fixture-probe.txt');
+  expect(container.textContent).not.toContain(PATH);
+  unmount();
+  render(
+    <InteractionCard
+      session={inFolder}
+      interaction={{ ...write, id: 'r', title: 'Read file', detail: '/tmp/notes/a.txt' }}
+      onUpdate={() => {}}
+    />,
+  );
+  expect(screen.getByText('notes/a.txt')).toBeTruthy();
+  // A path outside the folder stays whole.
+  render(
+    <InteractionCard
+      session={inFolder}
+      interaction={{ ...write, id: 'o', title: 'Read file', detail: '/etc/hosts' }}
+      onUpdate={() => {}}
+    />,
+  );
+  expect(screen.getByText('/etc/hosts')).toBeTruthy();
 });
 
 test('a choice row is named by its choice alone and never offers a second click to answer', () => {
@@ -81,6 +128,26 @@ test('a choice row is named by its choice alone and never offers a second click 
   const red = screen.getByRole('radio', { name: 'Red' });
   expect(red.hasAttribute('aria-describedby')).toBe(false);
   expect(screen.queryByText(/again to answer/)).toBeNull();
+});
+
+test("a composer question's choices show inline code as code, and the box caps lower on a short viewport", () => {
+  const question = { text: 'Delete `a.txt`?', choices: ['Delete only `w1-probe.txt`', 'Keep it'], custom: false };
+  const asked: Interaction = {
+    id: 'q',
+    kind: 'question',
+    title: 'Question',
+    state: 'pending',
+    time: '2026-11-04T00:00:00Z',
+    questions: [question],
+  };
+  const { container } = render(
+    <ComposerQuestion interaction={asked} question={question} chosen={[]} disabled={false} onChoose={() => {}} />,
+  );
+  // The radio keeps the choice's words as its name.
+  const row = screen.getByRole('radio', { name: 'Delete only `w1-probe.txt`' }).closest('label')!;
+  expect(row.querySelector('code')?.textContent).toBe('w1-probe.txt');
+  expect(row.textContent).not.toContain('`');
+  expect(container.querySelector('.overflow-y-auto')!.className).toContain('[@media(max-height:720px)]:max-h-[20dvh]');
 });
 
 const once = { id: 'approve_once', label: 'Allow once', allow_once: true };

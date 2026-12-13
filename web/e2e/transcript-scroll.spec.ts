@@ -1,6 +1,6 @@
 // Reading while a reply streams: holding still when scrolled up, following again, reloading mid-stream, a dropped event stream.
 import type { WebSocketRoute } from '@playwright/test';
-import { conversation, expect, startThread, test, threadState } from './harness';
+import { conversation, expect, send, startThread, test, threadState } from './harness';
 import { expectPinned, line, lines, occurrences, perLine, settledScrollTop } from './transcript-helpers';
 
 test('scrolling up mid-stream holds still, and Jump to bottom follows the stream again', async ({
@@ -117,4 +117,57 @@ test('a dropped event stream reconnects on its own, and the streaming reply ends
   await expectPinned(page);
   // Reconnecting resent nothing: the prompt went to the model once.
   expect(model.served().filter((s) => s.fixture === 'reply stream through a drop')).toHaveLength(1);
+});
+
+test('a prompt sent while scrolled up brings the latest into view, and switching Threads lands at the bottom', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('first long reply', lines(120));
+  model.reply('second long reply', lines(80));
+  model.reply('follow up from above', 'Follow-up answered.');
+  const first = await startThread(page, project, 'first long reply');
+  const conv = conversation(page);
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const second = await startThread(page, project, 'second long reply');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expectPinned(page);
+
+  // Switching Threads ends pinned to the bottom each way.
+  for (const url of [first, second, first]) {
+    await page.evaluate((hash) => (location.hash = hash), new URL(url).hash);
+    await expect(conv.getByText(line(80), { exact: true })).toBeAttached();
+    await expectPinned(page);
+    await expect(page.getByRole('button', { name: 'Jump to bottom' })).toHaveCount(0);
+  }
+
+  await conv.hover();
+  await page.mouse.wheel(0, -1500);
+  await expect(page.getByRole('button', { name: 'Jump to bottom' }).first()).toBeVisible();
+  await send(page, 'follow up from above');
+  await expect(conv.getByText('Follow-up answered.')).toBeInViewport();
+  await expectPinned(page);
+});
+
+test('going offline shows the connection as lost at once, and coming back online reconnects', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('offline check', 'Answered.');
+  await startThread(page, project, 'offline check');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const connected = page.getByRole('status').filter({ hasText: /^Connected$/ });
+  await expect(connected).toBeAttached();
+  const lost = page
+    .getByRole('status')
+    .filter({ hasText: 'Connection lost, reconnecting. Work continues on the server.' });
+  await page.context().setOffline(true);
+  // Well inside the stream's silence watch (two and a half heartbeats).
+  await expect(lost).toBeAttached({ timeout: 5000 });
+  await expect(connected).toHaveCount(0);
+  await page.context().setOffline(false);
+  await expect(lost).toHaveCount(0);
+  await expect(connected).toBeAttached();
 });

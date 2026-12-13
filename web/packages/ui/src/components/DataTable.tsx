@@ -136,6 +136,11 @@ export const DataTable = memo(function DataTable({
 }>) {
   const bars = useMemo(() => (visual ? barColumns(columns, rows) : null), [visual, columns, rows]);
   const statuses = useMemo(() => (visual ? statusColumns(columns, rows) : null), [visual, columns, rows]);
+  // Columns of sentences (a value of four words or more): on a phone they keep a readable width and the table scrolls.
+  const prose = useMemo(
+    () => columns.map((_, index) => rows.some((row) => String(row.values[index] ?? '').split(/\s+/).length >= 4)),
+    [columns, rows],
+  );
   const [sort, setSort] = useState<{ column: number; descending: boolean } | null>(null);
   const [filters, setFilters] = useState<Record<number, string>>({});
   const [page, setPage] = useState(0);
@@ -298,7 +303,9 @@ export const DataTable = memo(function DataTable({
           ref={region}
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The labelled scroll region accepts keyboard scrolling.
           tabIndex={0}
-          className="max-h-[32rem] max-w-full overflow-auto [overflow-wrap:normal] pointer-coarse:max-h-none"
+          // Only a table of more than 12 rows folds to a scrolling box; a shorter one shows every row.
+          data-fold={rows.length > 12 || undefined}
+          className="max-w-full overflow-auto [overflow-wrap:normal] data-fold:max-h-[32rem] pointer-coarse:data-fold:max-h-none"
         >
           <table className="data-table w-full">
             <thead>
@@ -477,6 +484,7 @@ export const DataTable = memo(function DataTable({
                             <Cell
                               key={index}
                               scope={Cell === 'th' ? 'row' : undefined}
+                              data-prose={prose[index] || undefined}
                               className={cn(alignment(column.align), column.align === 'right' && 'tabular-nums')}
                             >
                               {row.cells[index]}

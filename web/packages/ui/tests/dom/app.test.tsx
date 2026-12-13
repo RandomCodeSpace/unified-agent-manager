@@ -24,7 +24,7 @@ function seen(match: (el: Element) => boolean) {
 }
 
 describe('app shell', () => {
-  test('the short scrollbar mark follows each pane and hides after scrolling stops', () => {
+  test('the short scrollbar mark follows each pane once per frame and hides after scrolling stops', () => {
     vi.useFakeTimers();
     const supports = vi.spyOn(CSS, 'supports').mockReturnValue(true);
     onTestFinished(() => {
@@ -33,20 +33,62 @@ describe('app shell', () => {
     });
     const { container } = renderApp();
     const pane = container.appendChild(document.createElement('div'));
-    Object.defineProperties(pane, { clientHeight: { value: 400 }, scrollHeight: { value: 800, configurable: true } });
+    Object.defineProperties(pane, {
+      clientHeight: { get: () => 400, configurable: true },
+      scrollHeight: { value: 800, configurable: true },
+    });
     const move = () => {
       pane.scrollTop = 200;
       pane.dispatchEvent(new Event('scroll'));
       return pane.style.getPropertyValue('--scroll-thumb-y');
     };
-    expect(move()).toBe('50%');
+    // The scroll event reads no layout; the next frame does, once for every event before it.
+    const height = vi.spyOn(pane, 'clientHeight', 'get');
+    expect(move()).toBe('');
+    move();
+    expect(height).not.toHaveBeenCalled();
+    vi.advanceTimersToNextFrame();
+    expect(height).toHaveBeenCalledTimes(1);
+    expect(pane.style.getPropertyValue('--scroll-thumb-y')).toBe('50%');
     vi.advanceTimersByTime(400);
     Object.defineProperty(pane, 'scrollHeight', { value: 1200 });
-    expect(Math.abs(Number.parseFloat(move()) - 25)).toBeLessThan(1);
+    move();
+    vi.advanceTimersToNextFrame();
+    expect(Math.abs(Number.parseFloat(pane.style.getPropertyValue('--scroll-thumb-y')) - 25)).toBeLessThan(1);
     vi.advanceTimersByTime(400);
     expect(pane.hasAttribute('data-scroll-active')).toBe(true);
     vi.advanceTimersByTime(200);
     expect(pane.hasAttribute('data-scroll-active')).toBe(false);
+  });
+
+  test("a working row's ring pauses while the row is scrolled out of the sidebar", async () => {
+    const watched = new Map<Element, (visible: boolean) => void>();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private callback: IntersectionObserverCallback) {}
+        observe(target: Element) {
+          watched.set(target, (visible) =>
+            this.callback(
+              [{ target, isIntersecting: visible } as IntersectionObserverEntry],
+              this as unknown as IntersectionObserver,
+            ),
+          );
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    onTestFinished(() => vi.unstubAllGlobals());
+    renderApp();
+    await sidebar();
+    const ring = [...document.querySelectorAll('[data-spinner]')].find((el) => watched.has(el.parentElement!));
+    const row = ring!.parentElement!;
+    expect(row.className).not.toContain('paused');
+    act(() => watched.get(row)!(false));
+    expect(row.className).toContain('[&_*]:[animation-play-state:paused]');
+    act(() => watched.get(row)!(true));
+    expect(row.className).not.toContain('paused');
   });
 
   test('lists the projects and tasks, with the Home launcher in the main pane', async () => {
@@ -108,6 +150,14 @@ describe('app shell', () => {
     expect(await screen.findByText('Loading the conversation…')).toBeTruthy();
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     expect(veil()).toBe(false);
+  });
+
+  test('a slow first load with no Thread selected shows a plain loading pane, not a conversation one', async () => {
+    renderApp('?slow=150');
+    expect(await screen.findByLabelText('Loading')).toBeTruthy();
+    expect(screen.queryByLabelText('Loading conversation')).toBeNull();
+    expect(screen.queryByText('Loading the conversation…')).toBeNull();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Needs you/ })).toBeTruthy();
   });
 
   test('a stream the service refuses shows the reconnecting banner once it lasts', async () => {

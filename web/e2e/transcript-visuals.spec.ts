@@ -69,7 +69,37 @@ test('a Mermaid flowchart opens in the React Flow view, toggles to the Mermaid i
   expect(errors).toEqual([]);
 });
 
-test('a diagram Pele cannot read opens in React Flow through one Utility-model conversion, and one the model cannot convert falls back to Mermaid', async ({
+test('a React Flow diagram fits its card again when the window narrows to a phone', async ({
+  page,
+  project,
+  model,
+}) => {
+  const errors = pageErrors(page);
+  model.reply(
+    'draw a wide flow',
+    'A flow:\n\n```mermaid\nflowchart LR\n  a[Browser] --> b[Sign-in proxy] --> c[uam web] --> d[Copilot CLI] --> e[Model API]\n```\n',
+  );
+  await startThread(page, project, 'draw a wide flow');
+  const flow = conversation(page).getByRole('figure', { name: 'Diagram' });
+  await expect(flow.getByText('Model API', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Every node sits inside the card once the fit settles.
+  await expect
+    .poll(async () => {
+      const card = (await flow.boundingBox())!;
+      const boxes = await flow.locator('.react-flow__node').evaluateAll((nodes) =>
+        nodes.map((n) => {
+          const r = n.getBoundingClientRect();
+          return { left: r.left, right: r.right };
+        }),
+      );
+      return boxes.every((b) => b.left >= card.x - 1 && b.right <= card.x + card.width + 1);
+    })
+    .toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('a state diagram opens in Mermaid and in React Flow through one Utility-model conversion, and one the model cannot convert falls back to Mermaid', async ({
   page,
   project,
   model,
@@ -104,9 +134,13 @@ test('a diagram Pele cannot read opens in React Flow through one Utility-model c
     await startThread(page, project, 'draw the states');
     const conv = conversation(page);
     const view = conv.getByRole('group', { name: 'View' });
-    await expect(view.getByRole('button', { name: 'React Flow' })).toHaveAttribute('aria-pressed', 'true', {
+    // Mermaid draws a state diagram's start marker and order, so it opens there; React Flow converts it on request.
+    await expect(view.getByRole('button', { name: 'Mermaid' })).toHaveAttribute('aria-pressed', 'true', {
       timeout: 30_000,
     });
+    await expect(conv.getByRole('img', { name: 'Diagram' })).toBeVisible({ timeout: 30_000 });
+    expect(asked).toBe(0);
+    await view.getByRole('button', { name: 'React Flow' }).click();
     const flow = conv.getByRole('figure', { name: 'Diagram' });
     for (const label of ['Idle', 'Busy', 'start'])
       await expect(flow.getByText(label, { exact: true })).toBeVisible({ timeout: 60_000 });
