@@ -417,7 +417,7 @@ export const TaskHeader = memo(
       items.push({
         key: 'project-web',
         label: 'Open project on the web',
-        icon: <HostMark href={projectWeb} />,
+        icon: <HostMark href={projectWeb} branchLink={project.branch_link} />,
         separator: !folded.length,
         onSelect: () => window.open(projectWeb, '_blank', 'noopener,noreferrer'),
       });

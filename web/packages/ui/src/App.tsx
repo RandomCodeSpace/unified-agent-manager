@@ -97,7 +97,6 @@ const NARROW = '(max-width: 959px)';
 const SHEET_INLINE = '(min-width: 1280px)';
 
 const FILTER_KEY = 'uam.projectFilter';
-const COLLAPSED_PROJECTS_KEY = 'uam.collapsedProjects';
 /** When the owner last had each Task on screen, by this browser's clock: "Since you left" counts from it. */
 const LOOKED_KEY = 'uam.looked';
 const VIEWED_KEY = 'uam.viewed';
@@ -144,9 +143,6 @@ export default function App() {
   const [busyTasks, setBusyTasks] = useState<Readonly<Record<string, boolean>>>({});
   const emptyWorkspace = state.loaded && state.sessions.length === 0;
   const [filter, setFilter] = useState<string | null>(() => readJSON<string | null>(FILTER_KEY, null));
-  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>(() =>
-    readJSON(COLLAPSED_PROJECTS_KEY, {}),
-  );
   const applyFilter = useCallback((id: string | null) => {
     setFilter(id);
     writeJSON(FILTER_KEY, id);
@@ -655,14 +651,6 @@ export default function App() {
       onRoutines: (project) => showRoutines(project.id, false, sidebarOpener.current),
       filter,
       onFilter: applyFilter,
-      collapsedProjects,
-      onToggleProject: (id) => {
-        const next = { ...collapsedProjects };
-        if (next[id]) delete next[id];
-        else next[id] = true;
-        setCollapsedProjects(next);
-        writeJSON(COLLAPSED_PROJECTS_KEY, next);
-      },
       sidebarOpen: narrow ? drawerOpen : sidebarOpen,
       onToggleSidebar: () => (narrow ? setDrawerOpen((o) => !o) : toggleSidebar()),
       homeOpen,
@@ -690,7 +678,6 @@ export default function App() {
     [
       searchOpen,
       filter,
-      collapsedProjects,
       narrow,
       drawerOpen,
       sidebarOpen,

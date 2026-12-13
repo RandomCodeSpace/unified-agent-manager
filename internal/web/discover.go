@@ -49,8 +49,7 @@ var errRedirect = errors.New("redirect refused")
 // outbound requests carrying an operator's key at once.
 var discoverSlots = make(chan struct{}, 2)
 
-// discoverClient never follows a redirect, so the only request is GET
-// base_url/models.
+// Never forward a custom provider credential to a redirect target.
 var discoverClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return errRedirect }}
 
 // DiscoverModels lists the models an OpenAI-compatible endpoint serves with
@@ -58,23 +57,9 @@ var discoverClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Req
 // key, or the key read from the named UAM_BYOM_ variable. Only the IDs come back; an upstream failure is
 // reported by status line or kind, never by its body.
 func (m *Manager) DiscoverModels(ctx context.Context, req DiscoverRequest) (DiscoverResult, error) {
-	probe := store.WebCustomModel{Name: "discover", ModelID: "discover", BaseURL: req.BaseURL, WireAPI: req.WireAPI, APIKeyEnv: req.APIKeyEnv, APIKey: req.APIKey}
-	if probe.APIKeyEnv == "" && probe.APIKey == "" && req.Name != "" {
-		cfg, err := m.store.Load()
-		if err != nil {
-			return DiscoverResult{}, fmt.Errorf("load custom model settings: %w", err)
-		}
-		probe.APIKey = savedCustomKey(cfg.WebSettings.CustomModels, req.Name, req.BaseURL, req.WireAPI)
-	}
-	if err := store.ValidCustomModel(probe); err != nil {
-		return DiscoverResult{}, newError(http.StatusBadRequest, "%s", err.Error())
-	}
-	key := probe.APIKey
-	if req.APIKeyEnv != "" {
-		key = os.Getenv(req.APIKeyEnv)
-	}
-	if key == "" {
-		return DiscoverResult{}, newError(http.StatusBadRequest, "%s is not set in the uam web service's environment; export it where the service starts and restart the service", req.APIKeyEnv)
+	key, err := m.endpointKey(req)
+	if err != nil {
+		return DiscoverResult{}, err
 	}
 	select {
 	case discoverSlots <- struct{}{}:
@@ -135,4 +120,26 @@ func (m *Manager) DiscoverModels(ctx context.Context, req DiscoverRequest) (Disc
 		out.Models, out.Truncated = ids[:maxDiscoverIDs], true
 	}
 	return out, nil
+}
+
+func (m *Manager) endpointKey(req DiscoverRequest) (string, error) {
+	probe := store.WebCustomModel{Name: "discover", ModelID: "discover", BaseURL: req.BaseURL, WireAPI: req.WireAPI, APIKeyEnv: req.APIKeyEnv, APIKey: req.APIKey}
+	if probe.APIKeyEnv == "" && probe.APIKey == "" && req.Name != "" {
+		cfg, err := m.store.Load()
+		if err != nil {
+			return "", fmt.Errorf("load custom model settings: %w", err)
+		}
+		probe.APIKey = savedCustomKey(cfg.WebSettings.CustomModels, req.Name, req.BaseURL, req.WireAPI)
+	}
+	if err := store.ValidCustomModel(probe); err != nil {
+		return "", newError(http.StatusBadRequest, "%s", err.Error())
+	}
+	key := probe.APIKey
+	if req.APIKeyEnv != "" {
+		key = os.Getenv(req.APIKeyEnv)
+	}
+	if key == "" {
+		return "", newError(http.StatusBadRequest, "%s is not set in the uam web service's environment; export it where the service starts and restart the service", req.APIKeyEnv)
+	}
+	return key, nil
 }

@@ -2,6 +2,7 @@ import { PAGE_ID, dirsQuery, enc, type Transport } from './transport.ts';
 import type { MessagePair, PreviousSession } from './types-interactions.ts';
 import type {
   AccountUsage,
+  Badge,
   CLIRestart,
   DeviceSignIn,
   DirList,
@@ -89,10 +90,13 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
 
     projects: async () => (await call<{ projects: Project[] }>('GET', '/api/projects')).projects,
     createProject: (body: { dir: string; name?: string }) => call<Project>('POST', '/api/projects', body),
+    suggestProjectIcon: (id: string, options: { assign?: boolean; exclude?: string }) =>
+      call<{ icon: string; local: boolean }>('POST', `/api/projects/${enc(id)}/icon`, options),
     updateProject: (
       id: string,
       body: {
         name?: string;
+        badge?: { icon: string; color: Badge['color'] };
         branch_link?: string;
         output_style?: string;
         skills?: string[] | null;
@@ -200,6 +204,14 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
         '/api/settings/custom-models/discover',
         body,
       ),
+    testDecisionModel: (body: {
+      name: string;
+      base_url: string;
+      api_key_env: string;
+      api_key?: string;
+      wire_api?: string;
+      model_id: string;
+    }) => call<{ ok: true }>('POST', '/api/settings/custom-models/test-decision', body),
     /** The cached account quotas; never calls the provider. */
     usage: () => call<AccountUsage>('GET', '/api/usage'),
     tokenUsage: () => call<TokenUsageReport>('GET', '/api/usage/tokens'),

@@ -70,6 +70,9 @@ describe('add project', () => {
     await user.click(dialog.getByRole('button', { name: 'Add project' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a project' })).toBeNull());
     expect(projectWrites()).toHaveLength(1);
+    const suggestions = requests.mock.calls.filter(([url]) => String(url).endsWith('/icon'));
+    expect(suggestions).toHaveLength(1);
+    expect(JSON.parse(String(suggestions[0][1]?.body))).toEqual({ assign: true });
     requests.mockRestore();
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'Search threads' }));
@@ -151,10 +154,13 @@ describe('add project', () => {
     const name = dialog.getByRole('textbox', { name: 'Project name' });
     // Leaving the optional name empty lets the folder's own name become the Project name.
     await user.clear(name);
+    const suggest = vi.spyOn(api, 'suggestProjectIcon');
+    await user.click(dialog.getByRole('checkbox', { name: /Let AI choose an icon/ }));
     await user.click(dialog.getByRole('button', { name: 'Add project' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a project' })).toBeNull());
     await user.click((await sidebar()).getByRole('button', { name: 'Search threads' }));
     expect(await screen.findByRole('button', { name: 'archive' })).toBeTruthy();
+    expect(suggest).not.toHaveBeenCalled();
   });
 
   test('folder creation and keyboard navigation preserve the selection and refuse unreadable folders', async () => {
@@ -235,6 +241,38 @@ describe('add project', () => {
 });
 
 describe('edit project', () => {
+  test('project icons preview without saving, cancel cleanly and save a manual icon and colour', async () => {
+    const { user } = renderApp();
+    const suggest = vi.spyOn(api, 'suggestProjectIcon');
+    let dialog = await editProjectDialog(user, 'notes-site');
+    const saved = async () => (await api.projects()).find((p) => p.name === 'notes-site')!.badge;
+    const original = await saved();
+    const preview = () =>
+      dialog
+        .getByRole('group', { name: 'Project icon' })
+        .querySelector('[data-project-icon]')
+        ?.getAttribute('data-project-icon');
+    const initial = preview();
+    expect(initial).toBeTruthy();
+    expect(suggest).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole('button', { name: 'Regenerate' }));
+    await waitFor(() => expect(preview()).not.toBe(initial));
+    expect(suggest).toHaveBeenCalledWith(expect.any(String), { exclude: initial });
+    expect(await saved()).toEqual(original);
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Edit project/ })).toBeNull());
+    dialog = await editProjectDialog(user, 'notes-site');
+    expect(preview()).toBe(initial);
+    await user.click(dialog.getByRole('button', { name: 'Choose icon' }));
+    await user.click(dialog.getByRole('button', { name: 'Book' }));
+    expect(preview()).toBe('book');
+    await user.click(dialog.getByRole('button', { name: 'Rocket' }));
+    await user.click(dialog.getByRole('button', { name: 'Use teal' }));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => expect(await saved()).toEqual({ ...original, icon: '🚀', color: 'teal' }));
+    expect(suggest).toHaveBeenCalledTimes(1);
+  });
+
   test('renaming a project updates the sidebar', async () => {
     const { user } = renderApp();
     const dialog = await editProjectDialog(user, 'notes-site');

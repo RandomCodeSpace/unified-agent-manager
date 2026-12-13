@@ -275,7 +275,7 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /font-normal text-muted'[^>]*>[\s\S]{0,350}?\{branch && \(?<span className=\{cn\('min-w-0 truncate text-meta'/,
+    /font-normal text-muted">[\s\S]{0,350}?\{branch && \(<span className="min-w-0 truncate text-meta /,
     "a Thread row's branch is quiet: muted, normal weight",
   ],
   [
@@ -421,7 +421,7 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /<div className="min-h-0 flex-1 scroll-pt-8 overflow-x-hidden overflow-y-auto\b/,
+    /<div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto\b/,
     'the Thread list scrolls in its own box',
   ],
   [

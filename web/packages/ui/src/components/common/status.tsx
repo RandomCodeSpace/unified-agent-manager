@@ -1,5 +1,15 @@
 import {
   Archive,
+  BookOpen,
+  ChartNoAxesCombined,
+  CodeXml,
+  Database,
+  GitBranch,
+  Globe,
+  Server,
+  ShieldCheck,
+  Terminal,
+  Workflow,
   ChevronRight,
   CircleCheck,
   Clock,
@@ -187,16 +197,16 @@ export function StateLabel({
 
 // Full class names so Tailwind emits every tone (DESIGN.md Badges).
 const BADGE_BG: Record<BadgeColor, string> = {
-  red: 'bg-badge-red',
-  orange: 'bg-badge-orange',
-  amber: 'bg-badge-amber',
-  lime: 'bg-badge-lime',
-  green: 'bg-badge-green',
-  teal: 'bg-badge-teal',
-  cyan: 'bg-badge-cyan',
-  blue: 'bg-badge-blue',
-  violet: 'bg-badge-violet',
-  pink: 'bg-badge-pink',
+  red: 'bg-badge-red/12',
+  orange: 'bg-badge-orange/12',
+  amber: 'bg-badge-amber/12',
+  lime: 'bg-badge-lime/12',
+  green: 'bg-badge-green/12',
+  teal: 'bg-badge-teal/12',
+  cyan: 'bg-badge-cyan/12',
+  blue: 'bg-badge-blue/12',
+  violet: 'bg-badge-violet/12',
+  pink: 'bg-badge-pink/12',
 };
 
 /** A badge tone as text: a Project's name on its Thread row, a subagent's name in its identity tone. */
@@ -213,13 +223,56 @@ export const BADGE_TEXT: Record<BadgeColor, string> = {
   pink: 'text-badge-pink',
 };
 
-/** A Project's mark: an 8px dot in its tone, in a 16px slot. Decorative; the name beside it carries the meaning. */
+// Keep the order stable. Existing badges use their permanent letter pair as a seed.
+export const PROJECT_ICONS = [
+  ['workflow', 'Workflow', Workflow],
+  ['database', 'Database', Database],
+  ['book', 'Book', BookOpen],
+  ['git-branch', 'Git branch', GitBranch],
+  ['terminal', 'Terminal', Terminal],
+  ['server', 'Server', Server],
+  ['chart', 'Chart', ChartNoAxesCombined],
+  ['shield', 'Shield', ShieldCheck],
+  ['globe', 'Globe', Globe],
+  ['code', 'Code', CodeXml],
+] as const;
+export const PROJECT_EMOJI = [
+  ['🚀', 'Rocket'],
+  ['🧩', 'Puzzle'],
+  ['🎨', 'Palette'],
+  ['⚡', 'Lightning'],
+  ['🔥', 'Fire'],
+  ['🌱', 'Seedling'],
+  ['🐙', 'Octopus'],
+  ['🧪', 'Test tube'],
+  ['🪐', 'Planet'],
+  ['📦', 'Package'],
+] as const;
+
+export function projectIcon(badge: Badge) {
+  return (
+    PROJECT_ICONS.find(([key]) => key === badge.icon) ??
+    PROJECT_EMOJI.find(([key]) => key === badge.icon) ??
+    PROJECT_ICONS[(Number.parseInt(badge.text, 36) || 0) % PROJECT_ICONS.length]
+  );
+}
+
+/** The adjacent project name supplies the accessible label. */
 export function ProjectBadge({ badge, className }: Readonly<{ badge: Badge; className?: string }>) {
+  const [icon, , Glyph] = projectIcon(badge);
   return (
     <span
       aria-hidden="true"
-      className={cn('mx-1 inline-block size-2 shrink-0 rounded-full', BADGE_BG[badge.color], className)}
-    />
+      data-project-icon={icon}
+      className={cn(
+        'inline-flex size-4.5 shrink-0 items-center justify-center rounded-xs text-title leading-none',
+        BADGE_BG[badge.color],
+        BADGE_TEXT[badge.color],
+        className,
+      )}
+    >
+      {Glyph ? <Glyph className="size-[0.95em]!" strokeWidth={2.25} /> : icon}
+    </span>
   );
 }
 
@@ -318,9 +371,11 @@ export function GitHubMark({ className }: Readonly<{ className?: string }>) {
 }
 
 /** The mark of the host a web link opens: GitHub's; GitLab's for a host Settings → GitLab names, or by its address (GitLab's tree paths have `/-/`); a plain external link otherwise. */
-export function HostMark({ href }: Readonly<{ href: string }>) {
+export function HostMark({ href, branchLink }: Readonly<{ href: string; branchLink?: string }>) {
   const hosts = useApp().settings.gitlab_hosts;
   if (href.startsWith('https://github.com/')) return <GitHubMark />;
+  // A project's web URL omits the GitLab tree suffix, even on a self-hosted instance.
+  if (branchLink === `${href}/-/tree/{branch}`) return <GitLabMark />;
   const host = /^https:\/\/([^/?#]+)/i.exec(href)?.[1].toLowerCase() ?? '';
   const named = hosts?.some((h) => [host, host.replace(/:\d+$/, '')].includes(h.host.toLowerCase()));
   if (named || /^https:\/\/[^/]*gitlab/i.test(href) || href.includes('/-/')) return <GitLabMark />;

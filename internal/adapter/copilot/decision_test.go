@@ -69,6 +69,17 @@ func TestRunDecisionAbstainsUnlessAnOptionFits(t *testing.T) {
 	}
 }
 
+func TestRunDecisionUsesSelectedModel(t *testing.T) {
+	t.Parallel()
+	f := &decisionFake{fakeClient: &fakeClient{}, res: &rpc.DecisionsAskResult{Model: "chosen"}}
+	req := decisionRequest()
+	req.Model = "chosen"
+	_, err := decisionProvider(t, f).RunDecision(t.Context(), req)
+	if err != nil || len(f.asked) != 1 || deref(f.asked[0].Model) != req.Model {
+		t.Fatalf("decision requests = %+v, %v", f.asked, err)
+	}
+}
+
 // One request carries the evidence as context, the choice question and the
 // question whether any option fits; the usage it reports is passed on.
 func TestRunDecisionRequestAndUsage(t *testing.T) {

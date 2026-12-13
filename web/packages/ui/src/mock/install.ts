@@ -1176,6 +1176,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           st.settings.utility_unlimited,
         ),
       );
+    if (path === '/api/settings/custom-models/test-decision' && method === 'POST') return json(200, { ok: true });
     if (path === '/api/settings/custom-models/discover' && method === 'POST') {
       // The mock serves a fixed list, as an OpenAI-compatible /models would; keys are never set.
       if (
@@ -1206,6 +1207,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'token_prices' &&
           key !== 'send_default' &&
           key !== 'custom_models' &&
+          key !== 'decision_model' &&
           key !== 'task_defaults' &&
           key !== 'terminal' &&
           key !== 'utility_daily_limit' &&
@@ -1240,6 +1242,10 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'branch_prefix'
         )
           return fail(400, `unknown setting "${key}"`);
+      if (typeof body.decision_model === 'string') {
+        st.settings = { ...st.settings, decision_model: body.decision_model };
+        broadcast('settings', { settings: st.settings });
+      }
       if (body.default_project_dir !== undefined) {
         if (typeof body.default_project_dir !== 'string') return fail(400, 'default_project_dir must be a string');
         const dir = cleanPath(body.default_project_dir);
@@ -1489,15 +1495,25 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         const copilot = st.meta.providers[0];
         copilot.models = [
           ...copilot.models.filter((mo) => !mo.id.includes('/')),
-          ...custom.map((c) => ({
-            id: `${c.name}/${c.model_id}`,
-            name: c.display_name || `${c.name}/${c.model_id}`,
-            efforts: [],
-            context_sizes: [],
-            media: { images: !!c.vision, pdf: false },
-          })),
+          ...custom
+            .filter((c) => c.role !== 'decision')
+            .map((c) => ({
+              id: `${c.name}/${c.model_id}`,
+              name: c.display_name || `${c.name}/${c.model_id}`,
+              efforts: [],
+              context_sizes: [],
+              media: { images: !!c.vision, pdf: false },
+            })),
         ];
-        st.settings = { ...st.settings, custom_models: custom.length ? custom : undefined };
+        const decision = st.settings.decision_model;
+        const removed =
+          decision?.startsWith('custom:') &&
+          !custom.some((c) => c.role && decision === `custom:${c.name}/${c.model_id}`);
+        st.settings = {
+          ...st.settings,
+          custom_models: custom.length ? custom : undefined,
+          ...(removed && { decision_model: undefined }),
+        };
         broadcast('settings', { settings: st.settings });
       }
       if (body.send_default !== undefined) {
@@ -1570,6 +1586,16 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       broadcast('project', { project: p });
       return json(201, p);
     }
+    if ((r = m(/^\/api\/projects\/([^/]+)\/icon$/)) && method === 'POST') {
+      const p = st.projects.find((x) => x.id === decodeURIComponent(r![1]));
+      if (!p) return fail(404, 'project not found');
+      const icon = body.exclude === 'workflow' ? 'code' : 'workflow';
+      if (body.assign && !p.badge.icon) {
+        p.badge = { ...p.badge, icon };
+        broadcast('project', { project: p });
+      }
+      return json(200, { icon: body.assign ? p.badge.icon : icon, local: false });
+    }
     if ((r = m(/^\/api\/projects\/([^/]+)\/branch-link\/detect$/)) && method === 'POST') {
       const p = st.projects.find((x) => x.id === decodeURIComponent(r![1]));
       if (!p) return fail(404, 'project not found');
@@ -1596,9 +1622,13 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           body.output_style === undefined &&
           body.skills === undefined &&
           body.branch_prefix === undefined &&
+          body.badge === undefined &&
           body.check_command === undefined
         )
-          return fail(400, 'name, branch_link, output_style, skills, branch_prefix or check_command is required');
+          return fail(
+            400,
+            'name, branch_link, output_style, skills, branch_prefix, check_command or badge is required',
+          );
         if (body.check_command !== undefined) {
           const command = String(body.check_command).trim();
           if (command.includes('`') || command.includes('\n'))
@@ -1625,6 +1655,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           return fail(400, 'the branch link must contain {branch} exactly once, where the branch name goes');
         if (body.name !== undefined)
           p.name = String(body.name).trim() || p.dir.split('/').filter(Boolean).pop() || p.dir;
+        if (body.badge) p.badge = { ...p.badge, ...(body.badge as Pick<Badge, 'color' | 'icon'>) };
         p.branch_link = link;
         for (const t of st.tasks) if (t.project_id === p.id) broadcast('session', { session: summary(t) });
         broadcast('project', { project: p });

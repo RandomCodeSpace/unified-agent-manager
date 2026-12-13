@@ -18,7 +18,7 @@ import (
 func withoutRemovedCustom(current Settings, list []store.WebCustomModel, hidden map[string][]string, titles map[string]string) map[string]string {
 	removed := func(id string) bool {
 		return slices.ContainsFunc(current.CustomModels, func(c CustomModel) bool { return c.Name+"/"+c.ModelID == id }) &&
-			!slices.ContainsFunc(list, func(c store.WebCustomModel) bool { return c.Name+"/"+c.ModelID == id })
+			!slices.ContainsFunc(list, func(c store.WebCustomModel) bool { return customChat(c.Role) && c.Name+"/"+c.ModelID == id })
 	}
 	prune := func(current, change map[string][]string) {
 		for provider, ids := range current {
@@ -70,7 +70,7 @@ func customModelsView(list []store.WebCustomModel) []CustomModel {
 	}
 	out := make([]CustomModel, 0, len(list))
 	for _, c := range list {
-		out = append(out, CustomModel{Name: c.Name, DisplayName: c.DisplayName, BaseURL: c.BaseURL, ModelID: c.ModelID, Vision: c.Vision, WireAPI: c.WireAPI, APIKeyEnv: c.APIKeyEnv, KeyPresent: c.APIKey != "" || os.Getenv(c.APIKeyEnv) != "", KeyError: c.KeyError})
+		out = append(out, CustomModel{Name: c.Name, DisplayName: c.DisplayName, BaseURL: c.BaseURL, ModelID: c.ModelID, Vision: c.Vision, Role: c.Role, WireAPI: c.WireAPI, APIKeyEnv: c.APIKeyEnv, KeyPresent: c.APIKey != "" || os.Getenv(c.APIKeyEnv) != "", KeyError: c.KeyError})
 	}
 	return out
 }
@@ -79,6 +79,9 @@ func customModelsView(list []store.WebCustomModel) []CustomModel {
 func (m *Manager) setCustomModels(list []store.WebCustomModel) {
 	models := make([]agentapi.CustomModel, 0, len(list))
 	for _, c := range list {
+		if !customChat(c.Role) {
+			continue
+		}
 		models = append(models, agentapi.CustomModel{Name: c.Name, DisplayName: c.DisplayName, BaseURL: c.BaseURL, ModelID: c.ModelID, Vision: c.Vision, WireAPI: c.WireAPI, APIKeyEnv: c.APIKeyEnv, APIKey: c.APIKey})
 	}
 	for _, name := range m.order {

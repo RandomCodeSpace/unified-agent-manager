@@ -115,6 +115,9 @@ func (m *Manager) settleCheckableLocked() error {
 	if !m.settings.suggestSettle() {
 		return newError(http.StatusConflict, "Suggest settling is off in Settings → Conversation")
 	}
+	if _, ok := customDecisionModel(m.settings.CustomModels, m.settings.DecisionModel); ok {
+		return nil
+	}
 	for _, name := range m.order {
 		if _, ok := m.providers[name].(agentapi.ChoicesRunner); ok && m.infos[name].Available && m.infos[name].Capabilities.DecisionModel != "" {
 			return nil

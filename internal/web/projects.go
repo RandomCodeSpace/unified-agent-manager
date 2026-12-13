@@ -127,13 +127,22 @@ func projectExists(id string) *Error {
 // UpdateProject renames a Project. An empty name resets it to the
 // directory's base name.
 func (m *Manager) UpdateProject(id, name string) (Project, error) {
-	return m.patchProject(id, &name, nil, nil, nil, nil, nil)
+	return m.patchProject(id, projectPatch{Name: &name})
 }
 
-// patchProject sets the Project's name, branch link, output style, skill
-// list and branch prefix, each when given. An empty branch link turns the
-// link off; an empty branch prefix uses the global one.
-func (m *Manager) patchProject(id string, name, branchLink, outputStyle *string, skills *skillsPatch, branchPrefix, checkCommand *string) (Project, error) {
+type projectPatch struct {
+	Name         *string     `json:"name"`
+	BranchLink   *string     `json:"branch_link"`
+	OutputStyle  *string     `json:"output_style"`
+	BranchPrefix *string     `json:"branch_prefix"`
+	CheckCommand *string     `json:"check_command"`
+	Badge        *badgePatch `json:"badge"`
+	skills       *skillsPatch
+	// Only apply an automatic choice while the original name and badge still match.
+	initial *Project
+}
+
+func (m *Manager) patchProject(id string, patch projectPatch) (Project, error) {
 	m.projectMu.Lock()
 	defer m.projectMu.Unlock()
 	m.mu.Lock()
@@ -146,43 +155,52 @@ func (m *Manager) patchProject(id string, name, branchLink, outputStyle *string,
 	if p == nil {
 		return Project{}, errProjectNotFound
 	}
-	if name != nil && next.Scratch && *name != next.Name {
+	if orig := patch.initial; orig != nil && (orig.Name != next.Name || orig.Badge != next.Badge) {
+		return next, nil
+	}
+	if b := patch.Badge; b != nil {
+		if !validProjectIcon(b.Icon) || !slices.Contains(badgeColors, b.Color) {
+			return Project{}, newError(http.StatusBadRequest, "invalid project icon or colour")
+		}
+		next.Badge.Icon, next.Badge.Color = b.Icon, b.Color
+	}
+	if patch.Name != nil && next.Scratch && *patch.Name != next.Name {
 		return Project{}, newError(http.StatusBadRequest, "No Project cannot be renamed")
 	}
 	var err error
-	if name != nil {
-		if next.Name, err = cleanName(*name, filepath.Base(next.Dir)); err != nil {
+	if patch.Name != nil {
+		if next.Name, err = cleanName(*patch.Name, filepath.Base(next.Dir)); err != nil {
 			return Project{}, err
 		}
 	}
-	if branchLink != nil {
-		link, err := cleanBranchLink(*branchLink)
+	if patch.BranchLink != nil {
+		link, err := cleanBranchLink(*patch.BranchLink)
 		if err != nil {
 			return Project{}, err
 		}
 		next.BranchLink = &link
 	}
-	if outputStyle != nil {
+	if patch.OutputStyle != nil {
 		m.mu.Lock()
-		err = checkOutputStyleChoice(m.settings.OutputStyles, *outputStyle)
+		err = checkOutputStyleChoice(m.settings.OutputStyles, *patch.OutputStyle)
 		m.mu.Unlock()
 		if err != nil {
 			return Project{}, err
 		}
-		next.OutputStyle = *outputStyle
+		next.OutputStyle = *patch.OutputStyle
 	}
-	if skills != nil {
-		if next.Skills, err = cleanSkillChoice(skills.list); err != nil {
+	if patch.skills != nil {
+		if next.Skills, err = cleanSkillChoice(patch.skills.list); err != nil {
 			return Project{}, err
 		}
 	}
-	if branchPrefix != nil {
-		if next.BranchPrefix, err = cleanBranchPrefix(*branchPrefix); err != nil {
+	if patch.BranchPrefix != nil {
+		if next.BranchPrefix, err = cleanBranchPrefix(*patch.BranchPrefix); err != nil {
 			return Project{}, err
 		}
 	}
-	if checkCommand != nil {
-		if next.CheckCommand, err = cleanCheckCommand(*checkCommand); err != nil {
+	if patch.CheckCommand != nil {
+		if next.CheckCommand, err = cleanCheckCommand(*patch.CheckCommand); err != nil {
 			return Project{}, err
 		}
 	}
@@ -191,6 +209,7 @@ func (m *Manager) patchProject(id string, name, branchLink, outputStyle *string,
 		if !ok {
 			return errProjectNotFound
 		}
+		stored.Badge = store.WebBadge(next.Badge)
 		stored.Name, stored.BranchLink, stored.OutputStyle, stored.Skills, stored.BranchPrefix, stored.CheckCommand = next.Name, next.BranchLink, next.OutputStyle, next.Skills, next.BranchPrefix, next.CheckCommand
 		cfg.WebProjects[id] = stored
 		return nil

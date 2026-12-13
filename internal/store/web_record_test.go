@@ -402,6 +402,8 @@ func TestValidCustomModels(t *testing.T) {
 	valid := WebCustomModel{Name: "acme", BaseURL: "https://llm.example/v1", ModelID: "coder", APIKeyEnv: "UAM_BYOM_ACME"}
 	ok(t, ValidCustomModels([]WebCustomModel{valid}))
 	with := func(f func(*WebCustomModel)) WebCustomModel { m := valid; f(&m); return m }
+	ok(t, ValidCustomModel(with(func(m *WebCustomModel) { m.Role = "decision" })))
+	ok(t, ValidCustomModel(with(func(m *WebCustomModel) { m.Role = "chat-decision"; m.Vision = true })))
 	for name, m := range map[string]WebCustomModel{
 		"slash name": with(func(m *WebCustomModel) { m.Name = "a/b" }),
 		"empty name": with(func(m *WebCustomModel) { m.Name = "" }),
@@ -414,15 +416,17 @@ func TestValidCustomModels(t *testing.T) {
 		"long url": with(func(m *WebCustomModel) {
 			m.BaseURL = "https://llm.example/" + strings.Repeat("a", MaxCustomModelURLBytes)
 		}),
-		"empty model":     with(func(m *WebCustomModel) { m.ModelID = "" }),
-		"spaced model":    with(func(m *WebCustomModel) { m.ModelID = "a b" }),
-		"wire api":        with(func(m *WebCustomModel) { m.WireAPI = "chat" }),
-		"env digit":       with(func(m *WebCustomModel) { m.APIKeyEnv = "1KEY" }),
-		"env no prefix":   with(func(m *WebCustomModel) { m.APIKeyEnv = "GITHUB_TOKEN" }),
-		"env bare prefix": with(func(m *WebCustomModel) { m.APIKeyEnv = "UAM_BYOM_" }),
-		"env dash":        with(func(m *WebCustomModel) { m.APIKeyEnv = "UAM_BYOM_MY-KEY" }),
-		"env empty":       with(func(m *WebCustomModel) { m.APIKeyEnv = "" }),
-		"control in name": with(func(m *WebCustomModel) { m.DisplayName = "a\u0007" }),
+		"empty model":         with(func(m *WebCustomModel) { m.ModelID = "" }),
+		"spaced model":        with(func(m *WebCustomModel) { m.ModelID = "a b" }),
+		"wire api":            with(func(m *WebCustomModel) { m.WireAPI = "chat" }),
+		"unknown role":        with(func(m *WebCustomModel) { m.Role = "unknown" }),
+		"vision without chat": with(func(m *WebCustomModel) { m.Role = "decision"; m.Vision = true }),
+		"env digit":           with(func(m *WebCustomModel) { m.APIKeyEnv = "1KEY" }),
+		"env no prefix":       with(func(m *WebCustomModel) { m.APIKeyEnv = "GITHUB_TOKEN" }),
+		"env bare prefix":     with(func(m *WebCustomModel) { m.APIKeyEnv = "UAM_BYOM_" }),
+		"env dash":            with(func(m *WebCustomModel) { m.APIKeyEnv = "UAM_BYOM_MY-KEY" }),
+		"env empty":           with(func(m *WebCustomModel) { m.APIKeyEnv = "" }),
+		"control in name":     with(func(m *WebCustomModel) { m.DisplayName = "a\u0007" }),
 	} {
 		if ValidCustomModels([]WebCustomModel{m}) == nil {
 			t.Errorf("%s: %+v accepted", name, m)

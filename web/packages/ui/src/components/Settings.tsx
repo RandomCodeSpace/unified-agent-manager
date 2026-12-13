@@ -11,6 +11,7 @@ import {
   useState,
   type ReactNode,
   type SubmitEvent,
+  type SetStateAction,
 } from 'react';
 import {
   DEFAULT_BRANCH_PREFIX,
@@ -253,6 +254,7 @@ interface ProviderDraft {
   ids: string[];
   selected: string[];
   vision: string[];
+  roles: Map<string, CustomModel['role']>;
   query: string;
   manual: string;
 }
@@ -266,6 +268,7 @@ const newProvider: ProviderDraft = {
   ids: [],
   selected: [],
   vision: [],
+  roles: new Map(),
   query: '',
   manual: '',
 };
@@ -302,11 +305,25 @@ function CustomModels({
   onSave,
 }: Readonly<{ models: CustomModel[]; disabled: boolean; onSave: (next: CustomModel[]) => Promise<boolean> }>) {
   const api = useApi();
-  const [draft, setDraft] = useState<ProviderDraft | null>(null);
+  const [draft, updateDraft] = useState<ProviderDraft | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const providers = customProviders(models);
-  const busy = disabled || loading;
+  const [test, setTest] = useState<{ id: string; pending?: boolean; error?: string }>();
+  function setDraft(next: SetStateAction<ProviderDraft | null>) {
+    setTest(undefined);
+    updateDraft(next);
+  }
+  const busy = disabled || loading || !!test?.pending;
+  async function testDecision(d: ProviderDraft, id: string) {
+    setTest({ id, pending: true });
+    try {
+      await api.testDecisionModel({ ...connection(d), model_id: id });
+      setTest({ id });
+    } catch (error) {
+      setTest({ id, error: describeError(error) });
+    }
+  }
   // Removing a provider or one of its models is confirmed first (DESIGN.md Confirmations).
   const removal = useConfirm<Removal>();
   const replacement = useConfirm<{ next: CustomModel[]; removed: string[] }>();
@@ -339,6 +356,7 @@ function CustomModels({
             wire_api: p.wire_api,
             ids: p.models.map((m) => m.model_id),
             selected: p.models.map((m) => m.model_id),
+            roles: new Map(p.models.map((m) => [m.model_id, m.role])),
             vision: p.models.filter((m) => m.vision).map((m) => m.model_id),
           }
         : newProvider,
@@ -379,7 +397,7 @@ function CustomModels({
   async function save(e: SubmitEvent, d: ProviderDraft) {
     e.preventDefault();
     const provider = connection(d);
-    const next = withProvider(models, d.original, provider, d.selected, d.vision);
+    const next = withProvider(models, d.original, provider, d.selected, d.vision, d.roles);
     const removed = models
       .filter((model) => !next.some((entry) => entry.name === model.name && entry.model_id === model.model_id))
       .map((model) => `${model.name}/${model.model_id}`);
@@ -387,7 +405,7 @@ function CustomModels({
     else if (await onSave(next)) setDraft(null);
   }
   const formRef = useInlineForm<HTMLFormElement>(() => {
-    if (!loading) setDraft(null);
+    if (!busy) setDraft(null);
   }, !!draft);
   const field = (d: ProviderDraft, key: 'name' | 'base_url' | 'api_key_env', label: string, placeholder: string) => (
     <Field id={`custom-${key}`} label={label}>
@@ -462,6 +480,7 @@ function CustomModels({
                   <span className="ml-2 text-meta text-muted">{m.model_id}</span>
                 )}
               </span>
+              {m.role && <Chip>{m.role === 'decision' ? 'Decision only' : 'Chat and decision'}</Chip>}
               <Button
                 size="sm"
                 variant="danger"
@@ -520,6 +539,20 @@ function CustomModels({
             {field(draft, 'name', 'Provider name', 'my-provider')}
             {field(draft, 'base_url', 'Base URL', 'https://api.example.com/v1')}
           </div>
+          <Field id="custom-wire" label="Endpoint API">
+            <Select
+              id="custom-wire"
+              value={draft.wire_api ?? 'completions'}
+              disabled={busy}
+              items={[
+                { value: 'completions', label: 'Chat Completions' },
+                { value: 'responses', label: 'Responses' },
+              ]}
+              onValueChange={(value) =>
+                setDraft({ ...draft, wire_api: value === 'responses' ? 'responses' : undefined })
+              }
+            />
+          </Field>
           <Segmented
             aria-label="API key source"
             className={SETTINGS_SEGMENTS}
@@ -621,8 +654,8 @@ function CustomModels({
               className="flex max-h-64 flex-col overflow-y-auto overflow-x-hidden rounded-sm bg-raised px-2 py-1 shadow-well"
             >
               {matchingIds(draft.ids, draft.query).map((id) => (
-                <div key={id} className="flex min-h-7 items-center gap-3 text-ui text-ink">
-                  <label htmlFor={`custom-model-${id}`} className="flex min-w-0 flex-1 items-center gap-2">
+                <div key={id} className="flex flex-wrap items-center gap-2 py-1 text-ui text-ink">
+                  <label htmlFor={`custom-model-${id}`} className="flex min-w-0 flex-1 basis-32 items-center gap-2">
                     <Checkbox
                       id={`custom-model-${id}`}
                       disabled={busy}
@@ -636,26 +669,77 @@ function CustomModels({
                     />
                     <span className="break-all">{id}</span>
                   </label>
-                  <Tip label="Only for models that support image input">
-                    <label htmlFor={`custom-vision-${id}`} className="flex shrink-0 items-center gap-2 text-muted">
-                      <Checkbox
-                        id={`custom-vision-${id}`}
-                        aria-label={`Enable vision for ${id}`}
-                        disabled={busy || !draft.selected.includes(id)}
-                        checked={draft.vision.includes(id)}
-                        onCheckedChange={(checked) =>
-                          setDraft({
-                            ...draft,
-                            vision: checked ? [...draft.vision, id] : draft.vision.filter((s) => s !== id),
-                          })
-                        }
-                      />
-                      Vision
-                    </label>
-                  </Tip>
+                  {draft.selected.includes(id) && (
+                    <Select
+                      aria-label={`Role for ${id}`}
+                      className="w-40"
+                      disabled={busy}
+                      items={[
+                        { value: 'chat', label: 'Chat' },
+                        { value: 'chat-decision', label: 'Chat and decision' },
+                        { value: 'decision', label: 'Decision only' },
+                      ]}
+                      value={draft.roles.get(id) ?? 'chat'}
+                      onValueChange={(value) =>
+                        setDraft({
+                          ...draft,
+                          roles: new Map(draft.roles).set(
+                            id,
+                            value === 'chat' ? undefined : (value as CustomModel['role']),
+                          ),
+                        })
+                      }
+                    />
+                  )}
+                  {draft.selected.includes(id) && draft.roles.get(id) && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      loading={test?.id === id && test.pending}
+                      aria-label={`Test decision for ${id}`}
+                      onClick={() => void testDecision(draft, id)}
+                    >
+                      Test
+                    </Button>
+                  )}
+                  {draft.roles.get(id) !== 'decision' && (
+                    <Tip label="Only for models that support image input">
+                      <label htmlFor={`custom-vision-${id}`} className="flex shrink-0 items-center gap-2 text-muted">
+                        <Checkbox
+                          id={`custom-vision-${id}`}
+                          aria-label={`Enable vision for ${id}`}
+                          disabled={busy || !draft.selected.includes(id)}
+                          checked={draft.vision.includes(id)}
+                          onCheckedChange={(checked) =>
+                            setDraft({
+                              ...draft,
+                              vision: checked ? [...draft.vision, id] : draft.vision.filter((s) => s !== id),
+                            })
+                          }
+                        />
+                        Vision
+                      </label>
+                    </Tip>
+                  )}
+                  {test?.id === id && !test.pending && (
+                    <Note
+                      className="w-full"
+                      role={test.error ? 'alert' : 'status'}
+                      tone={test.error ? 'error' : 'muted'}
+                    >
+                      {test.error ?? 'Decision test passed.'}
+                    </Note>
+                  )}
                 </div>
               ))}
             </fieldset>
+          )}
+          {draft.selected.some((id) => draft.roles.get(id)) && (
+            <Note>
+              Test sends one sample decision to this endpoint and may use credits. Save the provider, then choose the
+              active decision model in Models.
+            </Note>
           )}
           <div className="flex flex-wrap items-end gap-2">
             <Field id="custom-manual" label="Add a model ID the endpoint does not list">
@@ -689,7 +773,7 @@ function CustomModels({
             <Button type="submit" variant="positive" size="lg" disabled={busy}>
               Save provider
             </Button>
-            <Button size="lg" disabled={loading} onClick={() => setDraft(null)}>
+            <Button size="lg" disabled={busy} onClick={() => setDraft(null)}>
               Cancel
             </Button>
             {providers.some((p) => p.name !== draft.original) && (
@@ -806,18 +890,50 @@ function utilityModelName(utility: ProviderInfo, choice: string): string {
   return cheapestLabel(utility);
 }
 
-/** A provider's decision API under its Models heading. */
-function DecisionLine({ info }: Readonly<{ info: ProviderInfo | undefined }>) {
-  const caps = info?.capabilities;
-  if (caps?.decision_model) {
-    return <Note className="-mt-1 mb-1">Decision API · {caps.decision_model}</Note>;
-  }
-  if (!caps?.decision_unavailable) return null;
+function DecisionSelect({
+  providers,
+  settings,
+  disabled,
+  onChange,
+}: Readonly<{ providers: ProviderInfo[]; settings: Settings; disabled: boolean; onChange: (value: string) => void }>) {
+  const active = settings.decision_model ?? '';
+  const first = providers.find((p) => p.available && p.capabilities.decision_model);
+  const items = [
+    { value: '', label: first ? `Account default · ${first.capabilities.decision_model}` : 'Account default' },
+    ...providers.flatMap((p) =>
+      (p.capabilities.decision_models ?? []).map((m) => ({
+        value: `${p.name}/${m.id}`,
+        label: `${p.display_name} · ${m.name}`,
+        disabled: !p.available,
+      })),
+    ),
+    ...(settings.custom_models ?? [])
+      .filter((m) => m.role)
+      .map((m) => ({
+        value: `custom:${m.name}/${m.model_id}`,
+        label: `${m.name} · ${m.display_name || m.model_id}`,
+        disabled: m.key_present === false,
+      })),
+  ];
+  if (!items.some((item) => item.value === active))
+    items.push({ value: active, label: `${active} (unavailable)`, disabled: true });
+  const unavailable = providers.find((p) => p.capabilities.decision_unavailable)?.capabilities.decision_unavailable;
   return (
-    <Note tone="warn" className="-mt-1 mb-1">
-      Decision API unavailable: {caps.decision_unavailable}. Suggested replies and CI failure kinds don't run without
-      it.
-    </Note>
+    <Field
+      id="decision-model"
+      label="Decision model"
+      hint="Project icons, CI failure classification and settle checks send the project name, CI details or thread excerpts to the selected model."
+    >
+      <Select
+        id="decision-model"
+        aria-label="Decision model"
+        items={items}
+        value={active}
+        disabled={disabled}
+        onValueChange={onChange}
+      />
+      {!first && !active && unavailable && <Note tone="warn">Decision API unavailable: {unavailable}</Note>}
+    </Field>
   );
 }
 
@@ -1191,18 +1307,22 @@ export function SettingsView({
           .map((id) => ({ id, name: id })),
       ].filter((m) => p.name !== 'copilot' || !customIds.has(m.id)),
     })),
-    ...configured.map((p) => ({
-      key: `custom:${p.name}`,
-      label: p.name,
-      owner: 'copilot',
-      offered: copilotModels,
-      usage: false,
-      custom: p,
-      models: p.models.map((m) => {
-        const id = `${p.name}/${m.model_id}`;
-        return copilotModels.find((offered) => offered.id === id) ?? { id, name: m.display_name || m.model_id };
-      }),
-    })),
+    ...configured
+      .filter((p) => p.models.some((m) => m.role !== 'decision'))
+      .map((p) => ({
+        key: `custom:${p.name}`,
+        label: p.name,
+        owner: 'copilot',
+        offered: copilotModels,
+        usage: false,
+        custom: p,
+        models: p.models
+          .filter((m) => m.role !== 'decision')
+          .map((m) => {
+            const id = `${p.name}/${m.model_id}`;
+            return copilotModels.find((offered) => offered.id === id) ?? { id, name: m.display_name || m.model_id };
+          }),
+      })),
   ];
 
   const accounts = (meta?.providers ?? []).filter((p) => p.capabilities.account);
@@ -1781,6 +1901,12 @@ export function SettingsView({
                 </Button>
               </Note>
             )}
+            <DecisionSelect
+              providers={meta?.providers ?? []}
+              settings={settings}
+              disabled={saving}
+              onChange={(decision_model) => void save({ decision_model })}
+            />
             {modelGroups.map((p) => {
               const hidden = settings.hidden_models?.[p.owner] ?? [];
               return (
@@ -1790,7 +1916,6 @@ export function SettingsView({
                     {p.custom && <span className="text-meta font-normal text-muted">Custom provider</span>}
                     {p.usage && <span className="text-meta font-normal text-muted">Prices in {MODEL_PRICE_UNIT}</span>}
                   </h3>
-                  {!p.custom && <DecisionLine info={meta?.providers.find((x) => x.name === p.owner)} />}
                   {p.custom?.key_present === false && (
                     <Note tone="error">
                       {p.custom.api_key_env

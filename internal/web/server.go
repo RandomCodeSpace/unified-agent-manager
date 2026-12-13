@@ -213,12 +213,14 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/projects", s.handleAddProject)
 	mux.HandleFunc("PATCH /api/projects/{id}", s.handleUpdateProject)
 	mux.HandleFunc("DELETE /api/projects/{id}", s.handleRemoveProject)
+	mux.HandleFunc("POST /api/projects/{id}/icon", s.handleProjectIcon)
 	mux.HandleFunc("POST /api/projects/{id}/branch-link/detect", s.handleDetectBranchLink)
 	mux.HandleFunc("GET /api/check-commands", s.handleCheckCommands)
 	mux.HandleFunc("GET /api/settings", s.handleSettings)
 	mux.HandleFunc("GET /api/glab", s.handleGlabStatus)
 	mux.HandleFunc("PATCH /api/settings", s.handleUpdateSettings)
 	mux.HandleFunc("POST /api/settings/custom-models/discover", s.handleDiscoverModels)
+	mux.HandleFunc("POST /api/settings/custom-models/test-decision", s.handleTestDecisionModel)
 	mux.HandleFunc("POST /api/settle-check", s.handleSettleCheck)
 	mux.HandleFunc("GET /api/configuration", s.handleConfiguration)
 	mux.HandleFunc("GET /api/configuration/{kind}/{name}", s.handleConfigurationFile)
@@ -657,30 +659,25 @@ func (s *Server) handleAddProject(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name        *string `json:"name"`
-		BranchLink  *string `json:"branch_link"`
-		OutputStyle *string `json:"output_style"`
+		projectPatch
 		// Skills is a list of skill names, or null for every skill.
-		Skills       json.RawMessage `json:"skills"`
-		BranchPrefix *string         `json:"branch_prefix"`
-		CheckCommand *string         `json:"check_command"`
+		Skills json.RawMessage `json:"skills"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil && body.BranchPrefix == nil && body.CheckCommand == nil {
-		writeError(w, http.StatusBadRequest, "name, branch_link, output_style, skills, branch_prefix or check_command is required")
+	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil && body.BranchPrefix == nil && body.CheckCommand == nil && body.Badge == nil {
+		writeError(w, http.StatusBadRequest, "name, branch_link, output_style, skills, branch_prefix, check_command or badge is required")
 		return
 	}
-	var skills *skillsPatch
 	if body.Skills != nil {
-		skills = &skillsPatch{}
-		if json.Unmarshal(body.Skills, &skills.list) != nil {
+		body.skills = &skillsPatch{}
+		if json.Unmarshal(body.Skills, &body.skills.list) != nil {
 			writeError(w, http.StatusBadRequest, "skills must be a list of skill names or null")
 			return
 		}
 	}
-	respond(w, http.StatusOK)(s.m.patchProject(r.PathValue("id"), body.Name, body.BranchLink, body.OutputStyle, skills, body.BranchPrefix, body.CheckCommand))
+	respond(w, http.StatusOK)(s.m.patchProject(r.PathValue("id"), body.projectPatch))
 }
 
 func (s *Server) handleRemoveProject(w http.ResponseWriter, r *http.Request) {
@@ -741,6 +738,11 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		case "hidden_models":
 			if patch.HiddenModels = hiddenModelsBody(raw); patch.HiddenModels == nil {
 				writeError(w, http.StatusBadRequest, "hidden_models must map providers to lists of model IDs")
+				return
+			}
+		case "decision_model":
+			if json.Unmarshal(raw, &patch.DecisionModel) != nil || patch.DecisionModel == nil {
+				writeError(w, http.StatusBadRequest, "decision_model must be a string")
 				return
 			}
 		case "title_model":

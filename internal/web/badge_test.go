@@ -200,6 +200,8 @@ func TestProjectBadgeAssignedAndKeptOnRenameAndRestart(t *testing.T) {
 	if want, _ := json.Marshal(p.Badge); string(framed["badge"]) != string(want) {
 		t.Fatalf("project frame badge = %s, want %s", framed["badge"], want)
 	}
+	p, err = m.patchProject(p.ID, projectPatch{Badge: &badgePatch{Icon: "book", Color: "teal"}})
+	noErr(t, err)
 	renamed, err := m.UpdateProject(p.ID, "zz top")
 	if err != nil || renamed.Badge != p.Badge {
 		t.Fatalf("renamed badge = %+v, %v; want %+v", renamed.Badge, err, p.Badge)

@@ -34,7 +34,7 @@ type decisionClient interface {
 	AskDecision(context.Context, *rpc.DecisionsAskRequest) (*rpc.DecisionsAskResult, error)
 }
 
-// RunDecision asks the account's default decision model through
+// RunDecision asks the selected decision model through
 // decisions.ask, which the CLI offers behind its DECISIONS_API feature flag.
 // A choice question always picks an option, so a second question in the same
 // request asks whether any is a reasonable answer: the answer abstains unless
@@ -56,7 +56,7 @@ func (p *webProvider) RunDecision(ctx context.Context, req agentapi.DecisionRequ
 		options[i] = rpc.DecisionOption{Value: o.ID, Description: &o.Description}
 		listed.WriteString("\n- " + o.ID + ": " + o.Description)
 	}
-	res, err := asker.AskDecision(ctx, &rpc.DecisionsAskRequest{
+	ask := &rpc.DecisionsAskRequest{
 		Context:   &rpc.DecisionContextText{Text: req.Input},
 		Purpose:   copilot.String("uam." + req.Purpose),
 		TimeoutMs: new(int32(decisionTimeoutMS)),
@@ -70,7 +70,11 @@ func (p *webProvider) RunDecision(ctx context.Context, req agentapi.DecisionRequ
 				WhenTrue:     copilot.String("At least one option is a reasonable answer."),
 				WhenFalse:    copilot.String("None of the options is a reasonable answer, or the context is unrelated to the task.")},
 		},
-	})
+	}
+	if req.Model != "" {
+		ask.Model = copilot.String(req.Model)
+	}
+	res, err := asker.AskDecision(ctx, ask)
 	if err = decisionResult(res, err, req.OnUsage); err != nil {
 		return agentapi.DecisionAnswer{}, err
 	}

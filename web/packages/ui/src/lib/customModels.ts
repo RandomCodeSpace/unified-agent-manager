@@ -53,12 +53,14 @@ export function withProvider(
   provider: Omit<CustomProvider, 'models' | 'key_present'>,
   ids: readonly string[],
   vision?: readonly string[],
+  roles?: ReadonlyMap<string, CustomModel['role']>,
 ): CustomModel[] {
   const stored = storedModels(models);
   const old = stored.filter((m) => m.name === original);
   const entries: CustomModel[] = [...new Set(ids)].map((model_id) => {
     const previous = old.find((m) => m.model_id === model_id);
     const display_name = previous?.display_name || model_id;
+    const role = roles ? roles.get(model_id) : previous?.role;
     const images = vision ? vision.includes(model_id) : previous?.vision;
     return {
       name: provider.name,
@@ -68,7 +70,8 @@ export function withProvider(
       ...(provider.wire_api ? { wire_api: provider.wire_api } : {}),
       model_id,
       display_name,
-      ...(images ? { vision: true } : {}),
+      ...(role ? { role } : {}),
+      ...(images && role !== 'decision' ? { vision: true } : {}),
     };
   });
   const at = stored.findIndex((m) => m.name === original);

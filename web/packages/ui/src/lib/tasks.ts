@@ -371,24 +371,15 @@ export function sidebarTasks(
     .sort(byActivity);
 }
 
-/** One global Pinned list, then nonempty Projects in picker order. Keep the input order within each. */
-export function projectThreadGroups(projects: Project[], threads: SessionSummary[]) {
+/** Keep active pins above the list without changing the order of either section. */
+export function splitPinned(threads: SessionSummary[]) {
   const pinned: SessionSummary[] = [];
-  const byProject = new Map<string, SessionSummary[]>();
+  const others: SessionSummary[] = [];
   for (const thread of threads) {
-    if (thread.pinned && !readOnly(thread)) {
-      pinned.push(thread);
-      continue;
-    }
-    const group = byProject.get(thread.project_id);
-    if (group) group.push(thread);
-    else byProject.set(thread.project_id, [thread]);
+    if (thread.pinned && !readOnly(thread)) pinned.push(thread);
+    else others.push(thread);
   }
-  const groups = projects.flatMap((project) => {
-    const rows = byProject.get(project.id);
-    return rows ? [{ project, threads: rows }] : [];
-  });
-  return { pinned, groups };
+  return { pinned, others };
 }
 
 /** Latest activity first (`updated_at` moves on durable state, item and queue changes, not on viewing), then newest first. */

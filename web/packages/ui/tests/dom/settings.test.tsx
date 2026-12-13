@@ -642,6 +642,48 @@ describe('settings', () => {
     expect(models.queryByText('Hidden')).toBeNull();
   });
 
+  test('the decision model selector saves an account model and restores the default', async () => {
+    const { user, card } = await openSettings('Models');
+    const picker = card.getByRole('combobox', { name: 'Decision model' });
+    await user.click(picker);
+    await user.click(await screen.findByRole('option', { name: 'GitHub Copilot · Large' }));
+    await waitFor(async () => expect((await api.webSettings()).decision_model).toBe('copilot/large'));
+    await user.click(picker);
+    await user.click(await screen.findByRole('option', { name: /Account default/ }));
+    await waitFor(async () => expect((await api.webSettings()).decision_model).toBeFalsy());
+  });
+
+  test('a custom decision model can be tested before saving and selected without offering it in chat', async () => {
+    const { user, card } = await openSettings('Custom providers');
+    await user.click(card.getByRole('button', { name: 'Add provider' }));
+    const form = within(card.getByRole('form', { name: 'Add a provider' }));
+    await fill(user, form.getByRole('textbox', { name: 'Provider name' }), 'local');
+    await fill(user, form.getByRole('textbox', { name: 'Base URL' }), 'https://test.example/v1');
+    await fill(user, form.getByLabelText('API key'), 'fixture-key');
+    await user.click(form.getByRole('button', { name: 'Load models' }));
+    await user.click(await form.findByRole('checkbox', { name: 'gemma3:27b' }));
+    await user.click(form.getByRole('combobox', { name: 'Role for gemma3:27b' }));
+    await user.click(await screen.findByRole('option', { name: 'Decision only' }));
+    const probe = vi.spyOn(api, 'testDecisionModel').mockRejectedValueOnce(new Error('Wrong decision'));
+    const button = form.getByRole('button', { name: 'Test decision for gemma3:27b' });
+    await user.click(button);
+    expect((await form.findByRole('alert')).textContent).toContain('Wrong decision');
+    await user.click(button);
+    expect(await form.findByText('Decision test passed.')).toBeTruthy();
+    expect(probe).toHaveBeenCalledWith(
+      expect.objectContaining({ model_id: 'gemma3:27b', base_url: 'https://test.example/v1' }),
+    );
+    expect((await api.webSettings()).custom_models?.some((m) => m.name === 'local')).toBe(false);
+    await user.click(form.getByRole('button', { name: 'Save provider' }));
+    await card.findByRole('region', { name: 'local models' });
+    expect((await api.meta()).providers[0].models.some((m) => m.id === 'local/gemma3:27b')).toBe(false);
+    await user.click(page_('Models'));
+    const models = await section('Models');
+    await user.click(models.getByRole('combobox', { name: 'Decision model' }));
+    await user.click(await screen.findByRole('option', { name: 'local · gemma3:27b' }));
+    await waitFor(async () => expect((await api.webSettings()).decision_model).toBe('custom:local/gemma3:27b'));
+  });
+
   test('custom providers load their model list and save the chosen ones', async () => {
     const { user, card: models } = await openSettings('Custom providers');
     expect(models.getByRole('region', { name: 'openrouter models' })).toBeTruthy();

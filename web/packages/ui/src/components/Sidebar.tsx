@@ -41,9 +41,9 @@ import {
   filteredProject,
   groupTasks,
   needsYouNow,
-  projectThreadGroups,
   putAwayWork,
   sidebarTasks,
+  splitPinned,
   taskStatus,
   type ThreadActivity,
   type Unread,
@@ -92,8 +92,6 @@ export interface WorkspaceActions {
   /** The Project the sidebar is filtered to; null shows every Project. Remembered per browser. */
   filter: string | null;
   onFilter: (id: string | null) => void;
-  collapsedProjects: Record<string, boolean>;
-  onToggleProject: (id: string) => void;
   /** Whether the sidebar (or, on a narrow screen, the drawer) is showing. */
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
@@ -582,74 +580,18 @@ function NeedsYouButton({
 
 type RailSelection = Readonly<{ selectedId: string | null; hasNews: Unread; activity: ThreadActivity }>;
 
-/** The Pinned shelf stays above the Project disclosures and outside their filters. */
-function ProjectThreads({
-  sections: { pinned, groups },
-  actions,
-  selectedId,
+function ThreadLists({
+  sections: { pinned, others },
+  label,
   limit = Infinity,
-  tabStop,
-  searching = false,
-  rail = false,
   render,
 }: Readonly<{
-  sections: ReturnType<typeof projectThreadGroups>;
-  actions: WorkspaceActions;
-  selectedId: string | null;
+  sections: ReturnType<typeof splitPinned>;
+  label: string;
   limit?: number;
-  tabStop?: string;
-  searching?: boolean;
-  rail?: boolean;
-  render: (thread: SessionSummary, grouped: boolean) => ReactNode;
+  render: (thread: SessionSummary) => ReactNode;
 }>) {
-  // The drawer's progressive mount budget spans all visible rows, including the disclosure buttons.
-  let remaining = limit - pinned.length;
-  const lists: ReactNode[] = [];
-  for (const { project, threads } of groups) {
-    if (remaining <= 0) break;
-    const key = `project:${project.id}`;
-    const expanded = searching || !actions.collapsedProjects[project.id];
-    const current = !expanded && threads.some((thread) => thread.id === selectedId);
-    remaining--;
-    const heading = (
-      <>
-        <ProjectBadge badge={project.badge} />
-        <span className="min-w-0 truncate">{project.name}</span>
-      </>
-    );
-    lists.push(
-      <li key={project.id}>
-        <h2 className={cn('sticky top-0 z-10 text-caption font-semibold text-body', rail ? 'bg-float' : 'bg-rail')}>
-          {searching ? (
-            <span className="flex h-8 items-center gap-2 px-2.5">{heading}</span>
-          ) : (
-            <button
-              type="button"
-              data-nav={rail ? undefined : key}
-              tabIndex={rail || tabStop === key ? 0 : -1}
-              aria-label={`Project ${project.name}, ${threads.length} ${threads.length === 1 ? 'thread' : 'threads'}`}
-              aria-expanded={expanded}
-              aria-current={current || undefined}
-              className="flex h-8 w-full items-center gap-2 rounded-xs px-2.5 hover:bg-fill-hover focus-visible:-outline-offset-2 aria-[current=true]:bg-selection pointer-coarse:h-11"
-              onClick={() => actions.onToggleProject(project.id)}
-            >
-              {heading}
-              <ChevronRight
-                aria-hidden="true"
-                className={cn('ml-auto size-3.5 shrink-0 text-muted', expanded && 'rotate-90')}
-              />
-            </button>
-          )}
-        </h2>
-        {expanded && (
-          <ul aria-label={project.name} className="flex flex-col gap-0.5">
-            {(remaining < threads.length ? threads.slice(0, remaining) : threads).map((thread) => render(thread, true))}
-          </ul>
-        )}
-      </li>,
-    );
-    if (expanded) remaining -= threads.length;
-  }
+  const remaining = Math.max(0, limit - pinned.length);
   return (
     <>
       {pinned.length > 0 && (
@@ -661,34 +603,29 @@ function ProjectThreads({
             </span>
           </p>
           <ul aria-label="Pinned threads" className="mb-2 flex flex-col gap-0.5">
-            {pinned.slice(0, limit).map((thread) => render(thread, false))}
+            {pinned.slice(0, limit).map(render)}
           </ul>
         </>
       )}
-      <ul aria-label={rail ? 'Threads by project' : 'Unsettled threads'} className="flex flex-col gap-2">
-        {lists}
+      <ul aria-label={label} className="flex flex-col gap-0.5">
+        {others.slice(0, remaining).map(render)}
       </ul>
     </>
   );
 }
 
 /** Use the same rows as the sidebar. Only build the list while the popover is open. */
-function RailThreads({
-  selectedId,
-  hasNews,
-  activity,
-  actions,
-}: RailSelection & Readonly<{ actions: WorkspaceActions }>) {
+function RailThreads({ selectedId, hasNews, activity }: RailSelection) {
   const { projects, sessions, openTask } = useContext(TaskList);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const { working } = activity;
   const sections = useMemo(() => {
-    if (!open) return { pinned: [], groups: [] };
+    if (!open) return { pinned: [], others: [] };
     const { active, settled, archived } = groupTasks(sidebarTasks(projects, sessions, null, query));
     const running = new Set(working);
     active.sort((a, b) => Number(running.has(b)) - Number(running.has(a)));
-    return projectThreadGroups(projects, [...active, ...settled, ...archived]);
+    return splitPinned([...active, ...settled, ...archived]);
   }, [open, projects, sessions, query, working]);
   return (
     <Popover.Root
@@ -722,14 +659,11 @@ function RailThreads({
           onChange={(e) => setQuery(e.target.value)}
           className="shrink-0"
         />
-        <div className="min-h-0 scroll-pt-8 overflow-y-auto overscroll-contain">
-          <ProjectThreads
+        <div className="min-h-0 overflow-y-auto overscroll-contain">
+          <ThreadLists
             sections={sections}
-            actions={actions}
-            selectedId={selectedId}
-            searching={!!query.trim()}
-            rail
-            render={(s, grouped) => (
+            label="All threads"
+            render={(s) => (
               <li key={s.id}>
                 <button
                   type="button"
@@ -749,13 +683,12 @@ function RailThreads({
                     project={activity.projectOf.get(s.project_id)}
                     selected={s.id === selectedId}
                     unread={hasNews(s)}
-                    grouped={grouped}
                   />
                 </button>
               </li>
             )}
           />
-          {!sections.groups.length && !sections.pinned.length && (
+          {!sections.others.length && !sections.pinned.length && (
             <p className="p-2 text-caption text-muted">{query ? 'No matching threads.' : 'No threads yet.'}</p>
           )}
         </div>
@@ -795,7 +728,7 @@ export function SidebarRail({
         </div>
         <SearchButton actions={actions} project={filteredProject(projects, actions.filter)} rail />
         {anyProject && <NeedsYouButton count={count} actions={actions} rail />}
-        {anyProject && <RailThreads selectedId={selectedId} hasNews={hasNews} activity={activity} actions={actions} />}
+        {anyProject && <RailThreads selectedId={selectedId} hasNews={hasNews} activity={activity} />}
       </div>
       <div className="mt-auto flex shrink-0 flex-col items-center gap-[inherit]">
         <ConnectionMark connection={connection} side="right" />
@@ -979,14 +912,12 @@ export function TaskRowContent({
   selected,
   unread,
   settleable = false,
-  grouped = false,
 }: Readonly<{
   session: SessionSummary;
   project?: Project;
   selected: boolean;
   unread: boolean;
   settleable?: boolean;
-  grouped?: boolean;
 }>) {
   const status = taskStatus(session, unread);
   const changed = session.diff?.files ?? 0;
@@ -1000,32 +931,17 @@ export function TaskRowContent({
   const finishedRead = status.label === 'Finished' && !unread && !suggested;
   return (
     <>
-      <span
-        className={cn(
-          'flex w-full min-w-0 items-center gap-1.5',
-          grouped && settleable && 'group-hover/row:pr-16 group-has-focus-visible/row:pr-16',
-        )}
-      >
-        {!grouped && project && <ProjectBadge badge={project.badge} />}
-        {/* Grouped rows keep the Project in their accessible name and reuse the space for the branch. */}
-        <span
-          className={cn('flex min-w-0 items-center gap-1.5 font-normal text-muted', grouped && !branch && 'sr-only')}
-        >
-          <span
-            className={cn(
-              'truncate',
-              grouped ? 'sr-only' : branch && 'max-w-[60%] shrink-0 @max-[21rem]/threads:max-w-full',
-            )}
-          >
+      <span className="flex w-full min-w-0 items-center gap-1.5">
+        {project && <ProjectBadge badge={project.badge} />}
+        <span className="flex min-w-0 items-center gap-1.5 font-normal text-muted">
+          <span className={cn('truncate', branch && 'max-w-[60%] shrink-0 @max-[21rem]/threads:max-w-full')}>
             {project?.name ?? 'Project'}
           </span>
           {branch && (
-            <span className={cn('min-w-0 truncate text-meta', !grouped && '@max-[21rem]/threads:sr-only')}>
-              {!grouped && (
-                <span aria-hidden="true" className="mr-1.5 text-faint">
-                  ·
-                </span>
-              )}
+            <span className="min-w-0 truncate text-meta @max-[21rem]/threads:sr-only">
+              <span aria-hidden="true" className="mr-1.5 text-faint">
+                ·
+              </span>
               <GitBranch aria-hidden="true" className="mr-1 inline-block size-3 align-text-bottom" />
               <span>{branch}</span>
             </span>
@@ -1033,12 +949,7 @@ export function TaskRowContent({
         </span>
         {/* The files this Thread changed, after its name: its own, never its folder's. Glyph and count, the words for screen readers. */}
         {changed > 0 && (
-          <span
-            className={cn(
-              'flex shrink-0 items-center gap-0.5 text-meta font-normal text-warning tabular-nums',
-              !grouped && '@max-[21rem]/threads:sr-only',
-            )}
-          >
+          <span className="flex shrink-0 items-center gap-0.5 text-meta font-normal text-warning tabular-nums @max-[21rem]/threads:sr-only">
             <FilePen aria-hidden="true" className="size-3" />
             {changed}
             <span className="sr-only">
@@ -1046,7 +957,7 @@ export function TaskRowContent({
             </span>
           </span>
         )}
-        {!grouped && <span className="flex-1" />}
+        <span className="flex-1" />
         <StateLabel
           status={status.label}
           unread={unread}
@@ -1059,10 +970,10 @@ export function TaskRowContent({
             ) : undefined
           }
           className={cn(
-            grouped ? 'order-first' : 'justify-end',
+            'justify-end',
             live && 'text-activity',
             finishedRead && 'text-success',
-            !grouped && settleable && 'min-w-14 group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0',
+            settleable && 'min-w-14 group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0',
           )}
         />
       </span>
@@ -1187,7 +1098,6 @@ const TaskRow = memo(function TaskRow({
   unread,
   attention,
   compact = false,
-  grouped = false,
   tabStop,
 }: Readonly<{
   session: SessionSummary;
@@ -1197,7 +1107,6 @@ const TaskRow = memo(function TaskRow({
   attention: boolean;
   /** The list's shared clock refreshes relative times even when the Task has not changed. */ minute: number;
   compact?: boolean;
-  grouped?: boolean;
   tabStop: boolean;
 }>) {
   const a = useTaskActions();
@@ -1327,14 +1236,7 @@ const TaskRow = memo(function TaskRow({
                 <TaskTitle session={s} className={cn('min-w-0 flex-1 truncate', selected && 'font-semibold')} />
               </>
             ) : (
-              <TaskRowContent
-                session={s}
-                project={project}
-                selected={selected}
-                unread={unread}
-                settleable={!!settle}
-                grouped={grouped}
-              />
+              <TaskRowContent session={s} project={project} selected={selected} unread={unread} settleable={!!settle} />
             )}
           </button>
         </Tip>
@@ -1606,17 +1508,8 @@ export const Sidebar = memo(function Sidebar({
   const searching = !!query.trim();
   const matches = useMemo(() => (spotlight && searching ? rowsFor(query) : []), [spotlight, searching, rowsFor, query]);
   const { active, settled } = useSidebarGroups(rows, list);
-  const sections = projectThreadGroups(
-    projects,
-    active.map((row) => row.task),
-  );
-  const listed = sections.pinned.map((s) => s.id);
-  for (const { project, threads } of sections.groups) {
-    listed.push(`project:${project.id}`);
-    if (!actions.collapsedProjects[project.id]) {
-      for (const thread of threads) listed.push(thread.id);
-    }
-  }
+  const sections = splitPinned(active.map((row) => row.task));
+  const listed = [...sections.pinned, ...sections.others].map((s) => s.id);
   // The selected Thread stays in place behind the Settings dialog.
   const selectedKey = selectedId;
   const shelfScope = chosen ? chosen.id : 'all';
@@ -1646,12 +1539,9 @@ export const Sidebar = memo(function Sidebar({
   // The row holding the list's one tab stop: the last focused while it is on screen, else the open Task's, else the first.
   const [focused, setFocused] = useState<string | null>(null);
   const keys = [...listed, ...shelfKeys('Settled', settled, settledOpen, selectedKey, settledAll)];
-  const tabStop =
-    [focused, selectedKey].find((key) => key && keys.includes(key)) ??
-    listed.find((key) => !key.startsWith('project:')) ??
-    keys[0];
+  const tabStop = [focused, selectedKey].find((key) => key && keys.includes(key)) ?? keys[0];
   const anyProject = projects.length > 0;
-  const renderRow = (r: ListRow, compact = false, grouped = false) => (
+  const renderRow = (r: ListRow, compact = false) => (
     <TaskRow
       project={r.project}
       key={r.key}
@@ -1661,7 +1551,6 @@ export const Sidebar = memo(function Sidebar({
       attention={needsYouNow(r.task, hasNews)}
       minute={minute}
       compact={compact}
-      grouped={grouped}
       tabStop={r.key === tabStop}
     />
   );
@@ -1710,15 +1599,11 @@ export const Sidebar = memo(function Sidebar({
   } else {
     body = (
       <>
-        <ProjectThreads
+        <ThreadLists
           sections={sections}
-          actions={actions}
-          selectedId={selectedId}
+          label="Unsettled threads"
           limit={mountedRows}
-          tabStop={tabStop}
-          render={(task, grouped) =>
-            renderRow({ key: task.id, task, project: activity.projectOf.get(task.project_id)! }, false, grouped)
-          }
+          render={(task) => renderRow({ key: task.id, task, project: activity.projectOf.get(task.project_id)! })}
         />
         {active.length === 0 && <p className="px-2 py-3 text-caption text-muted">No active threads.</p>}
       </>
@@ -1883,9 +1768,7 @@ export const Sidebar = memo(function Sidebar({
           if (key) setFocused(key);
         }}
       >
-        <div className="min-h-0 flex-1 scroll-pt-8 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pt-1 pb-3">
-          {body}
-        </div>
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pt-1 pb-3">{body}</div>
         {shelvesBody}
       </div>
 
