@@ -164,13 +164,14 @@ export function Highlighted({ language, code }: { language: string; code: string
     streaming,
   );
   const done = code.startsWith(lines) ? lines : '';
-  const tree = useMemo(
-    () => (h && done && done.length <= MAX_HIGHLIGHT ? h.highlight(language, done) : null),
-    [h, language, done],
-  );
-  return tree ? (
+  // The highlighted nodes change only with `done`, not with each streamed delta.
+  const nodes = useMemo(() => {
+    const tree = h && done && done.length <= MAX_HIGHLIGHT ? h.highlight(language, done) : null;
+    return tree ? hastToReact(tree.children) : null;
+  }, [h, language, done]);
+  return nodes ? (
     <>
-      {hastToReact(tree.children)}
+      {nodes}
       {code.slice(done.length)}
     </>
   ) : (

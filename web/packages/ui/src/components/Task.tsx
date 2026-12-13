@@ -712,6 +712,8 @@ export function NewTaskPane({
     effort: defaults.effort,
     context_size: defaults.context_size,
     mode: defaults.mode,
+    // The launch starts Interactive unless the draft's Execution mode chooses Autopilot.
+    execution: { known: true, mode: 'interactive' },
     stage: 'active',
     state: 'idle',
     open: false,

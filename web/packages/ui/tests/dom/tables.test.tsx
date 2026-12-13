@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { Markdown } from '../../src/components/common';
@@ -11,6 +11,27 @@ const names = () =>
     .slice(1)
     .map((row) => row.firstElementChild?.textContent);
 type User = ReturnType<typeof userEvent.setup>;
+/** An IntersectionObserver whose targets start `visible`; the returned call shows or hides them all. */
+const stubSight = (visible: boolean) => {
+  const watched: Array<[IntersectionObserverCallback, Element]> = [];
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        watched.push([this.callback, target]);
+        this.callback([{ target, isIntersecting: visible } as IntersectionObserverEntry], {} as IntersectionObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  return (on: boolean) =>
+    act(() => {
+      for (const [callback, target] of watched)
+        callback([{ target, isIntersecting: on } as IntersectionObserverEntry], {} as IntersectionObserver);
+    });
+};
 const choose = async (user: User, column: string, choice: string, scope: Pick<typeof screen, 'getByRole'> = screen) => {
   await user.click(scope.getByRole('button', { name: `Sort or filter ${column}` }));
   await user.click(screen.getByRole('button', { name: choice }));
@@ -205,6 +226,7 @@ test("a column's sort control shows on the head's hover or focus, and stays whil
 
 test('an overflowing table pins a bar naming the rows below its visible bottom, which scrolls to the end', async () => {
   const user = userEvent.setup();
+  stubSight(true);
   // happy-dom has no layout: the region shows 300px of a 360px table whose rows are 30px apart, below a 30px header.
   let scrollTop = 0;
   const geometry: Record<string, PropertyDescriptor> = {
@@ -275,11 +297,31 @@ test('an overflowing table pins a bar naming the rows below its visible bottom, 
     ).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe('1–100 of 150 rows');
   } finally {
+    vi.unstubAllGlobals();
     rect.mockRestore();
     scrollTo.mockRestore();
     for (const [key, descriptor] of saved)
       if (descriptor) Object.defineProperty(HTMLElement.prototype, key, descriptor);
       else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[key];
+  }
+});
+
+test('a table off screen reads no layout until it scrolls into view', () => {
+  const show = stubSight(false);
+  const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+  const width = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get');
+  try {
+    const rows = Array.from({ length: 30 }, (_, index) => `| row ${index + 1} | ${index} |`).join('\n');
+    render(<Markdown text={`| Name | Count |\n| --- | ---: |\n${rows}`} />);
+    expect(rect).not.toHaveBeenCalled();
+    expect(width).not.toHaveBeenCalled();
+    show(true);
+    expect(rect).toHaveBeenCalled();
+    expect(width).toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+    rect.mockRestore();
+    width.mockRestore();
   }
 });
 

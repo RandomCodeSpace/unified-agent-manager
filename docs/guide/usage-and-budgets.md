@@ -85,6 +85,7 @@ reading, UAM leaves the estimate blank.
 ## Budget
 
 Open **Tools → Usage**, even during a turn. Set either limit or both.
+A new Thread's draft takes a budget too, and the Thread starts with it.
 UAM starts stopping work when it detects either limit.
 
 - **AI credits** allows that many more credits from the time you set the

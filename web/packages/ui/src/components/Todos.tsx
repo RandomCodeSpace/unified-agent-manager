@@ -797,10 +797,13 @@ export function Reader({
   );
 }
 
-/** The live list's rows a working turn shows: the ones it changed since it started and the ones still open, as uam keeps them when it ends. */
+/**
+ * The live list's rows a working turn shows: the ones added or moved since its prompt started, as uam keeps them
+ * when it ends (turn_todos.go snapshotTodosLocked). An open row an earlier turn left is not this turn's.
+ */
 function turnRows(todos: readonly Todo[], since: string): Todo[] {
   const from = Date.parse(since);
-  return todos.filter((t) => t.status !== 'done' || (!!t.changed_at && Date.parse(t.changed_at) >= from));
+  return todos.filter((t) => !!t.changed_at && Date.parse(t.changed_at) >= from);
 }
 
 function rowCounts(rows: readonly Todo[]): TodoCounts {
@@ -820,8 +823,8 @@ function rowCounts(rows: readonly Todo[]): TodoCounts {
 export const LiveTodosContext = createContext<TodoView | undefined>(undefined);
 
 /**
- * A turn's todo card at its top (DESIGN.md turn todo): while the turn works, the rows it changed and
- * those still open, live from the list the strip reads, open; once it ended, one line with its counts
+ * A turn's todo card at its top (DESIGN.md turn todo): while the turn works, the rows it changed, live
+ * from the list the strip reads, open; once it ended, one line with its counts
  * that opens the rows as uam kept them when the turn ended (a list read stays in a small memory cache).
  */
 export function TurnTodoCard({
@@ -844,7 +847,9 @@ export function TurnTodoCard({
   const [snap, setSnap] = useState<TurnTodos | { error: string } | null>(null);
   const reading = useRef<AbortController | null>(null);
   useEffect(() => () => reading.current?.abort(), []);
-  const liveRows = working && timing && live?.known && live.touched ? turnRows(live.todos, timing.started_at) : [];
+  // Not gated on `touched`: a part the provider began on its own after the prompt starts untouched, and the card
+  // still shows the rows the whole turn changed since its prompt.
+  const liveRows = working && timing && live?.known ? turnRows(live.todos, timing.started_at) : [];
   const kept = !working && last?.todo?.total ? last.todo : undefined;
   if (!sessionId || !timing || !last || (!liveRows.length && !kept)) return null;
   // Open while the turn works (its live state is the point); once it ended, one line that opens.

@@ -81,3 +81,23 @@ test('minimal pauses after long tasks, resumes after quiet, ignores its own rest
   assert.equal(disconnected, true);
   assert.deepEqual(dataset, { motion: 'off' });
 });
+
+test('menus and dialogs skip their animation checks under minimal and off motion, not under on or system', async (t) => {
+  const { applyMotion } = await import('../src/lib/motion.ts');
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'document', descriptor);
+    else delete globalThis.document;
+    delete globalThis.BASE_UI_ANIMATIONS_DISABLED;
+  });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: { dataset: {} } } });
+  for (const [motion, disabled] of [
+    ['minimal', true],
+    ['on', false],
+    ['off', true],
+    ['system', false],
+  ]) {
+    applyMotion(motion);
+    assert.equal(globalThis.BASE_UI_ANIMATIONS_DISABLED, disabled, motion);
+  }
+});

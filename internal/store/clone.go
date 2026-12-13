@@ -60,7 +60,7 @@ func cloneWebState(w *WebState) {
 	w.Skills = cloneDeep(w.Skills, cloneStrings)
 	w.SteeredPeers = cloneSlice(w.SteeredPeers, func(p *SteeredPeer) { cloneTurnPeer(&p.Peer) })
 	w.ChildNotes = cloneSlice(w.ChildNotes, func(n *WebChildNote) { n.Answers = slices.Clone(n.Answers) })
-	w.ChildThreads = cloneSlice(w.ChildThreads, func(c *WebChildThread) { c.Events = slices.Clone(c.Events) })
+	w.ChildThreads = cloneSlice(w.ChildThreads, func(c *WebChildThread) { c.Events = cloneSlice(c.Events, CloneChildEvent) })
 	w.CILoop = cloneDeep(w.CILoop, func(c *WebCILoop) { c.Sent = slices.Clone(c.Sent) })
 	w.Review = cloneDeep(w.Review, func(r *WebReviewLoop) { r.Seen = slices.Clone(r.Seen) })
 	w.Fork = cloneDeep(w.Fork, cloneForkLineage)
@@ -171,4 +171,13 @@ func cloneMap[K comparable, V any](m map[K]V, each func(*V)) map[K]V {
 		out[k] = v
 	}
 	return out
+}
+
+// CloneChildEvent gives e its own hand-off report.
+func CloneChildEvent(e *WebChildEvent) {
+	e.Report = cloneDeep(e.Report, func(r *WebHandoffReport) {
+		r.Checks = slices.Clone(r.Checks)
+		r.Ahead = clonePtr(r.Ahead)
+		r.Conflicts = slices.Clone(r.Conflicts)
+	})
 }

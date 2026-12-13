@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { conversation, expect, newThread, send, test, threadState, type Project } from './harness';
+import { conversation, expect, newThread, openSearch, send, test, threadState, type Project } from './harness';
 import { ownService } from './shell-helpers';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
@@ -122,6 +122,20 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     await expect(home.getByText('Across all projects')).toHaveCount(0);
     await expect(home.getByText('Nothing needs you.')).toHaveCount(0);
     await expect.poll(badge).toBe(2);
+
+    // Home follows the sidebar's Project scope and says what needs you in the Projects it hides; the count stays global.
+    const { dialog } = await openSearch(page);
+    await dialog.getByRole('button', { name: 'No Project', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(home.getByRole('combobox', { name: 'Filter by project' })).toHaveCount(0);
+    await expect(home.getByText('Nothing needs you in No Project.')).toBeVisible();
+    const elsewhere = home.getByRole('region', { name: 'Needs you in other projects' });
+    await expect(elsewhere).toContainText(`2 need you in other projects · ${project.name} 2`);
+    await expect(inbox).toHaveAccessibleName('Needs you, 2');
+    await elsewhere.getByRole('button', { name: 'Show all projects' }).click();
+    await expect(heading('Needs you 2')).toBeVisible();
+    await expect(elsewhere).toHaveCount(0);
 
     // Alt+J and Alt+K walk them in list order (latest activity first) and wrap.
     await page.keyboard.press('Alt+j');

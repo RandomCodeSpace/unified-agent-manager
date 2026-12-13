@@ -94,14 +94,17 @@ Each row shows the Project and one state above the Thread's title. A Thread
 that waits on you shows **Needs answer**, **Needs permission** or **Error**,
 a running one shows **Working**, and any other shows its state mark and the
 time of its last activity. Hover a row for the full title, its branch and
-the files the Thread changed. **Pinned** stays at the top, even when
+the files the Thread changed. While the pointer or focus is in the list,
+and for 10 seconds after, the rows keep their order and only their states
+change. **Pinned** stays at the top, even when
 you filter by Project. The collapsed sidebar's **All threads** picker
 shows running Threads first below the pins.
 
 Open **Search** and choose a Project to filter the list and search results.
 Type in the same box to search within that Project. The
 browser remembers the filter and preselects the Project for a new Thread.
-Choose **All projects** to clear the filter. Use Ctrl+B (Cmd+B on Mac)
+Choose **All projects** to clear the filter. Home follows the filter and
+says how many Threads in other Projects need you. Use Ctrl+B (Cmd+B on Mac)
 to toggle the sidebar. Move between Threads with the arrow keys and
 open one with Enter.
 

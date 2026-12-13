@@ -192,15 +192,6 @@ export function MdItem({
         {children}
       </li>
     );
-  if (node?.properties.dataWhen) {
-    return (
-      <li className={className} data-gap={node.properties.dataGap ? true : undefined}>
-        <time>{String(node.properties.dataWhen)}</time>
-        <span aria-hidden="true" className="md-timeline-dot" />
-        <span className="min-w-0">{children}</span>
-      </li>
-    );
-  }
   if (!className?.includes('task-list-item')) return <li className={className}>{children}</li>;
   const done = node?.children.some((c) => c.type === 'element' && c.tagName === 'input' && c.properties.checked);
   const Icon = done ? Check : Circle;

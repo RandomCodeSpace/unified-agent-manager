@@ -10,6 +10,7 @@ import {
   GitBranch,
   Inbox,
   MessagesSquare,
+  Pause,
   Pin,
   RefreshCw,
   Repeat,
@@ -67,7 +68,7 @@ import {
   useOffScreen,
 } from './common';
 import { lineCountsText } from '../lib/cost';
-import { SearchProjects } from './ProjectPicker';
+import { KeyHints, SearchProjects } from './ProjectPicker';
 import { canRename, TaskList, taskMenuItems, useTaskActions } from './taskActions';
 import { Button, iconBadgeClass, rowClass as baseRowClass } from './ui/button';
 import { Collapse, FLASH_MS, usePresence } from './ui/collapse';
@@ -913,12 +914,16 @@ const NEEDS_OWNER = new Set(['Needs answer', 'Needs permission', 'Error']);
 /** The states with nothing left to do: a read row with one is quiet (muted title and glyph). */
 const QUIET = new Set(['Finished', 'Idle', 'Stopped', 'Settled', 'Archived']);
 
-/** A working row's ring, paused while the row is scrolled out of the sidebar. */
+/** A working row's ring, paused while the row is scrolled out of the sidebar or the sidebar is collapsed (index.css). */
 function RowWorkingMark() {
   const [el, setEl] = useState<HTMLSpanElement | null>(null);
   const off = useOffScreen(el);
   return (
-    <span ref={setEl} className={cn('inline-flex shrink-0', off && '[&_*]:[animation-play-state:paused]')}>
+    <span
+      ref={setEl}
+      data-row-mark=""
+      className={cn('inline-flex shrink-0', off && '[&_*]:[animation-play-state:paused]')}
+    >
       <WorkingMark className="text-activity" />
     </span>
   );
@@ -945,14 +950,17 @@ export function TaskRowContent({
   const status = taskStatus(session, unread);
   const live = status.label === 'Working' || status.label === 'Starting';
   const owner = NEEDS_OWNER.has(status.label);
+  // A queue that waits for the owner's Resume says so in place of the resting state, with no time.
+  const paused = !live && !owner && !!session.queue_paused;
   // A Thread held at its budget says so in place of Finished; otherwise the settle suggestion replaces Finished. The row's separate Settle action takes the slot on hover.
-  const held = status.label === 'Finished' && !!session.budget?.reached;
-  const suggested = status.label === 'Finished' && !held && !!session.settle_suggestion;
+  const held = status.label === 'Finished' && !paused && !!session.budget?.reached;
+  const suggested = status.label === 'Finished' && !paused && !held && !!session.settle_suggestion;
   // Read quiet rows are muted; Finished keeps its glyph's shape, never green.
   const quiet = QUIET.has(status.label) && !unread && !selected;
   const when = relTime(session.updated_at);
   let icon: ReactNode;
   if (live) icon = <RowWorkingMark />;
+  else if (paused) icon = <Pause aria-hidden="true" className="size-3.5 shrink-0 text-warning" />;
   else if (status.label === 'Finished' && unread)
     icon = <Eye aria-hidden="true" strokeWidth={2.5} className="size-3.5 shrink-0 text-ink" />;
   else if (suggested) icon = <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />;
@@ -974,14 +982,19 @@ export function TaskRowContent({
           <StateLabel
             status={status.label}
             unread={unread}
-            text={held ? BUDGET_REACHED : suggested ? 'Can settle' : undefined}
-            bare={!live && !owner && !held}
+            text={paused ? 'Queue paused' : held ? BUDGET_REACHED : suggested ? 'Can settle' : undefined}
+            bare={!live && !owner && !held && !paused}
             solid={owner}
             icon={icon}
-            className={cn('justify-end', live && 'text-activity', !live && !owner && 'text-muted')}
+            className={cn(
+              'justify-end',
+              live && 'text-activity',
+              paused && 'text-warning',
+              !live && !owner && !paused && 'text-muted',
+            )}
           />
           {/* Hidden from the accessible name: the time is read once, after the title, on every row. */}
-          {!live && !owner && (
+          {!live && !owner && !paused && (
             <time aria-hidden="true" dateTime={session.updated_at} className="text-meta text-muted tabular-nums">
               {when}
             </time>
@@ -1186,7 +1199,14 @@ const TaskRow = memo(function TaskRow({
   }
 
   const row = (
-    <div ref={rowRef} data-task-row={s.id} className={compact ? undefined : 'group/row relative'}>
+    // A Thread row is 44px tall: rows scrolled out of the sidebar skip layout and paint, and keep their height.
+    <div
+      ref={rowRef}
+      data-task-row={s.id}
+      className={
+        compact ? undefined : 'group/row relative [contain-intrinsic-size:auto_44px] [content-visibility:auto]'
+      }
+    >
       {renaming ? (
         // Not a button while the input is inside: interactive content cannot nest in one.
         // gap-0: the project line and the 28px input beneath fit the row's 44px, so the rows below stay put.
@@ -1390,7 +1410,29 @@ type TaskGroup = keyof ReturnType<typeof groupTasks>;
 type Placement = readonly [group: TaskGroup, order: string];
 const samePlacement = (a: Placement | undefined, b: Placement) => a?.[0] === b[0] && a[1] === b[1];
 
-/** Defer only automatic shelf placement. Rows always render the latest Task and action eligibility. */
+/** How long the list holds its order and automatic shelf moves after the last pointer, key, focus or scroll event in it. */
+export const LIST_HOLD_MS = 10_000;
+
+/**
+ * The held order with the rows it does not know yet in their own places: the known rows keep their sequence, in the
+ * slots they fill in `sorted`. A new Thread or a widened Project scope shows at once without moving the known rows.
+ */
+export function holdOrder(held: readonly string[], sorted: readonly string[]): string[] {
+  const listed = new Set(sorted);
+  const known = new Set(held);
+  const queue = held.filter((key) => listed.has(key));
+  let next = 0;
+  return sorted.map((key) => (known.has(key) ? queue[next++] : key));
+}
+
+const sameOrder = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((k, i) => k === b[i]);
+
+/**
+ * Defer automatic shelf placement and the order by activity: rows always render the latest Task and action
+ * eligibility, but they do not move under the pointer. Held changes land together once the list has had no pointer,
+ * key, focus or scroll event for LIST_HOLD_MS and the pointer and focus are out of it.
+ */
 function useSidebarGroups(rows: ListRow[], list: RefObject<HTMLDivElement | null>) {
   const rowOf = new Map(rows.map((row) => [row.task, row]));
   const desired = new Map<string, Placement>();
@@ -1407,24 +1449,48 @@ function useSidebarGroups(rows: ListRow[], list: RefObject<HTMLDivElement | null
   // New Tasks, resumed work, explicit stage changes and removed sources take effect in this render.
   if (shown.size !== placements.size || [...shown].some(([key, value]) => !samePlacement(placements.get(key), value)))
     setPlacements(shown);
+  // A Thread listed twice (a snapshot racing an insert) renders once; holdOrder needs unique keys.
+  const sorted = [...new Set(rows.map((row) => row.key))];
+  const [order, setOrder] = useState<readonly string[]>(sorted);
+  const shownOrder = holdOrder(order, sorted);
+  if (!sameOrder(shownOrder, order)) setOrder(shownOrder);
   // Task text/usage updates do not restart the quiet period; only a new placement target does.
-  const pending = JSON.stringify([...desired].filter(([key, value]) => !samePlacement(shown.get(key), value)));
+  const pending = JSON.stringify({
+    changes: [...desired].filter(([key, value]) => !samePlacement(shown.get(key), value)),
+    order: sameOrder(shownOrder, sorted) ? null : sorted,
+  });
+  // When the list was last used, and when the oldest change it holds came in.
+  const used = useRef(0);
+  const held = useRef(0);
   useEffect(() => {
-    const changes = JSON.parse(pending) as [string, Placement][];
+    const { changes, order: next } = JSON.parse(pending) as { changes: [string, Placement][]; order: string[] | null };
     const node = list.current;
-    if (!changes.length || !node) return;
+    if ((!changes.length && !next) || !node) {
+      held.current = 0;
+      return;
+    }
+    held.current ||= Date.now();
     let timer: ReturnType<typeof setTimeout>;
     const schedule = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        // A stationary pointer or keyboard focus still owns this list. Leaving it starts a fresh quiet period.
-        if (node.matches(':hover') || node.contains(node.ownerDocument.activeElement)) return;
-        setPlacements((current) => {
-          const next = new Map(current);
-          for (const [key, value] of changes) if (next.has(key)) next.set(key, value);
-          return next;
-        });
-      }, 5000);
+      const wait = Math.max(used.current, held.current) + LIST_HOLD_MS - Date.now();
+      timer = setTimeout(
+        () => {
+          // A stationary pointer or keyboard focus still owns this list. Leaving it starts a fresh quiet period.
+          if (node.matches(':hover') || node.contains(node.ownerDocument.activeElement)) return;
+          setPlacements((current) => {
+            const placed = new Map(current);
+            for (const [key, value] of changes) if (placed.has(key)) placed.set(key, value);
+            return placed;
+          });
+          if (next) setOrder(next);
+        },
+        Math.max(0, wait),
+      );
+    };
+    const use = () => {
+      used.current = Date.now();
+      schedule();
     };
     const events = [
       'pointerenter',
@@ -1437,15 +1503,16 @@ function useSidebarGroups(rows: ListRow[], list: RefObject<HTMLDivElement | null
       'keydown',
       'scroll',
     ] as const;
-    for (const event of events) node.addEventListener(event, schedule, { passive: true, capture: true });
+    for (const event of events) node.addEventListener(event, use, { passive: true, capture: true });
     schedule();
     return () => {
       clearTimeout(timer);
-      for (const event of events) node.removeEventListener(event, schedule, true);
+      for (const event of events) node.removeEventListener(event, use, true);
     };
-  }, [pending, list, placements]);
+  }, [pending, list, placements, order]);
   const grouped: Record<TaskGroup, ListRow[]> = { active: [], settled: [], archived: [] };
-  for (const row of rows) grouped[shown.get(row.key)![0]].push(row);
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  for (const key of shownOrder) grouped[shown.get(key)![0]].push(byKey.get(key)!);
   grouped.settled.sort((a, b) => shown.get(b.key)![1].localeCompare(shown.get(a.key)![1]));
   return grouped;
 }
@@ -1574,7 +1641,9 @@ export const Sidebar = memo(function Sidebar({
   // Keep the selected row in view when the selection changes from outside the list, the list comes back on screen
   // (the phone's drawer stays mounted while closed, where measuring a row would lay out the whole skipped list), or
   // a progressive list mounts it.
-  const selectedMounted = !selectedKey || listed.indexOf(selectedKey) < mountedRows;
+  // The held order lands only once the list is quiet; the open Thread's row moving then is scrolled back into view too.
+  const selectedAt = selectedKey ? listed.indexOf(selectedKey) : -1;
+  const selectedMounted = !selectedKey || selectedAt < mountedRows;
   useEffect(() => {
     if (!selectedKey || !listShown || !selectedMounted) return;
     const frame = requestAnimationFrame(() => {
@@ -1583,7 +1652,7 @@ export const Sidebar = memo(function Sidebar({
         ?.scrollIntoView({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [selectedKey, listShown, selectedMounted]);
+  }, [selectedKey, listShown, selectedMounted, selectedAt]);
 
   const conn = CONNECTION_TONE[connection];
 
@@ -1762,6 +1831,7 @@ export const Sidebar = memo(function Sidebar({
           )}
           {spotlightBody}
         </div>
+        <KeyHints />
       </CommandDialog>
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this only relays arrow keys between them. */}
       <div

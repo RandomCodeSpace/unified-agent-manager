@@ -312,7 +312,7 @@ export interface ForkWake {
 /** One event of a Thread this one started (store.WebChildEvent). */
 export interface ChildEvent {
   at: string;
-  kind: 'started' | 'ask' | 'end' | 'message';
+  kind: 'started' | 'ask' | 'end' | 'message' | 'report';
   ix?: string;
   ask?: string;
   answer?: string;
@@ -321,6 +321,23 @@ export interface ChildEvent {
   /** completed | failed | cancelled | interrupted | owner | settled | archived */
   end?: string;
   files?: number;
+  /** report: what uam checked of the Thread's work after its end (store.WebHandoffReport). */
+  report?: HandoffReport;
+}
+
+/** A started Thread's hand-off report: failed and unverified checks only (never passes), commits ahead of its creator's branch, a read-only merge check. */
+export interface HandoffReport {
+  failed?: number;
+  unverified?: number;
+  /** Failed first, at most a few. */
+  checks?: { command: string; failed?: boolean; detail?: string }[];
+  /** Commits `branch` is ahead of `base`, when known. */
+  ahead?: number;
+  branch?: string;
+  base?: string;
+  /** Absent when the Thread has no branch of its own to merge. */
+  merge?: 'clean' | 'merged' | 'conflicts' | 'unavailable';
+  conflicts?: string[];
 }
 
 /** What a Thread knows of one Thread it started: its card in the conversation. */
@@ -390,4 +407,6 @@ export interface TurnTiming {
   changes?: TurnChangeCounts;
   /** The share of the Thread's budget used, in percent, when uam told the agent in this turn to wrap up; absent when it did not. */
   budget_wrap_at?: number;
+  /** uam sent the turn's prompt on its own: after a restart (`resume_*`) or at the budget (`wrap`). It is uam's caption, not the owner's message. */
+  uam_prompt?: 'resume_answer' | 'resume_permission' | 'resume' | 'wrap';
 }

@@ -15,6 +15,50 @@ import { Tip } from './ui/tooltip';
 
 const inputClass = 'h-8 min-w-0 flex-1 bg-transparent text-ui text-ink outline-none placeholder:text-muted';
 
+/**
+ * A Project as Search and New thread list it, in one 44px row: badge, name, and its folder on a muted second line.
+ * `pathId`: the folder is the row's description, so its name stays the Project's (Search's buttons).
+ */
+function ProjectRowText({ project, pathId }: Readonly<{ project: Project; pathId?: string }>) {
+  return (
+    <>
+      <ProjectBadge badge={project.badge} />
+      <span className="flex min-w-0 flex-1 flex-col text-left">
+        <span className="truncate text-ink">{project.name}</span>
+        <span
+          id={pathId}
+          aria-hidden={pathId ? true : undefined}
+          className="truncate text-meta text-muted"
+          title={project.dir}
+        >
+          {project.dir}
+        </span>
+      </span>
+    </>
+  );
+}
+
+/** The key hints under Search and New thread. Keys mean nothing on a touch screen. */
+export function KeyHints() {
+  return (
+    <>
+      <div className="fade-rule mx-3 pointer-coarse:hidden" aria-hidden="true" />
+      <footer className="pointer-coarse:hidden flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-caption text-muted">
+        <span className="flex items-center gap-1">
+          <Key>↑</Key>
+          <Key>↓</Key> Navigate
+        </span>
+        <span className="flex items-center gap-1">
+          <Key>Enter</Key> Select
+        </span>
+        <span className="flex items-center gap-1">
+          <Key>Esc</Key> Close
+        </span>
+      </footer>
+    </>
+  );
+}
+
 /** Inside Search, selecting a project scopes the sidebar and leaves the input ready for a query. */
 export function SearchProjects({
   projects,
@@ -31,6 +75,7 @@ export function SearchProjects({
   onEdit: (project: Project) => void;
   onRoutines: (project: Project) => void;
 }>) {
+  const id = useId();
   const matches = searchProjects(projects, query);
   if (!matches.length && query.trim()) return null;
   return (
@@ -60,12 +105,12 @@ export function SearchProjects({
             size="sm"
             data-scope={p.id}
             aria-pressed={p.id === filter}
+            aria-describedby={`${id}-${p.id}`}
             onClick={() => onPick(p.id)}
-            className="h-10 min-w-0 flex-1 justify-start gap-2 px-2 text-body"
+            className="h-11 min-w-0 flex-1 justify-start gap-2.5 px-2.5 text-body"
           >
-            <ProjectBadge badge={p.badge} />
-            <span className="min-w-0 truncate">{p.name}</span>
-            {p.id === filter && <Check className="ml-auto" />}
+            <ProjectRowText project={p} pathId={`${id}-${p.id}`} />
+            {p.id === filter && <Check />}
           </Button>
           <Tip label="Routines">
             <Button
@@ -326,17 +371,11 @@ function PaletteBody({
       value={e.key}
       className={cn(
         itemClass,
-        'gap-2.5 px-2.5 py-1.5 text-left [contain-intrinsic-size:auto_42px] [content-visibility:auto]',
+        'h-11 gap-2.5 px-2.5 text-left [contain-intrinsic-size:auto_44px] [content-visibility:auto]',
       )}
       onClick={() => onPick(e)}
     >
-      <ProjectBadge badge={e.project.badge} />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-ink">{e.project.name}</span>
-        <span className="truncate text-meta text-muted" title={e.project.dir}>
-          {e.project.dir}
-        </span>
-      </span>
+      <ProjectRowText project={e.project} />
       {entries.indexOf(e) < 9 && (
         <span className="contents pointer-coarse:hidden">
           <Key>Alt+{entries.indexOf(e) + 1}</Key>
@@ -405,20 +444,7 @@ function PaletteBody({
           <ChevronDown className="-rotate-90" />
         </Button>
       </div>
-      {/* Keys mean nothing on a touch screen. */}
-      <div className="fade-rule mx-3 pointer-coarse:hidden" aria-hidden="true" />
-      <footer className="pointer-coarse:hidden flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-caption text-muted">
-        <span className="flex items-center gap-1">
-          <Key>↑</Key>
-          <Key>↓</Key> Navigate
-        </span>
-        <span className="flex items-center gap-1">
-          <Key>Enter</Key> Select
-        </span>
-        <span className="flex items-center gap-1">
-          <Key>Esc</Key> Close
-        </span>
-      </footer>
+      <KeyHints />
     </Combobox.Root>
   );
 }

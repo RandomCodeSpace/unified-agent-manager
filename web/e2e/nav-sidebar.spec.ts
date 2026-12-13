@@ -69,7 +69,10 @@ test('Threads across Projects share one list in latest activity order; the Proje
   await expect(rowOf(page, 'Middle idle row')).toHaveAccessibleName(new RegExp(`^${other.name} Idle `));
   await expect(rowOf(page, 'Lychee title oldest')).toHaveAccessibleName(new RegExp(`^${project.name} Finished `));
   const top = async (title: string) => (await rowOf(page, title).boundingBox())!.y;
-  expect(await top('Lychee title oldest')).toBeLessThan(await top('Newest idle row'));
+  // The list was in use (the arrow keys): it keeps its order for 10 s after, then sorts once.
+  await expect
+    .poll(async () => (await top('Lychee title oldest')) < (await top('Newest idle row')), { timeout: 20_000 })
+    .toBe(true);
   expect(await top('Newest idle row')).toBeLessThan(await top('Middle idle row'));
   await expect(unsettled(page).getByRole('list')).toHaveCount(0);
 
@@ -466,7 +469,20 @@ test('Search and New thread share one header row on desktop and in the phone dra
   await search.hover();
   await expect(page.getByRole('tooltip')).toContainText(project.name);
   await filterTo(page, null);
+  // One Project row in both lists: 44px, the name over its folder, and the same key hints under each.
+  const { dialog: found } = await openSearch(page);
+  const scope = found.getByRole('button', { name: project.name, exact: true });
+  await expect(scope).toContainText(project.dir);
+  expect((await scope.boundingBox())!.height).toBe(44);
+  const hints = await found.locator('footer').innerText();
+  expect(hints).toContain('Navigate');
+  await page.keyboard.press('Escape');
+  await expect(found).toBeHidden();
   const palette = await openNewThread(page);
+  const option = palette.getByRole('option', { name: new RegExp(`^${project.name} `) });
+  await expect(option).toContainText(project.dir);
+  expect((await option.boundingBox())!.height).toBe(44);
+  expect(await palette.locator('footer').innerText()).toBe(hints);
   await expect(palette.getByRole('button', { name: 'Add project', exact: true })).toBeVisible();
   await expect(palette.getByRole('button', { name: 'New routine', exact: true })).toBeVisible();
   await palette.getByRole('button', { name: 'All routines', exact: true }).click();

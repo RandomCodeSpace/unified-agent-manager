@@ -556,17 +556,25 @@
     animation: none !important;
     transition: none !important;
   }
-  /* One bounded activity mark in the foreground. Long tasks pause it without a frame loop. */
+  /* One bounded activity mark in the foreground. Long tasks pause it without a frame loop.
+     It moves in steps of 133 ms (7.5 changes a second), so a remote desktop re-encodes the mark at most that often;
+     full motion keeps the smooth timing. */
   :root[data-motion='minimal'] [data-live-progress] [data-spinner] {
     animation: var(--animate-spin) !important;
+    animation-timing-function: steps(6) !important;
   }
   :root[data-motion='minimal'] [data-live-progress] [data-breathing-dot] {
     animation: var(--animate-breathe) !important;
+    animation-timing-function: steps(6) !important;
   }
   /* Name the marks: a root attribute over a bare * restyles every element on each toggle. */
   :root[data-motion='minimal'][data-motion-busy] [data-live-progress] [data-spinner],
   :root[data-motion='minimal'][data-motion-busy] [data-live-progress] [data-breathing-dot],
   :root[data-motion='minimal'] [data-live-progress='offscreen'] * {
+    animation-play-state: paused !important;
+  }
+  /* The collapsed sidebar stays mounted, hidden under the rail: its working rows' rings stop. */
+  [aria-hidden='true'] [data-row-mark] * {
     animation-play-state: paused !important;
   }
   @media (prefers-reduced-motion: reduce) {
@@ -801,6 +809,17 @@
   .md li + li {
     margin-top: 3px;
   }
+  /* Running text wraps at a readable measure and stays left; the pane keeps its full width, and tables, code,
+     charts, diagrams and the rich blocks (the row lists among them) keep all of it (owner 2026-12-13, D-05 B). */
+  .md > :is(p, ul, ol, blockquote):not(.md-status, .md-severity, .md-files) {
+    max-width: 92ch;
+  }
+  /* LaTeX (markdownMath.tsx): a block formula aligned left (below, outside the layer), scrolling sideways when wider than the pane. */
+  .md-math-block {
+    margin: 0 0 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
   /* Rich blocks (lib/richMarkdown.ts), Ledger (owner, 2026-10-28, r21 A): fixed renderings of exact
      Markdown shapes; colour only on labels (a callout's glyph and title, a plan item's glyph). */
   .md ul:not(.contains-task-list) {
@@ -821,9 +840,12 @@
     }
   }
   /* Rows between hairlines (status, severity and file lists) span the reading width, so stacked lists draw rules of one length. */
-  .transcript .md :is(.md-callout, .md-outline, blockquote, .md-tiles, .md-steps) {
+  .transcript .md :is(.md-callout, .md-outline, blockquote, .md-steps) {
     width: fit-content;
     max-width: 100%;
+    &:is(blockquote) {
+      max-width: min(100%, 92ch);
+    }
   }
   .md-callout {
     margin: 10px 0;
@@ -889,39 +911,6 @@
   }
   .md-facts dd {
     color: var(--color-ink);
-  }
-  .md dl.md-tiles {
-    display: flex;
-    gap: 0;
-    padding: 8px 0;
-    border-top: 1px solid var(--color-hairline);
-    border-bottom: 1px solid var(--color-hairline);
-  }
-  .md-tiles > div {
-    display: flex;
-    flex: 1;
-    flex-direction: column-reverse;
-    min-width: 0;
-    padding: 0 12px;
-    &:first-child {
-      padding-left: 0;
-    }
-    & + div {
-      border-left: 1px solid var(--color-hairline);
-    }
-  }
-  .transcript .md-tiles > div {
-    flex: 0 1 auto;
-  }
-  .md-tiles dt {
-    padding: 0;
-  }
-  .md-tiles dd {
-    font-size: 22px;
-    font-weight: 600;
-    line-height: 1.2;
-    color: var(--color-ink);
-    font-variant-numeric: tabular-nums;
   }
   .md ol.md-steps {
     padding-left: 0;
@@ -1196,110 +1185,6 @@
     font-family: var(--font-mono);
     font-size: 13px;
     color: var(--color-muted);
-  }
-  .md .md-pair {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 320px));
-    margin: 0 0 10px;
-  }
-  .md-pair > div {
-    min-width: 0;
-    padding: 0 14px;
-    &:first-child {
-      padding-left: 0;
-    }
-    & + div {
-      border-left: 1px solid var(--color-hairline);
-    }
-  }
-  .md .md-pair-label {
-    margin-bottom: 4px;
-    font-size: var(--text-eyebrow);
-    letter-spacing: 0.66px;
-    text-transform: uppercase;
-  }
-  .md .md-pair-label strong {
-    color: var(--color-success);
-  }
-  .md .md-pair > div + div .md-pair-label strong {
-    color: var(--color-error);
-  }
-  .md-pair > div > :last-child {
-    margin-bottom: 0;
-  }
-  @media (max-width: 640px) {
-    .md .md-pair {
-      grid-template-columns: 1fr;
-      gap: 10px;
-    }
-    .md-pair > div {
-      padding: 0;
-    }
-    .md-pair > div + div {
-      border-left: 0;
-    }
-  }
-  .md :is(ul, ol).md-timeline {
-    display: grid;
-    grid-template-columns: max-content 16px 1fr;
-    column-gap: 6px;
-    padding-left: 0;
-    list-style: none;
-  }
-  .md ul.md-timeline > li::before {
-    content: none;
-  }
-  .md .md-timeline > li {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    align-items: baseline;
-    margin: 0;
-  }
-  .md-timeline time {
-    padding: 3px 0;
-    font-family: var(--font-mono);
-    font-size: 13px;
-    line-height: inherit;
-    font-variant-numeric: tabular-nums;
-    color: var(--color-muted);
-  }
-  .md-timeline > li > :last-child {
-    padding: 3px 0;
-  }
-  .md-timeline-dot {
-    position: relative;
-    align-self: stretch;
-    &::before {
-      content: '';
-      position: absolute;
-      z-index: 1;
-      top: calc(3px + 0.75em - 4px);
-      left: 4px;
-      width: 8px;
-      height: 8px;
-      border: 1.5px solid var(--color-accent);
-      border-radius: var(--radius-full);
-      background: var(--color-canvas);
-    }
-    &::after {
-      content: '';
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 7.5px;
-      border-left: 1px solid var(--color-hairline-strong);
-    }
-  }
-  .md-timeline > li:first-child .md-timeline-dot::after {
-    top: calc(3px + 0.75em);
-  }
-  .md-timeline > li:last-child .md-timeline-dot::after {
-    bottom: calc(100% - 3px - 0.75em);
-  }
-  /* More than an hour to the next entry: the rail below it dashed. */
-  .md-timeline > li[data-gap] .md-timeline-dot::after {
-    border-left-style: dashed;
   }
   .md-lead {
     margin: 0 0 10px;
@@ -1629,4 +1514,14 @@
     text-indent: 0;
     font-weight: 500;
   }
+}
+
+/* KaTeX's own stylesheet loads unlayered with the first formula and centres a block formula; an unlayered rule
+   is needed to win over it. */
+.md-math-block .katex-display {
+  margin: 0;
+  text-align: left;
+}
+.md-math-block .katex-display > .katex {
+  text-align: left;
 }

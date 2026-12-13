@@ -124,6 +124,7 @@ function ComposerToolbarView({
   onChooseAgent,
   onChooseStyle,
   onChooseSkills,
+  onChooseBudget,
   mode,
   modeUnknown,
   autopilot,
@@ -192,6 +193,8 @@ function ComposerToolbarView({
   onChooseAgent: (agent: string) => void;
   onChooseStyle: (style: string) => void;
   onChooseSkills: (skills: string[] | undefined) => void;
+  /** Sets a new Thread's budget, held for its launch. */
+  onChooseBudget: (budget: { credits: number; quota_percent: number }) => void;
   mode: PermissionMode;
   modeUnknown: boolean;
   autopilot: boolean;
@@ -348,7 +351,8 @@ function ComposerToolbarView({
       <SessionGrantItems sessionId={session.id} grants={grants} />
     </>
   );
-  const executionSupported = !newTask && !!session.capabilities.execution_modes;
+  // A draft offers the same group; its choice is held for the launch.
+  const executionSupported = !!session.capabilities.execution_modes;
   // The execution choice shows only while Autopilot is offered; a Thread still in Autopilot keeps it, to leave.
   const executionChoice = executionSupported && (autopilotOffered || autopilot);
   const executionKnown = executionSupported && session.execution?.known === true && !!session.execution.mode;
@@ -691,6 +695,7 @@ function ComposerToolbarView({
             onAgent={onChooseAgent}
             onStyle={subagent ? undefined : onChooseStyle}
             onSkills={subagent ? undefined : onChooseSkills}
+            onBudget={newTask && !subagent ? onChooseBudget : undefined}
             styleReason={newTask ? undefined : 'Fixed when the Thread started.'}
           />
           {!settledRow && (

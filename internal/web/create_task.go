@@ -770,15 +770,19 @@ func diffFiles(d *DiffStat) int {
 }
 
 // childFilesLocked puts a count of changed files that came after s's last
-// end on that end, while it is the newest event of s's card. The caller
-// holds mu.
+// end on that end, while it is the newest event of s's card but for its
+// hand-off report. The caller holds mu.
 func (m *Manager) childFilesLocked(s *webSession, files int) {
 	parent := m.sessions[s.spawnedBy]
 	last := func(t *store.WebChildThread) *store.WebChildEvent {
-		if len(t.Events) == 0 {
+		n := len(t.Events)
+		if n > 0 && t.Events[n-1].Kind == "report" {
+			n--
+		}
+		if n == 0 {
 			return nil
 		}
-		if e := &t.Events[len(t.Events)-1]; e.Kind == "end" && e.Files != files {
+		if e := &t.Events[n-1]; e.Kind == "end" && e.Files != files {
 			return e
 		}
 		return nil
@@ -1042,6 +1046,9 @@ func cloneChildThreads(in []store.WebChildThread) []store.WebChildThread {
 	out := slices.Clone(in)
 	for i := range out {
 		out[i].Events = slices.Clone(out[i].Events)
+		for j := range out[i].Events {
+			store.CloneChildEvent(&out[i].Events[j])
+		}
 	}
 	return out
 }

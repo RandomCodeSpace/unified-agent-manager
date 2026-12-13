@@ -115,7 +115,13 @@ export function changeSettings(
 /** The create request for a new Task's first Send: its settings and custom agent, no prompt (the message follows once it exists). */
 export function createRequest(
   projectId: string,
-  s: TaskSettings & { agent?: string; output_style?: string; skills?: string[] },
+  s: TaskSettings & {
+    agent?: string;
+    output_style?: string;
+    skills?: string[];
+    budget?: { credits: number; quota_percent: number };
+    autopilot?: boolean;
+  },
   requestId: string,
 ) {
   return {
@@ -128,6 +134,8 @@ export function createRequest(
     ...(s.agent ? { agent: s.agent } : {}),
     ...(s.output_style ? { output_style: s.output_style } : {}),
     ...(s.skills ? { skills: s.skills } : {}),
+    ...(s.budget ? { budget: s.budget } : {}),
+    ...(s.autopilot ? { autopilot: true } : {}),
     request_id: requestId,
   };
 }

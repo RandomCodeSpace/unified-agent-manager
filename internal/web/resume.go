@@ -22,6 +22,18 @@ func (r interruptedTurn) prompt() string {
 	}
 }
 
+// kind is the continuation's TurnTiming.UAMPrompt.
+func (r interruptedTurn) kind() string {
+	switch r.state {
+	case StateAwaitingAnswer:
+		return "resume_answer"
+	case StateAwaitingPermission:
+		return "resume_permission"
+	default:
+		return "resume"
+	}
+}
+
 // The caller holds m.mu. Recheck after a slow provider open or git write.
 func (m *Manager) canResumeLocked(r *interruptedTurn) bool {
 	s := r.s

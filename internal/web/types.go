@@ -451,6 +451,9 @@ type SessionSummary struct {
 	BackgroundTasksRunning int `json:"background_tasks_running"`
 	// Queued counts prompts waiting in the Task's queue.
 	Queued int `json:"queued"`
+	// QueuePaused is set while the queue waits for the user to resume or
+	// clear it; it is never set with an empty queue.
+	QueuePaused bool `json:"queue_paused"`
 	// MessagesHeld counts the messages to or from this Thread that wait for
 	// the owner to allow them (messages.go).
 	MessagesHeld int `json:"messages_held,omitempty"`
@@ -751,9 +754,6 @@ type SessionDetail struct {
 	SkillsLoaded []LoadedSkill `json:"skills_loaded,omitempty"`
 	// Queue holds the prompts waiting for the running turn, oldest first.
 	Queue []QueuedPrompt `json:"queue"`
-	// QueuePaused is set while the queue waits for the user to resume or
-	// clear it; it is never set with an empty queue.
-	QueuePaused bool `json:"queue_paused"`
 	// History says whether Items and Subagents hold the conversation's
 	// recorded transcript (HistoryLoaded, HistoryLoading or
 	// HistoryUnavailable); HistoryReason says why it is unavailable.

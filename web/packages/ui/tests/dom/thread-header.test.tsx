@@ -53,6 +53,24 @@ test('a Thread held at its budget says Budget reached in the header, its sidebar
   await waitFor(() => expect(document.title).toContain("Chart this month's commits · Budget reached"));
 });
 
+test('a finished Thread whose queue waits for Resume says Queue paused on its sidebar row, before Budget reached, with no time', async () => {
+  const state = data.seed();
+  const task = state.tasks.find((t) => t.id === 't-chart')!;
+  task.budget = { credits: 0.3, spent: 0.39, reached: true };
+  task.queued = 1;
+  task.queue = [{ request_id: 'q-paused', text: 'Then run the smoke test.', queued_at: task.updated_at }];
+  task.queue_paused = true;
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  await openTask('t-chart');
+  const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];
+  const slot = row.querySelector('[data-slot]')!;
+  const label = within(slot as HTMLElement).getByText('Queue paused');
+  expect(label.classList.contains('sr-only')).toBe(false);
+  expect(label.className).toContain('text-warning');
+  expect(within(row).queryByText('Budget reached')).toBeNull();
+  expect(slot.querySelector('time')).toBeNull();
+});
+
 // A request waiting on you keeps its pill beside the title: a permission card scrolls out of view with the conversation.
 test.each([
   ['t2', 'Needs answer'],

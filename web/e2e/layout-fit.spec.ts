@@ -155,11 +155,11 @@ test('a phone gives Home its title a row of its own, each line whole', async ({ 
     l.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
   expect(await lines(title)).toBe(1);
   expect(await lines(title.locator('xpath=following-sibling::p'))).toBe(1);
+  // Home has no Project filter of its own: it follows the sidebar's scope.
+  await expect(home.getByRole('combobox', { name: 'Filter by project' })).toHaveCount(0);
   const newThread = home.getByRole('button', { name: 'New thread', exact: true });
-  const filter = home.getByRole('combobox', { name: 'Filter by project' });
   const titleBottom = await title.locator('xpath=..').evaluate((el) => el.getBoundingClientRect().bottom);
-  for (const control of [newThread, filter])
-    expect((await control.boundingBox())!.y).toBeGreaterThanOrEqual(titleBottom);
+  expect((await newThread.boundingBox())!.y).toBeGreaterThanOrEqual(titleBottom);
 });
 
 test('the Usage footer controls are 24px tall to a pointer at 1024x600', async ({ page }) => {

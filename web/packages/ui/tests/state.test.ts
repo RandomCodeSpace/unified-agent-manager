@@ -243,6 +243,29 @@ test('usage follows snapshots and frames while retaining explicit stale state', 
   assert.equal(state.usage, null);
 });
 
+test('a new snapshot keeps equal workspace fields, so a Thread switch does not wake their readers', () => {
+  const data = () => ({
+    seq: 10,
+    projects: [],
+    sessions: [],
+    session: null,
+    settings: { motion: 'minimal', autopilot: false },
+    usage: { quotas: [{ provider: 'copilot', remaining_percent: 88 }], stale: false },
+    model_calls: { active: 0, recent: [] },
+    message_pairs: [{ id: 'pair', from: 'a', to: 'b' }],
+    message_outcomes: [{ id: 'out', state: 'delivered' }],
+  });
+  const first = reducer(initialState, { type: 'snapshot', data: data() });
+  const next = reducer(first, { type: 'snapshot', data: { ...data(), seq: 11 } });
+  for (const key of ['settings', 'usage', 'modelCalls', 'messagePairs', 'messageOutcomes']) {
+    assert.equal(next[key], first[key], key);
+  }
+  const changed = reducer(next, { type: 'snapshot', data: { ...data(), seq: 12, usage: { quotas: [], stale: true } } });
+  assert.notEqual(changed.usage, next.usage);
+  assert.equal(changed.usage.stale, true);
+  assert.equal(changed.settings, first.settings);
+});
+
 test('a failed save follows snapshots and save_status frames until one clears it', () => {
   let state = reducer(initialState, {
     type: 'snapshot',

@@ -125,6 +125,10 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       request_id: string;
       /** Where the Thread runs; absent is the Project's current branch. */
       place?: ThreadPlace;
+      /** The budget the Thread starts with, as `settings` sets it later. */
+      budget?: { credits: number; quota_percent: number };
+      /** Turn autopilot on before the first message; refused while the Autopilot setting is off. */
+      autopilot?: boolean;
     }) => slow<SessionSummary>('/api/sessions', body),
 
     rename: (id: string, name: string) => call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, { name }),

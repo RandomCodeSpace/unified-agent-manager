@@ -45,6 +45,46 @@ test('only the activity ring and dots loop, with continuous timing even at low r
   );
 });
 
+test('under minimal motion the two marks step at most 8 times a second; full motion keeps them smooth', () => {
+  const css = source('index.css');
+  const durations: Record<string, number> = {};
+  for (const [, name, time, unit] of css.matchAll(/--animate-(spin|breathe): \S+ ([\d.]+)(ms|s) /g))
+    durations[name] = Number(time) * (unit === 's' ? 1000 : 1);
+  // Each keyframe segment steps separately: spin has one segment, breathe two (0%, 50%, 100%).
+  const segments: Record<string, number> = { spin: 1, breathe: 2 };
+  for (const [mark, name] of [
+    ['data-spinner', 'spin'],
+    ['data-breathing-dot', 'breathe'],
+  ]) {
+    const rule = css.match(
+      new RegExp(`:root\\[data-motion='minimal'\\] \\[data-live-progress\\] \\[${mark}\\] \\{([^}]*)\\}`),
+    );
+    assert.ok(rule, mark);
+    const steps = rule[1].match(/animation-timing-function: steps\((\d+)\) !important;/);
+    assert.ok(steps, `${mark} steps`);
+    const perSecond = (Number(steps[1]) * segments[name] * 1000) / durations[name];
+    assert.ok(perSecond <= 8, `${mark} changes ${perSecond} times a second`);
+  }
+  assert.match(css, /--animate-spin: spin 800ms linear infinite;/);
+  assert.match(css, /--animate-breathe: breathe 1\.6s ease-in-out infinite;/);
+});
+
+test('a Thread row off the sidebar skips layout at its fixed 44px, and a collapsed sidebar stops its rings', () => {
+  const sidebar = source('components/Sidebar.tsx');
+  assert.match(sidebar, /'h-11 flex-col items-stretch/);
+  assert.match(
+    sidebar,
+    /data-task-row=\{s\.id\}\s*className=\{\s*compact \? undefined : '[^']*\[contain-intrinsic-size:auto_44px\] \[content-visibility:auto\]'/,
+  );
+  assert.match(sidebar, /<span\s+ref=\{setEl\}\s+data-row-mark=""/);
+  // App.tsx marks the collapsed sidebar aria-hidden; the rule pauses the rings under it.
+  assert.match(source('App.tsx'), /aria-hidden=\{!sidebarOpen\}/);
+  assert.match(
+    source('index.css'),
+    /\[aria-hidden='true'\] \[data-row-mark\] \* \{\s*animation-play-state: paused !important;/,
+  );
+});
+
 test('the busy pause names the two marks, so toggling it on <html> restyles them and not the whole page', () => {
   const css = source('index.css');
   assert.doesNotMatch(css, /\[data-motion-busy\][^{,]*\*\s*[,{]/);
@@ -89,6 +129,19 @@ test("a wide screen's copy and its phone copy switch at one width, so exactly on
   const [, below] = query('max-sm\\\\:hidden')?.match(/^width < (\S+)$/) ?? [];
   assert.ok(below, 'max-sm:hidden hides below a width');
   assert.equal(query('sm\\\\:hidden'), `width >= ${below}`);
+});
+
+test('the status strip compacts by its own width: each full copy and its compact copy switch at one container width', () => {
+  assert.match(
+    flat('components/StatusLine.tsx'),
+    /<div ref=\{row\} className="@container\/strip flex /,
+    'the strip row is the container its counts query',
+  );
+  for (const width of ['760px', '560px', '400px']) {
+    const css = styles.build([`@max-[${width}]/strip:hidden`, `@min-[${width}]/strip:hidden`]);
+    assert.match(css, new RegExp(`@container strip \\(width < ${width}\\)`), `under ${width} of strip`);
+    assert.match(css, new RegExp(`@container strip \\(width >= ${width}\\)`), `from ${width} of strip`);
+  }
 });
 
 test("the chosen Usage period's fill replaces the ghost tint instead of losing to it", async () => {
@@ -263,8 +316,8 @@ const LOOKS = [
   ],
   [
     'components/StatusLine.tsx',
-    /\{elapsed && \(\s*<span className=\{cn\('shrink-0 tabular-nums max-sm:hidden'/,
-    "a phone hides the live line's elapsed",
+    /\{elapsed && \(\s*<span className=\{cn\('shrink-0 tabular-nums', !you && 'text-muted'\)\}>/,
+    "the live line's elapsed stays at every width",
   ],
   [
     'components/StatusLine.tsx',
@@ -309,8 +362,8 @@ const LOOKS = [
   ],
   [
     'components/StatusLine.tsx',
-    /<span className="text-body">\{`\$\{tally\.done\} of \$\{tally\.total\}`\}<span className="max-sm:hidden"> done<\/span><\/span>\s*\{working > 0 && <span className="max-sm:hidden">/,
-    'the todo button: "3 of 6 done · 1 in progress" on a wide screen, "3 of 6" and the blocked part on a phone',
+    /<span className="text-body"><span className="@max-\[760px\]\/strip:hidden">\{`\$\{tally\.done\} of \$\{tally\.total\} done`\}<\/span><span className="@min-\[760px\]\/strip:hidden">\{`\$\{tally\.done\}\/\$\{tally\.total\}`\}<\/span><\/span>\s*\{working > 0 && <span className="@max-\[760px\]\/strip:hidden">[\s\S]*?<span className="@max-\[400px\]\/strip:hidden">\{' · '\}<span className="text-warning">\{`\$\{blocked\} blocked`\}<\/span><\/span><span className="[^"]*\btext-warning @min-\[400px\]\/strip:hidden"><Ban /,
+    'the todo button by the strip\'s width: "3 of 6 done · 1 in progress · 1 blocked", under 760px "3/6 · 1 blocked", under 400px "3/6 ⊘1"',
   ],
   [
     'components/ComposerUsage.tsx',
@@ -324,13 +377,13 @@ const LOOKS = [
   ],
   [
     'components/StatusLine.tsx',
-    /<span className="max-sm:hidden">\{`Todo history \(\$\{turns\.length\}\)`\}<\/span>\s*<span className="sm:hidden">\{turns\.length\}<\/span>/,
-    'the history button: "Todo history (1)" on a wide screen, "1" on a phone',
+    /<span className="@max-\[760px\]\/strip:hidden">\{`Todo history \(\$\{turns\.length\}\)`\}<\/span>\s*<span className="@min-\[760px\]\/strip:hidden @max-\[400px\]\/strip:hidden">\{turns\.length\}<\/span>/,
+    'the history button by the strip\'s width: "Todo history (1)", under 760px "1", under 400px the glyph alone',
   ],
   [
     'components/StatusLine.tsx',
-    /items=\{subagentBlocks\(subagents\)\} className=\{cn\(running > 0 && 'max-sm:hidden'\)\} \/>\s*\{running > 0 && \(<><Blocks aria-hidden="true" items=\{subagentBlocks\(subagents\)\.filter\(\(b\) => b\.key === 'failed'\)\} className="sm:hidden"\s*\/>\s*<span aria-hidden="true" className="[^"]*\bsm:hidden"/,
-    'the subagents button: every block on a wide screen and once none run; while some run a phone keeps the failed one and "3/5"',
+    /items=\{subagentBlocks\(subagents\)\} className=\{cn\(running > 0 && '@max-\[560px\]\/strip:hidden'\)\} \/>\s*\{running > 0 && \(<><Blocks aria-hidden="true" items=\{subagentBlocks\(subagents\)\.filter\(\(b\) => b\.key === 'failed'\)\} className="@min-\[560px\]\/strip:hidden"\s*\/>\s*<span aria-hidden="true" className="[^"]*@min-\[560px\]\/strip:hidden"/,
+    'the subagents button: every block on a wide strip and once none run; while some run a strip under 560px keeps the failed one and "3/5"',
   ],
   [
     'components/StatusLine.tsx',

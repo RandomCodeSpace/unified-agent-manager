@@ -114,8 +114,8 @@ export function turnWithFollowUps(timings: TurnTiming[], timing: TurnTiming | un
   const from = timing ? timings.indexOf(timing) : -1;
   if (from < 0) return timing;
   const tail: TurnTiming[] = [];
-  // A turn uam began to wake the Thread, send a pipeline back or deliver a message is no follow-up.
-  const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !!t.ended_at;
+  // A turn uam began to wake the Thread, send a pipeline back, deliver a message or send its own prompt is no follow-up.
+  const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !t.uam_prompt && !!t.ended_at;
   for (let i = from + 1; i < timings.length && followUp(timings[i]); i++) tail.push(timings[i]);
   if (!tail.length || !timing!.ended_at) return timing;
   const kept = folded.get(timing!);

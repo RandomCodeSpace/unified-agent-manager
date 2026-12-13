@@ -87,6 +87,7 @@ type handoffInput struct {
 	code             string
 	outcome          string
 	checkLines       []string
+	report           store.WebHandoffReport
 	childWorkdir     string
 	parentWorkdir    string
 	projectDir       string
@@ -107,8 +108,10 @@ func (m *Manager) captureHandoffLocked(s, parent *webSession, after SessionSumma
 		outcome = outcomeLine("", facts.outcome(s.workdir))
 	}
 	var checkLines []string
+	var report store.WebHandoffReport
 	if ok {
 		checkLines = collectHandoffChecks(facts, s.workdir)
+		report = handoffReportChecks(facts)
 	}
 	var childBranch, creatorBranch string
 	if s.place != nil && s.place.Branch != "" {
@@ -144,6 +147,7 @@ func (m *Manager) captureHandoffLocked(s, parent *webSession, after SessionSumma
 		code:             code,
 		outcome:          handoffLine(outcome),
 		checkLines:       checkLines,
+		report:           report,
 		childWorkdir:     s.workdir,
 		parentWorkdir:    parent.workdir,
 		projectDir:       projectDir,
@@ -195,6 +199,10 @@ func (m *Manager) deliverChildHandoffLocked(in handoffInput, res childMergeState
 		return
 	}
 	in.session.childMerge = &res
+	// The report on the creator's card of the Thread, kept with its events.
+	if report := handoffReport(in.report, res); report != nil {
+		m.childEventLocked(in.session, store.WebChildEvent{Kind: "report", Report: report}, nil)
+	}
 	order := m.suggestedMergeOrderLocked(parent)
 	text := formatHandoffNote(in.baseText, in.outcome, in.checkLines, res, order)
 	if m.queueChildNoteLocked(in.session, store.WebChildNote{Key: in.session.id + "/end", Text: text, Wake: in.wake, End: in.code}) {
@@ -207,15 +215,7 @@ func (m *Manager) deliverChildHandoffLocked(in handoffInput, res childMergeState
 // claims) from facts into short, clipped, single-line strings. Failed checks
 // come first so they are never squeezed out by unclear ones.
 func collectHandoffChecks(facts turnFacts, workdir string) []string {
-	var failed, unclear []EvidenceCheck
-	for _, c := range facts.checks {
-		switch c.Outcome {
-		case outcomeFail:
-			failed = append(failed, c)
-		case outcomeUnclear, outcomeRunning:
-			unclear = append(unclear, c)
-		}
-	}
+	failed, unclear := splitHandoffChecks(facts)
 	ordered := append(failed, unclear...)
 	var lines []string
 	shown := min(len(ordered), maxHandoffChecks)
@@ -258,6 +258,74 @@ func collectHandoffChecks(facts turnFacts, workdir string) []string {
 		lines = append(lines, fmt.Sprintf("(+%d more %s)", extra, plural(extra, "unverified claim", "unverified claims")))
 	}
 	return lines
+}
+
+// splitHandoffChecks returns the failed and the unverified checks of facts.
+func splitHandoffChecks(facts turnFacts) (failed, unclear []EvidenceCheck) {
+	for _, c := range facts.checks {
+		switch c.Outcome {
+		case outcomeFail:
+			failed = append(failed, c)
+		case outcomeUnclear, outcomeRunning:
+			unclear = append(unclear, c)
+		}
+	}
+	return failed, unclear
+}
+
+// handoffReportChecks is the checks part of a Thread's hand-off report: the
+// counts of failed and unverified checks, and the first few of them, failed
+// first. Passed checks are not listed.
+func handoffReportChecks(facts turnFacts) store.WebHandoffReport {
+	failed, unclear := splitHandoffChecks(facts)
+	r := store.WebHandoffReport{Failed: len(failed), Unverified: len(unclear)}
+	for _, c := range append(failed, unclear...)[:min(len(failed)+len(unclear), maxHandoffChecks)] {
+		check := store.WebHandoffCheck{Command: clipRunes(handoffLine(c.Command), 80), Failed: c.Outcome == outcomeFail}
+		if check.Failed {
+			var detail []string
+			if c.Exit != nil {
+				detail = append(detail, fmt.Sprintf("exit %d", *c.Exit))
+			}
+			if c.Counts != "" {
+				detail = append(detail, handoffLine(c.Counts))
+			}
+			check.Detail = strings.Join(detail, ", ")
+		} else {
+			check.Detail = cmp.Or(handoffLine(c.Note), c.Outcome)
+		}
+		check.Detail = clipRunes(check.Detail, maxHandoffLine)
+		r.Checks = append(r.Checks, check)
+	}
+	return r
+}
+
+// handoffReport completes the checks part of a hand-off report with the git
+// checks res; nil when it has nothing to report.
+func handoffReport(r store.WebHandoffReport, res childMergeState) *store.WebHandoffReport {
+	if res.aheadKnown {
+		r.Ahead = new(res.commitsAhead)
+		r.Branch, r.Base = handoffLine(res.childBranch), handoffLine(res.creatorBranch)
+	}
+	switch res.status {
+	case mergeClean:
+		r.Merge = "clean"
+		if res.alreadyMerged {
+			r.Merge = "merged"
+		}
+	case mergeConflicts:
+		r.Merge = "conflicts"
+		r.Conflicts = slices.Clone(res.conflicts[:min(len(res.conflicts), maxHandoffConflicts)])
+	case mergeUnavailable:
+		r.Merge = "unavailable"
+	}
+	if r.Merge != "" && r.Base == "" {
+		r.Branch, r.Base = handoffLine(res.childBranch), handoffLine(res.creatorBranch)
+	}
+	// A check that could not run is no report of its own.
+	if r.Failed+r.Unverified == 0 && r.Ahead == nil && (r.Merge == "" || r.Merge == "unavailable") {
+		return nil
+	}
+	return &r
 }
 
 type gitExecFn func(ctx context.Context, git, dir string, limit int, args ...string) ([]byte, int, string, error)

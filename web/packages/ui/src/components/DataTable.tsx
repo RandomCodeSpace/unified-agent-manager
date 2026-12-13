@@ -272,14 +272,32 @@ export const DataTable = memo(function DataTable({
     const schedule = () => {
       frame ||= requestAnimationFrame(measure);
     };
-    measure();
-    element.addEventListener('scroll', schedule, { passive: true });
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
-    for (const target of [element, element.firstElementChild]) if (target) observer?.observe(target);
+    // Layout is read only while the table is on screen: the tables of a long Thread above the view cost nothing on open.
+    let live = false;
+    const show = (on: boolean) => {
+      if (on === live) return;
+      live = on;
+      if (on) {
+        measure();
+        element.addEventListener('scroll', schedule, { passive: true });
+        for (const target of [element, element.firstElementChild]) if (target) observer?.observe(target);
+      } else {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        element.removeEventListener('scroll', schedule);
+        observer?.disconnect();
+      }
+    };
+    const seen =
+      typeof IntersectionObserver === 'undefined'
+        ? null
+        : new IntersectionObserver((entries) => show(entries.at(-1)?.isIntersecting ?? live));
+    if (seen) seen.observe(element);
+    else show(true);
     return () => {
-      cancelAnimationFrame(frame);
-      element.removeEventListener('scroll', schedule);
-      observer?.disconnect();
+      seen?.disconnect();
+      show(false);
     };
   }, []);
   return (

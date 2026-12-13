@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -380,4 +381,59 @@ func TestReopenShowsTheLastModeButNeverResumesAutopilot(t *testing.T) {
 		e := summaryOf(t, restarted, sum.ID).Execution
 		return e != nil && e.Known && e.Mode == "interactive"
 	})
+}
+
+// A new Thread's launch carries the draft's budget and execution mode:
+// POST /api/sessions checks the budget's limits and refuses autopilot while
+// Settings → Autopilot is off, before anything opens; with it on, the Thread
+// turns autopilot on before its first message, and starts with the budget.
+func TestLaunchCarriesBudgetAndAutopilot(t *testing.T) {
+	t.Parallel()
+	m, prov, project := newCommandRoutineManager(t)
+	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	ts := &testServer{srv: srv, m: m}
+	launch := func(extra string, want int) SessionSummary {
+		t.Helper()
+		body := `{"project_id":"` + project + `","provider":"fake","model":"` + routineModels[0].ID + `","prompt":"check the dependencies"` + extra + `}`
+		w := ts.do(http.MethodPost, "/api/sessions", body, withCookie(ts))
+		if w.Code != want {
+			t.Fatalf("POST %s = %d %s, want %d", body, w.Code, w.Body, want)
+		}
+		var sum SessionSummary
+		if want == http.StatusCreated {
+			if err := json.Unmarshal(w.Body.Bytes(), &sum); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return sum
+	}
+	before := len(m.List())
+	if w := launch(`,"autopilot":true`, http.StatusForbidden); w.ID != "" {
+		t.Fatalf("refused launch = %+v", w)
+	}
+	for _, bad := range []string{`,"budget":{"credits":-1}`, `,"budget":{"quota_percent":101}`} {
+		launch(bad, http.StatusBadRequest)
+	}
+	if got := len(m.List()); got != before || len(prov.ran()) != 0 {
+		t.Fatalf("refused launches left %d Threads (was %d) and ran %q", got, before, prov.ran())
+	}
+	plain := launch(``, http.StatusCreated)
+	if plain.Budget != nil || len(prov.ran()) != 0 {
+		t.Fatalf("plain launch = budget %+v, commands %q", plain.Budget, prov.ran())
+	}
+	autopilotSetting(t, m, true)
+	sum := launch(`,"autopilot":true,"budget":{"credits":40,"quota_percent":80}`, http.StatusCreated)
+	if sum.Budget == nil || sum.Budget.Credits != 40 || sum.Budget.QuotaPercent != 80 {
+		t.Fatalf("launch budget = %+v", sum.Budget)
+	}
+	if got := prov.ran(); !slices.Equal(got, []string{"autopilot on"}) {
+		t.Fatalf("commands = %q", got)
+	}
+	if sends := taskConv(t, prov.Provider, sum.ID).Sends(); !slices.Equal(sends, []string{"check the dependencies"}) {
+		t.Fatalf("sends = %q", sends)
+	}
 }

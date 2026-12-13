@@ -58,3 +58,40 @@ test('a streaming fence highlights its finished lines at most every 250ms, the o
     vi.useRealTimers();
   }
 });
+
+test('a streaming fence builds its highlighted nodes once per highlight, not once per delta', async () => {
+  const highlight = vi.mocked(highlighter.highlight);
+  const real = highlight.getMockImplementation()!;
+  let reads = 0;
+  highlight.mockImplementation((language, code) => {
+    const tree = real(language, code);
+    return {
+      ...tree,
+      get children() {
+        reads++;
+        return tree.children;
+      },
+    };
+  });
+  try {
+    const block = (code: string) => (
+      <MdContext.Provider value={{ text: code, streaming: true }}>
+        <pre>
+          <Highlighted language="js" code={code} />
+        </pre>
+      </MdContext.Provider>
+    );
+    const first = 'const a = "one";\n';
+    const view = render(block(`${first}const b`));
+    const pre = view.container.querySelector('pre')!;
+    await waitFor(() => expect(pre.querySelector('.hljs-string')).toBeTruthy());
+    const built = reads;
+    // Deltas inside the open line re-render the block but leave its finished lines as they are.
+    view.rerender(block(`${first}const b =`));
+    view.rerender(block(`${first}const b = 2`));
+    expect(pre.textContent).toBe(`${first}const b = 2`);
+    expect(reads).toBe(built);
+  } finally {
+    highlight.mockImplementation(real);
+  }
+});

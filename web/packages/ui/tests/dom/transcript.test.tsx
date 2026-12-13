@@ -665,12 +665,21 @@ describe('messages', () => {
       todo: { done: 1, total: 4, blocked: 1, in_progress: 1, pending: 1, open: 2 },
     };
     const rows: Todo[] = [
-      { id: 'z', title: 'Sign in to the registry', status: 'blocked', note: 'No token on this machine' },
-      { id: 'y', title: 'Build the index page', status: 'in_progress' },
-      { id: 'p', title: 'Write the README', status: 'pending' },
+      {
+        id: 'z',
+        title: 'Sign in to the registry',
+        status: 'blocked',
+        note: 'No token on this machine',
+        changed_at: at(1),
+      },
+      { id: 'y', title: 'Build the index page', status: 'in_progress', changed_at: at(2) },
+      { id: 'p', title: 'Write the README', status: 'pending', changed_at: at(1) },
       { id: 'w', title: 'Plan the pages', status: 'done', changed_at: at(3) },
       // Done before the turn started: not this turn's.
       { id: 'old', title: 'Pick a theme', status: 'done', changed_at: '2026-10-05T09:00:00Z' },
+      // Left open by an earlier turn and not touched in this one: the kept card leaves it out, so the live one does.
+      { id: 'left', title: 'Ask about the logo', status: 'pending', changed_at: '2026-10-05T09:00:00Z' },
+      { id: 'seen', title: 'Check the fonts', status: 'pending' },
     ];
     const live = (todos: Todo[]): TodoView => ({ known: true, touched: true, todos, counts: {} });
     // uam sends the kept rows newest change first.
@@ -727,7 +736,10 @@ describe('messages', () => {
     expect(bar.className).toContain('gap-0.5');
     expect(bar.children).toHaveLength(3);
     // Two rows in progress: the card marks the row the list names as now, as the strip and reader do.
-    const two = [...rows, { id: 'x', title: 'Survey the templates', status: 'in_progress' } satisfies Todo];
+    const two = [
+      ...rows,
+      { id: 'x', title: 'Survey the templates', status: 'in_progress', changed_at: at(4) } satisfies Todo,
+    ];
     view.rerender(draw([working], { ...live(two), now: 'x' }));
     expect(within(card()).getByText('Survey the templates').closest('li')!.className).toContain('bg-activity-wash');
     expect(within(card()).getByText('Build the index page').closest('li')!.className).not.toContain('bg-activity-wash');
@@ -735,6 +747,8 @@ describe('messages', () => {
     expect(card().querySelector('[data-todo-bar]')!.children).toHaveLength(2);
     view.rerender(draw([working], live(rows)));
     expect(within(card()).queryByText('Pick a theme')).toBeNull();
+    expect(within(card()).queryByText('Ask about the logo')).toBeNull();
+    expect(within(card()).queryByText('Check the fonts')).toBeNull();
     expect(within(card()).getByText('No token on this machine')).toBeTruthy();
     // A row ticks off in place.
     view.rerender(
@@ -848,6 +862,54 @@ describe('messages', () => {
     const next: TurnTiming = { id: 't3', user_item_id: 'u2', started_at: at(30), ended_at: at(31), state: 'completed' };
     view.rerender(draw([prompt, next, { ...ended, id: 't4' }]));
     expect(within(card()).getByRole('button', { name: /^Todo: 1 of 4 done/ })).toBeTruthy();
+  });
+
+  test("a part the agent begins on its own after the prompt keeps the turn's live todo card, with the rows the turn changed", () => {
+    const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
+    const items: Item[] = [
+      { id: 'u1', kind: 'user', time: at(0), text: 'Remove the skills' },
+      { id: 'a1', kind: 'assistant', time: at(5), text: 'A subagent is removing them.' },
+    ];
+    const prompt: TurnTiming = {
+      id: 't1',
+      user_item_id: 'u1',
+      started_at: at(0),
+      ended_at: at(6),
+      state: 'completed',
+      todo: { done: 2, total: 3, in_progress: 1, open: 1 },
+    };
+    const follow: TurnTiming = { id: 't2', started_at: at(15), state: 'working' };
+    const rows: Todo[] = [
+      { id: 'r0', title: 'Confirm the scope', status: 'done', changed_at: at(2) },
+      { id: 'r1', title: 'Remove the folders', status: 'done', changed_at: at(4) },
+      { id: 'r2', title: 'Remove the records', status: 'in_progress', changed_at: at(3) },
+      // An earlier turn's open row: neither the kept card nor the live one counts it.
+      { id: 'old', title: 'Ask about the logo', status: 'pending', changed_at: '2026-10-05T09:00:00Z' },
+    ];
+    // The later part has not changed the list yet: uam starts it untouched.
+    const live: TodoView = { known: true, touched: false, todos: rows, counts: {} };
+    render(
+      <ApiContext.Provider value={api}>
+        <LiveTodosContext.Provider value={live}>
+          <Transcript
+            sessionId="follow-live-task"
+            items={items}
+            turnTimings={[prompt, follow]}
+            interactions={[]}
+            subagents={[]}
+            live
+            working
+            provider="copilot"
+            workdir="/w"
+            liveCard
+          />
+        </LiveTodosContext.Provider>
+      </ApiContext.Provider>,
+    );
+    const card = screen.getByRole('region', { name: /^Todo / });
+    expect(card.getAttribute('data-turn-todo')).toBe('live');
+    expect(within(card).getByRole('group', { name: /^Todo, live: 2 of 3 done, 1 in progress$/ })).toBeTruthy();
+    expect(within(card).queryByText('Ask about the logo')).toBeNull();
   });
 
   test('a line break typed with Shift+Enter stays a line break in the sent message', async () => {

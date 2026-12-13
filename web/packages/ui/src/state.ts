@@ -261,11 +261,12 @@ export function reducer(state: State, action: Action): State {
         connection: 'connected',
         agents: {},
         agentSteps: {},
-        settings: settings ?? DEFAULT_SETTINGS,
-        usage: usage ?? null,
-        modelCalls: model_calls ?? null,
-        messagePairs: message_pairs ?? [],
-        messageOutcomes: message_outcomes ?? [],
+        // Equal workspace fields keep their objects too, so a Thread switch does not wake every context reader.
+        settings: same(state.settings, settings ?? DEFAULT_SETTINGS),
+        usage: same(state.usage, usage ?? null),
+        modelCalls: same(state.modelCalls, model_calls ?? null),
+        messagePairs: same(state.messagePairs, message_pairs ?? []),
+        messageOutcomes: same(state.messageOutcomes, message_outcomes ?? []),
         saveError: save_error ?? '',
       };
     }
@@ -926,6 +927,11 @@ function keepSame<T extends { id: string }>(prev: T[], next: T[]): T[] {
   return out.length === prev.length && out.every((v, i) => v === prev[i]) ? prev : out;
 }
 
+/** `prev` when it equals `next`, else `next`. */
+function same<T>(prev: T, next: T): T {
+  return sameJSON(prev, next) ? prev : next;
+}
+
 /** Deep equality of JSON values: what the stream sends. */
 function sameJSON(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -1013,6 +1019,7 @@ export const SUMMARY_KEYS = Object.keys({
   failure_kind: 1,
   retry: 1,
   queued: 1,
+  queue_paused: 1,
   state: 1,
   state_detail: 1,
   interrupted_at: 1,

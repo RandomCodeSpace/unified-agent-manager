@@ -1018,6 +1018,8 @@ export default function App() {
           projects={state.projects}
           sessions={state.sessions}
           hasNews={hasNews}
+          filter={filter}
+          onShowAll={() => applyFilter(null)}
           newTaskReady={meta !== null}
           onNewTask={openNewTask}
           onAddProject={actions.onAddProject}

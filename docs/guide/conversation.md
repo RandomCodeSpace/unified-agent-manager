@@ -90,6 +90,10 @@ fails, use the source and any parse error to request a correction.
 Copy a code block to get its text. Raw HTML in replies stays inert. For
 an interactive HTML report, ask the agent to save it as a file.
 
+Replies typeset math written between `$$` pairs, `\(` and `\)`, or `\[`
+and `\]`. A single `$` stays text, so prices read as written. Copy a
+selected formula to get its LaTeX source.
+
 ## Images in replies
 
 Open a linked image to inspect the file on the host. UAM serves PNG,

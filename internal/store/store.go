@@ -355,6 +355,10 @@ type TurnTiming struct {
 	Woke []TurnWoke `json:"woke,omitempty"`
 	// CI is set when uam started the turn to send a failed pipeline back.
 	CI *TurnCI `json:"ci,omitempty"`
+	// UAMPrompt is set when uam sent the turn's prompt on its own: after a
+	// restart (resume_answer, resume_permission or resume) or at the budget
+	// (wrap). The page shows that prompt as uam's caption, not the owner's.
+	UAMPrompt string `json:"uam_prompt,omitempty"`
 	// BudgetWrapAt is the share of the Thread's budget used, in percent,
 	// when uam told the agent in this turn to wrap up; zero when it did not.
 	BudgetWrapAt int `json:"budget_wrap_at,omitempty"`
@@ -494,6 +498,31 @@ type WebChildEvent struct {
 	Expired bool   `json:"expired,omitempty"`
 	End     string `json:"end,omitempty"`   // end: completed|failed|cancelled|owner|settled|archived
 	Files   int    `json:"files,omitempty"` // end: files changed when known
+	// Report is the hand-off report uam made of the Thread's work after an
+	// end (kind report, handoff.go).
+	Report *WebHandoffReport `json:"report,omitempty"`
+}
+
+// WebHandoffReport is what uam checked of a started Thread's work when its
+// turn ended: its failed and unverified checks only (it never lists passes),
+// the commits its branch is ahead of its creator's, and a read-only merge
+// check.
+type WebHandoffReport struct {
+	Failed     int               `json:"failed,omitempty"`
+	Unverified int               `json:"unverified,omitempty"`
+	Checks     []WebHandoffCheck `json:"checks,omitempty"` // failed first, at most a few
+	Ahead      *int              `json:"ahead,omitempty"`  // commits Branch is ahead of Base, when known
+	Branch     string            `json:"branch,omitempty"`
+	Base       string            `json:"base,omitempty"`
+	Merge      string            `json:"merge,omitempty"` // clean | merged | conflicts | unavailable; "" when there is no branch to merge
+	Conflicts  []string          `json:"conflicts,omitempty"`
+}
+
+// WebHandoffCheck is one failed or unverified check of a hand-off report.
+type WebHandoffCheck struct {
+	Command string `json:"command"`
+	Failed  bool   `json:"failed,omitempty"`
+	Detail  string `json:"detail,omitempty"` // "exit 1, 3 passed, 1 failed" or why it is unverified
 }
 
 // WebState is the small durable part of a web session. Transcripts stay with

@@ -100,6 +100,8 @@ export function useComposerPickers({
   /** Why the execution mode cannot change now; empty when it can. */
   function describeExecutionReason(): string {
     if (locked) return 'This thread is read-only.';
+    // A draft holds the choice for its launch (POST /api/sessions), which has no command to wait on.
+    if (newTask) return '';
     if (session.state === 'starting') return WAIT_START;
     if (commandsError) return commandsError;
     if (!commands) return 'Loading execution controls…';
