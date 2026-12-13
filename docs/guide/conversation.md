@@ -226,7 +226,9 @@ after its current assignment.
   **Not delivered** after a failure or stop.
 - **Queue** saves a separate prompt for the next turn. Up to 20 messages
   run one at a time, oldest first. Each keeps its model, effort, context
-  size, files and attachments. Edit the text of your own waiting prompt
+  size, files and attachments. A single waiting message appears above
+  the composer. When two or more are waiting, select the count to open
+  the queue in a popup. Edit the text of your own waiting prompt
   and choose **Save** to keep its place, or cancel it before dispatch.
 
 In **Settings → Conversation**, choose **Send now** (default) or **After

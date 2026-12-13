@@ -48,7 +48,10 @@ test('a failing check is sent back to the agent once, and its fix passes', async
     expect(JSON.stringify(sent.messages)).toContain('--- FAIL: TestDrainRetry');
     // The failure's output is one click away.
     await chat.getByRole('button', { name: 'Show output' }).click();
-    await expect(chat.locator('pre').getByText(/--- FAIL: TestDrainRetry/)).toBeVisible();
+    const output = chat.locator('pre').filter({ hasText: /--- FAIL: TestDrainRetry/ });
+    await expect(output).toBeVisible();
+    const paneWidth = await chat.evaluate((pane) => pane.clientWidth);
+    expect(await output.evaluate((el) => el.clientWidth)).toBeLessThan(paneWidth / 2);
   } finally {
     await restore();
   }

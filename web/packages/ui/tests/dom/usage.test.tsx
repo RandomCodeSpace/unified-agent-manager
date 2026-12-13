@@ -60,8 +60,8 @@ describe('Usage popover', () => {
     const { user } = renderApp('#task=t20');
     const nav = await sidebar();
     const button = nav.getByRole('button', { name: 'Usage', exact: true });
-    // The header gauge shows the remaining percentage. Its description carries the allowance, pace and reset.
-    await waitFor(() => expect(button.textContent).toBe('96%'));
+    // The gauge shows the remaining percentage. Its description carries the allowance, pace and reset.
+    await within(button).findByText('96% left');
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain(
       'AI credits: 96% left',
     );
@@ -78,7 +78,7 @@ describe('Usage popover', () => {
     expect(allowance.getByText(/^(At this pace ~[\d,]+|Runs out ~.+|About .+ left)$/)).toBeTruthy();
   });
 
-  test('a full allowance keeps its MAX badge when stale but clears the pace assessment', async () => {
+  test('a full allowance shows 100% left when stale but clears the pace assessment', async () => {
     // A weekday mid-month, so there is a pace to clear.
     vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-10-14T12:00:00Z') });
     const user = userEvent.setup();
@@ -99,12 +99,12 @@ describe('Usage popover', () => {
     );
     const view = render(renderQuota(false));
     const button = screen.getByRole('button', { name: 'Usage', exact: true });
-    expect(button.textContent).toBe('MAX');
+    expect(within(button).getByText('100% left')).toBeTruthy();
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain('100% left');
     expect(button.getAttribute('data-tone')).toBe('healthy');
     view.rerender(renderQuota(true));
     expect(button.getAttribute('data-tone')).toBe('muted');
-    expect(button.textContent).toBe('MAX');
+    expect(within(button).getByText('100% left')).toBeTruthy();
     await user.click(button);
     expect(await screen.findByText('Previous quota; refresh failed')).toBeTruthy();
     expect(screen.queryByText('Under pace')).toBeNull();
@@ -138,7 +138,7 @@ describe('Usage popover', () => {
     expect(allowance.getByRole('img').getAttribute('aria-label')).toMatch(/^157 used;/);
   });
 
-  test('the gauge describes the allowance in words even when the badge has no number', () => {
+  test('the gauge describes the allowance in words even when the percentage is unavailable', () => {
     const quota = {
       provider: 'copilot',
       type: 'premium_interactions',
@@ -155,19 +155,19 @@ describe('Usage popover', () => {
     );
     const view = render(row([quota]));
     const button = screen.getByRole('button', { name: 'Usage', exact: true });
-    expect(button.textContent).toBe('0%');
+    expect(within(button).getByText('0% left')).toBeTruthy();
     expect(button.getAttribute('data-tone')).toBe('danger');
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toMatch(
       /^Premium requests: 0% left\. Allowance exhausted\. Resets in /,
     );
     view.rerender(row([{ ...quota, remaining_percent: 8 }]));
-    expect(button.textContent).toBe('8%');
+    expect(within(button).getByText('8% left')).toBeTruthy();
     view.rerender(row([{ ...quota, unlimited: true, remaining_percent: 100 }]));
-    expect(button.textContent).toBe('∞');
+    expect(within(button).getByText('∞')).toBeTruthy();
     view.rerender(row([]));
-    expect(button.textContent).toBe('');
+    expect(within(button).getByText('N/A')).toBeTruthy();
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(
-      'Account usage unavailable',
+      'Account usage unavailable. Activity unavailable',
     );
   });
 

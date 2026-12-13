@@ -284,8 +284,9 @@ in **Pages**. Deleting the Thread removes its pages.
 
 ## Routines
 
-Open **Routines**, choose a Project and select **New routine**. Give it a
-name, first message, model and schedule. For example, ask it to investigate
+Open **New thread** with the plus button. Choose **All routines** to
+manage existing routines or **New routine** to create one. Choose a
+Project and give the routine a name, first message, model and schedule. For example, ask it to investigate
 flaky tests every weekday and report any new failures. Daily, weekday and
 weekly schedules use the **server's local time**. Hourly intervals range
 from 1 to 24 hours.

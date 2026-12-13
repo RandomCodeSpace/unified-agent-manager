@@ -67,7 +67,7 @@ describe('the Task list', () => {
     expect(pins.querySelector('[data-task-row="t6"]')).toBeTruthy();
     await user.click(side.getByRole('button', { name: 'Hide sidebar' }));
     const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
-    await user.hover(rail.getByRole('button', { name: /^Threads, / }));
+    await user.hover(rail.getByRole('button', { name: 'All threads' }));
     const picker = within(await screen.findByRole('dialog', { name: 'All threads' }));
     expect(picker.getByRole('button', { name: 'Project dotfiles, 1 thread' }).getAttribute('aria-expanded')).toBe(
       'false',
@@ -124,18 +124,14 @@ describe('the Task list', () => {
     expect(screen.queryByRole('dialog', { name: '1 working' })).toBeNull();
   });
 
-  test('the header pairs Search with Add project and shows only counts on the project and routine icons', async () => {
+  test('the header combines project filtering with Search and creation in one button', async () => {
     renderApp();
     const side = await sidebar();
     const search = side.getByRole('button', { name: 'Search threads' });
     const bar = within(search.closest('header')!);
-    const buttons = bar.getAllByRole('button');
-    const add = bar.getByRole('button', { name: 'Add project' });
-    expect(buttons[buttons.indexOf(search) + 1]).toBe(add);
-    expect(add.textContent).toBe('');
-    expect(bar.getByRole('button', { name: 'New thread' }).textContent).toBe('');
-    expect(bar.getByRole('button', { name: 'Project filter: all projects' }).textContent).toBe('3');
-    await waitFor(() => expect(bar.getByRole('button', { name: 'Routines' }).textContent).toBe('3'));
+    expect(search.textContent).toBe('Search');
+    expect(bar.getByRole('button', { name: 'New thread' }).getAttribute('aria-haspopup')).toBe('dialog');
+    expect(bar.queryByRole('button', { name: /^(Add project|Project filter|Routines|Usage)/ })).toBeNull();
   });
 
   test('a Needs you row only says what it waits on; answering happens in the Task', async () => {

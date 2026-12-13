@@ -18,7 +18,9 @@ covers:
 
 Use **Tools → Context** to see how much the model can still read,
 **Tools → Usage** to manage one Thread's spending, and **Usage** beside
-Settings to compare token costs across models.
+Settings to compare token costs across models. The **Usage** button shows
+your remaining allowance, active AI calls and the number of Threads
+running local tools.
 
 ## Context usage
 

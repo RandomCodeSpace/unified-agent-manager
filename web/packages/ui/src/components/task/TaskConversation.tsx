@@ -206,7 +206,7 @@ export function TaskConversation({
       {historyLoading && <TranscriptSkeleton label="Loading recorded history…" />}
       <div
         ref={logRef}
-        className="flex w-full flex-col gap-4 px-3 pt-4 pb-16 sm:px-4 md:px-6"
+        className="transcript @container flex w-full flex-col gap-4 px-3 pt-4 pb-16 sm:px-4 md:px-6"
         role="log"
         aria-live="off"
         aria-busy={historyLoading || undefined}

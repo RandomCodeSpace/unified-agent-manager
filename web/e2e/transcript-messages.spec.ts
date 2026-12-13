@@ -74,6 +74,8 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
       '- ✅ Go tests\n- ❌ Sonar gate\n- ⚠️ Not tried live',
       'Findings:',
       '- **Medium:** retry has no cap\n- **High:** token in the log\n- **Low:** typo',
+      'Files:',
+      '- `src/a.ts` (+4 -6)\n- `src/longer-name.ts` (+18 -3)\n- `DESIGN.md`',
       'Plain:',
       '- **Label:** one\n- plain item',
     ].join('\n\n'),
@@ -113,6 +115,16 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   await expect(reply.locator('.md-counts').filter({ hasText: 'passed' })).toHaveText('1 failed · 1 warning · 1 passed');
   // Severity labels: most severe first.
   await expect(reply.locator('ul.md-severity > li .md-level')).toHaveText(['High:', 'Medium:', 'Low:']);
+
+  // Short blocks fit their content, with one shared width for the rows in each list.
+  const blocks = reply.locator('.md-tiles, .md-steps, .md-status, .md-severity, .md-files');
+  await expect(blocks).toHaveCount(5);
+  const paneWidth = await conv.evaluate((pane) => pane.clientWidth);
+  for (const block of await blocks.all()) {
+    expect(await block.evaluate((el) => el.clientWidth)).toBeLessThan(paneWidth / 2);
+    const widths = await block.locator(':scope > li').evaluateAll((rows) => rows.map((row) => row.clientWidth));
+    expect(new Set(widths).size).toBeLessThanOrEqual(1);
+  }
 
   // One item without the shape keeps the whole list as written.
   const plain = reply.locator('ul').filter({ hasText: 'plain item' });

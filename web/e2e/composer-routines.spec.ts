@@ -1,5 +1,5 @@
 // Routines: a saved first message that starts its own Thread (Routines.tsx, internal/web/routines.go).
-import { conversation, expect, openHome, test } from './harness';
+import { conversation, expect, openHome, openRoutines, test } from './harness';
 import { keepSettings } from './settings-helpers';
 
 test('a routine created in Routines starts a Thread with Run now; past its daily limit Run now is skipped with the reason', async ({
@@ -25,7 +25,7 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
   );
   const name = `Nightly ${Math.random().toString(36).slice(2, 6)}`;
   await openHome(page);
-  await page.getByRole('button', { name: 'Routines', exact: true }).click();
+  await openRoutines(page);
   await page.getByRole('button', { name: 'New routine', exact: true }).click();
   const dialog = page.getByRole('dialog');
   // Other cases of this worker leave Projects behind: with several the form asks which one.
@@ -83,7 +83,7 @@ test("a routine's budget for each run is on its card and in its form, and the Th
   );
   const name = `Capped ${Math.random().toString(36).slice(2, 6)}`;
   await openHome(page);
-  await page.getByRole('button', { name: 'Routines', exact: true }).click();
+  await openRoutines(page);
   await page.getByRole('button', { name: 'New routine', exact: true }).click();
   let dialog = page.getByRole('dialog');
   const pick = dialog.getByRole('combobox', { name: 'Project' });
@@ -157,7 +157,7 @@ test('with Event triggers for routines on, When offers the repository events: an
   const name = `Triage ${Math.random().toString(36).slice(2, 6)}`;
   try {
     await openHome(page);
-    await page.getByRole('button', { name: 'Routines', exact: true }).click();
+    await openRoutines(page);
     await page.getByRole('button', { name: 'New routine', exact: true }).click();
     let dialog = page.getByRole('dialog');
     await dialog.getByRole('combobox', { name: 'When' }).click();

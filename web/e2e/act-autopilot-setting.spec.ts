@@ -4,7 +4,17 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import { script } from './activity-helpers';
-import { conversation, expect, lastUserText, openHome, send, startThread, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  lastUserText,
+  openHome,
+  openRoutines,
+  send,
+  startThread,
+  test,
+  threadState,
+} from './harness';
 import { keepSettings, openSettings } from './settings-helpers';
 
 /** What the CLI sends the model between autopilot turns. */
@@ -244,7 +254,7 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
       enabled: false,
     });
     await openHome(page);
-    await page.getByRole('button', { name: 'Routines', exact: true }).click();
+    await openRoutines(page);
     // A create that says nothing of autopilot has none.
     await expect(page.getByRole('region', { name: other })).toContainText('· Allow all ·');
     await page.getByRole('button', { name: 'New routine', exact: true }).click();

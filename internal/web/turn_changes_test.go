@@ -399,11 +399,16 @@ func TestTurnChangesReadAgainAfterBusyThroughAProviderTurn(t *testing.T) {
 	if timings := detail(t, m, sum.ID).TurnTimings; timings[0].UserItemID != "first" || timings[0].Changes == nil || timings[0].Changes.Status == "available" || timings[1].UserItemID != "" || timings[1].Changes != nil {
 		t.Fatalf("timings before settling = %+v", timings)
 	}
+	finished := detail(t, m, sum.ID).UpdatedAt
 	settled.Store(true)
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		timings := detail(t, m, sum.ID).TurnTimings
+		session := detail(t, m, sum.ID)
+		timings := session.TurnTimings
 		if timings[0].Changes != nil && timings[0].Changes.Status == "available" {
+			if !session.UpdatedAt.Equal(finished) {
+				t.Fatalf("late file counts changed thread activity from %v to %v", finished, session.UpdatedAt)
+			}
 			if timings[0].Changes.Additions != 2 || timings[1].Changes != nil || reads.Load() < 2 {
 				t.Fatalf("settled timings = %+v; reads %d", timings, reads.Load())
 			}

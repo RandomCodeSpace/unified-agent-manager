@@ -1,5 +1,15 @@
 import path from 'node:path';
-import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  openNewThread,
+  send,
+  startThread,
+  test,
+  threadState,
+} from './harness';
 
 test('a Project added with the folder picker gets its first Thread on the first Send', async ({
   page,
@@ -12,7 +22,8 @@ test('a Project added with the folder picker gets its first Thread on the first 
     .title('first message here', 'Mock title for the first thread');
 
   await openHome(page);
-  await page.getByRole('complementary').getByRole('button', { name: 'Add project', exact: true }).click();
+  const palette = await openNewThread(page);
+  await palette.getByRole('button', { name: 'Add project', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Choose a project folder' });
   await picker.getByRole('textbox', { name: 'Folder path' }).fill(path.dirname(workdir));
   await picker.getByRole('button', { name: 'Open folder path' }).click();

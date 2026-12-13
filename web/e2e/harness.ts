@@ -431,24 +431,44 @@ export const test = base.extend<{ workdir: string; project: Project; model: Mode
   ],
 });
 
-/**
- * Opens a new Thread draft in `project` from the sidebar: with more than one
- * Project the New thread palette asks which.
- */
-export async function newThread(page: Page, project: Project) {
-  await page
+/** The expanded sidebar and the collapsed rail offer the same actions. */
+function sidebarButton(page: Page, name: string) {
+  return page
     .getByRole('navigation', { name: 'Threads' })
     .or(page.getByRole('navigation', { name: 'Sidebar' }))
-    .getByRole('button', { name: 'New thread', exact: true })
-    .click();
-  const palette = page.getByRole('dialog', { name: 'New thread' });
-  const draft = page.getByText(`New thread in ${project.name}`, { exact: true });
-  await expect(palette.or(draft)).toBeVisible();
-  if (await palette.isVisible()) {
-    await palette.getByRole('combobox', { name: 'Search projects' }).fill(project.name);
-    await palette.getByRole('option', { name: new RegExp(`^${project.name} `) }).click();
-  }
-  await expect(draft).toBeVisible();
+    .getByRole('button', { name, exact: true });
+}
+
+export async function openNewThread(page: Page) {
+  await sidebarButton(page, 'New thread').click();
+  return page.getByRole('dialog', { name: 'New thread', exact: true });
+}
+
+export async function openRoutines(page: Page) {
+  const palette = await openNewThread(page);
+  await palette.getByRole('button', { name: 'All routines', exact: true }).click();
+  await expect(palette).toBeHidden();
+}
+
+export async function openSearch(page: Page) {
+  await sidebarButton(page, 'Search threads').click();
+  const dialog = page.getByRole('dialog', { name: 'Search threads' });
+  return { dialog, search: dialog.getByRole('searchbox', { name: 'Search threads' }) };
+}
+
+/** Opens Edit project for `name` from Search. */
+export async function editProject(page: Page, name: string) {
+  const { dialog } = await openSearch(page);
+  await dialog.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+  return page.getByRole('dialog', { name: /Edit project/ });
+}
+
+/** Opens a new Thread draft in `project` through the sidebar palette. */
+export async function newThread(page: Page, project: Project) {
+  const palette = await openNewThread(page);
+  await palette.getByRole('combobox', { name: 'Search projects' }).fill(project.name);
+  await palette.getByRole('option', { name: new RegExp(`^${project.name} `) }).click();
+  await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
 }
 
 /** Types `text` into the composer and sends it. */

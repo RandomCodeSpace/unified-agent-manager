@@ -81,7 +81,7 @@ const TONE: Record<OutcomeTone, string> = {
  */
 export function RoutinesView({
   leading,
-  onCountChange,
+  newRoutineRequest = 0,
   projects,
   scope,
   onScope,
@@ -90,7 +90,7 @@ export function RoutinesView({
   onClose,
 }: Readonly<{
   leading?: React.ReactNode;
-  onCountChange?: (count: number) => void;
+  newRoutineRequest?: number;
   projects: Project[];
   /** The Project the view is filtered to; null lists every Project. */ scope: string | null;
   onScope: (id: string | null) => void;
@@ -100,10 +100,6 @@ export function RoutinesView({
 }>) {
   const api = useApi();
   const [routines, setRoutines] = useState<Routine[] | null>(null);
-  const count = routines?.length;
-  useEffect(() => {
-    if (count !== undefined) onCountChange?.(count);
-  }, [count, onCountChange]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ routine?: Routine; project?: Project } | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -144,6 +140,12 @@ export function RoutinesView({
     setEditing({ routine, project: target ?? (routine ? projects.find((p) => p.id === routine.project_id) : project) });
     setEditOpen(true);
   };
+  // Sidebar New can request the editor again while this view is already open.
+  const [handledRequest, setHandledRequest] = useState(0);
+  if (handledRequest !== newRoutineRequest) {
+    setHandledRequest(newRoutineRequest);
+    if (newRoutineRequest) edit();
+  }
 
   async function remove() {
     const r = removal.target;

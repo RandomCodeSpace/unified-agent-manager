@@ -420,7 +420,7 @@ export function AgentItems({
   live: boolean;
 }>) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className="transcript @container flex flex-col gap-4">
       <Transcript
         sessionId={sessionId}
         agentId={agentId}

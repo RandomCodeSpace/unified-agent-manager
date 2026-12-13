@@ -145,7 +145,7 @@ export function CheckGateNote({ text, className }: Readonly<{ text: string; clas
         )}
       </div>
       {open && (
-        <pre className="mt-1 ml-3.5 max-h-80 overflow-auto rounded-md bg-sunken p-3 font-mono text-code-sm whitespace-pre-wrap text-body">
+        <pre className="mt-1 ml-3.5 max-h-80 self-start overflow-auto rounded-md bg-sunken p-3 font-mono text-code-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-body">
           {output}
         </pre>
       )}
@@ -520,7 +520,7 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
     <section
       ref={frame}
       aria-label={`Started thread ${name}`}
-      className="flex min-w-0 flex-col gap-1.5 rounded-md bg-tint-well px-3 pt-2.5 pb-2 shadow-raised"
+      className="flex w-fit min-w-0 max-w-full flex-col gap-1.5 rounded-md bg-tint-well px-3 pt-2.5 pb-2 shadow-raised"
     >
       <div className="grid min-h-6 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 max-sm:grid-cols-[14px_minmax(0,1fr)]">
         {ended || waiting ? (

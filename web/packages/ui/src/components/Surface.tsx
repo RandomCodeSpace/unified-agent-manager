@@ -488,7 +488,7 @@ export function SurfaceView({
     <section
       aria-label={title?.text || undefined}
       data-surface={surface.surface_id}
-      className="flex min-w-0 flex-col gap-3 rounded-lg bg-raised p-4 text-ui text-body tabular-nums shadow-raised sm:px-5"
+      className="flex w-fit min-w-0 max-w-full flex-col gap-3 rounded-lg bg-raised p-4 text-ui text-body tabular-nums shadow-raised sm:px-5"
     >
       <FromAgent />
       {count > NODE_BUDGET ? (
@@ -1077,7 +1077,8 @@ function TableRows({
   const narrow = (k: string | undefined, i: number) =>
     k === 'Progress' ? 'min-w-24 flex-1' : i === first ? 'basis-full' : undefined;
   return (
-    <div style={weight} className="@container min-w-0">
+    // The container hides its contents from the card's width calculation. Reserve the grid breakpoint.
+    <div style={weight} className="@container min-w-0 [contain-intrinsic-inline-size:32rem]">
       <div
         style={{ gridTemplateColumns: columns.join(' ') }}
         role="list"

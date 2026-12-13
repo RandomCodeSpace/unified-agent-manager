@@ -186,7 +186,7 @@ test('a key from an environment variable that is set: the provider says where it
     // The value lives only in the environment: Settings never holds it.
     expect(JSON.stringify(stored)).not.toContain(secret);
 
-    await page.goto('/');
+    await openHome(page);
     await newThread(page, own.project);
     await pickModel(page, 'envset-1', name);
     await send(page, 'use the variable key');

@@ -101,15 +101,23 @@ test('Ctrl+B folds the sidebar to the rail, kept per browser, with the same Thre
   await expect(rail).toBeVisible();
   await expect(threads(page).getByRole('button', { name: 'Search threads' })).toBeHidden();
 
+  await expect(rail.getByRole('button')).toHaveCount(7);
+  await expect(rail.getByRole('button', { name: 'All threads', exact: true })).toHaveText('');
+  await rail.getByRole('button', { name: 'Search threads', exact: true }).click();
+  const search = page.getByRole('dialog', { name: 'Search threads' });
+  await expect(search.getByRole('searchbox', { name: 'Search threads' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeHidden();
   await rail.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(title).toBeVisible();
   await rail.getByRole('button', { name: 'New thread', exact: true }).click();
   const palette = page.getByRole('dialog', { name: 'New thread' });
-  await expect(palette.or(page.getByText(/^New thread in /)).first()).toBeVisible();
+  await expect(palette).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.goto(`/#task=${id}`);
+  await expect(palette).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`#task=${id}$`));
   await expect(title).toBeVisible();
 
   await rail.getByRole('button', { name: /^Show sidebar/ }).click();

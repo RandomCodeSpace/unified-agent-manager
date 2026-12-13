@@ -277,7 +277,7 @@ export const DataTable = memo(function DataTable({
     };
   }, []);
   return (
-    <div ref={named} className="my-2.5 min-w-0 max-w-full">
+    <div ref={named} className="my-2.5 min-w-0 max-w-full in-[.transcript_.md]:w-fit">
       {/* Long cells wrap; a table wider than the message (its headings do not break inside a word) scrolls sideways in this box, never the page. */}
       <div
         className="table-scroll-wrap min-w-0 max-w-full"
@@ -654,7 +654,7 @@ export function MarkdownTable({ children, streaming }: Readonly<{ children?: Rea
   // While streaming, skip indexing, controls and sorting entirely.
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard-accessible overflow, as for completed tables.
-    <section aria-label="Table" tabIndex={0} className="my-2.5 max-w-full overflow-auto">
+    <section aria-label="Table" tabIndex={0} className="my-2.5 max-w-full overflow-auto in-[.transcript]:w-fit">
       <table className="!my-0 w-full">{children}</table>
     </section>
   );
