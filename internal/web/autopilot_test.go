@@ -358,7 +358,7 @@ func TestReopenShowsTheLastModeButNeverResumesAutopilot(t *testing.T) {
 	autopilotSetting(t, restarted, true)
 	reopened, err := restarted.Reopen(sum.ID)
 	noErr(t, err)
-	if e := reopened.Execution; reopened.Open || e == nil || !e.Known || e.Mode != "autopilot" {
+	if e := reopened.Execution; reopened.Open || e == nil || e.Known || e.Mode != "autopilot" {
 		t.Fatalf("reopened = open %v, execution %+v", reopened.Open, e)
 	}
 	mustSubmit(t, restarted, sum.ID, "next", mustUUID(t), ModeSend, SubmissionAccepted)
