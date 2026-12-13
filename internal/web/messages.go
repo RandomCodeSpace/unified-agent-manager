@@ -18,12 +18,11 @@ import (
 )
 
 // uam_send lets a Thread message another Thread (docs/guide/agents-and-automation.md "Messages
-// between Threads"). The call returns at once. The message waits in the
-// receiving Thread's queue and starts a turn there; when that turn
-// completes, its final reply goes back the same way into the sender's queue.
-// A turn a reply starts is never answered in turn. The owner allows the
-// first message of each pair of Threads, links the pair when either Thread
-// is unattended, and allows more once the pair used pairLimit deliveries
+// between Threads"). Messages and replies follow the owner's send default.
+// A turn a reply starts is never answered in turn. Confirming a launch links
+// the creator and child when messaging is on. For other pairs the owner
+// allows the first message and links the pair when either Thread runs
+// unattended. The owner allows more once the pair used pairLimit deliveries
 // (a message and its reply each count). Deny holds until the owner resets
 // the pair; settling or archiving either Thread ends its allowance.
 
@@ -70,8 +69,8 @@ const (
 
 var sendTool = agentapi.HostTool{
 	Name: sendToolName,
-	Description: fmt.Sprintf("Send a message to another uam thread. It returns at once: the other thread answers in a turn of its own, and uam brings its final reply here as a new message that starts a turn, so do not wait, poll or send again for it. "+
-		"The uam tool's tasks op lists thread IDs. The owner must allow the first message between two threads, and link them when either runs unattended (Allow all, Assisted or autopilot); one allowance covers %d deliveries unless the owner sets another limit, each message and each reply counting one. "+
+	Description: fmt.Sprintf("Send a message to another uam thread. It returns at once: messages and replies can join a running turn or start a new one. Do not wait, poll or send again for a reply. "+
+		"The uam tool's tasks op lists thread IDs. When messaging is on, approving a new thread links it to its creator. For other pairs the owner allows the first message and links unattended threads. One allowance covers %d deliveries unless the owner sets another limit, each message and each reply counting one. "+
 		"When a message from another thread starts your turn, answer it in your final reply: uam sends that back. Use reply_to only when uam tells you a message was steered into your turn.", pairLimit),
 	Parameters: toolSchema([]string{"id", "message"}, map[string]any{
 		"id":       stringProp("The ID of the thread to message."),
@@ -168,22 +167,8 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 		return "", err
 	}
 	if !found {
-		if p.ID, err = newUUID(); err != nil {
+		if err := m.startPairLocked(&p); err != nil {
 			return "", err
-		}
-		if len(m.pairs) >= store.MaxMessagePairs {
-			pairs := m.pairListLocked() // oldest update first
-			// An ended pair whose final reply is still on its way keeps its place.
-			i := slices.IndexFunc(pairs, func(p store.WebMessagePair) bool {
-				return p.State == store.PairUnlinked && !slices.ContainsFunc(p.Messages, func(msg store.WebPeerMessage) bool {
-					return msg.Status == peerQueued || msg.Status == peerWorking || msg.Status == peerReplying
-				})
-			})
-			if i < 0 {
-				return "", fmt.Errorf("uam keeps at most %d pairs of threads that message each other; the owner must reset one first", store.MaxMessagePairs)
-			}
-			oldest := pairs[i]
-			m.changePairsLocked([]string{oldest.A, oldest.B}, func() { delete(m.pairs, oldest.ID) })
 		}
 	}
 	now := m.now()
@@ -218,6 +203,9 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 	p.Used += 2
 	m.setPairLocked(p)
 	n := m.enqueuePeerLocked(target, m.peerFromLocked(p.ID, msgID, caller, false), m.messageEnvelopeLocked(caller, in.Message), in.Message)
+	if m.steerablePeerLocked(target) == peerRequestPrefix+msgID {
+		return fmt.Sprintf("Message %s submitted. UAM will try to send it into the running turn. If the turn cannot take it, it waits for the next turn. Do not wait or poll for the reply.", msgID), nil
+	}
 	where := "it is delivered when that thread is free"
 	switch {
 	case target.queuePaused:
@@ -225,7 +213,7 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 	case busy(target.state()) || n > 1:
 		where = fmt.Sprintf("that thread is busy; your message is number %d in its queue", n)
 	}
-	return fmt.Sprintf("Message %s queued: %s. Its final reply arrives here as a new message; do not wait or poll for it.", msgID, where), nil
+	return fmt.Sprintf("Message %s queued: %s. Its reply comes back here; do not wait or poll for it.", msgID, where), nil
 }
 
 // replyToLocked sends text from caller to target as the reply to msg, a
@@ -267,6 +255,45 @@ func (m *Manager) pairOfLocked(a, b string) (store.WebMessagePair, bool) {
 		}
 	}
 	return store.WebMessagePair{A: a, B: b, State: store.PairPending, Limit: pairLimit, Messages: []store.WebPeerMessage{}}, false
+}
+
+// Link only at launch. A later Deny, Unlink or Reset must never recreate
+// the allowance just because the Thread still has a creator.
+func (m *Manager) linkChildLocked(parent, child string) error {
+	p, found := m.pairOfLocked(parent, child)
+	if found {
+		return nil
+	}
+	if err := m.startPairLocked(&p); err != nil {
+		return err
+	}
+	p.State, p.Linked, p.Allowance = store.PairAllowed, true, 1
+	m.setPairLocked(p)
+	return nil
+}
+
+// startPairLocked assigns a new pair its ID and makes room for it.
+func (m *Manager) startPairLocked(p *store.WebMessagePair) error {
+	id, err := newUUID()
+	if err != nil {
+		return err
+	}
+	p.ID = id
+	if len(m.pairs) >= store.MaxMessagePairs {
+		pairs := m.pairListLocked() // oldest update first
+		// An ended pair whose final reply is still on its way keeps its place.
+		i := slices.IndexFunc(pairs, func(p store.WebMessagePair) bool {
+			return p.State == store.PairUnlinked && !slices.ContainsFunc(p.Messages, func(msg store.WebPeerMessage) bool {
+				return msg.Status == peerQueued || msg.Status == peerWorking || msg.Status == peerReplying
+			})
+		})
+		if i < 0 {
+			return fmt.Errorf("uam keeps at most %d pairs of threads that message each other; the owner must reset one first", store.MaxMessagePairs)
+		}
+		oldest := pairs[i]
+		m.changePairsLocked([]string{oldest.A, oldest.B}, func() { delete(m.pairs, oldest.ID) })
+	}
+	return nil
 }
 
 // peerRoomLocked refuses a delivery the target cannot take now. The caller
@@ -365,14 +392,14 @@ func (m *Manager) enqueuePeerLocked(s *webSession, from *store.TurnPeer, text, b
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}, From: from, body: body})
 	s.queueChanged = true
 	m.changedLocked(s, before)
-	if !busy(s.state()) || from.Reply && m.steersPeersLocked(s) {
+	if !busy(s.state()) || m.steersPeersLocked(s) {
 		m.kickDrainLocked(s)
 	}
 	return len(s.queue)
 }
 
-// Only a requested reply can join the foreground turn automatically, and
-// none joins a turn of a Thread the owner stopped: that turn is ending.
+// Send now lets messages and replies join a working turn. Leave the owner's
+// queued prompts and foreground shell alone.
 func (m *Manager) steersPeersLocked(s *webSession) bool {
 	if m.settings.SendDefault != store.WebSendSteer || s.state() != StateWorking || s.ownerStop != 0 || s.queuePaused || s.budget.Reached ||
 		slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.From == nil }) {

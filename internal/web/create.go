@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -241,6 +242,8 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	open := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: id, Workdir: workdir, Title: name, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, Events: sink{m: m, s: s, gen: 1}, ValidateFile: m.declarationValidator(id, workdir), AssistedApprovalModel: approvalModel(mode)}, s)
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
+	projectDirs := open.AdditionalDirectories
+	open.AdditionalDirectories = validDirectories(projectDirs)
 	conv, err := prov.Open(ctx, open)
 	cancel()
 	if err != nil && mode == store.ModeAssisted && errors.Is(err, agentapi.ErrUnsupported) {
@@ -285,7 +288,17 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	// Once listed, the Thread can be stopped: the owner's Stop from here on
 	// is newer than this launch, and holds what it has yet to send.
 	stopMark := m.stopMarkOf(s)
-	if err := m.register(s, conv, rec, check); err != nil {
+	// A Project grant may have been revoked while the provider was opening.
+	registerCheck := func(cfg *store.Config) error {
+		if !slices.Equal(projectDirs, cfg.WebProjects[s.projectID].Directories) {
+			return newError(http.StatusConflict, "project directory access changed while starting the thread, try again")
+		}
+		if check != nil {
+			return check(cfg)
+		}
+		return nil
+	}
+	if err := m.register(s, conv, rec, registerCheck); err != nil {
 		m.closeConversation(conv)
 		return SessionSummary{}, err
 	}
@@ -376,6 +389,13 @@ func (m *Manager) register(s *webSession, conv agentapi.Conversation, rec store.
 	// Announce the new session. Events that arrived during Open may have
 	// changed its state before the record existed; this also persists that.
 	m.changedLocked(s, SessionSummary{})
+	if spawn := m.spawns[s.id]; spawn != nil && spawn.linkCreator && m.settings.ThreadMessages {
+		if parent := m.sessions[spawn.creator]; parent != nil && !parent.removed && parent.stage == StageActive {
+			if err := m.linkChildLocked(parent.id, s.id); err != nil {
+				log.Warn("could not link the new thread to its creator", "session", s.id, "error", err)
+			}
+		}
+	}
 	return nil
 }
 

@@ -15,6 +15,46 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 )
 
+// SaveForReopen makes an unnamed session resumable even before the first turn.
+// Otherwise disconnecting to drop a directory grant can discard the session.
+func (c *conversation) SaveForReopen(ctx context.Context) error {
+	client, ok := c.client.(interface {
+		server() (*rpc.ServerRPC, error)
+	})
+	if !ok {
+		return agentapi.ErrUnsupported
+	}
+	server, err := client.server()
+	if err != nil {
+		return err
+	}
+	_, err = server.Sessions.Save(ctx, &rpc.SessionsSaveRequest{SessionID: c.id, Force: copilot.Bool(true)})
+	return err
+}
+
+// GrantDirectory changes only path access. A pending permission still needs its own answer.
+func (c *conversation) GrantDirectory(ctx context.Context, dir string) error {
+	if c.isClosed() {
+		return agentapi.ErrClosed
+	}
+	g, ok := c.sess.(agentapi.DirectoryGranter)
+	if !ok {
+		return agentapi.ErrUnsupported
+	}
+	return g.GrantDirectory(ctx, dir)
+}
+
+func (a sdkSessionAdapter) GrantDirectory(ctx context.Context, dir string) error {
+	result, err := a.s.RPC.Permissions.Paths().Add(ctx, &rpc.PermissionPathsAddParams{Path: dir})
+	if err != nil {
+		return err
+	}
+	if result == nil || !result.Success {
+		return agentapi.ErrUnsupported
+	}
+	return nil
+}
+
 func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData, at time.Time, agentID string) {
 	if sa := c.subs.byID[agentID]; agentID != "" && (c.stoppedSubagents[agentID] || sa != nil && sa.Status == agentapi.SubagentCancelled) {
 		return

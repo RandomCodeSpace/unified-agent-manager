@@ -80,6 +80,7 @@ export interface Interaction {
   kind: InteractionKind;
   title: string;
   detail?: string;
+  path_access?: 'read' | 'write' | 'shell';
   /** The agent's own short reason for a permission request, when the provider sends one. */
   intention?: string;
   /** A permission's decisions; on a question, a form's actions (buttons): its answer names one as `decision`. */

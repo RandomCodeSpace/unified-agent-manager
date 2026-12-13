@@ -88,6 +88,52 @@ func TestSendToolFollowsTheSwitch(t *testing.T) {
 	}
 }
 
+func TestLaunchLinksOnlyCreatorAndChild(t *testing.T) {
+	t.Parallel()
+	m, prov, _, parent, ca, other, co := twoThreads(t)
+	_, err := m.SetMode(parent.ID, "yolo")
+	noErr(t, err)
+	call := agentapi.HostToolCall{CallID: "launch", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, other.ProjectID))}
+	res, card := launchAnswered(t, m, ca, call, launchStart)
+	match := startedTask.FindStringSubmatch(res.Text)
+	if res.Failed || match == nil || len(card.Questions) != 1 || !strings.Contains(card.Questions[0].Text, "link") {
+		t.Fatalf("launch = %+v, card = %+v", res, card)
+	}
+	child := match[1]
+	cb := taskConv(t, prov, child)
+	p := onlyPair(t, m)
+	if p.A != min(parent.ID, child) || p.B != max(parent.ID, child) || p.State != store.PairAllowed || !p.Linked || p.Held != nil || p.Limit != pairLimit || p.Used != 0 {
+		t.Fatalf("launch pair = %+v", p)
+	}
+	cb.EmitTurn(agentapi.TurnWorking, "")
+	if r := sendTo(t, ca, "first", child, "status?"); r.Failed || strings.Contains(r.Text, "queued") {
+		t.Fatalf("first message = %+v", r)
+	}
+	waitUntil(t, "automatic steer", func() bool { return len(cb.Steers()) == 1 })
+	if _, err := m.MessagePairAction(p.ID, "deny", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if r := sendTo(t, cb, "back", parent.ID, "update"); !r.Failed || !strings.Contains(r.Text, "declined") {
+		t.Fatalf("after deny = %+v", r)
+	}
+	if r := sendTo(t, co, "other", child, "unrelated"); r.Failed || !strings.Contains(r.Text, "awaits the owner") {
+		t.Fatalf("unrelated pair = %+v", r)
+	}
+}
+
+func TestLaunchWithMessagesOffDoesNotLinkLater(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	parent, ca := createSession(t, m, prov)
+	child, _ := spawnOK(t, m, prov, ca, "launch", fmt.Sprintf(`{"project":%q,"prompt":"work"}`, parent.ProjectID))
+	messagesOn(t, m)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, found := m.pairOfLocked(parent.ID, child.ID); found {
+		t.Fatal("launch while messages were off granted communication")
+	}
+}
+
 // The first message waits for the owner; allowed, it starts a turn in the
 // other Thread, whose final reply starts a turn back in the sender, which
 // is not answered again.
@@ -1004,14 +1050,13 @@ func steeredMessage(t *testing.T, m *Manager, ca, cb *agenttest.Conversation, b 
 	if _, err := m.MessagePairAction(onlyPair(t, m).ID, "allow", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	noErr(t, m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[0].ID))
 	waitUntil(t, "the steer", func() bool { return lastStatus(onlyPair(t, m)) == peerWorking })
 	return onlyPair(t, m).Messages[0].ID
 }
 
 // With Send now, a message joins the receiver's running turn,
 // whose agent answers it with reply_to; the reply then reaches the sender.
-func TestOwnerSteersPeerMessageIntoARunningTurn(t *testing.T) {
+func TestDefaultSteersPeerMessageIntoARunningTurn(t *testing.T) {
 	t.Parallel()
 	m, prov, _, a, ca, b, cb := twoThreads(t)
 	c, _ := createSession(t, m, prov)
@@ -1095,9 +1140,7 @@ func TestPeerMessageQueuesWhenItCannotSteer(t *testing.T) {
 				t.Fatal(err)
 			}
 			if name == "unsupported" {
-				if err := m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[0].ID); statusOf(err) != http.StatusConflict {
-					t.Fatalf("refused steer: %v", err)
-				}
+				waitUntil(t, "automatic steer attempt", func() bool { return len(cb.Steers()) == 1 })
 			}
 			waitUntil(t, "the drain", func() bool {
 				m.mu.Lock()
@@ -1412,7 +1455,6 @@ func TestAgentUnlinkDeliversItsTurnsFinalReply(t *testing.T) {
 	waitSends(t, cb, 1)
 	cb.EmitTurn(agentapi.TurnWorking, "")
 	sendTo(t, ca, "second", b.ID, "another question")
-	noErr(t, m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[1].ID))
 	waitUntil(t, "the second message to be steered", func() bool { return lastStatus(onlyPair(t, m)) == peerWorking })
 	steered := onlyPair(t, m).Messages[1].ID
 	var result struct{ State, Deliveries string }
@@ -1606,11 +1648,11 @@ func TestUnlinkCancelledFinalReplyKeepsNewAllowance(t *testing.T) {
 
 func TestAutomaticPeerSteerKeepsOwnerTurnAndForegroundShell(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{"message", "reply during shell", "reply behind owner", "reply awaiting answer"} {
+	for _, kind := range []string{"message during shell", "reply during shell", "reply behind owner", "reply awaiting answer"} {
 		t.Run(kind, func(t *testing.T) {
 			m, _, _, a, _, b, cb := twoThreads(t)
 			cb.EmitTurn(agentapi.TurnWorking, "")
-			if kind == "reply during shell" {
+			if strings.HasSuffix(kind, "during shell") {
 				cb.EmitItem(agentapi.Item{ID: "build", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolRunning}})
 			}
 			m.mu.Lock()
@@ -1618,7 +1660,7 @@ func TestAutomaticPeerSteerKeepsOwnerTurnAndForegroundShell(t *testing.T) {
 			s := m.sessions[b.ID]
 			p := store.WebMessagePair{ID: "pair", A: a.ID, B: b.ID, State: store.PairAllowed, Linked: true}
 			m.pairs[p.ID] = p
-			reply := kind != "message"
+			reply := strings.HasPrefix(kind, "reply")
 			req := peerRequestPrefix + "one"
 			if reply {
 				req = replyRequestPrefix + "one"

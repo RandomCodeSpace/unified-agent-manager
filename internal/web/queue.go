@@ -123,8 +123,8 @@ func (m *Manager) kickDrainLocked(s *webSession) {
 
 // drain sends the queue's head through the normal submit path, with its own
 // request ID, when no turn is running. The head leaves the queue before it is
-// sent: from then on it cannot be cancelled, and it is never resent. A requested
-// peer reply may join a working turn while the owner has nothing queued.
+// sent: from then on it cannot be cancelled, and it is never resent. A peer
+// message or reply may join a working turn while the owner has nothing queued.
 func (m *Manager) drain(s *webSession) {
 	s.op.Lock()
 	defer s.op.Unlock()
@@ -251,7 +251,7 @@ func (m *Manager) steerablePeerLocked(s *webSession) string {
 		return ""
 	}
 	for _, q := range s.queue {
-		if isSteerablePeer(q.RequestID) && q.From != nil && q.From.Reply && m.peerBlockedLocked(s, q.From) == "" {
+		if isSteerablePeer(q.RequestID) && q.From != nil && (q.From.Reply || q.body != "") && m.peerBlockedLocked(s, q.From) == "" {
 			return q.RequestID
 		}
 	}

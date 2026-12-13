@@ -72,6 +72,8 @@ type Capabilities struct {
 	Cancel      bool `json:"cancel"`
 	Permissions bool `json:"permissions"`
 	Questions   bool `json:"questions"`
+	// DirectoryGrants supports additional trusted folders for a conversation.
+	DirectoryGrants bool `json:"directory_grants,omitempty"`
 	// SessionDiff is true when the provider records per-conversation file
 	// changes (Conversation.Diff). Workspace Git diffs are separate.
 	SessionDiff bool `json:"session_diff"`
@@ -789,12 +791,19 @@ type ToolHooks struct {
 	SubagentModel func(picked string, usable []string) string
 }
 
+// DirectoryGranter adds a trusted directory without answering a pending tool request.
+type DirectoryGranter interface {
+	GrantDirectory(context.Context, string) error
+}
+
 // OpenRequest identifies the managed session and its project.
 type OpenRequest struct {
 	// SessionID is the uam managed-session ID (a UUID).
 	SessionID string
 	// ConversationID is the exact provider conversation ID, or "" to create.
 	ConversationID string
+	// AdditionalDirectories are owner-approved roots for this conversation.
+	AdditionalDirectories []string
 	// Workdir is the absolute, canonical project directory.
 	Workdir string
 	// Title is the user-visible session name.
@@ -1800,7 +1809,7 @@ type Interaction struct {
 	Elicitation *Elicitation `json:"elicitation,omitempty"`
 	// PathAccess and Paths are a request to use paths outside the
 	// workspace: the access ("read", "write" or "shell") and the paths.
-	PathAccess string   `json:"-"`
+	PathAccess string   `json:"path_access,omitempty"`
 	Paths      []string `json:"-"`
 	// Command is the command text of a shell request and Cwd the folder it
 	// runs in, when the provider says; Files the file a read or write

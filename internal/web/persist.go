@@ -252,6 +252,8 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 			if rec.Web != nil {
 				web = *rec.Web
 			}
+			// A queued turn snapshot must never overwrite a newer owner grant or revocation.
+			p.web.Directories = web.Directories
 			web.Update(p.web)
 			rec.Web = &web
 			cfg.Sessions[key] = rec

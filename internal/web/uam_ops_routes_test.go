@@ -45,6 +45,8 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/projects":                                                "adding a project is the owner's confirmation (uam_create_task asks for it)",
 	"PATCH /api/projects/{id}":                                          "project settings",
 	"DELETE /api/projects/{id}":                                         "destroys a project and its Threads",
+	"POST /api/projects/{id}/directories":                               "only the owner can change trusted folders for every Thread in a Project",
+	"POST /api/sessions/{id}/directories":                               "only the owner can change a Thread's trusted folders",
 	"POST /api/projects/{id}/branch-link/detect":                        "project settings",
 	"POST /api/projects/{id}/previous/{conversation_id}/import":         "imports the owner's provider history",
 	"POST /api/projects/{id}/routines":                                  "routines run unattended on a schedule; the owner sets them",

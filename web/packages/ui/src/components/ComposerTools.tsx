@@ -1,6 +1,7 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { ChevronDown, Copy, Lock, SlidersHorizontal } from 'lucide-react';
 import { useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
+import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
 import type { Model, SessionDetail, Subagent } from '../api';
 import { cn } from '../lib/cn';
@@ -22,7 +23,7 @@ import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
 import { Tip } from './ui/tooltip';
 
-export type Tool = 'context' | 'usage' | 'agent' | 'style' | 'skills';
+export type Tool = 'context' | 'usage' | 'agent' | 'style' | 'skills' | 'folders';
 /** Opens the panel on a tab (the `/context` action); false when the Task has no such tab. */
 export interface ToolsHandle {
   open: (tool: Tool) => boolean;
@@ -34,6 +35,7 @@ const LABEL: Record<Tool, string> = {
   agent: 'Agent',
   style: 'Style',
   skills: 'Skills',
+  folders: 'Folders',
 };
 
 /**
@@ -109,6 +111,7 @@ export function ComposerTools({
         ...(agentShown || skills.length || sandbox ? ['agent' as const] : []),
         ...(styleShown ? ['style' as const] : []),
         ...(skillsShown ? ['skills' as const] : []),
+        ...(session.conversation_id && session.capabilities.directory_grants ? ['folders' as const] : []),
       ];
   const [chosen, setChosen] = useState<Tool>('context');
   if (reader && (reader.scope !== scope || reader.owner !== api)) setReader(null);
@@ -150,7 +153,7 @@ export function ComposerTools({
           )}
           {closeButton}
         </div>
-        <Tabs.List activateOnFocus loopFocus aria-label="Tool" className="-ml-1 flex gap-0.5 pb-1">
+        <Tabs.List activateOnFocus loopFocus aria-label="Tool" className="-ml-1 flex gap-0.5 overflow-x-auto pb-1">
           {tools.map((t) => (
             <Tabs.Tab
               key={t}
@@ -180,6 +183,7 @@ export function ComposerTools({
                 {(compactAt) => <ContextReport session={session} model={model} compactAt={compactAt} />}
               </ContextTab>
             )}
+            {tab === 'folders' && <DirectoryAccess key={session.id} id={session.id} />}
             {tab === 'usage' && <UsageTab session={session} />}
             {tab === 'agent' &&
               (skills.length || sandbox ? (

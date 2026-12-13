@@ -80,15 +80,14 @@ func (m *Manager) syncAssisted(provider string) {
 // any request of a yolo Task, and a request of an assisted Task that
 // assistedApprovalModel reviewed and approved. Questions and requests without
 // that option (the provider's policy says a person must decide) stay with
-// the user, and so do an assisted Task's never-automatic ones
-// (neverAutoLocked, a path outside its worktree, and those for a call
-// preToolUse made ask): yolo holds nothing. It reports whether it claimed ix.
+// the user. Assisted also holds sensitive requests and calls preToolUse
+// made ask. It reports whether it claimed ix.
 func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
 	if s.mode != store.ModeYolo && !assisted || !m.autoAnswerableLocked(s, ix) {
 		return false
 	}
-	if s.mode != store.ModeYolo && (m.neverAutoLocked(s, ix) || m.pathOutsideWorktreeLocked(s, ix) || s.askedLocked(ix)) {
+	if s.mode != store.ModeYolo && (m.neverAutoLocked(s, ix) || s.askedLocked(ix)) {
 		return false
 	}
 	return m.allowOnceLocked(s, ix, assisted)

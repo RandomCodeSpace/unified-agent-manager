@@ -71,13 +71,12 @@ func TestCredentialName(t *testing.T) {
 }
 
 // neverAutoThread is a Thread of mode in a manager whose home, uam folder
-// and Copilot folder are test folders outside the temporary directory.
+// and Copilot folder are test folders.
 func neverAutoThread(t *testing.T, m *Manager, mode string, create func(mode string) SessionSummary) (s *webSession, home, config string) {
 	t.Helper()
 	home = t.TempDir()
 	m.homeDir = home
 	m.copilotHome = ""
-	m.tempDir = t.TempDir()
 	noErr(t, os.MkdirAll(filepath.Join(home, ".ssh"), 0o700))
 	sum := create(mode)
 	m.setOwnAPI("127.0.0.1:8443", []string{"https://uam.example.dev"})

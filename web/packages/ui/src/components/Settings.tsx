@@ -1666,7 +1666,7 @@ export function SettingsView({
           <Row
             id="thread-messages"
             label="Threads can message each other"
-            help="Threads get a tool to message another thread; its final reply comes back the same way. You allow the first message of each pair, link pairs with an unattended thread, and allow more after 6 deliveries. An open thread gets the tool only after its conversation reopens."
+            help="Approving a new thread links it to its creator, even when unattended. Other pairs need your approval. Each pair gets 6 deliveries by default. You can deny messages in Linked threads. Reopen existing conversations to get the tool."
           >
             <Switch
               aria-label="Threads can message each other"

@@ -1,3 +1,4 @@
+import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
 import {
   MessageCircleQuestion,
@@ -285,6 +286,9 @@ export function InteractionCard({
                 </p>
               ))}
             </div>
+          )}
+          {permitted && session.capabilities.directory_grants && interaction.path_access && once?.allow_once && (
+            <DirectoryAccess key={session.id} id={session.id} collapsed pending />
           )}
           {permitted && buttons.length > 0 && (
             <div className="mt-3 flex flex-wrap justify-end gap-2 max-sm:[&>button]:flex-1">

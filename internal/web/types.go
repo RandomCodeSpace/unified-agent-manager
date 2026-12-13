@@ -150,7 +150,8 @@ type Project struct {
 	CheckCommand string `json:"check_command,omitempty"`
 	// Scratch marks No Project (scratch.go): each Thread gets a folder of
 	// its own under Dir and is deleted when that folder is.
-	Scratch bool `json:"scratch,omitempty"`
+	Scratch     bool     `json:"scratch,omitempty"`
+	directories []string // Immutable owner grants, served by the directories endpoint.
 	// linkTried is set once this run tried to detect a nil BranchLink.
 	linkTried bool
 	// originWeb is the web address Dir's origin remote gives (originWebURL),
