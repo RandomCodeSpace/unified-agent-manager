@@ -72,7 +72,7 @@ var createTaskTool = agentapi.HostTool{
 	Name: createTaskToolName,
 	Description: fmt.Sprintf("Start a new top-level uam thread, a separate conversation in the owner's sidebar, with prompt as its first message, in a project or in the project of a folder. "+
 		"Use it only when the owner explicitly asks for a new thread. To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread. Delegate, parallel and agents never mean a new thread. "+
-		"For a change outside your own thread's folder, tell the owner, or ask whether to start a thread there. "+
+		"For a change in another UAM project, tell the owner or ask whether to start a thread there. "+
 		"The owner confirms every new thread in uam, which shows its project, mode, model and prompt, and the call waits for the answer; when they choose subagents instead, do the work here with the task tool and do not call this again for it. Give project or path, not both. "+
 		"A path inside an existing project starts the thread there; a folder in no project needs the owner's confirmation in uam before it is added as a project (inside the home folder only; uam makes a missing folder). "+
 		"The thread starts in yolo mode when you are in yolo, else in safe mode, and runs on its own: the owner sees it in the uam sidebar. Each time its turn ends, or it is settled, you get a 'uam thread:' note with its end state and the start of its last reply (the uam tool's history op reads the rest), at your next tool call or turn; wait for it instead of checking. With wake true, uam also starts a turn here to deliver the note when you are not running (not when the owner stopped the thread: that note waits for your next turn), so you can end your turn and carry on when the thread reports. Its questions and permission requests to the owner, and the owner's answers, come as notes too. "+
@@ -256,8 +256,9 @@ func (m *Manager) createTask(ctx context.Context, taskID string, call agentapi.H
 }
 
 type pendingSpawn struct {
-	creator string
-	stopped bool
+	creator     string
+	linkCreator bool
+	stopped     bool
 }
 
 // startSpawn checks a uam_create_task call as Create checks a request, then
@@ -381,6 +382,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	}
 	m.mu.Lock()
 	queued := m.spawnsLocked(taskID)
+	linkCreator := m.settings.ThreadMessages
 	modelName := cmp.Or(m.modelLocked(req.Provider, req.Model).Name, req.Model, "the provider's default model")
 	m.mu.Unlock()
 	if queued >= maxSpawns {
@@ -399,8 +401,12 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if budgeted {
 		start, outside = launchOutside, "This thread has a budget; the new thread starts without a limit, outside it. "
 	}
-	if err := m.confirmLaunch(ctx, taskID, call.CallID, start, fmt.Sprintf("Start a new thread in %s, in %s, on %s? %s%sIts first message: %s",
-		where, modeText, modelName, outside, swapped, clipRunes(strings.Join(strings.Fields(req.Prompt), " "), maxLaunchPrompt))); err != nil {
+	var link string
+	if linkCreator {
+		link = fmt.Sprintf("Starting it also links these two threads for %d deliveries, even while unattended. You can deny messages in Linked threads. ", pairLimit)
+	}
+	if err := m.confirmLaunch(ctx, taskID, call.CallID, start, fmt.Sprintf("Start a new thread in %s, in %s, on %s? %s%s%sIts first message: %s",
+		where, modeText, modelName, outside, link, swapped, clipRunes(strings.Join(strings.Fields(req.Prompt), " "), maxLaunchPrompt))); err != nil {
 		return "", err
 	}
 	if req.id, err = newUUID(); err != nil {
@@ -428,7 +434,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if m.spawns == nil {
 		m.spawns = map[string]*pendingSpawn{}
 	}
-	m.spawns[req.id] = &pendingSpawn{creator: taskID}
+	m.spawns[req.id] = &pendingSpawn{creator: taskID, linkCreator: linkCreator}
 	if worktree {
 		call.ReportProgress("Creating the worktree and starting the thread")
 	} else {

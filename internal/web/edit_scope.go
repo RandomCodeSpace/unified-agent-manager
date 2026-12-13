@@ -7,71 +7,50 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
-// editScopeDenyLocked refuses an edit-tool call (edit, create, apply_patch)
-// that writes outside the Thread's folder: changes there would not show in
-// this Thread's Changes or its Project. The conversation's own Copilot
-// session folder (its plan and files) and the temporary directory stay
-// writable. Shell commands are not checked: their targets are not known
-// before they run. The caller holds m.mu.
+// Copilot handles ordinary folder access. Keep direct edits in the owning
+// Project even when a grant covers several Projects. Shell commands do not
+// report all their targets.
 func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) string {
 	for _, path := range toolPaths(use) {
-		path, ok := resolveEditPath(rawJoin(use.Workdir, path))
-		if ok && m.writableLocked(s, path) {
-			continue
+		path, ok := resolveEditPath(rawJoin(cmp.Or(use.Workdir, s.workdir), path))
+		if !ok {
+			return fmt.Sprintf("uam scope: cannot resolve %s. Tell the owner before retrying.", path)
 		}
-		return fmt.Sprintf("uam scope: %s is outside this thread's folder %s, so the change would not be tracked here. Do not write it from this thread. Tell the owner; a subagent reports it to the main agent instead.", path, s.workdir)
+		if p := m.editProjectLocked(path); p != nil && p.ID != s.projectID {
+			return fmt.Sprintf("uam scope: %s belongs to project %q. Tell the owner and make the change in a thread in that project.", path, p.Name)
+		}
 	}
 	return ""
 }
 
-// writableLocked reports whether s may write the resolved path: its folder,
-// its plan, its Copilot session folder or the temporary directory. The
-// caller holds m.mu.
-func (m *Manager) writableLocked(s *webSession, path string) bool {
-	// path is resolved, so the folder must be too: a worktree under a linked home or worktrees folder.
-	if s.isPlanPath(path) || withinOwnDir(resolvedPath(s.workdir), path) || withinDir(resolvedPath(cmp.Or(m.tempDir, os.TempDir())), path) {
-		return true
-	}
-	dir := m.sessionStateDirLocked(s)
-	return dir != "" && withinDir(dir, path)
-}
-
-// pathOutsideWorktreeLocked reports a request of a Thread in its own
-// worktree that is never answered automatically, so the owner decides: to
-// write a path outside what it may write, or to run a shell command on a
-// path in the Project's own folder or another Thread's worktree. A shell
-// request does not say whether it reads or writes, so it is not refused,
-// and one on any other path (/dev/null, a cache) is still answered. The
-// caller holds m.mu.
-func (m *Manager) pathOutsideWorktreeLocked(s *webSession, ix *interaction) bool {
-	if s.place == nil || s.place.Mode != placeWorktree || ix.PathAccess != "write" && ix.PathAccess != "shell" {
-		return false
-	}
-	return slices.ContainsFunc(ix.Paths, func(p string) bool {
-		path, ok := resolveEditPath(rawJoin(s.workdir, p))
-		return !ok || !m.writableLocked(s, path) && (ix.PathAccess == "write" || m.othersFolderLocked(s, path))
-	})
-}
-
-// othersFolderLocked reports whether the resolved path is in the folder of
-// s's Project or in the worktree of another Thread of it: work s must not
-// touch. The caller holds m.mu.
-func (m *Manager) othersFolderLocked(s *webSession, path string) bool {
-	if p := m.projects[s.projectID]; p != nil && withinDir(resolvedPath(p.Dir), path) {
-		return true
-	}
-	for _, o := range m.sessions {
-		if o != s && !o.removed && o.projectID == s.projectID && o.place != nil && o.place.Worktree != "" && withinDir(resolvedPath(o.place.Worktree), path) {
-			return true
+// The most specific registered folder or tracked worktree owns the path.
+// A registered folder wins a tie. Idle Threads still own their worktrees.
+func (m *Manager) editProjectLocked(path string) *Project {
+	var owner *Project
+	var root string
+	for _, p := range m.projects {
+		if len(p.Dir) > len(root) && withinDir(p.Dir, path) {
+			owner, root = p, p.Dir
 		}
 	}
-	return false
+	for _, s := range m.sessions {
+		if s.removed || s.place == nil || s.place.Worktree == "" {
+			continue
+		}
+		dir := s.checkout.Root
+		if dir == "" {
+			dir = resolvedPath(s.place.Worktree)
+		}
+		if p := m.projects[s.projectID]; p != nil && len(dir) > len(root) && withinDir(dir, path) {
+			owner, root = p, dir
+		}
+	}
+	return owner
 }
 
 // sessionStateDirLocked is the Copilot session folder of s's conversation;
@@ -130,7 +109,7 @@ func resolveEditPath(path string) (string, bool) {
 	sep := string(filepath.Separator)
 	// Inspect one relative name at a time from a fixed filesystem root.
 	// Absolute links restart the walk there. The caller checks the resolved
-	// destination against the Thread's allowed directories.
+	// destination against registered Projects and their worktrees.
 	root, err := os.OpenRoot(sep)
 	if err != nil {
 		return filepath.Clean(path), false

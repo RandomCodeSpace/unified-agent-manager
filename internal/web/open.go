@@ -105,6 +105,7 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	}
 	req.OutputStyle = m.outputStyleLocked(s)
 	req.Skills = s.skillChoice
+	req.AdditionalDirectories = m.directoriesLocked(s)
 	s.openStyle = req.OutputStyle
 	if t := m.settings.CompactionThreshold; t != nil {
 		req.CompactionThreshold = float64(*t) / 100
@@ -218,6 +219,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	// A worktree that is not back fails the open: the folder may not exist.
 	err := cmp.Or(worktreeErr, selectionErr)
 	if err == nil {
+		req.AdditionalDirectories = validDirectories(req.AdditionalDirectories)
 		conv, err = prov.Open(ctx, req)
 	}
 	if err == nil && conv.ID() != req.ConversationID {

@@ -528,6 +528,8 @@ type WebState struct {
 	// Skills names the only skills the Thread's agent is offered, besides
 	// uam's own; nil offers every skill Copilot finds.
 	Skills *[]string `json:"skills,omitempty"`
+	// Directories are additional folders explicitly trusted by the owner.
+	Directories []string `json:"directories,omitempty"`
 	// Title is the provider-generated conversation title, sanitized and
 	// bounded.
 	Title string `json:"title,omitempty"`
@@ -758,6 +760,8 @@ type WebProject struct {
 	// Skills is the skill list a new Thread of the Project starts with; nil
 	// offers every skill.
 	Skills *[]string `json:"skills,omitempty"`
+	// Directories are additional folders explicitly trusted by the owner.
+	Directories []string `json:"directories,omitempty"`
 	// BranchPrefix starts the names of the branches uam makes for the
 	// Project's Threads; "" uses WebSettings.BranchPrefix.
 	BranchPrefix string `json:"branch_prefix,omitempty"`

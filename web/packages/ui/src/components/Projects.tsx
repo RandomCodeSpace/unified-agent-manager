@@ -1,3 +1,4 @@
+import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
 import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState, type SubmitEvent } from 'react';
@@ -420,6 +421,7 @@ export function EditProjectDialog({
             />
           </Field>
         )}
+        {!project.scratch && <DirectoryAccess key={project.id} id={project.id} project collapsed />}
         <section aria-labelledby="edit-skills" className="flex min-w-0 flex-col gap-1">
           <h3 id="edit-skills" className="text-caption text-muted">
             Skills for new Threads

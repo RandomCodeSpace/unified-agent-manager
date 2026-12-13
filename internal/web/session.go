@@ -37,6 +37,7 @@ type webSession struct {
 	contextSize string
 	agent       string    // custom agent ID; "" is the provider's default
 	style       string    // the Thread's output style name; "" is its Project's
+	directories []string  // Immutable owner grants, saved independently of turn state.
 	skillChoice *[]string // the Thread's pinned skill list; nil offers every skill
 	// openStyle is the style text the open conversation was given.
 	openStyle string

@@ -89,3 +89,77 @@ func TestOnDemandHostTools(t *testing.T) {
 		t.Fatalf("tool search off: %v", got)
 	}
 }
+
+func TestDirectoryGrantsOnCreateAndResume(t *testing.T) {
+	h := openWeb(t)
+	req := agentapi.OpenRequest{SessionID: "s-2", Workdir: "/work", AdditionalDirectories: []string{"/shared"}, Events: &recSink{}}
+	if _, err := h.p.Open(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	req.ConversationID = "s-1"
+	if _, err := h.p.Open(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range [][]string{h.fc.create[1].Filesystem.AdditionalDirectories, h.fc.resume[0].Filesystem.AdditionalDirectories} {
+		if len(got) != 1 || got[0] != "/shared" {
+			t.Fatalf("extra directories = %v", got)
+		}
+	}
+}
+
+func TestDirectoryGrantAndSaveRPCs(t *testing.T) {
+	t.Parallel()
+	rt := startFakeRuntime(t)
+	client := startFakeSDK(t, rt)
+	rt.set("session.create", `{"sessionId":"s-1","workspacePath":"/ws"}`)
+	s, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{
+		SessionID: "s-1", Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &conversation{id: s.ID(), client: client, sess: s}
+	const grant = "session.permissions.paths.add"
+	rt.set(grant, `{"success":true}`)
+	if err := c.GrantDirectory(t.Context(), "/shared"); err != nil {
+		t.Fatal(err)
+	}
+	if params := rt.last(grant); params["sessionId"] != c.id || params["path"] != "/shared" {
+		t.Fatalf("grant sent to wrong session or path: %v", params)
+	}
+	if err := c.SaveForReopen(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if params := rt.last("sessions.save"); params["sessionId"] != c.id || params["force"] != true {
+		t.Fatalf("expected a forced save for the same session: %v", params)
+	}
+	rt.set(grant, `{"success":false}`)
+	if err := c.GrantDirectory(t.Context(), "/denied"); err != agentapi.ErrUnsupported {
+		t.Fatalf("failed grant = %v", err)
+	}
+	rt.fail(grant, "path rejected")
+	if err := c.GrantDirectory(t.Context(), "/rejected"); err == nil {
+		t.Fatal("lost grant error")
+	}
+	rt.fail("sessions.save", "save failed")
+	if err := c.SaveForReopen(t.Context()); err == nil {
+		t.Fatal("lost save error")
+	}
+}
+
+func TestDirectoryGrantUnsupportedAndClosed(t *testing.T) {
+	t.Parallel()
+	c := openWeb(t).conv.(*conversation)
+	if err := c.GrantDirectory(t.Context(), "/shared"); err != agentapi.ErrUnsupported {
+		t.Fatalf("unsupported grant = %v", err)
+	}
+	if err := c.SaveForReopen(t.Context()); err != agentapi.ErrUnsupported {
+		t.Fatalf("unsupported save = %v", err)
+	}
+	if err := c.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.GrantDirectory(t.Context(), "/shared"); err != agentapi.ErrClosed {
+		t.Fatalf("closed grant = %v", err)
+	}
+}

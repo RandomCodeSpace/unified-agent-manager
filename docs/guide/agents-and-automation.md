@@ -137,24 +137,30 @@ Subagents, children and routine runs can't launch another Thread.
 ## Messages between Threads
 
 Turn on **Settings → Conversation → Threads can message each other** and
-reopen the sending conversation. Ask it to send a specific question to
-another active Thread. Review the first message in either Thread before
-allowing it. **Deny** blocks the pair until you reset it.
+reopen the sending conversation. When you confirm a new Thread, UAM links
+it to its creator. Either can send the first message without another
+approval, even in Assisted, Allow all or Autopilot. Choose **Linked threads**
+and **Deny** in either Thread to block messages until you reset the pair.
 
-If either Thread uses Assisted, Allow all or Autopilot, you must also
-link the pair. Switching into an unattended mode later blocks delivery
-on an unlinked allowance. The default allowance covers six deliveries.
-Each message and each reply uses one. Choose an even limit from 2 to 40
-or change it later. Further messages wait for approval.
+For other pairs, review the first message in either Thread. If either
+Thread runs unattended, choose **Link and allow**. Switching into an
+unattended mode later blocks delivery on an unlinked allowance.
 
-**Each receiving Thread spends its own budget.** Normally the message
-queues behind your prompts, starts a turn there and brings the final
-reply back for a turn in the sender. A reply doesn't trigger another
-automatic reply. Work left with subagents can delay the answer. Starting
-another prompt can interrupt a pending answer.
+The default allowance covers six deliveries. Each message and each reply
+uses one. Choose an even limit from 2 to 40 or change it later. Further
+messages wait for approval.
 
-- To bring a queued message into an ongoing turn, choose **Send now**.
-  The agent must answer that message separately before the turn ends.
+**Each receiving Thread spends its own budget.** Messages and replies
+follow your **Enter while a thread is running** setting. **Send now** lets
+them join a running turn. **After this turn** queues them. A message also waits if
+you have prompts queued, a foreground shell command is running or the
+provider cannot steer the turn.
+
+- A message that starts a turn gets its final reply automatically.
+  Work left with subagents can delay the answer. Starting another prompt
+  can interrupt it. A reply does not trigger another automatic reply.
+- A message that joins a running turn needs a separate answer before the
+  turn ends. You can also choose **Send now** for a queued message.
 - If no reply arrives, check **Linked threads** for the outcome. A stopped
   or failed turn or a message removed from the queue gets no automatic
   reply. Check the recipient's queue and budget before sending again.

@@ -13,14 +13,14 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// Edit tools may write only in the Thread's folder, its Copilot session
-// folder and the temporary directory; a link is judged by its target.
-func TestEditScopeKeepsEditToolsInTheThreadFolder(t *testing.T) {
+// Both sides of a move and link targets belong to their resolved Project.
+func TestEditScopeProtectsOtherProjects(t *testing.T) {
 	t.Setenv("COPILOT_HOME", filepath.Join(t.TempDir(), ".copilot"))
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	s := budgetSession(t, m, sum.ID)
 	outside := t.TempDir()
+	addProject(t, m, outside)
 	if err := os.Symlink(outside, filepath.Join(s.workdir, "escape")); err != nil {
 		t.Fatal(err)
 	}
@@ -28,9 +28,6 @@ func TestEditScopeKeepsEditToolsInTheThreadFolder(t *testing.T) {
 	noErr(t, os.Symlink("pending", filepath.Join(s.workdir, "indirect")))
 	noErr(t, os.Symlink("new.go", filepath.Join(s.workdir, "local")))
 	noErr(t, os.Symlink("loop", filepath.Join(s.workdir, "loop")))
-	// Every t.TempDir is in the temporary directory, which stays writable:
-	// point it elsewhere so the folders above are outside it.
-	t.Setenv("TMPDIR", t.TempDir())
 	m.mu.Lock()
 	state := m.sessionStateDirLocked(s)
 	m.mu.Unlock()
@@ -38,22 +35,25 @@ func TestEditScopeKeepsEditToolsInTheThreadFolder(t *testing.T) {
 		use  agentapi.ToolUse
 		deny bool
 	}{
+		"read other project": {agentapi.ToolUse{Tool: "view", Args: map[string]any{"path": filepath.Join(outside, "b.go")}}, false},
+		"external edit":      {agentapi.ToolUse{Tool: "edit", Args: map[string]any{"path": filepath.Join(t.TempDir(), "other.go")}}, false},
 		"relative edit":      {agentapi.ToolUse{Tool: "edit", Args: map[string]any{"path": "src/a.go"}}, false},
 		"absolute inside":    {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": filepath.Join(s.workdir, "new.go")}}, false},
 		"temporary file":     {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": filepath.Join(os.TempDir(), "scratch-uam-test.txt")}}, false},
 		"session folder":     {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": filepath.Join(state, "files", "notes.md")}}, false},
 		"shell is not known": {agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": "echo x > /etc/x"}}, false},
 		"absolute outside":   {agentapi.ToolUse{Tool: "edit", Args: map[string]any{"path": filepath.Join(outside, "b.go")}}, true},
-		"climbs out":         {agentapi.ToolUse{Tool: "edit", Args: map[string]any{"path": "../elsewhere/c.go"}}, true},
+		"climbs out":         {agentapi.ToolUse{Tool: "edit", Args: map[string]any{"path": "../elsewhere/c.go"}}, false},
 		"patch outside":      {agentapi.ToolUse{Tool: "apply_patch", Args: map[string]any{"patch": "*** Begin Patch\n*** Update File: a.go\n*** Add File: " + filepath.Join(outside, "d.go") + "\n*** End Patch"}}, true},
 		"link out":           {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "escape/e.go"}}, true},
 		"dangling outside":   {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "pending"}}, true},
 		"link to dangling":   {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "indirect"}}, true},
 		"unresolved link":    {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "loop"}}, true},
 		"dangling inside":    {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "local"}}, false},
-		"climbs from a link": {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "escape/../h.go"}}, true},
+		"climbs from a link": {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "escape/../h.go"}}, false},
 		"patch deletes out":  {agentapi.ToolUse{Tool: "apply_patch", Args: map[string]any{"patch": "*** Begin Patch\n*** Delete File: " + filepath.Join(outside, "f.go") + "\n*** End Patch"}}, true},
-		"patch moves out":    {agentapi.ToolUse{Tool: "apply_patch", Args: map[string]any{"patch": "*** Begin Patch\n*** Update File: a.go\n*** Move to: ../g.go\n*** End Patch"}}, true},
+		"move into sibling":  {agentapi.ToolUse{Tool: "apply_patch", Args: map[string]any{"patch": "*** Update File: a.go\n*** Move to: escape/g.go"}}, true},
+		"patch moves out":    {agentapi.ToolUse{Tool: "apply_patch", Args: map[string]any{"patch": "*** Begin Patch\n*** Update File: a.go\n*** Move to: ../g.go\n*** End Patch"}}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.use.Workdir = s.workdir
@@ -74,6 +74,57 @@ func TestEditScopeKeepsEditToolsInTheThreadFolder(t *testing.T) {
 	}
 }
 
+func TestEditScopeFollowsProjectAcrossWorktrees(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	sum, _ := createTask(t, m, prov, "yolo")
+	s := budgetSession(t, m, sum.ID)
+	main := s.workdir
+	worktree := filepath.Join(main, worktreesFolder, "branch")
+	nested := filepath.Join(main, "other")
+	linked := t.TempDir()
+	for _, dir := range []string{worktree, nested} {
+		noErr(t, os.MkdirAll(dir, 0700))
+	}
+	otherID := addProject(t, m, nested)
+	other, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: otherID})
+	noErr(t, err)
+	setSession(m, other.ID, func(o *webSession) {
+		o.workdir = linked
+		o.checkout.Root = linked
+		o.place = &store.WebPlace{Mode: placeWorktree, Worktree: linked}
+		o.stage = StageSettled
+	})
+	sibling, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: sum.ProjectID})
+	noErr(t, err)
+	setSession(m, s.id, func(s *webSession) {
+		s.workdir = worktree
+		s.place = &store.WebPlace{Mode: placeWorktree, Worktree: worktree}
+	})
+	_, err = m.changeDirectory(s.id, false, "grant", main)
+	noErr(t, err)
+	for _, tc := range []struct {
+		thread SessionSummary
+		dir    string
+		deny   bool
+	}{
+		{sum, main, false},
+		{sum, worktree, false},
+		{sibling, worktree, false},
+		{sum, nested, true},
+		{sum, linked, true},
+		{other, main, true},
+		{other, nested, false},
+		{other, linked, false},
+	} {
+		caller := budgetSession(t, m, tc.thread.ID)
+		path := filepath.Join(tc.dir, "file")
+		v := m.preToolUse(t.Context(), caller, agentapi.ToolUse{Tool: "create", Workdir: caller.workdir, Args: map[string]any{"path": path}})
+		if (v.Deny != "") != tc.deny || tc.deny && !strings.Contains(v.Deny, "thread in that project") {
+			t.Errorf("project %s editing %q: refusal %q", tc.thread.ProjectID, path, v.Deny)
+		}
+	}
+}
+
 // A Thread folder reached through a link (a linked home or worktrees folder)
 // keeps its edits allowed: the edit path is resolved, so the folder must be.
 func TestEditScopeAllowsAThreadFolderBehindALink(t *testing.T) {
@@ -85,7 +136,6 @@ func TestEditScopeAllowsAThreadFolderBehindALink(t *testing.T) {
 	if err := os.Symlink(s.workdir, link); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("TMPDIR", t.TempDir())
 	m.mu.Lock()
 	s.workdir = link
 	m.mu.Unlock()

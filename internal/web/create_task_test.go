@@ -194,7 +194,7 @@ func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
 		"Use it only when the owner explicitly asks for a new thread.",
 		"To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread.",
 		"Delegate, parallel and agents never mean a new thread.",
-		"For a change outside your own thread's folder, tell the owner, or ask whether to start a thread there.",
+		"For a change in another UAM project, tell the owner or ask whether to start a thread there.",
 	} {
 		if !strings.Contains(d, want) {
 			t.Errorf("description lacks %q", want)

@@ -41,6 +41,19 @@ import type {
 
 export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
   return {
+    directoryAccess: (scope: 'projects' | 'sessions', id: string, signal?: AbortSignal) =>
+      call<{ directories: string[] | null; project_id?: string; project_directories?: string[] }>(
+        'GET',
+        `/api/${scope}/${enc(id)}/directories`,
+        undefined,
+        false,
+        signal,
+      ),
+    changeDirectory: (scope: 'projects' | 'sessions', id: string, action: 'grant' | 'revoke', dir: string) =>
+      call<{ directories: string[] | null; deferred?: number }>('POST', `/api/${scope}/${enc(id)}/directories`, {
+        action,
+        dir,
+      }),
     auth: () => call<{ authenticated: boolean; required?: boolean }>('GET', '/api/auth'),
     login: (token: string) => call<void>('POST', '/api/login', { token }),
     logout: () => call<void>('POST', '/api/logout'),

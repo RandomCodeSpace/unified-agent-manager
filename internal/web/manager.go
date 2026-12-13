@@ -193,11 +193,10 @@ type Manager struct {
 	// worktreeRoot, when set, replaces ~/.uam/worktrees as the default
 	// worktrees folder (defaultWorktreesDir).
 	worktreeRoot string
-	// copilotHome, homeDir and tempDir override COPILOT_HOME, os.UserHomeDir
-	// and os.TempDir for tests without mutating process environment variables.
+	// copilotHome and homeDir override COPILOT_HOME and os.UserHomeDir
+	// for tests without mutating process environment variables.
 	copilotHome string
 	homeDir     string
-	tempDir     string
 	// oldWorktreeRoots are the folders new worktrees went in before
 	// Settings' worktrees_dir last changed (worktreeRoots); under mu.
 	oldWorktreeRoots []string
@@ -472,7 +471,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	for id, p := range cfg.WebProjects {
-		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCheckCommand(p.CheckCommand), Scratch: p.Scratch}
+		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCheckCommand(p.CheckCommand), Scratch: p.Scratch}
 		if p.Scratch {
 			m.projects[id].Unavailable = scratchUnavailable
 		}

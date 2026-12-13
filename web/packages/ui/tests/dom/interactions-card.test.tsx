@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { Interaction, SessionDetail } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
+import { DirectoryAccess } from '../../src/components/DirectoryAccess';
 import { ComposerQuestion, InteractionCard, permissionButtons } from '../../src/components/Interactions';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { composer, openTask } from './render';
@@ -236,4 +237,72 @@ test('while an answer is on its way the choice rows say they are disabled, so th
   expect(rows()).toEqual([false, false]);
   rerender(<ComposerQuestion interaction={asked} question={question} chosen={['Red']} disabled onChoose={() => {}} />);
   expect(rows()).toEqual([true, true]);
+});
+
+test('folder grants have a distinct scope and leave a pending path request unanswered', async () => {
+  const api = {
+    directoryAccess: vi
+      .fn()
+      .mockResolvedValue({ directories: [], project_id: 'p', project_directories: ['/existing'] }),
+    changeDirectory: vi
+      .fn()
+      .mockResolvedValueOnce({ directories: ['/shared'] })
+      .mockResolvedValueOnce({ directories: [] }),
+    respond: vi.fn(),
+  };
+  const card = (grantable: boolean) => (
+    <ApiContext value={api as never}>
+      <InteractionCard
+        session={session}
+        interaction={{ ...read, path_access: 'shell', options: [{ ...once, allow_once: grantable }, deny] }}
+        onUpdate={vi.fn()}
+      />
+    </ApiContext>
+  );
+  const { rerender } = render(card(false));
+  expect(screen.queryByText('Manage folder access')).toBeNull();
+  rerender(card(true));
+  fireEvent.click(screen.getByRole('button', { name: 'Manage folder access' }));
+  const input = await screen.findByRole('textbox', { name: 'Additional folder' });
+  expect(screen.getByText(/Answer the current request separately/)).toBeTruthy();
+  fireEvent.change(input, { target: { value: '/shared' } });
+  fireEvent.click(screen.getByText('Allow for this Thread'));
+  await screen.findByText('/shared');
+  expect(api.changeDirectory).toHaveBeenCalledWith('sessions', 't', 'grant', '/shared');
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke Project access to /existing' }));
+  await screen.findByText(/Grant removed/);
+  expect(api.changeDirectory).toHaveBeenCalledWith('projects', 'p', 'revoke', '/existing');
+  expect(api.respond).not.toHaveBeenCalled();
+  expect(screen.getByText('Allow once')).toBeTruthy();
+});
+
+test('a project folder selected by browsing survives a failed grant and reports deferred access on retry', async () => {
+  const api = {
+    directoryAccess: vi.fn().mockResolvedValue({ directories: [] }),
+    listDirs: vi.fn().mockResolvedValue({ path: '/shared', parent: '/', entries: [] }),
+    changeDirectory: vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Thread busy'))
+      .mockResolvedValueOnce({ directories: ['/shared'], deferred: 1 }),
+  };
+  render(
+    <ApiContext value={api as never}>
+      <DirectoryAccess id="p" project />
+    </ApiContext>,
+  );
+  const input = await screen.findByRole('textbox', { name: 'Additional folder' });
+  expect(screen.queryByText('Allow for this Thread')).toBeNull();
+  fireEvent.click(screen.getByText('Browse'));
+  await screen.findByTitle('/shared');
+  fireEvent.click(screen.getByText('Use this folder'));
+  expect((input as HTMLInputElement).value).toBe('/shared');
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+  fireEvent.click(screen.getByText('Allow for this Project'));
+  expect((await screen.findByRole('alert')).textContent).toContain('Thread busy');
+  expect((input as HTMLInputElement).value).toBe('/shared');
+  fireEvent.click(screen.getByText('Allow for this Project'));
+  await screen.findByText(/Reopen affected Threads/);
+  expect(api.changeDirectory).toHaveBeenCalledWith('projects', 'p', 'grant', '/shared');
+  expect(screen.getByRole('button', { name: 'Revoke Project access to /shared' })).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
 });

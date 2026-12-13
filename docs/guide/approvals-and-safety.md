@@ -171,17 +171,35 @@ directory change inside a shell. If the creating Thread will merge
 the branch, commit there and report back. Pushing or opening a pull
 or merge request from the child is refused.
 
-## Edits stay in the Thread's folder
+## Additional folders
 
-UAM refuses file edits, creates and patches outside the Thread's
-folder or worktree, except for its plan, Copilot session folder and
-temporary directory. Link targets and both sides of moves count.
-Start a Thread in the intended Project to track changes there.
+Copilot handles access outside the Thread's folder. For a single request,
+choose **Allow once** or **Deny**. For repeated access, open **Tools → Folders**
+or **Manage folder access** on an eligible path request. Browse or enter
+the full path to an existing folder. Choose **Allow for this Thread** or
+**Allow for this Project**. You can also manage Project grants in **Edit project**.
 
-**Shell writes can escape this boundary.** In a dedicated worktree,
-Assisted leaves outside write requests and shell requests targeting
-the original checkout or a sibling worktree for you. Allow all can
-approve those requests.
+**Only grant access to folders you trust.** Copilot can read and change
+files below the folder and load its skills and agents. Project grants
+apply to existing and future Threads and routines. No Project supports
+individual Thread grants only. A grant saves immediately and survives
+reopening. Answer any pending request separately. Copilot can still ask
+about a command or refuse it under its own policy.
+
+Choose **Revoke** beside a grant when the affected Threads are idle.
+UAM disconnects affected idle conversations and uses the remaining grants
+when they reopen. A grant in another scope or to a parent folder can
+still provide access. Revoking a grant does not undo earlier work.
+
+UAM refuses direct edits, file creation and patches in a different
+registered Project, including its tracked worktrees. This applies even
+with a folder grant or **Allow all**. Use a Thread in that Project to
+keep the work tracked there. UAM does not start or message one automatically.
+
+Copilot handles folder access for the same Project's original checkout,
+its other worktrees and unregistered folders. Changes outside the Thread's
+folder may be missing from **Changes**. **Shell commands can write across
+Project boundaries.** Separate Git safeguards still apply.
 
 ## Blocked web hosts
 

@@ -140,7 +140,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 			SystemMessage: systemMessage(system, req.OutputStyle),
 			Git:           copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
 			Events:        copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
-			Filesystem:    copilot.CreateSessionFilesystemOptions{TrackFileChanges: copilot.Bool(true)},
+			Filesystem:    copilot.CreateSessionFilesystemOptions{TrackFileChanges: copilot.Bool(true), AdditionalDirectories: req.AdditionalDirectories},
 			Permissions:   copilot.SessionPermissionOptions{OnRequest: deferPermission},
 			Interaction: copilot.SessionInteractionOptions{
 				OnAttributedUserInputRequest:    c.askUser,
@@ -169,7 +169,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 			Events:           copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
 			// Native capture survives only when the resumed session has a valid
 			// baseline; this option cannot reconstruct earlier untracked edits.
-			Filesystem: copilot.SessionFilesystemOptions{TrackFileChanges: copilot.Bool(true)},
+			Filesystem: copilot.SessionFilesystemOptions{TrackFileChanges: copilot.Bool(true), AdditionalDirectories: req.AdditionalDirectories},
 			// Explicit false: nil keeps the runtime default, false treats tool
 			// calls and prompts pending at the last suspend as interrupted.
 			// Keep false in every mode, Yolo included: a 2026-11-04 probe

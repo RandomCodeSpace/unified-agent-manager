@@ -339,10 +339,8 @@ func TestYoloModeSurvivesARestart(t *testing.T) {
 	waitAllowed(t, m2, yolo.ID, "p1")
 }
 
-// In its own worktree, an Assisted Thread's request to write outside it, or
-// to run a shell command on the Project's folder, waits for the owner;
-// reads, paths inside and shell paths elsewhere (/dev/zero) are still
-// answered. Allow all answers them all.
+// The original checkout and unrelated folders use the same permission
+// rules as a Thread's own worktree after a positive Assisted review.
 func TestPathsOutsideTheWorktree(t *testing.T) {
 	for _, mode := range []string{"yolo", "assisted"} {
 		t.Run(mode, func(t *testing.T) { testPathsOutsideTheWorktree(t, mode) })
@@ -360,7 +358,6 @@ func testPathsOutsideTheWorktree(t *testing.T, mode string) {
 	m.mu.Unlock()
 	mustSubmit(t, m, sum.ID, "work", mustUUID(t), ModeSend, SubmissionAccepted)
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	t.Setenv("TMPDIR", t.TempDir())
 	outside := filepath.Join(main, "a.go")
 	path := func(id, access, p string) agentapi.Interaction {
 		ix := reviewed(id, "approve", assistedApprovalModel)
@@ -379,17 +376,10 @@ func testPathsOutsideTheWorktree(t *testing.T, mode string) {
 	allowed("read-out")
 	allowed("shell-in")
 	allowed("shell-dev")
-	if mode == "yolo" {
-		allowed("shell-out")
-		allowed("write-out")
-		return
-	}
-	time.Sleep(30 * time.Millisecond)
-	for _, id := range []string{"shell-out", "write-out"} {
-		if ix := interactionOf(t, m, sum.ID, id); ix.State != agentapi.InteractionPending || ix.Auto {
-			t.Fatalf("%s = %+v", id, ix)
-		}
-	}
+	allowed("shell-out")
+	allowed("write-out")
+	conv.EmitInteraction(path("write-unregistered", "write", filepath.Join(t.TempDir(), "other.go")))
+	allowed("write-unregistered")
 }
 
 func TestFailedAutomaticAnswerReportsFailureAndRetriesOnce(t *testing.T) {
