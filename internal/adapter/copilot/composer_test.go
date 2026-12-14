@@ -126,7 +126,9 @@ func TestTaskSystemCarriesTheAlwaysNeededRules(t *testing.T) {
 		"uam turns these Markdown shapes into rich blocks",
 		"Write Markdown only, never HTML.",
 		"as its own entry in choices",
-		"ask it with ask_user, not as a question at the end of your reply, and first say in your reply what you found",
+		"ask it with ask_user, not as a question at the end of your reply.",
+		// The question card shows only the question: it carries its own reason.
+		"so it must read on its own: start the question with one sentence on what you found and what depends on the answer, then ask.",
 		` (Recommended)"`,
 		// The composer shows what each option changes from the text after " — ".
 		`Write each choice as a short label, then " — " and what picking it changes`,
