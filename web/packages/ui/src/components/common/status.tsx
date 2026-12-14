@@ -259,6 +259,16 @@ export const PROJECT_EMOJI = [
   ['🧪', 'Test tube'],
   ['🪐', 'Planet'],
   ['📦', 'Package'],
+  ['🤖', 'Robot'],
+  ['📚', 'Books'],
+  ['📊', 'Bar chart'],
+  ['🔒', 'Lock'],
+  ['🌐', 'Web'],
+  ['💾', 'Disk'],
+  ['🔧', 'Wrench'],
+  ['📱', 'Phone'],
+  ['🎮', 'Game controller'],
+  ['💬', 'Speech bubble'],
 ] as const;
 
 export function projectIcon(badge: Badge) {

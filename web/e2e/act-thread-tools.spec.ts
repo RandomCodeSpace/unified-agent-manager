@@ -25,7 +25,11 @@ test('todo dependencies draw as rails beside the list: a row to do with a rail w
   const conv = conversation(page);
   await expect(conv.getByText('Planned with dependencies.')).toBeVisible();
   const card = conv.getByRole('region', { name: 'Todo at the end of this turn' });
-  await card.getByRole('button', { name: 'Todo: 1 of 5 done, 1 in progress, 3 to do' }).click();
+  // Open by itself once the turn ended.
+  await expect(card.getByRole('button', { name: 'Todo: 1 of 5 done, 1 in progress, 3 to do' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
   for (const title of ['Read code', 'Write fix', 'Test fix', 'Ship fix', 'Write notes']) {
     await expect(card.getByRole('listitem').filter({ hasText: title })).toBeVisible();
   }

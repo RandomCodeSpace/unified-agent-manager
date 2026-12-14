@@ -88,8 +88,12 @@ type ProviderInfo struct {
 	// AccountMismatch is set when the provider is unavailable because its
 	// runtime is signed in as another account than the one this server is
 	// linked to; Reason then says which.
-	AccountMismatch bool                  `json:"account_mismatch,omitempty"`
-	Capabilities    agentapi.Capabilities `json:"capabilities"`
+	AccountMismatch bool `json:"account_mismatch,omitempty"`
+	// CLITooOld is set when the provider is unavailable because its runtime
+	// CLI is older than the oldest release this uam drives: the one CLI
+	// update the owner must act on.
+	CLITooOld    bool                  `json:"cli_too_old,omitempty"`
+	Capabilities agentapi.Capabilities `json:"capabilities"`
 	// Models are the selectable models; empty means the provider default only.
 	Models []agentapi.Model `json:"models"`
 	// CheapestModel is the cheapest priced model not hidden in Settings: the

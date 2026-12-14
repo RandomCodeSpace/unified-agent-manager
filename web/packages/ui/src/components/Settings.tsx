@@ -893,7 +893,6 @@ function pageAttention({
   repliesPaused,
   missingKeys,
   accounts,
-  cliUpdate,
   restart,
   meta,
   motionNotice,
@@ -903,7 +902,6 @@ function pageAttention({
   repliesPaused: boolean;
   missingKeys: CustomProvider[];
   accounts: ProviderInfo[];
-  cliUpdate: ProviderInfo['cli_update'];
   restart: boolean;
   meta: Catalog;
   motionNotice: boolean;
@@ -919,7 +917,9 @@ function pageAttention({
   if (missingKeys.length)
     attention.providers = { tone: 'error', text: `API key missing: ${missingKeys.map((p) => p.name).join(', ')}` };
   if (accounts.some((p) => p.signed_out)) attention.copilot = { tone: 'error', text: 'Signed out' };
-  else if (cliUpdate) attention.copilot = { tone: 'warning', text: 'Copilot CLI update available' };
+  // A newer CLI is only offered on the page; the mark asks for an update once the installed CLI is too old to start.
+  else if (meta?.providers.some((p) => p.cli_too_old))
+    attention.copilot = { tone: 'error', text: 'Copilot CLI update required' };
   if (restart) attention.uam = { tone: 'warning', text: 'Restart available' };
   if (meta?.disk?.low) attention.worktrees = { tone: 'warning', text: diskLowText(meta.disk) };
   if (motionNotice) attention.browser = { tone: 'warning', text: MOTION_NOTICE };
@@ -1363,7 +1363,6 @@ export function SettingsView({
     repliesPaused,
     missingKeys,
     accounts,
-    cliUpdate,
     restart,
     meta,
     motionNotice: motionDue && !visited.has('browser'),

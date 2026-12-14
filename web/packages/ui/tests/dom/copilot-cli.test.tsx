@@ -4,6 +4,7 @@ import { api, ApiError, type SessionSummary } from '../../src/api';
 import { renderApp, type User } from './render';
 
 const NOTICE = 'Copilot CLI update available';
+const REQUIRED = 'Copilot CLI update required';
 // An update ends at the first poll after it finished: 2 s after it started, in the mock.
 const POLLED = { timeout: 8000 };
 
@@ -32,20 +33,40 @@ describe('Copilot CLI version and update', () => {
     expect(screen.queryByText(NOTICE)).toBeNull();
   });
 
-  test('an update on offer puts a dot on Settings and on GitHub Copilot, said in words, and names both versions', async () => {
+  test('an update on offer names both versions on the GitHub Copilot page and puts no dot on Settings or the page', async () => {
     const { user } = renderApp('?cli=outdated');
-    const settings = await screen.findByRole('button', { name: 'Settings', description: NOTICE });
-    expect(settings.querySelector('[data-tone="warning"][aria-hidden="true"]')).toBeTruthy();
-    await user.click(settings);
-    const tab = await screen.findByRole('button', { name: 'GitHub Copilot', description: NOTICE });
-    expect(tab.querySelector('[data-tone="warning"][aria-hidden="true"]')).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
     const group = await cli(user);
     expect(await group.findByText('1.0.89')).toBeTruthy();
     expect(group.getByText(/^1\.0\.92 available · Checked/)).toBeTruthy();
     expect(group.getByRole('button', { name: 'Update to 1.0.92' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'GitHub Copilot', exact: true }).querySelector('[data-tone]')).toBeNull();
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    expect((await screen.findByRole('button', { name: 'Settings' })).querySelector('[data-tone]')).toBeNull();
   });
 
-  test('Update runs on the server until it is done, then the dots clear', async () => {
+  test('a CLI too old for this UAM puts a dot on Settings and on GitHub Copilot, said in words, until it is updated', async () => {
+    const { user } = renderApp('?cli=too-old');
+    const settings = await screen.findByRole('button', { name: 'Settings', description: REQUIRED });
+    expect(settings.querySelector('[data-tone][aria-hidden="true"]')).toBeTruthy();
+    await user.click(settings);
+    const tab = await screen.findByRole('button', { name: 'GitHub Copilot', description: REQUIRED });
+    expect(tab.querySelector('[data-tone="error"][aria-hidden="true"]')).toBeTruthy();
+    const group = await cli(user);
+    expect(
+      await group.findByText('Copilot CLI 1.0.89 is too old for this UAM. Update to 1.0.90 or newer.'),
+    ).toBeTruthy();
+    await user.click(group.getByRole('button', { name: 'Update to 1.0.92' }));
+    expect(await group.findByText('Copilot CLI updated to 1.0.92.', {}, POLLED)).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'GitHub Copilot', description: REQUIRED })).toBeNull(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    expect((await screen.findByRole('button', { name: 'Settings' })).querySelector('[data-tone]')).toBeNull();
+  });
+
+  test('Update runs on the server until it is done, with no dot on the way', async () => {
     const { user } = renderApp('?cli=outdated#settings');
     const group = await cli(user);
     await user.click(await group.findByRole('button', { name: 'Update to 1.0.92' }));

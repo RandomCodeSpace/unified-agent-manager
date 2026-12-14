@@ -21,15 +21,12 @@ test('prose links are underlined at rest, 1px in their colour at 40%, 3px below;
   assert.match(link, /text-underline-offset: 3px;/);
 });
 
-test('running text, the row lists and the facts grid stop at 92ch on any pane width; tables, code and charts keep the full width', () => {
-  // The status, severity and file rows are lists: their hairlines end where the paragraphs do (V2-09).
-  assert.match(rule('  .md > :is(p, ul, ol, blockquote, dl.md-facts)'), /max-width: 92ch;/);
-  assert.doesNotMatch(css, /:not\(\.md-status, \.md-severity, \.md-files\)/);
-  // A quote in the transcript fits its content, still within the measure.
-  assert.match(
-    css,
-    /blockquote, \.md-steps\) \{\s*width: fit-content;\s*max-width: 100%;\s*&:is\(blockquote\) \{\s*max-width: min\(100%, 92ch\);/,
-  );
+test('running text, the row lists and the facts grid fill the pane at any width; only card-like blocks fit their content', () => {
+  // Full width is the default (owner 2026-12-14): no measure holds text short of a wide pane.
+  assert.doesNotMatch(css, /max-width: (?:min\(100%, )?\d+ch\)?;/);
+  assert.doesNotMatch(css, /\.md > :is\(p, ul, ol/);
+  // A callout, outline, quote or step list fits its content, never wider than the pane.
+  assert.match(css, /blockquote, \.md-steps\) \{\s*width: fit-content;\s*max-width: 100%;\s*\}/);
   assert.doesNotMatch(css, /\.md-(?:tiles|pair|timeline)\b/);
 });
 

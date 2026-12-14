@@ -74,10 +74,10 @@ and check background work even after the reply arrives.
 ## Each turn's todo list
 
 Open the live list to see what's done, in progress, waiting on another
-item or blocked. Open **Todo** on a finished turn to see what that turn
-left open or changed, up to 50 rows. An item left “in progress” there
-describes the past turn. Use the turn history to trace changes and
-removed items.
+item or blocked. A finished turn's **Todo** card stays open with every item
+that turn left open or changed, up to 50 rows. Select its counts line to
+fold it. An item left “in progress” there describes the past turn. Use the
+turn history to trace changes and removed items.
 
 ## Diagrams and code
 

@@ -434,6 +434,8 @@ export interface ProviderInfo {
   utility_note?: string;
   /** The CLI release Settings can update to (`ProviderCLI.latest` while `update_available`); omitted otherwise. */
   cli_update?: string;
+  /** Unavailable because the installed CLI is older than the oldest release this UAM drives: an update is required. */
+  cli_too_old?: boolean;
 }
 
 /** A provider runtime's sign-in, shared by every Task on the server; it never carries a credential. */

@@ -211,14 +211,16 @@ export function CommandRunner({
   };
 
   const dir = cwd ?? thread?.dir ?? project.dir;
+  // No Project's folders are UAM's own: the header names a folder only outside them.
+  const shownDir = project.scratch && (dir === project.dir || dir.startsWith(`${project.dir}/`)) ? '' : dir;
   const ended = last && !active ? outcome(last) : null;
   return (
     <>
       <div className="flex h-9 shrink-0 items-center gap-1.5 pr-1.5 pl-3">
         <SquareTerminal aria-hidden="true" className="size-4 shrink-0 text-muted" />
         <span className="text-title text-ink">Terminal</span>
-        <span className="min-w-0 flex-1 truncate text-meta text-muted" title={dir}>
-          {dir}
+        <span className="min-w-0 flex-1 truncate text-meta text-muted" title={shownDir || undefined}>
+          {shownDir}
         </span>
         {/* The time ticks beside the status, not in it: a live region would read every tick. */}
         <span className="flex shrink-0 items-center gap-1 text-meta text-muted">

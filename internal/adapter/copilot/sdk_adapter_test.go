@@ -202,6 +202,10 @@ func TestStartRejectsOldCLIWithCompatibleProtocol(t *testing.T) {
 	if !errors.As(err, &old) || old.installed != "1.0.114" {
 		t.Fatalf("start on 1.0.114 = %v, want too old", err)
 	}
+	// The service tells a CLI too old from other start failures by the sentinel.
+	if !errors.Is(err, agentapi.ErrCLITooOld) {
+		t.Fatalf("start on 1.0.114 = %v, want agentapi.ErrCLITooOld", err)
+	}
 }
 
 // openFakeSDKSession creates session s-1 on rt through the adapters.

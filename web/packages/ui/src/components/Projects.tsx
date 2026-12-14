@@ -369,7 +369,7 @@ export function EditProjectDialog({
           Edit project
         </span>
       }
-      description={<span className="text-caption">{project.dir}</span>}
+      description={project.scratch ? undefined : <span className="text-caption">{project.dir}</span>}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>

@@ -133,7 +133,7 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 			if acct.SignedIn && !sameAccount(link, acct) {
 				m.mu.Lock()
 				info := m.infos[name]
-				info.Available, info.SignedOut, info.AccountMismatch = false, false, true
+				info.Available, info.SignedOut, info.AccountMismatch, info.CLITooOld = false, false, true, false
 				info.Reason = mismatchReason(p, acct, link)
 				m.infos[name] = info
 				m.mu.Unlock()
@@ -145,7 +145,7 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 	info := m.infos[name]
 	info.AccountMismatch = false
 	if !acct.SignedIn {
-		info.Available, info.SignedOut, info.Reason = false, true, signedOutReason(p)
+		info.Available, info.SignedOut, info.Reason, info.CLITooOld = false, true, signedOutReason(p), false
 		m.infos[name] = info
 		m.mu.Unlock()
 		m.kickQuota(name)
@@ -171,6 +171,7 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 	m.mu.Lock()
 	info = m.infos[name]
 	info.Available, info.Reason, info.SignedOut = err == nil, "", false
+	info.CLITooOld = errors.Is(err, agentapi.ErrCLITooOld)
 	if err != nil {
 		info.Reason, info.SignedOut = unavailableReason(p, err)
 	}

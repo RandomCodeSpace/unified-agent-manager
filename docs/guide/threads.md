@@ -28,14 +28,14 @@ Choose **Continue**, review the path, name the Project and add it.
 Selecting a directory already in UAM takes you to its Project.
 
 Each Project gets a local icon. When you add a Project, you can let the
-decision model choose an icon using only the Project name. Clear the
+decision model choose an emoji using only the Project name. Clear the
 checkbox to skip the call. Existing Projects keep their local icon until
 you change it.
 
 In **Search**, open **Edit project** and select **Choose icon** to pick a
 symbol, emoji or colour. **Regenerate** asks the decision model for a
-different icon using the saved name. If the model cannot choose, UAM picks
-one locally. **Save** applies the preview.
+different emoji using the saved name. If the model cannot choose, UAM picks
+an emoji locally. **Save** applies the preview.
 
 You can also use **Edit project** to change the Project name,
 branch link, branch prefix, output style or skills. Renaming leaves the
@@ -43,7 +43,8 @@ directory in place. This is also where you can import a previous session
 or remove the Project.
 
 **No Project** gives each new Thread or routine run a private scratch
-folder that survives restarts. Use it for work that needs no repository.
+folder that survives restarts. UAM does not show where the folder is.
+Use it for work that needs no repository.
 Run again, branches of that conversation and Threads it starts share the
 original folder. You can set an output style and skills, but cannot
 import sessions, set up Git through UAM or remove No Project.

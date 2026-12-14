@@ -79,6 +79,10 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     await home.getByRole('button', { name: 'New thread' }).click();
     // With No Project there are two Projects, so New thread asks which one.
     const palette = page.getByRole('dialog', { name: 'New thread' });
+    // No Project's row names no folder: where it keeps its folders is UAM's own.
+    const scratchRow = palette.getByRole('option', { name: /^No Project/ });
+    await expect(scratchRow).toBeVisible();
+    await expect(scratchRow).not.toContainText('/');
     await palette.getByRole('combobox', { name: 'Search projects' }).fill(project.name);
     await palette.getByRole('option', { name: new RegExp(`^${project.name} `) }).click();
     await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();

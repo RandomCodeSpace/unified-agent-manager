@@ -491,10 +491,11 @@ function FooterButton({
 
 function SettingsButton({ actions, side }: Readonly<{ actions: WorkspaceActions; side?: TipSide }>) {
   const meta = useApp().meta;
-  const cliUpdate = meta?.providers.some((p) => p.cli_update);
+  // Only a CLI too old to start asks for the owner here; a newer release waits quietly in Settings.
+  const cliTooOld = meta?.providers.some((p) => p.cli_too_old);
   const notice = [
     restartNotice(meta?.service),
-    cliUpdate && 'Copilot CLI update available',
+    cliTooOld && 'Copilot CLI update required',
     diskLowText(meta?.disk),
     motionNoticeDue() && MOTION_NOTICE,
   ]
@@ -836,7 +837,7 @@ export function onListKeyDown(e: KeyboardEvent<HTMLElement>) {
 
 /* ---------- Task row ---------- */
 
-/** A shelf row's tip: the full title, its Project with the directory, and when the Task was created and settled. */
+/** A shelf row's tip: the full title, its Project with the directory (none for No Project), and when the Task was created and settled. */
 function shelfTip(s: SessionSummary, project: Project) {
   const at = (label: string, iso?: string) =>
     iso && (
@@ -851,7 +852,7 @@ function shelfTip(s: SessionSummary, project: Project) {
         <ProjectBadge badge={project.badge} />
         {project.name}
       </span>
-      <span className="block text-on-primary/70 [overflow-wrap:anywhere]">{project.dir}</span>
+      {!project.scratch && <span className="block text-on-primary/70 [overflow-wrap:anywhere]">{project.dir}</span>}
       <span className="mt-1 block text-on-primary/70">
         {at('Created', s.created_at)}
         {at('Settled', s.settled_at)}

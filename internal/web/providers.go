@@ -31,6 +31,7 @@ func (m *Manager) checkProviders(ctx context.Context) map[string]ProviderInfo {
 			if err != nil {
 				info.Available = false
 				info.Reason, info.SignedOut = unavailableReason(p, err)
+				info.CLITooOld = errors.Is(err, agentapi.ErrCLITooOld)
 				log.Warn("web provider unavailable", "provider", name, "error", err)
 			}
 			// A signed-out provider still offers its custom models.
@@ -193,6 +194,7 @@ func (m *Manager) availableProvider(name, model string) (agentapi.Provider, erro
 	info = m.infos[name] // Models may have refreshed during Check.
 	info.Available = err == nil
 	info.Reason, info.SignedOut = "", false
+	info.CLITooOld = errors.Is(err, agentapi.ErrCLITooOld)
 	if err != nil {
 		info.Reason, info.SignedOut = unavailableReason(prov, err)
 	}

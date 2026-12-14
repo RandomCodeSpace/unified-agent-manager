@@ -214,6 +214,14 @@ test('project search matches every word in the name or directory, names first', 
     ['c'],
   );
   assert.deepEqual(searchProjects(projects, 'missing'), []);
+  // No Project's folder is UAM's own: only its name matches.
+  const scratch = [...projects, { id: 'np', name: 'No Project', dir: '/home/dev/.config/uam/scratch', scratch: true }];
+  assert.deepEqual(searchProjects(scratch, 'uam scratch'), []);
+  assert.deepEqual(searchProjects(scratch, 'project scratch'), []);
+  assert.deepEqual(
+    searchProjects(scratch, 'no project').map((p) => p.id),
+    ['np', 'b'],
+  );
 });
 
 test('the palette starts on the filtered project, else the most recently active one', async () => {

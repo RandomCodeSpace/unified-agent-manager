@@ -17,6 +17,7 @@ const inputClass = 'h-8 min-w-0 flex-1 bg-transparent text-ui text-ink outline-n
 
 /**
  * A Project as Search and New thread list it, in one 44px row: badge, name, and its folder on a muted second line.
+ * No Project's folder is UAM's own and stays unnamed.
  * `pathId`: the folder is the row's description, so its name stays the Project's (Search's buttons).
  */
 function ProjectRowText({ project, pathId }: Readonly<{ project: Project; pathId?: string }>) {
@@ -25,14 +26,16 @@ function ProjectRowText({ project, pathId }: Readonly<{ project: Project; pathId
       <ProjectBadge badge={project.badge} />
       <span className="flex min-w-0 flex-1 flex-col text-left">
         <span className="truncate text-ink">{project.name}</span>
-        <span
-          id={pathId}
-          aria-hidden={pathId ? true : undefined}
-          className="truncate text-meta text-muted"
-          title={project.dir}
-        >
-          {project.dir}
-        </span>
+        {!project.scratch && (
+          <span
+            id={pathId}
+            aria-hidden={pathId ? true : undefined}
+            className="truncate text-meta text-muted"
+            title={project.dir}
+          >
+            {project.dir}
+          </span>
+        )}
       </span>
     </>
   );
@@ -105,7 +108,7 @@ export function SearchProjects({
             size="sm"
             data-scope={p.id}
             aria-pressed={p.id === filter}
-            aria-describedby={`${id}-${p.id}`}
+            aria-describedby={p.scratch ? undefined : `${id}-${p.id}`}
             onClick={() => onPick(p.id)}
             className="h-11 min-w-0 flex-1 justify-start gap-2.5 px-2.5 text-body"
           >
