@@ -60,8 +60,10 @@ test('the sign-off lists the numbered issues a reply cites and each jumps to its
   // A cited number's definition is a tip on keyboard focus (a native title never shows there, nor on a phone).
   const cite = conversation(page).getByRole('button', { name: /^#5: / });
   await expect(cite).not.toHaveAttribute('title');
-  await page.keyboard.press('Shift');
+  // Keyboard navigation onto it: a tip opens on Tab, never on focus set from code.
   await cite.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
   await expect(page.getByRole('tooltip')).toHaveText('Crash when opening an empty project');
   await page.keyboard.press('Escape');
 

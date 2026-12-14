@@ -179,7 +179,9 @@ clear queued messages. Then use the Thread menu.
   **Settled**. **Reopen** makes it active again.
 - **Archive** puts away an active or settled Thread. **Unarchive**
   restores it as Finished. Neither restoring action starts a turn.
-  Send a message to continue the same conversation.
+  Send a message to continue the same conversation. A reopened or
+  unarchived Thread continues in Interactive, even if it was in
+  Autopilot. Choose Autopilot again to turn it back on.
 - **Delete** permanently removes an archived Thread from UAM, including
   its stored attachments and tool images. Copilot keeps its own record.
   Check the [[#Projects|scratch folder warning]] first.

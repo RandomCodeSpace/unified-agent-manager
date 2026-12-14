@@ -276,7 +276,15 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	}
 	c.control.Lock()
 	c.refreshExecution(ctx)
+	var modeErr error
+	if req.LeaveAutopilot {
+		modeErr = c.leaveAutopilotOnOpen(ctx)
+	}
 	c.control.Unlock()
+	if modeErr != nil {
+		p.abandonOpen(ctx, client, c, req.ConversationID == "")
+		return nil, modeErr
+	}
 	c.mu.Lock()
 	if _, ok := sess.(mcpSession); ok {
 		snapshot := copyMCPStatus(c.mcpStatus)

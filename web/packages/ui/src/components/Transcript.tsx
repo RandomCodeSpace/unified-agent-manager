@@ -344,7 +344,7 @@ export const Transcript = memo(function Transcript({
       group.push(entry);
       return;
     }
-    const uam = uamTurns.get(entry.item.id);
+    const uam = uamTurns.get(entry.item.id) ?? (agentId ? undefined : storedRestart(entry.item));
     // A question or a permission a restart cut off is asked again: the calls it cut and the CLI's warning about them go.
     const again = uam?.uam_prompt === 'resume_answer' || uam?.uam_prompt === 'resume_permission';
     const noise = again && group.length > 0 && group.every(restartNoise);
@@ -434,6 +434,21 @@ export const Transcript = memo(function Transcript({
     </SessionContext.Provider>
   );
 });
+
+/** UAM's note after a restart, by its first sentence in every wording it has had, and what it asked of the agent. */
+const RESTART_NOTES: [RegExp, NonNullable<TurnTiming['uam_prompt']>][] = [
+  [/^UAM restarted while you were waiting for my answer\./, 'resume_answer'],
+  [/^UAM restarted while you were waiting for permission\./, 'resume_permission'],
+  [/^UAM restarted during your last turn\./, 'resume'],
+];
+/**
+ * A restart note stored before its turn was marked as UAM's (`uam_prompt`): the same caption as a marked one, never the
+ * owner's bubble.
+ */
+function storedRestart(item: Item): TurnTiming | undefined {
+  const kind = RESTART_NOTES.find(([note]) => note.test(item.text ?? ''))?.[1];
+  return kind && { id: item.id, user_item_id: item.id, started_at: item.time, state: 'completed', uam_prompt: kind };
+}
 
 /** A tool call a restart cut before its result, as the CLI records it, and the CLI's warning about such calls. */
 const INTERRUPTED = 'interrupted before a result was recorded';

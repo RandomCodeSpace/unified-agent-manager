@@ -21,14 +21,29 @@ test('prose links are underlined at rest, 1px in their colour at 40%, 3px below;
   assert.match(link, /text-underline-offset: 3px;/);
 });
 
-test('running text stops at 92ch on any pane width; the row lists, tables, code and charts keep the full width', () => {
-  assert.match(rule('  .md > :is(p, ul, ol, blockquote):not(.md-status, .md-severity, .md-files)'), /max-width: 92ch;/);
+test('running text, the row lists and the facts grid stop at 92ch on any pane width; tables, code and charts keep the full width', () => {
+  // The status, severity and file rows are lists: their hairlines end where the paragraphs do (V2-09).
+  assert.match(rule('  .md > :is(p, ul, ol, blockquote, dl.md-facts)'), /max-width: 92ch;/);
+  assert.doesNotMatch(css, /:not\(\.md-status, \.md-severity, \.md-files\)/);
   // A quote in the transcript fits its content, still within the measure.
   assert.match(
     css,
     /blockquote, \.md-steps\) \{\s*width: fit-content;\s*max-width: 100%;\s*&:is\(blockquote\) \{\s*max-width: min\(100%, 92ch\);/,
   );
   assert.doesNotMatch(css, /\.md-(?:tiles|pair|timeline)\b/);
+});
+
+test('a file row draws added and removed as solid diff-coloured segments, each at least 3px', () => {
+  assert.match(rule('  .md-file-bar'), /display: flex;[\s\S]*height: 6px;/);
+  const segment = rule('  .md-file-bar > i');
+  assert.match(segment, /min-width: 3px;/);
+  assert.match(segment, /background: var\(--color-diff-add-text\);/);
+  assert.match(css, /&\[data-side='del'\] \{\s*background: var\(--color-diff-del-text\);/);
+  assert.doesNotMatch(rule('  .md-file-bar'), /error-wash/);
+});
+
+test("inline code in the owner's bubble sits on the raised tone, since the bubble is the sunken one", () => {
+  assert.match(rule("  :root:not([data-theme='dark']) .md.md-own code"), /background: var\(--color-raised\);/);
 });
 
 test('a block formula is aligned left and scrolls sideways when wider than the pane', () => {

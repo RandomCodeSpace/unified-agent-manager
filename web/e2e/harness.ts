@@ -474,8 +474,8 @@ export async function newThread(page: Page, project: Project) {
 /** Types `text` into the composer and sends it. */
 export async function send(page: Page, text: string) {
   const box = page.getByRole('textbox', { name: 'Message' });
-  // A switched-to Thread shows its cached copy inert ("Refreshing thread…") until its detail arrives; typing there is lost.
-  await expect.poll(() => box.evaluate((el) => !el.closest('[inert]'))).toBe(true);
+  // A switched-to Thread shows its cached copy ("Refreshing thread…") until its detail arrives; typing there is dropped.
+  await expect.poll(() => box.evaluate((el) => !el.closest('[inert], [data-stale]'))).toBe(true);
   await box.fill(text);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }

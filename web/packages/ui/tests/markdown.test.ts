@@ -10,7 +10,9 @@ import {
   looksLikePath,
   parseSimpleParagraph,
   registerRealWorkdir,
+  sameNameTails,
   splitBlocks,
+  tailOf,
   taskFile,
 } from '../src/lib/markdown.ts';
 
@@ -312,4 +314,23 @@ test('parseSimpleParagraph matches unified/remarkGfm on every accepted line and 
   for (const line of rejected) {
     assert.equal(parseSimpleParagraph(line), null, `expected fallback for: ${JSON.stringify(line)}`);
   }
+});
+
+test('files a reply names under one base name get the shortest tail that tells them apart; a name used once gets none', () => {
+  const tails = sameNameTails(
+    '- `review-1201/README.md` the fixture guide\n- `README.md` the root guide\n- [notes](./docs/a/x.md:4) and `src/b/x.md`, `x.md#top`\n- `inventory.py` once, `inventory.py:25` again',
+  );
+  assert.deepEqual(Object.fromEntries(tails), {
+    'review-1201/README.md': 'review-1201/README.md',
+    'README.md': 'README.md',
+    'docs/a/x.md': 'a/x.md',
+    'src/b/x.md': 'b/x.md',
+    'x.md': 'x.md',
+  });
+  // A resolved path finds the longest written path it ends with.
+  assert.equal(tailOf(tails, 'review-1201/README.md'), 'review-1201/README.md');
+  assert.equal(tailOf(tails, 'README.md'), 'README.md');
+  assert.equal(tailOf(tails, 'docs/a/x.md'), 'a/x.md');
+  assert.equal(tailOf(tails, 'inventory.py'), undefined);
+  assert.equal(tailOf(null, 'README.md'), undefined);
 });

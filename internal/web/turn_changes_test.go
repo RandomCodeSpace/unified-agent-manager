@@ -3,8 +3,12 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -140,6 +144,13 @@ func TestTurnChangesTwoTurnsStayImmutableThroughCloseAndReload(t *testing.T) {
 	if err := m.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	// The rows are read against the Thread's folder: the /work ownTurnChangeReader set, kept for the restart.
+	noErr(t, st.Update(func(cfg *store.Config) error {
+		rec := cfg.Sessions[store.Key(p.Name(), sum.ID)]
+		rec.Workdir = "/work"
+		cfg.Sessions[store.Key(p.Name(), sum.ID)] = rec
+		return nil
+	}))
 	restarted := startManager(t, st, agenttest.NewProvider(p.Name(), allCaps))
 	after, err := restarted.TurnChanges(sum.ID, first.ID)
 	if err != nil || after.Counts.Additions != 2 || after.Files[0].Path != "/work/same.txt" {
@@ -458,5 +469,99 @@ func TestTurnChangesLeaveOutFilesOutsideTheThreadFolder(t *testing.T) {
 	got, err := m.TurnChanges(sum.ID, timing.ID)
 	if err != nil || len(got.Files) != 1 || got.Files[0].Path != "/work/same.txt" {
 		t.Fatalf("files = %+v, %v", got, err)
+	}
+}
+
+// The evidence's "Changed in this turn" rows count the turn's own native
+// change of each file, not the file against HEAD, before and after the
+// record is written to disk; an edited file the native rows do not list
+// gets no counts (F-04).
+func TestTurnEvidenceFilesCountTheTurnsOwnChange(t *testing.T) {
+	t.Parallel()
+	m, p, _ := newTestManager(t)
+	sum, c := createSession(t, m, p)
+	ownTurnChangeReader(m, sum.ID, c, func(context.Context, string) (agentapi.NativeTurnChanges, error) {
+		return agentapi.NativeTurnChanges{Status: "available", EventID: "native", Files: 1, Additions: 17, Deletions: 17, Entries: []agentapi.NativeTurnFile{{Path: "/work/calc.py", Kind: "modified", Additions: 17, Deletions: 17}}}, nil
+	})
+	c.EmitTurn(agentapi.TurnWorking, "")
+	c.EmitItem(agentapi.Item{ID: "u", Kind: agentapi.ItemUser, Text: "edit both"})
+	c.EmitItem(agentapi.Item{ID: "e1", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "edit", Status: agentapi.ToolCompleted, Input: `{"path":"/work/calc.py"}`}})
+	c.EmitItem(agentapi.Item{ID: "e2", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "edit", Status: agentapi.ToolCompleted, Input: `{"path":"/work/notes.md"}`}})
+	c.EmitTurn(agentapi.TurnCompleted, "")
+	waitTurnChanges(t, m, sum.ID, "available")
+	check := func(when string) {
+		t.Helper()
+		ev, err := m.TurnEvidence(t.Context(), sum.ID, time.Time{}, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, f := range ev.Files {
+			if f.Additions == nil || f.Deletions == nil {
+				got = append(got, f.Path)
+				continue
+			}
+			got = append(got, fmt.Sprintf("%s +%d -%d", f.Path, *f.Additions, *f.Deletions))
+		}
+		if !slices.Equal(got, []string{"calc.py +17 -17", "notes.md"}) {
+			t.Fatalf("%s: files = %q", when, got)
+		}
+	}
+	check("queued")
+	noErr(t, m.flush())
+	waitUntil(t, "the record written", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return len(m.sessions[sum.ID].turnChanges) == 0
+	})
+	check("on disk")
+}
+
+// A turn kept before files outside the Thread's folder were left out (an
+// agent's session-state log) loses that file from its chip counts once a
+// viewer reads the Thread, and from its rows when they are read (R-019).
+func TestStoredTurnChangesLeaveOutFilesOutsideTheFolder(t *testing.T) {
+	t.Parallel()
+	m, p, _ := newTestManager(t)
+	sum, c := createSession(t, m, p)
+	scratch := agentapi.NativeTurnFile{Path: "/home/u/.copilot/session-state/s/go-test-all.log", Kind: "created", Additions: 23}
+	own := agentapi.NativeTurnFile{Path: "/work/same.txt", Kind: "modified", Additions: 2, Deletions: 1}
+	ownTurnChangeReader(m, sum.ID, c, func(context.Context, string) (agentapi.NativeTurnChanges, error) {
+		return agentapi.NativeTurnChanges{Status: "available", EventID: "native", Files: 1, Additions: 2, Deletions: 1, Entries: []agentapi.NativeTurnFile{own}}, nil
+	})
+	c.EmitTurn(agentapi.TurnWorking, "")
+	c.EmitItem(agentapi.Item{ID: "u", Kind: agentapi.ItemUser})
+	c.EmitTurn(agentapi.TurnCompleted, "")
+	timing := waitTurnChanges(t, m, sum.ID, "available")
+	noErr(t, m.flush())
+	waitUntil(t, "the record written", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return len(m.sessions[sum.ID].turnChanges) == 0
+	})
+	// What an older build kept: the scratch file in the rows and the counts.
+	old := TurnChanges{TimingID: timing.ID, EndedAt: timing.EndedAt, Counts: store.TurnChangeCounts{Status: "available", EventID: "native", Files: 2, Additions: 25, Deletions: 1}, Files: []agentapi.NativeTurnFile{own, scratch}}
+	line, err := json.Marshal(old)
+	noErr(t, err)
+	m.mu.Lock()
+	s := m.sessions[sum.ID]
+	path := filepath.Join(m.taskUploadDir(sum.ID), turnChangesFile)
+	counts := old.Counts
+	s.turnTimings[len(s.turnTimings)-1].Changes = &counts
+	s.changesOwned = false
+	m.mu.Unlock()
+	noErr(t, os.WriteFile(path, append(line, '\n'), 0o600))
+
+	got, err := m.TurnChanges(sum.ID, timing.ID)
+	if err != nil || len(got.Files) != 1 || got.Files[0].Path != own.Path || got.Counts.Files != 1 || got.Counts.Additions != 2 {
+		t.Fatalf("rows = %+v, %v", got, err)
+	}
+	detail(t, m, sum.ID)
+	waitUntil(t, "the chip counts filtered", func() bool {
+		ch := detail(t, m, sum.ID).TurnTimings[0].Changes
+		return ch != nil && ch.Files == 1 && ch.Additions == 2 && ch.Deletions == 1
+	})
+	if got, err := m.TurnChanges(sum.ID, timing.ID); err != nil || len(got.Files) != 1 || got.Counts.Files != 1 {
+		t.Fatalf("rows after the counts = %+v, %v", got, err)
 	}
 }

@@ -4,7 +4,7 @@ import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { hintPath } from '../../lib/fileReferences';
 import { gitLabWords, isGitLabCommitUrl, isGitLabProjectUrl, parseGitLabUrl } from '../../lib/gitlabRefs';
-import { codeFile, decodePath, localPath, looksLikePath, taskFile } from '../../lib/markdown';
+import { codeFile, decodePath, localPath, looksLikePath, tailOf, taskFile } from '../../lib/markdown';
 import { fileLabel, previewClick, tempFile } from '../../lib/preview';
 import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { FileIcon } from '../FileIcon';
@@ -12,7 +12,14 @@ import { useFileDemand, useFileReference } from '../FileReferences';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { InTableContext } from '../DataTable';
 import { chipVariants } from '../ui/chip';
-import { MdBaseContext, MdContext, SessionContext, SubagentLinkContext, WorkdirContext } from './codeBlock';
+import {
+  FileTailsContext,
+  MdBaseContext,
+  MdContext,
+  SessionContext,
+  SubagentLinkContext,
+  WorkdirContext,
+} from './codeBlock';
 import { GitLabMark } from './status';
 
 /** A temporary path is an explicit owner choice, never an image or discovery request. */
@@ -56,22 +63,49 @@ export function TempFileAction({
 /** A file name the preview opens as an image, larger at once. */
 export const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg)$/i;
 
-/** A file's or folder's chip: 20px in its line, pressed over 24px (44px on a coarse pointer) through `after:`, so the line keeps its height. */
+/**
+ * A file's or folder's chip: 20px in its line, pressed over 24px (44px on a coarse pointer) through `after:`, so the line
+ * keeps its height. Its fill is inline code's, so its edge shows and punctuation after it reads as set against it.
+ */
 const FILE_CHIP = cn(
-  chipVariants({ fill: 'well' }),
-  'relative max-w-full min-w-0 px-1 align-middle text-file-link hover:bg-sunken after:absolute after:inset-x-0 after:-inset-y-0.5 pointer-coarse:after:-inset-y-3',
+  chipVariants(),
+  'relative max-w-full min-w-0 bg-sunken px-1 align-middle text-file-link after:absolute after:inset-x-0 after:-inset-y-0.5 pointer-coarse:after:-inset-y-3',
 );
+
+/** A path in a table cell: its folder muted, and a line breaks only after a `/`, never inside a name ("review-" / "1201"). */
+function TablePath({ path, name, line }: Readonly<{ path: string; name: string; line?: ReactNode }>) {
+  const folders = path
+    .slice(0, path.length - name.length)
+    .split('/')
+    .slice(0, -1);
+  return (
+    <>
+      {folders.map((folder, i) => (
+        <Fragment key={i}>
+          <span className="whitespace-nowrap text-muted">{folder}/</span>
+          <wbr />
+        </Fragment>
+      ))}
+      <span className="whitespace-nowrap">
+        {name}
+        {line}
+      </span>
+    </>
+  );
+}
 
 function FileLink({ path, url, label: words }: Readonly<{ path: string; url: string; label?: string }>) {
   const preview = usePreview();
   // In a table the whole path shows in code, its folder muted, with no chip or icon: two README.md read apart, and a column of paths alike.
   const inTable = useContext(InTableContext);
   const label = fileLabel(path);
+  // Two files under one name in a reply: each shows the shortest tail of its path that tells it apart.
+  const tail = tailOf(useContext(FileTailsContext), label.path);
+  const parent = tail && tail !== label.name ? tail.slice(0, tail.length - label.name.length) : '';
   const [, line, end] = /#L(\d+)(?:-L?(\d+))?$/.exec(url) ?? [];
   // A cited range shows whole ("25-30"); the label names its first line, where the preview opens.
   const lines = end ? `${line}-${end}` : line;
   const image = IMAGE_FILE.test(path);
-  const folder = label.path.slice(0, label.path.length - label.name.length);
   const lineText = line && <span className="text-muted">:{lines}</span>;
   return (
     <a
@@ -92,21 +126,14 @@ function FileLink({ path, url, label: words }: Readonly<{ path: string; url: str
       }}
     >
       {inTable ? (
-        <code>
-          {words ?? (
-            <>
-              {folder && <span className="text-muted">{folder}</span>}
-              {label.name}
-              {lineText}
-            </>
-          )}
-        </code>
+        <code>{words ?? <TablePath path={label.path} name={label.name} line={lineText} />}</code>
       ) : (
         <>
           <FileIcon path={label.path} className="size-3.5" />
           <span className="min-w-0 truncate">
             {words ?? (
               <>
+                {parent && <span className="text-muted">{parent}</span>}
                 {label.name}
                 {lineText}
               </>
@@ -293,22 +320,30 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
   const tempRoots = useContext(TempRootContext);
   const sessionId = useContext(SessionContext);
   const workdir = useContext(WorkdirContext);
-  const { streaming } = useContext(MdContext);
-  const hintedPath = sessionId && !streaming && !text.includes('/') ? hintPath(text, workdir ?? '') : undefined;
+  const inTable = useContext(InTableContext);
+  // Still arriving, or the owner's own words: the code is looked up as nothing.
+  const { streaming, plain } = useContext(MdContext);
+  const quiet = streaming || plain;
+  const hintedPath = sessionId && !quiet && !text.includes('/') ? hintPath(text, workdir ?? '') : undefined;
   let file: ReturnType<typeof codeFile> = null;
-  if (sessionId && !streaming) file = codeFile(text, workdir) ?? (hintedPath ? { path: hintedPath, hash: '' } : null);
+  if (sessionId && !quiet) file = codeFile(text, workdir) ?? (hintedPath ? { path: hintedPath, hash: '' } : null);
   const { eligible, exists, file: resolved, folder } = useFileReference(file?.path, text);
   // A bare name opens the one file it means.
   const target = resolved ?? file?.path;
   const url = sessionId && target ? api.viewFileUrl(sessionId, target) : undefined;
   const temporary =
-    !streaming && sessionId && preview && text.startsWith('/')
+    !quiet && sessionId && preview && text.startsWith('/')
       ? tempFile(text.split('/').map(encodeURIComponent).join('/'), workdir, tempRoots)
       : null;
   const subagent = useContext(SubagentLinkContext)?.(text, true);
-  if (subagent) return subagent;
+  if (subagent && !plain) return subagent;
   if (temporary) return <TempFileAction file={temporary} />;
-  const code = <code className={className}>{text}</code>;
+  // In a table a path that does not link (a deleted file) is drawn as the linked ones are, without the link's colour.
+  const code = (
+    <code className={className}>
+      {inTable && file && !text.endsWith('/') ? <TablePath path={text} name={text.split('/').pop()!} /> : text}
+    </code>
+  );
   if (!file) return code;
   return (
     <span key={file?.path} data-file-reference={eligible ? file?.path : undefined}>

@@ -1,5 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { MOTION_KEY, MOTION_NOTICED_KEY } from '../../src/lib/motion';
 import { renderApp } from './render';
 
@@ -105,4 +105,52 @@ test('no Motion dot with Match system already chosen', async () => {
   } finally {
     media.mockRestore();
   }
+});
+
+test('the rail says More below while pages are below its foot, and not once it is read to its end', async () => {
+  const watched = new Map<Element, (visible: boolean) => void>();
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        const report = (visible: boolean) =>
+          this.callback([{ target, isIntersecting: visible } as IntersectionObserverEntry], this as never);
+        watched.set(target, report);
+        report(false);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  onTestFinished(() => vi.unstubAllGlobals());
+  renderApp('#settings');
+  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  const nav = screen.getByRole('navigation', { name: 'Settings sections' });
+  await waitFor(() => expect(within(nav).getByText('More below')).toBeTruthy());
+  const end = [...watched.keys()].find((el) => el.parentElement === nav)!;
+  act(() => watched.get(end)!(true));
+  await waitFor(() => expect(within(nav).queryByText('More below')).toBeNull());
+});
+
+test('on a phone a page shows its title once, in the head, and a switch sits on its label line', async () => {
+  const original = window.matchMedia.bind(window);
+  const media = vi
+    .spyOn(window, 'matchMedia')
+    .mockImplementation((query) =>
+      query === '(min-width: 768px)'
+        ? ({ matches: false, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+        : original(query),
+    );
+  onTestFinished(() => media.mockRestore());
+  const { user } = renderApp('#settings');
+  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  await user.click(rail().getByRole('button', { name: /^Conversation/ }));
+  const page = await screen.findByRole('region', { name: 'Conversation' });
+  // The section's own heading names the region; the phone hides its row, as the sheet's head names the page.
+  const title = within(page).getByRole('heading', { level: 2, name: 'Conversation' }).closest('[data-page-title]');
+  expect(title).not.toBeNull();
+  expect(title!.closest('[class*="[data-page-title]]:hidden"]')).not.toBeNull();
+  const row = within(page).getByRole('switch', { name: 'Suggest replies' }).closest('[data-setting]')!;
+  expect(row.className).toContain('max-sm:flex-nowrap');
 });

@@ -140,6 +140,9 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 		s.archivedAt = now
 	case StageActive:
 		s.settledAt, s.settledBy = time.Time{}, ""
+		// A reopened Thread never resumes autopilot by itself: its next
+		// open starts interactive (openLocked).
+		s.leaveAutopilot = true
 		if s.stage == StageArchived {
 			s.archivedAt = time.Time{}
 			s.setBase(StateCompleted, "")

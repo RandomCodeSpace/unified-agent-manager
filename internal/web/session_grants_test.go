@@ -124,6 +124,29 @@ func TestQuestionLeadIsTheAgentsTextBeforeIt(t *testing.T) {
 	}
 }
 
+// A question the agent repeats after a restart keeps the text that led to
+// the one the restart cut off: UAM's own note is no boundary.
+func TestRepeatedQuestionKeepsTheLeadAcrossTheRestartNote(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	at := time.Now()
+	conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "clean up", Time: at.Add(-4 * time.Second)})
+	conv.EmitItem(agentapi.Item{ID: "a1", Kind: agentapi.ItemAssistant, Text: "The old job left low_stock.txt.", Time: at.Add(-3 * time.Second)})
+	conv.EmitItem(agentapi.Item{ID: "note", Kind: agentapi.ItemUser, Text: "UAM restarted while you were waiting for my answer.", Time: at.Add(-time.Second)})
+	setSession(m, sum.ID, func(s *webSession) {
+		s.turnTimings = append(s.turnTimings, TurnTiming{ID: "again", UserItemID: "note", UAMPrompt: "resume_answer"})
+	})
+	again := question("q-again")
+	again.State, again.Time = agentapi.InteractionPending, at
+	conv.EmitInteraction(again)
+	waitUntil(t, "repeated question", func() bool { return len(detail(t, m, sum.ID).Interactions) == 1 })
+	if got := interactionOf(t, m, sum.ID, "q-again").Lead; got != "The old job left low_stock.txt." {
+		t.Fatalf("lead = %q", got)
+	}
+}
+
 // The owner's Deny that ended the turn without a reply names the request
 // on the summary; a reply after it, or a later turn, clears it.
 func TestDeniedNamesTheRequestThatEndedTheTurn(t *testing.T) {

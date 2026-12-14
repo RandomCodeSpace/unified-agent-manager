@@ -555,3 +555,115 @@ test('below 960px the rail stays: from 760px the sidebar opens into a column, be
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect.poll(width).toBe(1280 - 320);
 });
+
+test('opening and closing the sidebar over the content shows no tip on the toggle focus moves to; Tab still does', async ({
+  page,
+}) => {
+  const tip = page.getByRole('tooltip');
+  // Waits past the 400 ms hover delay for a tip that must not show.
+  const noTip = async () =>
+    expect(
+      await tip.waitFor({ state: 'visible', timeout: 700 }).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: 700, height: 900 },
+  ]) {
+    await page.setViewportSize(size);
+    await openHome(page);
+    const show = page.getByRole('button', { name: /^Show sidebar/ }).first();
+    await show.click();
+    await expect(threads(page)).toBeInViewport();
+    await noTip();
+    await page.keyboard.press('Escape');
+    await expect(show).toBeVisible();
+    await noTip();
+  }
+  // Focus is back on the toggle: moving off it and back with the keyboard shows its tip.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(tip).toContainText('Show sidebar');
+});
+
+test('a long Settled shelf lists every row after Show all, the oldest reachable at its end', async ({
+  page,
+  uam,
+  project,
+}) => {
+  // "Show all" adds its rows a batch a frame (40); 55 takes two batches after the first ten.
+  const names = Array.from({ length: 55 }, (_, i) => `Bulk ${String(i + 1).padStart(2, '0')}`);
+  for (const name of names) {
+    const id = await idleThread(uam.api, project, name);
+    await uam.api('POST', `/api/sessions/${id}/settle`, {});
+  }
+  await openHome(page);
+  await filterTo(page, project);
+  const header = threads(page).getByRole('button', { name: 'Settled 55' });
+  if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
+  const shelfRow = (name: string) =>
+    threads(page).getByRole('button', { name: `${project.name}, ${name}`, exact: true });
+  await expect(shelfRow(names[0])).toHaveCount(0);
+  await threads(page).getByRole('button', { name: 'Show all 55' }).click();
+  await expect(threads(page).getByRole('button', { name: 'Show fewer' })).toBeAttached();
+  for (const name of names) await expect(shelfRow(name)).toHaveCount(1);
+  await shelfRow(names[0]).scrollIntoViewIfNeeded();
+  await expect(shelfRow(names[0])).toBeInViewport();
+  await threads(page).getByRole('button', { name: 'Show fewer' }).click();
+  await expect(shelfRow(names[0])).toHaveCount(0);
+});
+
+test('a wheel scroll over the list closes the open row tip, and the rows it brings under the pointer open none', async ({
+  page,
+  uam,
+  project,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  const names = Array.from({ length: 24 }, (_, i) => `Wheel ${String(i + 1).padStart(2, '0')}`);
+  for (const name of names) await idleThread(uam.api, project, name);
+  await openHome(page);
+  await filterTo(page, project);
+  const tip = page.getByRole('tooltip');
+  await rowOf(page, names[23]).hover();
+  await expect(tip).toContainText(names[23]);
+  await page.mouse.wheel(0, 300);
+  await expect(tip).toBeHidden();
+  // The pointer now rests on another row; a still pointer over moved rows opens no tip in a hover delay and more.
+  const opened = await page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const shown = () => !!document.querySelector('[role="tooltip"]');
+        const watch = new MutationObserver(() => {
+          if (!shown()) return;
+          watch.disconnect();
+          resolve(true);
+        });
+        watch.observe(document.body, { childList: true, subtree: true });
+        setTimeout(() => {
+          watch.disconnect();
+          resolve(shown());
+        }, 600);
+      }),
+  );
+  expect(opened).toBe(false);
+  // A pointer that moves onto a row gets its tip as before.
+  await page.mouse.move(0, 0);
+  await rowOf(page, names[20]).hover();
+  await expect(tip).toContainText(names[20]);
+});
+
+test('typing right after choosing another Thread never lands in the one being left', async ({ page, uam, project }) => {
+  const left = await idleThread(uam.api, project, 'Switch from');
+  await idleThread(uam.api, project, 'Switch to');
+  await page.goto(`/#task=${left}`);
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await expect(message).toBeEnabled();
+  await rowOf(page, 'Switch to').click();
+  await page.keyboard.type('typed after the switch');
+  await expect(page.getByRole('heading', { level: 1, name: 'Switch to' })).toBeVisible();
+  await rowOf(page, 'Switch from').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Switch from' })).toBeVisible();
+  await expect(message).toHaveValue('');
+});

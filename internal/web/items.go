@@ -871,11 +871,13 @@ const (
 
 // leadLocked is the text agentID wrote last before at in the current turn:
 // its newest reply text, found before the owner's last message. Empty when
-// the agent wrote none.
+// the agent wrote none. UAM's note after a restart that asks the agent to
+// repeat its question is no boundary: the repeated question keeps the text
+// that led to the one the restart cut off.
 func (s *webSession) leadLocked(agentID string, at time.Time) string {
 	for i, n := len(s.items)-1, 0; i >= 0 && n < maxLeadScan; i, n = i-1, n+1 {
 		it := &s.items[i] // items are large; never copy them to look
-		if it.Kind == agentapi.ItemUser && it.AgentID == "" && !it.Time.After(at) {
+		if it.Kind == agentapi.ItemUser && it.AgentID == "" && !it.Time.After(at) && !s.askAgainLocked(it.ID) {
 			return ""
 		}
 		if it.AgentID != agentID || it.Kind != agentapi.ItemAssistant || it.Time.After(at) {
@@ -886,6 +888,14 @@ func (s *webSession) leadLocked(agentID string, at time.Time) string {
 		}
 	}
 	return ""
+}
+
+// askAgainLocked reports whether the user item id is UAM's own prompt asking
+// the agent to repeat a question a restart cut off.
+func (s *webSession) askAgainLocked(id string) bool {
+	return slices.ContainsFunc(s.turnTimings, func(t TurnTiming) bool {
+		return t.UserItemID == id && t.UAMPrompt == "resume_answer"
+	})
 }
 
 // trimInteractions forgets the oldest resolved interactions beyond the cap.

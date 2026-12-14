@@ -68,6 +68,7 @@ func (m *Manager) detailLocked(s *webSession) SessionDetail {
 // detailControlsLocked is detailLocked without the transcript lists, which
 // the compact representation shadows with its own.
 func (m *Manager) detailControlsLocked(s *webSession) SessionDetail {
+	m.ownStoredTurnChangesLocked(s)
 	timings := store.CloneTurnTimings(s.turnTimings)
 	if timings == nil {
 		timings = []TurnTiming{}

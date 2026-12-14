@@ -280,6 +280,11 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
       budgetStopped++;
       continue;
     }
+    // A call the owner denied failed by their choice: it is a decided request, not a failure.
+    if (t?.status === 'failed' && ctx.approvals?.get(item.id)?.at(-1)?.state === 'rejected') {
+      decided++;
+      continue;
+    }
     if (t?.status === 'failed') {
       failed++;
       reason = firstErrorLine(t.output) || reason;

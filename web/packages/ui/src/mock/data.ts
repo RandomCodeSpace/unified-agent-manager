@@ -364,6 +364,33 @@ export function budgetTasks(dir: string): MockTask[] {
 }
 
 /**
+ * `?mock&threads=330`: that many more Threads, the first quarter open and idle and the rest settled, so the
+ * sidebar holds a long list and Settled a long shelf (scripts/perf.ts and the sidebar e2e cases use it).
+ */
+export function manyTasks(dir: string, count: number): MockTask[] {
+  return Array.from({ length: count }, (_, n) => {
+    const min = 90 + n * 7;
+    const settled = n >= Math.ceil(count / 4);
+    return task({
+      id: `t-many${n}`,
+      project_id: 'p1',
+      workdir: dir,
+      model: 'gpt-6-luna',
+      name: `Bulk thread ${n + 1}`,
+      title: '',
+      state: settled ? 'closed' : 'completed',
+      ...(settled ? { stage: 'settled' as const, settled_at: ago(min - 30), settled_by: 'auto' as const } : {}),
+      created_at: ago(min + 20),
+      updated_at: ago(min),
+      items: [
+        { id: 'i1', kind: 'user', time: ago(min + 20), text: `Check package ${n + 1} for unused exports.` },
+        { id: 'i2', kind: 'assistant', time: ago(min), text: `Package ${n + 1} has no unused exports.` },
+      ],
+    });
+  });
+}
+
+/**
  * `?mock&perf=2000`: Thread `t-perf`, a compact Thread with `count` items in turns of twenty, built
  * the same on every load: prompts, thoughts, reads, searches, edits with diffs, shell output,
  * subagents, todo writes, and replies with lists, code, tables and mermaid. scripts/perf.ts measures it.

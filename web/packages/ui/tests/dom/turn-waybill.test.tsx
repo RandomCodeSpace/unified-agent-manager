@@ -72,7 +72,7 @@ test("the sign-off's Took is a dialog button that opens nothing until pressed, a
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-test('a priced turn opens and closes by keyboard: weight, carrier, postage with its premium request, route with paused time', async () => {
+test('a priced turn opens and closes by keyboard: weight, carrier, postage with its premium multiplier sum, route with paused time', async () => {
   const user = userEvent.setup();
   show(luna);
   const button = screen.getByRole('button', { name: /^Took 48s/ });
@@ -83,7 +83,8 @@ test('a priced turn opens and closes by keyboard: weight, carrier, postage with 
   expect(sections(dialog)).toEqual({
     Tokens: '128.4K in · 116.9K cache reads (91%) · 1,214 out',
     Model: 'gpt-6-luna',
-    Cost: '0.42 AI credits · 1 premium request',
+    // The per-call multipliers added up are not the Thread's premium request count (F-02).
+    Cost: '0.42 AI credits · premium multiplier sum 1',
     Steps: '3 model calls · 31s generating · 6s paused',
   });
   expect(dialog.textContent).toContain('took 48s');

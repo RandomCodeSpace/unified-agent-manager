@@ -410,6 +410,22 @@ func (c *conversation) setInteractive(ctx context.Context) error {
 	return nil
 }
 
+// leaveAutopilotOnOpen sets a conversation the runtime resumed in autopilot,
+// or in a mode it could not read, to interactive (OpenRequest.LeaveAutopilot).
+// The caller holds control.
+func (c *conversation) leaveAutopilotOnOpen(ctx context.Context) error {
+	runtime, ok := c.sess.(executionSession)
+	if _, out := c.autopilotReading(); !ok || out {
+		return nil
+	}
+	err := runtime.SetExecutionMode(ctx, rpc.SessionModeInteractive)
+	c.refreshExecution(ctx)
+	if err != nil {
+		return fmt.Errorf("could not leave autopilot on reopen: %s", errText(err))
+	}
+	return nil
+}
+
 // undoAutopilot refuses, for a command marked NoAutopilot, a result that
 // asks for autopilot and a command that left the conversation in it: a mode
 // the CLI may already have switched is switched back first. wasIn says the

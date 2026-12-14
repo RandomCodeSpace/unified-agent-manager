@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
+import { createContext, isValidElement, useContext, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   assistedUnavailable,
@@ -13,8 +13,10 @@ import { effortLabel, modelChoices } from '../lib/models';
 import { MODE_TEXT, contextReason, effortReason, sizeLabel } from './Composer';
 import { Note, useApp } from './common';
 import { formatCount } from '../lib/cost';
+import { cn } from '../lib/cn';
 import { Select } from './ui/select';
 import { HelpTip } from './ui/tooltip';
+import { Switch } from './ui/switch';
 
 /** A model in a menu: its name, with the note ("hidden in Settings", "not offered now") in parentheses. */
 export const choiceLabel = (name: string, note?: string): string => (note ? `${name} (${note.toLowerCase()})` : name);
@@ -46,7 +48,16 @@ export function Row({
 }>) {
   const Label = htmlFor ? 'label' : 'span';
   return (
-    <div data-setting={id} className={ROW_GRID}>
+    // A switch sits at the end of its label's line on a phone too, not on a line of its own.
+    <div
+      data-setting={id}
+      className={cn(
+        ROW_GRID,
+        isValidElement(children) &&
+          children.type === Switch &&
+          'max-sm:flex-nowrap max-sm:[&>:first-child]:basis-0 max-sm:[&>:last-child]:grow-0',
+      )}
+    >
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex min-h-8 items-center gap-1">
           <Label id={`${id}-label`} htmlFor={htmlFor} className="text-ui font-medium text-ink">

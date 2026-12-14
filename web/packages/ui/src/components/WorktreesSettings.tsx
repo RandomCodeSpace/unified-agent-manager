@@ -26,7 +26,8 @@ import { HelpTip } from './ui/tooltip';
 const RULE =
   'Settling, archiving or deleting a Thread removes its worktree. The branch UAM made for it stays until it is merged: then deleting the Thread removes it, and so does the hourly check once the work is on the default branch, which settles the Thread too. A worktree with changes not committed is kept until you remove it here. Using the Thread again brings it back.';
 const STAGE = { active: 'Active', settled: 'Settled', archived: 'Archived' } as const;
-const card = 'flex flex-col gap-2 rounded-lg bg-raised p-5 shadow-raised';
+// A part of the page, as every Settings section: the dialog is the one raised surface, so it draws no card of its own.
+const card = 'flex flex-col gap-2 px-1';
 /** While a size is still being measured, the list is read again this often. */
 const MEASURING_POLL_MS = 3000;
 const KB = 1024;

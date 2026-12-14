@@ -1,7 +1,7 @@
-import { ChevronRight, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { Fragment, useId, useState, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn';
-import { Dot, Note } from './common';
+import { Dot, Note, useScrolled } from './common';
 import { onListKeyDown } from './Sidebar';
 import { rowClass } from './ui/button';
 import { Input } from './ui/input';
@@ -249,6 +249,7 @@ export function SettingsRail({
   // The pages are one tab stop, as the sidebar's list: the page last focused, else the open one, else the first.
   const shownPage = results[active]?.page ?? current;
   const [focused, setFocused] = useState<SettingsPage | null>(null);
+  const [more, end] = useScrolled();
   const tabStop = [focused, shownPage].find((key) => key && pages.some((page) => page.id === key)) ?? pages[0]?.id;
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
@@ -277,12 +278,12 @@ export function SettingsRail({
       aria-label="Settings sections"
       onKeyDown={onListKeyDown}
       className={cn(
-        'flex min-h-0 shrink-0 flex-col gap-5 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-6',
+        'flex min-h-0 shrink-0 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-6',
         list ? 'w-full' : 'w-64',
       )}
     >
       {/* Stays at the top while the pages scroll; its padding paints over them in place of the gap below it. */}
-      <div className="sticky top-0 z-10 -mb-5 bg-canvas pt-2 pb-5">
+      <div className="sticky top-0 z-10 -mb-3 bg-canvas pt-2 pb-3">
         <div className="relative">
           <Search
             aria-hidden="true"
@@ -371,7 +372,7 @@ export function SettingsRail({
                   className={cn(
                     rowClass,
                     'min-h-8 rounded-xs py-0 pointer-coarse:min-h-11',
-                    on && 'bg-selection font-semibold text-ink hover:bg-selection',
+                    on && 'bg-tint-selected font-semibold text-ink hover:bg-tint-selected',
                   )}
                 >
                   <span className="flex min-w-0 flex-1 flex-col py-1">
@@ -399,11 +400,20 @@ export function SettingsRail({
           })}
         </div>
       ))}
-      {/* A scroll cue: while pages are below, this fade stays on the rail's foot over them (past the bottom padding, where sticky stops); at the end it rests in that padding, over nothing. */}
+      {/* The rail's end: `more` while it is below the foot. */}
+      <div ref={end} aria-hidden="true" className="-mt-3 -mb-px h-px shrink-0" />
+      {/* A scroll cue: while pages are below, this fade stays on the rail's foot over them (past the bottom padding, where sticky stops) and says so; at the end it rests in that padding, over nothing. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none sticky -bottom-6 -mt-5 -mb-6 h-6 shrink-0 bg-linear-to-t from-canvas"
-      />
+        className="pointer-events-none sticky -bottom-6 -mt-3 -mb-6 flex h-6 shrink-0 items-end justify-end bg-linear-to-t from-canvas text-caption text-muted"
+      >
+        {more && (
+          <span className="flex items-center gap-0.5 bg-canvas pl-1">
+            More below
+            <ChevronDown className="size-3.5" />
+          </span>
+        )}
+      </div>
     </nav>
   );
 }

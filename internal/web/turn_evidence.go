@@ -600,6 +600,8 @@ type TurnFile struct {
 	Path      string `json:"path"`
 	Additions *int   `json:"additions,omitempty"`
 	Deletions *int   `json:"deletions,omitempty"`
+	// abs is the edited path, absolute, for matching the turn's native rows.
+	abs string
 }
 
 // SinceSummary says what changed in a Task between two looks.
@@ -1186,7 +1188,9 @@ func (m *Manager) TurnEvidence(ctx context.Context, id string, since, until time
 		out.Since = s.sinceYouLeft(since, until)
 	}
 	facts, ok := s.turnFacts()
-	workdir, edits := s.workdir, maps.Clone(s.edits)
+	workdir, realWorkdir, edits := s.workdir, s.realWorkdir, maps.Clone(s.edits)
+	timing, native, queued, nativeOK := s.latestTurnChangesLocked()
+	path := filepath.Join(m.taskUploadDir(s.id), turnChangesFile)
 	m.mu.Unlock()
 	if !ok {
 		return out, nil
@@ -1197,7 +1201,59 @@ func (m *Manager) TurnEvidence(ctx context.Context, id string, since, until time
 	}
 	out.Claims = facts.judgeClaims(workdir)
 	out.Files = m.turnFiles.files(ctx, workdir, edits, facts)
+	if nativeOK && !queued {
+		native, nativeOK = readTurnChanges(path, timing.ID)
+		nativeOK = nativeOK && native.EndedAt.Equal(timing.EndedAt)
+	}
+	if nativeOK {
+		withTurnDelta(out.Files, native, workdir, realWorkdir)
+	}
 	return out, nil
+}
+
+// latestTurnChangesLocked finds the native changes of the turn turnFacts
+// describes: the timing of the owner's latest message, when its counts are
+// available. queued says rec holds them; otherwise they are on disk.
+func (s *webSession) latestTurnChangesLocked() (timing TurnTiming, rec TurnChanges, queued, ok bool) {
+	i := len(s.turnTimings) - 1
+	for i >= 0 && s.turnTimings[i].UserItemID == "" {
+		i--
+	}
+	if i < 0 {
+		return timing, rec, false, false
+	}
+	timing = s.turnTimings[i]
+	j, held := s.itemIdx[itemKey("", timing.UserItemID)]
+	if !held || !s.items[j].Time.Equal(s.turnStart) || timing.Changes == nil || timing.Changes.Status != "available" {
+		return timing, rec, false, false
+	}
+	if k := slices.IndexFunc(s.turnChanges, func(r TurnChanges) bool { return r.TimingID == timing.ID }); k >= 0 {
+		return timing, cloneTurnChanges(s.turnChanges[k : k+1])[0], true, true
+	}
+	return timing, rec, false, true
+}
+
+// withTurnDelta replaces each file's line counts, which compare it with
+// HEAD, by the turn's own native change of it. A file the native rows do
+// not list gets no counts.
+func withTurnDelta(files []TurnFile, rec TurnChanges, workdir, realWorkdir string) {
+	byPath := map[string]agentapi.NativeTurnFile{}
+	for _, f := range rec.Files {
+		p := filepath.Clean(f.Path)
+		byPath[p] = f
+		if rel, err := filepath.Rel(realWorkdir, p); realWorkdir != "" && err == nil && filepath.IsLocal(rel) {
+			byPath[filepath.Join(workdir, rel)] = f
+		}
+	}
+	for i := range files {
+		n, found := byPath[files[i].abs]
+		if !found {
+			files[i].Additions, files[i].Deletions = nil, nil
+			continue
+		}
+		a, d := int(n.Additions), int(n.Deletions)
+		files[i].Additions, files[i].Deletions = &a, &d
+	}
 }
 
 // turnFilesCache keeps recent turnFiles results by turnFilesKey, so a
@@ -1365,7 +1421,10 @@ func turnFiles(ctx context.Context, workdir string, edits map[string]time.Time, 
 			continue
 		}
 		seen[rel] = true
-		f := TurnFile{Path: rel}
+		f := TurnFile{Path: rel, abs: filepath.Clean(e.path)}
+		if !filepath.IsAbs(e.path) {
+			f.abs = filepath.Join(workdir, e.path)
+		}
 		if c, ok := listed[rel]; ok {
 			f.Additions, f.Deletions = &c.Additions, &c.Deletions
 		}

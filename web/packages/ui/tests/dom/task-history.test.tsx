@@ -10,7 +10,11 @@ import { composer, openTask } from './render';
 
 const message = (id: string): Item => ({ id, time: '', kind: 'user', text: id });
 
-function Reader({ legacy = false, items }: Readonly<{ legacy?: boolean; items?: Item[] }>) {
+function Reader({
+  legacy = false,
+  items,
+  before = 'cursor',
+}: Readonly<{ legacy?: boolean; items?: Item[]; before?: string }>) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(true);
   const [state, dispatch] = useReducer(reducer, {
@@ -19,7 +23,7 @@ function Reader({ legacy = false, items }: Readonly<{ legacy?: boolean; items?: 
     detail: {
       id: 'task',
       representation: legacy ? undefined : 'compact-v1',
-      history_before: 'cursor',
+      history_before: before,
       items: items ?? (legacy ? Array.from({ length: 120 }, (_, i) => message(String(i))) : [message('call')]),
       interactions: [],
       subagents: [],
@@ -147,6 +151,15 @@ test('Home reads every older page in one press, as End reaches the latest', asyn
   expect(await screen.findByText('first')).toBeTruthy();
   expect(read).toHaveBeenCalledTimes(2);
   expect(read.mock.calls.map((call) => call[1])).toEqual(['cursor', 'next']);
+});
+
+test('Home on a Thread with no older page jumps to its top at once, not by the smooth scroll that stops short', async () => {
+  render(<Reader before="" />);
+  const view = screen.getByTestId('reader');
+  view.scrollTop = 500;
+  // fireEvent returns false when the handler took the key from the browser.
+  expect(fireEvent.keyDown(view, { key: 'Home' })).toBe(false);
+  await waitFor(() => expect(view.scrollTop).toBe(0));
 });
 
 test('Locate pages beyond the initially hidden rows of a legacy transcript', async () => {

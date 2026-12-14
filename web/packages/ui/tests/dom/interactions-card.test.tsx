@@ -130,7 +130,7 @@ test('a choice row is named by its choice alone and never offers a second click 
   expect(screen.queryByText(/again to answer/)).toBeNull();
 });
 
-test("a composer question's choices show inline code as code, and the box caps lower on a short viewport", () => {
+test("a composer question's choices show inline code as code, and a short viewport gives the chip's room to the options", () => {
   const question = { text: 'Delete `a.txt`?', choices: ['Delete only `w1-probe.txt`', 'Keep it'], custom: false };
   const asked: Interaction = {
     id: 'q',
@@ -147,7 +147,9 @@ test("a composer question's choices show inline code as code, and the box caps l
   const row = screen.getByRole('radio', { name: 'Delete only `w1-probe.txt`' }).closest('label')!;
   expect(row.querySelector('code')?.textContent).toBe('w1-probe.txt');
   expect(row.textContent).not.toContain('`');
-  expect(container.querySelector('.overflow-y-auto')!.className).toContain('[@media(max-height:720px)]:max-h-[20dvh]');
+  expect(container.querySelector('.overflow-y-auto')!.className).toContain('max-h-[min(240px,30dvh)]');
+  // The header and the Thread row say Needs answer; the card does not repeat it.
+  expect(screen.queryByText('Needs answer')).toBeNull();
 });
 
 const once = { id: 'approve_once', label: 'Allow once', allow_once: true };

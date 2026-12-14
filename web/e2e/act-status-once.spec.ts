@@ -1,4 +1,5 @@
-// A waiting Thread keeps its state in the header while the request waits, and the live line says which request it is.
+// A waiting Thread says its state once in the header and once on its row; the live line keeps the wait's clock and the
+// card says what is asked, neither repeating the state (V2-07).
 import type { Page } from '@playwright/test';
 import { conversation, expect, startThread, test, threadState, type Project } from './harness';
 
@@ -10,7 +11,7 @@ const row = (page: Page, project: Project, title: string) =>
 /** The live line's words over the composer, as drawn. */
 const liveLine = (page: Page) => page.getByRole('main').getByText('Waiting on you', { exact: true });
 
-test('a permission card: the header keeps its Needs permission pill, the live line says which, and Finished returns once answered', async ({
+test('a permission card: the header keeps its Needs permission pill, the live line only waits, and Finished returns once answered', async ({
   page,
   project,
   model,
@@ -28,11 +29,12 @@ test('a permission card: the header keeps its Needs permission pill, the live li
   const card = conversation(page).getByRole('group', { name: 'Run shell command' });
   await expect(card.getByRole('heading', { name: 'Run shell command' })).toBeVisible();
   await expect(row(page, project, 'Waiting thread').getByText('Needs permission')).toBeVisible();
-  // The header keeps its pill and the live line says which request waits; the card carries no chip of its own.
+  // The header keeps its pill; the live line and the card do not repeat it.
   await expect(threadState(page, 'Needs permission').getByText('Needs permission')).toHaveCount(1);
   await expect(card.getByText('Needs permission')).toHaveCount(0);
   await expect(liveLine(page)).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Waiting on you, Needs permission,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Waiting on you, / })).toBeVisible();
+  await expect(page.getByRole('main').getByText('Needs permission', { exact: true })).toHaveCount(1);
   await expect(page.getByRole('main').getByText('approve bash')).toHaveCount(0);
 
   await card.getByRole('button', { name: 'Allow once' }).click();
@@ -40,7 +42,7 @@ test('a permission card: the header keeps its Needs permission pill, the live li
   await expect(threadState(page, 'Finished').getByText('Finished', { exact: true })).toBeVisible();
 });
 
-test('a question in the composer: the header keeps its Needs answer pill beside the composer chip, and Finished returns once answered', async ({
+test('a question in the composer: the header keeps its Needs answer pill, the composer and the live line do not repeat it, and Finished returns once answered', async ({
   page,
   project,
   model,
@@ -56,10 +58,12 @@ test('a question in the composer: the header keeps its Needs answer pill beside 
   await expect(threadState(page, 'Needs answer')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Which colour?' })).toBeVisible();
   await expect(row(page, project, 'Asking thread').getByText('Needs answer')).toBeVisible();
-  // The header keeps its pill beside the composer's chip: the question can scroll out of view with the conversation.
+  // The header keeps its pill: the question can scroll out of view with the conversation. The composer's card has no chip.
   await expect(threadState(page, 'Needs answer').getByText('Needs answer')).toHaveCount(1);
+  await expect(page.getByRole('main').getByText('Needs answer', { exact: true })).toHaveCount(1);
   await expect(liveLine(page)).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Waiting on you, Needs answer,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Waiting on you, / })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Waiting on you, Needs answer/ })).toHaveCount(0);
 
   await page.getByRole('radio', { name: 'Blue' }).click();
   await page.getByRole('textbox', { name: 'Your answer' }).press('Enter');

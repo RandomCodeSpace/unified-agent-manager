@@ -223,7 +223,15 @@ export function reducer(state: State, action: Action): State {
                     },
                   }
                 : {}),
-              ...(state.detail.execution ? { execution: { ...state.detail.execution, known: false } } : {}),
+              ...(state.detail.execution
+                ? {
+                    execution: {
+                      ...state.detail.execution,
+                      known: false,
+                      disconnected: state.detail.execution.known || !!state.detail.execution.disconnected,
+                    },
+                  }
+                : {}),
               ...(state.detail.schedules ? { schedules: null } : {}),
             }
           : state.detail;

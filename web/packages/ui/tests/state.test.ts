@@ -564,6 +564,16 @@ test('execution snapshots clear on null and become unknown on disconnect', () =>
   state = reducer(state, { type: 'connection', status: 'reconnecting' });
   assert.equal(state.detail.execution.known, false);
   assert.equal(state.detail.execution.objective.status, 'active');
+  // Unread only because the page lost its connection (F-08); a mode the service already did not know stays so.
+  assert.equal(state.detail.execution.disconnected, true);
+  state = reducer(state, { type: 'connection', status: 'offline' });
+  assert.equal(state.detail.execution.disconnected, true);
+  const stale = {
+    ...initialState,
+    connection: 'connected',
+    detail: { id: 'task', execution: { known: false, mode: 'autopilot' } },
+  };
+  assert.equal(reducer(stale, { type: 'connection', status: 'offline' }).detail.execution.disconnected, false);
   state = reducer(state, { type: 'upsert_session', session: { id: 'task', execution: null } });
   assert.equal(state.detail.execution, null);
 });

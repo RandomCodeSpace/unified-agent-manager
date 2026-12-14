@@ -254,9 +254,12 @@ describe('the Task list', () => {
       ['t4', 'Error', 'bg-error'],
     ] as const) {
       expect(label(id).textContent).toBe(word);
-      expect(label(id).className.split(' ')).toContain(fill);
-      expect(label(id).className).toContain('text-on-primary');
-      expect(label(id).className).not.toContain('-wash');
+      const classes = label(id).className.split(' ');
+      expect(classes).toContain(fill);
+      expect(classes).toContain('text-on-primary');
+      // Dark keeps the tag on its wash, in its tone: never a solid light pill on black (V2-06).
+      expect(classes.filter((c) => c.endsWith('-wash'))).toEqual([`dark:${fill}-wash`]);
+      expect(classes).toContain(`dark:${fill.replace('bg-', 'text-')}`);
     }
     // Read Finished: a muted title and a muted check, no green anywhere on the row.
     await user.click(row('t3').getByRole('button', { name: /Finished/ }));
@@ -289,7 +292,9 @@ describe('the Task list', () => {
     }
     const openRow = document.querySelector('[data-task-row="t17"] button[data-nav]')!;
     expect(openRow.getAttribute('aria-current')).toBe('true');
-    expect(openRow.className).toContain('bg-selection');
+    // The warm selection tone of the paper palette, not the cool text-selection blue (V2-08).
+    expect(openRow.className).toContain('bg-tint-selected');
+    expect(openRow.className).not.toContain('bg-selection');
   });
 
   test('Alt+J and Alt+K walk the Tasks that need you, in list order, and wrap; a key that types in a field is left alone', async () => {

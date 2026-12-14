@@ -189,6 +189,49 @@ export function codeFile(text: string, workdir: string | undefined): { path: str
   return taskFile(ref, workdir);
 }
 
+/** Paths in inline code and link targets, as written. */
+const MENTION = /`([^`\n]{1,300})`|\]\(([^)\s]{1,2048})\)/g;
+
+/**
+ * For the files a reply names that share a base name, the shortest tail of each path that tells it apart from the
+ * others (`review-1201/README.md` beside `README.md`), by the path as written. Names that appear once are not listed.
+ */
+export function sameNameTails(text: string): Map<string, string> {
+  const byName = new Map<string, Set<string>>();
+  for (const [, code, href] of text.matchAll(MENTION)) {
+    const written = code !== undefined ? (looksLikePath(code) ? code : null) : localPath(href);
+    if (!written) continue;
+    const path = splitLine(written)
+      .ref.replace(/[?#].*/s, '')
+      .replace(/^(?:\.\/)+/, '')
+      .replace(/\/$/, '');
+    const name = path.split('/').pop();
+    if (!name) continue;
+    byName.set(name, (byName.get(name) ?? new Set()).add(path));
+  }
+  const tails = new Map<string, string>();
+  for (const paths of byName.values()) {
+    if (paths.size < 2) continue;
+    const split = [...paths].map((p) => p.split('/'));
+    for (const parts of split) {
+      let k = 1;
+      const tail = (segs: string[], n: number) => segs.slice(-n).join('/');
+      while (k < parts.length && split.some((o) => o !== parts && tail(o, k) === tail(parts, k))) k++;
+      tails.set(parts.join('/'), tail(parts, k));
+    }
+  }
+  return tails;
+}
+
+/** The tail `tails` gives the file at `path` (relative to the Task's folder): the longest written path it ends with. */
+export function tailOf(tails: ReadonlyMap<string, string> | null, path: string): string | undefined {
+  let best: string | undefined;
+  for (const written of tails?.keys() ?? []) {
+    if ((path === written || path.endsWith(`/${written}`)) && (!best || written.length > best.length)) best = written;
+  }
+  return best === undefined ? undefined : tails!.get(best);
+}
+
 /** Strips common inline Markdown (`code`, **bold**, __bold__, [text](url)) to plain text for previews. */
 export function stripInlineMarkdown(text: string): string {
   return text

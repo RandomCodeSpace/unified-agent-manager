@@ -187,6 +187,34 @@ test('Home reaches the first message in one press, reading every older page', as
   await reader.context().close();
 });
 
+test('Home reaches the top of a short Thread in one press, its unseen tall replies included', async ({
+  page,
+  project,
+  model,
+  browser,
+  uam,
+}) => {
+  // Six tall, light replies: the whole Thread is one page, and a reader opening it at its end has never drawn the earlier ones.
+  const turns = 6;
+  for (let n = 1; n <= turns; n++) model.reply(ask(n), `${answer(n)}\n\n${lines(120)}`);
+  const url = await startThread(page, project, ask(1));
+  for (let n = 1; n <= turns; n++) {
+    if (n > 1) await send(page, ask(n));
+    await expect(conversation(page).getByText(answer(n), { exact: true })).toBeAttached();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+  }
+  const reader = await freshReader(browser, url, uam.token);
+  await reader.goto(url);
+  const conv = conversation(reader);
+  await expect(conv.getByText(answer(turns), { exact: true })).toBeVisible();
+  await expect(conv.getByText('Scroll up for earlier messages')).toHaveCount(0);
+  await conv.focus();
+  await reader.keyboard.press('Home');
+  await expect.poll(() => settledScrollTop(reader)).toBe(0);
+  await expect(conv.getByText(ask(1), { exact: true })).toBeInViewport();
+  await reader.context().close();
+});
+
 test("after a service restart the conversation is read back from Copilot's record, to its first message", async ({
   browser,
   uam,

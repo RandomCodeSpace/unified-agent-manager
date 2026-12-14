@@ -359,13 +359,15 @@ function ComposerToolbarView({
   const executionMode = executionKnown ? session.execution!.mode! : '';
   const permission = modeUnknown ? 'Permissions unknown' : PERMISSION_LABEL[mode];
   // A reading that is no longer current says so wherever the mode can be chosen: the glyph still rates the last reported mode, and the label must not read as plain permissions beside it.
+  // A mode unread only because this page lost its connection is still the service's: it is shown as it was read.
   const lastMode = session.execution?.mode ?? '';
+  const capital = (m: string) => m.charAt(0).toUpperCase() + m.slice(1);
   const execution =
     executionChoice && session.execution && !executionKnown
       ? lastMode
-        ? `was ${lastMode.charAt(0).toUpperCase()}${lastMode.slice(1)}`
+        ? `${session.execution.disconnected ? '' : 'was '}${capital(lastMode)}`
         : 'Execution unknown'
-      : executionMode.charAt(0).toUpperCase() + executionMode.slice(1);
+      : capital(executionMode);
   const allowed = grants.length ? `${grants.length} allowed` : '';
   const runLabel = [permission, execution, allowed].filter(Boolean).join(' · ');
   // The toolbar's folds shorten it to the permission, then to the glyph alone.

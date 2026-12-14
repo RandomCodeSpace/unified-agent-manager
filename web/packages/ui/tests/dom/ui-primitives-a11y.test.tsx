@@ -250,3 +250,76 @@ test('an open menu does not follow its trigger while its list scrolls', async ()
   await screen.findByRole('menuitem', { name: 'Rename' });
   expect(listen.mock.calls.filter(([type]) => type === 'scroll')).toEqual([]);
 });
+
+test('focus handed back by code after Esc, Enter or a press opens no tip; Tab or an arrow key does (N-R1, V2-12)', async () => {
+  render(
+    <TooltipProvider>
+      <Tip label="Hide sidebar">
+        <button type="button" aria-label="Sidebar">
+          S
+        </button>
+      </Tip>
+    </TooltipProvider>,
+  );
+  const trigger = screen.getByRole('button', { name: 'Sidebar' });
+  // Chrome counts focus a script moves after a key press as :focus-visible.
+  vi.spyOn(trigger, 'matches').mockReturnValue(true);
+  const focus = () => act(async () => trigger.focus());
+  for (const key of ['Escape', 'Enter', 'b']) {
+    fireEvent.keyDown(document.body, { key });
+    await focus();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    trigger.blur();
+  }
+  fireEvent.pointerDown(document.body);
+  await focus();
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  trigger.blur();
+  fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+  await focus();
+  expect((await screen.findByRole('tooltip')).textContent).toBe('Hide sidebar');
+  trigger.blur();
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  await userEvent.tab();
+  expect((await screen.findByRole('tooltip')).textContent).toBe('Hide sidebar');
+});
+
+test('a button swapped in under a pointer that has not moved since its press opens no tip until the pointer moves (F-06)', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  function Answer() {
+    const [answered, setAnswered] = useState(false);
+    return (
+      <TooltipProvider>
+        {answered ? (
+          <Tip label="Send now: the agent reads it before its next step">
+            <button type="button">Send now</button>
+          </Tip>
+        ) : (
+          <Tip label="Answer the question">
+            <button type="button" onClick={() => setAnswered(true)}>
+              Answer
+            </button>
+          </Tip>
+        )}
+      </TooltipProvider>
+    );
+  }
+  render(<Answer />);
+  const at = { clientX: 40, clientY: 20 };
+  const answer = screen.getByRole('button', { name: 'Answer' });
+  fireEvent.pointerDown(answer, at);
+  fireEvent.pointerUp(answer, at);
+  fireEvent.click(answer, at);
+  // The browser reports the pointer over the new button without a move.
+  const send = screen.getByRole('button', { name: 'Send now' });
+  fireEvent.pointerEnter(send, at);
+  await act(async () => vi.advanceTimersByTime(1000));
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  // Moved off and back: a hover.
+  fireEvent.pointerMove(send, { clientX: 41, clientY: 20 });
+  fireEvent.pointerLeave(send);
+  fireEvent.pointerEnter(send, { clientX: 42, clientY: 20 });
+  await act(async () => vi.advanceTimersByTime(500));
+  expect(screen.getByRole('tooltip').textContent).toBe('Send now: the agent reads it before its next step');
+});

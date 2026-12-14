@@ -94,6 +94,7 @@ import {
   PaneHeader,
   TerminalDock,
   ViewLoading,
+  WorkspacePane,
   usePaneLoad,
   useTerminalDock,
 } from './components/Panes';
@@ -624,7 +625,8 @@ export default function App() {
       rename: async (id, name) => {
         setRenaming(null);
         const current = latestSessions.current.find((s) => s.id === id);
-        if (!current || current.name === name) return;
+        // The input opens with the shown name, so saving a generated title unchanged does not pin it as a name.
+        if (!current || taskName(current) === name) return;
         await runTask(id, () => api.rename(id, name), 'rename the thread').catch(() => {});
       },
       regenerateTitle: (id) => void runTask(id, () => api.regenerateTitle(id), 'regenerate the title').catch(() => {}),
@@ -862,7 +864,7 @@ export default function App() {
       connection={connection}
       version={meta?.version}
       count={needsYouTasks}
-      progressive={phone}
+      progressive
     />
   );
 
@@ -884,7 +886,7 @@ export default function App() {
         label="Settings"
         onOpenChange={(open) => !open && closeView()}
         finalFocus={false}
-        className="h-[min(86dvh,54rem)] max-w-[min(92vw,70rem)] overflow-hidden bg-canvas max-sm:h-full max-sm:pb-0"
+        className="h-[min(86dvh,54rem)] max-w-[min(92vw,70rem)] overflow-hidden bg-canvas max-sm:h-full max-sm:pb-0 dark:[--color-canvas:var(--color-float)]"
       >
         <div data-view="" className="flex min-h-0 flex-1 flex-col">
           <Contained what="Settings" of="settings">
@@ -1196,18 +1198,17 @@ export default function App() {
                           )}
                         </div>
                         {/* Settings dims the workspace. Only Routines fully covers it and can skip its paint. */}
-                        <div
+                        <WorkspacePane
                           className={cn('flex min-h-0 flex-1 flex-col', routinesShown && '[content-visibility:hidden]')}
-                          inert={stale || !!view}
-                          aria-hidden={!!view || undefined}
-                          aria-busy={stale || undefined}
+                          stale={stale}
+                          covered={!!view}
                         >
                           <CoveredContext.Provider value={!!view}>
                             <Contained what="This view" of={shown?.id ?? newTask?.projectId ?? mismatched}>
                               <Suspense fallback={<ViewLoading leading={leading} />}>{pane}</Suspense>
                             </Contained>
                           </CoveredContext.Provider>
-                        </div>
+                        </WorkspacePane>
                         {settingsOpen && view}
                         <Suspense
                           fallback={

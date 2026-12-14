@@ -905,3 +905,27 @@ func TestRejectedTitleIsAskedAgainWithTheReason(t *testing.T) {
 		t.Fatalf("logged calls = %+v", calls)
 	}
 }
+
+// A draft launched in Autopilot turns it on with a command before its first
+// message; that message is still the Thread's first and is titled (F-07).
+func TestAutopilotLaunchTitlesItsFirstMessage(t *testing.T) {
+	t.Parallel()
+	prov := &commandProvider{Provider: agenttest.NewProvider("fake", titleCaps)}
+	prov.SetModels(selectionModels(), nil)
+	prov.SetCommands([]agentapi.Command{{Name: "autopilot", AllowDuringTurn: true}}, nil)
+	m := startManager(t, openTestStore(t), prov)
+	on := true
+	_, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "a"}, Autopilot: &on})
+	noErr(t, err)
+	project := addProject(t, m, t.TempDir())
+	prov.SetTitleHook(func(context.Context, agentapi.TitleRequest) (string, error) { return "Probe the release checks", nil })
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: "a", Prompt: "check the release checks and report", Autopilot: true})
+	noErr(t, err)
+	if ran := prov.ran(); !slices.Equal(ran, []string{"autopilot on"}) {
+		t.Fatalf("commands = %q", ran)
+	}
+	waitUntil(t, "the generated title", func() bool { return summaryOf(t, m, sum.ID).Title == "Probe the release checks" })
+	if reqs := prov.TitleRequests(); len(reqs) != 1 || reqs[0].Text != "check the release checks and report" {
+		t.Fatalf("title requests = %+v", reqs)
+	}
+}
