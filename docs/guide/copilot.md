@@ -48,8 +48,10 @@ While signed out you can still use [[#Custom models (bring your own model)|custo
 Assisted permissions and decisions that need a Copilot model are unavailable.
 
 **Updates and stalled requests.** Check the installed and running CLI
-versions here. If UAM can't install an update, use the original installation
-method or upgrade UAM if it reports an incompatibility. An installed update
+versions here. UAM looks for a newer release only when you open this section
+or choose **Check again**, and never updates the CLI by itself. If UAM can't
+install an update, use the original installation method or upgrade UAM if it
+reports an incompatibility. An installed update, from here or outside UAM,
 waits for busy conversations to finish before switching versions.
 
 If requests stop getting answers, **Restart Copilot runtime** forces new

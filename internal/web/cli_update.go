@@ -14,8 +14,6 @@ import (
 )
 
 const (
-	// cliCheckEvery is how often the service looks for a newer provider CLI.
-	cliCheckEvery = 6 * time.Hour
 	// cliCheckTimeout bounds one look: the installed version, npm's folder
 	// and the newest release.
 	cliCheckTimeout = 60 * time.Second
@@ -137,29 +135,20 @@ func (m *Manager) cliUpdater(name string) (agentapi.Provider, agentapi.CLIUpdate
 	return p, u, nil
 }
 
-// cliLoop reads the releases of each provider's CLI at start and every
-// cliCheckEvery, and looks for a CLI replaced outside uam every
-// cliRestartEvery.
+// cliLoop looks for a CLI replaced outside uam every cliRestartEvery. It
+// never asks for a newer release: the owner checks and updates by hand, in
+// Settings, which reads the releases when it opens and on Check again.
 func (m *Manager) cliLoop(names []string) {
-	check := time.NewTicker(cliCheckEvery)
-	defer check.Stop()
 	look := time.NewTicker(cliRestartEvery)
 	defer look.Stop()
-	read := true
 	for {
 		for _, name := range names {
-			if read {
-				_, _ = m.ProviderCLI(m.ctx, name, true)
-			}
 			m.followCLI(name)
 		}
 		select {
 		case <-m.ctx.Done():
 			return
-		case <-check.C:
-			read = true
 		case <-look.C:
-			read = false
 		}
 	}
 }
