@@ -271,7 +271,10 @@ test('at 1024x600 a question shows every option, or says that more are below', a
       {
         id: 'call_region',
         name: 'ask_user',
-        arguments: { question: 'Which region should I analyse?', choices: ['North', 'South', 'East', 'West'] },
+        arguments: {
+          question: 'Sales differ by region. Which region should I analyse?',
+          choices: ['North', 'South', 'East', 'West'],
+        },
       },
     ],
     'Region noted.',
@@ -290,7 +293,7 @@ test('at 1024x600 a question shows every option, or says that more are below', a
         id: 'call_platforms',
         name: 'ask_user',
         arguments: {
-          question: 'Which platforms should the release build?',
+          question: 'Each platform adds build time. Which platforms should the release build?',
           choices: Array.from({ length: 12 }, (_, i) => `platform ${i + 1}`),
         },
       },

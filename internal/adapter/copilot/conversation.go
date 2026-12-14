@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -25,6 +26,9 @@ type conversation struct {
 	// skillDirs are uam's built-in skill folders; reading a file in them
 	// needs no approval (preToolUse).
 	skillDirs []string
+	// bareSentBack is set while the agent re-asks a question uam sent back
+	// for not saying why it asks (sendBareQuestionBack).
+	bareSentBack atomic.Bool
 
 	mu        sync.Mutex
 	closed    bool

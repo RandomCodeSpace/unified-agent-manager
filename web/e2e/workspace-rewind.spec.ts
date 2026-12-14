@@ -178,7 +178,13 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   );
   model.toolRound(
     'idle gate ask',
-    [{ id: 'call_ask', name: 'ask_user', arguments: { question: 'Go on?', choices: ['Yes', 'No'] } }],
+    [
+      {
+        id: 'call_ask',
+        name: 'ask_user',
+        arguments: { question: 'The first step is done. Go on?', choices: ['Yes', 'No'] },
+      },
+    ],
     'Answered.',
   );
   model.toolRound(

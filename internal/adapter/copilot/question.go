@@ -113,11 +113,51 @@ func questionText(raw string) (string, bool) {
 	return strings.TrimSpace(multipleChoice.ReplaceAllString(raw, "")), true
 }
 
+// bareQuestionNote is uam's automatic answer to a bare question. The CLI
+// hands it to the agent as the response, so it says that uam, not the owner,
+// wrote it. The web UI knows the call by how it starts (SENT_BACK in
+// web/packages/ui/src/lib/transcript/interactions.ts) and shows no question.
+const bareQuestionNote = "uam, not the owner: the owner has not seen this question, because it does not say why you ask. " +
+	"Call ask_user again with the same question and choices, and start the question with one sentence on what you found and what depends on the answer."
+
+// questionSentence is one sentence of a question's text: up to an end mark that a
+// space or the end follows (so a path's dot does not end it), or a line break.
+var questionSentence = regexp.MustCompile(`(?s).*?(?:[.!?:;](?:\s+|$)|\n|$)`)
+
+// bareQuestion reports whether an ask_user question is the question alone:
+// none of its sentences of three words or more is a statement.
+func bareQuestion(raw string) bool {
+	text, _ := questionText(raw)
+	for _, s := range questionSentence.FindAllString(text, -1) {
+		s = strings.TrimSpace(s)
+		if !strings.HasSuffix(s, "?") && len(strings.Fields(s)) >= 3 {
+			return false
+		}
+	}
+	return true
+}
+
+// sendBareQuestionBack is uam's answer to a question that does not say why
+// it asks, or "". It answers once: the agent's next question goes to the
+// owner whatever it says, so the owner always gets it.
+func (c *conversation) sendBareQuestionBack(question string) string {
+	if c.bareSentBack.Swap(false) || !bareQuestion(question) {
+		return ""
+	}
+	c.bareSentBack.Store(true)
+	return bareQuestionNote
+}
+
 // askUser is the SDK's ask_user callback. It runs on its own goroutine and
 // blocks until the user answers or the conversation ends. The owner may always
 // type their own answer, even when the agent sent allowFreeform false: the CLI
 // hands a free-form answer to the model like any other.
 func (c *conversation) askUser(req copilot.UserInputRequest, _ copilot.UserInputInvocation) (copilot.AttributedUserInputResponse, error) {
+	// An error reaches the agent only as "unable to respond due to an error":
+	// uam's own answer says what to add. No decision context marks it automatic.
+	if note := c.sendBareQuestionBack(req.Question); note != "" {
+		return copilot.AttributedUserInputResponse{UserInputResponse: copilot.UserInputResponse{Answer: note, WasFreeform: true}}, nil
+	}
 	in := &interaction{
 		Interaction: agentapi.Interaction{
 			ID:        "question-" + rand.Text(),

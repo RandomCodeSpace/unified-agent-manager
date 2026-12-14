@@ -50,7 +50,13 @@ test('a question in the composer: the header keeps its Needs answer pill, the co
   model
     .toolRound(
       'ask the colour',
-      [{ id: 'call_colour', name: 'ask_user', arguments: { question: 'Which colour?', choices: ['Blue', 'Red'] } }],
+      [
+        {
+          id: 'call_colour',
+          name: 'ask_user',
+          arguments: { question: 'The theme needs a colour. Which colour?', choices: ['Blue', 'Red'] },
+        },
+      ],
       'Colour noted.',
     )
     .title('ask the colour', 'Asking thread');

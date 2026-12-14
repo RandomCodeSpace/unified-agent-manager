@@ -208,6 +208,8 @@ const DECLINED_ERROR = 'the user declined to answer';
 /** The answer UAM's adapter gives the model for a declined question (the adapter's `declinedAnswer`), so it does not ask again. */
 export const DECLINED_ANSWER =
   'The owner declined this question. Do not ask it again; continue without it or stop and say what you need.';
+/** How UAM's own answer to a question that did not say why it asks starts (the adapter's `bareQuestionNote`): the owner never saw that question. */
+export const SENT_BACK = 'uam, not the owner: the owner has not seen this question';
 /** Legacy answered resolution, "Answered: a, b; c". */
 const RESOLVED = /^Answered:\s*/;
 
@@ -269,6 +271,8 @@ export function questionOf(
   }
   if (isAsk && tool.status === 'completed') {
     const answer = out.replace(ANSWER, '').trim();
+    // UAM sent it back for a reason before it was shown: an ordinary call, not a question the owner answered.
+    if (!interaction && answer.startsWith(SENT_BACK)) return null;
     if (state === 'rejected' || answer === DECLINED_OUTPUT || answer === DECLINED_ANSWER) {
       q.outcome = 'declined';
       return q;

@@ -243,7 +243,7 @@ func TestWebShutdownFailureExpiresRequestsAndKeepsOtherSessionsOpen(t *testing.T
 			t.Fatal(err)
 		}
 		h.fs.onEvent(ev("request", shellRequest("p")))
-		done := askAsync(h.fs, copilot.UserInputRequest{Question: "Continue?"})
+		done := askAsync(h.fs, copilot.UserInputRequest{Question: "The run needs your answer. Continue?"})
 		waitFor(t, "question", func() bool { return h.sink.question() != nil })
 		h.fs.onEvent(ev("shutdown", &rpc.SessionShutdownData{ShutdownType: rpc.ShutdownTypeError, ErrorReason: reason}))
 		if got := h.sink.last(); got.Kind != agentapi.EventExit || !strings.Contains(got.Error, "session shut down") || strings.ContainsAny(got.Error, "\x1b\n") {
@@ -258,7 +258,7 @@ func TestWebShutdownFailureExpiresRequestsAndKeepsOtherSessionsOpen(t *testing.T
 		if err := h.conv.Respond(context.Background(), "p", agentapi.Answer{Decision: "approve_once"}); !errors.Is(err, agentapi.ErrClosed) {
 			t.Fatalf("reply after shutdown = %v", err)
 		}
-		if _, err := h.fs.askUser(copilot.UserInputRequest{Question: "Late?"}, copilot.UserInputInvocation{}); err == nil {
+		if _, err := h.fs.askUser(copilot.UserInputRequest{Question: "The run needs your answer. Late?"}, copilot.UserInputInvocation{}); err == nil {
 			t.Fatal("closed conversation accepted a new question")
 		}
 		if err := other.Send(context.Background(), agentapi.Prompt{Text: "continue"}); err != nil {
@@ -270,7 +270,7 @@ func TestWebShutdownFailureExpiresRequestsAndKeepsOtherSessionsOpen(t *testing.T
 func TestWebMalformedQuestionAnswerDoesNotReleaseQuestion(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
-	done := askAsync(h.fs, copilot.UserInputRequest{Question: "Name?"})
+	done := askAsync(h.fs, copilot.UserInputRequest{Question: "The run needs your answer. Name?"})
 	waitFor(t, "question", func() bool { return h.sink.question() != nil })
 	id := h.sink.question().ID
 	for _, answers := range [][][]string{nil, {{""}}, {{"one", "two"}}, {{"one"}, {"two"}}} {

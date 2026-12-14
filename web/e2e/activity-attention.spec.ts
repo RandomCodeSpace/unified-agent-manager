@@ -13,15 +13,19 @@ test('questions: nothing is staged, Enter sends the picked choice, several choic
     { id, name: 'ask_user', arguments: { question, choices } },
   ];
   script(model, { userMessage: 'ask the colour' }, [
-    ask('call_colour', 'Which colour?', ['Blue (Recommended)', 'Red']),
+    ask('call_colour', 'The theme needs a colour. Which colour?', ['Blue (Recommended)', 'Red']),
     'Colour noted.',
   ]);
   script(model, { userMessage: 'ask the files' }, [
-    ask('call_files', 'Which files? (Choose any that apply)', ['a.txt', 'b.txt', 'c.txt']),
+    ask('call_files', 'Three files match the pattern. Which files? (Choose any that apply)', [
+      'a.txt',
+      'b.txt',
+      'c.txt',
+    ]),
     'Files noted.',
   ]);
   script(model, { userMessage: 'ask the size' }, [
-    ask('call_size', 'Which size?', ['Small', 'Large']),
+    ask('call_size', 'The order needs a size. Which size?', ['Small', 'Large']),
     'No size then.',
   ]);
   await startThread(page, project, 'ask the colour');
@@ -200,7 +204,10 @@ test('a draft typed before a question comes back once it is answered, and a past
       {
         id: 'call_late',
         name: 'ask_user',
-        arguments: { question: 'Which port?', choices: ['8080 (Recommended)', '9090'] },
+        arguments: {
+          question: 'Two services can use these ports. Which port?',
+          choices: ['8080 (Recommended)', '9090'],
+        },
       },
     ],
     'Port noted.',

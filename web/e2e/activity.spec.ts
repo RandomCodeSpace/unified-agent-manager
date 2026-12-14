@@ -61,7 +61,7 @@ test('a question is answered from the composer and the turn continues', async ({
       {
         id: 'call_ask',
         name: 'ask_user',
-        arguments: { question: 'Which colour?', choices: ['Blue (Recommended)', 'Red'] },
+        arguments: { question: 'The theme needs a colour. Which colour?', choices: ['Blue (Recommended)', 'Red'] },
       },
     ],
     'Green it is.',
@@ -91,7 +91,10 @@ test('the turn line under a question keeps its words and its gap', async ({ page
         {
           id: 'call_ask_gap',
           name: 'ask_user',
-          arguments: JSON.stringify({ question: 'Tabs or spaces?', choices: ['Spaces (Recommended)', 'Tabs'] }),
+          arguments: JSON.stringify({
+            question: 'The project has no formatter config. Tabs or spaces?',
+            choices: ['Spaces (Recommended)', 'Tabs'],
+          }),
         },
       ],
     },

@@ -22,7 +22,7 @@ test("the agent's reason stays in the conversation, the question card shows each
     {
       content: 'The old job left `reports/low_stock.txt`. Nothing reads it any more.',
       toolCalls: [
-        ask('call_keep', 'Should I delete reports/low_stock.txt?', [
+        ask('call_keep', 'The old job left it behind. Should I delete reports/low_stock.txt?', [
           'Yes, delete it — The 12 Dec snapshot is gone.',
           'No, keep it (Recommended) — The file stays.',
         ]),
@@ -66,10 +66,42 @@ test("the agent's reason stays in the conversation, the question card shows each
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
 });
 
+test('a question that does not say why it asks goes back to the agent once, and the owner reads the one that does', async ({
+  page,
+  project,
+  model,
+}) => {
+  const formats = ['CSV', 'Parquet'];
+  const why = 'The folder is empty, so there is no config to copy. Which export format should payouts use?';
+  model.on({ toolCallId: 'call_bare' }, { toolCalls: [ask('call_why', why, formats)] }, {}, 'asked again');
+  model.on({ toolCallId: 'call_why' }, { content: 'Using CSV.' }, {}, 'answered');
+  // Results first: the first fixture that matches answers, and the user message matches every later request too.
+  model.on({ userMessage: 'set up payouts' }, { toolCalls: [ask('call_bare', 'Which export format?', formats)] });
+  await startThread(page, project, 'set up payouts');
+  const question = page.getByRole('group', { name: why });
+  await expect(question).toBeVisible();
+  // uam answered the bare question itself with what to add; it never reached the owner.
+  expect(toolResult(model, 'call_bare')).toContain('does not say why you ask');
+  await expect(page.getByRole('group', { name: 'Which export format?', exact: true })).toHaveCount(0);
+  // Nor does the conversation show it as a question the owner answered.
+  await expect(conversation(page).getByText('You wrote')).toHaveCount(0);
+  await expect(conversation(page).getByText(/question answered/)).toHaveCount(0);
+  await question.getByRole('radio', { name: 'CSV' }).click();
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await expect(conversation(page).getByText('Using CSV.')).toBeVisible();
+  expect(toolResult(model, 'call_why')).toContain('CSV');
+});
+
 test('on a phone Decline is a word and Stop leaves the answer row', async ({ page, project, model }) => {
   model.toolRound(
     'ask on a phone',
-    [{ id: 'call_phone', name: 'ask_user', arguments: { question: 'Which size?', choices: ['Small', 'Large'] } }],
+    [
+      {
+        id: 'call_phone',
+        name: 'ask_user',
+        arguments: { question: 'The order needs a size. Which size?', choices: ['Small', 'Large'] },
+      },
+    ],
     'Size noted.',
   );
   await startThread(page, project, 'ask on a phone');
