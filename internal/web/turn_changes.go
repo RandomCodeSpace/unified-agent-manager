@@ -241,6 +241,7 @@ func (m *Manager) TurnChanges(id, timingID string) (TurnChanges, error) {
 		record = cloneTurnChanges(s.turnChanges[queued : queued+1])[0]
 	}
 	path := filepath.Join(m.taskUploadDir(s.id), turnChangesFile)
+	workdir, realWorkdir := s.workdir, s.realWorkdir
 	m.mu.Unlock()
 	if i < 0 || timing.Changes == nil {
 		return TurnChanges{}, newError(http.StatusNotFound, "no native changes were kept for that turn")
@@ -257,10 +258,75 @@ func (m *Manager) TurnChanges(id, timingID string) (TurnChanges, error) {
 	}
 	f := agentapi.NativeTurnChanges{Status: record.Counts.Status, EventID: record.Counts.EventID, Files: record.Counts.Files, Additions: record.Counts.Additions, Deletions: record.Counts.Deletions, Omitted: record.Counts.Omitted, Entries: record.Files}
 	checked := checkedTurnChanges(timing, f)
-	if checked.Counts != *timing.Changes || !record.EndedAt.Equal(timing.EndedAt) {
+	// A turn kept before files outside the folder were left out has its
+	// rows filtered here, and its counts once they are (ownStoredTurnChangesLocked).
+	own := ownTurnChanges(checked, workdir, realWorkdir)
+	if checked.Counts != *timing.Changes && own.Counts != *timing.Changes || !record.EndedAt.Equal(timing.EndedAt) {
 		return TurnChanges{}, newError(http.StatusNotFound, "this turn's native file rows are unavailable")
 	}
-	return checked, nil
+	return own, nil
+}
+
+// ownStoredTurnChangesLocked leaves files outside the Thread's folder out of
+// the counts of turns kept before captureTurnChanges did (R-019), once per
+// run of the service, when a viewer first reads the Thread. It reads the
+// kept rows in the background and changes only counts that match them.
+func (m *Manager) ownStoredTurnChangesLocked(s *webSession) {
+	if s.changesOwned || m.closed || s.removed {
+		return
+	}
+	s.changesOwned = true
+	if !slices.ContainsFunc(s.turnTimings, func(t TurnTiming) bool {
+		return t.Changes != nil && t.Changes.Status == "available" && t.Changes.Files > 0
+	}) {
+		return
+	}
+	path := filepath.Join(m.taskUploadDir(s.id), turnChangesFile)
+	m.wg.Add(1)
+	go func() {
+		defer log.Recover("turn changes", &m.mu)
+		defer m.wg.Done()
+		kept := readAllTurnChanges(path)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		changed := false
+		for i, t := range s.turnTimings {
+			rec, ok := kept[t.ID]
+			if !ok || t.Changes == nil || rec.Counts != *t.Changes || !rec.EndedAt.Equal(t.EndedAt) {
+				continue
+			}
+			own := ownTurnChanges(rec, s.workdir, s.realWorkdir)
+			if own.Counts == rec.Counts {
+				continue
+			}
+			t.Changes = &own.Counts
+			s.turnTimings[i] = t
+			m.broadcastTurnTimingLocked(s, t)
+			changed = true
+		}
+		if changed {
+			m.persistLocked(s)
+		}
+	}()
+}
+
+// readAllTurnChanges reads path's last record of each turn.
+func readAllTurnChanges(path string) map[string]TurnChanges {
+	out := map[string]TurnChanges{}
+	f, err := os.Open(path) // #nosec G304 -- UAM's own snapshot path.
+	if err != nil {
+		return out
+	}
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 128<<10)
+	for sc.Scan() {
+		var r TurnChanges
+		if json.Unmarshal(sc.Bytes(), &r) == nil && r.TimingID != "" {
+			out[r.TimingID] = r
+		}
+	}
+	return out
 }
 
 func readTurnChanges(path, id string) (TurnChanges, bool) {

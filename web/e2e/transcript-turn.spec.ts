@@ -102,8 +102,10 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   // Why a stamp is red is a tip on keyboard focus, not a native title.
   const stamp = stamps.filter({ hasText: 'npm run lint' }).getByRole('button');
   await expect(stamp).not.toHaveAttribute('title');
-  await page.keyboard.press('Shift');
+  // Keyboard navigation onto it: a tip opens on Tab, never on focus set from code.
   await stamp.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
   await expect(page.getByRole('tooltip')).toHaveText('Contradicted by the record. Show the call.');
   await stamp.click();
   await expect(call).toBeInViewport();

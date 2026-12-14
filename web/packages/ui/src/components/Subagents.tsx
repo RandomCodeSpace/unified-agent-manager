@@ -67,7 +67,7 @@ import {
   type SubagentCounts,
 } from '../lib/subagents';
 import type { AgentTranscript } from '../state';
-import { BADGE_TEXT, Num, StepDots, SubagentIdleIcon, clockTime, useApp } from './common';
+import { Num, StepDots, SubagentIdleIcon, clockTime, useApp } from './common';
 import { SubagentRetry, liveLine } from './StatusLine';
 import { Blocks } from './ui/blocks';
 import { Button, rowClass } from './ui/button';
@@ -766,7 +766,7 @@ export const SubagentRow = memo(function SubagentRow({
         <span
           className={cn(
             'min-w-0 truncate',
-            tone && BADGE_TEXT[tone],
+            'text-ink',
             text ? 'max-w-[45%] shrink-0 max-sm:max-w-none max-sm:flex-1' : 'flex-1',
           )}
         >

@@ -12,7 +12,7 @@ import { unified } from 'unified';
 import { cn } from '../../lib/cn';
 import { TABLE_FENCES } from '../../lib/fence-table';
 import { remarkGitLabRefs, type GitLabOrigin } from '../../lib/gitlabRefs';
-import { parseSimpleParagraph, splitBlocks } from '../../lib/markdown';
+import { parseSimpleParagraph, sameNameTails, splitBlocks } from '../../lib/markdown';
 import { displayMath, MATH_OPTIONS, texDelimiters } from '../../lib/math';
 import { remarkReferences } from '../../lib/references';
 import { commandsOf, outlineOf, remarkRich } from '../../lib/richMarkdown';
@@ -24,6 +24,7 @@ import {
   CodeBlock,
   CommandRows,
   DataFence,
+  FileTailsContext,
   Highlighted,
   MdContext,
   MdStrong,
@@ -74,6 +75,8 @@ function remarkDropComments() {
 // Frozen unified pipelines reused across every MarkdownBlock render: avoids rebuilding remarkParse,
 // remarkGfm, and remarkRehype per block or streaming delta without retaining any rendered VNodes.
 const mdParser = unified().use(remarkParse).use(remarkGfm).use(remarkMath, MATH_OPTIONS).freeze();
+// Text shown as written (`rich` false) keeps its dollar signs: no formulas.
+const plainParser = unified().use(remarkParse).use(remarkGfm).freeze();
 const dropCommentsTransform = remarkDropComments();
 const breaksTransform = remarkBreaks();
 const uamTransform = remarkUam();
@@ -238,8 +241,8 @@ function renderUnifiedMarkdown(
     rehypePlugins?: Options['rehypePlugins'];
   },
 ): ReactNode {
-  const mdast = mdParser.parse(texDelimiters(text)) as unknown as MdNode;
-  displayMath(mdast);
+  const mdast = (opts.rich ? mdParser.parse(texDelimiters(text)) : plainParser.parse(text)) as unknown as MdNode;
+  if (opts.rich) displayMath(mdast);
   if (opts.breaks) (breaksTransform as (tree: MdNode) => void)(mdast);
   dropCommentsTransform(mdast);
   if (!opts.streaming && opts.rich) {
@@ -292,7 +295,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
   uam: boolean;
   rehypePlugins?: Options['rehypePlugins'];
 }) {
-  const source = useMemo(() => ({ text, streaming }), [text, streaming]);
+  const source = useMemo(() => ({ text, streaming, plain: !rich }), [text, streaming, rich]);
   // With the Thread's GitLab project known, "MR !72" and "pipeline #123" in the text link to it.
   const origin = useContext(GitLabItemsContext)?.origin;
   // A reply that ends its turn with its references in: each number it cites opens them.
@@ -338,7 +341,8 @@ const MarkdownBlock = memo(function MarkdownBlock({
  */
 /**
  * `tally`: false for text a person wrote (a user message, a GitLab comment), whose counts get no test tally.
- * `rich`: false to show the text as typed, without the rich blocks (`remarkRich`), as for a user message.
+ * `rich`: false to show the text as typed, as for a user message: no rich blocks (`remarkRich`), outline, formulas,
+ *   or file and subagent links in inline code.
  */
 export function Markdown({
   text,
@@ -366,7 +370,12 @@ export function Markdown({
   const blocks = useMemo(() => (hasStreamed ? splitBlocks(text) : [text]), [text, hasStreamed]);
   const fileDemand = useFileDemand(text, streaming);
   // The outline needs the whole reply (a streamed one renders in blocks), and waits for it to finish like other rich blocks.
-  const outline = useMemo(() => (streaming ? null : outlineOf(text)), [text, streaming]);
+  const outline = useMemo(() => (streaming || !rich ? null : outlineOf(text)), [text, streaming, rich]);
+  // Files named under one base name show the shortest tail that tells them apart.
+  const tails = useMemo(() => {
+    const found = rich ? sameNameTails(text) : null;
+    return found?.size ? found : null;
+  }, [text, rich]);
   const root = useRef<HTMLDivElement | null>(null);
   const attach = useCallback(
     (element: HTMLDivElement | null) => {
@@ -396,27 +405,29 @@ export function Markdown({
   const shown = tall ? outline : null;
   return (
     <OutlineContext.Provider value={shown}>
-      <div ref={attach} className={cn('md', className)} onPointerOver={echoOver} onPointerLeave={echoLeave}>
-        {shown && shown.title === null && (
-          <div className="md-outline">
-            <OutlineIndex sections={shown.sections} />
-          </div>
-        )}
-        {blocks.map((block, i) => (
-          <MarkdownBlock
-            key={i}
-            text={block}
-            streaming={streaming && i === blocks.length - 1}
-            first={i === 0}
-            breaks={breaks}
-            tally={tally}
-            rich={rich}
-            uam={uam}
-            rehypePlugins={rehypePlugins}
-          />
-        ))}
-        {after}
-      </div>
+      <FileTailsContext.Provider value={tails}>
+        <div ref={attach} className={cn('md', className)} onPointerOver={echoOver} onPointerLeave={echoLeave}>
+          {shown && shown.title === null && (
+            <div className="md-outline">
+              <OutlineIndex sections={shown.sections} />
+            </div>
+          )}
+          {blocks.map((block, i) => (
+            <MarkdownBlock
+              key={i}
+              text={block}
+              streaming={streaming && i === blocks.length - 1}
+              first={i === 0}
+              breaks={breaks}
+              tally={tally}
+              rich={rich}
+              uam={uam}
+              rehypePlugins={rehypePlugins}
+            />
+          ))}
+          {after}
+        </div>
+      </FileTailsContext.Provider>
     </OutlineContext.Provider>
   );
 }

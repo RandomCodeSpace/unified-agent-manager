@@ -210,6 +210,8 @@ export type Answering = ({ kind: 'question'; question: Question } | { kind: 'pla
 export const NO_CHOICES: string[] = [];
 /** Why files cannot be added while a question waits: an answer is an option or typed text, nothing else. */
 export const ANSWER_FIRST = 'Answer the question first.';
+/** While a form card waits: the card is where it is answered. */
+export const CARD_FIRST = 'Answer in the card above';
 /** Why other files are left out of an answer whose question takes images. */
 export const IMAGES_ONLY = 'An answer takes images only.';
 

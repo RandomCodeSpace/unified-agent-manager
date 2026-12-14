@@ -40,7 +40,7 @@ const viewportClass =
 // Capped at the visible viewport (the keyboard's room left out) less its 16px gutters: the title row stays and the body scrolls (Dialog) when the content is taller.
 const popupClass =
   `${corner.xl} ${floatClass} ` +
-  'relative flex max-h-[calc(var(--app-height,100dvh)-32px)] w-full max-w-sheet flex-col p-5 text-body shadow-modal outline-hidden transition-[opacity,scale,translate] duration-160 ease-app data-ending-style:duration-100 data-ending-style:ease-exit data-starting-style:translate-y-1 data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:translate-y-0.5 data-ending-style:scale-[0.97] data-ending-style:opacity-0 starting:translate-y-1 starting:scale-[0.97] starting:opacity-0 max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[max(20px,env(safe-area-inset-bottom))]';
+  'relative flex max-h-[calc(var(--app-height,100dvh)-32px)] w-full min-w-0 max-w-sheet flex-col p-5 text-body shadow-modal outline-hidden transition-[opacity,scale,translate] duration-160 ease-app data-ending-style:duration-100 data-ending-style:ease-exit data-starting-style:translate-y-1 data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:translate-y-0.5 data-ending-style:scale-[0.97] data-ending-style:opacity-0 starting:translate-y-1 starting:scale-[0.97] starting:opacity-0 max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[max(20px,env(safe-area-inset-bottom))]';
 
 export interface DialogProps {
   open: boolean;

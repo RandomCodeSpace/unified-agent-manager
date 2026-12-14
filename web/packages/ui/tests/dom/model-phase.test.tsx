@@ -128,11 +128,11 @@ describe('the live line at the strip', () => {
         ] as SessionDetail['interactions'],
       },
     );
-    // The permission card says what is asked: the line says which kind waits and keeps the wait's clock, never the tool.
+    // The permission card says what is asked and the header which kind waits: the line keeps the wait's clock, never
+    // the tool, and does not repeat the kind (V2-07).
     expect(liveLine(you, false)).toEqual({
       mark: 'you',
       phase: 'Waiting on you',
-      detail: 'Needs permission',
       since: ago(72),
     });
     // A subagent's question waits on you while the main agent works: the line names who asks, not Working.

@@ -1,6 +1,7 @@
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
 import {
+  ChevronDown,
   MessageCircleQuestion,
   Shield,
   Sparkles,
@@ -41,7 +42,7 @@ import { hintPath } from '../lib/fileReferences';
 import { useArrivalGuard } from '../lib/arrivalGuard';
 import { shellRisk } from '../lib/shellRisk';
 import { approvalMark } from '../lib/transcript';
-import { Markdown, Note, useApp } from './common';
+import { Markdown, Note, useApp, useScrolled } from './common';
 import { Button, rowClass } from './ui/button';
 import { Checkbox, Radio, RadioGroup } from './ui/checkbox';
 import { Chip } from './ui/chip';
@@ -545,7 +546,7 @@ function AskReason({ lead, subagent }: Readonly<{ lead: string; subagent: boolea
 
 /**
  * A question with one question as the composer's extension (DESIGN.md Composer, answer mode):
- * the attention chip, the question as markdown and its choices as rows that choose the answer
+ * who asks and how to choose, the question as markdown and its choices as rows that choose the answer
  * in place. The text, the files, Decline and Answer are the composer's. A long question or
  * many options scroll inside a capped box, so the surface never outgrows the pane.
  */
@@ -565,6 +566,9 @@ export function ComposerQuestion({
   const labelId = useId();
   const interactionId = interaction.id;
   const hint = fieldHint(question.field);
+  // `more`: the list's end is below the box's foot.
+  const [more, end] = useScrolled();
+  const aside = interaction.agent_id || (question.multiple && !question.field) || hint;
   // One choice: a click chooses it. Several: clicks toggle. Answer (or Enter) sends either way.
   function toggle(choice: string) {
     if (question.multiple) onChoose(chosen.includes(choice) ? chosen.filter((c) => c !== choice) : [...chosen, choice]);
@@ -572,56 +576,71 @@ export function ComposerQuestion({
   }
   return (
     <div className="flex flex-col gap-1.5 px-3.5 pt-3">
-      <div className="flex items-center gap-2">
-        <Chip tone="attention">
-          <MessageCircleQuestion aria-hidden="true" className="size-3.5" />
-          Needs answer
-        </Chip>
-        {interaction.agent_id && <AskedBy agentId={interaction.agent_id} />}
-        {question.multiple && !question.field && <span className="text-caption text-muted">Choose any that apply</span>}
-        {hint && <span className="text-caption text-muted">{hint}</span>}
-      </div>
-      {/* A short viewport (a 600px laptop screen) caps it lower, so the conversation above keeps room to read. */}
-      <div className="max-h-[min(240px,30dvh)] overflow-y-auto overflow-x-hidden [@media(max-height:720px)]:max-h-[20dvh]">
-        {interaction.lead && !interaction.elicitation && (
-          <AskReason key={interactionId} lead={interaction.lead} subagent={!!interaction.agent_id} />
-        )}
-        {interaction.elicitation && (
-          // A form's own words, as sent: plain text, never markdown links.
-          <div className="mb-1.5 text-ui">
-            <span className="block text-caption text-muted">{interaction.title}</span>
-            {interaction.detail && (
-              <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{interaction.detail}</p>
-            )}
-          </div>
-        )}
-        <div id={labelId} className="text-ui text-ink">
-          {question.header && <span className="mb-0.5 block text-caption text-muted">{question.header}</span>}
-          <Markdown text={question.text} />
+      {/* The header and the Thread row say Needs answer; the card says only who asks and how to choose. */}
+      {aside && (
+        <div className="flex items-center gap-2">
+          {interaction.agent_id && <AskedBy agentId={interaction.agent_id} />}
+          {question.multiple && !question.field && (
+            <span className="text-caption text-muted">Choose any that apply</span>
+          )}
+          {hint && <span className="text-caption text-muted">{hint}</span>}
         </div>
-        {(question.choices?.length ?? 0) > 0 && (
-          <ChoiceSet
-            multiple={!!question.multiple}
-            name={`q-${interactionId}-0`}
-            value={chosen[0]}
-            onPick={toggle}
-            aria-labelledby={labelId}
-            className="mt-1.5 flex min-w-0 flex-col gap-0.5"
-            disabled={disabled}
+      )}
+      {/* While options are below the box's foot, a fade sits on it: the list scrolls. */}
+      <div className="relative min-h-0">
+        <div className="max-h-[min(240px,30dvh)] overflow-y-auto overflow-x-hidden">
+          {interaction.lead && !interaction.elicitation && (
+            <AskReason key={interactionId} lead={interaction.lead} subagent={!!interaction.agent_id} />
+          )}
+          {interaction.elicitation && (
+            // A form's own words, as sent: plain text, never markdown links.
+            <div className="mb-1.5 text-ui">
+              <span className="block text-caption text-muted">{interaction.title}</span>
+              {interaction.detail && (
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{interaction.detail}</p>
+              )}
+            </div>
+          )}
+          <div id={labelId} className="text-ui text-ink">
+            {question.header && <span className="mb-0.5 block text-caption text-muted">{question.header}</span>}
+            <Markdown text={question.text} />
+          </div>
+          {(question.choices?.length ?? 0) > 0 && (
+            <ChoiceSet
+              multiple={!!question.multiple}
+              name={`q-${interactionId}-0`}
+              value={chosen[0]}
+              onPick={toggle}
+              aria-labelledby={labelId}
+              className="mt-1.5 flex min-w-0 flex-col gap-0.5"
+              disabled={disabled}
+            >
+              {question.choices!.map((c) => (
+                <ChoiceRow
+                  key={c}
+                  name={`q-${interactionId}-0`}
+                  choice={c}
+                  multiple={!!question.multiple}
+                  on={chosen.includes(c)}
+                  disabled={disabled}
+                  code
+                  onToggle={() => toggle(c)}
+                />
+              ))}
+            </ChoiceSet>
+          )}
+          <div ref={end} aria-hidden="true" className="-mt-px h-px" />
+        </div>
+        {more && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 flex h-6 items-end justify-end bg-linear-to-t from-raised text-caption text-muted"
           >
-            {question.choices!.map((c) => (
-              <ChoiceRow
-                key={c}
-                name={`q-${interactionId}-0`}
-                choice={c}
-                multiple={!!question.multiple}
-                on={chosen.includes(c)}
-                disabled={disabled}
-                code
-                onToggle={() => toggle(c)}
-              />
-            ))}
-          </ChoiceSet>
+            <span className="flex items-center gap-0.5 bg-raised pl-1">
+              More below
+              <ChevronDown className="size-3.5" />
+            </span>
+          </div>
         )}
       </div>
       <div className="fade-rule" aria-hidden="true" />

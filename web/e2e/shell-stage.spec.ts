@@ -242,3 +242,22 @@ test('an archived Thread is found in Settings, unarchives as Finished without a 
   // The row can leave before the DELETE answers, so wait for the service to drop it.
   await expect.poll(async () => (await page.request.get('/api/sessions')).text()).not.toContain(id);
 });
+
+test('Rename opens with the generated title, and saving it unchanged leaves it a title, not a name', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  model.title('name this one later', 'Generated name').reply('name this one later', 'Done.');
+  const url = await startThread(page, project, 'name this one later');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Generated name' })).toBeVisible();
+  await page.getByRole('button', { name: 'Rename thread' }).click();
+  const input = page.getByRole('textbox', { name: 'Thread name' });
+  await expect(input).toHaveValue('Generated name');
+  await input.press('Enter');
+  await expect(input).toBeHidden();
+  const id = url.split('#task=')[1];
+  expect(await uam.api('GET', `/api/sessions/${id}`)).toMatchObject({ name: '', title: 'Generated name' });
+});

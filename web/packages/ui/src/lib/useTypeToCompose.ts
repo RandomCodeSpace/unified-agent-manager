@@ -31,7 +31,7 @@ export function useTypeToCompose(auth: Auth) {
         !(composer instanceof HTMLTextAreaElement) ||
         composer.disabled ||
         composer.readOnly ||
-        composer.closest('[inert]') ||
+        composer.closest('[inert], [data-stale]') ||
         !composer.getClientRects().length
       )
         return;

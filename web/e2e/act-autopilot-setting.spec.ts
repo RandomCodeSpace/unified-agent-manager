@@ -131,6 +131,75 @@ test('with the setting off a Thread offers no Autopilot and refuses it; Settings
   }
 });
 
+test('a Thread reopened from Autopilot shows its last mode, and neither its Permissions menu nor its next message resumes Autopilot', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  const restore = await keepSettings(uam, ['autopilot']);
+  try {
+    await uam.api('PATCH', '/api/settings', { autopilot: true });
+    model.reply('warm the reopen', 'Ready.');
+    model.reply('after the reopen', 'One turn only.');
+    model.on({ predicate: continued }, { content: 'Still going.' }, {}, 'continue');
+    const url = await startThread(page, project, 'warm the reopen');
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    const id = url.split('#task=')[1];
+    const trigger = page.getByRole('button', { name: /^Permissions and execution: / });
+    const menu = page.getByRole('menu', { name: /^Permissions and execution/ });
+    await trigger.click();
+    await menu.getByRole('menuitemradio', { name: /^Autopilot\b/ }).click();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(trigger).toHaveAccessibleName('Permissions and execution: Safe · Autopilot');
+
+    await uam.api('POST', `/api/sessions/${id}/settle`);
+    await uam.api('POST', `/api/sessions/${id}/reopen`);
+    await page.goto(url);
+    // The last mode, as it was: the conversation is not open yet.
+    await expect(trigger).toHaveAccessibleName('Permissions and execution: Safe · was Autopilot');
+    // Opening the menu reads the commands, which opens the conversation: it opens Interactive.
+    await trigger.click();
+    await expect(menu.getByRole('menuitemradio', { name: /^Interactive\b/ })).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(trigger).toHaveAccessibleName('Permissions and execution: Safe · Interactive');
+    await send(page, 'after the reopen');
+    await expect(conversation(page).getByText('One turn only.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await expect(trigger).toHaveAccessibleName('Permissions and execution: Safe · Interactive');
+    expect(model.served().filter((s) => s.fixture === 'continue')).toHaveLength(0);
+  } finally {
+    await restore();
+  }
+});
+
+test('a lost connection shows the execution mode as it was read, with no "was"', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  const restore = await keepSettings(uam, ['autopilot']);
+  try {
+    await uam.api('PATCH', '/api/settings', { autopilot: true });
+    model.reply('warm the offline label', 'Ready.');
+    await startThread(page, project, 'warm the offline label');
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    const trigger = page.getByRole('button', { name: /^Permissions and execution: / });
+    await expect(trigger).toHaveAccessibleName('Permissions and execution: Safe · Interactive');
+    const lost = page.getByRole('status').filter({ hasText: 'Connection lost, reconnecting.' });
+    await page.context().setOffline(true);
+    await expect(lost).toBeAttached({ timeout: 5000 });
+    await expect(trigger).toHaveAccessibleName('Permissions and execution: Safe · Interactive');
+    await page.context().setOffline(false);
+    await expect(lost).toHaveCount(0);
+  } finally {
+    await restore();
+  }
+});
+
 test('a new thread draft chooses Autopilot and a budget where a running Thread does, and its launch starts with both', async ({
   page,
   project,

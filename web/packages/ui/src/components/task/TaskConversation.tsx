@@ -196,7 +196,7 @@ export function TaskConversation({
     <section
       aria-label="Conversation"
       inert={viewed}
-      className="min-h-0 flex-1 scroll-pb-12 bg-canvas overflow-x-hidden overflow-y-auto overscroll-contain will-change-scroll [contain:size_layout_style]"
+      className="min-h-0 flex-1 scroll-pb-12 bg-canvas overflow-x-hidden overflow-y-auto overscroll-contain will-change-scroll [contain:size_layout_style] focus-visible:-outline-offset-2"
       ref={scrollerRef}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.
       tabIndex={0}

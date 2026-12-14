@@ -227,7 +227,7 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
     return {
       mark: 'you',
       phase: 'Waiting on you',
-      detail: asking.detail,
+      ...(asking.detail ? { detail: asking.detail } : {}),
       since: phase?.kind === 'waiting' ? phase.since : asking.since,
     };
   if (phase?.kind === 'waiting') {
@@ -307,11 +307,12 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
 }
 
 /**
- * The request the live line says waits on you, as the Thread list ranks them (a permission first): "Needs permission"
- * or "Needs answer", or the subagent that asks ("Sales region analysis asks"), and since when. Null when none waits.
+ * The request the live line says waits on you, as the Thread list ranks them (a permission first): the subagent that
+ * asks ("Sales region analysis asks"), and since when. The main agent's kind is not repeated: the header and the Thread
+ * row say it. Null when none waits.
  */
 export function waitingAsk(session: Pick<SessionDetail, 'interactions' | 'subagents'>): {
-  detail: string;
+  detail?: string;
   since: string;
 } | null {
   const waiting = session.interactions.filter((ix) => awaitsUser(ix) && ix.kind !== 'plan_review');
@@ -320,12 +321,8 @@ export function waitingAsk(session: Pick<SessionDetail, 'interactions' | 'subage
   const permission = ask.kind === 'permission';
   const agent = ask.agent_id ? session.subagents.find((s) => s.id === ask.agent_id) : undefined;
   const who = ask.agent_id ? (agent ? subagentName(agent) : 'A subagent') : '';
-  const detail = who
-    ? `${who} ${permission ? 'needs permission' : 'asks'}`
-    : permission
-      ? 'Needs permission'
-      : 'Needs answer';
-  return { detail, since: ask.time };
+  if (!who) return { since: ask.time };
+  return { detail: `${who} ${permission ? 'needs permission' : 'asks'}`, since: ask.time };
 }
 
 /** "41s", "1m 04s", "1h 02m": the live line's elapsed time, to the second under an hour. */
@@ -431,7 +428,9 @@ function subagentSentence(subagents: readonly Subagent[], before?: string): stri
     .join('')}`;
 }
 
-const Sep = () => <span className="shrink-0 text-faint">·</span>;
+const Sep = ({ className }: Readonly<{ className?: string }>) => (
+  <span className={cn('shrink-0 text-faint', className)}>·</span>
+);
 
 /** The timings of the turns that changed the todo list, in order: the history button's count. */
 const todoTurns = (session: SessionDetail) => changedTurns(session.turn_timings);
@@ -460,7 +459,7 @@ export function stripHasTodos(session: SessionDetail): boolean {
  * `Button`: its `[&_svg]` size would resize the Blocks glyphs inside.
  */
 const STRIP =
-  'flex h-8 items-center rounded-sm px-2 text-left text-caption text-muted hover:bg-fill-hover active:bg-fill-strong aria-expanded:bg-fill-strong pointer-coarse:h-11';
+  'flex h-8 items-center rounded-sm px-2 text-left text-caption text-muted hover:bg-fill-hover active:bg-fill-strong aria-expanded:bg-fill-strong pointer-coarse:h-11 @max-[400px]/strip:gap-1.5 @max-[400px]/strip:px-1.5';
 
 /**
  * The strip in three sections on one row: the todo list, the progress line and the subagents,
@@ -721,7 +720,10 @@ export const StatusLine = memo(
                 {/* The blocks dim while a working turn has not touched the last turn's list; a phone keeps the glyph and the count. */}
                 <span
                   aria-hidden="true"
-                  className={cn('flex items-center gap-2', list?.kind === 'carried' && 'opacity-55')}
+                  className={cn(
+                    'flex items-center gap-2 @max-[400px]/strip:gap-1.5',
+                    list?.kind === 'carried' && 'opacity-55',
+                  )}
                 >
                   <ListChecks className="size-3.5 shrink-0 text-muted" />
                   <TodoCountLine tally={tally} idle={!working} />
@@ -741,7 +743,7 @@ export const StatusLine = memo(
                 aria-controls={historyReader?.open ? historyId : undefined}
                 className={cn(STRIP, 'shrink-0 gap-2')}
               >
-                <span aria-hidden="true" className="flex items-center gap-2">
+                <span aria-hidden="true" className="flex items-center gap-2 @max-[400px]/strip:gap-1.5">
                   <History className="size-3.5 shrink-0 text-muted" />
                   <span className="shrink-0 tabular-nums">
                     <span className="@max-[760px]/strip:hidden">{`Todo history (${turns.length})`}</span>
@@ -1421,7 +1423,7 @@ function LiveSlot({ live }: Readonly<{ live: Live }>) {
       ref={setEl}
       data-live-progress={off ? 'offscreen' : 'visible'}
       className={cn(
-        'flex min-w-0 items-center gap-2 overflow-hidden text-ui whitespace-nowrap',
+        'flex min-w-0 items-center gap-2 overflow-hidden text-ui whitespace-nowrap @max-[400px]/strip:gap-1.5',
         you ? 'text-attention' : 'text-body',
         off && '[&_*]:[animation-play-state:paused]',
       )}
@@ -1431,10 +1433,11 @@ function LiveSlot({ live }: Readonly<{ live: Live }>) {
       >
         {mark}
       </span>
+      {/* A phone strip (under 400px) wraps the phase to two lines rather than cut it, and a command stands in for the word "Running". */}
       <span
         className={cn(
-          'min-w-0 truncate',
-          live.detail && 'shrink-0',
+          'min-w-0 truncate @max-[400px]/strip:line-clamp-2 @max-[400px]/strip:whitespace-normal @max-[400px]/strip:leading-[1.15]',
+          live.detail && 'shrink-0 @max-[400px]/strip:hidden',
           you ? 'font-semibold' : waited ? 'text-muted' : 'text-activity',
         )}
       >
@@ -1442,14 +1445,14 @@ function LiveSlot({ live }: Readonly<{ live: Live }>) {
       </span>
       {live.detail && (
         <>
-          <Sep />
+          <Sep className="@max-[400px]/strip:hidden" />
           <span className={cn('min-w-0 shrink-1000 truncate', waited && 'text-muted')}>{live.detail}</span>
         </>
       )}
       {/* The detail gives way first, then the phase; the clock stays whole at every width. */}
       {elapsed && (
         <span className={cn('shrink-0 tabular-nums', !you && 'text-muted')}>
-          <span className="pr-2 text-faint">·</span>
+          <span className="pr-2 text-faint @max-[400px]/strip:hidden">·</span>
           {elapsed}
         </span>
       )}

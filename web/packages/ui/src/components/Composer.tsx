@@ -34,6 +34,7 @@ import { changeSettings, draftKey, newTaskKey } from '../lib/drafts';
 import { failureWords } from '../lib/failure';
 import { historyEntries, historyKey, lastPrompt, type Browsing } from '../lib/history';
 import { visibleModels } from '../lib/models';
+import { awaitsUser } from '../lib/transcript';
 import { SUMMARY_KEYS } from '../state';
 import { ASIDE_COMMAND, TaskAsideReader, useAsides } from './AskAside';
 import { SUGGESTION_ID, SuggestionGhost, useSuggestion } from './Assist';
@@ -50,6 +51,7 @@ import { ComposerQueue } from './composer/ComposerQueue';
 import { ComposerToolbar } from './composer/ComposerToolbar';
 import {
   ANSWER_FIRST,
+  CARD_FIRST,
   BUDGET_REACHED,
   COARSE,
   LIMITS_TEXT,
@@ -456,8 +458,17 @@ function ComposerView({
     (descriptor?.input_required && !cmd?.args
       ? `/${descriptor.name} needs ${descriptor.input_hint || 'an argument'}.`
       : '');
+  // A form of several questions (or with its own actions) is answered in its card: the one way to answer it, so no message competes.
+  const cardWaits =
+    !answering &&
+    !newTask &&
+    !!session.capabilities.questions &&
+    session.interactions.some(
+      (i) => awaitsUser(i) && i.kind === 'question' && ((i.questions?.length ?? 0) > 1 || !!i.options?.length),
+    );
   /** Why nothing can be sent now; empty when it can. */
   function describeBlocked(): string {
+    if (cardWaits && !cmd) return CARD_FIRST;
     // An aside is a model call too; a bare `/btw` only shows the kept ones.
     if (atBudget && !answering && (!cmd || (cmd.name === ASIDE_COMMAND && !!cmd.args))) return 'The budget is reached';
     if (attachments.uploading) return 'Wait for the upload to finish';
@@ -494,7 +505,7 @@ function ComposerView({
   // Enter does the setting's action, Ctrl/Cmd+Enter the other (issue #183); when a steer is impossible both queue.
   const { enter, modified } = enterActions(live, appSettings.send_default, !!steerBlocked);
   // While a turn runs a message has one Send for Enter's action, named and drawn for it, and a menu beside it with the other.
-  const twoChoices = live && !cmd && !answering && !locked && !newTask;
+  const twoChoices = live && !cmd && !answering && !locked && !newTask && !cardWaits;
   const primary = enter === 'steer' ? 'steer' : 'queue';
   const other = primary === 'steer' ? 'queue' : 'steer';
   // Send looks disabled but stays hoverable and focusable (`aria-disabled`), so its tooltip can say why.
@@ -829,6 +840,7 @@ function ComposerView({
         ? 'Type feedback to revise this plan…'
         : answerPlaceholder(answering.question, modes.staged.length > 0);
     if (modes.editing) return 'Edit your prompt';
+    if (cardWaits) return `${CARD_FIRST}…`;
     if (!live) return 'Ask anything, @ files, $ skills, / commands';
     return enter === 'steer'
       ? 'Send now to guide this turn, or after it…'

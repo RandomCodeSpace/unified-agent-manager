@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compile } from '@tailwindcss/node';
@@ -21,6 +21,15 @@ test('the vertical fading rule works under a variant (the thought and step rails
   const css = styles.build(['before:fade-rule-y', 'fade-rule-y']);
   assert.match(css, /\.before\\:fade-rule-y::before\s*\{[^}]*linear-gradient\(to bottom/);
   assert.match(css, /\.fade-rule-y\s*\{[^}]*linear-gradient\(to bottom/);
+});
+
+test('dark: follows the page scheme (data-theme), not the OS colour scheme, and merges as its own variant', async () => {
+  const css = styles.build(['dark:bg-attention-wash', 'dark:[--color-canvas:var(--color-float)]']);
+  assert.ok(css.includes(".dark\\:bg-attention-wash:where([data-theme='dark'], [data-theme='dark'] *) {"));
+  assert.match(css, /--color-canvas: var\(--color-float\)/);
+  assert.doesNotMatch(css, /prefers-color-scheme/);
+  const { cn } = await import('../src/lib/cn.ts');
+  assert.equal(cn('bg-attention', 'dark:bg-attention-wash'), 'bg-attention dark:bg-attention-wash');
 });
 
 test('the composer toolbar folds (lib/toolbarFold) match the row attribute, and the More fold wins over sm:hidden', () => {
@@ -81,7 +90,30 @@ test('a Thread row off the sidebar skips layout at its fixed 44px, and a collaps
   assert.match(source('App.tsx'), /aria-hidden=\{!sidebarOpen\}/);
   assert.match(
     source('index.css'),
-    /\[aria-hidden='true'\] \[data-row-mark\] \* \{\s*animation-play-state: paused !important;/,
+    /\[aria-hidden='true'\] \[data-row-mark\] \[data-spinner\],[^{]*\{\s*animation-play-state: paused !important;/,
+  );
+});
+
+test('the marks paused under [aria-hidden] are named, so a toggle restyles them and not every node under it', () => {
+  const css = source('index.css');
+  // A modal reader sets aria-hidden across the page on open and close; a bare * after it restyled every node.
+  assert.doesNotMatch(css, /\[aria-hidden='true'\][^{,]*\*\s*[,{]/);
+  // Settings marks the Thread pane aria-hidden: the running step dots under it stop with the rings.
+  assert.match(
+    css,
+    /\[aria-hidden='true'\] \[data-row-mark\] \[data-spinner\],\s*\[aria-hidden='true'\] \[data-step-mark\] \[data-step-dot\] \{\s*animation-play-state: paused !important;/,
+  );
+  assert.equal(
+    source('components/ui/spinner.tsx').match(/<span\s+data-step-dot=""\s+className="size-\[3px\] animate-step/g)
+      ?.length,
+    3,
+  );
+});
+
+test('under minimal motion a system that asks for reduced motion keeps the live marks still', () => {
+  assert.match(
+    source('index.css'),
+    /@media \(prefers-reduced-motion: no-preference\) \{\s*:root\[data-motion='minimal'\] \[data-live-progress\] \[data-spinner\] \{[^}]*\}\s*:root\[data-motion='minimal'\] \[data-live-progress\] \[data-breathing-dot\] \{[^}]*\}\s*\}/,
   );
 });
 
@@ -129,6 +161,13 @@ test("a wide screen's copy and its phone copy switch at one width, so exactly on
   const [, below] = query('max-sm\\\\:hidden')?.match(/^width < (\S+)$/) ?? [];
   assert.ok(below, 'max-sm:hidden hides below a width');
   assert.equal(query('sm\\\\:hidden'), `width >= ${below}`);
+});
+
+test('a phone stacks a facts grid, label over value, so values get the width', () => {
+  assert.match(
+    styles.build([]),
+    /@media \(max-width: 480px\) \{\s*\.md dl\.md-facts \{\s*grid-template-columns: minmax\(0, 1fr\);/,
+  );
 });
 
 test('the status strip compacts by its own width: each full copy and its compact copy switch at one container width', () => {
@@ -346,12 +385,12 @@ const LOOKS = [
   ],
   [
     'components/common/status.tsx',
-    /filled && \[\s*'-my-0\.5 h-5 gap-1 rounded-full px-1\.5 font-medium text-on-primary',\s*status === 'Error' \? 'bg-error' : 'bg-attention',/,
-    'a solid state tag fills with its tone and reads in on-primary, so it holds at low brightness',
+    /filled && \[\s*'-my-0\.5 h-5 gap-1 rounded-full px-1\.5 font-medium text-on-primary',\s*status === 'Error'\s*\? 'bg-error dark:bg-error-wash dark:text-error'\s*: 'bg-attention dark:bg-attention-wash dark:text-attention',/,
+    'a solid state tag fills with its tone and reads in on-primary in light, and sits on its wash in dark, so it holds at low brightness without being the brightest thing on a black screen',
   ],
   [
     'components/Sidebar.tsx',
-    /const selectedRow =\s*'bg-selection text-ink [^']*'[\s\S]*?selected \? selectedRow : 'group-hover\/row:bg-fill-hover'/,
+    /const selectedRow =\s*'bg-tint-selected text-ink [^']*'[\s\S]*?selected \? selectedRow : 'group-hover\/row:bg-fill-hover'/,
     'only the open Thread row is tinted; the others tint under the pointer',
   ],
   [
@@ -497,8 +536,8 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /<div className="max-h-\[40dvh\] overflow-y-auto overscroll-contain \[@media\(height<720px\)\]:max-h-\[min\(40dvh,12rem\)\]">/,
-    'an open shelf (Settled) scrolls on its own within 40% of the screen, at most 12rem on a short one',
+    /<div className="max-h-\[min\(25dvh,15rem\)\] overflow-y-auto overscroll-contain">/,
+    'an open shelf (Settled) scrolls on its own within a quarter of the screen, at most 15rem, so the Thread list keeps most of it',
   ],
   [
     'components/Settings.tsx',
@@ -508,8 +547,8 @@ const LOOKS = [
   ],
   [
     'components/Settings.tsx',
-    /<section hidden=\{hidden\} aria-labelledby=\{`\$\{id\}-title`\} className="flex flex-col gap-4 px-1 \[&_button\[role=combobox\]\]:max-w-80"/,
-    "a Settings section's selects are at most 320px wide",
+    /<section hidden=\{hidden\} aria-labelledby=\{`\$\{id\}-title`\} className="flex flex-col gap-4 px-1 \[&_button\[role=combobox\]\]:w-fit \[&_button\[role=combobox\]\]:min-w-40 \[&_button\[role=combobox\]\]:max-w-80"/,
+    "a Settings section's selects are as wide as their value, from 160px to at most 320px",
   ],
   [
     'components/Settings.tsx',
@@ -518,7 +557,7 @@ const LOOKS = [
   ],
   [
     'components/SettingsNav.tsx',
-    /className="pointer-events-none sticky -bottom-6 -mt-5 -mb-6 h-6 shrink-0 bg-linear-to-t from-canvas"/,
+    /className="pointer-events-none sticky -bottom-6 -mt-3 -mb-6 flex h-6 shrink-0 items-end justify-end bg-linear-to-t from-canvas text-caption text-muted"/,
     'the Settings rail fades at its foot while pages are below, and the fade rests in the bottom padding at the end',
   ],
   [
@@ -628,7 +667,72 @@ const LOOKS = [
     "a running turn's failures on its head are in the error tone",
   ],
   ['components/common/status.tsx', /Error: \{ icon: TriangleAlert, tone: 'text-error', rung: 'bad' \}/, 'Error is red'],
+  [
+    'components/ui/dialog.tsx',
+    /const popupClass =[^;]*'relative flex [^']*\bw-full min-w-0 max-w-sheet\b/,
+    'a dialog never grows past the screen for a row that cannot shrink (a long folder path): its rows truncate',
+  ],
+  [
+    'components/task/TaskConversation.tsx',
+    /aria-label="Conversation"[^>]*className="[^"]*\bfocus-visible:-outline-offset-2\b/,
+    "the conversation's focus ring is drawn inside its box, so the header and the pane edge do not clip it",
+  ],
+  [
+    'components/StatusLine.tsx',
+    /'min-w-0 truncate @max-\[400px\]\/strip:line-clamp-2 @max-\[400px\]\/strip:whitespace-normal /,
+    'on a phone strip the live phase wraps to two lines instead of being cut to "Wa…"',
+  ],
+  [
+    'components/StatusLine.tsx',
+    /const STRIP =\s*'[^']*@max-\[400px\]\/strip:gap-1\.5 @max-\[400px\]\/strip:px-1\.5'/,
+    'a phone strip tightens its buttons so the live line keeps its room',
+  ],
+  [
+    'components/WorktreesSettings.tsx',
+    /const card = '(?![^']*(?:bg-raised|shadow-|border))[^']*'/,
+    'Projects & worktrees draws no card of its own inside the dialog, as the other Settings pages',
+  ],
+  [
+    'components/Sidebar.tsx',
+    /data-badge="working"\s+className=\{cn\(\s*iconBadgeClass,\s*'border border-activity bg-rail text-activity'/,
+    'the rail counts differ in shape: Working is a ring',
+  ],
+  [
+    'components/Sidebar.tsx',
+    /className=\{cn\(iconBadgeClass, 'bg-attention', rail && '-top-2\.5'\)\}/,
+    'the rail counts differ in shape: Needs you is a filled circle',
+  ],
+  [
+    'components/Sidebar.tsx',
+    /'flex h-4\.5 min-w-4\.5 shrink-0 items-center justify-center rounded-\[4px\] bg-positive /,
+    'the rail counts differ in shape: Can settle is a square',
+  ],
+  [
+    'components/Subagents.tsx',
+    /BADGE_TEXT/,
+    "a subagent's name is ink, never an identity hue that reads as a state; the identity dot keeps the hue",
+    false,
+  ],
+  [
+    'App.tsx',
+    /label="Settings"[\s\S]*?className="[^"]*\bbg-canvas\b[^"]*\bdark:\[--color-canvas:var\(--color-float\)\]/,
+    'the Settings dialog reads raised in dark, like the Tools popover, and stays on the canvas tone in light',
+  ],
+  [
+    'components/SettingsNav.tsx',
+    /on && 'bg-tint-selected font-semibold text-ink hover:bg-tint-selected'/,
+    'the open Settings page is marked in the warm selection tone',
+  ],
 ];
+
+test('a selected row, chip or rail item is the warm tint-selected tone; the cool selection blue is only for selected text', () => {
+  const src = new URL('../src/', import.meta.url);
+  const users = readdirSync(src, { recursive: true })
+    .filter((f) => String(f).endsWith('.tsx') && /\bbg-selection\b/.test(readFileSync(new URL(String(f), src), 'utf8')))
+    .map(String);
+  // The chart's range slider track is a track, not a selected surface.
+  assert.deepEqual(users, ['components/EChart.tsx']);
+});
 
 test('the looks the DOM tests cannot see stay where they are set', () => {
   const broken = LOOKS.filter(

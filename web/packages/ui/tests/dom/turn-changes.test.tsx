@@ -83,7 +83,7 @@ test('native turn facts load only when its Changed chip opens and remain histori
   expect(f.read).not.toHaveBeenCalled();
   await user.click(foot);
   const dialog = await screen.findByRole('dialog', { name: "This turn's changes" });
-  expect(await within(dialog).findByText('/work/old.txt')).toBeTruthy();
+  expect(await within(dialog).findByText('old.txt')).toBeTruthy();
   expect(f.read).toHaveBeenCalledTimes(1);
   expect(f.read.mock.calls[0].slice(0, 2)).toEqual(['task', 'timing']);
   expect(dialog.textContent).toContain('As this turn left it');
@@ -91,6 +91,26 @@ test('native turn facts load only when its Changed chip opens and remain histori
   await user.click(within(dialog).getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(foot));
+});
+
+test('a captured path reads relative to the Thread folder and wraps only after a slash (N-R2)', async () => {
+  const user = userEvent.setup();
+  const nested: TurnChanges = {
+    ...record,
+    counts: { ...record.counts, files: 2 },
+    files: [
+      { path: '/work/internal/web/session_load.go', kind: 'modified', additions: 2, deletions: 1 },
+      { path: '/elsewhere/notes.md', kind: 'created', additions: 0, deletions: 0 },
+    ],
+  };
+  fixture(vi.fn().mockResolvedValue(nested));
+  await user.click(screen.getByRole('button', { name: 'Changed 1 file +2 −1' }));
+  const dialog = await screen.findByRole('dialog', { name: "This turn's changes" });
+  const inside = await within(dialog).findByTitle('/work/internal/web/session_load.go');
+  expect(inside.textContent).toBe('internal/web/session_load.go');
+  expect(inside.querySelectorAll('wbr')).toHaveLength(2);
+  expect(inside.className).not.toContain('break-all');
+  expect(within(dialog).getByTitle('/elsewhere/notes.md').textContent).toBe('/elsewhere/notes.md');
 });
 
 test("the reply menu opens the readonly historical reader, which leads on to the Thread's current changes", async () => {
@@ -230,6 +250,17 @@ test('the lifted copy of a foot chip keeps the small type its row gives it, so t
   expect(host.textContent).toBe('1 file +1 −0');
   expect([host.style.fontSize, host.style.lineHeight, host.style.color]).toEqual(['10px', '10px', 'rgb(1, 2, 3)']);
   foot.remove();
+});
+
+test('the lifted copy of a strip button keeps only the label the row shows, outside the container that picks it', () => {
+  const chip = document.body.appendChild(document.createElement('button'));
+  const long = chip.appendChild(document.createElement('span'));
+  long.textContent = '3 of 8 done';
+  long.style.display = 'none';
+  chip.appendChild(document.createElement('span')).textContent = '3/8';
+  const { container } = render(<LiftedRow row={chip} />);
+  expect(container.firstElementChild!.textContent).toBe('3/8');
+  chip.remove();
 });
 
 test("Changes opened for an older turn's files leaves out the last turn's evidence", async () => {

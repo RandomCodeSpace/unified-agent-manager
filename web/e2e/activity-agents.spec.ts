@@ -247,7 +247,8 @@ test('the status strip compacts by its own width: Changes open at 1366 and a pho
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(todo).toHaveText(/^0\/3\s*1$/, { useInnerText: true });
   // A phone keeps the elapsed time.
-  await expect(live).toHaveText(/Running sleep.*·\s*\d+s$/s, { useInnerText: true });
+  // A phone wraps the live line to two lines rather than cut it; the elapsed time stays.
+  await expect(live).toHaveText(/Running sleep.*\b\d+s$/s, { useInnerText: true });
 });
 
 test("a later turn's live todo card counts only the rows it changes, as its kept card does", async ({

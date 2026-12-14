@@ -16,11 +16,15 @@ const tool = (name, file_paths, status = 'completed') => ({
   tool: { name, file_paths, status },
 });
 
-test('file-like inline names are looked up; extensionless bare names need an exact local hint; paths remain literal', () => {
+test('file-like inline names are looked up; extensionless and bare dotfile names need an exact local hint; paths remain literal', () => {
   const owner = new FileReferences('/repo', async (paths) => answer(paths));
-  for (const name of ['package.json', '.gitignore', 'main.go:3'])
+  for (const name of ['package.json', '.env.local', 'config/.env', 'main.go:3'])
     assert.equal(owner.eligible(name, name.replace(/:\d+$/, '')), true, name);
   assert.equal(owner.eligible('Makefile', 'Makefile'), false);
+  // "`.env` files" names a kind of file: a bare dotfile links only once a tool of the Thread named it.
+  assert.equal(owner.eligible('.env', '.env'), false);
+  owner.setItems('main', [tool('view', ['.env'])]);
+  assert.equal(owner.eligible('.env', '.env'), true);
   owner.setItems('main', [tool('view', ['Makefile'])]);
   assert.equal(owner.eligible('Makefile', 'Makefile'), true);
   owner.setItems('main', [tool('create', ['/repo/Makefile'])]);

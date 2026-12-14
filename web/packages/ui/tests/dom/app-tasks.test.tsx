@@ -203,6 +203,25 @@ describe('task lifecycle', () => {
     await waitFor(() => expect(header().textContent).toBe('Doctor terminal row'));
   });
 
+  test('rename on a generated title opens with that title, and saving it unchanged sends nothing', async () => {
+    const { user } = renderApp('#task=t2');
+    await waitFor(() => expect(header().textContent).toBe('Explain how the CPR probe decides the glyph set'));
+    await user.click(screen.getByRole('button', { name: 'Rename thread' }));
+    const input = await screen.findByRole('textbox', { name: 'Thread name' });
+    expect(input).toHaveProperty('value', 'Explain how the CPR probe decides the glyph set');
+    const fetch = vi.spyOn(window, 'fetch');
+    try {
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Thread name' })).toBeNull());
+      const patches = fetch.mock.calls.filter(
+        ([url, options]) => String(url).endsWith('/api/sessions/t2') && options?.method === 'PATCH',
+      );
+      expect(patches).toHaveLength(0);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   test.each([
     { saved: 'Name changed elsewhere', requests: 0, name: 'the latest name' },
     { saved: 'Doctor: add terminal line', requests: 1, name: 'the previous name' },

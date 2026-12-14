@@ -34,6 +34,11 @@ export function LiftedRow({ row, className }: Readonly<{ row: Element; className
     if (!el) return;
     const copyRow = () => {
       const copy = row.cloneNode(true) as Element;
+      // The copy sits outside the row's containers, where their queries pick no label (the strip's "3 of 8 done" or "3/8"): it keeps only what the row shows.
+      const shown = [...row.querySelectorAll('*')];
+      [...copy.querySelectorAll('*')].forEach((node, i) => {
+        if (getComputedStyle(shown[i]).display === 'none') node.remove();
+      });
       for (const node of [copy, ...copy.querySelectorAll('*')]) {
         for (const attr of [...node.attributes])
           if (
@@ -291,7 +296,8 @@ export function AnchoredReader({
             aria-modal="true"
             initialFocus={initialFocus}
             finalFocus={finalFocus}
-            className={cn(surface, className)}
+            // Paint containment: Chrome counts the clipped scroller's overflow in the page's scroll height (R-134).
+            className={cn(surface, 'contain-paint', className)}
           >
             {children(
               <BasePopover.Close render={<Button size="icon-sm" aria-label="Close" className="text-muted" />}>

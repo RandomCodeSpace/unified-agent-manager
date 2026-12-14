@@ -358,6 +358,8 @@ export type CommandResult =
 export interface ExecutionState {
   known: boolean;
   mode?: 'interactive' | 'plan' | 'autopilot';
+  /** Client only: `known` is false because this page lost its connection, not because the service lost the mode. */
+  disconnected?: boolean;
   objective?: {
     id: number;
     objective: string;

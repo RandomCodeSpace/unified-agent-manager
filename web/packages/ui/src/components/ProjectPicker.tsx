@@ -98,7 +98,7 @@ export function SearchProjects({
           key={p.id}
           className={cn(
             'flex items-center gap-0.5 rounded-sm pr-1 hover:bg-fill-hover',
-            p.id === filter && 'bg-selection',
+            p.id === filter && 'bg-tint-selected',
           )}
         >
           <Button

@@ -205,6 +205,14 @@ test('a stale execution reading says so in the label, beside the glyph that stil
   ).toBeTruthy();
 });
 
+test('a reading unread only because the page lost its connection keeps its mode, with no "was" (F-08)', async () => {
+  fixture(true, 't1', (task) => {
+    task.execution = { known: false, mode: 'interactive', disconnected: true };
+  });
+  await openTask('t1');
+  expect(await screen.findByRole('button', { name: /^Permissions and execution: Safe · Interactive/ })).toBeTruthy();
+});
+
 test('the mock, as the service, takes any word but off as an objective: refused while the setting is off', async () => {
   fixture(false);
   install();

@@ -1,7 +1,7 @@
 // Layouts that must fit small and short windows, and hit areas that grow without changing what is drawn.
 import fs from 'node:fs';
 import type { Locator } from '@playwright/test';
-import { conversation, expect, openHome, startThread, test } from './harness';
+import { conversation, expect, openHome, send, startThread, test } from './harness';
 import { openSettings } from './settings-helpers';
 import { git, startWorktreeThread } from './workspace-helpers';
 
@@ -45,9 +45,13 @@ test('Settings pages have one frame, selects no wider than 320px, a rail fade wh
   expect(frame).toEqual({ border: '0px', background: 'rgba(0, 0, 0, 0)' });
   for (const select of await pane.getByRole('combobox').all())
     expect((await select.boundingBox())!.width).toBeLessThanOrEqual(320);
+  // A select is as wide as its value: "Safe" is not set in a 320px box.
+  expect((await pane.getByRole('combobox', { name: 'Mode', exact: true }).boundingBox())!.width).toBeLessThan(200);
 
   const nav = page.getByRole('navigation', { name: 'Settings sections' });
   const fade = nav.locator(':scope > [aria-hidden="true"]').last();
+  // The rail says so while pages are below its foot, and not at its end.
+  await expect(fade.getByText('More below')).toBeVisible();
   /** While the rail scrolls, the fade sits on its visible foot; at its end it sits under the last page, over nothing. */
   const fadeFollows = async () => {
     const overflows = await nav.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
@@ -58,15 +62,38 @@ test('Settings pages have one frame, selects no wider than 320px, a rail fade wh
     await nav.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
     const last = (await nav.getByRole('button').last().boundingBox())!;
     expect(last.y + last.height).toBeLessThanOrEqual((await fade.boundingBox())!.y + 0.5);
+    await expect(fade.getByText('More below')).toHaveCount(0);
     return overflows;
   };
   await fadeFollows();
+
+  // Projects & worktrees has no cards of its own either.
+  await openSettings(page, 'Projects & worktrees');
+  const folders = page.getByRole('region', { name: 'Folders' });
+  await expect(folders).toBeVisible();
+  expect(
+    await folders.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow]),
+  ).toEqual(['rgba(0, 0, 0, 0)', 'none']);
+
+  // At 1440x900 every page of the rail fits.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => nav.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+  await expect(fade.getByText('More below')).toHaveCount(0);
 
   // A phone shows the rail as the list of pages.
   await page.setViewportSize({ width: 375, height: 667 });
   await page.getByRole('button', { name: 'All settings' }).click();
   await expect(nav).toBeVisible();
   expect(await fadeFollows()).toBe(true);
+
+  // A phone names the page once, in the sheet's head, and a switch sits at the end of its label's line.
+  await nav.getByRole('button', { name: /^Conversation/ }).click();
+  const conversationPage = page.getByRole('region', { name: 'Conversation' });
+  await expect(conversationPage.getByRole('heading', { level: 2, name: 'Conversation' })).toBeHidden();
+  const label = (await conversationPage.getByText('Suggest replies', { exact: true }).boundingBox())!;
+  const toggle = (await conversationPage.getByRole('switch', { name: 'Suggest replies' }).boundingBox())!;
+  expect(Math.abs(toggle.y + toggle.height / 2 - (label.y + label.height / 2))).toBeLessThan(8);
+  await page.getByRole('button', { name: 'All settings' }).click();
 
   await openSettings(page, 'Appearance & alerts');
   const motion = page.getByRole('radiogroup', { name: 'Motion' });
@@ -174,6 +201,23 @@ test('the Usage footer controls are 24px tall to a pointer at 1024x600', async (
   if (await add.count()) expect((await hitSpan(add)).height).toBeGreaterThanOrEqual(24);
 });
 
+test('the open Usage reader adds no page height on a short window, where its own list scrolls (R-134)', async ({
+  page,
+}) => {
+  await openHome(page);
+  for (const height of [600, 400]) {
+    await page.setViewportSize({ width: 1024, height });
+    await page.getByRole('complementary').getByRole('button', { name: 'Usage', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Usage' });
+    await expect(dialog).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight))
+      .toBe(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  }
+});
+
 test('a worktree row in Settings names its Thread on a link 24px tall to a pointer', async ({
   page,
   project,
@@ -189,4 +233,103 @@ test('a worktree row in Settings names its Thread on a link 24px tall to a point
   const hit = await hitSpan(link);
   expect(hit.box.height).toBeLessThan(24);
   expect(hit.height).toBeGreaterThanOrEqual(24);
+});
+
+test('a phone keeps Search and New thread inside the screen when a Project folder is longer than the screen', async ({
+  page,
+  uam,
+  project,
+}) => {
+  const long = `${project.dir}-a-folder-name-long-enough-that-its-row-cannot-shrink-to-a-phone`;
+  fs.cpSync(uam.templateRepo, long, { recursive: true });
+  await uam.api('POST', '/api/projects', { dir: long });
+  await page.setViewportSize({ width: 375, height: 667 });
+  await openHome(page);
+  const fits = (dialog: Locator) =>
+    dialog.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left >= 0, right: r.right <= innerWidth, page: document.documentElement.scrollWidth };
+    });
+  await page.getByRole('region', { name: 'Home' }).getByRole('button', { name: 'New thread', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'New thread', exact: true });
+  await expect(picker.getByText(long)).toBeAttached();
+  expect(await fits(picker)).toEqual({ left: true, right: true, page: 375 });
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await page.getByRole('button', { name: /^Show sidebar/ }).click();
+  await page.getByRole('button', { name: 'Search threads', exact: true }).click();
+  const search = page.getByRole('dialog', { name: 'Search threads' });
+  await expect(search.getByText(long)).toBeAttached();
+  expect(await fits(search)).toEqual({ left: true, right: true, page: 375 });
+});
+
+test('at 1024x600 a question shows every option, or says that more are below', async ({ page, project, model }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  model.toolRound(
+    'pick a region',
+    [
+      {
+        id: 'call_region',
+        name: 'ask_user',
+        arguments: { question: 'Which region should I analyse?', choices: ['North', 'South', 'East', 'West'] },
+      },
+    ],
+    'Region noted.',
+  );
+  await startThread(page, project, 'pick a region');
+  const question = page.getByRole('group', { name: 'Which region should I analyse?' });
+  for (const region of ['North', 'South', 'East', 'West'])
+    await expect(question.getByRole('radio', { name: region })).toBeInViewport({ ratio: 1 });
+  const composer = page.locator('form').filter({ has: page.getByRole('textbox', { name: 'Your answer' }) });
+  await expect(composer.getByText('More below')).toHaveCount(0);
+
+  model.toolRound(
+    'pick platforms',
+    [
+      {
+        id: 'call_platforms',
+        name: 'ask_user',
+        arguments: {
+          question: 'Which platforms should the release build?',
+          choices: Array.from({ length: 12 }, (_, i) => `platform ${i + 1}`),
+        },
+      },
+    ],
+    'Platforms noted.',
+  );
+  await question.getByRole('radio', { name: 'West' }).click();
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await expect(conversation(page).getByText('Region noted.')).toBeVisible();
+  await send(page, 'pick platforms');
+  const platforms = page.getByRole('group', { name: 'Which platforms should the release build?' });
+  await expect(composer.getByText('More below')).toBeVisible();
+  await platforms.getByRole('radio', { name: 'platform 12' }).scrollIntoViewIfNeeded();
+  await expect(composer.getByText('More below')).toHaveCount(0);
+});
+
+test('a phone stacks a facts grid, each value under its label at the full width', async ({ page, project, model }) => {
+  model.reply('facts on a phone', '- **Branch:** `main`\n- **Owner:** the web team\n- **SDK:** v1.0.26 → v1.0.28');
+  await startThread(page, project, 'facts on a phone');
+  const facts = conversation(page).locator('[data-reply] dl').first();
+  await expect(facts.locator('dt')).toHaveText(['Branch', 'Owner', 'SDK']);
+  await page.setViewportSize({ width: 375, height: 667 });
+  const [label, value] = [
+    (await facts.locator('dt').first().boundingBox())!,
+    (await facts.locator('dd').first().boundingBox())!,
+  ];
+  expect(Math.abs(value.x - label.x)).toBeLessThan(1);
+  expect(value.y).toBeGreaterThan(label.y);
+});
+
+test('the conversation draws its keyboard focus ring inside its own box', async ({ page, project, model }) => {
+  model.reply('ring check', 'Ring reply.');
+  await startThread(page, project, 'ring check');
+  const conv = conversation(page);
+  await expect(conv.getByText('Ring reply.')).toBeVisible();
+  await conv.focus();
+  await page.keyboard.press('End');
+  expect(await conv.evaluate((el) => [el.matches(':focus-visible'), getComputedStyle(el).outlineOffset])).toEqual([
+    true,
+    '-2px',
+  ]);
 });

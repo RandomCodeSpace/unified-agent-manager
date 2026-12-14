@@ -593,6 +593,10 @@ type WebState struct {
 	// ExecutionMode is the execution mode ("interactive", "autopilot") the
 	// Thread's conversation last reported, shown while none is open.
 	ExecutionMode string `json:"execution_mode,omitempty"`
+	// LeaveAutopilot is set when the owner reopens or unarchives the
+	// Thread: its next conversation open starts interactive, whatever mode
+	// the provider kept.
+	LeaveAutopilot bool `json:"leave_autopilot,omitempty"`
 	// WakeCreator is set when that call asked uam to start a turn in its
 	// creator, when the creator is not running, to deliver this Task's end
 	// notes.

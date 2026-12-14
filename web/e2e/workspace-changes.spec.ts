@@ -47,6 +47,8 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
   const reader = page.getByRole('dialog', { name: "This turn's changes" });
   await expect(reader.getByRole('listitem')).toHaveCount(1);
   await expect(reader.getByRole('listitem')).toContainText('one.txt');
+  // Relative to the Thread folder; the full path is the row's title.
+  await expect(reader.getByTitle(one)).toHaveText('one.txt');
   await reader.getByRole('button', { name: 'Open current changes' }).click();
   await expect(reader).toBeHidden();
   const files = page

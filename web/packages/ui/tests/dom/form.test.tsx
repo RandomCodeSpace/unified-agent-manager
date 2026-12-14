@@ -173,7 +173,9 @@ describe('a uam form', () => {
     vi.spyOn(data, 'seed').mockReturnValue(state);
     await openTask('t18');
     expect(screen.getByRole('group', { name: 'Release settings' })).toBeTruthy();
-    expect(composer().placeholder).not.toMatch(/answer/i);
+    // Not answer mode: the composer points at the card, the one way to answer it.
+    expect(composer().placeholder).toBe('Answer in the card above…');
+    expect(within(composer().form!).queryByRole('button', { name: 'Decline' })).toBeNull();
   });
 
   test('a settled call reads from its input and result alone, as after a restart', () => {

@@ -595,15 +595,9 @@ export function useTaskHistory({
     if (e.defaultPrevented) return;
     // Space pages like PageDown, Shift+Space like PageUp, unless it types a space.
     const space = e.key === ' ' && !editing();
-    // Home reaches the first turn in one press, as End reaches the last: every older page, then the top.
-    if (
-      e.key === 'Home' &&
-      !editing() &&
-      !e.altKey &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      (session.history_before || (!compactWindow && visibleStart > 0))
-    ) {
+    // Home reaches the first turn in one press, as End reaches the last: every older page, then the top. The jump is
+    // instant: a smooth scroll ends short of the top when replies above, never drawn yet, take their height on the way.
+    if (e.key === 'Home' && !editing() && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       toward('older');
       const el = e.currentTarget;

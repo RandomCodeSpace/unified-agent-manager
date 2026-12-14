@@ -1,7 +1,7 @@
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type TurnChanges, type TurnTiming } from '../api';
-import { LineCounts, SessionContext } from './common';
+import { LineCounts, SessionContext, WorkdirContext } from './common';
 import { Button } from './ui/button';
 import { PanelFoot, PanelHead } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
@@ -11,6 +11,14 @@ const REASON = {
   busy: 'Native captures were still busy when this turn ended. No historical counts were guessed.',
   unsupported: 'Native file captures were unavailable for this turn.',
 };
+
+/** A captured path as the Thread sees it: relative to its folder when inside it, able to wrap only after a `/` (wbr:
+ * copied text stays the path). */
+function shownPath(path: string, workdir: string | undefined): ReactNode[] {
+  const base = workdir?.replace(/\/+$/, '');
+  const rel = base && path.startsWith(`${base}/`) ? path.slice(base.length + 1) : path;
+  return rel.split(/(?<=\/)/).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
+}
 
 /** Historical captured metadata only. Current patches belong to the Thread's Changes;
  * exact individual edit patches belong to their tool rows. This reader never
@@ -34,6 +42,7 @@ export function TurnChangesReader({
 }>) {
   const api = useApi();
   const sessionId = useContext(SessionContext);
+  const workdir = useContext(WorkdirContext);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
   const [read, setRead] = useState<TurnChanges | { error: string } | null>(null);
@@ -95,7 +104,9 @@ export function TurnChangesReader({
           <ul className="flex flex-col gap-2">
             {rows.map((file) => (
               <li key={file.path} className="flex flex-wrap items-baseline gap-x-2 text-ui">
-                <span className="min-w-0 flex-1 break-all font-mono text-body">{file.path}</span>
+                <span title={file.path} className="min-w-0 flex-1 font-mono text-body [overflow-wrap:anywhere]">
+                  {shownPath(file.path, workdir)}
+                </span>
                 <span className="text-caption text-muted">{file.kind}</span>
                 <span className="whitespace-nowrap text-caption tabular-nums">
                   <LineCounts additions={file.additions ?? 0} deletions={file.deletions ?? 0} />

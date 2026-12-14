@@ -217,6 +217,19 @@ test('the turn line keeps what needs attention explicit: failures, calls without
   );
 });
 
+test('a call the owner denied counts as a decided request, never as failed (F-05)', () => {
+  const denied = bash('c1', 'rm -rf build', at(1), { status: 'failed', output: 'Permission denied by the user' });
+  const approvals = new Map([['c1', [perm('p1', { tool_call_id: 'c1', state: 'rejected', resolution: 'denied' })]]]);
+  const line = summarizeTurn(entries(denied), { live: false, approvals });
+  assert.deepEqual(line.parts, [{ text: '1 request decided', tone: 'muted' }]);
+  assert.equal(line.tone, 'muted');
+  // Allowed, then failed on its own: still a failure.
+  const allowed = new Map([
+    ['c1', [perm('p1', { tool_call_id: 'c1', state: 'answered', resolution: 'allowed once' })]],
+  ]);
+  assert.equal(summarizeTurn(entries(denied), { live: false, approvals: allowed }).label, '1 failed');
+});
+
 test('the foot line names thinking that streams or the last open call, waiting for the user when its request does', () => {
   const streaming = thought('r1', at(1));
   // A streaming thought and a running call carry their item: the foot shows them unfolded.

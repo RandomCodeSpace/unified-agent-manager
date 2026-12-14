@@ -188,7 +188,12 @@ type webSession struct {
 	// executionMode is the mode the conversation last reported as known;
 	// persisted, and shown while no conversation is open (shownExecution).
 	executionMode string
-	sandbox       *agentapi.SandboxState
+	// leaveAutopilot is set by Reopen and Unarchive and cleared by the next
+	// open, which starts the conversation interactive (R-052); persisted.
+	leaveAutopilot bool
+	// changesOwned is set once ownStoredTurnChangesLocked ran this service run.
+	changesOwned bool
+	sandbox      *agentapi.SandboxState
 	// schedules is the open conversation's native schedule display
 	// metadata; replaced whole, never persisted.
 	schedules   *agentapi.ScheduleSnapshot

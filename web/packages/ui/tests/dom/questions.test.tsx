@@ -1,7 +1,7 @@
 // A question with one question is the composer's extension: its options are chosen there, the
 // composer holds the typed answer, Decline and Answer sit in its action row, and the answer is
 // exactly one of the chosen options or the typed text, with nothing sent beside it.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
@@ -13,6 +13,8 @@ const box = () => within(composer().form!);
 // Within the composer: the sidebar's Needs you row has its own Answer.
 const answerButton = () => box().getByRole('button', { name: /^Answer|^Submitting/ });
 const declineButton = () => box().getByRole('button', { name: 'Decline' });
+/** The composer holds a question: its options are there. */
+const asked = () => box().queryAllByRole('radio').length + box().queryAllByRole('checkbox').length > 0;
 const textFile = () => new File(['hello from a log\n'], 'build.log', { type: 'text/plain' });
 
 /** Opens another Task by its hash, as the sidebar does; the composer remounts for it. */
@@ -20,14 +22,15 @@ async function switchTo(id: string, title?: string) {
   history.pushState(null, '', `/#task=${id}`);
   window.dispatchEvent(new HashChangeEvent('hashchange'));
   if (title) await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(title));
-  else await waitFor(() => expect(box().getByText('Needs answer')).toBeTruthy());
+  else await waitFor(() => expect(asked()).toBe(true));
 }
 
 describe('answering from the composer', () => {
   test('the question sits on the composer: an option is chosen there, another replaces it, choosing it again keeps it, and Answer sends it', async () => {
     const { user, mock } = await openTask('t16');
     expect(screen.queryByRole('group', { name: 'How should the retry be bounded?' })).toBeNull();
-    expect(box().getByText('Needs answer')).toBeTruthy();
+    // The header and the Thread row say Needs answer; the card does not repeat it (V2-07).
+    expect(box().queryByText('Needs answer')).toBeNull();
     expect(box().getByText('Pick a bound for the retry, or describe one')).toBeTruthy();
     // Nothing arrives staged: Answer waits for a pick or typed text, and the placeholder offers both.
     expect(composer().placeholder).toBe('Choose an option above, or type your answer…');
@@ -78,7 +81,7 @@ describe('answering from the composer', () => {
     // Another tab answers it; this one hears the question resolve over its stream.
     window.fetch = real;
     await real(...sent!);
-    await waitFor(() => expect(box().queryByText('Needs answer')).toBeNull());
+    await waitFor(() => expect(asked()).toBe(false));
     expect(box().queryByText(/Could not reach the server/)).toBeNull();
   });
 
@@ -148,7 +151,7 @@ describe('answering from the composer', () => {
     expect(mock.received[0].body.answers).toEqual([['Copilot web goes stable']]);
     await waitFor(() => expect(composer().value).toBe(''));
     expect(await log().findByText('Copilot web goes stable')).toBeTruthy();
-    expect(box().queryByText('Needs answer')).toBeNull();
+    expect(asked()).toBe(false);
   });
 
   test('a question with options takes a typed answer, which clears the staged option, and sends it as the answer', async () => {
@@ -246,7 +249,7 @@ describe('answering from the composer', () => {
       return response;
     };
     await user.click(answerButton());
-    await waitFor(() => expect(box().queryByText('Needs answer')).toBeNull());
+    await waitFor(() => expect(asked()).toBe(false));
     expect(composer().disabled).toBe(true);
     release();
     await waitFor(() => expect(composer().disabled).toBe(false));
@@ -294,7 +297,7 @@ describe('answering from the composer', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByText('Pick a bound for the retry, or describe one')).toBeNull());
     await waitFor(() => expect(composer().value).toBe('half a thought'));
-    expect(box().queryByText('Needs answer')).toBeNull();
+    expect(asked()).toBe(false);
   });
 
   test('answered elsewhere: the composer says so and keeps the typed answer', async () => {
@@ -324,9 +327,44 @@ describe('answering from the composer', () => {
     expect(card.getByRole('button', { name: 'Answer' })).toBeTruthy();
     expect(card.getByRole('button', { name: 'Decline' })).toBeTruthy();
     expect(card.getAllByRole('textbox', { name: 'Your answer' })).toHaveLength(2);
-    expect(box().queryByText('Needs answer')).toBeNull();
+    expect(asked()).toBe(false);
     expect(box().queryByRole('button', { name: 'Decline' })).toBeNull();
-    expect(composer().placeholder).toBe('Send now to guide this turn, or after it…');
+    // One way to answer: the composer points at the card and offers no message beside it.
+    expect(composer().placeholder).toBe('Answer in the card above…');
+    expect(box().queryByRole('button', { name: /^(Queue|Send now)/ })).toBeNull();
+    expect(
+      box()
+        .getByRole('button', { name: /\. Answer in the card above$/ })
+        .getAttribute('aria-disabled'),
+    ).toBe('true');
+  });
+
+  test('options below the foot of their box show a fade that says so, gone once the list is read to its end', async () => {
+    const watched = new Map<Element, (visible: boolean) => void>();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private callback: IntersectionObserverCallback) {}
+        observe(target: Element) {
+          const report = (visible: boolean) =>
+            this.callback(
+              [{ target, isIntersecting: visible } as IntersectionObserverEntry],
+              this as unknown as IntersectionObserver,
+            );
+          watched.set(target, report);
+          report(false);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    onTestFinished(() => vi.unstubAllGlobals());
+    await openTask('t16');
+    await waitFor(() => expect(box().getByText('More below')).toBeTruthy());
+    // The list's end: the last thing in the options' box, in the composer.
+    const end = [...watched.keys()].find((el) => composer().form!.contains(el) && !el.nextElementSibling)!;
+    act(() => watched.get(end)!(true));
+    await waitFor(() => expect(box().queryByText('More below')).toBeNull());
   });
 });
 

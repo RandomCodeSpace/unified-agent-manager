@@ -77,6 +77,8 @@ const noopOpen = () => null;
 window.open = noopOpen;
 
 beforeEach(() => {
+  // No pointer rests where an earlier test's press ended (ui/tooltip.tsx gives a button that appears under it no tip).
+  document.dispatchEvent(new Event('pointermove'));
   localStorage.clear();
   sessionStorage.clear();
   history.replaceState(null, '', '/');

@@ -277,6 +277,40 @@ for (const [scheme, tokens] of [
   });
 }
 
+// OKLab lightness of an opaque colour.
+const lightness = (c) => dimmedL(c, 1);
+function dimmedL(c, k) {
+  const [r, g, b] = rgba(c)
+    .slice(0, 3)
+    .map((v) => v / 255)
+    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * k);
+  const [l, m, s] = [
+    0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b,
+    0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b,
+    0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b,
+  ].map(Math.cbrt);
+  return 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+}
+
+test('dark states sit on their own lightness rungs, at least 0.05 apart', () => {
+  // Activity and error once shared a rung (0.780 and 0.784): a running row read as a failed one on a dim screen.
+  const rungs = ['success', 'warning', 'attention', 'activity', 'error'].map((k) => [k, lightness(dark[k])]);
+  const close = [];
+  for (let i = 0; i < rungs.length; i++)
+    for (let j = i + 1; j < rungs.length; j++)
+      if (Math.abs(rungs[i][1] - rungs[j][1]) < 0.05)
+        close.push(`${rungs[i][0]} / ${rungs[j][0]}: ${Math.abs(rungs[i][1] - rungs[j][1]).toFixed(3)}`);
+  assert.deepEqual(close, []);
+  // Warning and attention, the two warm ones, stay apart at a quarter of the brightness too.
+  assert.ok(Math.abs(dimmedL(dark.warning, 0.25) - dimmedL(dark.attention, 0.25)) >= 0.05);
+});
+
+test("code in the owner's light bubble sits on a fill that shows against it", () => {
+  // The sunken tone inline code uses elsewhere is the bubble's own (1.01:1).
+  assert.ok(contrast(light.raised, light.bubble) >= 1.2);
+  assert.ok(contrast(dark.sunken, dark.bubble) >= 1.1);
+});
+
 test('the tinted button has no caller: its accent-tint pairs join the contrast test with its first one', () => {
   assert.deepEqual(
     sources()

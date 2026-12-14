@@ -5,6 +5,9 @@
 @import 'tailwindcss' source('.');
 
 /* Collapsed content must settle immediately when its transition is disabled. */
+/* `dark:` follows the page's resolved scheme (`data-theme`), not the OS setting: Theme can differ from it. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
 @custom-variant motion-reduce {
   &:where([data-motion='off'] *, [data-motion='minimal'] *) {
     @slot;
@@ -338,16 +341,18 @@
     --color-link: #59d4cd;
     --color-file-link: #59d4cd;
     --color-focus: #e0e9ef;
-    --color-selection: #32485c;
-    --color-attention: #feb582;
+    --color-selection: #1d3245;
+    /* States sit on their own OKLab lightness rungs (success 0.95, warning 0.89, attention 0.81, activity 0.76,
+       error 0.70), so two that sit side by side stay apart on a dimmed screen. */
+    --color-attention: #f7ae7c;
     --color-attention-wash: #502a12;
     --color-success: #dbf6e7;
     --color-success-wash: #103822;
-    --color-warning: #fdca67;
+    --color-warning: #fed485;
     --color-warning-wash: #433316;
-    --color-error: #fe979b;
+    --color-error: #e17d81;
     --color-error-wash: #40171d;
-    --color-activity: #c4a4fe;
+    --color-activity: #bc9cf5;
     --color-activity-wash: #382a52;
     --color-positive: #39df98;
     --color-on-positive: #05261a;
@@ -558,14 +563,16 @@
   }
   /* One bounded activity mark in the foreground. Long tasks pause it without a frame loop.
      It moves in steps of 133 ms (7.5 changes a second), so a remote desktop re-encodes the mark at most that often;
-     full motion keeps the smooth timing. */
-  :root[data-motion='minimal'] [data-live-progress] [data-spinner] {
-    animation: var(--animate-spin) !important;
-    animation-timing-function: steps(6) !important;
-  }
-  :root[data-motion='minimal'] [data-live-progress] [data-breathing-dot] {
-    animation: var(--animate-breathe) !important;
-    animation-timing-function: steps(6) !important;
+     full motion keeps the smooth timing. A system that asks for reduced motion keeps it still. */
+  @media (prefers-reduced-motion: no-preference) {
+    :root[data-motion='minimal'] [data-live-progress] [data-spinner] {
+      animation: var(--animate-spin) !important;
+      animation-timing-function: steps(6) !important;
+    }
+    :root[data-motion='minimal'] [data-live-progress] [data-breathing-dot] {
+      animation: var(--animate-breathe) !important;
+      animation-timing-function: steps(6) !important;
+    }
   }
   /* Name the marks: a root attribute over a bare * restyles every element on each toggle. */
   :root[data-motion='minimal'][data-motion-busy] [data-live-progress] [data-spinner],
@@ -573,8 +580,11 @@
   :root[data-motion='minimal'] [data-live-progress='offscreen'] * {
     animation-play-state: paused !important;
   }
-  /* The collapsed sidebar stays mounted, hidden under the rail: its working rows' rings stop. */
-  [aria-hidden='true'] [data-row-mark] * {
+  /* The collapsed sidebar stays mounted, hidden under the rail, and Settings covers the Thread pane: their working
+     rings and step dots stop. Name the marks: [aria-hidden] over a bare * restyles every node under it on each
+     toggle, and a modal reader sets it across the page on open and close. */
+  [aria-hidden='true'] [data-row-mark] [data-spinner],
+  [aria-hidden='true'] [data-step-mark] [data-step-dot] {
     animation-play-state: paused !important;
   }
   @media (prefers-reduced-motion: reduce) {
@@ -810,8 +820,9 @@
     margin-top: 3px;
   }
   /* Running text wraps at a readable measure and stays left; the pane keeps its full width, and tables, code,
-     charts, diagrams and the rich blocks (the row lists among them) keep all of it (owner 2026-12-13, D-05 B). */
-  .md > :is(p, ul, ol, blockquote):not(.md-status, .md-severity, .md-files) {
+     charts and diagrams keep all of it (owner 2026-12-13, D-05 B). The row lists and the facts grid stop at the
+     same measure, so their hairlines and values end where the paragraphs do. */
+  .md > :is(p, ul, ol, blockquote, dl.md-facts) {
     max-width: 92ch;
   }
   /* LaTeX (markdownMath.tsx): a block formula aligned left (below, outside the layer), scrolling sideways when wider than the pane. */
@@ -911,6 +922,17 @@
   }
   .md-facts dd {
     color: var(--color-ink);
+  }
+  /* A phone stacks each label over its value, so values get the width. */
+  @media (max-width: 480px) {
+    .md dl.md-facts {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 2px;
+      margin-bottom: 4px;
+    }
+    .md-facts dd {
+      margin-bottom: 6px;
+    }
   }
   .md ol.md-steps {
     padding-left: 0;
@@ -1035,17 +1057,21 @@
     font-size: 13px;
     font-variant-numeric: tabular-nums;
   }
+  /* Added and removed as two solid segments in the diff colours, each at least 3px, a 1px gap between. */
   .md-file-bar {
+    display: flex;
+    gap: 1px;
     width: 40px;
-    height: 4px;
-    border-radius: var(--radius-full);
-    background: var(--color-error-wash);
-    overflow: hidden;
+    height: 6px;
   }
   .md-file-bar > i {
-    display: block;
-    height: 100%;
-    background: var(--color-success);
+    flex: 1 1 0;
+    min-width: 3px;
+    border-radius: var(--radius-full);
+    background: var(--color-diff-add-text);
+    &[data-side='del'] {
+      background: var(--color-diff-del-text);
+    }
   }
   .md-facts dd > del {
     color: var(--color-muted);
@@ -1240,6 +1266,11 @@
     background: var(--color-sunken);
     color: var(--color-ink);
     font-size: 0.92em;
+  }
+  /* In light the owner's bubble is the sunken tone already (1.01:1), so code there sits on the raised one (1.21:1). In dark
+     the bubble is lighter than sunken, which stays (1.13:1; raised would be 1.06:1). */
+  :root:not([data-theme='dark']) .md.md-own code {
+    background: var(--color-raised);
   }
   /* Inline code that names a file of the Task: same box, the link's colour. */
   .md a.md-file > code {

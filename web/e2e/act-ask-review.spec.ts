@@ -247,6 +247,9 @@ test('a turn a Deny ended says Stopped by you, names the command under the turn 
   await expect(row(page, project.name, 'Tree check').getByText('Finished')).toHaveCount(0);
   const conv = conversation(page);
   await expect(conv.getByText('Stopped: you denied')).toBeVisible();
+  // The denied call is a decided request, not a failure.
+  await expect(conv).toContainText('1 request decided');
+  await expect(conv).not.toContainText(/\b1 failed\b/);
   await conv.getByRole('button', { name: 'Tell the agent why' }).click();
   const message = page.getByRole('textbox', { name: 'Message' });
   await expect(message).toHaveValue('I denied `git status --short` because ');

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { Project, SessionDetail } from '../api';
 import type { State } from '../state';
 import { BAR_BOX, Loading, Skeleton, Spinner, TranscriptSkeleton, VIEW_BAR, useLate } from './common';
@@ -102,6 +102,54 @@ export function TerminalDock({
         </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * The workspace, under Settings and Routines. While it still shows the Thread being left (`stale`), it takes no
+ * input, but it turns inert only when someone reaches for it: a press or focus inside it, or focus already there
+ * when the switch starts. A press is dropped. Setting `inert` restyles every node in the pane, which cost a quick
+ * switch more than the switch itself; the new Thread usually replaces the pane first.
+ */
+export function WorkspacePane({
+  stale,
+  covered,
+  className,
+  children,
+}: Readonly<{ stale: boolean; covered: boolean; className?: string; children: React.ReactNode }>) {
+  const pane = useRef<HTMLDivElement>(null);
+  const reached = useRef(false);
+  useLayoutEffect(() => {
+    const el = pane.current;
+    if (!el) return;
+    reached.current = stale && (reached.current || el.contains(document.activeElement));
+    el.inert = covered || reached.current;
+  }, [covered, stale]);
+  const reach = () => {
+    reached.current = true;
+    if (pane.current) pane.current.inert = true;
+  };
+  return (
+    <div
+      ref={pane}
+      className={className}
+      inert={covered}
+      aria-hidden={covered || undefined}
+      aria-busy={stale || undefined}
+      data-stale={stale || undefined}
+      onPointerDownCapture={
+        stale
+          ? (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              reach();
+            }
+          : undefined
+      }
+      onFocusCapture={stale ? reach : undefined}
+    >
+      {children}
+    </div>
   );
 }
 

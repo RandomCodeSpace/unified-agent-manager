@@ -32,6 +32,7 @@ interface TriggerProps {
   'data-base-ui-tooltip-trigger'?: string;
   onPointerEnter?: (e: PointerEvent) => void;
   onPointerLeave?: (e: PointerEvent) => void;
+  onPointerMove?: (e: PointerEvent) => void;
   onPointerDown?: (e: PointerEvent) => void;
   onFocus?: (e: FocusEvent) => void;
   onBlur?: (e: FocusEvent) => void;
@@ -46,6 +47,8 @@ interface TipRuntime {
   pointerDown: boolean;
   /** `down` from a press until the pointer leaves; `disabled` when it left because the pressed button turned disabled. */
   press: '' | 'down' | 'disabled';
+  /** Entered under a pointer still where a press ended: the hover delay starts at its first move. */
+  armed: boolean;
   hoverTimer: number | undefined;
 }
 
@@ -59,6 +62,26 @@ let lastTip: { id: string; unmount: () => void } | null = null;
 /** Active interaction state keyed by tooltip id: idle tips allocate zero entries here. */
 const runtimes = new Map<string, TipRuntime>();
 
+/**
+ * A wheel scroll moves rows under a still pointer, and each one it enters would open its tip at once (the warm
+ * window), mounting a positioner per row. The wheel closes the open tip, and no tip opens by hover until it rests.
+ */
+const WHEEL_REST_MS = 250;
+let wheeledAt = -Infinity;
+let wheelWatched = false;
+function watchWheel() {
+  if (wheelWatched) return;
+  wheelWatched = true;
+  document.addEventListener(
+    'wheel',
+    () => {
+      wheeledAt = performance.now();
+      activeTip?.close();
+    },
+    { capture: true, passive: true },
+  );
+}
+
 function runtimeOf(id: string): TipRuntime {
   let rt = runtimes.get(id);
   if (!rt) {
@@ -69,6 +92,7 @@ function runtimeOf(id: string): TipRuntime {
       hoverOpenAt: 0,
       pointerDown: false,
       press: '',
+      armed: false,
       hoverTimer: undefined,
     };
     runtimes.set(id, rt);
@@ -81,6 +105,28 @@ function clearRuntimeTimer(rt: TipRuntime | undefined) {
     window.clearTimeout(rt.hoverTimer);
     rt.hoverTimer = undefined;
   }
+}
+
+/** Keys that move focus as navigation: Tab between controls, arrows and Home/End inside a composite widget. */
+const NAV_KEYS = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+/** The last key moved focus. Esc, Enter or a shortcut that closes a menu, sheet or drawer clears it, and so does a
+ * press, so focus handed back to a button by code opens no tip: Chrome counts that focus as `:focus-visible`. */
+let navigating = false;
+/** Where the last press ended, until the pointer moves: a button that appears under a pointer
+ * that has not moved since (Answer turning into Send now) gets no hover tip until the pointer moves over it. */
+let stillAt: { x: number; y: number } | null = null;
+if (typeof document !== 'undefined') {
+  const options = { capture: true, passive: true };
+  document.addEventListener('keydown', (e) => (navigating = NAV_KEYS.has(e.key)), options);
+  document.addEventListener('pointerdown', () => (navigating = false), options);
+  document.addEventListener('pointerup', (e) => (stillAt = { x: e.clientX, y: e.clientY }), options);
+  document.addEventListener(
+    'pointermove',
+    (e) => {
+      if (stillAt && (e.clientX !== stillAt.x || e.clientY !== stillAt.y)) stillAt = null;
+    },
+    options,
+  );
 }
 
 /** Focus opens a tooltip only for keyboard focus (`:focus-visible`), never for pointer or programmatic focus. */
@@ -188,24 +234,16 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
   const {
     onPointerEnter: ownEnter,
     onPointerLeave: ownLeave,
+    onPointerMove: ownMove,
     onPointerDown: ownDown,
     onFocus: ownFocus,
     onBlur: ownBlur,
     onClick: ownClick,
   } = own;
 
-  const handlePointerEnter = useCallback(
-    (event: PointerEvent) => {
-      const target = event.currentTarget;
+  const hover = useCallback(
+    (target: Element) => {
       const rt = runtimeOf(popupId);
-      rt.anchor = target;
-      ownEnter?.(event);
-      // A button disabled while its press runs gets the pointer back without a move once enabled: no tip for that.
-      if (rt.press === 'disabled') {
-        rt.press = '';
-        return;
-      }
-      if (event.pointerType === 'touch' || rt.shown) return;
       clearRuntimeTimer(rt);
       const warm = activeTip !== null || Date.now() - lastOpenAt < WARM_WINDOW_MS;
       if (warm) {
@@ -213,13 +251,52 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
         show(target);
       } else rt.hoverTimer = window.setTimeout(() => show(target), HOVER_DELAY_MS);
     },
-    [popupId, ownEnter, show],
+    [popupId, show],
+  );
+
+  const handlePointerEnter = useCallback(
+    (event: PointerEvent) => {
+      const target = event.currentTarget;
+      const rt = runtimeOf(popupId);
+      rt.anchor = target;
+      rt.armed = false;
+      ownEnter?.(event);
+      // A button disabled while its press runs gets the pointer back without a move once enabled: no tip for that.
+      if (rt.press === 'disabled') {
+        rt.press = '';
+        return;
+      }
+      watchWheel();
+      if (event.pointerType === 'touch' || rt.shown || performance.now() - wheeledAt < WHEEL_REST_MS) return;
+      if (stillAt && event.clientX === stillAt.x && event.clientY === stillAt.y) {
+        rt.armed = true;
+        return;
+      }
+      hover(target);
+    },
+    [popupId, ownEnter, hover],
+  );
+
+  const handlePointerMove = useCallback(
+    (event: PointerEvent) => {
+      ownMove?.(event);
+      const rt = runtimes.get(popupId);
+      // A browser's own move at the press point (a hover update after layout) is no move.
+      if (!rt?.armed || (event.isTrusted && stillAt && event.clientX === stillAt.x && event.clientY === stillAt.y))
+        return;
+      rt.armed = false;
+      hover(event.currentTarget);
+    },
+    [popupId, ownMove, hover],
   );
 
   const handlePointerLeave = useCallback(
     (event: PointerEvent) => {
       const rt = runtimes.get(popupId);
-      if (rt) rt.press = rt.press === 'down' && (event.currentTarget as HTMLButtonElement).disabled ? 'disabled' : '';
+      if (rt) {
+        rt.press = rt.press === 'down' && (event.currentTarget as HTMLButtonElement).disabled ? 'disabled' : '';
+        rt.armed = false;
+      }
       ownLeave?.(event);
       close(true);
     },
@@ -247,7 +324,7 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
       const fromPointer = rt.pointerDown;
       rt.pointerDown = false;
       ownFocus?.(event);
-      if (!fromPointer && isFocusVisible(event.currentTarget)) show(event.currentTarget);
+      if (!fromPointer && navigating && isFocusVisible(event.currentTarget)) show(event.currentTarget);
     },
     [popupId, ownFocus, show],
   );
@@ -293,6 +370,7 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
         'aria-describedby': describedBy,
         onPointerEnter: handlePointerEnter,
         onPointerLeave: handlePointerLeave,
+        onPointerMove: handlePointerMove,
         onPointerDown: handlePointerDown,
         onFocus: handleFocus,
         onBlur: handleBlur,

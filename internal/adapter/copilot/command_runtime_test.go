@@ -1023,3 +1023,45 @@ func TestCommandPromptAsksBeforeItStartsATurn(t *testing.T) {
 		t.Fatalf("prompt = %v, asked %d times with %d sent, sent %v", err, asked, sentWhenAsked, h.fs.sent)
 	}
 }
+
+// A Thread the owner reopened starts interactive, whatever mode the runtime
+// kept; a resume without LeaveAutopilot keeps the runtime's mode, and a
+// runtime that does not leave autopilot fails the open.
+func TestWebOpenLeavesAutopilotWhenAsked(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		leave   bool
+		mode    string
+		modeErr error
+		want    string
+		sets    int
+		fails   bool
+	}{
+		{name: "reopened", leave: true, mode: "autopilot", want: "interactive", sets: 1},
+		{name: "kept", mode: "autopilot", want: "autopilot"},
+		{name: "already interactive", leave: true, mode: "interactive", want: "interactive"},
+		{name: "refused", leave: true, mode: "autopilot", modeErr: errors.New("refused"), want: "autopilot", sets: 1, fails: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fc := &fakeClient{}
+			var runtime *runtimeSession
+			fc.wrap = func(fs *fakeSession) sdkSession {
+				runtime = &runtimeSession{fakeSession: fs, state: agentapi.ExecutionState{Known: true, Mode: tc.mode}, modeErr: tc.modeErr}
+				return runtime
+			}
+			p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+			_, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", ConversationID: "c-1", Workdir: "/work", Events: &recSink{}, LeaveAutopilot: tc.leave})
+			if (err != nil) != tc.fails {
+				t.Fatalf("Open error = %v, want failure %t", err, tc.fails)
+			}
+			runtime.runtimeMu.Lock()
+			defer runtime.runtimeMu.Unlock()
+			if runtime.state.Mode != tc.want || len(runtime.sets) != tc.sets {
+				t.Fatalf("mode %q after sets %v, want %q after %d", runtime.state.Mode, runtime.sets, tc.want, tc.sets)
+			}
+		})
+	}
+}

@@ -861,6 +861,10 @@ type OpenRequest struct {
 	// permission review with this model as the reviewer, on create and on
 	// every reopen. Open fails when the runtime does not apply it.
 	AssistedApprovalModel string
+	// LeaveAutopilot starts the opened conversation in interactive mode when
+	// the provider kept it in autopilot; set after the owner reopens a
+	// Thread. Open fails when the runtime does not leave autopilot.
+	LeaveAutopilot bool
 }
 
 // AssistedPermissionSetter is implemented by a conversation whose provider

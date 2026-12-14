@@ -120,7 +120,11 @@ function Section({
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const heading = (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <div className={control ? 'flex min-h-8 items-center gap-1' : 'flex items-center gap-1'}>
+      {/* A page's own title: a phone shows it in the sheet's head already (`data-page-title`, hidden there). */}
+      <div
+        data-page-title={(!control && SETTINGS_PAGES.some((p) => p.label === title)) || undefined}
+        className={control ? 'flex min-h-8 items-center gap-1' : 'flex items-center gap-1'}
+      >
         <h2
           id={`${id}-title`}
           tabIndex={id === 'token-prices' || id.startsWith('account-') ? -1 : undefined}
@@ -142,7 +146,7 @@ function Section({
     <section
       hidden={hidden}
       aria-labelledby={`${id}-title`}
-      className="flex flex-col gap-4 px-1 [&_button[role=combobox]]:max-w-80"
+      className="flex flex-col gap-4 px-1 [&_button[role=combobox]]:w-fit [&_button[role=combobox]]:min-w-40 [&_button[role=combobox]]:max-w-80"
     >
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
@@ -2342,6 +2346,7 @@ export function SettingsView({
                 'flex w-full min-w-0 flex-col py-4',
                 wide ? 'px-4 md:pr-6 md:pl-2' : 'px-4 md:px-6',
                 searching ? 'gap-6' : 'gap-4',
+                !wide && !searching && '[&_[data-page-title]]:hidden',
               )}
             >
               {searching && visible.size === 0 && <Note role="status">No setting matches “{query.trim()}”.</Note>}

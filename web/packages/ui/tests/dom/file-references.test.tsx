@@ -201,12 +201,76 @@ test('in a table every path is code with its folder, a link when the file exists
     expect(link.firstElementChild?.tagName).toBe('CODE');
     expect(link.querySelector('svg')).toBeNull();
   }
-  expect(within(nested).getByText('fixtures/').className).toBe('text-muted');
-  expect(cells.getByText('docs/gone.md').tagName).toBe('CODE');
+  expect(within(nested).getByText('fixtures/').className).toContain('text-muted');
+  // A line breaks only after a "/", never inside a name ("review-" / "1201"): each piece is one unbreakable box.
+  expect(nested.querySelector('wbr')).toBeTruthy();
+  expect(within(nested).getByText('README.md').className).toBe('whitespace-nowrap');
+  // A deleted file is drawn as the linked ones are, its folder muted, without the link.
+  const gone = cells.getAllByText((_, el) => el?.tagName === 'CODE' && el.textContent === 'docs/gone.md')[0];
+  expect(gone.closest('a')).toBeNull();
+  expect(within(gone).getByText('docs/').className).toContain('text-muted');
   // In prose the same file is the short chip with its icon.
   const prose = screen.getAllByRole('link', { name: 'Open README.md' }).find((link) => !link.closest('table'))!;
   expect(prose.textContent).toBe('README.md');
   expect(prose.querySelector('svg')).toBeTruthy();
+});
+
+test('two files under one name in a reply show the shortest tail that tells them apart, on a chip whose fill shows', async () => {
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.endsWith('/files/resolve'))
+      return Response.json({
+        files: [
+          { path: 'review-1201/README.md', exists: true, kind: 'file' },
+          { path: 'README.md', exists: true, kind: 'file' },
+          { path: 'inventory.py', exists: true, kind: 'file' },
+        ],
+      });
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  const reply =
+    '- `review-1201/README.md`: the fixture guide\n- `README.md`: the root guide\n\nSee `inventory.py`, then.';
+  render(<Conversation entries={[{ ...items[1], text: reply }]} />);
+  const nested = await screen.findByRole('link', { name: 'Open review-1201/README.md' });
+  const root = await screen.findByRole('link', { name: 'Open README.md' });
+  // The folder reads muted beside the name; the root file keeps the bare name.
+  expect([nested.textContent, root.textContent]).toEqual(['review-1201/README.md', 'README.md']);
+  expect(within(nested).getByText('review-1201/').className).toContain('text-muted');
+  // A file named once keeps its short chip. Its fill is inline code's, so the comma after it reads as set against it.
+  const single = await screen.findByRole('link', { name: 'Open inventory.py' });
+  expect(single.textContent).toBe('inventory.py');
+  expect(single.className.split(' ')).toContain('bg-sunken');
+  expect(single.className).not.toContain('bg-tint-well');
+});
+
+test("the owner's own message renders as written: no outline, no formula, no file chip", async () => {
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.endsWith('/files/resolve'))
+      return Response.json({ files: [{ path: 'inventory.py', exists: true, kind: 'file' }] });
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  const typed =
+    '# Specimen report\n\n## Callouts\n\nFix `inventory.py` first.\n\n## Math\n\n$$a^2$$ and $x$\n\n## Files\n\nDone.';
+  render(<Conversation entries={[{ id: 'mine', kind: 'user', time: '2026-10-05T10:00:00Z', text: typed }]} />);
+  const code = await screen.findByText('inventory.py');
+  expect(code.tagName).toBe('CODE');
+  expect(code.closest('a')).toBeNull();
+  expect(document.querySelector('.md-outline, .katex, .md-math-block')).toBeNull();
+  expect(screen.getByText(/\$\$a\^2\$\$ and \$x\$/)).toBeTruthy();
+  expect(document.querySelector('.md')!.className).toContain('md-own');
+});
+
+test('a bare dotfile name in prose is code, not a file chip, until a tool of the Thread names it', async () => {
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.endsWith('/files/resolve')) return Response.json({ files: [{ path: '.env', exists: true, kind: 'file' }] });
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  render(<Conversation entries={[{ ...items[1], text: 'These include `.env` files and build outputs.' }]} />);
+  const code = await screen.findByText('.env');
+  expect(code.tagName).toBe('CODE');
+  expect(code.closest('a')).toBeNull();
 });
 
 test('a link keeps its own words on the chip', async () => {

@@ -108,6 +108,32 @@ describe("UAM's own prompts", () => {
     );
   });
 
+  test("restart notes stored before their turns were marked as UAM's still fold into one caption, in any wording they had", () => {
+    // Old wording, and no uam_prompt on the turn: the record of a restart before the caption existed.
+    const permission: Item = {
+      id: 'p1',
+      kind: 'user',
+      time: at(60),
+      text: 'UAM restarted while you were waiting for permission. Check the current state and request fresh permission before continuing. The restart grants no approval. Do not repeat completed actions.',
+    };
+    const again: Item = { ...permission, id: 'p2', time: at(120) };
+    const view = show(
+      [owner, found, ask('q0', 3), warning('w0', 59), permission, ask('q1', 61), warning('w1', 119), again],
+      [
+        first,
+        { id: 'tp1', user_item_id: 'p1', started_at: at(60), state: 'unknown' },
+        { id: 'tp2', user_item_id: 'p2', started_at: at(120), state: 'unknown' },
+      ],
+    );
+    const notes = view.getAllByRole('note');
+    expect(notes).toHaveLength(1);
+    expect(notes[0].textContent).toMatch(/^UAM restarted 2 times while this permission waited/);
+    // No owner bubbles for them: only the owner's own message has Edit, and the CLI's restart noise goes.
+    expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
+    expect(view.queryByText(/request fresh permission/)).toBeNull();
+    expect(view.queryByText(/failed/)).toBeNull();
+  });
+
   test("the budget's wrap-up is a caption too", () => {
     const wrap: Item = { id: 'w', kind: 'user', time: at(30), text: 'uam: this Thread reached the spending limit.' };
     const view = show(

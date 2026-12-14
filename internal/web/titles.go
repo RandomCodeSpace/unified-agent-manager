@@ -165,7 +165,10 @@ const maxTitleImages = 3
 // the job waits for the first turn to end and titles from the agent's reply.
 func (m *Manager) titlePlanLocked(s *webSession, in turnInput, uploads []*upload) *titlePlan {
 	text := strings.TrimSpace(in.text)
-	if in.command != "" || text == "" && len(uploads) == 0 && len(in.files) == 0 || s.title != "" && !s.titleFallback || !s.untitledFirstLocked() || m.titlerLocked(s.provider) == nil {
+	// A launch's prompt is the Thread's first message, also after the launch
+	// turned autopilot on with a command, whose submission is no message.
+	first := s.untitledFirstLocked() || in.launch && s.name == ""
+	if in.command != "" || text == "" && len(uploads) == 0 && len(in.files) == 0 || s.title != "" && !s.titleFallback || !first || m.titlerLocked(s.provider) == nil {
 		return nil
 	}
 	model := m.threadUtilityModelLocked(s)

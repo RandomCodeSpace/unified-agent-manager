@@ -383,6 +383,55 @@ func TestReopenShowsTheLastModeButNeverResumesAutopilot(t *testing.T) {
 	})
 }
 
+// Reopen asks the next open, whatever opens it (here the command list a
+// Permissions menu fetches), to start the conversation interactive. The
+// request survives a restart, and the open that carries it clears it (F-01).
+func TestReopenedThreadOpensInteractive(t *testing.T) {
+	t.Parallel()
+	m, p, st := newTestManager(t)
+	sum, conv := createSession(t, m, p)
+	if conv.Request().LeaveAutopilot {
+		t.Fatal("a new Thread asked to leave autopilot")
+	}
+	conv.Emit(agentapi.Event{Kind: agentapi.EventExecution, Execution: &agentapi.ExecutionState{Known: true, Mode: "autopilot"}})
+	if _, err := m.Settle(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the conversation closed", func() bool { return !summaryOf(t, m, sum.ID).Open })
+	_, err := m.Reopen(sum.ID)
+	noErr(t, err)
+	noErr(t, m.Shutdown(context.Background()))
+	opened := make(chan *agenttest.Conversation, 2)
+	p.SetOpenHook(func(c *agenttest.Conversation) { opened <- c })
+	restarted := startManager(t, st, p)
+	if _, err := restarted.Commands(context.Background(), sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	var next *agenttest.Conversation
+	select {
+	case next = <-opened:
+	case <-time.After(5 * time.Second):
+		t.Fatal("listing commands opened no conversation")
+	}
+	if !next.Request().LeaveAutopilot {
+		t.Fatal("the reopened Thread's open kept autopilot")
+	}
+	restarted.mu.Lock()
+	left := restarted.sessions[sum.ID].leaveAutopilot
+	restarted.mu.Unlock()
+	if left {
+		t.Fatal("the open did not clear the request")
+	}
+	noErr(t, restarted.Shutdown(context.Background()))
+	again := startManager(t, st, p)
+	again.mu.Lock()
+	left = again.sessions[sum.ID].leaveAutopilot
+	again.mu.Unlock()
+	if left {
+		t.Fatal("the cleared request came back after a restart")
+	}
+}
+
 // A new Thread's launch carries the draft's budget and execution mode:
 // POST /api/sessions checks the budget's limits and refuses autopilot while
 // Settings → Autopilot is off, before anything opens; with it on, the Thread

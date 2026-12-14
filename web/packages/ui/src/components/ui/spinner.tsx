@@ -29,9 +29,15 @@ export function StepDots({ className }: Readonly<{ className?: string }>) {
       data-step-mark=""
       className={cn('inline-flex size-3.5 shrink-0 items-center justify-center gap-[2px] text-activity', className)}
     >
-      <span className="size-[3px] animate-step rounded-full bg-current motion-reduce:animate-none" />
-      <span className="size-[3px] animate-step rounded-full bg-current [animation-delay:-600ms] motion-reduce:animate-none" />
-      <span className="size-[3px] animate-step rounded-full bg-current [animation-delay:-300ms] motion-reduce:animate-none" />
+      <span data-step-dot="" className="size-[3px] animate-step rounded-full bg-current motion-reduce:animate-none" />
+      <span
+        data-step-dot=""
+        className="size-[3px] animate-step rounded-full bg-current [animation-delay:-600ms] motion-reduce:animate-none"
+      />
+      <span
+        data-step-dot=""
+        className="size-[3px] animate-step rounded-full bg-current [animation-delay:-300ms] motion-reduce:animate-none"
+      />
     </span>
   );
 }

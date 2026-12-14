@@ -138,12 +138,8 @@ function FileItem({
             </span>
           )}
           <span aria-hidden="true" className="md-file-bar">
-            <i
-              style={{
-                width: `${add + del ? (add / (add + del)) * 100 : 0}%`,
-                ...(add && del ? { minWidth: '3px', maxWidth: 'calc(100% - 3px)' } : {}),
-              }}
-            />
+            {add > 0 && <i data-side="add" style={{ flexGrow: add }} />}
+            {del > 0 && <i data-side="del" style={{ flexGrow: del }} />}
           </span>
         </span>
       )}

@@ -186,9 +186,12 @@ export function StateLabel({
         !filled &&
           rung === 'now' &&
           !bare && [chipVariants({ tone: 'attention' }), '-my-0.5 gap-1 rounded-full font-medium'],
+        // Dark keeps the tag on its wash: a solid light pill per waiting row would be the brightest thing on a black screen.
         filled && [
           '-my-0.5 h-5 gap-1 rounded-full px-1.5 font-medium text-on-primary',
-          status === 'Error' ? 'bg-error' : 'bg-attention',
+          status === 'Error'
+            ? 'bg-error dark:bg-error-wash dark:text-error'
+            : 'bg-attention dark:bg-attention-wash dark:text-attention',
         ],
         !filled && (rung === 'live' || rung === 'bad' || rung === 'done') && tone,
         rung === 'off' && 'text-muted',

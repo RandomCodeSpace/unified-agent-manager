@@ -469,7 +469,7 @@ export const TaskHeader = memo(
             {project && <ProjectBadge badge={project.badge} />}
             {renaming ? (
               <InlineName
-                initial={session.name}
+                initial={taskName(session)}
                 label="Thread name"
                 className="h-8 max-w-md text-title"
                 onSave={(v) => void actions.rename(session.id, v)}

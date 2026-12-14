@@ -347,7 +347,8 @@ describe('Usage popover', () => {
     await user.unhover(about);
     await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')).toBeNull());
     const cost = screen.getByRole('button', { name: 'About Estimated cost' });
-    cost.focus();
+    // Keyboard focus: a tip opens for focus that Tab moved, not for focus a script set.
+    while (document.activeElement !== cost) await user.tab();
     await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toContain('Costs use'));
     expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toContain(
       'Partial estimate: includes known costs only.',

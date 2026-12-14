@@ -208,12 +208,14 @@ export function SidebarToggle({
           ) : (
             <Brand markOnly className={working && side !== 'right' ? 'translate-y-1' : undefined} />
           )}
+          {/* The three rail counts differ in shape as well as colour: Working is a ring, Needs you a filled circle, Can settle a square. */}
           {working > 0 && (
             <span
               aria-hidden="true"
+              data-badge="working"
               className={cn(
                 iconBadgeClass,
-                'bg-activity',
+                'border border-activity bg-rail text-activity',
                 side === 'right' && '-top-2.5',
                 wordmark && '-top-1 right-auto left-full -ml-2',
               )}
@@ -328,7 +330,7 @@ function CanSettleButton({ sessions, rail }: Readonly<{ sessions: SessionSummary
         <Popover.Trigger
           aria-label={label}
           className={cn(
-            'flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-positive px-1 text-meta font-semibold text-on-positive tabular-nums ring-2 ring-rail hover:underline after:absolute after:inset-x-0 after:-inset-y-1',
+            'flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-[4px] bg-positive px-1 text-meta font-semibold text-on-positive tabular-nums ring-2 ring-rail hover:underline after:absolute after:inset-x-0 after:-inset-y-1',
             rail ? 'absolute -top-2.5 right-1 h-4 min-w-4' : 'relative -mt-1 -ml-1 self-start',
           )}
         >
@@ -420,7 +422,7 @@ function SearchButton({
         className={cn(
           'text-muted',
           !rail && 'mx-1.5 h-8 min-w-0 flex-1 justify-start px-2',
-          project && 'bg-selection text-ink',
+          project && 'bg-tint-selected text-ink',
         )}
         onClick={() => actions.onSearchChange(true)}
       >
@@ -674,7 +676,7 @@ function RailThreads({ selectedId, hasNews, activity }: RailSelection) {
                   aria-current={s.id === selectedId || undefined}
                   className={cn(
                     baseRowClass,
-                    'h-11 flex-col items-stretch justify-center gap-0.5 text-ink aria-[current=true]:bg-selection aria-[current=true]:shadow-none focus-visible:-outline-offset-2',
+                    'h-11 flex-col items-stretch justify-center gap-0.5 text-ink aria-[current=true]:bg-tint-selected aria-[current=true]:shadow-none focus-visible:-outline-offset-2',
                   )}
                   onClick={() => {
                     setOpen(false);
@@ -1173,10 +1175,10 @@ const TaskRow = memo(function TaskRow({
   const SettleIcon = status.label === 'Finished' && s.settle_suggestion ? CheckCheck : Check;
   const diff = (s as SessionSummary & { diff?: DiffStat }).diff;
   // One class string for the button and for the plain container that replaces it while renaming, so the swap never shifts layout.
-  // The whole row, including Settle, uses `fill-hover` under the pointer. The open Thread keeps `bg-selection`.
+  // The whole row, including Settle, uses `fill-hover` under the pointer. The open Thread keeps `bg-tint-selected`.
   // The Project and the state slot lead on line 1; the title sits underneath in `ink`, muted on a read quiet row.
   const weight = strong ? 'font-medium text-ink' : 'text-body';
-  const selectedRow = 'bg-selection text-ink aria-[current=true]:bg-selection aria-[current=true]:shadow-none';
+  const selectedRow = 'bg-tint-selected text-ink aria-[current=true]:bg-tint-selected aria-[current=true]:shadow-none';
   let rowClass: string;
   if (compact) {
     rowClass = cn(
@@ -1218,7 +1220,7 @@ const TaskRow = memo(function TaskRow({
             </span>
           )}
           <InlineName
-            initial={s.name}
+            initial={taskName(s)}
             onSave={(v) => {
               endRename();
               void a.rename(s.id, v);
@@ -1304,10 +1306,14 @@ const TaskRow = memo(function TaskRow({
 /** Settled shows its latest this many rows until "Show all". */
 const SHELF_CAP = 10;
 
-/** A section's rows on screen: the first `SHELF_CAP` unless `all`, plus the selected one when it is older. */
-function capRows(rows: ListRow[], all: boolean, selectedKey: string | null): ListRow[] {
-  if (all || rows.length <= SHELF_CAP) return rows;
-  const head = rows.slice(0, SHELF_CAP);
+/** "Show all" mounts this many more rows a frame, so the click paints at once and no one commit sets up every row. */
+const SHELF_BATCH = 40;
+
+/** A section's rows on screen: the first `SHELF_CAP` unless `all` (the first `cap` of all), plus the selected one when it is older. */
+function capRows(rows: ListRow[], all: boolean, selectedKey: string | null, cap = Infinity): ListRow[] {
+  const limit = all ? cap : SHELF_CAP;
+  if (rows.length <= limit) return rows;
+  const head = rows.slice(0, limit);
   const picked = rows.find((r) => r.key === selectedKey);
   return picked && !head.includes(picked) ? [...head, picked] : head;
 }
@@ -1348,9 +1354,18 @@ function Shelf({
 }>) {
   // The selected row moves to its pinned copy once the closing list has stepped away, not while it fades.
   const list = usePresence(open);
+  // "Show all" adds its rows a batch a frame while the list is open.
+  const [mounted, setMounted] = useState(SHELF_CAP);
+  if (!all && mounted !== SHELF_CAP) setMounted(SHELF_CAP);
+  const more = all && open && rows.length > mounted;
+  useEffect(() => {
+    if (!more) return;
+    const frame = requestAnimationFrame(() => startTransition(() => setMounted((n) => n + SHELF_BATCH)));
+    return () => cancelAnimationFrame(frame);
+  }, [more, mounted]);
   if (rows.length === 0) return null;
   const pinned = !list.mounted ? rows.find((r) => r.key === selectedKey) : undefined;
-  const shown = capRows(rows, all, selectedKey);
+  const shown = capRows(rows, all, selectedKey, mounted);
   return (
     <>
       <button
@@ -1374,8 +1389,8 @@ function Shelf({
         />
       </button>
       <Collapse open={open} onClosed={list.onClosed}>
-        {/* A short screen (a phone, a small laptop) keeps most of its height for the Thread list. */}
-        <div className="max-h-[40dvh] overflow-y-auto overscroll-contain [@media(height<720px)]:max-h-[min(40dvh,12rem)]">
+        {/* The Thread list keeps most of the height: the open shelf scrolls within a quarter of the screen, at most 15rem (5 rows). */}
+        <div className="max-h-[min(25dvh,15rem)] overflow-y-auto overscroll-contain">
           <ul className="flex flex-col gap-px pt-px">
             {/* The pinned copy below owns the selected row while the shelf is closed. */}
             {shown.filter((r) => r !== pinned).map((r) => render(r, true))}
@@ -1517,8 +1532,8 @@ function useSidebarGroups(rows: ListRow[], list: RefObject<HTMLDivElement | null
   return grouped;
 }
 
-/** How many rows a progressive list mounts at first and then per frame: a little more than a phone's drawer shows. */
-const ROW_BATCH = 16;
+/** How many rows a progressive list mounts at first and then per frame: a little more than a desktop sidebar shows. */
+const ROW_BATCH = 24;
 
 /* ---------- Sidebar ---------- */
 
@@ -1547,7 +1562,7 @@ export const Sidebar = memo(function Sidebar({
   version?: string;
   /** Tasks that need you (the collapsed rail's count), shown beside the header's wordmark. */
   count?: number;
-  /** Mount the list a batch of rows per frame (the phone's drawer), so no one commit sets up every row. */
+  /** Mount the list a batch of rows per frame, so no one commit sets up every row. */
   progressive?: boolean;
 }) {
   const minute = useMinuteTick();
@@ -1598,8 +1613,9 @@ export const Sidebar = memo(function Sidebar({
     header.classList.add('animate-flash');
     window.setTimeout(() => header.classList.remove('animate-flash'), FLASH_MS);
   });
-  // A progressive list first mounts the rows that fill the drawer, then a batch per frame while it is on screen: each
-  // row's menu and tip set themselves up as it mounts, and the whole list at once is a long task on a phone. Rows
+  // A progressive list first mounts the rows that fill the list, then a batch per frame while it is on screen: each
+  // row's menu and tip set themselves up as it mounts, and the whole list at once is a long task (a phone, a cold
+  // open beside a long Thread). Rows
   // mounted in the closed drawer would all be styled and laid out at once when it first opens. Mounted rows stay.
   const listShown = actions.sidebarOpen;
   const [mountedRows, setMountedRows] = useState(progressive ? ROW_BATCH : Infinity);
@@ -1788,7 +1804,7 @@ export const Sidebar = memo(function Sidebar({
           {chosen && (
             <Button
               size="xs"
-              className="max-w-[42%] bg-selection text-ink"
+              className="max-w-[42%] bg-tint-selected text-ink"
               aria-label={`Clear project filter: ${chosen.name}`}
               onClick={() => pickProject(null)}
             >

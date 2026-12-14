@@ -208,10 +208,15 @@ export class FileReferences {
     this.revision++;
     this.listeners.forEach((listener) => listener());
   }
-  /** A code span is looked up when it looks like a path; a bare name without an extension (`Makefile`) only when a tool named it. */
+  /**
+   * A code span is looked up when it looks like a path; a bare name without an extension (`Makefile`) or a bare dotfile
+   * name (`.env`, which prose uses for a kind of file) only when a tool named it.
+   */
   eligible(text: string, path: string) {
     return (
-      text.includes('/') || looksLikePath(text) || [...this.sources.values()].some((source) => source.hints.has(path))
+      text.includes('/') ||
+      (looksLikePath(text) && !/^\.[^.]+$/.test(text)) ||
+      [...this.sources.values()].some((source) => source.hints.has(path))
     );
   }
   start() {

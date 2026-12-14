@@ -265,11 +265,15 @@ test('a list of file paths is file rows; "(+a −d)" becomes counts and the word
     'handler removed',
   ]);
   expect(rows[0].textContent).not.toContain('(+4');
-  // Each side that changed keeps at least 3px of the bar.
-  const bars = rows.map((li) => li.querySelector<HTMLElement>('.md-file-bar > i')?.style);
-  expect([bars[4]?.width, bars[4]?.minWidth]).toEqual(['100%', '']);
-  expect(bars[5]?.width).toMatch(/^4\.918\d*%$/);
-  expect(bars[5]?.minWidth).toBe('3px');
+  // The bar is one segment per side that changed, in proportion (each keeps 3px, rich-css.test.ts): no pale track.
+  const bars = rows.map((li) =>
+    [...li.querySelectorAll<HTMLElement>('.md-file-bar > i')].map((i) => [i.dataset.side, i.style.flexGrow]),
+  );
+  expect(bars[4]).toEqual([['add', '120']]);
+  expect(bars[5]).toEqual([
+    ['add', '3'],
+    ['del', '58'],
+  ]);
   const { container: other } = render(<Markdown text={'- `npm ci` first\n- `src/a.ts`'} />);
   expect(other.querySelector('.md-files')).toBeNull();
 });

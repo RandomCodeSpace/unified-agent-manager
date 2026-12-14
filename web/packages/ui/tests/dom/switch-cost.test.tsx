@@ -1,0 +1,163 @@
+// What a click costs: a Thread switch leaves the outgoing pane's style alone until someone reaches for it, the sidebar
+// and Settled's "Show all" mount their rows a batch a frame, and a wheel scroll opens no row tips.
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, onTestFinished, test, vi } from 'vitest';
+import { WorkspacePane } from '../../src/components/Panes';
+import { Tip, TooltipProvider } from '../../src/components/ui/tooltip';
+import { useTypeToCompose } from '../../src/lib/useTypeToCompose';
+import { renderApp, sidebar } from './render';
+
+function Pane({
+  stale,
+  covered = false,
+  onPress,
+}: Readonly<{ stale: boolean; covered?: boolean; onPress?: () => void }>) {
+  return (
+    <WorkspacePane stale={stale} covered={covered}>
+      <button type="button" onPointerDown={onPress} onClick={onPress}>
+        Old Thread action
+      </button>
+    </WorkspacePane>
+  );
+}
+
+const pane = () => screen.getByRole('button', { name: 'Old Thread action', hidden: true }).parentElement!;
+
+test('the outgoing Thread stays uninert through a switch until a press reaches it; the press goes nowhere', () => {
+  const pressed = vi.fn();
+  const view = render(<Pane stale={false} onPress={pressed} />);
+  view.rerender(<Pane stale onPress={pressed} />);
+  // Setting inert restyles every node under the pane: a quick switch never pays it.
+  expect(pane().inert).toBe(false);
+  expect(pane().getAttribute('aria-busy')).toBe('true');
+  expect(pane().hasAttribute('data-stale')).toBe(true);
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Old Thread action' }));
+  expect(pressed).not.toHaveBeenCalled();
+  expect(pane().inert).toBe(true);
+  // The new Thread is on screen: the pane takes input again.
+  view.rerender(<Pane stale={false} onPress={pressed} />);
+  expect(pane().inert).toBe(false);
+  expect(pane().hasAttribute('data-stale')).toBe(false);
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Old Thread action' }));
+  expect(pressed).toHaveBeenCalledTimes(1);
+});
+
+test('focus reaching the outgoing Thread, or already in it when the switch starts, makes it inert', () => {
+  const view = render(<Pane stale={false} />);
+  view.rerender(<Pane stale />);
+  act(() => screen.getByRole('button', { name: 'Old Thread action' }).focus());
+  expect(pane().inert).toBe(true);
+  view.rerender(<Pane stale={false} />);
+  expect(pane().inert).toBe(false);
+  act(() => screen.getByRole('button', { name: 'Old Thread action' }).focus());
+  view.rerender(<Pane stale />);
+  expect(pane().inert).toBe(true);
+});
+
+test('a covering view makes the pane inert and hidden, stale or not', () => {
+  const view = render(<Pane stale={false} covered />);
+  expect(pane().inert).toBe(true);
+  expect(pane().getAttribute('aria-hidden')).toBe('true');
+  view.rerender(<Pane stale covered={false} />);
+  expect(pane().inert).toBe(false);
+  view.rerender(<Pane stale covered />);
+  expect(pane().inert).toBe(true);
+});
+
+function Composer({ stale }: Readonly<{ stale: boolean }>) {
+  useTypeToCompose('in');
+  return (
+    <>
+      <button type="button">Next Thread</button>
+      <WorkspacePane stale={stale} covered={false}>
+        <textarea id="composer-text" aria-label="Message" />
+      </WorkspacePane>
+    </>
+  );
+}
+
+test("typing right after a switch does not land in the outgoing Thread's message box", () => {
+  const view = render(<Composer stale />);
+  const next = screen.getByRole('button', { name: 'Next Thread' });
+  next.focus();
+  fireEvent.keyDown(next, { key: 'a' });
+  expect(document.activeElement).toBe(next);
+  view.rerender(<Composer stale={false} />);
+  fireEvent.keyDown(next, { key: 'a' });
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }));
+});
+
+/** Counts the Thread list's rows after each commit, as the commit lands (before any frame). */
+function rowsPerCommit() {
+  const counts: number[] = [];
+  const watch = new MutationObserver(() => {
+    const n = document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]').length;
+    if (n && n !== counts.at(-1)) counts.push(n);
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
+  onTestFinished(() => watch.disconnect());
+  return counts;
+}
+
+test('a long sidebar mounts a screenful of rows first, then the rest a batch a frame', async () => {
+  const counts = rowsPerCommit();
+  renderApp('?threads=120');
+  await sidebar();
+  const all = await waitFor(() => {
+    const n = document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]').length;
+    expect(n).toBeGreaterThan(40);
+    return n;
+  });
+  expect(counts[0]).toBeLessThanOrEqual(24);
+  expect(counts.at(-1)).toBeGreaterThanOrEqual(all);
+});
+
+test('Show all on a long Settled shelf paints the click at once and adds the rows a batch a frame', async () => {
+  const { user } = renderApp('?threads=120');
+  const side = await sidebar();
+  const shelf = side.getByRole('button', { name: /^Settled \d+/ });
+  if (shelf.getAttribute('aria-expanded') !== 'true') await user.click(shelf);
+  const total = Number(/\d+/.exec(shelf.textContent ?? '')![0]);
+  expect(total).toBeGreaterThan(80);
+  const more = await side.findByRole('button', { name: `Show all ${total}` });
+  const shelfRows = () => more.parentElement!.querySelectorAll('[data-task-row]').length;
+  expect(shelfRows()).toBe(10);
+  fireEvent.click(more);
+  // The click's own commit adds no rows: they follow in frames.
+  expect(more.textContent).toBe('Show fewer');
+  expect(shelfRows()).toBe(10);
+  await waitFor(() => expect(shelfRows()).toBe(total));
+  fireEvent.click(more);
+  expect(shelfRows()).toBe(10);
+});
+
+test('a wheel scroll closes the open tip, and rows the scroll brings under the pointer open none until it rests', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
+  onTestFinished(() => vi.useRealTimers());
+  render(
+    <TooltipProvider>
+      <Tip label="First row tip">
+        <button type="button">First row</button>
+      </Tip>
+      <Tip label="Second row tip">
+        <button type="button">Second row</button>
+      </Tip>
+    </TooltipProvider>,
+  );
+  fireEvent.pointerEnter(screen.getByRole('button', { name: 'First row' }), { pointerType: 'mouse' });
+  await act(async () => vi.advanceTimersByTime(450));
+  expect(screen.getByRole('tooltip').textContent).toBe('First row tip');
+  fireEvent.wheel(document.body, { deltaY: 120 });
+  await act(async () => vi.advanceTimersByTime(20));
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  // The scroll moved the second row under the still pointer.
+  fireEvent.pointerLeave(screen.getByRole('button', { name: 'First row' }), { pointerType: 'mouse' });
+  fireEvent.pointerEnter(screen.getByRole('button', { name: 'Second row' }), { pointerType: 'mouse' });
+  await act(async () => vi.advanceTimersByTime(450));
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  // At rest, a pointer that enters a row gets its tip as before.
+  fireEvent.pointerLeave(screen.getByRole('button', { name: 'Second row' }), { pointerType: 'mouse' });
+  fireEvent.pointerEnter(screen.getByRole('button', { name: 'Second row' }), { pointerType: 'mouse' });
+  await act(async () => vi.advanceTimersByTime(450));
+  expect(screen.getByRole('tooltip').textContent).toBe('Second row tip');
+});
