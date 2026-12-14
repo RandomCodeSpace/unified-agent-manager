@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   BUDGET_STOPPED,
   DECLINED_ANSWER,
+  SENT_BACK,
   DECLINED_OUTPUT,
   approvalMark,
   callProduct,
@@ -345,6 +346,17 @@ test('a call left open when the turn is not live got no answer', () => {
   assert.equal(questionOf(open, undefined, true).outcome, 'pending');
   assert.equal(questionOf(open, q('q', 'Which?', { state: 'pending' }), false).outcome, 'pending');
   assert.equal(questionOf(open, q('q', 'Which?', { state: 'expired' }), false).outcome, 'none');
+});
+
+test('a question UAM sent back for a reason before it was shown is an ordinary call, not an answered question', () => {
+  const input = '{"question":"Which region?","choices":["North","South"]}';
+  const sent = tool('ask_user', input, {
+    output: `User responded: ${SENT_BACK}, because it does not say why you ask.`,
+  });
+  assert.equal(questionOf(sent, undefined, false), null);
+  // The owner's own words that quote it stay an answer.
+  const typed = tool('ask_user', input, { output: `User responded: North. ${SENT_BACK}` });
+  assert.equal(questionOf(typed, undefined, false).outcome, 'answered');
 });
 
 test('a declined question reads as declined from its rejected interaction or the exact recorded output, never from a substring', () => {

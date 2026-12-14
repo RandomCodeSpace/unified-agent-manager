@@ -93,7 +93,13 @@ test('Send now identifies the sending Thread in the receiver transcript after re
     await uam.api('PATCH', '/api/settings', { thread_messages: true, send_default: 'queue' });
     model.toolRound(
       'hold for a decision',
-      [{ id: 'call_hold', name: 'ask_user', arguments: { question: 'Proceed?', choices: ['Yes', 'No'] } }],
+      [
+        {
+          id: 'call_hold',
+          name: 'ask_user',
+          arguments: { question: 'The next step changes files. Proceed?', choices: ['Yes', 'No'] },
+        },
+      ],
       'Decision recorded.',
     );
     const receiver = await fixtureThread(uam.api, project.id, 'Receiver', 'hold for a decision');

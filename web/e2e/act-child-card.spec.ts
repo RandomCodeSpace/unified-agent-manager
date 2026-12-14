@@ -29,7 +29,10 @@ test('a started Thread is one live card in its parent: its question with Answer,
       {
         id: 'call_port',
         name: 'ask_user',
-        arguments: { question: 'Which port?', choices: ['8080 (Recommended)', '9090'] },
+        arguments: {
+          question: 'Two services can use these ports. Which port?',
+          choices: ['8080 (Recommended)', '9090'],
+        },
       },
     ],
     'Port noted.',
@@ -82,7 +85,7 @@ test('a started Thread is one live card in its parent: its question with Answer,
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await fold.click();
   await expect(events.getByText('Started by this Thread')).toBeVisible();
-  await expect(events.getByText(/^Which port\? · you answered 8080/)).toBeVisible();
+  await expect(events.getByText(/Which port\? · you answered 8080/)).toBeVisible();
   await expect(events.getByText(/^Turn ended · completed/)).toBeVisible();
   await expect(conv.getByText(/got the owner's answer|waits for the owner|ended its turn/)).toHaveCount(0);
   const caption = conv.getByRole('note').filter({ hasText: 'UAM woke this Thread:' });

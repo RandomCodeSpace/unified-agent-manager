@@ -1607,13 +1607,13 @@ func TestWebQuestionLinksPairByRequestID(t *testing.T) {
 
 	// Callbacks first, same text, main agent then a subagent. The events come
 	// in the other order and still link their own question.
-	d1 := ask("r1", "Colour?")
+	d1 := ask("r1", "The run needs your answer. Colour?")
 	waitFor(t, "first question", func() bool { return len(questions()) == 1 })
-	d2 := ask("r2", "Colour?")
+	d2 := ask("r2", "The run needs your answer. Colour?")
 	waitFor(t, "second question", func() bool { return len(questions()) == 2 })
-	h.fs.onEvent(copilot.SessionEvent{ID: "e2", AgentID: &sub, Data: &rpc.UserInputRequestedData{RequestID: "r2", Question: "Colour?", ToolCallID: id("call_sub")}})
+	h.fs.onEvent(copilot.SessionEvent{ID: "e2", AgentID: &sub, Data: &rpc.UserInputRequestedData{RequestID: "r2", Question: "The run needs your answer. Colour?", ToolCallID: id("call_sub")}})
 	first, second := questions()[0].ID, questions()[1].ID
-	h.fs.onEvent(ev("e1", &rpc.UserInputRequestedData{RequestID: "r1", Question: "Colour?", ToolCallID: id("call_main")}))
+	h.fs.onEvent(ev("e1", &rpc.UserInputRequestedData{RequestID: "r1", Question: "The run needs your answer. Colour?", ToolCallID: id("call_main")}))
 	qs := []*agentapi.Interaction{h.sink.interaction(first), h.sink.interaction(second)}
 	if qs[0].ToolCallID != "call_main" || qs[0].AgentID != "" || qs[1].ToolCallID != "call_sub" || qs[1].AgentID != sub {
 		t.Fatalf("paired questions = %+v %+v", qs[0], qs[1])
@@ -1627,11 +1627,11 @@ func TestWebQuestionLinksPairByRequestID(t *testing.T) {
 
 	// Events first, same text: the callbacks come in the other order and
 	// each takes its own event.
-	h.fs.onEvent(ev("e3", &rpc.UserInputRequestedData{RequestID: "r3", Question: "Size?", ToolCallID: id("call_s1")}))
-	h.fs.onEvent(ev("e4", &rpc.UserInputRequestedData{RequestID: "r4", Question: "Size?", ToolCallID: id("call_s2")}))
-	d4 := ask("r4", "Size?")
+	h.fs.onEvent(ev("e3", &rpc.UserInputRequestedData{RequestID: "r3", Question: "The run needs your answer. Size?", ToolCallID: id("call_s1")}))
+	h.fs.onEvent(ev("e4", &rpc.UserInputRequestedData{RequestID: "r4", Question: "The run needs your answer. Size?", ToolCallID: id("call_s2")}))
+	d4 := ask("r4", "The run needs your answer. Size?")
 	waitFor(t, "third question", func() bool { return len(questions()) == 3 })
-	d3 := ask("r3", "Size?")
+	d3 := ask("r3", "The run needs your answer. Size?")
 	waitFor(t, "fourth question", func() bool { return len(questions()) == 4 })
 	qs = questions()
 	if qs[2].ToolCallID != "call_s2" || qs[3].ToolCallID != "call_s1" {
@@ -1646,19 +1646,19 @@ func TestWebQuestionLinksPairByRequestID(t *testing.T) {
 
 	// A question answered before its event: the late event links nothing,
 	// and the next question with that text waits for its own.
-	d5 := ask("r5", "Shape?")
+	d5 := ask("r5", "The run needs your answer. Shape?")
 	waitFor(t, "fifth question", func() bool { return len(questions()) == 5 })
 	if err := h.conv.Respond(ctx, questions()[4].ID, agentapi.Answer{Reject: true}); err != nil {
 		t.Fatalf("reject: %v", err)
 	}
 	<-d5
-	d6 := ask("r6", "Shape?")
+	d6 := ask("r6", "The run needs your answer. Shape?")
 	waitFor(t, "sixth question", func() bool { return len(questions()) == 6 })
-	h.fs.onEvent(ev("e5", &rpc.UserInputRequestedData{RequestID: "r5", Question: "Shape?", ToolCallID: id("call_late")}))
+	h.fs.onEvent(ev("e5", &rpc.UserInputRequestedData{RequestID: "r5", Question: "The run needs your answer. Shape?", ToolCallID: id("call_late")}))
 	if q := questions()[5]; q.ToolCallID != "" {
 		t.Fatalf("question after a late event = %+v, want no tool call", q)
 	}
-	h.fs.onEvent(ev("e6", &rpc.UserInputRequestedData{RequestID: "r6", Question: "Shape?", ToolCallID: id("call_own")}))
+	h.fs.onEvent(ev("e6", &rpc.UserInputRequestedData{RequestID: "r6", Question: "The run needs your answer. Shape?", ToolCallID: id("call_own")}))
 	if q := questions()[5]; q.ToolCallID != "call_own" || q.State != agentapi.InteractionPending {
 		t.Fatalf("question with its own event = %+v", q)
 	}
@@ -1682,8 +1682,8 @@ func TestWebQuestionNamesItsToolCall(t *testing.T) {
 	}
 
 	// Event first: the callback picks the link up.
-	h.fs.onEvent(ev("q0", &rpc.UserInputRequestedData{RequestID: "r0", Question: "Colour?", Choices: []string{"a", "b"}, ToolCallID: id(" call_ask0 ")}))
-	done := askAsync(h.fs, copilot.UserInputRequest{RequestID: "r0", Question: "Colour?", Choices: []string{"a", "b"}})
+	h.fs.onEvent(ev("q0", &rpc.UserInputRequestedData{RequestID: "r0", Question: "The run needs your answer. Colour?", Choices: []string{"a", "b"}, ToolCallID: id(" call_ask0 ")}))
+	done := askAsync(h.fs, copilot.UserInputRequest{RequestID: "r0", Question: "The run needs your answer. Colour?", Choices: []string{"a", "b"}})
 	waitFor(t, "question", func() bool { return h.sink.question() != nil })
 	if q := h.sink.question(); q.ToolCallID != "call_ask0" || q.AgentID != "" {
 		t.Fatalf("event-first question = %+v, want tool call call_ask0", q)
@@ -1691,13 +1691,16 @@ func TestWebQuestionNamesItsToolCall(t *testing.T) {
 	answer(h.sink.question(), done)
 
 	// Callback first: the event re-emits the pending question with the link and the agent.
-	done = askAsync(h.fs, copilot.UserInputRequest{RequestID: "r1", Question: "Size?", Choices: []string{"a"}})
-	waitFor(t, "second question", func() bool { q := h.sink.question(); return q != nil && q.Questions[0].Text == "Size?" })
+	done = askAsync(h.fs, copilot.UserInputRequest{RequestID: "r1", Question: "The run needs your answer. Size?", Choices: []string{"a"}})
+	waitFor(t, "second question", func() bool {
+		q := h.sink.question()
+		return q != nil && q.Questions[0].Text == "The run needs your answer. Size?"
+	})
 	if q := h.sink.question(); q.ToolCallID != "" {
 		t.Fatalf("question before its event = %+v", q)
 	}
 	agent := "agent-1"
-	h.fs.onEvent(copilot.SessionEvent{ID: "q1", AgentID: &agent, Data: &rpc.UserInputRequestedData{RequestID: "r1", Question: "Size?", Choices: []string{"a"}, ToolCallID: id("call_ask1")}})
+	h.fs.onEvent(copilot.SessionEvent{ID: "q1", AgentID: &agent, Data: &rpc.UserInputRequestedData{RequestID: "r1", Question: "The run needs your answer. Size?", Choices: []string{"a"}, ToolCallID: id("call_ask1")}})
 	q := h.sink.question()
 	if q.ToolCallID != "call_ask1" || q.AgentID != agent || q.State != agentapi.InteractionPending {
 		t.Fatalf("callback-first question = %+v, want tool call call_ask1 for %s", q, agent)
@@ -1705,9 +1708,12 @@ func TestWebQuestionNamesItsToolCall(t *testing.T) {
 	answer(q, done)
 
 	// No tool call on the event: nothing to link.
-	h.fs.onEvent(ev("q2", &rpc.UserInputRequestedData{RequestID: "r2", Question: "Shape?", Choices: []string{"a"}}))
-	done = askAsync(h.fs, copilot.UserInputRequest{RequestID: "r2", Question: "Shape?", Choices: []string{"a"}})
-	waitFor(t, "third question", func() bool { q := h.sink.question(); return q != nil && q.Questions[0].Text == "Shape?" })
+	h.fs.onEvent(ev("q2", &rpc.UserInputRequestedData{RequestID: "r2", Question: "The run needs your answer. Shape?", Choices: []string{"a"}}))
+	done = askAsync(h.fs, copilot.UserInputRequest{RequestID: "r2", Question: "The run needs your answer. Shape?", Choices: []string{"a"}})
+	waitFor(t, "third question", func() bool {
+		q := h.sink.question()
+		return q != nil && q.Questions[0].Text == "The run needs your answer. Shape?"
+	})
 	if q := h.sink.question(); q.ToolCallID != "" || q.AgentID != "" {
 		t.Fatalf("unlinked question = %+v", q)
 	}
@@ -1731,10 +1737,10 @@ func TestWebQuestionAnswers(t *testing.T) {
 		{"choice only, picked", copilot.Bool(false), "red", copilot.UserInputResponse{Answer: "red", WasFreeform: false}},
 	}
 	for _, tc := range cases {
-		done := askAsync(h.fs, copilot.UserInputRequest{Question: "Colour?", Choices: []string{"red", "blue"}, AllowFreeform: tc.freeform})
+		done := askAsync(h.fs, copilot.UserInputRequest{Question: "The run needs your answer. Colour?", Choices: []string{"red", "blue"}, AllowFreeform: tc.freeform})
 		waitFor(t, "question", func() bool { q := h.sink.question(); return q != nil && q.State == agentapi.InteractionPending })
 		q := h.sink.question()
-		if q.Questions[0].Text != "Colour?" || !q.Questions[0].Custom || len(q.Questions[0].Choices) != 2 {
+		if q.Questions[0].Text != "The run needs your answer. Colour?" || !q.Questions[0].Custom || len(q.Questions[0].Choices) != 2 {
 			t.Fatalf("%s: question = %+v", tc.name, q)
 		}
 		if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{Answers: [][]string{{tc.answer}}}); err != nil {
@@ -1748,8 +1754,8 @@ func TestWebQuestionAnswers(t *testing.T) {
 		}
 	}
 
-	done := askAsync(h.fs, copilot.UserInputRequest{Question: "Pick", Choices: []string{"a"}, AllowFreeform: copilot.Bool(false)})
-	waitFor(t, "declined question", func() bool { q := h.sink.question(); return q.Questions[0].Text == "Pick" })
+	done := askAsync(h.fs, copilot.UserInputRequest{Question: "The run needs your answer. Pick", Choices: []string{"a"}, AllowFreeform: copilot.Bool(false)})
+	waitFor(t, "declined question", func() bool { q := h.sink.question(); return q.Questions[0].Text == "The run needs your answer. Pick" })
 	q := h.sink.question()
 	if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{Reject: true}); err != nil {
 		t.Fatalf("reject: %v", err)
@@ -1767,7 +1773,7 @@ func TestWebCloseReleasesPendingInteractions(t *testing.T) {
 	h := openWeb(t)
 	ctx := context.Background()
 	h.fs.onEvent(ev("e1", shellRequest("p1")))
-	done := askAsync(h.fs, copilot.UserInputRequest{Question: "Continue?"})
+	done := askAsync(h.fs, copilot.UserInputRequest{Question: "The run needs your answer. Continue?"})
 	waitFor(t, "question", func() bool { return h.sink.question() != nil })
 
 	if err := h.conv.Close(ctx); err != nil {
@@ -1820,7 +1826,7 @@ func TestWebWatchdogFailureEndsConversationsAndResetsClient(t *testing.T) {
 	first := clients[0]
 	fs1 := first.sessions[0]
 	fs1.onEvent(ev("e1", shellRequest("p1")))
-	done := askAsync(fs1, copilot.UserInputRequest{Question: "Q"})
+	done := askAsync(fs1, copilot.UserInputRequest{Question: "The run needs your answer. Q"})
 	waitFor(t, "question", func() bool { return s1.question() != nil })
 
 	first.mu.Lock()
@@ -3266,9 +3272,9 @@ func TestWebAskUserMultipleChoice(t *testing.T) {
 		return nil
 	}
 
-	d := askAsync(h.fs, copilot.UserInputRequest{Question: "Which targets? (Choose any that apply)", Choices: []string{"a", "b", "c"}})
-	waitFor(t, "multiple-choice question", func() bool { return question("Which targets?") != nil })
-	q := question("Which targets?")
+	d := askAsync(h.fs, copilot.UserInputRequest{Question: "The run needs your answer. Which targets? (Choose any that apply)", Choices: []string{"a", "b", "c"}})
+	waitFor(t, "multiple-choice question", func() bool { return question("The run needs your answer. Which targets?") != nil })
+	q := question("The run needs your answer. Which targets?")
 	if !q.Questions[0].Multiple || !q.Questions[0].Custom {
 		t.Fatalf("question = %+v", q.Questions[0])
 	}
@@ -3279,9 +3285,9 @@ func TestWebAskUserMultipleChoice(t *testing.T) {
 		t.Fatalf("reply = %+v, %v", r.resp, r.err)
 	}
 
-	d = askAsync(h.fs, copilot.UserInputRequest{Question: "Colour?", Choices: []string{"a", "b"}})
-	waitFor(t, "single-choice question", func() bool { return question("Colour?") != nil })
-	q = question("Colour?")
+	d = askAsync(h.fs, copilot.UserInputRequest{Question: "The run needs your answer. Colour?", Choices: []string{"a", "b"}})
+	waitFor(t, "single-choice question", func() bool { return question("The run needs your answer. Colour?") != nil })
+	q = question("The run needs your answer. Colour?")
 	if q.Questions[0].Multiple {
 		t.Fatalf("question = %+v", q.Questions[0])
 	}
@@ -3314,9 +3320,9 @@ func TestWebAskUserImages(t *testing.T) {
 	limits := &rpc.UserInputImageAttachmentConstraints{AllowedMIMETypes: []string{"image/png"}, MaxBytesPerImage: 3 << 20, MaxCount: 50}
 	png := agentapi.Blob{Name: "shot.png", MIME: "image/png", Data: []byte("png")}
 
-	d := askAsync(h.fs, copilot.UserInputRequest{Question: "Show me?", ImageAttachmentConstraints: limits})
-	waitFor(t, "image question", func() bool { return question("Show me?") != nil })
-	q := question("Show me?")
+	d := askAsync(h.fs, copilot.UserInputRequest{Question: "The run needs your answer. Show me?", ImageAttachmentConstraints: limits})
+	waitFor(t, "image question", func() bool { return question("The run needs your answer. Show me?") != nil })
+	q := question("The run needs your answer. Show me?")
 	if got := q.Questions[0].Images; got == nil || !slices.Equal(got.MIMETypes, []string{"image/png"}) || got.MaxBytes != 3<<20 || got.MaxCount != 50 {
 		t.Fatalf("images = %+v", got)
 	}
@@ -3331,18 +3337,18 @@ func TestWebAskUserImages(t *testing.T) {
 		t.Fatalf("attachment = %+v", a)
 	}
 
-	d = askAsync(h.fs, copilot.UserInputRequest{Question: "And this?", ImageAttachmentConstraints: limits})
-	waitFor(t, "second image question", func() bool { return question("And this?") != nil })
-	if err := h.conv.Respond(ctx, question("And this?").ID, agentapi.Answer{Answers: [][]string{{"see"}}, Images: []agentapi.Blob{png}}); err != nil {
+	d = askAsync(h.fs, copilot.UserInputRequest{Question: "The run needs your answer. And this?", ImageAttachmentConstraints: limits})
+	waitFor(t, "second image question", func() bool { return question("The run needs your answer. And this?") != nil })
+	if err := h.conv.Respond(ctx, question("The run needs your answer. And this?").ID, agentapi.Answer{Answers: [][]string{{"see"}}, Images: []agentapi.Blob{png}}); err != nil {
 		t.Fatalf("Respond text and image: %v", err)
 	}
 	if r := <-d; r.err != nil || r.resp.Answer != "see" || len(r.resp.Attachments) != 1 {
 		t.Fatalf("reply = %+v, %v", r.resp, r.err)
 	}
 
-	d = askAsync(h.fs, copilot.UserInputRequest{Question: "Old CLI?"})
-	waitFor(t, "text question", func() bool { return question("Old CLI?") != nil })
-	q = question("Old CLI?")
+	d = askAsync(h.fs, copilot.UserInputRequest{Question: "The run needs your answer. Old CLI?"})
+	waitFor(t, "text question", func() bool { return question("The run needs your answer. Old CLI?") != nil })
+	q = question("The run needs your answer. Old CLI?")
 	if q.Questions[0].Images != nil {
 		t.Fatalf("images = %+v", q.Questions[0].Images)
 	}

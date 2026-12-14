@@ -105,7 +105,10 @@ test('an Enter on its way to a draft does not answer the question that arrives o
       {
         id: 'call_late',
         name: 'ask_user',
-        arguments: { question: 'Which port?', choices: ['8080 (Recommended)', '9090'] },
+        arguments: {
+          question: 'Two services can use these ports. Which port?',
+          choices: ['8080 (Recommended)', '9090'],
+        },
       },
     ],
     'Port noted.',

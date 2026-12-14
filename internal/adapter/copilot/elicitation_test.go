@@ -127,7 +127,7 @@ func TestWebElicitationDeclineAndCancel(t *testing.T) {
 		{agentapi.Answer{Reject: true}, copilot.ElicitationActionDecline, "declined"},
 		{agentapi.Answer{Cancel: true}, copilot.ElicitationActionCancel, "cancelled"},
 	} {
-		done := elicitAsync(h.fs, copilot.ElicitationContext{Message: "Name?", RequestedSchema: schema})
+		done := elicitAsync(h.fs, copilot.ElicitationContext{Message: "The run needs your answer. Name?", RequestedSchema: schema})
 		q := pendingElicitation(t, h)
 		if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{Cancel: true, Answers: [][]string{{"x"}}}); err == nil {
 			t.Fatal("cancel with answers accepted")
@@ -143,7 +143,7 @@ func TestWebElicitationDeclineAndCancel(t *testing.T) {
 		}
 	}
 	// ask_user questions keep their own answers: no cancel.
-	done := askAsync(h.fs, copilot.UserInputRequest{Question: "Continue?"})
+	done := askAsync(h.fs, copilot.UserInputRequest{Question: "The run needs your answer. Continue?"})
 	waitFor(t, "question", func() bool {
 		q := h.sink.question()
 		return q.Elicitation == nil && q.State == agentapi.InteractionPending

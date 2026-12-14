@@ -138,7 +138,7 @@ func TestWebQuestionAttributesOnlyOwnerAnswers(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	for _, auto := range []bool{false, true} {
-		done := askAsync(h.fs, copilot.UserInputRequest{Question: "Continue?"})
+		done := askAsync(h.fs, copilot.UserInputRequest{Question: "The run needs your answer. Continue?"})
 		waitFor(t, "question", func() bool { q := h.sink.question(); return q != nil && q.State == agentapi.InteractionPending })
 		mustOK(t, h.conv.Respond(t.Context(), h.sink.question().ID, agentapi.Answer{Answers: [][]string{{"yes"}}, Auto: auto}))
 		r := <-done
