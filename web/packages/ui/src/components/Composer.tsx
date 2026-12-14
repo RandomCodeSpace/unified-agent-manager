@@ -863,7 +863,9 @@ function ComposerView({
         // Marked at the press: the turn's end can arrive before the cancel request answers.
         stopRefocus.current = true;
         try {
-          onSessionUpdate(await api.cancel(session.id));
+          // The reply is not applied: the live stream carries every change the stop made. A reply read before a later
+          // frame, such as a background subagent's end, which leaves updated_at alone, would bring back its old state.
+          await api.cancel(session.id);
         } catch (err) {
           stopRefocus.current = false;
           throw err;

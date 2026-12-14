@@ -240,3 +240,49 @@ func TestOwnerStopSurvivesAPanickingChild(t *testing.T) {
 		t.Fatalf("the other child was cancelled %d times", calm.Cancels())
 	}
 }
+
+// TestStopReplyPrecedesTheBackgroundSubagentEnd covers the owner's Stop while
+// a background subagent waits on permission after its turn completed. The
+// reply is read before the provider ends the subagent, and the session frame
+// that ends it keeps the reply's updated_at: a subagent's end is not Thread
+// activity. Only that later frame says no subagent runs, so a browser must
+// not apply the reply over it.
+func TestStopReplyPrecedesTheBackgroundSubagentEnd(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	mustSubmit(t, m, sum.ID, "delegate", mustUUID(t), ModeSend, SubmissionAccepted)
+	conv.EmitSubagent(agentapi.Subagent{ID: "guard", Status: agentapi.SubagentRunning, Background: true})
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	ask := agentapi.Interaction{ID: "ask", Kind: agentapi.InteractionPermission, Title: "Run shell command", AgentID: "guard", State: agentapi.InteractionPending}
+	conv.EmitInteraction(ask)
+	sub, _, err := m.Subscribe(sum.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Copilot's abort withdraws the request at once and ends the subagent later.
+	conv.SetCancelHook(func(context.Context) error {
+		expired := ask
+		expired.State, expired.Resolution = agentapi.InteractionExpired, "Cancelled"
+		conv.EmitInteraction(expired)
+		return nil
+	})
+	reply, err := m.Cancel(sum.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply.State != StateCompleted || reply.SubagentsRunning != 1 {
+		t.Fatalf("Stop reply = %s with %d subagents running, want completed with the subagent still running", reply.State, reply.SubagentsRunning)
+	}
+	conv.EmitSubagent(agentapi.Subagent{ID: "guard", Status: agentapi.SubagentCancelled, Background: true})
+	last := nextSession(t, sub)
+	for last.SubagentsRunning != 0 {
+		last = nextSession(t, sub)
+	}
+	if last.State != StateCompleted || !last.UpdatedAt.Equal(reply.UpdatedAt) {
+		t.Fatalf("frame after the subagent's end = %s at %v, want completed at the reply's %v", last.State, last.UpdatedAt, reply.UpdatedAt)
+	}
+	if d := detail(t, m, sum.ID); d.SubagentsRunning != 0 || d.State != StateCompleted {
+		t.Fatalf("detail = %s with %d subagents running", d.State, d.SubagentsRunning)
+	}
+}

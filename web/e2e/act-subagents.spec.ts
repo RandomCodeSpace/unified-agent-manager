@@ -301,3 +301,45 @@ test('a subagent runs in the background: the Thread reads Working after its turn
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(atWork).toHaveCount(0);
 });
+
+test('Stop while a background subagent waits on permission finishes the Thread without a reload', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  delegate(
+    model,
+    { userMessage: 'delegate the guarded read' },
+    [task('call_task', 'guard', 'Read the guarded file'), 'Guard is at work.'],
+    'guard',
+    'Guard read it.',
+  );
+  // A command no mode runs without the owner, so the subagent waits on its card after the turn ended.
+  script(
+    model,
+    subagentAsked('Read the guarded file'),
+    [[{ id: 'call_sub_guard', name: 'bash', arguments: { command: 'cat .env', description: 'Read it' } }], 'Read.'],
+    {},
+    'subagent',
+  );
+  await startThread(page, project, 'delegate the guarded read');
+  const conv = conversation(page);
+  await expect(conv.getByText('Guard is at work.')).toBeVisible();
+  await expect(threadState(page, 'Needs permission')).toBeVisible();
+  await page.getByRole('button', { name: /^Stop (turn|thread)$/ }).click();
+  const id = page.url().split('#task=')[1];
+  type Detail = { state: string; subagents_running: number };
+  await expect
+    .poll(async () =>
+      (({ state, subagents_running }) => [state, subagents_running])(
+        (await uam.api('GET', `/api/sessions/${id}`)) as Detail,
+      ),
+    )
+    .toEqual(['completed', 0]);
+  // The page follows the service without a reload: the Stop reply, read before the subagent ended, does not hold it at Working.
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(threadState(page, 'Working')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Stop (turn|thread)$/ })).toHaveCount(0);
+  await expect(conv.getByRole('button', { name: /^1 subagent · .* · 1 stopped$/ })).toBeVisible();
+});

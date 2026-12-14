@@ -368,3 +368,53 @@ test('plain code in my message stays still under the pointer, a phone table give
     .evaluateAll((ths) => ths.slice(1).map((th) => th.getBoundingClientRect().width));
   expect(added + removed).toBeLessThan(200);
 });
+
+test('a phone table wraps a plain-text path after its separators, so the figures stay on screen; a desktop table keeps it on one line', async ({
+  page,
+  project,
+  model,
+}) => {
+  const long = 'review-1201/inventory/reconciliation/report.md';
+  model.reply(
+    'list the plain paths',
+    `| File | Added | Removed |\n| --- | --- | --- |\n| ${long} | +42 | -7 |\n| src/inventory.py | 3 | 58 |`,
+  );
+  await startThread(page, project, 'list the plain paths');
+  const conv = conversation(page);
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const table = conv.getByRole('region', { name: 'Table: File, Added, Removed' });
+  const path = table.locator('tbody tr').first().locator('td').first();
+  const lines = () =>
+    path.evaluate((td) => {
+      const range = document.createRange();
+      range.selectNodeContents(td);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    });
+  await expect(path).toHaveText(long);
+  expect(await lines()).toBe(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  // The table fits its box, so Removed is on screen, and the path breaks only after a separator.
+  await expect.poll(() => table.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await lines()).toBeGreaterThan(1);
+  // Each line starts at a folder or the file name, and no name is split.
+  const segments = await path.evaluate((td) => {
+    const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+    const out: { text: string; tops: number[] }[] = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      out.push({
+        text: node.textContent ?? '',
+        tops: [...new Set([...range.getClientRects()].map((r) => Math.round(r.top)))],
+      });
+    }
+    return out;
+  });
+  expect(segments.map((s) => s.text)).toEqual(['review-1201/', 'inventory/', 'reconciliation/', 'report.md']);
+  expect(segments.every((s) => s.tops.length === 1)).toBe(true);
+  const removed = table.getByRole('columnheader', { name: /Removed/ });
+  const box = (await table.boundingBox())!;
+  const head = (await removed.boundingBox())!;
+  expect(head.x + head.width).toBeLessThanOrEqual(box.x + box.width + 1);
+});

@@ -454,3 +454,21 @@ test('a column of figures is marked to take only its content width on a phone; a
     true,
   ]);
 });
+
+test('a column of plain-text paths gets a break point after each separator, which copies as the path; other columns do not', () => {
+  const path = 'review-1201/inventory/reconciliation/report.md';
+  render(
+    <Markdown
+      text={`| File | Note | Added |\n| --- | --- | --- |\n| ${path} | kept as is | +42 |\n| \`src/inventory.py\` | moved | 3 |`}
+    />,
+  );
+  const table = screen.getByRole('region', { name: 'Table: File, Note, Added' });
+  const cells = [...table.querySelectorAll('tbody tr:first-child td')];
+  expect(cells.map((td) => td.querySelectorAll('.path-break').length)).toEqual([3, 0, 0]);
+  expect(cells[0].textContent).toBe(path);
+  expect(cells[0].querySelectorAll('.path-break > wbr')).toHaveLength(3);
+  expect(cells[0].firstChild?.textContent).toBe('review-1201/');
+  // A path in code keeps its own break points, once.
+  const code = table.querySelector('tbody tr:last-child td');
+  expect(code?.querySelectorAll('.path-break')).toHaveLength(0);
+});
