@@ -3,7 +3,7 @@ import { useApi } from '../ApiContext';
 import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History, RefreshCw } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState, type SubmitEvent } from 'react';
 import {
-  BADGE_COLORS,
+  PICKED_BADGE_COLORS,
   DEFAULT_BRANCH_PREFIX,
   describeError,
   offers,
@@ -438,7 +438,7 @@ export function EditProjectDialog({
                   <ProjectBadge badge={{ ...badge, icon: value }} className="size-6 bg-transparent text-chat-lg" />
                 </Button>
               ))}
-              {BADGE_COLORS.map((color) => (
+              {PICKED_BADGE_COLORS.map((color) => (
                 <Button
                   key={color}
                   variant="ghost"

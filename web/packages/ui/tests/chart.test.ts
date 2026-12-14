@@ -457,13 +457,13 @@ test('responsive and base options cannot restore visible range sliders', () => {
 test('series colours are fixed: several take the palette in order, a lone one the tone its name hashes to', () => {
   const palette = (series) => chartOption({ ...chart, series }, { width: 800, height: 300 }).color.join(', ');
   const named = (...names) => names.map((name) => ({ name, values: [1, 2, 3] }));
-  // Blue, orange, bluish green, reddish purple, then violet: the badge tones, never red.
+  // Blue, orange, bluish green, pink, then lime: the badge tones, never red or purple.
   assert.equal(palette(named('a', 'b')), '#3260c4, #a84c12');
-  assert.equal(palette(named('a', 'b', 'c', 'd', 'e')), '#3260c4, #a84c12, #13756b, #b0347c, #6c4fc6');
+  assert.equal(palette(named('a', 'b', 'c', 'd', 'e')), '#3260c4, #a84c12, #13756b, #ad3364, #5d6005');
   // One series: its name decides, the same on every draw and refresh, so measures differ.
   assert.equal(palette(named('commits')), palette(named('commits')));
   assert.equal(palette(named('commits')), '#a84c12');
-  assert.equal(palette(named('lines')), '#6c4fc6');
+  assert.equal(palette(named('lines')), '#5d6005');
   assert.equal(palette(named('open')), '#0e7089');
   assert.deepEqual(seriesColorIndexes(named('lines')), [4]);
 });

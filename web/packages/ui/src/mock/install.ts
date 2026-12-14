@@ -4,7 +4,7 @@
 // workspace feels alive. Not part of the production bundle.
 
 import {
-  BADGE_COLORS,
+  PICKED_BADGE_COLORS,
   DEFAULT_BRANCH_PREFIX,
   DEFAULT_COMMIT_PROMPT,
   DEFAULT_MR_PROMPT,
@@ -449,7 +449,9 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     const used = new Set(st.projects.map((p) => p.badge.color));
     return {
       text,
-      color: BADGE_COLORS.find((c) => !used.has(c)) ?? BADGE_COLORS[st.projects.length % BADGE_COLORS.length],
+      color:
+        PICKED_BADGE_COLORS.find((c) => !used.has(c)) ??
+        PICKED_BADGE_COLORS[st.projects.length % PICKED_BADGE_COLORS.length],
     };
   };
   const modelMedia = (t: MockTask) =>

@@ -287,7 +287,7 @@ test('slices, sections and branches take the chart series tones, and only a dark
     'badge-orange': '#a74c0e',
     'badge-teal': '#107469',
     'badge-pink': '#ad3479',
-    'badge-violet': '#6b4fc2',
+    'badge-lime': '#5d6005',
     'badge-cyan': '#0d6f88',
     'badge-green': '#21763e',
   };
@@ -304,7 +304,7 @@ test('slices, sections and branches take the chart series tones, and only a dark
     // Past the seven tones they repeat; a git graph has eight branches' worth.
     assert.deepEqual(
       [light.pie8, light.cScale11, light.git7, light.git8],
-      ['#0265c0', '#6b4fc2', '#0265c0', undefined],
+      ['#0265c0', '#5d6005', '#0265c0', undefined],
     );
     assert.deepEqual(
       [light.cScaleLabel0, light.gitBranchLabel7, light.pieSectionTextColor],

@@ -1006,7 +1006,7 @@ export function TaskRowContent({
       <span className="flex w-full min-w-0 items-center gap-1.5">
         {session.routine_id && (
           <>
-            <Repeat aria-hidden="true" className="size-3 shrink-0 text-badge-violet" />
+            <Repeat aria-hidden="true" className="size-3 shrink-0 text-muted" />
             <span className="sr-only">Started by a routine: </span>
           </>
         )}

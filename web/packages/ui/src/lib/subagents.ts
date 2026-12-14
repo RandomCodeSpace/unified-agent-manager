@@ -5,8 +5,8 @@ import { isRealUserTurn } from './turnState.ts';
 // Subagents in the conversation (DESIGN.md Subagents): which reply spawned which, their identity
 // tones, the live rows' set, a list's families and the strip sheet's groups.
 
-/** Identity tones in spawn order: badge tones that never stand for a state (no red, green or blue). */
-export const IDENTITY_TONES = ['violet', 'pink', 'cyan', 'amber', 'teal'] as const;
+/** Identity tones in spawn order: badge tones that never stand for a state (no red, green or blue) and no purple. */
+export const IDENTITY_TONES = ['lime', 'pink', 'cyan', 'amber', 'teal'] as const;
 export type IdentityTone = (typeof IDENTITY_TONES)[number];
 
 /** A reply with more subagents than this draws them neutral: past five, colours stop telling them apart. */

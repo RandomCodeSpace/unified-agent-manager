@@ -647,6 +647,8 @@ export const BADGE_COLORS = [
   'pink',
 ] as const;
 export type BadgeColor = (typeof BADGE_COLORS)[number];
+/** The colours a person picks from. Violet is retired: a stored violet badge still loads and draws blue. */
+export const PICKED_BADGE_COLORS = BADGE_COLORS.filter((c) => c !== 'violet');
 
 /** Older projects have only text and colour. The browser derives their icon locally. */
 export interface Badge {

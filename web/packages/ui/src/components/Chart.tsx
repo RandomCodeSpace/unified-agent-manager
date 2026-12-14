@@ -44,7 +44,7 @@ const SWATCHES = [
   'bg-badge-orange',
   'bg-badge-teal',
   'bg-badge-pink',
-  'bg-badge-violet',
+  'bg-badge-lime',
   'bg-badge-cyan',
   'bg-badge-green',
 ];

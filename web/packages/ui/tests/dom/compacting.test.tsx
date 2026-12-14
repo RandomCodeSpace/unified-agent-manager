@@ -22,7 +22,7 @@ test('while the conversation compacts, the live line says so with the breathing 
     />,
   );
   expect(container.textContent).toContain('Compacting the conversation');
-  // The breathing dot is the live slot's mark: the line is not the violet compacting words.
+  // The breathing dot is the live slot's mark: the line is not the activity-coloured compacting words.
   expect(container.querySelector('[data-breathing-dot]')).not.toBeNull();
   // Plain words, not a button: nothing to peek at.
   expect(screen.getByText('Compacting the conversation', { selector: '.sr-only' })).toBeTruthy();

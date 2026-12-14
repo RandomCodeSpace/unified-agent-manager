@@ -444,7 +444,7 @@ export function SubagentScope({
 
 // Identity tones as whole class names, so Tailwind sees them.
 export const DOT: Record<IdentityTone, string> = {
-  violet: 'bg-badge-violet',
+  lime: 'bg-badge-lime',
   pink: 'bg-badge-pink',
   cyan: 'bg-badge-cyan',
   amber: 'bg-badge-amber',

@@ -54,8 +54,8 @@
   --color-warning-wash: #f5e2ab;
   --color-error: #a50b1f;
   --color-error-wash: #f5d7dc;
-  --color-activity: #7238ca;
-  --color-activity-wash: #ddd5ee;
+  --color-activity: #0f55b0;
+  --color-activity-wash: #d6e1eb;
   --color-positive: #007e49;
   --color-on-positive: #ffffff;
   --color-destructive: #cb1331;
@@ -109,8 +109,7 @@
   --color-badge-teal: #096761;
   --color-badge-cyan: #076578;
   --color-badge-blue: #065ea1;
-  --color-badge-violet: #7046a9;
-  --color-badge-pink: #a03265;
+  --color-badge-pink: #9e2c56;
 
   --font-sans: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
@@ -352,8 +351,8 @@
     --color-warning-wash: #433316;
     --color-error: #e17d81;
     --color-error-wash: #40171d;
-    --color-activity: #bc9cf5;
-    --color-activity-wash: #382a52;
+    --color-activity: #84b4e8;
+    --color-activity-wash: #1e3044;
     --color-positive: #39df98;
     --color-on-positive: #05261a;
     --color-destructive: #ff6376;
@@ -397,8 +396,7 @@
     --color-badge-teal: #73d1c5;
     --color-badge-cyan: #71cde6;
     --color-badge-blue: #89c3fe;
-    --color-badge-violet: #c9acff;
-    --color-badge-pink: #ff9ac2;
+    --color-badge-pink: #ffa0c2;
     --elevation-raised: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.5);
     /* What floats also takes a still 1px top highlight, so it reads as lit from above and not only outlined. */
     --elevation-float: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.6);

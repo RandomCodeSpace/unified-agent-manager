@@ -15,6 +15,10 @@ import (
 // The browser maps each key to a tone of its one theme.
 var badgeColors = []string{"red", "orange", "amber", "lime", "green", "teal", "cyan", "blue", "violet", "pink"}
 
+// pickedBadgeColors are the colours a new badge is drawn from. Violet is
+// retired: badges that have it stay valid, and the browser draws them blue.
+var pickedBadgeColors = slices.DeleteFunc(slices.Clone(badgeColors), func(c string) bool { return c == "violet" })
+
 // badgeChars are the characters of a badge's text; the first 26 are A–Z.
 const badgeChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
@@ -90,9 +94,9 @@ func newBadge(name string, projects map[string]store.WebProject, pick func(int) 
 		n := pick(26)
 		options = []string{first + badgeChars[n:n+1]}
 	}
-	tones := slices.DeleteFunc(slices.Clone(badgeColors), func(c string) bool { return colors[c] })
+	tones := slices.DeleteFunc(slices.Clone(pickedBadgeColors), func(c string) bool { return colors[c] })
 	if len(tones) == 0 {
-		tones = badgeColors
+		tones = pickedBadgeColors
 	}
 	return store.WebBadge{Text: options[pick(len(options))], Color: tones[pick(len(tones))]}
 }
