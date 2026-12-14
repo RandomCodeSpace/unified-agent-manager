@@ -16,7 +16,6 @@ import {
   Suspense,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -511,40 +510,6 @@ function AskedBy({ agentId, className }: Readonly<{ agentId: string; className?:
 }
 
 /**
- * Why the agent asks: its own text just before the question in the turn (`lead`), three lines and More. The
- * conversation keeps it too; the card has it where the owner answers.
- */
-function AskReason({ lead, subagent }: Readonly<{ lead: string; subagent: boolean }>) {
-  const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  const body = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = body.current;
-    if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1);
-  }, [lead, open]);
-  return (
-    <section aria-label="Why the agent asks" className="mb-1.5 rounded-sm bg-tint-well px-2.5 py-1.5 text-ui">
-      <span className="block text-caption font-medium text-body">
-        {subagent ? 'Why it’s asking' : 'Why I’m asking'}
-      </span>
-      <div ref={body} className={cn('min-w-0 text-ink', !open && 'line-clamp-3')}>
-        <Markdown text={lead} />
-      </div>
-      {(long || open) && (
-        <button
-          type="button"
-          aria-expanded={open}
-          className="text-caption text-accent hover:underline"
-          onClick={() => setOpen((o) => !o)}
-        >
-          {open ? 'Less' : 'More'}
-        </button>
-      )}
-    </section>
-  );
-}
-
-/**
  * A question with one question as the composer's extension (DESIGN.md Composer, answer mode):
  * who asks and how to choose, the question as markdown and its choices as rows that choose the answer
  * in place. The text, the files, Decline and Answer are the composer's. A long question or
@@ -589,9 +554,6 @@ export function ComposerQuestion({
       {/* While options are below the box's foot, a fade sits on it: the list scrolls. */}
       <div className="relative min-h-0">
         <div className="max-h-[min(240px,30dvh)] overflow-y-auto overflow-x-hidden">
-          {interaction.lead && !interaction.elicitation && (
-            <AskReason key={interactionId} lead={interaction.lead} subagent={!!interaction.agent_id} />
-          )}
           {interaction.elicitation && (
             // A form's own words, as sent: plain text, never markdown links.
             <div className="mb-1.5 text-ui">

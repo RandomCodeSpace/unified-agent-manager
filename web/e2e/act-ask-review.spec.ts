@@ -10,7 +10,7 @@ const ask = (id: string, question: string, choices: string[]) => ({
   arguments: JSON.stringify({ question, choices }),
 });
 
-test("the question card quotes the agent's reason and each option's consequence, stages nothing, and keeps a draft typed before it", async ({
+test("the agent's reason stays in the conversation, the question card shows each option's consequence, stages nothing, and keeps a draft typed before it", async ({
   page,
   project,
   model,
@@ -38,8 +38,9 @@ test("the question card quotes the agent's reason and each option's consequence,
   await expect(answer).toBeVisible();
   const form = page.locator('form').filter({ has: answer });
 
-  // Why the agent asks, from its own text just before the question.
-  await expect(form.getByRole('region', { name: 'Why the agent asks' })).toContainText('Nothing reads it any more.');
+  // The agent's text before the question shows in the conversation, and the card does not repeat it.
+  await expect(conversation(page).getByText('Nothing reads it any more.')).toBeVisible();
+  await expect(form.getByText('Nothing reads it any more.')).toHaveCount(0);
   const remove = form.getByRole('radio', { name: 'Yes, delete it — The 12 Dec snapshot is gone.' });
   const keep = form.getByRole('radio', { name: 'No, keep it (Recommended) — The file stays.' });
   await expect(remove).not.toBeChecked();

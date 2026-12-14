@@ -828,14 +828,11 @@ func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction
 	}
 	cur := s.ixIdx[ix.ID]
 	asked := cur == nil && ix.State == agentapi.InteractionPending
-	if ix.Kind == agentapi.InteractionQuestion && ix.State == agentapi.InteractionPending && ix.Elicitation == nil {
-		ix.Lead = s.leadLocked(ix.AgentID, ix.Time)
-	}
 	if cur != nil {
 		if cur.State != agentapi.InteractionPending && ix.State == agentapi.InteractionPending {
 			return
 		}
-		ix.Lead, ix.DecidedAt = cmp.Or(ix.Lead, cur.Lead), cur.DecidedAt
+		ix.DecidedAt = cur.DecidedAt
 		if cur.State == agentapi.InteractionPending && ix.State != agentapi.InteractionPending && ix.DecidedAt.IsZero() {
 			ix.DecidedAt = m.now()
 		}
@@ -860,42 +857,6 @@ func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction
 		m.childAskLocked(s, cur)
 	}
 	m.publishInteractionLocked(s, cur)
-}
-
-// maxLeadRunes and maxLeadScan bound a question's Lead: the text kept,
-// and how many of the newest items are searched for it.
-const (
-	maxLeadRunes = 4000
-	maxLeadScan  = 400
-)
-
-// leadLocked is the text agentID wrote last before at in the current turn:
-// its newest reply text, found before the owner's last message. Empty when
-// the agent wrote none. UAM's note after a restart that asks the agent to
-// repeat its question is no boundary: the repeated question keeps the text
-// that led to the one the restart cut off.
-func (s *webSession) leadLocked(agentID string, at time.Time) string {
-	for i, n := len(s.items)-1, 0; i >= 0 && n < maxLeadScan; i, n = i-1, n+1 {
-		it := &s.items[i] // items are large; never copy them to look
-		if it.Kind == agentapi.ItemUser && it.AgentID == "" && !it.Time.After(at) && !s.askAgainLocked(it.ID) {
-			return ""
-		}
-		if it.AgentID != agentID || it.Kind != agentapi.ItemAssistant || it.Time.After(at) {
-			continue
-		}
-		if text := strings.TrimSpace(it.Text); text != "" {
-			return clipRunes(text, maxLeadRunes)
-		}
-	}
-	return ""
-}
-
-// askAgainLocked reports whether the user item id is UAM's own prompt asking
-// the agent to repeat a question a restart cut off.
-func (s *webSession) askAgainLocked(id string) bool {
-	return slices.ContainsFunc(s.turnTimings, func(t TurnTiming) bool {
-		return t.UserItemID == id && t.UAMPrompt == "resume_answer"
-	})
 }
 
 // trimInteractions forgets the oldest resolved interactions beyond the cap.

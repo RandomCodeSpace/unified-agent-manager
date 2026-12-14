@@ -98,8 +98,6 @@ export interface Interaction {
   /** The provider's assisted review of a permission request; absent when it was not reviewed. */
   assisted?: { recommendation: string; model?: string; reason?: string };
   elicitation?: Elicitation;
-  /** On a question: the asking agent's own text just before it in the turn, set by the service; absent when it wrote none. */
-  lead?: string;
   /** When the request stopped waiting, set by the service: with `time`, how long it waited. */
   decided_at?: string;
 }
