@@ -59,6 +59,15 @@ test('rows between hairlines span the reading width, so stacked lists draw rules
   for (const list of ['.md-status', '.md-files', '.md-severity']) assert.ok(!fit[1].includes(list), list);
 });
 
+test('a column of plain-text paths may wrap after a separator on a phone only', () => {
+  const hidden = css.indexOf('.data-table .path-break { display: none; }');
+  const phone = css.indexOf('@media (max-width: 640px) {\n    .data-table td[data-prose]');
+  const block = css.slice(phone, css.indexOf('\n  }', phone));
+  // Hidden first, so the phone rule after it wins.
+  assert.ok(hidden >= 0 && phone > hidden);
+  assert.match(block, /\.data-table \.path-break \{ display: inline; \}/);
+});
+
 test('on a phone a column of sentences keeps 16 characters a line; a table folds only when marked', async () => {
   assert.match(css, /@media \(max-width: 640px\) \{\s*\.data-table td\[data-prose\] \{ min-width: 16ch; \}/);
   const styles = await compile(css, { base, onDependency() {} });

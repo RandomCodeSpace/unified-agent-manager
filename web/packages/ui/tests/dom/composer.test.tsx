@@ -197,6 +197,22 @@ describe('sending', () => {
     await waitFor(() => expect(document.activeElement).toBe(composer()));
   });
 
+  test('a Stop reply older than the live frames does not bring back a subagent that ended', async () => {
+    await openTask('t1');
+    const cancel = api.cancel.bind(api);
+    // The service reads the reply before Copilot ends a background subagent, and that end keeps updated_at.
+    const spy = vi.spyOn(api, 'cancel').mockImplementation(async (id) => {
+      const done = await cancel(id);
+      return { ...done, state: 'completed', subagents_running: 1 };
+    });
+    onTestFinished(() => spy.mockRestore());
+    fireEvent.click(screen.getByRole('button', { name: 'Stop turn' }));
+    expect(await screen.findByRole('group', { name: 'State: Stopped' })).toBeTruthy();
+    await spy.mock.results[0].value;
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'State: Working' })).toBeNull());
+    expect(screen.getByRole('group', { name: 'State: Stopped' })).toBeTruthy();
+  });
+
   test("a turn uam queued itself has no Edit: only the owner's waiting messages are reworded", async () => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;

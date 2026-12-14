@@ -56,6 +56,27 @@ const figureColumn = (rows: readonly { values: readonly Value[] }[], index: numb
   const values = rows.map((row) => row.values[index] ?? '').filter(Boolean);
   return values.length > 0 && values.every((value) => magnitude(value) !== null);
 };
+/** A path as plain text: one word with a folder separator and a letter, such as `src/review-1201/README.md`. */
+const PATH_VALUE = /^(?=\S*[A-Za-z])\S*[/\\]\S*$/;
+/**
+ * A path cell's plain text with a break point after each separator. The break point shows on a phone only (index.css
+ * `.path-break`), so a desktop table keeps its paths on one line, and a copied path stays the path.
+ */
+const breakPaths = (cell: ReactNode): ReactNode =>
+  Children.map(cell, (child) =>
+    typeof child === 'string'
+      ? child.split(/(?<=[/\\])/).flatMap((part, i) =>
+          i
+            ? [
+                <span key={i} className="path-break">
+                  <wbr />
+                </span>,
+                part,
+              ]
+            : [part],
+        )
+      : child,
+  );
 const groupKey = (row: TableRow, column: number) => String(row.values[column] ?? '').trim();
 const PAGE_SIZE = 100;
 // Text sorts naturally: "item 9" before "item 10".
@@ -149,6 +170,11 @@ export const DataTable = memo(function DataTable({
   );
   // Columns of figures: on a phone they take only their content's width, so a path beside them keeps its line.
   const figures = useMemo(() => columns.map((_, index) => figureColumn(rows, index)), [columns, rows]);
+  // Columns of paths as plain text: on a phone they wrap after a separator, so the figures beside them stay on screen.
+  const paths = useMemo(
+    () => columns.map((_, index) => rows.some((row) => PATH_VALUE.test(String(row.values[index] ?? '')))),
+    [columns, rows],
+  );
   const [sort, setSort] = useState<{ column: number; descending: boolean } | null>(null);
   const [filters, setFilters] = useState<Record<number, string>>({});
   const [page, setPage] = useState(0);
@@ -523,7 +549,7 @@ export const DataTable = memo(function DataTable({
                               data-figures={figures[index] || undefined}
                               className={cn(alignment(column.align), column.align === 'right' && 'tabular-nums')}
                             >
-                              {row.cells[index]}
+                              {paths[index] ? breakPaths(row.cells[index]) : row.cells[index]}
                             </Cell>
                           );
                         // The bar runs on a slim track just under the number, never behind it (so it cannot read as a selection): below its line

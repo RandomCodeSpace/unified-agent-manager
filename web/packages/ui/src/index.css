@@ -1374,6 +1374,8 @@
     color: var(--color-muted);
   }
   .data-table tbody th { font-weight: 400; }
+  /* A path's break points are a phone's only: a desktop table keeps its paths on one line. */
+  .data-table .path-break { display: none; }
   /* On a phone a column of sentences keeps 16 characters a line; the table scrolls sideways instead. */
   @media (max-width: 640px) {
     .data-table td[data-prose] { min-width: 16ch; }
@@ -1381,6 +1383,8 @@
     :is(.data-table, .md .data-table) :is(th, td) { padding-inline: 6px; }
     .data-table th[data-figures] { width: 1%; }
     .data-table td[data-figures] { white-space: nowrap; }
+    /* A column of plain-text paths wraps after a separator (DataTable breakPaths); a name stays whole. */
+    .data-table .path-break { display: inline; }
   }
   /* Cells by name, not `> *`: a universal subject would make any element that stops being a last child (a popup
      opened beside it) restyle its whole subtree. */
