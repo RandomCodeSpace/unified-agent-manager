@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { decodePath } from './markdown';
+import { readJSON, writeJSON } from './storage';
 
 export const HASH_PREFIX = '#task=';
 export const SETTINGS_HASH = '#settings';
@@ -9,6 +10,21 @@ export const ROUTINES_PREFIX = '#routines=';
 export const ALL_ROUTINES = 'all';
 /** A new Thread draft for a Project: `#new=<project id>`. */
 export const NEW_PREFIX = '#new=';
+
+/** The view last shown in this browser, as its fragment ('' for Home). */
+export const LAST_VIEW_KEY = 'uam.lastView';
+
+/**
+ * Puts the last view's fragment in the URL when the URL names no view, so opening UAM at its start address (the
+ * installed app, a bookmark, a new tab) comes back to the Thread or page left open. Runs before anything reads the
+ * fragment; a URL that names a view keeps it.
+ */
+export function restoreLastView() {
+  if (window.location.hash) return;
+  const last = readJSON<unknown>(LAST_VIEW_KEY, '');
+  if (typeof last !== 'string' || !last.startsWith('#')) return;
+  history.replaceState(history.state, '', `${window.location.pathname}${window.location.search}${last}`);
+}
 
 /** The routines the fragment shows: a Project id, `all`, or null for another view. */
 export function hashRoutines(path = window.location.hash): string | null {
@@ -83,6 +99,7 @@ export function useHashRoute({
     const push = pushViewRef.current;
     pushViewRef.current = false;
     writtenHash.current = viewHash;
+    writeJSON(LAST_VIEW_KEY, viewHash);
     if (window.location.hash === viewHash) return;
     const url = `${window.location.pathname}${window.location.search}${viewHash}`;
     if (push) history.pushState(null, '', url);

@@ -481,10 +481,13 @@ export async function send(page: Page, text: string) {
 }
 
 /**
- * Opens the app on Home. Home shows once the first snapshot has loaded; until
- * then the sidebar is open even when it will fold to the rail (no Threads yet).
+ * Opens the app on Home. The bare address comes back to the view this browser
+ * showed last, so a page that showed one forgets it first. Home shows once the
+ * first snapshot has loaded; until then the sidebar is open even when it will
+ * fold to the rail (no Threads yet).
  */
 export async function openHome(page: Page) {
+  if (page.url().startsWith('http')) await page.evaluate(() => localStorage.removeItem('uam.lastView'));
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
 }

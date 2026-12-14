@@ -612,6 +612,9 @@ type WebState struct {
 	// Pinned keeps an active Task at the top of the sidebar; leaving the
 	// active stage clears it.
 	Pinned bool `json:"pinned,omitempty"`
+	// NoSettleSuggestion keeps the settle check, and so the suggestion to
+	// settle, off this Task.
+	NoSettleSuggestion bool `json:"no_settle_suggestion,omitempty"`
 	// RerunOf is the ID of the Task whose last message this one runs again
 	// (Run again, Try with another model); empty otherwise.
 	RerunOf string `json:"rerun_of,omitempty"`

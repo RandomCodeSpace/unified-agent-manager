@@ -161,7 +161,7 @@ func (m *Manager) CheckSettle() (SettleCheck, error) {
 	}
 	var all []due
 	for _, s := range m.sessions {
-		if s.settleChecking == 0 && s.settleVerdict == nil && s.settleQuietLocked() {
+		if s.settleChecking == 0 && s.settleVerdict == nil && !s.noSettle && s.settleQuietLocked() {
 			all = append(all, due{s, m.claimSettleLocked(s)})
 		}
 	}
@@ -208,6 +208,9 @@ func (m *Manager) CheckThreadSettle(id string) (SessionSummary, error) {
 	case !s.settleQuietLocked():
 		m.mu.Unlock()
 		return SessionSummary{}, newError(http.StatusConflict, "only a finished thread that waits for nothing can be checked")
+	case s.noSettle:
+		m.mu.Unlock()
+		return SessionSummary{}, newError(http.StatusConflict, "settle suggestions are off for this thread")
 	}
 	if err := m.settleCheckableLocked(); err != nil {
 		m.mu.Unlock()
@@ -220,6 +223,28 @@ func (m *Manager) CheckThreadSettle(id string) (SessionSummary, error) {
 		return SessionSummary{}, err
 	}
 	return m.Summary(id)
+}
+
+// SuggestSettle turns the settle suggestion on or off for one Thread. Off,
+// the settle check skips it and no suggestion shows; on again, its next
+// finished turn is checked as usual.
+func (m *Manager) SuggestSettle(id string, on bool) (SessionSummary, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	if s == nil {
+		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
+	}
+	if err := s.readOnlyLocked(); err != nil {
+		return SessionSummary{}, err
+	}
+	if s.noSettle == on {
+		before := m.summaryLocked(s)
+		s.noSettle = !on
+		m.changedLocked(s, before)
+		m.persistLocked(s)
+	}
+	return m.summaryLocked(s), nil
 }
 
 func (s *Server) handleSettleCheck(w http.ResponseWriter, _ *http.Request) {
@@ -398,7 +423,7 @@ func settleInput(items []agentapi.Item, todos TodoView, outcome string) (key, in
 // Settle. The caller holds mu.
 func (m *Manager) settleSuggestionLocked(s *webSession) string {
 	v := s.settleVerdict
-	if v == nil || v.Choice != settleDone || v.Score < settleFloor || !m.settings.suggestSettle() || !s.settleQuietLocked() {
+	if v == nil || s.noSettle || v.Choice != settleDone || v.Score < settleFloor || !m.settings.suggestSettle() || !s.settleQuietLocked() {
 		return ""
 	}
 	if s.place != nil && s.place.Worktree != "" {

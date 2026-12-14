@@ -1,4 +1,4 @@
-import { expect, startThread, test, threadState } from './harness';
+import { expect, openHome, startThread, test, threadState } from './harness';
 
 const MOCK_MODEL_ID = 'mock/mock-1';
 
@@ -24,7 +24,7 @@ test('Home Needs you lists a question under Answers with inline Markdown strippe
   await startThread(page, project, 'ask with markdown');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
 
-  await page.goto('/');
+  await openHome(page);
   const needs = page.getByRole('region', { name: 'Needs you' });
   await expect(needs.getByRole('heading', { level: 2, name: 'Answers 1' })).toBeVisible();
   await expect(needs.getByText('The agent asked you something')).toBeVisible();

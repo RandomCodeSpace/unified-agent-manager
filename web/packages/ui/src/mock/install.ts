@@ -2039,6 +2039,16 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       }
     }
 
+    // The settle suggestion of one Thread, on or off; not activity, so its time stays.
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/settle-suggestions\/(on|off)$/)) && method === 'POST') {
+      const t = find(decodeURIComponent(r[1]));
+      if (!t) return fail(404, 'session not found');
+      if ((t.stage ?? 'active') !== 'active') return fail(409, `the thread is ${t.stage}`);
+      t.no_settle_suggestion = r[2] === 'off' ? true : undefined;
+      if (t.no_settle_suggestion) t.settle_suggestion = undefined;
+      broadcast('session', { session: summary(t) });
+      return json(200, summary(t));
+    }
     // Queue control: resume, clear, cancel one.
     if ((r = m(/^\/api\/sessions\/([^/]+)\/queue\/(resume|clear)$/)) && method === 'POST') {
       const t = find(decodeURIComponent(r[1]));
