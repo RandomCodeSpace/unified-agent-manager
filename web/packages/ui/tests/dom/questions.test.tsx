@@ -386,7 +386,6 @@ describe('the question card', () => {
     ];
     const ix = task.interactions[0];
     ix.agent_id = 'sa';
-    ix.lead = 'The old job left `reports/low_stock.txt`. Nothing reads it any more.';
     ix.questions![0].choices = [
       'Yes, delete it — The 12 Dec snapshot is gone.',
       'No, keep it (Recommended) — The file stays.',
@@ -394,9 +393,8 @@ describe('the question card', () => {
     const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
     await openTask('t16');
-    const why = box().getByRole('region', { name: 'Why the agent asks' });
-    expect(why.textContent).toContain('Why it’s asking');
-    expect(why.textContent).toContain('Nothing reads it any more.');
+    // The agent's text before the question stays in the conversation; the card does not repeat it.
+    expect(box().queryByRole('region', { name: 'Why the agent asks' })).toBeNull();
     expect(box().getByText('Asked by').textContent).toContain('Sales region analysis');
     const remove = box().getByRole('radio', { name: 'Yes, delete it — The 12 Dec snapshot is gone.' });
     const keep = box().getByRole('radio', { name: 'No, keep it (Recommended) — The file stays.' });

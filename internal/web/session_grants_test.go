@@ -79,72 +79,26 @@ func TestClearSessionGrantsRoute(t *testing.T) {
 	ts.want(t, http.StatusNotFound, http.MethodDelete, "/api/sessions/missing/session-grants", "", withCookie(ts))
 }
 
-// A question carries its agent's own text before it as Lead, the main
-// agent's and a subagent's alike; nothing from before the owner's message.
-func TestQuestionLeadIsTheAgentsTextBeforeIt(t *testing.T) {
+// An answered question says when it stopped waiting.
+func TestAnsweredQuestionSaysWhenItStoppedWaiting(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	at := time.Now()
-	conv.EmitItem(agentapi.Item{ID: "old", Kind: agentapi.ItemAssistant, Text: "From the last turn.", Time: at.Add(-3 * time.Second)})
-	conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "clean up", Time: at.Add(-2 * time.Second)})
-	conv.EmitItem(agentapi.Item{ID: "a1", Kind: agentapi.ItemAssistant, Text: "  The old job left low_stock.txt.  ", Time: at.Add(-time.Second)})
-	conv.EmitItem(agentapi.Item{ID: "s1", Kind: agentapi.ItemAssistant, AgentID: "sub", Text: "West has the most rows.", Time: at.Add(-time.Second)})
-	conv.EmitItem(agentapi.Item{ID: "t1", Kind: agentapi.ItemTool, Text: "", Time: at.Add(-500 * time.Millisecond)})
-	main := question("q-main")
-	main.State, main.Time = agentapi.InteractionPending, at
-	sub := question("q-sub")
-	sub.State, sub.Time, sub.AgentID = agentapi.InteractionPending, at, "sub"
-	conv.EmitInteraction(main)
-	conv.EmitInteraction(sub)
-	waitUntil(t, "both questions", func() bool { return len(detail(t, m, sum.ID).Interactions) == 2 })
-	if got := interactionOf(t, m, sum.ID, "q-main").Lead; got != "The old job left low_stock.txt." {
-		t.Fatalf("main lead = %q", got)
+	q := question("q-main")
+	q.State, q.Time = agentapi.InteractionPending, time.Now()
+	conv.EmitInteraction(q)
+	waitUntil(t, "question", func() bool { return len(detail(t, m, sum.ID).Interactions) == 1 })
+	if !interactionOf(t, m, sum.ID, "q-main").DecidedAt.IsZero() {
+		t.Fatal("a waiting question has a decided time")
 	}
-	if got := interactionOf(t, m, sum.ID, "q-sub").Lead; got != "West has the most rows." {
-		t.Fatalf("subagent lead = %q", got)
-	}
-	// Answered, it keeps its lead and says when it stopped waiting.
 	if _, err := m.Answer(sum.ID, "q-main", agentapi.Answer{Answers: [][]string{{"blue"}}}); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "answered", func() bool {
 		ix := interactionOf(t, m, sum.ID, "q-main")
-		return ix.State == agentapi.InteractionAnswered && ix.Lead != "" && !ix.DecidedAt.IsZero()
+		return ix.State == agentapi.InteractionAnswered && !ix.DecidedAt.IsZero()
 	})
-	// A question with nothing before it in the turn has no lead.
-	conv.EmitItem(agentapi.Item{ID: "u2", Kind: agentapi.ItemUser, Text: "again", Time: at.Add(time.Second)})
-	bare := question("q-bare")
-	bare.State, bare.Time = agentapi.InteractionPending, at.Add(2*time.Second)
-	conv.EmitInteraction(bare)
-	waitUntil(t, "bare question", func() bool { return len(detail(t, m, sum.ID).Interactions) == 3 })
-	if got := interactionOf(t, m, sum.ID, "q-bare").Lead; got != "" {
-		t.Fatalf("lead from another turn = %q", got)
-	}
-}
-
-// A question the agent repeats after a restart keeps the text that led to
-// the one the restart cut off: UAM's own note is no boundary.
-func TestRepeatedQuestionKeepsTheLeadAcrossTheRestartNote(t *testing.T) {
-	t.Parallel()
-	m, prov, _ := newTestManager(t)
-	sum, conv := createSession(t, m, prov)
-	conv.EmitTurn(agentapi.TurnWorking, "")
-	at := time.Now()
-	conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "clean up", Time: at.Add(-4 * time.Second)})
-	conv.EmitItem(agentapi.Item{ID: "a1", Kind: agentapi.ItemAssistant, Text: "The old job left low_stock.txt.", Time: at.Add(-3 * time.Second)})
-	conv.EmitItem(agentapi.Item{ID: "note", Kind: agentapi.ItemUser, Text: "UAM restarted while you were waiting for my answer.", Time: at.Add(-time.Second)})
-	setSession(m, sum.ID, func(s *webSession) {
-		s.turnTimings = append(s.turnTimings, TurnTiming{ID: "again", UserItemID: "note", UAMPrompt: "resume_answer"})
-	})
-	again := question("q-again")
-	again.State, again.Time = agentapi.InteractionPending, at
-	conv.EmitInteraction(again)
-	waitUntil(t, "repeated question", func() bool { return len(detail(t, m, sum.ID).Interactions) == 1 })
-	if got := interactionOf(t, m, sum.ID, "q-again").Lead; got != "The old job left low_stock.txt." {
-		t.Fatalf("lead = %q", got)
-	}
 }
 
 // The owner's Deny that ended the turn without a reply names the request

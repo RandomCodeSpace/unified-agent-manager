@@ -1807,10 +1807,6 @@ type Interaction struct {
 	// is the call that needs it; for a question, the tool call that asked
 	// (Copilot's ask_user). It is empty when unknown.
 	ToolCallID string `json:"tool_call_id,omitempty"`
-	// Lead is set by the web service, never by a provider: on a question,
-	// the asking agent's own text that directly precedes it in the turn,
-	// so the owner reads why it asks beside the question.
-	Lead string `json:"lead,omitempty"`
 	// DecidedAt is set by the web service when the request stopped
 	// waiting: with Time, how long it waited.
 	DecidedAt time.Time `json:"decided_at,omitzero"`
