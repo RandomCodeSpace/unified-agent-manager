@@ -346,7 +346,7 @@ const LOOKS = [
   [
     'components/common/status.tsx',
     /Working: \{ icon: WorkingMark, tone: 'text-activity', rung: 'live' \}/,
-    'Working is violet',
+    'Working is blue',
   ],
   [
     'components/common/status.tsx',
@@ -437,7 +437,7 @@ const LOOKS = [
   [
     'components/Todos.tsx',
     /\{now && <span className="[^"]*\btext-activity">now<\/span>\}/,
-    'the row the work is at is marked "now" in violet',
+    'the row the work is at is marked "now" in the activity blue',
   ],
   [
     'components/Changes.tsx',
@@ -739,4 +739,31 @@ test('the looks the DOM tests cannot see stay where they are set', () => {
     ([file, pattern, , present = true]) => (pattern.test(source(file)) || pattern.test(flat(file))) !== present,
   ).map(([file, , why]) => `${file}: ${why}`);
   assert.deepEqual(broken, []);
+});
+
+test('no tone of purple: working and loading are blue, in light and dark; identity tones and charts hold no violet', () => {
+  const hue = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b);
+    const d = max - Math.min(r, g, b);
+    if (!d) return 0;
+    const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return (h * 60 + 360) % 360;
+  };
+  const tokens = [...source('index.css').matchAll(/--color-activity(?:-wash)?: (#[0-9a-f]{6});/g)].map((m) => m[1]);
+  assert.equal(tokens.length, 4, 'activity and its wash, in light and dark');
+  // No tone of purple anywhere in the UI's own colours: tokens, chart fallbacks, file marks.
+  const files = ['index.css', 'lib/chart.ts', 'lib/fileMarks.tsx'];
+  const purple = files.flatMap((file) =>
+    [...source(file).matchAll(/#([0-9a-fA-F]{6})\b/g)]
+      .map((m) => `#${m[1].toLowerCase()}`)
+      .filter((hex) => {
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+        return Math.max(r, g, b) - Math.min(r, g, b) > 20 && hue(hex) >= 250 && hue(hex) <= 335;
+      })
+      .map((hex) => `${file} ${hex} (hue ${Math.round(hue(hex))})`),
+  );
+  assert.deepEqual(purple, []);
+  assert.doesNotMatch(source('index.css'), /--color-badge-violet/);
+  assert.doesNotMatch(source('lib/subagents.ts'), /IDENTITY_TONES = \[[^\]]*'violet'/);
 });

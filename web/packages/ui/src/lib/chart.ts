@@ -8,7 +8,7 @@ export { CHART_TOOL, isChartCall } from './transcript.ts';
 
 /**
  * Series colours: the badge tones (DESIGN.md), each at least 4.5:1 on `raised`. The first four
- * are the Okabe-Ito hues (blue, orange, bluish green, reddish purple), which stay apart under
+ * are the Okabe-Ito hues (blue, orange, bluish green, pink), which stay apart under
  * the common colour-blindness types; red is left out so no chart reads as an error.
  */
 export const SERIES_TOKENS = [
@@ -16,11 +16,11 @@ export const SERIES_TOKENS = [
   'badge-orange',
   'badge-teal',
   'badge-pink',
-  'badge-violet',
+  'badge-lime',
   'badge-cyan',
   'badge-green',
 ] as const;
-const SERIES_FALLBACK = ['#3260c4', '#a84c12', '#13756b', '#b0347c', '#6c4fc6', '#0e7089', '#287541'];
+const SERIES_FALLBACK = ['#3260c4', '#a84c12', '#13756b', '#ad3364', '#5d6005', '#0e7089', '#287541'];
 
 /**
  * Each series' colour, as an index into SERIES_TOKENS. Several series take them in order, so

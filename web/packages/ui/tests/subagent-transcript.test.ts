@@ -380,10 +380,7 @@ test('subagents use a turn chip, which opens the strip sheet on its reply, and t
     );
   const compact = draw();
   // One chip for the reply, in spawn order with identity tones, keyed to its message; no row at the running call, no count on the turn line.
-  assert.match(
-    compact,
-    /data-reply-key="request1" data-tones="violet,pink"[^>]*>CHIP RUNNING_AGENT,SETTLED_AGENT OF 2</,
-  );
+  assert.match(compact, /data-reply-key="request1" data-tones="lime,pink"[^>]*>CHIP RUNNING_AGENT,SETTLED_AGENT OF 2</);
   assert.doesNotMatch(compact, /ROW |LISTED |subagent/);
   // The live rows sit after the reply's answer, before the foot.
   assert.match(compact, /Answer[\s\S]*LIVE/);

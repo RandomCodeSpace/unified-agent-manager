@@ -111,10 +111,10 @@ test('identity tones follow the call order within a reply of at most five calls;
     ...Array.from({ length: 6 }, (_, n) => agent(`b${n}`, `d${n}`)),
   ];
   const { tones } = replyIndex(items, subagents);
-  assert.equal(tones.get('a1'), 'violet');
+  assert.equal(tones.get('a1'), 'lime');
   assert.equal(tones.get('a2'), 'pink');
   for (let n = 0; n < 6; n++) assert.equal(tones.has(`b${n}`), false);
-  // Five is still coloured: violet, pink, cyan, amber, teal (no red, green or blue: those are states).
+  // Five is still coloured: lime, pink, cyan, amber, teal (no red, green or blue: those are states; no purple).
   const five = [user('u', 0), ...Array.from({ length: 5 }, (_, n) => call(`e${n}`, n + 1))];
   assert.deepEqual(
     [
@@ -123,7 +123,7 @@ test('identity tones follow the call order within a reply of at most five calls;
         Array.from({ length: 5 }, (_, n) => agent(`f${n}`, `e${n}`)),
       ).tones.values(),
     ],
-    ['violet', 'pink', 'cyan', 'amber', 'teal'],
+    ['lime', 'pink', 'cyan', 'amber', 'teal'],
   );
   // Six calls with only two loaded: the full count decides, so no colours.
   const six = [user('u', 0), ...Array.from({ length: 6 }, (_, n) => call(`g${n}`, n + 1))];

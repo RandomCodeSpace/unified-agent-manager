@@ -217,7 +217,7 @@ const BADGE_BG: Record<BadgeColor, string> = {
   teal: 'bg-badge-teal/12',
   cyan: 'bg-badge-cyan/12',
   blue: 'bg-badge-blue/12',
-  violet: 'bg-badge-violet/12',
+  violet: 'bg-badge-blue/12',
   pink: 'bg-badge-pink/12',
 };
 
@@ -231,7 +231,7 @@ export const BADGE_TEXT: Record<BadgeColor, string> = {
   teal: 'text-badge-teal',
   cyan: 'text-badge-cyan',
   blue: 'text-badge-blue',
-  violet: 'text-badge-violet',
+  violet: 'text-badge-blue',
   pink: 'text-badge-pink',
 };
 

@@ -167,13 +167,13 @@ func TestBadgeColourPrefersUnusedTones(t *testing.T) {
 	for seed := range uint64(20) {
 		projects, pick := map[string]store.WebProject{}, seeded(seed)
 		var tones []string
-		for range badgeColors {
+		for range pickedBadgeColors {
 			tones = append(tones, addBadged(projects, "x", pick).Color)
 		}
-		if !slices.Equal(slices.Sorted(slices.Values(tones)), slices.Sorted(slices.Values(badgeColors))) {
-			t.Fatalf("seed %d: first %d tones = %v, want each once", seed, len(badgeColors), tones)
+		if !slices.Equal(slices.Sorted(slices.Values(tones)), slices.Sorted(slices.Values(pickedBadgeColors))) {
+			t.Fatalf("seed %d: first %d tones = %v, want each once", seed, len(pickedBadgeColors), tones)
 		}
-		if b := addBadged(projects, "x", pick); !slices.Contains(badgeColors, b.Color) {
+		if b := addBadged(projects, "x", pick); !slices.Contains(pickedBadgeColors, b.Color) {
 			t.Fatalf("seed %d: tone once all are used = %q", seed, b.Color)
 		}
 	}
@@ -292,5 +292,18 @@ func TestStartReplacesMissingAndInvalidBadgesOnce(t *testing.T) {
 	}
 	if got, want := badges(again), badges(projects); !maps.Equal(got, want) {
 		t.Fatalf("badges after restart = %+v, want %+v", got, want)
+	}
+}
+
+func TestNewBadgesNeverPickRetiredVioletButStoredOnesStayValid(t *testing.T) {
+	t.Parallel()
+	projects := map[string]store.WebProject{}
+	for i := range 40 {
+		if b := addBadged(projects, fmt.Sprintf("project %d", i), seeded(uint64(i))); b.Color == "violet" {
+			t.Fatalf("project %d got the retired violet badge", i)
+		}
+	}
+	if !validBadge(store.WebBadge{Text: "NP", Color: "violet"}) {
+		t.Fatal("a stored violet badge must stay valid, or its Project would be re-badged")
 	}
 }
