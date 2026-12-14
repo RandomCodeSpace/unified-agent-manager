@@ -353,6 +353,37 @@ describe('messages', () => {
     ).toBeTruthy();
   });
 
+  test('bare autopilot continuations in a row are one row that counts them (R3-1)', () => {
+    const at = (s: number) => `2026-10-09T10:00:0${s}Z`;
+    const items: Item[] = [
+      { id: 'u', kind: 'user', text: 'Reply ok', time: at(0) },
+      { id: 'a', kind: 'assistant', text: 'ok', time: at(1) },
+      { id: 'c1', kind: 'notice', text: 'Autopilot continued.', time: at(2) },
+      { id: 'c2', kind: 'notice', text: 'Autopilot continued.', time: at(3) },
+      { id: 'c3', kind: 'user', delivery: 'autopilot', text: '', time: at(4) },
+      { id: 'n', kind: 'notice', text: 'Warning: Autopilot stopped at its limit.', time: at(5) },
+      { id: 'c4', kind: 'notice', text: 'Autopilot continued.', time: at(6) },
+      { id: 'b', kind: 'assistant', text: 'Done.', time: at(7) },
+      { id: 'c5', kind: 'notice', text: 'Autopilot continued.', time: at(8) },
+    ];
+    const view = render(
+      <Transcript
+        sessionId="autopilot-runs"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
+    expect(view.getAllByText('Autopilot continued 3 times.')).toHaveLength(1);
+    // A run broken by another row starts again: the single ones keep their own line.
+    expect(view.getAllByText('Autopilot continued.')).toHaveLength(2);
+    expect(view.queryByText('No text')).toBeNull();
+  });
+
   test("a turn's last reply shows receipts only for claims its record proves wrong", () => {
     const timing: TurnTiming = {
       id: 't',

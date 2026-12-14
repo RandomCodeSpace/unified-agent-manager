@@ -223,9 +223,20 @@ func TestGeneratedTitleRefusesAnswersAndCuts(t *testing.T) {
 		"Changelogs record changes. Users read them": "",
 		strings.Repeat("a", 61):                      "",
 	} {
-		got, err := generatedTitle(reply)
+		got, err := generatedTitle(reply, false)
 		if got != want || (err == nil) != (want != "") {
 			t.Errorf("generatedTitle(%q) = %q, %v; want %q", reply, got, err, want)
+		}
+	}
+	// A retry's reply is held to the character limit, not the word count.
+	for reply, want := range map[string]string{
+		"Ask a colour question, then run echo r3-one": "Ask a colour question, then run echo r3-one",
+		strings.Repeat("a ", 30) + "b":                "",
+		"Changelogs record changes. Users read them":  "",
+	} {
+		got, err := generatedTitle(reply, true)
+		if got != want || (err == nil) != (want != "") {
+			t.Errorf("retry generatedTitle(%q) = %q, %v; want %q", reply, got, err, want)
 		}
 	}
 }

@@ -298,3 +298,73 @@ test('a reply too long to keep whole shows its start and Show full message, whic
   await expect(conv.getByText(/^A \*\*long\*\* start\./)).toBeAttached();
   await expect(start).toHaveCount(0);
 });
+
+test('plain code in my message stays still under the pointer, a phone table gives paths the width, and the conversation marks only keyboard focus', async ({
+  page,
+  project,
+  model,
+}) => {
+  const prompt = 'compare `src/inventory.py` with the old `src/inventory.py`';
+  model.reply(
+    'compare',
+    [
+      'Changed files:',
+      '| File | Added | Removed |\n| --- | --- | --- |\n| `review-1201/README.md` | +42 | -7 |\n| `src/inventory.py` | 3 | 58 |',
+    ].join('\n\n'),
+  );
+  await page.emulateMedia({ colorScheme: 'light' });
+  await startThread(page, project, prompt);
+  const conv = conversation(page);
+  await expect(threadState(page, 'Finished')).toBeVisible();
+
+  // The echo marks the twin elsewhere in my message, never the code under the pointer.
+  const own = conv.locator('.md-own code');
+  await expect(own).toHaveCount(2);
+  await own.first().hover();
+  const marked = () =>
+    page.evaluate(() => {
+      const echo = CSS.highlights.get('echo');
+      const first = document.querySelector('.md-own code');
+      return echo ? [...echo].map((range) => (range as Range).startContainer === first) : [];
+    });
+  await expect.poll(marked).toEqual([false]);
+
+  // A click and Home move the reader but draw no frame; arriving by Tab draws a 1px inset line.
+  const outline = () =>
+    conv.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return {
+        style: style.outlineStyle,
+        width: style.outlineWidth,
+        offset: style.outlineOffset,
+        color: style.outlineColor,
+      };
+    });
+  await conv.click({ position: { x: 8, y: 8 } });
+  await page.keyboard.press('Home');
+  await expect(conv).toBeFocused();
+  expect((await outline()).style).toBe('none');
+  await page.keyboard.press('Tab');
+  await expect(conv).not.toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(conv).toBeFocused();
+  expect(await outline()).toEqual({ style: 'solid', width: '1px', offset: '-1px', color: 'rgb(88, 102, 116)' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(async () => (await outline()).color).toBe('rgb(96, 109, 124)');
+  await page.emulateMedia({ colorScheme: 'light' });
+
+  // On a phone the figure columns take their content's width and cells keep a narrower gutter, so each path keeps one line.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const table = conv.getByRole('region', { name: 'Table: File, Added, Removed' });
+  const rows = table.locator('tbody tr');
+  await expect(rows).toHaveCount(2);
+  for (const row of await rows.all()) {
+    const path = row.locator('td').first();
+    const lineHeight = await path.evaluate((td) => Number.parseFloat(getComputedStyle(td).lineHeight));
+    expect((await path.locator('code').boundingBox())!.height).toBeLessThan(lineHeight * 1.5);
+  }
+  const [added, removed] = await table
+    .locator('thead th')
+    .evaluateAll((ths) => ths.slice(1).map((th) => th.getBoundingClientRect().width));
+  expect(added + removed).toBeLessThan(200);
+});

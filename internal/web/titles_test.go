@@ -906,6 +906,27 @@ func TestRejectedTitleIsAskedAgainWithTheReason(t *testing.T) {
 	}
 }
 
+// A model told its first reply was too long that answers with a few words
+// more, within the character limit, gives the title (R3-2): the Thread does
+// not keep its cut first message.
+func TestRetriedTitleOverTheWordCountIsKept(t *testing.T) {
+	t.Parallel()
+	m, prov, _, project := titleManager(t)
+	prov.SetTitleHook(func(_ context.Context, req agentapi.TitleRequest) (string, error) {
+		if req.Rejected == "" {
+			return "Ask me which colour to use, then run echo r3-one", nil
+		}
+		return "Ask a colour question, then run echo r3-one", nil
+	})
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "ask me which colour, then run echo r3-one"})
+	noErr(t, err)
+	waitUntil(t, "the retried title", func() bool { return summaryOf(t, m, sum.ID).Title == "Ask a colour question, then run echo r3-one" })
+	calls := m.UtilityLog(0, utilityPage).Calls
+	if len(calls) != 2 || calls[1].Reason != "invalid_answer" || calls[0].Reason != "" || !calls[0].Retry {
+		t.Fatalf("logged calls = %+v", calls)
+	}
+}
+
 // A draft launched in Autopilot turns it on with a command before its first
 // message; that message is still the Thread's first and is titled (F-07).
 func TestAutopilotLaunchTitlesItsFirstMessage(t *testing.T) {
@@ -923,6 +944,36 @@ func TestAutopilotLaunchTitlesItsFirstMessage(t *testing.T) {
 	noErr(t, err)
 	if ran := prov.ran(); !slices.Equal(ran, []string{"autopilot on"}) {
 		t.Fatalf("commands = %q", ran)
+	}
+	waitUntil(t, "the generated title", func() bool { return summaryOf(t, m, sum.ID).Title == "Probe the release checks" })
+	if reqs := prov.TitleRequests(); len(reqs) != 1 || reqs[0].Text != "check the release checks and report" {
+		t.Fatalf("title requests = %+v", reqs)
+	}
+}
+
+// The draft's path: the Thread is created in Autopilot with a budget and no
+// prompt, and the first message follows as an ordinary send. The launch's
+// `/autopilot on` is no message, so that send is titled (F-07).
+func TestAutopilotDraftTitlesItsFirstSend(t *testing.T) {
+	t.Parallel()
+	prov := &commandProvider{Provider: agenttest.NewProvider("fake", titleCaps)}
+	prov.SetModels(selectionModels(), nil)
+	prov.SetCommands([]agentapi.Command{{Name: "autopilot", AllowDuringTurn: true}}, nil)
+	m := startManager(t, openTestStore(t), prov)
+	on := true
+	_, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "a"}, Autopilot: &on})
+	noErr(t, err)
+	project := addProject(t, m, t.TempDir())
+	prov.SetTitleHook(func(context.Context, agentapi.TitleRequest) (string, error) { return "Probe the release checks", nil })
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: "a", Autopilot: true, Budget: &LaunchBudget{Credits: 5}})
+	noErr(t, err)
+	if ran := prov.ran(); !slices.Equal(ran, []string{"autopilot on"}) {
+		t.Fatalf("commands = %q", ran)
+	}
+	sub, err := m.Submit(sum.ID, PromptRequest{Text: "check the release checks and report", RequestID: "00000000-0000-4000-8000-000000000001", Mode: ModeSend})
+	noErr(t, err)
+	if sub.Status != SubmissionAccepted {
+		t.Fatalf("submission = %+v", sub)
 	}
 	waitUntil(t, "the generated title", func() bool { return summaryOf(t, m, sum.ID).Title == "Probe the release checks" })
 	if reqs := prov.TitleRequests(); len(reqs) != 1 || reqs[0].Text != "check the release checks and report" {

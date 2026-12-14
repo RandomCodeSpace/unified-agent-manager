@@ -274,6 +274,16 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		if agentID == "" && d.Delivery != nil && *d.Delivery == rpc.UserMessageDeliveryIdle {
 			c.startTurnLocked()
 		}
+		if agentID == "" {
+			c.emptyContinuation = ""
+			if d.IsAutopilotContinuation != nil && *d.IsAutopilotContinuation && (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) {
+				c.emptyContinuation = cmp.Or(ev.ID, "continuation")
+			}
+		}
+	case *rpc.AssistantMessageData:
+		if agentID == "" && (d.Content != "" || len(d.ToolRequests) > 0) {
+			c.emptyContinuation = ""
+		}
 	case *rpc.SessionModeChangedData:
 		if agentID == "" {
 			c.executionRevision++
@@ -301,6 +311,12 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			return
 		}
 		if !c.autopilotStopped && (c.autopilotTurn || c.execution != nil && (c.execution.Mode == "autopilot" || c.execution.Mode == "")) && (d.Aborted == nil || !*d.Aborted) {
+			if c.emptyContinuation != "" && c.emptyStop == "" && c.turnRunning && c.sess != nil && !c.stopPendingLocked() {
+				// The continuation gave nothing: the next would too, up to
+				// the CLI's limit. Its aborted idle ends the run.
+				c.emptyStop = c.emptyContinuation
+				go c.abortEmptyContinuation(c.sess)
+			}
 			c.idleUnresolved = true
 			if c.execution != nil && c.execution.Mode == "" {
 				c.checkExecutionLocked()
@@ -324,6 +340,9 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		}
 	case *rpc.ToolExecutionStartData:
 		// Its item follows.
+		if agentID == "" {
+			c.emptyContinuation = ""
+		}
 		c.subs.noteCall(d)
 		if sa, ok := c.subs.count(ev); ok {
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})

@@ -238,8 +238,9 @@ export function MdList({
 }
 
 /**
- * Echo trace (r24): the mouse over inline code underlines every identical inline code span in the same
+ * Echo trace (r24): the mouse over inline code underlines every other identical inline code span in the same
  * message, through a CSS Custom Highlight (no DOM change, nothing opens); nothing on touch or without the API.
+ * The span under the pointer stays as it is, so plain code never reacts to hover as a link does.
  */
 export function echoOver(e: ReactPointerEvent<HTMLDivElement>) {
   if (typeof CSS === 'undefined' || !('highlights' in CSS)) return;
@@ -256,11 +257,13 @@ export function echoOver(e: ReactPointerEvent<HTMLDivElement>) {
   CSS.highlights.set(
     'echo',
     new Highlight(
-      ...same.map((c) => {
-        const range = new Range();
-        range.selectNodeContents(c);
-        return range;
-      }),
+      ...same
+        .filter((c) => c !== code)
+        .map((c) => {
+          const range = new Range();
+          range.selectNodeContents(c);
+          return range;
+        }),
     ),
   );
 }

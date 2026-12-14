@@ -60,9 +60,15 @@ type conversation struct {
 	// ends the turn without waiting for a session.idle that an attached
 	// shell withholds.
 	autopilotStopped bool
-	completion       *agentapi.TaskCompletion
-	completionReady  bool
-	foregroundIdle   bool
+	// emptyContinuation is the ID of the main agent's latest automatic
+	// continuation while it has given neither text nor a tool call.
+	// emptyStop is the one uam aborted for that at its assistant.idle: the
+	// run ends there, completed, instead of being continued to the CLI's
+	// limit with nothing to show.
+	emptyContinuation, emptyStop string
+	completion                   *agentapi.TaskCompletion
+	completionReady              bool
+	foregroundIdle               bool
 	// turnRunning is set from a foreground turn's start until its end. Send
 	// refuses a prompt while it is: the CLI holds any prompt sent during a
 	// turn until session.idle, which never comes while a background shell runs.

@@ -51,6 +51,11 @@ interface RowGroup {
   key: string;
   rows: TableRow[];
 }
+/** Every filled cell of the column is a figure. */
+const figureColumn = (rows: readonly { values: readonly Value[] }[], index: number) => {
+  const values = rows.map((row) => row.values[index] ?? '').filter(Boolean);
+  return values.length > 0 && values.every((value) => magnitude(value) !== null);
+};
 const groupKey = (row: TableRow, column: number) => String(row.values[column] ?? '').trim();
 const PAGE_SIZE = 100;
 // Text sorts naturally: "item 9" before "item 10".
@@ -142,6 +147,8 @@ export const DataTable = memo(function DataTable({
     () => columns.map((_, index) => rows.some((row) => String(row.values[index] ?? '').split(/\s+/).length >= 4)),
     [columns, rows],
   );
+  // Columns of figures: on a phone they take only their content's width, so a path beside them keeps its line.
+  const figures = useMemo(() => columns.map((_, index) => figureColumn(rows, index)), [columns, rows]);
   const [sort, setSort] = useState<{ column: number; descending: boolean } | null>(null);
   const [filters, setFilters] = useState<Record<number, string>>({});
   const [page, setPage] = useState(0);
@@ -346,6 +353,7 @@ export const DataTable = memo(function DataTable({
                       key={index}
                       scope="col"
                       aria-sort={selected ? (sort.descending ? 'descending' : 'ascending') : 'none'}
+                      data-figures={figures[index] || undefined}
                       className={alignment(column.align)}
                     >
                       <div
@@ -512,6 +520,7 @@ export const DataTable = memo(function DataTable({
                               key={index}
                               scope={Cell === 'th' ? 'row' : undefined}
                               data-prose={prose[index] || undefined}
+                              data-figures={figures[index] || undefined}
                               className={cn(alignment(column.align), column.align === 'right' && 'tabular-nums')}
                             >
                               {row.cells[index]}
@@ -668,16 +677,12 @@ export function MarkdownTable({ children, streaming }: Readonly<{ children?: Rea
       const cells = elements(row.props.children).map((cell) => cell.props.children);
       return { id, cells, values: cells.map((cell) => cellText(cell).trim()) };
     });
-    // A column of figures the author left unaligned is right-aligned, as a chart's table is: the digits line up.
-    const figures = (index: number) => {
-      const values = rows.map((row) => row.values[index] ?? '').filter(Boolean);
-      return values.length > 0 && values.every((value) => magnitude(value) !== null);
-    };
     return {
       columns: headers.map((cell, index) => ({
         name: cellText(cell.props.children).trim() || `Column ${index + 1}`,
         heading: cell.props.children,
-        align: cell.props.style?.textAlign ?? (figures(index) ? ('right' as const) : undefined),
+        // A column of figures the author left unaligned is right-aligned, as a chart's table is: the digits line up.
+        align: cell.props.style?.textAlign ?? (figureColumn(rows, index) ? ('right' as const) : undefined),
       })),
       rows,
     };

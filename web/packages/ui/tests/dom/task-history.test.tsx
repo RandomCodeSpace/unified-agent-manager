@@ -255,3 +255,24 @@ test('a prompt sent while scrolled up lands on the latest; a steer leaves the re
   expect(mock.received[1].body.mode).toBe('steer');
   expect(view.scrollTop).toBe(1000);
 });
+
+test('the conversation marks focus only when the keyboard brought it there, not after a click and a paging key', async () => {
+  const { user } = await openTask('t15');
+  const view = screen.getByRole('region', { name: 'Conversation' });
+  await user.click(view);
+  expect(document.activeElement).toBe(view);
+  await user.keyboard('{Home}');
+  expect(view.hasAttribute('data-keyed')).toBe(false);
+  // Tab out to a control and Shift+Tab back.
+  composer().focus();
+  fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+  act(() => view.focus());
+  expect(view.hasAttribute('data-keyed')).toBe(true);
+  // Focus moving on to a control inside drops the mark, and a click brings none back.
+  const inner = view.querySelector<HTMLElement>('button')!;
+  act(() => inner.focus());
+  expect(document.activeElement).toBe(inner);
+  expect(view.hasAttribute('data-keyed')).toBe(false);
+  await user.click(view);
+  expect(view.hasAttribute('data-keyed')).toBe(false);
+});
