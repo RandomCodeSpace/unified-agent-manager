@@ -1,7 +1,7 @@
 // What the owner reads when the agent waits on them (UI review 2026-12-13, question and permission mocks): the question
 // card with the agent's reason and each option's consequence, a subagent's question, Allow all with a waiting
 // request, the session grants, and a turn a Deny ended.
-import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
+import { conversation, expect, openHome, send, startThread, test, threadState, toolResult } from './harness';
 import { delegate, row, script, subagentAsked } from './activity-helpers';
 
 const ask = (id: string, question: string, choices: string[]) => ({
@@ -234,7 +234,7 @@ test('a turn a Deny ended says Stopped by you, names the command under the turn 
   const thread = page.url();
 
   // Needs you names the command under the request.
-  await page.goto('/');
+  await openHome(page);
   const permissions = page.getByRole('region', { name: 'Needs you' }).getByRole('region', { name: 'Permissions' });
   await expect(permissions.getByRole('button', { name: /Tree check|check the tree/ })).toContainText(
     'git status --short',

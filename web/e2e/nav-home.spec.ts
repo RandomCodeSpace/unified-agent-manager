@@ -1,5 +1,15 @@
 import path from 'node:path';
-import { conversation, expect, newThread, openSearch, send, test, threadState, type Project } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  openSearch,
+  send,
+  test,
+  threadState,
+  type Project,
+} from './harness';
 import { ownService } from './shell-helpers';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
@@ -157,7 +167,7 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     await expect(page).toHaveTitle('(1) UAM - Waiting one');
     await expect(inbox).toHaveAccessibleName('Needs you, 1');
     await expect.poll(badge).toBe(1);
-    await page.goto('/');
+    await openHome(page);
     await expect(needs.getByRole('button')).toHaveCount(1);
     await expect(needs.getByRole('button', { name: /Waiting two/ })).toBeVisible();
   } finally {

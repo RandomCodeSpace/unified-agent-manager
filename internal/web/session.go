@@ -390,6 +390,9 @@ type webSession struct {
 	// pinned keeps the active Task in the sidebar's Pinned section. Setting
 	// it is not activity, so it is not part of persistKey.
 	pinned bool
+	// noSettle keeps the settle check and its suggestion off the Task, as
+	// the owner asked; like pinned, it is not activity.
+	noSettle bool
 
 	// fuses are transient Task-local refusals shared with subagents.
 	fuses map[fuseKey]*fuseEntry

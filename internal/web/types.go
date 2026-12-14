@@ -510,6 +510,9 @@ type SessionSummary struct {
 	RoutineID string `json:"routine_id,omitempty"`
 	// Pinned keeps an active Thread in the sidebar's Pinned section.
 	Pinned bool `json:"pinned,omitempty"`
+	// NoSettleSuggestion: the owner turned the settle suggestion off for
+	// this Thread; the settle check skips it.
+	NoSettleSuggestion bool `json:"no_settle_suggestion,omitempty"`
 	// Diff totals the Task's own changes (the task scope of Changes); omitted
 	// while it has none or they are not known yet.
 	Diff *DiffStat `json:"diff,omitempty"`

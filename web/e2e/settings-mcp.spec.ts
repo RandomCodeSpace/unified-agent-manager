@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { conversation, expect, newThread, searchableTools, send, test, threadState } from './harness';
+import { conversation, expect, newThread, openHome, searchableTools, send, test, threadState } from './harness';
 import { mockMcpServer } from './settings-helpers';
 import { ownService } from './shell-helpers';
 
@@ -56,8 +56,7 @@ test("a Thread's MCP servers: a connected one lists its tools, a failed one says
       await expect(threadState(page, 'Finished')).toBeVisible();
     };
 
-    await page.goto('/');
-    await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+    await openHome(page);
     await newThread(page, own.project);
     await turn('one');
     expect(tools('one')).toContain(TOOL);

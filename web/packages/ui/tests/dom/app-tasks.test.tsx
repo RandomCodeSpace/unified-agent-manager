@@ -161,6 +161,29 @@ describe('task lifecycle', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull());
   });
 
+  test('the thread menu opens its Project settings, and turns the settle suggestion off and on again', async () => {
+    const { user } = renderApp('#task=t3');
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Project settings…' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Edit project/ }));
+    expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveProperty('value', 'unified-agent-manager');
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Edit project/ })).toBeNull());
+    // Off, the settle check skips the thread, so the menu offers no check either.
+    let menu = within(await openMenu(user));
+    expect(menu.getByRole('menuitem', { name: /^Check if it can settle/ })).toBeTruthy();
+    await user.click(menu.getByRole('menuitem', { name: /^Never suggest settling/ }));
+    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+    menu = within(await openMenu(user));
+    await waitFor(() => expect(menu.getByRole('menuitem', { name: /^Suggest settling/ })).toBeTruthy());
+    expect(menu.queryByRole('menuitem', { name: /^Check if it can settle/ })).toBeNull();
+    await user.click(menu.getByRole('menuitem', { name: /^Suggest settling/ }));
+    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+    menu = within(await openMenu(user));
+    await waitFor(() => expect(menu.getByRole('menuitem', { name: /^Check if it can settle/ })).toBeTruthy());
+    expect(menu.getByRole('menuitem', { name: /^Never suggest settling/ })).toBeTruthy();
+  });
+
   test('archive asks first, then the task is read-only; delete removes it', async () => {
     const { user } = renderApp('#task=t10');
     await waitFor(() => expect(header().textContent).toBe('Bump dependencies'));

@@ -4,11 +4,13 @@ import {
   CheckCheck,
   Cpu,
   Download,
+  EyeOff,
   Pencil,
   Pin,
   PinOff,
   PowerOff,
   RotateCw,
+  Settings,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -42,6 +44,10 @@ export interface TaskActions {
   settle: (id: string) => void;
   /** Judges now whether a finished Thread can settle, also after a check (one decision call); absent where the instance cannot. */
   checkSettle?: (id: string) => void;
+  /** Turns the settle suggestion on or off for one Thread; absent where the instance cannot. */
+  settleSuggestions?: (id: string, on: boolean) => void;
+  /** Opens the settings of the Thread's Project (Edit project); absent where the instance cannot. */
+  editProject?: (projectId: string) => void;
   reopen: (id: string) => void;
   /** Pins or unpins an active Thread (the sidebar's Pinned section); absent where the instance cannot. */
   pin?: (id: string, pinned: boolean) => void;
@@ -129,7 +135,8 @@ function settleCheckDetail(check: SessionSummary['settle_check']): string | unde
 }
 
 /**
- * The same items everywhere (T3 Code): Pin or Unpin for an active Task when App provides it, Rename, Regenerate title when App provides it, Settle or Reopen, Archive, Delete; Close
+ * The same items everywhere (T3 Code): Pin or Unpin for an active Task when App provides it, Rename, Regenerate title when App provides it, Project settings, Settle or Reopen,
+ * Archive, then Check if it can settle and Never suggest settling (or Suggest settling) for an active Task, Delete; Close
  * for an open conversation; Run again, Try with another model and Export as Markdown when
  * App provides them. Unarchive and Delete appear only for archived Tasks.
  */
@@ -200,6 +207,15 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       onSelect: () => exportMarkdown(s.id),
       separator: !runAgain,
     });
+  const { editProject } = a;
+  if (editProject)
+    items.push({
+      key: 'project-settings',
+      label: 'Project settings…',
+      icon: <Settings />,
+      onSelect: () => editProject(s.project_id),
+      separator: true,
+    });
   if (stage === 'active')
     items.push({
       key: 'settle',
@@ -210,16 +226,6 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       reason: blocked ? STAGE_REASON : undefined,
       onSelect: () => a.settle(s.id),
       separator: true,
-    });
-  const { checkSettle } = a;
-  if (checkSettle && stage === 'active' && s.state === 'completed')
-    items.push({
-      key: 'check-settle',
-      label: 'Check if it can settle',
-      icon: <CheckCheck />,
-      detail: settleCheckDetail(s.settle_check),
-      disabled: busy,
-      onSelect: () => checkSettle(s.id),
     });
   if (stage === 'settled')
     items.push({
@@ -248,6 +254,30 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       disabled: busy || (stage === 'active' && blocked),
       reason: stage === 'active' && blocked ? STAGE_REASON : undefined,
       onSelect: () => a.archive(s.id),
+    });
+  // After Archive, so Settle and Archive stay side by side and share a disabled reason.
+  const { checkSettle, settleSuggestions } = a;
+  if (checkSettle && stage === 'active' && s.state === 'completed' && !s.no_settle_suggestion)
+    items.push({
+      key: 'check-settle',
+      label: 'Check if it can settle',
+      icon: <CheckCheck />,
+      detail: settleCheckDetail(s.settle_check),
+      disabled: busy,
+      onSelect: () => checkSettle(s.id),
+      separator: true,
+    });
+  if (settleSuggestions && stage === 'active')
+    items.push({
+      key: 'suggest-settle',
+      label: s.no_settle_suggestion ? 'Suggest settling' : 'Never suggest settling',
+      icon: s.no_settle_suggestion ? <CheckCheck /> : <EyeOff />,
+      detail: s.no_settle_suggestion
+        ? 'Check this thread for Can settle again.'
+        : 'Skip this thread in the settle check.',
+      disabled: busy,
+      onSelect: () => settleSuggestions(s.id, !!s.no_settle_suggestion),
+      separator: !(checkSettle && s.state === 'completed' && !s.no_settle_suggestion),
     });
   if (stage === 'archived')
     items.push({

@@ -136,6 +136,9 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
     regenerateTitle: (id: string) => call<SessionSummary>('POST', `/api/sessions/${enc(id)}/title`),
     /** Judges whether the Thread can settle now, also when its last turn was checked already; one decision call. 409 unless it is finished and waits for nothing. */
     checkSettle: (id: string) => slow<SessionSummary>(`/api/sessions/${enc(id)}/settle-check`),
+    /** Turns the settle suggestion on or off for one Thread; off, the settle check skips it. 409 for a settled or archived Thread. */
+    settleSuggestions: (id: string, on: boolean) =>
+      slow<SessionSummary>(`/api/sessions/${enc(id)}/settle-suggestions/${on ? 'on' : 'off'}`),
     setModel: (id: string, model: string) => call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, { model }),
     settings: (
       id: string,

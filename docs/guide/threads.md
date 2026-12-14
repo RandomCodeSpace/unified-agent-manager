@@ -37,8 +37,9 @@ symbol, emoji or colour. **Regenerate** asks the decision model for a
 different emoji using the saved name. If the model cannot choose, UAM picks
 an emoji locally. **Save** applies the preview.
 
-You can also use **Edit project** to change the Project name,
-branch link, branch prefix, output style or skills. Renaming leaves the
+**Project settings…** in a Thread's menu opens the same dialog for that
+Thread's Project. You can also use **Edit project** to change the Project
+name, branch link, branch prefix, output style or skills. Renaming leaves the
 directory in place. This is also where you can import a previous session
 or remove the Project.
 
@@ -231,6 +232,9 @@ settlement in effect. Right-click or long-press the UAM logo and choose
 **Suggest auto settle** to check outstanding turns now. **Check if it
 can settle** on a Thread requests a fresh assessment even for a checked
 turn. Calls count toward [[guide/usage-and-budgets#Background AI]] limits.
+
+Choose **Never suggest settling** in a Thread's menu to keep it out of the
+settle check. Choose **Suggest settling** to check it again.
 
 ## Archived
 

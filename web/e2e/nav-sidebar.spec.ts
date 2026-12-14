@@ -214,6 +214,31 @@ async function tipOf(page: Page, title: string) {
   return text;
 }
 
+test('opened at its bare address, as the installed app opens it, UAM comes back to the Thread this browser showed last', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('come back to me', 'Still here.');
+  model.reply('a second thread', 'The other one.');
+  await startThread(page, project, 'come back to me');
+  await expect(conversation(page).getByText('Still here.')).toBeVisible();
+  const first = page.url();
+  expect(first).toMatch(/#task=/);
+  await page.goto('/');
+  await expect(page).toHaveURL(first);
+  await expect(conversation(page).getByText('Still here.')).toBeVisible();
+  // A link that names a view opens that view, and is then the one remembered.
+  await startThread(page, project, 'a second thread');
+  await expect(conversation(page).getByText('The other one.')).toBeVisible();
+  const second = page.url();
+  await page.goto(first);
+  await expect(conversation(page).getByText('Still here.')).toBeVisible();
+  await page.goto('/');
+  await expect(page).toHaveURL(first);
+  expect(second).not.toBe(first);
+});
+
 test('a Thread that finishes while another is open is unread until opened, in each browser on its own', async ({
   browser,
   page,

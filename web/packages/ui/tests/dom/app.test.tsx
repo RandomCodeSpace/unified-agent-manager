@@ -132,6 +132,39 @@ describe('app shell', () => {
     await waitFor(() => expect(header().textContent).toBe('Bump dependencies'));
   });
 
+  test('opened at its start address, the app comes back to the view last shown; a link that names a view keeps it', async () => {
+    const navigate = (hash: string) => {
+      history.pushState(null, '', `/${hash}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    };
+    // The installed app, a bookmark or a new tab opens the bare address.
+    const reopen = (view: { unmount: () => void }, hash = '') => {
+      view.unmount();
+      history.replaceState(null, '', '/');
+      return renderApp(hash);
+    };
+    let view = renderApp('#task=t4');
+    await waitFor(() => expect(header().textContent).toBe('Bump GitHub Actions pins'));
+    view = reopen(view);
+    await waitFor(() => expect(header().textContent).toBe('Bump GitHub Actions pins'));
+    expect(window.location.hash).toBe('#task=t4');
+    // Any view comes back, Settings too.
+    navigate('#settings');
+    await waitFor(() => expect(header().textContent).toBe('Settings'));
+    view = reopen(view);
+    await waitFor(() => expect(header().textContent).toBe('Settings'));
+    // A link that names a view opens it, not the last one.
+    view = reopen(view, '#task=t10');
+    await waitFor(() => expect(header().textContent).toBe('Bump dependencies'));
+    // Left on Home, the bare address opens Home.
+    navigate('');
+    expect(await screen.findByRole('heading', { level: 1, name: /^Needs you/ })).toBeTruthy();
+    reopen(view);
+    await sidebar();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Needs you/ })).toBeTruthy();
+    expect(window.location.hash).toBe('');
+  });
+
   test('switching Threads keeps the old one on screen until the new one renders: no skeleton between them', async () => {
     const { user } = renderApp('#task=t3');
     const side = await sidebar();

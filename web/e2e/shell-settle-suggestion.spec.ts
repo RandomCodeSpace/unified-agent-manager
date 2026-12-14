@@ -33,8 +33,7 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
   try {
     const { page } = own;
     const rows = page.getByRole('list', { name: 'Unsettled threads' });
-    await page.goto('/');
-    await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+    await openHome(page);
     for (const [prompt, reply] of [
       ['write the first note', 'The first note is written.'],
       ['write the second note', 'The second note is written.'],

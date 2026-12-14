@@ -79,6 +79,7 @@ import {
   hashNewTask,
   hashRoutines,
   hashSelection,
+  restoreLastView,
   useHashRoute,
 } from './lib/useHashRoute';
 import { useDrawer, useSidebar, useSidebarWidth } from './lib/useSidebar';
@@ -135,7 +136,11 @@ export default function App() {
   const api = useApi();
   const [auth, setAuth] = useState<Auth>('checking');
   const [authRequired, setAuthRequired] = useState(true);
-  const [state, dispatch] = useReducer(reducer, initialState, (s) => ({ ...s, selectedId: hashSelection() }));
+  // Opened at the start address, the app comes back to the view last shown; every view below reads the fragment.
+  const [state, dispatch] = useReducer(reducer, initialState, (s) => {
+    restoreLastView();
+    return { ...s, selectedId: hashSelection() };
+  });
   const latestSessions = useRef(state.sessions);
   useLayoutEffect(() => {
     latestSessions.current = state.sessions;
@@ -631,6 +636,16 @@ export default function App() {
       },
       regenerateTitle: (id) => void runTask(id, () => api.regenerateTitle(id), 'regenerate the title').catch(() => {}),
       checkSettle: (id) => void runTask(id, () => api.checkSettle(id), 'check the thread').catch(() => {}),
+      settleSuggestions: (id, on) =>
+        void runTask(
+          id,
+          () => api.settleSuggestions(id, on),
+          on ? 'turn settle suggestions on' : 'turn settle suggestions off',
+        ).catch(() => {}),
+      editProject: (projectId) => {
+        const project = state.projects.find((p) => p.id === projectId);
+        if (project) openDialog({ kind: 'edit', project });
+      },
       settle: (id) => void putAway(id, 'settle').catch(() => {}),
       reopen: (id) => void runTask(id, () => api.stage(id, 'reopen'), 'reopen the thread').catch(() => {}),
       pin: (id, pinned) =>
@@ -704,6 +719,8 @@ export default function App() {
       askArchive,
       localTarget,
       latestStartTask,
+      state.projects,
+      openDialog,
     ],
   );
 

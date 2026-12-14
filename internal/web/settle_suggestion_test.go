@@ -401,6 +401,52 @@ func TestCheckThreadSettleForces(t *testing.T) {
 	}
 }
 
+// A Thread the owner took out of the settle suggestion is never checked or
+// suggested, keeps that over a restart, and is checked again once put back.
+func TestSettleSuggestionOffForOneThread(t *testing.T) {
+	t.Parallel()
+	m, prov, st, sum, conv := settleFixture(t)
+	finished(t, m, sum.ID, conv, "do it", "Done.")
+	off, err := m.SuggestSettle(sum.ID, false)
+	noErr(t, err)
+	if !off.NoSettleSuggestion {
+		t.Fatalf("after off = %+v", off)
+	}
+	checked(t, m, 0)
+	if _, err := m.CheckThreadSettle(sum.ID); statusOf(err) != http.StatusConflict || len(prov.requests()) != 0 {
+		t.Fatalf("forced check while off = %v after %d calls", err, len(prov.requests()))
+	}
+
+	noErr(t, m.Shutdown(context.Background()))
+	prov.SetHistory(conv.ID(), agentapi.History{Items: []agentapi.Item{
+		{ID: "u-do it", Kind: agentapi.ItemUser, Text: "do it"},
+		{ID: "a-do it", Kind: agentapi.ItemAssistant, Text: "Done."},
+	}})
+	m2 := startManager(t, st, prov)
+	if got := mustSummary(t, m2, sum.ID); !got.NoSettleSuggestion {
+		t.Fatalf("after a restart = %+v", got)
+	}
+	checked(t, m2, 0)
+
+	on, err := m2.SuggestSettle(sum.ID, true)
+	noErr(t, err)
+	if on.NoSettleSuggestion {
+		t.Fatalf("after on = %+v", on)
+	}
+	checked(t, m2, 1)
+	judged(t, m2, sum.ID)
+	if got := mustSummary(t, m2, sum.ID); got.SettleSuggestion != settleReason {
+		t.Fatalf("suggestion once on = %q", got.SettleSuggestion)
+	}
+	// Off again, the verdict it has shows nothing.
+	if got, err := m2.SuggestSettle(sum.ID, false); err != nil || got.SettleSuggestion != "" {
+		t.Fatalf("suggestion once off again = %q, %v", got.SettleSuggestion, err)
+	}
+	if _, err := m2.SuggestSettle("missing", false); statusOf(err) != http.StatusNotFound {
+		t.Fatalf("unknown thread = %v", err)
+	}
+}
+
 // The tick runs the check once its interval passed.
 func TestSettleCheckTick(t *testing.T) {
 	t.Parallel()

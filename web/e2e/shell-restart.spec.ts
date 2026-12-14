@@ -1,4 +1,4 @@
-import { conversation, expect, newThread, send, test, threadState } from './harness';
+import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
 import { ownService } from './shell-helpers';
 
 const LOST = 'Connection lost, reconnecting. Work continues on the server.';
@@ -9,8 +9,7 @@ test('a service restart reconnects the open page and resends nothing', async ({ 
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
     const { page } = own;
-    await page.goto('/');
-    await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+    await openHome(page);
     await newThread(page, own.project);
     await send(page, 'ping before restart');
     await expect(conversation(page).getByText('pong before restart')).toBeVisible();
@@ -54,8 +53,7 @@ test('a turn running when the service restarts reads Interrupted and is not rese
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
     const { page } = own;
-    await page.goto('/');
-    await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+    await openHome(page);
     await newThread(page, own.project);
     await send(page, 'slow turn cut by restart');
     await expect(conversation(page).getByText('cut line 1', { exact: true })).toBeVisible();
