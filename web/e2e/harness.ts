@@ -489,7 +489,13 @@ export async function send(page: Page, text: string) {
  */
 export async function openHome(page: Page) {
   await page.goto('/favicon.svg');
-  await page.evaluate(() => localStorage.removeItem('uam.lastView'));
+  await page.evaluate(() => {
+    try {
+      localStorage.removeItem('uam.lastView');
+    } catch {
+      // Storage refused: no view is kept to come back to.
+    }
+  });
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
 }
