@@ -174,8 +174,7 @@ test('MCP tools are loaded on demand, not sent with every call; a server set to 
       'Found.',
     );
     const { page } = own;
-    await page.goto('/');
-    await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+    await openHome(page);
     await newThread(page, own.project);
     await send(page, 'prefix please');
     await expect(conversation(page).getByText('Ready.')).toBeVisible();
@@ -337,8 +336,7 @@ test("Load tools and skills on demand is saved off: a Thread opened afterwards g
     const { page } = own;
     const ask = async (prompt: string) => {
       model.reply(prompt, `Answered ${prompt}.`);
-      await page.goto('/');
-      await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+      await openHome(page);
       await newThread(page, own.project);
       await send(page, prompt);
       await expect(conversation(page).getByText(`Answered ${prompt}.`)).toBeVisible();
@@ -392,8 +390,7 @@ return r.resultType + ' ' + big.content.split(' Saved to: ')[0];`;
   try {
     const { page } = own;
     const open = async (prompt: string) => {
-      await page.goto('/');
-      await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+      await openHome(page);
       await newThread(page, own.project);
       await send(page, prompt);
     };

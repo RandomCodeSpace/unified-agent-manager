@@ -1,7 +1,7 @@
 // What a uam restart leaves of a turn it cut: the Interrupted card of a call that had started, and of one that waited on permission.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, lastUserText, newThread, send, test, threadState } from './harness';
+import { conversation, expect, lastUserText, newThread, openHome, send, test, threadState } from './harness';
 import { pickMode } from './activity-helpers';
 import { ownService } from './shell-helpers';
 
@@ -75,8 +75,7 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
     const { page } = own;
-    await page.goto('/');
-    await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+    await openHome(page);
     await newThread(page, own.project);
     await send(page, 'draw then wait');
     const conv = conversation(page);

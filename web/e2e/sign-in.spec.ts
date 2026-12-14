@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test } from './harness';
+import { expect, openHome, test } from './harness';
 import { ownService } from './shell-helpers';
 
 test('a wrong token is refused; the real token signs in and the session survives a reload', async ({
@@ -73,8 +73,7 @@ test('Log out ends the session on the server, a new token ends the others, and s
 
     // A new token and a restart end every session, also one with a view open.
     const view = await other.newPage();
-    await view.goto('/');
-    await expect(view.getByRole('region', { name: 'Home' })).toBeVisible();
+    await openHome(view);
     const replaced = 'e2e-replaced-token-0123456789abcdef';
     fs.writeFileSync(tokenFile, `${replaced}\n`);
     await own.restart();
