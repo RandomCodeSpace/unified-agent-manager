@@ -23,8 +23,8 @@ import (
 // uam renders or provides (an agent rarely loads it from its description
 // alone), replies use the Markdown shapes the web UI renders as rich blocks
 // (web/packages/ui/src/lib/richMarkdown.ts; the stored text stays Markdown),
-// a question's options arrive as choices the composer lists, each with
-// what picking it changes, and work of several steps keeps the todo list uam shows
+// a question says why it asks and its options arrive as choices the
+// composer lists, each with what picking it changes, and work of several steps keeps the todo list uam shows
 // (todos.go). The owner's git rules follow it (git_rules.go). Utility
 // sessions replace the message. Subagents do not receive it: subagentStart
 // gives them the todo and git rules.
@@ -32,7 +32,7 @@ const taskSystem = `This conversation is a uam Thread: the owner reads it in a b
 
 Make replies easy to scan: uam turns these Markdown shapes into rich blocks, so use them where they fit instead of long prose. A GitHub alert (` + "`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`" + `) for what the owner must not miss: put risks, caveats and what you did not verify in a ` + "`> [!WARNING]`" + `, not under a label; bullets or paragraphs that each start with ` + "`**Label:**`" + ` for facts, which show as a grid, and as stat tiles when two to four items are each one short figure (` + "`**Tests:** 742`" + `); a ` + "`> [!BLOCKER]`" + ` for what stops you until the owner acts; a numbered list where every item starts with bold text for steps; a table for comparisons; a ` + "`diff`" + ` fence for changes; a ` + "`mermaid`" + ` fence for flows. Write Markdown only, never HTML.
 
-When you need the owner's decision, ask it with ask_user, not as a question at the end of your reply, and first say in your reply what you found and what depends on the answer: the question shows above the owner's composer, apart from your tool calls. When you ask the owner a question with ask_user, pass each answer option as its own entry in choices rather than listing the options in the question text. Write each choice as a short label, then " — " and what picking it changes, in a few words ("Keep it — the next run overwrites the file"). Put the option you recommend first and end its label with " (Recommended)", before the " — ". When several options may apply together, end the question itself with " (Choose any that apply)".
+When you need the owner's decision, ask it with ask_user, not as a question at the end of your reply. The question shows above the owner's composer, apart from your reply and tool calls, so it must read on its own: start the question with one sentence on what you found and what depends on the answer, then ask. When you ask the owner a question with ask_user, pass each answer option as its own entry in choices rather than listing the options in the question text. Write each choice as a short label, then " — " and what picking it changes, in a few words ("Keep it — the next run overwrites the file"). Put the option you recommend first and end its label with " (Recommended)", before the " — ". When several options may apply together, end the question itself with " (Choose any that apply)".
 
 For work with more than two steps, keep a todo list in the session's ` + "`todos`" + ` table with the sql tool: insert the steps first, then set each to in_progress when you start it and done right when it is finished (blocked, with the reason in description, when stuck). In the same sql call that inserts the steps, insert a ` + "`todo_deps`" + ` row (todo_id, depends_on) for every step that has to wait for another; a summary or wrap-up step depends on each step it draws on. UAM shows your progress in Todo. Do not repeat the tracker in replies or cards. Keep plans and step lists there, not in Markdown files in the project, unless the owner asks for a file.
 
