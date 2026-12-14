@@ -1,8 +1,8 @@
 // The in-browser fake's Copilot CLI version and update (Settings → GitHub Copilot). By default the newest release is
 // installed; `?cli=outdated` runs 1.0.89 with 1.0.92 out, `?cli=manual` cannot update here, `?cli=incompatible` has
 // a newest release the SDK refused, `?cli=fail` ends an update failed, `?cli=hold` never finishes one and `?cli=busy`
-// ends one with a Task still working, so 1.0.89 keeps running until it restarts. A read 1 s after an update started
-// ends it.
+// ends one with a Task still working, so 1.0.89 keeps running until it restarts, and `?cli=too-old` runs 1.0.89 below
+// the 1.0.90 this UAM needs, so Copilot is unavailable until the update. A read 1 s after an update started ends it.
 
 import type { Meta, ProviderCLI } from '../api';
 
@@ -22,6 +22,8 @@ function initial(mode: string | null): ProviderCLI {
     state: 'idle',
   };
   switch (mode) {
+    case 'too-old':
+      return { ...outdated, minimum: '1.0.90' };
     case 'outdated':
     case 'fail':
     case 'hold':
@@ -55,7 +57,9 @@ export function cliMock(meta: Meta) {
   const copilot = meta.providers.find((p) => p.name === 'copilot');
   if (copilot) copilot.capabilities = { ...copilot.capabilities, cli_update: true };
   function sync() {
-    if (copilot) copilot.cli_update = cli.update_available ? cli.latest : undefined;
+    if (!copilot) return;
+    copilot.cli_update = cli.update_available ? cli.latest : undefined;
+    copilot.cli_too_old = cli.minimum ? true : undefined;
   }
   sync();
   return (method: string, url: URL): Response | null => {
@@ -75,6 +79,7 @@ export function cliMock(meta: Meta) {
             ...cli,
             installed: cli.target,
             running: mode === 'busy' ? cli.installed : undefined,
+            minimum: undefined,
             update_available: false,
             state: 'updated',
           };

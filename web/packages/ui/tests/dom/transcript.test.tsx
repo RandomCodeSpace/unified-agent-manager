@@ -791,43 +791,46 @@ describe('messages', () => {
     expect(view.container.querySelector('.md progress')).toBeNull();
     expect(turnTodos).not.toHaveBeenCalled();
 
-    // Ended: one closed line with the kept counts; opened, the rows uam kept when the turn ended.
+    // Ended: the card stays open with the kept counts and the rows uam kept when the turn ended, read on its own.
     view.rerender(draw([timing]));
     expect(card().getAttribute('data-turn-todo')).toBe('kept');
     const line = within(card()).getByRole('button', {
       name: 'Todo: 1 of 4 done, 1 in progress, 1 blocked, 1 to do',
     });
-    expect(line.getAttribute('aria-expanded')).toBe('false');
+    expect(line.getAttribute('aria-expanded')).toBe('true');
     expect(line.textContent).toContain('1 of 4 done · 1 blocked');
-    expect(within(card()).queryAllByRole('listitem')).toHaveLength(0);
     // Not in the sign-off any more.
     expect(screen.getByText('Planned.').closest('[data-history-anchor]')!.parentElement!.textContent).not.toContain(
       'Todo',
     );
-    await user.click(line);
     expect(await within(card()).findByText('Build the index page')).toBeTruthy();
-    // The card reads them oldest change first: the row done this turn last.
+    // Every row the turn left shows, oldest change first: the row done this turn last.
+    expect(within(card()).getAllByRole('listitem')).toHaveLength(4);
     expect(within(card()).getAllByRole('listitem').at(-1)!.textContent).toContain('Plan the pages');
     expect(turnTodos).toHaveBeenCalledWith('todo-task', 't1', expect.any(AbortSignal));
-    // Closed and opened again, it reads the copy kept in memory.
+    // Only the owner folds it; opened again, it reads the copy kept in memory.
     await user.click(line);
+    expect(line.getAttribute('aria-expanded')).toBe('false');
     expect(within(card()).queryByText('Build the index page')).toBeNull();
     await user.click(line);
     expect(within(card()).getByText('Build the index page')).toBeTruthy();
     expect(turnTodos).toHaveBeenCalledTimes(1);
+    // Drawn again, as when the Thread is opened again, it is still open, from memory.
+    view.unmount();
+    const again = render(draw([timing]));
+    expect(within(card()).getByText('Build the index page')).toBeTruthy();
+    expect(turnTodos).toHaveBeenCalledTimes(1);
+    again.unmount();
 
     // A list no longer kept says so; a turn that did not change the list has no card.
     turnTodos.mockRejectedValueOnce(new ApiError(404, 'no todo list was kept for that turn'));
-    view.unmount();
     const other = render(draw([timing], undefined, 'other-task'));
-    await user.click(within(card()).getByRole('button', { name: /^Todo: / }));
     expect(await within(card()).findByText('This turn’s list is no longer kept')).toBeTruthy();
     other.rerender(draw([{ ...timing, todo: undefined }], undefined, 'other-task'));
     expect(screen.queryByRole('region', { name: /^Todo / })).toBeNull();
   });
 
   test("a turn the agent resumes on its own shows the todo list as that later part left it, not as the prompt's part did", async () => {
-    const user = userEvent.setup();
     const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
     const items: Item[] = [
       { id: 'u1', kind: 'user', time: at(0), text: 'Remove the skills' },
@@ -885,8 +888,7 @@ describe('messages', () => {
     // Ended: the turn's one card states the later counts and opens the later rows.
     view.rerender(draw([prompt, ended]));
     expect(screen.getAllByRole('region', { name: /^Todo / })).toHaveLength(1);
-    const line = within(card()).getByRole('button', { name: 'Todo: 4 of 4 done' });
-    await user.click(line);
+    expect(within(card()).getByRole('button', { name: 'Todo: 4 of 4 done' })).toBeTruthy();
     expect(await within(card()).findByText('Verify')).toBeTruthy();
     expect(turnTodos).toHaveBeenCalledWith('follow-task', 't2', expect.any(AbortSignal));
     // The next prompt's turn ends the group: a part after it is not this turn's.

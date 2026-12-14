@@ -9,6 +9,10 @@ var (
 	// ErrSignedOut is returned, wrapped, by Provider.Check when the runtime
 	// is installed but has no usable account sign-in.
 	ErrSignedOut = errors.New("the provider is signed out")
+	// ErrCLITooOld is matched, through errors.Is, by Provider.Check's error
+	// when the installed runtime CLI is older than the oldest release this
+	// uam drives: the provider cannot start until the CLI is updated.
+	ErrCLITooOld = errors.New("the provider's CLI is too old")
 	// ErrEnvAccount refuses a sign-in or sign-out while a token in the
 	// service environment takes precedence over any stored sign-in.
 	ErrEnvAccount = errors.New("a token in the service environment takes precedence")

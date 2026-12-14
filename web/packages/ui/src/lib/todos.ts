@@ -437,8 +437,11 @@ function rings(next: readonly number[][]): number[] {
   return ring;
 }
 
-/** How many turn lists stay in memory: one never changes once its turn ended, and none is kept anywhere else. */
-export const KEPT_SNAPSHOTS = 8;
+/**
+ * How many turn lists stay in memory: one never changes once its turn ended, and none is kept anywhere else.
+ * Every ended turn's card shows its list, so a Thread's recent turns come back without reading them again.
+ */
+export const KEPT_SNAPSHOTS = 64;
 const snapshots = new Map<string, TurnTodos>();
 
 /** A turn's list read before, now the most recently used. */

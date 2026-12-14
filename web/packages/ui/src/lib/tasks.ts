@@ -316,7 +316,10 @@ export function searchProjects(projects: Project[], query: string): Project[] {
   if (!words.length) return projects;
   const hits = (text: string) => words.every((word) => text.includes(word));
   const byName = projects.filter((p) => hits(p.name.toLocaleLowerCase()));
-  const byDir = projects.filter((p) => !byName.includes(p) && hits(`${p.name} ${p.dir}`.toLocaleLowerCase()));
+  // No Project's folder is UAM's own: a search never matches it.
+  const byDir = projects.filter(
+    (p) => !p.scratch && !byName.includes(p) && hits(`${p.name} ${p.dir}`.toLocaleLowerCase()),
+  );
   return [...byName, ...byDir];
 }
 

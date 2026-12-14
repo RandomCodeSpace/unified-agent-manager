@@ -824,8 +824,8 @@ export const LiveTodosContext = createContext<TodoView | undefined>(undefined);
 
 /**
  * A turn's todo card at its top (DESIGN.md turn todo): while the turn works, the rows it changed, live
- * from the list the strip reads, open; once it ended, one line with its counts
- * that opens the rows as uam kept them when the turn ended (a list read stays in a small memory cache).
+ * from the list the strip reads; once it ended, the rows as uam kept them when the turn ended (a list read
+ * stays in a memory cache). It stays open: only the owner folds an ended turn's card to its counts line.
  */
 export function TurnTodoCard({
   timing,
@@ -843,38 +843,41 @@ export function TurnTodoCard({
   const sessionId = useContext(SessionContext);
   const live = useContext(LiveTodosContext);
   const id = useId();
-  const [openKept, setOpenKept] = useState(false);
-  const [snap, setSnap] = useState<TurnTodos | { error: string } | null>(null);
-  const reading = useRef<AbortController | null>(null);
-  useEffect(() => () => reading.current?.abort(), []);
+  const [folded, setFolded] = useState(false);
+  const [read, setRead] = useState<{ key: string; snap: TurnTodos | { error: string } } | null>(null);
   // Not gated on `touched`: a part the provider began on its own after the prompt starts untouched, and the card
   // still shows the rows the whole turn changed since its prompt.
   const liveRows = working && timing && live?.known ? turnRows(live.todos, timing.started_at) : [];
   const kept = !working && last?.todo?.total ? last.todo : undefined;
-  if (!sessionId || !timing || !last || (!liveRows.length && !kept)) return null;
-  // Open while the turn works (its live state is the point); once it ended, one line that opens.
-  const open = working || openKept;
-  const counts = kept ?? rowCounts(liveRows);
-  const toggle = () => {
-    setOpenKept(!openKept);
-    if (openKept) return;
-    reading.current?.abort();
-    const recalled = recallSnapshot(sessionId, last.id);
-    setSnap(recalled ?? null);
-    if (recalled) return;
+  const keptId = sessionId && kept ? last?.id : undefined;
+  const key = keptId ? `${sessionId}\n${keptId}` : '';
+  const recalled = sessionId && keptId ? recallSnapshot(sessionId, keptId) : undefined;
+  const snap = read?.key === key ? read.snap : (recalled ?? null);
+  // An ended turn's card is open from the start, so its kept rows are read as soon as the turn ends.
+  const due = !!keptId && !folded && !snap;
+  useEffect(() => {
+    if (!due || !sessionId || !keptId) return;
     const controller = new AbortController();
-    reading.current = controller;
-    api.turnTodos(sessionId, last.id, controller.signal).then(
+    api.turnTodos(sessionId, keptId, controller.signal).then(
       (s) => {
-        keepSnapshot(sessionId, last.id, s);
-        setSnap(s);
+        keepSnapshot(sessionId, keptId, s);
+        setRead({ key, snap: s });
       },
       (err: unknown) => {
         if (!controller.signal.aborted)
-          setSnap({ error: isStatus(err, 404) ? 'This turn’s list is no longer kept' : describeError(err) });
+          setRead({
+            key,
+            snap: { error: isStatus(err, 404) ? 'This turn’s list is no longer kept' : describeError(err) },
+          });
       },
     );
-  };
+    return () => controller.abort();
+  }, [due, api, sessionId, keptId, key]);
+  if (!sessionId || !timing || !last || (!liveRows.length && !kept)) return null;
+  // Open while the turn works and after it ends; the owner may fold an ended turn's card to its counts line.
+  const open = working || !folded;
+  const counts = kept ?? rowCounts(liveRows);
+  const toggle = () => setFolded(!folded);
   // uam keeps a turn's rows by stage, newest change first; the card reads them in the order they were added and worked, as the live card showed them.
   const keptRows =
     snap && 'todos' in snap

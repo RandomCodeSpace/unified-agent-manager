@@ -203,8 +203,8 @@ test('the todo list counts each stage live on the status line, and the turn keep
   const kept = card.getByRole('button', {
     name: 'Todo: 1 of 3 done, 1 in progress, 1 blocked',
   });
-  await expect(kept).toBeVisible();
-  await kept.click();
+  // Open by itself once the turn ended, with every row the turn left.
+  await expect(kept).toHaveAttribute('aria-expanded', 'true');
   await expect(card.getByRole('listitem').filter({ hasText: 'Write fix' })).toContainText('In progress');
   await expect(card.getByRole('listitem').filter({ hasText: 'Test' })).toContainText('Blocked');
   await expect(card.getByRole('listitem').filter({ hasText: 'Read code' })).toContainText('Done');

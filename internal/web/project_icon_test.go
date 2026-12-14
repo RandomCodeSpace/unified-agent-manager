@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 )
 
@@ -20,21 +21,27 @@ func TestProjectIcon(t *testing.T) {
 	ts.want(t, 400, http.MethodPatch, path, `{"skills":"invalid"}`, withCookie(ts))
 	before, err := m.UpdateProject(id, "SQL storage")
 	noErr(t, err)
-	decides(prov, "database")
+	decides(prov, "disk")
 	for range 2 {
 		ts.want(t, 200, http.MethodPost, path+"/icon", `{"assign":true}`, withCookie(ts))
 	}
-	if calls := prov.DecisionRequests(); len(calls) != 1 || calls[0].Input != before.Name {
+	if calls := prov.DecisionRequests(); len(calls) != 1 || calls[0].Input != before.Name || len(calls[0].Options) != len(suggestedEmoji) {
 		t.Fatalf("automatic decisions = %+v", calls)
 	}
+	// The model chooses among emoji only, each one the picker offers.
+	for _, o := range suggestedEmoji {
+		if !slices.Contains(projectEmoji, o.emoji) {
+			t.Fatalf("suggested emoji %q is not offered", o.emoji)
+		}
+	}
 	decides(prov, "")
-	w := ts.want(t, 200, http.MethodPost, path+"/icon", `{"exclude":"database"}`, withCookie(ts))
+	w := ts.want(t, 200, http.MethodPost, path+"/icon", `{"exclude":"💾"}`, withCookie(ts))
 	var preview struct {
 		Icon  string
 		Local bool
 	}
 	noErr(t, json.Unmarshal(w.Body.Bytes(), &preview))
-	if !preview.Local || preview.Icon == "database" || !validProjectIcon(preview.Icon) {
+	if !preview.Local || preview.Icon == "💾" || !slices.Contains(projectEmoji, preview.Icon) {
 		t.Fatalf("preview = %+v", preview)
 	}
 	get := func() Badge {
@@ -42,7 +49,7 @@ func TestProjectIcon(t *testing.T) {
 		defer m.mu.Unlock()
 		return m.projects[id].Badge
 	}
-	if got := get(); got.Icon != "database" || got.Text != before.Badge.Text || got.Color != before.Badge.Color {
+	if got := get(); got.Icon != "💾" || got.Text != before.Badge.Text || got.Color != before.Badge.Color {
 		t.Fatalf("after preview = %+v", got)
 	}
 	ts.want(t, 400, http.MethodPatch, path, `{"badge":{"icon":"unknown","color":"red"}}`, withCookie(ts))

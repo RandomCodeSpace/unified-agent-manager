@@ -149,7 +149,7 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   await expect(reply.locator('dl')).toHaveCount(2);
 });
 
-test('running text wraps at a readable measure while a table keeps the pane width; LaTeX is typeset and prices stay text', async ({
+test('running text fills the pane on a wide screen and a table stays within it; LaTeX is typeset and prices stay text', async ({
   page,
   project,
   model,
@@ -171,15 +171,14 @@ test('running text wraps at a readable measure while a table keeps the pane widt
 
   const paragraph = reply.locator('.md > p').first();
   const table = reply.locator('table').first();
-  const [text, measure, wide] = await paragraph.evaluate((p) => [
+  const [text, wide] = await paragraph.evaluate((p) => [
     p.getBoundingClientRect().width,
-    Number.parseFloat(getComputedStyle(p).maxWidth),
     (p.parentElement as HTMLElement).clientWidth,
   ]);
-  // On a wide screen the paragraph stops at its measure (92ch), short of the pane; the table is not held to it.
-  expect(text).toBeLessThanOrEqual(measure);
-  expect(text).toBeLessThan(wide - 100);
-  expect((await table.boundingBox())!.width).toBeGreaterThan(text);
+  // Full width is the default: on a wide screen the paragraph spans the whole pane, with no measure holding it short.
+  expect(wide).toBeGreaterThan(1000);
+  expect(text).toBeGreaterThanOrEqual(wide - 1);
+  expect((await table.boundingBox())!.width).toBeLessThanOrEqual(wide + 1);
 
   await expect(reply.locator('.md-math-block .katex-display')).toBeVisible();
   await expect(reply.locator('.md-math-block annotation')).toHaveText('x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}');

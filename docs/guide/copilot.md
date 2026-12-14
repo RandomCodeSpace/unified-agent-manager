@@ -51,8 +51,10 @@ Assisted permissions and decisions that need a Copilot model are unavailable.
 versions here. UAM looks for a newer release only when you open this section
 or choose **Check again**, and never updates the CLI by itself. If UAM can't
 install an update, use the original installation method or upgrade UAM if it
-reports an incompatibility. An installed update, from here or outside UAM,
-waits for busy conversations to finish before switching versions.
+reports an incompatibility. The Settings icon shows a dot only when the
+installed CLI is older than the oldest release this UAM runs. An installed
+update, from here or outside UAM, waits for busy conversations to finish
+before switching versions.
 
 If requests stop getting answers, **Restart Copilot runtime** forces new
 connections. Check the affected Threads before confirming. It stops working

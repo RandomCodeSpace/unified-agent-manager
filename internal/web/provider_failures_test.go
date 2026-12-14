@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -158,6 +159,33 @@ func TestUnavailableProviderIsCheckedAgainWhenATaskIsCreated(t *testing.T) {
 	}
 	if info := m.Providers()[0]; !info.Available || info.Reason != "" || len(prov.Opens()) != 1 {
 		t.Fatalf("provider after signing in = %+v, opens %d", info, len(prov.Opens()))
+	}
+}
+
+// A provider whose CLI is too old is flagged as needing a CLI update, the
+// one CLI state the Settings icon marks, until a check finds it updated.
+func TestProviderWithTooOldCLIIsFlaggedUntilUpdated(t *testing.T) {
+	t.Parallel()
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.SetCheckError(fmt.Errorf("the installed CLI 1.0.1 is too old: %w", agentapi.ErrCLITooOld))
+	m := startManager(t, openTestStore(t), prov)
+	project := addProject(t, m, t.TempDir())
+	if info := m.Providers()[0]; info.Available || !info.CLITooOld || info.SignedOut {
+		t.Fatalf("provider at start = %+v", info)
+	}
+	prov.SetCheckError(errors.New("not installed"))
+	if _, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project}); statusOf(err) != http.StatusConflict {
+		t.Fatalf("create while unavailable = %v", err)
+	}
+	if info := m.Providers()[0]; info.Available || info.CLITooOld {
+		t.Fatalf("provider unavailable for another reason = %+v", info)
+	}
+	prov.SetCheckError(nil)
+	if _, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project}); err != nil {
+		t.Fatalf("create after the update = %v", err)
+	}
+	if info := m.Providers()[0]; !info.Available || info.CLITooOld {
+		t.Fatalf("provider after the update = %+v", info)
 	}
 }
 

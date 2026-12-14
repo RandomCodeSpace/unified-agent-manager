@@ -130,6 +130,9 @@ func belowMinimum(version string) bool {
 // cliTooOld reports an installed CLI older than minCLIVersion.
 type cliTooOld struct{ installed string }
 
+// Is makes the error agentapi.ErrCLITooOld for the service.
+func (cliTooOld) Is(target error) bool { return target == agentapi.ErrCLITooOld }
+
 func (e cliTooOld) Error() string {
 	return fmt.Sprintf("the installed Copilot CLI %s is too old for this uam. Update to %s or newer in Settings", e.installed, minCLIVersion)
 }

@@ -217,6 +217,8 @@ describe('Home', () => {
     const main = within(screen.getByRole('main'));
     expect(main.getByText('Work in a project')).toBeTruthy();
     expect(main.getByText('Use a scratch folder')).toBeTruthy();
+    // Where No Project keeps its folders is UAM's own: no view names it.
+    expect(document.body.textContent).not.toContain('/home/user/.config/uam/scratch');
     const startScratch = main.getByRole('button', { name: 'Start without a project' });
     await waitFor(() => expect(startScratch.hasAttribute('disabled')).toBe(false));
     await user.click(startScratch);
