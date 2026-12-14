@@ -640,6 +640,31 @@ func TestRestartMarksRunningTurnsInterrupted(t *testing.T) {
 	}
 }
 
+// Right after a restart the browser can ask for an item of the transcript it
+// still shows before anything read that transcript in the new service.
+func TestItemBodyAfterRestartReadsTheTranscript(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	id := mustUUID(t)
+	seedWebRecord(t, st, id, "conv_a", StateWorking)
+	prov := agenttest.NewPager("fake", allCaps)
+	prov.SetHistory("conv_a", agentapi.History{Items: []agentapi.Item{
+		{ID: "prompt", Kind: agentapi.ItemUser, Text: "run the sleeper"},
+		{ID: "call_sleep", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolRunning, Input: `{"command":"sleep 120"}`}},
+	}})
+	m := startManager(t, st, prov.Provider)
+	body, err := m.ItemBody(id, "", "call_sleep")
+	if err != nil || body.Item.Tool == nil || body.Item.Tool.Input != `{"command":"sleep 120"}` {
+		t.Fatalf("item body after restart = %+v, %v", body, err)
+	}
+	if _, err := m.ItemBody(id, "", "missing"); statusOf(err) != http.StatusNotFound {
+		t.Fatalf("missing item after the read = %v, want 404", err)
+	}
+	if len(prov.Reads()) != 1 || len(prov.Opens()) != 0 {
+		t.Fatalf("reads %d, opens %d; want one read and no open", len(prov.Reads()), len(prov.Opens()))
+	}
+}
+
 func TestShutdownInterruptsClosesAndShutsDownProviders(t *testing.T) {
 	t.Parallel()
 	st := openTestStore(t)

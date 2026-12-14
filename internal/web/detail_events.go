@@ -128,6 +128,7 @@ func (m *Manager) ItemBody(id, agent, item string) (itemBody, error) {
 		return itemBody{}, newError(400, msgInvalidBodyRef)
 	}
 	var fresh *archiveWindow
+	var waited bool
 	for {
 		m.mu.Lock()
 		s := m.sessions[id]
@@ -137,8 +138,22 @@ func (m *Manager) ItemBody(id, agent, item string) (itemBody, error) {
 		}
 		s.historyUsed = m.now()
 		it, _, read, err := m.itemBodyLocked(s, agent, item, fresh)
+		// After a restart a browser can still show a transcript the service
+		// has not read yet: the item is looked up again once it is read.
+		var loading <-chan struct{}
+		if err != nil && !waited && s.conv == nil && s.opening == nil && !s.historyRead {
+			m.viewHistoryLocked(s)
+			if s.history == HistoryLoading {
+				loading = s.historyDone
+			}
+		}
 		body := itemBody{detailBarrier{m.seq, m.epoch, id}, agent, cloneBody(it)}
 		m.mu.Unlock()
+		if loading != nil {
+			waited = true
+			<-loading
+			continue
+		}
 		switch {
 		case err != nil:
 			return itemBody{}, err
