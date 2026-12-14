@@ -131,6 +131,9 @@ keeps you involved in both. **Plan** is for reviewing a proposed approach.
 holds permission requests in Autopilot. **Execution unknown** means
 the current execution mode could not be confirmed. A new Thread's draft
 offers the same choice, and Autopilot then starts before the first message.
+When an automatic continuation gives no reply and makes no tool call, UAM
+ends the run there. Copilot would otherwise continue up to its limit of
+continuations with nothing to show.
 
 **Allow all · Autopilot** combines continued execution with automatic
 permission grants. UAM asks you to confirm this combination, including

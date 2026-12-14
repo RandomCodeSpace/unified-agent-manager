@@ -196,12 +196,13 @@ func (m *Manager) titlePlanLocked(s *webSession, in turnInput, uploads []*upload
 
 // untitledFirstLocked reports whether the next message s takes is its
 // first and s has no name: a full history, no user item and no submission
-// the provider may have taken. The caller holds mu.
+// the provider may have taken, other than a launch's autopilot command. The
+// caller holds mu.
 func (s *webSession) untitledFirstLocked() bool {
 	return s.name == "" && !s.truncated &&
 		!slices.ContainsFunc(s.items, func(it agentapi.Item) bool { return it.Kind == agentapi.ItemUser && it.AgentID == "" }) &&
 		!slices.ContainsFunc(s.submissions, func(sub Submission) bool {
-			return sub.Status == SubmissionAccepted || sub.Status == SubmissionUncertain
+			return (sub.Status == SubmissionAccepted || sub.Status == SubmissionUncertain) && !strings.HasPrefix(sub.RequestID, launchRequestPrefix)
 		})
 }
 
@@ -541,7 +542,7 @@ func (m *Manager) askTitle(ctx context.Context, titler agentapi.Titler, call Uti
 			return
 		}
 		var why error
-		if title, why = generatedTitle(reply); why != nil {
+		if title, why = generatedTitle(reply, call.Retry); why != nil {
 			call.Reason = "invalid_answer"
 			invalid = &rejectedTitle{reply: reply, why: why}
 		}
@@ -611,13 +612,16 @@ var answerRE = regexp.MustCompile(`(?i)^(?:sure|yes|here(?:'s|’s| is| are)|i(?
 // generatedTitle returns the title in a model's reply, as
 // cleanGeneratedTitle cleans it, or why the reply holds none: nothing is
 // left, it is longer than a title (cutting it would leave half a phrase),
-// or it answers the message instead of naming it.
-func generatedTitle(reply string) (string, error) {
+// or it answers the message instead of naming it. A retry's reply is held
+// to the character limit, not the word count: a model told why its first
+// reply was not used that still gives a few words more names the request
+// at a length a title can show.
+func generatedTitle(reply string, retry bool) (string, error) {
 	title := titleLine(reply)
 	switch {
 	case title == "":
 		return "", errors.New("the reply held no title")
-	case utf8.RuneCountInString(title) > maxTitleRunes || len(strings.Fields(title)) > maxTitleWords:
+	case utf8.RuneCountInString(title) > maxTitleRunes || !retry && len(strings.Fields(title)) > maxTitleWords:
 		return "", errors.New("the reply was longer than a title")
 	case answerRE.MatchString(title):
 		return "", errors.New("the reply answered the message instead of naming it")

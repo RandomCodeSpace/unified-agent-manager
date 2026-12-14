@@ -253,6 +253,26 @@ func (c *conversation) cancelStalledSubagent(conv, agentID string) {
 	}
 }
 
+// emptyContinuationNote ends a run uam stopped after an automatic
+// continuation that gave nothing.
+const emptyContinuationNote = "Autopilot stopped: its last automatic continuation gave no reply and made no tool call."
+
+// abortEmptyContinuation aborts the autopilot request whose continuation
+// gave nothing. A failed abort leaves the CLI to continue, as it would have.
+func (c *conversation) abortEmptyContinuation(sess sdkSession) {
+	defer log.Recover("copilot empty continuation abort", &c.mu, &c.p.mu)
+	ctx, cancel := context.WithTimeout(context.Background(), webStopRPCWait)
+	defer cancel()
+	err := sess.Abort(ctx)
+	if err == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	log.Warn("copilot empty autopilot continuation not aborted", "conversation", c.id, "error", errText(err))
+	c.emptyStop = ""
+}
+
 // abortStalled aborts the stalled request. A failed abort leaves the turn
 // to Stop, and the watch looks again later.
 func (c *conversation) abortStalled(sess sdkSession) {

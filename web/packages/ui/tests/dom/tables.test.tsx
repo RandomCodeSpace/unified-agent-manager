@@ -433,3 +433,24 @@ test('a long grouped table pages by line, and a group that runs on repeats its h
   expect(names().slice(0, 2)).toEqual(['first120 rows', 'item 99']);
   expect(names()).toContain('second30 rows');
 });
+
+test('a column of figures is marked to take only its content width on a phone; a path column is not', () => {
+  render(
+    <Markdown
+      text={
+        '| File | Added | Removed |\n| --- | --- | --- |\n| `review-1201/README.md` | +42 | -7 |\n| `src/inventory.py` | 3 | 58 |'
+      }
+    />,
+  );
+  const table = screen.getByRole('region', { name: 'Table: File, Added, Removed' });
+  expect([...table.querySelectorAll('thead th')].map((th) => th.hasAttribute('data-figures'))).toEqual([
+    false,
+    true,
+    true,
+  ]);
+  expect([...table.querySelectorAll('tbody tr:first-child td')].map((td) => td.hasAttribute('data-figures'))).toEqual([
+    false,
+    true,
+    true,
+  ]);
+});

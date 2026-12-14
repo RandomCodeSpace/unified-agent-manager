@@ -3,6 +3,8 @@ package copilot
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1063,5 +1065,112 @@ func TestWebOpenLeavesAutopilotWhenAsked(t *testing.T) {
 				t.Fatalf("mode %q after sets %v, want %q after %d", runtime.state.Mode, runtime.sets, tc.want, tc.sets)
 			}
 		})
+	}
+}
+
+// emptyContinuationRun is an autopilot run whose first reply is done and
+// whose automatic continuation then gives the reply content (no tool call)
+// before its assistant.idle (R3-1, CLI 1.0.130 live: five continuations,
+// each one an empty assistant.message, up to the CLI's limit).
+func emptyContinuationRun(t *testing.T, content string) webHarness {
+	t.Helper()
+	h := autopilotRun(t)
+	h.fs.onEvent(ev("m1", &rpc.AssistantMessageData{MessageID: "m1", Content: "ok"}))
+	h.fs.onEvent(ev("end", &rpc.AssistantTurnEndData{TurnID: "0"}))
+	h.fs.onEvent(ev("idle", &rpc.AssistantIdleData{}))
+	continuation := userMessage("p2", rpc.UserMessageDeliveryIdle, "")
+	continuation.IsAutopilotContinuation = copilot.Bool(true)
+	h.fs.onEvent(ev("continue", continuation))
+	h.fs.onEvent(ev("next", &rpc.AssistantTurnStartData{TurnID: "1"}))
+	h.fs.onEvent(ev("m2", &rpc.AssistantMessageData{MessageID: "m2", Content: content}))
+	h.fs.onEvent(ev("end-1", &rpc.AssistantTurnEndData{TurnID: "1"}))
+	h.fs.onEvent(ev("idle-1", &rpc.AssistantIdleData{}))
+	return h
+}
+
+func abortsOf(h webHarness) int {
+	h.fs.mu.Lock()
+	defer h.fs.mu.Unlock()
+	return h.fs.aborts
+}
+
+// An automatic continuation that gives no reply and no tool call is not
+// continued again: uam aborts the request, and the aborted idle ends the
+// run completed, with a note that says why.
+func TestWebEmptyAutopilotContinuationEndsTheRun(t *testing.T) {
+	t.Parallel()
+	h := emptyContinuationRun(t, "")
+	waitFor(t, "the abort", func() bool { return abortsOf(h) == 1 })
+	if ended := endedTurns(h); len(ended) != 0 {
+		t.Fatalf("the idle before the abort ended the turn: %+v", ended)
+	}
+	h.fs.onEvent(ev("abort", &rpc.AbortData{Reason: "user_initiated"}))
+	h.fs.onEvent(ev("stopped", &rpc.SessionAutopilotStoppedData{Reason: "aborted"}))
+	h.fs.onEvent(ev("idle-2", &rpc.AssistantIdleData{Aborted: copilot.Bool(true)}))
+	ended := endedTurns(h)
+	if len(ended) != 1 || ended[0].State != agentapi.TurnCompleted || ended[0].Error != "" {
+		t.Fatalf("turn ends = %+v, want one completed", ended)
+	}
+	if got := notices(h.sink.all()); !slices.Contains(got, "autopilot-empty:continue|"+emptyContinuationNote) {
+		t.Fatalf("notices = %q", got)
+	}
+	// The next run starts clean: its first idle is not taken for this one.
+	c := h.conv.(*conversation)
+	c.mu.Lock()
+	empty, stop := c.emptyContinuation, c.emptyStop
+	c.mu.Unlock()
+	if empty != "" || stop != "" {
+		t.Fatalf("left over: continuation %q, stop %q", empty, stop)
+	}
+}
+
+// A continuation that replies or calls a tool goes on as the CLI decides.
+func TestWebAutopilotContinuationWithOutputGoesOn(t *testing.T) {
+	t.Parallel()
+	replied := emptyContinuationRun(t, "Second pass done.")
+	h := autopilotRun(t)
+	continuation := userMessage("p2", rpc.UserMessageDeliveryIdle, "")
+	continuation.IsAutopilotContinuation = copilot.Bool(true)
+	h.fs.onEvent(ev("idle", &rpc.AssistantIdleData{}))
+	h.fs.onEvent(ev("continue", continuation))
+	h.fs.onEvent(ev("tool", &rpc.ToolExecutionStartData{ToolCallID: "c1", ToolName: "bash"}))
+	h.fs.onEvent(ev("m2", &rpc.AssistantMessageData{MessageID: "m2"}))
+	h.fs.onEvent(ev("idle-1", &rpc.AssistantIdleData{}))
+	time.Sleep(20 * time.Millisecond)
+	if n, m := abortsOf(replied), abortsOf(h); n != 0 || m != 0 {
+		t.Fatalf("aborts: after a reply %d, after a tool call %d", n, m)
+	}
+	if ended := append(endedTurns(replied), endedTurns(h)...); len(ended) != 0 {
+		t.Fatalf("turn ends = %+v", ended)
+	}
+}
+
+// A refused abort leaves the CLI to continue, and the next empty
+// continuation is tried again.
+func TestWebEmptyAutopilotContinuationAbortRefused(t *testing.T) {
+	t.Parallel()
+	h := autopilotRun(t)
+	h.fs.mu.Lock()
+	h.fs.abortErr = errors.New("no")
+	h.fs.mu.Unlock()
+	continuation := userMessage("p2", rpc.UserMessageDeliveryIdle, "")
+	continuation.IsAutopilotContinuation = copilot.Bool(true)
+	c := h.conv.(*conversation)
+	for i := 1; i <= 2; i++ {
+		h.fs.onEvent(ev(fmt.Sprint("idle-", i), &rpc.AssistantIdleData{}))
+		h.fs.onEvent(ev(fmt.Sprint("continue-", i), continuation))
+		h.fs.onEvent(ev(fmt.Sprint("m-", i), &rpc.AssistantMessageData{MessageID: fmt.Sprint("m-", i)}))
+		h.fs.onEvent(ev(fmt.Sprint("idle-after-", i), &rpc.AssistantIdleData{}))
+		waitFor(t, "the abort and its refusal", func() bool {
+			if abortsOf(h) != i {
+				return false
+			}
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			return c.emptyStop == ""
+		})
+	}
+	if ended := endedTurns(h); len(ended) != 0 {
+		t.Fatalf("a refused abort ended the turn: %+v", ended)
 	}
 }

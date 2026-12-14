@@ -326,10 +326,14 @@ test('the conversation draws its keyboard focus ring inside its own box', async 
   await startThread(page, project, 'ring check');
   const conv = conversation(page);
   await expect(conv.getByText('Ring reply.')).toBeVisible();
+  // Focus that follows a key draws a quiet 1 px ring inset in the conversation's own box.
+  await page.keyboard.press('Shift');
   await conv.focus();
   await page.keyboard.press('End');
-  expect(await conv.evaluate((el) => [el.matches(':focus-visible'), getComputedStyle(el).outlineOffset])).toEqual([
-    true,
-    '-2px',
-  ]);
+  expect(
+    await conv.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return [style.outlineStyle, style.outlineWidth, style.outlineOffset];
+    }),
+  ).toEqual(['solid', '1px', '-1px']);
 });

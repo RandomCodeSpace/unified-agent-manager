@@ -200,7 +200,7 @@ test('a lost connection shows the execution mode as it was read, with no "was"',
   }
 });
 
-test('a new thread draft chooses Autopilot and a budget where a running Thread does, and its launch starts with both', async ({
+test('a new thread draft chooses Autopilot and a budget where a running Thread does, and its launch starts with both and gets a generated title', async ({
   page,
   project,
   model,
@@ -209,7 +209,7 @@ test('a new thread draft chooses Autopilot and a budget where a running Thread d
   const restore = await keepSettings(uam, ['autopilot']);
   try {
     await uam.api('PATCH', '/api/settings', { autopilot: true });
-    model.reply('launch in autopilot', 'First pass done.');
+    model.title('launch in autopilot', 'Autopilot launch title').reply('launch in autopilot', 'First pass done.');
     script(
       model,
       { predicate: continued },
@@ -246,6 +246,39 @@ test('a new thread draft chooses Autopilot and a budget where a running Thread d
     // Autopilot was on before the first message: the run went on past its first reply.
     await expect(conversation(page).getByText('Autopilot continued.')).toBeVisible();
     expect(await uam.api('GET', `/api/sessions/${id}`)).toMatchObject({ budget: { credits: 40 } });
+    // The launch's `/autopilot on` is no message: the first message is titled (F-07).
+    await expect(page.getByRole('heading', { level: 1, name: 'Autopilot launch title' })).toBeVisible();
+  } finally {
+    await restore();
+  }
+});
+
+test('an automatic continuation that gives no reply ends the Autopilot run instead of continuing to the limit', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  const restore = await keepSettings(uam, ['autopilot']);
+  try {
+    await uam.api('PATCH', '/api/settings', { autopilot: true });
+    model.reply('reply ok then stop', 'ok');
+    model.on({ predicate: continued }, { content: '' }, {}, 'continue');
+    await openHome(page);
+    await newThread(page, project);
+    const trigger = page.getByRole('button', { name: /^Permissions and execution: / });
+    await trigger.click();
+    await page
+      .getByRole('menu', { name: /^Permissions and execution/ })
+      .getByRole('menuitemradio', { name: /^Autopilot\b/ })
+      .click();
+    await expect(trigger).toHaveAccessibleName('Permissions and execution: Safe · Autopilot');
+    await send(page, 'reply ok then stop');
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    const log = conversation(page);
+    await expect(log.getByText(/^Autopilot stopped: its last automatic continuation gave no reply/)).toBeVisible();
+    await expect(log.getByText('Autopilot continued.')).toHaveCount(1);
+    await expect(log.getByText(/automatic continuations before the task was marked complete/)).toHaveCount(0);
   } finally {
     await restore();
   }

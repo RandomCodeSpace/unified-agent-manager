@@ -624,7 +624,7 @@ test("a GitLab item's number is never a test count", () => {
   expect(counts('1,204 passed, 2 skipped.')).toBe('2 skipped · 1204 passed');
 });
 
-test('the mouse over inline code highlights every identical inline code span in the message', async () => {
+test('the mouse over inline code highlights every other identical inline code span in the message, never the one under it', async () => {
   const set = vi.fn(),
     del = vi.fn();
   vi.stubGlobal('CSS', { highlights: { set, delete: del } });
@@ -638,9 +638,11 @@ test('the mouse over inline code highlights every identical inline code span in 
     },
   );
   const { container } = render(<Markdown text={'Merged as `a20a1947`.\n\nDev runs `a20a1947`, not `e444bfe3`.'} />);
-  const [first] = [...container.querySelectorAll('code')];
+  const [first, second] = [...container.querySelectorAll('code')];
   await userEvent.hover(first);
-  expect(set).toHaveBeenCalledWith('echo', expect.objectContaining({ ranges: [expect.any(Range), expect.any(Range)] }));
+  // Plain code under the pointer does not react as a link would; only its twin elsewhere is marked.
+  expect(set).toHaveBeenCalledWith('echo', expect.objectContaining({ ranges: [expect.any(Range)] }));
+  expect(set.mock.lastCall![1].ranges[0].startContainer).toBe(second);
   await userEvent.unhover(first);
   expect(del).toHaveBeenCalledWith('echo');
   vi.unstubAllGlobals();

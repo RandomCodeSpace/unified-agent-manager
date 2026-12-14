@@ -1377,6 +1377,10 @@
   /* On a phone a column of sentences keeps 16 characters a line; the table scrolls sideways instead. */
   @media (max-width: 640px) {
     .data-table td[data-prose] { min-width: 16ch; }
+    /* A column of figures takes only its content's width, and cells keep a narrower gutter: the spare width goes to the text beside them. */
+    :is(.data-table, .md .data-table) :is(th, td) { padding-inline: 6px; }
+    .data-table th[data-figures] { width: 1%; }
+    .data-table td[data-figures] { white-space: nowrap; }
   }
   /* Cells by name, not `> *`: a universal subject would make any element that stops being a last child (a popup
      opened beside it) restyle its whole subtree. */

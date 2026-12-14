@@ -674,8 +674,8 @@ const LOOKS = [
   ],
   [
     'components/task/TaskConversation.tsx',
-    /aria-label="Conversation"[^>]*className="[^"]*\bfocus-visible:-outline-offset-2\b/,
-    "the conversation's focus ring is drawn inside its box, so the header and the pane edge do not clip it",
+    /aria-label="Conversation"[^>]*className="[^"]*\bfocus-visible:not-data-keyed:outline-none data-keyed:outline-1 data-keyed:-outline-offset-1\b/,
+    "the conversation's focus mark shows only for keyboard focus, as a 1px line inside its box, so the header and the pane edge do not clip it",
   ],
   [
     'components/StatusLine.tsx',

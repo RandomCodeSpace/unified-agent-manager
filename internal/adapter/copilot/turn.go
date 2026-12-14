@@ -132,6 +132,15 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 	if aborted != nil && *aborted && c.continueStalledLocked() {
 		return
 	}
+	emptyStop := c.emptyStop != "" && aborted != nil && *aborted && !c.stopPendingLocked()
+	if emptyStop {
+		// uam's abort of an automatic continuation that gave nothing: the
+		// run is over, not stopped.
+		aborted = nil
+		it := agentapi.Item{ID: "autopilot-empty:" + c.emptyStop, Kind: agentapi.ItemNotice, Time: at, Text: emptyContinuationNote}
+		c.emitLocked(agentapi.Event{Kind: agentapi.EventItem, Item: &it})
+	}
+	c.emptyStop, c.emptyContinuation = "", ""
 	c.stopWakeLocked()
 	c.foregroundIdle, c.turnRunning = true, false
 	c.planStopped = true

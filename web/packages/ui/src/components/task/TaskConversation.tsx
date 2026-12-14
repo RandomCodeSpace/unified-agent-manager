@@ -40,6 +40,13 @@ import { uamText } from '../ui/uam';
 
 const ForkPicker = lazy(() => import('../Fork').then((m) => ({ default: m.ForkPicker })));
 const NO_SURFACES: Readonly<Record<string, number>> = {};
+/** Whether the last input was a key press, not a pointer: the conversation marks focus only when the keyboard brought it there. */
+let keyed = false;
+if (typeof document !== 'undefined') {
+  const options = { capture: true, passive: true };
+  document.addEventListener('keydown', () => (keyed = true), options);
+  document.addEventListener('pointerdown', () => (keyed = false), options);
+}
 
 /**
  * Why the owner's messages cannot be edited now; '' when they can. Edit stays on every message of theirs and says
@@ -196,7 +203,8 @@ export function TaskConversation({
     <section
       aria-label="Conversation"
       inert={viewed}
-      className="min-h-0 flex-1 scroll-pb-12 bg-canvas overflow-x-hidden overflow-y-auto overscroll-contain will-change-scroll [contain:size_layout_style] focus-visible:-outline-offset-2"
+      /* A click then PageUp or Home makes Chrome match :focus-visible, so the mark follows how focus arrived: a 1px inset line, only from the keyboard. */
+      className="min-h-0 flex-1 scroll-pb-12 bg-canvas overflow-x-hidden overflow-y-auto overscroll-contain will-change-scroll [contain:size_layout_style] focus-visible:not-data-keyed:outline-none data-keyed:outline-1 data-keyed:-outline-offset-1 data-keyed:outline-faint dark:data-keyed:outline-hairline-strong"
       ref={scrollerRef}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.
       tabIndex={0}
@@ -205,6 +213,8 @@ export function TaskConversation({
         onConversationPointerDown(e);
       }}
       onClickCapture={onConversationClick}
+      onFocus={(e) => e.currentTarget.toggleAttribute('data-keyed', keyed && e.target === e.currentTarget)}
+      onBlur={(e) => e.target === e.currentTarget && e.currentTarget.removeAttribute('data-keyed')}
       {...scrollHandlers}
     >
       {/* The foot's extra padding is the dock's overlap plus a gap, so the last row can still scroll clear of the composer. */}

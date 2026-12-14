@@ -239,6 +239,8 @@ export const Transcript = memo(function Transcript({
   const replied = new Map(replyEnd ? [...replyEnd].map(([reply, end]) => [end.turn, reply]) : []);
   const out: ReactNode[] = [];
   let group: Entry[] = [];
+  // How many bare automatic continuations in a row the group's last entry stands for.
+  let continued = 0;
   let showedWorking = false;
   const firstIndex = identityItems.findIndex((item) => item.id === items[0]?.id);
   let userItemId: string | undefined = identityItems
@@ -341,9 +343,22 @@ export const Transcript = memo(function Transcript({
         noteParts(entry.item.text ?? '').every((part) => cardedNote(part, carded))
       )
         return;
+      // Bare continuations in a row, with nothing between them, are one row that counts them.
+      if (entry.item && bareContinuation(entry.item)) {
+        if (continued > 0 && group.length > 0) {
+          continued++;
+          const first = group[group.length - 1].item as Item;
+          group[group.length - 1] = {
+            item: { ...first, kind: 'notice', delivery: undefined, text: `Autopilot continued ${continued} times.` },
+          };
+          return;
+        }
+        continued = 1;
+      } else continued = 0;
       group.push(entry);
       return;
     }
+    continued = 0;
     const uam = uamTurns.get(entry.item.id) ?? (agentId ? undefined : storedRestart(entry.item));
     // A question or a permission a restart cut off is asked again: the calls it cut and the CLI's warning about them go.
     const again = uam?.uam_prompt === 'resume_answer' || uam?.uam_prompt === 'resume_permission';
@@ -434,6 +449,14 @@ export const Transcript = memo(function Transcript({
     </SessionContext.Provider>
   );
 });
+
+/** An automatic continuation with nothing of its own: the provider's note, or an older record's empty autopilot message. */
+function bareContinuation(item: Item): boolean {
+  if (item.kind === 'notice') return item.text === 'Autopilot continued.';
+  return (
+    item.kind === 'user' && item.delivery === 'autopilot' && !item.text && !item.clipped && !item.attachments?.length
+  );
+}
 
 /** UAM's note after a restart, by its first sentence in every wording it has had, and what it asked of the agent. */
 const RESTART_NOTES: [RegExp, NonNullable<TurnTiming['uam_prompt']>][] = [

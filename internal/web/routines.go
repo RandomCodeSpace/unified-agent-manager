@@ -638,6 +638,11 @@ func (m *Manager) countRoutineRun(id string) {
 	}
 }
 
+// launchRequestPrefix marks the request ID of the command a launch runs to
+// turn autopilot on. That command is no message: the Thread's first message
+// after it is still titled (untitledFirstLocked).
+const launchRequestPrefix = "uam-launch-"
+
 // startAutopilot turns autopilot on in a run's new Task before its first
 // message, as /autopilot on does: the Task then keeps working until the agent
 // calls task_complete, or the run's time limit stops it. It is the routine's
@@ -656,7 +661,7 @@ func (m *Manager) startAutopilot(s *webSession, stopMark uint64) error {
 	if err != nil {
 		return err
 	}
-	sub, err := m.executeCommand(s, CommandRequest{RequestID: reqID, Name: agentapi.AutopilotCommand, Arguments: "on", routine: true, stopMark: stopMark})
+	sub, err := m.executeCommand(s, CommandRequest{RequestID: launchRequestPrefix + reqID, Name: agentapi.AutopilotCommand, Arguments: "on", routine: true, stopMark: stopMark})
 	if err == nil && sub.Status != SubmissionAccepted {
 		err = errors.New(sub.Error)
 	}
