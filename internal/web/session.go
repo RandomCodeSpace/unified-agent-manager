@@ -414,6 +414,9 @@ type webSession struct {
 	accountTold string
 	wrap        *budgetWrap
 	handoff     *store.WebHandoff
+	// decideTold is whether the agent was last told to take its
+	// recommended choices (allowAllDecideNote).
+	decideTold bool
 
 	// memoryNotes are the notes uam re-pins after a compaction (memory.go);
 	// memoryThrough is the newest item the last note job read, memoryRun

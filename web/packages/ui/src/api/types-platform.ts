@@ -772,6 +772,10 @@ export interface Settings {
   handoff_evidence?: boolean;
   /** Whether a Thread can be put in Autopilot (`autopilot-setting-v1`); absent while off, the default. A routine's own Autopilot choice does not depend on it. */
   autopilot?: boolean;
+  /** Whether an Allow all Thread starts a Thread in another existing Project without the launch card; absent while off, the default. A Thread with a budget, or a folder not yet a Project, still asks. */
+  allow_all_launch?: boolean;
+  /** Whether an Allow all Thread's agent takes its recommended choice for reversible work in its own Project instead of asking, and says which it took; absent while off, the default. */
+  allow_all_decide?: boolean;
   /** Investigate failed pipelines for commits made through UAM, starting with the Utility model. Off by default. */
   gitlab_auto_investigate?: boolean;
   /** How UAM signs in to each GitLab host; omitted when there are none. PATCH `GitLabHostPatch[]` replaces the whole list. */

@@ -31,7 +31,10 @@ Settings apply across browsers unless marked **This browser**.
   continues after rate limits or compacts a full context and continues once.
   Your next message, Stop or settling cancels a pending retry. Review
   [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default|Autopilot]]
-  before enabling it under **High risk**.
+  before enabling it under **High risk**. The
+  [[guide/approvals-and-safety#Allow all switches|Allow all switches]]
+  there let Allow all start Threads in other Projects and take the
+  agent's recommended choices without asking.
 - **Projects & worktrees** sets the default folder and branch prefix. Review
   disk usage here. Before enabling [[guide/conversation#Check gate]], check
   which command each Project will run after edits.

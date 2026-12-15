@@ -407,7 +407,12 @@ func TestCreateTaskLaunchCardNamesTheFolder(t *testing.T) {
 		{"new-folder", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, scratch), ", not this thread's project, in a new folder of its own, in Safe mode", conv},
 		{"caller-folder", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, scratch), "), in this thread's folder, in Safe mode", scratchConv},
 	} {
-		_, card := launchAnswered(t, ts.m, tc.conv, agentapi.HostToolCall{CallID: tc.name, Arguments: json.RawMessage(tc.args)}, launchSubagents)
+		// A Project other than the caller's offers Decline; No Project keeps subagents.
+		refuse := launchSubagents
+		if tc.name == "worktree" || tc.name == "folder" {
+			refuse = launchDecline
+		}
+		_, card := launchAnswered(t, ts.m, tc.conv, agentapi.HostToolCall{CallID: tc.name, Arguments: json.RawMessage(tc.args)}, refuse)
 		if len(card.Questions) != 1 || !strings.Contains(card.Questions[0].Text, tc.want) {
 			t.Errorf("%s: card = %+v; want %q", tc.name, card, tc.want)
 		}
@@ -505,8 +510,9 @@ func TestCreateTaskLaunchCardInEveryMode(t *testing.T) {
 			setSession(m, caller.ID, func(s *webSession) { s.mode, s.execution = store.ModeSafe, nil; tc.set(s) })
 			opens := len(prov.Opens())
 			args := json.RawMessage(`{"project":"Elsewhere","prompt":"fix the\nflaky test","model":"good"}`)
-			res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "no-" + tc.name, Arguments: args}, launchSubagents)
-			if card.ID == "" || len(card.Questions) != 1 || !slices.Equal(card.Questions[0].Choices, []string{launchSubagents, launchStart}) {
+			res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "no-" + tc.name, Arguments: args}, launchDecline)
+			// A Thread in another Project offers a plain Decline, not subagents.
+			if card.ID == "" || len(card.Questions) != 1 || !slices.Equal(card.Questions[0].Choices, []string{launchDecline, launchStart}) {
 				t.Fatalf("card = %+v", card)
 			}
 			text := card.Questions[0].Text
@@ -515,8 +521,8 @@ func TestCreateTaskLaunchCardInEveryMode(t *testing.T) {
 					t.Errorf("card %q lacks %q", text, want)
 				}
 			}
-			if !res.Failed || !strings.Contains(res.Text, "the owner did not start a new thread") || !strings.Contains(res.Text, "the task tool") {
-				t.Fatalf("subagents instead = %+v", res)
+			if !res.Failed || !strings.Contains(res.Text, "the owner declined") || !strings.Contains(res.Text, "do not make this change yourself") || strings.Contains(res.Text, "the task tool") {
+				t.Fatalf("decline = %+v", res)
 			}
 			waitSpawns(t, m)
 			if len(prov.Opens()) != opens {
@@ -536,12 +542,51 @@ func TestCreateTaskLaunchCardInEveryMode(t *testing.T) {
 	twin, err := m.AddProject(dir, "Elsewhere")
 	noErr(t, err)
 	args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, twin.ID))
-	if res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "twin", Arguments: args}, launchSubagents); len(card.Questions) != 1 || !strings.Contains(card.Questions[0].Text, `project "Elsewhere" (~/twin/elsewhere), not this thread's project`) {
+	if res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "twin", Arguments: args}, launchDecline); len(card.Questions) != 1 || !strings.Contains(card.Questions[0].Text, `project "Elsewhere" (~/twin/elsewhere), not this thread's project`) {
 		t.Fatalf("twin project card %+v, result %+v", card, res)
 	}
 	setSession(m, caller.ID, func(s *webSession) { s.mode, s.execution = store.ModeSafe, nil })
 	if _, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "own", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, caller.ProjectID))}, launchStart); strings.Contains(card.Questions[0].Text, "not this thread's project") {
 		t.Fatalf("own project card %q", card.Questions[0].Text)
+	}
+}
+
+// With the owner's switch on, an Allow all Thread starts a Thread in another
+// existing Project without the launch card. Its own Project, another mode,
+// a budget or the switch off still show the card.
+func TestCreateTaskAllowAllLaunchSkipsTheCard(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createSession(t, m, prov)
+	other := namedProject(t, m, "Elsewhere")
+	cross := fmt.Sprintf(`{"project":%q,"prompt":"p"}`, other)
+	own := fmt.Sprintf(`{"project":%q,"prompt":"p"}`, caller.ProjectID)
+	for _, tc := range []struct {
+		name, args string
+		on         bool
+		set        func(*webSession)
+		card       bool
+	}{
+		{"switch-off", cross, false, func(s *webSession) { s.mode = store.ModeYolo }, true},
+		{"safe", cross, true, func(s *webSession) {}, true},
+		{"own-project", own, true, func(s *webSession) { s.mode = store.ModeYolo }, true},
+		{"budget", cross, true, func(s *webSession) { s.mode, s.budget.Credits = store.ModeYolo, 50 }, true},
+		{"skips", cross, true, func(s *webSession) { s.mode = store.ModeYolo }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m.mu.Lock()
+			m.settings.AllowAllLaunch = tc.on
+			m.mu.Unlock()
+			setSession(m, caller.ID, func(s *webSession) { s.mode, s.budget = store.ModeSafe, store.Budget{}; tc.set(s) })
+			start := launchStart
+			if tc.name == "budget" {
+				start = launchOutside
+			}
+			res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: tc.name, Arguments: json.RawMessage(tc.args)}, start)
+			if (card.ID != "") != tc.card || res.Failed || !startedTask.MatchString(res.Text) {
+				t.Fatalf("card shown %v, want %v; result %+v", card.ID != "", tc.card, res)
+			}
+			waitSpawns(t, m)
+		})
 	}
 }
 

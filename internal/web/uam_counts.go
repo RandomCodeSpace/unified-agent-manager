@@ -247,6 +247,8 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.review_feedback", onOff(st.ReviewFeedback)},
 		{"config.routine_events", onOff(st.RoutineEvents)},
 		{"config.handoff_evidence", onOff(st.HandoffEvidence)},
+		{"config.allow_all_launch", onOff(st.AllowAllLaunch)},
+		{"config.allow_all_decide", onOff(st.AllowAllDecide)},
 		{"config.gitlab_auto_investigate", onOff(st.GitLabAutoInvestigate)},
 	}
 	m.cli.mu.Lock()
