@@ -85,7 +85,7 @@ var createTaskTool = agentapi.HostTool{
 		"path":     stringProp("A folder to work in: absolute, ~/..., or relative to your folder."),
 		"prompt":   stringProp(fmt.Sprintf("The new thread's first message, up to %d bytes.", maxSpawnPrompt)),
 		"name":     stringProp(fmt.Sprintf("The new thread's name, up to %d characters. Without one, the thread is titled from its prompt.", maxNameRunes)),
-		"model":    stringProp("A model ID the owner enabled (uam op models). Without one, the owner's default for new threads."),
+		"model":    stringProp("A model ID the owner enabled (uam op models). Without one, your own model, and your own effort unless you name one; the owner's default for new threads when yours is hidden."),
 		"effort":   stringProp("A reasoning effort the model offers (uam op models). Without one, the model's default."),
 		"worktree": map[string]any{"type": "boolean", "description": "Default true: the thread runs on a new branch in its own git worktree of the project (a project outside git runs in its folder). false only when the owner asks for the project's own folder."},
 		"base":     stringProp("For the worktree: the branch or commit its new branch starts from. Without one, your own branch when you work on one in that project (the thread then does not push; you merge its branch into yours), else the project's current branch."),
@@ -332,6 +332,13 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	req.Provider, model = m.newTaskSelectionLocked()
 	defaultModel := m.settings.TaskDefaults.Model
 	enabled := m.enabledModelsLocked(req.Provider)
+	// A Thread the agent names no model for runs on its creator's model and
+	// effort while the owner still shows that model; else on the New
+	// threads default, as one the owner starts, and the result says so.
+	var creatorModel, creatorEffort string
+	if caller != nil && caller.provider == req.Provider {
+		creatorModel, creatorEffort = caller.model, caller.effort
+	}
 	m.mu.Unlock()
 	if err != nil {
 		return "", err
@@ -367,6 +374,13 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		}
 		return "", fmt.Errorf("model %q is not one the owner enabled; enabled: %s", in.Model, strings.Join(ids, ", "))
 	}
+	inherited := in.Model == "" && creatorModel != "" && slices.ContainsFunc(enabled, func(mo agentapi.Model) bool { return mo.ID == creatorModel })
+	if inherited {
+		req.Model = creatorModel
+		if in.Effort == "" {
+			req.Effort = creatorEffort
+		}
+	}
 	if req.Model == "" {
 		req.Model = model
 	}
@@ -377,10 +391,17 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		}
 		return "", err
 	}
-	// A default the owner hid, or the provider no longer offers, is named,
-	// never swapped for another model unsaid.
+	// The creator's model, or a default, that the owner hid or the provider
+	// no longer offers is named, never swapped for another model unsaid.
 	var swapped string
-	if in.Model == "" && defaultModel != "" && req.Model != defaultModel {
+	switch {
+	case inherited && in.Effort != "":
+		swapped = "It runs on this thread's model. "
+	case inherited:
+		swapped = "It runs on this thread's model and effort. "
+	case in.Model == "" && creatorModel != "":
+		swapped = fmt.Sprintf("This thread's model, %s, is hidden in Settings or not offered, so it runs on %s. ", creatorModel, cmp.Or(req.Model, "the provider's default model"))
+	case in.Model == "" && defaultModel != "" && req.Model != defaultModel:
 		swapped = fmt.Sprintf("The default model for new threads, %s, is hidden in Settings or not offered, so it runs on %s. ", defaultModel, cmp.Or(req.Model, "the provider's default model"))
 	}
 	m.mu.Lock()
