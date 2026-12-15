@@ -553,4 +553,8 @@ test('a folder reference opens its listing in the preview: files open, folders l
   );
   const file = await screen.findByRole('complementary', { name: 'Preview app.go' });
   await waitFor(() => expect(file.textContent).toContain('package app'));
+  // A file opened from the list goes back up to that list.
+  fireEvent.click(within(file).getByRole('button', { name: 'Up to src' }));
+  expect(await screen.findByRole('list', { name: 'Files in src' })).toBeTruthy();
+  expect(screen.getByRole('complementary', { name: 'Preview src' })).toBeTruthy();
 });

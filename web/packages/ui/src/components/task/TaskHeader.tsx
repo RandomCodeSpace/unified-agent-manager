@@ -110,6 +110,8 @@ export interface HeaderProps {
   failureCause?: string;
   sheetOpen: boolean;
   onOpenChanges: () => void;
+  /** Reads Changes again: after Set up git here, so the panel does not wait for its next poll. Stable across renders. */
+  onRefreshChanges: () => void;
   chartsOpen: boolean;
   onToggleCharts: () => void;
   artifactsOpen: boolean;
@@ -344,6 +346,7 @@ export const TaskHeader = memo(
     failureCause,
     sheetOpen,
     onOpenChanges,
+    onRefreshChanges,
     chartsOpen,
     onToggleCharts,
     artifactsOpen,
@@ -528,7 +531,7 @@ export const TaskHeader = memo(
                     )}
                     , so this Thread has no Changes view.
                   </Popover.Description>
-                  {noGit === 'not_repository' && <SetUpGitButton session={session} />}
+                  {noGit === 'not_repository' && <SetUpGitButton session={session} onDone={onRefreshChanges} />}
                 </Popover.Content>
               </Popover.Root>
               {vcs}

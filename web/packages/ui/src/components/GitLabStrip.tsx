@@ -353,7 +353,10 @@ function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
   const { state, sessionId, origin } = gl;
   const p = state.pipeline!;
   const commit = state.commit;
-  const jobs = state.jobs ?? [];
+  // Failed jobs first, as the pipeline tool does. Failures that fail the pipeline come before allowed failures, and a stable sort keeps GitLab's order in each group.
+  const rank = (job: { status: string; allow_failure: boolean }) =>
+    job.status !== 'failed' ? 2 : job.allow_failure ? 1 : 0;
+  const jobs = [...(state.jobs ?? [])].sort((a, b) => rank(a) - rank(b));
   const failed = jobs.filter((job) => job.status === 'failed' && !job.allow_failure).length;
   const [logId, setLogId] = useState<number>();
   const shown = jobs.find((job) => job.id === logId);

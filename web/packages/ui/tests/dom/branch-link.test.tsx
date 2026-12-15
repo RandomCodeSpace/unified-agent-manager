@@ -102,6 +102,20 @@ test('Edit project detects, refuses and saves the branch link, and the header fo
   requests.mockRestore();
 });
 
+test("Edit project's refusal shows beside Save, outside the scrolling form, so a phone sees it", async () => {
+  const { user } = await openTask('t8');
+  const dialog = await editProject(user, 'notes-site');
+  const field = dialog.getByRole('textbox', { name: 'Branch link' });
+  await user.clear(field);
+  await user.type(field, 'https://code.example.com/notes');
+  const save = dialog.getByRole('button', { name: 'Save' });
+  await user.click(save);
+  const alert = await dialog.findByRole('alert');
+  expect(alert.textContent).toBe('the branch link must contain {branch} exactly once, where the branch name goes');
+  expect(alert.closest('form')).toBeNull();
+  expect(alert.parentElement).toBe(save.parentElement);
+});
+
 test('a Project whose remote gives no link has no Detect from git remote', async () => {
   const state = data.seed();
   state.projects = state.projects.map((p) => (p.id === 'p3' ? { ...p, unavailable: ['detect_link'] } : p));

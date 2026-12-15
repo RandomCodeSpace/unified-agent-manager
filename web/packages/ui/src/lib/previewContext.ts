@@ -12,6 +12,8 @@ interface PreviewDetails {
   /** A drawing's own size (a diagram): the lightbox scales it up to fill the room. */
   size?: { width: number; height: number };
   temporary?: boolean;
+  /** The folder listing a file was opened from ("" is the top): the preview offers a way back to it. */
+  from?: string;
 }
 
 export type PreviewTarget = PreviewDetails &

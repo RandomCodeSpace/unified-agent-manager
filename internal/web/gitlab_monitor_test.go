@@ -112,6 +112,26 @@ func TestGitLabMonitorCommitScope(t *testing.T) {
 	}
 }
 
+// A Thread with an automatic title names its commit by that title, for HEAD
+// and for a UAM commit alike.
+func TestGitLabCommitNamesAnAutoTitledThread(t *testing.T) {
+	t.Parallel()
+	f := newGitLabWorkflowFixture(t)
+	f.m.mu.Lock()
+	s := f.m.sessions[f.source.ID]
+	s.name, s.title = "", "Call UAM pipeline tool"
+	f.m.mu.Unlock()
+	state, err := f.m.gitLabState(t.Context(), f.source.ID, true)
+	if err != nil || state.Commit == nil || state.Commit.Source != "head" || state.Commit.TaskName != "Call UAM pipeline tool" {
+		t.Fatalf("HEAD commit name: %+v, %v", state.Commit, err)
+	}
+	f.record(t)
+	state, err = f.m.gitLabState(t.Context(), f.source.ID, false)
+	if err != nil || state.Commit == nil || state.Commit.Source != "" || state.Commit.TaskName != "Call UAM pipeline tool" {
+		t.Fatalf("UAM commit name: %+v, %v", state.Commit, err)
+	}
+}
+
 // Investigating a HEAD commit records it, so the investigation is pinned
 // like a UAM commit's.
 func TestGitLabInvestigateHeadCommit(t *testing.T) {

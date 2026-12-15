@@ -456,6 +456,7 @@ export const Task = memo(
                                   failureCause={why?.cause}
                                   sheetOpen={sheetOpen}
                                   onOpenChanges={panels.openChanges}
+                                  onRefreshChanges={panels.refreshChanges}
                                   chartsOpen={panels.chartsOpen}
                                   onToggleCharts={panels.toggleCharts}
                                   artifactsOpen={panels.artifactsOpen}

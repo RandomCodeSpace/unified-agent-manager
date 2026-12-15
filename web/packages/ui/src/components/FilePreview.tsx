@@ -136,6 +136,7 @@ function FolderList({
                           description: f.path,
                           path: f.path,
                           frameable: true,
+                          from: dir,
                         },
                         event.currentTarget,
                       );
@@ -267,6 +268,9 @@ export function FilePreview({
   const [browse, setBrowse] = useState<{ target: PreviewTarget; dir: string } | null>(null);
   const dir = target.folder === undefined ? undefined : browse?.target === target ? browse.dir : target.folder;
   const parent = dir ? dir.split('/').slice(0, -1).join('/') : undefined;
+  // A file opened from a folder listing goes back up to that listing.
+  const listedIn = dir === undefined ? target.from : undefined;
+  const preview = usePreview();
   const top = workdir.split('/').filter(Boolean).pop() || workdir;
   const name = dir === undefined ? target.name : dir.split('/').pop() || top;
   useEffect(() => {
@@ -401,6 +405,7 @@ export function FilePreview({
     const read = source?.key === sourceKey ? source : null;
     let shown: ReactNode;
     if (view !== 'source') {
+      // White in either theme, as a browser tab shows a page: one that sets no colours stays readable when the theme changes.
       shown = (
         <iframe
           key={`${target.url}#${selection.revision ?? 0}`}
@@ -409,7 +414,7 @@ export function FilePreview({
           sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
           referrerPolicy="no-referrer"
           className={cn(
-            'min-h-64 flex-1 bg-raised',
+            'min-h-64 flex-1 bg-[#fff]',
             inline ? 'rounded-sm' : 'rounded-none',
             inline && viewport === 'phone' ? 'w-phone max-w-full self-center' : 'w-full',
           )}
@@ -493,6 +498,21 @@ export function FilePreview({
             className="text-muted"
             aria-label={`Up to ${parent || top}`}
             onClick={() => setBrowse({ target, dir: parent })}
+          >
+            <ArrowUp />
+          </Button>
+        )}
+        {listedIn !== undefined && preview && (
+          <Button
+            size="icon"
+            className="text-muted"
+            aria-label={`Up to ${listedIn || top}`}
+            onClick={(event) =>
+              preview(
+                { folder: listedIn, name: listedIn.split('/').pop() || top, description: listedIn },
+                event.currentTarget,
+              )
+            }
           >
             <ArrowUp />
           </Button>

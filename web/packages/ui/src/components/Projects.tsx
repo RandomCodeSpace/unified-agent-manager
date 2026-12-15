@@ -372,6 +372,12 @@ export function EditProjectDialog({
       description={project.scratch ? undefined : <span className="text-caption">{project.dir}</span>}
       footer={
         <>
+          {/* In the foot, not the scrolling form, so it shows at any height (a phone's) without a scroll. */}
+          {error && (
+            <Note tone="error" role="alert" className="w-full">
+              {error}
+            </Note>
+          )}
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
@@ -527,11 +533,6 @@ export function EditProjectDialog({
             <SkillChoices projectId={project.id} value={skills} onChange={setSkills} />
           </div>
         </section>
-        {error && (
-          <Note tone="error" role="alert">
-            {error}
-          </Note>
-        )}
         {/* The Project's other doors, secondary here: Routines opens its view in place of this dialog; the others open over it and land back on their button. */}
         <div className="fade-rule mt-1" aria-hidden="true" />
         <div className="flex flex-wrap gap-2 pt-3">

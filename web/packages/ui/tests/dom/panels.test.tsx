@@ -66,6 +66,21 @@ describe('changes', () => {
     await waitFor(() => expect(reads()).toBe(1), { timeout: 3000 });
   });
 
+  test('Set up git here reads Changes again at once, without waiting for a poll', async () => {
+    const { user } = await openTask('t6');
+    // The mock refuses while p2's Threads work; the service's answer is not what this checks.
+    const init = vi.spyOn(api, 'gitInit').mockResolvedValue({} as Awaited<ReturnType<typeof api.gitInit>>);
+    onTestFinished(() => init.mockRestore());
+    const fetch = vi.spyOn(window, 'fetch');
+    onTestFinished(() => fetch.mockRestore());
+    const reads = () =>
+      fetch.mock.calls.filter(([input]) => String(input).includes('/api/sessions/t6/changes?scope=task')).length;
+    await user.click(await screen.findByRole('button', { name: 'Not a Git repository' }));
+    await user.click(await screen.findByRole('button', { name: 'Set up git here' }));
+    expect(init).toHaveBeenCalledWith('t6');
+    await waitFor(() => expect(reads()).toBe(1));
+  });
+
   test("Previous and Next step through the files in the list's order, and going back puts focus on the file's row", async () => {
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: /^Open changes, 3 files$/ }));
