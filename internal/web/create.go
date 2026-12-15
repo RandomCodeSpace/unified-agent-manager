@@ -459,19 +459,23 @@ func (m *Manager) releaseCreate(reqID string) {
 	}
 }
 
-// canonicalWorkdir validates a requested project directory and returns its
-// canonical path.
-func canonicalWorkdir(p string) (string, error) {
-	if err := checkPathText("dir", p); err != nil {
+// canonicalWorkdir validates a requested directory and returns its canonical
+// path. Its errors name the path as field, such as "folder".
+func canonicalWorkdir(field, p string) (string, error) {
+	if err := checkPathText(field, p); err != nil {
 		return "", err
 	}
 	resolved, err := filepath.EvalSymlinks(p)
 	if err != nil {
-		return "", newError(http.StatusBadRequest, "dir does not exist")
+		return "", newError(http.StatusBadRequest, "%s does not exist", field)
 	}
 	info, err := os.Stat(resolved)
 	if err != nil || !info.IsDir() {
-		return "", newError(http.StatusBadRequest, "dir is not a directory")
+		if field == "folder" {
+			// "folder is not a directory" would give one thing two names.
+			return "", newError(http.StatusBadRequest, "path is not a folder")
+		}
+		return "", newError(http.StatusBadRequest, "%s is not a directory", field)
 	}
 	return filepath.Clean(resolved), nil
 }

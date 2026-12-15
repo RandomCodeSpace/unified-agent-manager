@@ -172,7 +172,7 @@ func TestCheckPathText(t *testing.T) {
 			for name, check := range map[string]func(string) error{
 				"checkPathText": func(p string) error { return checkPathText("dir", p) },
 				"canonicalWorkdir": func(p string) error {
-					_, err := canonicalWorkdir(p)
+					_, err := canonicalWorkdir("dir", p)
 					if err != nil && tc.want == http.StatusOK {
 						return nil // exists or not is the file system's answer, not this rule's
 					}

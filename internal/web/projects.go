@@ -49,7 +49,7 @@ func (m *Manager) publishProjectLocked(p Project) {
 // directory has at most one Project; adding it again reports the existing
 // one with 409. No Project's folder, and any folder in it, is refused.
 func (m *Manager) AddProject(dir, name string) (Project, error) {
-	canonical, err := canonicalWorkdir(dir)
+	canonical, err := canonicalWorkdir("dir", dir)
 	if err != nil {
 		return Project{}, err
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/aiusage-core/adapter"
+	"github.com/RandomCodeSpace/aiusage-core/adapter/all"
 	"github.com/RandomCodeSpace/aiusage-core/adapter/claudecode"
 	"github.com/RandomCodeSpace/aiusage-core/adapter/codex"
 	"github.com/RandomCodeSpace/aiusage-core/collect"
@@ -378,5 +379,25 @@ func TestTokenReadsRequestHarnessUsage(t *testing.T) {
 		default:
 			t.Fatalf("%s did not request a collection pass", path)
 		}
+	}
+}
+
+// The incomplete-collection warning names the failed steps and tools, never
+// the rest of an error, which may hold a local path.
+func TestHarnessUsageFailuresNameStepsWithoutPaths(t *testing.T) {
+	t.Parallel()
+	got := harnessUsageFailures([]string{
+		"collect copilot /home/owner/.copilot/session-state/a/events.jsonl: parse: bad line",
+		"insert events claude-code /home/owner/.claude/projects/p/s.jsonl: database is locked",
+		"collect copilot /home/owner/.copilot/session-state/b/events.jsonl: open: permission denied",
+		"discover codex: read /home/owner/.codex: permission denied",
+		"price sync: no price table",
+		"snapshot codex quota-key: refused",
+		"rollup: rebuild failed",
+		"/home/owner/unexpected: odd",
+	}, all.Default())
+	want := []string{"collect copilot", "insert events claude-code", "discover codex", "price sync", "snapshot codex", "rollup", "unknown"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("failures = %q, want %q", got, want)
 	}
 }

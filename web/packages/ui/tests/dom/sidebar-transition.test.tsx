@@ -106,7 +106,8 @@ describe('Task list quiet regrouping', () => {
 
   test('an automatic Settled move waits for ten quiet seconds while status stays live', async () => {
     const { send, completed } = await home();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // The list times its hold with Date.now(), so Date is faked too: real time passing on a slow runner must not shorten it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
       send('session', {
         session: { ...completed, stage: 'settled', settled_by: 'auto', settled_at: new Date().toISOString() },
@@ -135,7 +136,7 @@ describe('Task list quiet regrouping', () => {
 
   test('automatic regrouping waits until keyboard focus leaves the list and it stays quiet', async () => {
     const { send, completed } = await home();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
       row(completed.id)!.querySelector<HTMLButtonElement>('[data-nav]')!.focus();
       send('session', {
@@ -201,7 +202,7 @@ describe('Task list quiet regrouping', () => {
     expect(before.length).toBeGreaterThan(2);
     const last = before.at(-1)!;
     const list = document.querySelector('nav[aria-label="Threads"] [class*="@container/threads"]')!;
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
       // The last row works again: its row repaints in place at once, and the list keeps its order.
       const now = new Date(Date.now() + 60_000).toISOString();

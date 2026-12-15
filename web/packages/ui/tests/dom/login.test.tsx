@@ -1,4 +1,6 @@
 import { render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
@@ -23,4 +25,10 @@ test.each([
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect((await screen.findByRole('alert')).textContent).toBe(shown);
   expect(signedIn).not.toHaveBeenCalled();
+});
+
+// Sign in (docs/guide/getting-started.md, "Sign in"): the guide tells a blocked owner what the page says.
+test('the guide gives the same advice as the page after too many attempts', () => {
+  const guide = readFileSync(join(import.meta.dirname, '../../../../../docs/guide/getting-started.md'), 'utf8');
+  expect(guide.replace(/\s+/g, ' ')).toContain('Wait a few minutes, then try again.');
 });

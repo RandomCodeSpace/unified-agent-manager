@@ -353,7 +353,9 @@ export function UsageTab({
   const inactive = readOnly(session);
   // A draft (NewTaskPane) has no id yet: it is not closed, it has not started.
   const native = !!session.capabilities.usage_metrics && !!session.id && session.open && !inactive;
-  const [snapshot, setSnapshot] = useState<TaskUsageMetrics | null>(null);
+  const [read, setSnapshot] = useState<TaskUsageMetrics | null>(null);
+  // A read taken while the Thread was open is not shown once it closes.
+  const snapshot = native ? read : null;
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const live = [session.usage?.ai_units, session.context?.used, session.state].join('\u0000');

@@ -122,6 +122,40 @@ test('a tool the Task cannot show has no tab, and a Task with no tools has no bu
   expect(screen.queryByRole('button', { name: /^Tools/ })).toBeNull();
 });
 
+test('Tools stays open while its Thread closes or opens, and each tab follows the open state', async () => {
+  const folders = { ...session, capabilities: { ...session.capabilities, directory_grants: true } } as SessionDetail;
+  vi.spyOn(api, 'directoryAccess').mockResolvedValue({ directories: ['/granted'] });
+  vi.spyOn(api, 'changeDirectory').mockResolvedValue({ directories: [] });
+  vi.spyOn(api, 'taskTimeSplit').mockReturnValue(new Promise(() => {}));
+  const view = draw(folders);
+  const redraw = (s: SessionDetail) => view.rerender(toolsTree({ session: s, onAgent: view.onAgent }));
+  const dialog = () => within(screen.getByRole('dialog', { name: 'Tools' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
+  await screen.findByRole('dialog', { name: 'Tools' });
+  // Usage: figures read while open are not shown once the Thread closes.
+  await userEvent.click(dialog().getByRole('tab', { name: 'Usage' }));
+  expect(await dialog().findByText('Current model: auto → native-current')).toBeTruthy();
+  redraw({ ...folders, open: false });
+  expect(
+    await dialog().findByText(/Native usage metrics are unavailable for a closed or inactive Thread/),
+  ).toBeTruthy();
+  expect(dialog().queryByText(/Current model/)).toBeNull();
+  // Context: the closed line, then a fresh read once the Thread opens again.
+  await userEvent.click(dialog().getByRole('tab', { name: 'Context' }));
+  expect(await dialog().findByText('Context breakdown is unavailable for a closed Thread.')).toBeTruthy();
+  redraw(folders);
+  expect(await dialog().findByText('75 of 200 tokens')).toBeTruthy();
+  // Folders: a revoke that closes the Thread's conversation keeps its notice on screen.
+  await userEvent.click(dialog().getByRole('tab', { name: 'Folders' }));
+  await userEvent.click(await dialog().findByRole('button', { name: 'Revoke Thread access to /granted' }));
+  await dialog().findByText(/Grant removed/);
+  redraw({ ...folders, open: false });
+  expect(dialog().getByText(/Grant removed/)).toBeTruthy();
+  // Another Thread still closes the panel.
+  redraw({ ...folders, id: 'task-2' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
+});
+
 test('the agent cannot change while a reason holds', async () => {
   vi.spyOn(api, 'taskAgents').mockResolvedValue({
     agents: [{ id: 'reviewer', name: 'reviewer', source: 'project' }],

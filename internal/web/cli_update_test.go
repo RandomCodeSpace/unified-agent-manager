@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	uamlog "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
 // cliFake is a fake provider whose CLI the tests update. Its update
@@ -522,4 +524,25 @@ func TestCLIRuntimeRestartStopsBusyThreadsAndResumesAll(t *testing.T) {
 		}
 	}
 	waitUntil(t, "both Threads reopened", func() bool { return len(prov.Opens()) == 4 })
+}
+
+// A release check canceled because its request went away is not a failure
+// worth a warning; any other failed check still warns.
+func TestCanceledCLICheckIsNotLogged(t *testing.T) {
+	logs := &lockedBuffer{}
+	previous := uamlog.SetLogger(slog.New(slog.NewTextHandler(logs, nil)))
+	t.Cleanup(func() { uamlog.SetLogger(previous) })
+	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.92", Newer: true})
+	_, ts, auth := cliServer(t, prov)
+	const msg = "read web provider CLI releases failed"
+	prov.setRelease(agentapi.CLIRelease{Installed: "1.0.80"}, fmt.Errorf("npm view @github/copilot: %w", context.Canceled))
+	cliCall(t, ts, auth, http.MethodGet, "/api/providers/fake/cli?refresh=1")
+	if strings.Contains(logs.String(), msg) {
+		t.Fatalf("a canceled check was logged: %s", logs)
+	}
+	prov.setRelease(agentapi.CLIRelease{Installed: "1.0.80"}, errors.New("npm view @github/copilot: network unreachable"))
+	cliCall(t, ts, auth, http.MethodGet, "/api/providers/fake/cli?refresh=1")
+	if !strings.Contains(logs.String(), msg) {
+		t.Fatalf("a failed check was not logged: %s", logs)
+	}
 }

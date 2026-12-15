@@ -424,7 +424,7 @@ func TestSessionRoutes(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &meta); err != nil || meta.Version != "test" || len(meta.Providers) != 1 || !meta.Providers[0].Available {
 		t.Fatalf("meta = %s", w.Body)
 	}
-	canonical, _ := canonicalWorkdir(dir)
+	canonical, _ := canonicalWorkdir("dir", dir)
 	if len(meta.RecentWorkdirs) != 1 || meta.RecentWorkdirs[0] != canonical {
 		t.Fatalf("recent workdirs = %q", meta.RecentWorkdirs)
 	}

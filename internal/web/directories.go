@@ -76,7 +76,7 @@ func (m *Manager) directoriesLocked(s *webSession) []string {
 func validDirectories(dirs []string) []string {
 	var out []string
 	for _, dir := range dirs {
-		if canonical, err := canonicalWorkdir(dir); err == nil && canonical == dir {
+		if canonical, err := canonicalWorkdir("folder", dir); err == nil && canonical == dir {
 			out = append(out, dir)
 		}
 	}
@@ -104,7 +104,7 @@ func (m *Manager) directoryScopeLocked(id string, project bool) ([]string, *webS
 func checkDirectoryChange(action, dir string) error {
 	switch action {
 	case "grant":
-		canonical, err := canonicalWorkdir(dir)
+		canonical, err := canonicalWorkdir("folder", dir)
 		if err != nil {
 			return err
 		}
@@ -113,7 +113,7 @@ func checkDirectoryChange(action, dir string) error {
 		}
 	case "revoke":
 		// Revocation must still work after a rename, deletion or symlink swap.
-		if err := checkPathText("dir", dir); err != nil {
+		if err := checkPathText("folder", dir); err != nil {
 			return err
 		}
 	default:

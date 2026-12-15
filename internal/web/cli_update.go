@@ -224,7 +224,8 @@ func (m *Manager) checkCLI(ctx context.Context, name string, u agentapi.CLIUpdat
 	cctx, cancel := context.WithTimeout(ctx, cliCheckTimeout)
 	rel, err := u.CLIRelease(cctx)
 	cancel()
-	if err != nil {
+	// A check whose request went away is not a failure.
+	if err != nil && !errors.Is(err, context.Canceled) {
 		log.Warn("read web provider CLI releases failed", "provider", name, "error", err)
 	}
 	m.cli.mu.Lock()

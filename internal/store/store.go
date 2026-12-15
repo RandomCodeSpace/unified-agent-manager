@@ -1924,6 +1924,11 @@ func (s *Store) withLock(fn func() error) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
+	// An older build created the lock readable by others. Narrow it; a failed
+	// change, such as on a lock another user owns, must not block the write.
+	if info, err := f.Stat(); err == nil && info.Mode().Perm() != 0o600 {
+		_ = f.Chmod(0o600)
+	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		return err
 	}

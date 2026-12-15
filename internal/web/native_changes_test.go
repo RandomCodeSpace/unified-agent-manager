@@ -3,6 +3,9 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	uamlog "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -261,4 +265,32 @@ func TestNativeChangesTotalRecountedAfterEdits(t *testing.T) {
 	if got := cachedDiff(m, sum.ID); got == nil || got.Files != 1 {
 		t.Fatalf("closed Task's total = %+v", got)
 	}
+}
+
+// A turn-end read that finds the conversation still busy is routine and logs
+// below a warning; any other failed read still warns.
+func TestTurnEndReadWhileBusyIsNotAWarning(t *testing.T) {
+	logs := &lockedBuffer{}
+	previous := uamlog.SetLogger(slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { uamlog.SetLogger(previous) })
+	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
+	m := startManager(t, openTestStore(t), prov)
+	sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, t.TempDir())})
+	noErr(t, err)
+	conv := prov.Last()
+	const msg = `msg="read session-tracked files at turn end failed"`
+	kick := func(err error, level string) {
+		t.Helper()
+		before := strings.Count(logs.String(), msg)
+		conv.SetDiff(nil, err)
+		m.mu.Lock()
+		m.kickSessionPathsLocked(m.sessions[sum.ID])
+		m.mu.Unlock()
+		waitUntil(t, "the turn-end read's log line", func() bool { return strings.Count(logs.String(), msg) > before })
+		if got := strings.Count(logs.String(), "level="+level+" "+msg); got != 1 {
+			t.Fatalf("want one %s line: %s", level, logs)
+		}
+	}
+	kick(fmt.Errorf("%w: native changes are available when the Thread settles", agentapi.ErrBusy), "DEBUG")
+	kick(errors.New("read failed"), "WARN")
 }
