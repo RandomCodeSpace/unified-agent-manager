@@ -14,7 +14,8 @@ function Reader({
   legacy = false,
   items,
   before = 'cursor',
-}: Readonly<{ legacy?: boolean; items?: Item[]; before?: string }>) {
+  after,
+}: Readonly<{ legacy?: boolean; items?: Item[]; before?: string; after?: string }>) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(true);
   const [state, dispatch] = useReducer(reducer, {
@@ -24,6 +25,7 @@ function Reader({
       id: 'task',
       representation: legacy ? undefined : 'compact-v1',
       history_before: before,
+      history_after: after,
       items: items ?? (legacy ? Array.from({ length: 120 }, (_, i) => message(String(i))) : [message('call')]),
       interactions: [],
       subagents: [],
@@ -44,7 +46,15 @@ function Reader({
     onClearSince: vi.fn(),
   });
   return (
-    <div ref={scrollerRef} {...history.scrollHandlers} data-testid="reader">
+    <div
+      ref={scrollerRef}
+      {...history.scrollHandlers}
+      data-testid="reader"
+      data-history-after={state.detail!.history_after ?? ''}
+    >
+      <button type="button" onClick={history.scrollToBottom}>
+        Jump to bottom
+      </button>
       <button type="button" onClick={() => void history.locate('target')}>
         Locate
       </button>
@@ -160,6 +170,98 @@ test('Home on a Thread with no older page jumps to its top at once, not by the s
   // fireEvent returns false when the handler took the key from the browser.
   expect(fireEvent.keyDown(view, { key: 'Home' })).toBe(false);
   await waitFor(() => expect(view.scrollTop).toBe(0));
+});
+
+/** Gives the reader a pane `height` px tall whose rows are `row` px each; happy-dom lays out nothing. */
+function sizePane(height: number, row: number) {
+  const pane = (el: Element) => el instanceof HTMLElement && el.dataset.testid === 'reader';
+  const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return pane(this) ? height : 0;
+  });
+  const scroll = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) {
+    return pane(this) ? this.querySelectorAll('[data-history-anchor]').length * row : 0;
+  });
+  onTestFinished(() => {
+    client.mockRestore();
+    scroll.mockRestore();
+  });
+}
+
+test('a first page too short to fill the pane reads earlier pages until the pane can scroll, and stays at its foot', async () => {
+  const read = vi
+    .spyOn(api, 'history')
+    .mockResolvedValueOnce({ seq: 1, items: [message('b')], before: 'p2', after: 'cursor' })
+    .mockResolvedValueOnce({ seq: 2, items: [message('a')], before: 'p3', after: 'p2' })
+    .mockResolvedValueOnce({ seq: 3, items: [message('first')], before: '', after: 'p3' });
+  onTestFinished(() => read.mockRestore());
+  // One or two rows leave nothing to scroll in the pane; three do.
+  sizePane(600, 250);
+  render(<Reader items={[message('tail')]} />);
+  const view = screen.getByTestId('reader');
+  expect(await screen.findByText('a')).toBeTruthy();
+  expect(screen.getByText('b')).toBeTruthy();
+  // The page that made the pane scroll ends it: the next one is only read ahead, never shown.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.queryByText('first')).toBeNull();
+  expect(read.mock.calls.map((call) => call[1])).toEqual(['cursor', 'p2', 'p3']);
+  expect(view.scrollTop).toBe(750);
+  expect(screen.getByText('Show page')).toBeTruthy();
+});
+
+test('Home pressed while a short first page reads an earlier one reads each page once and lands at the top', async () => {
+  const first = Promise.withResolvers<HistoryPage>();
+  const read = vi
+    .spyOn(api, 'history')
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce({ seq: 2, items: [message('first')], before: '', after: 'next' });
+  onTestFinished(() => read.mockRestore());
+  sizePane(600, 100);
+  render(<Reader items={[message('tail')]} />);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  const view = screen.getByTestId('reader');
+  fireEvent.keyDown(view, { key: 'Home' });
+  await act(async () => first.resolve({ seq: 1, items: [message('middle')], before: 'next', after: 'cursor' }));
+  expect(await screen.findByText('first')).toBeTruthy();
+  await waitFor(() => expect(view.scrollTop).toBe(0));
+  expect(read.mock.calls.map((call) => call[1])).toEqual(['cursor', 'next']);
+});
+
+test('a short window away from the latest reads no page until the reader scrolls', async () => {
+  const read = vi.spyOn(api, 'history').mockRejectedValue(new Error('No read expected'));
+  onTestFinished(() => read.mockRestore());
+  sizePane(600, 100);
+  render(<Reader items={[message('middle')]} after="newer" />);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(read).not.toHaveBeenCalled();
+});
+
+test('folded steps that never fill the pane stop the reads before a page would push the latest reply out', async () => {
+  const step = (id: string): Item => ({ id, time: '', kind: 'tool', tool: { name: 'bash', status: 'completed' } });
+  const read = vi.spyOn(api, 'history').mockImplementation(async (_task, before) => {
+    const page = Number(before.slice(1)) + 1;
+    const items = Array.from({ length: 50 }, (_, i) => step(`p${page}-${i}`));
+    return { seq: page, items, before: `p${page}`, after: before };
+  });
+  onTestFinished(() => read.mockRestore());
+  // Folded steps draw no row, so no page read makes the pane scroll.
+  sizePane(600, 0);
+  const steps = Array.from({ length: 23 }, (_, i) => step(`p0-${i}`));
+  render(<Reader items={[...steps, { id: 'reply', time: '', kind: 'assistant', text: 'reply' }]} before="p0" />);
+  const view = screen.getByTestId('reader');
+  // Ten pages leave the window less than one page short of its bound, so reading stops; the eleventh read is the read-ahead.
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(11));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(read).toHaveBeenCalledTimes(11);
+  expect(screen.getByText('reply')).toBeTruthy();
+  expect(view.dataset.historyAfter).toBe('');
+  expect(screen.getByText('Show page')).toBeTruthy();
+  fireEvent.click(screen.getByText('Jump to bottom'));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(read).toHaveBeenCalledTimes(11);
+  expect(screen.getByText('reply')).toBeTruthy();
+  expect(view.dataset.historyAfter).toBe('');
 });
 
 test('Locate pages beyond the initially hidden rows of a legacy transcript', async () => {

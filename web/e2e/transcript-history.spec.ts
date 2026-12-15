@@ -215,6 +215,32 @@ test('Home reaches the top of a short Thread in one press, its unseen tall repli
   await reader.context().close();
 });
 
+test('a short last turn after a reply larger than the first page opens with that reply read in, without scrolling', async ({
+  page,
+  project,
+  model,
+  browser,
+  uam,
+}) => {
+  // The first reply alone is over the first page's 24 KiB, so that page holds only the short last turn.
+  model.reply(ask(1), `${answer(1)}\n\n\`\`\`text\n${bulk(1)}\n${bulk(2)}\n\`\`\`\n`, { chunkSize: 8000 });
+  model.reply(ask(2), answer(2));
+  const url = await startThread(page, project, ask(1));
+  await expect(conversation(page).getByText(answer(1), { exact: true })).toBeAttached();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await send(page, ask(2));
+  await expect(conversation(page).getByText(answer(2), { exact: true })).toBeAttached();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const reader = await freshReader(browser, url, uam.token);
+  await reader.goto(url);
+  const conv = conversation(reader);
+  await expect(conv.getByText(answer(1), { exact: true })).toBeAttached();
+  await expect(conv.getByText('Scroll up for earlier messages')).toHaveCount(0);
+  await expect(conv.getByText(answer(2), { exact: true })).toBeInViewport();
+  await expectPinned(reader);
+  await reader.context().close();
+});
+
 test("after a service restart the conversation is read back from Copilot's record, to its first message", async ({
   browser,
   uam,

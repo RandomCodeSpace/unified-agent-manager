@@ -16,6 +16,7 @@ import { flushSync } from 'react-dom';
 import { useApi } from '../../ApiContext';
 import { describeError, isStatus, type HistoryPage, type Item, type SessionDetail } from '../../api';
 import { historyPage } from '../../lib/historyArchive';
+import { ACTIVE_ITEMS, boundItems } from '../../lib/historyWindow';
 import { editing } from '../../lib/overlays';
 import { mainCall, parentMap } from '../../lib/subagents';
 import { transcriptWindowStart, windowInteractions } from '../../lib/transcript';
@@ -30,6 +31,8 @@ const INITIAL_MOUNT_ITEMS = 16;
 const INITIAL_MOUNT_LEGACY_ITEMS = 60;
 const INITIAL_MOUNT_TURNS = 1;
 const INITIAL_MOUNT_CHARS = 1200;
+/** The most items one older page holds (internal/web historyPageItems). */
+const PAGE_ITEMS = 50;
 
 function initialTailStart(items: Item[], floor: number, compactWindow: boolean): number {
   const minItems = compactWindow ? INITIAL_MOUNT_ITEMS : INITIAL_MOUNT_LEGACY_ITEMS;
@@ -387,6 +390,21 @@ export function useTaskHistory({
     observer.observe(el);
     return () => observer.disconnect();
   }, [scrollerRef]);
+
+  // The latest page can be too short to fill the pane (one reply larger than the page before a short item): then
+  // nothing scrolls and no scroll reads earlier. Read the page before, one at a time, until the pane can scroll.
+  // The view is at its foot and stays pinned there. A pane with no height is not laid out and reads nothing; a
+  // failed read waits for the reader to scroll, as its message says. Folded steps draw no row and may never fill
+  // the pane, so reading also stops once one more page could push the latest items out of the window.
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || !hydrated || !atBottom.current || !session.history_before || session.history_after || historyRequest)
+      return;
+    if (!el.clientHeight || el.scrollHeight > el.clientHeight) return;
+    if (boundItems(session.items, 'newer', ACTIVE_ITEMS - PAGE_ITEMS).droppedBefore.length) return;
+    void loadEarlier();
+    atBottom.current = true;
+  });
 
   useLayoutEffect(() => {
     if (!waiting.current || historyRequest?.loading || historyAbort.current || handed.current) return;
