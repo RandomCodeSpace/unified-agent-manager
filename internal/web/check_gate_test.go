@@ -327,6 +327,15 @@ func TestCheckGateTailPutsFailuresFirst(t *testing.T) {
 	}
 }
 
+// Failed tests are counted on the lines as printed, without a runner's stamps.
+func TestCheckGateFailureCountsStampedTests(t *testing.T) {
+	t.Parallel()
+	out := "2026-12-15T05:13:32.905536Z 01O --- FAIL: TestGreet (0.00s)\n2026-12-15T05:13:32.905537Z 01O --- FAIL: TestFarewell (0.00s)\n2026-12-15T05:13:32.905538Z 01O FAIL\n"
+	if got := checkGateFailure(checkResult{exit: 1, output: out}); got != "2 failed" {
+		t.Fatalf("= %q, want %q", got, "2 failed")
+	}
+}
+
 func TestCleanCheckCommand(t *testing.T) {
 	t.Parallel()
 	if got, err := cleanCheckCommand("  make check  "); err != nil || got != "make check" {

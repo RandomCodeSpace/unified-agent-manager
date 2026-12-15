@@ -692,6 +692,108 @@ func TestGitLabMonitorStopsOnSettledPipelinesAndPrunesDeletedThreads(t *testing.
 	}
 }
 
+// gitLabFrames counts the gitlab events queued for sub.
+func gitLabFrames(t *testing.T, sub *Subscriber) int {
+	t.Helper()
+	n := 0
+	for {
+		select {
+		case raw := <-sub.Frames():
+			if parseFrame(t, raw).event == "gitlab" {
+				n++
+			}
+		default:
+			return n
+		}
+	}
+}
+
+// A refresh tells only the pages on the Thread to read its pipeline again,
+// and only when the commit, the pipeline or its status changed.
+func TestGitLabRefreshTellsTheThreadsPagesOfAChange(t *testing.T) {
+	f := newGitLabWorkflowFixture(t)
+	f.record(t)
+	sub, _, err := f.m.Subscribe(f.source.ID)
+	noErr(t, err)
+	t.Cleanup(func() { f.m.Unsubscribe(sub) })
+	elsewhere, _, err := f.m.Subscribe("")
+	noErr(t, err)
+	t.Cleanup(func() { f.m.Unsubscribe(elsewhere) })
+	f.m.gitLabMonitorPass(t.Context())
+	var id string
+	decodeField(t, frameOf(t, sub, "gitlab"), "session_id", &id)
+	if id != f.source.ID {
+		t.Fatalf("gitlab event for %q, want %q", id, f.source.ID)
+	}
+	if n := gitLabFrames(t, elsewhere); n != 0 {
+		t.Fatalf("a page on no Thread got %d gitlab events", n)
+	}
+	// Polled again with nothing changed on GitLab: the page is not told.
+	f.m.gitlab.mu.Lock()
+	for k, state := range f.m.gitlab.cache {
+		p := *state.Pipeline
+		p.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		state.Pipeline = &p
+		f.m.gitlab.cache[k] = state
+	}
+	f.m.gitlab.mu.Unlock()
+	before := gitLabCalls(f.gate)
+	f.m.gitLabMonitorPass(t.Context())
+	if gitLabCalls(f.gate) == before {
+		t.Fatal("the pass did not read the pipeline again")
+	}
+	if n := gitLabFrames(t, sub); n != 0 {
+		t.Fatalf("an unchanged pipeline sent %d gitlab events", n)
+	}
+	next := strings.Repeat("b", 40)
+	for _, step := range []struct {
+		what, sha     string
+		pipeline      int64
+		status, error string
+		mergeRequest  bool
+		events        int
+	}{
+		{"the same state", f.sha, 91, "failed", "", false, 0},
+		{"a retried job", f.sha, 91, "running", "", false, 1},
+		{"a new pipeline", f.sha, 92, "running", "", false, 1},
+		{"a failed read", f.sha, 0, "", "GitLab is rate limiting requests. Try again later.", false, 0},
+		{"the same state after a failed read", f.sha, 92, "running", "", false, 1},
+		{"a pushed commit", next, 0, "", "", false, 1},
+		{"its first pipeline", next, 93, "pending", "", false, 1},
+		{"a merge request alone", next, 93, "pending", "", true, 0},
+	} {
+		state := GitLabPipelineState{Commit: &GitLabCommit{SHA: step.sha}, Error: step.error}
+		if step.pipeline > 0 {
+			state.Pipeline = &GitLabPipeline{ID: step.pipeline, Status: step.status}
+		}
+		if step.mergeRequest {
+			state.MergeRequests = []GitLabMergeRequest{{IID: 7, State: "opened"}}
+		}
+		f.m.noteGitLabState(f.source.ID, state)
+		if n := gitLabFrames(t, sub); n != step.events {
+			t.Errorf("%s sent %d gitlab events, want %d", step.what, n, step.events)
+		}
+	}
+}
+
+// GitLabStrip.tsx PIPELINE_NOTES shows these two messages by their exact text.
+func TestGitLabSelectionNotesTheUIMatches(t *testing.T) {
+	t.Parallel()
+	f := newGitLabWorkflowFixture(t)
+	f.record(t)
+	id, err := f.m.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
+	noErr(t, err)
+	// The investigated commit leaves the branch.
+	gitIn(t, f.repo, "commit", "-q", "--amend", "--allow-empty", "-m", "rewritten")
+	if _, _, _, out, err := f.m.gitLabSelection(t.Context(), id); err != nil || out.Message != "The tracked commit is no longer on the current branch." {
+		t.Fatalf("a commit that left the branch: %q, %v", out.Message, err)
+	}
+	gitIn(t, f.repo, "checkout", "-q", "--detach")
+	if _, _, _, out, err := f.m.gitLabSelection(t.Context(), f.source.ID); err != nil || out.Message != "Check out a branch to follow its pipelines." {
+		t.Fatalf("a detached HEAD: %q, %v", out.Message, err)
+	}
+}
+
 func TestGitLabSettled(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)

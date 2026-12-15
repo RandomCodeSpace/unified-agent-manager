@@ -150,6 +150,25 @@ test('the pipeline opens its jobs: each links to GitLab, a failed one shows its 
   expect(trace).toHaveBeenCalledWith('thread', 7, SHA, 91, expect.any(AbortSignal));
 });
 
+test("a runner's timestamp and stream mark leave the log, so its failures read as errors", async () => {
+  vi.spyOn(api, 'gitlabJobTrace').mockResolvedValue({
+    text:
+      '2026-12-15T05:13:32.905535Z 01O ok line\n' +
+      '2026-12-15T05:13:32.905536Z 01O --- FAIL: TestGreet (0.00s)\n' +
+      '2026-12-15T05:13:32.905537Z 01O+FAIL\n' +
+      '2026-12-15 is a date, not a stamp\n',
+    truncated: false,
+  });
+  show(failedPipeline());
+  const { user, panel } = await openPipeline();
+  await user.click(panel.getByRole('button', { name: 'unit log' }));
+  expect((await panel.findByText('--- FAIL: TestGreet (0.00s)')).className).toContain('text-error');
+  expect(panel.getByText('FAIL').className).toContain('text-error');
+  expect(panel.getByText('ok line').className).not.toContain('text-error');
+  expect(panel.getByText('2026-12-15 is a date, not a stamp')).toBeTruthy();
+  expect(panel.getByRole('region', { name: 'unit log' }).textContent).not.toContain('05:13:32');
+});
+
 test("a job's row is its name, then one line of stage, state and failure", async () => {
   show(failedPipeline());
   const { panel } = await openPipeline();
@@ -267,6 +286,51 @@ test('in the header with no merge request and no pipeline the branch link stays 
   expect(header.querySelector('#branch-gitlab')).toBeNull();
 });
 
+test.each(['Check out a branch to follow its pipelines.', 'The tracked commit is no longer on the current branch.'])(
+  'in the header a GitLab Thread with no pipeline says why (%s) and keeps its branch link',
+  async (message) => {
+    vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({ message }));
+    const { user } = await openTask('t20');
+    const header = screen.getByRole('group', { name: /^State: / });
+    const note = await within(header).findByRole('button', { name: 'No pipeline' });
+    expect(header.querySelector('#branch-link')).not.toBeNull();
+    expect(header.querySelector('#branch-gitlab')).toBeNull();
+    await user.click(note);
+    expect((await screen.findByRole('dialog', { name: 'No pipeline' })).textContent).toContain(message);
+  },
+);
+
+test.each([
+  ['a new branch', base({ message: 'Pipelines appear after this branch has a commit.' })],
+  ['a Thread without GitLab', { ...base({ message: 'This Thread has no GitLab origin.' }), supported: false }],
+  [
+    'a Thread GitLab cannot see',
+    { ...base({ message: 'Check out a branch to follow its pipelines.' }), supported: false, origin: undefined },
+  ],
+])('in the header %s shows no pipeline note', async (_name, state) => {
+  const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(state);
+  await openTask('t20');
+  const header = screen.getByRole('group', { name: /^State: / });
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  await waitFor(() => expect(header.querySelector('#branch-link')).not.toBeNull());
+  expect(within(header).queryByRole('button', { name: 'No pipeline' })).toBeNull();
+});
+
+test('on a phone the pipeline note stays in the header and the branch link is in the actions menu', async () => {
+  vi.spyOn(window, 'matchMedia').mockReturnValue({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  } as unknown as MediaQueryList);
+  vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({ message: 'Check out a branch to follow its pipelines.' }));
+  const { user } = await openTask('t20');
+  const header = screen.getByRole('group', { name: /^State: / });
+  expect(await within(header).findByRole('button', { name: 'No pipeline' })).toBeTruthy();
+  expect(header.querySelector('#branch-link')).toBeNull();
+  const menu = await openMenu(user, 'Thread actions');
+  expect(menu.getByRole('menuitem', { name: /^Open (?!project on).+ on the web$|is not pushed/ })).toBeTruthy();
+});
+
 test("the Thread's GitLab project is read once also while a turn runs, again when a turn ends, never when one starts", async () => {
   const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({}));
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -290,4 +354,39 @@ test("the Thread's GitLab project is read once also while a turn runs, again whe
   // A Refresh's state replaces the one read.
   act(() => result.current[1](base({ reason: 'refreshed' })));
   expect(result.current[0]?.reason).toBe('refreshed');
+});
+
+test('a pipeline change the service saw is read again, also while a turn runs', async () => {
+  const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({}));
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext.Provider value={api}>{children}</ApiContext.Provider>
+  );
+  const { rerender } = renderHook(({ working, version }) => useGitLabOrigin('live', working, version), {
+    wrapper,
+    initialProps: { working: true, version: undefined as number | undefined },
+  });
+  await act(async () => {});
+  expect(read).toHaveBeenCalledTimes(1);
+  rerender({ working: true, version: 1 });
+  await act(async () => {});
+  expect(read).toHaveBeenCalledTimes(2);
+  rerender({ working: true, version: 1 });
+  await act(async () => {});
+  expect(read).toHaveBeenCalledTimes(2);
+  rerender({ working: false, version: 1 });
+  await act(async () => {});
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+test("in the header the chips follow the service's gitlab event without a reload", async () => {
+  const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({}));
+  const { mock } = await openTask('t20');
+  const header = screen.getByRole('group', { name: /^State: / });
+  await waitFor(() => expect(header.querySelector('#branch-link')).not.toBeNull());
+  expect(header.querySelector('#branch-gitlab')).toBeNull();
+  read.mockResolvedValue(base({ merge_requests: [mr(42)] }));
+  mock.broadcast('gitlab', { session_id: 't20' });
+  await waitFor(() =>
+    expect(header.querySelector('#branch-gitlab')?.getAttribute('aria-label')).toBe('Merge request !42: open'),
+  );
 });

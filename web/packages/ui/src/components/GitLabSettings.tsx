@@ -207,6 +207,13 @@ const ROLES: Record<number, string> = {
   50: 'Owner',
 };
 
+/** Each UAM instance's last GitLab check, by API client: the page shows it at once while it checks again. */
+let lastStatus = new WeakMap<object, GitLabStatus>();
+/** Forgets every instance's last check, as a reload does (tests start from none). */
+export function forgetGitLabStatus() {
+  lastStatus = new WeakMap();
+}
+
 export function GitLabSettings({
   automatic,
   hosts,
@@ -217,7 +224,9 @@ export function GitLabSettings({
   const api = useApi();
   const [check, setCheck] = useState(0);
   const [result, setResult] = useState<{ client: typeof api; check: number; status?: GitLabStatus; error?: string }>();
-  const current = result?.client === api ? result : undefined;
+  const last = lastStatus.get(api);
+  // Until this page's check answers, the instance's last one shows, as a check in progress.
+  const current = result?.client === api ? result : last && { client: api, check: -1, status: last };
   const busy = current?.check !== check;
   const status = current?.status;
 
@@ -225,9 +234,12 @@ export function GitLabSettings({
     let active = true;
     void api.gitlabStatus().then(
       (status) => {
+        lastStatus.set(api, status);
         if (active) setResult({ client: api, check, status });
       },
       (error: unknown) => {
+        // A failed check shows no earlier status, here or on the next open.
+        lastStatus.delete(api);
         if (active) setResult({ client: api, check, error: describeError(error) });
       },
     );

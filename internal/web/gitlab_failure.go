@@ -42,8 +42,10 @@ var goTopFailRE = regexp.MustCompile(`(?m)^--- FAIL: `)
 
 // gitLabFailedTests counts failed tests: Go's top-level --- FAIL lines, else
 // the failed count of Jest, Vitest, pytest, cargo or TAP output. A Go
-// package that failed to build or timed out counts none.
+// package that failed to build or timed out counts none. It reads each line
+// as the job printed it, without a runner's stamps.
 func gitLabFailedTests(tail string) int {
+	tail = gitLabRunnerStampRE.ReplaceAllString(tail, "")
 	if n := len(goTopFailRE.FindAllString(tail, -1)); n > 0 || goFailPkgRE.MatchString(tail) {
 		return n
 	}
@@ -53,9 +55,15 @@ func gitLabFailedTests(tail string) int {
 	return 0
 }
 
+// gitLabRunnerStampRE is the timestamp and stream mark a runner may put
+// before each log line ("2026-12-15T04:37:35.635651Z 01O ").
+var gitLabRunnerStampRE = regexp.MustCompile(`(?m)^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z [0-9a-f]{2}[OE][+ ]?`)
+
 // gitLabFailureOf names what a failed job's log tail failed on; an empty
 // Kind when nothing is recognised.
 func gitLabFailureOf(tail string) store.WebGitLabFailure {
+	// The line patterns read each line as the job printed it.
+	tail = gitLabRunnerStampRE.ReplaceAllString(tail, "")
 	if n := gitLabFailedTests(tail); n > 0 {
 		return store.WebGitLabFailure{Kind: "tests", Detail: fmt.Sprintf("%d %s", n, plural(n, "test", "tests"))}
 	}

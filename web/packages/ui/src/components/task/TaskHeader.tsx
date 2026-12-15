@@ -37,6 +37,7 @@ import {
   GitLabItemsContext,
   KindGlyph,
   PipelineChip,
+  PipelineNote,
   blockTone,
   itemLabel,
   stateBlocks,
@@ -541,21 +542,24 @@ export const TaskHeader = memo(
           {gitlabChip ? (
             <BranchGitLab compact={fold} />
           ) : (
-            branchHref &&
-            !fold && (
-              <Tip label={branchLabel}>
-                <a
-                  id="branch-link"
-                  href={branchHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={branchLabel}
-                  className={buttonVariants({ size: 'icon-md', className: 'text-file-link' })}
-                >
-                  <HostMark href={branchHref} />
-                </a>
-              </Tip>
-            )
+            <>
+              {/* With no pipeline to open, a GitLab Thread's note says why; the branch link keeps its place. */}
+              <PipelineNote />
+              {branchHref && !fold && (
+                <Tip label={branchLabel}>
+                  <a
+                    id="branch-link"
+                    href={branchHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={branchLabel}
+                    className={buttonVariants({ size: 'icon-md', className: 'text-file-link' })}
+                  >
+                    <HostMark href={branchHref} />
+                  </a>
+                </Tip>
+              )}
+            </>
           )}
           {pinned > 0 && !fold && (
             <Tip label={`Charts pinned to ${project?.name ?? 'the project'}`}>

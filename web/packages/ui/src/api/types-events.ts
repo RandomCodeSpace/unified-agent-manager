@@ -142,6 +142,8 @@ export type UpdateData =
   | { name: 'schedules'; seq: number; session_id: string; schedules: ScheduleSnapshot | null }
   | { name: 'mcp_status'; seq: number; session_id: string; mcp_status: McpStatusSnapshot }
   | { name: 'skills_loaded'; seq: number; session_id: string; skills_loaded: LoadedSkill[] }
+  /** The service read another commit, pipeline or pipeline status for the Thread: its page reads the pipeline again. */
+  | { name: 'gitlab'; seq: number; session_id: string }
   | { name: 'surface'; seq: number; session_id: string; call_id: string; surface_id: string; version: number };
 
 export const UPDATE_EVENTS = [
@@ -172,5 +174,6 @@ export const UPDATE_EVENTS = [
   'schedules',
   'mcp_status',
   'skills_loaded',
+  'gitlab',
   'surface',
 ] as const;

@@ -270,7 +270,7 @@ export const Task = memo(
       [panels.openArtifacts, history.onPageToggle],
     );
 
-    const [gitlabState, updateGitlab] = useGitLabOrigin(session.id, working);
+    const [gitlabState, updateGitlab] = useGitLabOrigin(session.id, working, session.gitlab_version);
     const gitlabItems = useMemo<GitLabItems | null>(() => {
       const origin = gitlabState?.origin;
       if (!gitlabState || !origin) return null;

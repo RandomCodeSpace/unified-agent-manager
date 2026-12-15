@@ -1,10 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, test, vi } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { api, type GitLabHostSetting, type GitLabStatus } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
-import { GitLabSettings } from '../../src/components/GitLabSettings';
+import { forgetGitLabStatus, GitLabSettings } from '../../src/components/GitLabSettings';
 import { renderApp } from './render';
+
+// Each test starts as a fresh page, with no earlier GitLab check to show.
+beforeEach(() => forgetGitLabStatus());
 
 const status: GitLabStatus = {
   installed: true,
@@ -159,6 +162,42 @@ test('a failed check can be retried without retaining a successful status', asyn
     expect(screen.queryByText('@alex')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Check access' }));
     expect(await screen.findByText('@alex')).toBeTruthy();
+  } finally {
+    check.mockRestore();
+  }
+});
+
+test('reopened, the page shows the last check at once while it checks again; a failed check leaves nothing to show', async () => {
+  let answer!: (value: GitLabStatus) => void;
+  let fail!: (error: Error) => void;
+  const check = vi
+    .spyOn(api, 'gitlabStatus')
+    .mockResolvedValueOnce(status)
+    .mockImplementationOnce(() => new Promise<GitLabStatus>((done) => (answer = done)))
+    .mockImplementationOnce(() => new Promise<GitLabStatus>((_done, reject) => (fail = reject)))
+    .mockImplementationOnce(() => new Promise<GitLabStatus>(() => {}));
+  try {
+    const first = render(<GitLabSettings />);
+    await screen.findByText('@alex');
+    first.unmount();
+    // Open again: the last result shows while the new check runs, then the new one replaces it.
+    const second = render(<GitLabSettings />);
+    expect(screen.getByText('@alex')).toBeTruthy();
+    expect(screen.getByText('Checking…')).toBeTruthy();
+    expect(screen.queryByText('Checking GitLab access…')).toBeNull();
+    expect(check).toHaveBeenCalledTimes(2);
+    answer({ ...status, username: 'sam' });
+    expect(await screen.findByText('@sam')).toBeTruthy();
+    second.unmount();
+    // A failed check drops the last result: the next open shows none.
+    const third = render(<GitLabSettings />);
+    expect(screen.getByText('@sam')).toBeTruthy();
+    fail(new Error('Server is unavailable'));
+    expect((await screen.findByRole('alert')).textContent).toContain('Server is unavailable');
+    third.unmount();
+    render(<GitLabSettings />);
+    expect(screen.queryByText('@sam')).toBeNull();
+    expect(screen.getByText('Checking GitLab access…')).toBeTruthy();
   } finally {
     check.mockRestore();
   }
