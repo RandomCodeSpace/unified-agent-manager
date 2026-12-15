@@ -158,6 +158,14 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 		m.kickQuota(name)
 		return acct
 	}
+	m.checkAvailability(ctx, p)
+	return acct
+}
+
+// checkAvailability checks p again and records whether it is available,
+// with its models loaded when it is.
+func (m *Manager) checkAvailability(ctx context.Context, p agentapi.Provider) {
+	name := p.Name()
 	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	err := p.Check(cctx)
 	cancel()
@@ -169,7 +177,7 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 		}
 	}
 	m.mu.Lock()
-	info = m.infos[name]
+	info := m.infos[name]
 	info.Available, info.Reason, info.SignedOut = err == nil, "", false
 	info.CLITooOld = errors.Is(err, agentapi.ErrCLITooOld)
 	if err != nil {
@@ -182,7 +190,6 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 	m.infos[name] = info
 	m.mu.Unlock()
 	m.kickQuota(name)
-	return acct
 }
 
 func (m *Manager) kickQuota(name string) {

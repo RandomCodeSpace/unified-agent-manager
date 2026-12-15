@@ -61,15 +61,23 @@ func (c *conversation) observeMCPStatusLocked(ev copilot.SessionEvent, agentID s
 	snapshot.Supported = true
 	switch d := ev.Data.(type) {
 	case *rpc.SessionMCPServersLoadedData:
+		before := snapshot.Servers
 		snapshot = agentapi.MCPStatusSnapshot{Supported: true, Ready: true, Servers: []agentapi.MCPServerStatus{}}
 		for _, s := range d.Servers {
 			auth := s.Status == rpc.MCPServerStatusNeedsAuth
 			row := agentapi.MCPServerStatus{Name: s.Name, Status: mcpStatus(s.Status), Error: deref(s.Error), Remote: auth, SignIn: auth}
+			// A server switched off is listed without its source and
+			// transport: the previous row's stand until a listing names them.
+			prev := slices.IndexFunc(before, func(b agentapi.MCPServerStatus) bool { return b.Name == s.Name })
 			if s.Source != nil {
 				row.Source = string(*s.Source)
+			} else if prev >= 0 {
+				row.Source = before[prev].Source
 			}
 			if s.Transport != nil {
 				row.Remote = row.Remote || *s.Transport == "http" || *s.Transport == "sse"
+			} else if prev >= 0 {
+				row.Remote = row.Remote || before[prev].Remote
 			}
 			boundedMCPStatus(&snapshot, row)
 		}

@@ -92,6 +92,19 @@ func (c *conversation) observeActivityLocked(ev copilot.SessionEvent, agentID st
 		c.modelRetries[cacheBreakReason(orEmpty(d.Reason), c.modelRetries)]++
 		c.retryLocked(agentID, d.Reason, ev.Timestamp)
 		return true
+	case *rpc.AssistantMessageDeltaData, *rpc.AssistantReasoningDeltaData:
+		// The reply streams, so the call went through: its retries are over
+		// before its usage comes. The delta itself is handled as before.
+		if agentID != "" {
+			if sa := c.subs.byID[agentID]; sa != nil && sa.Retry != nil {
+				sa.Retry = nil
+				snapshot := sa.Snapshot()
+				c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &snapshot})
+			}
+		} else if c.act.now.Retry != nil {
+			c.act.now.Retry = nil
+			c.emitActivityLocked()
+		}
 	case *rpc.AssistantUsageData:
 		// The call went through: its retries are over. The usage itself is
 		// handled as before, which also reports a subagent's record.

@@ -273,7 +273,8 @@ function CompactNow({
 
 /**
  * Mounted only while the reader is open. Closing, navigating or changing selection aborts and drops the data.
- * It reads again when the Task's pushed context report or state changes, so the counts stay current while open.
+ * It reads again when the Task's pushed context report or state changes, so the counts stay current while open; the
+ * largest messages are read again only when a turn ends and after Compact now.
  */
 function Breakdown({
   session,
@@ -284,7 +285,14 @@ function Breakdown({
   const [view, setView] = useState<ContextBreakdown | null>(null);
   const [error, setError] = useState('');
   const [sources, setSources] = useState(false);
-  const [compacted, setCompacted] = useState(0);
+  // Each Compact now and each turn's end reads the largest messages again.
+  const [heaviestReads, setHeaviestReads] = useState(0);
+  const running = LIVE.includes(session.state);
+  const [wasRunning, setWasRunning] = useState(running);
+  if (running !== wasRunning) {
+    setWasRunning(running);
+    if (!running) setHeaviestReads((n) => n + 1);
+  }
   const live = [session.context?.used, session.context?.limit, session.state, session.compacting].join('\u0000');
   useEffect(() => {
     if (!session.open) return;
@@ -370,7 +378,9 @@ function Breakdown({
             <Counts rows={occupied} />
           </div>
         )}
-        {shown && <CompactNow session={session} total={shown.total_tokens} onDone={() => setCompacted((n) => n + 1)} />}
+        {shown && (
+          <CompactNow session={session} total={shown.total_tokens} onDone={() => setHeaviestReads((n) => n + 1)} />
+        )}
       </PanelSection>
       {shown && (
         <>
@@ -404,7 +414,7 @@ function Breakdown({
           </PanelSection>
           <Prefix session={session} />
           <PanelSection label="Largest messages">
-            <Heaviest session={session} version={compacted} />
+            <Heaviest session={session} version={heaviestReads} />
           </PanelSection>
         </>
       )}

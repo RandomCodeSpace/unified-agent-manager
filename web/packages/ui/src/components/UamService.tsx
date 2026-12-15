@@ -18,9 +18,10 @@ export function restartNotice(status: ServiceStatus | undefined): string | undef
  * Settings → UAM and access → UAM: the version the service runs and, once another one is installed at its binary's path,
  * Restart. The service waits until no Task works or waits, then stops as `uam web stop` does and starts the installed
  * binary in its place; the page reconnects and reloads onto the new version. While a restart waits or runs, the status
- * is read again every 2 s.
+ * is read again every 2 s; it is also read again after a refused restart and when its Settings page is shown again
+ * (Settings keeps a visited page, hidden).
  */
-export function UamService() {
+export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
   const api = useApi();
   const { meta, refreshMeta } = useApp();
   const [status, setStatus] = useState<ServiceStatus | null>(null);
@@ -34,6 +35,11 @@ export function UamService() {
   useEffect(() => {
     refresh.current = refreshMeta;
   });
+  const [wasShown, setWasShown] = useState(shown);
+  if (shown !== wasShown) {
+    setWasShown(shown);
+    if (shown) setReads((n) => n + 1);
+  }
 
   useEffect(() => {
     let current = true;
@@ -88,6 +94,8 @@ export function UamService() {
       follow(await api.restartService());
     } catch (e) {
       setFormError(`Could not restart: ${describeError(e)}`);
+      // The installed binary may have changed since the status was read.
+      setReads((n) => n + 1);
     } finally {
       setStarting(false);
     }

@@ -159,7 +159,7 @@ func deviceLogin(ctx context.Context, show func(agentapi.DeviceCode)) error {
 	case state.Load() == codeMissing:
 		return noCodeError(first, stderr.String())
 	case errors.Is(lctx.Err(), context.DeadlineExceeded):
-		return fmt.Errorf("%w: the code expired; start again", agentapi.ErrSignInRejected)
+		return errCodeExpired
 	case werr != nil:
 		return loginFailure(stderr.String(), werr)
 	case state.Load() != codeShown:
@@ -247,6 +247,10 @@ func allowPlaintextToken() error {
 	return nil
 }
 
+// errCodeExpired is a device code not approved before it expired, at the
+// CLI's deadline or at UAM's own.
+var errCodeExpired = fmt.Errorf("%w: the code expired; start again", agentapi.ErrSignInRejected)
+
 // loginFailure turns the login command's error output into the reason shown.
 func loginFailure(out string, err error) error {
 	if strings.Contains(out, "token was not saved") {
@@ -254,6 +258,9 @@ func loginFailure(out string, err error) error {
 	}
 	for line := range strings.Lines(out) {
 		if msg, ok := strings.CutPrefix(strings.TrimSpace(line), "Login failed: "); ok {
+			if strings.Contains(msg, "device_code' has expired") {
+				return errCodeExpired
+			}
 			return fmt.Errorf("%w: %s", agentapi.ErrSignInRejected, cleanText(msg))
 		}
 	}

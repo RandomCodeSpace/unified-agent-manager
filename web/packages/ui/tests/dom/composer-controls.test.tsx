@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { UamApp } from '@uam/ui';
 import { api, newRequestId } from '../../src/api';
+import { Picker } from '../../src/components/composer/Picker';
 import * as mockData from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 import { choose, composer, fill, log, openMenu, openTask, renderApp } from './render';
@@ -599,6 +601,45 @@ describe('composer menus and notices', () => {
     );
     expect(await screen.findByRole('button', { name: 'Model: GPT-5 mini' })).toBeTruthy();
     expect(document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull();
+  });
+
+  test('choices that all have a group show no empty heading, and the price columns head the first group, in the menu and on a phone', async () => {
+    const picker = () => (
+      <Picker
+        id="picker"
+        icon={null}
+        label="Model"
+        heading="GitHub Copilot"
+        value="mock/m1"
+        display="m1"
+        choices={[{ value: 'mock/m1', label: 'm1', group: 'mock' }]}
+        disabled={false}
+        columns={<span>Price columns</span>}
+        onChange={() => {}}
+      />
+    );
+    const user = userEvent.setup();
+    const desktop = render(picker());
+    await user.click(screen.getByRole('button', { name: 'Model: m1' }));
+    const menu = within(await screen.findByRole('menu'));
+    expect(menu.getByText('mock')).toBeTruthy();
+    expect(menu.getByRole('menuitemradio', { name: 'm1' })).toBeTruthy();
+    expect(menu.queryByText('GitHub Copilot')).toBeNull();
+    expect(menu.getByText('Price columns')).toBeTruthy();
+    desktop.unmount();
+
+    const width = window.innerWidth;
+    onTestFinished(() => {
+      window.innerWidth = width;
+    });
+    window.innerWidth = 390;
+    render(picker());
+    await user.click(screen.getByRole('button', { name: 'Model: m1' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Model' }));
+    expect(sheet.getByText('mock')).toBeTruthy();
+    expect(sheet.getByRole('radio', { name: 'm1' })).toBeTruthy();
+    expect(sheet.queryByText('GitHub Copilot')).toBeNull();
+    expect(sheet.getByText('Price columns')).toBeTruthy();
   });
 
   test('the toolbar has no empty Tools menu and Attach has a clean name', async () => {

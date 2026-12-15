@@ -431,6 +431,30 @@ func TestSessionRoutes(t *testing.T) {
 	}
 }
 
+// Meta says when the service started, the same on every read, so a page
+// tells a service restart from a reconnect to the same service.
+func TestMetaSaysWhenTheServiceStarted(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	auth := withCookie(ts)
+	read := func() time.Time {
+		t.Helper()
+		w := ts.do(http.MethodGet, "/api/meta", "", auth)
+		var meta Meta
+		if err := json.Unmarshal(w.Body.Bytes(), &meta); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("meta = %d %s", w.Code, w.Body)
+		}
+		return meta.Started
+	}
+	first := read()
+	if first.IsZero() || time.Since(first) > time.Minute {
+		t.Fatalf("started = %v", first)
+	}
+	if again := read(); !again.Equal(first) {
+		t.Fatalf("started changed between reads: %v, then %v", first, again)
+	}
+}
+
 // JSON routes refuse a malformed body, or data after the JSON value, before
 // they act.
 func TestJSONRoutesRefuseMalformedBodies(t *testing.T) {

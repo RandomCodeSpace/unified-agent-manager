@@ -233,9 +233,7 @@ test('Assisted is refused with the reason while its reviewer model is not offere
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Assisted');
   await expect(
-    page
-      .getByRole('alert')
-      .filter({ hasText: /^assisted permissions need the .+ reviewer model, which this account does not offer$/ }),
+    page.getByRole('alert').filter({ hasText: /^GitHub Copilot is signed out; sign in to use the .+ reviewer model$/ }),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Permissions and execution: Safe · Interactive' })).toBeVisible();
 

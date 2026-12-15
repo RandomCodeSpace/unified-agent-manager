@@ -129,7 +129,8 @@ test('New threads defaults (model and Yolo) are what the next new Thread starts 
 });
 
 // The pack runs signed out on the mock, so the gpt-6-luna reviewer is never
-// offered: an Assisted default opens a new Thread in Safe, never Allow all.
+// offered and the reason says to sign in: an Assisted default opens a new
+// Thread in Safe, never Allow all.
 test('an Assisted New threads default opens a new Thread in Safe with the reason while the reviewer model is not offered', async ({
   page,
   uam,
@@ -156,7 +157,7 @@ test('an Assisted New threads default opens a new Thread in Safe with the reason
     await expect(threads.getByRole('combobox', { name: 'Mode', exact: true })).toHaveText('Assisted');
     await expect(
       threads.getByText(
-        /^Assisted is unavailable now \(this account does not offer the gpt-6-luna reviewer model\): new threads start in Safe/,
+        /^Assisted is unavailable now \(GitHub Copilot is signed out; sign in to use the gpt-6-luna reviewer model\): new threads start in Safe/,
       ),
     ).toBeVisible();
 
@@ -166,7 +167,7 @@ test('an Assisted New threads default opens a new Thread in Safe with the reason
     await expect(page.getByRole('button', { name: /^Permissions and execution: Safe/ })).toBeVisible();
     await expect(
       page.getByText(
-        'Assisted is unavailable (this account does not offer the gpt-6-luna reviewer model), so this thread starts in Safe.',
+        'Assisted is unavailable (GitHub Copilot is signed out; sign in to use the gpt-6-luna reviewer model), so this thread starts in Safe.',
       ),
     ).toBeVisible();
   } finally {

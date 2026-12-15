@@ -394,6 +394,9 @@ type Meta struct {
 	// OutputStyles are the built-in output styles (output_style.go), read
 	// only and offered next to the owner's library.
 	OutputStyles []store.WebOutputStyle `json:"output_styles,omitempty"`
+	// Started is when the service started, so a page can tell a restart
+	// from a reconnect and read again what only a start changes.
+	Started time.Time `json:"started,omitzero"`
 }
 
 // SessionSummary is one web session (a Task) as listed.

@@ -69,4 +69,42 @@ describe('UAM version and restart', () => {
       'Could not restart: cannot restart: run uam version: exit status 2',
     );
   });
+
+  test('a refused restart reads the status again: an installed binary that cannot be read loses Restart', async () => {
+    const { user } = renderApp('?uam=installed#settings');
+    const group = await card();
+    const restart = await group.findByRole('button', { name: 'Restart' });
+    vi.spyOn(api, 'restartService').mockRejectedValue(
+      new ApiError(409, 'cannot restart: run uam version: exit status 3'),
+    );
+    vi.spyOn(api, 'service').mockResolvedValue({
+      running: 'dev-mock',
+      restart: 'none',
+      error: 'run uam version: exit status 3',
+    });
+    await user.click(restart);
+    expect((await group.findByRole('alert')).textContent).toBe(
+      'Could not restart: cannot restart: run uam version: exit status 3',
+    );
+    expect(await group.findByText('Could not read the installed UAM: run uam version: exit status 3')).toBeTruthy();
+    expect(group.queryByRole('button', { name: 'Restart' })).toBeNull();
+    expect(group.queryByText(/is installed \(running/)).toBeNull();
+  });
+
+  test('UAM and access shown again reads the status again', async () => {
+    const { user } = renderApp('?uam=installed#settings');
+    const group = await card();
+    expect(await group.findByText('UAM v0.16.0 is installed (running dev-mock).')).toBeTruthy();
+    const read = vi.spyOn(api, 'service').mockResolvedValue({
+      running: 'dev-mock',
+      restart: 'none',
+      error: 'run uam version: exit status 3',
+    });
+    await user.click(screen.getByRole('button', { name: 'New threads', exact: true }));
+    expect(read).not.toHaveBeenCalled();
+    const again = await card();
+    expect(await again.findByText('Could not read the installed UAM: run uam version: exit status 3')).toBeTruthy();
+    expect(again.queryByRole('button', { name: 'Restart' })).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
 });

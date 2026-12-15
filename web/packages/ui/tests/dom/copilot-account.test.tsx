@@ -1,8 +1,10 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { api } from '../../src/api';
+import { api, type Meta, type ProviderAccount, type ProviderInfo } from '../../src/api';
 import { CopilotAccount } from '../../src/components/CopilotAccount';
+import { AppContext } from '../../src/components/common';
+import { DEFAULT_SETTINGS } from '../../src/state';
 import { install } from '../../src/mock/install';
 import { fill, renderApp, sidebar } from './render';
 
@@ -253,7 +255,84 @@ describe('GitHub Copilot sign-in', () => {
     expect(card.getByRole('button', { name: 'About gh sign-in' })).toBeTruthy();
     expect(card.queryByRole('button', { name: 'Sign out' })).toBeNull();
   });
+
+  test('Open Settings in the signed-out banner lands on the Copilot account', async () => {
+    const { user } = renderApp('?copilot=out&device=off');
+    const banner = (await screen.findByText('GitHub Copilot is signed out. Sign in in Settings.')).closest('output')!;
+    await user.click(within(banner).getByRole('button', { name: 'Open Settings' }));
+    const card = within(await screen.findByRole('region', { name: 'GitHub Copilot' }));
+    await waitFor(() => expect(document.activeElement?.id).toBe('account-copilot-title'));
+    expect(await card.findByText('Signed out')).toBeTruthy();
+  });
+
+  test('an open card reads the sign-in again after a service restart, not on a reconnect to the same service', async () => {
+    const { meta, provider, read, shell } = await renderShell();
+    read.mockResolvedValue({ signed_in: false, message: 'Not authenticated' });
+    const before = { ...meta, started: '2026-12-15T10:00:00Z' };
+    const view = render(shell(before, provider));
+    const card = within(screen.getByRole('region', { name: 'GitHub Copilot' }));
+    expect(await card.findByText('Signed out')).toBeTruthy();
+    // The service now starts with a token in GH_TOKEN.
+    read.mockResolvedValue({ ...ENV_ACCOUNT });
+    view.rerender(shell({ ...before }, { ...provider }));
+    expect(read).toHaveBeenCalledTimes(1);
+    view.rerender(shell({ ...before, started: '2026-12-15T10:05:00Z' }, { ...provider }));
+    expect(await card.findByText(/takes precedence over any sign-in made here/)).toBeTruthy();
+    expect(card.queryByLabelText('Sign in with a token')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  test('an open card reads the sign-in again once the CLI is no longer too old', async () => {
+    const { meta, provider, read, shell } = await renderShell();
+    read.mockRejectedValue(new Error('the installed Copilot CLI 1.0.120 is too old'));
+    const view = render(shell(meta, { ...provider, available: false, cli_too_old: true }));
+    const card = within(screen.getByRole('region', { name: 'GitHub Copilot' }));
+    expect(
+      await card.findByText(/Could not read the Copilot sign-in: the installed Copilot CLI 1.0.120 is too old/),
+    ).toBeTruthy();
+    read.mockResolvedValue({ ...ENV_ACCOUNT });
+    view.rerender(shell(meta, { ...provider }));
+    expect(await card.findByText(/takes precedence over any sign-in made here/)).toBeTruthy();
+    expect(card.queryByText(/Could not read the Copilot sign-in/)).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
 });
+
+const ENV_ACCOUNT: ProviderAccount = {
+  signed_in: true,
+  login: 'octocat',
+  host: 'https://github.com',
+  source: 'env',
+  env_var: 'GH_TOKEN',
+  message: 'octocat (via GH_TOKEN)',
+};
+
+/** The card inside an app context whose catalogs a test replaces, with its account reads spied on. */
+async function renderShell() {
+  install();
+  const meta = await api.meta();
+  const provider = meta.providers.find((p) => p.name === 'copilot')!;
+  const read = vi.spyOn(api, 'account');
+  const shell = (m: Meta, p: ProviderInfo) => (
+    <AppContext.Provider
+      value={{
+        meta: m,
+        metaError: null,
+        loaded: true,
+        dispatch: () => {},
+        narrow: false,
+        settings: DEFAULT_SETTINGS,
+        usage: null,
+        refreshMeta: () => {},
+      }}
+    >
+      <section aria-label="GitHub Copilot">
+        <CopilotAccount provider={p} />
+      </section>
+    </AppContext.Provider>
+  );
+  return { meta, provider, read, shell };
+}
 
 describe('one linked Copilot account', () => {
   const MISMATCH =
@@ -282,6 +361,36 @@ describe('one linked Copilot account', () => {
     expect(card.queryByText(/^Linked account:/)).toBeNull();
     expect(card.getByText('Signed out')).toBeTruthy();
     expect(await screen.findByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeTruthy();
+  });
+
+  test('Unlink of a gh sign-in says Copilot stays signed in and its account is linked', async () => {
+    const { user, card } = await renderAccount('?copilot=gh');
+    await user.click(await card.findByRole('button', { name: 'Unlink' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(
+      dialog.getByText(
+        'Copilot stays signed in as octocat in a way UAM cannot sign out, so this server links that account right away. Every thread on this server uses it.',
+      ),
+    ).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: 'Unlink' }));
+    expect(
+      await card.findByText(
+        'Unlinked octocat. Copilot is still signed in as octocat in a way UAM cannot sign out, so this server is linked to that account now.',
+      ),
+    ).toBeTruthy();
+  });
+
+  test('Unlink while signed out says there is nothing to sign out', async () => {
+    const { user, card } = await renderAccount('?copilot=out&linked=monalisa');
+    await user.click(await card.findByRole('button', { name: 'Unlink' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(
+      dialog.getByText(
+        'Copilot is already signed out. The next sign-in links its account. Every thread on this server uses that account.',
+      ),
+    ).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: 'Unlink' }));
+    expect(await card.findByText('Unlinked monalisa. The next sign-in links its account.')).toBeTruthy();
   });
 
   test('signed in as another account than the linked one: a warning, with Unlink and Sign out', async () => {

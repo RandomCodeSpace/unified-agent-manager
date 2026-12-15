@@ -97,6 +97,10 @@ export function Picker({
     </>
   );
   const groups = [...new Set(choices.flatMap((c) => (c.group ? [c.group] : [])))];
+  const ungrouped = choices.filter((c) => !c.group);
+  // The heading over the choices without a group stays out when there are none, as when signed out only custom
+  // models are listed; the columns then head the first group.
+  const lead = ungrouped.length > 0 || groups.length === 0;
   const phone = useMedia(PHONE);
   // The phone's sheet: mounted from its opening until its exit has run.
   const [sheet, setSheet] = useState<boolean | null>(null);
@@ -179,13 +183,16 @@ export function Picker({
               }}
               className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
             >
-              <PanelSection label={heading ?? label}>
-                {/* The rows' text starts past their 14px check and its 8px gap. */}
-                {columns && <div className="pb-1 pl-[22px]">{columns}</div>}
-                <div className="-mx-2 flex flex-col">{choices.filter((c) => !c.group).map(radio)}</div>
-              </PanelSection>
-              {groups.map((group) => (
+              {lead && (
+                <PanelSection label={heading ?? label}>
+                  {/* The rows' text starts past their 14px check and its 8px gap. */}
+                  {columns && <div className="pb-1 pl-[22px]">{columns}</div>}
+                  <div className="-mx-2 flex flex-col">{ungrouped.map(radio)}</div>
+                </PanelSection>
+              )}
+              {groups.map((group, i) => (
                 <PanelSection key={group} label={group}>
+                  {!lead && i === 0 && columns && <div className="pb-1 pl-[22px]">{columns}</div>}
                   <div className="-mx-2 flex flex-col">{choices.filter((c) => c.group === group).map(radio)}</div>
                 </PanelSection>
               ))}
@@ -240,14 +247,15 @@ export function Picker({
         className={cn(columns ? 'min-w-80' : 'min-w-52', PHONE_PICKER)}
       >
         <Menu.RadioGroup value={value} onValueChange={(v) => onChange(v as string)}>
-          <Menu.Label>{heading ?? label}</Menu.Label>
+          {lead && <Menu.Label>{heading ?? label}</Menu.Label>}
           {/* Lined up with a radio row's text, past its indicator (`pl-7`). */}
-          {columns && <div className="pr-2 pb-1 pl-7">{columns}</div>}
-          {choices.filter((c) => !c.group).map(item)}
-          {groups.map((group) => [
-            <Menu.Separator key={`separator-${group}`} />,
+          {lead && columns && <div className="pr-2 pb-1 pl-7">{columns}</div>}
+          {ungrouped.map(item)}
+          {groups.map((group, i) => [
+            (lead || i > 0) && <Menu.Separator key={`separator-${group}`} />,
             <Menu.Group key={group}>
               <Menu.Label>{group}</Menu.Label>
+              {!lead && i === 0 && columns && <div className="pr-2 pb-1 pl-7">{columns}</div>}
               {choices.filter((c) => c.group === group).map(item)}
             </Menu.Group>,
           ])}

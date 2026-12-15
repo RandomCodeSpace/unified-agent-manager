@@ -169,6 +169,33 @@ func TestMCPStatusMarksOnlyServersThatUseASignIn(t *testing.T) {
 	}
 }
 
+// A server switched off is listed again without its source or transport: the
+// row keeps what the previous one said, and a listing that names them wins.
+func TestMCPStatusKeepsSourceAndRemoteOfASwitchedOffServer(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	transport := rpc.MCPServerTransport("http")
+	builtin, user := rpc.MCPServerSourceBuiltin, rpc.MCPServerSource("user")
+	h.fs.onEvent(ev("loaded", &rpc.SessionMCPServersLoadedData{Servers: []rpc.MCPServersLoadedServer{
+		{Name: "github-mcp-server", Status: rpc.MCPServerStatusConnected, Source: &builtin, Transport: &transport},
+	}}))
+	h.fs.onEvent(ev("off", &rpc.SessionMCPServersLoadedData{Servers: []rpc.MCPServersLoadedServer{
+		{Name: "github-mcp-server", Status: rpc.MCPServerStatusDisabled},
+	}}))
+	got := latestMCPStatus(t, h)
+	if len(got.Servers) != 1 || got.Servers[0].Status != agentapi.MCPDisabled || got.Servers[0].Source != "builtin" || !got.Servers[0].Remote {
+		t.Fatalf("switched off = %+v", got.Servers)
+	}
+	stdio := rpc.MCPServerTransport("stdio")
+	h.fs.onEvent(ev("changed", &rpc.SessionMCPServersLoadedData{Servers: []rpc.MCPServersLoadedServer{
+		{Name: "github-mcp-server", Status: rpc.MCPServerStatusConnected, Source: &user, Transport: &stdio},
+	}}))
+	got = latestMCPStatus(t, h)
+	if len(got.Servers) != 1 || got.Servers[0].Source != "user" || got.Servers[0].Remote {
+		t.Fatalf("changed = %+v", got.Servers)
+	}
+}
+
 func TestMCPStatusIgnoresSubagentEvents(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)

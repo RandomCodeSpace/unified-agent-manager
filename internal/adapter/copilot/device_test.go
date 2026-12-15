@@ -129,6 +129,7 @@ func TestDeviceSignInFailuresSayWhy(t *testing.T) {
 	for _, tc := range []struct{ name, script, want string }{
 		{"not stored", devicePromptScript + `echo "Login succeeded, but the token was not saved. Install a system keychain or rerun login and accept plaintext storage." >&2; exit 1`, "no system keychain"},
 		{"refused", devicePromptScript + `echo "Login failed: access_denied" >&2; exit 1`, "access_denied"},
+		{"expired", devicePromptScript + `echo "Login failed: Error: This 'device_code' has expired." >&2; exit 1`, "the sign-in was refused: the code expired; start again"},
 		{"no code", `echo "something else"; exit 0`, "showed no device code"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

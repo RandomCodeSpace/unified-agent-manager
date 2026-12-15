@@ -125,7 +125,13 @@ export function Tile({
   );
 }
 
-/** An agent row's name: the main agent, else what its subagent was asked to do with its kind beside it, else the reported name and ID. */
+/** A row Copilot keys by subagent type: its ID is the type, and it holds every subagent of that type. */
+const byType = (agent: UsageMetricAgent) => agent.id === agent.name || agent.id === agent.display_name;
+
+/**
+ * An agent row's name: the main agent, else what its subagent was asked to do with its kind beside it, else the type
+ * of a row keyed by type, else the reported name and ID.
+ */
 function AgentName({ agent, session }: Readonly<{ agent: UsageMetricAgent; session: SessionDetail }>) {
   if (agent.id === 'main') return <>Main agent</>;
   const asked = session.subagents?.find((s) => s.id === agent.id)?.description?.trim();
@@ -137,6 +143,7 @@ function AgentName({ agent, session }: Readonly<{ agent: UsageMetricAgent; sessi
         {kind && <span className="ml-1 text-caption text-muted">({kind})</span>}
       </>
     );
+  if (byType(agent)) return <>{kind}</>;
   return (
     <>
       {kind || 'Subagent'}
@@ -532,18 +539,25 @@ export function UsageTab({
           {snapshot && (
             <Fold label="By agent" meta={plural(snapshot.agents.length, 'agent')}>
               {snapshot.agents.length ? (
-                <Table
-                  head={['Agent', 'AI credits', 'Model time', 'Model']}
-                  numeric={(i) => i === 1 || i === 2}
-                  rows={snapshot.agents.map((a) => [
-                    <AgentName key="name" agent={a} session={session} />,
-                    units(a.ai_units),
-                    time(a.api_duration_ms),
-                    <span key="models" className="text-muted">
-                      {a.models.map((m) => modelDisplayName(meta, m.model)).join(', ')}
-                    </span>,
-                  ])}
-                />
+                <>
+                  <Table
+                    head={['Agent', 'AI credits', 'Model time', 'Model']}
+                    numeric={(i) => i === 1 || i === 2}
+                    rows={snapshot.agents.map((a) => [
+                      <AgentName key="name" agent={a} session={session} />,
+                      units(a.ai_units),
+                      time(a.api_duration_ms),
+                      <span key="models" className="text-muted">
+                        {a.models.map((m) => modelDisplayName(meta, m.model)).join(', ')}
+                      </span>,
+                    ])}
+                  />
+                  {snapshot.agents.some((a) => a.id !== 'main' && byType(a)) && (
+                    <p className="mt-1 text-caption text-muted">
+                      Copilot reports all subagents of one type together, in one row.
+                    </p>
+                  )}
+                </>
               ) : (
                 <p className="text-caption text-muted">No agent metrics reported.</p>
               )}

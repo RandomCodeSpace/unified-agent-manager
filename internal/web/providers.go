@@ -157,8 +157,13 @@ func (m *Manager) Providers() []ProviderInfo {
 	for _, name := range m.order {
 		info := m.infos[name]
 		// Assisted is offered only with its reviewer: say so before a Task asks.
+		// Signed out, the catalog holds only custom models, so a sign-in is
+		// what is missing.
 		if c := &info.Capabilities; c.AssistedPermissions && c.AssistedUnavailable == "" && len(info.Models) > 0 && m.modelLocked(name, assistedApprovalModel).ID == "" {
 			c.AssistedUnavailable = "this account does not offer the " + assistedApprovalModel + " reviewer model"
+			if info.SignedOut {
+				c.AssistedUnavailable = signedOutAssisted(info.DisplayName)
+			}
 		}
 		info.CheapestModel = m.cheapestModelLocked(name, false)
 		_, info.UtilityNote = m.utilityChoiceLocked(name)

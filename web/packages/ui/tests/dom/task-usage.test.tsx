@@ -238,6 +238,28 @@ test('a subagent row is named by what it was asked to do, with its kind, not its
   expect(screen.getByText('explore').closest('td')!.textContent).toBe('explore(agent-2)');
 });
 
+test('a row Copilot keys by subagent type is named once by its type, and a note says the type is grouped', async () => {
+  vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue({
+    ...metrics,
+    agents: [
+      { id: 'general-purpose', name: 'general-purpose', ai_units: 2, api_duration_ms: 5, models: [] },
+      { id: 'agent-2', name: 'explore', ai_units: 1, api_duration_ms: 5, models: [] },
+    ],
+  });
+  draw({
+    ...session,
+    subagents: [
+      { id: 'sub-1', name: 'general-purpose', description: 'List the text files', status: 'completed' },
+      { id: 'sub-2', name: 'general-purpose', description: 'List them again', status: 'completed' },
+    ],
+  } as unknown as SessionDetail);
+  await openUsage();
+  const grouped = await screen.findByText('general-purpose');
+  expect(grouped.closest('td')!.textContent).toBe('general-purpose');
+  expect(screen.getByText('explore').closest('td')!.textContent).toBe('explore(agent-2)');
+  expect(screen.getByText('Copilot reports all subagents of one type together, in one row.')).toBeTruthy();
+});
+
 test('a draft Thread is not closed: its native metrics wait for the Thread to start', async () => {
   const read = vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   draw({ ...session, id: '', conversation_id: '', open: false, usage: undefined });
