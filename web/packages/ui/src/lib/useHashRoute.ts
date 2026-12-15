@@ -105,6 +105,13 @@ export function useHashRoute({
     if (push) history.pushState(null, '', url);
     else history.replaceState(null, '', url);
   });
+  // Every tab writes the same last view: a tab that takes focus makes its view the last one again.
+  const rememberView = useEffectEvent(() => writeJSON(LAST_VIEW_KEY, viewHash));
+  useEffect(() => {
+    const onFocus = () => rememberView();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
   // A fragment the user navigates to (Back/Forward, a pasted or edited URL) shows its view; the writes
   // above fire neither event. Traversing history fires both, so a fragment already on screen is skipped.
   // `force`: a click on the view already shown still runs its navigation (it closes the drawer).

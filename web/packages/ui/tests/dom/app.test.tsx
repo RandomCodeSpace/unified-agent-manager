@@ -165,6 +165,20 @@ describe('app shell', () => {
     expect(window.location.hash).toBe('');
   });
 
+  test('a tab that takes focus makes its own view the last one, over a view another tab moved to', async () => {
+    const view = renderApp('#task=t4');
+    await waitFor(() => expect(header().textContent).toBe('Bump GitHub Actions pins'));
+    // Another tab of this browser moved to another Thread, then closed.
+    localStorage.setItem('uam.lastView', JSON.stringify('#task=t10'));
+    window.dispatchEvent(new FocusEvent('focus'));
+    expect(JSON.parse(localStorage.getItem('uam.lastView')!)).toBe('#task=t4');
+    view.unmount();
+    history.replaceState(null, '', '/');
+    renderApp();
+    await waitFor(() => expect(header().textContent).toBe('Bump GitHub Actions pins'));
+    expect(window.location.hash).toBe('#task=t4');
+  });
+
   test('switching Threads keeps the old one on screen until the new one renders: no skeleton between them', async () => {
     const { user } = renderApp('#task=t3');
     const side = await sidebar();

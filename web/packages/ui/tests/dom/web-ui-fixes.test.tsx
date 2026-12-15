@@ -1,10 +1,10 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { api } from '../../src/api';
+import { api, ApiError } from '../../src/api';
 import { Lightbox } from '../../src/components/Attachments';
 import { Button } from '../../src/components/ui/button';
 import * as data from '../../src/mock/data';
-import { log, openTask, renderApp, sidebar } from './render';
+import { composer, log, openTask, renderApp, sidebar } from './render';
 
 // The sandboxed diagram frame does not run here: every block draws as Mermaid draws A --> B, 110 by 160.
 vi.mock('../../src/lib/diagram', async (importOriginal) => ({
@@ -148,6 +148,35 @@ describe('composer attachments', () => {
     const chip = (await screen.findByRole('button', { name: 'Remove fake.png' })).parentElement!;
     expect(within(chip).getByText('17 B · Text')).toBeTruthy();
     expect(chip.querySelector('img')).toBeNull();
+  });
+
+  test("a new Thread's first-message notice clears once a later message from that Thread is accepted", async () => {
+    vi.spyOn(api, 'prompt').mockRejectedValueOnce(new ApiError(413, 'prompt is too large'));
+    const { user } = renderApp();
+    const side = await sidebar();
+    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('New thread'));
+    await user.type(composer(), 'Summarize the build log');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
+    expect(await screen.findByText(/its first message was not sent: prompt is too large/)).toBeTruthy();
+    // The message is back in the composer; sent again, the service takes it.
+    await waitFor(() => expect(composer().value).toBe('Summarize the build log'));
+    await user.click(composer());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByText(/its first message was not sent/)).toBeNull());
+  });
+
+  test('a message the Thread takes leaves a notice about something else', async () => {
+    const { user } = await openTask('t10');
+    vi.spyOn(api, 'stage').mockRejectedValueOnce(new ApiError(409, 'stop the turn first'));
+    await user.click((await sidebar()).getByRole('button', { name: 'Settle Bump dependencies' }));
+    expect(await screen.findByText(/Could not settle the thread: stop the turn first/)).toBeTruthy();
+    await user.type(composer(), 'Run the build again');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(composer().value).toBe(''));
+    expect(screen.getByText(/Could not settle the thread: stop the turn first/)).toBeTruthy();
   });
 });
 

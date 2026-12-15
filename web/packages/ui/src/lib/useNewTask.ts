@@ -42,6 +42,7 @@ export function useNewTask({
   settings,
   select,
   setNotice,
+  setFirstSendNotice,
   newTask,
   setNewTask,
   refreshMeta,
@@ -53,6 +54,8 @@ export function useNewTask({
   settings: Settings;
   select: (id: string | null) => void;
   setNotice: Dispatch<SetStateAction<string | null>>;
+  /** Records the notice that a new Thread's first message was not sent, with its Thread and what else it said. */
+  setFirstSendNotice: Dispatch<SetStateAction<{ task: string; text: string; rest: string | null } | null>>;
   newTask: NewTaskDraft | null;
   setNewTask: Dispatch<SetStateAction<NewTaskDraft | null>>;
   refreshMeta: () => void;
@@ -175,7 +178,8 @@ export function useNewTask({
         }
       }
       select(s.id);
-      const notices = fellBack ? ['Assisted is unavailable, so this thread starts in Safe.'] : [];
+      const fallback = fellBack ? 'Assisted is unavailable, so this thread starts in Safe.' : null;
+      const notices = fallback ? [fallback] : [];
       // A browser file cannot be kept past this page, so the notice names each one to attach again.
       if (failed)
         notices.push(
@@ -183,9 +187,11 @@ export function useNewTask({
             lost.length ? `; attach ${lost.join(', ')} again` : ''
           }.`,
         );
-      if (notices.length) setNotice(notices.join(' '));
+      const text = notices.join(' ');
+      if (text) setNotice(text);
+      if (failed) setFirstSendNotice({ task: s.id, text, rest: fallback });
     },
-    [select, meta, api, refreshMeta, dispatch, setNotice],
+    [select, meta, api, refreshMeta, dispatch, setNotice, setFirstSendNotice],
   );
   return { startTask, latestStartTask, createTask };
 }

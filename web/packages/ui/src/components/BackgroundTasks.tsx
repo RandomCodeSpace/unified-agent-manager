@@ -196,6 +196,8 @@ export function BackgroundTasks({
                         UAM cannot stop this shell: Copilot refused the stop. It runs until it ends by itself.
                       </p>
                     ) : (
+                      // A stop that failed no longer matters once the shell has ended.
+                      task.status === 'running' &&
                       requests[task.id]?.error && (
                         <p role="alert" className="pt-1 text-error">
                           {requests[task.id].error}

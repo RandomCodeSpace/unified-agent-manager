@@ -650,6 +650,40 @@ func TestSuggestSettleSetting(t *testing.T) {
 	}
 }
 
+// The switch reaches open pages at once: each Thread with a verdict is
+// published again without or with its suggestion.
+func TestSuggestSettleSettingRepublishesThreads(t *testing.T) {
+	t.Parallel()
+	m, _, _, sum, conv := settleFixture(t)
+	finished(t, m, sum.ID, conv, "do it", "Done.")
+	checked(t, m, 1)
+	judged(t, m, sum.ID)
+	if got := mustSummary(t, m, sum.ID); got.SettleSuggestion != settleReason {
+		t.Fatalf("suggestion before the switch = %q", got.SettleSuggestion)
+	}
+	sub, _, err := m.Subscribe("")
+	noErr(t, err)
+	t.Cleanup(func() { m.Unsubscribe(sub) })
+	published := func(want string) {
+		t.Helper()
+		for {
+			if got := nextSession(t, sub); got.ID == sum.ID {
+				if got.SettleSuggestion != want {
+					t.Fatalf("published suggestion = %q, want %q", got.SettleSuggestion, want)
+				}
+				return
+			}
+		}
+	}
+	off, on := false, true
+	_, err = m.UpdateSettings(SettingsPatch{SuggestSettle: &off})
+	noErr(t, err)
+	published("")
+	_, err = m.UpdateSettings(SettingsPatch{SuggestSettle: &on})
+	noErr(t, err)
+	published(settleReason)
+}
+
 func TestSettleCheckMinutesSetting(t *testing.T) {
 	t.Parallel()
 	st := openTestStore(t)

@@ -397,6 +397,26 @@ describe('background tasks', () => {
     expect(chip.textContent).not.toMatch(/\d/);
   });
 
+  test('a refused stop is no longer shown once the shell has ended', async () => {
+    const refusal = 'Copilot refused the stop and still lists it as running, so it keeps running until it ends.';
+    vi.spyOn(api, 'cancelBackgroundTask').mockRejectedValue(new Error(refusal));
+    onTestFinished(() => vi.restoreAllMocks());
+    const { user, mock } = await openTask('t1');
+    await user.click(screen.getByRole('button', { name: 'Background tasks: 1 running' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
+    await user.click(dialog.getByRole('button', { name: 'Stop background task: Repeat the redraw tests' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Stop/ }));
+    expect((await dialog.findByRole('alert')).textContent).toBe(refusal);
+    // The shell ends by itself; the service lists it as completed.
+    const tasks = mockData.seed().tasks.find((t) => t.id === 't1')!.background_tasks!.tasks;
+    mock.broadcast('background_tasks', {
+      session_id: 't1',
+      background_tasks: { known: true, tasks: tasks.map((t) => ({ ...t, status: 'completed' })) },
+    });
+    await dialog.findByText('0 running');
+    expect(dialog.queryByRole('alert')).toBeNull();
+  });
+
   test('a shell its agent waits on is not a background task: neither counted nor listed', async () => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;

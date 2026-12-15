@@ -69,6 +69,28 @@ describe('since you left', () => {
     await waitFor(() => expect(screen.queryByText(/^Since you left/)).toBeNull());
   });
 
+  test('a turn that ends while it shows reads the summary again: the agent is no longer still working', async () => {
+    seen(69.5);
+    const state = data.seed();
+    state.tasks.find((t) => t.id === 't20')!.state = 'working';
+    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    // The service words the summary from the Thread's state at the time of the read.
+    const read = api.evidence.bind(api);
+    let text = 'the agent is still working and ran 2 commands';
+    const evidence = vi.spyOn(api, 'evidence').mockImplementation(async (...args) => {
+      const ev = await read(...args);
+      return ev.since ? { ...ev, since: { ...ev.since, text } } : ev;
+    });
+    onTestFinished(() => evidence.mockRestore());
+    await openTask('t20');
+    const strip = () => screen.queryByText(/^Since you left/)?.closest('p')?.textContent;
+    await waitFor(() => expect(strip()).toBe('Since you left (1 h): the agent is still working and ran 2 commands.'));
+    text = 'ran 2 commands';
+    await api.cancel('t20');
+    await waitFor(() => expect(strip()).toBe('Since you left (1 h): ran 2 commands.'));
+  });
+
   test('it can be dismissed, and a Task with nothing new has none', async () => {
     seen(69.5);
     const { user } = await openTask('t20');

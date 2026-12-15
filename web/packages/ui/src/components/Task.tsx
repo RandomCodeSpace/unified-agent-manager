@@ -30,7 +30,13 @@ import {
 import { autopilotAction } from '../lib/composer';
 import { failureNoticeItem, failureWords } from '../lib/failure';
 import { byCodeUnit } from '../lib/order';
-import { ArtifactsContext, ArtifactsRevisionContext, PreviewContext, TempRootContext } from '../lib/previewContext';
+import {
+  ArtifactsContext,
+  ArtifactsRevisionContext,
+  ChartPinsContext,
+  PreviewContext,
+  TempRootContext,
+} from '../lib/previewContext';
 import { lastTurnContradicted } from '../lib/receipts';
 import { backgroundCommands, commandRunning } from '../lib/subagents';
 import { outcomeFailures, showsFinish, shownState } from '../lib/tasks';
@@ -215,6 +221,7 @@ export const Task = memo(
     const [opened] = useState(() => new Date().toISOString());
     const [sinceMark, setSinceMark] = useState(since);
     // The service counts every item since the mark, not only the page on screen; read again once the record is.
+    // The service words it from the turn state too ("still working"), so it is read again when that changes.
     const [sinceSummary, setSinceSummary] = useState<{ text: string; ids: string[] } | null>(null);
     useEffect(() => {
       if (!sinceMark || session.history === 'loading') return;
@@ -224,7 +231,7 @@ export const Task = memo(
         () => {},
       );
       return () => controller.abort();
-    }, [session.id, sinceMark, opened, session.history, api]);
+    }, [session.id, sinceMark, opened, session.history, session.state, api]);
 
     const scroller = useRef<HTMLElement>(null);
     const dock = useRef<HTMLDivElement>(null);
@@ -488,64 +495,66 @@ export const Task = memo(
                               )}
                               {/* 8px below the bar before the conversation clips, so scrolled content never runs into the header. */}
                               <div className="relative mt-2 flex min-h-0 flex-1 flex-col">
-                                {/* The subagent shown in the Thread's place, over its conversation, which keeps its place beneath. */}
-                                {viewed && (
-                                  <Suspense fallback={null}>
-                                    <SubagentView session={session} subagent={viewed} />
-                                  </Suspense>
-                                )}
-                                <TaskConversation
-                                  session={session}
-                                  project={project}
-                                  viewed={!!viewed}
-                                  scrollerRef={scroller}
-                                  logRef={history.log}
-                                  toward={history.toward}
-                                  onConversationPointerDown={panels.onConversationPointerDown}
-                                  onConversationClick={panels.onConversationClick}
-                                  scrollHandlers={history.scrollHandlers}
-                                  historyLoading={historyLoading}
-                                  historyRequest={historyRequest}
-                                  historyGeneration={historyGeneration}
-                                  historyItemSeq={historyItemSeq}
-                                  snapshotSeq={snapshotSeq}
-                                  windowReset={history.windowReset}
-                                  visibleStart={history.visibleStart}
-                                  compactWindow={compactWindow}
-                                  visibleItems={history.visibleItems}
-                                  transcriptItems={transcriptItems}
-                                  liveItems={liveItems}
-                                  knownIds={history.knownIds}
-                                  visibleInteractions={history.visibleInteractions}
-                                  rerunOf={rerunOf}
-                                  active={active}
-                                  connected={connected}
-                                  live={live}
-                                  working={working}
-                                  turnOver={turnOver}
-                                  compacting={compacting}
-                                  noGit={noGit}
-                                  answering={!!answering}
-                                  onOpenTurnChanges={panels.openTurnChanges}
-                                  onOpenChanges={panels.openChanges}
-                                  chooseFork={chooseFork}
-                                  chooseRewind={chooseRewind}
-                                  chooseEdit={chooseEdit}
-                                  rewindAt={rewindAt}
-                                  onCloseRewind={() => setRewindAt(null)}
-                                  editError={editError}
-                                  fork={fork}
-                                  onCloseFork={() => setFork(null)}
-                                  onSessionUpdate={onSessionUpdate}
-                                  cards={cards}
-                                  carded={carded}
-                                  onRemoveLingering={(id) => setLingering((l) => l.filter((x) => x.id !== id))}
-                                  onInteractionUpdate={onCardDecided}
-                                  cutCall={cutCall}
-                                  why={why}
-                                  failureDetail={failureDetail}
-                                  onExplain={explain}
-                                />
+                                <ChartPinsContext.Provider value={project?.charts ?? 0}>
+                                  {/* The subagent shown in the Thread's place, over its conversation, which keeps its place beneath. */}
+                                  {viewed && (
+                                    <Suspense fallback={null}>
+                                      <SubagentView session={session} subagent={viewed} />
+                                    </Suspense>
+                                  )}
+                                  <TaskConversation
+                                    session={session}
+                                    project={project}
+                                    viewed={!!viewed}
+                                    scrollerRef={scroller}
+                                    logRef={history.log}
+                                    toward={history.toward}
+                                    onConversationPointerDown={panels.onConversationPointerDown}
+                                    onConversationClick={panels.onConversationClick}
+                                    scrollHandlers={history.scrollHandlers}
+                                    historyLoading={historyLoading}
+                                    historyRequest={historyRequest}
+                                    historyGeneration={historyGeneration}
+                                    historyItemSeq={historyItemSeq}
+                                    snapshotSeq={snapshotSeq}
+                                    windowReset={history.windowReset}
+                                    visibleStart={history.visibleStart}
+                                    compactWindow={compactWindow}
+                                    visibleItems={history.visibleItems}
+                                    transcriptItems={transcriptItems}
+                                    liveItems={liveItems}
+                                    knownIds={history.knownIds}
+                                    visibleInteractions={history.visibleInteractions}
+                                    rerunOf={rerunOf}
+                                    active={active}
+                                    connected={connected}
+                                    live={live}
+                                    working={working}
+                                    turnOver={turnOver}
+                                    compacting={compacting}
+                                    noGit={noGit}
+                                    answering={!!answering}
+                                    onOpenTurnChanges={panels.openTurnChanges}
+                                    onOpenChanges={panels.openChanges}
+                                    chooseFork={chooseFork}
+                                    chooseRewind={chooseRewind}
+                                    chooseEdit={chooseEdit}
+                                    rewindAt={rewindAt}
+                                    onCloseRewind={() => setRewindAt(null)}
+                                    editError={editError}
+                                    fork={fork}
+                                    onCloseFork={() => setFork(null)}
+                                    onSessionUpdate={onSessionUpdate}
+                                    cards={cards}
+                                    carded={carded}
+                                    onRemoveLingering={(id) => setLingering((l) => l.filter((x) => x.id !== id))}
+                                    onInteractionUpdate={onCardDecided}
+                                    cutCall={cutCall}
+                                    why={why}
+                                    failureDetail={failureDetail}
+                                    onExplain={explain}
+                                  />
+                                </ChartPinsContext.Provider>
                               </div>
 
                               {/* The floating control plane: the dock overlaps the transcript's foot by 40px and fades it out beneath the composer. */}
