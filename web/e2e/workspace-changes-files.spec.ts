@@ -104,9 +104,10 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
   await expect(big.getByText('The diff exceeded its size limit and is unavailable.')).toBeVisible();
   await expect(big.getByText(/Could not parse diff/)).toHaveCount(0);
 
-  // A deleted file: its removed lines, and nothing to open.
+  // A deleted file: its removed lines, named in its hunk bar, and nothing to open.
   const gone = await card('gone.txt');
   await expect(gone.getByRole('button', { name: 'Open gone.txt' })).toBeDisabled();
+  await expect(gone.getByText('Lines 1–2', { exact: true })).toBeVisible();
   await expect(gone.getByRole('row', { name: /- bye 1$/ })).toBeVisible();
   await expect(gone.getByRole('row', { name: /- bye 2$/ })).toBeVisible();
 

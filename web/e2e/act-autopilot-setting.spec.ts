@@ -71,6 +71,8 @@ test('with the setting off a Thread offers no Autopilot and refuses it; Settings
       await box.fill(typed);
       await page.getByRole('button', { name: 'Run /autopilot', exact: true }).click();
       await expect(page.getByText(OFF)).toBeVisible();
+      // The service's reason ends its own sentence: one period before what happens next.
+      await expect(page.getByText(OFF)).toContainText('→ Autopilot. Nothing will be retried automatically.');
     }
     for (const body of [
       { name: 'autopilot', arguments: 'on' },

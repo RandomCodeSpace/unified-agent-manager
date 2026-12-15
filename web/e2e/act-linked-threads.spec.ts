@@ -153,3 +153,50 @@ test('Stop ends a background shell after the foreground turn finishes', async ({
   await page.getByRole('button', { name: 'Stop thread' }).click();
   await expect(page.getByRole('button', { name: 'Background tasks: 0 running' })).toBeVisible();
 });
+
+test("cancelling another Thread's waiting message shows the message, not uam's lead paragraph", async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  const restore = await keepSettings(uam, ['thread_messages', 'send_default']);
+  try {
+    await uam.api('PATCH', '/api/settings', { thread_messages: true, send_default: 'queue' });
+    model.toolRound(
+      'hold for a late note',
+      [
+        {
+          id: 'call_hold',
+          name: 'ask_user',
+          arguments: { question: 'The next step changes files. Proceed?', choices: ['Yes', 'No'] },
+        },
+      ],
+      'Decision recorded.',
+    );
+    const receiver = await fixtureThread(uam.api, project.id, 'Receiver', 'hold for a late note');
+    const receiverUrl = uam.url + '/#task=' + receiver;
+    await page.goto(receiverUrl);
+    await expect(threadState(page, 'Needs answer')).toBeVisible();
+    model.toolRound(
+      'send the late note',
+      [{ id: 'call_late', name: 'uam_send', arguments: { id: receiver, message: 'Reply with the word late.' } }],
+      'Note sent.',
+    );
+    const sender = await fixtureThread(uam.api, project.id, 'Sender', 'send the late note');
+    await page.goto(uam.url + '/#task=' + sender);
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await page.goto(receiverUrl);
+    await page.getByRole('button', { name: 'Linked threads, 1, 1 waiting' }).click();
+    const reader = page.getByRole('dialog', { name: 'Linked threads' });
+    await reader.getByRole('button', { name: /^Allow \d+/ }).click();
+    await reader.getByRole('button', { name: 'Close' }).click();
+    // The button and the question name the message as its queue row shows it.
+    await page.getByRole('button', { name: 'Cancel waiting message: Reply with the word late.', exact: true }).click();
+    const ask = page.getByRole('alertdialog', { name: 'Cancel this waiting message?' });
+    await expect(ask).toContainText('Reply with the word late.');
+    await expect(ask).not.toContainText('[uam]');
+  } finally {
+    await restore();
+  }
+});

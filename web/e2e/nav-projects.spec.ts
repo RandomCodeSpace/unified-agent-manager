@@ -96,6 +96,24 @@ test('the Project filter opens a Project on the web in a new tab; a Project with
   await expect(await opened).toHaveURL('https://github.com/example/site');
 });
 
+test('Detect from git remote says the branch link was built from origin only while the field still holds that link', async ({
+  page,
+  uam,
+  workdir,
+}) => {
+  git(workdir, 'remote', 'add', 'origin', 'git@github.com:example/site.git');
+  const linked = (await uam.api('POST', '/api/projects', { dir: workdir })) as Project;
+  await openHome(page);
+  const edit = await editProject(page, linked.name);
+  const field = edit.getByRole('textbox', { name: 'Branch link' });
+  await edit.getByRole('button', { name: 'Detect from git remote' }).click();
+  await expect(field).toHaveAccessibleDescription(
+    'An https address with {branch} where the branch name goes. Built from the origin remote.',
+  );
+  await field.fill('https://git.example.org/team/site/-/tree/{branch}');
+  await expect(field).toHaveAccessibleDescription('An https address with {branch} where the branch name goes.');
+});
+
 test('Edit project renames it everywhere, kept after a reload; Remove waits until every Thread is archived', async ({
   page,
   uam,

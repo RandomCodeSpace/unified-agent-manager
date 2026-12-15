@@ -150,6 +150,11 @@ describe('changes', () => {
       await user.click(menu.getByRole('menuitem', { name: 'Revert file…' }));
       const ask = within(await screen.findByRole('alertdialog'));
       expect(ask.getByText('Revert this file?')).toBeTruthy();
+      expect(
+        ask.getByText(
+          /^assets\/theme\.css goes back to how it was before this thread .*it\. Any other changes made to it are lost too\.$/,
+        ),
+      ).toBeTruthy();
       expect(revert).not.toHaveBeenCalled();
       await user.click(ask.getByRole('button', { name: 'Cancel' }));
       expect(revert).not.toHaveBeenCalled();
@@ -210,6 +215,30 @@ describe('changes', () => {
       );
       expect(await card.findByText('Lines 1–2')).toBeTruthy();
       expect(card.getByText('1 unchanged line')).toBeTruthy();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  test("a deleted file's hunk bar names the lines it removed", async () => {
+    const real = api.changeFile.bind(api);
+    const patch = '--- a/templates/post.html\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-a\n-b\n-c';
+    const read = vi
+      .spyOn(api, 'changeFile')
+      .mockImplementation((id, scope, path, signal) =>
+        path === 'templates/post.html'
+          ? Promise.resolve({ path, additions: 0, deletions: 3, patch })
+          : real(id, scope, path, signal),
+      );
+    try {
+      const { user } = await openTask('t8');
+      await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
+      const card = await openFile(
+        user,
+        within(await screen.findByRole('dialog', { name: 'Changes' })),
+        'templates/post.html',
+      );
+      expect(await card.findByText('Lines 1–3')).toBeTruthy();
     } finally {
       read.mockRestore();
     }

@@ -631,8 +631,10 @@ function ComposerView({
         refreshMeta();
         return;
       }
+      // A reason that ends its own sentence, as the service's do, gets no second period.
+      const reason = describeError(e);
       setError(
-        `${describeError(e)}. Nothing will be retried automatically. Repeating this action with unchanged message and settings uses the same request (${id.slice(0, 8)}).`,
+        `${reason}${/[.!?]$/.test(reason) ? '' : '.'} Nothing will be retried automatically. Repeating this action with unchanged message and settings uses the same request (${id.slice(0, 8)}).`,
       );
     } finally {
       setBusy(null);

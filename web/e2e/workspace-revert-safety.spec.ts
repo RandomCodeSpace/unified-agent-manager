@@ -73,6 +73,7 @@ test('the viewer marks and reverts only the file it has open, after asking, and 
   panel = await changesPanel(page);
   await (await changedFile(panel, 'notes.txt')).getByRole('button', { name: 'Actions for notes.txt' }).click();
   await page.getByRole('menuitem', { name: 'Revert file…' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('Any other changes made to it are lost too.');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Revert file' }).click();
   await expect(panel.getByRole('alert')).toContainText('this thread did not create it');
   expect(fs.readFileSync(notes, 'utf8')).toBe('mine, edited\n');

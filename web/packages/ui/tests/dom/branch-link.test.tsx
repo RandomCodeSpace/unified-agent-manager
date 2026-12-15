@@ -128,6 +128,16 @@ test('Detect from git remote says whether the link was read from GitLab or built
   expect(
     await dialog.findByText('An https address with {branch} where the branch name goes. Built from the origin remote.'),
   ).toBeTruthy();
+  // Edited, the link no longer comes from the remote, and the hint stops saying so.
+  const found = (field as HTMLInputElement).value;
+  await user.clear(field);
+  await user.type(field, 'https://git.example.org/team/app/-/tree/{{branch}');
+  expect(dialog.getByText('An https address with {branch} where the branch name goes.')).toBeTruthy();
+  await user.clear(field);
+  await user.type(field, found.replaceAll('{', '{{'));
+  expect(
+    dialog.getByText('An https address with {branch} where the branch name goes. Built from the origin remote.'),
+  ).toBeTruthy();
   const fetch = window.fetch;
   const read = vi.spyOn(window, 'fetch').mockImplementation((input, init) =>
     String(input).endsWith('/branch-link/detect')

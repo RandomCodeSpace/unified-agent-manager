@@ -23,6 +23,7 @@ import {
 import { type Kind } from '../../lib/attachments';
 import { formatCredits } from '../../lib/cost';
 import { parseDraft, serializeDraft, type Draft } from '../../lib/drafts';
+import { peerText } from '../../lib/transcript';
 import { sameOutsideTranscript } from '../../state';
 import { type Pending } from '../Attachments';
 import { type CommandOutput } from '../CommandOutput';
@@ -102,9 +103,9 @@ export function contextReason(model: Model | undefined, supported: boolean): str
 /** Whether the owner queued it, so they can reword it: not another Thread's message, nor a turn uam queued itself (the service's `isPeerRequest`, which refuses those). */
 export const ownQueued = (q: QueuedPrompt): boolean => !q.from && !/^uam-(peer|reply|wake)-/.test(q.request_id);
 
-/** A queued prompt's name: its text, or for one without text what it carries. */
+/** A queued prompt's name: its text as its row shows it, or for one without text what it carries. */
 export const queuedLabel = (q: QueuedPrompt): string =>
-  q.text || [...(q.attachments ?? []).map((a) => a.name), ...(q.files ?? [])].join(', ');
+  (q.from ? peerText(q.text) : q.text) || [...(q.attachments ?? []).map((a) => a.name), ...(q.files ?? [])].join(', ');
 
 export const MAX_FILE_REFS = 20;
 export const LIST_ID = 'composer-picker';

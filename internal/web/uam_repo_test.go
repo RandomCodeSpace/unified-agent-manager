@@ -89,7 +89,7 @@ func TestRepoToolSetting(t *testing.T) {
 	// A Thread opened while it was on keeps the tool in its list; its calls
 	// are refused once the setting is off.
 	patch(`{"repo_tool":false}`, http.StatusOK)
-	if res := repoCallTool(t, conv, `{"op":"checks"}`); !res.Failed || !strings.Contains(res.Text, "repository tool off") {
+	if res := repoCallTool(t, conv, `{"op":"checks"}`); !res.Failed || res.Text != "the owner turned the repository tool off with the saved repo_tool setting" {
 		t.Fatalf("call after turning off = %+v", res)
 	}
 	patch(`{"repo_tool":true}`, http.StatusOK)

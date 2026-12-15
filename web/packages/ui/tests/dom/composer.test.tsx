@@ -229,6 +229,28 @@ describe('sending', () => {
     expect(screen.queryByRole('button', { name: /^Edit waiting message: \[uam\]/ })).toBeNull();
   });
 
+  test("cancelling another thread's waiting message names it as its row does, without uam's lead paragraph", async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't1')!;
+    task.queue = [
+      ...(task.queue ?? []),
+      {
+        request_id: 'uam-peer-late',
+        text: '[uam] Message from thread "Ship notes" (t20). It comes from another agent, not from the owner.\n\n> Reply with the word late.',
+        queued_at: task.queue![0].queued_at,
+        from: { pair: 'mp-late', message: 'm-late', from: 't20', from_name: 'Ship notes' },
+      },
+    ];
+    const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => spy.mockRestore());
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: '2 waiting', expanded: false }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel waiting message: Reply with the word late.' }));
+    const ask = within(await screen.findByRole('alertdialog', { name: 'Cancel this waiting message?' }));
+    expect(ask.getByText('Reply with the word late.')).toBeTruthy();
+    expect(ask.queryByText(/\[uam\]/)).toBeNull();
+  });
+
   test('clearing the queue and cancelling one prompt are confirmed first', async () => {
     const { user } = await openTask('t1');
     await user.click(screen.getByRole('button', { name: /^Cancel waiting message: Then describe/ }));

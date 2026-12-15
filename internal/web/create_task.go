@@ -276,7 +276,10 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if err := checkSpawnPrompt(in.Prompt); err != nil {
 		return "", err
 	}
-	if (in.Project == "") == (in.Path == "") {
+	if in.Project == "" && in.Path == "" {
+		return "", errors.New("give a project or a path")
+	}
+	if in.Project != "" && in.Path != "" {
 		return "", errors.New("give project or path, not both")
 	}
 	ctx, end, err := m.startCall(ctx, taskID)

@@ -462,7 +462,7 @@ export function EditProjectDialog({
           <Field
             id="edit-branch-link"
             label="Branch link"
-            hint={`An https address with {branch} where the branch name goes.${detectedFrom(detected)}`}
+            hint={`An https address with {branch} where the branch name goes.${detectedFrom(detected?.branch_link === link ? detected : null)}`}
             hintVisible
           >
             <div className="flex items-center gap-2">
