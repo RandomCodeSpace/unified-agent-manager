@@ -409,7 +409,7 @@ func TestCreateTaskLaunchCardNamesTheFolder(t *testing.T) {
 	} {
 		// A Project other than the caller's offers Decline; No Project keeps subagents.
 		refuse := launchSubagents
-		if tc.name == "worktree" || tc.name == "folder" {
+		if tc.name == "worktree" || tc.name == "folder" || tc.name == "other-project" {
 			refuse = launchDecline
 		}
 		_, card := launchAnswered(t, ts.m, tc.conv, agentapi.HostToolCall{CallID: tc.name, Arguments: json.RawMessage(tc.args)}, refuse)
