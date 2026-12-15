@@ -121,7 +121,7 @@ describe('GitHub Copilot sign-in', () => {
     window.open = open;
     expect(
       card.getByText(
-        'The code is copied. GitHub opened in a new tab: paste the code there and approve Copilot CLI. No tab? Use Open GitHub. This page updates when you are done.',
+        'The code is copied. Paste it on GitHub and approve Copilot CLI. If no GitHub tab opened, use Open GitHub. This page updates when you are done.',
       ),
     ).toBeTruthy();
     const copy = code.getByRole('button', { name: 'Copy code' });
@@ -140,6 +140,25 @@ describe('GitHub Copilot sign-in', () => {
     expect(await card.findByText(SIGNED_IN)).toBeTruthy();
     expect(card.queryByRole('group', { name: 'Device code' })).toBeNull();
     expect(card.queryByRole('button', { name: 'Sign in with GitHub' })).toBeNull();
+  });
+
+  test('a code the page could not copy is to be entered on GitHub, with Open GitHub named for a tab that did not open', async () => {
+    fakeDevicePolling();
+    const { user, card } = await renderAccount('?copilot=out');
+    const open = window.open;
+    window.open = () => null;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => Promise.reject(new Error('denied')) },
+    });
+    await user.click(await card.findByRole('button', { name: 'Sign in with GitHub' }));
+    expect(await card.findByText('B4F2-9C1D')).toBeTruthy();
+    expect(
+      await card.findByText(
+        'Enter the code on GitHub and approve Copilot CLI. If no GitHub tab opened, use Open GitHub. This page updates when you are done.',
+      ),
+    ).toBeTruthy();
+    window.open = open;
   });
 
   test('with no keychain on the server, a second code comes with a notice and then signs in', async () => {

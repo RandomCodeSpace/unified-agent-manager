@@ -57,6 +57,13 @@ func (v *planVersions) review(id, summary string) agentapi.PlanReview {
 
 func planLabel(text string) string { return strings.Clone(clip(cleanText(text), maxPlanLabel)) }
 
+// planSummary is planLabel, with the same bound, keeping its line breaks for
+// the review card: a summary written as a list stays a list. Receipts keep
+// planLabel's one line.
+func planSummary(text string) string {
+	return strings.Clone(clip(strings.TrimSpace(displaytext.SanitizeText(text)), min(maxErrorText, maxPlanLabel)))
+}
+
 func (v *planVersions) dropBodies() { v.current, v.previous, v.dropped = "", "", true }
 
 func recordedPlan(ev copilot.SessionEvent) (id, summary, content string, ok bool) {
@@ -203,7 +210,7 @@ func (c *conversation) reviewPlan(req copilot.ExitPlanModeRequest, _ copilot.Exi
 			c.mu.Unlock()
 		}
 	}
-	plan := &agentapi.PlanReview{Summary: planLabel(req.Summary), Content: req.PlanContent}
+	plan := &agentapi.PlanReview{Summary: planSummary(req.Summary), Content: req.PlanContent}
 	for _, raw := range req.Actions {
 		if action := planAction(raw); action != "" && !slices.Contains(plan.Actions, action) {
 			plan.Actions = append(plan.Actions, action)

@@ -1,12 +1,14 @@
 // An MCP elicitation is a question: a one-field form sits on the composer like any one question,
 // a larger form and a link are cards. Each may be declined or cancelled; a link is only shown,
 // never opened by UAM.
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Answer, ApiClient, Interaction, SessionDetail } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { InteractionCard } from '../../src/components/Interactions';
+import { QuestionBlock } from '../../src/components/Transcript';
+import { questionOf } from '../../src/lib/transcript';
 import * as data from '../../src/mock/data';
 import { composer, openTask } from './render';
 
@@ -101,6 +103,49 @@ describe('an elicitation form', () => {
     const { sent, user } = drawCard(form);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(sent).toEqual([{ cancel: true }]));
+  });
+
+  test('answered on its card, the settled form reads the values sent from this page, though the service keeps only "answered"', async () => {
+    const asked = { ...form, id: 'f-sent' };
+    const { sent, user } = drawCard(asked);
+    const card = within(screen.getByRole('group', { name: 'Form from release-mcp' }));
+    await user.type(card.getAllByPlaceholderText('Your answer')[0], 'v1');
+    await user.click(card.getByRole('button', { name: 'Answer' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    cleanup();
+    render(
+      <QuestionBlock
+        id="q"
+        asked={questionOf(undefined, { ...asked, state: 'answered', resolution: 'answered' }, false)!}
+      />,
+    );
+    const settled = within(screen.getByRole('region', { name: 'Question' }));
+    expect(settled.getByText('You answered')).toBeTruthy();
+    expect(settled.getByText('Name: v1 · Notes: —')).toBeTruthy();
+  });
+
+  test('answered on the composer, the settled one-field form reads the value sent from this page', async () => {
+    const state = data.seed();
+    const asked = { ...oneField, id: 'f-composer' };
+    state.tasks.find((t) => t.id === 't18')!.interactions = [asked];
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    const { user, mock } = await openTask('t18');
+    // The service records an accepted MCP form as "answered", without its values, and streams it before it replies.
+    const done: Interaction = { ...asked, state: 'answered', resolution: 'answered' };
+    const sent: unknown[] = [];
+    const mocked = window.fetch;
+    vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+      if (!String(input).endsWith('/interactions/f-composer') || init?.method !== 'POST') return mocked(input, init);
+      sent.push(JSON.parse(String(init.body)));
+      mock.broadcast('interaction', { session_id: 't18', interaction: done }, 't18');
+      return new Response(JSON.stringify(done), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    await user.type(composer(), '3');
+    await user.click(within(composer().form!).getByRole('button', { name: /^Answer/ }));
+    await waitFor(() => expect(sent).toEqual([{ answers: [['3']] }]));
+    const settled = within(await screen.findByRole('region', { name: 'Question' }));
+    await waitFor(() => expect(settled.queryByText('You wrote')).toBeTruthy());
+    expect(settled.getByText('3')).toBeTruthy();
   });
 });
 

@@ -43,7 +43,7 @@ func fireRetry(t *testing.T, m *Manager, id string) {
 	m.sendRetry(s, r)
 }
 
-const rateContinuation = "Continue where you stopped; the last turn failed with rate_limit."
+const rateContinuation = "Continue where you stopped; the last turn hit a rate limit."
 
 // A rate-limited turn is continued after 30s, 2m and 5m, never with the
 // failed prompt; a fourth failure in a row stays failed with the queue
@@ -257,7 +257,7 @@ func TestFailureRetryCompactsAFullContext(t *testing.T) {
 	if name := <-compacted; name != "compact" {
 		t.Fatalf("ran /%s", name)
 	}
-	if sends := waitSends(t, conv, 1); sends[0] != "Continue where you stopped; the last turn failed with context_limit." {
+	if sends := waitSends(t, conv, 1); sends[0] != "Continue where you stopped; the last turn hit the context limit." {
 		t.Fatalf("sends = %q", sends)
 	}
 	failTurn(conv, agentapi.ErrorContextLimit)

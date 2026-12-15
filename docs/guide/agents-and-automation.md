@@ -88,7 +88,9 @@ example, “Start a new Thread in the docs Project to check links on the
 release branch. Report back here when it finishes.”
 
 **Review every launch**, even in Allow all or Autopilot. Check the Project
-path, model, permission mode and opening message on **Start a new thread**.
+path, where the Thread works, model, permission mode and opening message on
+**Start a new thread**. It names a new worktree, the shared Project folder,
+the creator's No Project folder or a new folder of its own.
 Choose **Use subagents instead** to keep the work here, or **Start thread**
 to run it independently. Stop, rewind or close the conversation to withdraw
 a pending request.

@@ -10,8 +10,15 @@ import { install } from '../../src/mock/install';
 import { renderApp, sidebar } from './render';
 
 /** The Routines view alone over the mock service, filtered to one Project or (null) listing every one. */
-function Routines({ scope: initial, events }: Readonly<{ scope: string | null; events?: boolean }>) {
+function Routines({
+  scope: initial,
+  events,
+  scratch,
+}: Readonly<{ scope: string | null; events?: boolean; scratch?: string }>) {
   const [fixture] = useState(seed);
+  const projects = scratch
+    ? fixture.projects.map((p) => (p.id === scratch ? { ...p, scratch: true } : p))
+    : fixture.projects;
   const [scope, setScope] = useState(initial);
   const context: AppContextValue = {
     meta: fixture.meta,
@@ -26,7 +33,7 @@ function Routines({ scope: initial, events }: Readonly<{ scope: string | null; e
   return (
     <AppContext.Provider value={context}>
       <RoutinesView
-        projects={fixture.projects}
+        projects={projects}
         scope={scope}
         onScope={setScope}
         sessions={[]}
@@ -37,9 +44,9 @@ function Routines({ scope: initial, events }: Readonly<{ scope: string | null; e
   );
 }
 
-function renderRoutines(scope: string | null, events = false) {
+function renderRoutines(scope: string | null, events = false, scratch?: string) {
   install();
-  return { user: userEvent.setup(), ...render(<Routines scope={scope} events={events} />) };
+  return { user: userEvent.setup(), ...render(<Routines scope={scope} events={events} scratch={scratch} />) };
 }
 
 describe('routines', () => {
@@ -438,6 +445,26 @@ describe('routines', () => {
     await user.click(dialog.getByRole('button', { name: 'Create routine' }));
     await waitFor(() => expect(create).toHaveBeenCalled());
     expect(create.mock.calls[0][1].place).toEqual({ mode: 'current' });
+  });
+
+  test('a No Project routine runs in a new folder for each run; a Project routine keeps the Project folder', async () => {
+    install();
+    await api.createRoutine('p2', {
+      name: 'Tidy',
+      prompt: 'Tidy the dotfiles.',
+      model: '',
+      schedule: { kind: 'daily', time: '09:00' },
+      enabled: true,
+      mode: 'yolo',
+      autopilot: false,
+      max_runs_per_day: 1,
+      max_minutes: 30,
+    });
+    render(<Routines scope={null} scratch="p2" />);
+    const scratch = within(await screen.findByRole('region', { name: 'Tidy' }));
+    expect(scratch.getByText('Runs in').nextElementSibling?.textContent).toBe('New folder for each run');
+    const project = within(screen.getByRole('region', { name: 'Dependency check' }));
+    expect(project.getByText('Runs in').nextElementSibling?.textContent).toBe('Project folder');
   });
 
   test('Delete asks first, then removes the routine', async () => {

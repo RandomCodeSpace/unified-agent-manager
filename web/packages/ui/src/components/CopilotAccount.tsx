@@ -420,7 +420,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
               {code && (
                 <Note>
                   {handed && !device?.notice
-                    ? `${handed.copied ? 'The code is copied. ' : ''}GitHub opened in a new tab: paste the code there and approve Copilot CLI. No tab? Use Open GitHub. This page updates when you are done.`
+                    ? `${handed.copied ? 'The code is copied. Paste it' : 'Enter the code'} on GitHub and approve Copilot CLI. If no GitHub tab opened, use Open GitHub. This page updates when you are done.`
                     : 'Enter the code on GitHub and approve Copilot CLI. This page updates when you are done.'}
                 </Note>
               )}

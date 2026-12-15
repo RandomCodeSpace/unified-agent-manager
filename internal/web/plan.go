@@ -153,7 +153,7 @@ func clampPlanReview(in *agentapi.PlanReview, body bool) *agentapi.PlanReview {
 		return nil
 	}
 	plan := *in
-	plan.Summary = strings.Clone(clampText(displaytext.Sanitize(plan.Summary), maxLabelText))
+	plan.Summary = strings.Clone(clampText(displaytext.SanitizeText(plan.Summary), maxLabelText))
 	plan.Actions = nil
 	for _, action := range in.Actions {
 		if action.Valid() && !slices.Contains(plan.Actions, action) {

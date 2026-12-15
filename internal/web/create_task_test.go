@@ -364,6 +364,33 @@ func TestCreateTaskInNewWorktree(t *testing.T) {
 	}
 }
 
+// The launch card says where the new Thread works: a new worktree, the
+// shared Project folder, a No Project caller's own folder, or a new folder.
+func TestCreateTaskLaunchCardNamesTheFolder(t *testing.T) {
+	repo := worktreeRepo(t)
+	ts := newTestServer(t, ServerConfig{})
+	useWorktreeRoot(t, ts.m)
+	project := addProject(t, ts.m, repo)
+	_, conv := createSession(t, ts.m, ts.prov)
+	scratch := scratchOf(t, ts.m).ID
+	scratchConv := taskConv(t, ts.prov, newScratchThread(t, ts.m, ts.prov).ID)
+	for _, tc := range []struct {
+		name, args, want string
+		conv             *agenttest.Conversation
+	}{
+		{"worktree", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, project), ", in a new worktree, in Safe mode", conv},
+		{"folder", fmt.Sprintf(`{"project":%q,"prompt":"p","worktree":false}`, project), ", in the shared Project folder, in Safe mode", conv},
+		{"new-folder", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, scratch), ", not this thread's project, in a new folder of its own, in Safe mode", conv},
+		{"caller-folder", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, scratch), "), in this thread's folder, in Safe mode", scratchConv},
+	} {
+		_, card := launchAnswered(t, ts.m, tc.conv, agentapi.HostToolCall{CallID: tc.name, Arguments: json.RawMessage(tc.args)}, launchSubagents)
+		if len(card.Questions) != 1 || !strings.Contains(card.Questions[0].Text, tc.want) {
+			t.Errorf("%s: card = %+v; want %q", tc.name, card, tc.want)
+		}
+		waitSpawns(t, ts.m)
+	}
+}
+
 // A Task has at most maxSpawns active Tasks it started, counted over the
 // stored records: a call past it is refused with no launch card, settling,
 // archiving or deleting one frees its place, and the count survives a

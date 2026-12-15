@@ -40,7 +40,7 @@ import { subagentName } from '../lib/subagents';
 import { hintPath } from '../lib/fileReferences';
 import { useArrivalGuard } from '../lib/arrivalGuard';
 import { shellRisk } from '../lib/shellRisk';
-import { approvalMark } from '../lib/transcript';
+import { approvalMark, rememberFormAnswers } from '../lib/transcript';
 import { Markdown, Note, useApp, useScrolled } from './common';
 import { Button, rowClass } from './ui/button';
 import { Checkbox, Radio, RadioGroup } from './ui/checkbox';
@@ -192,7 +192,9 @@ export function InteractionCard({
     setBusy(action);
     setNote(null);
     try {
-      onUpdate(await api.respond(session.id, interaction.id, answer));
+      const next = await api.respond(session.id, interaction.id, answer);
+      rememberFormAnswers(interaction, answer.answers);
+      onUpdate(next);
     } catch (e) {
       if (isStatus(e, 409)) setNote('This request was already answered elsewhere.');
       else if (isStatus(e, 410)) setNote('This request expired before it was answered.');
@@ -635,7 +637,7 @@ export function ComposerPlan({
       </div>
       {/* Only the summary scrolls: a long one never pushes an offered action out of reach (on a phone above all). */}
       <div className="max-h-[min(120px,15dvh)] overflow-y-auto overflow-x-hidden">
-        <p id={labelId} className="text-ui text-ink">
+        <p id={labelId} className="text-ui text-ink whitespace-pre-line">
           {plan.summary || 'Choose how to continue, or send feedback to revise the plan.'}
         </p>
         {plan.truncated && <Note tone="warn">The plan is shortened. Send feedback to request a smaller plan.</Note>}

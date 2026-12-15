@@ -19,7 +19,7 @@ test('starting a Thread waits on the launch card, naming the Project and its fol
   await expect(card).toBeVisible();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
   await expect(card).toHaveAccessibleName(
-    `Start a new thread in project "${project.name}" (~/projects/${path.basename(project.dir)}), in Safe mode, on Mock? Its first message: helper thread task`,
+    `Start a new thread in project "${project.name}" (~/projects/${path.basename(project.dir)}), in the shared Project folder, in Safe mode, on Mock? Its first message: helper thread task`,
   );
   await expect(row(page, project.name, 'Launched helper')).toHaveCount(0);
   // Use subagents instead comes first and Start thread second; neither is staged.

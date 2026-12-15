@@ -72,4 +72,6 @@ test('where a routine runs reads in the words of its form', () => {
   assert.equal(placeLabel({ mode: 'current' }), 'Project folder');
   assert.equal(placeLabel({ mode: 'worktree' }), 'New worktree');
   assert.equal(placeLabel({ mode: 'worktree', base: 'origin/main' }), 'New worktree from origin/main');
+  // No Project has no shared folder: each run gets one of its own.
+  assert.equal(placeLabel(undefined, true), 'New folder for each run');
 });

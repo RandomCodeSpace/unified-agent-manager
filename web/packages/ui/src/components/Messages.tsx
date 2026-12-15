@@ -353,7 +353,8 @@ function HeldMessage({ pair, self }: Readonly<{ pair: MessagePair; self: string 
       >
         {held.text}
       </pre>
-      <p className="text-caption text-muted">{reasons(limit)[held.reason]}</p>
+      {/* Only Link and allow lets an unattended pair's message through, the first one too: say why. */}
+      <p className="text-caption text-muted">{reasons(limit)[link ? 'link' : held.reason]}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Stepper value={limit} label="Deliveries to allow" disabled={!!busy} onChange={setLimit} />
         <span className="text-caption text-muted">more</span>

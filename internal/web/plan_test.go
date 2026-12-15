@@ -281,3 +281,13 @@ func TestPlanReaderServesKeptReviewsByBothIDs(t *testing.T) {
 		t.Fatalf("unknown review = %v", err)
 	}
 }
+
+// A plan summary written as a list keeps its line breaks, so the Plan ready
+// card shows the list; control sequences still go.
+func TestPlanReviewSummaryKeepsItsLines(t *testing.T) {
+	t.Parallel()
+	got := clampPlanReview(&agentapi.PlanReview{RequestID: "plan-review", Summary: "- Add \x1b[31mPLAN.md\x1b[0m\r\n- Verify it"}, true)
+	if got == nil || got.Summary != "- Add PLAN.md\n- Verify it" {
+		t.Fatalf("summary = %+v", got)
+	}
+}

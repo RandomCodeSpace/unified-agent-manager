@@ -614,3 +614,32 @@ func TestPlanReceiptForLeavingPlanning(t *testing.T) {
 		}
 	}
 }
+
+// A summary written as a list keeps its line breaks on the Plan ready card,
+// so the list reads as one; its decision receipt stays two lines.
+func TestWebPlanSummaryKeepsItsLines(t *testing.T) {
+	t.Parallel()
+	const summary = "- Add `PLAN.md`\r\n- Verify it\n"
+	h := openWeb(t)
+	callback := h.fc.create[0].Interaction.OnAttributedExitPlanModeRequest
+	done := make(chan struct{})
+	go func() {
+		_, _ = callback(copilot.ExitPlanModeRequest{Summary: summary, PlanContent: "# Plan", Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{})
+		close(done)
+	}()
+	waitFor(t, "pending native plan review", func() bool { return pendingPlan(h.sink) != nil })
+	ix := pendingPlan(h.sink)
+	if ix.Plan == nil || ix.Plan.Summary != "- Add `PLAN.md`\n- Verify it" {
+		t.Fatalf("review summary = %+v", ix.Plan)
+	}
+	mustOK(t, h.conv.Respond(context.Background(), ix.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Action: agentapi.PlanInteractive}}))
+	<-done
+
+	action := rpc.ExitPlanModeActionInteractive
+	tr := &transcript{}
+	tr.planItem(ev("request", &rpc.ExitPlanModeRequestedData{RequestID: "r1", Summary: summary, PlanContent: "# Plan", Actions: []rpc.ExitPlanModeAction{action}, RecommendedAction: action}))
+	it, ok := tr.planItem(ev("completed", &rpc.ExitPlanModeCompletedData{RequestID: "r1", Approved: copilot.Bool(true), SelectedAction: &action}))
+	if !ok || strings.Count(it.Text, "\n") != 1 || !strings.HasSuffix(it.Text, "- Verify it\nImplement interactively") {
+		t.Fatalf("receipt = %q, %v; want two lines", it.Text, ok)
+	}
+}
