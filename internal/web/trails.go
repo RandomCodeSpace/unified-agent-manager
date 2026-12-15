@@ -40,9 +40,15 @@ func toolPaths(use agentapi.ToolUse) []string {
 	return paths
 }
 
-// trailContextLocked reads sibling edits under the Manager lock.
+// trailContextLocked reads sibling edits under the Manager lock. An agent
+// gets the note on its first read of the file too: a hook's context reaches
+// the model after the call it rides on, so on a read it comes before an
+// edit that follows. No mode refuses or holds a call for the note.
 func (m *Manager) trailContextLocked(s *webSession, use agentapi.ToolUse) string {
 	paths := trailPaths(use)
+	if path, _ := use.Args["path"].(string); permissionToolKind(use.Tool) == "read" && path != "" {
+		paths = []string{editPath(use.Workdir, path)}
+	}
 	if len(paths) == 0 {
 		return ""
 	}

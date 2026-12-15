@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 func TestTrailSiblingAndTurnScope(t *testing.T) {
@@ -64,6 +65,47 @@ func TestTrailSiblingAndTurnScope(t *testing.T) {
 				t.Fatalf("unexpected trail=%q", got)
 			}
 		})
+	}
+}
+
+// The note reaches an agent on its first read of the file, so it arrives
+// before an edit that follows, and no mode refuses or holds the call for it.
+func TestTrailNoteOnFirstRead(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	caller := &webSession{id: "caller", projectID: "project", workdir: "/repo", turnStart: now, mode: store.ModeYolo}
+	sibling := &webSession{id: "sibling", name: "Fix login", projectID: "project", workdir: "/repo", stage: StageActive, base: StateWorking, edits: map[string]time.Time{"auth.go": now.Add(-time.Minute)}}
+	m := &Manager{now: func() time.Time { return now }, sessions: map[string]*webSession{caller.id: caller, sibling.id: sibling}}
+	want := `uam trail: Thread "Fix login" (sibling) edited auth.go 1 min ago and is still running. Re-read it first.`
+	read := agentapi.ToolUse{Tool: "view", Workdir: "/repo", Args: map[string]any{"path": "/repo/auth.go"}}
+	edit := agentapi.ToolUse{Tool: "edit", Workdir: "/repo", Args: map[string]any{"path": "auth.go"}}
+	for _, mode := range []store.Mode{store.ModeYolo, store.ModeSafe} {
+		caller.mode, caller.trailPaths = mode, nil
+		if got := m.preToolUse(t.Context(), caller, read); got.Context != want || got.Deny != "" || got.Ask {
+			t.Fatalf("%s read=%+v", mode, got)
+		}
+		if got := m.preToolUse(t.Context(), caller, edit); got.Context != "" || got.Deny != "" || got.Ask {
+			t.Fatalf("%s edit after the read=%+v", mode, got)
+		}
+		// A subagent gets its own note on its own first read.
+		sub := read
+		sub.AgentID = "agent-1"
+		if got := m.preToolUse(t.Context(), caller, sub).Context; got != want {
+			t.Fatalf("%s subagent read=%q", mode, got)
+		}
+		if got := m.preToolUse(t.Context(), caller, sub).Context; got != "" {
+			t.Fatalf("%s subagent second read=%q", mode, got)
+		}
+	}
+	// An edit with no read before it still carries the note.
+	caller.trailPaths = nil
+	if got := m.preToolUse(t.Context(), caller, edit); got.Context != want || got.Deny != "" || got.Ask {
+		t.Fatalf("edit without a read=%+v", got)
+	}
+	other := read
+	other.Args = map[string]any{"path": "/repo/main.go"}
+	if got := m.preToolUse(t.Context(), caller, other).Context; got != "" {
+		t.Fatalf("read of a file no other Thread edited=%q", got)
 	}
 }
 
