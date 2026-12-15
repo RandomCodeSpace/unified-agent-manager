@@ -454,18 +454,32 @@ func gitScopeCall(words []string, assigns []*syntax.Assign, dir, scope string) s
 		return ""
 	}
 	scope = resolvedPath(scope)
-	dir = cmp.Or(dir, scope)
+	return gitTargets(words, assigns, cmp.Or(dir, scope), func(flag, value, target string) string {
+		if target != "" && withinOwnDir(scope, target) {
+			return ""
+		}
+		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree; to change another folder, tell the owner (a subagent reports it to the main agent instead).", flag, value, scope)
+	})
+}
+
+// gitTargets calls check with each folder a git command's -C, --git-dir,
+// --work-tree, -c core.worktree or GIT_DIR-like assignment names, and
+// returns its first refusal. target is the value read from dir, after any
+// earlier -C, with its links resolved; it is "" for a value starting with
+// ~, which the shell expands. Empty values are skipped.
+func gitTargets(words []string, assigns []*syntax.Assign, dir string, check func(flag, value, target string) string) string {
+	if len(words) == 0 || path.Base(words[0]) != "git" {
+		return ""
+	}
 	outside := func(flag, value string) string {
 		if value == "" {
 			return ""
 		}
-		target := value
+		target := ""
 		if !strings.HasPrefix(value, "~") {
-			if target = resolvedPath(rawJoin(dir, target)); withinOwnDir(scope, target) {
-				return ""
-			}
+			target = resolvedPath(rawJoin(dir, value))
 		}
-		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree; to change another folder, tell the owner (a subagent reports it to the main agent instead).", flag, value, scope)
+		return check(flag, value, target)
 	}
 	for _, a := range assigns {
 		if a.Name != nil && slices.Contains(gitScopeEnv, a.Name.Value) && a.Value != nil {
