@@ -63,7 +63,7 @@ func Main() {
 // Usage prints the supported web service commands to w: standard output
 // when the user asks for help, standard error otherwise.
 func Usage(w io.Writer) {
-	fmt.Fprintln(w, `uam — Copilot web workspace
+	_, _ = fmt.Fprintln(w, `uam — Copilot web workspace
 
 usage:
   uam                              show this help
