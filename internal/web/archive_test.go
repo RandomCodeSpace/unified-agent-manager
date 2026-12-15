@@ -1060,3 +1060,43 @@ func TestUnretainedSubagentResultIsBounded(t *testing.T) {
 		t.Fatalf("summary input = %d runes", len([]rune(got)))
 	}
 }
+
+// A record past the retained 16 MiB whose reader returns fewer items than
+// asked, as the Copilot reader bounds a window to 4 MiB on each side of the
+// requested item, still pages back to its start and forward again.
+func TestArchivePagingReachesTheStartOfARecordOfLargeItems(t *testing.T) {
+	t.Parallel()
+	var record agentapi.History
+	for i := range 24 {
+		record.Items = append(record.Items, agentapi.Item{ID: fmt.Sprintf("item-%04d", i), Kind: agentapi.ItemAssistant, Text: strings.Repeat(string(rune('a'+i)), 1<<20)})
+	}
+	m, pager, _, sum := archivedTask(t, record, true)
+	pager.SetWindowBytes(4 << 20)
+	d, err := m.CompactDetail(sum.ID)
+	noErr(t, err)
+	if d.HistoryBefore == nil || *d.HistoryBefore == "" {
+		t.Fatalf("reachable history reported truncated %v", d.HistoryTruncated)
+	}
+	ids, _, archived := walkBack(t, m, sum.ID, "", d.Items, *d.HistoryBefore)
+	if !slices.Equal(ids, recordIDs(record, "")) || archived == 0 {
+		t.Fatalf("walked %v (%d archive pages)", ids, archived)
+	}
+
+	var forward []string
+	for after := archiveCursor("item-0000"); after != ""; {
+		page, err := m.CompactHistoryPage(sum.ID, "", "", after)
+		if err != nil {
+			t.Fatalf("page after %q: %v", after, err)
+		}
+		for _, it := range page.Items {
+			forward = append(forward, it.ID)
+		}
+		if !page.Archive {
+			break
+		}
+		after = page.After
+	}
+	if len(forward) < 2 || forward[0] != "item-0001" || !slices.Equal(forward, recordIDs(record, "")[1:len(forward)+1]) {
+		t.Fatalf("paged forward %v", forward)
+	}
+}

@@ -51,6 +51,7 @@ type Provider struct {
 	readHook     func(ctx context.Context, req agentapi.ReadRequest) (agentapi.History, error)
 	reads        []agentapi.ReadRequest
 	windowHook   func(ctx context.Context, req agentapi.WindowRequest) error
+	windowBytes  int
 	windows      []agentapi.WindowRequest
 	subReads     []agentapi.SubagentRequest
 	previous     []agentapi.PreviousConversation
@@ -320,7 +321,7 @@ func NewPager(name string, caps agentapi.Capabilities) *Pager {
 func (p *Pager) ReadHistoryWindow(ctx context.Context, req agentapi.WindowRequest) (agentapi.HistoryWindow, error) {
 	p.mu.Lock()
 	p.windows = append(p.windows, req)
-	hook := p.windowHook
+	hook, limit := p.windowHook, p.windowBytes
 	h, ok := p.known[req.ConversationID]
 	p.mu.Unlock()
 	if hook != nil {
@@ -346,6 +347,14 @@ func (p *Pager) ReadHistoryWindow(ctx context.Context, req agentapi.WindowReques
 		end = min(len(items), at+1+req.After)
 	}
 	start := max(0, at-req.Before)
+	if limit > 0 {
+		for start < at-1 && textBytes(items[start:at]) > limit {
+			start++
+		}
+		for end > at+2 && textBytes(items[at+1:end]) > limit {
+			end--
+		}
+	}
 	w := agentapi.HistoryWindow{Items: slices.Clone(items[start:end]), At: at - start, Start: start == 0}
 	if end < len(items) {
 		w.Next = items[end].ID
@@ -385,6 +394,23 @@ func (p *Pager) SetWindowHook(hook func(ctx context.Context, req agentapi.Window
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.windowHook = hook
+}
+
+// SetWindowBytes bounds, as the Copilot reader does, the text of the items
+// a window holds on each side of the requested one to n bytes; one item on
+// each side stays whatever it holds. 0 removes the bound.
+func (p *Pager) SetWindowBytes(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.windowBytes = n
+}
+
+func textBytes(items []agentapi.Item) int {
+	n := 0
+	for _, it := range items {
+		n += len(it.Text)
+	}
+	return n
 }
 
 // WindowReads returns every ReadHistoryWindow request, oldest first.
