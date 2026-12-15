@@ -370,8 +370,15 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
      * Puts back one hunk (as the task scope's patch shows it, from its @@ line), or without one the whole file, which `digest`
      * (the listed file's) guards; 409 when the file changed since, or when no commit holds it and the Thread did not create it.
      */
-    revertChange: (id: string, path: string, hunk?: string, digest?: string, signal?: AbortSignal) =>
-      call<void>('POST', `/api/sessions/${enc(id)}/changes/revert`, { path, hunk, digest }, false, signal),
+    /** A renamed file's whole-file revert names its old path too, which comes back as `path` goes. */
+    revertChange: (id: string, path: string, hunk?: string, digest?: string, oldPath?: string, signal?: AbortSignal) =>
+      call<void>(
+        'POST',
+        `/api/sessions/${enc(id)}/changes/revert`,
+        { path, hunk, digest, old_path: oldPath },
+        false,
+        signal,
+      ),
     gitInit: (id: string) => slow<GitState>(`/api/sessions/${enc(id)}/git/init`),
     subagent: (id: string, agentId: string, signal?: AbortSignal) =>
       foregroundRead(

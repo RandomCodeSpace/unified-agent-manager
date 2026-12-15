@@ -410,6 +410,184 @@ describe('changes', () => {
     expect(localStorage.getItem('uam.review.t1')).toBeNull();
   });
 
+  test('a Thread whose own folder is in no repository offers no changes, unless there is evidence to see', async () => {
+    const changes = vi.spyOn(api, 'changes').mockResolvedValue({
+      scope: 'task',
+      label: '',
+      supported: false,
+      reason: 'this directory is not in a Git working tree',
+      no_git: 'not_repository',
+      files: [],
+    });
+    onTestFinished(() => changes.mockRestore());
+    await openTask('t1');
+    await waitFor(() => expect(changes).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Open changes/ })).toBeNull());
+    // Only the Project's own state shows the No Git warning, which a No Project folder never has.
+    expect(screen.queryByRole('button', { name: 'Not a Git repository' })).toBeNull();
+    // A finished turn's evidence still opens in Changes.
+    await openTask('t20');
+    expect(await screen.findByRole('button', { name: /^Open changes.+evidence available/ })).toBeTruthy();
+  });
+
+  test('a Thread whose worktree was removed still opens Changes, which says so', async () => {
+    const reason =
+      "This Thread's worktree was removed. It worked on branch uam/thread-ab12. Reopen the Thread and send a message to restore the worktree.";
+    const changes = vi.spyOn(api, 'changes').mockResolvedValue({
+      scope: 'task',
+      label: '',
+      supported: false,
+      reason,
+      files: [],
+    });
+    onTestFinished(() => changes.mockRestore());
+    const { user } = await openTask('t1');
+    await waitFor(() => expect(changes).toHaveBeenCalled());
+    await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
+    expect(await sheet.findByText(reason)).toBeTruthy();
+  });
+
+  test('a file the service will not revert offers no revert and says why; a new file it reverts is deleted', async () => {
+    const changes = vi.spyOn(api, 'changes').mockResolvedValue({
+      scope: 'task',
+      label: '',
+      supported: true,
+      counts: { task: 2, turn: 0, workspace: 2 },
+      files: [
+        { path: 'notes.txt', status: 'untracked', additions: 1, deletions: 0, digest: 'n1', no_revert: true },
+        { path: 'src/new.ts', status: 'untracked', additions: 1, deletions: 0, digest: 'a1' },
+      ],
+    });
+    const read = vi.spyOn(api, 'changeFile').mockImplementation((_id, _scope, path) =>
+      Promise.resolve({
+        path,
+        status: 'added',
+        additions: 1,
+        deletions: 0,
+        patch: `--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+x`,
+      }),
+    );
+    onTestFinished(() => {
+      changes.mockRestore();
+      read.mockRestore();
+    });
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
+    const card = await openFile(user, sheet, 'notes.txt');
+    await card.findByText('x');
+    expect(card.queryByRole('button', { name: 'Revert' })).toBeNull();
+    const menu = await openMenu(user, 'Actions for notes.txt');
+    expect(menu.getByRole('menuitem', { name: /Revert file/ }).getAttribute('aria-disabled')).toBe('true');
+    expect(
+      menu.getByText('In no commit and not created by this thread; reverting would remove content it did not write'),
+    ).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await user.click(sheet.getByRole('button', { name: 'All changed files' }));
+    await openFile(user, sheet, 'src/new.ts');
+    await user.click((await openMenu(user, 'Actions for src/new.ts')).getByRole('menuitem', { name: 'Revert file…' }));
+    expect(within(await screen.findByRole('alertdialog')).getByText(/: the new file is deleted\./)).toBeTruthy();
+  });
+
+  test('the file viewer offers no Revert for a file the service will not revert', async () => {
+    const path = 'internal/vterm/redraw_test.go';
+    const real = api.changes.bind(api);
+    const changes = vi.spyOn(api, 'changes').mockImplementation(async (...args: Parameters<typeof api.changes>) => {
+      const out = await real(...args);
+      return { ...out, files: out.files.map((f) => (f.path === path ? { ...f, no_revert: true } : f)) };
+    });
+    onTestFinished(() => changes.mockRestore());
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
+    const card = await openFile(user, sheet, path);
+    await card.findByText(/func TestRedrawReplaysFocusEvents/);
+    expect(card.queryByRole('button', { name: 'Revert' })).toBeNull();
+    await user.click(card.getByRole('button', { name: `Open ${path}` }));
+    const viewer = within(await screen.findByRole('dialog', { name: 'Preview redraw_test.go' }));
+    expect(await viewer.findByText(/^Change 1 of \d+$/, {}, { timeout: 8000 })).toBeTruthy();
+    expect(viewer.queryByRole('button', { name: 'Revert', exact: true })).toBeNull();
+  });
+
+  test("a refused revert's message names the file once", async () => {
+    const changes = vi.spyOn(api, 'changes').mockResolvedValue({
+      scope: 'task',
+      label: '',
+      supported: true,
+      counts: { task: 1, turn: 0, workspace: 1 },
+      files: [{ path: 'src/app.ts', status: 'modified', additions: 1, deletions: 0, digest: 'd1' }],
+    });
+    const refused = 'cannot revert src/app.ts: another thread in this folder also edited it';
+    const revert = vi
+      .spyOn(api, 'revertChange')
+      .mockRejectedValueOnce(new Error(refused))
+      .mockRejectedValueOnce(new Error('the file changed since this diff was read; refresh and try again'));
+    onTestFinished(() => {
+      changes.mockRestore();
+      revert.mockRestore();
+    });
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
+    await openFile(user, sheet, 'src/app.ts');
+    const confirm = async () => {
+      await user.click(
+        (await openMenu(user, 'Actions for src/app.ts')).getByRole('menuitem', { name: 'Revert file…' }),
+      );
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Revert file' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    };
+    await confirm();
+    expect(await sheet.findByText(refused)).toBeTruthy();
+    expect(sheet.queryByText(/^Could not revert/)).toBeNull();
+    // A message that does not name the file gets its name.
+    await confirm();
+    expect(
+      await sheet.findByText(
+        'Could not revert src/app.ts: the file changed since this diff was read; refresh and try again',
+      ),
+    ).toBeTruthy();
+  });
+
+  test("a committed rename's revert brings the old path back and deletes the new one", async () => {
+    const changes = vi.spyOn(api, 'changes').mockResolvedValue({
+      scope: 'task',
+      label: '',
+      supported: true,
+      counts: { task: 1, turn: 0, workspace: 1 },
+      files: [
+        {
+          path: 'docs/new.md',
+          old_path: 'docs/old.md',
+          status: 'renamed',
+          committed: 'committed',
+          additions: 0,
+          deletions: 0,
+          digest: 'r1',
+        },
+      ],
+    });
+    const revert = vi.spyOn(api, 'revertChange').mockResolvedValue(undefined);
+    onTestFinished(() => {
+      changes.mockRestore();
+      revert.mockRestore();
+    });
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
+    await openFile(user, sheet, 'docs/new.md');
+    await user.click((await openMenu(user, 'Actions for docs/new.md')).getByRole('menuitem', { name: 'Revert file…' }));
+    const ask = within(await screen.findByRole('alertdialog'));
+    expect(
+      ask.getByText(
+        'docs/old.md comes back as it was before this thread committed or changed it, and docs/new.md is deleted. Any other changes made to them are lost too.',
+      ),
+    ).toBeTruthy();
+    await user.click(ask.getByRole('button', { name: 'Revert file' }));
+    await waitFor(() => expect(revert).toHaveBeenCalledWith('t1', 'docs/new.md', undefined, 'r1', 'docs/old.md'));
+  });
+
   test('a project without Git offers no changes, and says why', async () => {
     const { user } = await openTask('t6');
     expect(screen.queryByRole('button', { name: /^Open changes/ })).toBeNull();

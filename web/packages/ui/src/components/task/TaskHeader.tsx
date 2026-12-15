@@ -444,7 +444,8 @@ export const TaskHeader = memo(
         onSelect: () => onMcp(true),
       });
     const renamable = canRename(session, actions);
-    const vcs = (!noGit || evidenceAvailable || evidenceError) && (
+    // The Thread's own read also tells of a folder in no repository, such as a No Project folder.
+    const vcs = ((!noGit && !changes?.no_git) || evidenceAvailable || evidenceError) && (
       <ChangesButton
         changes={changes}
         label={!phone}
@@ -534,9 +535,11 @@ export const TaskHeader = memo(
               {vcs}
             </>
           ) : (
-            <div role="group" aria-label="Version control" className="flex shrink-0 items-center">
-              {vcs}
-            </div>
+            vcs && (
+              <div role="group" aria-label="Version control" className="flex shrink-0 items-center">
+                {vcs}
+              </div>
+            )
           )}
           {gitlabChip ? (
             <BranchGitLab compact={fold} />

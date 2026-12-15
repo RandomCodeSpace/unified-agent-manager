@@ -64,7 +64,8 @@ test('the viewer marks and reverts only the file it has open, after asking, and 
   await expect.poll(() => fs.readFileSync(inner, 'utf8')).toBe('inner one\ninner two\n');
   expect(fs.readFileSync(path.join(workdir, 'index.ts'), 'utf8')).toBe('root one\nroot two\n');
 
-  // The owner's file is in no commit and the Thread did not create it: Revert file is refused and nothing is removed.
+  // The owner's file is in no commit and the Thread did not create it: Revert file is not offered, says why, and
+  // nothing is removed.
   await viewer
     .getByRole('button', { name: 'Back to Changes' })
     .or(page.getByRole('button', { name: /^Open changes/ }))
@@ -72,9 +73,8 @@ test('the viewer marks and reverts only the file it has open, after asking, and 
     .click();
   panel = await changesPanel(page);
   await (await changedFile(panel, 'notes.txt')).getByRole('button', { name: 'Actions for notes.txt' }).click();
-  await page.getByRole('menuitem', { name: 'Revert file…' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('Any other changes made to it are lost too.');
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Revert file' }).click();
-  await expect(panel.getByRole('alert')).toContainText('this thread did not create it');
+  await expect(page.getByRole('menuitem', { name: 'Revert file…' })).toBeDisabled();
+  await expect(page.getByRole('menu')).toContainText('not created by this thread');
+  await page.keyboard.press('Escape');
   expect(fs.readFileSync(notes, 'utf8')).toBe('mine, edited\n');
 });

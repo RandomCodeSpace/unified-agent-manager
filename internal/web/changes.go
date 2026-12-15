@@ -277,7 +277,11 @@ func workspaceListing(ctx context.Context, workdir string) (Changes, *gitRepo, e
 		return Changes{Scope: ScopeWorkspace, Label: workspaceLabel, Files: []ChangedFile{}}, nil, err
 	}
 	if repo == nil {
-		return Changes{Scope: ScopeWorkspace, Label: workspaceLabel, Files: []ChangedFile{}, Reason: reason}, nil, nil
+		out := Changes{Scope: ScopeWorkspace, Label: workspaceLabel, Files: []ChangedFile{}, Reason: reason}
+		if reason == noWorkTree {
+			out.NoGit = noGitRepository
+		}
+		return out, nil, nil
 	}
 	out, err := repo.listing(ctx)
 	if err != nil {
@@ -332,17 +336,24 @@ type renameStat struct {
 // rename whose content changed almost wholly is left out and counts as a
 // new file, as numstat has it.
 func (r *gitRepo) renameStats(ctx context.Context, entries []statusEntry) map[string]renameStat {
-	stats := map[string]renameStat{}
 	var paths []string
 	for _, e := range entries {
 		if e.orig != "" {
 			paths = append(paths, e.path, e.orig)
 		}
 	}
+	return r.renamesFrom(ctx, "HEAD", paths)
+}
+
+// renamesFrom returns, by new path, the renames git finds among paths from
+// the commit rev to the working tree, with their line counts against the
+// old path. A binary rename has no counts and is left out.
+func (r *gitRepo) renamesFrom(ctx context.Context, rev string, paths []string) map[string]renameStat {
+	stats := map[string]renameStat{}
 	if len(paths) == 0 || !r.hasHead {
 		return stats
 	}
-	args := append([]string{literalPathspecs, "diff", noExtDiff, noTextconv, noColor, "--find-renames", "--numstat", "-z", "HEAD", "--"}, paths...)
+	args := append([]string{literalPathspecs, "diff", noExtDiff, noTextconv, noColor, "--find-renames", "--numstat", "-z", rev, "--"}, paths...)
 	out, code, _, err := runGit(ctx, r.git, r.top, maxStatusBytes, args...)
 	if err != nil || code != 0 {
 		return stats

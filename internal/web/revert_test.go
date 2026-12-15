@@ -49,7 +49,7 @@ func TestRevertChange(t *testing.T) {
 				m.sessions[sum.ID].stage = StageArchived
 				m.mu.Unlock()
 			}
-			err = m.RevertChange(t.Context(), sum.ID, tc.path, tc.hunk, "")
+			err = m.RevertChange(t.Context(), sum.ID, tc.path, tc.hunk, "", "")
 			if got := statusOf(err); tc.status == 0 && err != nil || tc.status != 0 && got != tc.status {
 				t.Fatalf("revert = %v (status %d), want status %d", err, got, tc.status)
 			}
@@ -126,7 +126,7 @@ func TestRevertKeepsWhatTheThreadDidNotWrite(t *testing.T) {
 					}
 				}
 			}
-			err = m.RevertChange(t.Context(), sum.ID, tc.path, tc.hunk, digest)
+			err = m.RevertChange(t.Context(), sum.ID, tc.path, tc.hunk, digest, "")
 			if got := statusOf(err); tc.status == 0 && err != nil || tc.status != 0 && got != tc.status {
 				t.Fatalf("revert = %v (status %d), want status %d", err, got, tc.status)
 			}
@@ -172,5 +172,57 @@ func TestRevertChangeRoute(t *testing.T) {
 	w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/changes/revert", `{"path":"x.txt"}`, withCookie(ts))
 	if w.Code == http.StatusNotFound || w.Code == http.StatusMethodNotAllowed || w.Code == http.StatusOK {
 		t.Fatalf("revert route = %d %s", w.Code, w.Body)
+	}
+}
+
+// The task scope marks each file whose revert the service refuses: in no
+// commit and not created by the Thread. Changes then neither offers that
+// revert nor promises to delete the file; every unmarked file reverts.
+func TestChangesMarkWhatRevertRefuses(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		noCommit, commit bool
+		refused          map[string]bool
+	}{
+		{name: "in a repository", refused: map[string]bool{"notes.txt": true, "added.txt": false, "tracked.txt": false}},
+		{name: "committed since", commit: true, refused: map[string]bool{"notes.txt": false, "added.txt": false, "tracked.txt": false}},
+		{name: "no commit yet", noCommit: true, refused: map[string]bool{"notes.txt": true, "added.txt": false}},
+	} {
+		for path, refused := range tc.refused {
+			t.Run(tc.name+" "+path, func(t *testing.T) {
+				dir := gitRepoFixture(t)
+				if tc.noCommit {
+					dir = t.TempDir()
+					gitIn(t, dir, "init", "-q")
+				}
+				for name, text := range map[string]string{"notes.txt": "mine\nand the thread's\n", "added.txt": "new\n"} {
+					noErr(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644))
+				}
+				prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true})
+				m := startManager(t, openTestStore(t), prov)
+				sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, dir)})
+				noErr(t, err)
+				conv := prov.Last()
+				conv.EmitItem(toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
+				conv.EmitItem(toolEdit("e2", "edit", "notes.txt", agentapi.ToolCompleted, time.Now()))
+				conv.EmitItem(agentapi.Item{ID: "e3", Kind: agentapi.ItemTool, Time: time.Now(), Tool: &agentapi.ToolCall{Name: "apply_patch", Status: agentapi.ToolCompleted,
+					Input: `"*** Begin Patch\n*** Add File: added.txt\n+new\n*** End Patch\n"`}})
+				if tc.commit {
+					t.Setenv("GIT_COMMITTER_DATE", "@"+strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10))
+					gitIn(t, dir, "add", "--", "notes.txt", "added.txt")
+					gitIn(t, dir, "commit", "-q", "-m", "the thread's commit")
+				}
+				list, err := m.Changes(t.Context(), sum.ID, ScopeTask)
+				noErr(t, err)
+				i := slices.IndexFunc(list.Files, func(f ChangedFile) bool { return f.Path == path })
+				if i < 0 || list.Files[i].NoRevert != refused {
+					t.Fatalf("listed files = %+v; want %s with no_revert %v", list.Files, path, refused)
+				}
+				err = m.RevertChange(t.Context(), sum.ID, path, "", "", "")
+				if got := statusOf(err) == http.StatusConflict; got != refused {
+					t.Fatalf("revert = %v; want refused %v", err, refused)
+				}
+			})
+		}
 	}
 }
