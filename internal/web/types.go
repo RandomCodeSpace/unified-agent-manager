@@ -129,6 +129,10 @@ type Project struct {
 	// record it (readDefaultBranch), read with Branch and never stored. It
 	// is empty without an origin or when git cannot tell.
 	DefaultBranch string `json:"default_branch,omitempty"`
+	// WorktreeFromDefault says Copilot's worktreeBaseRef is "defaultBranch"
+	// with DefaultBranch known, so a new worktree given no base starts from
+	// it (worktreeStart). Read with Branch and never stored.
+	WorktreeFromDefault bool `json:"worktree_from_default,omitempty"`
 	// Unavailable names the options that cannot work here
 	// (projectUnavailable), so the browser leaves them out. Read with Branch
 	// and never stored.

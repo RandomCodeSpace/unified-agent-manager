@@ -675,6 +675,7 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 	}
 	branches := make(map[string]read, len(folders))
 	defaults := make(map[string]string, len(dirs))
+	fromDefaults := make(map[string]bool, len(dirs))
 	origins := make(map[string]string, len(dirs))
 	unavailable := make(map[string][]string, len(dirs))
 	projectDirs := make(map[string]bool, len(dirs))
@@ -687,9 +688,14 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 	)
 	for _, dir := range dirs {
 		wg.Go(func() {
+			// One deadline for both reads, so the listing still waits at most about branchTimeout.
+			ctx, cancel := context.WithTimeout(ctx, branchTimeout)
+			defer cancel()
 			name := readDefaultBranch(ctx, dir)
+			fromDefault := name != "" && m.worktreeFromDefault(ctx, dir)
 			mu.Lock()
 			defaults[dir] = name
+			fromDefaults[dir] = fromDefault
 			mu.Unlock()
 		})
 		wg.Go(func() {
@@ -728,8 +734,8 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 		}
 		r := branches[dir]
 		m.branchAt[id] = time.Now()
-		if p.Branch != r.branch || p.NoGit != r.noGit || p.DefaultBranch != defaults[dir] || p.originWeb != origins[dir] || !slices.Equal(p.Unavailable, unavailable[dir]) {
-			p.Branch, p.NoGit, p.DefaultBranch, p.originWeb, p.Unavailable = r.branch, r.noGit, defaults[dir], origins[dir], unavailable[dir]
+		if p.Branch != r.branch || p.NoGit != r.noGit || p.DefaultBranch != defaults[dir] || p.WorktreeFromDefault != fromDefaults[dir] || p.originWeb != origins[dir] || !slices.Equal(p.Unavailable, unavailable[dir]) {
+			p.Branch, p.NoGit, p.DefaultBranch, p.WorktreeFromDefault, p.originWeb, p.Unavailable = r.branch, r.noGit, defaults[dir], fromDefaults[dir], origins[dir], unavailable[dir]
 			m.publishProjectLocked(*p)
 		}
 	}

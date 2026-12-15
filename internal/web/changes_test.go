@@ -365,6 +365,53 @@ func TestProjectDefaultBranchFollowsOriginHead(t *testing.T) {
 	}
 }
 
+// A Project says when Copilot's worktreeBaseRef starts a new worktree given
+// no base from origin's default branch (worktreeStart), so a draft can name
+// that branch rather than the folder's.
+func TestProjectWorktreeFromDefaultFollowsCopilotSettings(t *testing.T) {
+	t.Parallel()
+	m, _, _ := newTestManager(t)
+	m.copilotHome = t.TempDir()
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-q", "-b", "work")
+	gitIn(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+	writeRepoFile(t, dir, ".github/copilot/settings.json", `{"worktreeBaseRef":"defaultBranch"}`)
+	type wire struct {
+		DefaultBranch       string `json:"default_branch"`
+		WorktreeFromDefault bool   `json:"worktree_from_default"`
+	}
+	p, err := m.AddProject(dir, "")
+	noErr(t, err)
+	raw, err := json.Marshal(p)
+	noErr(t, err)
+	var added wire
+	noErr(t, json.Unmarshal(raw, &added))
+	if added != (wire{"trunk", true}) {
+		t.Fatalf("added project = %s, want worktree_from_default on default_branch trunk", raw)
+	}
+	sub, _, err := m.Subscribe("")
+	noErr(t, err)
+	writeRepoFile(t, dir, ".github/copilot/settings.json", `{"worktreeBaseRef":"head"}`)
+	m.refreshBranches(t.Context(), true, p.ID)
+	var announced wire
+	decodeField(t, frameOf(t, sub, "project"), "project", &announced)
+	if announced != (wire{"trunk", false}) {
+		t.Fatalf("project frame after worktreeBaseRef head = %+v", announced)
+	}
+}
+
+// A folder in no repository never starts worktrees from the default branch,
+// whatever Copilot's user settings say.
+func TestWorktreeFromDefaultIsFalseOutsideARepository(t *testing.T) {
+	t.Parallel()
+	m, _, _ := newTestManager(t)
+	m.copilotHome = t.TempDir()
+	noErr(t, os.WriteFile(filepath.Join(m.copilotHome, "settings.json"), []byte(`{"worktreeBaseRef":"defaultBranch"}`), 0o600))
+	if m.worktreeFromDefault(t.Context(), t.TempDir()) {
+		t.Fatal("a folder outside any repository reads as starting worktrees from the default branch")
+	}
+}
+
 func TestProjectNoGitClearsOnceInitialised(t *testing.T) {
 	t.Parallel()
 	m, _, _ := newTestManager(t)

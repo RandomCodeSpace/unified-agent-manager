@@ -28,6 +28,8 @@ export interface Stamp {
   subagentCalls?: string[];
   /** A command claim's: the reply says it ran the command, rather than naming or suggesting it. */
   ran?: boolean;
+  /** A command claim's: the reply says the command failed, so a failed run bears it out. */
+  saysFailed?: boolean;
 }
 
 /** Stamps shown at first; the rest wait behind "Show N more" rather than crowd the reply. */
@@ -153,11 +155,12 @@ function looksLikeCommand(s: string): boolean {
   return COMMAND_HEADS.has(head) && !looksLikePath(s);
 }
 
-/** A command claim's `ran`: the reply says it ran the command, rather than naming or suggesting it. */
+/** A command claim's `ran` and `saysFailed`, as on its stamp. */
 interface Claim {
   kind: Stamp['kind'];
   claim: string;
   ran?: boolean;
+  saysFailed?: boolean;
 }
 
 /** Past-tense verbs that say a file was changed, or a command run. */
@@ -214,6 +217,12 @@ const NEGATION = /\b(?:not|no|never|none|nothing|neither|nor|without)\b|n['’]t
 /** Positive phrases built from negative words ("no errors"). */
 const NO_PROBLEM =
   /\b(?:no|without|zero)\s+(?:\w+\s+)?(?:issues|warnings|errors|problems|findings|failures|regressions)\b/gi;
+/** Words that say a command failed: "failed", "exit code 2", "non-zero". */
+const FAILURE =
+  /\bfail(?:s|ed|ing|ures?)?\b|\berrored\b|\bnon-?zero\b|\bexit(?:ed)?\s+(?:with\s+)?(?:(?:code|status)\s+)?[1-9]\d*\b/i;
+/** Words that take a failure back: it passed in the end ("failed at first, now it passes"), it was fixed, or none failed ("0 failures"). */
+const NOT_FAILURE =
+  /\b(?:pass(?:es|ed|ing)?|succeed(?:s|ed)?|successful(?:ly)?|green|fix(?:ed|es|ing)|works)\b|\b(?:0|zero)\s+(?:\w+\s+)?fail/i;
 /** After a path, an edit verb that takes it as its subject: "`a.go`: added …", "`a.go` was updated". */
 const EDIT_AFTER = /^[\s:—–-]*(?:(?:is|was|were|are|has|have|been|now|also|got)\s+)*([a-z-]+)/i;
 /** Words that give work to someone else: "not mine", "isn't my change", "someone else's". */
@@ -334,23 +343,40 @@ function sentenceAround(masked: string, start: number, end: number): [string, st
   return [masked.slice(from, start), stop < 0 ? rest : rest.slice(0, stop)];
 }
 
+/** The sentence after the one that ends past `end` in `masked` (as sentenceAround cuts them), when it points back at it ("It failed."); else ''. */
+function pointedBack(masked: string, end: number): string {
+  const stop = /[.!?](?=\s|$)|[;\n]/;
+  let rest = masked.slice(end);
+  let at = rest.search(stop);
+  while (at >= 0) {
+    rest = rest.slice(at + 1);
+    at = rest.search(stop);
+    const next = at < 0 ? rest : rest.slice(0, at);
+    if (next.trim()) return POINTS_BACK.test(next) ? next : '';
+  }
+  return '';
+}
+
 /**
  * The claims a reply makes: a path in a code span that an edit verb next to it says was changed
  * ("updated `a.go`", "`a.go`: fixed …"), a command in a code span (`ran` when a run verb before it
- * says it was run), and the words that say the tests pass. A negated sentence ("No files were
- * edited") claims no edit and no run.
+ * says it was run; `saysFailed` when its sentence, or the next one pointing back at it, says it
+ * failed with no negation and not that it then passed or was fixed, wherever the reply names it),
+ * and the words that say the tests pass. A negated sentence ("No files were edited") claims no edit and no run.
  */
 export function claimsOf(text: string): Claim[] {
   const out: Claim[] = [];
   const seen = new Map<string, Claim>();
-  const add = (kind: Stamp['kind'], claim: string, ran?: boolean) => {
+  const add = (kind: Stamp['kind'], claim: string, ran?: boolean, saysFailed?: boolean) => {
     const key = `${kind}:${claim}`;
     const held = seen.get(key);
     if (held) {
       if (ran) held.ran = true;
+      if (!saysFailed) delete held.saysFailed;
       return;
     }
-    const c: Claim = kind === 'command' ? { kind, claim, ran: !!ran } : { kind, claim };
+    const c: Claim =
+      kind === 'command' ? { kind, claim, ran: !!ran, ...(saysFailed && { saysFailed }) } : { kind, claim };
     seen.set(key, c);
     out.push(c);
   };
@@ -364,8 +390,11 @@ export function claimsOf(text: string): Claim[] {
     const [before, after] = sentenceAround(masked, m.index, m.index + m[0].length);
     const negated = NEGATION.test(`${before} ${after}`.replace(NO_PROBLEM, ' '));
     const verb = verbBefore(before);
-    if (command) add('command', s.replace(/\s+/g, ' '), !negated && !!verb && RUN_VERBS.has(verb));
-    else if (
+    if (command) {
+      const said = `${before} ${after} ${pointedBack(masked, m.index + m[0].length)}`.replace(NO_PROBLEM, ' ');
+      const saysFailed = FAILURE.test(said) && !NOT_FAILURE.test(said) && !NEGATION.test(said);
+      add('command', s.replace(/\s+/g, ' '), !negated && !!verb && RUN_VERBS.has(verb), saysFailed);
+    } else if (
       !negated &&
       ((verb && EDIT_VERBS.has(verb)) || EDIT_VERBS.has(EDIT_AFTER.exec(after)?.[1]?.toLowerCase() ?? ''))
     )
@@ -567,16 +596,18 @@ export function settle(stamp: Stamp, body: Item): Stamp {
 
 /**
  * The reply's claims against the turn's record, every one of them. Only the record can contradict
- * a claim: a command whose run failed, a test claim whose last test run failed. A claim the turn's
- * calls do not show (a path it did not change, a command or test run it did not make) is unseen:
- * a reply often restates what earlier turns did, so absence is never a contradiction.
+ * a claim: a command whose run failed when the reply does not say it failed, a test claim whose
+ * last test run failed. A claim the turn's calls do not show (a path it did not change, a command
+ * or test run it did not make) is unseen: a reply often restates what earlier turns did, so
+ * absence is never a contradiction.
  */
 export function receipts(text: string, items: readonly Item[]): Stamp[] {
   const claims = claimsOf(text);
   if (!claims.length) return [];
   const record = recordOf(items);
-  return claims.map(({ kind, claim, ran }) => {
-    const stamp = ran === undefined ? judge(kind, claim, record) : { ...judge(kind, claim, record), ran };
+  return claims.map(({ kind, claim, ran, saysFailed }) => {
+    const judged = judge(kind, claim, record, saysFailed);
+    const stamp = ran === undefined ? judged : { ...judged, ran, ...(saysFailed && { saysFailed }) };
     // Unseen in the main agent's calls: its subagents' may show it, unless its own test run already answers (unclearly).
     return record.subagents.length && stamp.verdict === 'unseen' && !(kind === 'tests' && stamp.itemId)
       ? { ...stamp, subagentCalls: record.subagents }
@@ -588,8 +619,8 @@ export function receipts(text: string, items: readonly Item[]): Stamp[] {
 export const noRecord = (stamps: readonly Stamp[]): Stamp[] =>
   stamps.filter((s) => s.verdict === 'unseen' && (s.kind !== 'command' || s.ran));
 
-/** One claim against a record. */
-function judge(kind: Stamp['kind'], claim: string, record: Record): Stamp {
+/** One claim against a record; `saysFailed`: the reply says the command failed. */
+function judge(kind: Stamp['kind'], claim: string, record: Record, saysFailed?: boolean): Stamp {
   const n = record.subagents.length;
   const aside = n ? ` · ${n} ${n === 1 ? 'subagent' : 'subagents'} ran` : '';
   const where = n ? ' by the main agent' : ' this turn';
@@ -609,7 +640,7 @@ function judge(kind: Stamp['kind'], claim: string, record: Record): Stamp {
       return {
         claim,
         kind,
-        verdict: run.failed ? 'contradicted' : 'verified',
+        verdict: run.failed && !saysFailed ? 'contradicted' : 'verified',
         note: exitNote(run),
         itemId: run.itemId,
       };
@@ -642,7 +673,7 @@ export function bySubagents(
   const agentOf = new Map(work.map((item) => [item.id, item.agent_id ?? '']));
   return stamps.map((stamp) => {
     if (!stamp.subagentCalls) return stamp;
-    const judged = judge(stamp.kind, stamp.claim, record);
+    const judged = judge(stamp.kind, stamp.claim, record, stamp.saysFailed);
     if (judged.verdict === 'unseen') return stamp;
     const agentId = agentOf.get(judged.itemId ?? '') ?? '';
     return { ...judged, by: { agentId, name: names.get(agentId) || 'Subagent' } };

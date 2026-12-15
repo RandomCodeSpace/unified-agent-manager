@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"flag"
@@ -111,6 +112,30 @@ func TestMainVersionFlagsExitZeroWithVersionOnStdout(t *testing.T) {
 		}
 		if stderr.Len() != 0 {
 			t.Fatalf("uam %s wrote to stderr: %q", arg, stderr.String())
+		}
+	}
+}
+
+// Help the user asks for goes to standard output, so it can be piped to a
+// pager; bare uam keeps it on standard error.
+func TestMainHelpRequestPrintsUsageToStdout(t *testing.T) {
+	for _, arg := range []string{"help", "-h", "-help", "--help", ""} {
+		cmd := cliMainSubprocess(t, cmp.Or(arg, "bare"), t.TempDir(), t.TempDir())
+		if arg == "" {
+			cmd.Env = append(cmd.Env, "UAM_TEST_MAIN_ARGS=[]")
+		}
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		stdout, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("uam %s: %v\nstderr=%s", arg, err, stderr.String())
+		}
+		want, other := string(stdout), stderr.String()
+		if arg == "" {
+			want, other = other, want
+		}
+		if !strings.Contains(want, "uam web status") || other != "" {
+			t.Fatalf("uam %s: stdout=%q stderr=%q", arg, stdout, stderr.String())
 		}
 	}
 }
