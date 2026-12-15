@@ -65,6 +65,7 @@ export interface RenderContext {
 }
 
 export const NO_SUBAGENTS: Subagent[] = [];
+export const NO_ITEMS: Item[] = [];
 export const NO_TONES: ReadonlyMap<string, IdentityTone> = new Map();
 export const NO_CHILDREN: ChildThread[] = [];
 export const NO_WAKES: ForkWake[] = [];
@@ -142,22 +143,29 @@ export function thoughtEnds(items: Item[]): Map<string, string> {
   return m;
 }
 
-/** A reply's stamps, kept while the reply and the calls they read are unchanged, so a memoised turn holds. */
+/**
+ * A reply's stamps, kept while the reply and the calls they read are unchanged, so a memoised turn holds.
+ * `delivered`: the notices uam delivered as the turn began, just before its message; with the turn's own before the reply, its notes.
+ */
 const stampsOf = new WeakMap<Item, { key: string; stamps: Stamp[] }>();
-export function stampsFor(reply: Item, items: Item[]): Stamp[] {
+export function stampsFor(reply: Item, items: Item[], delivered: readonly Item[] = NO_ITEMS): Stamp[] {
+  const at = items.indexOf(reply);
+  const notes = [...delivered, ...items.slice(0, at < 0 ? items.length : at).filter((i) => i.kind === 'notice')];
   // A call's input and output land after its row (the detail stream sends bodies later): they are part of what was read.
-  const key = items
+  const key = `${items
     .map((i) =>
       i.kind === 'tool'
         ? `${i.id}:${i.tool?.status}:${i.tool?.exit_code ?? ''}:${i.tool?.tests?.passed ?? ''}:${i.tool?.tests?.failed ?? ''}:${i.tool?.file_edits?.length ?? 0}:${i.tool?.input?.length ?? 0}:${i.tool?.output?.length ?? 0}:${i.tool?.display_arg ?? ''}`
         : '',
     )
-    .join('|');
+    .join('|')}#${notes.map((i) => `${i.id}:${i.text?.length ?? 0}`).join('|')}`;
   const held = stampsOf.get(reply);
   if (held?.key === key) return held.stamps;
   // A failed test run the sign-off already names (checkReceipt, which opens it) gets no second stamp under the reply.
   const check = checkReceipt(items);
-  const stamps = receipts(reply.text ?? '', items).filter((s) => check?.tone !== 'error' || s.itemId !== check.id);
+  const stamps = receipts(reply.text ?? '', items, notes).filter(
+    (s) => check?.tone !== 'error' || s.itemId !== check.id,
+  );
   stampsOf.set(reply, { key, stamps });
   return stamps;
 }
