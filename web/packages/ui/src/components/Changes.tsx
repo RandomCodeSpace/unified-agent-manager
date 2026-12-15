@@ -1671,11 +1671,12 @@ function renderHunk(
           ) : (
             (words?.get(li)?.map((p, i) =>
               p.changed ? (
-                // As strong as the line's text allows while keeping 4.5:1 on the mark (theme.test.ts checks both).
+                // As strong as the line's text allows while keeping 4.5:1 on the mark (theme.test.ts checks both). The
+                // tint alone is faint against its line, so an underline in the line's colour marks the word too.
                 <mark
                   key={i}
                   className={cn(
-                    'rounded-xs text-inherit',
+                    'rounded-xs text-inherit underline decoration-2 underline-offset-3',
                     sign === '+' ? 'bg-success/6 dark:bg-success/18' : 'bg-error/9 dark:bg-error/21',
                   )}
                 >

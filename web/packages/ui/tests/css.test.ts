@@ -753,6 +753,11 @@ const LOOKS = [
     /className="group\/line relative inline-flex min-h-\[1lh\] w-full/,
     'a diff gutter comment button is a whole line tall, a removed line without a number too',
   ],
+  [
+    'components/Changes.tsx',
+    /<mark\s+key=\{i\}\s+className=\{cn\(\s+'rounded-xs text-inherit underline decoration-2 underline-offset-3',/,
+    "a changed word in a diff line is underlined in the line's colour as well as tinted",
+  ],
 ];
 
 test('a selected row, chip or rail item is the warm tint-selected tone; the cool selection blue is only for selected text', () => {
