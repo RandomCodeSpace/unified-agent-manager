@@ -104,6 +104,11 @@ func noticeKind(s SessionSummary) string {
 	return ""
 }
 
+// finishedHoldWait is how long a Finished notice waits after a completed
+// turn's last background task ended: Copilot usually starts a turn of its
+// own at once to report the task, and that turn's end is the one Finished.
+var finishedHoldWait = 3 * time.Second
+
 // noticeLocked announces s when its summary moved into a notice kind it was
 // not in before. It runs from changedLocked with the published summary.
 func (m *Manager) noticeLocked(s *webSession, before, after SessionSummary) {
@@ -117,6 +122,11 @@ func (m *Manager) noticeLocked(s *webSession, before, after SessionSummary) {
 		// The queue's head left it to be sent: its turn is starting.
 		kind = ""
 	}
+	if kind != noticeFinished && s.finishedHold != nil {
+		// A turn started in time: its own end announces the Thread.
+		s.finishedHold.Stop()
+		s.finishedHold = nil
+	}
 	if kind == "" || kind == noticeKind(before) || m.closed {
 		return
 	}
@@ -125,6 +135,35 @@ func (m *Manager) noticeLocked(s *webSession, before, after SessionSummary) {
 		// after a restart) ends no turn.
 		return
 	}
+	if kind == noticeFinished && before.State == StateCompleted && before.BackgroundTasksRunning > 0 {
+		m.holdFinishedLocked(s)
+		return
+	}
+	m.announceLocked(s, kind, after)
+}
+
+// holdFinishedLocked announces s as finished after finishedHoldWait unless
+// a turn starts first (noticeLocked stops the hold). The caller holds mu.
+func (m *Manager) holdFinishedLocked(s *webSession) {
+	var hold *time.Timer
+	hold = time.AfterFunc(finishedHoldWait, func() {
+		defer log.Recover("finished notice", &m.mu)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if s.finishedHold != hold {
+			return
+		}
+		s.finishedHold = nil
+		if after := m.summaryLocked(s); !m.closed && m.sessions[s.id] == s && noticeKind(after) == noticeFinished && s.queueSending == nil {
+			m.announceLocked(s, noticeFinished, after)
+		}
+	})
+	s.finishedHold = hold
+}
+
+// announceLocked sends s's notice of kind to every page and, unless a page
+// shows s, to every subscribed browser. The caller holds mu.
+func (m *Manager) announceLocked(s *webSession, kind string, after SessionSummary) {
 	title, body := noticeText(s, kind, after.Ask)
 	m.broadcastLocked("notify", "", func(seq uint64) any {
 		return noticeEvent{Seq: seq, SessionID: s.id, Kind: kind, Title: title, Body: body, Key: noticeKey(s.id, kind, seq)}

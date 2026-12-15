@@ -342,6 +342,11 @@ func (c *conversation) selectionUncertain(ctx context.Context, err error) error 
 	reason := clip(displaytext.Sanitize(err.Error()), maxErrorText)
 	c.mu.Lock()
 	if !c.closed {
+		// A restore after an agent change that failed leaves the agent's
+		// model: its notices show.
+		for _, it := range c.tr.modelNotices() {
+			c.emitLocked(agentapi.Event{Kind: agentapi.EventItem, Item: &it})
+		}
 		c.emitLocked(agentapi.Event{Kind: agentapi.EventExit, Error: reason})
 	}
 	c.mu.Unlock()

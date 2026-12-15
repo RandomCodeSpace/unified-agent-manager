@@ -170,6 +170,9 @@ type webSession struct {
 	// unseenEnd is set when the Task failed or was interrupted while no page
 	// had it open, until one opens it (notify.go). It survives a restart.
 	unseenEnd bool
+	// finishedHold is the Finished notice that waits for a turn Copilot may
+	// start once the last background task ended (notify.go); nil otherwise.
+	finishedHold *time.Timer
 	// interruptedAt is when uam's own stop interrupted the turn, while the
 	// state it set stands; zero otherwise. It survives a restart.
 	interruptedAt time.Time
@@ -191,6 +194,9 @@ type webSession struct {
 	// leaveAutopilot is set by Reopen and Unarchive and cleared by the next
 	// open, which starts the conversation interactive (R-052); persisted.
 	leaveAutopilot bool
+	// applyMCP is set by ReconnectTaskMCP and cleared by the next open, which
+	// turns the provider's built-in MCP servers back to their saved settings.
+	applyMCP bool
 	// changesOwned is set once ownStoredTurnChangesLocked ran this service run.
 	changesOwned bool
 	sandbox      *agentapi.SandboxState
@@ -468,6 +474,9 @@ type webSession struct {
 	rerunOf string
 	// outcome is the last completed turn's outcome line.
 	outcome string
+	// outcomeVerb is the phrase outcome starts with, nil unless this run
+	// wrote the line: native turn changes that land later recount its files.
+	outcomeVerb *string
 	// suggestions are the replies suggested for the transcript's last item;
 	// suggesting is the call in flight for them.
 	suggestions *store.WebSuggestions

@@ -143,6 +143,46 @@ func TestNoFinishedNoticeWhileTheQueueDrains(t *testing.T) {
 	}
 }
 
+// When a completed turn's last background task ends, Finished waits a
+// moment: the turn Copilot starts at once to report the task announces the
+// Thread once, at its end. With no such turn, Finished still comes once the
+// wait passes.
+func TestOneFinishedNoticeAfterABackgroundTask(t *testing.T) {
+	wait := finishedHoldWait
+	finishedHoldWait = time.Second
+	t.Cleanup(func() { finishedHoldWait = wait })
+	m, prov, _ := newTestManager(t)
+	sub, _, err := m.Subscribe("")
+	noErr(t, err)
+	defer m.Unsubscribe(sub)
+	_, conv := createSession(t, m, prov)
+	task := func(status string) {
+		conv.Emit(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "sleep", Status: status}}}})
+	}
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	task("running")
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	task("completed")
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	time.Sleep(finishedHoldWait)
+	if got := notices(t, sub); len(got) != 1 || got[0].Kind != noticeFinished {
+		t.Fatalf("notices when Copilot reports the task = %+v", got)
+	}
+
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	task("running")
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	task("completed")
+	if got := notices(t, sub); len(got) != 0 {
+		t.Fatalf("notices before the wait passed = %+v", got)
+	}
+	time.Sleep(finishedHoldWait)
+	if got := notices(t, sub); len(got) != 1 || got[0].Kind != noticeFinished {
+		t.Fatalf("notices once the wait passed = %+v", got)
+	}
+}
+
 // The pushed badge is the Task list's Needs you count: Tasks waiting on a
 // request, and failed ones no page has opened since they failed.
 func TestNeedsYouCountMatchesTheNeedsYouGroup(t *testing.T) {

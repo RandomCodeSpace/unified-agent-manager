@@ -314,3 +314,34 @@ func TestMCPToolCarriesTitleAndHints(t *testing.T) {
 		t.Fatalf("bare tool = %s, %v", raw, err)
 	}
 }
+
+// The open after the owner applied current settings turns the GitHub server
+// back to its saved setting, ending the Thread's own switch. Other opens
+// switch nothing.
+func TestGitHubMCPApplyCurrentSettingsEndsTheThreadSwitch(t *testing.T) {
+	t.Parallel()
+	fc := &switchingClient{fakeClient: &fakeClient{}, switched: make(chan string, 8)}
+	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	open := func(session string, apply bool) {
+		t.Helper()
+		if _, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: session, Workdir: "/work", Events: &recSink{}, ApplyMCPSettings: apply}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open("s-1", false)
+	select {
+	case got := <-fc.switched:
+		t.Fatalf("a plain open switched %s", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+	open("s-2", true)
+	select {
+	case got := <-fc.switched:
+		if got != githubMCPServer+"=false" {
+			t.Fatalf("the open after applying switched %s, want the saved setting, off", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the open after applying switched nothing")
+	}
+}

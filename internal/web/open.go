@@ -180,7 +180,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	m.cancelHistoryLocked(s)
 	s.gen++
 	gen := s.gen
-	req := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode), LeaveAutopilot: s.leaveAutopilot}, s)
+	req := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode), LeaveAutopilot: s.leaveAutopilot, ApplyMCPSettings: s.applyMCP}, s)
 	if s.branchNote == req.Instructions || req.Instructions == noBranchNote {
 		s.branchNote, s.branchNoteFor = "", "" // the new instructions already say it, or say where the folder is better
 	}
@@ -266,6 +266,9 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		if req.LeaveAutopilot && s.leaveAutopilot {
 			s.leaveAutopilot = false // the open left autopilot
 			m.persistLocked(s)
+		}
+		if req.ApplyMCPSettings {
+			s.applyMCP = false // the open applied the saved MCP settings
 		}
 		s.activeAt = m.now()
 		// A turn that failed while the conversation opened keeps its end.

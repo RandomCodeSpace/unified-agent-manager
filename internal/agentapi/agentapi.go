@@ -865,6 +865,11 @@ type OpenRequest struct {
 	// the provider kept it in autopilot; set after the owner reopens a
 	// Thread. Open fails when the runtime does not leave autopilot.
 	LeaveAutopilot bool
+	// ApplyMCPSettings turns the provider's built-in MCP servers back to
+	// their saved settings in the opened conversation, ending the Thread's
+	// own switches; set for the open after the owner applies current
+	// settings.
+	ApplyMCPSettings bool
 }
 
 // AssistedPermissionSetter is implemented by a conversation whose provider

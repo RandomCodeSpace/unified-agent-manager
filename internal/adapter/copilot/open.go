@@ -263,8 +263,10 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 			return nil, err
 		}
 	}
-	// SetGitHubMCP does not see a session it changes during the open.
-	if !slices.Equal(p.disabledMCPServers(), disabled) {
+	// SetGitHubMCP does not see a session it changes during the open. The
+	// open after the owner applies current settings turns the server back
+	// to the saved setting, ending the Thread's own switch.
+	if req.ApplyMCPSettings || !slices.Equal(p.disabledMCPServers(), disabled) {
 		go c.syncGitHubMCP(ctx)
 	}
 	// The first proof waits for the runtime to start its tools, which

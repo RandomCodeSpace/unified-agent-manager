@@ -77,6 +77,11 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			c.standardPick, c.standardPickLive = nil, true
 			c.autoModelSelectionLocked(d)
 		}
+		// The notices an agent's model change held show unless this change
+		// restored the model before it (agentModelNotices).
+		for _, it := range c.tr.items(ev) {
+			c.emitLocked(agentapi.Event{Kind: agentapi.EventItem, Item: &it})
+		}
 		return
 	case *rpc.AutoModeSwitchRequestedData, *rpc.AutoModeSwitchCompletedData:
 		// The callback lacks RequestID: these notifications cannot identify
