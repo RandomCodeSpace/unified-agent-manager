@@ -1067,6 +1067,7 @@ export default function App() {
           onAddProject={actions.onAddProject}
           onStartScratch={startTask}
           onSelect={select}
+          customModels={customModels}
         />
       </div>
     );

@@ -137,6 +137,28 @@ test.each([
   expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
 });
 
+test('Home words a custom provider failure for that provider, not as a Copilot sign-in', async () => {
+  let title = '';
+  withFailed((t) => {
+    t.model = 'openrouter/qwen/qwen3-coder';
+    t.failure_kind = 'authentication';
+    t.state_detail = '401 Unauthorized';
+    title = t.name;
+  });
+  // Home lists a failed Thread under Needs you while it has news: last viewed before its failure.
+  localStorage.setItem('uam.viewed', JSON.stringify({ t4: '2000-01-01T00:00:00.000Z' }));
+  renderApp();
+  await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
+  const main = screen.getByRole('main');
+  // The Thread can be listed more than once on Home; every listing words the cause for the provider.
+  const rows = () =>
+    within(main)
+      .getAllByText(title)
+      .map((el) => el.closest('button, a, li')?.textContent ?? '');
+  await waitFor(() => expect(rows().some((text) => text.includes('Provider key refused'))).toBe(true));
+  expect(rows().some((text) => text.includes('Sign-in needed'))).toBe(false);
+});
+
 test('a failure with no known cause uses the Error vocabulary, folds detail into Details, and keeps Resend only', async () => {
   withFailed((t) => {
     t.failure_kind = 'other';
