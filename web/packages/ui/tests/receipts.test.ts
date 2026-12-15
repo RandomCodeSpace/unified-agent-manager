@@ -146,6 +146,25 @@ test('a test claim with a failing test run is contradicted; with no test command
   );
 });
 
+test('a command the budget stopped never ran: it is unseen and says so, never a failed run', () => {
+  const stopped = receipts('Ran `sleep 8`.', [
+    call('b1', 'bash', { command: 'sleep 8' }, { status: 'failed', budget_stopped: true, output: 'stopped by budget' }),
+  ]);
+  assert.deepEqual(
+    stopped.map((s) => [s.verdict, s.note, s.itemId]),
+    [['unseen', 'stopped by budget', 'b1']],
+  );
+  assert.deepEqual(noRecord(stopped).length, 1);
+  // A run that failed on its own is still contradicted.
+  assert.deepEqual(
+    receipts('Ran `ls`.', [call('b2', 'bash', { command: 'ls' }, { status: 'failed', output: 'boom' })]).map((s) => [
+      s.verdict,
+      s.note,
+    ]),
+    [['contradicted', 'failed']],
+  );
+});
+
 test('a command the record lacks is unseen, whether the reply says it ran it or only names it; a failed run is contradicted', () => {
   assert.deepEqual(
     receipts('Ran `ls`.', [bash('b1', 'sleep 20')]).map((s) => [s.verdict, s.note]),

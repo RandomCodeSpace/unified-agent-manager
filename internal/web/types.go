@@ -947,9 +947,13 @@ type Error struct {
 	Refs []string
 	// Pending is the unsaved git work a settle or archive was refused over.
 	Pending *GitPending
+	// Cause is the error behind the failure, for errors.Is; nil when none.
+	Cause error
 }
 
 func (e *Error) Error() string { return e.Message }
+
+func (e *Error) Unwrap() error { return e.Cause }
 
 func newError(status int, format string, args ...any) *Error {
 	return &Error{Status: status, Message: fmt.Sprintf(format, args...)}

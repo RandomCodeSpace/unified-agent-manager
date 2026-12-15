@@ -531,6 +531,7 @@ type persistKey struct {
 	modeInherited                                                                                                    bool
 	settledAt, archivedAt                                                                                            time.Time
 	settledBy                                                                                                        string
+	reqError                                                                                                         string
 	outcome                                                                                                          string
 	stopReason                                                                                                       string
 	failKind                                                                                                         agentapi.ErrorKind
@@ -624,7 +625,7 @@ func (s *webSession) key() persistKey {
 		k.handoff = *s.handoff
 	}
 	if s.last != nil {
-		k.reqID, k.reqStatus = s.last.RequestID, s.last.Status
+		k.reqID, k.reqStatus, k.reqError = s.last.RequestID, s.last.Status, s.last.Error
 		k.commandResult = s.last.CommandResult
 	}
 	k.commandLedger = s.commandLedger

@@ -435,8 +435,11 @@ function ComposerView({
   // only file references, or of uploads without an ID, offers nothing rather than an older prompt.
   const resendable =
     !modes.editing && (lastSent?.text?.trim() || lastSent?.attachments?.some((a) => a.id)) ? lastSent : null;
-  const failure = !locked && !modes.editing ? failureWords(session, session.recent_items ?? session.items) : null;
-  const accountFix = failure?.recovery === 'account' && !!openAccount;
+  const failure =
+    !locked && !modes.editing
+      ? failureWords(session, session.recent_items ?? session.items, appSettings.custom_models)
+      : null;
+  const accountFix = !!failure?.recovery && !!openAccount;
   function resend() {
     if (!resendable) return;
     const t = resendable.text ?? '';
@@ -1040,7 +1043,9 @@ function ComposerView({
           pickers.setDismissed(null);
           textarea.current?.focus();
         }}
-        onOpenAccount={() => openAccount?.(session.provider || 'copilot')}
+        onOpenAccount={() =>
+          openAccount?.(failure?.recovery === 'providers' ? 'providers' : session.provider || 'copilot')
+        }
         onResend={resend}
         onCommandOutput={!!onCommandOutput}
         announced={announced}

@@ -109,6 +109,10 @@ func (m *Manager) AddProject(dir, name string) (Project, error) {
 		if existing != "" {
 			return Project{}, err
 		}
+		if errors.Is(err, store.ErrSetAside) {
+			// The save_error banner holds the details: where the old file is kept.
+			return Project{}, &Error{Status: http.StatusServiceUnavailable, Message: "could not save the project: " + store.ErrSetAside.Error(), Cause: err}
+		}
 		return Project{}, fmt.Errorf("save web project: %w", err)
 	}
 	m.mu.Lock()

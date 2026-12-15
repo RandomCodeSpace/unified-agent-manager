@@ -76,6 +76,61 @@ test('a backend-classified authentication failure offers Sign in again and opens
   expect(await screen.findByRole('heading', { name: 'GitHub Copilot' })).toBeTruthy();
 });
 
+test('on a custom provider model a refused key is worded for that provider, and Check provider opens Custom providers', async () => {
+  // The mock's custom model (Settings, Custom providers): openrouter serving qwen/qwen3-coder.
+  withFailed((t) => {
+    t.model = 'openrouter/qwen/qwen3-coder';
+    t.failure_kind = 'authentication';
+    t.state_detail = '401 Unauthorized';
+    t.items = t.items.filter((i) => i.kind === 'user');
+  });
+  const { user } = await openTask('t4');
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'The custom provider refused its API key; check the key in Settings, Custom providers, then send your message again.',
+  );
+  const state = await screen.findByRole('group', { name: 'State: Error' });
+  expect(within(state).getByText('Error').closest('[title]')?.getAttribute('title')).toBe('Provider key refused');
+  expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Check provider' }));
+  expect(await screen.findByRole('region', { name: 'Custom providers', exact: true })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'GitHub Copilot' })).toBeNull();
+});
+
+// The CLI reports a custom provider's quota and context errors as provider (query) errors; their text says which.
+test.each([
+  {
+    detail: '402 You exceeded your current quota, please check your plan and billing details.',
+    cause: 'Out of quota',
+    sentence: 'The custom provider is out of quota; check your plan and usage with that provider.',
+    fix: true,
+  },
+  {
+    detail: "400 This model's maximum context length is 8192 tokens. However, your messages resulted in 90000 tokens.",
+    cause: 'Context full',
+    sentence: 'Context is full; run /compact or start a new thread.',
+    fix: false,
+  },
+  {
+    detail: '500 The server had an error while processing your request.',
+    cause: 'Provider error',
+    sentence: 'The provider stopped with an error; send your message again.',
+    fix: false,
+  },
+])("a custom provider model's provider error reads $cause", async ({ detail, cause, sentence, fix }) => {
+  withFailed((t) => {
+    t.model = 'openrouter/qwen/qwen3-coder';
+    t.failure_kind = 'query';
+    t.state_detail = detail;
+    t.items = t.items.filter((i) => i.kind === 'user');
+  });
+  await openTask('t4');
+  expect((await screen.findByRole('alert')).textContent).toBe(sentence);
+  const state = await screen.findByRole('group', { name: 'State: Error' });
+  expect(within(state).getByText('Error').closest('[title]')?.getAttribute('title')).toBe(cause);
+  expect(!!screen.queryByRole('button', { name: 'Check provider' })).toBe(fix);
+  expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
+});
+
 test('a failure with no known cause uses the Error vocabulary, folds detail into Details, and keeps Resend only', async () => {
   withFailed((t) => {
     t.failure_kind = 'other';

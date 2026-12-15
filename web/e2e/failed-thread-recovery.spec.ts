@@ -1,6 +1,6 @@
 import { conversation, expect, startThread, test, threadState } from './harness';
 
-test('a credentials error shows one sentence, folds detail, and opens Settings at the account section', async ({
+test('a credentials error on a custom provider model shows one sentence, folds detail, and opens Settings at Custom providers', async ({
   page,
   project,
   model,
@@ -13,20 +13,23 @@ test('a credentials error shows one sentence, folds detail, and opens Settings a
   );
   await startThread(page, project, 'check credentials');
   await expect(threadState(page, 'Error')).toBeVisible({ timeout: 45_000 });
+  // The harness runs Threads on its custom provider model: a Copilot sign-in cannot fix that provider's key.
   await expect(conversation(page).getByRole('alert')).toHaveText(
-    'Sign in to your account in Settings, then send your message again.',
+    'The custom provider refused its API key; check the key in Settings, Custom providers, then send your message again.',
   );
   await expect(conversation(page).getByText(/HTTP 401/)).toBeHidden();
   await conversation(page).getByText('Details', { exact: true }).click();
   await expect(conversation(page).getByText(/HTTP 401/)).toBeVisible();
 
-  const signIn = page.getByRole('button', { name: 'Sign in again' });
+  const check = page.getByRole('button', { name: 'Check provider' });
   const resend = page.getByRole('button', { name: 'Resend last prompt' });
-  await expect(signIn).toBeVisible();
+  await expect(check).toBeVisible();
   await expect(resend).toBeVisible();
-  const [signInBox, resendBox] = await Promise.all([signIn.boundingBox(), resend.boundingBox()]);
-  expect(signInBox!.x).toBeLessThan(resendBox!.x);
+  await expect(page.getByRole('button', { name: 'Sign in again' })).toHaveCount(0);
+  const [checkBox, resendBox] = await Promise.all([check.boundingBox(), resend.boundingBox()]);
+  expect(checkBox!.x).toBeLessThan(resendBox!.x);
 
-  await signIn.click();
-  await expect(page.getByRole('heading', { name: 'GitHub Copilot' })).toBeVisible();
+  await check.click();
+  await expect(page.getByRole('region', { name: 'Custom providers' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'GitHub Copilot' })).toHaveCount(0);
 });

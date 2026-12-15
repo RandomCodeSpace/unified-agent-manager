@@ -122,6 +122,20 @@ func TestWebCustomModelWithoutKeyFailsClearly(t *testing.T) {
 	}
 }
 
+// A custom model whose saved key cannot be read fails with that reason and
+// where to enter the key again, never with an environment variable's name.
+func TestWebCustomModelUnreadableKeyFailsClearly(t *testing.T) {
+	h := openWeb(t)
+	h.p.SetCustomModels([]agentapi.CustomModel{{Name: "acme", BaseURL: "https://llm.example/v1", ModelID: "coder", KeyError: "the saved API key cannot be used: the key file is missing; enter the key again"}})
+	err := h.conv.SetModel(context.Background(), "acme/coder", "", "default")
+	if err == nil || !strings.Contains(err.Error(), "saved key cannot be read") || !strings.Contains(err.Error(), "Custom providers") || strings.Contains(err.Error(), "environment variable") {
+		t.Fatalf("SetModel = %v", err)
+	}
+	if len(h.fs.modelRequests) != 0 || len(h.fs.added) != 0 {
+		t.Fatalf("switched %d, added %v", len(h.fs.modelRequests), h.fs.added)
+	}
+}
+
 // A custom model configured after the session opened is registered on it
 // before the switch, its provider only once.
 func TestWebCustomModelAddedToOpenSession(t *testing.T) {

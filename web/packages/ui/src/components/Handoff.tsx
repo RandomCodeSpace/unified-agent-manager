@@ -40,9 +40,10 @@ export function HandoffCard({
 }>) {
   const h = session.handoff;
   if (!h) return null;
+  // Without a reply, the first fact says why: the lead does not repeat it.
   const lead = h.reply_id
     ? 'The reply above is the agent’s handoff. uam recorded these facts:'
-    : `The agent wrote no handoff${h.no_reply ? ` (${h.no_reply})` : ''}. uam recorded these facts:`;
+    : 'The agent wrote no handoff. uam recorded these facts:';
   return (
     <section
       aria-label="Handoff"

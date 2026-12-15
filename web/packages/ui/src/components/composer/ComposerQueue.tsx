@@ -11,7 +11,7 @@ import { Collapse, usePresence } from '../ui/collapse';
 import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Popover } from '../ui/popover';
 import { Textarea } from '../ui/textarea';
-import { ownQueued, queuedLabel, sizeLabel } from './shared';
+import { ownQueued, queuedLabel, sizeWords } from './shared';
 
 /** Removing a waiting message loses it: red text that warms to the error tint on hover, confirmed first. */
 const REMOVE =
@@ -173,7 +173,7 @@ export function ComposerQueue({
                     {q.settings && !q.from && (
                       <span className="text-caption text-muted">
                         {modelName(meta, session.provider, q.settings.model)} · {effortLabel(q.settings.effort)} effort
-                        · {sizeLabel(q.settings.context_size)} context
+                        · {sizeWords(q.settings.context_size)}
                       </span>
                     )}
                     <QueuedExtras files={q.files} attachments={q.attachments} />

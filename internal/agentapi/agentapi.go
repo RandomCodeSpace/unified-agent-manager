@@ -418,6 +418,8 @@ type CustomModel struct {
 	WireAPI   string
 	APIKeyEnv string
 	APIKey    string `json:"-"`
+	// KeyError says why a saved key could not be read; APIKey is empty then.
+	KeyError string `json:"-"`
 	// AllowRequestRewrites, when false, stops the provider's runtime from
 	// compacting, truncating or stripping a request to fit the model's
 	// window; nil keeps the provider default (allowed). Like BaseURL it is

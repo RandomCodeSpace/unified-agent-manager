@@ -14,7 +14,7 @@ import { effortLabel } from '../../lib/composer';
 import { Markdown, Note } from '../common';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
-import { sizeLabel } from './shared';
+import { sizeWords } from './shared';
 
 export function ComposerNotices({
   session,
@@ -200,8 +200,7 @@ export function ComposerNotices({
             {selectionChanged && (
               <Note>
                 Current model: {modelName(meta, session.provider, session.model)} · {effortLabel(session.effort ?? '')}{' '}
-                effort · {sizeLabel(session.context_size || 'default')} context. Draft settings apply when its next turn
-                starts.
+                effort · {sizeWords(session.context_size || 'default')}. Draft settings apply when its next turn starts.
               </Note>
             )}
             {settingsSteerReason && !hasCmd && !answering && <Note>{settingsSteerReason}</Note>}

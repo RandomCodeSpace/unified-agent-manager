@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,8 +187,13 @@ func TestFirstSnapshotReportsAStateFileSetAsideAtStart(t *testing.T) {
 	if !ok || len(backups) != 1 || !strings.Contains(snapshot.SaveError, backups[0]) || !strings.Contains(snapshot.SaveError, "restart uam") {
 		t.Fatalf("snapshot save_error = %q, backups = %v", snapshot.SaveError, backups)
 	}
-	if _, err := m.AddProject(t.TempDir(), ""); !errors.Is(err, store.ErrSetAside) {
+	_, err = m.AddProject(t.TempDir(), "")
+	if !errors.Is(err, store.ErrSetAside) {
 		t.Fatalf("AddProject after the set-aside = %v, want %v", err, store.ErrSetAside)
+	}
+	// Add project names the reason, not "internal error".
+	if status, msg := errorStatus(err); status != http.StatusServiceUnavailable || !strings.Contains(msg, "set aside") || !strings.Contains(msg, "restart") {
+		t.Fatalf("AddProject after the set-aside answers %d %q", status, msg)
 	}
 	if _, err := os.Stat(st.Path()); !os.IsNotExist(err) {
 		t.Fatalf("a new state file was written: %v", err)

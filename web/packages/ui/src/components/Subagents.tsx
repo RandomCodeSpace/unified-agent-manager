@@ -423,7 +423,7 @@ export function SubagentScope({
       } satisfies ScopeActions,
     };
   });
-  const stopName = stopConfirm.target ? `“${stopConfirm.target.name}”` : '';
+  const stopName = stopConfirm.target ? `“${subagentName(stopConfirm.target)}”` : '';
   return (
     <SubagentContext.Provider value={value}>
       {children}

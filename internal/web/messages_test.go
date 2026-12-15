@@ -1699,3 +1699,46 @@ func TestAcceptedPeerSteerKeepsTheProviderItemSender(t *testing.T) {
 	noErr(t, m.Shutdown(t.Context()))
 	check(startManager(t, st, agenttest.NewProvider(prov.Name(), allCaps)))
 }
+
+// uam_send tells the sender that a message to a Thread the owner stopped
+// waits for the owner, as its queue then does. A busy Thread the owner did
+// not stop still reads as busy.
+func TestSendToAStoppedThreadSaysDeliveryWaitsForTheOwner(t *testing.T) {
+	t.Parallel()
+	t.Run("stopped", func(t *testing.T) {
+		m, _, _, _, ca, b, cb := twoThreads(t)
+		steeredMessage(t, m, ca, cb, b)
+		if _, err := m.Cancel(b.ID); err != nil {
+			t.Fatal(err)
+		}
+		cb.EmitTurn(agentapi.TurnCancelled, "")
+		if res := sendTo(t, ca, "c2", b.ID, "one more"); res.Failed || !strings.Contains(res.Text, "delivery waits for the owner") {
+			t.Fatalf("send to a stopped thread = %+v", res)
+		}
+		waitUntil(t, "the paused queue", func() bool { d := detail(t, m, b.ID); return d.QueuePaused && len(d.Queue) == 1 })
+		if sends := cb.Sends(); len(sends) != 0 {
+			t.Fatalf("delivered past the owner's Stop: %q", sends)
+		}
+	})
+	t.Run("busy", func(t *testing.T) {
+		m, _, _, _, ca, b, cb := twoThreads(t)
+		steeredMessage(t, m, ca, cb, b)
+		mustSubmit(t, m, b.ID, "next", mustUUID(t), ModeQueue, SubmissionQueued)
+		if res := sendTo(t, ca, "c2", b.ID, "one more"); res.Failed || !strings.Contains(res.Text, "that thread is busy") {
+			t.Fatalf("send to a busy thread = %+v", res)
+		}
+	})
+	// The owner queued a prompt after the Stop: the drain sends it, which
+	// lifts the Stop, and the message follows it.
+	t.Run("stopped, then the owner queued", func(t *testing.T) {
+		m, _, _, _, ca, b, cb := twoThreads(t)
+		steeredMessage(t, m, ca, cb, b)
+		if _, err := m.Cancel(b.ID); err != nil {
+			t.Fatal(err)
+		}
+		mustSubmit(t, m, b.ID, "after the stop", mustUUID(t), ModeQueue, SubmissionQueued)
+		if res := sendTo(t, ca, "c2", b.ID, "one more"); res.Failed || !strings.Contains(res.Text, "that thread is busy") {
+			t.Fatalf("send behind the owner's prompt = %+v", res)
+		}
+	})
+}

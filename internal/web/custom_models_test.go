@@ -317,6 +317,27 @@ func TestTaskRecoversFromMissingCustomModelKey(t *testing.T) {
 	}
 }
 
+// A saved key the service cannot decrypt reaches the provider as a key
+// error, so a turn on that model says so instead of naming an unset
+// environment variable.
+func TestUnreadableCustomKeyReachesProvider(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	model := acme
+	model.APIKeyEnv, model.APIKey = "", "fixture-direct-key"
+	noErr(t, st.Update(func(cfg *store.Config) error {
+		cfg.WebSettings.CustomModels = []store.WebCustomModel{model}
+		return nil
+	}))
+	key := filepath.Join(filepath.Dir(st.Path()), "byom.key")
+	noErr(t, os.Rename(key, key+".aside"))
+	prov := &customProvider{Provider: agenttest.NewProvider("fake", allCaps)}
+	startManager(t, st, prov)
+	if got := prov.last(); len(got) != 1 || got[0].APIKey != "" || got[0].KeyError == "" {
+		t.Fatalf("provider got %+v", got)
+	}
+}
+
 func TestCustomModelsKeepUnreadableKey(t *testing.T) {
 	t.Parallel()
 	st := openTestStore(t)

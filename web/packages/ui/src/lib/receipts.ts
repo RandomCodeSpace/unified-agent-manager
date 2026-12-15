@@ -1,5 +1,5 @@
 import type { Item } from '../api';
-import { mainArgument, patchPaths, PIPED, toolKind } from './transcript.ts';
+import { BUDGET_STOPPED, mainArgument, patchPaths, PIPED, toolKind } from './transcript.ts';
 import { isRealUserTurn } from './turnState.ts';
 
 // Receipts (DESIGN.md Receipts): what a turn's last reply claims, checked against what the
@@ -602,6 +602,9 @@ function judge(kind: Stamp['kind'], claim: string, record: Record): Stamp {
   }
   if (kind === 'command') {
     const run = findRun(record.runs, claim);
+    // A run the budget stopped never ran: no record of it, rather than a failure.
+    if (run?.item.tool?.budget_stopped)
+      return { claim, kind, verdict: 'unseen', note: BUDGET_STOPPED, itemId: run.itemId };
     if (run)
       return {
         claim,

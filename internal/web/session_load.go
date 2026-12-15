@@ -176,7 +176,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 			s.queuePaused = len(s.queue) > 0
 		}
 		if web.RequestID != "" {
-			sub := Submission{RequestID: web.RequestID, Status: web.RequestStatus, Time: web.UpdatedAt}
+			sub := Submission{RequestID: web.RequestID, Status: web.RequestStatus, Error: web.RequestError, Time: web.UpdatedAt}
 			if len(web.CommandResult) > 0 {
 				_ = json.Unmarshal(web.CommandResult, &sub.CommandResult)
 			}

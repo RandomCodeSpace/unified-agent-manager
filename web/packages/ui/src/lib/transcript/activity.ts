@@ -9,6 +9,7 @@ import {
   isSubagentCall,
   mainArgument,
   noun,
+  stepResult,
   toolKind,
   toolLabel,
 } from './tools.ts';
@@ -285,7 +286,9 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
       decided++;
       continue;
     }
-    if (t?.status === 'failed') {
+    // A completed call that exited non-zero failed all the same, as its step says. A test run with failing
+    // tests stays a command: the sign-off's check (checkReceipt) says it failed, as its step leaves out the exit.
+    if (t?.status === 'failed' || (t?.status === 'completed' && t.exit_code && stepResult(t)?.kind !== 'tests')) {
       failed++;
       reason = firstErrorLine(t.output) || reason;
       continue;

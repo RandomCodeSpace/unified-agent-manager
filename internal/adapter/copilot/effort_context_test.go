@@ -114,6 +114,24 @@ func TestWebEffortContextSwitchResults(t *testing.T) {
 	}
 }
 
+// A switch the provider holds for compaction says why in plain words and
+// what to do, never the raw status. The advice also holds when a reopen
+// applies a selection saved while the conversation was closed: /compact
+// runs on the previous model.
+func TestWebModelSwitchNeedingCompactionSaysWhy(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	h.fs.modelResult = &rpc.ModelSwitchToResult{Status: option("confirmation_required")}
+	err := h.conv.SetModel(context.Background(), "target", "", "default")
+	if err == nil || strings.Contains(err.Error(), "confirmation_required") || !strings.Contains(err.Error(), "context") ||
+		!strings.Contains(err.Error(), "with the previous model selected, run /compact") {
+		t.Fatalf("switch = %v", err)
+	}
+	if h.fs.disconnected {
+		t.Fatal("a refused switch closed the conversation")
+	}
+}
+
 func TestWebContextAndCompactionEvents(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)

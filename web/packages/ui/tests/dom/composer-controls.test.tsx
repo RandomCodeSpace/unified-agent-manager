@@ -74,6 +74,31 @@ describe('settings in the toolbar', () => {
     await waitFor(() => expect(screen.queryByText(/Draft settings apply/)).toBeNull());
   });
 
+  test('a waiting message and the current model notice say Long context once, and Default context in full', async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't1')!;
+    task.context_size = 'long_context';
+    task.queue = [
+      { ...task.queue![0], settings: { model: 'gpt-5-mini', effort: 'high', context_size: 'long_context' } },
+      {
+        ...task.queue![0],
+        request_id: 'q-seed-2',
+        settings: { model: 'gpt-5-mini', effort: 'high', context_size: 'default' },
+      },
+    ];
+    task.queued = 2;
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: '2 waiting', expanded: false }));
+    expect(await screen.findByText('GPT-5 mini · High effort · Long context')).toBeTruthy();
+    expect(screen.getByText('GPT-5 mini · High effort · Default context')).toBeTruthy();
+    await choose(user, 'Model: Fusion', /Claude Haiku 4\.5/);
+    const notice = await screen.findByText(/Draft settings apply when its next turn starts\./);
+    expect(notice.textContent).toContain('· Long context. Draft settings');
+    expect(document.body.textContent).not.toContain('Long context context');
+  });
+
   test('effort and context size come from the chosen model', async () => {
     const { user } = await openTask('t2');
     await choose(user, /^Effort and context size: Default · 200K/, 'High');
@@ -514,6 +539,10 @@ describe('composer menus and notices', () => {
     expect(fusion.textContent).not.toContain('Estimate');
     expect(menu.getAllByText('Unknown').length).toBeGreaterThan(0);
     expect(fusion.textContent).not.toContain('Default for new threads');
+    // A custom provider bills on its own: its row has no AI credit cells or notes.
+    const custom = rows.find((r) => r.textContent?.startsWith('Qwen3 Coder'))!;
+    expect(custom.textContent).toBe('Qwen3 Coder');
+    expect(custom.querySelector('.sr-only')).toBeNull();
   });
 
   test('a model choice closes the menu and leaves focus on the same picker while it saves', async () => {

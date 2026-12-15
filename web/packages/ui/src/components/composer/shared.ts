@@ -90,6 +90,12 @@ export function sizeLabel(id: string): string {
   return id;
 }
 
+/** A context size in a sentence: "Long context" as it is, "Default context" and a raw id with "context" after it. */
+export function sizeWords(id: string): string {
+  const label = sizeLabel(id);
+  return label.endsWith('context') ? label : `${label} context`;
+}
+
 /** Why effort or context size cannot be chosen for this model and provider; empty when they can. */
 export function effortReason(model?: Model): string {
   return (model?.efforts?.length ?? 0) === 0 ? 'Model default.' : '';

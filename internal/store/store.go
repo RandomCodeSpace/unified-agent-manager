@@ -540,7 +540,9 @@ type WebState struct {
 	RequestID string `json:"request_id,omitempty"`
 	// RequestStatus is that submission's outcome: accepted, rejected or
 	// uncertain.
-	RequestStatus      string          `json:"request_status,omitempty"`
+	RequestStatus string `json:"request_status,omitempty"`
+	// RequestError is why that submission was not accepted.
+	RequestError       string          `json:"request_error,omitempty"`
 	CommandResult      json.RawMessage `json:"command_result,omitempty"`
 	CommandSubmissions json.RawMessage `json:"command_submissions,omitempty"`
 	UpdatedAt          time.Time       `json:"updated_at"`

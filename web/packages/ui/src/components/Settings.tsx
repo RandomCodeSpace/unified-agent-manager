@@ -1168,7 +1168,8 @@ export function SettingsView({
   // phone's list, or New tasks beside the rail.
   const [page, setPage] = useState<SettingsPage | null>(() => {
     if (tokenPricesRequest || focusModels) return 'models';
-    if (focusAccount) return 'copilot';
+    // A custom provider's key is in Custom providers (lib/failure recovery `providers`).
+    if (focusAccount) return focusAccount === 'providers' ? 'providers' : 'copilot';
     return null;
   });
   const shown = page ?? (wide ? 'new-tasks' : null);
