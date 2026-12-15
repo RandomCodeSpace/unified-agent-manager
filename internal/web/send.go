@@ -163,7 +163,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	// A prompt that joins a running turn or a compaction, or waits behind
 	// another, cannot compact first: only one a quiet Thread would send at
 	// once does. It waits in the queue, saved, while the drain compacts.
-	in.compactFirst = in.compactFirst && !busy(state) && !(s.compacting && s.conv != nil) && s.queueSending == nil && len(s.queue) == 0
+	in.compactFirst = in.compactFirst && !busy(state) && (!s.compacting || s.conv == nil) && s.queueSending == nil && len(s.queue) == 0
 	willQueue := in.compactFirst || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
 	current := PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}
 	selection := current
