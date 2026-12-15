@@ -392,6 +392,18 @@ func TestProjectWorktreeFromDefaultFollowsCopilotSettings(t *testing.T) {
 	}
 }
 
+// A folder in no repository never starts worktrees from the default branch,
+// whatever Copilot's user settings say.
+func TestWorktreeFromDefaultIsFalseOutsideARepository(t *testing.T) {
+	t.Parallel()
+	m, _, _ := newTestManager(t)
+	m.copilotHome = t.TempDir()
+	noErr(t, os.WriteFile(filepath.Join(m.copilotHome, "settings.json"), []byte(`{"worktreeBaseRef":"defaultBranch"}`), 0o600))
+	if m.worktreeFromDefault(t.Context(), t.TempDir()) {
+		t.Fatal("a folder outside any repository reads as starting worktrees from the default branch")
+	}
+}
+
 func TestProjectNoGitClearsOnceInitialised(t *testing.T) {
 	t.Parallel()
 	m, _, _ := newTestManager(t)
