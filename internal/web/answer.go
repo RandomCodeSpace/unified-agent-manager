@@ -53,6 +53,11 @@ func (m *Manager) Answer(id, interactionID string, answer agentapi.Answer) (agen
 	// comes meanwhile stands.
 	state, _ := resolution(ix.Interaction, answer)
 	lifts := state == agentapi.InteractionAnswered && !s.stopping()
+	if state == agentapi.InteractionAnswered && s.reasked {
+		// The owner answered: a later question may be asked again once.
+		s.reasked = false
+		m.dirty[s.id] = struct{}{}
+	}
 	if ix.reply != nil {
 		defer m.mu.Unlock()
 		if lifts {

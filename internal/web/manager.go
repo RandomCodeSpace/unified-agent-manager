@@ -517,7 +517,9 @@ func (m *Manager) Start(ctx context.Context) error {
 			s.updatedAt, s.unseenEnd = m.now(), true
 			m.dirty[s.id] = struct{}{}
 		}
-		if m.settings.ResumeInterrupted && turnRunning(prior) && !s.budget.WrapUp {
+		// A question is asked again once: a startup after the re-ask leaves
+		// it waiting for the owner.
+		if m.settings.ResumeInterrupted && turnRunning(prior) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) {
 			resume = append(resume, interruptedTurn{s, prior, s.turnSeq})
 		}
 		s.persisted = s.key()

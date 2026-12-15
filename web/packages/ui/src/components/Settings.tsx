@@ -1884,7 +1884,7 @@ export function SettingsView({
           <Row
             id="resume-interrupted"
             label="Resume interrupted turns"
-            help="When UAM starts, ask agents to continue work interrupted by the last shutdown or crash. Agents use their saved permissions and may repeat actions or use more tokens. Unanswered questions are requested again. Queued messages stay paused."
+            help="When UAM starts, ask agents to continue work interrupted by the last shutdown or crash. Agents use their saved permissions and may repeat actions or use more tokens. An unanswered question is asked again once; after later restarts it waits for your answer. Queued messages stay paused."
           >
             <Switch
               aria-label="Resume interrupted turns"
