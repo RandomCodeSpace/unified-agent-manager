@@ -81,28 +81,31 @@ export const GitLabItemsContext = createContext<GitLabItems | null>(null);
 
 /**
  * The Thread's GitLab project and pipeline state, read once per Thread, also while a turn runs (a Thread opened mid-turn
- * links GitLab at once), and again when a turn ends; the service reads no GitLab data for it. The setter takes a Refresh.
+ * links GitLab at once), again when a turn ends, and again on each `gitlab` event (`version`), when the service read
+ * another commit, pipeline or pipeline status; the read itself asks GitLab nothing. The setter takes a Refresh.
  */
 export function useGitLabOrigin(
   sessionId: string,
   working: boolean,
+  version = 0,
 ): [GitLabPipelineState | undefined, (value: GitLabPipelineState) => void] {
   const api = useApi();
   const [state, setState] = useState<{ id: string; value: GitLabPipelineState }>();
   const read = useRef('');
   useEffect(() => {
-    // A turn starting reads nothing new: only a Thread not read yet, or a turn's end.
-    if (working && read.current === sessionId) return;
+    // A turn starting reads nothing new: only a Thread not read yet, a turn's end, or a change the service saw.
+    const key = `${sessionId}\n${version}`;
+    if (working && read.current === key) return;
     const controller = new AbortController();
     api.gitlabPipeline(sessionId, controller.signal).then(
       (value) => {
-        read.current = sessionId;
+        read.current = key;
         setState({ id: sessionId, value });
       },
       () => {},
     );
     return () => controller.abort();
-  }, [api, sessionId, working]);
+  }, [api, sessionId, working, version]);
   const update = useCallback((value: GitLabPipelineState) => setState({ id: sessionId, value }), [sessionId]);
   return [state?.id === sessionId ? state.value : undefined, update];
 }
@@ -347,6 +350,42 @@ export function PipelineChip({ compact }: Readonly<{ compact: boolean }>) {
   );
 }
 
+/**
+ * The service's notes on why a GitLab Thread has no pipeline to show that the owner can act on (gitLabSelection in
+ * internal/web/gitlab_monitor.go). A Thread without GitLab and a branch with no commit yet get no note.
+ */
+const PIPELINE_NOTES = new Set([
+  'Check out a branch to follow its pipelines.',
+  'The tracked commit is no longer on the current branch.',
+]);
+
+/** The header's note when a GitLab Thread has no pipeline or merge request: it opens why. */
+export function PipelineNote() {
+  const state = useContext(GitLabItemsContext)?.state;
+  const note = state?.supported && !state.pipeline && !state.merge_requests?.length ? state.message : undefined;
+  if (!note || !PIPELINE_NOTES.has(note)) return null;
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        render={
+          <Button
+            id="branch-pipeline-note"
+            size="xs"
+            aria-label="No pipeline"
+            className={cn(CHIP_CLASS, 'shrink-0 px-1.5')}
+          />
+        }
+      >
+        <KindGlyph r={{ kind: 'pipeline', id: 0 }} className="size-3" />
+      </Popover.Trigger>
+      <Popover.Content side="bottom" align="end" sideOffset={4} className="w-80 gap-2">
+        <Popover.Title>No pipeline</Popover.Title>
+        <Popover.Description>{note}</Popover.Description>
+      </Popover.Content>
+    </Popover.Root>
+  );
+}
+
 function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
   const api = useApi();
   const tasks = useTaskActions();
@@ -526,6 +565,8 @@ function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
 
 /** Error lines of a job log, picked out without colour alone: they also read as errors. */
 const ERROR_LINE = /\berror\b|\bfailed\b|^\s*(?:--- )?FAIL\b|\.go:\d+:\d+:|\bpanic:/i;
+/** The timestamp and stream mark a runner may put before each log line ("2026-12-15T04:37:35.635651Z 01O "). */
+const RUNNER_STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z [0-9a-f]{2}[OE][+ ]?/;
 const LOG_LINES = 60;
 
 function JobLog({
@@ -551,7 +592,12 @@ function JobLog({
     );
     return () => controller.abort();
   }, [api, sessionId, job.id, sha, pipelineId]);
-  const lines = (trace?.text ?? '').replace(/\n$/, '').split('\n').slice(-LOG_LINES);
+  // Each line as the job printed it.
+  const lines = (trace?.text ?? '')
+    .replace(/\n$/, '')
+    .split('\n')
+    .slice(-LOG_LINES)
+    .map((line) => line.replace(RUNNER_STAMP, ''));
   // The failure is at the end: the log opens there.
   const box = useRef<HTMLPreElement>(null);
   useLayoutEffect(() => {

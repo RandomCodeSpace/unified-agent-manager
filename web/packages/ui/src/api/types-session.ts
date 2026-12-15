@@ -576,6 +576,8 @@ export interface LoadedSkill {
 export interface SessionDetail extends SessionSummary, Representation {
   /** Client only: the latest `surface` event's version, by creating call id. */
   surface_versions?: Record<string, number>;
+  /** Client only: how many `gitlab` events arrived for the Thread; each has its page read the pipeline again. */
+  gitlab_version?: number;
   turn_timings?: TurnTiming[];
   steered_peers?: { id: string; peer: TurnPeer }[];
   /** One entry per Thread this one started; absent on older instances. */

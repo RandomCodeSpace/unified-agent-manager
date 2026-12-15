@@ -32,6 +32,9 @@ type gitLabMonitor struct {
 	// failures are the failed jobs classified (gitlab_failure.go), by
 	// gitLabFailureKey; guarded by mu.
 	failures map[string]store.WebGitLabFailure
+	// noted is each Thread's last refreshed commit, pipeline and status
+	// (noteGitLabState); guarded by mu.
+	noted map[string]string
 }
 
 type GitLabCommit struct {
@@ -156,6 +159,7 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 	branch, err := glabGit(ctx, t.workdir, "symbolic-ref", "--quiet", "--short", "HEAD")
 	branch = strings.TrimSpace(branch)
 	if err != nil || branch == "" {
+		// GitLabStrip.tsx PIPELINE_NOTES matches this text exactly.
 		out.Message = "Check out a branch to follow its pipelines."
 		return "", store.WebGitLabCommit{}, gate, out, nil
 	}
@@ -210,6 +214,7 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 		return key, selected, gate, out, nil
 	}
 	if _, err := glabGit(ctx, t.workdir, "merge-base", "--is-ancestor", selected.SHA, "HEAD"); err != nil {
+		// GitLabStrip.tsx PIPELINE_NOTES matches this text exactly.
 		out.Message = "The tracked commit is no longer on the current branch."
 		return "", store.WebGitLabCommit{}, gate, out, nil
 	}
@@ -366,11 +371,53 @@ func (m *Manager) gitLabStateRefresh(ctx context.Context, id string, refresh, ba
 		m.gitlab.mu.Lock()
 		m.gitlab.cache[cacheKey] = out
 		m.gitlab.mu.Unlock()
+		m.noteGitLabState(id, out)
 		if out.Error == "" && m.Settings().CIFixLoop {
 			m.sendGitLabFailure(ctx, id, gate, out)
 		}
 	}
 	return out, nil
+}
+
+type gitLabStateEvent struct {
+	Seq       uint64 `json:"seq"`
+	SessionID string `json:"session_id"`
+}
+
+// noteGitLabState tells the pages showing Thread id to read its pipeline
+// again when a refresh found another commit, pipeline or pipeline status.
+// A failed read is cached without its pipeline, so it forgets the last mark.
+// The next good read then tells pages that read the failure in between.
+func (m *Manager) noteGitLabState(id string, out GitLabPipelineState) {
+	if out.Error != "" {
+		m.gitlab.mu.Lock()
+		delete(m.gitlab.noted, id)
+		m.gitlab.mu.Unlock()
+		return
+	}
+	var mark string
+	if out.Commit != nil {
+		mark = out.Commit.SHA
+	}
+	if p := out.Pipeline; p != nil {
+		mark += " " + strconv.FormatInt(p.ID, 10) + " " + p.Status
+	}
+	m.gitlab.mu.Lock()
+	last, found := m.gitlab.noted[id]
+	changed := !found || last != mark
+	if changed {
+		if m.gitlab.noted == nil || len(m.gitlab.noted) >= 4096 {
+			m.gitlab.noted = make(map[string]string)
+		}
+		m.gitlab.noted[id] = mark
+	}
+	m.gitlab.mu.Unlock()
+	if !changed {
+		return
+	}
+	m.mu.Lock()
+	m.broadcastLocked("gitlab", id, func(seq uint64) any { return gitLabStateEvent{Seq: seq, SessionID: id} })
+	m.mu.Unlock()
 }
 
 // gitLabInfraReasons are GitLab failure reasons that blame the runner or

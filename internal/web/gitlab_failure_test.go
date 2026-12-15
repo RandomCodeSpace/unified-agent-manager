@@ -118,6 +118,10 @@ func TestGitLabFailureOfTraceTails(t *testing.T) {
 		{"lint", "$ golangci-lint run ./...\npkg/a.go:3:1: exported func Foo should have comment (revive)\n", "lint", ""},
 		{"typecheck", "src/a.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.\n", "typecheck", ""},
 		{"unknown", "something odd happened\nERROR: Job failed: exit code 1\n", "", ""},
+		// Runners that stamp each line put a timestamp and a stream mark before it.
+		{"stamped go tests", "2026-12-15T05:13:32.905536Z 01O --- FAIL: TestGreet (0.00s)\n2026-12-15T05:13:32.905537Z 01O --- FAIL: TestFarewell (0.00s)\n2026-12-15T05:13:32.905538Z 01O FAIL\n2026-12-15T05:13:33.333453Z 00O ERROR: Job failed: exit code 1\n", "tests", "2 tests"},
+		{"stamped pytest", "2026-12-15T05:13:32.905536Z 01E+==== 1 failed, 4 passed in 0.31s ====\n", "tests", "1 test"},
+		{"a date is not a runner stamp", "2026-12-15 --- FAIL: TestA (0.00s)\n", "", ""},
 	} {
 		got := gitLabFailureOf(tc.tail)
 		if got.Kind != tc.kind || got.Detail != tc.detail {

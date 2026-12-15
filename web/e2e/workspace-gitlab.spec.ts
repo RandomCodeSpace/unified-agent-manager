@@ -16,9 +16,16 @@ const PIPELINE_ID = 91;
 const JOB_ID = 501;
 const MR_IID = 1;
 const TRACE = 'Running tests\n--- FAIL: TestWidget\nFAIL\n';
+/** A log from a runner that puts a timestamp and a stream mark before each line. */
+const STAMPED_TRACE = [
+  '2026-12-15T05:13:32.905536Z 01O --- FAIL: TestGreet (0.00s)',
+  '2026-12-15T05:13:32.905537Z 01O --- FAIL: TestFarewell (0.00s)',
+  '2026-12-15T05:13:32.905538Z 01O FAIL',
+  '',
+].join('\n');
 
 /** A stand-in GitLab on a random loopback port: it records each request and answers 401 without the saved token. */
-async function fakeGitLab() {
+async function fakeGitLab(trace = TRACE) {
   const requests: { path: string; authorized: boolean }[] = [];
   let web = '';
   const pipeline = (sha: string, ref: string) => ({
@@ -85,7 +92,7 @@ async function fakeGitLab() {
           source_project_id: PROJECT_ID,
         },
       ]);
-    if (path === `${project}/jobs/${JOB_ID}/trace`) return send(200, TRACE);
+    if (path === `${project}/jobs/${JOB_ID}/trace`) return send(200, trace);
     send(404, { message: '404 Not found' });
   });
   await new Promise<void>((resolve) => server.listen(0, HOST, resolve));
@@ -95,8 +102,8 @@ async function fakeGitLab() {
 }
 
 /** A service of the test's own whose Project's origin is the stand-in GitLab. */
-async function gitlabService(browser: Browser, mockURL: string, dir: string) {
-  const gitlab = await fakeGitLab();
+async function gitlabService(browser: Browser, mockURL: string, dir: string, trace?: string) {
+  const gitlab = await fakeGitLab(trace);
   git(dir, 'remote', 'add', 'origin', `http://${HOST}:${gitlab.port}/group/proj.git`);
   git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   git(dir, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
@@ -241,6 +248,73 @@ test("a branch's HEAD pipeline and merge request show in the Thread header as di
       await expect(panel.getByText(state.reason!)).toBeVisible();
       await expect(panel.getByRole('button', { name: 'Investigate' })).toHaveCount(0);
     }
+  } finally {
+    await own.stop();
+  }
+});
+
+test("a runner's stamped job log counts the failed tests and shows the failing lines as errors, as the job printed them", async ({
+  browser,
+  uam,
+  model,
+  workdir,
+}) => {
+  const own = await gitlabService(browser, uam.mock.url, workdir, STAMPED_TRACE);
+  model.reply('stamped log', 'Done.');
+  try {
+    const { page } = own;
+    await own.signIn();
+    await startYoloThread(page, own.project, 'stamped log');
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    const id = threadId(page);
+    type State = { jobs?: { failure_kind?: string; failure_detail?: string }[] };
+    await expect
+      .poll(
+        async () => {
+          const state = (await (
+            await page.request.post(`/api/sessions/${id}/gitlab/refresh`, { data: {} })
+          ).json()) as State;
+          return state.jobs?.[0]?.failure_detail;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe('2 tests');
+    await page.reload();
+
+    const header = page.getByRole('group', { name: /^State: / });
+    await header.getByRole('button', { name: `Pipeline #${PIPELINE_ID}: failed` }).click();
+    const panel = page.getByRole('dialog', { name: `Pipeline #${PIPELINE_ID}` });
+    await expect(panel.getByText('Tests failed · 2 tests')).toBeVisible();
+    await panel.getByRole('button', { name: 'unit log' }).click();
+    const log = panel.getByRole('region', { name: 'unit log' });
+    for (const name of ['TestGreet', 'TestFarewell'])
+      await expect(log.getByText(`--- FAIL: ${name} (0.00s)`, { exact: true })).toHaveClass(/\btext-error\b/);
+    await expect(log).not.toContainText('2026-12-15T');
+  } finally {
+    await own.stop();
+  }
+});
+
+test('a GitLab Thread on a detached HEAD shows a No pipeline note in its header that says why', async ({
+  browser,
+  uam,
+  model,
+  workdir,
+}) => {
+  const own = await gitlabService(browser, uam.mock.url, workdir);
+  model.reply('detached head', 'Done.');
+  try {
+    const { page } = own;
+    await own.signIn();
+    await startYoloThread(page, own.project, 'detached head');
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    git(workdir, 'checkout', '-q', '--detach');
+    await page.reload();
+
+    const header = page.getByRole('group', { name: /^State: / });
+    await expect(header.getByRole('button', { name: /^Pipeline #/ })).toHaveCount(0);
+    await header.getByRole('button', { name: 'No pipeline' }).click();
+    await expect(page.getByText('Check out a branch to follow its pipelines.')).toBeVisible();
   } finally {
     await own.stop();
   }

@@ -182,7 +182,9 @@ With a GitLab `origin`, open merge requests, issues, jobs or commits from
 replies. Open the Thread's pipeline to inspect jobs, read a failed job's
 log, **Refresh** or **Investigate** in a separate Thread. Check the commit
 before acting. Monitoring can follow the branch's HEAD even when UAM
-made no commit.
+made no commit. With a detached HEAD, or after the tracked commit left
+the branch, the header's pipeline button opens a note that says why no
+pipeline shows.
 
 Two independent settings can act on the same failure.
 
