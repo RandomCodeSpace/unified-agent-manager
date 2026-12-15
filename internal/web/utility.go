@@ -330,6 +330,24 @@ func (m *Manager) runUtilityRequest(ctx context.Context, call UtilityCall, runne
 func (l *utilityLog) reserve(now time.Time, purpose string, total int, unlimited bool) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	reason := l.blockedLocked(now, purpose, total, unlimited)
+	if reason == "" {
+		l.started++
+	}
+	return reason
+}
+
+// blocked says why a call starting at now may not start, without counting
+// it.
+func (l *utilityLog) blocked(now time.Time, purpose string, total int, unlimited bool) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.blockedLocked(now, purpose, total, unlimited)
+}
+
+// blockedLocked says why a call starting at now may not start. The caller
+// holds mu.
+func (l *utilityLog) blockedLocked(now time.Time, purpose string, total int, unlimited bool) string {
 	l.rollLocked(now)
 	switch {
 	case !unlimited && total <= 0:
@@ -339,7 +357,6 @@ func (l *utilityLog) reserve(now time.Time, purpose string, total int, unlimited
 	case l.paused[purpose]:
 		return skippedInvalid
 	}
-	l.started++
 	return ""
 }
 

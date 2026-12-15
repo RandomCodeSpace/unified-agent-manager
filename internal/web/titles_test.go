@@ -842,6 +842,46 @@ func TestRegenerateTitleRoute(t *testing.T) {
 	}
 }
 
+// With Background AI off, Regenerate title is refused with the reason and
+// leaves no title pending; once the limit is raised it runs again.
+func TestRegenerateTitleRefusedWhileBackgroundAIIsOff(t *testing.T) {
+	t.Parallel()
+	m, prov, _, project := titleManager(t)
+	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	ts := &testServer{srv: srv, m: m, prov: prov}
+	prov.SetTitleHook(func(_ context.Context, req agentapi.TitleRequest) (string, error) {
+		if req.Reply == "" {
+			return "First title", nil
+		}
+		return "Regenerated title", nil
+	})
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "make the widget spin"})
+	noErr(t, err)
+	conv := prov.Last()
+	waitUntil(t, "the first title", func() bool { s := summaryOf(t, m, sum.ID); return s.Title == "First title" && !s.TitlePending })
+	conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "make the widget spin"})
+	conv.EmitItem(agentapi.Item{ID: "r1", Kind: agentapi.ItemAssistant, Text: "The widget now spins."})
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	setUtilityLimit(t, m, new(0))
+	w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/title", "", withCookie(ts))
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Background AI is off") {
+		t.Fatalf("POST title with Background AI off = %d %s", w.Code, w.Body)
+	}
+	if s := summaryOf(t, m, sum.ID); s.TitlePending || s.Title != "First title" {
+		t.Fatalf("summary after the refusal = %+v", s)
+	}
+	if reqs := prov.TitleRequests(); len(reqs) != 1 {
+		t.Fatalf("title requests = %+v", reqs)
+	}
+	setUtilityLimit(t, m, new(5))
+	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/title", "", withCookie(ts)); w.Code != http.StatusOK {
+		t.Fatalf("POST title after raising the limit = %d %s", w.Code, w.Body)
+	}
+	waitUntil(t, "the regenerated title", func() bool { s := summaryOf(t, m, sum.ID); return s.Title == "Regenerated title" && !s.TitlePending })
+}
+
 // A Thread whose transcript is not in memory is titled from its record,
 // read without opening its conversation, and one whose worktree is gone in
 // its Project's folder.

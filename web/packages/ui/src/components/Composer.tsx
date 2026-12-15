@@ -631,6 +631,11 @@ function ComposerView({
         refreshMeta();
         return;
       }
+      const expired = attachments.expireRestored(e);
+      if (expired) {
+        setError(expired);
+        return;
+      }
       // A reason that ends its own sentence, as the service's do, gets no second period.
       const reason = describeError(e);
       setError(

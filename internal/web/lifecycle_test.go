@@ -294,6 +294,42 @@ func TestSettleAndArchivePreconditions(t *testing.T) {
 	}
 }
 
+// A compaction between turns holds Settle, Archive and the automatic
+// settle. Fork, rewind, an agent change and git actions in the repository
+// wait only for the turn, the queue and running work, so a compaction does
+// not hold them.
+func TestCompactionHoldsStageChangesOnly(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	conv.Emit(agentapi.Event{Kind: agentapi.EventCompaction, Compacting: true})
+	if !summaryOf(t, m, sum.ID).Compacting {
+		t.Fatal("the Thread is not compacting")
+	}
+	wantConflict(t, "settle while compacting", errOf(m.Settle(sum.ID)), "compacting")
+	wantConflict(t, "archive while compacting", errOf(m.Archive(sum.ID)), "compacting")
+	m.mu.Lock()
+	s := m.sessions[sum.ID]
+	shared, fork, workdir := s.settleableLocked(), m.forkAllowedLocked(s), s.workdir
+	m.mu.Unlock()
+	if shared != nil || fork != nil {
+		t.Fatalf("while compacting: fork, rewind and agent change check = %v, fork = %v", shared, fork)
+	}
+	if busy := m.repoBusy(workdir); busy != "" {
+		t.Fatalf("git actions while compacting wait: %q", busy)
+	}
+	if m.settleOne(s, settledByAuto, func(*webSession) bool { return true }) {
+		t.Fatal("the automatic settle settled a compacting Thread")
+	}
+	if got := summaryOf(t, m, sum.ID); got.Stage != StageActive || conv.Closes() != 0 {
+		t.Fatalf("after the refusals: stage %q, closes %d", got.Stage, conv.Closes())
+	}
+	conv.Emit(agentapi.Event{Kind: agentapi.EventCompaction})
+	if _, err := m.Settle(sum.ID); err != nil {
+		t.Fatalf("settle after the compaction: %v", err)
+	}
+}
+
 func TestSettledAndArchivedTasksAreReadOnly(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)

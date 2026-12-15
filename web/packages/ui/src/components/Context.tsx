@@ -347,6 +347,12 @@ function Breakdown({
               contextLabel(session)
             )}
           </p>
+          {shown && (
+            <p className="text-caption text-muted">
+              Total of the breakdown below. The meter and the Tools button count from the latest usage report, so they
+              can differ.
+            </p>
+          )}
           {status && (
             <p role="status" className="text-caption text-muted">
               {status}

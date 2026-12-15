@@ -309,6 +309,22 @@ describe('task lifecycle', () => {
     for (const name of [/^Settle/, /^Archive$/])
       expect(within(menu).getByRole('menuitem', { name }).getAttribute('aria-describedby')).toBe(reason.id);
   });
+
+  test('a finished task that compacts between turns cannot be settled or archived and says why', async () => {
+    const state = data.seed();
+    state.tasks.find((t) => t.id === 't3')!.compacting = true;
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const { user } = renderApp('#task=t3');
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    const menu = await openMenu(user);
+    for (const name of [/^Settle/, /^Archive$/])
+      expect(within(menu).getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
+    expect(within(menu).getByText(/wait for a compaction to finish/)).toBeTruthy();
+    expect(document.querySelector('[data-task-row="t3"] [data-settle]')).toBeNull();
+  });
 });
 
 describe('phone drawer', () => {

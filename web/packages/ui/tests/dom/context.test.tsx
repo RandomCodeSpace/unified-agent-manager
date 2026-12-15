@@ -63,6 +63,8 @@ const attribution: ContextAttribution = {
 };
 
 const draw = (selected = session, client = api) => drawTools(selected, client);
+const LABEL =
+  'Total of the breakdown below. The meter and the Tools button count from the latest usage report, so they can differ.';
 
 test('context categories and sources read only when requested and never sum capacity or parents', async () => {
   const read = vi
@@ -73,6 +75,8 @@ test('context categories and sources read only when requested and never sum capa
   await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
   expect(await screen.findByRole('dialog', { name: 'Tools' })).toBeTruthy();
   expect(await screen.findByText('75 of 200 tokens')).toBeTruthy();
+  // The headline is the breakdown's own count, labelled apart from the meter's 50 (the button's 25%).
+  expect(screen.getByText(LABEL)).toBeTruthy();
   expect(screen.getByText('Latest prompt: 60 tokens')).toBeTruthy();
   expect(screen.getByText('Cached in latest call: 20 tokens')).toBeTruthy();
   // One Context section: no second "Latest report" disagreeing with the breakdown.
@@ -140,6 +144,7 @@ test('closed and unsupported providers keep quick totals without resuming or req
   const view = draw({ ...session, open: false });
   await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
   expect(await screen.findByText('Context breakdown is unavailable for a closed Thread.')).toBeTruthy();
+  expect(screen.queryByText(LABEL)).toBeNull();
   expect(read).not.toHaveBeenCalled();
   view.select({ ...session, capabilities: {} as SessionDetail['capabilities'] });
   await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));

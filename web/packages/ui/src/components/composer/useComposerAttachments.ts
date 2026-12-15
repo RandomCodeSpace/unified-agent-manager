@@ -64,6 +64,8 @@ export function useComposerAttachments({
   const [uploads, setUploads] = useState<Pending[]>(() =>
     (draft?.attachments ?? []).map((a) => storedUpload(api, session.id, a)),
   );
+  // The service drops an upload left unsent for a day, so a draft's chip may be gone when Send names it.
+  const [restored] = useState(() => new Set((draft?.attachments ?? []).map((a) => a.id)));
   const [dragging, setDragging] = useState(0);
   const media = selectedModel?.media;
   const gateNote = mediaNote(media, modelLabel);
@@ -162,6 +164,15 @@ export function useComposerAttachments({
     setUploads((u) => u.filter((x) => x.key !== key));
   }
 
+  /** Marks the draft's chip that a refused Send names as expired, and returns the notice that names its file; null for any other refusal. */
+  function expireRestored(e: unknown): string | null {
+    if (!isStatus(e, 400) || !e.message.includes('is not an upload of this thread')) return null;
+    const gone = uploads.find((u) => u.id && restored.has(u.id) && e.message.includes(`"${u.id}"`));
+    if (!gone) return null;
+    patch(gone.key, { status: 'error', error: 'Expired: attach the file again' });
+    return `"${gone.name}" is no longer stored. Remove it and attach the file again.`;
+  }
+
   /** Keep as text: the paste goes into the message at the caret, as the paste itself would have. */
   function keepAsText(u: Pending, updateText: (next: string, nextCaret: number) => void) {
     const pasted = u.text ?? '';
@@ -240,6 +251,7 @@ export function useComposerAttachments({
     held,
     addFiles,
     removeUpload,
+    expireRestored,
     keepAsText,
     dragProps,
     onPaste,
