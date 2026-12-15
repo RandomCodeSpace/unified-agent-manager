@@ -1322,6 +1322,15 @@ export function SettingsView({
   const titled = (meta?.providers ?? []).filter((p) => p.capabilities.titles);
   // What New task uses today: the setting checked against the live catalog, or the provider's own defaults until it is set.
   const taskDefaults = resolveTaskDefaults(meta, settings.task_defaults, settings.hidden_models);
+  // The saved default model when the owner hid it in Settings: New threads shows the fallback and says why.
+  const savedDefault = settings.task_defaults;
+  const hiddenDefault =
+    taskDefaults &&
+    savedDefault?.provider === taskDefaults.provider &&
+    savedDefault.model !== taskDefaults.model &&
+    settings.hidden_models?.[savedDefault.provider]?.includes(savedDefault.model)
+      ? modelCatalog(meta, savedDefault.provider).find((m) => m.id === savedDefault.model)
+      : undefined;
   const configured = customProviders(settings.custom_models ?? []);
   const customIds = new Set(configured.flatMap((p) => p.models.map((m) => `${p.name}/${m.model_id}`)));
   const copilotModels = meta?.providers.find((p) => p.name === 'copilot')?.models ?? [];
@@ -1704,6 +1713,20 @@ export function SettingsView({
                 prefix="new-tasks"
                 value={taskDefaults}
                 disabled={saving}
+                hiddenDefault={
+                  hiddenDefault && {
+                    name: hiddenDefault.name,
+                    onShow: () =>
+                      void save({
+                        hidden_models: {
+                          ...settings.hidden_models,
+                          [taskDefaults.provider]: (settings.hidden_models?.[taskDefaults.provider] ?? []).filter(
+                            (id) => id !== hiddenDefault.id,
+                          ),
+                        },
+                      }),
+                  }
+                }
                 onChange={(change) => {
                   // The page shows a fallback in place of a default model hidden in Settings. A change to another
                   // field keeps the saved model, effort and context size. A saved model no longer offered gives way

@@ -28,6 +28,8 @@ export function Select({
   className,
   'aria-label': ariaLabel,
   'aria-describedby': describedBy,
+  open,
+  onOpenChange,
 }: Readonly<{
   id?: string;
   value: string;
@@ -37,10 +39,20 @@ export function Select({
   className?: string;
   'aria-label'?: string;
   'aria-describedby'?: string;
+  /** Opens the list from outside, for a control that points at this one; omit to let the trigger alone open it. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }>) {
   const plain = items.map(({ value: v, label }) => ({ value: v, label: typeof label === 'string' ? label : v }));
   return (
-    <BaseSelect.Root value={value} onValueChange={(v) => onValueChange(v as string)} items={plain} disabled={disabled}>
+    <BaseSelect.Root
+      value={value}
+      onValueChange={(v) => onValueChange(v as string)}
+      items={plain}
+      disabled={disabled}
+      open={open}
+      onOpenChange={onOpenChange}
+    >
       <BaseSelect.Trigger
         id={id}
         aria-label={ariaLabel}
