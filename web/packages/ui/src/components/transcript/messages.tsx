@@ -418,6 +418,31 @@ export const Turn = memo(function Turn({
 
 const THINKING_KEY = 'uam.thinking:';
 
+/**
+ * Whether a thought is open, and its toggle: the choice is remembered per item in session storage, so it lasts
+ * through a reload and a Thread switch in this tab. The Thinking row and the Steps list's Thought row share it.
+ */
+export function useThinkingOpen(item: Pick<Item, 'id' | 'agent_id'>): readonly [boolean, () => void] {
+  const key = THINKING_KEY + (item.agent_id ? `${item.agent_id}:` : '') + item.id;
+  const [expanded, setExpanded] = useState(() => {
+    try {
+      return sessionStorage.getItem(key) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggle = () => {
+    const next = !expanded;
+    setExpanded(next);
+    try {
+      sessionStorage.setItem(key, next ? '1' : '0');
+    } catch {
+      // Storage off or full: the choice lasts until the row unmounts.
+    }
+  };
+  return [expanded, toggle] as const;
+}
+
 /** The row's word: "Thinking…" while it streams, the time it took once known, else just that it thought. */
 function thinkingLabel(streaming: boolean, took: string | null | undefined): string {
   if (streaming) return 'Thinking…';
@@ -437,26 +462,10 @@ export function Thinking({
   endedAt,
   className,
 }: Readonly<{ item: Item; streaming: boolean; endedAt?: string; className?: string }>) {
-  const key = THINKING_KEY + (item.agent_id ? `${item.agent_id}:` : '') + item.id;
-  const [expanded, setExpanded] = useState(() => {
-    try {
-      return sessionStorage.getItem(key) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [expanded, toggle] = useThinkingOpen(item);
   const { item: fullItem, body, attach, retry } = useItemBody(item, expanded);
   const text = fullItem?.text ?? '';
   const took = !streaming && endedAt ? duration(item.time, endedAt) : null;
-  const toggle = () => {
-    const next = !expanded;
-    setExpanded(next);
-    try {
-      sessionStorage.setItem(key, next ? '1' : '0');
-    } catch {
-      // Storage off or full: the choice lasts until the row unmounts.
-    }
-  };
   return (
     <div ref={attach} className={cn('flex flex-col text-ui text-muted', className)}>
       <button
