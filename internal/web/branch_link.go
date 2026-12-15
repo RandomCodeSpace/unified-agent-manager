@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
@@ -165,7 +166,12 @@ func (m *Manager) checkBranchLink(ctx context.Context, id string) {
 	if !linked || branch == "" {
 		return
 	}
-	opens := linkedBranch(ctx, workdir, branch)
+	// A removed worktree's refs stay in the Project's repository.
+	dir := workdir
+	if _, err := os.Stat(workdir); err != nil {
+		dir = projectDir
+	}
+	opens := linkedBranch(ctx, dir, branch)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s.removed {
