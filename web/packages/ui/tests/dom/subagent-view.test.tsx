@@ -1,9 +1,9 @@
 // A subagent in the Conversation pane (DESIGN.md subagent view): its own address, the bar, the strip and the composer read-only.
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { PHONE } from '../../src/components/ui/dialog';
-import { renderApp } from './render';
+import { renderApp, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -151,4 +151,81 @@ test("a todo row's subagent is a button that shows it", async () => {
   await within(reader).findByRole('region', { name: /^Turn 4/ });
   await user.click(within(reader).getByRole('button', { name: 'Open subagent Run the accessibility linter' }));
   await waitFor(() => expect(window.location.hash).toBe('#task=t8&agent=a3'));
+});
+
+test('Esc leaves the subagent after Settings opened and closed over it, with focus back in the sidebar', async () => {
+  const { user } = renderApp('#task=t8&agent=a1');
+  await transcript('Survey templates for missing alt text and labels');
+  const settings = (await sidebar()).getByRole('button', { name: 'Settings', exact: true });
+  await user.click(settings);
+  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Settings' })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(settings));
+  await transcript('Survey templates for missing alt text and labels');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('region', { name: /^Transcript of / })).toBeNull());
+  expect(window.location.hash).toBe('#task=t8');
+});
+
+test("another Thread leaves the subagent: coming back shows the Thread's conversation with its composer", async () => {
+  const { user } = renderApp('#task=t8&agent=a1');
+  await transcript('Survey templates for missing alt text and labels');
+  const nav = await sidebar();
+  await user.click(nav.getByRole('button', { name: /Fix re-attach redraw regression/ }));
+  await waitFor(() => expect(window.location.hash).toBe('#task=t1'));
+  await user.click(nav.getByRole('button', { name: /Accessibility pass on the post template/ }));
+  await waitFor(() => expect(window.location.hash).toBe('#task=t8'));
+  await waitFor(() => expect((document.getElementById('composer-text') as HTMLTextAreaElement).disabled).toBe(false));
+  expect(screen.queryByRole('region', { name: /^Transcript of / })).toBeNull();
+});
+
+test("a click on the Thread's own row keeps its subagent, and Back from another Thread shows it again", async () => {
+  const { user } = renderApp('#task=t8&agent=a1');
+  await transcript('Survey templates for missing alt text and labels');
+  const nav = await sidebar();
+  await user.click(nav.getByRole('button', { name: /Accessibility pass on the post template/ }));
+  expect(window.location.hash).toBe('#task=t8&agent=a1');
+  expect(await transcript('Survey templates for missing alt text and labels')).toBeTruthy();
+  await user.click(nav.getByRole('button', { name: /Fix re-attach redraw regression/ }));
+  await waitFor(() => expect(window.location.hash).toBe('#task=t1'));
+  window.history.back();
+  await waitFor(() => expect(window.location.hash).toBe('#task=t8&agent=a1'));
+  expect(await transcript('Survey templates for missing alt text and labels')).toBeTruthy();
+});
+
+// An inline side panel (ui/side-panel.tsx) is an <aside> that closes on Esc without taking the key from the window.
+test('Esc inside a side panel keeps the subagent open', async () => {
+  const { user } = renderApp('#task=t8&agent=a1');
+  await transcript('Survey templates for missing alt text and labels');
+  const panel = document.body.appendChild(document.createElement('aside'));
+  onTestFinished(() => panel.remove());
+  panel.appendChild(document.createElement('button')).focus();
+  await user.keyboard('{Escape}');
+  expect(
+    screen.getByRole('region', { name: 'Transcript of Survey templates for missing alt text and labels' }),
+  ).toBeTruthy();
+  expect(window.location.hash).toBe('#task=t8&agent=a1');
+});
+
+test('Esc in the sidebar laid over the content closes the sidebar and keeps the subagent open', async () => {
+  const before = window.innerWidth;
+  onTestFinished(() => {
+    window.innerWidth = before;
+  });
+  window.innerWidth = 700;
+  const { user } = renderApp('#task=t8&agent=a1');
+  await transcript('Survey templates for missing alt text and labels');
+  const aside = document.querySelector('aside')!;
+  await user.click(screen.getByRole('button', { name: /^Show sidebar/ }));
+  await waitFor(() => expect(aside.hasAttribute('data-over')).toBe(true));
+  within(aside)
+    .getByRole('button', { name: /^New thread/ })
+    .focus();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(aside.hasAttribute('data-over')).toBe(false));
+  expect(
+    screen.getByRole('region', { name: 'Transcript of Survey templates for missing alt text and labels' }),
+  ).toBeTruthy();
+  expect(window.location.hash).toBe('#task=t8&agent=a1');
 });

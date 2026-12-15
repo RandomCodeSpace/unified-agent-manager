@@ -12,9 +12,10 @@ import {
   Table2,
   X,
 } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { describeError, isStatus, type Chart, type PinnedChart, type Project } from '../api';
 import { useInlineEscape } from '../lib/overlays';
+import { ChartPinsContext } from '../lib/previewContext';
 import {
   chartCsv,
   chartHeight,
@@ -316,6 +317,19 @@ export const ChartCard = memo(function ChartCard({
     });
     return () => controller.abort();
   }, [sessionId, callId, api, attempt]);
+  // Agents pin and unpin too: a change in the Project's pinned count reads the pin again, and only the pin.
+  const pins = useContext(ChartPinsContext);
+  const pinsRead = useRef(pins);
+  useEffect(() => {
+    if (pinsRead.current === pins) return;
+    pinsRead.current = pins;
+    const controller = new AbortController();
+    api.chart(sessionId, callId, controller.signal).then(
+      (next) => setChart((c) => (c && c.pinned_id !== next.pinned_id ? { ...c, pinned_id: next.pinned_id } : c)),
+      () => {},
+    );
+    return () => controller.abort();
+  }, [pins, sessionId, callId, api]);
   if (gone) return <Note>This chart is no longer kept.</Note>;
   // A failed read says what failed and reads it again on request.
   if (error)

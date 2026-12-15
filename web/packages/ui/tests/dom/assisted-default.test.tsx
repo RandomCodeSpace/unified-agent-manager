@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
-import { api, type Capabilities } from '../../src/api';
+import { api, ApiError, type Capabilities } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { renderApp } from './render';
 
@@ -97,6 +97,24 @@ describe('Assisted as the New threads default', () => {
     await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Hello');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await screen.findByRole('region', { name: 'Conversation' });
+    expect(screen.getByText('Assisted is unavailable, so this thread starts in Safe.')).toBeTruthy();
+  });
+
+  test('a later message clears the failed first-send sentence and keeps the fall back to Safe', async () => {
+    fixture('assisted');
+    const user = await newThread();
+    const create = api.createSession;
+    vi.spyOn(api, 'createSession').mockImplementationOnce((request) => create({ ...request, mode: 'safe' }));
+    vi.spyOn(api, 'prompt').mockRejectedValueOnce(new ApiError(413, 'prompt is too large'));
+    const message = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    await user.type(message(), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/its first message was not sent: prompt is too large/)).toBeTruthy();
+    expect(screen.getByText(/^Assisted is unavailable, so this thread starts in Safe\. /)).toBeTruthy();
+    // The message is back in the composer; sent again, the service takes it.
+    await waitFor(() => expect(message().value).toBe('Hello'));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(screen.queryByText(/its first message was not sent/)).toBeNull());
     expect(screen.getByText('Assisted is unavailable, so this thread starts in Safe.')).toBeTruthy();
   });
 

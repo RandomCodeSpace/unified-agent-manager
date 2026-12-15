@@ -527,11 +527,23 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	m.setGitRules(next)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// The settle suggestion in each summary follows the switch: Threads whose
+	// suggestion it shows or hides are published again.
+	var beforeSettle map[*webSession]SessionSummary
+	if next.suggestSettle() != m.settings.suggestSettle() {
+		beforeSettle = make(map[*webSession]SessionSummary, len(m.sessions))
+		for _, s := range m.sessions {
+			beforeSettle[s] = m.summaryLocked(s)
+		}
+	}
 	m.settings = next
 	m.oldWorktreeRoots = oldRoots
 	if !next.Terminal {
 		m.cancelCommandRunsLocked(errTerminalOff)
 	}
 	m.broadcastLocked("settings", "", func(seq uint64) any { return settingsEvent{Seq: seq, Settings: next} })
+	for s, before := range beforeSettle {
+		m.changedLocked(s, before)
+	}
 	return next, nil
 }

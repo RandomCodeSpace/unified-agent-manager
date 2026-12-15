@@ -38,3 +38,5 @@ export const ArtifactsContext = createContext<{
 } | null>(null);
 /** The Thread's `artifacts_revision`: artifact cards read the list again when it changes. */
 export const ArtifactsRevisionContext = createContext(0);
+/** How many charts the Thread's Project has pinned: chart cards read their pin again when it changes. */
+export const ChartPinsContext = createContext(0);

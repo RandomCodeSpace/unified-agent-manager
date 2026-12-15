@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getInstanceByDom } from 'echarts/core';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type Chart, type PinnedChart, type Project } from '../../src/api';
 import { ChartCard, PinnedChartsPanel } from '../../src/components/Chart';
+import * as data from '../../src/mock/data';
 import { openTask } from './render';
 
 describe('charts', () => {
@@ -363,6 +364,30 @@ describe('charts', () => {
     await user.click(dialog.getByRole('button', { name: 'Pin' }));
     await waitFor(() => expect(tools.getByText('Pinned')).toBeTruthy());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Pinned charts, 3' })).toBeTruthy());
+  });
+
+  test('a pin or unpin by an agent changes what the chart tools offer, without a reload', async () => {
+    const read = vi.spyOn(api, 'chart');
+    onTestFinished(() => read.mockRestore());
+    const { user, mock } = await openTask('t-chart');
+    const card = within(await screen.findByRole('figure', { name: 'Chart: Lines of code per file type' }));
+    await user.click(card.getByRole('button', { name: 'Chart tools' }));
+    const tools = within(await screen.findByRole('dialog', { name: 'Chart tools' }));
+    expect(tools.getByRole('button', { name: 'Pin to project' })).toBeTruthy();
+    // Another change to the Project reads no chart again.
+    const reads = read.mock.calls.length;
+    const project = data.seed().projects.find((p) => p.id === 'p1')!;
+    mock.broadcast('project', { project: { ...project, charts: 2, name: 'Renamed' } });
+    await act(() => new Promise((r) => setTimeout(r, 100)));
+    expect(read.mock.calls.length).toBe(reads);
+    // The agent's pin reaches the page as the Project's new count.
+    const pin = await api.pinChart('t-chart', 'call-chart-2');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pinned charts, 3' })).toBeTruthy());
+    await waitFor(() => expect(tools.getByText('Pinned')).toBeTruthy());
+    expect(tools.queryByRole('button', { name: 'Pin to project' })).toBeNull();
+    await api.unpinChart('p1', pin.id);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pinned charts, 2' })).toBeTruthy());
+    await waitFor(() => expect(tools.getByRole('button', { name: 'Pin to project' })).toBeTruthy());
   });
 
   test('the pinned charts panel shows each chart, refreshes on demand and unpins', async () => {

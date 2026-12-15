@@ -158,6 +158,16 @@ export default function App() {
   const over = useMedia(SIDEBAR_OVER) && !phone;
   const sheetInline = useMedia(SHEET_INLINE);
   const [notice, setNotice] = useState<string | null>(null);
+  // The notice that a new Thread's first message was not sent: a later message that Thread takes clears it, and only it.
+  // `rest` is what the notice said besides, such as the fall back to Safe, which stays.
+  const [firstSendNotice, setFirstSendNotice] = useState<{ task: string; text: string; rest: string | null } | null>(
+    null,
+  );
+  const taken = state.detail?.last_submission?.status;
+  if (firstSendNotice && state.detail?.id === firstSendNotice.task && (taken === 'accepted' || taken === 'queued')) {
+    setFirstSendNotice(null);
+    setNotice((n) => (n === firstSendNotice.text ? firstSendNotice.rest : n));
+  }
   const { drawerOpen, setDrawerOpen, drawerKept, drawer } = useDrawer(phone, state.loaded);
   const [dialog, setDialog] = useState<ProjectDialog>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -358,6 +368,8 @@ export default function App() {
       const current = confirmedDetail.current;
       if (current && current.id !== id) recentTasks.remember(current);
       dispatch({ type: 'select', id, cached: id ? recentTasks.get(id) : undefined });
+      // Another Thread leaves the subagent for good: coming back shows the Thread. A click on its own row keeps it.
+      setAgentView((view) => (view?.task === id ? view : null));
       setNotice(null);
       setSheetOpen(false);
       setDrawerOpen(false);
@@ -384,13 +396,15 @@ export default function App() {
     if (!shownAgent || viewOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || keysTaken() || editing()) return;
-      if (e.target instanceof Element && e.target.closest('[data-command-runner], aside')) return;
+      // The sidebar is an aside too, but not a side panel: Esc there still goes back.
+      const owner = e.target instanceof Element ? e.target.closest('[data-command-runner], aside') : null;
+      if (owner && owner !== aside.current) return;
       showAgent(null);
     };
     // On the window, so a side panel's own Esc (on the document) goes first.
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [shownAgent, viewOpen, showAgent]);
+  }, [shownAgent, viewOpen, showAgent, aside]);
   const { noteOpener, closeView } = useViewFocus({
     viewOpen,
     viewShown,
@@ -503,6 +517,7 @@ export default function App() {
     settings: state.settings,
     select,
     setNotice,
+    setFirstSendNotice,
     newTask,
     setNewTask,
     refreshMeta,
