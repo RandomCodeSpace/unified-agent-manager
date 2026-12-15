@@ -738,6 +738,26 @@ const LOOKS = [
     /<GitBranchPlus aria-hidden="true" className=\{cn\('text-muted', worktree && 'max-sm:hidden'\)\} \/>/,
     "on a phone a new worktree's branch button drops its glyph for the base branch name",
   ],
+  [
+    'components/SettingsNav.tsx',
+    /id=\{`\$\{id\}-\$\{page\.id\}-values`\} aria-hidden="true" className="line-clamp-2 text-caption text-muted"/,
+    "on a phone a Settings page's values take two lines before they are cut",
+  ],
+  [
+    'components/Sidebar.tsx',
+    /rail \? 'absolute -top-2\.5 right-1 h-4 min-w-4 after:inset-x-0' : 'relative -mt-1 -ml-1 self-start after:left-0 after:-right-1\.5'/,
+    "the can-settle count's tap area reaches 24px wide on the side away from New thread",
+  ],
+  [
+    'components/Changes.tsx',
+    /className="group\/line relative inline-flex min-h-\[1lh\] w-full/,
+    'a diff gutter comment button is a whole line tall, a removed line without a number too',
+  ],
+  [
+    'components/Changes.tsx',
+    /<mark\s+key=\{i\}\s+className=\{cn\(\s+'rounded-xs text-inherit underline decoration-2 underline-offset-3',/,
+    "a changed word in a diff line is underlined in the line's colour as well as tinted",
+  ],
 ];
 
 test('a selected row, chip or rail item is the warm tint-selected tone; the cool selection blue is only for selected text', () => {

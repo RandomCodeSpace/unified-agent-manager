@@ -46,3 +46,13 @@ test('a reply with display math is more than prose; one with prices is prose', (
   expect(proseOnly('\\[ x^2 \\]')).toBe(false);
   expect(proseOnly('It costs $5 and $10.')).toBe(true);
 });
+
+test('text shown as typed keeps a math fence as code; a reply typesets it', async () => {
+  const fence = 'The fence:\n\n```math\nx+1\n```';
+  const own = render(<Markdown text={fence} rich={false} breaks tally={false} />);
+  const reply = render(<Markdown text={fence} />);
+  await waitFor(() => expect(reply.container.querySelector('.katex')).not.toBeNull());
+  expect(sources(reply.container).map((s) => s?.trim())).toEqual(['x+1']);
+  expect(own.container.querySelector('.katex, .md-math, .md-math-block')).toBeNull();
+  expect(own.container.querySelector('pre')?.textContent).toBe('x+1\n');
+});

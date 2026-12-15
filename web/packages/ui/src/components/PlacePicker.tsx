@@ -194,6 +194,13 @@ function BranchMenu({
             initialFocus={input}
             aria-label={label}
             className={cn(popupClass, 'flex w-80 max-w-(--available-width) flex-col')}
+            onKeyDown={(e) => {
+              // Find a branch is the menu's only stop: Tab closes the menu and focus goes back to the Branch button, as with Esc.
+              if (e.key !== 'Tab') return;
+              e.preventDefault();
+              onClose();
+              anchor?.focus();
+            }}
           >
             {/* Inline: the popover is the surface, so Esc bubbles to it. The checked row is the selection, which holds the highlight on open. */}
             <Combobox.Root

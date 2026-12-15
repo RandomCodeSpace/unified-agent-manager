@@ -132,6 +132,23 @@ describe('sidebar on a phone', () => {
     expect(await screen.findByRole('dialog', { name: 'Threads' })).toBeTruthy();
   });
 
+  test('Ctrl+B opens the Threads drawer and closes it again, but not while a menu is open in it', async () => {
+    const { user } = await start(390);
+    // A menu hides the rest of the page from assistive technology; the drawer's open state is its own.
+    const shown = () => document.querySelector('[role="dialog"][aria-label="Threads"][data-open]');
+    await user.keyboard('{Control>}b{/Control}');
+    const drawer = await screen.findByRole('dialog', { name: 'Threads' });
+    const row = await within(drawer).findByRole('button', { name: /Fix re-attach redraw regression/ });
+    await user.pointer({ keys: '[MouseRight]', target: row });
+    expect(await screen.findByRole('menu')).toBeTruthy();
+    await user.keyboard('{Control>}b{/Control}');
+    expect(shown()).not.toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await user.keyboard('{Control>}b{/Control}');
+    await waitFor(() => expect(shown()).toBeNull());
+  });
+
   test('one Esc closes the drawer with a tip open inside it', async () => {
     const { user } = await start(390);
     await user.click(showButton());

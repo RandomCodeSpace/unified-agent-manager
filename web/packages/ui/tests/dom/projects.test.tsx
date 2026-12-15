@@ -163,6 +163,34 @@ describe('add project', () => {
     expect(suggest).not.toHaveBeenCalled();
   });
 
+  test('a failed new folder keeps the keyboard in its name, so Esc closes only the New folder row', async () => {
+    const { user, dialog } = await addProjectAlone();
+    const folders = within(await dialog.findByRole('listbox', { name: 'Folders' }));
+    await user.dblClick(await folders.findByRole('option', { name: /^projects/ }));
+    await folders.findByRole('option', { name: /^archive/ });
+    await user.click(dialog.getByRole('button', { name: 'New folder' }));
+    const name = await dialog.findByRole('textbox', { name: 'New folder name' });
+    // A browser moves focus off a field it disables, as the name is while the folder is made; Happy DOM keeps it.
+    let moving = false;
+    const watch = new MutationObserver(() => {
+      if (moving || !name.disabled || document.activeElement !== name) return;
+      moving = true;
+      name.disabled = false;
+      name.blur();
+      name.disabled = true;
+      moving = false;
+    });
+    watch.observe(name, { attributes: true, attributeFilter: ['disabled'] });
+    onTestFinished(() => watch.disconnect());
+    await user.type(name, 'archive{Enter}');
+    expect((await dialog.findByRole('alert')).textContent).toBe('A folder with this name already exists');
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(dialog.queryByRole('textbox', { name: 'New folder name' })).toBeNull());
+    expect(screen.getByRole('dialog', { name: 'Choose a project folder' })).toBeTruthy();
+    expect(folders.getByRole('option', { name: /^archive/ })).toBeTruthy();
+  });
+
   test('folder creation and keyboard navigation preserve the selection and refuse unreadable folders', async () => {
     const { user, dialog } = await addProjectAlone();
     const list = await dialog.findByRole('listbox', { name: 'Folders' });

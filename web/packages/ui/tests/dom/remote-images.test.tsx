@@ -105,3 +105,23 @@ describe('remote images', () => {
     expect(view.container.textContent).toContain('broken');
   });
 });
+
+describe('data: images', () => {
+  const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+  test.each([
+    ['a reply', true],
+    ['an own message', false],
+  ])('a data: image in %s shows inline; a data: link and a data: page as an image stay inert', (_, rich) => {
+    const view = render(
+      <Markdown
+        rich={rich}
+        text={`${image('dot', gif)}\n\n${image('page', 'data:text/html;base64,PHA+aGk8L3A+')}\n\n[open](data:image/gif;base64,R0lGODlhAQABAAAAACw=)`}
+      />,
+    );
+    expect(screen.getByRole('img', { name: 'dot' }).getAttribute('src')).toBe(gif);
+    expect(screen.queryByRole('img', { name: 'page' })).toBeNull();
+    expect(view.container.querySelectorAll('[src^="data:"]')).toHaveLength(1);
+    expect(view.container.querySelector('[href^="data:"]')).toBeNull();
+  });
+});

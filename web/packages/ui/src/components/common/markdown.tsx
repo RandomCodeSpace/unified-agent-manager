@@ -130,8 +130,14 @@ interface HastLike {
   children?: HastLike[];
 }
 
-/** react-markdown drops `file:` URLs as unsafe; here they are paths for the file routes, which MdImage and MdLink decide on. */
-const mdUrl = (url: string): string => (/^file:\/\//i.test(url) ? url : defaultUrlTransform(url));
+/**
+ * react-markdown drops `file:` and `data:` URLs as unsafe. A `file:` URL is a path for the file routes, which MdImage and
+ * MdLink decide on; a `data:image/` URL stays only as an image's source, which MdImage shows inline.
+ */
+const mdUrl = (url: string, key: string, tag: string): string =>
+  /^file:\/\//i.test(url) || (key === 'src' && tag === 'img' && /^data:image\//i.test(url))
+    ? url
+    : defaultUrlTransform(url);
 
 function sanitizeHast(node: HastLike) {
   const children = node.children;
@@ -148,7 +154,8 @@ function sanitizeHast(node: HastLike) {
         for (const key in urlAttributes) {
           if (Object.hasOwn(urlAttributes, key) && Object.hasOwn(props, key)) {
             const tags = urlAttributes[key];
-            if (tags === null || tags.includes(child.tagName)) props[key] = mdUrl(String(props[key] || ''));
+            if (tags === null || tags.includes(child.tagName))
+              props[key] = mdUrl(String(props[key] || ''), key, child.tagName);
           }
         }
       }
@@ -174,11 +181,13 @@ const mdComponents: Components = {
   strong: MdStrong,
   // Markdown carries no raw HTML: the only buttons are the cited numbers `remarkReferences` marks.
   button: MdCite,
-  code({ className, children }) {
+  code: function MdCode({ className, children }) {
+    // Text shown as typed (`rich` false) has no formulas: a ```math fence stays code.
+    const { plain } = useContext(MdContext);
     const language = languageOf(className);
     const code = textOf(children);
     // `$$x$$` in a line (remark-math); a display formula is its `pre`'s.
-    if (language === 'math' && code !== null) return <MdMath tex={code} display={false} />;
+    if (language === 'math' && code !== null && !plain) return <MdMath tex={code} display={false} />;
     // Fenced code ends in a newline and so never looks like a path: only inline code links.
     if (!language && code !== null) return <InlineCode text={code} className={className} />;
     if (!language || code === null) return <code className={className}>{children}</code>;
@@ -188,11 +197,12 @@ const mdComponents: Components = {
       </code>
     );
   },
-  pre({ node, children }) {
+  pre: function MdPre({ node, children }) {
+    const { plain } = useContext(MdContext);
     const code = node?.children[0];
     const language = code?.type === 'element' ? languageOf(code.properties.className) : undefined;
-    // A `$$` block, a formula alone on its line, or a ```math fence.
-    if (language === 'math' && code?.type === 'element') {
+    // A `$$` block, a formula alone on its line, or a ```math fence; text shown as typed keeps it as code.
+    if (language === 'math' && code?.type === 'element' && !plain) {
       const first = code.children[0];
       return <MdMath tex={first?.type === 'text' ? first.value : ''} display />;
     }

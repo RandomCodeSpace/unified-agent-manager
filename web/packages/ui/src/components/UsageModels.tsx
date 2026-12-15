@@ -93,7 +93,7 @@ function TokenSplitTip({ model, names }: Readonly<{ model: UsageModel; names?: N
     <HelpTip label={`${name} token split`}>
       <span className="block font-medium [overflow-wrap:anywhere]">{name}</span>
       {name !== model.model && model.model && (
-        <span className="block text-meta opacity-70 [overflow-wrap:anywhere]">{model.model}</span>
+        <span className="block text-meta opacity-80 [overflow-wrap:anywhere]">{model.model}</span>
       )}
       <span className="mt-2 block space-y-1 tabular-nums">
         {PARTS.map(({ key, label }) => (
@@ -101,12 +101,12 @@ function TokenSplitTip({ model, names }: Readonly<{ model: UsageModel; names?: N
             <span>{label}</span>
             <span>
               {formatCount(split[key])}{' '}
-              <span className="opacity-70">({Math.round((split[key] / Math.max(1, total)) * 100)}%)</span>
+              <span className="opacity-80">({Math.round((split[key] / Math.max(1, total)) * 100)}%)</span>
             </span>
           </span>
         ))}
       </span>
-      <span className="mt-2 block text-meta opacity-70">
+      <span className="mt-2 block text-meta opacity-80">
         Cache: {formatCount(model.cache_read)} read · {formatCount(model.cache_write)} written.
       </span>
       <span className="mt-2 block">
@@ -129,7 +129,7 @@ function TokenSplitTip({ model, names }: Readonly<{ model: UsageModel; names?: N
       )}
       {model.tools.length > 1 && (
         <span className="mt-2 block space-y-1 pt-2">
-          <span className="block text-meta opacity-70">By tool</span>
+          <span className="block text-meta opacity-80">By tool</span>
           {model.tools.map((tool) => (
             <span key={tool.provider} className="flex justify-between gap-4 tabular-nums">
               <span className="min-w-0 [overflow-wrap:anywhere]">{tool.provider}</span>

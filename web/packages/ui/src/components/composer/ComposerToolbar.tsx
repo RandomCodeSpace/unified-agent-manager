@@ -34,6 +34,7 @@ import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { effortLabel } from '../../lib/composer';
 import { estimateTurnCost, formatCount, formatCredits } from '../../lib/cost';
+import { hintPath } from '../../lib/fileReferences';
 import { foldToFit } from '../../lib/toolbarFold';
 import { awaitsUser, sessionGrants, type SessionGrant } from '../../lib/transcript';
 import { ASIDE_COMMAND } from '../AskAside';
@@ -351,7 +352,7 @@ function ComposerToolbarView({
   const grantItems = grants.length > 0 && (
     <>
       <Menu.Separator />
-      <SessionGrantItems sessionId={session.id} grants={grants} />
+      <SessionGrantItems sessionId={session.id} folders={[session.workdir, session.real_workdir]} grants={grants} />
     </>
   );
   // A draft offers the same group; its choice is held for the launch.
@@ -1096,8 +1097,16 @@ function ComposerToolbarView({
  * The "Allow for this session" grants, under the permissions they bypass: each with the request that gave it and
  * when. Copilot clears its session grants only all at once, so Revoke on one clears them all, and says so.
  */
-function SessionGrantItems({ sessionId, grants }: Readonly<{ sessionId: string; grants: SessionGrant[] }>) {
+function SessionGrantItems({
+  sessionId,
+  folders,
+  grants,
+}: Readonly<{ sessionId: string; folders: (string | undefined)[]; grants: SessionGrant[] }>) {
   const api = useApi();
+  // A path in the Thread's folder reads relative to it, as on the request's card; anything else, a command line with
+  // arguments included, reads as written.
+  const request = (line: string) =>
+    (/^\/\S*$/.test(line) && folders.map((root) => root && hintPath(line, root)).find(Boolean)) || line;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function clear() {
@@ -1137,7 +1146,7 @@ function SessionGrantItems({ sessionId, grants }: Readonly<{ sessionId: string; 
           <span className="flex min-w-0 flex-1 flex-col">
             <span>{g.what}</span>
             <span className="truncate text-caption text-muted">
-              Since {g.first ? `${g.first}, ` : ''}
+              Since {g.first ? `${request(g.first)}, ` : ''}
               {clockTime(g.time)}
             </span>
           </span>

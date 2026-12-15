@@ -249,6 +249,7 @@ export default function App() {
     over,
     emptyWorkspace,
     setDrawerOpen,
+    drawer,
   });
   const sidebarResize = useSidebarWidth({ enabled: !phone && !over && sidebarOpen, aside });
 

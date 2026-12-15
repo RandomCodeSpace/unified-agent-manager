@@ -106,6 +106,19 @@ describe('a uam form', () => {
     expect(card.queryByRole('button', { name: 'Decline' })).toBeNull();
   });
 
+  test('a required field or choice is named with Required as a word of its own', () => {
+    const { card } = drawCard(release);
+    // A browser joins a label's inline parts as they are, so the space must be in the text ("VersionRequired" without it).
+    const version = card.getByRole('textbox', { name: /^Version/ });
+    expect(document.querySelector(`label[for="${version.id}"]`)!.textContent).toBe('Version Required');
+    expect(card.getByRole('group', { name: /^Environment/ }).querySelector('legend')!.textContent).toBe(
+      'Environment Required',
+    );
+    expect(document.querySelector(`label[for="${card.getByRole('textbox', { name: 'Notes' }).id}"]`)!.textContent).toBe(
+      'Notes',
+    );
+  });
+
   test('a required field left empty says so in place and takes focus; nothing is sent', async () => {
     const { sent, user, card } = drawCard(release);
     await user.click(card.getByRole('button', { name: 'Deploy' }));

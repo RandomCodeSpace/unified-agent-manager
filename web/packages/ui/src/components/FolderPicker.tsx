@@ -166,6 +166,11 @@ export function FolderPicker({
     if (creating) nameInput.current?.focus();
   }, [creating]);
 
+  // The name is disabled while the folder is made, which moves focus off it: a failure brings focus back to it.
+  useEffect(() => {
+    if (createError) nameInput.current?.focus();
+  }, [createError]);
+
   function open(path: string) {
     setWant({ path, hidden: want.hidden });
     setSelected(null);

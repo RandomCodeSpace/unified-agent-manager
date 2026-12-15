@@ -771,4 +771,37 @@ describe('the permissions picker and the requests it bypasses', () => {
     await user.click(within(grants).getByRole('menuitem', { name: 'Clear all' }));
     expect(await screen.findByRole('button', { name: /^Permissions and execution: Safe(?!.*allowed)/ })).toBeTruthy();
   });
+
+  test("a grant names a file in the Thread's folder relative to it, a file outside by its whole path and a command as written", async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't6')!;
+    task.open = true;
+    const at = new Date(Date.now() - 60_000).toISOString();
+    task.interactions = [
+      grant(
+        'g1',
+        'Allows every file write without asking until this Copilot session ends.',
+        `${task.workdir}/zsh/aliases.zsh\n\ndiff`,
+        at,
+      ),
+      grant('g2', 'Allows every file read without asking until this Copilot session ends.', '/etc/hosts', at),
+      grant(
+        'g3',
+        'Allows every python command without asking until this Copilot session ends.',
+        `${task.workdir}/.venv/bin/python -m pytest`,
+        at,
+      ),
+    ];
+    const seed = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    const { user } = await openTask('t6');
+    const menu = await openMenu(user, /^Permissions and execution: Safe · .*3 allowed$/);
+    const rows = within(menu.getByRole('group', { name: 'Allowed for this session' })).getAllByRole('menuitem', {
+      name: /^Revoke/,
+    });
+    expect(rows[0].textContent).toMatch(/Since zsh\/aliases\.zsh, /);
+    expect(rows[1].textContent).toMatch(/Since \/etc\/hosts, /);
+    // A command keeps its absolute program path, as on its card.
+    expect(rows[2].textContent).toContain(`Since ${task.workdir}/.venv/bin/python -m pytest, `);
+  });
 });

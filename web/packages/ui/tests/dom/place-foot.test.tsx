@@ -93,6 +93,22 @@ describe('a draft Thread', () => {
     await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toMatch(/^Branch: /));
   });
 
+  test('Tab or Esc in Find a branch closes the Branch menu and leaves focus on the Branch button', async () => {
+    guard({});
+    const { user } = await draft(/unified-agent-manager/);
+    const branch = screen.getByRole('button', { name: /^Branch / });
+    const menu = () => screen.queryByRole('dialog', { name: 'Switch the branch' });
+    for (const key of ['{Tab}', '{Shift>}{Tab}{/Shift}', '{Escape}']) {
+      branch.focus();
+      await user.keyboard('{Enter}');
+      const find = await within(await screen.findByRole('dialog')).findByRole('combobox', { name: 'Find a branch' });
+      await waitFor(() => expect(document.activeElement).toBe(find));
+      await user.keyboard(key);
+      await waitFor(() => expect(menu()).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(branch));
+    }
+  });
+
   test('uncommitted files leave only New branch, which is sent with the first message', async () => {
     guard({ uncommitted: 4 });
     const create = vi.spyOn(api, 'createSession');

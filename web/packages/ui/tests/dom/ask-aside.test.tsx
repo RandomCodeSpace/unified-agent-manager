@@ -169,6 +169,20 @@ describe('/btw', () => {
     await dismiss(user);
   });
 
+  test('a bare /btw opens the asides at the newest one, also once they are read', async () => {
+    // Happy DOM lays nothing out: every list is as tall as this.
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+    const { user } = await openTask('t3');
+    for (let round = 0; round < 2; round++) {
+      await btw(user);
+      const dialog = await screen.findByRole('dialog', { name: TASK });
+      await waitFor(() => expect(questions(dialog)).toEqual(KEPT));
+      const list = within(dialog).getAllByRole('article')[0].parentElement!;
+      await waitFor(() => expect(list.scrollTop).toBe(2000));
+      await dismiss(user);
+    }
+  });
+
   test('a follow-up carries the kept asides, also after a reload', async () => {
     const ask = vi.spyOn(api, 'askAside');
     const { user } = await openTask('t3');

@@ -1,6 +1,7 @@
 import { Hourglass, MessageCircleQuestion } from 'lucide-react';
 import {
   Fragment,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -309,6 +310,23 @@ export function AsideReader({
     const el = scroller.current;
     if (el && newest) el.scrollTop = el.scrollHeight;
   }, [newest, at.open, rows.length, settled]);
+  // The popup's list mounts after that effect has run, and the popup takes its final height once placed: the list
+  // scrolls to the bottom as it mounts and again on the next frame.
+  const scrollerRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      scroller.current = el;
+      if (!el || !newest) return;
+      el.scrollTop = el.scrollHeight;
+      const frame = requestAnimationFrame(() => {
+        el.scrollTop = el.scrollHeight;
+      });
+      return () => {
+        cancelAnimationFrame(frame);
+        scroller.current = null;
+      };
+    },
+    [newest],
+  );
   const never = <HelpTip label="Asides">Never sent to the agent.</HelpTip>;
   const body = (close: ReactNode) => (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -323,7 +341,7 @@ export function AsideReader({
         {facts && <p className="pl-6 text-caption text-muted">{facts}</p>}
       </PanelHead>
       <div
-        ref={scroller}
+        ref={scrollerRef}
         className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
       >
         {rows.length
