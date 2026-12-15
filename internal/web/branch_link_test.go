@@ -1,8 +1,11 @@
 package web
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
@@ -167,6 +170,48 @@ func TestBranchLinkDetectedOnAddAndOpensAPushedBranch(t *testing.T) {
 	if cfg, err := ts.m.store.Load(); err != nil || cfg.WebProjects[p.ID].BranchLink == nil || *cfg.WebProjects[p.ID].BranchLink != "" {
 		t.Fatalf("cleared link saved as %v, %v", cfg.WebProjects[p.ID].BranchLink, err)
 	}
+}
+
+// The page opens a Thread through its event stream, then points the stream
+// at Threads: both read the branch link, so it shows without a detail read
+// and opens the branch once it is pushed.
+func TestBranchLinkReadWhenTheStreamOpensAThread(t *testing.T) {
+	t.Parallel()
+	dir, run := branchLinkRepo(t, "https://github.com/org/repo.git")
+	ts := newTestServer(t, ServerConfig{})
+	p, err := ts.m.AddProject(dir, "")
+	noErr(t, err)
+	sum, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: p.ID})
+	noErr(t, err)
+	link := func() string {
+		s, err := ts.m.Summary(sum.ID)
+		noErr(t, err)
+		return s.BranchLinkURL
+	}
+	httpSrv := httptest.NewServer(ts.srv)
+	defer httpSrv.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, httpSrv.URL+"/api/events?session="+sum.ID+"&watch=1", nil)
+	noErr(t, err)
+	req.AddCookie(&http.Cookie{Name: cookieName, Value: validCookie(ts.srv, req.Host)})
+	resp, err := http.DefaultClient.Do(req)
+	noErr(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var stream string
+	for reader := bufio.NewReader(resp.Body); stream == ""; {
+		line, err := reader.ReadString('\n')
+		noErr(t, err)
+		if data, ok := strings.CutPrefix(line, "data: "); ok {
+			var snapshot struct{ Stream string }
+			_ = json.Unmarshal([]byte(data), &snapshot)
+			stream = snapshot.Stream
+		}
+	}
+	waitUntil(t, "the link of the Thread the stream opened", func() bool { return link() == "https://github.com/org/repo/tree/main" })
+	run("update-ref", "refs/remotes/origin/feat/a", "HEAD")
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/events/watch", `{"stream":"`+stream+`","session":"`+sum.ID+`","order":1}`, withCookie(ts))
+	waitUntil(t, "the pushed branch's link after a watch", func() bool { return link() == "https://github.com/org/repo/tree/feat/a" })
 }
 
 // A Project from before branch links, or added without an origin, has its

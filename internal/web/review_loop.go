@@ -50,7 +50,7 @@ type reviewState struct {
 	mu   sync.Mutex
 	none map[string]time.Time
 	// glab runs the GitLab CLI for a merge; tests replace it (useGlab).
-	glab func(ctx context.Context, dir string, args ...string) (string, error)
+	glab func(ctx context.Context, dir string, env []string, args ...string) (string, error)
 }
 
 // reviewRequest is a branch's open pull or merge request as one read found it.
@@ -66,6 +66,9 @@ type reviewRequest struct {
 	// green: mergeable with every required check passed and no change
 	// requested (read only for a merge).
 	green bool
+
+	// glabEnv is what glab's merge adds to the service's environment (GitLab).
+	glabEnv []string
 }
 
 type reviewNote struct {
@@ -269,7 +272,7 @@ func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir string, github boo
 	if github {
 		_, err = m.runGH(ctx, dir, "pr", "merge", req.number, "--repo", req.repo, "--squash", "--match-head-commit", req.head)
 	} else {
-		_, err = m.runGlab(ctx, dir, "mr", "merge", req.number, "--repo", req.repo, "--squash", "--sha", req.head, "--auto-merge", "--yes")
+		_, err = m.runGlab(ctx, dir, req.glabEnv, "mr", "merge", req.number, "--repo", req.repo, "--squash", "--sha", req.head, "--auto-merge", "--yes")
 	}
 	short := req.head[:min(len(req.head), 12)]
 	text := fmt.Sprintf("uam merged %s (squash, %s): its checks passed and no review thread was open.", req.ref, short)
@@ -402,7 +405,7 @@ func (m *Manager) readGitLabReview(ctx context.Context, dir, branch string, merg
 		return nil, nil
 	}
 	mr := mrs[i]
-	req := &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, repo: gate.Host + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch}
+	req := &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, repo: gate.Host + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch, glabEnv: gate.client().glabTokenEnv(gate.Host)}
 	var me struct {
 		Username string `json:"username"`
 	}
@@ -490,18 +493,19 @@ type gitLabNote struct {
 }
 
 // useGlab replaces the glab runner (tests).
-func (m *Manager) useGlab(run func(ctx context.Context, dir string, args ...string) (string, error)) {
+func (m *Manager) useGlab(run func(ctx context.Context, dir string, env []string, args ...string) (string, error)) {
 	m.review.mu.Lock()
 	defer m.review.mu.Unlock()
 	m.review.glab = run
 }
 
-func (m *Manager) runGlab(ctx context.Context, dir string, args ...string) (string, error) {
+// runGlab runs glab in dir with env added to the service's environment.
+func (m *Manager) runGlab(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	m.review.mu.Lock()
 	run := m.review.glab
 	m.review.mu.Unlock()
 	if run != nil {
-		return run(ctx, dir, args...)
+		return run(ctx, dir, env, args...)
 	}
 	bin, err := execpath.Resolve("glab")
 	if err != nil {
@@ -510,7 +514,7 @@ func (m *Manager) runGlab(ctx context.Context, dir string, args ...string) (stri
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- resolved glab, fixed subcommands, no shell.
-	cmd.Dir, cmd.Env = dir, append(append(os.Environ(), "NO_COLOR=1", "GLAB_CHECK_UPDATE=false"), keyringEnv()...)
+	cmd.Dir, cmd.Env = dir, append(append(append(os.Environ(), "NO_COLOR=1", "GLAB_CHECK_UPDATE=false"), keyringEnv()...), env...)
 	cmd.WaitDelay = time.Second
 	var out, stderr glabOutput
 	cmd.Stdout, cmd.Stderr = &out, &stderr

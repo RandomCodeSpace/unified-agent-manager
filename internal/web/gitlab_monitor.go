@@ -533,11 +533,18 @@ func (m *Manager) createGitLabInvestigation(ctx context.Context, key string, rec
 	}
 	var evidence strings.Builder
 	evidence.WriteString(clampText(string(metadata), 32<<10))
-	logs := 0
-	for _, job := range state.Jobs {
-		if job.Status != "failed" {
-			continue
+	// Required failed jobs' logs go first; an allowed-to-fail job's log only
+	// fills a place left under the cap.
+	var failed []GitLabJob
+	for _, allowed := range []bool{false, true} {
+		for _, job := range state.Jobs {
+			if job.Status == "failed" && job.AllowFailure == allowed {
+				failed = append(failed, job)
+			}
 		}
+	}
+	logs := 0
+	for _, job := range failed {
 		if logs == 5 {
 			evidence.WriteString("\nAdditional failed job logs omitted. Open the pipeline for the full evidence.\n")
 			break

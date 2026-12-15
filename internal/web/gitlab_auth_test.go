@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -444,5 +445,56 @@ func TestGitLabHostSettings(t *testing.T) {
 	}
 	if w := ts.do(http.MethodPatch, "/api/settings", `{"gitlab_hosts":[]}`, auth); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "gitlab_hosts") {
 		t.Fatalf("remove = %d %s", w.Code, w.Body)
+	}
+}
+
+// glab answers with the service's token variables for any host, so a glab
+// call gets them only for a host the environment's token may go to:
+// GITLAB_HOST or a host in Settings. Elsewhere glab runs without them.
+func TestGitLabAuthGlabGetsTheEnvironmentTokenOnlyForItsHost(t *testing.T) {
+	dir := t.TempDir()
+	calls, glab := filepath.Join(dir, "calls"), filepath.Join(dir, "glab")
+	// Like glab, the fake answers config get token from the token variables.
+	script := "#!/bin/sh\n" +
+		`echo "$1 ${GITLAB_TOKEN:-none} ${GITLAB_ACCESS_TOKEN:-none} ${OAUTH_TOKEN:-none} ${GL_TOKEN:-none}" >> '` + calls + "'\n" +
+		`if [ "$1" = config ]; then echo "${GITLAB_TOKEN:-${GITLAB_ACCESS_TOKEN:-$OAUTH_TOKEN}}"; fi` + "\n"
+	noErr(t, os.WriteFile(glab, []byte(script), 0o700))
+	t.Setenv("GITLAB_HOST", "gitlab.example.com")
+	t.Setenv("GITLAB_TOKEN", "glpat-service")
+	t.Setenv("GITLAB_ACCESS_TOKEN", "access-service")
+	t.Setenv("OAUTH_TOKEN", "oauth-service")
+	t.Setenv("GL_TOKEN", "gl-service")
+	const passed = "config glpat-service access-service oauth-service gl-service\n"
+	for _, tc := range []struct {
+		name, host string
+		hosts      []store.WebGitLabHost
+		token      string
+		calls      string
+		source     string
+	}{
+		{"another host", "git.other.example", nil, "", "config none none none none\nauth none none none none\n", gitLabAuthNone},
+		{"GITLAB_HOST", "gitlab.example.com", nil, "glpat-service", passed, gitLabAuthEnv},
+		{"host in Settings pinned to glab", "git.other.example", []store.WebGitLabHost{{Host: "git.other.example", AuthSource: gitLabAuthGlab}}, "glpat-service", passed, gitLabAuthGlab},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_ = os.Remove(calls)
+			c := newGitLabClient(func() []store.WebGitLabHost { return tc.hosts })
+			c.lookPath = func(string) (string, error) { return glab, nil }
+			c.run = func(ctx context.Context, dir, stdin string, env []string, name string, args ...string) (string, error) {
+				if name != glab {
+					return "", errors.New("no credential helper")
+				}
+				return runGitLabHelper(ctx, dir, stdin, env, name, args...)
+			}
+			if got := c.glabToken(t.Context(), tc.host, ""); got != tc.token {
+				t.Fatalf("glab token = %q, want %q", got, tc.token)
+			}
+			if got, err := os.ReadFile(calls); err != nil || string(got) != tc.calls {
+				t.Fatalf("glab calls:\n%s\nwant:\n%s(%v)", got, tc.calls, err)
+			}
+			if got := c.source(t.Context(), tc.host, ""); got != tc.source {
+				t.Fatalf("source = %q, want %q", got, tc.source)
+			}
+		})
 	}
 }

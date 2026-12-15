@@ -176,6 +176,23 @@ func (m *Manager) checkBranchLink(ctx context.Context, id string) {
 	m.changedLocked(s, before)
 }
 
+// checkBranchLinkSoon runs checkBranchLink in the background for the event
+// stream and its watch, which open a Thread without waiting for git; the
+// summary carries the link when it changes.
+func (m *Manager) checkBranchLinkSoon(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	m.wg.Add(1)
+	go func() {
+		defer log.Recover("branch link check", &m.mu)
+		defer m.wg.Done()
+		m.checkBranchLink(m.ctx, id)
+	}()
+}
+
 var errBranchLinkSet = errors.New("branch link already set")
 
 // detectProjectBranchLink saves the branch link detected from the Project's

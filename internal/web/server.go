@@ -1516,6 +1516,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			writeFailure(w, err)
 			return
 		}
+		s.m.checkBranchLinkSoon(id)
 	}
 	// watch=1 names the stream, so POST /api/events/watch can point it at
 	// another Thread without the workspace state being sent again.
@@ -1572,6 +1573,7 @@ func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
 			writeFailure(w, err)
 			return
 		}
+		s.m.checkBranchLinkSoon(body.Session)
 	}
 	if err := s.m.Watch(body.Stream, body.Session, body.Order); err != nil {
 		writeFailure(w, err)

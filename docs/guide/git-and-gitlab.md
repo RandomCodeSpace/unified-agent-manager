@@ -168,6 +168,7 @@ Pin a credential source or use automatic selection. UAM tries a saved
 personal access token, the service's `GITLAB_TOKEN` or `GL_TOKEN`, Git
 Credential Manager, then `glab`. Environment tokens are eligible for
 `GITLAB_HOST` (default `gitlab.com`) and hosts added in Settings.
+For other hosts, UAM runs `glab` without them, so `glab` uses its own sign-in.
 Choose a host-specific source if those hosts need different credentials.
 
 ## GitLab links and pipelines
