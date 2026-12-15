@@ -224,6 +224,15 @@ test('light is warm paper and dark is pure black with one raised step', () => {
   assert.equal(light.accent, '#21292f');
 });
 
+test('an installed app opens on the light canvas before the page applies the theme', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8'));
+  const page = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8');
+  assert.deepEqual(
+    [manifest.theme_color, manifest.background_color, page.match(/<meta name="theme-color" content="([^"]+)"/)?.[1]],
+    [light.canvas, light.canvas, light.canvas],
+  );
+});
+
 test('the type scale is one step up: UI text is 14px and chat 15px', () => {
   const size = (name) => Number(css.match(new RegExp(`--text-${name}: (\\d+)px;`))[1]);
   assert.deepEqual(
