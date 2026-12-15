@@ -54,6 +54,10 @@ export function phaseCaption(p: FusionPhase): string {
   }
   if (!reviews(p)) return 'Done';
   const verdict =
-    p.verdict === 'approve' ? 'Approved' : p.verdict === 'revise' ? 'Asked for changes' : (p.verdict ?? '');
+    p.verdict === 'approve' || p.verdict === 'accept'
+      ? 'Approved'
+      : p.verdict === 'revise'
+        ? 'Asked for changes'
+        : (p.verdict ?? '');
   return [verdict, p.note].filter(Boolean).join(': ') || 'Done';
 }

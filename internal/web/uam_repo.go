@@ -77,7 +77,7 @@ func (m *Manager) repoRead(ctx context.Context, taskID string, call agentapi.Hos
 	on := m.settings.RepoTool
 	m.mu.Unlock()
 	if !on {
-		return "", errors.New("the owner turned the repository tool off in Settings")
+		return "", errors.New("the owner turned the repository tool off with the saved repo_tool setting")
 	}
 	var in uamRequest
 	if err := uamDecode(call.Arguments, &in); err != nil {

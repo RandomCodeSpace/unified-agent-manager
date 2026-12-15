@@ -104,12 +104,15 @@ test('Background AI logs a title call with its Thread; a daily limit of 0 skips 
     const limit = page.getByRole('form', { name: 'Daily limit' });
     await limit.getByRole('spinbutton', { name: 'Daily limit (calls)' }).fill('0');
     await limit.getByRole('button', { name: 'Save' }).click();
-    await expect(
-      page
-        .getByRole('dialog', { name: 'Settings', exact: true })
-        .getByRole('status')
-        .filter({ hasText: 'Background AI is off.' }),
-    ).toBeVisible();
+    const off = page
+      .getByRole('dialog', { name: 'Settings', exact: true })
+      .getByRole('status')
+      .filter({ hasText: 'Background AI is off.' });
+    await expect(off).toBeVisible();
+    // Only what UAM still does: no subagent summaries.
+    await expect(off).toHaveText(
+      'Background AI is off. New threads keep their first message as the title, and other background AI calls are skipped. Set a daily limit above 0 to turn it on.',
+    );
 
     model
       .reply('background off keeps this message', 'Reply with Background AI off.')

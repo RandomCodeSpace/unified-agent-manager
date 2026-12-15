@@ -739,7 +739,7 @@ export function ChangesSheet({
         title="Revert this file?"
         description={
           confirm.target
-            ? `${confirm.target.path} goes back to how it was before this thread ${confirm.target.committed ? 'committed or changed' : 'changed'} it${confirm.target.status === 'untracked' || confirm.target.status === 'added' ? ': the new file is deleted' : ''}. Changes anything else made to it are lost too.`
+            ? `${confirm.target.path} goes back to how it was before this thread ${confirm.target.committed ? 'committed or changed' : 'changed'} it${confirm.target.status === 'untracked' || confirm.target.status === 'added' ? ': the new file is deleted' : ''}. Any other changes made to it are lost too.`
             : undefined
         }
         confirmLabel="Revert file"
@@ -1552,7 +1552,9 @@ function renderHunk(
               <span className="w-0 min-w-0 flex-1 truncate">
                 {skipped > 0
                   ? `${skipped} unchanged ${skipped === 1 ? 'line' : 'lines'}`
-                  : `Lines ${h.newStart}–${h.newStart + Math.max(0, h.newLines - 1)}`}
+                  : h.newLines === 0
+                    ? `Lines ${h.oldStart}–${h.oldStart + Math.max(0, h.oldLines - 1)}`
+                    : `Lines ${h.newStart}–${h.newStart + Math.max(0, h.newLines - 1)}`}
               </span>
               {first && (
                 <Button

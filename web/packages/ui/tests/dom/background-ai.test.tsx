@@ -113,6 +113,28 @@ describe('Background AI', () => {
     expect(card.getByRole('status').textContent).toMatch(/^Background AI is paused until tomorrow/);
   });
 
+  test('the Utility model help and both pause notices name only the jobs UAM still runs', async () => {
+    const { card, user } = await backgroundAI();
+    const select = within(screen.getByRole('region', { name: 'Utility model' })).getByRole('combobox', {
+      name: 'GitHub Copilot utility model',
+    });
+    expect(document.getElementById(select.getAttribute('aria-describedby')!)?.textContent).toBe(
+      "The model UAM uses to title new threads, suggest replies, name subagents and branches, write memory notes, convert diagrams, investigate failed GitLab pipelines and draft agents, skills and hooks. Utility calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.",
+    );
+    expect(card.getByRole('status').textContent).toMatch(
+      /^Background AI is paused until tomorrow \(midnight on the server, .+ here\)\. Until then new threads keep their first message as the title, and other background AI calls are skipped\. Raise the limit to resume now\.$/,
+    );
+    const input = card.getByRole('spinbutton', { name: 'Daily limit (calls)' });
+    await user.clear(input);
+    await user.type(input, '0');
+    await user.click(card.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(card.getByRole('status').textContent).toBe(
+        'Background AI is off. New threads keep their first message as the title, and other background AI calls are skipped. Set a daily limit above 0 to turn it on.',
+      ),
+    );
+  });
+
   test('a purpose paused after unusable answers says so and when it resumes, here and on Composer', async () => {
     const { card, user } = await backgroundAI();
     const mocked = window.fetch;

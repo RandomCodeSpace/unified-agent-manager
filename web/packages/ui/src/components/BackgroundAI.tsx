@@ -236,8 +236,8 @@ export function BackgroundAI({
         {today.paused && (
           <Note tone="warn" role="status" className="max-w-3xl">
             {today.limit === 0
-              ? 'Background AI is off. New threads keep their first message as the title, and subagent results keep their own report. Set a daily limit above 0 to turn it on.'
-              : `Background AI is paused until tomorrow (${resumeText(today.resets_at)}). Until then new threads keep their first message as the title, and subagent results keep their own report. Raise the limit to resume now.`}
+              ? 'Background AI is off. New threads keep their first message as the title, and other background AI calls are skipped. Set a daily limit above 0 to turn it on.'
+              : `Background AI is paused until tomorrow (${resumeText(today.resets_at)}). Until then new threads keep their first message as the title, and other background AI calls are skipped. Raise the limit to resume now.`}
           </Note>
         )}
         {!!today.paused_purposes?.length && (

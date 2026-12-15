@@ -265,7 +265,7 @@ func TestCreateTaskRefusals(t *testing.T) {
 		"unknown project":   {`{"project":"Nowhere","prompt":"p"}`, `no project has the ID or name "Nowhere"`},
 		"ambiguous name":    {`{"project":"Twin","prompt":"p"}`, "2 projects are named \"Twin\""},
 		"project directory": {fmt.Sprintf(`{"project":%q,"prompt":"p"}`, dir), "no project has the ID or name"},
-		"no project":        {`{"prompt":"p"}`, "give project or path, not both"},
+		"no project":        {`{"prompt":"p"}`, "give a project or a path"},
 		"project and path":  {`{"project":"Target","path":"/tmp","prompt":"p"}`, "give project or path, not both"},
 		"path argument":     {fmt.Sprintf(`{"project":%q,"prompt":"p","dir":"/tmp"}`, target.ID), `unknown field "dir"`},
 		"blank prompt":      {`{"project":"Target","prompt":"  \n"}`, "prompt is required"},

@@ -1422,8 +1422,9 @@ type Fusion struct {
 // FusionPhase is one phase of a Fusion turn. Status is "planned" until it
 // starts (Conditional when it runs only if needed), then "running", then
 // "succeeded", "failed" or "cancelled". Verdict is a reviewer's assessment
-// ("approve", "revise"), Note its feedback or the failure, Defect what it
-// found wrong. Tokens are input plus output; NanoAIU what it cost.
+// ("approve", "revise"; a Cascade Judge says "accept"), Note its feedback or
+// the failure, Defect what it found wrong. Tokens are input plus output;
+// NanoAIU what it cost.
 type FusionPhase struct {
 	ID          string    `json:"id,omitempty"`
 	Kind        string    `json:"kind"`

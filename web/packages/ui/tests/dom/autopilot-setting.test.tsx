@@ -58,7 +58,12 @@ describe('the Autopilot setting, off', () => {
     expect(await list.findByRole('option', { name: /^\/review/ })).toBeTruthy();
     expect(list.queryByRole('option', { name: /autopilot/ })).toBeNull();
     await user.type(composer(), 'goal on{Enter}');
-    expect(await screen.findByText(/Autopilot is off\. Turn it on in Settings/)).toBeTruthy();
+    // The service's reason ends its own sentence: one period, then what happens next.
+    expect(
+      await screen.findByText(
+        /^Autopilot is off\. Turn it on in Settings → Conversation → Autopilot\. Nothing will be retried automatically\./,
+      ),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Permissions and execution: Safe · Interactive' })).toBeTruthy();
   });
 
