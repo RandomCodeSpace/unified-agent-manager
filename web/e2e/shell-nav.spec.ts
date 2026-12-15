@@ -138,6 +138,8 @@ test('on a phone, lifting the finger that long-pressed a Thread row runs no menu
     await page.getByRole('button', { name: /^Show sidebar/ }).tap();
     const drawer = page.getByRole('dialog', { name: 'Threads' }).getByRole('navigation', { name: 'Threads' });
     const row = drawer.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: / Long press / });
+    // The drawer slides in: measure the row once it stops moving.
+    await row.tap({ trial: true });
     const box = (await row.boundingBox())!;
     const finger = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
     const cdp = await context.newCDPSession(page);
