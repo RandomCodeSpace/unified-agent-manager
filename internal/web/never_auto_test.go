@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 func TestCredentialName(t *testing.T) {
@@ -895,7 +897,12 @@ func TestNeverAutomaticInTheFoldersACommandStandsIn(t *testing.T) {
 		noErr(t, os.MkdirAll(filepath.Join(workdir, filepath.Dir(file)), 0o700))
 		noErr(t, os.WriteFile(filepath.Join(workdir, file), nil, 0o600))
 	}
-	noErr(t, os.MkdirAll(filepath.Join(home, ".config", "gh"), 0o700))
+	// A signed-in gh and Copilot: a relative name counts against a private
+	// folder from a shell whose folder is not known when it is there.
+	for _, file := range []string{".config/gh/hosts.yml", ".copilot/x"} {
+		noErr(t, os.MkdirAll(filepath.Join(home, filepath.Dir(file)), 0o700))
+		noErr(t, os.WriteFile(filepath.Join(home, file), nil, 0o600))
+	}
 	// A link loop lists as nothing, and a folder large enough that several
 	// wildcards over it pass the whole request's budget.
 	noErr(t, os.Symlink("la", filepath.Join(workdir, "la")))
@@ -987,6 +994,46 @@ func TestNeverAutomaticInTheFoldersACommandStandsIn(t *testing.T) {
 	}
 }
 
+// A branch under UAM's default uam/ prefix is no private file: in a shell
+// whose folder is not known, a relative word counts against a private
+// folder only when what follows the folder's name is there or holds a
+// wildcard.
+func TestNeverAutomaticBranchNamedLikeAPrivateFolder(t *testing.T) {
+	t.Parallel()
+	prov := agenttest.NewProvider("fake", allCaps)
+	st, err := store.Open(filepath.Join(t.TempDir(), "uam", "sessions.json"))
+	noErr(t, err)
+	m := startManager(t, st, prov)
+	s, _, config := neverAutoThread(t, m, "safe", func(mode string) SessionSummary {
+		sum, _ := createTask(t, m, prov, mode)
+		return sum
+	})
+	noErr(t, os.WriteFile(filepath.Join(config, "config.json"), nil, 0o600))
+	for command, want := range map[string]string{
+		"gh pr create --base main --head uam/fix-login --title x": "",
+		"git merge uam/fix-login":                                 "",
+		"git log -1 --oneline uam/fix-login":                      "",
+		"git push -u origin uam/fix-login":                        "",
+		"cat uam/config.json":                                     neverAutoPrivateFile,
+		"cat uam/*.json":                                          neverAutoPrivateFile,
+		"cat uam/../uam/x":                                        neverAutoPrivateFile,
+	} {
+		m.mu.Lock()
+		got := m.neverAutoWhyLocked(s, &interaction{Interaction: agentapi.Interaction{Command: command}})
+		m.mu.Unlock()
+		if got != want {
+			t.Errorf("%s: %q, want %q", command, got, want)
+		}
+	}
+	// The hook asks for the owner only for the file.
+	for command, ask := range map[string]bool{"gh pr create --head uam/fix-login": false, "cat uam/config.json": true} {
+		got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}, ToolCallID: "call_" + strings.Fields(command)[0]})
+		if got.Ask != ask || ask != (got.AskReason == neverAutoPrivateFile) {
+			t.Errorf("%s: %+v, want ask %v", command, got, ask)
+		}
+	}
+}
+
 // Allow-all regression tests: routine cd-prefixed commands inside the project,
 // long inline scripts/heredocs with code property accesses (obj.key, res.token,
 // process.env), many variable assignments, and grepping HOME/PWD do not cause
@@ -1009,6 +1056,9 @@ func TestAllowAllMinimizesFalsePositivesForCDAndLongCommands(t *testing.T) {
 		noErr(t, os.WriteFile(filepath.Join(workdir, file), nil, 0o600))
 	}
 	noErr(t, os.Symlink(filepath.Join(home, ".ssh"), filepath.Join(workdir, "keys")))
+	// A signed-in gh.
+	noErr(t, os.MkdirAll(filepath.Join(home, ".config", "gh"), 0o700))
+	noErr(t, os.WriteFile(filepath.Join(home, ".config", "gh", "hosts.yml"), nil, 0o600))
 
 	why := func(command, cwd string) string {
 		m.mu.Lock()

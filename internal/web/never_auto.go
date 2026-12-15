@@ -372,22 +372,32 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 		!slices.ContainsFunc(folders, func(dir string) bool { return !withinOwnDir(root, resolvedPath(dir)) })
 	// A word that starts with a computed part can start anywhere, so it
 	// counts by how it goes on: the last names of a private folder, then a
-	// name in it.
-	ends := func(text string) bool {
-		rest, starts := strings.CutPrefix(strings.ToLower(text), computed)
+	// name in it. A relative word in a shell whose folder is not known
+	// (bare) counts only when the name that follows the folder's names is
+	// in that folder, or the word holds a wildcard or "..": a branch such as
+	// uam/fix-login names nothing in a private folder called uam.
+	ends := func(text string, bare bool) bool {
+		rest, starts := strings.CutPrefix(text, computed)
 		tail := pathNames(rest)
 		for len(tail) > 0 && tail[0] == ".." {
 			tail = tail[1:]
 		}
+		wildcard := slices.ContainsFunc(tail, func(name string) bool { return name == ".." || strings.ContainsAny(name, computed+globChars) })
 		return starts && len(tail) > 1 && slices.ContainsFunc(spelled, func(dir string) bool {
 			in := pathNames(strings.ToLower(dir))
 			for k := 1; k <= min(len(in), len(tail)); k++ {
 				// A name with a wildcard is one it can match; all wildcards
 				// name nothing in particular.
 				if slices.EqualFunc(in[len(in)-k:], tail[:k], func(name, part string) bool {
+					part = strings.ToLower(part)
 					return strings.Trim(part, "*?") != "" && globsMeet(globClass.ReplaceAllString(part, "?"), name)
 				}) {
-					return true
+					if !bare || wildcard || k == len(tail) {
+						return true
+					}
+					if _, err := os.Lstat(filepath.Join(dir, tail[k])); !errors.Is(err, fs.ErrNotExist) {
+						return true
+					}
 				}
 			}
 			return false
@@ -409,7 +419,7 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 		if text != "" && strings.Trim(text, computed) == "" {
 			return false
 		}
-		if mentions && strings.Contains(text, computed) || ends(text) {
+		if mentions && strings.Contains(text, computed) || ends(text, false) {
 			return true
 		}
 		if filepath.IsAbs(text) || strings.HasPrefix(text, "~") {
@@ -417,7 +427,7 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 		}
 		// A relative name is read from each folder, and where the folder is
 		// not known it counts like a word that starts with a computed part.
-		return unknown && ends(computed+"/"+text) ||
+		return unknown && ends(computed+"/"+text, true) ||
 			slices.ContainsFunc(folders, func(dir string) bool { return credential(dir, text, false, w.glob, w.prose) })
 	}
 	if m.callsOwnAPI(words) {

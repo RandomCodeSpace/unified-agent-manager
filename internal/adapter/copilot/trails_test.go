@@ -27,6 +27,8 @@ func TestPreToolUseTrailContext(t *testing.T) {
 	}{
 		{"edit", map[string]any{"path": "auth.go"}, map[string]any{"path": "auth.go"}},
 		{"apply_patch", "*** Update File: auth.go", map[string]any{"patch": "*** Update File: auth.go"}},
+		// The note on a read is context too, with no permission decision.
+		{"view", map[string]any{"path": "auth.go"}, map[string]any{"path": "auth.go"}},
 	} {
 		out, err := c.preToolUse(copilot.PreToolUseHookInput{ToolName: tc.tool, ToolArgs: tc.args, WorkingDirectory: "/repo"}, copilot.HookInvocation{})
 		if err != nil || out == nil || out.AdditionalContext != "uam trail: sibling" || out.ModifiedArgs != nil || out.PermissionDecision != "" {
@@ -36,7 +38,7 @@ func TestPreToolUseTrailContext(t *testing.T) {
 			t.Fatalf("use=%+v", got)
 		}
 	}
-	if len(h.fs.events) != 2 {
+	if len(h.fs.events) != 3 {
 		t.Fatalf("recorded notices=%d", len(h.fs.events))
 	}
 	for _, event := range h.fs.events {
