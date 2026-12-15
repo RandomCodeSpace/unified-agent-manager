@@ -102,6 +102,9 @@ func TestSkillOptions(t *testing.T) {
 	if want := []SkillOption{{Name: "review"}, {Name: "tdd", Description: "Test first"}}; !slices.Equal(got, want) {
 		t.Fatalf("options = %+v", got)
 	}
+	if len(p.projects) != 1 || !slices.Equal(p.projects[0], []string{m.projects["project"].Dir}) || !slices.Equal(p.directories[0], m.skillDirs) {
+		t.Fatalf("discovery got projects %v and directories %v", p.projects, p.directories)
+	}
 	if _, err := m.SkillOptions("missing"); err == nil {
 		t.Fatal("listed skills for a missing Project")
 	}

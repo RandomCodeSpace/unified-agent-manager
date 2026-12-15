@@ -119,7 +119,7 @@ describe('Background AI', () => {
       name: 'GitHub Copilot utility model',
     });
     expect(document.getElementById(select.getAttribute('aria-describedby')!)?.textContent).toBe(
-      "The model UAM uses to title new threads, suggest replies, name subagents and branches, write memory notes, convert diagrams, investigate failed GitLab pipelines and draft agents, skills and hooks. Utility calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.",
+      "The model UAM uses to title new threads, suggest replies, name subagents and branches, write memory notes, convert diagrams and investigate failed GitLab pipelines. Utility calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.",
     );
     expect(card.getByRole('status').textContent).toMatch(
       /^Background AI is paused until tomorrow \(midnight on the server, .+ here\)\. Until then new threads keep their first message as the title, and other background AI calls are skipped\. Raise the limit to resume now\.$/,
