@@ -278,6 +278,11 @@ export const DataTable = memo(function DataTable({
       return next;
     });
   const region = useRef<HTMLElement>(null);
+  // A new page opens at its first row, not at the scroll offset of the page before.
+  const turnPage = (next: number) => {
+    setPage(next);
+    if (region.current) region.current.scrollTop = 0;
+  };
   const [more, setMore] = useState(0);
   const [overflowX, setOverflowX] = useState({ left: false, right: false });
   // Count the rows past the region's visible bottom and horizontal scroll cues on scroll/resize (sort, filter, page, fonts).
@@ -654,7 +659,7 @@ export const DataTable = memo(function DataTable({
                 size="icon"
                 aria-label="Previous rows"
                 disabled={start === 0}
-                onClick={() => setPage(start / PAGE_SIZE - 1)}
+                onClick={() => turnPage(start / PAGE_SIZE - 1)}
               >
                 <ChevronLeft />
               </Button>
@@ -662,7 +667,7 @@ export const DataTable = memo(function DataTable({
                 size="icon"
                 aria-label="Next rows"
                 disabled={start + PAGE_SIZE >= lines.length}
-                onClick={() => setPage(start / PAGE_SIZE + 1)}
+                onClick={() => turnPage(start / PAGE_SIZE + 1)}
               >
                 <ChevronRight />
               </Button>

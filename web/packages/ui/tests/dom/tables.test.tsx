@@ -155,6 +155,21 @@ test('large completed tables bound their DOM rows while filtering and sorting al
   expect(names()).toEqual(['row-998']);
 });
 
+test('Next rows and Previous rows open the new page at its first row, not at the old scroll offset', async () => {
+  const user = userEvent.setup();
+  const rows = Array.from({ length: 150 }, (_, i) => `| row ${i + 1} | ${i} |`).join('\n');
+  render(<Markdown text={`| Name | Count |\n| --- | ---: |\n${rows}`} />);
+  const region = screen.getByRole('region', { name: 'Table: Name, Count' });
+  region.scrollTop = 2315;
+  await user.click(screen.getByRole('button', { name: 'Next rows' }));
+  expect(screen.getByRole('status').textContent).toBe('101–150 of 150 rows');
+  expect(region.scrollTop).toBe(0);
+  region.scrollTop = 915;
+  await user.click(screen.getByRole('button', { name: 'Previous rows' }));
+  expect(screen.getByRole('status').textContent).toBe('1–100 of 150 rows');
+  expect(region.scrollTop).toBe(0);
+});
+
 test('formatted numbers sort by value; dates and IDs stay text in natural order', async () => {
   const user = userEvent.setup();
   render(

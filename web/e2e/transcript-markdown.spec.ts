@@ -178,9 +178,14 @@ test('a wide table scrolls in its own box, and a long table sorts, pages and fil
   await expect(body.first()).toContainText('row0');
   await expect(body.first().locator('td').last()).toHaveText('1');
   await page.keyboard.press('Escape');
+  // Read to the bottom of the first page: the next page still opens at its first row.
+  const offset = () => longTable.evaluate((box) => box.scrollTop);
+  await longTable.evaluate((box) => box.scrollTo({ top: box.scrollHeight }));
+  await expect.poll(offset).toBeGreaterThan(0);
   await conv.getByRole('button', { name: 'Next rows' }).click();
   await expect(status).toHaveText('101–150 of 150 rows');
   await expect(body.first().locator('td').last()).toHaveText('101');
+  await expect.poll(offset).toBe(0);
 
   await longTable.getByRole('button', { name: 'Sort or filter n' }).click();
   await page.getByRole('textbox', { name: 'n contains' }).fill('149');
