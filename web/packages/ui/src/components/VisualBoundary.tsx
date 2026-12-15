@@ -1,4 +1,6 @@
+import { X } from 'lucide-react';
 import { Component, type ReactNode } from 'react';
+import { Button } from './ui/button';
 
 type Props = Readonly<{
   fallback: ReactNode | ((error: unknown) => ReactNode);
@@ -30,10 +32,30 @@ export class VisualBoundary extends Component<Props, { failed: boolean; error?: 
   }
 }
 
-/** One part of the page (a transcript row, the conversation, a side panel) that fails alone: one muted line in its place until `of` changes. */
-export function Contained({ what, of, children }: Readonly<{ what: string; of: unknown; children: ReactNode }>) {
+/**
+ * One part of the page (a transcript row, the conversation, a side panel) that fails alone: one muted line in its place until `of` changes.
+ * A panel closed only from inside itself passes its close (`close`), which the line then offers.
+ */
+export function Contained({
+  what,
+  of,
+  close,
+  children,
+}: Readonly<{ what: string; of: unknown; close?: { label: string; onClose: () => void }; children: ReactNode }>) {
   return (
-    <VisualBoundary resetKey={of} fallback={<p className="text-ui text-muted">{what} could not be shown.</p>}>
+    <VisualBoundary
+      resetKey={of}
+      fallback={
+        <p className="flex items-center gap-2 text-ui text-muted">
+          {what} could not be shown.
+          {close && (
+            <Button size="icon-md" aria-label={close.label} className="text-muted" onClick={close.onClose}>
+              <X />
+            </Button>
+          )}
+        </p>
+      }
+    >
       {children}
     </VisualBoundary>
   );

@@ -391,7 +391,17 @@ export function TaskSidePanels({
 }>) {
   return (
     <>
-      <Contained what="This panel" of={sheetOpen}>
+      <Contained
+        what="This panel"
+        of={sheetOpen}
+        close={{
+          label: 'Close changes',
+          onClose: () => {
+            onSheet(false);
+            panels.sheetPresence.onClosed();
+          },
+        }}
+      >
         {panels.sheetPresence.mounted && (
           <Suspense fallback={null}>
             <ChangesSheet
