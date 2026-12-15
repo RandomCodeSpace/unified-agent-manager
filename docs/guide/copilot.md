@@ -71,7 +71,10 @@ minutes for the list to refresh. Set a starting choice across Projects in
 ## Model visibility
 
 Use **Settings → Models** to hide models from pickers. Existing Threads
-and defaults keep their selections and can still run hidden models.
+keep their selections and can still run hidden models. If you hide the
+default model of **Settings → New threads**, new Threads start on Fusion,
+or on the first model shown, until you show it again or pick another
+default. The New threads page says so and offers both.
 New models appear automatically. Hiding a model doesn't prevent spending
 on it.
 

@@ -759,20 +759,67 @@ describe('settings', () => {
       expect(save.mock.calls.filter(([patch]) => patch.task_defaults)).toEqual([]);
       await user.click(page_('New threads'));
       const tasks = await section('New threads');
-      // The page shows the fallback for a hidden default, as before.
+      // The page shows the fallback for a hidden default, says why, and holds Effort and Context size.
       expect(tasks.getByRole('combobox', { name: 'Model' }).textContent).toContain('Fusion');
+      expect(
+        tasks.getByText(
+          'Your default, Claude Haiku 4.5, is hidden in Settings › Models, so new threads start on Fusion.',
+        ),
+      ).toBeTruthy();
+      for (const field of ['Effort', 'Context size']) {
+        expect(tasks.getByRole('combobox', { name: field }).hasAttribute('data-disabled')).toBe(true);
+      }
+      expect(tasks.getAllByText('Pick a default model first.')).toHaveLength(2);
       await user.click(tasks.getByRole('combobox', { name: 'Mode' }));
       await user.click(await screen.findByRole('option', { name: 'Allow all' }));
       // Only Mode changes: the saved model, effort and context size stay.
       await waitFor(() =>
         expect(save).toHaveBeenLastCalledWith({ task_defaults: { ...seed().settings.task_defaults, mode: 'yolo' } }),
       );
-      // Picking the model shown is the owner's choice, and it is saved.
-      await user.click(tasks.getByRole('combobox', { name: 'Model' }));
+      // Pick another opens the model list; picking the model shown is the owner's choice, and it is saved.
+      await user.click(tasks.getByRole('button', { name: 'Pick another' }));
       await user.click(await screen.findByRole('option', { name: 'Fusion' }));
       await waitFor(() =>
         expect(save).toHaveBeenLastCalledWith({ task_defaults: expect.objectContaining({ model: 'auto' }) }),
       );
+      await waitFor(() =>
+        expect(
+          tasks.queryByText(
+            'Your default, Claude Haiku 4.5, is hidden in Settings › Models, so new threads start on Fusion.',
+          ),
+        ).toBeNull(),
+      );
+      expect(tasks.getByRole('combobox', { name: 'Effort' }).hasAttribute('data-disabled')).toBe(false);
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  test('Show it again on New threads shows the hidden default model again', async () => {
+    const { user } = await openSettings();
+    let stored = seed().settings;
+    const save = vi.spyOn(api, 'updateWebSettings').mockImplementation(async (patch) => {
+      stored = { ...stored, ...patch } as typeof stored;
+      return stored;
+    });
+    try {
+      await user.click(page_('Models'));
+      const models = await section('Models');
+      await user.click(models.getByRole('switch', { name: 'Show Claude Haiku 4.5' }));
+      await waitFor(() => expect(save).toHaveBeenCalledWith({ hidden_models: { copilot: ['claude-haiku-4.5'] } }));
+      await user.click(page_('New threads'));
+      const tasks = await section('New threads');
+      await user.click(await tasks.findByRole('button', { name: 'Show it again' }));
+      await waitFor(() => expect(save).toHaveBeenLastCalledWith({ hidden_models: { copilot: [] } }));
+      await waitFor(() =>
+        expect(
+          tasks.queryByText(
+            'Your default, Claude Haiku 4.5, is hidden in Settings › Models, so new threads start on Fusion.',
+          ),
+        ).toBeNull(),
+      );
+      expect(tasks.getByRole('combobox', { name: 'Model' }).textContent).toContain('Claude Haiku 4.5');
+      expect(save.mock.calls.filter(([patch]) => patch.task_defaults)).toEqual([]);
     } finally {
       save.mockRestore();
     }

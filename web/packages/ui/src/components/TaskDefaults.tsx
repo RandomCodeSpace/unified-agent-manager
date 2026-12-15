@@ -1,4 +1,4 @@
-import { createContext, isValidElement, useContext, useEffect, useRef, type ReactNode } from 'react';
+import { createContext, isValidElement, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   assistedUnavailable,
@@ -14,6 +14,7 @@ import { MODE_TEXT, contextReason, effortReason, sizeLabel } from './Composer';
 import { Note, useApp } from './common';
 import { formatCount } from '../lib/cost';
 import { cn } from '../lib/cn';
+import { Button } from './ui/button';
 import { Select } from './ui/select';
 import { HelpTip } from './ui/tooltip';
 import { Switch } from './ui/switch';
@@ -227,25 +228,31 @@ export function contextItems(model: Model | null | undefined) {
 /**
  * The settings a new Task starts with: model, effort, context size and mode (the New tasks section of Settings).
  * `onChange` gets only the fields the owner changed; a new model brings the effort and context size it keeps.
+ * `hiddenDefault` names a saved default model the owner hid in Settings: `value` then holds the fallback new
+ * threads start on, a note says so, and Effort and Context size wait until a shown model is the default.
  */
 export function TaskDefaultsFields({
   prefix,
   value,
   disabled,
   onChange,
+  hiddenDefault,
 }: Readonly<{
   prefix: string;
   value: TaskDefaults;
   disabled: boolean;
   onChange: (change: Partial<TaskDefaults>) => void;
+  hiddenDefault?: { name: string; onShow: () => void };
 }>) {
   const { meta, settings } = useApp();
+  const [picking, setPicking] = useState(false);
   const chosen = provider(meta, value.provider);
   const catalog = modelCatalog(meta, value.provider);
   const choices = modelChoices(catalog, settings.hidden_models?.[value.provider], value.model);
   const model = catalog.find((m) => m.id === value.model);
-  const noEffort = effortReason(model);
-  const noContext = contextReason(model, !!chosen?.capabilities.context_size);
+  const waiting = hiddenDefault ? 'Pick a default model first.' : '';
+  const noEffort = waiting || effortReason(model);
+  const noContext = waiting || contextReason(model, !!chosen?.capabilities.context_size);
   const noAssisted = value.mode === 'assisted' ? assistedUnavailable(chosen) : '';
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-3 max-sm:grid-cols-1">
@@ -259,6 +266,8 @@ export function TaskDefaultsFields({
               id={`${prefix}-model`}
               value={value.model}
               disabled={disabled}
+              open={picking}
+              onOpenChange={setPicking}
               // No model yet (defaults saved without one): the trigger asks for one. Always listed, hidden, so
               // the select never loses the item it starts on.
               items={[
@@ -281,6 +290,21 @@ export function TaskDefaultsFields({
               }}
             />
           </Field>
+          {hiddenDefault && (
+            <div className="mt-1.5 flex flex-col gap-1">
+              <Note tone="warn" className="rounded-r-sm border-l-2 border-warning/60 bg-warning-wash px-2.5 py-1.5">
+                {`Your default, ${hiddenDefault.name}, is hidden in Settings › Models, so new threads start on ${model?.name ?? value.model}.`}
+              </Note>
+              <div className="flex flex-wrap gap-x-3">
+                <Button variant="link" disabled={disabled} onClick={hiddenDefault.onShow}>
+                  Show it again
+                </Button>
+                <Button variant="link" disabled={disabled} onClick={() => setPicking(true)}>
+                  Pick another
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
       <Field id={`${prefix}-effort`} label="Effort" hint={noEffort || undefined} hintVisible={!!noEffort}>
