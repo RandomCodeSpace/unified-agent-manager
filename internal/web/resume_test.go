@@ -53,6 +53,85 @@ func TestResumeInterruptedCleanStop(t *testing.T) {
 	}
 }
 
+// A question a restart cut off is asked again once: the next restart leaves
+// the re-asked question waiting, the mark surviving both restarts, and the
+// owner's message still resumes the Thread. After that, a new question cut
+// off by a restart is asked again once.
+func TestResumeInterruptedReasksAQuestionOnce(t *testing.T) {
+	t.Parallel()
+	m, provider, st := newTestManager(t)
+	on := true
+	_, err := m.UpdateSettings(SettingsPatch{ResumeInterrupted: &on})
+	noErr(t, err)
+	session, conv := busySession(t, m, provider)
+	ask := func(c *agenttest.Conversation, id string) {
+		t.Helper()
+		c.EmitInteraction(agentapi.Interaction{ID: id, Kind: agentapi.InteractionQuestion, Questions: []agentapi.Question{{Text: "Color?", Custom: true}}})
+	}
+	ask(conv, "question")
+	noErr(t, m.Shutdown(context.Background()))
+	reasked := func() bool {
+		t.Helper()
+		rec, _ := loadRecord(t, st, provider.Name(), session.ID)
+		return rec.Web.Reasked
+	}
+	if reasked() {
+		t.Fatal("marked before any restart asked again")
+	}
+	// restart starts the Thread's next manager and reports whether it asked
+	// the agent to ask again.
+	restart := func(reask bool) (*Manager, *agenttest.Provider) {
+		t.Helper()
+		p := agenttest.NewProvider("fake", allCaps)
+		p.AddConversation(session.ConversationID, nil)
+		next := startManager(t, st, p)
+		if !reask {
+			if d := detail(t, next, session.ID); d.State != StateInterrupted || len(p.Opens()) != 0 {
+				t.Fatalf("state %s, %d opens; want the question left waiting", d.State, len(p.Opens()))
+			}
+			return next, p
+		}
+		waitUntil(t, "question asked again", func() bool { return p.Last() != nil && len(p.Last().Sends()) != 0 })
+		if sent := p.Last().Sends(); len(sent) != 1 || !strings.Contains(sent[0], "unanswered question") {
+			t.Fatalf("continuation = %q", sent)
+		}
+		p.Last().EmitTurn(agentapi.TurnWorking, "")
+		ask(p.Last(), "again")
+		return next, p
+	}
+
+	first, _ := restart(true)
+	noErr(t, first.Shutdown(context.Background()))
+	if !reasked() {
+		t.Fatal("the re-ask was not stored")
+	}
+	second, p := restart(false)
+	if !reasked() {
+		t.Fatal("the mark did not survive the second restart")
+	}
+	// The owner's message resumes the Thread and ends the mark.
+	mustSubmit(t, second, session.ID, "blue", mustUUID(t), ModeSend, SubmissionAccepted)
+	if sent := p.Last().Sends(); len(sent) != 1 || sent[0] != "blue" {
+		t.Fatalf("owner's message = %q", sent)
+	}
+	p.Last().EmitTurn(agentapi.TurnWorking, "")
+	ask(p.Last(), "next")
+	noErr(t, second.Shutdown(context.Background()))
+	if reasked() {
+		t.Fatal("the owner's message left the mark")
+	}
+	third, _ := restart(true)
+	// The owner's answer to the re-asked question ends the mark too.
+	waitUntil(t, "re-asked question", func() bool { return detail(t, third, session.ID).State == StateAwaitingAnswer })
+	if _, err := third.Answer(session.ID, "again", agentapi.Answer{Answers: [][]string{{"blue"}}}); err != nil {
+		t.Fatal(err)
+	}
+	noErr(t, third.Shutdown(context.Background()))
+	if reasked() {
+		t.Fatal("the owner's answer left the mark")
+	}
+}
+
 func TestResumeInterruptedCrash(t *testing.T) {
 	t.Parallel()
 	st := openTestStore(t)

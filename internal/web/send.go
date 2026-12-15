@@ -390,6 +390,10 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.cancelRetryLocked(s, reqID)
 	s.ciArm = in.ci
 	s.promptArm = in.uamPrompt()
+	if reask := in.resume != nil && in.resume.state == StateAwaitingAnswer; reask != s.reasked {
+		s.reasked = reask
+		m.dirty[s.id] = struct{}{}
+	}
 	if !isPeerRequest(reqID) && s.ciLoop != nil {
 		// The owner's message starts the failed-pipeline rounds again.
 		s.ciLoop.Rounds = 0

@@ -177,6 +177,11 @@ type webSession struct {
 	// state it set stands; zero otherwise. It survives a restart.
 	interruptedAt time.Time
 	resumeTurn    string // written only on shutdown, consumed on startup
+	// reasked is set once a startup asked the agent to ask its unanswered
+	// question again, until another prompt or the owner's answer: a later
+	// startup leaves that question waiting (resume.go). It survives a
+	// restart.
+	reasked bool
 
 	subagents []*agentapi.Subagent
 	subIdx    map[string]*agentapi.Subagent

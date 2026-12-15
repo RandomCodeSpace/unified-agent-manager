@@ -94,6 +94,11 @@ what finished and to ask unanswered questions or request permission
 again. The agent uses the Thread's existing permissions and can spend
 tokens or repeat side effects. Review any uncertain results.
 
+A question is asked again once. If UAM restarts again before you answer
+it, the Thread stays interrupted and asks nothing. Type your answer in the
+composer to continue. Once you answer or send a message, a new question
+cut off by a later restart is asked again once.
+
 Queued messages stay paused. Stopped turns, older interruptions,
 routine runs, exhausted budgets and unconfirmed submissions are
 skipped. If the provider cannot reopen a conversation, check its

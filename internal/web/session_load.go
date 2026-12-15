@@ -141,7 +141,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.settleVerdict = loadSettleVerdict(web.SettleVerdict)
 		s.fork = web.Fork
 		s.rewind = loadedRewind(web.Rewind)
-		s.unseenEnd, s.interruptedAt = web.UnseenEnd, web.InterruptedAt
+		s.unseenEnd, s.interruptedAt, s.reasked = web.UnseenEnd, web.InterruptedAt, web.Reasked
 		s.effort, s.contextSize = web.Effort, cmp.Or(web.ContextSize, "default")
 		if web.Context != nil && web.Context.Limit > 0 && web.Context.Used >= 0 {
 			usage := agentapi.Context(*web.Context)
