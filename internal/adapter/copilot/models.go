@@ -294,7 +294,13 @@ func (c *conversation) applyModel(ctx context.Context, model, effort, contextSiz
 	if res.Status != nil {
 		status = *res.Status
 	}
-	if status == "confirmation_required" || status == "cancelled" {
+	if status == "confirmation_required" {
+		// The SDK holds a switch that needs compaction and changes nothing.
+		// A reopen applies a selection saved while the conversation was
+		// closed, so the advice names the previous model, which can compact.
+		return errors.New("the conversation does not fit the new model's context without compacting; with the previous model selected, run /compact, then choose this model again, or start a new Thread")
+	}
+	if status == "cancelled" {
 		return fmt.Errorf("copilot model switch %s; the selection was not applied", status)
 	}
 	if (res.Deferred != nil && *res.Deferred) || status != "applied" || res.PersistenceError != nil {

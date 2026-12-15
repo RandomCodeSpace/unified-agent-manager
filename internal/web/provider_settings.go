@@ -82,7 +82,7 @@ func (m *Manager) setCustomModels(list []store.WebCustomModel) {
 		if !customChat(c.Role) {
 			continue
 		}
-		models = append(models, agentapi.CustomModel{Name: c.Name, DisplayName: c.DisplayName, BaseURL: c.BaseURL, ModelID: c.ModelID, Vision: c.Vision, WireAPI: c.WireAPI, APIKeyEnv: c.APIKeyEnv, APIKey: c.APIKey})
+		models = append(models, agentapi.CustomModel{Name: c.Name, DisplayName: c.DisplayName, BaseURL: c.BaseURL, ModelID: c.ModelID, Vision: c.Vision, WireAPI: c.WireAPI, APIKeyEnv: c.APIKeyEnv, APIKey: c.APIKey, KeyError: c.KeyError})
 	}
 	for _, name := range m.order {
 		if u, ok := m.providers[name].(agentapi.CustomModelUser); ok {

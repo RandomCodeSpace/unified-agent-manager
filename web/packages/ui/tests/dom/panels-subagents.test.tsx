@@ -416,6 +416,21 @@ describe('subagents', () => {
     expect(within(bar()).queryByRole('button', { name: /^Stop subagent/ })).toBeNull();
   });
 
+  test('the Stop confirmation names a subagent as its row does: its Utility name when it has one', async () => {
+    const state = mockData.seed();
+    const a2 = state.tasks.find((t) => t.id === 't8')!.subagents!.find((s) => s.id === 'a2')!;
+    a2.label = 'Contrast Check';
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { user } = await openTask('t8');
+    await user.click(
+      live().getByRole('button', { name: /^Contrast Check \(Check contrast of the theme tokens\), running/ }),
+    );
+    await view('Contrast Check');
+    await user.click(within(bar()).getByRole('button', { name: /^Stop subagent / }));
+    expect(await screen.findByRole('alertdialog', { name: 'Stop subagent “Contrast Check”?' })).toBeTruthy();
+  });
+
   test('a subagent with several runs counts them in its read-only Tools, scoped to it, and lists them under Agent', async () => {
     const { user } = await openTask('t22');
     await user.click(

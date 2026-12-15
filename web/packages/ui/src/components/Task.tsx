@@ -356,7 +356,7 @@ export const Task = memo(
     ];
 
     // The cause in plain words (lib/failure), and any duplicate error notice from this turn folded into its disclosure.
-    const why = failureWords(session, liveItems);
+    const why = failureWords(session, liveItems, settings.custom_models);
     const failureNotice = !session.history_after ? failureNoticeItem(session, history.visibleItems) : null;
     const transcriptItems = useMemo(
       () => (failureNotice ? history.visibleItems.filter((i) => i.id !== failureNotice.id) : history.visibleItems),

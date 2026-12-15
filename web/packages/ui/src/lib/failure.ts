@@ -1,11 +1,12 @@
 // Why a failed Thread's turn failed, in plain words, with the one thing to do about it
 // (DESIGN.md Thread states). Pure, so the unit tests run in node.
 
-import type { Item, SessionSummary } from '../api';
+import type { CustomModel, Item, SessionSummary } from '../api';
 
 type FailureKind = NonNullable<SessionSummary['failure_kind']>;
 
-export type FailureRecovery = 'account';
+/** `account`: the provider's sign-in in Settings; `providers`: Settings, Custom providers, where a custom provider's key is. */
+export type FailureRecovery = 'account' | 'providers';
 
 export interface FailureWords {
   /** The headline, the row tip and the header chip's hover words: "Rate limit reached". */
@@ -40,6 +41,34 @@ const WORDS: Partial<Record<FailureKind, FailureWords>> = {
   policy: { cause: 'Blocked by policy', sentence: 'Blocked by your Copilot policy.' },
   query: { cause: 'Provider error', sentence: 'The provider stopped with an error; send your message again.' },
 };
+
+// On a custom provider's model a Copilot sign-in fixes nothing: its key and limits are in Settings, Custom providers.
+const CUSTOM_WORDS: Partial<Record<FailureKind, FailureWords>> = {
+  authentication: {
+    cause: 'Provider key refused',
+    sentence:
+      'The custom provider refused its API key; check the key in Settings, Custom providers, then send your message again.',
+    recovery: 'providers',
+    recoveryLabel: 'Check provider',
+  },
+  authorization: {
+    cause: 'No access',
+    sentence:
+      'The custom provider refused access with this key; check the key in Settings, Custom providers, then send your message again.',
+    recovery: 'providers',
+    recoveryLabel: 'Check provider',
+  },
+  quota: {
+    cause: 'Out of quota',
+    sentence: 'The custom provider is out of quota; check your plan and usage with that provider.',
+    recovery: 'providers',
+    recoveryLabel: 'Check provider',
+  },
+};
+
+// The CLI reports a custom provider's quota and context errors as provider (query) errors; the provider's text says which.
+const QUOTA_ERROR = /\b(?:http\s*)?402\b|\binsufficient_quota\b|\bexceeded your current quota\b/i;
+const CONTEXT_ERROR = /\bcontext_length_exceeded\b|\bmaximum context length\b/i;
 
 /** Fallback sentence for a failed Thread when the service gave no known cause. */
 export const UNKNOWN_FAILURE_SENTENCE = 'Stopped with an error.';
@@ -85,13 +114,21 @@ export function classifyFailure(
 /**
  * A failed Thread's cause, one-sentence summary and recovery action; null when it did not fail
  * or the service gave no known kind (`other`, an older service, a conversation that could not open).
+ * `custom` is Settings' custom models: a Thread on one of them (its `model`, which the failed turn ran on) is worded for that provider.
  */
 export function failureWords(
-  s: Pick<SessionSummary, 'state' | 'failure_kind' | 'state_detail'>,
+  s: Pick<SessionSummary, 'state' | 'failure_kind' | 'state_detail'> & Partial<Pick<SessionSummary, 'model'>>,
   items?: readonly Item[],
+  custom?: readonly Pick<CustomModel, 'name' | 'model_id'>[],
 ): FailureWords | null {
   const kind = classifyFailure(s, items);
-  return (kind && WORDS[kind]) || null;
+  if (!kind) return null;
+  const onCustom = !!s.model && !!custom?.some((c) => `${c.name}/${c.model_id}` === s.model);
+  if (!onCustom) return WORDS[kind] || null;
+  let shown: FailureKind = kind;
+  if (kind === 'query' && QUOTA_ERROR.test(s.state_detail ?? '')) shown = 'quota';
+  else if (kind === 'query' && CONTEXT_ERROR.test(s.state_detail ?? '')) shown = 'context_limit';
+  return CUSTOM_WORDS[shown] || WORDS[shown] || null;
 }
 
 /**

@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ApiError, api } from '../../src/api';
+import { HandoffCard } from '../../src/components/Handoff';
 import { composer, renderApp } from './render';
 
 afterEach(() => {
@@ -51,6 +52,24 @@ test('a handoff shows uam facts under the reply, and Continue only opens a new T
     false,
   );
   expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
+});
+
+test('a handoff without a reply says why once: in its first fact, not again in the lead', () => {
+  const facts =
+    '## Facts\n\n_Recorded by uam, not written by the agent._\n\n- **Handoff:** the agent wrote none (uam restarted during the wrap-up).\n- **Budget:** 25.6 spent; budget 25.\n';
+  render(
+    <HandoffCard
+      session={{
+        name: 'Port the pager tests',
+        title: '',
+        handoff: { at: '2026-12-15T10:00:00Z', no_reply: 'uam restarted during the wrap-up', facts },
+      }}
+      items={[]}
+    />,
+  );
+  const card = within(screen.getByRole('region', { name: 'Handoff' }));
+  expect(card.getByText('The agent wrote no handoff. uam recorded these facts:')).toBeTruthy();
+  expect(card.getAllByText(/uam restarted during the wrap-up/)).toHaveLength(1);
 });
 
 test('under a credit budget the composer warns when a prompt may use more than is left, and Send stays enabled', async () => {

@@ -16,6 +16,7 @@ import {
   toolKind,
 } from '../src/lib/transcript.ts';
 import { DECLINED_OUTPUT } from '../src/lib/transcript.ts';
+import { checkReceipt } from '../src/lib/receipts.ts';
 
 const at = (s) => `2026-09-25T10:00:${String(s).padStart(2, '0')}Z`;
 const tool = (name, input, extra = {}) => ({ name, status: 'completed', input, ...extra });
@@ -228,6 +229,52 @@ test('a call the owner denied counts as a decided request, never as failed (F-05
     ['c1', [perm('p1', { tool_call_id: 'c1', state: 'answered', resolution: 'allowed once' })]],
   ]);
   assert.equal(summarizeTurn(entries(denied), { live: false, approvals: allowed }).label, '1 failed');
+});
+
+test('a command that completed with a non-zero exit counts as failed on the turn line, as its step does', () => {
+  const line = summarizeTurn(
+    entries(bash('c1', 'false', at(1), { exit_code: 1, output: 'boom' }), bash('c2', 'ls', at(2), { exit_code: 0 })),
+    { live: false },
+  );
+  assert.deepEqual(line.parts, [
+    { text: '1 command', tone: 'muted' },
+    { text: '1 failed', tone: 'error', reason: 'boom' },
+  ]);
+  assert.equal(line.tone, 'error');
+  // A test run with failing tests is said once, by the sign-off's check: the counts keep it a command, as its step leaves out the exit.
+  const run = bash('c3', 'go test ./...', at(3), { exit_code: 1, tests: { passed: 3, failed: 1 } });
+  assert.equal(summarizeTurn(entries(run), { live: false }).label, '1 command');
+  assert.equal(checkReceipt([run])?.text, 'go test: 1 failed');
+  assert.equal(callWords(run, false).tone, 'error');
+  // A denial stays a decided request, and a budget stop stays a budget stop.
+  const denied = bash('c4', 'rm -rf build', at(4), {
+    status: 'failed',
+    exit_code: 1,
+    output: 'Permission denied by the user',
+  });
+  const approvals = new Map([['c4', [perm('p1', { tool_call_id: 'c4', state: 'rejected', resolution: 'denied' })]]]);
+  assert.equal(summarizeTurn(entries(denied), { live: false, approvals }).label, '1 request decided');
+  const budget = bash('c5', 'sleep 8', at(5), { status: 'failed', budget_stopped: true, exit_code: 1 });
+  assert.equal(summarizeTurn(entries(budget), { live: false }).label, '1 stopped by budget');
+});
+
+test('a call the owner denied reads as denied in its step, never as failed', () => {
+  const denied = bash('c1', 'touch saf-06.txt', at(1), {
+    status: 'failed',
+    output: 'The user rejected this tool call.',
+  });
+  const rejected = [perm('p1', { tool_call_id: 'c1', state: 'rejected', resolution: 'denied' })];
+  const w = callWords(denied, false, rejected);
+  assert.deepEqual(
+    [w.label, w.result, w.tone],
+    ['Ran touch saf-06.txt', [{ text: 'denied', tone: 'attention' }], 'attention'],
+  );
+  // Allowed, then failed on its own: still a failure.
+  const allowed = [perm('p1', { tool_call_id: 'c1', state: 'answered', resolution: 'allowed once' })];
+  assert.equal(callWords(denied, false, allowed).tone, 'error');
+  assert.ok(callWords(denied, false, allowed).result.some((r) => r.text === 'failed'));
+  // Refused without a request (uam's own hook): still a failure.
+  assert.equal(callWords(denied, false).tone, 'error');
 });
 
 test('the foot line names thinking that streams or the last open call, waiting for the user when its request does', () => {

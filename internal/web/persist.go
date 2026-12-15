@@ -191,7 +191,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 		patches = append(patches, recordPatch{
 			id: s.id, provider: s.provider, name: s.name, convID: s.convID, mode: s.mode, updated: s.updatedAt, queue: s.savedQueue(),
 			web: store.WebState{
-				Turn: key.turn, TurnTimings: timings, RequestID: key.reqID, RequestStatus: key.reqStatus, CommandResult: commandResult, CommandSubmissions: json.RawMessage(key.commandLedger), UpdatedAt: s.updatedAt, Detail: s.detail,
+				Turn: key.turn, TurnTimings: timings, RequestID: key.reqID, RequestStatus: key.reqStatus, RequestError: key.reqError, CommandResult: commandResult, CommandSubmissions: json.RawMessage(key.commandLedger), UpdatedAt: s.updatedAt, Detail: s.detail,
 				ProjectID: key.projectID, Model: key.model, Effort: key.effort, ContextSize: key.contextSize, Agent: key.agent, OutputStyle: key.style, Skills: keySkills(key.skills), Title: key.title,
 				Stage: key.stage, SettledAt: key.settledAt, SettledBy: key.settledBy, ArchivedAt: key.archivedAt, TerminalSession: s.terminalID, Imported: s.imported,
 				SpawnedBy: s.spawnedBy, ModeInherited: key.modeInherited, ExecutionMode: s.executionMode, LeaveAutopilot: s.leaveAutopilot, WakeCreator: s.wakeCreator, RoutineID: s.routineID, Pinned: s.pinned, NoSettleSuggestion: s.noSettle, RerunOf: s.rerunOf, Fork: s.fork, Rewind: s.rewind.Clone(), Outcome: s.outcome, Suggestions: s.suggestions, SettleVerdict: s.settleVerdict, UnseenEnd: s.unseenEnd, InterruptedAt: s.interruptedAt, ResumeTurn: s.resumeTurn,

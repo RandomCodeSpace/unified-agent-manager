@@ -223,7 +223,8 @@ test('the turn line counts thoughts and calls; each step is one line with its re
   // Thinking is metadata: none of its text stands in the reply.
   await expect(conv.getByText(/I should count first/)).toHaveCount(0);
 
-  const counts = conv.getByRole('button', { name: '2 thoughts, 2 commands. Show the activity of this turn' });
+  // ls of a missing folder exits 2: the turn line counts it failed, as its step reads.
+  const counts = conv.getByRole('button', { name: '2 thoughts, 1 command, 1 failed. Show the activity of this turn' });
   await expect(counts).toHaveAttribute('aria-expanded', 'false');
   await counts.click();
   await expect(counts).toHaveAttribute('aria-expanded', 'true');

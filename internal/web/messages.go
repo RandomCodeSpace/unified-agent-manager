@@ -208,7 +208,10 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 	}
 	where := "it is delivered when that thread is free"
 	switch {
-	case target.queuePaused:
+	// The drain's rule: the owner's Stop holds the queue when its head
+	// came before the Stop. A message carries no stop mark, so a Stop holds
+	// it at the head; an owner prompt queued after the Stop goes first.
+	case target.queuePaused || len(target.queue) > 0 && target.ownerStop > target.queue[0].stopMark:
 		where = "that thread's queue is paused, so delivery waits for the owner"
 	case busy(target.state()) || n > 1:
 		where = fmt.Sprintf("that thread is busy; your message is number %d in its queue", n)

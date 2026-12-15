@@ -113,7 +113,10 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
   else if (n === ASK_TOOL) w = words('question', arg || 'Asked a question');
   else w = words('tool', arg ? `${name} · ${arg}` : name);
   const result: StepWords['result'] = [];
-  const r = stepResult(t);
+  const decided = approvals?.filter((ix) => ix.kind !== 'question' && ix.state !== 'pending').at(-1);
+  // A call the owner denied failed by their choice: its mark says so, never a failure (as the turn line counts it).
+  const denied = t?.status === 'failed' && decided?.state === 'rejected';
+  const r = denied ? null : stepResult(t);
   if (r?.kind === 'tests')
     result.push(
       r.failed
@@ -130,14 +133,14 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
   if (t?.status === 'completed' && t.exit_code && r?.kind !== 'tests')
     result.push({ text: `exit ${t.exit_code}`, tone: 'error' });
   const failed =
-    (t?.status === 'failed' && !t.budget_stopped) || !!t?.exit_code || result.some((x) => x.tone === 'error');
+    !denied &&
+    ((t?.status === 'failed' && !t.budget_stopped) || !!t?.exit_code || result.some((x) => x.tone === 'error'));
   const why = failed ? firstErrorLine(t?.output) : '';
   if (why) result.push({ text: why, tone: 'error' });
   const asked = n === ASK_TOOL ? questionOf(t, undefined, live)?.outcome : undefined;
   if (asked && asked !== 'pending') result.push({ text: asked === 'none' ? 'not answered' : asked, tone: 'attention' });
   else if (t?.status === 'stopped') result.push({ text: 'stopped', tone: 'muted' });
   else if (!live && openCall(t?.status)) result.push({ text: 'no result', tone: 'muted' });
-  const decided = approvals?.filter((ix) => ix.kind !== 'question' && ix.state !== 'pending').at(-1);
   const mark = decided && approvalMark(decided);
   const machine = mark?.word === 'auto' || mark?.word === 'reviewed';
   if (mark)

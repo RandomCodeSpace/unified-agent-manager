@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -269,5 +270,23 @@ func TestQueueRemovalSavesCancellationBeforeReturning(t *testing.T) {
 		if strings.Contains(string(rec.Web.Queue), id) || !ok || sub.Status != SubmissionCancelled {
 			t.Fatalf("cancelled %s: saved queue %s, receipt %+v", id, rec.Web.Queue, sub)
 		}
+	}
+}
+
+// A rejected submission keeps its reason across a restart, so the composer
+// still says why it was rejected.
+func TestRejectedSubmissionKeepsItsReasonAcrossARestart(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	prov := agenttest.NewProvider("fake", allCaps)
+	m := NewManager(st, []agentapi.Provider{prov})
+	noErr(t, m.Start(context.Background()))
+	sum, conv := createSession(t, m, prov)
+	conv.SetSendHook(func(context.Context, string) error { return errors.New("the provider refused the prompt") })
+	sub := mustSubmit(t, m, sum.ID, "hello", mustUUID(t), ModeSend, SubmissionRejected)
+	noErr(t, m.Shutdown(context.Background()))
+	m2 := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+	if last := detail(t, m2, sum.ID).LastSubmission; sub.Error == "" || last == nil || last.Status != SubmissionRejected || last.Error != sub.Error {
+		t.Fatalf("after the restart = %+v, before %+v", last, sub)
 	}
 }

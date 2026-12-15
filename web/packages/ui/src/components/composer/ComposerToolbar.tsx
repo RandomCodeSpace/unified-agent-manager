@@ -638,6 +638,8 @@ function ComposerToolbarView({
                 const estimate = estimateTurnCost(m, session.context, contextSize);
                 const group = appSettings.custom_models?.find((c) => `${c.name}/${c.model_id}` === m.id)?.name;
                 const starred = m.id === favorite;
+                // A custom provider bills on its own, as in Settings, Models: no AI credit cells or notes.
+                const billed = priced && !group;
                 return {
                   value: m.id,
                   label: (
@@ -653,14 +655,14 @@ function ComposerToolbarView({
                           <Star aria-hidden="true" className="!size-3 shrink-0 fill-current !text-attention" />
                         )}
                       </span>
-                      {priced && <PriceCells model={m} />}
+                      {billed && <PriceCells model={m} />}
                     </span>
                   ),
                   group,
                   description: [
                     starred ? 'Default for new threads' : '',
-                    ...(priced ? costNotes(m, m.id === selection.model ? effort : '', recentRoute) : []),
-                    priced && estimate !== null
+                    ...(billed ? costNotes(m, m.id === selection.model ? effort : '', recentRoute) : []),
+                    billed && estimate !== null
                       ? `Estimate: ≈ ${formatCredits(estimate)} AI credits per model request, input only`
                       : '',
                   ]
