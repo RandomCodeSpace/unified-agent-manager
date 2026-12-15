@@ -1,6 +1,7 @@
 // A render error in one part of a Thread stays in that part: the rest of the transcript, the composer and the sidebar stay.
 import { screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
+import type * as ChangesModule from '../../src/components/Changes';
 import type * as Common from '../../src/components/common';
 import { composer, log, openTask, sidebar } from './render';
 
@@ -12,6 +13,19 @@ vi.mock('../../src/components/common', async (original) => {
     Markdown: (props: Parameters<typeof actual.Markdown>[0]) => {
       if (props.text.includes('cannot render')) throw new Error('render failed');
       return actual.Markdown(props);
+    },
+  };
+});
+
+// The Changes sheet throws while panelThrows is set.
+let panelThrows = false;
+vi.mock('../../src/components/Changes', async (original) => {
+  const actual = await original<typeof ChangesModule>();
+  return {
+    ...actual,
+    ChangesSheet: (props: Parameters<typeof actual.ChangesSheet>[0]) => {
+      if (panelThrows) throw new Error('panel failed');
+      return actual.ChangesSheet(props);
     },
   };
 });
@@ -44,5 +58,27 @@ test('a transcript row that throws is one muted line; the rest of the transcript
   expect(log().queryByText('This message could not be shown.')).toBeNull();
   // React still reports what it caught.
   await waitFor(() => expect(quiet).toHaveBeenCalled());
+  quiet.mockRestore();
+});
+
+test('a side panel that throws is one muted line in its place; the conversation stays and the panel draws again in another Thread', async () => {
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  panelThrows = true;
+  const { user } = await openTask('t1');
+  await user.click(await screen.findByRole('button', { name: /^Open changes, 3 files$/ }));
+  expect(await screen.findByText('This panel could not be shown.')).toBeTruthy();
+  expect(screen.queryByText('UAM could not show this page')).toBeNull();
+  expect(log().getAllByText(/./).length).toBeGreaterThan(0);
+  expect(composer().disabled).toBe(false);
+  await sidebar();
+  // Another Thread is another subject: its panel draws.
+  panelThrows = false;
+  const title = screen.getByRole('heading', { level: 1 }).textContent;
+  window.location.hash = '#task=t3';
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).not.toBe(title));
+  await waitFor(() => expect(screen.queryByText('This panel could not be shown.')).toBeNull());
+  await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
+  expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
+  expect(screen.queryByText('This panel could not be shown.')).toBeNull();
   quiet.mockRestore();
 });

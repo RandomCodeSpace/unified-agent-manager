@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { api } from '../../src/api';
+import { api, ApiError } from '../../src/api';
 import * as mockData from '../../src/mock/data';
 import { PHONE } from '../../src/components/ui/dialog';
 import { composer, fill, log, openMenu, openTask } from './render';
@@ -45,6 +45,26 @@ describe('sending', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Queued messages' })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(pill));
+  });
+
+  test('an agent that cannot take a steer keeps the draft and says so; then Enter queues and Send now is dimmed', async () => {
+    vi.spyOn(api, 'prompt').mockRejectedValueOnce(new ApiError(409, 'this provider cannot steer a running turn'));
+    const { user, mock } = await openTask('t1');
+    await fill(user, composer(), 'Try the other port');
+    await user.keyboard('{Enter}');
+    expect(
+      await screen.findByText(
+        'This agent cannot take a message during a turn. Your message is still here; Enter sends it after this turn.',
+      ),
+    ).toBeTruthy();
+    expect(composer().value).toBe('Try the other port');
+    const now = sendButton(/^Send now\. This agent cannot take a message during a turn/);
+    expect(now.getAttribute('aria-disabled')).toBe('true');
+    expect(sendButton('Queue').getAttribute('aria-keyshortcuts')).toBe('Enter');
+    await user.click(composer());
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('2 waiting')).toBeTruthy();
+    expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual(['queue']);
   });
 
   test('while a turn runs, Queue and Send now sit side by side in words, each with its key', async () => {

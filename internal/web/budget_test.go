@@ -866,6 +866,32 @@ func TestStopBetweenTurnsStopsRunningWork(t *testing.T) {
 	}
 }
 
+// Autopilot between its turns stops at once when the budget is spent: no
+// wrap-up prompt, the stop gives the budget as its reason, and the Thread
+// takes no message until the budget changes.
+func TestBudgetStopsAutopilotBetweenTurnsWithoutAWrapUp(t *testing.T) {
+	t.Parallel()
+	m, prov := startUsageManager(t, nil, nil)
+	sum, conv := budgetThread(t, m, prov, t.TempDir())
+	conv.Emit(agentapi.Event{Kind: agentapi.EventExecution, Execution: &agentapi.ExecutionState{Known: true, Mode: "autopilot"}})
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	sends := len(conv.Sends())
+	reportUnits(conv, 8)
+	waitUntil(t, "the budget stop", func() bool { return conv.Cancels() == 1 })
+	conv.EmitTurn(agentapi.TurnCancelled, "")
+	waitUntil(t, "the stopped Thread", func() bool { return detail(t, m, sum.ID).State == StateCancelled })
+	d := detail(t, m, sum.ID)
+	if d.StopReason != stopBudget || !strings.Contains(d.StateDetail, "Stopped at its budget: 3.0 of 2.0 AI credits") {
+		t.Fatalf("stop = %q %q", d.StopReason, d.StateDetail)
+	}
+	if !d.Budget.Reached || d.Budget.WrappingUp || len(conv.Sends()) != sends {
+		t.Fatalf("budget %+v, sends %q; want no wrap-up prompt", d.Budget, conv.Sends())
+	}
+	if _, err := m.Submit(sum.ID, PromptRequest{Text: "more", RequestID: mustUUID(t), Mode: ModeSend}); err == nil {
+		t.Fatal("a message was taken at the budget")
+	}
+}
+
 func TestBudgetStopsWorkAfterForegroundEnds(t *testing.T) {
 	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
