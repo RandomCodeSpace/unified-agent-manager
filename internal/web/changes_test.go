@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -120,6 +121,13 @@ func TestWorkspaceChangesOutsideGit(t *testing.T) {
 	var changes Changes
 	if err := json.Unmarshal(w.Body.Bytes(), &changes); err != nil || changes.Supported || !strings.Contains(changes.Reason, "not in a Git working tree") {
 		t.Fatalf("non-git changes = %d %s", w.Code, w.Body)
+	}
+	// The Thread's own read says there is no repository, so the header can
+	// drop Changes where the Project does not say so (No Project's folders).
+	for _, scope := range []string{ScopeWorkspace, ScopeTask} {
+		if out, err := ts.m.Changes(t.Context(), sum.ID, scope); err != nil || out.NoGit != noGitRepository {
+			t.Fatalf("%s changes = %+v, %v; want no_git %q", scope, out, err, noGitRepository)
+		}
 	}
 }
 
@@ -839,11 +847,99 @@ func TestTaskChangesKeepCommittedEdits(t *testing.T) {
 	if err != nil || !strings.Contains(diff.Patch, "-two\n+three\n+four\n+five\n") {
 		t.Fatalf("diff = %q, %v; want the change since the Thread started", diff.Patch, err)
 	}
-	noErr(t, m.RevertChange(t.Context(), sum.ID, "tracked.txt", "", ""))
+	noErr(t, m.RevertChange(t.Context(), sum.ID, "tracked.txt", "", "", ""))
 	if data, _ := os.ReadFile(filepath.Join(dir, "tracked.txt")); string(data) != "one\ntwo\n" {
 		t.Fatalf("reverted file = %q, want it as the Thread found it", data)
 	}
 	if f, ok := byPath()["tracked.txt"]; ok {
 		t.Fatalf("reverted file still listed: %+v", f)
+	}
+}
+
+// A worktree Thread whose worktree was removed (settling removes it) says so
+// and names its branch, where git could only say the folder is missing.
+func TestChangesOfARemovedWorktreeNameItsBranch(t *testing.T) {
+	t.Parallel()
+	repo := worktreeRepo(t)
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := worktreeThread(t, ts, repo, "main")
+	noErr(t, os.RemoveAll(sum.Worktree.Path))
+	branch := sum.Worktree.Branch
+	for _, tc := range []struct {
+		stage, want string
+	}{
+		{StageActive, "This Thread's worktree was removed. It worked on branch " + branch + ". Send a message to restore the worktree."},
+		{StageSettled, "This Thread's worktree was removed. It worked on branch " + branch + ". Reopen the Thread and send a message to restore the worktree."},
+		{StageArchived, "This Thread's worktree was removed. It worked on branch " + branch + ". Unarchive the Thread and send a message to restore the worktree."},
+	} {
+		ts.m.mu.Lock()
+		ts.m.sessions[sum.ID].stage = tc.stage
+		ts.m.mu.Unlock()
+		for _, scope := range []string{ScopeTask, ScopeWorkspace} {
+			out, err := ts.m.Changes(t.Context(), sum.ID, scope)
+			if err != nil || out.Supported || out.Reason != tc.want {
+				t.Fatalf("%q %s changes = %+v, %v; want the reason %q", tc.stage, scope, out, err, tc.want)
+			}
+		}
+	}
+}
+
+// A rename the Thread committed lists as one renamed row, as it did before
+// the commit; reverting that row brings the old path back and removes the
+// new one. A row whose old path only session tracking lists is read-only.
+func TestTaskChangesListACommittedRenameOnce(t *testing.T) {
+	t.Parallel()
+	for _, oldTracked := range []bool{false, true} {
+		dir := gitRepoFixture(t)
+		prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true})
+		m := startManager(t, openTestStore(t), prov)
+		sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, dir)})
+		noErr(t, err)
+		conv := prov.Last()
+		if oldTracked {
+			m.mu.Lock()
+			m.sessions[sum.ID].nativePaths = []string{"unchanged.txt"}
+			m.mu.Unlock()
+		} else {
+			conv.EmitItem(toolEdit("e1", "edit", "unchanged.txt", agentapi.ToolCompleted, time.Now()))
+		}
+		conv.EmitItem(toolEdit("e2", "edit", "renamed.txt", agentapi.ToolCompleted, time.Now()))
+		gitIn(t, dir, "mv", "unchanged.txt", "renamed.txt")
+		commit := exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "rename")
+		commit.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_COMMITTER_DATE=@"+strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10))
+		if out, err := commit.CombinedOutput(); err != nil {
+			t.Fatalf("commit: %v\n%s", err, out)
+		}
+		got, err := m.Changes(t.Context(), sum.ID, ScopeTask)
+		noErr(t, err)
+		if len(got.Files) != 1 || got.Counts == nil || got.Counts.Task != 1 {
+			t.Fatalf("committed rename = %+v (counts %+v), want one row", got.Files, got.Counts)
+		}
+		f := got.Files[0]
+		if f.Path != "renamed.txt" || f.OldPath != "unchanged.txt" || f.Status != "renamed" || f.Committed != committedAll ||
+			f.Additions != 0 || f.Deletions != 0 || f.SessionTracked != oldTracked {
+			t.Fatalf("committed rename row = %+v", f)
+		}
+		if sum, err := m.Summary(sum.ID); err != nil || sum.Diff == nil || sum.Diff.Files != 1 {
+			t.Fatalf("thread total = %+v, %v; want one file", sum.Diff, err)
+		}
+		if oldTracked {
+			continue
+		}
+		if err := m.RevertChange(t.Context(), sum.ID, f.Path, "@@ -0,0 +1 @@\n+same\n", "", f.OldPath); statusOf(err) != http.StatusBadRequest {
+			t.Fatalf("hunk revert with an old path = %v, want 400", err)
+		}
+		noErr(t, m.RevertChange(t.Context(), sum.ID, f.Path, "", f.Digest, f.OldPath))
+		if data, err := os.ReadFile(filepath.Join(dir, "unchanged.txt")); err != nil || string(data) != "same\n" {
+			t.Fatalf("old path = %q, %v; want it back as it was", data, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "renamed.txt")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("new path still there: %v", err)
+		}
+		// The old path is back on disk but not in HEAD: it stays listed, as a
+		// reverted committed deletion is.
+		if got, err := m.Changes(t.Context(), sum.ID, ScopeTask); err != nil || slices.ContainsFunc(got.Files, func(f ChangedFile) bool { return f.Path == "renamed.txt" }) {
+			t.Fatalf("after revert = %+v, %v; want the renamed row gone", got.Files, err)
+		}
 	}
 }

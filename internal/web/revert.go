@@ -27,10 +27,15 @@ import (
 // is the whole file, so either revert would remove content the Thread did not
 // write and git cannot give back. The record is of the path: a file deleted
 // after the Thread created it and written again by someone else still counts
-// as created.
-func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest string) error {
+// as created. A renamed file's whole-file revert names its old path too
+// (oldPath), which is checked and reverted the same way: it comes back and
+// path goes.
+func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest, oldPath string) error {
 	if path == "" {
 		return newError(http.StatusBadRequest, "path is required")
+	}
+	if hunk != "" && oldPath != "" {
+		return newError(http.StatusBadRequest, "old_path goes with a whole-file revert only")
 	}
 	t, repo, unlock, err := m.openWriteRepo(ctx, id)
 	if err != nil {
@@ -44,16 +49,24 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest strin
 	if err != nil {
 		return err
 	}
+	paths := []string{path}
+	if oldPath != "" {
+		paths = append(paths, oldPath)
+	}
 	mine, _, _ := m.taskFiles(t.session, repo.top)
-	if !mine[path] {
-		return newError(http.StatusBadRequest, "path is not among the files this thread edited")
-	}
-	source := "HEAD"
-	if base := repo.committedBase(ctx, since, path); base != "" {
-		source = base
-	}
-	if !repo.has(ctx, source, path) && !repo.has(ctx, "HEAD", path) && !m.created(t.session, repo.top, path) {
-		return newError(http.StatusConflict, "cannot revert %s: it is in no commit and this thread did not create it, so reverting would remove content the thread did not write; edit or delete the file yourself", path)
+	sources := map[string]string{}
+	for _, p := range paths {
+		if !mine[p] {
+			return newError(http.StatusBadRequest, "path is not among the files this thread edited")
+		}
+		source := "HEAD"
+		if base := repo.committedBase(ctx, since, p); base != "" {
+			source = base
+		}
+		if !repo.has(ctx, source, p) && !repo.has(ctx, "HEAD", p) && !m.created(t.session, repo.top, p) {
+			return newError(http.StatusConflict, "cannot revert %s: it is in no commit and this thread did not create it, so reverting would remove content the thread did not write; edit or delete the file yourself", p)
+		}
+		sources[p] = source
 	}
 	if hunk != "" {
 		err = revertHunk(ctx, repo.top, path, hunk)
@@ -62,7 +75,7 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest strin
 			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
 				Message: "cannot revert the whole file because uam could not read what another thread in this folder edited; revert one hunk instead"}
 		}
-		if _, others, _ := m.taskFiles(t.session, repo.top); others[path] {
+		if _, others, _ := m.taskFiles(t.session, repo.top); slices.ContainsFunc(paths, func(p string) bool { return others[p] }) {
 			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
 				Message: "cannot revert the whole file because another thread in this folder also edited it; revert one hunk instead"}
 		}
@@ -70,7 +83,13 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest strin
 		if digest != "" && digest != repo.digest(path) {
 			return newError(http.StatusConflict, "the file changed since this diff was read; refresh and try again")
 		}
-		err = revertFile(ctx, repo, path, source)
+		// The old path first: should removing path fail, both are still there.
+		if oldPath != "" {
+			err = revertFile(ctx, repo, oldPath, sources[oldPath])
+		}
+		if err == nil {
+			err = revertFile(ctx, repo, path, sources[path])
+		}
 	}
 	if err != nil {
 		return err
@@ -262,11 +281,13 @@ func (s *Server) handleRevertChange(w http.ResponseWriter, r *http.Request) {
 		Hunk string `json:"hunk"`
 		// Digest is the file's digest in the listing the diff came from.
 		Digest string `json:"digest"`
+		// OldPath is a renamed file's old path: a whole-file revert brings it back too.
+		OldPath string `json:"old_path"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if err := s.m.RevertChange(r.Context(), r.PathValue("id"), body.Path, body.Hunk, body.Digest); err != nil {
+	if err := s.m.RevertChange(r.Context(), r.PathValue("id"), body.Path, body.Hunk, body.Digest, body.OldPath); err != nil {
 		writeFailure(w, err)
 		return
 	}

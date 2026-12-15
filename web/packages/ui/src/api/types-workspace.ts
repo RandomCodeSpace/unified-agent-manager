@@ -256,6 +256,8 @@ export interface ChangeFile {
   committed?: 'committed' | 'partly';
   /** On the task scope: only the provider's session tracking lists this file (a shell write, say), no edit tool touched it. */
   session_tracked?: boolean;
+  /** On the task and turn scopes: the service refuses to revert this file, in no commit and not created by the Thread. */
+  no_revert?: boolean;
 }
 
 export interface Changes {
@@ -272,6 +274,8 @@ export interface Changes {
   counts?: { task: number; turn: number; workspace: number };
   /** On the task scope: the other changed files in the Thread's folder, attributed to no Thread. */
   others?: ChangeFile[];
+  /** Git says the Thread's folder is in no repository. */
+  no_git?: 'not_repository';
 }
 
 /** Threads whose conversation holds the search words, best first (GET /api/search): the Copilot CLI's own index. */

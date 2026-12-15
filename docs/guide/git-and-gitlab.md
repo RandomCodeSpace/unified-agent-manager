@@ -118,10 +118,12 @@ the feature branch itself.** UAM can also clean up branches after their
 work lands on the default branch, including after manual settlement.
 It recognizes recorded branches and the legacy `uam/` namespace.
 
-Reopen and send a message to restore a removed worktree from its branch.
-If UAM recorded removing the merged branch, it can restart from origin's
-default branch. If the branch disappeared without that record, restore
-it yourself and resend. See [[guide/threads#Settle, archive, and delete]].
+While a Thread's worktree is gone, its Changes panel names the branch
+instead of listing files. Reopen and send a message to restore a removed
+worktree from its branch. If UAM recorded removing the merged branch, it
+can restart from origin's default branch. If the branch disappeared
+without that record, restore it yourself and resend. See
+[[guide/threads#Settle, archive, and delete]].
 
 ## Changes
 
@@ -147,7 +149,10 @@ file changed since review, refresh and read it again. When another
 non-archived Thread edited it or UAM cannot check, whole-file revert is
 blocked. Review individual hunks instead. Reverting an uncommitted new
 file can delete it. UAM requires a record that this Thread created the
-path, but a replacement file at that path still qualifies.
+path, but a replacement file at that path still qualifies. Without that
+record, Revert is unavailable for a file that no commit holds. A
+committed rename shows as one row. Reverting that row restores the old
+path and deletes the new one.
 
 ## No Git
 

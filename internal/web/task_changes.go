@@ -289,7 +289,8 @@ func listTaskChanges(ctx context.Context, workdir string, edits map[string]time.
 			l.turn = append(l.turn, f)
 		}
 		if inTask[f.Path] {
-			f.SessionTracked = !edited[f.Path]
+			// A committed rename is the Thread's edit only when both paths are.
+			f.SessionTracked = !edited[f.Path] || f.Committed != "" && f.OldPath != "" && !edited[f.OldPath]
 			l.task = append(l.task, f)
 		}
 	}
@@ -417,7 +418,39 @@ func (r *gitRepo) withCommitted(ctx context.Context, base string, files []Change
 		f := ChangedFile{Path: p, Status: statusName(committed[p][0], ' '), Additions: st.add, Deletions: st.del, Binary: st.binary, Committed: committedAll}
 		kept = append(kept, f)
 	}
-	return kept
+	return r.pairRenames(ctx, base, kept)
+}
+
+// pairRenames lists a committed rename as one renamed row, as the working
+// tree's listing does before the commit: an added file of files and a
+// deleted one wholly committed, that git pairs on their content since base,
+// become the added file's row, counted against the old path.
+func (r *gitRepo) pairRenames(ctx context.Context, base string, files []ChangedFile) []ChangedFile {
+	added, deleted := map[string]int{}, map[string]bool{}
+	var paths []string
+	for i, f := range files {
+		switch {
+		case f.Committed != "" && f.Status == "added":
+			added[f.Path] = i
+		case f.Committed == committedAll && f.Status == "deleted":
+			deleted[f.Path] = true
+		default:
+			continue
+		}
+		paths = append(paths, f.Path)
+	}
+	if len(added) == 0 || len(deleted) == 0 {
+		return files
+	}
+	paired := map[string]bool{}
+	for path, st := range r.renamesFrom(ctx, base, paths) {
+		if i, ok := added[path]; ok && deleted[st.orig] {
+			paired[st.orig] = true
+			f := &files[i]
+			f.Status, f.OldPath, f.Additions, f.Deletions, f.Binary = "renamed", st.orig, st.additions, st.deletions, false
+		}
+	}
+	return slices.DeleteFunc(files, func(f ChangedFile) bool { return f.Status == "deleted" && paired[f.Path] })
 }
 
 // stat totals the task subset; nil when it is empty or unknown.
@@ -463,11 +496,22 @@ func (m *Manager) gitChanges(ctx context.Context, id, scope string) (Changes, er
 	if scope != ScopeTask {
 		tracked = slices.Clone(s.nativePaths)
 	}
+	var worktree, branch string
+	if s.place != nil {
+		worktree, branch = s.place.Worktree, s.place.Branch
+	}
+	stage := s.stage
+	created := slices.Collect(maps.Keys(s.created))
 	m.mu.Unlock()
 	l, err := listTaskChanges(ctx, workdir, edits, tracked, start, since)
 	out := l.all
 	if err != nil {
 		return out, err
+	}
+	if l.repo == nil && worktree != "" {
+		if _, err := os.Stat(worktree); errors.Is(err, fs.ErrNotExist) {
+			out.Reason = removedWorktreeReason(branch, stage)
+		}
 	}
 	if scope != ScopeWorkspace {
 		out.Scope, out.Label = scope, taskLabel
@@ -490,6 +534,22 @@ func (m *Manager) gitChanges(ctx context.Context, id, scope string) (Changes, er
 		if !known {
 			out.Reason = joinReasons(out.Reason, partialEdits)
 		}
+		// As RevertChange decides: a file is reverted from the session base
+		// when committed since, else from HEAD, which lacks a file of these
+		// statuses; without either, only one the Thread created reverts.
+		resolve := repoPaths(l.repo.top, workdir)
+		mine := map[string]bool{}
+		for _, p := range created {
+			if rel, ok := resolve(p); ok {
+				mine[rel] = true
+			}
+		}
+		for i, f := range out.Files {
+			switch f.Status {
+			case "untracked", "added", "renamed", "copied":
+				out.Files[i].NoRevert = f.Committed == "" && !mine[f.Path]
+			}
+		}
 		var committed []string
 		for _, f := range out.Files {
 			if f.Committed != "" {
@@ -501,6 +561,24 @@ func (m *Manager) gitChanges(ctx context.Context, id, scope string) (Changes, er
 	out.Prefix = l.prefix
 	digestFiles(l.repo.top, out.Files)
 	return out, nil
+}
+
+// removedWorktreeReason says that a Thread's own worktree was removed, as
+// settling does, and names its branch, in place of git's error about the
+// missing folder. An active Thread's next open restores the worktree; the
+// message names the control that makes the Thread active again.
+func removedWorktreeReason(branch, stage string) string {
+	reason := "This Thread's worktree was removed."
+	if branch != "" {
+		reason += " It worked on branch " + branch + "."
+	}
+	switch stage {
+	case StageActive:
+		return reason + " Send a message to restore the worktree."
+	case StageArchived:
+		return reason + " Unarchive the Thread and send a message to restore the worktree."
+	}
+	return reason + " Reopen the Thread and send a message to restore the worktree."
 }
 
 // taskFileDiff is one file of the task or turn scope: compared with HEAD,

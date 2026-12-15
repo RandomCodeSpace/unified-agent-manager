@@ -58,8 +58,9 @@ function useLens(
   const digest = file?.digest ?? '';
   const key = changed && text !== undefined ? `${changed}\n${digest}\n${text.length}` : '';
   const [lens, setLens] = useState<{ key: string; path: string; hunks: Hunk[]; changes: LensChange[] } | null>(null);
-  // Session tracking does not prove who wrote a file, so only edit-tool changes revert (as in Changes).
-  const revertible = !file?.session_tracked;
+  // Session tracking does not prove who wrote a file, so only edit-tool changes revert, and not a file the service
+  // refuses to revert (as in Changes).
+  const revertible = !file?.session_tracked && !file?.no_revert;
   useEffect(() => {
     if (!key || !changed) return;
     const controller = new AbortController();

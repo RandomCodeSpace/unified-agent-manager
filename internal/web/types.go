@@ -888,6 +888,9 @@ type ChangedFile struct {
 	// tracking lists (a shell write, say), not one the Thread's edit tools
 	// touched. It says the session saw the file change, not who changed it.
 	SessionTracked bool `json:"session_tracked,omitempty"`
+	// NoRevert marks a task-scope file RevertChange refuses: in no commit
+	// and not created by the Thread.
+	NoRevert bool `json:"no_revert,omitempty"`
 }
 
 // ChangeCommit is one commit since the session base that touched the
@@ -926,6 +929,9 @@ type Changes struct {
 	// folder: attributed to no Thread, shown read-only, and never part of the
 	// Settle guard.
 	Others []ChangedFile `json:"others,omitempty"`
+	// NoGit is noGitRepository when git says the Thread's folder is in no
+	// repository.
+	NoGit string `json:"no_git,omitempty"`
 }
 
 // Error is a failure with the HTTP status the server reports for it.

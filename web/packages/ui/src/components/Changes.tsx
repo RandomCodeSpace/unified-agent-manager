@@ -243,6 +243,7 @@ export function ChangesSheet({
       return { ...r, viewed: marks };
     });
   const editable = !readOnly(session);
+  const revertible = (f: ChangeFile) => editable && !f.session_tracked && !f.no_revert;
   const comments = review.comments;
   const working = LIVE.includes(session.state);
   const [sending, setSending] = useState(false);
@@ -427,13 +428,15 @@ export function ChangesSheet({
   const confirm = useConfirm<ChangeFile>();
   const [reverting, setReverting] = useState(false);
   const [revertError, setRevertError] = useState<string | null>(null);
-  const revert = async (path: string, hunk?: string, digest?: string) => {
+  const revert = async (path: string, ...rest: [hunk?: string, digest?: string, oldPath?: string]) => {
     setRevertError(null);
     try {
-      await api.revertChange(session.id, path, hunk, digest);
+      await api.revertChange(session.id, path, ...rest);
       reread();
     } catch (e) {
-      setRevertError(`Could not revert ${path}: ${describeError(e)}`);
+      // The service's refusal often names the file already, as "<path>: why".
+      const message = describeError(e);
+      setRevertError(message.includes(`${path}:`) ? message : `Could not revert ${path}: ${message}`);
       throw e;
     }
   };
@@ -441,7 +444,7 @@ export function ChangesSheet({
     const f = confirm.target;
     if (!f) return;
     setReverting(true);
-    revert(f.path, undefined, f.digest)
+    (renamedBack(f) ? revert(f.path, undefined, f.digest, f.old_path) : revert(f.path, undefined, f.digest))
       .then(confirm.close, () => confirm.close())
       .finally(() => setReverting(false));
   };
@@ -713,9 +716,9 @@ export function ChangesSheet({
             comments={comments}
             onComment={editable ? addComment : undefined}
             onRemoveComment={removeComment}
-            // Session tracking does not prove who wrote a file, so only edit-tool changes revert.
-            onRevert={editable && !openFile.session_tracked ? (hunk) => revert(openFile.path, hunk) : undefined}
-            onRevertFile={editable && !openFile.session_tracked ? () => confirm.ask(openFile) : undefined}
+            // Session tracking does not prove who wrote a file, so only edit-tool changes revert, and only those the service will.
+            onRevert={revertible(openFile) ? (hunk) => revert(openFile.path, hunk) : undefined}
+            onRevertFile={revertible(openFile) ? () => confirm.ask(openFile) : undefined}
             draftLine={
               turn?.line !== undefined && shown?.at === turn.at && shown.path === openFile.path ? turn.line : undefined
             }
@@ -738,9 +741,11 @@ export function ChangesSheet({
         className="max-w-88"
         title="Revert this file?"
         description={
-          confirm.target
-            ? `${confirm.target.path} goes back to how it was before this thread ${confirm.target.committed ? 'committed or changed' : 'changed'} it${confirm.target.status === 'untracked' || confirm.target.status === 'added' ? ': the new file is deleted' : ''}. Any other changes made to it are lost too.`
-            : undefined
+          confirm.target && renamedBack(confirm.target)
+            ? `${confirm.target.old_path} comes back as it was before this thread committed or changed it, and ${confirm.target.path} is deleted. Any other changes made to them are lost too.`
+            : confirm.target
+              ? `${confirm.target.path} goes back to how it was before this thread ${confirm.target.committed ? 'committed or changed' : 'changed'} it${confirm.target.status === 'untracked' || confirm.target.status === 'added' ? ': the new file is deleted' : ''}. Any other changes made to it are lost too.`
+              : undefined
         }
         confirmLabel="Revert file"
         busy={reverting}
@@ -791,6 +796,9 @@ function OtherFiles({ files }: Readonly<{ files: ChangeFile[] }>) {
     </section>
   );
 }
+
+/** A committed rename reverts as a pair: its old path comes back and the new one goes. */
+const renamedBack = (f: ChangeFile) => !!f.committed && f.status === 'renamed' && !!f.old_path;
 
 const changeCounts = (f: ChangeFile) =>
   f.binary ? 'binary' : f.counts_unknown ? 'counts unknown' : lineCountsText(f.additions, f.deletions);
@@ -1009,7 +1017,18 @@ function OpenFile({
             reason: 'Recorded by session tracking; revert is only offered for edit-tool changes',
           },
         ]
-      : []),
+      : f.no_revert
+        ? [
+            {
+              key: 'revert',
+              label: 'Revert file…',
+              icon: <Undo2 />,
+              onSelect: () => {},
+              disabled: true,
+              reason: 'In no commit and not created by this thread; reverting would remove content it did not write',
+            },
+          ]
+        : []),
   ];
   const risk = riskOf(f.path);
   const { dir, name } = splitPath(f.path);
