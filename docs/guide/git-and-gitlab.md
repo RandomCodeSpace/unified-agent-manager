@@ -21,7 +21,10 @@ Part of [[guide/index]].
 
 ## Branch link
 
-Use the branch name in a Thread to open it on the web. If Git has no
+To open a Thread's branch on the web, choose the GitHub, GitLab or
+external link icon in the Thread header. When the header has limited
+space or shows merge request or pipeline chips, use the Thread menu item
+instead, such as **Open fix-login on the web**. If Git has no
 local record of `origin/<branch>`, the link says it opens origin's default
 branch instead (`main` if unknown). Fetch to update those records.
 
@@ -155,9 +158,11 @@ inspect available [[guide/conversation#Finish evidence]] without Git.
 
 ## GitLab authentication and settings
 
-Under **Settings → Accounts → GitLab**, configure each host and choose
-**Check access** to verify authentication, project access, scopes and
-expiry where GitLab reports them.
+Under **Settings → Accounts → GitLab**, configure each host. **Check
+access** checks the first host in the list or, when the list is empty,
+`GITLAB_HOST` or the host set in `glab`. It verifies authentication,
+token scopes and expiry where GitLab reports them. It does not check
+access to a Project.
 
 Pin a credential source or use automatic selection. UAM tries a saved
 personal access token, the service's `GITLAB_TOKEN` or `GL_TOKEN`, Git

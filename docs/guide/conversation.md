@@ -65,11 +65,15 @@ See [[guide/threads#Stop turn]].
 
 ## Model or local
 
-**Model** means the main agent or a subagent is waiting for a model
-response. **Local · no model** means a tool is running with no model call
-in flight. **Waiting on you** means a request needs attention. A model
-call and local work can overlap. Open Activity to see individual steps
-and check background work even after the reply arrives.
+The status line says what the turn waits on. **Waiting for the model**,
+**Thinking** and **Writing the reply** mean a model call is in flight.
+A line that starts with **Reading**, **Editing**, **Searching** or
+**Running** means a tool is running with no model call in flight.
+**Waiting on you** means a request needs attention. A model call
+and local work can overlap. The **AI** and **Local** counts on the
+[[guide/usage-and-budgets|Usage]] button cover all Threads. Open Activity
+to see individual steps and check background work even after the reply
+arrives.
 
 ## Each turn's todo list
 
@@ -104,7 +108,9 @@ HTTP images stay links. See also [[#Images from tools]].
 
 ## File previews
 
-Open a file reference in a reply or choose **Open** on a file tool.
+Open a file reference in a reply. For a file tool, open the row's **…**
+menu, or right-click or long-press the row, and choose **Open** with the
+file name, such as **Open app.go**. The menu lists up to five files.
 A reference such as `src/app.go:42` highlights the cited line. If a short
 name is ambiguous, ask for the full path relative to the Thread's folder.
 Open a folder to browse its files.
@@ -203,8 +209,9 @@ the Thread.
 
 Ask one question at a time. Follow-ups can include the last five asides
 within a 16 KiB question limit. Closing the reader leaves a pending
-question running. Asides count toward usage. At the Thread's budget
-limit you can still read saved answers.
+question running. Copilot reports no usage for asides, so **Tools →
+Usage** and an **AI credits** budget leave them out. At the Thread's
+budget limit you can still read saved answers.
 
 ## Prompt delivery
 

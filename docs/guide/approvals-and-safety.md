@@ -39,8 +39,9 @@ For a question, check any preselected recommendation before pressing
 Enter or **Answer**. You can select an option, tick multiple choices
 when offered, or type your own answer. Typing replaces your selection
 and selecting replaces your text. **Decline** dismisses the question.
-Your previous draft returns when the question is settled. Attach files
-afterwards.
+Your previous draft returns when the question is settled. When Copilot
+accepts images for the question, you can attach images to your answer or
+send images alone as the answer. Attach other files afterwards.
 
 Ordinary questions wait for you even in Allow all. An unanswered
 **Fusion fallback** in an unattended Thread or routine declines after
