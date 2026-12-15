@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -365,6 +366,66 @@ func TestGitLabInvestigationBoundsUnicodeEvidence(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "[truncated by uam]") || !strings.HasSuffix(prompt, "\nEND PIPELINE EVIDENCE") {
 		t.Fatal("bounded prompt lost its truncation notice or closing evidence marker")
+	}
+}
+
+// With more failed jobs than logs sent, the required jobs' logs go first and
+// an allowed-to-fail job's log only fills a place left; the job list keeps
+// GitLab's order.
+func TestGitLabInvestigationSendsRequiredJobLogsFirst(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		jobs           int
+		sent, notSent  []int
+		omittedWritten bool
+	}{
+		{"more than five failed", 7, []int{2, 3, 4, 5, 6}, []int{1, 7}, true},
+		{"room left for the allowed job", 3, []int{1, 2, 3}, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newGitLabWorkflowFixture(t, func(responses map[string]gitLabFixtureResponse) {
+				const jobsEndpoint = "projects/42/pipelines/91/jobs?include_retried=false&per_page=100&page=1"
+				var fixture []map[string]any
+				noErr(t, json.Unmarshal([]byte(responses[jobsEndpoint].body), &fixture))
+				jobs := make([]map[string]any, 0, tc.jobs)
+				for id := 1; id <= tc.jobs; id++ {
+					job := make(map[string]any, len(fixture[0]))
+					for key, value := range fixture[0] {
+						job[key] = value
+					}
+					// GitLab lists the allowed-to-fail job first.
+					job["id"], job["name"], job["allow_failure"] = id, "job-"+strconv.Itoa(id), id == 1
+					jobs = append(jobs, job)
+					responses["projects/42/jobs/"+strconv.Itoa(id)+"/trace"] = gitLabFixtureResponse{body: "FAIL: job " + strconv.Itoa(id) + "\n"}
+				}
+				responses[jobsEndpoint] = gitLabFixtureResponse{body: gitLabFixtureJSON(jobs)}
+			})
+			f.record(t)
+			if _, err := f.m.investigateGitLab(t.Context(), f.source.ID, f.sha, 91); err != nil {
+				t.Fatal(err)
+			}
+			conv := f.prov.Last()
+			waitUntil(t, "the investigation prompt", func() bool { return len(conv.Sends()) == 1 })
+			prompt := conv.Sends()[0]
+			for _, id := range tc.sent {
+				if !strings.Contains(prompt, fmt.Sprintf("Job %d (job-%d), log tail:\nFAIL: job %d\n", id, id, id)) {
+					t.Errorf("log of job %d not sent", id)
+				}
+			}
+			for _, id := range tc.notSent {
+				if strings.Contains(prompt, fmt.Sprintf("FAIL: job %d\n", id)) {
+					t.Errorf("log of job %d sent", id)
+				}
+			}
+			if got := strings.Contains(prompt, "Additional failed job logs omitted."); got != tc.omittedWritten {
+				t.Errorf("omitted notice = %v", got)
+			}
+			if first, second := strings.Index(prompt, `"name":"job-1"`), strings.Index(prompt, `"name":"job-2"`); first < 0 || second < first {
+				t.Errorf("job list lost GitLab's order:\n%s", prompt)
+			}
+		})
 	}
 }
 

@@ -387,7 +387,7 @@ func gitLabReview(t *testing.T, resolved bool) (gitLabWorkflowFixture, func() []
 	})
 	var mu sync.Mutex
 	var glab [][]string
-	f.m.useGlab(func(_ context.Context, _ string, args ...string) (string, error) {
+	f.m.useGlab(func(_ context.Context, _ string, _ []string, args ...string) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		glab = append(glab, args)
@@ -425,6 +425,52 @@ func TestReviewFeedbackAndMergeGitLab(t *testing.T) {
 	}
 	if got := sentTexts(f.prov.Last()); len(got) != 0 {
 		t.Fatalf("resolved discussions were sent: %q", got)
+	}
+}
+
+// glab merges with the service's GitLab token variables only on a host the
+// environment's token may go to; elsewhere it runs without them.
+func TestReviewMergeGitLabKeepsTheEnvironmentTokenToItsHost(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// otherHost moves the environment's token to gitlab.com, and Git
+		// Credential Manager signs in to the fixture's host.
+		otherHost bool
+		env       []string
+	}{
+		{"GITLAB_HOST", false, nil},
+		{"another host", true, []string{"GITLAB_TOKEN=", "GITLAB_ACCESS_TOKEN=", "OAUTH_TOKEN=", "GL_TOKEN="}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := gitLabReview(t, true)
+			if tc.otherHost {
+				api := newGitLabClient(nil)
+				api.http, api.baseURL, api.retryDelay = f.gate.api.http, f.gate.api.baseURL, f.gate.api.retryDelay
+				api.getenv = func(string) string { return "" }
+				api.lookPath = func(string) (string, error) { return "", errors.New("not installed") }
+				api.run = func(_ context.Context, _, _ string, _ []string, _ string, args ...string) (string, error) {
+					if strings.Join(args, " ") != "credential fill" {
+						return "", errors.New("no credential helper")
+					}
+					return "protocol=https\nhost=gitlab.example.com\nusername=oauth2\npassword=" + gitLabFakeToken + "\n", nil
+				}
+				f.m.glab.useClient(api)
+			}
+			var mu sync.Mutex
+			var envs [][]string
+			f.m.useGlab(func(_ context.Context, _ string, env []string, _ ...string) (string, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				envs = append(envs, env)
+				return "", nil
+			})
+			f.m.reviewRound(t.Context(), f.source.ID, f.repo)
+			mu.Lock()
+			defer mu.Unlock()
+			if len(envs) != 1 || !slices.Equal(envs[0], tc.env) {
+				t.Fatalf("glab merge environment = %q, want one merge with %q", envs, tc.env)
+			}
+		})
 	}
 }
 

@@ -230,6 +230,24 @@ func (c *gitLabClient) envHost(host string) bool {
 	return host == want || slices.ContainsFunc(c.hostList(), func(h store.WebGitLabHost) bool { return h.Host == host })
 }
 
+// gitLabTokenVars are the token variables of the service's environment:
+// glab reads the first three for any host, and resolve reads GL_TOKEN.
+var gitLabTokenVars = []string{"GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN", "GL_TOKEN"}
+
+// glabTokenEnv is what a glab call for host adds to the service's
+// environment: the token variables emptied, which glab reads as unset,
+// unless envHost lets the environment's token go to host.
+func (c *gitLabClient) glabTokenEnv(host string) []string {
+	if c.envHost(host) {
+		return nil
+	}
+	env := make([]string, 0, len(gitLabTokenVars))
+	for _, name := range gitLabTokenVars {
+		env = append(env, name+"=")
+	}
+	return env
+}
+
 // gitCredentialEnv never lets a credential helper prompt: no terminal, no
 // askpass program, and Git Credential Manager non-interactive.
 var gitCredentialEnv = []string{"GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS="}
@@ -274,10 +292,11 @@ func (c *gitLabClient) glabToken(ctx context.Context, host, dir string) string {
 	if err != nil {
 		return ""
 	}
-	if out, err := c.run(ctx, dir, "", []string{"NO_COLOR=1"}, bin, "config", "get", "token", "--host", host); err == nil && strings.TrimSpace(out) != "" {
+	env := append([]string{"NO_COLOR=1"}, c.glabTokenEnv(host)...)
+	if out, err := c.run(ctx, dir, "", env, bin, "config", "get", "token", "--host", host); err == nil && strings.TrimSpace(out) != "" {
 		return strings.TrimSpace(out)
 	}
-	out, _ := c.run(ctx, dir, "", []string{"NO_COLOR=1"}, bin, "auth", "status", "--hostname", host, "--show-token")
+	out, _ := c.run(ctx, dir, "", env, bin, "auth", "status", "--hostname", host, "--show-token")
 	for line := range strings.SplitSeq(out, "\n") {
 		if _, tok, ok := strings.Cut(line, "Token: "); ok {
 			return strings.TrimSpace(tok)
