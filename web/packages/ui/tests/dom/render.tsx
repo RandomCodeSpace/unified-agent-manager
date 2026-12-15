@@ -103,3 +103,15 @@ export async function fill(user: User, el: HTMLElement, text: string) {
   await user.click(el);
   await user.paste(text);
 }
+
+/** Opens the composer's Tools on Usage and saves a budget of `credits` AI credits from its form; returns the Budget region. */
+export async function setBudget(user: User, credits: string) {
+  await user.click(screen.getByRole('button', { name: /^Tools/ }));
+  const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
+  await user.click(panel.getByRole('tab', { name: 'Usage' }));
+  const budget = within(panel.getByRole('region', { name: 'Budget' }));
+  await user.click(budget.getByRole('button', { name: 'Set a budget' }));
+  await user.type(budget.getByLabelText('Stop after'), credits);
+  await user.click(budget.getByRole('button', { name: 'Set budget' }));
+  return budget;
+}

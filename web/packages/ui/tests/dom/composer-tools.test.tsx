@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type ContextInfo, type SessionDetail, type TaskUsageMetrics } from '../../src/api';
 import type { AppContextValue } from '../../src/components/common';
-import { composer, renderApp } from './render';
+import * as data from '../../src/mock/data';
+import { composer, renderApp, setBudget } from './render';
 import { toolsApp, toolsTree } from './tools';
 
 afterEach(() => vi.restoreAllMocks());
@@ -405,4 +406,41 @@ test('a started Thread that offers every skill has no Skills tab', async () => {
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   expect(panel.queryByRole('tab', { name: 'Skills' })).toBeNull();
+});
+
+test('Set budget in an open Thread saves the budget only; the text in the composer stays unsent', async () => {
+  vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
+  const settings = vi.spyOn(api, 'settings');
+  const prompt = vi.spyOn(api, 'prompt');
+  const { user } = renderApp('#task=t3');
+  await screen.findByRole('region', { name: 'Conversation' });
+  await waitFor(() => expect(composer()?.disabled).toBe(false));
+  await user.type(composer(), 'Not yet');
+  await setBudget(user, '40');
+  await waitFor(() => expect(settings).toHaveBeenCalledWith('t3', { budget: { credits: 40, quota_percent: 0 } }));
+  expect(prompt).not.toHaveBeenCalled();
+  expect(composer().value).toBe('Not yet');
+});
+
+test("Set budget in a new Thread's draft keeps the first message unsent; Send then starts the Thread with that budget", async () => {
+  const state = data.seed();
+  const copilot = state.meta.providers.find((p) => p.name === 'copilot')!;
+  copilot.capabilities = { ...copilot.capabilities, usage: true };
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  const create = vi.spyOn(api, 'createSession');
+  localStorage.setItem('uam.sidebar', 'false');
+  const { user } = renderApp();
+  const nav = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
+  await user.click(await nav.findByRole('button', { name: 'New thread' }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
+  await screen.findByText('New thread in notes-site');
+  await user.type(composer(), 'Hello');
+  const budget = await setBudget(user, '40');
+  expect(await budget.findByText('stops at 40')).toBeTruthy();
+  expect(create).not.toHaveBeenCalled();
+  await user.keyboard('{Escape}');
+  expect(composer().value).toBe('Hello');
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  expect(create.mock.calls[0][0]).toMatchObject({ budget: { credits: 40, quota_percent: 0 } });
 });

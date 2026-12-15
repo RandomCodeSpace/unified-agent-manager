@@ -180,6 +180,8 @@ export interface FirstMessage {
     autopilot?: boolean;
   };
   text: string;
+  /** `/plan` typed as the first message: once the Thread exists its arguments go through the command, not as a prompt. */
+  command?: { name: string; args: string };
   files: string[];
   uploads: { file: File; kind: Kind }[];
   /** Where the Thread runs, when not on the Project folder's current branch. */

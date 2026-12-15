@@ -9,7 +9,7 @@ import {
   type SnapshotData,
 } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openTask, renderApp } from './render';
+import { composer, openTask, renderApp, setBudget } from './render';
 
 function fixture() {
   const state = data.seed();
@@ -112,6 +112,24 @@ describe('edit and resend', () => {
     expect(resend).not.toHaveBeenCalled();
     expect(rewind).not.toHaveBeenCalled();
     expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
+  });
+
+  test('Set budget while editing saves the budget only: nothing is resent or rewound and the edit stays open', async () => {
+    fixture();
+    const settings = vi.spyOn(api, 'settings');
+    const resend = vi.spyOn(api, 'resend');
+    const rewind = vi.spyOn(api, 'rewind');
+    const { user, mock } = await startEdit();
+    await setBudget(user, '40');
+    await waitFor(() => expect(settings).toHaveBeenCalledWith('t3', { budget: { credits: 40, quota_percent: 0 } }));
+    expect(resend).not.toHaveBeenCalled();
+    expect(rewind).not.toHaveBeenCalled();
+    expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
+    // Escape closes Tools only; the edit is still open behind it.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
+    expect(screen.getByRole('group', { name: 'Editing a past prompt' })).toBeTruthy();
+    expect(composer().value).toContain('Does it handle `TERM=dumb`?');
   });
 
   test('a message of attachments alone keeps Edit and its time, with nothing to copy', async () => {

@@ -493,6 +493,64 @@ test("a Thread's budget is set, shown with what is spent, kept over a reload and
   expect(model.served()).toHaveLength(1);
 });
 
+test('Set budget saves only the budget: a draft does not start and an open edit of a sent message is not resent', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
+  model.reply('keep this turn', 'Kept.');
+  // Each launch, prompt or resend the page asks for.
+  const sent: string[] = [];
+  page.on('request', (r) => {
+    const route = new URL(r.url()).pathname;
+    if (r.method() === 'POST' && /^\/api\/sessions(\/[^/]+\/(prompt|resend))?$/.test(route)) sent.push(route);
+  });
+  await openHome(page);
+  await newThread(page, project);
+  const box = page.getByRole('textbox', { name: 'Message' });
+  const budget = panel(page).getByRole('region', { name: 'Budget' });
+  await box.fill('keep this turn');
+  await openTools(page, 'Usage');
+  await budget.getByRole('button', { name: 'Set a budget' }).click();
+  await budget.getByRole('textbox', { name: 'Stop after' }).fill('12.5');
+  await budget.getByRole('button', { name: 'Set budget' }).click();
+  await expect(budget).toContainText('stops at 12.5');
+  await closeTools(page);
+  expect(sent).toEqual([]);
+  await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+  await expect(box).toHaveValue('keep this turn');
+
+  // Send starts the Thread with the budget set in the draft.
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
+  const id = page.url().split('#task=')[1];
+  await expect.poll(() => sent).toEqual(['/api/sessions', `/api/sessions/${id}/prompt`]);
+  await expect(conversation(page).getByText('Kept.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  expect(((await uam.api('GET', `/api/sessions/${id}`)) as { budget?: { credits: number } }).budget).toMatchObject({
+    credits: 12.5,
+  });
+
+  // A budget change while a sent message is being edited leaves the edit open and its turn in place.
+  await conversation(page).getByRole('button', { name: 'Edit message', exact: true }).click();
+  const strip = page.getByRole('group', { name: 'Editing a past prompt' });
+  // The preview is read: from here a submit of the composer would rewind and resend.
+  await expect(strip.getByRole('status')).toHaveText('Removes this prompt and its reply');
+  await box.fill('replace this turn');
+  await openTools(page, 'Usage');
+  await budget.getByRole('button', { name: 'Change' }).click();
+  await budget.getByRole('textbox', { name: 'Stop after' }).fill('20');
+  await budget.getByRole('button', { name: 'Set budget' }).click();
+  await expect(budget).toContainText('stops at 20');
+  await closeTools(page);
+  expect(sent).toHaveLength(2);
+  await expect(strip).toBeVisible();
+  await expect(box).toHaveValue('replace this turn');
+  await expect(conversation(page).getByText('Kept.')).toBeVisible();
+  expect(model.served().map((s) => s.fixture)).toEqual(['reply keep this turn']);
+});
+
 test('the Agent tab picks a Project custom agent between turns only, and lists the skills the agent loaded', async ({
   page,
   uam,

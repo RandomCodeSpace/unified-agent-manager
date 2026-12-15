@@ -72,6 +72,42 @@ export function parseCommand(
   return command ? { name: command.name, args: (m[3] ?? '').trim() } : null;
 }
 
+/**
+ * The command names a new Thread's first message is checked against, since a draft has no command list yet:
+ * Copilot's native commands uam runs or refuses (internal/adapter/copilot/commands.go), the aliases `yolo` and
+ * `goal`, and `/btw`. `/plan` starts the Thread in Plan; the composer refuses the others. Other text, a path
+ * such as `/etc/hosts` included, is a plain message.
+ */
+export const DRAFT_COMMANDS: readonly Pick<Command, 'name'>[] = [
+  'add-dir',
+  'after',
+  'allow-all',
+  'autopilot',
+  'blame',
+  'btw',
+  'compact',
+  'context',
+  'cwd',
+  'env',
+  'every',
+  'fleet',
+  'goal',
+  'init',
+  'list-dirs',
+  'model',
+  'permissions',
+  'plan',
+  'remote',
+  'rename',
+  'research',
+  'review',
+  'security-review',
+  'share',
+  'skills',
+  'usage',
+  'yolo',
+].map((name) => ({ name }));
+
 /** Whether a plan action hands the plan to autopilot. */
 export function autopilotAction(action: PlanAction | undefined): boolean {
   return action === 'autopilot' || action === 'autopilot_fleet';

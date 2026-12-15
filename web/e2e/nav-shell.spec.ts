@@ -171,3 +171,43 @@ test('Close conversation asks first, closes the CLI session, and the next messag
   await expect(confirm).toBeHidden();
   await expect(threadState(page, 'Idle')).toBeVisible();
 });
+
+test('Close keeps the conversation closed while a slash draft waits; typing in the composer loads the commands again', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
+  model.reply('leave a slash draft', 'Draft ahead.');
+  const id = (await startThread(page, project, 'leave a slash draft')).split('#task=')[1];
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const box = page.getByRole('textbox', { name: 'Message' });
+  await box.fill('/yolo show');
+  await expect(page.getByRole('button', { name: 'Run /allow-all', exact: true })).toBeVisible();
+  const listed: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'GET' && new URL(r.url()).pathname === `/api/sessions/${id}/commands`) listed.push(r.url());
+  });
+  const open = async () => ((await uam.api('GET', `/api/sessions/${id}`)) as { open: boolean }).open;
+
+  await (await menu(page)).getByRole('menuitem', { name: 'Close conversation' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Close this conversation?' });
+  await confirm.getByRole('button', { name: 'Close conversation' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(threadState(page, 'Idle')).toBeVisible();
+  // One frame after the closed state shows: the list would have been asked for by now.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))));
+  expect(listed).toEqual([]);
+  expect(await open()).toBe(false);
+  await expect(box).toHaveValue('/yolo show');
+  await expect(
+    page.getByRole('button', { name: 'Send. Wait for the command list to load', exact: true }),
+  ).toBeVisible();
+
+  // Typing in the composer asks for the list, which opens the conversation again; the list is read once more for the
+  // open conversation.
+  await box.press('End');
+  await expect.poll(() => listed.length).toBeGreaterThan(0);
+  await expect(page.getByRole('button', { name: 'Run /allow-all', exact: true })).toBeVisible();
+  await expect.poll(open).toBe(true);
+});
