@@ -51,6 +51,10 @@ login and stops at last logout. Without a user manager, start UAM by hand
 after reboot. Check `uam web status` for warnings about logout and
 missing custom model keys. See [[guide/limitations]].
 
+If `uam-web.service` already exists and UAM did not write it, UAM
+leaves it as is. `uam web` does not rewrite or enable it, `uam web status`
+says so, and `uam web service remove` refuses to remove it.
+
 The boot service has a limited environment. When starting manually,
 set any `UAM_BYOM_*` variables your models need. UAM refreshes the
 owner-only `boot-service.env` beside the token from that environment.
