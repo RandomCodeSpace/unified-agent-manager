@@ -384,8 +384,9 @@ export function DraftPlaceFoot({
       {(worktree || (!routine && (canNew || canSwitch))) && (
         <>
           <BranchButton refFn={setAnchor} open={open} onClick={() => setOpen((o) => !o)} name={name}>
+            {/* On a phone a new worktree's branch drops its glyph (New worktree already says it) for the branch it starts from. */}
             {value === 'new' ? (
-              <GitBranchPlus aria-hidden="true" className="text-muted" />
+              <GitBranchPlus aria-hidden="true" className={cn('text-muted', worktree && 'max-sm:hidden')} />
             ) : (
               <GitBranch aria-hidden="true" className="text-muted" />
             )}
@@ -431,7 +432,8 @@ export function DraftPlaceFoot({
             }}
           >
             {remote ? <Cloud aria-hidden="true" /> : <Laptop aria-hidden="true" />}
-            {remote ? 'Remote' : 'Local'}
+            {/* A phone keeps the glyph alone, so the branch button beside it has room to name its branch. */}
+            <span className="max-sm:sr-only">{remote ? 'Remote' : 'Local'}</span>
           </Button>
         </Tip>
       )}

@@ -358,12 +358,12 @@ export function mostRecentProject(
   return best ?? projects[0];
 }
 
-/** Local sidebar search. Every word may match the title, project, directory or branch. */
+/** Local sidebar search. Every word may match the title, project, directory, the Project's branch or the Thread's own. */
 export function matchesTask(task: SessionSummary, project: Project, query: string): boolean {
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   // No query matches everything: the list recomputes on every streamed update, so skip building the text.
   if (!words.length) return true;
-  const text = [task.name, task.title, project.name, project.dir, project.branch]
+  const text = [task.name, task.title, project.name, project.dir, project.branch, task.branch]
     .filter(Boolean)
     .join(' ')
     .toLocaleLowerCase();

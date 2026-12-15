@@ -723,6 +723,21 @@ const LOOKS = [
     /on && 'bg-tint-selected font-semibold text-ink hover:bg-tint-selected'/,
     'the open Settings page is marked in the warm selection tone',
   ],
+  [
+    'components/FilePreview.tsx',
+    /title=\{`Preview \$\{target\.name\}`\}[^>]*?className=\{cn\('min-h-64 flex-1 bg-\[#fff\]/,
+    'an HTML preview sits on white in either theme, so a page with no colours of its own stays readable',
+  ],
+  [
+    'components/PlacePicker.tsx',
+    /<span className="max-sm:sr-only">\{remote \? 'Remote' : 'Local'\}<\/span>/,
+    'on a phone Local and Remote keep their glyph alone, leaving the new worktree its base branch name',
+  ],
+  [
+    'components/PlacePicker.tsx',
+    /<GitBranchPlus aria-hidden="true" className=\{cn\('text-muted', worktree && 'max-sm:hidden'\)\} \/>/,
+    "on a phone a new worktree's branch button drops its glyph for the base branch name",
+  ],
 ];
 
 test('a selected row, chip or rail item is the warm tint-selected tone; the cool selection blue is only for selected text', () => {

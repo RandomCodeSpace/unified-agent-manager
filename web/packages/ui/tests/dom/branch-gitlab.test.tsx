@@ -160,6 +160,36 @@ test("a job's row is its name, then one line of stage, state and failure", async
   );
 });
 
+test('failed jobs list first, those that fail the pipeline before allowed failures, each group in GitLab order', async () => {
+  const job = (id: number, status: string, allow_failure = false) => ({
+    id,
+    name: `job ${id}`,
+    stage: 'test',
+    status,
+    allow_failure,
+    web_url: `${P}/jobs/${id}`,
+  });
+  show(
+    failedPipeline({
+      jobs: [
+        job(1, 'success'),
+        job(2, 'failed', true),
+        job(3, 'success'),
+        job(4, 'failed'),
+        job(5, 'running'),
+        job(6, 'failed'),
+      ],
+    }),
+  );
+  const { panel } = await openPipeline();
+  const names = panel
+    .getAllByRole('link')
+    .map((link) => link.textContent)
+    .filter((name) => name?.startsWith('job '));
+  expect(names).toEqual(['job 4', 'job 6', 'job 2', 'job 1', 'job 3', 'job 5']);
+  expect(panel.getByText('6 jobs · 2 failed')).toBeTruthy();
+});
+
 test("the service's error and message show in the pipeline", async () => {
   show(failedPipeline({ error: 'GitLab is rate limiting requests. Try again later.', message: 'Stale since 10:00.' }));
   const { panel } = await openPipeline();

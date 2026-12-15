@@ -98,6 +98,15 @@ test('sidebar search combines title, project and branch words, including shelved
   assert.equal(matchesTask(task, project, '  '), true);
 });
 
+test("sidebar search finds a Thread by its own worktree branch, not only the Project's", async () => {
+  const { matchesTask } = await import('../src/lib/tasks.ts');
+  const project = { name: 'Notes', dir: '/repo/notes', branch: 'main' };
+  const task = { name: '', title: 'Add a notes line', branch: 'uam/add-notes-line', stage: 'active' };
+  assert.equal(matchesTask(task, project, 'uam/add-notes-line'), true);
+  assert.equal(matchesTask(task, project, 'main'), true);
+  assert.equal(matchesTask({ ...task, branch: undefined }, project, 'uam/add-notes-line'), false);
+});
+
 test('flat sidebar retains every lifecycle, filters projects and searches without regrouping by project', async () => {
   const { sidebarTasks } = await import('../src/lib/tasks.ts');
   const projects = [

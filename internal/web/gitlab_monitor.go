@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -195,7 +196,7 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 			m.mu.Lock()
 			name := ""
 			if s := m.sessions[id]; s != nil {
-				name = s.name
+				name = cmp.Or(s.name, s.title)
 			}
 			m.mu.Unlock()
 			selected = store.WebGitLabCommit{TaskID: id, ProjectID: t.projectID, Host: gate.Host, Path: gate.Path, SHA: sha, Branch: branch, CreatedAt: at}
@@ -218,7 +219,8 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 	sourceValid := source != nil && !source.removed && source.projectID == selected.ProjectID
 	if sourceValid {
 		_, sourceValid = cfg.Sessions[store.Key(source.provider, selected.TaskID)]
-		name = source.name
+		// The name the Thread shows: its own, else its automatic title.
+		name = cmp.Or(source.name, source.title)
 	}
 	m.mu.Unlock()
 	if !sourceValid {
