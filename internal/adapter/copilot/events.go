@@ -252,6 +252,12 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		// Its notice item follows.
 		if agentID == "" {
 			c.compaction = compactionNone
+			// The context reading follows the compaction at once when its
+			// size is reported, not at the next usage report.
+			if d.Success && d.PostCompactionTokens != nil && *d.PostCompactionTokens >= 0 {
+				c.usage.Used = *d.PostCompactionTokens
+				c.emitContextLocked()
+			}
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventCompaction, Compacted: d.Success, CompactionSummary: deref(d.SummaryContent)})
 		}
 	case *rpc.UserMessageData:

@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -183,6 +184,48 @@ func TestWebContextAndCompactionEvents(t *testing.T) {
 		if it.Kind != agentapi.ItemNotice {
 			t.Fatalf("history item = %+v", it)
 		}
+	}
+}
+
+// A compaction that reports the conversation's size after it moves the
+// context reading at once; one that reports none, a failed one and a
+// subagent's keep the last reading until the next usage report.
+func TestWebCompactionUpdatesTheContextReading(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	reading := func() agentapi.Context {
+		t.Helper()
+		var last *agentapi.Context
+		for _, e := range h.sink.all() {
+			if e.Kind == agentapi.EventContext {
+				last = e.Context
+			}
+		}
+		if last == nil {
+			t.Fatal("no context reading")
+		}
+		return *last
+	}
+	h.fs.onEvent(ev("usage", &rpc.SessionUsageInfoData{CurrentTokens: 76400, TokenLimit: 128000}))
+	for i, done := range []*rpc.SessionCompactionCompleteData{
+		{Success: true},
+		{Success: false, Error: option("provider failed"), PostCompactionTokens: option(int64(100))},
+	} {
+		h.fs.onEvent(ev(fmt.Sprintf("start%d", i), &rpc.SessionCompactionStartData{}))
+		h.fs.onEvent(ev(fmt.Sprintf("done%d", i), done))
+		if got := reading(); got.Used != 76400 || got.Limit != 128000 {
+			t.Fatalf("after compaction %d the reading = %+v, want the last one", i, got)
+		}
+	}
+	h.fs.onEvent(agentEv("substart", "child", &rpc.SessionCompactionStartData{}))
+	h.fs.onEvent(agentEv("subdone", "child", &rpc.SessionCompactionCompleteData{Success: true, PostCompactionTokens: option(int64(5))}))
+	if got := reading(); got.Used != 76400 {
+		t.Fatalf("a subagent's compaction moved the reading to %+v", got)
+	}
+	h.fs.onEvent(ev("start", &rpc.SessionCompactionStartData{}))
+	h.fs.onEvent(ev("done", &rpc.SessionCompactionCompleteData{Success: true, PostCompactionTokens: option(int64(16413))}))
+	if got := reading(); got.Used != 16413 || got.Limit != 128000 {
+		t.Fatalf("after the compaction the reading = %+v, want 16413 of 128000", got)
 	}
 }
 

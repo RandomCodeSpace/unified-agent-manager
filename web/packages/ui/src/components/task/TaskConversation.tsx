@@ -125,6 +125,7 @@ export function TaskConversation({
   knownIds,
   visibleInteractions,
   rerunOf,
+  forkSourceLive,
   active,
   connected,
   live,
@@ -184,6 +185,7 @@ export function TaskConversation({
   knownIds: string[] | undefined;
   visibleInteractions: Interaction[];
   rerunOf?: string;
+  forkSourceLive?: boolean;
   active: boolean;
   connected: boolean;
   live: boolean;
@@ -275,13 +277,17 @@ export function TaskConversation({
         {session.fork_of && visibleStart === 0 && !session.history_before && (
           <Note>
             Branched from{' '}
-            <button
-              type="button"
-              className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-              onClick={() => actions.select(session.fork_of!)}
-            >
-              the source thread
-            </button>
+            {forkSourceLive ? (
+              <button
+                type="button"
+                className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+                onClick={() => actions.select(session.fork_of!)}
+              >
+                the source thread
+              </button>
+            ) : (
+              'the source thread'
+            )}
             . Both threads use the same project and current files.
           </Note>
         )}

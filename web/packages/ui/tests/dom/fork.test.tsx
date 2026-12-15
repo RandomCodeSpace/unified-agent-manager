@@ -77,6 +77,29 @@ describe('native task branching', () => {
     await waitFor(() => expect(composer().value).toBe('Draft stays on the source'));
   });
 
+  test('a branch whose source was deleted names it without a link', async () => {
+    const { forked } = fixture();
+    // Its own id: run after the other tests, the shared one showed their branch's live source.
+    Object.assign(forked(), { id: 'orphan-branch', fork_of: 'deleted-source' });
+    await openTask('orphan-branch');
+    const line = await screen.findByText(/^Branched from/);
+    expect(line.textContent).toContain('Branched from the source thread.');
+    expect(screen.queryByRole('button', { name: 'the source thread' })).toBeNull();
+  });
+
+  test('a branch whose source is archived keeps the link to it', async () => {
+    const { source, forked } = fixture();
+    // The seed spy hands this state to the later tests: the source is active again after this one.
+    const stage = source.stage;
+    onTestFinished(() => void (source.stage = stage));
+    source.stage = 'archived';
+    Object.assign(forked(), { id: 'archived-source-branch' });
+    const { user } = await openTask('archived-source-branch');
+    await user.click(await screen.findByRole('button', { name: 'the source thread' }));
+    expect(await screen.findByRole('heading', { level: 1, name: source.name })).toBeTruthy();
+    expect(window.location.hash).toBe(`#task=${source.id}`);
+  });
+
   test('Default is an explicit target choice and a transport retry keeps its request identity', async () => {
     vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
     onTestFinished(() => vi.unstubAllGlobals());

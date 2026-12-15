@@ -152,6 +152,7 @@ export function ComposerNotices({
               <Note tone="warn" role="alert">
                 Your last submission may have changed the provider state. Check the conversation and settings before
                 retrying; it will not be resent automatically.
+                {last.error && <span className="block break-words">{last.error}</span>}
               </Note>
             )}
             {last?.status === 'rejected' && (

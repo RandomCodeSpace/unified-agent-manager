@@ -89,13 +89,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(watch: (stream: string, id: string | null, order: number) => Promise<void>) {
+function setup(
+  watch: (stream: string, id: string | null, order: number) => Promise<void>,
+  session: (id: string) => Promise<SessionDetail> = async (id) => detail(id),
+) {
   const watchEvents = vi.fn(watch);
   const api = {
     eventsUrl: (id: string | null) => `/api/events?${id ? `session=${id}&` : ''}watch=1`,
     watchEvents,
     auth: async () => ({ authenticated: true, required: true }),
-    session: async (id: string) => detail(id),
+    session,
   } as unknown as ApiClient;
   const setNotice = vi.fn();
   const view: { state: State; dispatch: Dispatch<Action> } = { state: initialState, dispatch: () => {} };
@@ -207,6 +210,40 @@ test('a failed watch reopens the stream on the selected Thread; a missing Thread
   await waitFor(() => expect(setNotice).toHaveBeenCalledWith('That thread no longer exists.'));
   expect(view.state.selectedId).toBeNull();
   expect(FakeSource.opened).toHaveLength(2);
+});
+
+test('a stream opened on a deleted Thread is dropped with a notice and reopens at once on no Thread', async () => {
+  const { view, setNotice } = setup(
+    async () => {},
+    async () => {
+      throw new ApiError(404, 'session not found');
+    },
+  );
+  // A cold open of a deleted Thread's address: the service answers the stream with 404 before any snapshot.
+  FakeSource.opened[0].fail();
+  await waitFor(() => expect(setNotice).toHaveBeenCalledWith('That thread no longer exists.'));
+  expect(view.state.selectedId).toBeNull();
+  // The Thread list and Home need a snapshot: a new stream opens without a Thread, not after the offline retry.
+  await waitFor(() => expect(FakeSource.opened).toHaveLength(2));
+  expect(FakeSource.opened[1].session).toBeNull();
+  FakeSource.opened[1].emit('snapshot', snapshot(5, null, 'stream-b'));
+  expect(view.state.sessions.map((s) => s.id)).toEqual(['t1', 't2', 't3']);
+  expect(view.state.connection).toBe('connected');
+});
+
+test("a deleted Thread's draft and review marks leave this browser with it, not at the next snapshot", async () => {
+  setup(async () => {});
+  const stream = FakeSource.opened[0];
+  stream.emit('snapshot', snapshot(5, 't1', 'stream-a'));
+  localStorage.setItem('uam.draft.t2', JSON.stringify({ text: 'unsent', files: [], attachments: [] }));
+  localStorage.setItem('uam.review.t2', JSON.stringify({ viewed: { 'a.go': 'M:1:0' }, comments: [] }));
+  localStorage.setItem('uam.draft.t3', JSON.stringify({ text: 'kept', files: [], attachments: [] }));
+  localStorage.setItem('uam.review.t3', JSON.stringify({ viewed: { 'b.go': 'M:1:0' }, comments: [] }));
+  stream.emit('session_removed', { seq: 6, session_id: 't2' });
+  expect(localStorage.getItem('uam.draft.t2')).toBeNull();
+  expect(localStorage.getItem('uam.review.t2')).toBeNull();
+  expect(localStorage.getItem('uam.draft.t3')).not.toBeNull();
+  expect(localStorage.getItem('uam.review.t3')).not.toBeNull();
 });
 
 test('a service that cannot move a stream gets a new one on each switch, as before', async () => {

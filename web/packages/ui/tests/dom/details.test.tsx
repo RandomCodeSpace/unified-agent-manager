@@ -1,9 +1,11 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import type { ApiClient, Item, SessionDetail } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { DetailsProvider, useItemBody } from '../../src/components/Details';
 import { Thinking, ToolRow } from '../../src/components/Transcript';
+import * as mockData from '../../src/mock/data';
+import { renderApp, sidebar } from './render';
 
 /** A detail stream the test feeds frames into. */
 class FakeEventSource {
@@ -193,4 +195,116 @@ test('a closed compact thought shows no loading notice and opens no detail strea
   } finally {
     window.EventSource = saved;
   }
+});
+
+// An open step whose body cannot load because the connection is lost says so; a cached copy shown
+// during a Thread switch, also inactive, keeps the scroll wording.
+test.each([
+  [true, 'Details load when the connection returns…', 'Details load as you scroll here…'],
+  [false, 'Details load as you scroll here…', 'Details load when the connection returns…'],
+])(
+  'an open step on an inactive pane, connection lost %s, says when it loads',
+  async (connectionLost, shown, hidden) => {
+    const saved = window.EventSource;
+    window.EventSource = FakeEventSource as unknown as typeof EventSource;
+    FakeEventSource.opened = [];
+    sessionStorage.clear();
+    try {
+      const done: Item = { ...row, tool: { ...row.tool!, status: 'completed' } };
+      const { container } = render(
+        <ApiContext.Provider value={fakeApi}>
+          <DetailsProvider
+            session={session}
+            active={false}
+            connectionLost={connectionLost}
+            generation={0}
+            versions={versions}
+            onAuthLost={() => {}}
+          >
+            <ToolRow item={done} live={false} />
+          </DetailsProvider>
+        </ApiContext.Provider>,
+      );
+      act(() => container.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+      expect(await screen.findByText(shown)).toBeTruthy();
+      expect(container.textContent).not.toContain(hidden);
+      expect(FakeEventSource.opened).toHaveLength(0);
+    } finally {
+      window.EventSource = saved;
+    }
+  },
+);
+
+// The app keys that wording on its connection: lost (reconnecting or offline) says so, while an ordinary
+// Thread switch, also inactive and 'connecting', keeps the scroll wording.
+const CONNECTION_TEXT = 'Details load when the connection returns…';
+const SCROLL_TEXT = 'Details load as you scroll here…';
+function appWithStep() {
+  const original = mockData.seed;
+  const seed = vi.spyOn(mockData, 'seed').mockImplementation(() => {
+    const state = original();
+    const task = state.tasks.find((t) => t.id === 't3')!;
+    Object.assign(task, { representation: 'compact-v1', detail_stream: true });
+    task.items = [
+      ...task.items,
+      {
+        id: 'unloaded-step',
+        kind: 'tool',
+        time: new Date().toISOString(),
+        compact: { has_text: false },
+        tool: {
+          name: 'bash',
+          title: 'Check the unloaded step',
+          status: 'completed',
+          has_input: true,
+          has_output: true,
+        },
+      },
+    ];
+    return state;
+  });
+  onTestFinished(() => seed.mockRestore());
+  const view = renderApp('#task=t3');
+  const openStep = () => {
+    act(() => screen.getByRole('button', { name: '1 command. Show the activity of this turn' }).click());
+    act(() => screen.getByRole('button', { name: /^Ran Check the unloaded step/ }).click());
+  };
+  return { ...view, openStep };
+}
+const shownThread = () => document.querySelector<HTMLElement>('main h1')?.textContent;
+
+test('in the app, an unloaded step opened while the connection is lost says it loads when it returns', async () => {
+  const { openStep } = appWithStep();
+  await waitFor(() => expect(shownThread()).toBe('Doctor: add terminal line'));
+  await screen.findByRole('button', { name: '1 command. Show the activity of this turn' });
+  // The reconnect never answers, so the connection stays lost.
+  window.EventSource = Object.assign(
+    function Held() {
+      return Object.assign(new EventTarget(), { readyState: 0, onopen: null, onerror: null, close() {} });
+    },
+    { CONNECTING: 0, OPEN: 1, CLOSED: 2 },
+  ) as unknown as typeof EventSource;
+  act(() => window.dispatchEvent(new Event('offline')));
+  openStep();
+  expect(await screen.findByText(CONNECTION_TEXT)).toBeTruthy();
+  expect(screen.queryByText(SCROLL_TEXT)).toBeNull();
+});
+
+test('in the app, an unloaded step on the cached copy shown during a Thread switch keeps the scroll wording', async () => {
+  const { user, openStep } = appWithStep();
+  await waitFor(() => expect(shownThread()).toBe('Doctor: add terminal line'));
+  await screen.findByRole('button', { name: '1 command. Show the activity of this turn' });
+  await user.click((await sidebar()).getByRole('button', { name: /^(?!Settle ).*Fix re-attach redraw regression/ }));
+  await waitFor(() => expect(shownThread()).toBe('Fix re-attach redraw regression'));
+  // The move back to t3 is never confirmed: its cached copy stays on screen while the page connects.
+  const served = window.fetch;
+  window.fetch = (input, init) =>
+    String(input instanceof Request ? input.url : input).includes('/api/events/watch')
+      ? new Promise<Response>(() => {})
+      : served(input, init);
+  await user.click((await sidebar()).getByRole('button', { name: /^(?!Settle ).*Doctor: add terminal line/ }));
+  await waitFor(() => expect(shownThread()).toBe('Doctor: add terminal line'));
+  openStep();
+  expect(await screen.findByText(SCROLL_TEXT)).toBeTruthy();
+  expect(screen.queryByText(CONNECTION_TEXT)).toBeNull();
 });

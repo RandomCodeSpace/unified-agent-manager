@@ -221,6 +221,40 @@ func TestCompactFirstIsIgnoredWhileATurnRuns(t *testing.T) {
 	}
 }
 
+// A compaction already running (one whose waiting prompt was removed, or an
+// automatic one) leaves the Thread idle: Compact first is not offered then,
+// and a send that still asks for it goes without a second /compact.
+func TestCompactFirstIsNotOfferedWhileTheConversationCompacts(t *testing.T) {
+	t.Parallel()
+	m, sum, conv, wrapped, expired := compactFirstManager(t, 80)
+	wrapped.execute = func(_ context.Context, name string, _ agentapi.Prompt) (*agentapi.CommandResult, error) {
+		t.Errorf("ran /%s during a compaction", name)
+		return nil, errors.New("unexpected")
+	}
+	conv.Emit(agentapi.Event{Kind: agentapi.EventCompaction, Compacting: true})
+	waitUntil(t, "the compaction", func() bool { return mustSummary(t, m, sum.ID).Compacting })
+	if got := mustSummary(t, m, sum.ID).CompactFirstAt; !got.IsZero() {
+		t.Fatalf("offered from %v while compacting", got)
+	}
+	sub, err := m.Submit(sum.ID, PromptRequest{Text: "during the compaction", RequestID: mustUUID(t), CompactFirst: true})
+	if err != nil || sub.Status == SubmissionQueued {
+		t.Fatalf("submission = %+v, %v; want it sent without Compact first", sub, err)
+	}
+	if sends := waitSends(t, conv, 1); sends[0] != "during the compaction" {
+		t.Fatalf("sent %q", sends)
+	}
+	if used := countOf(m, "compact_first_used"); used != 0 {
+		t.Fatalf("compact first used %d times during a compaction", used)
+	}
+	// Once the compaction ends, the offer follows the context and the cache again.
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	conv.Emit(agentapi.Event{Kind: agentapi.EventCompaction})
+	waitUntil(t, "the offer after the compaction", func() bool {
+		got := mustSummary(t, m, sum.ID)
+		return !got.Compacting && got.CompactFirstAt.Equal(expired)
+	})
+}
+
 func TestCompactFirstSurvivesAServiceStop(t *testing.T) {
 	t.Parallel()
 	m, prov, st, sum, conv, wrapped := commandManager(t)

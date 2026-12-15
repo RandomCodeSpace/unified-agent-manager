@@ -184,7 +184,8 @@ describe('task lifecycle', () => {
     expect(menu.getByRole('menuitem', { name: /^Never suggest settling/ })).toBeTruthy();
   });
 
-  test('archive asks first, then the task is read-only; delete removes it', async () => {
+  test('archive asks first, then the task is read-only; delete removes it and its draft', async () => {
+    localStorage.setItem('uam.draft.t10', JSON.stringify({ text: 'unsent words', files: [], attachments: [] }));
     const { user } = renderApp('#task=t10');
     await waitFor(() => expect(header().textContent).toBe('Bump dependencies'));
     await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Archive' }));
@@ -197,6 +198,8 @@ describe('task lifecycle', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /^Needs you/ })).toBeTruthy();
     expect(window.location.hash).toBe('');
     expect(screen.queryByRole('button', { name: /Bump dependencies/ })).toBeNull();
+    // The open composer's last write on the way out does not bring the deleted Thread's draft back.
+    expect(localStorage.getItem('uam.draft.t10')).toBeNull();
   });
 
   test('close conversation confirms first', async () => {

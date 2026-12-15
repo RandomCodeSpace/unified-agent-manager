@@ -63,6 +63,21 @@ test('off, Send works as before; on, it asks the service to compact first, and t
   expect(back.getAttribute('aria-checked')).toBe('false');
 });
 
+test('Compact first is not offered while the conversation compacts, even with no message waiting', async () => {
+  const state = mockData.seed();
+  const task = state.tasks.find((t) => t.id === 't3')!;
+  task.compact_first_at = new Date(Date.now() - 60_000).toISOString();
+  task.compacting = true;
+  const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+  onTestFinished(() => spy.mockRestore());
+  const { mock } = await openTask('t3');
+  expect(toggle()).toBeNull();
+  // Once the compaction ends, the expired cache offers it again.
+  task.compacting = false;
+  mock.broadcast('session', { session: task });
+  expect(await screen.findByRole('switch', { name: 'Compact first' })).toBeTruthy();
+});
+
 test('a message waiting for its compaction says so, and Stop is there to hold it', async () => {
   const state = mockData.seed();
   const task = state.tasks.find((t) => t.id === 't3')!;

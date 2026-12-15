@@ -22,7 +22,7 @@ import {
 } from '../../api';
 import { type Kind } from '../../lib/attachments';
 import { formatCredits } from '../../lib/cost';
-import { parseDraft, serializeDraft, type Draft } from '../../lib/drafts';
+import { draftForgotten, parseDraft, serializeDraft, type Draft } from '../../lib/drafts';
 import { peerText } from '../../lib/transcript';
 import { sameOutsideTranscript } from '../../state';
 import { type Pending } from '../Attachments';
@@ -137,6 +137,7 @@ export function readDraft(key: string): Draft | null {
 }
 
 export function writeDraft(key: string, draft: Draft) {
+  if (draftForgotten(key)) return;
   const raw = serializeDraft(draft);
   try {
     if (raw) localStorage.setItem(key, raw);

@@ -108,6 +108,8 @@ interface Props {
   since?: string;
   /** The name of the Task whose last message this one runs again (`rerun_of`); empty when that Task is gone or unnamed. */
   rerunOf?: string;
+  /** Whether the Thread this one branched from (`fork_of`) still exists. */
+  forkSourceLive?: boolean;
   /** The subagent shown in the Conversation pane in the Thread's place (`#task=…&agent=…`), and the way to show one or (null) go back. */
   subagent?: string | null;
   onSubagent: (agentId: string | null) => void;
@@ -144,6 +146,7 @@ export const Task = memo(
     spawnedBy,
     since,
     rerunOf,
+    forkSourceLive,
     subagent,
     onSubagent,
   }: Readonly<Props>) {
@@ -527,6 +530,7 @@ export const Task = memo(
                                     knownIds={history.knownIds}
                                     visibleInteractions={history.visibleInteractions}
                                     rerunOf={rerunOf}
+                                    forkSourceLive={forkSourceLive}
                                     active={active}
                                     connected={connected}
                                     live={live}
