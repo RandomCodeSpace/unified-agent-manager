@@ -335,9 +335,10 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	req.Provider, model = m.newTaskSelectionLocked()
 	defaultModel := m.settings.TaskDefaults.Model
 	enabled := m.enabledModelsLocked(req.Provider)
-	// A Thread the agent names no model for runs on its creator's model and
-	// effort while the owner still shows that model; else on the New
-	// threads default, as one the owner starts, and the result says so.
+	// A Thread the agent names no model for, or its creator's own model, runs
+	// on its creator's model and effort while the owner still shows that
+	// model; else on the New threads default, as one the owner starts, and
+	// the result says so.
 	var creatorModel, creatorEffort string
 	if caller != nil && caller.provider == req.Provider {
 		creatorModel, creatorEffort = caller.model, caller.effort
@@ -379,7 +380,8 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		}
 		return "", fmt.Errorf("model %q is not one the owner enabled; enabled: %s", in.Model, strings.Join(ids, ", "))
 	}
-	inherited := in.Model == "" && creatorModel != "" && slices.ContainsFunc(enabled, func(mo agentapi.Model) bool { return mo.ID == creatorModel })
+	// Naming the creator's own model counts as not naming one: its effort comes along too.
+	inherited := (in.Model == "" || in.Model == creatorModel) && creatorModel != "" && slices.ContainsFunc(enabled, func(mo agentapi.Model) bool { return mo.ID == creatorModel })
 	if inherited {
 		req.Model = creatorModel
 		if in.Effort == "" {

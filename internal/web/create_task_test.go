@@ -318,6 +318,10 @@ func TestCreateTaskInheritsTheCreatorsModel(t *testing.T) {
 	if sum, text := spawn("effort", `{"project":"Target","prompt":"p","effort":"low"}`); sum.Model != "good" || sum.Effort != "low" || !strings.Contains(text, "It runs on this thread's model.") {
 		t.Fatalf("named effort = %s/%s, %q", sum.Model, sum.Effort, text)
 	}
+	// Naming the creator's own model without an effort keeps the creator's effort.
+	if sum, text := spawn("same-model", `{"project":"Target","prompt":"p","model":"good"}`); sum.Model != "good" || sum.Effort != "high" || !strings.Contains(text, "It runs on this thread's model and effort.") {
+		t.Fatalf("creator's model named = %s/%s, %q", sum.Model, sum.Effort, text)
+	}
 	if sum, text := spawn("model", `{"project":"Target","prompt":"p","model":"other"}`); sum.Model != "other" || sum.Effort != "" || strings.Contains(text, "this thread's model") {
 		t.Fatalf("named model = %s/%s, %q", sum.Model, sum.Effort, text)
 	}
