@@ -432,6 +432,8 @@ export function SurfaceView({
             if (sub && sub.status !== 'accepted' && sub.status !== 'queued') {
               // Not taken: the owner's values stay as they are; only an uncertain outcome is worth the same id again.
               if (sub.status !== 'uncertain') retry.current = null;
+              // This Button's earlier taken press no longer stands for its latest one.
+              setSent((s) => (s === key ? null : s));
               setFailed(
                 sub.status === 'uncertain'
                   ? 'it is not known whether the agent got it; check the conversation before pressing again'
@@ -462,6 +464,7 @@ export function SurfaceView({
             // A refusal is final, so the next press is a new one; a lost answer may have queued it, so that id is kept.
             // A status of 0 is a request that got no answer at all.
             if (err instanceof ApiError && err.status > 0 && err.status < 500) retry.current = null;
+            setSent((s) => (s === key ? null : s));
             if (isStatus(err, 409)) setChanged(describeError(err));
             else setFailed(describeError(err));
           },

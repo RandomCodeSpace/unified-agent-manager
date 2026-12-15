@@ -140,6 +140,8 @@ export function useInlineForm<T extends HTMLElement>(onCancel: () => void, open 
       )
         return;
       e.preventDefault();
+      // The dialog around the form closes on any Escape that reaches the document.
+      e.stopPropagation();
       cancel.current();
     };
     form.addEventListener('keydown', onKeyDown);

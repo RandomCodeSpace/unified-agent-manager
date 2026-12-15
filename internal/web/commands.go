@@ -248,8 +248,10 @@ func (m *Manager) taskCommand(s *webSession, name, args string) (*agentapi.Comma
 			mode = "yolo"
 		case "off", "default":
 			mode = "safe"
+		case "assisted":
+			mode = "assisted"
 		default:
-			return nil, errors.New("supported permission arguments: on, off, show")
+			return nil, errors.New("supported permission arguments: on, allow-all, off, default, assisted, show")
 		}
 		_, err := m.setMode(s.id, mode, true) // executeCommand holds s.op
 		completed.Text = "Permission mode: " + mode

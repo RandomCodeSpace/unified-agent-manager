@@ -113,7 +113,8 @@ func TestFormAsksOnceAndReturnsEveryValue(t *testing.T) {
 		}
 	}
 	got, err := m.Answer(task.ID, ix.ID, agentapi.Answer{Decision: "deploy", Answers: [][]string{{"line one\nline two"}, {"prod"}, {"lint", "e2e"}, {"No"}}})
-	if err != nil || got.State != agentapi.InteractionAnswered || got.Resolution != "Deploy" {
+	// The resolution holds what the owner chose, so a subagent's form, whose call the main transcript lacks, reads it too.
+	if err != nil || got.State != agentapi.InteractionAnswered || got.Resolution != "Deploy · Notes: line one\nline two · Environment: prod · Checks: lint, e2e · Tag the release: No" {
 		t.Fatalf("answered = %+v, %v", got, err)
 	}
 	res := <-done
@@ -130,8 +131,8 @@ func TestFormAsksOnceAndReturnsEveryValue(t *testing.T) {
 
 	// A button card: no fields, an empty answer list and the action.
 	done, ix = show("form-2", `{"title":"Next step?","actions":[{"name":"merge","label":"Merge"},{"name":"wait","label":"Wait"}]}`)
-	if _, err := m.Answer(task.ID, ix.ID, agentapi.Answer{Decision: "wait"}); err != nil {
-		t.Fatal(err)
+	if got, err := m.Answer(task.ID, ix.ID, agentapi.Answer{Decision: "wait"}); err != nil || got.Resolution != "Wait" {
+		t.Fatalf("button card answered = %+v, %v", got, err)
 	}
 	if res := <-done; res.Failed || res.Text != `{"action":"wait","status":"submitted","values":{}}` {
 		t.Fatalf("button card = %+v", res)
@@ -140,7 +141,7 @@ func TestFormAsksOnceAndReturnsEveryValue(t *testing.T) {
 	// The required fields are for the first action; another (the agent's own way out) goes without them.
 	done, ix = show("form-later", args)
 	got, err = m.Answer(task.ID, ix.ID, agentapi.Answer{Decision: "later", Answers: [][]string{{}, {}, {}, {"Yes"}}})
-	if err != nil || got.State != agentapi.InteractionAnswered {
+	if err != nil || got.State != agentapi.InteractionAnswered || got.Resolution != "Later · Notes: — · Environment: — · Checks: — · Tag the release: Yes" {
 		t.Fatalf("later = %+v, %v", got, err)
 	}
 	if res := <-done; res.Failed || res.Text != `{"action":"later","status":"submitted","values":{"checks":null,"env":null,"notes":null,"tag":true}}` {

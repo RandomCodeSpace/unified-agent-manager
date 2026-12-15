@@ -101,6 +101,20 @@ test('a turn the owner ended with a Deny says Stopped by you, muted, in the head
   expect(document.activeElement).toBe(composer());
 });
 
+test('with a draft in the composer, Tell the agent why puts the caret after "because ", before the draft', async () => {
+  const state = data.seed();
+  state.tasks.find((t) => t.id === 't-chart')!.denied = 'git status --short';
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  const { user } = await openTask('t-chart');
+  await user.type(composer(), 'DRAFT-Q');
+  const conversation = within(screen.getByRole('region', { name: 'Conversation' }));
+  await user.click(conversation.getByRole('button', { name: 'Tell the agent why' }));
+  const start = 'I denied `git status --short` because ';
+  await waitFor(() => expect(composer().value).toBe(`${start}\n\nDRAFT-Q`));
+  expect(document.activeElement).toBe(composer());
+  expect([composer().selectionStart, composer().selectionEnd]).toEqual([start.length, start.length]);
+});
+
 test("an idle Thread's header label has no colour", async () => {
   const state = data.seed();
   state.tasks.find((t) => t.id === 't-chart')!.state = 'idle';

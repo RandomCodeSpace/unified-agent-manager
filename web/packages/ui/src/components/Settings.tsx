@@ -1692,14 +1692,23 @@ export function SettingsView({
       !loaded || catalogPending ? (
         <PendingSection id="new-tasks" title="New threads" label={loaded ? 'Loading the model catalog…' : ''} />
       ) : (
-        taskDefaults && (
-          <Section
-            id="new-tasks"
-            title="New threads"
-            help="What a new thread starts with, in every project. The composer can still change each one before the first message."
-          >
-            {/* One stacked column of fields, the compaction threshold with them rather than out at the card's edge. */}
-            <div className="flex max-w-xl flex-col gap-3">
+        <Section
+          id="new-tasks"
+          title="New threads"
+          help="What a new thread starts with, in every project. The composer can still change each one before the first message."
+        >
+          {metaError && (
+            <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1">Could not load the model catalog: {metaError}</span>
+              <Button size="sm" variant="secondary" onClick={refreshMeta}>
+                Retry
+              </Button>
+            </Note>
+          )}
+          {/* One stacked column of fields, the compaction threshold with them rather than out at the card's edge. */}
+          <div className="flex max-w-xl flex-col gap-3">
+            {/* The model fields need the catalog; without it they are left out, never saved from a guess. */}
+            {taskDefaults && (
               <TaskDefaultsFields
                 prefix="new-tasks"
                 value={taskDefaults}
@@ -1716,29 +1725,29 @@ export function SettingsView({
                   void save({ task_defaults: { ...(hidden ? saved : taskDefaults), ...change } });
                 }}
               />
-              <Field
+            )}
+            <Field
+              id="compact-threshold"
+              label="Compact the conversation when its context reaches"
+              hint="Compacting earlier keeps answers faster and cheaper but drops older detail sooner. A thread already open picks up a change the next time it reopens."
+            >
+              <Select
                 id="compact-threshold"
-                label="Compact the conversation when its context reaches"
-                hint="Compacting earlier keeps answers faster and cheaper but drops older detail sooner. A thread already open picks up a change the next time it reopens."
-              >
-                <Select
-                  id="compact-threshold"
-                  className="w-40 max-w-full"
-                  aria-describedby="compact-threshold-hint"
-                  value={String(settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD)}
-                  disabled={saving}
-                  items={COMPACT_THRESHOLDS.map((n) => ({
-                    value: String(n),
-                    label: n === DEFAULT_COMPACT_THRESHOLD ? `${n}% (default)` : `${n}%`,
-                  }))}
-                  onValueChange={(v) =>
-                    void save({ compact_threshold: Number(v) === DEFAULT_COMPACT_THRESHOLD ? null : Number(v) })
-                  }
-                />
-              </Field>
-            </div>
-          </Section>
-        )
+                className="w-40 max-w-full"
+                aria-describedby="compact-threshold-hint"
+                value={String(settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD)}
+                disabled={saving}
+                items={COMPACT_THRESHOLDS.map((n) => ({
+                  value: String(n),
+                  label: n === DEFAULT_COMPACT_THRESHOLD ? `${n}% (default)` : `${n}%`,
+                }))}
+                onValueChange={(v) =>
+                  void save({ compact_threshold: Number(v) === DEFAULT_COMPACT_THRESHOLD ? null : Number(v) })
+                }
+              />
+            </Field>
+          </div>
+        </Section>
       ),
     composer: loaded ? (
       <>

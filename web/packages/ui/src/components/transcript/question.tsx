@@ -94,7 +94,7 @@ function settledAnswer(asked: AskedQuestion): { marker?: string; answer: string;
   const answer = asked.answer ?? '';
   switch (asked.outcome) {
     case 'declined':
-      return { answer: 'Declined', tone: 'text-muted' };
+      return { answer: asked.error ? `Declined: ${asked.error}` : 'Declined', tone: 'text-muted' };
     case 'cancelled':
       return { answer: asked.form ? 'Dismissed' : 'Cancelled', tone: 'text-muted' };
     case 'failed':
