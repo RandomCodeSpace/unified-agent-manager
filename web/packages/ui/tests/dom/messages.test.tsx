@@ -146,6 +146,11 @@ test('a pair with an unattended thread is allowed only with a link, after a conf
   );
   const reader = await openLinks();
   expect(reader.queryByRole('button', { name: 'Allow 6' })).toBeNull();
+  // Even on the first message, the card says why only a link lets it through.
+  expect(
+    reader.getByText(/^One of these threads runs unattended .*: link them to let messages through\.$/),
+  ).toBeTruthy();
+  expect(reader.queryByText('The first message between these threads waits for you.')).toBeNull();
   await userEvent.click(reader.getByRole('button', { name: 'Link and allow 6' }));
   const dialog = within(await screen.findByRole('alertdialog', { name: 'Link these threads?' }));
   expect(

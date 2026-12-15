@@ -400,6 +400,16 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if otherProject {
 		where += ", not this thread's project"
 	}
+	switch {
+	case worktree:
+		where += ", in a new worktree"
+	case req.sameWorkdir != "":
+		where += ", in this thread's folder"
+	case scratch:
+		where += ", in a new folder of its own"
+	default:
+		where += ", in the shared Project folder"
+	}
 	start, outside := launchStart, ""
 	if budgeted {
 		start, outside = launchOutside, "This thread has a budget; the new thread starts without a limit, outside it. "

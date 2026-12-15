@@ -763,7 +763,7 @@ func TestAimockContinueAfterRateLimit(t *testing.T) {
 		t.Fatalf("turn = %+v failure %+v, want failed as rate_limit", turn, turn.Failure)
 	}
 	failed := len(mock.chats(t))
-	if turn := th.send(t, ctx, "Continue where you stopped; the last turn failed with rate_limit."); turn.State != agentapi.TurnCompleted {
+	if turn := th.send(t, ctx, "Continue where you stopped; the last turn hit a rate limit."); turn.State != agentapi.TurnCompleted {
 		t.Fatalf("continuation = %+v", turn)
 	}
 	chats := mock.chats(t)

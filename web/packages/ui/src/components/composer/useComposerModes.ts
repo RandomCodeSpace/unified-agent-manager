@@ -18,6 +18,7 @@ import { kindOf } from '../../lib/attachments';
 import { autopilotAction } from '../../lib/composer';
 import { type Draft } from '../../lib/drafts';
 import { type Browsing } from '../../lib/history';
+import { rememberFormAnswers } from '../../lib/transcript';
 import { type Pending } from '../Attachments';
 import { type Editing } from '../EditResend';
 import { UNCERTAIN_REWIND, rewindOutcome, rewound } from '../Rewind';
@@ -317,6 +318,7 @@ export function useComposerModes({
     setNotice(null);
     try {
       const answered = await api.respond(session.id, answering.interaction.id, answer);
+      if (!answer.plan) rememberFormAnswers(answering.interaction, answer.answers);
       // If the stream settled first, the disabled composer holds either the restored draft or the submitted answer.
       if (askedId.current === answering.interaction.id || (askedId.current === null && !hasParkedDraft)) clearBuffer();
       answering.onAnswered(answered);

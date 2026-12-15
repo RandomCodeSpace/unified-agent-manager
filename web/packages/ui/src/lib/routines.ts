@@ -108,8 +108,9 @@ export function outcomeLabel(run: Pick<RoutineRun, 'outcome'>, taskState?: Sessi
   return labels[run.outcome] ?? run.outcome;
 }
 
-/** Where a routine's runs work, in the words of its form's choice: "Project folder", "New worktree", "New worktree from main". */
-export function placeLabel(place?: ThreadPlace): string {
+/** Where a routine's runs work, in the words of its form's choice: "Project folder", "New worktree", "New worktree from main"; in No Project (`scratch`), a new folder for each run. */
+export function placeLabel(place?: ThreadPlace, scratch?: boolean): string {
+  if (scratch) return 'New folder for each run';
   if (place?.mode !== 'worktree') return 'Project folder';
   return place.base ? `New worktree from ${place.base}` : 'New worktree';
 }

@@ -55,6 +55,7 @@ export {
   linkInteractions,
   mergeByTime,
   questionOf,
+  rememberFormAnswers,
   sessionGrants,
   transcriptWindowStart,
   windowInteractions,

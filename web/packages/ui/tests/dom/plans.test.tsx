@@ -161,6 +161,15 @@ describe('native plan review', () => {
     expect(actions).toHaveLength(4);
     for (const radio of actions) expect(scroller!.contains(radio)).toBe(false);
   });
+  test('a summary written as a list keeps its line breaks, as plain text', async () => {
+    fixture({ summary: '- Add `PLAN.md`\n- Verify it' });
+    await openTask('t16');
+    const summary = box().getByText(
+      (_, el) => el?.tagName === 'P' && el.textContent === '- Add `PLAN.md`\n- Verify it',
+    );
+    expect(summary.className).toContain('whitespace-pre-line');
+    expect(summary.querySelector('code, ul, li')).toBeNull();
+  });
   test('only offered actions appear, recommendation is staged, and a second click keeps it; Approve answers once', async () => {
     fixture();
     const { user, mock } = await openTask('t16');

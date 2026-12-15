@@ -300,6 +300,12 @@ func TestNoProjectRoutineRunsGetFreshFolders(t *testing.T) {
 	p := scratchOf(t, m)
 	r := mustRoutine(t, m, p.ID, hourly("Scratch check"))
 	first := runNow(t, m, p.ID, r.ID)
+	// The uam tool tells agents where its runs work, as the card does.
+	var page uamTestPage
+	uamReadJSON(t, taskConv(t, prov, first.TaskID), `{"op":"routines"}`, &page)
+	if len(page.Rows) != 1 || page.Rows[0]["runs_in"] != "New folder for each run" {
+		t.Fatalf("a No Project routine's runs_in = %+v", page.Rows)
+	}
 	taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
 	waitUntil(t, "the first run to finish", func() bool {
 		return routine(t, m, p.ID, r.ID).Runs[0].Outcome == RunFinished

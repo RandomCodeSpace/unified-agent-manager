@@ -926,7 +926,7 @@ func TestRoutineRunsInItsOwnWorktree(t *testing.T) {
 	in = hourly("Deps check")
 	in.Place = &PlaceRequest{Mode: placeWorktree, Base: "feature"}
 	r := mustRoutine(t, m, project, in)
-	if r.Place == nil || *r.Place != (PlaceRequest{Mode: placeWorktree, Base: "feature"}) || routinePlaceText(r.Place) != "New worktree from feature" {
+	if r.Place == nil || *r.Place != (PlaceRequest{Mode: placeWorktree, Base: "feature"}) || routinePlaceText(r.Place, false) != "New worktree from feature" {
 		t.Fatalf("created place = %+v", r.Place)
 	}
 	first := mustSummary(t, m, runNow(t, m, project, r.ID).TaskID)
@@ -950,7 +950,7 @@ func TestRoutineRunsInItsOwnWorktree(t *testing.T) {
 	}
 
 	plain := mustRoutine(t, m, project, hourly("Plain"))
-	if plain.Place != nil || routinePlaceText(plain.Place) != "Project folder" {
+	if plain.Place != nil || routinePlaceText(plain.Place, false) != "Project folder" {
 		t.Fatalf("a routine without a place = %+v", plain.Place)
 	}
 	inFolder := mustSummary(t, m, runNow(t, m, project, plain.ID).TaskID)

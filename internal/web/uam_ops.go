@@ -668,9 +668,10 @@ func (m *Manager) uamRoutines(ctx context.Context, id string, raw json.RawMessag
 	}
 	m.mu.Lock()
 	caller, err := m.uamCallerLocked(ctx, id)
-	project := ""
+	project, scratch := "", false
 	if err == nil {
 		project = caller.projectID
+		scratch = m.projects[project] != nil && m.projects[project].Scratch
 	}
 	m.mu.Unlock()
 	if err != nil {
@@ -693,7 +694,7 @@ func (m *Manager) uamRoutines(ctx context.Context, id string, raw json.RawMessag
 			}
 			runs = append(runs, row)
 		}
-		row := map[string]any{"id": r.ID, "name": uamText(r.Name), "enabled": r.Enabled, "schedule": r.Schedule, "runs_in": uamText(routinePlaceText(r.Place)), "runs": runs, "runs_kept": len(r.Runs)}
+		row := map[string]any{"id": r.ID, "name": uamText(r.Name), "enabled": r.Enabled, "schedule": r.Schedule, "runs_in": uamText(routinePlaceText(r.Place, scratch)), "runs": runs, "runs_kept": len(r.Runs)}
 		if !r.NextRun.IsZero() {
 			row["next_run"] = r.NextRun
 		}

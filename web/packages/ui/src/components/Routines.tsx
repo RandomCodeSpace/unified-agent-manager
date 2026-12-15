@@ -168,6 +168,7 @@ export function RoutinesView({
       key={r.id}
       routine={r}
       heading={heading}
+      scratch={projects.find((p) => p.id === r.project_id)?.scratch}
       sessions={sessions}
       onChange={put}
       onEdit={() => edit(r)}
@@ -308,6 +309,7 @@ export function RoutinesView({
 function RoutineCard({
   routine: r,
   heading: Heading,
+  scratch,
   sessions,
   onChange,
   onEdit,
@@ -316,6 +318,8 @@ function RoutineCard({
 }: Readonly<{
   routine: Routine;
   /** h3 under a Project's heading. */ heading: 'h2' | 'h3';
+  /** The routine is No Project's: each run gets a new folder. */
+  scratch?: boolean;
   sessions: SessionSummary[];
   onChange: (r: Routine) => void;
   onEdit: () => void;
@@ -407,7 +411,7 @@ function RoutineCard({
           {r.budget?.quota_percent ? `, stops at ${r.budget.quota_percent}% of the account quota` : ''}
         </dd>
         <dt className="text-muted">Runs in</dt>
-        <dd className="text-body [overflow-wrap:anywhere]">{placeLabel(r.place)}</dd>
+        <dd className="text-body [overflow-wrap:anywhere]">{placeLabel(r.place, scratch)}</dd>
       </dl>
       <p className="line-clamp-2 text-caption whitespace-pre-line text-muted">{r.prompt}</p>
       {error && (

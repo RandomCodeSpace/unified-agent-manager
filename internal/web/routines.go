@@ -162,9 +162,11 @@ func routinePlace(p *store.WebPlace) *PlaceRequest {
 }
 
 // routinePlaceText says where a routine's runs work, in the routine form's
-// words.
-func routinePlaceText(p *PlaceRequest) string {
+// words; a No Project (scratch) routine's runs each get a new folder.
+func routinePlaceText(p *PlaceRequest, scratch bool) string {
 	switch {
+	case scratch:
+		return "New folder for each run"
 	case p == nil:
 		return "Project folder"
 	case p.Base != "":

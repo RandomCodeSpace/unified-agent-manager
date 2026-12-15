@@ -21,8 +21,16 @@ const (
 	// retryRequestPrefix marks the continuation uam sends; no owner
 	// request ID (a UUID) has it.
 	retryRequestPrefix = "uam-retry-"
-	retryPrompt        = "Continue where you stopped; the last turn failed with %s."
+	retryPrompt        = "Continue where you stopped; the last turn hit %s."
 )
+
+// retryCause is a failure kind that gets a continuation, in plain words.
+func retryCause(kind agentapi.ErrorKind) string {
+	if kind == agentapi.ErrorContextLimit {
+		return "the context limit"
+	}
+	return "a rate limit"
+}
 
 // FailureRetry is a failed turn's continuation uam will send: at At, the
 // Attempt-th of Of in a row.
@@ -89,7 +97,7 @@ func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 		return
 	}
 	s.retries++
-	s.queue = slices.Insert(s.queue, 0, QueuedPrompt{RequestID: retryRequestPrefix + id, Text: fmt.Sprintf(retryPrompt, s.failKind), QueuedAt: m.now(),
+	s.queue = slices.Insert(s.queue, 0, QueuedPrompt{RequestID: retryRequestPrefix + id, Text: fmt.Sprintf(retryPrompt, retryCause(s.failKind)), QueuedAt: m.now(),
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}, CompactFirst: s.failKind == agentapi.ErrorContextLimit})
 	s.queuePaused, s.queueChanged = false, true
 	m.count("failure_retries")

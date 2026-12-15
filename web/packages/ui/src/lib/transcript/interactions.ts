@@ -284,7 +284,9 @@ export function questionOf(
       if (interaction!.elicitation?.mode === 'url') return { ...answered(q, ''), link: true };
       // A bare "answered" is the service's state word, not the answer: the text is not recorded here.
       const text = (interaction!.resolution ?? '').replace(RESOLVED, '').trim();
-      return answered(q, /^answered$/i.test(text) ? '' : text);
+      if (text && !/^answered$/i.test(text)) return answered(q, text);
+      const sent = sentForms.get(interaction!.id);
+      return answered(q, sent ? sentWords(q, sent) : '');
     }
     case 'rejected':
       q.outcome = interaction!.elicitation && interaction!.resolution === CANCELLED ? 'cancelled' : 'declined';
@@ -298,6 +300,21 @@ export function questionOf(
   // No interaction and the call is still open: waiting only while the turn runs.
   q.outcome = live ? 'pending' : 'none';
   return q;
+}
+
+/** MCP form answers sent from this page, by interaction ID. The service keeps only "answered" for them, so they last until a reload. */
+const sentForms = new Map<string, string[][]>();
+
+/** Keeps the answers this page sent to an MCP form, so its settled card reads them. */
+export function rememberFormAnswers(ix: Interaction, answers: string[][] | undefined) {
+  if (ix.elicitation?.mode === 'form' && answers) sentForms.set(ix.id, answers);
+}
+
+/** A sent form in words: one field's value, or each field's label and value. */
+function sentWords(q: AskedQuestion, sent: string[][]): string {
+  const value = (i: number) => (sent[i] ?? []).filter(Boolean).join(', ');
+  if (q.questions.length === 1) return value(0);
+  return q.questions.map((x, i) => `${x.header || x.text}: ${value(i) || '—'}`).join(' · ');
 }
 
 /** A finished `uam_form` call's JSON result in words, labels from its input: the action's, then each field's value in order. Null when the output is not one. */
