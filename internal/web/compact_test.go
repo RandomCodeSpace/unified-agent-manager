@@ -11,6 +11,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -1045,5 +1046,28 @@ func TestCompactWindowAccountingMatchesBrowser(t *testing.T) {
 		if !compactWindowFits(items) {
 			t.Fatal("browser-admissible Unicode/escaped window would reset")
 		}
+	}
+}
+
+// A shortened message reaches the web with only the start it shows: its
+// whole text is read on request, and megabytes it never shows would fill the
+// transcript window the web keeps, pushing newer turns out of it.
+func TestCompactShortenedMessageSendsItsShownStart(t *testing.T) {
+	t.Parallel()
+	line := "Filler line with **bold** and `code` marks, ünïcode €.\n"
+	reply := clampItem(agentapi.Item{ID: "huge", Kind: agentapi.ItemAssistant, Text: strings.Repeat(line, (maxItemText/len(line))+10)}, time.Now())
+	if !reply.Clipped {
+		t.Fatal("a reply over the bound is not shortened")
+	}
+	out := projectItem(reply)
+	if !out.Clipped || len(out.Text) > heldMessageText+len(truncatedMarker) || !strings.HasSuffix(out.Text, truncatedMarker) || !strings.HasPrefix(reply.Text, strings.TrimSuffix(out.Text, truncatedMarker)) || !utf8.ValidString(out.Text) {
+		t.Fatalf("projected %d bytes of a %d byte reply", len(out.Text), len(reply.Text))
+	}
+	// The web shows 64 Ki UTF-16 units of a held message: the start sent holds them.
+	if units := len(utf16.Encode([]rune(out.Text))); units < 64<<10 {
+		t.Fatalf("sent %d UTF-16 units, fewer than the web shows", units)
+	}
+	if whole := projectItem(agentapi.Item{ID: "short", Kind: agentapi.ItemAssistant, Text: line}); whole.Text != line {
+		t.Fatalf("a whole reply projected as %q", whole.Text)
 	}
 }

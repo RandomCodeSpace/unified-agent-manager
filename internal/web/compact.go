@@ -156,8 +156,16 @@ func boundedResultSummary(s string) string {
 	return s[:end]
 }
 
+// heldMessageText bounds the text of a shortened message sent to the web. It
+// shows at most 64 Ki UTF-16 units of one (Details.tsx HELD_PREVIEW), at
+// most 3 bytes each, and reads the whole text from the item route on request.
+const heldMessageText = 192 << 10
+
 func projectItem(it agentapi.Item) compactItem {
 	out := compactItem{Item: cloneBody(it), Clipped: it.Clipped}
+	if it.Clipped && len(out.Text) > heldMessageText {
+		out.Text = clampText(out.Text, heldMessageText)
+	}
 	if it.Kind == agentapi.ItemTool {
 		out.Compact = &compactBody{HasText: it.Text != ""}
 		out.Text = ""

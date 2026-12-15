@@ -82,3 +82,19 @@ test('a side panel that throws is one muted line in its place; the conversation 
   expect(screen.queryByText('This panel could not be shown.')).toBeNull();
   quiet.mockRestore();
 });
+
+test('a Changes panel that throws closes from its failure line, and opening it again draws it again', async () => {
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  panelThrows = true;
+  const { user } = await openTask('t1');
+  const open = await screen.findByRole('button', { name: /^Open changes, 3 files$/ });
+  await user.click(open);
+  expect(await screen.findByText('This panel could not be shown.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Close changes' }));
+  await waitFor(() => expect(screen.queryByText('This panel could not be shown.')).toBeNull());
+  expect(open.getAttribute('aria-pressed')).toBe('false');
+  panelThrows = false;
+  await user.click(open);
+  expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
+  quiet.mockRestore();
+});

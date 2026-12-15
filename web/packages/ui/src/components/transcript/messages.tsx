@@ -7,7 +7,7 @@ import { parseActionLine } from '../../lib/surface';
 import { duration, peerText, rerunShown } from '../../lib/transcript';
 import { ItemAttachments } from '../Attachments';
 import { Markdown, PlainText, Summary, clockTime } from '../common';
-import { BodyNotice, useItemBody, useWholeText, type WholeText } from '../Details';
+import { BodyNotice, HELD_PREVIEW, useItemBody, useWholeText, type WholeText } from '../Details';
 import { PlanNotice } from '../Plan';
 import { Receipts } from '../Receipts';
 import { ReferenceProse } from '../ReferenceCite';
@@ -376,7 +376,8 @@ export const Turn = memo(function Turn({
             className={className}
           />
         );
-      if (item.clipped)
+      // A reply streaming past what a held one shows is shown as one: parsing all of it again per delta freezes the page.
+      if (item.clipped || (streaming && (item.text?.length ?? 0) > HELD_PREVIEW))
         return (
           <ClippedMessage
             item={item}
