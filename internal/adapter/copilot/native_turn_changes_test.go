@@ -108,6 +108,7 @@ func TestNativeTurnBoundaryDoesNotFollowSteerAutopilotOrSubagent(t *testing.T) {
 	for _, e := range []rpc.SessionEvent{
 		ev("steer", &rpc.UserMessageData{Content: "steer", Delivery: &steering}),
 		ev("auto", &rpc.UserMessageData{Content: "auto", IsAutopilotContinuation: &yes}),
+		ev("goal", &rpc.UserMessageData{Source: option(autopilotSource)}),
 	} {
 		h.fs.onEvent(e)
 	}

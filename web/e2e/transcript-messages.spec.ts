@@ -163,6 +163,17 @@ test('running text fills the pane on a wide screen and a table stays within it; 
       'The roots are\n\n$$\nx = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\n$$\n\nand Euler wrote \\(e^{i\\pi} + 1 = 0\\). It costs $5 and $10.',
     ].join('\n\n'),
   );
+  // Typesetting stays within the page's Content Security Policy: no console error for an inline style. The favicon,
+  // which openHome opens as a page, has a style element of its own.
+  const refused: string[] = [];
+  page.on('console', (m) => {
+    if (
+      m.type() === 'error' &&
+      m.text().includes('Content Security Policy') &&
+      !m.location().url.endsWith('/favicon.svg')
+    )
+      refused.push(m.text());
+  });
   await page.setViewportSize({ width: 1920, height: 900 });
   await startThread(page, project, 'show measure and math');
   const conv = conversation(page);
@@ -186,6 +197,7 @@ test('running text fills the pane on a wide screen and a table stays within it; 
   await expect(reply.locator('.md-math')).toHaveCount(1);
   await expect(reply).toContainText('It costs $5 and $10.');
   await expect(reply).not.toContainText('$$');
+  expect(refused).toEqual([]);
 });
 
 test('the turn line counts thoughts and calls; each step is one line with its result, opening onto its text or its input and output', async ({

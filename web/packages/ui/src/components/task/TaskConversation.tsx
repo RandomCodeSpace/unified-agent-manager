@@ -42,10 +42,32 @@ const ForkPicker = lazy(() => import('../Fork').then((m) => ({ default: m.ForkPi
 const NO_SURFACES: Readonly<Record<string, number>> = {};
 /** Whether the last input was a key press, not a pointer: the conversation marks focus only when the keyboard brought it there. */
 let keyed = false;
+/** Whether that key press was Tab: only Tab's focus is revealed, as other keys' focus lands where its code chose. */
+let tabbed = false;
 if (typeof document !== 'undefined') {
   const options = { capture: true, passive: true };
-  document.addEventListener('keydown', () => (keyed = true), options);
-  document.addEventListener('pointerdown', () => (keyed = false), options);
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      keyed = true;
+      tabbed = e.key === 'Tab';
+    },
+    options,
+  );
+  document.addEventListener('pointerdown', () => (keyed = tabbed = false), options);
+}
+
+/**
+ * Tab moves focus in DOM order, so the next control can sit in a row far outside the view: scroll the conversation the
+ * least that shows it, clear of the foot's scroll padding. Only the conversation scrolls, as scrollIntoView would also
+ * slide the app's clipped ancestors.
+ */
+function reveal(view: HTMLElement, el: Element) {
+  const box = view.getBoundingClientRect();
+  const { top, bottom } = el.getBoundingClientRect();
+  const foot = Number.parseFloat(getComputedStyle(view).scrollPaddingBottom) || 0;
+  if (top < box.top) view.scrollTop += top - box.top;
+  else if (bottom > box.bottom - foot) view.scrollTop += Math.min(bottom - box.bottom + foot, top - box.top);
 }
 
 /**
@@ -213,7 +235,11 @@ export function TaskConversation({
         onConversationPointerDown(e);
       }}
       onClickCapture={onConversationClick}
-      onFocus={(e) => e.currentTarget.toggleAttribute('data-keyed', keyed && e.target === e.currentTarget)}
+      onFocus={(e) => {
+        e.currentTarget.toggleAttribute('data-keyed', keyed && e.target === e.currentTarget);
+        // Tab only: a click focuses what is already in view.
+        if (tabbed && e.target !== e.currentTarget) reveal(e.currentTarget, e.target);
+      }}
       onBlur={(e) => e.target === e.currentTarget && e.currentTarget.removeAttribute('data-keyed')}
       {...scrollHandlers}
     >
