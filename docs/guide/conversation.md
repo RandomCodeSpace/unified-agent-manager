@@ -24,7 +24,9 @@ question to review the options and your answer, even after a restart.
 
 Scroll up without interrupting the agent. **Jump to bottom** resumes
 following the reply. **Show full message** opens long messages and
-**Copy message** copies the original text. See
+**Copy message** copies the original text. A reply still arriving
+shows only its start once it passes 64 KB, so the page keeps up; when
+it ends it shows whole, unless it is too long to keep. See
 [[guide/threads#Older history]] for earlier turns.
 
 To change direction while work runs, see [[#Messages while a turn runs]].

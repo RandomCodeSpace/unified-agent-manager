@@ -1,7 +1,9 @@
 // What a message offers: Copy message, links that leave the app, rich blocks from exact Markdown shapes,
 // the turn's steps (thoughts and tool calls) under its sign-off, and a message too long to keep whole.
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, startThread, test, threadState } from './harness';
+import { conversation, expect, send, startThread, test, threadState } from './harness';
 import { yolo } from './transcript-helpers';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
@@ -309,6 +311,45 @@ test('a reply too long to keep whole shows its start and Show full message, whic
   // Plain text now: the Markdown as written, not rendered.
   await expect(conv.getByText(/^A \*\*long\*\* start\./)).toBeAttached();
   await expect(start).toHaveCount(0);
+});
+
+test('a reply too long to keep leaves the newer turn in reach, and a file its full text names opens', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  fs.writeFileSync(path.join(workdir, 'notes.txt'), 'notes\n');
+  const body = Array.from({ length: 4400 }, (_, i) => `row ${String(i).padStart(5, '0')} ${'y'.repeat(1000)}`).join(
+    '\n\n',
+  );
+  model.reply('long one first', `A **long** start.\n\n${body}\n\nSee \`notes.txt\` too.`, { chunkSize: 1 << 20 });
+  model.reply('then a short one', 'The newer turn.');
+  // The long reply fills the context: the CLI asks the model for a summary.
+  model.reply(
+    'Please create a detailed summary of the conversation so far',
+    '<overview>A long reply.</overview><checkpoint_title>Long reply</checkpoint_title>',
+  );
+  await startThread(page, project, 'long one first');
+  const conv = conversation(page);
+  await expect(threadState(page, 'Finished')).toBeVisible({ timeout: 60_000 });
+  await send(page, 'then a short one');
+  await expect(conv.getByText('The newer turn.')).toBeVisible();
+
+  // Read again from the service: the newest turn, then the long reply above it, stay in the conversation.
+  await page.reload();
+  await expect(conv.getByText('Shortened here to save memory.')).toBeAttached();
+  await expect(conv.getByText('The newer turn.')).toBeInViewport();
+  await expect(conv.getByText('Scroll down for newer messages')).toHaveCount(0);
+  await conv.locator('[data-reply]').first().scrollIntoViewIfNeeded();
+  await page.getByRole('button', { name: 'Jump to bottom' }).click();
+  await expect(conv.getByText('The newer turn.')).toBeInViewport();
+
+  // The full text links the file it names, as the reply would.
+  await conv.getByRole('button', { name: 'Show full message' }).click();
+  await conv.locator('[data-file-reference="notes.txt"]').scrollIntoViewIfNeeded();
+  await conv.getByRole('link', { name: 'Open notes.txt' }).click();
+  await expect(page.getByRole('complementary', { name: 'Preview notes.txt' })).toBeVisible();
 });
 
 test('plain code in my message stays still under the pointer, a phone table gives paths the width, and the conversation marks only keyboard focus', async ({

@@ -20,7 +20,7 @@ import { Markdown } from '../../src/components/common';
 import { LiveTodosContext } from '../../src/components/Todos';
 import { EChart } from '../../src/components/EChart';
 import { chartOption } from '../../src/lib/chart';
-import { ToolDetails, ToolRow, Transcript, replyEnds } from '../../src/components/Transcript';
+import { ToolDetails, ToolRow, Transcript, Turn, replyEnds } from '../../src/components/Transcript';
 import { SubagentScope } from '../../src/components/Subagents';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { VisualBoundary } from '../../src/components/VisualBoundary';
@@ -1022,6 +1022,26 @@ describe('messages', () => {
     expect(await log().findByText('Loading the full message…')).toBeTruthy();
     await waitFor(() => expect(conversation().textContent?.includes('build: pkg150 compiled in')).toBe(true));
     expect(log().getAllByText(/Shortened here to save memory\./)).toHaveLength(1);
+  });
+
+  test('a reply streaming past the held size shows its start shortened, as a stored one does, not all of it as Markdown', () => {
+    const line = 'Filler line with **bold** and `code` marks.\n';
+    const reply = (text: string): Item => ({
+      id: 'huge',
+      kind: 'assistant',
+      time: '2026-12-15T10:00:00Z',
+      text,
+      partial: true,
+    });
+    const start = `# Huge reply start\n\n${line.repeat(400)}`;
+    const view = render(<Turn item={reply(start)} streaming />);
+    expect(view.queryByText(/Shortened here to save memory\./)).toBeNull();
+    const huge = start + line.repeat(4000) + 'See `notes.txt` too.\nEND-OF-HUGE-REPLY';
+    view.rerender(<Turn item={reply(huge)} streaming />);
+    expect(view.getByText(/Shortened here to save memory\./)).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Show full message' })).toBeTruthy();
+    expect(view.container.textContent).not.toContain('END-OF-HUGE-REPLY');
+    expect(view.container.querySelectorAll('code').length).toBeLessThan(2000);
   });
 
   test("a failed turn shows the provider's notice once, without a second failure line", async () => {

@@ -544,7 +544,7 @@ export function useBodyCopy(item: Item, copy: (text: string) => void) {
 /** How the service marks the end of a text it shortened. */
 export const CUT = '\n[truncated by uam]';
 /** At most this much of a clipped message renders, as Markdown, before its whole text is asked for: the service may hold megabytes of it, and parsing that would hold the page for seconds. */
-const HELD_PREVIEW = 64 << 10;
+export const HELD_PREVIEW = 64 << 10;
 
 /** `text` cut to HELD_PREVIEW, at a line break when one is near, never inside a surrogate pair. */
 function heldPreview(text: string): string {
