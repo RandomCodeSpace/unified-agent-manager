@@ -100,13 +100,14 @@ export interface TaskListValue {
 export const TaskList = createContext<TaskListValue>({ sessions: [], projects: [], openTask: () => {} });
 
 export const STAGE_REASON =
-  'Stop the turn, answer what is waiting, clear queued prompts and let subagents and background tasks finish (or stop them) before settling or archiving.';
+  'Stop the turn, answer what is waiting, clear queued prompts, let subagents and background tasks finish (or stop them) and wait for a compaction to finish before settling or archiving.';
 
-/** True while the lifecycle rules refuse a stage change (a busy Task, or work that outlived its turn). */
+/** True while the lifecycle rules refuse a stage change (a busy or compacting Task, or work that outlived its turn). */
 export function stageBlocked(s: SessionSummary): boolean {
   return (
     LIVE.includes(s.state) ||
     needsYou(s) ||
+    !!s.compacting ||
     (s.queued ?? 0) > 0 ||
     s.subagents_running > 0 ||
     (s.background_tasks_running ?? 0) > 0

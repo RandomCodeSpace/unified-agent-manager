@@ -334,6 +334,54 @@ describe('settings', () => {
     expect(input).toHaveProperty('value', '');
   });
 
+  test('a refused save brings its error into view and marks the field: the error takes focus from Save, typing keeps it', async () => {
+    const { user, card } = await openSettings('Projects & worktrees', 'Branches');
+    const input = card.getByRole('textbox', { name: 'Branch prefix' });
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+    try {
+      await user.clear(input);
+      await user.type(input, 'a..b');
+      await user.click(card.getByRole('button', { name: 'Save' }));
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('branch_prefix must be');
+      await waitFor(() => expect(document.activeElement?.contains(alert)).toBe(true));
+      expect(scrolled.mock.contexts.some((el) => (el as Element).contains(alert))).toBe(true);
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      // A changed value is no longer the refused one.
+      await user.type(input, 'c');
+      expect(input.hasAttribute('aria-invalid')).toBe(false);
+      // Enter in the field keeps focus there to retry; the error still comes into view.
+      scrolled.mockClear();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'));
+      expect(document.activeElement).toBe(input);
+      expect(scrolled.mock.contexts.some((el) => (el as Element).contains(screen.getByRole('alert')))).toBe(true);
+      await user.clear(input);
+      await user.type(input, 'feat{Enter}');
+      await waitFor(() => expect(input).toHaveProperty('value', 'feat/'));
+      expect(input.hasAttribute('aria-invalid')).toBe(false);
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      scrolled.mockRestore();
+    }
+  });
+
+  test('a branch prefix refused once and then saved unchanged is no longer marked', async () => {
+    const { user, card } = await openSettings('Projects & worktrees', 'Branches');
+    const input = card.getByRole('textbox', { name: 'Branch prefix' });
+    const update = vi.spyOn(api, 'updateWebSettings').mockRejectedValueOnce(new Error('Service unavailable'));
+    try {
+      await user.clear(input);
+      await user.type(input, 'feat{Enter}');
+      await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'));
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(input).toHaveProperty('value', 'feat/'));
+      expect(input.hasAttribute('aria-invalid')).toBe(false);
+    } finally {
+      update.mockRestore();
+    }
+  });
+
   test('project location keeps a refused draft and the previously saved location', async () => {
     const { user, card: folders } = await openSettings('Projects & worktrees', 'Folders');
     const input = folders.getByRole('textbox', { name: 'Default project location' });
@@ -341,6 +389,8 @@ describe('settings', () => {
     await user.keyboard('{Enter}');
     expect((await screen.findByRole('alert')).textContent).toContain('must be an absolute path');
     expect(input).toHaveProperty('value', 'relative/projects');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(input);
     expect((await api.listDirs()).path).toBe('/home/user');
   });
 
@@ -798,6 +848,30 @@ describe('settings', () => {
       images: false,
       pdf: false,
     });
+  });
+
+  test('a refused provider save brings its error into view and focus, and keeps the form', async () => {
+    const { user, card: models } = await openSettings('Custom providers');
+    await user.click(models.getByRole('button', { name: 'Add provider' }));
+    const form = within(models.getByRole('form', { name: 'Add a provider' }));
+    await fill(user, form.getByRole('textbox', { name: 'Provider name' }), 'direct');
+    await fill(user, form.getByRole('textbox', { name: 'Base URL' }), 'https://llm.example/v1');
+    await fill(user, form.getByLabelText('API key'), 'fixture-only-secret');
+    await fill(user, form.getByRole('textbox', { name: 'Add a model ID the endpoint does not list' }), 'm1');
+    await user.click(form.getByRole('button', { name: 'Add ID' }));
+    const update = vi.spyOn(api, 'updateWebSettings').mockRejectedValueOnce(new Error('base URL must not hold a user'));
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+    try {
+      await user.click(form.getByRole('button', { name: 'Save provider' }));
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe('Could not save the custom models: base URL must not hold a user');
+      await waitFor(() => expect(document.activeElement?.contains(alert)).toBe(true));
+      expect(scrolled.mock.contexts.some((el) => (el as Element).contains(alert))).toBe(true);
+      expect(models.getByRole('form', { name: 'Add a provider' })).toBeTruthy();
+    } finally {
+      update.mockRestore();
+      scrolled.mockRestore();
+    }
   });
 
   test('custom providers accept a direct key, keep it private on edit, and can switch to an environment variable', async () => {

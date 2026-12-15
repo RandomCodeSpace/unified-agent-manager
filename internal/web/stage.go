@@ -128,6 +128,11 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 		if err := s.settleableLocked(); err != nil {
 			return nil, err
 		}
+		// Only a stage change waits for a compaction: fork, rewind and git
+		// actions may run during one.
+		if s.compacting && s.conv != nil {
+			return nil, newError(http.StatusConflict, "the thread is compacting its conversation; wait for it to finish")
+		}
 		if s.conv != nil {
 			conv = m.disconnectLocked(s)
 		}

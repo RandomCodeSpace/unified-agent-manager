@@ -298,6 +298,26 @@ describe('sending', () => {
     await waitFor(() => expect(composer().value).toBe('half a thought'));
     await user.click(sendButton('Send'));
   });
+
+  test('a draft attachment the service no longer holds is marked expired, Send names it, and without it the message sends', async () => {
+    const gone = { id: 'expired-upload', name: 'notes.log', kind: 'text', size: 42 };
+    localStorage.setItem('uam.draft.t3', JSON.stringify({ text: 'with the old log', files: [], attachments: [gone] }));
+    const { user, mock } = await openTask('t3');
+    await waitFor(() => expect(composer().value).toBe('with the old log'));
+    expect(box().getByRole('button', { name: 'Remove notes.log' })).toBeTruthy();
+    await user.click(sendButton('Send'));
+    const notice = await screen.findByText('"notes.log" is no longer stored. Remove it and attach the file again.');
+    expect(notice.closest('[role="alert"]')).toBeTruthy();
+    // The chip itself says it failed, as a refused upload does.
+    expect(box().getByText('Expired: attach the file again').closest('[role="alert"]')).toBeTruthy();
+    expect(screen.queryByText(/expired-upload/)).toBeNull();
+    expect(sendButton(/Remove the attachment that was refused/).getAttribute('aria-disabled')).toBe('true');
+    await user.click(box().getByRole('button', { name: 'Remove notes.log' }));
+    await user.click(sendButton('Send'));
+    expect(await log().findByText('with the old log')).toBeTruthy();
+    const sent = mock.received.filter((r) => r.route === 'prompt');
+    expect(sent.at(-1)?.body.attachments).toBeUndefined();
+  });
 });
 
 describe('pickers', () => {

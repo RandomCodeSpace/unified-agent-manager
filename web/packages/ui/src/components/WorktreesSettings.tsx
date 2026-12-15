@@ -292,6 +292,8 @@ export function BranchPrefixField({
   onSave,
 }: Readonly<{ prefix: string; saving: boolean; onSave: (prefix: string) => Promise<boolean> }>) {
   const [draft, setDraft] = useState<string | null>(null);
+  // The draft the service refused, marked until it changes.
+  const [refused, setRefused] = useState(false);
   const value = draft ?? prefix;
   const changed = value.trim() !== prefix;
   return (
@@ -299,7 +301,11 @@ export function BranchPrefixField({
       className="flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!saving && changed) void onSave(value.trim()).then((saved) => saved && setDraft(null));
+        if (!saving && changed)
+          void onSave(value.trim()).then((saved) => {
+            setRefused(!saved);
+            if (saved) setDraft(null);
+          });
       }}
     >
       <Field
@@ -316,9 +322,13 @@ export function BranchPrefixField({
             autoComplete="off"
             placeholder="No prefix"
             aria-describedby="branch-prefix-hint"
+            aria-invalid={refused || undefined}
             value={value}
             readOnly={saving}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setRefused(false);
+            }}
           />
           <Button type="submit" variant="positive" disabled={saving || !changed}>
             Save

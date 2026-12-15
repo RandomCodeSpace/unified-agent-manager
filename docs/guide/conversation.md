@@ -174,7 +174,9 @@ text** to put it back in the composer.
 
 Attachments travel with queued messages and steers. Open the stored copy
 from the transcript. UAM keeps sent files outside the Project until the
-Thread is deleted. Unused uploads expire after 24 hours.
+Thread is deleted. Unused uploads expire after 24 hours. If a saved
+draft still shows one, Send marks it expired and names the file. Remove
+it and attach the file again.
 
 ## Images from tools
 

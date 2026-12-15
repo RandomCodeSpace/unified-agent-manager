@@ -1201,6 +1201,16 @@ export function SettingsView({
   const saveSequence = useRef(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The refused save's line follows every page, often far below the control: it comes into view, and takes focus unless the owner types in a field to retry.
+  const errorNote = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const note = errorNote.current;
+    if (!error || !note) return;
+    note.scrollIntoView({ block: 'nearest' });
+    if (!document.activeElement?.matches('input, textarea')) note.focus({ preventScroll: true });
+  }, [error]);
+  // A refused Default project location stays in its field, marked until it changes.
+  const [dirRefused, setDirRefused] = useState(false);
   const [motion, setMotion] = useState(loadMotion);
   // The one-time reduced-motion dot on This browser, due when Settings opens and gone once that page has been on screen.
   const [motionDue] = useState(motionNoticeDue);
@@ -1586,7 +1596,9 @@ export function SettingsView({
       onSubmit={(e) => {
         e.preventDefault();
         if (!saving && !projectBrowsing)
-          void save({ default_project_dir: (projectDir ?? settings.default_project_dir ?? '').trim() });
+          void save({ default_project_dir: (projectDir ?? settings.default_project_dir ?? '').trim() }).then((ok) =>
+            setDirRefused(!ok),
+          );
       }}
     >
       <Field
@@ -1603,9 +1615,13 @@ export function SettingsView({
             autoComplete="off"
             placeholder="/path/to/projects"
             aria-describedby="default-project-dir-hint"
+            aria-invalid={dirRefused || undefined}
             value={projectDir ?? settings.default_project_dir ?? ''}
             readOnly={saving}
-            onChange={(e) => setProjectDir(e.target.value)}
+            onChange={(e) => {
+              setProjectDir(e.target.value);
+              setDirRefused(false);
+            }}
           />
           <Button
             ref={projectBrowse}
@@ -1628,7 +1644,8 @@ export function SettingsView({
               start={projectDir ?? settings.default_project_dir ?? ''}
               onUse={(path) => {
                 setProjectDir(path);
-                void save({ default_project_dir: path });
+                setDirRefused(false);
+                void save({ default_project_dir: path }).then((ok) => setDirRefused(!ok));
                 setProjectBrowsing(false);
                 projectInput.current?.focus();
               }}
@@ -2359,9 +2376,11 @@ export function SettingsView({
                 );
               })}
               {error && (
-                <Note tone="error" role="alert">
-                  {error}
-                </Note>
+                <div ref={errorNote} tabIndex={-1} className="outline-hidden">
+                  <Note tone="error" role="alert">
+                    {error}
+                  </Note>
+                </div>
               )}
             </div>
           </div>

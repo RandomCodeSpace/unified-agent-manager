@@ -89,6 +89,7 @@ Renaming leaves the provider conversation and Git branch names alone.
 
 **Regenerate title** uses the first message and latest reply. It can
 replace even a name you typed. Wait for any title already in progress.
+While Background AI is off or paused, UAM refuses and says why.
 
 ## Sidebar
 
@@ -175,8 +176,9 @@ the Thread and its record. The next message reopens that conversation.
 ## Settle, archive, and delete
 
 To put away an active Thread, finish or stop running work, including
-subagents and background tasks. Resolve pending requests and send or
-clear queued messages. Then use the Thread menu.
+subagents and background tasks. Wait for a compaction to finish. Resolve
+pending requests and send or clear queued messages. Then use the Thread
+menu.
 
 - **Settle** closes the conversation and keeps the Thread read-only in
   **Settled**. **Reopen** makes it active again.
