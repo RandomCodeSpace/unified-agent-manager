@@ -2223,7 +2223,7 @@ export function SettingsView({
         {/* A service too old to report its binary has no card: nothing to show or restart. */}
         {meta?.service && (
           <Section id="uam" title="UAM">
-            <UamService />
+            <UamService shown={visible.has('uam')} />
           </Section>
         )}
         {loaded && (

@@ -160,6 +160,51 @@ func TestRewindPreservesEveryNativeOutcome(t *testing.T) {
 	}
 }
 
+// An applied rewind reads the record again only once the old conversation
+// has closed: closing is when the provider writes the usage total the reread
+// reports, so a reread before it would show a lower total.
+func TestRewindRereadsTheRecordAfterTheConversationClosed(t *testing.T) {
+	t.Parallel()
+	m, p, _, sum, rc := rewindManager(t)
+	var mu sync.Mutex
+	closed, early := false, false
+	reading := make(chan struct{}, 1)
+	rc.SetCloseHook(func(context.Context) {
+		// A reread started before the close runs while the close waits.
+		select {
+		case <-reading:
+		case <-time.After(500 * time.Millisecond):
+		}
+		mu.Lock()
+		closed = true
+		mu.Unlock()
+	})
+	p.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {
+		mu.Lock()
+		early = early || !closed
+		mu.Unlock()
+		select {
+		case reading <- struct{}{}:
+		default:
+		}
+		return agentapi.History{Items: []agentapi.Item{{ID: "u-first", Kind: agentapi.ItemUser, Text: "first"}, {ID: "a-first", Kind: agentapi.ItemAssistant, Text: "reply first"}}}, nil
+	})
+	rc.rewind = func(string, string) (agentapi.RewindResult, error) {
+		return agentapi.RewindResult{Outcome: "success", RestoredFiles: []string{}, SkippedFiles: []agentapi.RewindSkip{}}, nil
+	}
+	_, err := m.Rewind(sum.ID, RewindRequest{UserItemID: "u-second", Mode: agentapi.RewindConversationAndFiles, Token: previewToken(t, m, sum.ID), RequestID: mustUUID(t)})
+	noErr(t, err)
+	waitUntil(t, "authoritative reread", func() bool {
+		d, _ := m.Detail(sum.ID)
+		return d.History == HistoryLoaded && len(d.Items) == 2
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if early || rc.Closes() != 1 {
+		t.Fatalf("reread before the close: %t, closes %d", early, rc.Closes())
+	}
+}
+
 func TestRewindRefusesStalePreviewWithoutNativeRequest(t *testing.T) {
 	t.Parallel()
 	m, _, st, sum, rc := rewindManager(t)

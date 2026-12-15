@@ -509,8 +509,8 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 	out := receiptOf(rec)
 	m.mu.Unlock()
 	m.persistMu.Unlock()
-	if closeConv != nil {
-		m.closeConversation(closeConv)
+	if state != rewindDone {
+		m.rereadRewound(s, closeConv)
 	}
 	if err := m.flush(); err != nil {
 		log.Warn("persist rewind result failed", "session", id, "error", err)
@@ -556,9 +556,10 @@ func (m *Manager) pruneRewoundLocked(s *webSession, discarded []string) {
 	s.timingRevision++
 }
 
-// resetRewoundLocked detaches the conversation, forgets everything derived
-// from the old record and starts an authoritative reread of it. Billed usage
-// is kept: a rewind is no refund. The caller closes the conversation.
+// resetRewoundLocked detaches the conversation and forgets everything
+// derived from the old record. Billed usage is kept: a rewind is no refund.
+// The caller closes the conversation and then rereads the record
+// (rereadRewound).
 func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 	var conv agentapi.Conversation
 	if s.conv != nil {
@@ -580,9 +581,21 @@ func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 	s.edits, s.created, s.editsKnown, s.turnStart, s.activity, s.diff = nil, nil, false, time.Time{}, nil, nil
 	s.invalidateNativeDiff()
 	s.context = nil
-	m.viewHistoryLocked(s)
 	m.publishHistoryLocked(s)
 	return conv
+}
+
+// rereadRewound closes the conversation a rewind detached, then starts the
+// authoritative reread of the record. The provider writes the conversation's
+// usage total as it closes, so a reread started before it would report a
+// lower total.
+func (m *Manager) rereadRewound(s *webSession, conv agentapi.Conversation) {
+	if conv != nil {
+		m.closeConversation(conv)
+	}
+	m.mu.Lock()
+	m.viewHistoryLocked(s)
+	m.mu.Unlock()
 }
 
 // rereadRewindLocked clears an applied hold once the provider's record of
@@ -677,9 +690,7 @@ func (m *Manager) ReleaseRewind(id, requestID string) (RewindReceipt, error) {
 	m.changedLocked(s, before)
 	out := receiptOf(rec)
 	m.mu.Unlock()
-	if conv != nil {
-		m.closeConversation(conv)
-	}
+	m.rereadRewound(s, conv)
 	if err := m.flush(); err != nil {
 		log.Warn("persist released rewind failed", "session", id, "error", err)
 	}
@@ -732,13 +743,17 @@ func (m *Manager) reconcileRewind(id, requestID string) (RewindReceipt, error) {
 		m.pruneRewoundLocked(s, rec.Discarded)
 	}
 	conv := m.resetRewoundLocked(s)
-	done, gen := s.historyDone, s.historyGen
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	m.persistMu.Unlock()
+	// The reread starts once the conversation has closed (rereadRewound).
 	if conv != nil {
 		m.closeConversation(conv)
 	}
+	m.mu.Lock()
+	m.viewHistoryLocked(s)
+	done, gen := s.historyDone, s.historyGen
+	m.mu.Unlock()
 	if done != nil {
 		select {
 		case <-done:

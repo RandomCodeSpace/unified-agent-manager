@@ -584,6 +584,40 @@ func signedOutBYOM(t *testing.T, st *store.Store) (*Manager, *byomAccountProvide
 	return m, prov, addProject(t, m, t.TempDir())
 }
 
+// Signed out with only custom models listed, Assisted says to sign in, not
+// that the account lacks the reviewer model; signed in without the reviewer
+// model, it says that.
+func TestSignedOutAssistedSaysToSignIn(t *testing.T) {
+	t.Parallel()
+	caps := assistedCaps
+	caps.Account = true
+	acct := &accountProvider{Provider: agenttest.NewProvider("fake", caps)}
+	acct.SetModels([]agentapi.Model{{ID: "a", Name: "A"}}, nil)
+	prov := &byomAccountProvider{accountProvider: acct}
+	m := startManager(t, openTestStore(t), prov)
+	if _, err := m.UpdateSettings(SettingsPatch{CustomModels: customModels(byomOne)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := providerCaps(m, "fake").AssistedUnavailable; got != "Fake fake is signed out; sign in to use the gpt-6-luna reviewer model" {
+		t.Fatalf("assisted unavailable while signed out = %q", got)
+	}
+	// A Thread on a custom model is refused Assisted with the same reason.
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Model: "mock/m1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SetMode(sum.ID, "assisted"); statusOf(err) != http.StatusConflict || err.Error() != "Fake fake is signed out; sign in to use the gpt-6-luna reviewer model" {
+		t.Fatalf("mode change to assisted while signed out = %v", err)
+	}
+	prov.set(true)
+	if _, err := m.Account(t.Context(), "fake"); err != nil {
+		t.Fatal(err)
+	}
+	if got := providerCaps(m, "fake").AssistedUnavailable; got != "this account does not offer the gpt-6-luna reviewer model" {
+		t.Fatalf("assisted unavailable while signed in = %q", got)
+	}
+}
+
 // Signed out, a Task on a custom model is created, takes messages and
 // switches to another custom model, while the provider stays listed signed
 // out with its custom models. A Task on an account model, or the provider's

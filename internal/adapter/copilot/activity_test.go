@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -145,6 +146,61 @@ func TestWebRetryGoesToTheMainTurnOrTheSubagent(t *testing.T) {
 	h.fs.onEvent(ev("i2", &rpc.SessionIdleData{}))
 	if got := lastTurn(h.sink).ModelRetries; got != nil {
 		t.Fatalf("the next turn's model retries = %v", got)
+	}
+}
+
+// The reply streaming after a retry ends the retry, the main turn's and a
+// subagent's alike, and the streamed text still arrives.
+func TestWebStreamedReplyEndsTheRetry(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	_ = h.conv.Send(context.Background(), agentapi.Prompt{Text: "hi"})
+	h.fs.onEvent(agentEv("s1", "child", &rpc.SubagentStartedData{ToolCallID: "task-1", AgentName: "explore"}))
+	h.fs.onEvent(ev("r1", &rpc.AssistantTurnRetryData{TurnID: "1", Reason: option("rate_limited")}))
+	h.fs.onEvent(agentEv("r2", "child", &rpc.AssistantTurnRetryData{TurnID: "c1", Reason: option("rate_limited")}))
+	n := len(h.sink.all())
+	h.fs.onEvent(ev("d1", &rpc.AssistantMessageDeltaData{MessageID: "m1", DeltaContent: "Hel"}))
+	h.fs.onEvent(ev("d2", &rpc.AssistantMessageDeltaData{MessageID: "m1", DeltaContent: "lo"}))
+	h.fs.onEvent(agentEv("d3", "child", &rpc.AssistantReasoningDeltaData{ReasoningID: "c-r1", DeltaContent: "Plan"}))
+	var kinds []agentapi.EventKind
+	var sub *agentapi.Subagent
+	for _, e := range h.sink.all()[n:] {
+		kinds = append(kinds, e.Kind)
+		if e.Kind == agentapi.EventSubagent {
+			sub = e.Subagent
+		}
+	}
+	want := []agentapi.EventKind{agentapi.EventActivity, agentapi.EventDelta, agentapi.EventDelta, agentapi.EventSubagent, agentapi.EventDelta}
+	if !slices.Equal(kinds, want) {
+		t.Fatalf("events = %v, want %v", kinds, want)
+	}
+	if got := activities(h, n); got[0].Retry != nil {
+		t.Fatalf("activity once the reply streams = %+v", got)
+	}
+	if sub == nil || sub.ID != "child" || sub.Retry != nil {
+		t.Fatalf("subagent once its reply streams = %+v", sub)
+	}
+}
+
+// A retry after the reply has streamed counts from 1 again: the streamed
+// text ended the earlier retries.
+func TestWebRetryAfterAStreamedReplyCountsAgain(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	_ = h.conv.Send(context.Background(), agentapi.Prompt{Text: "hi"})
+	n := len(h.sink.all())
+	h.fs.onEvent(ev("r1", &rpc.AssistantTurnRetryData{TurnID: "1", Reason: option("rate_limited")}))
+	h.fs.onEvent(ev("r2", &rpc.AssistantTurnRetryData{TurnID: "1", Reason: option("rate_limited")}))
+	h.fs.onEvent(ev("d1", &rpc.AssistantMessageDeltaData{MessageID: "m1", DeltaContent: "Hel"}))
+	h.fs.onEvent(ev("r3", &rpc.AssistantTurnRetryData{TurnID: "1", Reason: option("rate_limited")}))
+	var counts []int
+	for _, a := range activities(h, n) {
+		if a.Retry != nil {
+			counts = append(counts, a.Retry.Count)
+		}
+	}
+	if !slices.Equal(counts, []int{1, 2, 1}) {
+		t.Fatalf("retry counts = %v, want [1 2 1]", counts)
 	}
 }
 

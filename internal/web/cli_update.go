@@ -378,6 +378,7 @@ func (m *Manager) restartCLIWhenIdle(p agentapi.Provider, u agentapi.CLIUpdater)
 // restartCLI restarts p's CLI onto the release an update installed unless
 // any of p's Tasks works or waits. The idle conversations are closed for it
 // and reopen on their next use. nil once no CLI runs a replaced release.
+// A provider found with too old a CLI is checked again after the restart.
 func (m *Manager) restartCLI(p agentapi.Provider, u agentapi.CLIUpdater) error {
 	if n := m.cliBusyTasks(p.Name()); n > 0 {
 		return busyTasksError(p, n)
@@ -385,6 +386,12 @@ func (m *Manager) restartCLI(p agentapi.Provider, u agentapi.CLIUpdater) error {
 	err := u.RestartCLI(m.ctx, func() error { return m.quiesceCLI(p) })
 	if err == nil {
 		m.count("cli_restarts")
+		m.mu.Lock()
+		tooOld := m.infos[p.Name()].CLITooOld
+		m.mu.Unlock()
+		if tooOld {
+			m.checkAvailability(m.ctx, p)
+		}
 	}
 	return err
 }

@@ -1158,7 +1158,7 @@ export default function App() {
                             {p.reason || `${p.display_name} is signed out. Sign in in Settings.`}
                           </span>
                           {!settingsOpen && (
-                            <Button size="sm" variant="secondary" onClick={showSettings}>
+                            <Button size="sm" variant="secondary" onClick={() => openAccount(p.name)}>
                               Open Settings
                             </Button>
                           )}

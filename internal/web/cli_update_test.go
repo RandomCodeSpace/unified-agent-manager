@@ -355,6 +355,36 @@ func TestCLIUpdateWhileATaskWorksRestartsOnceItFinishes(t *testing.T) {
 	}
 }
 
+// A provider whose CLI was too old is checked again once the CLI restarts
+// onto the update, so it is available again without a sign-in read; not at
+// the install, which still runs the old CLI.
+func TestCLIUpdateOfATooOldCLIMakesTheProviderAvailable(t *testing.T) {
+	t.Parallel()
+	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.92", Newer: true})
+	prov.SetCheckError(fmt.Errorf("the installed CLI 1.0.80 is too old: %w", agentapi.ErrCLITooOld))
+	m, ts, auth := cliServer(t, prov)
+	if info := m.Providers()[0]; info.Available || !info.CLITooOld {
+		t.Fatalf("provider at start = %+v", info)
+	}
+	update := prov.update
+	prov.setUpdate(func(ctx context.Context, version string) error {
+		prov.SetCheckError(nil)
+		return update(ctx, version)
+	})
+	var beforeRestart ProviderInfo
+	prov.beforeQuiesce = func() { beforeRestart = m.Providers()[0] }
+	if code, _, body := cliCall(t, ts, auth, http.MethodPost, "/api/providers/fake/cli/update"); code != http.StatusOK {
+		t.Fatalf("POST = %d %s", code, body)
+	}
+	waitCLI(t, m, cliUpdated)
+	if prov.restarted() != 1 || beforeRestart.Available || !beforeRestart.CLITooOld {
+		t.Fatalf("before the restart: restarts %d, provider %+v", prov.restarted(), beforeRestart)
+	}
+	if info := m.Providers()[0]; !info.Available || info.CLITooOld || info.Reason != "" || info.SignedOut {
+		t.Fatalf("provider after the update = %+v", info)
+	}
+}
+
 // A CLI replaced outside uam restarts onto the new release as after an
 // update made here: once no Task works or waits, showing the release it
 // still runs meanwhile.

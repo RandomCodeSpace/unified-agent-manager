@@ -54,9 +54,18 @@ func (m *Manager) assistedSupportLocked(provider string) error {
 		return newError(http.StatusConflict, "this provider does not support assisted permissions")
 	}
 	if m.modelLocked(provider, assistedApprovalModel).ID == "" {
+		if info := m.infos[provider]; info.SignedOut {
+			return newError(http.StatusConflict, "%s", signedOutAssisted(info.DisplayName))
+		}
 		return newError(http.StatusConflict, "assisted permissions need the %s reviewer model, which this account does not offer", assistedApprovalModel)
 	}
 	return nil
+}
+
+// signedOutAssisted says why Assisted is unavailable while the provider is
+// signed out: its catalog holds only custom models, so a sign-in is missing.
+func signedOutAssisted(displayName string) string {
+	return displayName + " is signed out; sign in to use the " + assistedApprovalModel + " reviewer model"
 }
 
 // syncAssisted copies provider's current assisted-permission and decision

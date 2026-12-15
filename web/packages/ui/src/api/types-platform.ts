@@ -552,6 +552,8 @@ export interface Meta {
   service?: ServiceStatus;
   /** The disk holding the folder new worktrees go in; `low` below 10% free. Absent from older servers. */
   disk?: DiskInfo;
+  /** When the service started: a change means it restarted. Absent from older servers. */
+  started?: string;
 }
 
 /** One worktree folder uam made and the Thread it was made for, while one still has it. */

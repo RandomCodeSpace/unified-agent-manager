@@ -68,7 +68,7 @@ const inProgress = (d: DeviceSignIn | null) => d?.state === 'starting' || d?.sta
  */
 export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }>) {
   const api = useApi();
-  const { refreshMeta } = useApp();
+  const { meta, refreshMeta } = useApp();
   const [account, setAccount] = useState<ProviderAccount | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reads, setReads] = useState(0);
@@ -79,8 +79,9 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
   const [replacing, setReplacing] = useState(false);
   const replace = useConfirm<true>();
   const signOut = useConfirm<true>();
-  // The login being unlinked: the dialog keeps its title while it closes, after the link is gone.
-  const unlink = useConfirm<string>();
+  // The login being unlinked and what Unlink does to the sign-in: the dialog keeps its words while it closes, after
+  // the link is gone.
+  const unlink = useConfirm<{ login: string; signsOut: boolean; text: string }>();
   const [device, setDevice] = useState<DeviceSignIn | null>(null);
   const [starting, setStarting] = useState(false);
   // What Sign in with GitHub did on its own: whether the code was copied (GitHub's page is opened either way).
@@ -96,7 +97,12 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
     refresh.current = refreshMeta;
   });
 
-  // Read on every open and Check again; reading also brings the service's provider list in line with it.
+  // A service restart (its start time changes, not a reconnect to the same service) and a CLI no longer too old can
+  // change the sign-in.
+  const started = meta?.started;
+  const tooOld = provider.cli_too_old === true;
+  // Read on every open, Check again, service restart and CLI update; reading also brings the service's provider list
+  // in line with it.
   useEffect(() => {
     let current = true;
     api
@@ -110,7 +116,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
     return () => {
       current = false;
     };
-  }, [api, name, reads]);
+  }, [api, name, reads, started, tooOld]);
   // The catalogs disagree with what was just read: reload them, so the signed-out banner and the models follow.
   const listedOut = provider.signed_out === true;
   useEffect(() => {
@@ -245,7 +251,8 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
   }
 
   async function confirmUnlink() {
-    const was = unlink.target ?? 'the account';
+    const was = unlink.target?.login ?? 'the account';
+    const signedOutNow = unlink.target?.signsOut ? ' and signed out' : '';
     unlink.close();
     setBusy(true);
     setFormError(null);
@@ -257,8 +264,8 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
       const who = a.login ? ` as ${a.login}` : '';
       setDone(
         a.signed_in
-          ? `Unlinked ${was}. Copilot is still signed in${who} in a way UAM cannot sign out, so this server links that account again.`
-          : `Unlinked ${was} and signed out. The next sign-in links its account.`,
+          ? `Unlinked ${was}. Copilot is still signed in${who} in a way UAM cannot sign out, so this server is linked to that account now.`
+          : `Unlinked ${was}${signedOutNow}. The next sign-in links its account.`,
       );
       refresh.current();
     } catch (e) {
@@ -301,12 +308,19 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
       (account.host || GITHUB) !== (linked.host || GITHUB));
   // The gh sign-in says how in the headline; another source in a line under it.
   const viaGh = account.signed_in && account.source === 'gh-cli' && !env;
+  // Unlink signs out only a stored sign-in; another stays signed in and its account is linked at once.
+  const unlinkSignsOut = account.signed_in && account.source === 'stored';
+  const unlinkText = !account.signed_in
+    ? 'Copilot is already signed out. The next sign-in links its account. Every thread on this server uses that account.'
+    : unlinkSignsOut
+      ? 'Copilot signs out on this server, and the next sign-in links its account. Every thread on this server uses that account.'
+      : `Copilot stays signed in${account.login ? ` as ${account.login}` : ''} in a way UAM cannot sign out, so this server links that account right away. Every thread on this server uses it.`;
   const unlinkButton = linked && (
     <Button
       size={account.signed_in && !mismatch ? 'md' : 'sm'}
       variant="danger"
       disabled={busy}
-      onClick={() => unlink.ask(linked.login)}
+      onClick={() => unlink.ask({ login: linked.login, signsOut: unlinkSignsOut, text: unlinkText })}
     >
       Unlink
     </Button>
@@ -566,8 +580,8 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
       />
       <AlertDialog
         {...unlink.props}
-        title={`Unlink ${unlink.target ?? 'the account'}?`}
-        description="Copilot signs out on this server, and the next sign-in links its account. Every thread on this server uses that account."
+        title={`Unlink ${unlink.target?.login ?? 'the account'}?`}
+        description={unlink.target?.text ?? unlinkText}
         confirmLabel="Unlink"
         onConfirm={() => void confirmUnlink()}
       />

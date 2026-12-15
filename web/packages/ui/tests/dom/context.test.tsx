@@ -233,7 +233,7 @@ test('changing the owning API closes and disposes the old reader before another 
   expect(local).toHaveBeenCalledTimes(1);
 });
 
-test('the largest messages read once per opening and Compact now runs /compact only between turns', async () => {
+test('the largest messages read once per opening, again when a turn ends and after Compact now, which runs only between turns', async () => {
   const command = vi.spyOn(api, 'command').mockResolvedValue({ request_id: 'r', status: 'accepted', time: '' });
   vi.spyOn(api, 'contextBreakdown').mockImplementation(async () => ({
     info: { ...info, total_tokens: command.mock.calls.length ? 30 : 75 },
@@ -249,13 +249,15 @@ test('the largest messages read once per opening and Compact now runs /compact o
   const compact = screen.getByRole('button', { name: 'Compact now' });
   expect(compact.hasAttribute('disabled')).toBe(true);
   expect(screen.getByText(/uses model tokens/)).toBeTruthy();
-  // Token churn while open does not poll the list.
-  view.select({ ...session, state: 'completed', context: { used: 50, limit: 200, prompt: 61 } } as SessionDetail);
+  // Token churn while open does not poll the list; the end of the turn reads it again.
+  view.select({ ...session, state: 'working', context: { used: 45, limit: 200, prompt: 55 } } as SessionDetail);
   expect(heaviest).toHaveBeenCalledTimes(1);
+  view.select({ ...session, state: 'completed', context: { used: 50, limit: 200, prompt: 61 } } as SessionDetail);
+  await waitFor(() => expect(heaviest).toHaveBeenCalledTimes(2));
   await userEvent.click(screen.getByRole('button', { name: 'Compact now' }));
   expect(command.mock.calls[0].slice(0, 3)).toEqual(['task-1', 'compact', '']);
   expect(await screen.findByText('Compacted: 75 → 30 tokens in context.')).toBeTruthy();
-  await waitFor(() => expect(heaviest).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(heaviest).toHaveBeenCalledTimes(3));
   command.mockResolvedValue({ request_id: 'r', status: 'rejected', error: 'compaction failed', time: '' });
   await userEvent.click(screen.getByRole('button', { name: 'Compact now' }));
   expect(await screen.findByText('compaction failed')).toBeTruthy();
