@@ -753,7 +753,13 @@ function ActionForm({
             {error}
           </p>
         );
-        const required = f?.required && <span className="ml-1.5 text-caption text-muted">Required</span>;
+        // The space keeps "Required" a word of its own in the field's name: "Version Required", not "VersionRequired".
+        const required = f?.required && (
+          <>
+            {' '}
+            <span className="ml-0.5 text-caption text-muted">Required</span>
+          </>
+        );
         if (q.custom) {
           const common = {
             id: key,

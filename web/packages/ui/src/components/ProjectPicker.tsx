@@ -294,11 +294,11 @@ export function NewTaskPalette({
 }>) {
   const input = useRef<HTMLInputElement>(null);
   const pending = useRef<(() => void) | null>(null);
-  // Only a draft moves focus directly. Other actions need the opener to restore focus on close.
+  // A draft and the Add project dialog move focus themselves. Other actions need the opener to restore focus on close.
   const leaveFocus = useRef(false);
-  const choose = (action: () => void, draft = false) => {
+  const choose = (action: () => void, ownFocus = false) => {
     pending.current = action;
-    leaveFocus.current = draft;
+    leaveFocus.current = ownFocus;
     onOpenChange(false);
   };
   const entries: PaletteEntry[] = projects.map((project) => ({ key: project.id, project }));
@@ -324,7 +324,7 @@ export function NewTaskPalette({
         input={input}
         onClose={() => onOpenChange(false)}
         onPick={(entry) => choose(() => onPick(entry.project.id), true)}
-        onAddProject={() => choose(onAddProject)}
+        onAddProject={() => choose(onAddProject, true)}
         onNewRoutine={() => choose(onNewRoutine)}
         onAllRoutines={() => choose(onAllRoutines)}
       />

@@ -215,6 +215,52 @@ for (const [scheme, tokens] of [
   });
 }
 
+test("a diff's changed words and the token split's dimmed lines keep AA, in light and dark", () => {
+  const read = (file) => readFileSync(new URL(`../src/components/${file}`, import.meta.url), 'utf8');
+  const changes = read('Changes.tsx');
+  // The mark's tone at its alpha (dark: its own alpha when it has one), blended over the line it marks.
+  const alpha = (tone, scheme) =>
+    Number(
+      (
+        (scheme === 'dark' && changes.match(new RegExp(`dark:bg-${tone}/(\\d+)`))) ||
+        changes.match(new RegExp(`[' ]bg-${tone}/(\\d+)`))
+      )[1],
+    ) / 100;
+  const blend = (fg, bg, a) =>
+    rgba(fg)
+      .slice(0, 3)
+      .map((v, i) => v * a + rgba(bg)[i] * (1 - a));
+  const tip = read('UsageModels.tsx').match(/function TokenSplitTip[\s\S]*?\n}\n/)[0];
+  const opacities = [...tip.matchAll(/\bopacity-(\d+)\b/g)].map((m) => Number(m[1]) / 100);
+  assert.ok(opacities.length);
+  const low = [];
+  for (const [scheme, tokens] of [
+    ['light', light],
+    ['dark', dark],
+  ]) {
+    for (const [side, tone] of [
+      ['add', 'success'],
+      ['del', 'error'],
+    ]) {
+      const onMark = (a) => contrast(tokens[`diff-${side}-text`], blend(tokens[tone], tokens[`diff-${side}-bg`], a));
+      const ratio = onMark(alpha(tone, scheme));
+      if (ratio < 4.5) low.push(`${scheme} ${side} mark: ${ratio.toFixed(2)}`);
+      // The mark is as strong as AA allows, so changed words stay visible on their line. The 0.05 margin covers
+      // the browser rounding the blend to 8-bit channels.
+      if (onMark(alpha(tone, scheme) + 0.01) >= 4.55) low.push(`${scheme} ${side} mark could be stronger`);
+    }
+    // The tip is ink with on-primary text in light and float with ink text in dark; its copy for screen readers sits
+    // in body text on the raised Usage popover.
+    const onTip = scheme === 'light' ? [tokens['on-primary'], tokens.ink] : [tokens.ink, tokens.float];
+    for (const [fg, bg] of [onTip, [tokens.body, tokens.raised]])
+      for (const a of opacities) {
+        const ratio = contrast(blend(fg, bg, a), bg);
+        if (ratio < 4.5) low.push(`${scheme} ${fg} at ${a} on ${bg}: ${ratio.toFixed(2)}`);
+      }
+  }
+  assert.deepEqual(low, []);
+});
+
 test('light is warm paper and dark is pure black with one raised step', () => {
   assert.deepEqual([light.canvas, light.raised, light.float, light.rail], ['#efece6', '#f6f4ef', '#f6f4ef', '#e6e2da']);
   assert.deepEqual(

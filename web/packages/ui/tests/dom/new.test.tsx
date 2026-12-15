@@ -25,6 +25,25 @@ test('sidebar New offers the only project and other actions while Alt+N opens it
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+test('Add project from New thread keeps the keyboard in the folder list, and closing it returns to New thread', async () => {
+  const { user } = renderApp();
+  const opener = (await sidebar()).getByRole('button', { name: 'New thread' });
+  for (let round = 0; round < 2; round++) {
+    await user.click(opener);
+    const picker = within(await screen.findByRole('dialog', { name: 'New thread' }));
+    await user.click(picker.getByRole('button', { name: 'Add project' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a project folder' });
+    const folders = await within(dialog).findByRole('listbox', { name: 'Folders' });
+    await waitFor(() => expect(document.activeElement).toBe(folders));
+    // The palette's own focus return comes after the dialog took focus.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(document.activeElement).toBe(folders);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  }
+});
+
 test('New routine opens the filtered editor even without matches and All routines clears its scope', async () => {
   localStorage.setItem('uam.projectFilter', JSON.stringify('p1'));
   const { user } = renderApp();

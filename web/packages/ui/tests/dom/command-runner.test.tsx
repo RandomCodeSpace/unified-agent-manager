@@ -79,6 +79,20 @@ test("a worktree Thread's commands run in its worktree", async () => {
   expect(printed(d.log)).toEqual(['/home/user/.uam/worktrees/unified-agent-manager/uam-remove-unused-exports\n']);
 });
 
+test("a narrow header cuts the folder from its start, so the worktree's own name stays in view", async () => {
+  const d = await openDock('t15');
+  await run(d, 'pwd', 'Exit 0');
+  const path = d.dock.getByText('/home/user/.uam/worktrees/unified-agent-manager/uam-remove-unused-exports', {
+    ignore: 'pre, pre *',
+  });
+  // Right to left puts the cut and its ellipsis at the start; the path inside reads left to right.
+  expect(path.tagName).toBe('BDI');
+  const line = path.parentElement!;
+  expect(line.getAttribute('dir')).toBe('rtl');
+  expect(line.className).toMatch(/\btruncate\b/);
+  expect(line.className).toMatch(/\btext-left\b/);
+});
+
 test('↑ and ↓ step through the commands run and back to what was being typed', async () => {
   const d = await openDock();
   await run(d, 'pwd', 'Exit 0');

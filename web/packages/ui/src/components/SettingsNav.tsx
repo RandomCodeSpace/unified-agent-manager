@@ -381,7 +381,7 @@ export function SettingsRail({
                       <span
                         id={`${id}-${page.id}-values`}
                         aria-hidden="true"
-                        className="truncate text-caption text-muted"
+                        className="line-clamp-2 text-caption text-muted"
                       >
                         {summary[page.id] ?? page.blurb}
                       </span>

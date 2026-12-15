@@ -330,8 +330,11 @@ function CanSettleButton({ sessions, rail }: Readonly<{ sessions: SessionSummary
         <Popover.Trigger
           aria-label={label}
           className={cn(
-            'flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-[4px] bg-positive px-1 text-meta font-semibold text-on-positive tabular-nums ring-2 ring-rail hover:underline after:absolute after:inset-x-0 after:-inset-y-1',
-            rail ? 'absolute -top-2.5 right-1 h-4 min-w-4' : 'relative -mt-1 -ml-1 self-start',
+            'flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-[4px] bg-positive px-1 text-meta font-semibold text-on-positive tabular-nums ring-2 ring-rail hover:underline after:absolute after:-inset-y-1',
+            // Beside New thread the tap area grows to the right only, so it takes none of New thread's taps.
+            rail
+              ? 'absolute -top-2.5 right-1 h-4 min-w-4 after:inset-x-0'
+              : 'relative -mt-1 -ml-1 self-start after:left-0 after:-right-1.5',
           )}
         >
           {ready.length}

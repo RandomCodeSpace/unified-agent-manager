@@ -12,7 +12,7 @@ import {
   type SetStateAction,
 } from 'react';
 import type { Auth } from '../state';
-import { keysTaken, popupOpen } from './overlays';
+import { keysTaken } from './overlays';
 import { readJSON, writeJSON } from './storage';
 
 const SIDEBAR_KEY = 'uam.sidebar';
@@ -58,6 +58,7 @@ export function useSidebar({
   over,
   emptyWorkspace,
   setDrawerOpen,
+  drawer,
 }: {
   auth: Auth;
   /** The phone layout, whose drawer replaces the sidebar. */
@@ -68,6 +69,8 @@ export function useSidebar({
   over: boolean;
   emptyWorkspace: boolean;
   setDrawerOpen: Dispatch<SetStateAction<boolean>>;
+  /** The phone drawer's own popup, which Ctrl/Cmd+B closes. */
+  drawer: RefObject<HTMLElement | null>;
 }) {
   const [sidebarState, setSidebarState] = useState(() => ({
     emptyWorkspace,
@@ -128,12 +131,13 @@ export function useSidebar({
     };
   }, [over, sidebarOpen, toggleSidebar]);
 
-  // Ctrl/Cmd+B toggles the sidebar, or the drawer on a phone.
+  // Ctrl/Cmd+B toggles the sidebar, or the drawer on a phone. Another popup, a menu in the drawer too, keeps the key.
   useEffect(() => {
     if (auth !== 'in') return;
+    const otherPopup = () => [...document.querySelectorAll('[data-popup]')].some((el) => el !== drawer.current);
     const onKey = (e: KeyboardEvent) => {
       const modifier = navigator.platform.startsWith('Mac') ? e.metaKey : e.ctrlKey;
-      if (!modifier || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b' || e.defaultPrevented || popupOpen())
+      if (!modifier || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b' || e.defaultPrevented || otherPopup())
         return;
       e.preventDefault();
       if (phone) setDrawerOpen((o) => !o);
@@ -141,7 +145,7 @@ export function useSidebar({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [auth, phone, toggleSidebar, setDrawerOpen]);
+  }, [auth, phone, toggleSidebar, setDrawerOpen, drawer]);
   return { sidebarOpen, toggleSidebar, closeOver, aside };
 }
 

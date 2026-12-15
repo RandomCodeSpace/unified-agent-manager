@@ -1645,7 +1645,7 @@ function renderHunk(
             <button
               type="button"
               aria-label={label ?? undefined}
-              className="group/line relative inline-flex w-full items-center justify-end gap-1.5 text-inherit after:absolute after:inset-x-0 after:-inset-y-[3px] after:content-[''] focus-visible:-outline-offset-2"
+              className="group/line relative inline-flex min-h-[1lh] w-full items-center justify-end gap-1.5 text-inherit after:absolute after:inset-x-0 after:-inset-y-[3px] after:content-[''] focus-visible:-outline-offset-2"
               onClick={(e) => {
                 e.stopPropagation();
                 open(anchor);
@@ -1671,7 +1671,14 @@ function renderHunk(
           ) : (
             (words?.get(li)?.map((p, i) =>
               p.changed ? (
-                <mark key={i} className={cn('rounded-xs text-inherit', sign === '+' ? 'bg-success/25' : 'bg-error/25')}>
+                // As strong as the line's text allows while keeping 4.5:1 on the mark (theme.test.ts checks both).
+                <mark
+                  key={i}
+                  className={cn(
+                    'rounded-xs text-inherit',
+                    sign === '+' ? 'bg-success/6 dark:bg-success/18' : 'bg-error/9 dark:bg-error/21',
+                  )}
+                >
                   {p.text}
                 </mark>
               ) : (
