@@ -982,6 +982,7 @@ export default function App() {
         key={shown.id}
         session={shown}
         active={!stale && state.connection === 'connected'}
+        connectionLost={state.connection === 'reconnecting' || state.connection === 'offline'}
         generation={state.detailGeneration}
         versions={state.bodyVersions}
         onAuthLost={onAuthLost}
@@ -1024,6 +1025,7 @@ export default function App() {
           }
           since={opened.id === shown.id ? opened.mark : undefined}
           rerunOf={taskName(state.sessions.find((s) => s.id === shown.rerun_of) ?? { name: '', title: '' })}
+          forkSourceLive={state.sessions.some((s) => s.id === shown.fork_of)}
           subagent={shown.id === state.selectedId ? shownAgent : null}
           onSubagent={showAgent}
           leaving={shown.id !== state.selectedId}

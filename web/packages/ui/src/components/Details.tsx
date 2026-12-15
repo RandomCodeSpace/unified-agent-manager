@@ -89,6 +89,7 @@ interface DetailContextValue {
   editDiffs: EditDiffCache;
   editScope: string;
   active: boolean;
+  connectionLost: boolean;
   epoch: string;
 }
 const Details = createContext<DetailContextValue | null>(null);
@@ -98,6 +99,7 @@ const NO_SUBSCRIBE = () => () => {};
 export function DetailsProvider({
   session,
   active,
+  connectionLost = false,
   generation,
   versions,
   onAuthLost,
@@ -105,6 +107,8 @@ export function DetailsProvider({
 }: Readonly<{
   session: SessionDetail;
   active: boolean;
+  /** The service's event stream is lost, not only inactive (a cached copy during a switch is inactive too). */
+  connectionLost?: boolean;
   generation: number;
   versions: Record<string, number>;
   onAuthLost: () => void;
@@ -390,6 +394,7 @@ export function DetailsProvider({
       editDiffs,
       editScope,
       active,
+      connectionLost,
       epoch: session.epoch ?? '',
     }),
     [
@@ -404,6 +409,7 @@ export function DetailsProvider({
       editDiffs,
       editScope,
       active,
+      connectionLost,
       session.epoch,
     ],
   );
@@ -481,13 +487,15 @@ export function useItemBody(item: Item, open: boolean) {
   }, [context, deferred, open, parentVisible, item.agent_id, item.id]);
   return { item: deferred ? body.item : item, body: deferred ? body : undefined, attach: ref, retry: context?.retry };
 }
-/** What a body still on its way says: a refresh, a wait for the scroll, or the read itself. */
-function loadingText(status: BodyState['status']): string {
+/** What a body still on its way says: a refresh, a wait for the connection or the scroll, or the read itself. */
+function loadingText(status: BodyState['status'], connectionLost: boolean): string {
   if (status === 'refreshing') return 'Refreshing details…';
-  if (status === 'unloaded') return 'Details load as you scroll here…';
+  if (status === 'unloaded')
+    return connectionLost ? 'Details load when the connection returns…' : 'Details load as you scroll here…';
   return 'Loading details…';
 }
 export function BodyNotice({ body, retry }: Readonly<{ body?: BodyState; retry?: () => void }>) {
+  const connectionLost = useContext(Details)?.connectionLost ?? false;
   if (!body || body.status === 'loaded') return null;
   if (body.status === 'unavailable')
     return (
@@ -506,7 +514,7 @@ export function BodyNotice({ body, retry }: Readonly<{ body?: BodyState; retry?:
     );
   return (
     <p role="status" className="text-caption text-muted">
-      {loadingText(body.status)}
+      {loadingText(body.status, connectionLost)}
     </p>
   );
 }

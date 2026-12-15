@@ -510,7 +510,8 @@ function ComposerView({
     !!blocked ||
     (!!modes.editing && !modes.shownPreview.preview);
   // Offered once the prompt cache has expired, for a plain message to a quiet Thread (the service leaves the time out otherwise).
-  const compactOffered = cacheExpired && !live && !newTask && !answering && !cmd && !modes.editing && !locked;
+  const compactOffered =
+    cacheExpired && !session.compacting && !live && !newTask && !answering && !cmd && !modes.editing && !locked;
   const compacts = compactOffered && compactFirst;
   // Enter does the setting's action, Ctrl/Cmd+Enter the other (issue #183); when a steer is impossible both queue.
   const { enter, modified } = enterActions(live, appSettings.send_default, !!steerBlocked);

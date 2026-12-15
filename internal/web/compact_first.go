@@ -25,12 +25,12 @@ const compactFirstNote = "Compact first did not work, so the message was sent wi
 
 // compactFirstFrom is when a prompt to s may first be sent with "Compact
 // first": when the prompt cache of its last model call expires. Zero while
-// that is not on offer: the expiry is not known, a turn runs or prompts
-// wait, or the context is too small to pay the compaction back. The caller
-// holds mu.
+// that is not on offer: the expiry is not known, a turn runs, the
+// conversation compacts or prompts wait, or the context is too small to pay
+// the compaction back. The caller holds mu.
 func (s *webSession) compactFirstFrom() time.Time {
 	c := s.context
-	if c == nil || s.stage != StageActive || busy(s.state()) || s.queueSending != nil || len(s.queue) > 0 {
+	if c == nil || s.stage != StageActive || busy(s.state()) || s.compacting && s.conv != nil || s.queueSending != nil || len(s.queue) > 0 {
 		return time.Time{}
 	}
 	// The size gate: offered from half the model's window.

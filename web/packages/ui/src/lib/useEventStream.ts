@@ -11,13 +11,13 @@ import {
 } from '../api';
 import { loggedIn, type Action, type Auth } from '../state';
 import { keepAside, rereadAsides } from '../components/AskAside';
-import { staleDraftKeys, sweepsStale } from './drafts';
+import { draftKey, forgetDraft, staleDraftKeys, sweepsStale } from './drafts';
 import { openEventStream } from './eventStream';
 import { forgetArchive, retainArchive } from './historyArchive';
 import { handleNotice, streamOpened, type Notice } from './notify';
 import { sessionsUpdate } from './overlays';
 import type { RecentTasks } from './recentTasks';
-import { staleReviewKeys } from './review';
+import { reviewKey, staleReviewKeys } from './review';
 import { readJSON } from './storage';
 
 /** An event stream with no snapshot after this long never answered (a proxy holding it, a stalled connection): it is reopened. */
@@ -184,6 +184,8 @@ export function useEventStream({
         forgetArchive(opened);
         dispatch({ type: 'select', id: null });
         setNotice('That thread no longer exists.');
+        // No snapshot came on this stream: a new one opens on no Thread, with the Thread list.
+        setStreamKey(increment);
       });
     };
     // Transcript updates wait for the next animation frame and land in one dispatch; any other
@@ -297,7 +299,17 @@ export function useEventStream({
         const data = { name, ...JSON.parse((e as MessageEvent).data) } as UpdateData;
         recentTasks.invalidate(data);
         if (data.name === 'session_removed' || data.name === 'project_removed') sweptMembership.current = null;
-        if (data.name === 'session_removed') forgetArchive(data.session_id);
+        if (data.name === 'session_removed') {
+          forgetArchive(data.session_id);
+          // Its draft and review marks go with it, not at the next snapshot's sweep.
+          forgetDraft(data.session_id);
+          try {
+            localStorage.removeItem(draftKey(data.session_id));
+            localStorage.removeItem(reviewKey(data.session_id));
+          } catch {
+            // Storage unavailable: nothing to remove.
+          }
+        }
         // A rewind may drop recorded events that cached archive pages still hold.
         if (data.name === 'session' && data.session.rewind) forgetArchive(data.session.id);
         // Invalidations precede React's commit. A click in between must not

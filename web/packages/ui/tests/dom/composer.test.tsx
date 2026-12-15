@@ -274,6 +274,22 @@ describe('sending', () => {
     expect(screen.queryByRole('button', { name: 'Resend last prompt' })).toBeNull();
   });
 
+  test('a submission whose outcome is unknown shows the reason the service recorded', async () => {
+    const state = mockData.seed();
+    state.tasks.find((t) => t.id === 't3')!.last_submission = {
+      request_id: '0d6c9a2e-5b1f-4c3a-9e8d-7f6a5b4c3d2e',
+      status: 'uncertain',
+      error: 'prompt submission outcome is unknown: command outcome unknown: upstream failure 500',
+      time: new Date().toISOString(),
+    };
+    const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => spy.mockRestore());
+    await openTask('t3');
+    const notice = await box().findByText(/may have changed the provider state/);
+    expect(notice.textContent).toContain('command outcome unknown: upstream failure 500');
+    expect(notice.textContent).toContain('it will not be resent automatically.');
+  });
+
   test('Up recalls earlier prompts and Escape restores the draft', async () => {
     const { user } = await openTask('t3');
     await user.click(composer());

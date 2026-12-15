@@ -1,6 +1,7 @@
 // A composer draft kept per Task in localStorage (`uam.draft.<id>`), so switching Tasks or
 // reloading keeps what was typed; a new Task's, which has no id until its first Send, per
-// Project (`uam.draft.new.<projectId>`). Pure rules; the Composer owns the storage calls.
+// Project (`uam.draft.new.<projectId>`). Rules, and the Tasks deleted while this page is open;
+// the Composer owns the storage calls.
 
 import type { Model, PromptSettings, TaskSettings } from '../api';
 import type { Kind } from './attachments';
@@ -10,6 +11,14 @@ const NEW_PREFIX = `${DRAFT_PREFIX}new.`;
 
 export const draftKey = (taskId: string): string => `${DRAFT_PREFIX}${taskId}`;
 export const newTaskKey = (projectId: string): string => `${NEW_PREFIX}${projectId}`;
+
+// A composer still open on a deleted Task writes its draft as it closes; that write must not
+// bring the deleted Task's draft back.
+const forgotten = new Set<string>();
+export function forgetDraft(taskId: string): void {
+  forgotten.add(draftKey(taskId));
+}
+export const draftForgotten = (key: string): boolean => forgotten.has(key);
 
 /** A finished upload: its stored id is enough to send it again after a reload. */
 export interface DraftAttachment {
