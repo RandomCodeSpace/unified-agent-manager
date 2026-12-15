@@ -90,6 +90,12 @@ test('on a custom provider model a refused key is worded for that provider, and 
   );
   const state = await screen.findByRole('group', { name: 'State: Error' });
   expect(within(state).getByText('Error').closest('[title]')?.getAttribute('title')).toBe('Provider key refused');
+  // The Thread's row says the same cause on hover, not the Copilot "Sign-in needed".
+  await user.hover(row().querySelector('button[data-nav]')!);
+  await waitFor(() =>
+    expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toContain('Provider key refused'),
+  );
+  expect(document.querySelector('[data-popup="tooltip"]')?.textContent).not.toContain('Sign-in needed');
   expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Check provider' }));
   expect(await screen.findByRole('region', { name: 'Custom providers', exact: true })).toBeTruthy();

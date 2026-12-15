@@ -1,4 +1,4 @@
-import type { GitPending, Item, Project, SessionDetail, SessionState, SessionSummary } from '../api';
+import type { CustomModel, GitPending, Item, Project, SessionDetail, SessionState, SessionSummary } from '../api';
 import { failureWords } from './failure.ts';
 import { stripInlineMarkdown } from './markdown.ts';
 import { stopWords } from './stop.ts';
@@ -211,7 +211,12 @@ function inputStatus(s: SessionSummary): TaskStatus | null {
  * A compact row label plus the full detail for its hover text and the Home view.
  * Working detail reports quiet time from the provider's last event, never invented activity.
  */
-export function taskStatus(s: SessionSummary, unread: boolean, now = Date.now()): TaskStatus {
+export function taskStatus(
+  s: SessionSummary,
+  unread: boolean,
+  now = Date.now(),
+  custom?: readonly Pick<CustomModel, 'name' | 'model_id'>[],
+): TaskStatus {
   if (s.stage === 'settled') return { label: 'Settled', text: 'Settled', tone: 'muted' };
   if (s.stage === 'archived') return { label: 'Archived', text: 'Archived', tone: 'muted' };
   const input = inputStatus(s);
@@ -237,9 +242,13 @@ export function taskStatus(s: SessionSummary, unread: boolean, now = Date.now())
       if (s.denied && !s.budget?.reached)
         return { label: 'Stopped', text: `${STOPPED_BY_YOU}: you denied ${s.denied}`, tone: 'muted' };
       return finishedStatus(s, unread);
-    // It names the cause when the provider gave one (lib/failure).
+    // It names the cause when the provider gave one (lib/failure), in a custom provider's words on its models.
     case 'failed':
-      return { label: 'Error', text: failureWords(s)?.cause ?? 'Stopped with an error', tone: 'error' };
+      return {
+        label: 'Error',
+        text: failureWords(s, undefined, custom)?.cause ?? 'Stopped with an error',
+        tone: 'error',
+      };
     case 'interrupted':
       return { label: 'Interrupted', text: 'Interrupted', tone: 'warning' };
     // It names what stopped it when it was not you (a routine's time limit, autopilot's credit limit).
