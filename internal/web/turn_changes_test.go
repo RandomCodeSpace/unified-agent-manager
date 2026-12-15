@@ -472,6 +472,57 @@ func TestTurnChangesLeaveOutFilesOutsideTheThreadFolder(t *testing.T) {
 	}
 }
 
+// A file a shell command wrote counts in the outcome line once the turn's
+// native changes list it, as the turn's change chip counts it, and still
+// after a turn the provider began on its own. The finish card's "Changed in
+// this turn" rows stay the recorded edits.
+func TestOutcomeCountsFilesTheTurnsNativeChangesList(t *testing.T) {
+	t.Parallel()
+	m, p, _ := newTestManager(t)
+	sum, c := createSession(t, m, p)
+	ownTurnChangeReader(m, sum.ID, c, func(context.Context, string) (agentapi.NativeTurnChanges, error) {
+		return nativeTurnFacts("native-shell", 1), nil
+	})
+	c.EmitTurn(agentapi.TurnWorking, "")
+	c.EmitItem(agentapi.Item{ID: "u", Kind: agentapi.ItemUser, Text: "write same.txt"})
+	c.EmitItem(agentapi.Item{ID: "sh", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Input: `{"command":"printf done > same.txt"}`, Status: agentapi.ToolCompleted, ExitCode: codeOf(0)}})
+	c.EmitItem(agentapi.Item{ID: "a", Kind: agentapi.ItemAssistant, Text: "Wrote same.txt."})
+	c.EmitTurn(agentapi.TurnCompleted, "")
+	waitTurnChanges(t, m, sum.ID, "available")
+	if got := summaryOf(t, m, sum.ID).Outcome; got != "1 file changed" {
+		t.Fatalf("outcome after the native changes = %q", got)
+	}
+	c.EmitTurn(agentapi.TurnWorking, "")
+	c.EmitItem(agentapi.Item{ID: "a2", Kind: agentapi.ItemAssistant, Text: "The background task ended."})
+	c.EmitTurn(agentapi.TurnCompleted, "")
+	if got := summaryOf(t, m, sum.ID).Outcome; got != "1 file changed" {
+		t.Fatalf("outcome after the provider's own turn = %q", got)
+	}
+	ev, err := m.TurnEvidence(t.Context(), sum.ID, time.Time{}, time.Time{})
+	if err != nil || len(ev.Files) != 0 {
+		t.Fatalf("evidence files = %+v, %v", ev.Files, err)
+	}
+}
+
+// A turn whose only writer was a subagent's shell reads by its file count
+// once the native changes land, not "Answered; 1 file changed".
+func TestOutcomeDropsAnsweredOnceNativeChangesCountFiles(t *testing.T) {
+	t.Parallel()
+	m, p, _ := newTestManager(t)
+	sum, c := createSession(t, m, p)
+	ownTurnChangeReader(m, sum.ID, c, func(context.Context, string) (agentapi.NativeTurnChanges, error) {
+		return nativeTurnFacts("native-sub", 1), nil
+	})
+	c.EmitTurn(agentapi.TurnWorking, "")
+	c.EmitItem(agentapi.Item{ID: "u", Kind: agentapi.ItemUser, Text: "have a helper write same.txt"})
+	c.EmitItem(agentapi.Item{ID: "a", Kind: agentapi.ItemAssistant, Text: "The helper wrote same.txt."})
+	c.EmitTurn(agentapi.TurnCompleted, "")
+	waitTurnChanges(t, m, sum.ID, "available")
+	if got := summaryOf(t, m, sum.ID).Outcome; got != "1 file changed" {
+		t.Fatalf("outcome after the native changes = %q", got)
+	}
+}
+
 // The evidence's "Changed in this turn" rows count the turn's own native
 // change of each file, not the file against HEAD, before and after the
 // record is written to disk; an edited file the native rows do not list

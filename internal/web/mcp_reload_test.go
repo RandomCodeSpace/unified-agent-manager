@@ -180,3 +180,32 @@ func TestReconnectTaskMCPReloadRechecksQuietStateAfterHolderCheck(t *testing.T) 
 		t.Fatalf("task became busy during holder check: %v calls=%d closes=%d", err, calls.Load(), conv.Closes())
 	}
 }
+
+// Applying current settings marks the Thread: only the open after it asks
+// the provider to apply the saved MCP settings again, which ends the
+// Thread's own switches; the opens before and after it do not.
+func TestReconnectTaskMCPAppliesSavedMCPSettingsOnTheNextOpenOnly(t *testing.T) {
+	t.Parallel()
+	caps := allCaps
+	caps.MCP = true
+	prov := agenttest.NewProvider(agentapi.ProviderCopilot, caps)
+	m := startManager(t, openTestStore(t), prov)
+	sum, conv := createSession(t, m, prov)
+	if err := m.ReconnectTaskMCP(sum.ID); err != nil || conv.Closes() != 1 {
+		t.Fatalf("reconnect = %v, closes %d", err, conv.Closes())
+	}
+	// The dialog's reply reads the servers, which opens the conversation.
+	_, _ = m.TaskMCP(sum.ID)
+	if _, err := m.Close(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = m.TaskMCP(sum.ID)
+	opens := prov.Opens()
+	var applied []bool
+	for _, req := range opens {
+		applied = append(applied, req.ApplyMCPSettings)
+	}
+	if len(applied) != 3 || applied[0] || !applied[1] || applied[2] {
+		t.Fatalf("apply MCP settings per open = %v", applied)
+	}
+}

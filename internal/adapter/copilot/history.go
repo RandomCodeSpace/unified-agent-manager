@@ -238,17 +238,20 @@ func (p *webProvider) readWindow(ctx context.Context, client sdkClient, req agen
 	}
 	t, f := newTranscript(), newWindowFold(req)
 	t.whole = true
-	err := p.readForward(ctx, client, req.ConversationID, func(ev copilot.SessionEvent) {
-		for _, it := range t.items(ev) {
+	add := func(items []agentapi.Item) {
+		for _, it := range items {
 			if it.AgentID == req.AgentID {
 				f.add(it)
 				rec.add(it)
 			}
 		}
-	})
+	}
+	err := p.readForward(ctx, client, req.ConversationID, func(ev copilot.SessionEvent) { add(t.items(ev)) })
 	if err != nil {
 		return agentapi.HistoryWindow{}, err
 	}
+	// Notices that waited for a change back the journal does not record.
+	add(t.modelNotices())
 	w, err := f.window()
 	if rec != nil {
 		keep(rec, rec.bytes)
@@ -633,6 +636,8 @@ func history(evs []copilot.SessionEvent) agentapi.History {
 			items = append(items, it)
 		}
 	}
+	// Notices that waited for a change back the journal does not record.
+	items = append(items, t.modelNotices()...)
 	h := agentapi.History{Items: items, Subagents: subs.list(), Model: model, Skills: skills}
 	if total, ok := recordedTotal(evs); ok {
 		h.Usage = &agentapi.Usage{AIUnits: total / nanoPerUnit}

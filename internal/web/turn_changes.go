@@ -126,6 +126,7 @@ func (m *Manager) captureTurnChanges(s *webSession, reader agentapi.TurnChangeRe
 	s.turnTimings[i] = current
 	if rec.Counts.Status == "available" {
 		s.turnChanges = append(s.turnChanges, rec)
+		m.outcomeNativeLocked(s)
 	}
 	// Late file counts describe the finished turn. They must not make a read Thread unread again.
 	m.broadcastTurnTimingLocked(s, current)

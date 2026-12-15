@@ -60,6 +60,12 @@ type transcript struct {
 	// ownSkillCut is whether the CLI last cut skills to fit a budget of 1
 	// character: skillListBudget as uam sets it, to list skills by name.
 	ownSkillCut bool
+	// agentModel is the model the main agent used before its last model
+	// change by an agent selection, while uam's change back may follow;
+	// agentNotices are the main "Model changed" notices recorded since
+	// (agentModelNotices).
+	agentModel   *string
+	agentNotices []agentapi.Item
 }
 
 func (t *transcript) isHidden(id string) bool {
@@ -129,7 +135,57 @@ func (t *transcript) items(ev copilot.SessionEvent) []agentapi.Item {
 		}
 		out = append(out, it)
 	}
+	return t.agentModelNotices(ev, out)
+}
+
+// agentModelNotices leaves out the "Model changed" notices of a custom
+// agent's own model that uam replaced at once with the Thread's model
+// (selectAgentKeepingModel). The CLI records the agent selection's model
+// change (ModelChangeSource "agent") and its notice, then uam's change back
+// to the model used before. The notices wait for that change back. Another
+// model change, a prompt, a resume or any other item shows them, so a
+// restore that failed still shows its notice. out is ev's items.
+func (t *transcript) agentModelNotices(ev copilot.SessionEvent, out []agentapi.Item) []agentapi.Item {
+	main := agentOf(ev) == ""
+	if d, ok := ev.Data.(*rpc.SessionModelChangeData); ok && main {
+		before := t.agentModel
+		held := t.modelNotices()
+		if d.Source != nil && *d.Source == rpc.ModelChangeSourceAgent {
+			if d.PreviousModel != nil {
+				model := *d.PreviousModel
+				t.agentModel = &model
+			}
+		} else if before != nil && d.NewModel == *before {
+			held = nil
+		}
+		return append(held, out...)
+	}
+	if t.agentModel == nil {
+		return out
+	}
+	switch d := ev.Data.(type) {
+	case *rpc.SessionInfoData:
+		if main && d.InfoType == "model" {
+			t.agentNotices = append(t.agentNotices, out...)
+			return nil
+		}
+	case *rpc.UserMessageData, *rpc.SessionResumeData, *rpc.SessionStartData:
+		if main {
+			return append(t.modelNotices(), out...)
+		}
+	}
+	if len(out) > 0 {
+		return append(t.modelNotices(), out...)
+	}
 	return out
+}
+
+// modelNotices returns the notices agentModelNotices holds, which then
+// show, and ends the wait for a change back.
+func (t *transcript) modelNotices() []agentapi.Item {
+	held := t.agentNotices
+	t.agentModel, t.agentNotices = nil, nil
+	return held
 }
 
 // completionReply is an accepted main-agent receipt's summary as the turn's

@@ -473,6 +473,11 @@ func (m *Manager) ReconnectTaskMCP(id string) error {
 		err = newError(http.StatusConflict, "the thread's conversation changed while reloading configuration; try again")
 	}
 	conv = nil
+	if err == nil {
+		// The next open turns the built-in servers back to their saved
+		// settings, ending the Thread's own switches.
+		s.applyMCP = true
+	}
 	if err == nil && s.conv != nil {
 		before := m.summaryLocked(s)
 		conv = m.disconnectLocked(s)

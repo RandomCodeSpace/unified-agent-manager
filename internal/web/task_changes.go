@@ -641,7 +641,8 @@ func joinReasons(a, b string) string {
 // input clipped at its size limit, or framed loosely, still names the files
 // before the cut; the paths are only matched against git's listing. This is
 // the one reading of which files a call changed: Changes, the Task's total,
-// the finish card and the outcome line all use it.
+// the finish card and the outcome line use it. The outcome line's file count
+// also takes the latest owner turn's native changes (outcomeOf).
 func editedPaths(tool *agentapi.ToolCall) []string {
 	if tool == nil || tool.Status == agentapi.ToolFailed {
 		return nil

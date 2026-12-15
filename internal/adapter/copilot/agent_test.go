@@ -342,3 +342,176 @@ func TestSameModelComparesFusionTier(t *testing.T) {
 		t.Fatal("sameModel rejected identical FusionTier")
 	}
 }
+
+// agentChangeSession selects an agent the way the CLI does for one that
+// authors its own model: an agent-sourced model change and its "Model
+// changed" notice, recorded in the journal too, then a model change of its
+// own for UAM's restore. With late set the events reach the conversation
+// only on release, as the SDK's event queue may deliver them after the
+// calls return.
+type agentChangeSession struct {
+	*fakeSession
+	late    bool
+	pending []copilot.SessionEvent
+}
+
+func (s *agentChangeSession) deliver(evs ...copilot.SessionEvent) {
+	s.mu.Lock()
+	s.events = append(s.events, evs...)
+	onEvent, late := s.onEvent, s.late
+	if late {
+		s.pending = append(s.pending, evs...)
+	}
+	s.mu.Unlock()
+	if !late {
+		for _, e := range evs {
+			onEvent(e)
+		}
+	}
+}
+
+func (s *agentChangeSession) release() {
+	s.mu.Lock()
+	evs, onEvent := s.pending, s.onEvent
+	s.pending, s.late = nil, false
+	s.mu.Unlock()
+	for _, e := range evs {
+		onEvent(e)
+	}
+}
+
+func modelChange(id string, source rpc.ModelChangeSource, from, to string) copilot.SessionEvent {
+	return ev(id, &rpc.SessionModelChangeData{Source: &source, PreviousModel: &from, NewModel: to})
+}
+
+func (s *agentChangeSession) SelectAgent(ctx context.Context, id string) (*rpc.AgentInfo, error) {
+	s.mu.Lock()
+	from := deref(s.current.ModelID)
+	s.mu.Unlock()
+	info, err := s.fakeSession.SelectAgent(ctx, id)
+	if err == nil && info.Model != nil {
+		s.deliver(modelChange("agent-change", rpc.ModelChangeSourceAgent, from, *info.Model),
+			ev("agent-notice", &rpc.SessionInfoData{InfoType: "model", Message: "Model changed from " + from + " to " + *info.Model}))
+	}
+	return info, err
+}
+
+func (s *agentChangeSession) SwitchModel(ctx context.Context, req *rpc.ModelSwitchToRequest) (*rpc.ModelSwitchToResult, error) {
+	s.mu.Lock()
+	from := deref(s.current.ModelID)
+	s.mu.Unlock()
+	res, err := s.fakeSession.SwitchModel(ctx, req)
+	if err == nil {
+		s.deliver(modelChange("restore", rpc.ModelChangeSourceSDK, from, req.ModelID))
+	}
+	return res, err
+}
+
+func shownNotices(sink *recSink) []string {
+	var out []string
+	for _, e := range sink.all() {
+		if e.Kind == agentapi.EventItem && e.Item.Kind == agentapi.ItemNotice {
+			out = append(out, e.Item.Text)
+		}
+	}
+	return out
+}
+
+func noticesIn(items []agentapi.Item) []string {
+	var out []string
+	for _, it := range items {
+		if it.Kind == agentapi.ItemNotice {
+			out = append(out, it.Text)
+		}
+	}
+	return out
+}
+
+// rereadNotices reads journal as a Thread opened again, or one whose
+// conversation is closed, reads it: whole and as its newest window.
+func rereadNotices(t *testing.T, journal []copilot.SessionEvent) (whole, window []string) {
+	t.Helper()
+	p := readerProvider(&fakeClient{journal: recorded(t, slices.Clone(journal))})
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	read := agentapi.ReadRequest{ConversationID: "journal"}
+	h, err := p.ReadHistory(context.Background(), read)
+	mustOK(t, err)
+	w, err := p.ReadHistoryWindow(context.Background(), agentapi.WindowRequest{ReadRequest: read, Before: 10})
+	mustOK(t, err)
+	return noticesIn(h.Items), noticesIn(w.Items)
+}
+
+// Selecting an agent that authors its own model adds no "Model changed"
+// notice when UAM keeps the Thread's model: not live, whether the CLI's
+// events arrive before or after the calls return, and not when the record is
+// read again, by the open conversation or after it closed. A real model
+// change later, and a restore that fails, still show theirs.
+func TestAgentModelNoticeShowsOnlyAModelTheThreadUses(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	agentNotice := "Model changed from " + taskModel + " to gpt-6-luna"
+	open := func(t *testing.T, late bool) (*conversation, *agentChangeSession, *recSink) {
+		t.Helper()
+		fc := &fakeClient{agents: []rpc.AgentInfo{pinnedAgent}}
+		conv, err := openAgentWith(t, fc, agentapi.OpenRequest{Model: taskModel, Effort: taskEffort, ContextSize: "default"})
+		mustOK(t, err)
+		firstProof(conv)
+		c := conv.(*conversation)
+		s := &agentChangeSession{fakeSession: fc.sessions[0], late: late}
+		s.mu.Lock()
+		s.current = rpc.CurrentModel{ModelID: copilot.String(taskModel), ReasoningEffort: copilot.String(taskEffort)}
+		s.mu.Unlock()
+		c.sess = s
+		return c, s, c.sink.(*recSink)
+	}
+	journal := func(s *agentChangeSession) []copilot.SessionEvent {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return slices.Clone(s.events)
+	}
+	for name, late := range map[string]bool{"in order": false, "late": true} {
+		t.Run(name, func(t *testing.T) {
+			c, s, sink := open(t, late)
+			mustOK(t, c.SelectAgent(ctx, "pinned"))
+			s.release()
+			keptTaskModel(t, s.fakeSession, name)
+			if got := shownNotices(sink); len(got) != 0 {
+				t.Fatalf("notices after the agent change = %q", got)
+			}
+			h, err := c.History(ctx)
+			mustOK(t, err)
+			if got := noticesIn(h.Items); len(got) != 0 {
+				t.Fatalf("history read by the open conversation shows %q", got)
+			}
+			if whole, window := rereadNotices(t, journal(s)); len(whole) != 0 || len(window) != 0 {
+				t.Fatalf("history read again shows %q, window %q", whole, window)
+			}
+			switched := "Model changed from " + taskModel + " to gpt-6-luna (auto)"
+			s.deliver(modelChange("auto-change", rpc.ModelChangeSourceAutomatic, taskModel, "gpt-6-luna"),
+				ev("auto-notice", &rpc.SessionInfoData{InfoType: "model", Message: switched}))
+			if got := shownNotices(sink); !slices.Equal(got, []string{switched}) {
+				t.Fatalf("notices after a real model change = %q", got)
+			}
+			if whole, window := rereadNotices(t, journal(s)); !slices.Equal(whole, []string{switched}) || !slices.Equal(window, []string{switched}) {
+				t.Fatalf("history after a real model change shows %q, window %q", whole, window)
+			}
+		})
+	}
+	t.Run("restore fails", func(t *testing.T) {
+		c, s, sink := open(t, false)
+		s.mu.Lock()
+		s.modelErr = errors.New("switch broke")
+		s.mu.Unlock()
+		if err := c.SelectAgent(ctx, "pinned"); !errors.Is(err, errModelNotKept) {
+			t.Fatalf("select = %v", err)
+		}
+		if got := shownNotices(sink); !slices.Equal(got, []string{agentNotice}) {
+			t.Fatalf("notices after a failed restore = %q", got)
+		}
+		// The Thread opens again with its own model.
+		reopened := append(journal(s), ev("resume", &rpc.SessionResumeData{}), modelChange("reopen", rpc.ModelChangeSourceSDK, "gpt-6-luna", taskModel))
+		if whole, window := rereadNotices(t, reopened); !slices.Equal(whole, []string{agentNotice}) || !slices.Equal(window, []string{agentNotice}) {
+			t.Fatalf("history after a failed restore shows %q, window %q", whole, window)
+		}
+	})
+}

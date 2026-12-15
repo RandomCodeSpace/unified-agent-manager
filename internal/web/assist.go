@@ -395,8 +395,9 @@ const maxOutcomeRunes = 200
 
 // turnOutcome is what an outcome line says of a turn's evidence
 // (turn_evidence.go), as the finish card shows it: the files the Task's
-// edit tools changed, the result of its last test run ("" when it ran none
-// or that run's result is unclear), and its commands that failed.
+// edit tools changed (outcomeOf adds native changes), the result of its last
+// test run ("" when it ran none or that run's result is unclear), and its
+// commands that failed.
 type turnOutcome struct {
 	files  int
 	tests  string
@@ -405,6 +406,22 @@ type turnOutcome struct {
 
 func (f turnFacts) outcome(workdir string) turnOutcome {
 	return turnOutcome{files: f.files(workdir), tests: f.tests(), failed: f.failed}
+}
+
+// outcomeOf is what s's outcome line states of facts. Its file count is at
+// least what the latest owner turn's native changes list, as the turn's
+// change chip shows them, so files changed through shell commands count.
+func (s *webSession) outcomeOf(facts turnFacts) turnOutcome {
+	ev := facts.outcome(s.workdir)
+	for i := len(s.turnTimings) - 1; i >= 0; i-- {
+		if t := s.turnTimings[i]; t.UserItemID != "" {
+			if t.Changes != nil && t.Changes.Status == "available" {
+				ev.files = max(ev.files, int(t.Changes.Files))
+			}
+			break
+		}
+	}
+	return ev
 }
 
 // outcomeLine joins a verb phrase, which may be empty, with what the
@@ -436,23 +453,24 @@ func outcomeLine(verb string, ev turnOutcome) string {
 // outcomeTurnLocked updates s's outcome line for a turn transition: a turn
 // that starts clears it, and one that completes gets the line its evidence
 // shows, such as "1 file changed; tests pass". A matching accepted native
-// summary supplies a phrase before it; a turn with no edits or commands
-// reads "Answered". No model is asked. The caller holds mu.
+// summary supplies a phrase before it; a turn with no edits, commands or
+// changed files reads "Answered". No model is asked. The caller holds mu.
 func (m *Manager) outcomeTurnLocked(s *webSession, state agentapi.TurnState, completion *agentapi.TaskCompletion) {
-	s.outcome = ""
+	s.outcome, s.outcomeVerb = "", nil
 	if state != agentapi.TurnCompleted {
 		return
 	}
 	facts, ok := s.turnFacts()
-	ev := facts.outcome(s.workdir)
+	ev := s.outcomeOf(facts)
+	set := func(verb string) { s.outcome, s.outcomeVerb = outcomeLine(verb, ev), &verb }
 	if ok {
-		s.outcome = outcomeLine("", ev)
+		set("")
 	}
 	if c := checkCompletion(completion); c != nil && c.Decision == agentapi.CompletionAccepted && c.UserItemID != "" && len(s.turnTimings) > 0 {
 		ended := s.turnTimings[len(s.turnTimings)-1]
 		if ended.State == string(agentapi.TurnCompleted) && ended.UserItemID == c.UserItemID && !ended.EndedAt.IsZero() {
 			if summary := cleanGeneratedTitle(c.Summary); summary != "" {
-				s.outcome = outcomeLine(summary, ev)
+				set(summary)
 				return
 			}
 		}
@@ -461,8 +479,28 @@ func (m *Manager) outcomeTurnLocked(s *webSession, state agentapi.TurnState, com
 	if !ok || last < 0 || s.items[last].Kind != agentapi.ItemAssistant || strings.TrimSpace(s.items[last].Text) == "" {
 		return
 	}
-	if len(facts.edits) == 0 && facts.commands == 0 {
-		s.outcome = outcomeLine("Answered", ev)
+	if len(facts.edits) == 0 && facts.commands == 0 && ev.files == 0 {
+		set("Answered")
+	}
+}
+
+// outcomeNativeLocked recounts the files of s's outcome line after the
+// latest owner turn's native changes landed. "Answered" gives way to the
+// count once the turn changed files. The caller holds mu.
+func (m *Manager) outcomeNativeLocked(s *webSession) {
+	if s.outcomeVerb == nil {
+		return
+	}
+	facts, _ := s.turnFacts()
+	ev := s.outcomeOf(facts)
+	verb := *s.outcomeVerb
+	if verb == "Answered" && ev.files > 0 {
+		verb = ""
+	}
+	if line := outcomeLine(verb, ev); line != s.outcome {
+		before := m.summaryLocked(s)
+		s.outcome = line
+		m.changedLocked(s, before)
 	}
 }
 

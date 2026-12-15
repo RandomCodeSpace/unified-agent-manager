@@ -400,7 +400,9 @@ Open **Changes → Finished — check the evidence** after a turn.
   failed, was inconclusive or preceded a later edit. For documentation
   claims, look for an edit to the named file.
 - Compare **Changed in this turn** with the requested scope. These are
-  recorded edits by the agent and subagents. Also inspect
+  recorded edits by the agent and subagents. The outcome line's file
+  count also includes files that shell commands changed, once Copilot's
+  session tracking lists them, as the turn's change count does. Inspect
   [[guide/git-and-gitlab#Changes]] for changes made through shell commands.
 
 ## Side panels
