@@ -4,6 +4,7 @@ import type { Stamp } from '../../lib/receipts';
 import { proseOnly } from '../../lib/richMarkdown';
 import { namedSubagent, type IdentityTone } from '../../lib/subagents';
 import {
+  ASK_TOOL,
   askedOn,
   callProduct,
   changedFiles,
@@ -179,7 +180,21 @@ function renderCompact(
     }
     const node = special(item);
     if (node) {
-      push(contained(item, node));
+      // A question answered with images alone keeps its question row above them.
+      const question = item.tool?.name === ASK_TOOL ? askedOn(item, ctx.approvals, ctx.live) : null;
+      push(
+        contained(
+          item,
+          question && question.outcome !== 'pending' ? (
+            <>
+              <QuestionBlock id={item.id} asked={question} className={ctx.arrival(item.id)} />
+              {node}
+            </>
+          ) : (
+            node
+          ),
+        ),
+      );
       continue;
     }
     const asked = askedOn(item, ctx.approvals, ctx.live);

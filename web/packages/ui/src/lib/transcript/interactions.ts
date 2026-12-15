@@ -51,6 +51,8 @@ const QUESTION_TONE: Record<InteractionState, 'ok' | 'denied' | 'gone'> = {
 
 /** The service's resolution of an elicitation dismissed without declining it. */
 const CANCELLED = 'cancelled';
+/** How the adapter's resolution of a link it declined itself starts; the reason follows. */
+const DECLINED_LINK = 'declined:';
 
 /** The word on a tool row's approval mark and the full resolution behind it. */
 export function approvalMark(ix: Interaction): { word: string; full: string; tone: 'ok' | 'denied' | 'gone' } {
@@ -193,7 +195,7 @@ export interface AskedQuestion {
   outcome: 'pending' | 'answered' | 'declined' | 'cancelled' | 'failed' | 'none';
   /** An elicitation link the user opened and confirmed: there is no answer text. */
   link?: boolean;
-  /** What the tool reported when it failed. */
+  /** What the tool reported when it failed, or why uam declined a link. */
   error?: string;
   /** A `uam_form` call: one question (the form's title) whose answer is the action and the field values. */
   form?: boolean;
@@ -248,12 +250,19 @@ export function questionOf(
     ];
     const got = tool.status === 'completed' ? formAnswer(tool) : null;
     if (got) return got.dismissed ? { ...q, outcome: 'cancelled' } : answered(q, got.text);
+  } else if (!tool && interaction?.elicitation?.source === FORM_TOOL) {
+    // uam's form without its call, as a subagent's reads in the main conversation: its resolution holds the answers.
+    q.form = true;
+    q.questions = [{ text: interaction.title || 'The agent showed a form.', choices: [] }];
   } else if (interaction?.questions?.length) {
     q.questions = interaction.questions.map((x) => ({
       text: x.text,
       header: x.header || undefined,
       choices: x.choices ?? [],
     }));
+  } else if (interaction?.elicitation?.mode === 'url') {
+    // A link asks nothing in words: its title names where it came from.
+    q.questions = [{ text: interaction.title, choices: [] }];
   } else if (isAsk) {
     const obj = inputOf(tool) ?? {};
     const choices = Array.isArray(obj.choices)
@@ -290,6 +299,9 @@ export function questionOf(
     }
     case 'rejected':
       q.outcome = interaction!.elicitation && interaction!.resolution === CANCELLED ? 'cancelled' : 'declined';
+      // A link uam could not show was declined for a reason it recorded.
+      if (interaction!.elicitation?.mode === 'url' && interaction!.resolution?.startsWith(DECLINED_LINK))
+        q.error = interaction!.resolution.slice(DECLINED_LINK.length).trim();
       return q;
     case 'expired':
       q.outcome = 'none';

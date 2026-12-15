@@ -2223,6 +2223,38 @@ describe('turn card', () => {
     paused_ms: 1000,
   };
 
+  test('a question answered with an image alone keeps its question row beside the image', () => {
+    const asked: Item = {
+      id: 'q1',
+      kind: 'tool',
+      time: at(1),
+      ended_at: at(4),
+      tool: {
+        name: 'ask_user',
+        status: 'completed',
+        input: JSON.stringify({ question: 'Which checks?', choices: ['Lint', 'Tests'] }),
+        output: 'User responded: ',
+      },
+      images: [{ id: 'img1', mime: 'image/png', size: 178 }],
+    };
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={[items[0], asked, { ...items[3], text: 'I asked which checks to run.' }]}
+        turnTimings={[ended]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
+    const question = view.getByRole('region', { name: 'Question' });
+    expect(within(question).getByRole('button', { name: 'Question: Which checks? Answered' })).toBeTruthy();
+    expect(view.getByRole('img')).toBeTruthy();
+  });
+
   test("the turn's card holds one Changed total chip, never a file's name, with copy and the turn's actions; its counts leave the files to the chip", () => {
     const view = render(
       <Transcript

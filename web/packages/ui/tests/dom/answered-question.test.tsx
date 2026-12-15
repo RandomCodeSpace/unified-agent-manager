@@ -123,6 +123,48 @@ describe('a settled question', () => {
     expect(card().queryByText('You wrote')).toBeNull();
   });
 
+  test('a settled link names where it came from, and a link uam declined says why', () => {
+    const link: Interaction = {
+      id: 'l',
+      kind: 'question',
+      title: 'Link from r2tools',
+      state: 'answered',
+      resolution: 'accepted',
+      time: '',
+      elicitation: { mode: 'url', source: 'r2tools', url: 'https://example.invalid/approve' },
+    };
+    const done = draw(undefined, link);
+    expect(toggle().getAttribute('aria-label')).toBe('Question: Link from r2tools. Done');
+    done.unmount();
+    const reason = 'only an https link without credentials can be shown';
+    const refused = draw(undefined, { ...link, state: 'rejected', resolution: `declined: ${reason}` });
+    // The button's name is cut short; the line beside it holds the whole reason.
+    expect(toggle().getAttribute('aria-label')).toMatch(/^Question: Link from r2tools\. Declined: only an https link/);
+    expect(card().getByText(`Declined: ${reason}`)).toBeTruthy();
+    refused.unmount();
+    // Declined by the owner: no reason to give.
+    draw(undefined, { ...link, state: 'rejected', resolution: 'declined' });
+    expect(card().getByText('Declined')).toBeTruthy();
+  });
+
+  test("a subagent's form, read without its call, reads as the form it was: its title and what the owner chose", () => {
+    const form: Interaction = {
+      id: 'f',
+      kind: 'question',
+      title: 'Choose a colour',
+      state: 'answered',
+      resolution: 'Submit · Colour: Blue',
+      time: '',
+      agent_id: 'sa',
+      elicitation: { mode: 'form', source: 'uam_form' },
+      options: [{ id: 'submit', label: 'Submit' }],
+      questions: [{ text: 'Colour', choices: ['Red', 'Blue'], field: { name: 'colour', type: 'string' } }],
+    };
+    draw(undefined, form);
+    expect(toggle().getAttribute('aria-label')).toBe('Question: Choose a colour. You answered: Submit · Colour: Blue');
+    expect(card().queryByText('You wrote')).toBeNull();
+  });
+
   test('a call left open by a stopped turn reads "Not answered"', () => {
     draw(ask('Which port?', ['8000'], { status: 'running' }), undefined, false);
     expect(card().getByText('Not answered')).toBeTruthy();

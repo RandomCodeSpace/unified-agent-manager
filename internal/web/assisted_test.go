@@ -320,6 +320,57 @@ func TestPermissionCommandLeavesAssistedWithoutDeadlock(t *testing.T) {
 	}
 }
 
+// /permissions takes every choice its picker offers, assisted included, and a
+// refused argument names all the accepted ones.
+func TestPermissionsCommandSetsAssisted(t *testing.T) {
+	t.Parallel()
+	prov := agenttest.NewProvider(agentapi.ProviderCopilot, assistedCaps)
+	prov.SetModels([]agentapi.Model{{ID: "gpt-6-luna", Name: "gpt-6-luna"}}, nil)
+	m := startManager(t, openTestStore(t), prov)
+	sum, conv := createSession(t, m, prov)
+	c := &assistedCommands{typedConversation: &typedConversation{Conversation: conv}}
+	m.mu.Lock()
+	m.sessions[sum.ID].conv = c
+	m.mu.Unlock()
+	prov.SetCommands([]agentapi.Command{{Name: "permissions", AllowDuringTurn: true}}, nil)
+	sub, err := m.Command(sum.ID, CommandRequest{RequestID: mustUUID(t), Name: "permissions", Arguments: "assisted"})
+	if err != nil || sub.Status != SubmissionAccepted {
+		t.Fatalf("/permissions assisted = %+v %v", sub, err)
+	}
+	if d := detail(t, m, sum.ID); d.Mode != "assisted" || c.sets.Load() != 1 {
+		t.Fatalf("mode = %q, runtime changes = %d", d.Mode, c.sets.Load())
+	}
+	sub, err = m.Command(sum.ID, CommandRequest{RequestID: mustUUID(t), Name: "permissions", Arguments: "sometimes"})
+	if err != nil || sub.Status != SubmissionRejected || sub.Error != "supported permission arguments: on, allow-all, off, default, assisted, show" {
+		t.Fatalf("/permissions sometimes = %+v %v", sub, err)
+	}
+}
+
+// /permissions assisted where Assisted is unavailable, as when signed out,
+// returns setMode's refusal and leaves the mode and the runtime alone.
+func TestPermissionsCommandRefusesUnavailableAssisted(t *testing.T) {
+	t.Parallel()
+	caps := assistedCaps
+	caps.AssistedUnavailable = "signed out"
+	prov := agenttest.NewProvider(agentapi.ProviderCopilot, caps)
+	prov.SetModels([]agentapi.Model{{ID: "gpt-6-luna", Name: "gpt-6-luna"}}, nil)
+	m := startManager(t, openTestStore(t), prov)
+	sum, conv := createSession(t, m, prov)
+	c := &assistedCommands{typedConversation: &typedConversation{Conversation: conv}}
+	m.mu.Lock()
+	m.sessions[sum.ID].conv = c
+	m.mu.Unlock()
+	before := detail(t, m, sum.ID).Mode
+	prov.SetCommands([]agentapi.Command{{Name: "permissions", AllowDuringTurn: true}}, nil)
+	sub, err := m.Command(sum.ID, CommandRequest{RequestID: mustUUID(t), Name: "permissions", Arguments: "assisted"})
+	if err != nil || sub.Status != SubmissionRejected || !strings.Contains(sub.Error, "Assisted is unavailable: signed out") {
+		t.Fatalf("/permissions assisted = %+v %v", sub, err)
+	}
+	if d := detail(t, m, sum.ID); d.Mode != before || before == "assisted" || c.sets.Load() != 0 {
+		t.Fatalf("mode = %q (was %q), runtime changes = %d", d.Mode, before, c.sets.Load())
+	}
+}
+
 type blockingModeConversation struct {
 	*agenttest.Conversation
 	entered, release chan struct{}

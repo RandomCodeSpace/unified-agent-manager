@@ -224,6 +224,39 @@ test('a risky request keeps all actions neutral and explains the wider grant', (
   expect(screen.getByText(/Allows every file read without asking/)).toBeTruthy();
 });
 
+test('a path request raised by a risky shell command warns as a shell request does; its paths alone do not', () => {
+  const paths: Interaction = {
+    ...read,
+    title: 'Access paths outside the workspace',
+    detail: '/home/dev/x\n/home/dev/y',
+    options: [once, deny],
+  };
+  const plain = render(<InteractionCard session={session} interaction={paths} onUpdate={() => {}} />);
+  expect(screen.queryByText(/Outside the project/)).toBeNull();
+  expect(footer().at(-1)).toEqual({ name: 'Allow once', variant: 'positive' });
+  plain.unmount();
+  // Only the command is checked: a safe command keeps the outside paths above it from counting.
+  const safe = render(
+    <InteractionCard
+      session={session}
+      interaction={{ ...paths, detail: '/home/dev/x\n\ntouch notes.txt' }}
+      onUpdate={() => {}}
+    />,
+  );
+  expect(screen.queryByText(/Outside the project/)).toBeNull();
+  expect(footer().at(-1)).toEqual({ name: 'Allow once', variant: 'positive' });
+  safe.unmount();
+  render(
+    <InteractionCard
+      session={session}
+      interaction={{ ...paths, detail: `${paths.detail}\n\nchmod 0644 ~/x && rm -f ~/y` }}
+      onUpdate={() => {}}
+    />,
+  );
+  expect(screen.getByText('Outside the project · Deletes files · Changes file permissions')).toBeTruthy();
+  expect(footer().at(-1)).toEqual({ name: 'Allow once', variant: 'neutral' });
+});
+
 test('permissionButtons keeps every option and changes no decision id', () => {
   const other = { id: 'approve_location', label: 'Allow here' };
   const out = permissionButtons([sessionWide, deny, other, once], false);

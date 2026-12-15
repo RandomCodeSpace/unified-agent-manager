@@ -207,10 +207,18 @@ export function InteractionCard({
 
   // A question with options is uam's own form (`uam_form`): they are its actions.
   const actions = permission ? [] : (interaction.options ?? []);
+  // A path request a shell command raised lists the paths, a blank line, then the command (permission.go);
+  // only the command is checked, since its paths are outside the project by definition.
+  const command =
+    interaction.title === 'Run shell command'
+      ? interaction.detail
+      : interaction.title === 'Access paths outside the workspace'
+        ? interaction.detail?.split('\n\n').slice(1).join('\n\n')
+        : '';
   const risk =
-    permission && interaction.title === 'Run shell command' && interaction.detail
+    permission && command
       ? shellRisk(
-          interaction.detail,
+          command,
           [session.workdir, session.real_workdir].filter((r): r is string => !!r),
         )
       : '';

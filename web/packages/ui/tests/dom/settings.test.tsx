@@ -672,6 +672,18 @@ describe('settings', () => {
     await waitFor(() => expect(document.activeElement).toBe(edit));
   });
 
+  test('Escape in the inline provider form closes the form, not the Settings dialog around it', async () => {
+    const { user, card: providers } = await openSettings('Custom providers', 'Custom providers', true);
+    await user.click(providers.getByRole('button', { name: 'Add provider' }));
+    const name = providers.getByRole('textbox', { name: 'Provider name' });
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    await user.keyboard('{Escape}');
+    expect(providers.queryByRole('form', { name: 'Add a provider' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(window.location.hash).toBe('#settings');
+    await waitFor(() => expect(document.activeElement).toBe(providers.getByRole('button', { name: 'Add provider' })));
+  });
+
   test('models read in name order within each provider', async () => {
     const { card } = await openSettings('Models');
     const copilot = within(card.getByRole('group', { name: 'GitHub Copilot models' }));
@@ -780,6 +792,34 @@ describe('settings', () => {
     await user.click(tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' }));
     await user.click(await screen.findByRole('option', { name: '80% (default)' }));
     await waitFor(async () => expect(await stored()).toBeUndefined());
+  });
+
+  test('without the model catalog, New threads says why with Retry and keeps the compaction threshold', async () => {
+    install();
+    const fixture = seed();
+    const context: AppContextValue = {
+      meta: null,
+      metaError: 'Catalog unavailable',
+      loaded: true,
+      settings: fixture.settings,
+      dispatch: vi.fn(),
+      narrow: false,
+      usage: null,
+      refreshMeta: vi.fn(),
+    };
+    render(
+      <AppContext.Provider value={context}>
+        <SettingsView onClose={() => {}} />
+      </AppContext.Provider>,
+    );
+    const tasks = await section('New threads');
+    expect(tasks.getByRole('alert').textContent).toContain('Could not load the model catalog: Catalog unavailable');
+    await userEvent.setup().click(tasks.getByRole('button', { name: 'Retry' }));
+    expect(context.refreshMeta).toHaveBeenCalledTimes(1);
+    expect(tasks.queryByRole('combobox', { name: 'Model' })).toBeNull();
+    expect(
+      tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' }).textContent,
+    ).toContain('80% (default)');
   });
 
   test('a setting the service refuses goes back to its old value and says why', async () => {

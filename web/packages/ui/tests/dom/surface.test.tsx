@@ -1000,6 +1000,48 @@ describe('the card in the transcript', () => {
     </ApiContext.Provider>
   );
 
+  test("a refused press clears that Button's earlier Sent to the agent; another Button's stays", async () => {
+    const onAction = vi
+      .fn<(body: SurfaceAction) => Promise<Submission | undefined>>()
+      .mockResolvedValueOnce({ request_id: 'r', status: 'queued', time: '' })
+      .mockRejectedValueOnce(new ApiError(409, 'the card changed; review it and press again'))
+      .mockResolvedValueOnce({ request_id: 'r', status: 'queued', time: '' })
+      .mockResolvedValueOnce({ request_id: 'r', status: 'rejected', error: 'the budget is reached', time: '' })
+      .mockResolvedValueOnce({ request_id: 'r', status: 'queued', time: '' })
+      .mockRejectedValueOnce(new ApiError(409, 'the card changed; review it and press again'));
+    draw(
+      surfaceOf([
+        { id: 'root', component: 'Row', children: ['go', 'stop'] },
+        { id: 'go', component: 'Button', child: 'go-label', action: { event: { name: 'go' } } },
+        { id: 'stop', component: 'Button', child: 'stop-label', action: { event: { name: 'stop' } } },
+        text('go-label', 'Go'),
+        text('stop-label', 'Stop'),
+      ]),
+      onAction,
+    );
+    const go = screen.getByRole('button', { name: 'Go' });
+    const press = async (button: HTMLElement, n: number) => {
+      fireEvent.click(button);
+      await waitFor(() => expect(onAction).toHaveBeenCalledTimes(n));
+      await waitFor(() => expect(go.hasAttribute('disabled')).toBe(false));
+    };
+    await press(go, 1);
+    await screen.findByText('Sent to the agent');
+    await press(go, 2);
+    await screen.findByText('the card changed; review it and press again');
+    expect(screen.queryByText('Sent to the agent')).toBeNull();
+    await press(go, 3);
+    await screen.findByText('Sent to the agent');
+    await press(go, 4);
+    await screen.findByText('Could not send: the budget is reached');
+    expect(screen.queryByText('Sent to the agent')).toBeNull();
+    // A refusal of another Button leaves the press Go got where it was.
+    await press(go, 5);
+    await press(screen.getByRole('button', { name: 'Stop' }), 6);
+    await screen.findByText('the card changed; review it and press again');
+    expect(go.parentElement!.textContent).toContain('Sent to the agent');
+  });
+
   test('a failed refresh keeps the card and says it may be out of date, with Retry', async () => {
     const user = userEvent.setup();
     const answers = [

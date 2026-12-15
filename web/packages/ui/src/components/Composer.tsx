@@ -1,4 +1,14 @@
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  memo,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { useApi } from '../ApiContext';
 import {
   ACCOUNT_NOT_LINKED,
@@ -308,8 +318,13 @@ function ComposerView({
     setText(next);
     setCaret(next === text ? text.length : fill.text.length);
   }
+  // Focus alone leaves the caret after a kept draft: it goes where the fill put it, after the start of the reply.
+  const placeFillCaret = useEffectEvent(() => {
+    textarea.current?.focus();
+    textarea.current?.setSelectionRange(caret, caret);
+  });
   useEffect(() => {
-    if (fill?.n) textarea.current?.focus();
+    if (fill?.n) placeFillCaret();
   }, [fill?.n]);
 
   function updateText(next: string, nextCaret: number) {
