@@ -146,8 +146,8 @@ test('closed and unsupported providers keep quick totals without resuming or req
   expect(await screen.findByText('Context breakdown is unavailable for a closed Thread.')).toBeTruthy();
   expect(screen.queryByText(LABEL)).toBeNull();
   expect(read).not.toHaveBeenCalled();
+  // Tools stays open while the Thread opens; the tab follows the open state.
   view.select({ ...session, capabilities: {} as SessionDetail['capabilities'] });
-  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
   expect(await screen.findByText(/Compacts at 80%/)).toBeTruthy();
   expect(screen.queryByText('Show sources')).toBeNull();
   expect(read).not.toHaveBeenCalled();

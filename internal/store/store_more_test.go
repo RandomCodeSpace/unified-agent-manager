@@ -87,3 +87,19 @@ func TestNormalizeMigrateBackupMoveAside(t *testing.T) {
 		t.Fatalf("file still exists/stat err %v", err)
 	}
 }
+
+// A lock file an older build left readable by others is narrowed to the
+// owner on the next write.
+func TestWriteNarrowsAnOlderLockFileMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	ok(t, os.WriteFile(path+".lock", nil, 0o600))
+	ok(t, os.Chmod(path+".lock", 0o644))
+	s, err := Open(path)
+	ok(t, err)
+	ok(t, s.Update(func(*Config) error { return nil }))
+	info, err := os.Stat(path + ".lock")
+	ok(t, err)
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("lock mode = %v", info.Mode().Perm())
+	}
+}

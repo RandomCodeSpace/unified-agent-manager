@@ -82,7 +82,7 @@ Enter the UAM access token. Sign-in is required even on loopback. If
 
 The browser gets a 30-day HttpOnly session cookie. Sign in again when it
 expires. Too many attempts from one address or across the service can
-block sign-in for up to ten minutes. Wait for the indicated retry time.
+block sign-in for up to ten minutes. Wait a few minutes, then try again.
 
 When other local web services run on the computer you browse from, open
 UAM through its HTTPS address or in a browser profile used only for UAM.

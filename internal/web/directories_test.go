@@ -142,6 +142,26 @@ func TestDirectoryGrantValidation(t *testing.T) {
 	noErr(t, err)
 }
 
+// Folder grant errors name the field as the owner sees it: a folder.
+func TestDirectoryGrantErrorsSayFolder(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	s, _ := createSession(t, m, prov)
+	file := filepath.Join(t.TempDir(), "file")
+	noErr(t, os.WriteFile(file, nil, 0o600))
+	for _, tc := range []struct{ action, path, want string }{
+		{"grant", filepath.Join(t.TempDir(), "missing"), "folder does not exist"},
+		{"grant", "relative", "folder must be an absolute path"},
+		{"grant", "", "folder is required"},
+		{"grant", file, "path is not a folder"},
+		{"revoke", "relative", "folder must be an absolute path"},
+	} {
+		_, err := m.changeDirectory(s.ID, false, tc.action, tc.path)
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("%s %q: error = %v, want %q", tc.action, tc.path, err, tc.want)
+		}
+	}
+}
+
 func (c *liveDirectoryConversation) SaveForReopen(context.Context) error {
 	return c.saveErr
 }

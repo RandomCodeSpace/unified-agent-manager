@@ -247,8 +247,10 @@ func (m *Manager) harnessUsageLoop(ledger *corestore.Ledger) {
 				}
 				if cycleErr != nil || len(stats.Errors) > 0 {
 					// Source errors may contain local paths. Keep the browser's
-					// status small and never copy source payloads into its response.
-					log.Warn("harness usage collection incomplete", "sources", stats.Sources, "failed", stats.SourcesFailed, "errors", len(stats.Errors))
+					// status small and never copy source payloads into its response;
+					// the log names the failed steps and tools only.
+					log.Warn("harness usage collection incomplete", "sources", stats.Sources, "failed", stats.SourcesFailed, "errors", len(stats.Errors),
+						"failing", harnessUsageFailures(stats.Errors, m.harness.adapters))
 				}
 			}))
 		if err != nil {
@@ -353,4 +355,33 @@ func (m *Manager) modelTokenCostLocked(row ModelTokens, core harnessCost) (*floa
 		return &cost, partial
 	}
 	return nil, false
+}
+
+// harnessUsageSteps are the words the collector's errors begin with, before
+// the tool they name.
+var harnessUsageSteps = map[string]bool{"collect": true, "discover": true, "insert": true, "events": true, "snapshot": true, "price": true, "sync": true, "rollup": true}
+
+// harnessUsageFailures names each failed collector step by the leading words
+// of its error that are a step or a known tool, such as "collect copilot".
+// It stops at the first other word, since the rest may hold a local path.
+func harnessUsageFailures(errs []string, tools *adapter.Registry) []string {
+	var out []string
+	for _, e := range errs {
+		head, _, _ := strings.Cut(e, ":")
+		var words []string
+		for _, w := range strings.Fields(head) {
+			if _, tool := tools.Get(w); !tool && !harnessUsageSteps[w] {
+				break
+			}
+			words = append(words, w)
+		}
+		name := strings.Join(words, " ")
+		if name == "" {
+			name = "unknown"
+		}
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }

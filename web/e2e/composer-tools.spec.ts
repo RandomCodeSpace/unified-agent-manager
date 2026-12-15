@@ -678,3 +678,34 @@ test("an output style added in Settings is offered in a new Thread's Style tab, 
     await uam.api('PATCH', '/api/settings', { output_styles: [] });
   }
 });
+
+test('revoking a Thread folder in Tools closes the conversation but not Tools, which shows the revoke notice', async ({
+  page,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
+  model.reply('folder start', 'Ready.');
+  const id = (await startThread(page, project, 'folder start')).split('#task=')[1];
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const extra = fs.realpathSync(fs.mkdtempSync(path.join(path.dirname(workdir), 'extra-')));
+  // Read the open state from the list. Reading the Thread's own route as a viewer opens the conversation again.
+  const isOpen = async () =>
+    ((await uam.api('GET', '/api/sessions')) as { id: string; open: boolean }[]).find((s) => s.id === id)?.open;
+  expect(await isOpen()).toBe(true);
+
+  await openTools(page, 'Folders');
+  const folders = panel(page).getByRole('tabpanel', { name: 'Folders' });
+  await folders.getByRole('textbox', { name: 'Additional folder' }).fill(extra);
+  await folders.getByRole('button', { name: 'Allow for this Thread' }).click();
+  await expect(folders.getByText('Folder access saved.')).toBeVisible();
+  await folders.getByRole('button', { name: `Revoke Thread access to ${extra}` }).click();
+  // The revoke closes the conversation. Tools stays open with the notice, and its tabs follow the closed Thread.
+  await expect.poll(isOpen).toBe(false);
+  await expect(folders.getByText('Grant removed. Other grants and Copilot permissions still apply.')).toBeVisible();
+  await expect(folders.getByRole('button', { name: /^Revoke Thread access/ })).toHaveCount(0);
+  await panel(page).getByRole('tab', { name: 'Context', exact: true }).click();
+  await expect(panel(page).getByText('Context breakdown is unavailable for a closed Thread.')).toBeVisible();
+  await closeTools(page);
+});

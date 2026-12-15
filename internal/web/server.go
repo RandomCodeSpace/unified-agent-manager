@@ -612,7 +612,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if wait := s.signIns.admit(r); wait > 0 {
-		log.Warn("web login limited", "remote", r.RemoteAddr)
+		log.Warn("web login limited", "remote", r.RemoteAddr, "client", signInClient(r))
 		setRetryAfter(w, wait)
 		writeError(w, http.StatusTooManyRequests, "too many sign-in attempts; try again later")
 		return
@@ -621,7 +621,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// mismatch, and an owner-set token's length is part of the secret.
 	given, want := sha256.Sum256([]byte(strings.TrimSpace(body.Token))), sha256.Sum256([]byte(s.token))
 	if subtle.ConstantTimeCompare(given[:], want[:]) != 1 {
-		log.Warn("web login rejected", "remote", r.RemoteAddr)
+		log.Warn("web login rejected", "remote", r.RemoteAddr, "client", signInClient(r))
 		writeError(w, http.StatusUnauthorized, "invalid access token")
 		return
 	}

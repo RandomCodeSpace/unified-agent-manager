@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -365,7 +367,8 @@ func (m *Manager) threadPaths(ctx context.Context, s *webSession) []string {
 // kickSessionPathsLocked reads s's native session diff once in the
 // background as a turn ends, so its session-tracked files (shell writes
 // included) are saved before the conversation closes or uam restarts. A
-// failed read is logged; the last read stands.
+// failed read is logged, as a warning unless the conversation was still busy;
+// the last read stands.
 func (m *Manager) kickSessionPathsLocked(s *webSession) {
 	if !s.nativeChanges || s.conv == nil || m.closed || s.removed {
 		return
@@ -380,7 +383,9 @@ func (m *Manager) kickSessionPathsLocked(s *webSession) {
 			return
 		}
 		defer release()
-		if _, err := m.readNativeDiff(m.ctx, s, conv, gen, revision); err != nil {
+		if _, err := m.readNativeDiff(m.ctx, s, conv, gen, revision); errors.Is(err, agentapi.ErrBusy) {
+			log.Debug("read session-tracked files at turn end failed", "session", s.id, "error", err)
+		} else if err != nil {
 			log.Warn("read session-tracked files at turn end failed", "session", s.id, "error", err)
 		}
 	}()

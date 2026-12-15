@@ -45,7 +45,7 @@ const LABEL: Record<Tool, string> = {
  * loaded skills, or its sandbox is on or turned off for it), and a Task with none has no button. The button carries the context bar and share, the one live value worth keeping on
  * the toolbar. Each tab mounts its body only while shown, so a native read happens on open, again when
  * the Task's pushed counts change, and is aborted on close; a change of Task, conversation,
- * selection, stage or open state, or of the owning API, closes the panel. With `subagent` (one
+ * selection or stage, or of the owning API, closes the panel; a Thread closing or opening does not. With `subagent` (one
  * shown in the Conversation pane) it is read-only and scoped to it: Usage (tokens, tool calls,
  * time, runs) and Agent (name, type, description); no context meter, as none is reported per subagent.
  */
@@ -89,7 +89,6 @@ export function ComposerTools({
     session.effort,
     session.context_size,
     session.stage,
-    session.open,
   ].join('\u0000');
   const [reader, setReader] = useState<{ open: boolean; phone: boolean; scope: string; owner: typeof api } | null>(
     null,

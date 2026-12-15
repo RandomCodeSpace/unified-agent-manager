@@ -1,11 +1,16 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	uamlog "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
 func signInRequest(remote string) *http.Request {
@@ -149,5 +154,38 @@ func TestLoginBehindLoopbackProxyKeysForwardedClient(t *testing.T) {
 	}
 	if w := ts.do(http.MethodPost, "/api/login", `{"token":"`+testToken+`"}`, via("198.51.100.4")); w.Code != http.StatusNoContent {
 		t.Fatalf("another forwarded client shared the bucket: %d", w.Code)
+	}
+}
+
+// The sign-in warnings name the client the limit counts, beside the peer.
+func TestLoginLogsTheClientTheLimitCounts(t *testing.T) {
+	logs := &lockedBuffer{}
+	previous := uamlog.SetLogger(slog.New(slog.NewJSONHandler(logs, nil)))
+	t.Cleanup(func() { uamlog.SetLogger(previous) })
+	ts := newTestServer(t, ServerConfig{})
+	via := func(r *http.Request) {
+		r.RemoteAddr = "127.0.0.1:40000"
+		r.Header.Set("X-Forwarded-For", "203.0.113.9")
+	}
+	for range signInPerClient + 1 {
+		ts.do(http.MethodPost, "/api/login", `{"token":"wrong"}`, via)
+	}
+	seen := map[string]int{}
+	for line := range strings.Lines(logs.String()) {
+		var rec map[string]any
+		if json.Unmarshal([]byte(line), &rec) != nil {
+			continue
+		}
+		msg, _ := rec["msg"].(string)
+		if msg != "web login rejected" && msg != "web login limited" {
+			continue
+		}
+		seen[msg]++
+		if rec["client"] != "203.0.113.9" || rec["remote"] != "127.0.0.1:40000" {
+			t.Fatalf("%s: client = %v, remote = %v", msg, rec["client"], rec["remote"])
+		}
+	}
+	if seen["web login rejected"] != signInPerClient || seen["web login limited"] != 1 {
+		t.Fatalf("sign-in warnings = %v", seen)
 	}
 }
