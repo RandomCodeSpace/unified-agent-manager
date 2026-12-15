@@ -1,6 +1,6 @@
 import { ChevronRight, CircleX, Clock3, FolderOpen, MessageCircleQuestion, SquarePen } from 'lucide-react';
 import { Fragment, useMemo, type ReactNode } from 'react';
-import { readOnly, type Project, type SessionSummary } from '../api';
+import { readOnly, type CustomModel, type Project, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { formatCredits } from '../lib/cost';
 import { hintPath } from '../lib/fileReferences';
@@ -19,6 +19,7 @@ export function Home({
   onAddProject,
   onStartScratch,
   onSelect,
+  customModels,
 }: Readonly<{
   projects: Project[];
   sessions: SessionSummary[];
@@ -33,6 +34,8 @@ export function Home({
   /** Opens a new Thread draft in the built-in No Project (scratch) folder, when the service offers one. */
   onStartScratch?: (projectId: string) => void;
   onSelect: (id: string) => void;
+  /** Settings' custom models, so a failure on one is worded for its provider. */
+  customModels?: readonly CustomModel[];
 }>) {
   useMinuteTick();
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
@@ -140,7 +143,9 @@ export function Home({
         )}
 
         {!firstRun && elsewhere.length > 0 && <Elsewhere rows={elsewhere} onShowAll={onShowAll} />}
-        {!firstRun && needs.length > 0 && <NeedsYou rows={needs} hasNews={hasNews} onOpen={onSelect} />}
+        {!firstRun && needs.length > 0 && (
+          <NeedsYou rows={needs} hasNews={hasNews} onOpen={onSelect} customModels={customModels} />
+        )}
         {!firstRun && budgets.length > 0 && (
           <section aria-label="Budgets" className="mt-8">
             <div className="mb-1.5 flex items-center justify-between px-1 min-[960px]:px-2.5">
@@ -202,7 +207,12 @@ function needLeading(session: SessionSummary): ReactNode {
 }
 
 /** Needs you, grouped by what you owe, each group in the list's order; a group without rows is not shown. */
-function NeedsYou({ rows, hasNews, onOpen }: Readonly<{ rows: Row[]; hasNews: Unread; onOpen: (id: string) => void }>) {
+function NeedsYou({
+  rows,
+  hasNews,
+  onOpen,
+  customModels,
+}: Readonly<{ rows: Row[]; hasNews: Unread; onOpen: (id: string) => void; customModels?: readonly CustomModel[] }>) {
   return (
     <section aria-label="Needs you">
       {GROUPS.map(({ kind, label, note }) => {
@@ -222,7 +232,7 @@ function NeedsYou({ rows, hasNews, onOpen }: Readonly<{ rows: Row[]; hasNews: Un
               rows={owed}
               onOpen={onOpen}
               leading={mixed ? ({ session }) => needLeading(session) : undefined}
-              line={(row) => needLine(row, hasNews)}
+              line={(row) => needLine(row, hasNews, customModels)}
             />
           </section>
         );
@@ -232,9 +242,9 @@ function NeedsYou({ rows, hasNews, onOpen }: Readonly<{ rows: Row[]; hasNews: Un
 }
 
 /** What a Needs you row says under its title: the request alone, else (nothing asked) the Thread's status. */
-function needLine({ session }: Row, hasNews: Unread): Line {
+function needLine({ session }: Row, hasNews: Unread, customModels?: readonly CustomModel[]): Line {
   const need = taskNeed(session);
-  const text = need?.text ?? taskStatus(session, hasNews(session)).text;
+  const text = need?.text ?? taskStatus(session, hasNews(session), undefined, customModels).text;
   // A permission's command or path under it, a path relative to the Thread's folder.
   const detail = need?.detail && (hintPath(need.detail, session.workdir) ?? need.detail);
   return { text: text.charAt(0).toUpperCase() + text.slice(1), tone: 'muted', ...(detail ? { detail } : {}) };
