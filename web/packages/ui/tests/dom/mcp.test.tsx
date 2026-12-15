@@ -59,6 +59,59 @@ describe('MCP servers', () => {
     }
   });
 
+  test('"Sign in again" that the browser finishes by itself closes once the server reconnects', async () => {
+    const { user } = renderApp('#task=t1');
+    const Source = window.EventSource;
+    let stream: EventSource | undefined;
+    window.EventSource = class extends Source {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        if (String(url).startsWith('/api/events?session=t1'))
+          this.addEventListener('snapshot', (e) => {
+            stream = e.target as EventSource;
+          });
+      }
+    };
+    await screen.findByRole('region', { name: 'Conversation' });
+    await waitFor(() => expect(stream).toBeDefined());
+    const original = window.fetch;
+    const fetch = vi.spyOn(window, 'fetch');
+    fetch.mockImplementation((input, init) =>
+      String(input).endsWith('/sign-in')
+        ? Promise.resolve(new Response(JSON.stringify({ url: 'http://localhost:1/authorize', relay: true })))
+        : original(input, init),
+    );
+    try {
+      const menu = await openMenu(user, 'Thread actions');
+      await user.click(menu.getByRole('menuitem', { name: 'MCP servers…' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'MCP servers' }));
+      await dialog.findByRole('list', { name: "This thread's MCP servers" });
+      await user.click(dialog.getByRole('button', { name: 'Sign in again', exact: true }));
+      const form = within(await dialog.findByRole('form', { name: 'Sign in to docs-search' }));
+      expect(form.getByRole('textbox', { name: 'Address the browser ended on' })).toBeTruthy();
+      const send = (seq: number, servers: unknown[]) =>
+        act(() =>
+          stream!.dispatchEvent(
+            new MessageEvent('mcp_status', {
+              data: JSON.stringify({ seq, session_id: 't1', mcp_status: { supported: true, ready: true, servers } }),
+            }),
+          ),
+        );
+      const row = (status: string) => ({ name: 'docs-search', status, remote: true, sign_in: true });
+      // The CLI drops the server, then reports it again while it reconnects.
+      send(1_000_001, []);
+      send(1_000_002, [row('not_configured')]);
+      send(1_000_003, [row('pending')]);
+      expect(dialog.getByRole('form', { name: 'Sign in to docs-search' })).toBeTruthy();
+      send(1_000_004, [row('connected')]);
+      await waitFor(() => expect(dialog.queryByRole('form', { name: 'Sign in to docs-search' })).toBeNull());
+      expect(dialog.getByRole('button', { name: 'Sign in again' })).toHaveProperty('disabled', false);
+      expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/sign-in/finish'))).toHaveLength(0);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   test('an older service still reads one expanded server through its existing rich endpoint', async () => {
     const { user } = await openTask('t1');
     const original = window.fetch;

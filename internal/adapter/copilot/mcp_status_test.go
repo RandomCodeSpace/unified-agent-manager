@@ -169,6 +169,106 @@ func TestMCPStatusMarksOnlyServersThatUseASignIn(t *testing.T) {
 	}
 }
 
+// A reauthorization drops the server and reports it again, and a reload
+// lists it connected: it still uses a sign-in, in this session and in one
+// that never saw it wait for one, until its configuration is removed.
+func TestMCPStatusKeepsSignInThroughReauthorizationAndReload(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	h.fs.onEvent(ev("loaded", &rpc.SessionMCPServersLoadedData{Servers: []rpc.MCPServersLoadedServer{{Name: "oauth", Status: rpc.MCPServerStatusNeedsAuth}}}))
+	h.fs.onEvent(ev("signed-in", &rpc.SessionMCPServerStatusChangedData{ServerName: "oauth", Status: rpc.MCPServerStatusConnected}))
+	h.fs.onEvent(ev("removed", &rpc.SessionMCPServerRemovedData{ServerName: "oauth"}))
+	for _, status := range []rpc.MCPServerStatus{rpc.MCPServerStatusNotConfigured, rpc.MCPServerStatusPending, rpc.MCPServerStatusConnected} {
+		h.fs.onEvent(ev(string(status), &rpc.SessionMCPServerStatusChangedData{ServerName: "oauth", Status: status}))
+	}
+	if got := latestMCPStatus(t, h); len(got.Servers) != 1 || got.Servers[0].Status != agentapi.MCPConnected || !got.Servers[0].SignIn {
+		t.Fatalf("after reauthorization = %+v", got.Servers)
+	}
+	h.fs.onEvent(ev("reloaded", &rpc.SessionMCPServersLoadedData{Servers: []rpc.MCPServersLoadedServer{{Name: "oauth", Status: rpc.MCPServerStatusConnected}}}))
+	if got := latestMCPStatus(t, h); len(got.Servers) != 1 || !got.Servers[0].SignIn {
+		t.Fatalf("after reload = %+v", got.Servers)
+	}
+	other, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-2", Workdir: "/work", Events: &recSink{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := other.(*conversation)
+	c.sess = &statusSession{mcpSwitchSession: &mcpSwitchSession{fakeSession: c.sess.(*fakeSession)}, list: func() []rpc.MCPServer {
+		return []rpc.MCPServer{{Name: "oauth", Status: rpc.MCPServerStatusConnected}}
+	}}
+	read, err := c.MCPStatusSnapshot(context.Background())
+	if err != nil || len(read.Servers) != 1 || !read.Servers[0].SignIn {
+		t.Fatalf("other session = %+v error=%v", read.Servers, err)
+	}
+	h.p.mcpSignIns.Delete("oauth")
+	read, err = c.MCPStatusSnapshot(context.Background())
+	if err != nil || len(read.Servers) != 1 || read.Servers[0].SignIn {
+		t.Fatalf("after removal = %+v error=%v", read.Servers, err)
+	}
+}
+
+// loginSession reports each sign-in a session starts.
+type loginSession struct {
+	*mcpSwitchSession
+	logins chan *rpc.MCPOauthLoginRequest
+	url    string
+}
+
+func (s *loginSession) MCPLogin(_ context.Context, req *rpc.MCPOauthLoginRequest) (*rpc.MCPOauthLoginResult, error) {
+	s.logins <- req
+	if s.url != "" {
+		return &rpc.MCPOauthLoginResult{AuthorizationURL: &s.url}, nil
+	}
+	return &rpc.MCPOauthLoginResult{}, nil
+}
+
+// A sign-in finished in one session signs in the other open sessions that
+// wait for it, without a new authorization; a session where the server is
+// connected is left alone, and one the stored sign-in does not fit keeps
+// waiting.
+func TestMCPSignInReachesOtherSessionsThatWaitForIt(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	open := func(id string, status rpc.MCPServerStatus) *loginSession {
+		t.Helper()
+		conv, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: id, Workdir: "/work", Events: &recSink{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := conv.(*conversation)
+		c.mu.Lock()
+		s := &loginSession{mcpSwitchSession: &mcpSwitchSession{fakeSession: c.sess.(*fakeSession)}, logins: make(chan *rpc.MCPOauthLoginRequest, 4)}
+		c.sess = s
+		c.mcpStatus.Servers = []agentapi.MCPServerStatus{{Name: "oauth", Status: mcpStatus(status)}}
+		c.mu.Unlock()
+		return s
+	}
+	waiting, connected := open("waiting", rpc.MCPServerStatusNeedsAuth), open("connected", rpc.MCPServerStatusConnected)
+	unfit := open("unfit", rpc.MCPServerStatusNeedsAuth)
+	unfit.url = "https://authority.example/authorize"
+	h.fs.onEvent(ev("loaded", &rpc.SessionMCPServersLoadedData{Servers: []rpc.MCPServersLoadedServer{{Name: "oauth", Status: rpc.MCPServerStatusNeedsAuth}}}))
+	h.fs.onEvent(ev("signing-in", &rpc.SessionMCPServerStatusChangedData{ServerName: "oauth", Status: rpc.MCPServerStatusPending}))
+	h.fs.onEvent(ev("signed-in", &rpc.SessionMCPServerStatusChangedData{ServerName: "oauth", Status: rpc.MCPServerStatusConnected}))
+	select {
+	case req := <-waiting.logins:
+		if req.ServerName != "oauth" || req.ForceReauth != nil {
+			t.Fatalf("login = %+v", req)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the waiting session was not signed in")
+	}
+	select {
+	case <-unfit.logins:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the other waiting session was not signed in")
+	}
+	select {
+	case req := <-connected.logins:
+		t.Fatalf("connected session signed in again: %+v", req)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
 // A server switched off is listed again without its source or transport: the
 // row keeps what the previous one said, and a listing that names them wins.
 func TestMCPStatusKeepsSourceAndRemoteOfASwitchedOffServer(t *testing.T) {

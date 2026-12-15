@@ -308,12 +308,10 @@ export function McpTaskDialog({
     )
       ? signIn
       : null;
-  // A direct reauthorization starts while still connected; observe its new
+  // A reauthorization starts while still connected; observe its new
   // connection attempt before treating the next connected state as completion.
   const attempting =
-    signIn?.callback &&
-    signIn.from === 'connected' &&
-    servers?.find((s) => s.name === signIn.name && s.status !== 'connected');
+    signIn?.from === 'connected' && servers?.find((s) => s.name === signIn.name && s.status !== 'connected');
   if (signIn && attempting) setSignIn({ ...signIn, from: attempting.status });
   // Release the completed URL permanently; a later pending state must not revive it.
   if (signIn && !activeSignIn) setSignIn(null);

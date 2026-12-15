@@ -144,6 +144,48 @@ func (f *mcpFakeClient) MCPConfigRemove(context.Context, string) error       { r
 func (f *mcpFakeClient) MCPConfigEnable(context.Context, string, bool) error { return nil }
 func (f *mcpFakeClient) MCPConfigReload(context.Context) error               { return nil }
 
+// removeRecordingClient records the configuration changes a removal makes.
+type removeRecordingClient struct {
+	*mcpFakeClient
+	calls     []string
+	enableErr error
+}
+
+func (f *removeRecordingClient) MCPConfigEnable(_ context.Context, name string, enabled bool) error {
+	f.calls = append(f.calls, fmt.Sprintf("enable %s=%v", name, enabled))
+	return f.enableErr
+}
+func (f *removeRecordingClient) MCPConfigRemove(_ context.Context, name string) error {
+	f.calls = append(f.calls, "remove "+name)
+	return nil
+}
+
+// Removing a server takes its name off the CLI's disabled list first: a
+// server added later under that name starts on.
+func TestRemoveMCPServerClearsItsDisabledName(t *testing.T) {
+	t.Parallel()
+	fc := &removeRecordingClient{mcpFakeClient: &mcpFakeClient{fakeClient: &fakeClient{}}}
+	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	p.mcpSignIns.Store("notes", struct{}{})
+	if err := p.RemoveMCPServer(context.Background(), "notes"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"enable notes=true", "remove notes"}; !slices.Equal(fc.calls, want) {
+		t.Fatalf("calls = %q, want %q", fc.calls, want)
+	}
+	if p.mcpUsesSignIn("notes", false) {
+		t.Fatal("a removed server still uses a sign-in")
+	}
+	fc.calls, fc.enableErr = nil, errors.New("settings are locked")
+	if err := p.RemoveMCPServer(context.Background(), "notes"); err == nil || !strings.Contains(err.Error(), "settings are locked") {
+		t.Fatalf("error = %v", err)
+	}
+	if want := []string{"enable notes=true"}; !slices.Equal(fc.calls, want) {
+		t.Fatalf("calls after a failed enable = %q, want %q", fc.calls, want)
+	}
+}
+
 // Discovery names an existing folder, the user's home, rather than leaving
 // the CLI to use its own working directory, which may have been deleted.
 func TestMCPServersDiscoverInTheHomeFolder(t *testing.T) {
