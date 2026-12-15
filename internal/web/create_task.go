@@ -296,8 +296,9 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	}
 	req := CreateRequest{Name: in.Name, Model: in.Model, Effort: in.Effort, Prompt: in.Prompt, Mode: string(store.ModeSafe), spawnedBy: taskID, spawnCall: call.CallID, wakeCreator: in.Wake}
 	var folder string
+	added := false
 	if in.Path != "" {
-		if in.Project, folder, err = m.spawnPathProject(ctx, taskID, call.CallID, in.Path); err != nil {
+		if in.Project, folder, added, err = m.spawnPathProject(ctx, taskID, call.CallID, in.Path); err != nil {
 			return "", err
 		}
 	}
@@ -325,6 +326,8 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		projectDir, scratch = p.Dir, p.Scratch
 	}
 	otherProject := caller == nil || caller.projectID != req.ProjectID
+	// A Thread in another Project the owner added, not in No Project.
+	crossProject := otherProject && !scratch
 	if scratch && !otherProject {
 		req.sameWorkdir = caller.workdir // a No Project caller shares its folder
 	}
@@ -409,6 +412,10 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	m.mu.Lock()
 	queued := m.spawnsLocked(taskID)
 	linkCreator := m.settings.ThreadMessages
+	// In Allow all, with the owner's switch on, a Thread in another
+	// Project that already existed starts without the card. One the
+	// owner was just asked to add, or one outside a budget, still asks.
+	skipCard := m.settings.AllowAllLaunch && crossProject && !added && !budgeted && req.Mode == string(store.ModeYolo)
 	modelName := cmp.Or(m.modelLocked(req.Provider, req.Model).Name, req.Model, "the provider's default model")
 	m.mu.Unlock()
 	if queued >= maxSpawns {
@@ -441,9 +448,11 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if linkCreator {
 		link = fmt.Sprintf("Starting it also links these two threads for %d deliveries, even while unattended. You can deny messages in Linked threads. ", pairLimit)
 	}
-	if err := m.confirmLaunch(ctx, taskID, call.CallID, start, fmt.Sprintf("Start a new thread in %s, in %s, on %s? %s%s%sIts first message: %s",
-		where, modeText, modelName, outside, link, swapped, clipRunes(strings.Join(strings.Fields(req.Prompt), " "), maxLaunchPrompt))); err != nil {
-		return "", err
+	if !skipCard {
+		if err := m.confirmLaunch(ctx, taskID, call.CallID, start, fmt.Sprintf("Start a new thread in %s, in %s, on %s? %s%s%sIts first message: %s",
+			where, modeText, modelName, outside, link, swapped, clipRunes(strings.Join(strings.Fields(req.Prompt), " "), maxLaunchPrompt)), crossProject); err != nil {
+			return "", err
+		}
 	}
 	if req.id, err = newUUID(); err != nil {
 		return "", fmt.Errorf("generate task id: %w", err)
@@ -567,29 +576,39 @@ func spawnBudget(caller *webSession) (budgeted bool, err error) {
 
 // The launch card's choices, and the most of the first message it shows, in
 // runes. launchOutside takes launchStart's place on the card of a caller
-// with a budget.
+// with a budget. launchDecline takes launchSubagents' place on the card of
+// a Thread in another Project, whose work subagents here may not do.
 const (
 	launchStart     = "Start thread"
 	launchOutside   = "Start thread outside this thread's budget"
 	launchSubagents = "Use subagents instead"
+	launchDecline   = "Decline"
 	maxLaunchPrompt = 300
 )
 
 // confirmLaunch shows the owner the Thread a uam_create_task call of taskID
 // would start, text, and waits for their answer, in every mode: only start
 // (launchStart, or launchOutside for a caller with a budget) starts it, and
-// it holds for this call alone. Any other answer is a refusal that sends
-// the agent to subagents, which the composer stages first.
-func (m *Manager) confirmLaunch(ctx context.Context, taskID, callID, start, text string) error {
+// it holds for this call alone. Any other answer is a refusal, which the
+// composer stages first: it sends the agent to subagents, or for a Thread
+// in another Project (crossProject) tells it not to make the change at all.
+func (m *Manager) confirmLaunch(ctx context.Context, taskID, callID, start, text string, crossProject bool) error {
+	refuse := launchSubagents
+	if crossProject {
+		refuse = launchDecline
+	}
 	answer, err := m.ask(ctx, taskID, "uam-confirm-", agentapi.Interaction{
 		Title: "Start a new thread", ToolCallID: callID,
-		Questions: []agentapi.Question{{Text: text, Choices: []string{launchSubagents, start}}},
+		Questions: []agentapi.Question{{Text: text, Choices: []string{refuse, start}}},
 	})
 	if err != nil {
 		return err
 	}
 	if !answer.Reject && len(answer.Answers) == 1 && slices.Equal(answer.Answers[0], []string{start}) {
 		return nil
+	}
+	if crossProject {
+		return errors.New("the owner declined starting a thread in the other project: do not make this change yourself, in this thread or with subagents, and do not call uam_create_task again for it; say in your reply that it was not done")
 	}
 	return errors.New("the owner did not start a new thread: do this work in this thread, with subagents (the task tool) where it helps, and do not call uam_create_task again for it")
 }

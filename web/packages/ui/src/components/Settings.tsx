@@ -1500,6 +1500,20 @@ export function SettingsView({
       !!settings.handoff_evidence,
     );
     add('composer', 'autopilot', 'Autopilot', 'unattended execution high risk mode', !!settings.autopilot);
+    add(
+      'composer',
+      'allow-all-launch',
+      'Allow all starts threads in other projects',
+      'launch card create thread high risk mode',
+      !!settings.allow_all_launch,
+    );
+    add(
+      'composer',
+      'allow-all-decide',
+      'Allow all takes recommended choices',
+      'questions ask decide high risk mode',
+      !!settings.allow_all_decide,
+    );
     add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
     add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
     add('worktrees', 'check-gate', 'Check gate', 'check command tests', !!settings.check_gate);
@@ -1926,6 +1940,34 @@ export function SettingsView({
               checked={!!settings.autopilot}
               disabled={saving}
               onCheckedChange={(autopilot) => void save({ autopilot })}
+            />
+          </Row>
+          <Row
+            id="allow-all-launch"
+            label="Allow all starts threads in other projects"
+            helpVisible
+            help="In Allow all, a thread the agent starts in another project you already added starts without asking you on the Start a new thread card. A thread with a budget, or a folder that is not a project yet, still asks."
+          >
+            <Switch
+              aria-label="Allow all starts threads in other projects"
+              aria-describedby="allow-all-launch-help"
+              checked={!!settings.allow_all_launch}
+              disabled={saving}
+              onCheckedChange={(allow_all_launch) => void save({ allow_all_launch })}
+            />
+          </Row>
+          <Row
+            id="allow-all-decide"
+            label="Allow all takes recommended choices"
+            helpVisible
+            help="In Allow all, the agent takes the choice it recommends instead of asking you, for work it can undo in its own project, and says in its reply which choice it took. It still asks before deleting data, pushing, merging or spending outside the thread. A thread picks up a change at its next turn."
+          >
+            <Switch
+              aria-label="Allow all takes recommended choices"
+              aria-describedby="allow-all-decide-help"
+              checked={!!settings.allow_all_decide}
+              disabled={saving}
+              onCheckedChange={(allow_all_decide) => void save({ allow_all_decide })}
             />
           </Row>
         </Section>

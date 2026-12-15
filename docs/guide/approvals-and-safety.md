@@ -43,7 +43,8 @@ Your previous draft returns when the question is settled. When Copilot
 accepts images for the question, you can attach images to your answer or
 send images alone as the answer. Attach other files afterwards.
 
-Ordinary questions wait for you even in Allow all. An unanswered
+Ordinary questions wait for you even in Allow all, unless
+[[#Allow all switches|Allow all takes recommended choices]] is on. An unanswered
 **Fusion fallback** in an unattended Thread or routine declines after
 ten minutes, sooner if the provider resets earlier, with a minimum
 wait of two minutes.
@@ -75,6 +76,22 @@ Switching back to Safe affects future requests and cannot undo approvals.
 Requests requiring human approval under organisation policy and requests
 the integration cannot interpret still wait for you. Allow all does
 not override outright refusals such as the [[#Git guard]].
+
+### Allow all switches
+
+Two switches in Settings → Conversation → High risk loosen Allow all
+further. Both are off by default.
+
+- **Allow all starts threads in other projects** starts a Thread the
+  agent launches in another Project you already added without the
+  **Start a new thread** card. A Thread with a budget, a launch in its
+  own Project, and a folder that is not a Project yet still show a card.
+- **Allow all takes recommended choices** tells the agent to take the
+  choice it marks (Recommended) instead of asking, for work it can undo
+  in its own Project. Its reply says which choice it took. It still asks
+  before deleting data, pushing, merging or spending outside the Thread.
+  A Thread picks up a change at its next turn. Questions it does ask
+  still wait for you.
 
 ## Assisted
 

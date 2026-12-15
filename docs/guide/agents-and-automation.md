@@ -92,8 +92,13 @@ path, where the Thread works, model, permission mode and opening message on
 **Start a new thread**. It names a new worktree, the shared Project folder,
 the creator's No Project folder or a new folder of its own.
 Choose **Use subagents instead** to keep the work here, or **Start thread**
-to run it independently. Stop, rewind or close the conversation to withdraw
-a pending request.
+to run it independently. A launch into another Project offers **Decline**
+in place of subagents: the agent then leaves that change undone and says so.
+Stop, rewind or close the conversation to withdraw a pending request.
+
+With **Allow all starts threads in other projects** on, an Allow all
+Thread starts a Thread in another Project you already added without the
+card. See [[guide/approvals-and-safety#Allow all switches]].
 
 If a folder belongs to no Project, **Add a project** asks separately to
 register it and create it if missing. It must be under the service user's

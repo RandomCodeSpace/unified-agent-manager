@@ -15,8 +15,9 @@ import (
 // deepest folder, and folder names the subfolder ("" for the Project's own).
 // A path in no Project must be inside the home folder: uam asks the owner to
 // confirm, then makes the folder when it is missing and adds it as a
-// Project. Adding a Project always waits for that answer.
-func (m *Manager) spawnPathProject(ctx context.Context, taskID, callID, raw string) (projectID, folder string, err error) {
+// Project. Adding a Project always waits for that answer; added reports
+// that the owner was asked.
+func (m *Manager) spawnPathProject(ctx context.Context, taskID, callID, raw string) (projectID, folder string, added bool, err error) {
 	m.mu.Lock()
 	caller := m.sessions[taskID]
 	var workdir string
@@ -26,29 +27,29 @@ func (m *Manager) spawnPathProject(ctx context.Context, taskID, callID, raw stri
 	m.mu.Unlock()
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", "", errors.New("the service home folder is unavailable")
+		return "", "", false, errors.New("the service home folder is unavailable")
 	}
 	home = resolvedPath(home)
 	path, err := spawnFolder(raw, home, workdir)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	if id, dir := m.projectOf(path); id != "" {
 		if path != dir {
 			folder = path
 		}
-		return id, folder, nil
+		return id, folder, false, nil
 	}
 	if !withinDir(home, path) || path == home {
-		return "", "", fmt.Errorf("%s is in no project, and uam adds new projects only inside the home folder %s", path, home)
+		return "", "", false, fmt.Errorf("%s is in no project, and uam adds new projects only inside the home folder %s", path, home)
 	}
 	info, err := os.Stat(path)
 	missing := errors.Is(err, fs.ErrNotExist)
 	switch {
 	case err != nil && !missing:
-		return "", "", fmt.Errorf("cannot read %s: %w", path, err)
+		return "", "", false, fmt.Errorf("cannot read %s: %w", path, err)
 	case err == nil && !info.IsDir():
-		return "", "", fmt.Errorf("%s is a file, not a folder", path)
+		return "", "", false, fmt.Errorf("%s is a file, not a folder", path)
 	}
 	question := fmt.Sprintf("Add %s as a new project? This adds the project only; uam asks next whether to start the new thread there.", path)
 	if missing {
@@ -56,25 +57,25 @@ func (m *Manager) spawnPathProject(ctx context.Context, taskID, callID, raw stri
 	}
 	ok, err := m.askOwner(ctx, taskID, callID, "Add a project", question, "Add project")
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	if !ok {
-		return "", "", fmt.Errorf("the owner declined adding %s as a project; do not ask again with this tool, ask the owner in your reply how to go on", path)
+		return "", "", false, fmt.Errorf("the owner declined adding %s as a project; do not ask again with this tool, ask the owner in your reply how to go on", path)
 	}
 	if missing {
 		if err := os.MkdirAll(path, 0o750); err != nil {
-			return "", "", fmt.Errorf("make %s: %w", path, err)
+			return "", "", false, fmt.Errorf("make %s: %w", path, err)
 		}
 	}
 	p, err := m.AddProject(path, "")
 	var exists *Error
 	if errors.As(err, &exists) && exists.ProjectID != "" {
-		return exists.ProjectID, "", nil
+		return exists.ProjectID, "", true, nil
 	}
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	return p.ID, "", nil
+	return p.ID, "", true, nil
 }
 
 // spawnFolder is raw as an absolute, clean path with its links resolved:
