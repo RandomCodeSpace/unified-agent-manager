@@ -151,6 +151,7 @@ function ComposerToolbarView({
   settingsSteerReason,
   steerBlocked,
   onSend,
+  onSendPress,
 }: Readonly<{
   session: SessionDetail;
   meta: Meta | null;
@@ -221,6 +222,8 @@ function ComposerToolbarView({
   settingsSteerReason: string;
   steerBlocked: string;
   onSend: (mode: PromptMode) => void;
+  /** Any press of Send, also while it cannot send: a command list a close held back loads again. */
+  onSendPress: () => void;
 }>) {
   // The control row folds to fit its width (lib/toolbarFold) whenever that or its contents change. Folding writes one
   // attribute on the row, never state, so a resize does not render the composer. The row renders with no folds, so
@@ -1061,7 +1064,10 @@ function ComposerToolbarView({
                   className={cn('ml-1 rounded-full', wordedSend && 'px-3')}
                   loading={busy === (answering ? 'answer' : enter)}
                   aria-disabled={sendOff || undefined}
-                  onClick={(e) => sendOff && e.preventDefault()}
+                  onClick={(e) => {
+                    onSendPress();
+                    if (sendOff) e.preventDefault();
+                  }}
                 >
                   {wordedSend ? (
                     <>

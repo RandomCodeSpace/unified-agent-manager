@@ -93,6 +93,18 @@ export function useComposerPickers({
   const shapedCommand = !answering && /^[/$]\S/.test(text.trim());
   const pendingCommand = !answering && commandPending(text, commands, commandsError);
   const wantCommands = !locked && (executionOpen || trigger?.kind === '/' || trigger?.kind === '$' || pendingCommand);
+  // Listing commands opens the conversation, so a close holds the list back (sign-in waits for every conversation to
+  // close) until the owner focuses or types in the composer, sends, or opens the execution menu.
+  const [wasOpen, setWasOpen] = useState(session.open);
+  const [heldByClose, setHeldByClose] = useState(false);
+  if (wasOpen !== session.open) {
+    setWasOpen(session.open);
+    setHeldByClose(!session.open);
+  }
+  const holdCommands = heldByClose && !executionOpen;
+  const wakeCommands = () => {
+    if (heldByClose) setHeldByClose(false);
+  };
   const autopilotCommand = commands?.find(
     (c) => c.kind === 'command' && (c.name === 'autopilot' || c.aliases?.includes('autopilot')),
   );
@@ -113,7 +125,7 @@ export function useComposerPickers({
   // Fetching can reopen an exact closed conversation, but never submits a prompt.
   // Catalogue failures hold slash-shaped input instead of falling through to a prompt.
   useEffect(() => {
-    if (newTask || !wantCommands || commands || commandsError) return;
+    if (newTask || !wantCommands || commands || commandsError || holdCommands) return;
     let current = true;
     api
       .commands(session.id)
@@ -122,7 +134,7 @@ export function useComposerPickers({
     return () => {
       current = false;
     };
-  }, [newTask, wantCommands, commands, commandsError, commandKey, session.id, api]);
+  }, [newTask, wantCommands, commands, commandsError, holdCommands, commandKey, session.id, api]);
 
   // Files: debounced search; a stale answer never overwrites a newer one.
   const fileQuery = trigger?.kind === '@' ? trigger.query : null;
@@ -221,7 +233,9 @@ export function useComposerPickers({
   function describePickerNote(): string | null {
     if (trigger?.kind === '/' || trigger?.kind === '$') {
       if (newTask && !argument)
-        return `${trigger.kind === '$' ? 'Skills are' : 'Commands are'} available after the first message.`;
+        return trigger.kind === '$'
+          ? 'Skills are available after the first message.'
+          : 'Commands are available after the first message. /plan with a task starts the Thread in Plan.';
       if (commandsError) return commandsError;
       return items[hi]?.disabled
         ? commandReason(
@@ -281,6 +295,7 @@ export function useComposerPickers({
     triggerKey,
     shapedCommand,
     pendingCommand,
+    wakeCommands,
     autopilotCommand,
     executionReason,
     items,

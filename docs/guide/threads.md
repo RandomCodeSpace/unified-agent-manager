@@ -72,6 +72,11 @@ Sending the first message creates the Thread and its Copilot conversation.
 Until then, leaving or reloading keeps the text for the next draft in that
 Project. Reattach any files. Use `@` to reference Project files before
 sending. The `/` command and `$` skill menus open after the first message.
+A first message of `/plan` followed by a task starts the Thread in Plan
+with that task. UAM refuses the other commands it knows, such as
+`/allow-all` or `/model`, until the Thread has started and keeps the
+draft. Other text that starts with `/`, such as a path, is sent as the
+message.
 If the Thread opens but sending fails, correct the reported problem and
 resend the message from the composer.
 

@@ -22,6 +22,7 @@ import { answerPlaceholder, canAnswer } from '../lib/answer';
 import { kindOf } from '../lib/attachments';
 import { cn } from '../lib/cn';
 import {
+  DRAFT_COMMANDS,
   commandReason,
   enterActions,
   enterInPicker,
@@ -453,11 +454,17 @@ function ComposerView({
 
   const cmd = pickers.commands && !answering && !modes.editing ? parseCommand(text, pickers.commands) : null;
   const descriptor = pickers.commands?.find((c) => c.name === cmd?.name);
+  // A draft has no command list: `/plan` starts the Thread in Plan, another known name waits for the Thread.
+  const draftCmd = newTask && !answering ? parseCommand(text, DRAFT_COMMANDS) : null;
   const commandBlocked =
     commandReason(descriptor, live) ||
     (descriptor?.input_required && !cmd?.args
       ? `/${descriptor.name} needs ${descriptor.input_hint || 'an argument'}.`
-      : '');
+      : '') ||
+    (draftCmd && draftCmd.name !== 'plan'
+      ? `/${draftCmd.name} runs once the Thread has started. Send a message first.`
+      : '') ||
+    (draftCmd && !draftCmd.args ? '/plan needs a task as the first message.' : '');
   // A form of several questions (or with its own actions) is answered in its card: the one way to answer it, so no message competes.
   const cardWaits =
     !answering &&
@@ -539,6 +546,7 @@ function ComposerView({
           ...(autopilot && autopilotOffered && { autopilot: true }),
         },
         text: t,
+        ...(draftCmd?.name === 'plan' && { command: draftCmd }),
         files,
         uploads: heldUploads,
       });
@@ -761,6 +769,7 @@ function ComposerView({
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    pickers.wakeCommands();
     if (e.nativeEvent.isComposing) return;
     if (
       suggestion &&
@@ -876,6 +885,7 @@ function ComposerView({
       }),
     onDecline: (how?: 'decline' | 'cancel') => void modes.decline(how),
     onSend: (m: PromptMode) => void send(m),
+    onSendPress: pickers.wakeCommands,
   });
 
   return (
@@ -1093,6 +1103,7 @@ function ComposerView({
               onChange={(e) => updateText(e.target.value, e.target.selectionStart ?? e.target.value.length)}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
               onKeyDown={onKeyDown}
+              onFocus={pickers.wakeCommands}
               onBlur={(e) => {
                 if (pickers.popup.current?.contains(e.relatedTarget as Node | null)) return;
                 if (pickers.triggerKey) pickers.setDismissed(pickers.triggerKey);
@@ -1186,6 +1197,7 @@ function ComposerView({
         settingsSteerReason={settingsSteerReason}
         steerBlocked={steerBlocked}
         onSend={toolbarHandlers.onSend}
+        onSendPress={toolbarHandlers.onSendPress}
       />
       {busy && busy !== 'settings' && <output className="sr-only">Updating {busy}…</output>}
     </form>

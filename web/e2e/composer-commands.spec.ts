@@ -11,7 +11,17 @@ import {
   useMockUtility,
   useSecondModel,
 } from './composer-helpers';
-import { conversation, expect, lastUserText, send, startThread, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  lastUserText,
+  newThread,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+} from './harness';
 
 /** The message box: a combobox while one of its lists is open. */
 const messageBox = (page: Page) =>
@@ -305,6 +315,43 @@ test('/rename, /model and /yolo change the Thread; the changes are saved', async
   } finally {
     await restore();
   }
+});
+
+test("/plan as a new Thread's first message starts the Thread in Plan with its task; another command waits for the Thread", async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('My request: add a draft script', 'Planning the draft script.');
+  await openHome(page);
+  await newThread(page, project);
+  const box = messageBox(page);
+  const mode = page.getByRole('button', { name: /^Permissions and execution: / });
+  await expect(mode).toHaveAccessibleName(/^Permissions and execution: Safe/);
+
+  // Another command the draft cannot run is refused with the reason and kept; nothing starts and the mode stays.
+  await box.fill('/allow-all on');
+  const reason = '/allow-all runs once the Thread has started. Send a message first.';
+  await expect(page.getByRole('status').filter({ hasText: reason })).toBeVisible();
+  const refused = page.getByRole('button', { name: `Send. ${reason}`, exact: true });
+  await expect(refused).toHaveAttribute('aria-disabled', 'true');
+  await refused.click({ force: true });
+  await box.press('Enter');
+  await expect(box).toHaveValue('/allow-all on');
+  await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+  await expect(mode).toHaveAccessibleName(/^Permissions and execution: Safe/);
+
+  await box.fill('/plan add a draft script');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
+  await expect(conversation(page).getByText('Planning the draft script.')).toBeVisible();
+  await expect(mode).toHaveAccessibleName('Permissions and execution: Safe · Plan');
+  expect(
+    model
+      .served()
+      .map((s) => s.fixture)
+      .filter((f) => !f.startsWith('title')),
+  ).toEqual(['reply My request: add a draft script']);
 });
 
 test('/btw asks an aside: tagged as not sent to the agent, answered in a reader over the composer, nothing added to the conversation', async ({

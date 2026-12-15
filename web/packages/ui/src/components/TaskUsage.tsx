@@ -194,6 +194,8 @@ function Budget({
   const invalid = !(parsed.credits >= 0) || !(parsed.quota_percent >= 0 && parsed.quota_percent <= 100);
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
+    // In the composer's Tools this form sits inside the composer's form, and React passes a submit on through the portal.
+    e.stopPropagation();
     if (!invalid && !saving) save(parsed);
   };
   return (
