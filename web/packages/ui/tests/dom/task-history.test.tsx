@@ -276,3 +276,57 @@ test('the conversation marks focus only when the keyboard brought it there, not 
   await user.click(view);
   expect(view.hasAttribute('data-keyed')).toBe(false);
 });
+
+test('a control the keyboard focuses outside the view scrolls the conversation to it; a click or a control in view does not', async () => {
+  await openTask('t15');
+  const view = screen.getByRole('region', { name: 'Conversation' });
+  const [first, second] = view.querySelectorAll<HTMLElement>('button');
+  const box = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
+  vi.spyOn(view, 'getBoundingClientRect').mockReturnValue(box(100, 700));
+  vi.spyOn(second, 'getBoundingClientRect').mockReturnValue(box(400, 430));
+  const at = (top: number) => vi.spyOn(first, 'getBoundingClientRect').mockReturnValue(box(top, top + 30));
+  // The reader scrolled up a long conversation, away from the newest message.
+  Object.defineProperties(view, {
+    scrollHeight: { configurable: true, value: 5000 },
+    clientHeight: { configurable: true, value: 600 },
+  });
+  const from = (top: number) => {
+    act(() => second.focus());
+    view.scrollTop = top + 400;
+    fireEvent.scroll(view);
+    view.scrollTop = top;
+    fireEvent.scroll(view);
+  };
+  const tab = () => {
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    act(() => first.focus());
+    expect(document.activeElement).toBe(first);
+  };
+  // Tab reaches a control in the oldest loaded row, far above the view: the conversation scrolls just enough to show it.
+  from(4000);
+  at(-1500);
+  tab();
+  expect(view.scrollTop).toBe(2400);
+  // A control below the view lines up with the view's foot.
+  from(1000);
+  at(900);
+  tab();
+  expect(view.scrollTop).toBe(1230);
+  // A control already in view stays where it is.
+  from(1000);
+  at(300);
+  tab();
+  expect(view.scrollTop).toBe(1000);
+  // A pointer that focuses a control leaves the view alone.
+  from(1000);
+  at(-1500);
+  fireEvent.pointerDown(first);
+  act(() => first.focus());
+  expect(view.scrollTop).toBe(1000);
+  // Another key, as Enter on a link that lands a tall row a quarter down and focuses it without scrolling, leaves it there.
+  from(1000);
+  vi.spyOn(first, 'getBoundingClientRect').mockReturnValue(box(250, 1250));
+  fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+  act(() => first.focus({ preventScroll: true }));
+  expect(view.scrollTop).toBe(1000);
+});

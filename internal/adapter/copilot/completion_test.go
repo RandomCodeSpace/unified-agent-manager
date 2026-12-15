@@ -617,6 +617,64 @@ func TestEmptyAutopilotContinuationIsANotice(t *testing.T) {
 	}
 }
 
+// The CLI records the nudges of a /goal or /autopilot run with an objective
+// without the continuation flag; its autopilot loop is still their source.
+// An empty one reads as the same note. A message the owner sent in autopilot
+// with only a file reference stays the owner's, and so does a nudge that
+// carries an attachment.
+func TestUnflaggedAutopilotNudgeIsANotice(t *testing.T) {
+	t.Parallel()
+	tr := newTranscript()
+	autopilot := rpc.UserMessageAgentModeAutopilot
+	nudge := func(id string, attachments ...copilot.Attachment) *rpc.UserMessageData {
+		d := userMessage(id, rpc.UserMessageDeliveryIdle, "")
+		d.Source, d.AgentMode, d.Attachments = copilot.String("autopilot"), &autopilot, attachments
+		return d
+	}
+	// The owner's prompt stays the message the turn's Edit and rewind name.
+	prompt := userMessage("m0", rpc.UserMessageDeliveryIdle, "/autopilot Reply with one word, then stop.")
+	prompt.AgentMode = &autopilot
+	if got := tr.items(ev("prompt", prompt)); len(got) != 1 || got[0].Kind != agentapi.ItemUser || got[0].ID != "m0" || got[0].Delivery != "" {
+		t.Fatalf("owner's prompt = %+v", got)
+	}
+	if got := tr.items(ev("goal", nudge("m1"))); len(got) != 1 || got[0].Kind != agentapi.ItemNotice || got[0].Text != "Autopilot continued." || got[0].Delivery != "" || got[0].ID != "m1" {
+		t.Fatalf("unflagged nudge = %+v", got)
+	}
+	file := &rpc.AttachmentFile{Path: "/work/notes.md", DisplayName: "notes.md"}
+	owner := userMessage("m2", rpc.UserMessageDeliveryIdle, " ")
+	owner.AgentMode, owner.Attachments = &autopilot, []copilot.Attachment{file}
+	if got := tr.items(ev("owner", owner)); len(got) != 1 || got[0].Kind != agentapi.ItemUser || got[0].Text != "" || got[0].ID != "m2" {
+		t.Fatalf("owner's file reference in autopilot = %+v", got)
+	}
+	if got := tr.items(ev("attached", nudge("m3", file))); len(got) != 1 || got[0].Kind != agentapi.ItemUser || got[0].ID != "m3" {
+		t.Fatalf("nudge with an attachment = %+v", got)
+	}
+}
+
+// A receipt after an unflagged nudge answers the owner's prompt, and the
+// replies before the nudge still count against its summary.
+func TestUnflaggedAutopilotNudgeKeepsTheOwnersReceipt(t *testing.T) {
+	t.Parallel()
+	nudge := userMessage("m1", rpc.UserMessageDeliveryIdle, "")
+	nudge.Source = copilot.String(autopilotSource)
+	tr := newTranscript()
+	var got []agentapi.Item
+	for _, e := range []copilot.SessionEvent{
+		completionEvent("e0", "", userMessage("m0", rpc.UserMessageDeliveryIdle, "/goal Reply with one word.")),
+		completionEvent("r1", "e0", &rpc.AssistantMessageData{MessageID: "a1", Content: "A reply longer than the summary."}),
+		completionEvent("e1", "r1", nudge),
+		completionEvent("done", "e1", completeData(copilot.Bool(true), "completed", "Short.")),
+	} {
+		got = append(got, tr.items(e)...)
+	}
+	if len(got) != 4 || got[2].Kind != agentapi.ItemNotice {
+		t.Fatalf("items = %+v", got)
+	}
+	if c := got[3].Completion; c == nil || c.UserItemID != "m0" || c.Summary != "Short." {
+		t.Fatalf("receipt = %+v", got[3])
+	}
+}
+
 // A receipt's summary under a longer reply stays whole and keeps its lines
 // in the receipt's facts; the notice names the decision alone.
 func TestCompletionSummaryIsWholeWithItsLines(t *testing.T) {

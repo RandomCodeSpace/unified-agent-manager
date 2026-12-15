@@ -9,9 +9,12 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 )
 
 func sessionOf(t *testing.T, f frame) string {
@@ -222,6 +225,115 @@ func TestWatchOverHTTP(t *testing.T) {
 	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/events/watch", body("", 2), auth)
 	if f := next(reader); f.event != "thread" || string(f.data["session"]) != "null" {
 		t.Fatalf("after watching none = %s %s", f.event, f.data["session"])
+	}
+}
+
+// unopenedThread starts a service holding one idle Thread whose recorded
+// conversation, two items long, is not open, and a stream named stream-1 on
+// no Thread. Opening the conversation waits for release.
+func unopenedThread(t *testing.T) (ts *testServer, id string, sub *Subscriber, release func()) {
+	t.Helper()
+	st := openTestStore(t)
+	id = mustUUID(t)
+	seedWebRecord(t, st, id, "conv_known", StateCompleted)
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.AddConversation("conv_known", []agentapi.Item{
+		{ID: "u1", Kind: agentapi.ItemUser, Text: "earlier prompt"},
+		{ID: "a1", Kind: agentapi.ItemAssistant, Text: "earlier answer"},
+	})
+	opened := make(chan struct{})
+	release = sync.OnceFunc(func() { close(opened) })
+	prov.SetOpenHook(func(*agenttest.Conversation) { <-opened })
+	m := startManager(t, st, prov)
+	t.Cleanup(release) // before the shutdown, which waits for the open
+	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	sub, _, err = m.subscribeStream("", "stream-1", true, true, true)
+	noErr(t, err)
+	t.Cleanup(func() { m.Unsubscribe(sub) })
+	return &testServer{srv: srv, m: m, prov: prov}, id, sub, release
+}
+
+// watchAsync posts a watch of Thread id on stream-1 and closes the returned
+// channel once it answered No Content.
+func watchAsync(t *testing.T, ts *testServer, id string) <-chan struct{} {
+	t.Helper()
+	done, code := make(chan struct{}), make(chan int, 1)
+	go func() {
+		code <- ts.do(http.MethodPost, "/api/events/watch", `{"stream":"stream-1","session":"`+id+`","order":1}`, withCookie(ts)).Code
+	}()
+	go func() {
+		if <-code == http.StatusNoContent {
+			close(done)
+		}
+	}()
+	return done
+}
+
+type shownTranscript struct {
+	History string            `json:"history"`
+	Items   []json.RawMessage `json:"items"`
+}
+
+// A Thread switch shows an idle Thread whose conversation is not open at
+// once, with its recorded history loading, rather than waiting for the
+// Copilot CLI to resume the conversation. The open then sends the history,
+// once.
+func TestWatchShowsAnUnopenedThreadWithoutWaitingForItsOpen(t *testing.T) {
+	t.Parallel()
+	ts, id, sub, release := unopenedThread(t)
+	within(t, "the watch to answer while the conversation opens", watchAsync(t, ts, id))
+	var shown shownTranscript
+	noErr(t, json.Unmarshal(frameOf(t, sub, "thread").data["session"], &shown))
+	if shown.History != HistoryLoading || len(shown.Items) != 0 {
+		t.Fatalf("thread frame history %q with %d items", shown.History, len(shown.Items))
+	}
+	release()
+	var sent shownTranscript
+	history := frameOf(t, sub, "history")
+	noErr(t, json.Unmarshal(history.data["history"], &sent.History))
+	noErr(t, json.Unmarshal(history.data["items"], &sent.Items))
+	if sent.History != HistoryLoaded || len(sent.Items) != 2 {
+		t.Fatalf("history event %q with %d items", sent.History, len(sent.Items))
+	}
+}
+
+// A Thread whose transcript is in memory while its conversation is closed
+// (a CLI update or a folder change closed it) still waits for the open: the
+// open's history event would send that transcript a second time.
+func TestWatchWaitsForTheOpenOfAThreadItHolds(t *testing.T) {
+	t.Parallel()
+	ts, id, sub, release := unopenedThread(t)
+	release()
+	noErr(t, ts.m.View(context.Background(), id))
+	ts.m.mu.Lock()
+	conv := ts.m.suspendLocked(ts.m.sessions[id], false)
+	ts.m.mu.Unlock()
+	ts.m.closeConversation(conv)
+	opening, resumed := make(chan struct{}), make(chan struct{})
+	ts.prov.SetOpenHook(func(*agenttest.Conversation) { close(opening); <-resumed })
+	resume := sync.OnceFunc(func() { close(resumed) })
+	t.Cleanup(resume)
+	done := watchAsync(t, ts, id)
+	within(t, "the conversation to open again", opening)
+	select {
+	case <-done:
+		t.Fatal("the watch answered before the conversation of a Thread it holds opened")
+	case <-time.After(50 * time.Millisecond):
+	}
+	resume()
+	within(t, "the watch to answer", done)
+	var shown shownTranscript
+	noErr(t, json.Unmarshal(frameOf(t, sub, "thread").data["session"], &shown))
+	if len(shown.Items) != 2 {
+		t.Fatalf("thread frame with %d items", len(shown.Items))
+	}
+	ts.prov.Last().EmitItem(agentapi.Item{ID: "after", Kind: agentapi.ItemAssistant, Text: "after the open"})
+	for f := nextFrame(t, sub); f.event != "item"; f = nextFrame(t, sub) {
+		if f.event == "history" {
+			t.Fatal("the transcript was sent a second time")
+		}
 	}
 }
 

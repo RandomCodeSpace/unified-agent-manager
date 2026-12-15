@@ -32,6 +32,33 @@ func (m *Manager) View(ctx context.Context, id string) error {
 	return nil
 }
 
+// ViewWatch is View for a Thread switch on an open page. When the open reads
+// the recorded transcript, which is not in memory, it returns without waiting:
+// the viewer shows the transcript loading, and the open sends it in one
+// history event. A transcript in memory waits as View does, so the open does
+// not send it a second time. A page load still waits in View.
+func (m *Manager) ViewWatch(ctx context.Context, id string) error {
+	s, err := m.lookup(id)
+	if err != nil {
+		return err
+	}
+	done := m.viewOpen(s)
+	m.mu.Lock()
+	unread := s.opening != nil && s.history == "" && len(s.items) == 0
+	m.mu.Unlock()
+	if unread {
+		return nil
+	}
+	timer := time.NewTimer(viewWait)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	return nil
+}
+
 var closedChan = func() chan struct{} { ch := make(chan struct{}); close(ch); return ch }()
 
 func (m *Manager) viewOpen(s *webSession) <-chan struct{} {

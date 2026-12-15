@@ -1569,7 +1569,7 @@ func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Session != "" {
-		if err := s.m.View(r.Context(), body.Session); err != nil {
+		if err := s.m.ViewWatch(r.Context(), body.Session); err != nil {
 			writeFailure(w, err)
 			return
 		}

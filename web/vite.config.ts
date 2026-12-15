@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { build, defineConfig, transformWithOxc, type Plugin, type ResolvedConfig, type Rollup } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -7,7 +8,7 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   base: '/',
   publicDir: 'packages/ui/public',
-  plugins: [react(), tailwindcss(), classicScripts(), diagramFrame(), mockAttachmentRoute()],
+  plugins: [react(), tailwindcss(), katexParser(), classicScripts(), diagramFrame(), mockAttachmentRoute()],
   build: {
     outDir: '../internal/web/dist',
     emptyOutDir: true,
@@ -49,6 +50,22 @@ export default defineConfig({
   server: { cors: { origin: [/^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/, 'null'] } },
   optimizeDeps: { include: ['mermaid'] },
 });
+
+/**
+ * rehype-katex parses each formula's HTML with hast-util-from-html-isomorphic, whose browser build sets it as a
+ * template's innerHTML: every style attribute in it then breaks the service's style-src policy, one console error
+ * each. Its default build, which Node and the DOM tests load, parses in script (parse5) into the same tree; React then
+ * applies the styles through the CSSOM, which the policy allows.
+ */
+function katexParser(): Plugin {
+  return {
+    name: 'uam-katex-parser',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (source === 'hast-util-from-html-isomorphic' && importer) return createRequire(importer).resolve(source);
+    },
+  };
+}
 
 // Theme must run before first paint. The service worker needs a stable URL at the site root.
 // Compile both as standalone scripts, without the module runtime or a dependency on the app.

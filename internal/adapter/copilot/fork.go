@@ -128,7 +128,7 @@ func boundaryStepOf(ev copilot.SessionEvent) (boundaryStep, bool) {
 	}
 	switch d := ev.Data.(type) {
 	case *rpc.UserMessageData:
-		root := (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation) && !stallContinuation(d)
+		root := (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation) && !stallContinuation(d) && !autopilotNudge(d)
 		if !root {
 			return boundaryStep{kind: stepSteer}, true
 		}

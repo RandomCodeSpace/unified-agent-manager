@@ -223,6 +223,45 @@ func TestNativeForkAndRewindKeepStallRetryInOwnerTurn(t *testing.T) {
 	}
 }
 
+// The unflagged nudge of a /goal or /autopilot run reads as a note in the
+// owner's turn (TestUnflaggedAutopilotNudgeIsANotice), so a branch from that
+// turn keeps the whole run and rewind counts only the prompts it shows. A
+// nudge that carries an attachment stays a prompt.
+func TestNativeForkAndRewindKeepUnflaggedAutopilotNudgeInOwnerTurn(t *testing.T) {
+	t.Parallel()
+	nudge := func(id string, attachments ...copilot.Attachment) *rpc.UserMessageData {
+		d := userMessage(id, rpc.UserMessageDeliveryIdle, "")
+		d.Source, d.Attachments = option(autopilotSource), attachments
+		return d
+	}
+	f := &forkClient{fakeClient: &fakeClient{pageSize: 2, journal: []copilot.SessionEvent{
+		ev("turn-1", userMessage("first", rpc.UserMessageDeliveryIdle, "/goal one word")),
+		ev("start-1", &rpc.AssistantTurnStartData{TurnID: "0"}),
+		ev("reply-1", &rpc.AssistantMessageData{MessageID: "a1", Content: "working"}),
+		ev("end-1", &rpc.AssistantTurnEndData{}),
+		ev("nudge", nudge("continued")),
+		ev("start-2", &rpc.AssistantTurnStartData{TurnID: "1"}),
+		ev("reply-2", &rpc.AssistantMessageData{MessageID: "a2", Content: "goal"}),
+		ev("end-2", &rpc.AssistantTurnEndData{}),
+		ev("turn-2", userMessage("second", rpc.UserMessageDeliveryIdle, "two")),
+		ev("attached", nudge("third", &rpc.AttachmentFile{Path: "/work/notes.md", DisplayName: "notes.md"})),
+	}}}
+	p := forkProvider(t, f)
+	b, suffix, turns, err := p.readBoundary(t.Context(), f, agentapi.ForkBoundaryRequest{ConversationID: "source", UserItemID: "first"})
+	mustOK(t, err)
+	if b.ToEventID != "turn-2" || turns != 3 || !reflect.DeepEqual(suffix, []string{"first", "second", "third"}) {
+		t.Fatalf("exclusive end %q, rewind removes %d prompts %v", b.ToEventID, turns, suffix)
+	}
+	b, _, _, err = p.readBoundary(t.Context(), f, agentapi.ForkBoundaryRequest{ConversationID: "source", UserItemID: "second"})
+	mustOK(t, err)
+	if b.ToEventID != "attached" {
+		t.Fatalf("a nudge with an attachment ends the turn before it at %q", b.ToEventID)
+	}
+	if _, _, _, err := p.readBoundary(t.Context(), f, agentapi.ForkBoundaryRequest{ConversationID: "source", UserItemID: "continued"}); !errors.Is(err, agentapi.ErrItemNotFound) {
+		t.Fatalf("the nudge as a branch point = %v", err)
+	}
+}
+
 func TestNativeForkDrainsOversizedSnapshot(t *testing.T) {
 	t.Parallel()
 	f := &forkClient{fakeClient: &fakeClient{pageSize: 1}}

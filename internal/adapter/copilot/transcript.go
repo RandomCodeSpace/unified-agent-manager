@@ -116,7 +116,7 @@ func (t *transcript) items(ev copilot.SessionEvent) []agentapi.Item {
 			t.longest = max(t.longest, len(d.Content))
 		}
 	}
-	if d, ok := ev.Data.(*rpc.UserMessageData); ok && agentOf(ev) == "" && (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation) && !stallContinuation(d) {
+	if d, ok := ev.Data.(*rpc.UserMessageData); ok && agentOf(ev) == "" && (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation) && !stallContinuation(d) && !autopilotNudge(d) {
 		t.longest = 0
 	}
 	if _, ok := ev.Data.(*rpc.AbortData); ok && agentOf(ev) == "" {
@@ -224,6 +224,13 @@ func reasoningText(d *rpc.AssistantMessageData) string {
 	return strings.TrimSpace(*d.ReasoningText)
 }
 
+// autopilotNudge reports whether d is a nudge of the CLI's autopilot loop
+// recorded without the continuation flag: no text and no attachment. Like a
+// flagged continuation, it is no prompt of the owner's.
+func autopilotNudge(d *rpc.UserMessageData) bool {
+	return d.Source != nil && *d.Source == autopilotSource && strings.TrimSpace(d.Content) == "" && len(d.Attachments) == 0
+}
+
 func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 	it := agentapi.Item{Time: ev.Timestamp, AgentID: agentOf(ev)}
 	switch d := ev.Data.(type) {
@@ -253,6 +260,11 @@ func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 				return it, true
 			}
 			it.Delivery = agentapi.DeliveryAutopilot
+		} else if autopilotNudge(d) {
+			// The same nudge recorded without the flag, as a /goal or
+			// /autopilot run with an objective records it.
+			it.Kind, it.Text = agentapi.ItemNotice, "Autopilot continued."
+			return it, true
 		}
 	case *rpc.AssistantMessageData:
 		if d.Content == "" { // tool-call-only message
@@ -391,6 +403,9 @@ func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 }
 
 const (
+	// autopilotSource is the source the CLI gives the messages its autopilot
+	// loop sends.
+	autopilotSource = "autopilot"
 	// skillTool is the CLI tool the agent loads a skill with.
 	skillTool = "skill"
 	// maxSkillName and maxSkillDescription bound a load's display text in
