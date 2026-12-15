@@ -388,6 +388,7 @@ func (p *webProvider) UpdateMCPServer(ctx context.Context, cfg agentapi.MCPServe
 	if err := mc.MCPConfigUpdate(ctx, cfg.Name, toRPCConfig(cfg, base)); err != nil {
 		return fmt.Errorf("update MCP server: %s", rpcText(err))
 	}
+	p.mcpSignIns.Delete(cfg.Name)
 	return p.reloadMCPConfig(ctx, mc)
 }
 
@@ -398,10 +399,59 @@ func (p *webProvider) RemoveMCPServer(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	// The CLI keeps a removed server's name in its disabled list, where a
+	// server added later under that name would start off; it ignores names
+	// it does not know, so the name leaves the list before the server goes.
+	if err := mc.MCPConfigEnable(ctx, name, true); err != nil {
+		return fmt.Errorf("remove MCP server: %s", rpcText(err))
+	}
 	if err := mc.MCPConfigRemove(ctx, name); err != nil {
 		return fmt.Errorf("remove MCP server: %s", rpcText(err))
 	}
+	p.mcpSignIns.Delete(name)
 	return p.reloadMCPConfig(ctx, mc)
+}
+
+// mcpUsesSignIn records a server seen waiting for a sign-in and says
+// whether any session saw it wait for one since its configuration changed.
+func (p *webProvider) mcpUsesSignIn(name string, needsAuth bool) bool {
+	if needsAuth {
+		p.mcpSignIns.Store(name, struct{}{})
+		return true
+	}
+	_, ok := p.mcpSignIns.Load(name)
+	return ok
+}
+
+// shareMCPSignIn connects name in the other open sessions that wait for its
+// sign-in. The CLI stores a sign-in user-wide but a session that saw the
+// server ask for one keeps waiting; a login there reuses the stored sign-in
+// without a browser.
+func (p *webProvider) shareMCPSignIn(from *conversation, name string) {
+	defer log.Recover("copilot mcp sign-in share")
+	p.mu.Lock()
+	convs := slices.Collect(maps.Keys(p.convs))
+	p.mu.Unlock()
+	for _, c := range convs {
+		if c == from || !c.waitsForMCPSignIn(name) {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), mcpSwitchTimeout)
+		url, err := c.MCPSignIn(ctx, name, false)
+		cancel()
+		if err != nil || url != "" {
+			// No stored sign-in fits this session: its server keeps waiting.
+			log.Warn("copilot mcp sign-in not reused", "conversation", c.id, "error", err, "browser", url != "")
+		}
+	}
+}
+
+func (c *conversation) waitsForMCPSignIn(name string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.ContainsFunc(c.mcpStatus.Servers, func(s agentapi.MCPServerStatus) bool {
+		return s.Name == name && s.Status == agentapi.MCPNeedsAuth
+	})
 }
 
 func (p *webProvider) SetMCPServerEnabled(ctx context.Context, name string, enabled bool) error {
@@ -501,7 +551,7 @@ func (c *conversation) MCPStatus(ctx context.Context) ([]agentapi.MCPStatus, err
 	out := make([]agentapi.MCPStatus, 0, len(servers))
 	for _, s := range servers {
 		auth := s.Status == rpc.MCPServerStatusNeedsAuth
-		st := agentapi.MCPStatus{Name: s.Name, Status: mcpStatus(s.Status), Error: errDetail(s.Error), Remote: remote[s.Name] || auth, SignIn: oauth[s.Name] || auth}
+		st := agentapi.MCPStatus{Name: s.Name, Status: mcpStatus(s.Status), Error: errDetail(s.Error), Remote: remote[s.Name] || auth, SignIn: c.p.mcpUsesSignIn(s.Name, auth) || oauth[s.Name]}
 		if s.Source != nil {
 			st.Source = string(*s.Source)
 		}

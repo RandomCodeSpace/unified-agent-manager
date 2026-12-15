@@ -115,6 +115,10 @@ type webProvider struct {
 	usageSessionRecorder func(string, bool) error
 	usageMu              sync.Mutex
 	usageOwned           map[string]sdkClient
+	// mcpSignIns holds the names of MCP servers any session saw wait for a
+	// sign-in (name → struct{}). The CLI keeps a sign-in user-wide, so each
+	// session offers it again even after the server reconnected.
+	mcpSignIns sync.Map
 	// customMu guards custom, the owner's custom models, subagent, the
 	// models subagents may use (empty for any), githubMCP, whether
 	// sessions start the built-in GitHub MCP server, and gitRules and
