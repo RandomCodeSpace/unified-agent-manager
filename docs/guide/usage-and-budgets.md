@@ -24,8 +24,9 @@ running local tools.
 
 ## Context usage
 
-Open `/context` for the latest token count, cached share and the point at
-which Copilot expects to compact. After reopening a conversation or
+Open **Tools → Context** for the latest token count. **Cached in latest
+call** shows the cached share and **Compacts at** shows the point at which
+Copilot expects to compact. After reopening a conversation or
 restarting UAM, the meter can show the last saved reading. Changing
 models clears it until Copilot reports again. An empty meter can mean
 usage is unknown.
@@ -72,10 +73,10 @@ delivery until another compaction.
 
 ## Usage and credits
 
-The composer's remaining credits belong to the Copilot account. A stale
-reading is the last successful check. Other clients can spend against the
-same quota. For this Thread's consumption, including subagents, open
-**Tools → Usage**.
+The remaining allowance on the sidebar's **Usage** button belongs to the
+Copilot account. A stale reading is the last successful check. Other
+clients can spend against the same quota. For this Thread's consumption,
+including subagents, open **Tools → Usage**.
 
 The estimate in **Tools → Context** and the model picker prices the input
 for **one request** at the current context and cached share. A prompt can

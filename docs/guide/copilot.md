@@ -64,7 +64,7 @@ sending its message again. Idle Threads reopen on next use.
 ## Models
 
 Choose from the account's available models in the composer between turns.
-**Default** lets Copilot choose. After a subscription change, allow a few
+**Fusion** lets Copilot choose. After a subscription change, allow a few
 minutes for the list to refresh. Set a starting choice across Projects in
 **Settings → New threads**.
 

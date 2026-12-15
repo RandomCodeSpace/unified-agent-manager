@@ -84,6 +84,10 @@ The browser gets a 30-day HttpOnly session cookie. Sign in again when it
 expires. Too many attempts from one address or across the service can
 block sign-in for up to ten minutes. Wait for the indicated retry time.
 
+When other local web services run on the computer you browse from, open
+UAM through its HTTPS address or in a browser profile used only for UAM.
+See [[guide/running-the-service#Same-host HTTPS reverse proxy]].
+
 **Treat file links as private.** Over HTTP, anyone with a signed link
 can use it until it expires or access is revoked, even without signing in.
 A Thread key covers that Thread's files for 12 hours. A temporary grant

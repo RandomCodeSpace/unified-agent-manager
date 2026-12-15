@@ -61,7 +61,8 @@ may remain. Run again cannot recover a missing folder.
 ## Threads
 
 Choose **New thread**, then search by Project name or path. Alt+N opens
-the same list or starts a draft directly if you have one Project.
+the same list or starts a draft directly if No Project is your only
+Project.
 Alt+1 through Alt+9 select from the first nine results. Choose the
 model, effort, context size, mode and, for a repository,
 [[guide/git-and-gitlab#Branches and worktrees|where to work]]. Other

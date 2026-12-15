@@ -130,7 +130,9 @@ address from other machines even if UAM prints a loopback URL locally.
 
 **Direct HTTP exposes the token, session cookie and file links in
 transit.** Anyone who can reach the port can attempt sign-in. Restrict
-access to trusted clients.
+access to trusted clients. When other web services run on this host, open
+UAM through [[#Same-host HTTPS reverse proxy|HTTPS]] or in a browser
+profile used only for UAM.
 
 ## Log request headers
 
