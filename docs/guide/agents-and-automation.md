@@ -133,7 +133,8 @@ Before approving, check three things.
   [[guide/usage-and-budgets#Budget|budget]] on the child as needed.
 
 A child runs on its creator's model and effort unless the agent names
-others. When you hide the creator's model in Settings, the child uses the
+others. A child the agent puts on the creator's own model with no effort
+keeps the creator's effort too. When you hide the creator's model in Settings, the child uses the
 **New threads** default and the launch card says so. Threads you start
 yourself keep the **New threads** default.
 
