@@ -329,7 +329,8 @@ export function DraftPlaceFoot({
   // A worktree on an existing branch checks it out; without one it makes a new branch.
   const onBranch = worktree && !!place.branch;
   const remote = worktree && !!place.remote;
-  const source = (!onBranch && place.base) || from;
+  // Without a base the server starts a new worktree from origin's default branch when Copilot's worktreeBaseRef says so.
+  const source = (!onBranch && place.base) || (project.worktree_from_default && project.default_branch) || from;
   // A new branch from the remote starts from origin's copy of the branch, so the button names that copy.
   const newFrom = remote && !onBranch && !source.startsWith('origin/') ? `origin/${source}` : source;
   const value: { name: string; remote?: boolean } | 'new' =

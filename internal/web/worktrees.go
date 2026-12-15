@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -1200,6 +1201,24 @@ func (m *Manager) copilotWorktreeSettings(top string) (pathTemplate, baseRef str
 		}
 	}
 	return pathTemplate, baseRef
+}
+
+// worktreeFromDefault says whether Copilot's worktreeBaseRef for the
+// repository holding dir is "defaultBranch" (worktreeStart). False when git
+// cannot tell within branchTimeout.
+func (m *Manager) worktreeFromDefault(ctx context.Context, dir string) bool {
+	git, err := execpath.Resolve("git")
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, branchTimeout)
+	defer cancel()
+	top := repoTop(ctx, git, dir)
+	if top == "" {
+		return false
+	}
+	_, baseRef := m.copilotWorktreeSettings(top)
+	return baseRef == "defaultBranch"
 }
 
 // worktreeStart is the ref a new worktree starts from and the name recorded

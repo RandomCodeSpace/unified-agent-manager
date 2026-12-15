@@ -304,11 +304,11 @@ Choose where each run works under **Runs in**.
 
 - **Project folder** uses whatever branch is checked out at run time and
   shares local edits with anyone working there.
-- **New worktree** gives each run a separate branch. Choose its source
-  branch if needed. If creation fails, the run fails without switching to
-  the shared folder. At ten previous worktrees still on disk, further
-  worktree runs are skipped. Review and settle old Threads or check
-  **Settings → Projects & worktrees** for leftovers.
+- **New worktree** gives each run a separate branch. If creation fails,
+  the run fails without switching to the shared folder. At ten previous
+  worktrees still on disk, further worktree runs are skipped. Review and
+  settle old Threads or check **Settings → Projects & worktrees** for
+  leftovers.
 - In **No Project**, each run gets a fresh folder.
 
 Set **Daily run limit** (default 24) and **Stop a run after** (default

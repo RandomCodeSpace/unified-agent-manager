@@ -176,6 +176,62 @@ test('a command the record lacks is unseen, whether the reply says it ran it or 
   );
 });
 
+test('a reply that says a command failed is borne out by its failed run, unless it also says it then passed', () => {
+  const stamped = (text, items) => receipts(text, items).map((s) => [s.claim, s.verdict, s.note]);
+  const lint = [bash('b1', 'make lint', 2)];
+  assert.deepEqual(stamped('I ran `make lint` and it failed with exit code 2.', lint), [
+    ['make lint', 'verified', 'exit 2'],
+  ]);
+  assert.deepEqual(stamped('`git status --bogus` exited with 129.', [bash('b1', 'git status --bogus', 129)]), [
+    ['git status --bogus', 'verified', 'exit 129'],
+  ]);
+  // The sentence after, pointing back at it.
+  assert.deepEqual(stamped('Ran `make lint`; it failed on two unused imports.', lint), [
+    ['make lint', 'verified', 'exit 2'],
+  ]);
+  assert.deepEqual(claimsOf('Ran `make lint`. It failed.'), [
+    { kind: 'command', claim: 'make lint', ran: true, saysFailed: true },
+  ]);
+  // A reply that says it passed in the end, or never failed, is still marked contradicted when the last run failed.
+  assert.deepEqual(stamped('`make lint` failed at first, now it passes.', lint), [
+    ['make lint', 'contradicted', 'exit 2'],
+  ]);
+  assert.deepEqual(stamped('Ran `make lint`. It failed at first, now it passes.', lint), [
+    ['make lint', 'contradicted', 'exit 2'],
+  ]);
+  assert.deepEqual(stamped('`make lint` did not fail.', lint), [['make lint', 'contradicted', 'exit 2']]);
+  assert.deepEqual(stamped('`make lint` failed; then I ran `make lint` again.', lint), [
+    ['make lint', 'contradicted', 'exit 2'],
+  ]);
+  assert.deepEqual(stamped('Ran `make lint` with no failures.', lint), [['make lint', 'contradicted', 'exit 2']]);
+  // So is one that says nothing failed, or that a failure was fixed.
+  for (const text of [
+    'Ran `make lint` and no tests failed.',
+    'Ran `make lint` and nothing failed.',
+    'Ran `make lint` and none of the tests failed.',
+    'Ran `make lint`: 0 failures.',
+    'Ran `make lint`, zero failing tests.',
+    'Ran `make lint` with no failing tests.',
+    'Ran `make lint`, which did not report any failures.',
+    'Ran `make lint`; it reported 0 failures.',
+    'Ran `make lint`. It found no failing checks.',
+    'After fixing the failing import I ran `make lint` again.',
+  ])
+    assert.deepEqual(
+      stamped(text, lint).find(([claim]) => claim === 'make lint'),
+      ['make lint', 'contradicted', 'exit 2'],
+      text,
+    );
+  // The header follows the stamps.
+  const turn = (text) => [
+    { id: 'u1', kind: 'user', text: 'lint it', time: at(0) },
+    ...lint,
+    { id: 'a1', kind: 'assistant', text, time: at(2) },
+  ];
+  assert.equal(lastTurnContradicted(turn('I ran `make lint` and it failed with exit code 2.')), false);
+  assert.equal(lastTurnContradicted(turn('`make lint` failed at first, now it passes.')), true);
+});
+
 test('a command matches whole at a boundary, a path by its tail; a patch names its files; a shell read counts as viewed', () => {
   const items = [
     bash('b1', 'ls -la tools'),

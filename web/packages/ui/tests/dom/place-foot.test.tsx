@@ -231,6 +231,25 @@ describe('a draft Thread', () => {
     });
   });
 
+  test("a new worktree names origin's default branch when Copilot's worktreeBaseRef starts worktrees there", async () => {
+    const state = data.seed();
+    state.projects = state.projects.map((p) => (p.id === 'p1' ? { ...p, worktree_from_default: true } : p));
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    const create = vi.spyOn(api, 'createSession');
+    const { user } = await draft(/unified-agent-manager/);
+    await user.click(screen.getByRole('radio', { name: 'New worktree' }));
+    expect(screen.getByRole('button', { name: 'Branch New branch from main' }).textContent).toBe('main');
+    await user.click(screen.getByRole('button', { name: /^Local: / }));
+    expect(screen.getByRole('button', { name: 'Branch New branch from origin/main' }).textContent).toBe('origin/main');
+    await send(user, 'Start from main');
+    expect(create.mock.calls[0][0].place).toEqual({
+      mode: 'worktree',
+      base: 'main',
+      remote: true,
+      about: 'Start from main',
+    });
+  });
+
   test('the current branch sends no place', async () => {
     const create = vi.spyOn(api, 'createSession');
     const { user } = await draft(/notes-site/);

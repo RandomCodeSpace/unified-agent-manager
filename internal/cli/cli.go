@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -13,13 +14,19 @@ import (
 
 // Main is the process entrypoint shared by the root command and cmd/uam.
 func Main() {
-	flag.Usage = Usage
+	flag.Usage = func() { Usage(os.Stderr) }
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.BoolVar(showVersion, "v", false, "print version and exit")
+	// Defined, so a help request is not a flag error and prints like uam help.
+	showHelp := flag.Bool("help", false, "print help and exit")
+	flag.BoolVar(showHelp, "h", false, "print help and exit")
 	flag.Parse()
 	args := flag.Args()
 	if *showVersion {
 		args = []string{"version"}
+	}
+	if *showHelp {
+		args = []string{"help"}
 	}
 
 	// Help and version are deliberately independent from both the cache logger
@@ -53,9 +60,10 @@ func Main() {
 	}
 }
 
-// Usage prints the supported web service commands.
-func Usage() {
-	fmt.Fprintln(os.Stderr, `uam — Copilot web workspace
+// Usage prints the supported web service commands to w: standard output
+// when the user asks for help, standard error otherwise.
+func Usage(w io.Writer) {
+	fmt.Fprintln(w, `uam — Copilot web workspace
 
 usage:
   uam                              show this help
@@ -89,12 +97,12 @@ func Run(ctx context.Context, args []string) error {
 // Help and version must work without a writable cache or config directory.
 func runBeforeLogger(args []string) (bool, error) {
 	if len(args) == 0 {
-		Usage()
+		Usage(os.Stderr)
 		return true, nil
 	}
 	switch args[0] {
 	case "-h", "--help", "help":
-		Usage()
+		Usage(os.Stdout)
 		return true, nil
 	case "version", "--version", "-v":
 		fmt.Println(version.String())
