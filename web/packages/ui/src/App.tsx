@@ -20,6 +20,7 @@ import {
   onUnauthorized,
   readOnly,
   taskName,
+  type CustomModel,
   type Interaction,
   type Project,
   type SessionDetail,
@@ -236,10 +237,13 @@ export default function App() {
     }
   }, [auth]);
 
+  // Any settings frame replaces the settings object: the custom models keep one array while their JSON is unchanged.
+  const customModelsJSON = JSON.stringify(state.settings.custom_models ?? []);
+  const customModels = useMemo<readonly CustomModel[]>(() => JSON.parse(customModelsJSON), [customModelsJSON]);
   const { meta, metaError, checkVersion, refreshMeta, updated } = useMeta({
     api,
     auth,
-    customModels: state.loaded ? JSON.stringify(state.settings.custom_models ?? []) : null,
+    customModels: state.loaded ? customModelsJSON : null,
   });
 
   const { sidebarOpen, toggleSidebar, closeOver, aside } = useSidebar({
@@ -898,6 +902,7 @@ export default function App() {
       version={meta?.version}
       count={needsYouTasks}
       progressive
+      customModels={customModels}
     />
   );
 

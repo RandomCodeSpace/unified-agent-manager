@@ -34,7 +34,15 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { describeError, readOnly, taskName, type Project, type SearchResults, type SessionSummary } from '../api';
+import {
+  describeError,
+  readOnly,
+  taskName,
+  type CustomModel,
+  type Project,
+  type SearchResults,
+  type SessionSummary,
+} from '../api';
 import { useApi } from '../ApiContext';
 import { cn } from '../lib/cn';
 import { diskLowText } from '../lib/worktrees';
@@ -1123,6 +1131,7 @@ const TaskRow = memo(function TaskRow({
   attention,
   compact = false,
   tabStop,
+  customModels,
 }: Readonly<{
   session: SessionSummary;
   project: Project;
@@ -1132,6 +1141,8 @@ const TaskRow = memo(function TaskRow({
   /** The list's shared clock refreshes relative times even when the Task has not changed. */ minute: number;
   compact?: boolean;
   tabStop: boolean;
+  /** Settings' custom models: a failed turn on one names its cause in that provider's words. */
+  customModels: readonly CustomModel[];
 }>) {
   const a = useTaskActions();
   // A touch release after opening the context menu must not select the Task and close the drawer.
@@ -1175,7 +1186,7 @@ const TaskRow = memo(function TaskRow({
     },
     [],
   );
-  const status = taskStatus(s, unread);
+  const status = taskStatus(s, unread, undefined, customModels);
   const SettleIcon = status.label === 'Finished' && s.settle_suggestion ? CheckCheck : Check;
   const diff = (s as SessionSummary & { diff?: DiffStat }).diff;
   // One class string for the button and for the plain container that replaces it while renaming, so the swap never shifts layout.
@@ -1553,6 +1564,7 @@ export const Sidebar = memo(function Sidebar({
   version,
   count = 0,
   progressive = false,
+  customModels,
 }: {
   activity: ThreadActivity;
   /** False until the first snapshot: the list is a skeleton, never "No projects yet". */
@@ -1568,6 +1580,8 @@ export const Sidebar = memo(function Sidebar({
   count?: number;
   /** Mount the list a batch of rows per frame, so no one commit sets up every row. */
   progressive?: boolean;
+  /** Settings' custom models, one array while they are unchanged so the memoized rows keep their props. */
+  customModels: readonly CustomModel[];
 }) {
   const minute = useMinuteTick();
   // The search lives in its dialog: closed, it starts empty.
@@ -1645,6 +1659,7 @@ export const Sidebar = memo(function Sidebar({
       minute={minute}
       compact={compact}
       tabStop={r.key === tabStop}
+      customModels={customModels}
     />
   );
   const toggleSettled = () =>
