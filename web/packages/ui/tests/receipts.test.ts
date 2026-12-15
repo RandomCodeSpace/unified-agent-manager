@@ -380,6 +380,55 @@ test('the no-record list holds an edited path, a command the reply says it ran a
   assert.deepEqual(noRecord(receipts('Ran `npm test`.', [bash('b1', 'npm test', 1)])), []);
 });
 
+test("a started Thread's delivered result note is the record of the claims its last reply makes", () => {
+  const reply = 'Updated `slug.py` and ran `python3 -m unittest`. All 4 tests pass.';
+  const head =
+    'uam thread: Thread "Preserve digits" (15702138), which you started, ended its turn: completed. Files changed: 2.';
+  const note = {
+    id: 'n1',
+    kind: 'notice',
+    time: at(1),
+    // The journal hands a note back with its line breaks as spaces; a trail note may follow it in the same notice.
+    text: `${head} Its last reply: Updated \`slug.py\` and ran \`python3 -m unittest\`. The library tests pass: **4 tests, OK**. uam trail: Thread "Other" (x) edited a.py 1 min ago and is still running.`,
+  };
+  // No note: every claim has no record in this turn.
+  assert.deepEqual(
+    noRecord(receipts(reply, [])).map((s) => s.claim),
+    ['slug.py', 'python3 -m unittest', 'All 4 tests pass'],
+  );
+  const stamps = receipts(reply, [], [note]);
+  assert.deepEqual(
+    stamps.map((s) => [s.claim, s.verdict, s.note, s.itemId]),
+    [
+      ['slug.py', 'verified', 'reported by Thread "Preserve digits"', 'n1'],
+      ['python3 -m unittest', 'verified', 'reported by Thread "Preserve digits"', 'n1'],
+      ['All 4 tests pass', 'verified', 'reported by Thread "Preserve digits"', 'n1'],
+    ],
+  );
+  assert.deepEqual(noRecord(stamps), []);
+  // A note carries only what its quoted reply claims: another path, and a note that quotes no reply, carry nothing.
+  const asks = {
+    ...note,
+    id: 'n2',
+    text: `${head.replace('ended its turn: completed.', 'asks the owner: Which name?')}`,
+  };
+  assert.deepEqual(
+    noRecord(
+      receipts(
+        'Updated `cli.py`. All tests pass.',
+        [],
+        [asks, { ...note, text: `${head} Its last reply: Updated \`slug.py\`.` }],
+      ),
+    ).map((s) => s.claim),
+    ['cli.py', 'All tests pass'],
+  );
+  // The main agent's own test run answers a test claim, and a failed one still contradicts it.
+  assert.deepEqual(
+    receipts('All 4 tests pass.', [bash('b1', 'python3 -m pytest', 1)], [note]).map((s) => s.verdict),
+    ['contradicted'],
+  );
+});
+
 test('subagent calls and running calls are not evidence', () => {
   const items = [{ ...bash('b1', 'go test ./...'), agent_id: 'a1' }];
   assert.deepEqual(

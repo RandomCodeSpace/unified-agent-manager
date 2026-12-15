@@ -2435,6 +2435,57 @@ describe('turn card', () => {
     expect(bar.querySelector('[data-outcome]')!.childElementCount).toBe(0);
   });
 
+  test("a started Thread's result note delivered as a turn begins is the record of the reply's claims; one from an earlier turn is not", async () => {
+    const note: Item = {
+      id: 'n1',
+      kind: 'notice',
+      time: at(3),
+      text: 'uam thread: Thread "Preserve digits" (c1), which you started, ended its turn: completed. Its last reply: The library tests pass: 4 tests, OK.',
+    };
+    const timing = (id: string, user: string, from: number, to: number): TurnTiming => ({
+      id,
+      user_item_id: user,
+      started_at: at(from),
+      ended_at: at(to),
+      state: 'completed',
+    });
+    const draw = (items: Item[]) => (
+      <Transcript
+        sessionId="s"
+        items={items}
+        turnTimings={[timing('t1', 'u1', 0, 3), timing('t2', 'u2', 4, 9)]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />
+    );
+    const first: Item[] = [
+      { id: 'u1', kind: 'user', time: at(0), text: 'Fix slugify in the library' },
+      { id: 'a1', kind: 'assistant', time: at(2), text: 'Started the library Thread.' },
+    ];
+    const reply: Item = { id: 'a2', kind: 'assistant', time: at(8), text: 'Fixed slugify. All 4 tests pass.' };
+    // uam logs the note the wake turn's prompt delivers just before that turn's message.
+    const wake: Item = {
+      id: 'u2',
+      kind: 'user',
+      time: at(4),
+      text: '[uam] A thread you started with wake ended a turn.',
+    };
+    const view = render(draw([...first, note, wake, reply]));
+    expect(view.getByText(/Fixed slugify/)).toBeTruthy();
+    expect(view.queryByRole('button', { name: /no record in this turn/ })).toBeNull();
+    // The same note delivered in the turn before, ahead of that turn's reply, is no record for the next turn.
+    view.rerender(draw([first[0], note, first[1], { ...wake, text: 'Did the tests pass?' }, reply]));
+    expect(
+      await within(headOf(view.getByText(/Fixed slugify/))).findByRole('button', {
+        name: '1 claim has no record in this turn',
+      }),
+    ).toBeTruthy();
+  });
+
   test('an ended turn\'s todo card stands at its top and its reply\'s "no record" line on its head; a contradicted claim stays beside the reply', async () => {
     const user = userEvent.setup();
     const failed: Item = {

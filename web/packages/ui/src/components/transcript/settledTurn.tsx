@@ -238,6 +238,8 @@ export interface SettledTurnProps {
   replyKey: string;
   /** The main agent's last reply in the turn. */
   lastReply?: Item;
+  /** The notices uam delivered as the turn began, logged just before its message: records for the reply's receipts. */
+  delivered?: Item[];
   /** The turn's end, once a reply ends it. */
   end?: ReplyEnd;
   /** The Thread's latest turn, at the live tail. */
@@ -279,6 +281,7 @@ export const SettledTurn = memo(
     streamingId,
     replyKey,
     lastReply,
+    delivered,
     end,
     latest,
     final,
@@ -302,7 +305,7 @@ export const SettledTurn = memo(
     // The turn's last reply, once the turn is over, gets its receipts from the turn's calls (the main agent's, held here),
     // and the GitLab items the turn touched, when the Thread's project is a signed-in GitLab one.
     if (!agentId && !open && lastReply && end) {
-      if (lastReply.text) receipts.set(lastReply.id, stampsFor(lastReply, items));
+      if (lastReply.text) receipts.set(lastReply.id, stampsFor(lastReply, items, delivered));
       if (gitlab) refs = gitLabCallsFor(lastReply, items, gitlab.origin);
     }
     const ctx: RenderContext = {
@@ -393,6 +396,7 @@ export const SettledTurn = memo(
       if (key === 'entries') return sameEntries(a.entries, b.entries);
       // Rebuilt with every history page (the identity index grows); only this reply's subagents and their tones draw here.
       if (key === 'spawned') return sameList(a.spawned, b.spawned);
+      if (key === 'delivered') return sameList(a.delivered ?? [], b.delivered ?? []);
       if (key === 'tones') return sameTones(a.tones, b.tones, b.spawned);
       return Object.is(a[key], b[key]);
     }),

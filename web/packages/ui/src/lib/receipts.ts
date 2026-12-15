@@ -6,7 +6,8 @@ import { isRealUserTurn } from './turnState.ts';
 // turn's record shows. The reply names paths and commands in code spans and says whether tests
 // pass; the main agent's tool calls say what was changed, viewed and run, and how each run
 // ended, and a claim they leave unseen is judged again against the calls of the subagents the
-// turn started. Deterministic: text and record in, stamps out. Never a model.
+// turn started. A started Thread's result note delivered to the turn is a record too, for
+// the claims its quoted last reply makes. Deterministic: text and record in, stamps out. Never a model.
 
 /** `pending`: the evidence is on its way (a call's whole output is being read); never a final verdict. */
 export type Verdict = 'verified' | 'unseen' | 'contradicted' | 'pending';
@@ -594,19 +595,65 @@ export function settle(stamp: Stamp, body: Item): Stamp {
   };
 }
 
+/** Where each uam note of a notice starts, the line breaks between them gone or not. */
+const UAM_NOTE_START = /\s(?=uam (?:thread|trail|budget|memory|place): )/;
+/** A started Thread's note (create_task.go): its quoted name; an end note quotes the Thread's last reply after `LAST_REPLY`. */
+const CHILD_NOTE = /^uam thread: Thread "((?:[^"\\]|\\.)*)" \([^)]+\), which you started, /;
+const LAST_REPLY = ' Its last reply:';
+
+interface ChildResult {
+  itemId: string;
+  name: string;
+  claims: Claim[];
+}
+
+/** The started Threads' results in `notes`, the notices delivered to the turn: each end note's Thread and the claims of the reply it quotes. */
+function childResults(notes: readonly Item[]): ChildResult[] {
+  const out: ChildResult[] = [];
+  for (const item of notes) {
+    if (item.kind !== 'notice' || item.agent_id) continue;
+    for (const part of (item.text ?? '').split(UAM_NOTE_START)) {
+      const m = CHILD_NOTE.exec(part.trim());
+      const at = part.indexOf(LAST_REPLY);
+      if (m && at >= 0)
+        out.push({
+          itemId: item.id,
+          name: m[1].replace(/\\(.)/g, '$1'),
+          claims: claimsOf(part.slice(at + LAST_REPLY.length)),
+        });
+    }
+  }
+  return out;
+}
+
+/** The result that carries a claim: a test claim, the same command, or the same path the reply names. */
+const carrying = (results: readonly ChildResult[], kind: Stamp['kind'], claim: string) =>
+  results.find((r) =>
+    r.claims.some(
+      (c) => c.kind === kind && (kind === 'tests' || (kind === 'path' ? samePath(claim, c.claim) : c.claim === claim)),
+    ),
+  );
+
 /**
  * The reply's claims against the turn's record, every one of them. Only the record can contradict
  * a claim: a command whose run failed when the reply does not say it failed, a test claim whose
  * last test run failed. A claim the turn's calls do not show (a path it did not change, a command
  * or test run it did not make) is unseen: a reply often restates what earlier turns did, so
- * absence is never a contradiction.
+ * absence is never a contradiction. `notes` are the notices delivered to the turn before the reply:
+ * a started Thread's result there is the record of the claims its last reply makes, unless the
+ * main agent's own test run already answers a test claim.
  */
-export function receipts(text: string, items: readonly Item[]): Stamp[] {
+export function receipts(text: string, items: readonly Item[], notes: readonly Item[] = []): Stamp[] {
   const claims = claimsOf(text);
   if (!claims.length) return [];
   const record = recordOf(items);
+  const results = childResults(notes);
   return claims.map(({ kind, claim, ran, saysFailed }) => {
-    const judged = judge(kind, claim, record, saysFailed);
+    let judged = judge(kind, claim, record, saysFailed);
+    const result =
+      judged.verdict === 'unseen' && !(kind === 'tests' && judged.itemId) ? carrying(results, kind, claim) : undefined;
+    if (result)
+      judged = { claim, kind, verdict: 'verified', note: `reported by Thread "${result.name}"`, itemId: result.itemId };
     const stamp = ran === undefined ? judged : { ...judged, ran, ...(saysFailed && { saysFailed }) };
     // Unseen in the main agent's calls: its subagents' may show it, unless its own test run already answers (unclearly).
     return record.subagents.length && stamp.verdict === 'unseen' && !(kind === 'tests' && stamp.itemId)
