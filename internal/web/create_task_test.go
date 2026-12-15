@@ -286,6 +286,48 @@ func TestCreateTaskRefusals(t *testing.T) {
 	}
 }
 
+// A Thread an agent starts with no model runs on its creator's model and
+// effort; a named model or effort wins, and a creator's model the owner hid
+// falls back to the New threads default, which the result names.
+func TestCreateTaskInheritsTheCreatorsModel(t *testing.T) {
+	t.Parallel()
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.SetModels([]agentapi.Model{{ID: "auto", Name: "Auto"}, {ID: "good", Name: "Good", Efforts: []string{"low", "high"}}, {ID: "other", Name: "Other"}}, nil)
+	m := startManager(t, openTestStore(t), prov)
+	target := namedProject(t, m, "Target")
+	_, err := m.UpdateSettings(SettingsPatch{TaskDefaults: &TaskDefaults{Provider: "fake", Model: "other", Mode: "safe"}})
+	noErr(t, err)
+	creator, err := m.Create(CreateRequest{Provider: "fake", ProjectID: target, Model: "good", Effort: "high"})
+	noErr(t, err)
+	conv := taskConv(t, prov, creator.ID)
+	spawn := func(callID, args string) (SessionSummary, string) {
+		t.Helper()
+		res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: callID, Arguments: json.RawMessage(args)})
+		match := startedTask.FindStringSubmatch(res.Text)
+		if res.Failed || match == nil {
+			t.Fatalf("uam_create_task %s = %+v", args, res)
+		}
+		sum, err := m.Summary(match[1])
+		noErr(t, err)
+		return sum, res.Text
+	}
+
+	if sum, text := spawn("inherit", `{"project":"Target","prompt":"p"}`); sum.Model != "good" || sum.Effort != "high" || !strings.Contains(text, "It runs on this thread's model and effort.") {
+		t.Fatalf("no model or effort = %s/%s, %q", sum.Model, sum.Effort, text)
+	}
+	if sum, text := spawn("effort", `{"project":"Target","prompt":"p","effort":"low"}`); sum.Model != "good" || sum.Effort != "low" || !strings.Contains(text, "It runs on this thread's model.") {
+		t.Fatalf("named effort = %s/%s, %q", sum.Model, sum.Effort, text)
+	}
+	if sum, text := spawn("model", `{"project":"Target","prompt":"p","model":"other"}`); sum.Model != "other" || sum.Effort != "" || strings.Contains(text, "this thread's model") {
+		t.Fatalf("named model = %s/%s, %q", sum.Model, sum.Effort, text)
+	}
+	_, err = m.UpdateSettings(SettingsPatch{HiddenModels: map[string][]string{"fake": {"good"}}})
+	noErr(t, err)
+	if sum, text := spawn("hidden", `{"project":"Target","prompt":"p"}`); sum.Model != "other" || sum.Effort != "" || !strings.Contains(text, "This thread's model, good, is hidden in Settings or not offered, so it runs on other.") {
+		t.Fatalf("creator's model hidden = %s/%s, %q", sum.Model, sum.Effort, text)
+	}
+}
+
 // A model is checked as Create checks it; without one, the Task starts with
 // the model the browser's New task picks: the Task defaults' model unless
 // it is hidden, else auto.

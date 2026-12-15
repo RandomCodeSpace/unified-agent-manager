@@ -127,6 +127,11 @@ Before approving, check three things.
   At the limit, it can't launch one. Set a separate
   [[guide/usage-and-budgets#Budget|budget]] on the child as needed.
 
+A child runs on its creator's model and effort unless the agent names
+others. When you hide the creator's model in Settings, the child uses the
+**New threads** default and the launch card says so. Threads you start
+yourself keep the **New threads** default.
+
 Open the child's entry in the creator's conversation to follow progress
 or answer a question. The child runs independently. The creator gets
 notes about questions, your answers and how work ended. By default notes
