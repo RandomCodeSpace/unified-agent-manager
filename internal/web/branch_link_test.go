@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -212,6 +213,29 @@ func TestBranchLinkReadWhenTheStreamOpensAThread(t *testing.T) {
 	run("update-ref", "refs/remotes/origin/feat/a", "HEAD")
 	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/events/watch", `{"stream":"`+stream+`","session":"`+sum.ID+`","order":1}`, withCookie(ts))
 	waitUntil(t, "the pushed branch's link after a watch", func() bool { return link() == "https://github.com/org/repo/tree/feat/a" })
+}
+
+// A Thread whose worktree folder was removed reads whether its branch is
+// pushed from its Project's repository, which keeps the worktree's refs.
+func TestBranchLinkOfARemovedWorktreeReadsTheProjectRepository(t *testing.T) {
+	t.Parallel()
+	dir, run := branchLinkRepo(t, "https://github.com/org/repo.git")
+	ts := newTestServer(t, ServerConfig{})
+	p, err := ts.m.AddProject(dir, "")
+	noErr(t, err)
+	sum, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: p.ID})
+	noErr(t, err)
+	run("update-ref", "refs/remotes/origin/feat/a", "HEAD")
+	ts.m.mu.Lock()
+	s := ts.m.sessions[sum.ID]
+	s.workdir, s.branch = filepath.Join(t.TempDir(), "removed-worktree"), "feat/a"
+	ts.m.mu.Unlock()
+	ts.m.checkBranchLink(t.Context(), sum.ID)
+	got, err := ts.m.Summary(sum.ID)
+	noErr(t, err)
+	if got.BranchLinkBranch != "feat/a" || got.BranchLinkURL != "https://github.com/org/repo/tree/feat/a" {
+		t.Fatalf("link = %q %q", got.BranchLinkBranch, got.BranchLinkURL)
+	}
 }
 
 // A Project from before branch links, or added without an origin, has its
