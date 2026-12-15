@@ -308,6 +308,7 @@ export function InteractionCard({
       {permission ? (
         <>
           {interaction.assisted && <Note className="mt-2">{assistedNote(interaction.assisted, meta)}</Note>}
+          {interaction.hold && <Note className="mt-2">{interaction.hold}</Note>}
           {!permitted && <Note className="mt-2">This agent does not take decisions from here.</Note>}
           {permitted && wider.length > 0 && (
             // Keep the scope visible even when a risky request gives all actions equal weight.

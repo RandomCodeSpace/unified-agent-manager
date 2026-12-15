@@ -437,6 +437,10 @@ func (m *Manager) subscribeDetailWindow(id, agent string, refs []bodyRef, before
 	return sub, frames, nil
 }
 func (s *Server) handleDetailEvents(w http.ResponseWriter, r *http.Request) {
+	if otherOrigin(r) {
+		writeError(w, http.StatusForbidden, "cross-origin request rejected")
+		return
+	}
 	id, agent, refs, err := parseDetailInterest(r)
 	if err != nil {
 		writeFailure(w, err)

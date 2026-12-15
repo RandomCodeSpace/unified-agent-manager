@@ -64,6 +64,37 @@ test('a request the reviewer did not approve says why it still asks', () => {
   expect(screen.getByRole('button', { name: 'Allow once' })).toBeTruthy();
 });
 
+test('a request UAM holds after an approving review says why it still waits', () => {
+  const why = "It calls UAM's own API or uses its token, so no mode runs it without the owner.";
+  const view = render(
+    <InteractionCard
+      session={session}
+      interaction={{
+        ...request,
+        title: 'Fetch URL',
+        detail: 'http://localhost:8443/api/meta',
+        assisted: { recommendation: 'approve', model: 'gpt-6-luna', reason: 'reads public metadata' },
+        hold: why,
+      }}
+      onUpdate={() => {}}
+    />,
+  );
+  expect(screen.getByText('Assisted review (gpt-6-luna) approved it: reads public metadata')).toBeTruthy();
+  expect(screen.getByText(why)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Allow once' })).toBeTruthy();
+  view.unmount();
+  // Without a hold the card shows the review alone.
+  render(
+    <InteractionCard
+      session={session}
+      interaction={{ ...request, assisted: { recommendation: 'requireApproval', model: 'gpt-6-luna' } }}
+      onUpdate={() => {}}
+    />,
+  );
+  expect(screen.getByText('Assisted review (gpt-6-luna) asks for your decision.')).toBeTruthy();
+  expect(screen.queryByText(/no mode runs it/)).toBeNull();
+});
+
 test('an unreviewed request shows no review, and an approved one reads as reviewed', () => {
   const view = render(<InteractionCard session={session} interaction={request} onUpdate={() => {}} />);
   expect(screen.queryByText(/Assisted review/)).toBeNull();

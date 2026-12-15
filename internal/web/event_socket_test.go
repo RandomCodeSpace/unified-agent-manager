@@ -128,6 +128,53 @@ func TestEventSocketRefusesOtherRoutesAndOrigins(t *testing.T) {
 	}
 }
 
+// A browser page of another origin cannot open an event stream directly,
+// as it cannot open the event socket. The page's own requests, and clients
+// that are not browsers, reach the handler (here its answer to a missing
+// Thread or an empty interest).
+func TestEventStreamsCheckRequestOrigin(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	for _, target := range []string{"/api/events?session=missing", "/api/events/detail?session=missing"} {
+		for site, refused := range map[string]bool{
+			"cross-site":  true,
+			"same-site":   true,
+			"same-origin": false,
+			"none":        false,
+			"":            false,
+		} {
+			opts := []reqOpt{withCookie(ts)}
+			if site != "" {
+				opts = append(opts, withHeader("Sec-Fetch-Site", site))
+			}
+			if w := ts.do(http.MethodGet, target, "", opts...); (w.Code == http.StatusForbidden) != refused {
+				t.Errorf("GET %s with Sec-Fetch-Site %q = %d %s, refused want %v", target, site, w.Code, w.Body, refused)
+			}
+		}
+	}
+	// The socket replays the page's handshake, Origin included, into the
+	// stream: the page's own socket still carries it, on this Host and on a
+	// public origin that differs from Host.
+	const public = "https://uam.example.test"
+	for _, srv := range []*Server{ts.srv, newTestServer(t, ServerConfig{PublicOrigins: []string{public}}).srv} {
+		httpSrv := httptest.NewServer(srv)
+		t.Cleanup(httpSrv.Close)
+		origin := httpSrv.URL
+		if srv != ts.srv {
+			origin = public
+		}
+		conn, _, err := dialEventSocket(t, httpSrv, "/api/events?session=missing", true, http.Header{"Sec-Fetch-Site": {"same-origin"}, "Origin": {origin}})
+		if err != nil {
+			t.Fatalf("socket from %s: %v", origin, err)
+		}
+		_, status := readSocket(t, conn)
+		_ = conn.CloseNow()
+		if status != "404" {
+			t.Errorf("same-origin socket from %s: status = %q, want the stream's 404", origin, status)
+		}
+	}
+}
+
 func TestEventSocketTargets(t *testing.T) {
 	t.Parallel()
 	for raw, want := range map[string]bool{

@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -781,4 +782,42 @@ func TestSessionCookieIsFoundAmongSeveral(t *testing.T) {
 	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", with("junk", signedOut))
 	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", with("junk", live))
 	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", with(live))
+}
+
+// Every response limits the browser features a page may use, keeping
+// clipboard writes for the copy buttons, and one the browser received over
+// HTTPS tells it to keep using HTTPS.
+func TestResponsesCarryPermissionsPolicyAndHTTPSOnly(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": {Data: []byte("app")}}})
+	for _, target := range []string{"/", "/api/sessions", "/api/meta"} {
+		for name, opts := range map[string][]reqOpt{
+			"http":  {withCookie(ts)},
+			"https": {behindHTTPSProxy, withCookie(ts)},
+		} {
+			h := ts.do(http.MethodGet, target, "", opts...).Header()
+			policy := h.Get("Permissions-Policy")
+			for _, part := range []string{"camera=()", "microphone=()", "geolocation=()", "clipboard-write=(self)"} {
+				if !slices.Contains(strings.Split(policy, ", "), part) {
+					t.Errorf("%s %s Permissions-Policy = %q, want %s", name, target, policy, part)
+				}
+			}
+			// Copy buttons write the clipboard; tests read it back.
+			if strings.Contains(policy, "clipboard-read") || strings.Contains(policy, "clipboard-write=()") {
+				t.Errorf("%s %s Permissions-Policy = %q limits the clipboard", name, target, policy)
+			}
+			want := ""
+			if name == "https" {
+				want = "max-age=31536000"
+			}
+			if got := h.Get("Strict-Transport-Security"); got != want {
+				t.Errorf("%s %s Strict-Transport-Security = %q, want %q", name, target, got, want)
+			}
+			for _, header := range []string{"Cross-Origin-Resource-Policy", "Cross-Origin-Opener-Policy"} {
+				if got := h.Get(header); got != "" {
+					t.Errorf("%s %s %s = %q, want none", name, target, header, got)
+				}
+			}
+		}
+	}
 }

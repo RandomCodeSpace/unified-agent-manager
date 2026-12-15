@@ -90,12 +90,20 @@ func (m *Manager) syncAssisted(provider string) {
 // the user. Assisted also holds sensitive requests and calls preToolUse
 // made ask. It reports whether it claimed ix.
 func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
+	ix.Hold = ""
 	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
 	if s.mode != store.ModeYolo && !assisted || !m.autoAnswerableLocked(s, ix) {
 		return false
 	}
-	if s.mode != store.ModeYolo && (m.neverAutoLocked(s, ix) || s.askedLocked(ix)) {
-		return false
+	if s.mode != store.ModeYolo {
+		// The request the CLI raises for a call preToolUse made ask says
+		// why in its own text; another held one tells the owner here.
+		if s.askedLocked(ix) {
+			return false
+		}
+		if ix.Hold = m.neverAutoWhyLocked(s, ix); ix.Hold != "" {
+			return false
+		}
 	}
 	return m.allowOnceLocked(s, ix, assisted)
 }
@@ -163,12 +171,16 @@ func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, assisted bool)
 
 // autoAllowPendingLocked applies yolo mode to every pending permission
 // request of s; the browser learns each claimed one no longer waits for the
-// user. With switched, the owner has just switched s to Allow all, and a
-// request yolo mode claims is recorded as allowed by that switch.
+// user, and each one whose hold changed. With switched, the owner has just
+// switched s to Allow all, and a request yolo mode claims is recorded as
+// allowed by that switch.
 func (m *Manager) autoAllowPendingLocked(s *webSession, switched bool) {
 	for _, ix := range s.interactions {
+		hold := ix.Hold
 		if m.autoAllowLocked(s, ix) {
 			ix.switched = switched && s.mode == store.ModeYolo && !ix.assisted
+			m.publishInteractionLocked(s, ix)
+		} else if ix.Hold != hold {
 			m.publishInteractionLocked(s, ix)
 		}
 	}

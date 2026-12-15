@@ -97,6 +97,8 @@ export interface Interaction {
   auto?: boolean;
   /** The provider's assisted review of a permission request; absent when it was not reviewed. */
   assisted?: { recommendation: string; model?: string; reason?: string };
+  /** Set by the service: why it leaves this pending request, which the review approved, with the owner. */
+  hold?: string;
   elicitation?: Elicitation;
   /** When the request stopped waiting, set by the service: with `time`, how long it waited. */
   decided_at?: string;

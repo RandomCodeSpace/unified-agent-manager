@@ -767,10 +767,7 @@ func TestNeverAutomaticRequestsWaitOutsideAllowAll(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			m, prov, _ := assistedManager(t)
-			var conv interface {
-				EmitInteraction(agentapi.Interaction)
-				EmitTurn(agentapi.TurnState, string)
-			}
+			var conv *agenttest.Conversation
 			s, home, _ := neverAutoThread(t, m, mode, func(mode string) SessionSummary {
 				sum, c := createTask(t, m, prov, mode)
 				conv = c
@@ -803,9 +800,27 @@ func TestNeverAutomaticRequestsWaitOutsideAllowAll(t *testing.T) {
 				return
 			}
 			time.Sleep(30 * time.Millisecond)
+			// The card says why UAM holds a request the reviewer approved.
+			why := map[string]string{"key": neverAutoPrivateFile, "env": neverAutoPrivateFile, "write-config": neverAutoPrivateFile, "api": neverAutoOwnAPI, "fetch": neverAutoOwnAPI}
 			for _, id := range held {
-				if ix := interactionOf(t, m, s.id, id); ix.State != agentapi.InteractionPending || ix.Auto {
-					t.Errorf("%s = %+v, want waiting for the owner", id, ix)
+				if ix := interactionOf(t, m, s.id, id); ix.State != agentapi.InteractionPending || ix.Auto || ix.Hold != why[id] {
+					t.Errorf("%s = %+v, want waiting for the owner with hold %q", id, ix, why[id])
+				}
+			}
+			// Safe has no review to explain: an open page learns each
+			// hold is gone.
+			sub, _, err := m.Subscribe(s.id)
+			noErr(t, err)
+			defer m.Unsubscribe(sub)
+			attachModeSetter(m, s.id, conv)
+			if _, err := m.SetMode(s.id, "safe"); err != nil {
+				t.Fatal(err)
+			}
+			for cleared := map[string]bool{}; len(cleared) < len(held); {
+				var ix agentapi.Interaction
+				decodeField(t, frameOf(t, sub, "interaction"), "interaction", &ix)
+				if why[ix.ID] != "" && ix.Hold == "" && ix.State == agentapi.InteractionPending {
+					cleared[ix.ID] = true
 				}
 			}
 		})
