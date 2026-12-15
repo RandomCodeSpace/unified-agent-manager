@@ -184,7 +184,7 @@ function PendingSection({
 }
 
 const UTILITY_HELP =
-  "The model UAM uses to title new threads, suggest replies, name subagents and branches, write memory notes, convert diagrams, investigate failed GitLab pipelines and draft agents, skills and hooks. Utility calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.";
+  "The model UAM uses to title new threads, suggest replies, name subagents and branches, write memory notes, convert diagrams and investigate failed GitLab pipelines. Utility calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.";
 
 /** The Utility model menu of one provider: Cheapest (the default), None, then its visible models with their prices. */
 function UtilitySelect({

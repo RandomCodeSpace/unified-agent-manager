@@ -38,7 +38,6 @@ import { routinesMock } from './routines';
 import { accountMock } from './account';
 import { cliMock } from './cli';
 import { serviceMock } from './service';
-import { configurationMock } from './configuration';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
 import { assistMock } from './assist';
@@ -391,7 +390,6 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
   const account = accountMock(st.meta);
   const cli = cliMock(st.meta);
   const service = serviceMock(st.meta);
-  const configuration = configurationMock(() => !!st.settings.terminal);
   // A worktree Thread's commands start in its folder, any other in the Project's.
   const terminal = terminalMock(
     () => !!st.settings.terminal,
@@ -1171,8 +1169,6 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     if (surfaced) return surfaced;
     const routined = routines.route(method, path, body);
     if (routined) return routined;
-    const configured = configuration.route(method, url, body);
-    if (configured) return configured;
     const mcped = mcp.route(method, path, body);
     if (mcped) return mcped;
     const assisted = assist(method, url, body);

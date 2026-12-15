@@ -82,7 +82,7 @@ func (m *Manager) utilityChoiceLocked(provider string) (model, why string) {
 	switch {
 	case why == "":
 	case model == "":
-		why += ", and no other priced model is shown, so Background AI runs a thread's jobs on that thread's own model and skips the others, such as configuration drafts."
+		why += ", and no other priced model is shown, so Background AI runs a thread's jobs on that thread's own model and skips the others."
 	default:
 		why += ", so Background AI uses " + name(model) + "."
 	}

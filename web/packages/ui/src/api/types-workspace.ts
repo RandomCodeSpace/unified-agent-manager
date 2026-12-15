@@ -1,25 +1,5 @@
 import type { Attachment, Badge } from './types-platform.ts';
 
-export type ConfigurationKind = 'agents' | 'skills' | 'hooks' | 'instructions';
-/** An AI suggestion for the guided creator. It is not saved until explicitly added. */
-export interface ConfigurationDraft {
-  name: string;
-  description?: string;
-  prompt?: string;
-  model?: string;
-  tools?: string[];
-  disable_model_invocation?: boolean;
-  user_invocable?: boolean;
-  event?: string;
-  bash?: string;
-  powershell?: string;
-  cwd?: string;
-  timeout_sec?: number;
-  env?: Record<string, string>;
-  similar_skills?: { name: string; path: string; project_id?: string; reason: string }[];
-  provider: string;
-  utility_model: string;
-}
 export interface ConfigurationDefinition {
   id: string;
   name: string;
@@ -29,37 +9,6 @@ export interface ConfigurationDefinition {
   path?: string;
   enabled?: boolean;
   user_invocable?: boolean;
-}
-export interface ConfigurationFile {
-  name: string;
-  path: string;
-  /** Absent for an agent or skill listed without bodies (`configuration(id, false)`); `configurationFile` loads it. */
-  content?: string;
-  /** The frontmatter description of a listed agent or skill. */
-  description?: string;
-  revision: string;
-  editable: boolean;
-  disabled?: boolean;
-  read_only_reason?: string;
-  error?: string;
-  native?: ConfigurationDefinition;
-  metadata_only?: boolean;
-}
-export interface Configuration {
-  scope: 'global' | 'project';
-  discovery?: Partial<Record<ConfigurationKind, { supported: boolean; ready: boolean; warnings?: string[] }>>;
-  project_id?: string;
-  terminal_allowed: boolean;
-  agents: ConfigurationFile[];
-  skills: ConfigurationFile[];
-  hooks: ConfigurationFile[];
-  instructions: ConfigurationFile;
-  /** Named instruction files for this scope; older services return only instructions. */
-  instruction_files?: ConfigurationFile[];
-  /** Different canonical files share one discovered agent or skill name. */
-  conflicts?: { kind: 'agents' | 'skills'; name: string; paths: string[] }[];
-  conflict_details?: { kind: 'agents' | 'skills'; path?: string; message: string }[];
-  conflict_warnings?: string[];
 }
 
 /** A suggested branch link: `source` says whether it was built from the GitLab project's web address glab read (`gitlab_url`) or from the origin remote; an older server sends neither. */

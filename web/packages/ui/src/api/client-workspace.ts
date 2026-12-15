@@ -24,11 +24,7 @@ import type {
   BranchLinkDetection,
   BranchList,
   CheckCommandFound,
-  Configuration,
   ConfigurationDefinition,
-  ConfigurationDraft,
-  ConfigurationFile,
-  ConfigurationKind,
   GitLabStatus,
   McpServerInput,
   McpServers,
@@ -116,77 +112,6 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
     webSettings: () => call<Settings>('GET', '/api/settings'),
     gitlabStatus: (projectId = '') =>
       call<GitLabStatus>('GET', `/api/glab${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`),
-    /** Without `bodies`, agents and skills are listed without `content` (hook and instruction files keep theirs). */
-    configuration: (projectId = '', bodies = true) => {
-      const query = [projectId ? `project_id=${encodeURIComponent(projectId)}` : '', bodies ? '' : 'content=0']
-        .filter(Boolean)
-        .join('&');
-      return call<Configuration>('GET', `/api/configuration${query ? `?${query}` : ''}`);
-    },
-    /** One listed file with its content; `path` selects it when several in the scope share the name. */
-    configurationFile: (kind: ConfigurationKind, name: string, projectId = '', path?: string) => {
-      const query = [
-        projectId ? `project_id=${encodeURIComponent(projectId)}` : '',
-        path ? `path=${encodeURIComponent(path)}` : '',
-      ]
-        .filter(Boolean)
-        .join('&');
-      return call<ConfigurationFile>(
-        'GET',
-        `/api/configuration/${kind}/${encodeURIComponent(name)}${query ? `?${query}` : ''}`,
-      );
-    },
-    draftConfiguration: (kind: Exclude<ConfigurationKind, 'instructions'>, brief: string, projectId = '') =>
-      call<ConfigurationDraft>(
-        'POST',
-        `/api/configuration/${kind}/draft${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
-        { brief },
-      ),
-    saveConfiguration: (
-      kind: ConfigurationKind,
-      name: string,
-      body: { content: string; revision: string; path?: string },
-      projectId = '',
-    ) =>
-      call<ConfigurationFile>(
-        'PUT',
-        `/api/configuration/${kind}/${encodeURIComponent(name)}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
-        body,
-      ),
-    setConfigurationDisabled: (
-      kind: ConfigurationKind,
-      name: string,
-      body: { disabled: boolean; revision: string; path: string },
-      projectId = '',
-    ) =>
-      call<ConfigurationFile>(
-        'PUT',
-        `/api/configuration/${kind}/${encodeURIComponent(name)}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
-        body,
-      ),
-    deleteConfiguration: (kind: ConfigurationKind, name: string, revision: string, projectId = '', path?: string) =>
-      call<void>(
-        'DELETE',
-        `/api/configuration/${kind}/${encodeURIComponent(name)}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
-        { revision, ...(path ? { path } : {}) },
-      ),
-    /** Copilot's global disabled-skills setting for one name; applies to every skill with that name and changes no file. */
-    setSkillGloballyDisabled: (name: string, disabled: boolean, projectId = '') =>
-      call<void>(
-        'POST',
-        `/api/configuration/skills/global-disabled${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
-        { name, disabled },
-      ),
-    listSkills: (source: string, projectId = '') =>
-      slow<{ output: string }>(
-        `/api/configuration/skills/list${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
-        { source },
-      ),
-    installSkills: (source: string, skills: string[], projectId = '') =>
-      slow<{ output: string; installed: string[] }>(
-        `/api/configuration/skills/install${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
-        { source, skills },
-      ),
     /** The service refuses an unknown key or value with 400 and changes nothing. */
     updateWebSettings: (body: SettingsPatch) => call<Settings>('PATCH', '/api/settings', body),
     /** Starts the settle check of every finished Thread not checked yet; `threads` is how many it checks. */

@@ -508,7 +508,7 @@ func TestUtilityNoteSaysWhyBackgroundAIMoved(t *testing.T) {
 	if _, err := m.UpdateSettings(SettingsPatch{HiddenModels: map[string][]string{"fake": {"luna", "haiku"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := note(), "Luna, the cheapest model, is hidden in Settings, and no other priced model is shown, so Background AI runs a thread's jobs on that thread's own model and skips the others, such as configuration drafts."; got != want {
+	if got, want := note(), "Luna, the cheapest model, is hidden in Settings, and no other priced model is shown, so Background AI runs a thread's jobs on that thread's own model and skips the others."; got != want {
 		t.Fatalf("all hidden: %q", got)
 	}
 	if _, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "luna"}}); err != nil {
@@ -520,7 +520,7 @@ func TestUtilityNoteSaysWhyBackgroundAIMoved(t *testing.T) {
 	m.mu.Lock()
 	m.infos["fake"] = func() ProviderInfo { i := m.infos["fake"]; i.Models = []agentapi.Model{haiku, visible}; return i }()
 	m.mu.Unlock()
-	if got, want := note(), "luna can no longer be used, and no other priced model is shown, so Background AI runs a thread's jobs on that thread's own model and skips the others, such as configuration drafts."; got != want {
+	if got, want := note(), "luna can no longer be used, and no other priced model is shown, so Background AI runs a thread's jobs on that thread's own model and skips the others."; got != want {
 		t.Fatalf("chosen gone: %q", got)
 	}
 	// Pinning another model, or None, clears it on the next read.
@@ -531,6 +531,25 @@ func TestUtilityNoteSaysWhyBackgroundAIMoved(t *testing.T) {
 		if got := note(); got != "" {
 			t.Fatalf("pinned %s: %q", pin, got)
 		}
+	}
+}
+
+// A chosen custom model runs Background AI only while its key is present.
+func TestUtilityChoiceSkipsCustomModelWithoutKey(t *testing.T) {
+	t.Parallel()
+	prov := agenttest.NewProvider("fake", titleCaps)
+	prov.SetModels([]agentapi.Model{pricedModel("luna", 1, 1, 1e6), {ID: "acme/coder"}}, nil)
+	m := startManager(t, openTestStore(t), prov)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.settings.TitleModel = map[string]string{"fake": "acme/coder"}
+	m.settings.CustomModels = []CustomModel{{Name: "acme", ModelID: "coder", KeyPresent: true}}
+	if model, why := m.utilityChoiceLocked("fake"); model != "acme/coder" || why != "" {
+		t.Fatalf("key present = %q, %q", model, why)
+	}
+	m.settings.CustomModels[0].KeyPresent = false
+	if model, why := m.utilityChoiceLocked("fake"); model != "luna" || why != "acme/coder can no longer be used, so Background AI uses luna." {
+		t.Fatalf("key missing = %q, %q", model, why)
 	}
 }
 
