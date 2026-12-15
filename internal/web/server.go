@@ -88,6 +88,11 @@ const (
 	headerFrameOptions       = "X-Frame-Options"
 )
 
+// permissionsPolicy turns off device and sensor features UAM does not use,
+// on its pages and on the files it shows. Clipboard writes stay allowed on
+// the page's own origin, for the copy buttons.
+const permissionsPolicy = "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), clipboard-write=(self)"
+
 // ServerConfig configures the HTTP interface.
 type ServerConfig struct {
 	Manager *Manager
@@ -366,6 +371,14 @@ func safeMethod(method string) bool {
 	return method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions
 }
 
+// otherOrigin reports a request a browser sent from a page of another
+// origin, one of the same site included. Clients that are not browsers send
+// no Sec-Fetch-Site.
+func otherOrigin(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	return site != "" && site != "same-origin" && site != "none"
+}
+
 // ServeHTTP applies the security checks every request passes before routing.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
@@ -373,6 +386,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set(headerContentTypeOptions, "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set(headerFrameOptions, "DENY")
+	h.Set("Permissions-Policy", permissionsPolicy)
+	// A browser that reached UAM over HTTPS keeps using HTTPS for this host
+	// name for a year.
+	if s.secureRequest(r) {
+		h.Set("Strict-Transport-Security", "max-age=31536000")
+	}
 	api := isAPI(r.URL.Path)
 	if api {
 		h.Set(headerCacheControl, "no-store")
@@ -1510,6 +1529,12 @@ func (s *Server) handleFileChange(w http.ResponseWriter, r *http.Request) {
 // handleEvents streams events. The stream only observes: it ending, for any
 // reason, has no effect on providers.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	// The cross-origin check in ServeHTTP skips GET, so the event streams
+	// check the request origin here, as the event socket does.
+	if otherOrigin(r) {
+		writeError(w, http.StatusForbidden, "cross-origin request rejected")
+		return
+	}
 	id := r.URL.Query().Get("session")
 	if id != "" {
 		if err := s.m.View(r.Context(), id); err != nil {

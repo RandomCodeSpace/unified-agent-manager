@@ -175,5 +175,17 @@ stream buffering. UAM trusts `X-Forwarded-Proto` and the last
 `X-Forwarded-For` address from loopback. A remote proxy shares one
 client sign-in limit across its users.
 
+A request counts as HTTPS when its `Host` is an HTTPS public origin you
+registered, or when a proxy on loopback forwards the HTTPS scheme. UAM
+then sends `Strict-Transport-Security` with a one-year `max-age`, and
+the browser keeps using HTTPS for that host name. Every response
+carries a `Permissions-Policy` that turns off the camera, microphone,
+location and other device features. It allows clipboard writes on
+UAM's own pages for the copy buttons. UAM sends no
+`Cross-Origin-Resource-Policy` or `Cross-Origin-Opener-Policy`. File
+previews and published pages are sandboxed pages, and a
+`Cross-Origin-Resource-Policy` of `same-origin` or `same-site` at the
+proxy blocks the files they load from UAM.
+
 A public proxy exposes UAM's sign-in page to the internet. Protect the
 token and [[guide/getting-started#Sign in|rotate it if it leaks]].

@@ -107,6 +107,9 @@ In Safe and Assisted, UAM reserves these requests for your decision.
 - Commands UAM cannot fully interpret. Variables, wildcards and changes
   of directory can make a seemingly harmless command need approval.
 
+If the Assisted reviewer approves one of these requests, its card shows
+the review and says why the request still waits for you.
+
 UAM checks shell commands before they run and can require approval
 even when Copilot would normally skip the prompt. The following cases
 can end in a refusal **without a card**.

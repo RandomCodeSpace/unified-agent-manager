@@ -1818,6 +1818,9 @@ type Interaction struct {
 	// Assisted is the provider's assisted review of a permission request;
 	// zero when the request was not reviewed.
 	Assisted AssistedReview `json:"assisted,omitzero"`
+	// Hold is set by the web service, never by a provider: why it leaves
+	// this pending request, which the review approved, with the owner.
+	Hold string `json:"hold,omitempty"`
 	// Elicitation is set on a question that stands for a provider's
 	// structured request: a form or a link. It is user data, never a
 	// permission, so yolo mode never answers it.
