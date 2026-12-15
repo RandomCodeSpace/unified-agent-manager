@@ -51,6 +51,7 @@ import { Button, rowClass } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import { ContextMenu, Menu, useLazyContextMenu } from '../ui/menu';
 import { UamTool } from '../ui/uam';
+import { useThinkingOpen } from './messages';
 import { Copyable, isDiff, type RenderContext } from './shared';
 import { STEP_LINE, StepButton, StepFrame, StepGap, edgeOf, type Edge } from './stepFrame';
 import { NativeEdits, ToolImages, ToolMark, toolProgress, useToolActions } from './tools';
@@ -357,7 +358,8 @@ function StepFold({
 
 /** A thought as a step, "Thought · its first line", its duration; it opens onto its text (`muted`, behind a fading rule) with Copy thinking. */
 function StepThought({ item, streaming, edge }: Readonly<{ item: Item; streaming: boolean; edge: Edge }>) {
-  const [open, setOpen] = useDisclosure(`thought:${item.agent_id ?? ''}:${item.id}`);
+  // Remembered in this tab the way the Thinking row is: open stays open across a reload and a Thread switch.
+  const [open, toggle] = useThinkingOpen(item);
   const [opened, setOpened] = useState(open);
   const { item: full, body, attach, retry } = useItemBody(item, open);
   const text = full?.text ?? '';
@@ -393,7 +395,7 @@ function StepThought({ item, streaming, edge }: Readonly<{ item: Item; streaming
         ink={streaming}
         onClick={() => {
           setOpened(true);
-          setOpen((o) => !o);
+          toggle();
         }}
       />
     </StepFrame>
