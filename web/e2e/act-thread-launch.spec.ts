@@ -19,7 +19,7 @@ test('starting a Thread waits on the launch card, naming the Project and its fol
   await expect(card).toBeVisible();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
   await expect(card).toHaveAccessibleName(
-    `Start a new thread in project "${project.name}" (~/projects/${path.basename(project.dir)}), in the shared Project folder, in Safe mode, on Mock? Its first message: helper thread task`,
+    `Start a new thread in project "${project.name}" (~/projects/${path.basename(project.dir)}), in the shared Project folder, in Safe mode, on Mock? It runs on this thread's model and effort. Its first message: helper thread task`,
   );
   await expect(row(page, project.name, 'Launched helper')).toHaveCount(0);
   // Use subagents instead comes first and Start thread second; neither is staged.
@@ -115,7 +115,7 @@ test("a Thread with a budget starts a Thread only as the owner's exception: the 
   await send(page, 'start a capped helper');
   const card = page.getByRole('group', { name: /^Start a new thread in project / });
   await expect(card).toHaveAccessibleName(
-    /, on Mock\? This thread has a budget; the new thread starts without a limit, outside it\. Its first message: capped helper task$/,
+    /, on Mock\? This thread has a budget; the new thread starts without a limit, outside it\. It runs on this thread's model and effort\. Its first message: capped helper task$/,
   );
   // Use subagents instead is still first; the second choice names the exception, and plain Start thread is not offered.
   await expect(card.getByRole('radio')).toHaveCount(2);
