@@ -179,6 +179,11 @@ directory change inside a shell. If the creating Thread will merge
 the branch, commit there and report back. Pushing or opening a pull
 or merge request from the child is refused.
 
+A Thread in its Project's folder can run Git in other folders, but not in
+another Project. UAM refuses `git -C`, `--git-dir`, `--work-tree` and
+`GIT_DIR` pointing into another Project and tells the agent to start a
+Thread there.
+
 ## Additional folders
 
 Copilot handles access outside the Thread's folder. For a single request,

@@ -194,13 +194,14 @@ func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
 		"Use it only when the owner explicitly asks for a new thread.",
 		"To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread.",
 		"Delegate, parallel and agents never mean a new thread.",
-		"For a change in another UAM project, tell the owner or ask whether to start a thread there.",
+		"One exception: for a change in another existing UAM project, start a thread in that project with this tool without asking the owner first; work in this project stays with subagents.",
+		"In another project it runs by default in that project's own folder; pass worktree true for a worktree.",
 	} {
 		if !strings.Contains(d, want) {
 			t.Errorf("description lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"Use it for any change outside", "stay apart", "its own git worktree"} {
+	for _, gone := range []string{"Use it for any change outside", "stay apart", "its own git worktree", "tell the owner or ask whether"} {
 		if strings.Contains(d, gone) {
 			t.Errorf("description still says %q", gone)
 		}
@@ -327,16 +328,23 @@ func TestCreateTaskModel(t *testing.T) {
 	spawnRefused(t, m, prov, conv, `{"project":"Target","prompt":"p","model":"good","effort":"max"}`, "uam op models lists each model's efforts")
 }
 
-// A Thread starts on a new branch in its own worktree of a git Project
-// unless the call passes worktree false; base picks the branch it starts
-// from; a subfolder path is named within the worktree; a Project outside git
-// runs in its folder.
+// A Thread in its creator's git Project starts on a new branch in its own
+// worktree unless the call passes worktree false; base picks the branch it
+// starts from; a subfolder path is named within the worktree. A Thread in
+// another Project runs in that Project's folder unless the call passes
+// worktree true. A Project outside git runs in its folder.
 func TestCreateTaskInNewWorktree(t *testing.T) {
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	useWorktreeRoot(t, ts.m)
 	project := addProject(t, ts.m, repo)
-	_, conv := createSession(t, ts.m, ts.prov)
+	creatorIn := func(projectID string) *agenttest.Conversation {
+		t.Helper()
+		sum, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: projectID, Name: "creator"})
+		noErr(t, err)
+		return taskConv(t, ts.prov, sum.ID)
+	}
+	conv := creatorIn(project)
 
 	sum, child := spawnOK(t, ts.m, ts.prov, conv, "default", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, project))
 	if !strings.HasPrefix(sum.Worktree.Branch, "uam/") || sum.Workdir != sum.Worktree.Path || sum.ProjectID != project || !slices.Equal(child.Sends(), []string{"p"}) {
@@ -357,8 +365,23 @@ func TestCreateTaskInNewWorktree(t *testing.T) {
 		t.Fatalf("subfolder = %+v, sends %q", sub, child.Sends())
 	}
 
+	_, other := createSession(t, ts.m, ts.prov)
+	res := spawnCall(t, ts.m, other, agentapi.HostToolCall{CallID: "other", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, project))})
+	waitSpawns(t, ts.m)
+	if res.Failed || !strings.Contains(res.Text, "in the project's own folder (another project; pass worktree true for a worktree)") {
+		t.Fatalf("another project's default = %+v", res)
+	}
+	if sum, _ := spawnOK(t, ts.m, ts.prov, other, "other-worktree", fmt.Sprintf(`{"project":%q,"prompt":"p","worktree":true}`, project)); sum.Worktree.Path == "" || sum.Workdir != sum.Worktree.Path {
+		t.Fatalf("another project with worktree true = %+v", sum)
+	}
+	for _, s := range ts.m.List() {
+		if s.ProjectID == project && s.SpawnedBy != "" && s.Worktree.Path == "" && s.Workdir != repo {
+			t.Fatalf("a thread in the project's folder works in %s", s.Workdir)
+		}
+	}
+
 	plain := namedProject(t, ts.m, "Plain")
-	res := spawnCall(t, ts.m, conv, agentapi.HostToolCall{CallID: "plain", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, plain))})
+	res = spawnCall(t, ts.m, creatorIn(plain), agentapi.HostToolCall{CallID: "plain", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, plain))})
 	if res.Failed || !strings.Contains(res.Text, "not a git repository, so no worktree") {
 		t.Fatalf("a project outside git = %+v", res)
 	}
@@ -378,7 +401,8 @@ func TestCreateTaskLaunchCardNamesTheFolder(t *testing.T) {
 		name, args, want string
 		conv             *agenttest.Conversation
 	}{
-		{"worktree", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, project), ", in a new worktree, in Safe mode", conv},
+		{"worktree", fmt.Sprintf(`{"project":%q,"prompt":"p","worktree":true}`, project), ", in a new worktree, in Safe mode", conv},
+		{"other-project", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, project), ", not this thread's project, in the shared Project folder, in Safe mode", conv},
 		{"folder", fmt.Sprintf(`{"project":%q,"prompt":"p","worktree":false}`, project), ", in the shared Project folder, in Safe mode", conv},
 		{"new-folder", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, scratch), ", not this thread's project, in a new folder of its own, in Safe mode", conv},
 		{"caller-folder", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, scratch), "), in this thread's folder, in Safe mode", scratchConv},

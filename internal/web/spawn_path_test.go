@@ -61,16 +61,73 @@ func TestEditScopeProtectsOtherProjects(t *testing.T) {
 			if got := v.Deny != ""; got != tc.deny {
 				t.Fatalf("deny = %q", v.Deny)
 			}
-			if tc.deny && (!strings.Contains(v.Deny, "uam scope:") || !strings.Contains(v.Deny, "Tell the owner") || strings.Contains(v.Deny, createTaskToolName)) {
+			other := strings.Contains(v.Deny, "belongs to project")
+			if tc.deny && (!strings.Contains(v.Deny, "uam scope:") || other && (strings.Contains(v.Deny, "Tell the owner") || !strings.Contains(v.Deny, "start one with "+createTaskToolName) || !strings.Contains(v.Deny, "without asking the owner first"))) {
 				t.Fatalf("deny = %q", v.Deny)
 			}
 		})
 	}
+	// A subagent has no uam_create_task: it reports to its main agent.
+	if v := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "edit", AgentID: "sub", Workdir: s.workdir, Args: map[string]any{"path": filepath.Join(outside, "b.go")}}); !strings.Contains(v.Deny, "report it to the main agent") || strings.Contains(v.Deny, createTaskToolName) {
+		t.Fatalf("subagent's deny = %q", v.Deny)
+	}
+	// A Thread another started has no uam_create_task either.
 	m.mu.Lock()
 	s.spawnedBy = "parent"
 	m.mu.Unlock()
 	if v := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "edit", Workdir: s.workdir, Args: map[string]any{"path": filepath.Join(outside, "b.go")}}); !strings.Contains(v.Deny, "Tell the owner") {
 		t.Fatalf("spawned thread's deny = %q", v.Deny)
+	}
+}
+
+// A Thread in its Project's folder may run git anywhere but in another
+// Project: -C, --git-dir, --work-tree and GIT_DIR into one are refused, in
+// every mode, and the refusal says to start a Thread there.
+func TestGitScopeKeepsAProjectFolderThreadOutOfOtherProjects(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	m, prov, _ := newTestManager(t)
+	sum, _ := createTask(t, m, prov, "yolo")
+	s := budgetSession(t, m, sum.ID)
+	other := filepath.Join(home, "lib")
+	noErr(t, os.MkdirAll(filepath.Join(s.workdir, "sub"), 0o755))
+	noErr(t, os.MkdirAll(other, 0o755))
+	addProject(t, m, other)
+	plain := t.TempDir()
+	rel, err := filepath.Rel(s.workdir, other)
+	noErr(t, err)
+	run := func(command string) string {
+		return m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Workdir: s.workdir, Args: map[string]any{"command": command}}).Deny
+	}
+	for command, deny := range map[string]bool{
+		"git status":                                  false,
+		"git -C sub status":                           false,
+		"git -C " + s.workdir + " log":                false,
+		"git -C " + plain + " status":                 false,
+		"cd " + other + " && git status":              false, // shell is not followed
+		"git -C " + other + " cherry-pick abc":        true,
+		"git -C " + rel + " status":                   true,
+		"git -C sub -C ../" + rel + " status":         true,
+		"git --git-dir=" + other + "/.git log":        true,
+		"git --work-tree " + other + " checkout -- .": true,
+		"GIT_DIR=" + other + "/.git git log":          true,
+		"git -c core.worktree=" + other + " status":   true,
+		"git -C ~/lib status":                         true,
+		"timeout 5 git -C " + other + " commit -m x":  true,
+		"bash -c 'git -C " + other + " reset --hard'": true,
+		"git -C ~ status":                             false,
+	} {
+		got := run(command)
+		if (got != "") != deny || deny && (!strings.Contains(got, `is in project "lib"`) || !strings.Contains(got, "start one with "+createTaskToolName)) {
+			t.Errorf("%q: deny = %q", command, got)
+		}
+	}
+	// A worktree Thread keeps its own, stricter refusal.
+	m.mu.Lock()
+	s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
+	m.mu.Unlock()
+	if got := run("git -C " + other + " status"); !strings.Contains(got, "outside this thread's worktree") {
+		t.Fatalf("worktree thread: deny = %q", got)
 	}
 }
 

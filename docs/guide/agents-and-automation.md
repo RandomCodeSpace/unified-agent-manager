@@ -100,9 +100,18 @@ register it and create it if missing. It must be under the service user's
 home folder. Declining the subsequent Thread launch leaves the Project
 in place.
 
+When a change belongs to another existing Project, the agent starts a
+Thread in that Project without asking you first, and the launch card
+still shows it. Work inside the creator's own Project stays with
+subagents. An edit or a `git -C` command into another Project is refused
+and sends the agent to start that Thread.
+
 Before approving, check three things.
 
-- **Files.** A Git Project normally gets a new worktree and branch. When
+- **Files.** A child in the creator's Git Project normally gets a new
+  worktree and branch. A child in another Project works in that Project's
+  own folder, so the change lands where that Project is used, unless the agent
+  asks for a worktree. When
   the creator has its own UAM branch in that Project and you give no base,
   the child's branch starts there. The child commits on its own branch
   for the creator to merge back. It doesn't push or open a separate request.

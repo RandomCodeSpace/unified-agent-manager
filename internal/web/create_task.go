@@ -72,12 +72,12 @@ var createTaskTool = agentapi.HostTool{
 	Name: createTaskToolName,
 	Description: fmt.Sprintf("Start a new top-level uam thread, a separate conversation in the owner's sidebar, with prompt as its first message, in a project or in the project of a folder. "+
 		"Use it only when the owner explicitly asks for a new thread. To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread. Delegate, parallel and agents never mean a new thread. "+
-		"For a change in another UAM project, tell the owner or ask whether to start a thread there. "+
+		"One exception: for a change in another existing UAM project, start a thread in that project with this tool without asking the owner first; work in this project stays with subagents. "+
 		"The owner confirms every new thread in uam, which shows its project, mode, model and prompt, and the call waits for the answer; when they choose subagents instead, do the work here with the task tool and do not call this again for it. Give project or path, not both. "+
 		"A path inside an existing project starts the thread there; a folder in no project needs the owner's confirmation in uam before it is added as a project (inside the home folder only; uam makes a missing folder). "+
 		"The thread starts in yolo mode when you are in yolo, else in safe mode, and runs on its own: the owner sees it in the uam sidebar. Each time its turn ends, or it is settled, you get a 'uam thread:' note with its end state and the start of its last reply (the uam tool's history op reads the rest), at your next tool call or turn; wait for it instead of checking. With wake true, uam also starts a turn here to deliver the note when you are not running (not when the owner stopped the thread: that note waits for your next turn), so you can end your turn and carry on when the thread reports. Its questions and permission requests to the owner, and the owner's answers, come as notes too. "+
 		"Pick model and effort for the work (a hard change: a stronger model or more effort; a small one: a cheaper model); uam op models lists the owner's enabled models with their efforts and cost tier. "+
-		"By default it runs on a new branch in a git worktree of the project; pass worktree false only when the owner asks for the project's own folder. "+
+		"In this thread's project it runs by default on a new branch in a git worktree; pass worktree false only when the owner asks for the project's own folder. In another project it runs by default in that project's own folder; pass worktree true for a worktree. "+
 		"A new thread spends outside your thread's budget, and subagents count toward it: while your thread has a budget the owner is asked whether to start the thread outside it, and once the budget is reached the call is refused. "+
 		"You can start a new thread only while fewer than %d threads you started are active; settling or archiving one frees its place.", maxSpawns),
 	Parameters: toolSchema([]string{"prompt"}, map[string]any{
@@ -87,7 +87,7 @@ var createTaskTool = agentapi.HostTool{
 		"name":     stringProp(fmt.Sprintf("The new thread's name, up to %d characters. Without one, the thread is titled from its prompt.", maxNameRunes)),
 		"model":    stringProp("A model ID the owner enabled (uam op models). Without one, the owner's default for new threads."),
 		"effort":   stringProp("A reasoning effort the model offers (uam op models). Without one, the model's default."),
-		"worktree": map[string]any{"type": "boolean", "description": "Default true: the thread runs on a new branch in its own git worktree of the project (a project outside git runs in its folder). false only when the owner asks for the project's own folder."},
+		"worktree": map[string]any{"type": "boolean", "description": "In this thread's project, default true: the thread runs on a new branch in its own git worktree (a project outside git runs in its folder); false only when the owner asks for the project's own folder. In another project, default false: it runs in that project's own folder; true for a worktree."},
 		"base":     stringProp("For the worktree: the branch or commit its new branch starts from. Without one, your own branch when you work on one in that project (the thread then does not push; you merge its branch into yours), else the project's current branch."),
 		"wake":     map[string]any{"type": "boolean", "description": "Default false: its end notes wait for your next tool call or turn. true: when its turn ends or it is settled (not when the owner stopped it) and you are not running, uam starts a turn here with the note."},
 	}),
@@ -336,13 +336,15 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if err != nil {
 		return "", err
 	}
-	// A Thread gets its own worktree unless the call says not to; a Project
-	// outside git cannot have one, so without a word it runs in the folder.
-	// No Project never has one.
+	// A Thread in its creator's Project gets its own worktree unless the
+	// call says not to; one in another Project runs in that Project's folder
+	// unless the call asks for one, so its change lands where that Project
+	// is used. A Project outside git cannot have one, so without a word it
+	// runs in the folder. No Project never has one.
 	if scratch && in.Worktree != nil && *in.Worktree {
 		return "", errors.New("a thread in No Project cannot have a worktree")
 	}
-	worktree := !scratch && (in.Worktree == nil && inGitRepo(ctx, projectDir) || in.Worktree != nil && *in.Worktree)
+	worktree := !scratch && (in.Worktree == nil && !otherProject && inGitRepo(ctx, projectDir) || in.Worktree != nil && *in.Worktree)
 	if in.Base != "" && !worktree {
 		return "", errors.New("base is only for a worktree")
 	}
@@ -497,6 +499,8 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		if in.Base != "" {
 			task += " from " + in.Base
 		}
+	case in.Worktree == nil && otherProject:
+		task += " in the project's own folder (another project; pass worktree true for a worktree)"
 	case in.Worktree == nil:
 		task += " in the project's folder (not a git repository, so no worktree)"
 	default:

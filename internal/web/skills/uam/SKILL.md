@@ -22,12 +22,12 @@ Read the relevant files relative to this skill with the file viewer.
 - `references/uam-tool.md` covers state, history and actions with `uam`.
 - `references/repo.md` covers checks and changes with `uam_repo`.
 - `references/git.md` covers shared folders, branches and pushes.
-- `references/threads.md` covers `uam_create_task` when the owner explicitly asks for a new Thread.
+- `references/threads.md` covers `uam_create_task` when the owner explicitly asks for a new Thread or a change belongs to another UAM Project.
 - `references/messages.md` covers `uam_send` and answering a steered message before your turn ends.
 - `references/notes.md` covers concurrent edits, compaction, denials and budgets.
 - `references/commands.md` covers commands and autopilot.
 
-Use subagents for delegation and parallel work. Include the constraints they
+Use subagents for delegation and parallel work in this Project. Include the constraints they
 need in their prompts. They lack this skill and your full instructions.
 Continue independent work until their results arrive. Report their findings
 in your reply. If UAM substitutes a model, avoid launching a duplicate.
