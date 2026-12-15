@@ -227,6 +227,79 @@ test('a card press keeps the values it sent on the card after a reload', async (
   await expect(card.getByRole('checkbox', { name: 'Record traces' })).toBeChecked();
 });
 
+test('after a card press, a new unsent value in a sent field survives the agent changing another field', async ({
+  page,
+  project,
+  model,
+}) => {
+  const surface = (...messages: object[]) => ({ messages: messages.map((m) => ({ version: '1.0', ...m })) });
+  model.toolRound(
+    'draw the review card',
+    [
+      {
+        id: 'call_review',
+        name: 'uam_surface',
+        arguments: surface(
+          {
+            createSurface: {
+              surfaceId: 'review',
+              catalogId: 'urn:uam:catalog:v1',
+              dataModel: { reason: '', note: 'first note' },
+            },
+          },
+          {
+            updateComponents: {
+              surfaceId: 'review',
+              components: [
+                { id: 'root', component: 'Column', children: ['title', 'reason', 'note', 'approve'] },
+                { id: 'title', component: 'Text', text: 'Next step', variant: 'title' },
+                { id: 'reason', component: 'TextField', label: 'Reason', value: { '@path': '/reason' } },
+                { id: 'note', component: 'TextField', label: 'Note', value: { '@path': '/note' } },
+                {
+                  id: 'approve',
+                  component: 'Button',
+                  child: 'approve_label',
+                  variant: 'primary',
+                  action: { event: { name: 'approve', context: { reason: { '@path': '/reason' } } } },
+                },
+                { id: 'approve_label', component: 'Text', text: 'Approve' },
+              ],
+            },
+          },
+        ),
+      },
+    ],
+    'Card drawn.',
+  );
+  model.reply('[uam_surface action]', 'Approval received.');
+  model.toolRound(
+    'change only the note',
+    [
+      {
+        id: 'call_note',
+        name: 'uam_surface',
+        arguments: surface({ updateDataModel: { surfaceId: 'review', path: '/note', value: 'agent note' } }),
+      },
+    ],
+    'Note changed.',
+  );
+
+  await startThread(page, project, 'draw the review card');
+  const conv = conversation(page);
+  const card = conv.getByRole('region', { name: 'Next step' });
+  const reason = card.getByRole('textbox', { name: /^Reason/ });
+  await reason.fill('accepted');
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect(conv.getByText('Approval received.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await reason.fill('accepted, with a change not sent yet');
+  await send(page, 'change only the note');
+  await expect(conv.getByText('Note changed.')).toBeVisible();
+  await expect(card.getByRole('textbox', { name: /^Note/ })).toHaveValue('agent note');
+  await expect(reason).toHaveValue('accepted, with a change not sent yet');
+  await expect(card.getByText('Updated by the agent')).toHaveCount(0);
+});
+
 test('an invalid uam_form shows nothing, and the agent is told why', async ({ page, project, model }) => {
   model.toolRound(
     'show a broken form',

@@ -125,6 +125,51 @@ test('a model hidden in Settings leaves the model menu; a Thread already on it k
   }
 });
 
+test('hiding the New threads default model keeps it saved, and a change to another field there keeps it too', async ({
+  page,
+  uam,
+}) => {
+  const restore = await keepSettings(uam, ['task_defaults', 'custom_models']);
+  try {
+    const id = `default-${tag()}`;
+    const name = `Default ${id}`;
+    await addMockModels(uam, [{ model_id: id, display_name: name }]);
+    const defaults = { provider: 'copilot', model: `mock/${id}`, effort: '', context_size: 'default', mode: 'safe' };
+    await uam.api('PATCH', '/api/settings', { task_defaults: defaults });
+    const saved = async () => (await readSettings(uam)).task_defaults;
+    const sent: unknown[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'PATCH' && r.url().endsWith('/api/settings') && r.postDataJSON()?.task_defaults)
+        sent.push(r.postDataJSON().task_defaults);
+    });
+
+    await openSettings(page, 'New threads');
+    const threads = page.getByRole('region', { name: 'New threads' });
+    const pick = threads.getByRole('combobox', { name: 'Model', exact: true });
+    await expect(pick).toHaveText(name);
+    // A list opened once stays mounted, so the select sees it change.
+    await pick.click();
+    await expect(page.getByRole('option', { name })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await openSettings(page, 'Models');
+    const show = page.getByRole('group', { name: 'mock models' }).getByRole('switch', { name: `Show ${name}` });
+    await show.click();
+    await expect.poll(() => hidden(uam)).toEqual([`mock/${id}`]);
+
+    // The page shows a fallback for the hidden default, as before; Mode is the only change saved.
+    await openSettings(page, 'New threads');
+    await expect(pick).not.toHaveText(name);
+    await threads.getByRole('combobox', { name: 'Mode', exact: true }).click();
+    await page.getByRole('option', { name: 'Allow all' }).click();
+    await expect.poll(saved).toEqual({ ...defaults, mode: 'yolo' });
+    expect(sent).toEqual([{ ...defaults, mode: 'yolo' }]);
+  } finally {
+    await showAll(uam);
+    await restore();
+  }
+});
+
 test('Token costs: an unpriced model says so and has no cost; saved input and output prices give its usage an estimated cost', async ({
   page,
   uam,

@@ -16,6 +16,7 @@ import {
   DEFAULT_BRANCH_PREFIX,
   DEFAULT_COMPACT_THRESHOLD,
   describeError,
+  modelCatalog,
   resolveTaskDefaults,
   type CustomModel,
   type Model,
@@ -1686,7 +1687,17 @@ export function SettingsView({
                 prefix="new-tasks"
                 value={taskDefaults}
                 disabled={saving}
-                onChange={(next) => void save({ task_defaults: next })}
+                onChange={(change) => {
+                  // The page shows a fallback in place of a default model hidden in Settings. A change to another
+                  // field keeps the saved model, effort and context size. A saved model no longer offered gives way
+                  // to the fallback, as the service refuses it.
+                  const saved = settings.task_defaults;
+                  const hidden =
+                    saved?.provider === taskDefaults.provider &&
+                    saved.model !== taskDefaults.model &&
+                    modelCatalog(meta, saved.provider).some((m) => m.id === saved.model);
+                  void save({ task_defaults: { ...(hidden ? saved : taskDefaults), ...change } });
+                }}
               />
               <Field
                 id="compact-threshold"

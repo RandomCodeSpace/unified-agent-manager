@@ -330,8 +330,10 @@ export function SurfaceView({
   const { model } = local;
   // Read by the action at press time, after the render that showed it.
   const latest = useRef(local);
+  const shown = useRef(surface.components);
   useLayoutEffect(() => {
     latest.current = local;
+    shown.current = surface.components;
   });
   // One action in flight per card, taken before the request so a second press in the same tick finds it.
   const busy = useRef(false);
@@ -400,6 +402,7 @@ export function SurfaceView({
       if (!event?.name || busy.current) return;
       const key = instance(component.id, base);
       const now = latest.current;
+      const components = shown.current;
       if (failedChecks(component, now.model, base).length) {
         setPressed((m) => new Map(m).set(key, { id: component.id, base }));
         return;
@@ -440,7 +443,20 @@ export function SurfaceView({
             setSent(key);
             setPressed(new Map());
             // An edit made while the press was in flight is not in what was sent, so it stays protected.
-            setLocal((s) => ({ ...s, dirty: new Map([...s.dirty].filter(([p, at]) => now.dirty.get(p) !== at)) }));
+            // The server keeps a sent value at its path, without a new version, when the card is still at the
+            // version pressed and the first component bound at that path is an input. The next version then
+            // counts as the agent's change there only where it differs from the value sent.
+            setLocal((s) => {
+              let server = s.server;
+              if (s.seen === body.version)
+                for (const [k, v] of Object.entries(body.context)) {
+                  const p = boundPath((event.context as Model)[k], base);
+                  if (!p) continue;
+                  const first = components.find((c) => boundPath(c.value, base) === p);
+                  if (first && KEPT.has(first.component)) server = set(server, p, v);
+                }
+              return { ...s, dirty: new Map([...s.dirty].filter(([p, at]) => now.dirty.get(p) !== at)), server };
+            });
           },
           (err: unknown) => {
             // A refusal is final, so the next press is a new one; a lost answer may have queued it, so that id is kept.
@@ -532,6 +548,8 @@ const ALIGN: Record<string, string> = {
 };
 const INPUTS = new Set(['TextField', 'Slider', 'ChoicePicker', 'DateTimeInput']);
 const CONTROLS = new Set([...INPUTS, 'Button', 'Modal', 'CheckBox']);
+/** The components whose sent value the server keeps in the card after a taken press. */
+const KEPT = new Set([...INPUTS, 'CheckBox']);
 const MEDIA = new Set(['Image', 'Video', 'AudioPlayer']);
 const LABELLED = new Set([...MEDIA, 'Row']);
 /** Words that name what follows rather than say something: short, one line, no sentence stop. */

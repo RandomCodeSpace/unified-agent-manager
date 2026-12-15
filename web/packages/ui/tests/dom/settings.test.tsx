@@ -650,6 +650,72 @@ describe('settings', () => {
     await waitFor(() => expect(tasks.getByRole('combobox', { name: 'Model' }).textContent).toContain('GPT-5.6 Luna'));
   });
 
+  test('a new default model without the saved effort saves Default effort, not the level shown when the page opened', async () => {
+    const { user, card: tasks } = await openSettings();
+    const pick = async (field: string, option: RegExp | string) => {
+      await user.click(tasks.getByRole('combobox', { name: field }));
+      await user.click(await screen.findByRole('option', { name: option }));
+    };
+    // The page opened on Claude Haiku 4.5 at High; Extra high is GPT-5.6 Luna's only.
+    await pick('Model', /GPT-5\.6 Luna/);
+    await pick('Effort', 'Extra high');
+    await waitFor(() => expect(tasks.getByRole('combobox', { name: 'Effort' }).textContent).toContain('Extra high'));
+    const save = vi.spyOn(api, 'updateWebSettings');
+    try {
+      await pick('Model', /Claude Haiku 4\.5/);
+      await waitFor(() => expect(save).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 100));
+      expect(save.mock.calls).toEqual([
+        [{ task_defaults: expect.objectContaining({ model: 'claude-haiku-4.5', effort: '' }) }],
+      ]);
+      expect(tasks.getByRole('combobox', { name: 'Effort' }).textContent).toContain('Default');
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  test('hiding the default model saves no other model, and a change on New threads keeps the saved one', async () => {
+    const { user, card: opened } = await openSettings();
+    // Lists opened once keep their items mounted, so Base UI sees them change.
+    for (const field of ['Model', 'Effort', 'Context size']) {
+      await user.click(opened.getByRole('combobox', { name: field }));
+      await screen.findAllByRole('option');
+      await user.keyboard('{Escape}');
+    }
+    // The mock service knows no hidden_models setting, so this stands in for the service.
+    let stored = seed().settings;
+    const save = vi.spyOn(api, 'updateWebSettings').mockImplementation(async (patch) => {
+      stored = { ...stored, ...patch } as typeof stored;
+      return stored;
+    });
+    try {
+      await user.click(page_('Models'));
+      const models = await section('Models');
+      await user.click(models.getByRole('switch', { name: 'Show Claude Haiku 4.5' }));
+      await waitFor(() => expect(save).toHaveBeenCalledWith({ hidden_models: { copilot: ['claude-haiku-4.5'] } }));
+      await new Promise((r) => setTimeout(r, 100));
+      expect(save.mock.calls.filter(([patch]) => patch.task_defaults)).toEqual([]);
+      await user.click(page_('New threads'));
+      const tasks = await section('New threads');
+      // The page shows the fallback for a hidden default, as before.
+      expect(tasks.getByRole('combobox', { name: 'Model' }).textContent).toContain('Fusion');
+      await user.click(tasks.getByRole('combobox', { name: 'Mode' }));
+      await user.click(await screen.findByRole('option', { name: 'Allow all' }));
+      // Only Mode changes: the saved model, effort and context size stay.
+      await waitFor(() =>
+        expect(save).toHaveBeenLastCalledWith({ task_defaults: { ...seed().settings.task_defaults, mode: 'yolo' } }),
+      );
+      // Picking the model shown is the owner's choice, and it is saved.
+      await user.click(tasks.getByRole('combobox', { name: 'Model' }));
+      await user.click(await screen.findByRole('option', { name: 'Fusion' }));
+      await waitFor(() =>
+        expect(save).toHaveBeenLastCalledWith({ task_defaults: expect.objectContaining({ model: 'auto' }) }),
+      );
+    } finally {
+      save.mockRestore();
+    }
+  });
+
   test('the compaction threshold is saved, and the default is stored as unset', async () => {
     const { user, card: tasks } = await openSettings();
     const stored = async () => (await (await fetch('/api/settings')).json()).compact_threshold;

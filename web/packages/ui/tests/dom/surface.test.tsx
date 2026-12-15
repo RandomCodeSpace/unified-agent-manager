@@ -790,9 +790,87 @@ describe('review 4 and the live run', () => {
     await user.type(name, 'c');
     await act(async () => finish());
     await screen.findByText('Sent to the agent');
-    rerender(view({ name: 'a', other: 1 }, 2));
+    // The server keeps the sent 'ab' in the card, so the next version has it.
+    rerender(view({ name: 'ab', other: 1 }, 2));
     expect(name.value).toBe('abc');
   });
+
+  test('after a taken press, a new edit to a sent field survives the agent changing another field; where the agent changed it too, the agent wins', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn().mockResolvedValue({ request_id: 'r', status: 'queued', time: '' });
+    const components = [
+      { id: 'root', component: 'Column', children: ['name', 'note', 'go'] },
+      { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/name' } },
+      { id: 'note', component: 'TextField', label: 'Note', value: { '@path': '/note' } },
+      {
+        id: 'go',
+        component: 'Button',
+        child: 'go-label',
+        action: { event: { name: 'go', context: { name: { '@path': '/name' } } } },
+      },
+      text('go-label', 'Go'),
+    ];
+    const view = (model: Record<string, unknown>, version: number) => (
+      <SurfaceView surface={surfaceOf(components, model, version)} onAction={onAction} media={media} />
+    );
+    const { rerender } = render(view({ name: 'a', note: 'x' }, 1));
+    const name = screen.getByLabelText('Name') as HTMLInputElement;
+    await user.type(name, 'b');
+    await user.click(screen.getByRole('button', { name: 'Go' }));
+    await screen.findByText('Sent to the agent');
+    await user.type(name, 'c');
+    // The server keeps the sent 'ab' without a new version; the agent's next version changes only the note.
+    rerender(view({ name: 'ab', note: 'agent' }, 2));
+    expect(name.value).toBe('abc');
+    expect(screen.queryAllByText('Updated by the agent')).toHaveLength(0);
+    rerender(view({ name: 'agent', note: 'agent' }, 3));
+    expect(name.value).toBe('agent');
+    expect(document.getElementById(name.getAttribute('aria-describedby')!)!.textContent).toBe('Updated by the agent');
+  });
+
+  test.each([
+    {
+      card: 'the Button sends the object around the field',
+      context: { form: { '@path': '/form' } },
+      reason: (v: string) => ({ form: { reason: v } }),
+      fields: [{ id: 'reason', component: 'TextField', label: 'Reason', value: { '@path': '/form/reason' } }],
+    },
+    {
+      card: 'a Progress before the field reads its path',
+      context: { reason: { '@path': '/reason' } },
+      reason: (v: string) => ({ reason: v }),
+      fields: [
+        { id: 'bar', component: 'Progress', value: { '@path': '/reason' } },
+        { id: 'reason', component: 'TextField', label: 'Reason', value: { '@path': '/reason' } },
+      ],
+    },
+  ])(
+    'after a taken press where $card, the server keeps nothing, so a new edit survives the agent changing another field',
+    async ({ context, reason, fields }) => {
+      const user = userEvent.setup();
+      const onAction = vi.fn().mockResolvedValue({ request_id: 'r', status: 'queued', time: '' });
+      const components = [
+        { id: 'root', component: 'Column', children: [...fields.map((f) => f.id), 'note', 'go'] },
+        ...fields,
+        { id: 'note', component: 'TextField', label: 'Note', value: { '@path': '/note' } },
+        { id: 'go', component: 'Button', child: 'go-label', action: { event: { name: 'go', context } } },
+        text('go-label', 'Go'),
+      ];
+      const view = (model: Record<string, unknown>, version: number) => (
+        <SurfaceView surface={surfaceOf(components, model, version)} onAction={onAction} media={media} />
+      );
+      const { rerender } = render(view({ ...reason('a'), note: 'x' }, 1));
+      const field = screen.getByLabelText('Reason') as HTMLInputElement;
+      await user.type(field, 'b');
+      await user.click(screen.getByRole('button', { name: 'Go' }));
+      await screen.findByText('Sent to the agent');
+      await user.type(field, 'c');
+      // The card still holds the value from before the press; the agent's next version changes only the note.
+      rerender(view({ ...reason('a'), note: 'agent' }, 2));
+      expect(field.value).toBe('abc');
+      expect(screen.queryAllByText('Updated by the agent')).toHaveLength(0);
+    },
+  );
 
   test('a template row names an unlabelled input through the Columns, Rows and Cards around it', () => {
     const field = { id: 'field', component: 'TextField', label: '', value: { '@path': 'note' } };
