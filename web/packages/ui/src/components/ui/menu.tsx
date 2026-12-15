@@ -318,25 +318,53 @@ function MenuEventsTarget({
 export function useLazyContextMenu(onOpenChange?: (open: boolean) => void) {
   const [ready, setReady] = useState(false);
   const handlers = useRef<MenuEvents | null>(null);
+  // Whether a finger is on the shell, and whether the open menu came from that finger. Such a menu may sit under the
+  // finger, so it ignores clicks until a new press and lifting the finger runs no item. A right-click menu takes
+  // clicks at once.
+  const touching = useRef(false);
+  const held = useRef(false);
   const events = (event: SyntheticEvent<HTMLElement>) => {
     // Portalled menu interactions do not originate in the shell.
     if (!event.currentTarget.contains(event.target as Node)) return null;
     if (!ready) flushSync(() => setReady(true));
     return handlers.current;
   };
+  const finger = (event: SyntheticEvent<HTMLElement>, down: boolean) => {
+    const h = events(event);
+    if (h) touching.current = down;
+    return h;
+  };
   const shell = {
     style: { WebkitTouchCallout: 'none' },
     onContextMenu: (event) => events(event)?.onContextMenu?.(event),
-    onTouchStart: (event) => events(event)?.onTouchStart?.(event),
+    onTouchStart: (event) => finger(event, true)?.onTouchStart?.(event),
     onTouchMove: ready ? (event) => events(event)?.onTouchMove?.(event) : undefined,
-    onTouchEnd: ready ? (event) => events(event)?.onTouchEnd?.(event) : undefined,
-    onTouchCancel: ready ? (event) => events(event)?.onTouchCancel?.(event) : undefined,
+    onTouchEnd: ready ? (event) => finger(event, false)?.onTouchEnd?.(event) : undefined,
+    onTouchCancel: ready ? (event) => finger(event, false)?.onTouchCancel?.(event) : undefined,
   } satisfies MenuEvents & Pick<ComponentProps<'div'>, 'style'>;
+  const release = () => {
+    held.current = false;
+  };
   const menu = (content: ReactNode) =>
     ready && (
-      <ContextMenu.Root onOpenChange={onOpenChange}>
+      <ContextMenu.Root
+        onOpenChange={(open) => {
+          held.current = open && touching.current;
+          onOpenChange?.(open);
+        }}
+      >
         <ContextMenu.Trigger render={<MenuEventsTarget handlersRef={handlers} />} className="contents" />
-        <ContextMenu.Content>{content}</ContextMenu.Content>
+        <ContextMenu.Content
+          onPointerDownCapture={release}
+          onKeyDownCapture={release}
+          onClickCapture={(event) => {
+            if (!held.current) return;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        >
+          {content}
+        </ContextMenu.Content>
       </ContextMenu.Root>
     );
   return { shell, menu };

@@ -118,6 +118,55 @@ test('on a phone the sidebar is a drawer: Esc closes it every time and a tap ope
   }
 });
 
+test('on a phone, lifting the finger that long-pressed a Thread row runs no menu item under it; a new tap does', async ({
+  browser,
+  page: desktop,
+  uam,
+  project,
+  model,
+}) => {
+  model.reply('long press prompt', 'Long press reply.').title('long press prompt', 'Long press');
+  // At this height the row menu has room on neither side of the finger, so it is drawn over it.
+  const context = await browser.newContext({ baseURL: uam.url, viewport: { width: 390, height: 700 }, hasTouch: true });
+  try {
+    expect((await context.request.post('/api/login', { data: { token: uam.token } })).status()).toBe(204);
+    await startThread(desktop, project, 'long press prompt');
+    await expect(conversation(desktop).getByText('Long press reply.')).toBeVisible();
+
+    const page = await context.newPage();
+    await openHome(page);
+    await page.getByRole('button', { name: /^Show sidebar/ }).tap();
+    const drawer = page.getByRole('dialog', { name: 'Threads' }).getByRole('navigation', { name: 'Threads' });
+    const row = drawer.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: / Long press / });
+    // The drawer slides in: measure the row once it stops moving.
+    await row.tap({ trial: true });
+    const box = (await row.boundingBox())!;
+    const finger = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeVisible();
+    // Pin, the menu's first item, is under the finger.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          ({ x, y }) => document.elementFromPoint(x, y)?.closest('[role="menuitem"]')?.textContent ?? '',
+          finger,
+        ),
+      )
+      .toBe('Pin');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+    // The menu stays open; a new tap on Pin pins the Thread once.
+    await menu.getByRole('menuitem', { name: 'Pin', exact: true }).tap();
+    await expect(menu).toBeHidden();
+    const pinned = drawer.getByRole('list', { name: 'Pinned threads' });
+    await expect(pinned.getByRole('button', { name: / Long press / })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test('a narrow header shrinks the parent Thread crumb instead of drawing it over the title', async ({
   page,
   project,

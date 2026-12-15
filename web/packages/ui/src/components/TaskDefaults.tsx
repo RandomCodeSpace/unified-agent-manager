@@ -222,13 +222,21 @@ export function contextItems(model: Model | null | undefined) {
   ];
 }
 
-/** The settings a new Task starts with: model, effort, context size and mode (the New tasks section of Settings). */
+/**
+ * The settings a new Task starts with: model, effort, context size and mode (the New tasks section of Settings).
+ * `onChange` gets only the fields the owner changed; a new model brings the effort and context size it keeps.
+ */
 export function TaskDefaultsFields({
   prefix,
   value,
   disabled,
   onChange,
-}: Readonly<{ prefix: string; value: TaskDefaults; disabled: boolean; onChange: (next: TaskDefaults) => void }>) {
+}: Readonly<{
+  prefix: string;
+  value: TaskDefaults;
+  disabled: boolean;
+  onChange: (change: Partial<TaskDefaults>) => void;
+}>) {
   const { meta, settings } = useApp();
   const chosen = provider(meta, value.provider);
   const catalog = modelCatalog(meta, value.provider);
@@ -242,7 +250,10 @@ export function TaskDefaultsFields({
       {catalog.length > 0 && (
         <div className="col-span-full">
           <Field id={`${prefix}-model`} label="Model">
+            {/* Keyed on the list: a model leaving it (hidden in Settings) mounts a new select. Base UI would
+                otherwise reset the select to the model it first held, and that reset would be saved. */}
             <Select
+              key={choices.map((c) => c.model.id).join('\n')}
               id={`${prefix}-model`}
               value={value.model}
               disabled={disabled}
@@ -259,7 +270,6 @@ export function TaskDefaultsFields({
               onValueChange={(id) => {
                 const next = catalog.find((m) => m.id === id);
                 onChange({
-                  ...value,
                   model: id,
                   effort: next?.efforts?.includes(value.effort) ? value.effort : '',
                   context_size: next?.context_sizes?.some((s) => s.id === value.context_size)
@@ -272,7 +282,10 @@ export function TaskDefaultsFields({
         </div>
       )}
       <Field id={`${prefix}-effort`} label="Effort" hint={noEffort || undefined} hintVisible={!!noEffort}>
+        {/* Keyed on the model: a new model's levels mount a new select. Base UI would otherwise reset a level the
+            new model lacks to the one the select first held, and that reset would be saved as the owner's pick. */}
         <Select
+          key={value.model}
           id={`${prefix}-effort`}
           value={value.effort}
           disabled={disabled || !!noEffort}
@@ -281,8 +294,7 @@ export function TaskDefaultsFields({
             { value: '', label: 'Default' },
             ...(model?.efforts ?? []).map((e) => ({ value: e, label: effortLabel(e) })),
           ]}
-          // Base UI resets the value to null when a new model's levels drop the one it held: that is the default effort.
-          onValueChange={(effort) => onChange({ ...value, effort: effort ?? '' })}
+          onValueChange={(effort) => onChange({ effort: effort ?? '' })}
         />
       </Field>
       <Field
@@ -292,13 +304,13 @@ export function TaskDefaultsFields({
         hint={noContext || (value.context_size === 'long_context' ? 'Long context may cost more.' : undefined)}
       >
         <Select
+          key={value.model}
           id={`${prefix}-context-size`}
           value={value.context_size || 'default'}
           disabled={disabled || !!noContext}
           aria-describedby={noContext ? `${prefix}-context-size-hint` : undefined}
           items={contextItems(model)}
-          // As for effort: a size the new model lacks resets to null, which is the default size.
-          onValueChange={(context_size) => onChange({ ...value, context_size: context_size ?? 'default' })}
+          onValueChange={(context_size) => onChange({ context_size: context_size ?? 'default' })}
         />
       </Field>
       <div className="col-span-full">
@@ -317,7 +329,7 @@ export function TaskDefaultsFields({
             value={value.mode}
             disabled={disabled}
             items={modeItems(chosen, value.mode)}
-            onValueChange={(mode) => onChange({ ...value, mode: mode as PermissionMode })}
+            onValueChange={(mode) => onChange({ mode: mode as PermissionMode })}
           />
         </Field>
       </div>
