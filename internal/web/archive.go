@@ -381,7 +381,9 @@ func (m *Manager) historyPageLocked(s *webSession, agent, boundary string, forwa
 		case !v.archive:
 			return compactHistoryPage{}, nil, newError(http.StatusConflict, msgHistoryChanged)
 		}
-		w, at := m.archive.find(fresh, key, boundary, func(w *archiveWindow, at int) bool { return at >= historyPageItems || w.start })
+		// A window read for this page serves it even when bounded short:
+		// the Copilot reader bounds a window's bytes.
+		w, at := m.archive.find(fresh, key, boundary, func(w *archiveWindow, at int) bool { return at >= historyPageItems || w.start || w == fresh && at > 0 })
 		if w == nil {
 			return compactHistoryPage{}, m.windowReadLocked(s, agent, boundary, archiveWindowItems, 0), nil
 		}
@@ -399,10 +401,11 @@ func (m *Manager) historyPageLocked(s *webSession, agent, boundary string, forwa
 			held[it.ID] = true
 		}
 	}
-	// Newer items follow in the window up to the first retained one.
+	// Newer items follow in the window up to the first retained one. A
+	// window read for this page serves it even when bounded short.
 	w, at := m.archive.find(fresh, key, boundary, func(w *archiveWindow, at int) bool {
 		after := w.items[at+1:]
-		return len(after) >= historyPageItems || w.next == "" || slices.ContainsFunc(after, func(it agentapi.Item) bool { return held[it.ID] })
+		return len(after) >= historyPageItems || w.next == "" || w == fresh && len(after) > 0 || slices.ContainsFunc(after, func(it agentapi.Item) bool { return held[it.ID] })
 	})
 	switch {
 	case w == nil:
