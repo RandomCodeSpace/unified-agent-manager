@@ -125,7 +125,6 @@ type conversation struct {
 	execution              *agentapi.ExecutionState
 	executionRevision      uint64
 	plans                  planVersions
-	planAnswered           []answeredPlan
 	planStopped            bool   // Stop/end refuses late callbacks from the same foreground turn
 	planEpoch              uint64 // expiry/new foreground turn invalidates outside-lock plan reads
 	planPath               string

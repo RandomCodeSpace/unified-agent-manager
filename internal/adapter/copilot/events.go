@@ -424,14 +424,7 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		}
 		return
 	}
-	var decided string
-	if d, ok := ev.Data.(*rpc.ExitPlanModeCompletedData); ok {
-		decided = c.decidedPlanLocked(d)
-	}
 	for _, it := range c.tr.items(ev) {
-		if decided != "" && it.Plan != nil {
-			it.Plan.RequestID = decided
-		}
 		c.emitLocked(agentapi.Event{Kind: agentapi.EventItem, Item: &it})
 	}
 }
