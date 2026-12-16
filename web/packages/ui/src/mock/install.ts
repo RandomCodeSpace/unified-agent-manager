@@ -1229,6 +1229,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'tool_programs' &&
           key !== 'check_gate' &&
           key !== 'failure_retry' &&
+          key !== 'auto_mode_recovery' &&
           key !== 'resume_interrupted' &&
           key !== 'repo_tool' &&
           key !== 'check_digest' &&
@@ -1362,6 +1363,12 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         if (typeof body.failure_retry !== 'boolean') return fail(400, 'failure_retry must be true or false');
         const { failure_retry: _, ...rest } = st.settings;
         st.settings = body.failure_retry ? { ...rest, failure_retry: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.auto_mode_recovery !== undefined) {
+        if (typeof body.auto_mode_recovery !== 'boolean') return fail(400, 'auto_mode_recovery must be true or false');
+        const { auto_mode_recovery: _, ...rest } = st.settings;
+        st.settings = body.auto_mode_recovery ? { ...rest, auto_mode_recovery: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       for (const key of ['review_feedback', 'merge_when_green'] as const) {

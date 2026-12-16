@@ -298,6 +298,13 @@ Stop, a new message, settlement, archiving, reaching the budget or a
 service restart cancels a pending retry. Once retries run out, the queue
 stays paused.
 
+**Settings → Conversation → Offer Fusion when a model is rate-limited**
+is off by default. When it is on and a model hits its rate limit during
+a turn, Copilot offers to finish that request on Fusion. UAM shows the
+offer as a **Fusion fallback** question and waits for your answer. Usage
+and cost on Fusion may differ. The switch uses a Copilot preview feature
+and applies to conversations opened or reopened after the change.
+
 Separately, after three minutes of model silence with no tool running or
 request waiting on you, UAM retries the main agent's request once within
 the turn. A second stall stops the turn. A stalled subagent can be

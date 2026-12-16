@@ -83,12 +83,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	custom := p.customModels()
 	providers, models := byom(custom)
 	c.byom = newRegistered(custom)
-	// Interaction.AutoModeRecovery stays off: CLI 1.0.121 does not report the
-	// capability, and the SDK then fails the open ("the runtime does not
-	// support AutoModeRecovery", probed 2026-12-07). confirmAuto already
-	// meets its contract (it only answers), so it can be enabled as is once
-	// minCLIVersion reaches a CLI that has it.
-	//
+	experiments, recovery := p.autoModeRecovery()
 	// Permission requests are answered through the pending-permission RPC
 	// with the request id from the permission.requested event; the SDK
 	// callback only registers this client as the one that decides.
@@ -145,6 +140,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 			Interaction: copilot.SessionInteractionOptions{
 				OnAttributedUserInputRequest:    c.askUser,
 				OnAutoModeSwitchRequest:         c.confirmAuto,
+				AutoModeRecovery:                recovery,
 				AskUserVariant:                  copilot.AskUserVariantLegacy, // forms and links come from elicitations only
 				OnAttributedElicitationRequest:  c.elicitAttributed,
 				OnAttributedExitPlanModeRequest: c.reviewPlan,
@@ -157,6 +153,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 			Skills:                copilot.SessionSkillOptions{Directories: req.SkillDirectories, DisabledSkills: skillsOff},
 			MCP:                   copilot.SessionMCPOptions{DisabledServers: disabled},
 			State:                 copilot.SessionStateOptions{InfiniteSessions: compaction},
+			Experiments:           experiments,
 		})
 	} else {
 		p.awaitDetach(ctx, req.ConversationID)
@@ -183,6 +180,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 				AskUserVariant:                  copilot.AskUserVariantLegacy,
 				OnAttributedElicitationRequest:  c.elicitAttributed,
 				OnAutoModeSwitchRequest:         c.confirmAuto,
+				AutoModeRecovery:                recovery,
 				OnAttributedExitPlanModeRequest: c.reviewPlan,
 			},
 			Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{OnPreToolUse: c.preToolUse, OnPostToolUse: c.succeededToolUse, OnPostToolUseFailure: c.failedToolUse, OnUserPromptSubmitted: c.userPromptSubmitted, OnSubagentStart: p.subagentStart}},
@@ -191,6 +189,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 			Skills:                copilot.SessionSkillOptions{Directories: req.SkillDirectories, DisabledSkills: skillsOff},
 			MCP:                   copilot.SessionMCPOptions{DisabledServers: disabled},
 			State:                 copilot.SessionStateOptions{InfiniteSessions: compaction},
+			Experiments:           experiments,
 		})
 	}
 	if err != nil {

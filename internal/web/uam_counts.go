@@ -239,6 +239,7 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.tool_programs", onOff(st.ToolPrograms)},
 		{"config.check_gate", onOff(st.CheckGate)},
 		{"config.failure_retry", onOff(st.FailureRetry)},
+		{"config.auto_mode_recovery", onOff(st.AutoModeRecovery)},
 		{"config.repo_tool", onOff(st.RepoTool)},
 		{"config.check_digest", onOff(st.CheckDigest)},
 		{"config.uam_tools_on_demand", onOff(st.UAMToolsOnDemand)},

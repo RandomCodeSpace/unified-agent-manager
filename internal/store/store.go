@@ -944,6 +944,9 @@ type WebSettings struct {
 	// FailureRetry continues a turn that failed on a rate limit or a full
 	// context by itself. Off when absent.
 	FailureRetry bool `json:"failure_retry,omitempty"`
+	// AutoModeRecovery lets the provider offer to finish a rate-limited
+	// request on Fusion, after the owner agrees. Off when absent.
+	AutoModeRecovery bool `json:"auto_mode_recovery,omitempty"`
 	// ResumeInterrupted asks agents to continue turns interrupted by the last service stop.
 	ResumeInterrupted bool `json:"resume_interrupted,omitempty"`
 	// RepoTool gives Threads the read-only uam_repo tool. Off when absent.

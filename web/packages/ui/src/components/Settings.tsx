@@ -1487,6 +1487,13 @@ export function SettingsView({
     add('composer', 'failure-retry', 'Retry failed turns', 'rate limit context full', !!settings.failure_retry);
     add(
       'composer',
+      'auto-mode-recovery',
+      'Offer Fusion when a model is rate-limited',
+      'rate limit auto mode recovery fallback',
+      !!settings.auto_mode_recovery,
+    );
+    add(
+      'composer',
       'resume-interrupted',
       'Resume interrupted turns',
       'restart reboot crash',
@@ -1893,6 +1900,19 @@ export function SettingsView({
               checked={!!settings.failure_retry}
               disabled={saving}
               onCheckedChange={(failure_retry) => void save({ failure_retry })}
+            />
+          </Row>
+          <Row
+            id="auto-mode-recovery"
+            label="Offer Fusion when a model is rate-limited"
+            help="When a model hits its rate limit during a turn, Copilot can finish that request on Fusion. UAM asks you first, every time; usage and cost on Fusion may differ. Uses a Copilot preview feature. Reopen existing conversations to use it."
+          >
+            <Switch
+              aria-label="Offer Fusion when a model is rate-limited"
+              aria-describedby="auto-mode-recovery-help"
+              checked={!!settings.auto_mode_recovery}
+              disabled={saving}
+              onCheckedChange={(auto_mode_recovery) => void save({ auto_mode_recovery })}
             />
           </Row>
           <Row

@@ -29,7 +29,9 @@ Settings apply across browsers unless marked **This browser**.
   or queues the message (**After this turn**). Look here for suggestions,
   messages between Threads and child Thread reports. **Retry failed turns**
   continues after rate limits or compacts a full context and continues once.
-  Your next message, Stop or settling cancels a pending retry. Review
+  Your next message, Stop or settling cancels a pending retry. **Offer
+  Fusion when a model is rate-limited** lets Copilot offer to finish a
+  rate-limited request on Fusion; UAM asks you each time. Review
   [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default|Autopilot]]
   before enabling it under **High risk**. The
   [[guide/approvals-and-safety#Allow all switches|Allow all switches]]
