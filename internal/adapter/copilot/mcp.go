@@ -90,8 +90,8 @@ const mcpSwitchTimeout = 45 * time.Second
 // finished; the browser that sees it may be on another machine.
 const mcpSignInMessage = "Signed in. You can close this tab and return to uam."
 
-// mcpConfigReader supplies remote and sign-in details for the Thread's server list.
-type mcpConfigReader interface {
+// mcpConfigClient supplies remote and sign-in details for the Thread's server list.
+type mcpConfigClient interface {
 	MCPConfigList(ctx context.Context) (map[string]rpc.MCPSerializableServerConfig, error)
 }
 
@@ -282,7 +282,7 @@ func (c *conversation) MCPStatus(ctx context.Context) ([]agentapi.MCPStatus, err
 		return nil, fmt.Errorf("list the thread's MCP servers: %s", rpcText(err))
 	}
 	remote, oauth := map[string]bool{}, map[string]bool{}
-	if mc, ok := c.client.(mcpConfigReader); ok {
+	if mc, ok := c.client.(mcpConfigClient); ok {
 		if configs, err := mc.MCPConfigList(ctx); err == nil {
 			for name, cfg := range configs {
 				http, ok := cfg.(*rpc.MCPServerConfigHTTP)
