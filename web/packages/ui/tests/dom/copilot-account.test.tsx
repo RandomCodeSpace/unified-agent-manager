@@ -310,6 +310,21 @@ describe('GitHub Copilot sign-in', () => {
     expect(card.queryByText(/Could not read the Copilot sign-in/)).toBeNull();
     expect(read).toHaveBeenCalledTimes(2);
   });
+
+  test.each([
+    [{ ...ENV_ACCOUNT }, 'The token in GH_TOKEN'],
+    [{ ...ENV_ACCOUNT, env_var: undefined }, 'The token in the service environment'],
+    [{ ...ENV_ACCOUNT, source: 'gh-cli', env_var: undefined }, 'The GitHub CLI (gh) sign-in'],
+    [{ ...ENV_ACCOUNT, source: 'other', env_var: undefined }, 'The sign-in'],
+  ] as [ProviderAccount, string][])('a revoked sign-in says where it came from: %#', async (acct, says) => {
+    const { meta, provider, read, shell } = await renderShell();
+    read.mockResolvedValue({ ...acct, rejected: 'GitHub answered 401' });
+    render(shell(meta, { ...provider }));
+    const card = within(screen.getByRole('region', { name: 'GitHub Copilot' }));
+    expect(
+      await card.findByText(`${says} was revoked or expired, so threads cannot start or run. GitHub answered 401.`),
+    ).toBeTruthy();
+  });
 });
 
 const ENV_ACCOUNT: ProviderAccount = {

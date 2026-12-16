@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -244,6 +246,10 @@ var revokedModels = &copilot.RPCError{Code: -32603, Message: `Request models.lis
 // with models.list, Account and Check keep it until GitHub accepts the
 // sign-in again, and a sign-in or sign-out forgets it.
 func TestCheckAccountFindsARevokedSignIn(t *testing.T) {
+	// Check needs a copilot on PATH that reports its version.
+	dir := t.TempDir()
+	mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte("#!/bin/sh\necho 'GitHub Copilot CLI 1.0.127.'\n"), 0o755))
+	t.Setenv("PATH", dir)
 	p, fc := accountProvider(t, nil)
 	fc.status = octoStatus
 	acct, err := p.CheckAccount(context.Background())
