@@ -90,7 +90,9 @@ defaults before sending.
 UAM titles a Thread from the first message or attachment. An automatic
 title can replace it later. Press F2 on a Thread or choose **Rename** to
 give it a name of your own. Clear the name to reveal the title again.
-Renaming leaves the provider conversation and Git branch names alone.
+While the Thread's conversation is open, Copilot takes the name the
+Thread shows, as it takes a generated title, so the terminal CLI lists
+the same name. Renaming leaves Git branch names alone.
 
 **Regenerate title** uses the first message and latest reply. It can
 replace even a name you typed. Wait for any title already in progress.
