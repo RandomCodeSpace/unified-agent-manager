@@ -1325,27 +1325,8 @@ func resolution(ix agentapi.Interaction, a agentapi.Answer) (agentapi.Interactio
 	}
 	for _, opt := range ix.Options {
 		if opt.ID == a.Decision {
-			return agentapi.InteractionAnswered, formResolution(ix, opt.Label, a)
+			return agentapi.InteractionAnswered, opt.Label
 		}
 	}
 	return agentapi.InteractionAnswered, "answered"
-}
-
-// formResolution is the answer to a uam_form with fields as its row reads
-// it: the action, then each field's answer ("—" when empty). A subagent's
-// form call is not in the main transcript, so its row reads this. Any other
-// interaction keeps the action's label.
-func formResolution(ix agentapi.Interaction, label string, a agentapi.Answer) string {
-	if ix.Elicitation == nil || ix.Elicitation.Source != formSource || len(ix.Questions) == 0 {
-		return label
-	}
-	parts := []string{label}
-	for i, q := range ix.Questions {
-		v := "—"
-		if i < len(a.Answers) && len(a.Answers[i]) > 0 {
-			v = strings.Join(a.Answers[i], ", ")
-		}
-		parts = append(parts, q.Text+": "+v)
-	}
-	return clampText(strings.Join(parts, " · "), maxLabelText)
 }

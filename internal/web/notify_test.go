@@ -636,3 +636,25 @@ func TestViewingRoute(t *testing.T) {
 		t.Fatal("t1 still on screen after its page's stream closed")
 	}
 }
+
+// Copilot's own ask_user form (no source) with one field reads as its
+// question in Needs you; a server's form reads as its message.
+func TestAskOfAskUserFormNamesItsQuestion(t *testing.T) {
+	form := func(source string, fields int) agentapi.Interaction {
+		ix := agentapi.Interaction{Kind: agentapi.InteractionQuestion, Title: "Question from Copilot", Detail: "The theme needs a colour.",
+			Elicitation: &agentapi.Elicitation{Mode: agentapi.ElicitationForm, Source: source}}
+		for range fields {
+			ix.Questions = append(ix.Questions, agentapi.Question{Text: "Which colour?"})
+		}
+		return ix
+	}
+	if got := askOf(form("", 1)).Title; got != "Which colour?" {
+		t.Fatalf("ask_user form = %q", got)
+	}
+	if got := askOf(form("", 2)).Title; got != "The theme needs a colour." {
+		t.Fatalf("ask_user form with two fields = %q", got)
+	}
+	if got := askOf(form("github", 1)).Title; got != "The theme needs a colour." {
+		t.Fatalf("server form = %q", got)
+	}
+}

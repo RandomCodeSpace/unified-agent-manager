@@ -219,7 +219,7 @@ func TestEveryOwnerWriteRouteHasAnAgentOpOrAReason(t *testing.T) {
 		t.Fatalf("route scan missed known routes: %q", routes)
 	}
 	tools := map[string]bool{}
-	for _, tool := range []agentapi.HostTool{createTaskTool, sendTool, chartTool, publishTool, formTool, surfaceTool, uamTool} {
+	for _, tool := range []agentapi.HostTool{createTaskTool, sendTool, chartTool, publishTool, surfaceTool, uamTool} {
 		tools[tool.Name] = true
 	}
 	seen := map[string]bool{}

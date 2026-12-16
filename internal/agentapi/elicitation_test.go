@@ -16,6 +16,9 @@ func TestFieldValue(t *testing.T) {
 	boolean := Question{Choices: []string{"Yes", "No"}, Field: &Field{Name: "b", Type: FieldBoolean, Values: []string{"true", "false"}}}
 	choice := Question{Choices: []string{"Stable", "Beta"}, Field: &Field{Name: "c", Type: FieldString, Values: []string{"stable", "beta"}}}
 	many := Question{Multiple: true, Choices: []string{"a", "b", "c"}, Field: &Field{Name: "m", Type: FieldArray, MinItems: &one, MaxItems: &one}}
+	// ask_user's own form: a choice also takes a typed answer, as legacy ask_user did.
+	typedChoice := Question{Custom: true, Choices: []string{"Stable", "Beta"}, Field: &Field{Name: "c", Type: FieldString, Values: []string{"stable", "beta"}, MaxLength: &three}}
+	typedMany := Question{Custom: true, Multiple: true, Choices: []string{"a", "b"}, Field: &Field{Name: "m", Type: FieldArray, Values: []string{"va", "vb"}}}
 	cases := []struct {
 		name   string
 		q      Question
@@ -47,6 +50,11 @@ func TestFieldValue(t *testing.T) {
 		{"several", many, []string{"b"}, []string{"b"}, true, ""},
 		{"too many", many, []string{"a", "b"}, nil, false, "at most 1"},
 		{"repeated", many, []string{"a", "a"}, nil, false, "once"},
+		{"typed choice", typedChoice, []string{"rc"}, "rc", true, ""},
+		{"typed choice keeps limits", typedChoice, []string{"nightly"}, nil, false, "at most 3 characters"},
+		{"listed choice still sends its value", typedChoice, []string{"Beta"}, "beta", true, ""},
+		{"typed beside listed", typedMany, []string{"b", "other"}, []string{"vb", "other"}, true, ""},
+		{"two typed", typedMany, []string{"x", "y"}, nil, false, "listed choices"},
 	}
 	for _, tc := range cases {
 		got, ok, err := tc.q.FieldValue(tc.values)

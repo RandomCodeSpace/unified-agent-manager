@@ -340,6 +340,78 @@ test('an ask_user call reads back its question, choices and answer, live and fro
   assert.equal(questionOf(tool('bash', '{"command":"ls"}'), undefined, true), null);
 });
 
+test("an ask_user form reads back its question, choices and answer in the owner's words", () => {
+  const field = (title: string, oneOf: [string, string][]) => ({
+    type: 'string',
+    title,
+    oneOf: oneOf.map(([value, label]) => ({ const: value, title: label })),
+  });
+  const form = (message: string, properties: Record<string, unknown>) =>
+    JSON.stringify({ message, requestedSchema: { properties } });
+  // One field: the message (the reason) and the field's question read as one text, live and after a reload.
+  const single = form('The build passed.', {
+    target: field('Where should it go?', [
+      ['beta', 'Beta (Recommended)'],
+      ['stable', 'Stable'],
+    ]),
+  });
+  assert.deepEqual(questionOf(tool('ask_user', single, { output: 'User responded: target=beta' }), undefined, false), {
+    questions: [{ text: 'The build passed. Where should it go?', choices: ['Beta (Recommended)', 'Stable'] }],
+    chosen: ['Beta (Recommended)'],
+    answer: 'Beta (Recommended)',
+    outcome: 'answered',
+  });
+  const live = {
+    ...q('f', 'Where should it go?', { state: 'pending' }),
+    detail: 'The build passed.',
+    elicitation: { mode: 'form' },
+  };
+  assert.equal(questionOf(undefined, live, true).questions[0].text, 'The build passed. Where should it go?');
+  // A typed answer stays as typed, even one that looks like another field.
+  const typed = questionOf(
+    tool('ask_user', single, { output: 'User responded: target=dev, target=prod' }),
+    undefined,
+    false,
+  );
+  assert.equal(typed.answer, 'dev, target=prod');
+  assert.deepEqual(typed.chosen, []);
+  // A single choice may hold ", ".
+  const comma = form('The old file is unused.', { act: field('Delete it?', [['yes, delete', 'Yes, delete it']]) });
+  assert.equal(
+    questionOf(tool('ask_user', comma, { output: 'User responded: act=yes, delete' }), undefined, false).answer,
+    'Yes, delete it',
+  );
+  // A yes/no field reads as Yes or No, and is chosen.
+  const yesNo = form('Tests pass.', { ship: { type: 'boolean', title: 'Ship it?' } });
+  const shipped = questionOf(tool('ask_user', yesNo, { output: 'User responded: ship=true' }), undefined, false);
+  assert.equal(shipped.answer, 'Yes');
+  assert.deepEqual(shipped.chosen, ['Yes']);
+  // Several fields read in name order, each by its title; each field's picks stay chosen.
+  const several = form('Release settings', {
+    b_os: { type: 'array', title: 'Platforms', items: { type: 'string', enum: ['linux', 'windows'] } },
+    a_target: field('Target', [['beta', 'Beta']]),
+  });
+  const got = questionOf(
+    tool('ask_user', several, { output: 'User responded: a_target=beta, b_os=linux, windows' }),
+    undefined,
+    false,
+  );
+  assert.deepEqual(got.questions, [
+    { text: 'Target', choices: ['Beta'] },
+    { text: 'Platforms', choices: ['linux', 'windows'] },
+  ]);
+  assert.equal(got.answer, 'Target: Beta; Platforms: linux, windows');
+  assert.deepEqual(got.chosen, ['Beta', 'linux', 'windows']);
+  // The CLI's words for a declined form, and UAM's refusal of a bare one before it was shown.
+  const away = 'The user is not available to respond and will review your work later. Work autonomously.';
+  assert.equal(questionOf(tool('ask_user', single, { output: away }), undefined, false).outcome, 'declined');
+  const refused = tool('ask_user', single, {
+    status: 'failed',
+    output: `Denied by preToolUse hook: ${SENT_BACK}, because it does not say why you ask.`,
+  });
+  assert.equal(questionOf(refused, undefined, false), null);
+});
+
 test('a call left open when the turn is not live got no answer', () => {
   const open = tool('ask_user', '{"question":"Which?","choices":["a"]}', { status: 'running' });
   assert.equal(questionOf(open, undefined, false).outcome, 'none');

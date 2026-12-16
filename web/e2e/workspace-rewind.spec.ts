@@ -1,7 +1,7 @@
 // Rewind to before a prompt, with the files (docs/guide/conversation.md, "Rewind to before this prompt").
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import { askArgs, conversation, expect, send, startThread, test, threadState } from './harness';
 import { allowEach, capturedTurn, startYoloThread } from './workspace-helpers';
 
 test('rewinding the last turn with its files restores the disk and shortens the conversation', async ({
@@ -182,7 +182,7 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
       {
         id: 'call_ask',
         name: 'ask_user',
-        arguments: { question: 'The first step is done. Go on?', choices: ['Yes', 'No'] },
+        arguments: askArgs('The first step is done. Go on?', ['Yes', 'No']),
       },
     ],
     'Answered.',

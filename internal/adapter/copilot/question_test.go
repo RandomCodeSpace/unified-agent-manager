@@ -1,9 +1,12 @@
 package copilot
 
 import (
+	"context"
 	"testing"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
 // A question is bare when no sentence of it states anything: a fact before
@@ -59,5 +62,63 @@ func TestABareQuestionIsSentBackOnce(t *testing.T) {
 	}
 	if note := c.sendBareQuestionBack("Which export format?"); note != bareQuestionNote {
 		t.Fatalf("a later bare question went through")
+	}
+}
+
+// ask_user's form asks through elicitation, which can only be accepted or
+// declined, so a bare form goes back as the refusal of the call, once, before
+// the owner sees it; a form with its reason goes on.
+func TestABareAskUserFormIsRefusedOnce(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	c := h.conv.(*conversation)
+	form := func(message string) copilot.PreToolUseHookInput {
+		return copilot.PreToolUseHookInput{ToolName: "ask_user", ToolCallID: "call-" + message, ToolArgs: map[string]any{
+			"message":         message,
+			"requestedSchema": map[string]any{"properties": map[string]any{"format": map[string]any{"type": "string", "enum": []any{"CSV", "Parquet"}}}},
+		}}
+	}
+	out, err := c.preToolUse(form("Which export format?"), copilot.HookInvocation{})
+	if err != nil || out == nil || out.PermissionDecision != "deny" || out.PermissionDecisionReason != bareQuestionNote {
+		t.Fatalf("bare form = %+v, %v", out, err)
+	}
+	if out, err := c.preToolUse(form("Which export format?"), copilot.HookInvocation{}); err != nil || (out != nil && out.PermissionDecision == "deny") {
+		t.Fatalf("the second bare form was refused again: %+v, %v", out, err)
+	}
+	if out, err := c.preToolUse(form("The folder is empty, so there is no config to copy. Which export format?"), copilot.HookInvocation{}); err != nil || (out != nil && out.PermissionDecision == "deny") {
+		t.Fatalf("a form with its reason was refused: %+v, %v", out, err)
+	}
+	// The reason may sit in a field's title: the owner reads it there.
+	if note := c.sendBareFormBack(copilot.PreToolUseHookInput{ToolName: "ask_user", ToolArgs: map[string]any{
+		"message":         "",
+		"requestedSchema": map[string]any{"properties": map[string]any{"a": map[string]any{"type": "string", "title": "Pick darwin if signing is not ready."}}},
+	}}); note != "" {
+		t.Fatal("a form whose field title gives the reason was refused")
+	}
+}
+
+// uam's own refusal (a reached budget) comes before the bare-form note and
+// does not spend it: the next bare form still goes back.
+func TestABareAskUserFormYieldsToUamRefusal(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	c := h.conv.(*conversation)
+	deny := true
+	c.hooks.Pre = func(context.Context, agentapi.ToolUse) agentapi.ToolVerdict {
+		if deny {
+			return agentapi.ToolVerdict{Deny: "uam budget: reached"}
+		}
+		return agentapi.ToolVerdict{}
+	}
+	bare := copilot.PreToolUseHookInput{ToolName: "ask_user", ToolArgs: map[string]any{
+		"message":         "Which export format?",
+		"requestedSchema": map[string]any{"properties": map[string]any{"format": map[string]any{"type": "string"}}},
+	}}
+	if out, err := c.preToolUse(bare, copilot.HookInvocation{}); err != nil || out == nil || out.PermissionDecisionReason != "uam budget: reached" {
+		t.Fatalf("at the budget = %+v, %v", out, err)
+	}
+	deny = false
+	if out, err := c.preToolUse(bare, copilot.HookInvocation{}); err != nil || out == nil || out.PermissionDecisionReason != bareQuestionNote {
+		t.Fatalf("after the budget = %+v, %v", out, err)
 	}
 }

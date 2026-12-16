@@ -2,7 +2,9 @@
 // except that a fixture's userMessage and toolCallId are matched past the
 // <system_reminder> user message the Copilot CLI ends each request with (it
 // names the tools behind tool search). aimock itself reads the last message,
-// which would be that reminder. Usage: node --experimental-strip-types aimock-serve.ts <aimock index.js> <fixtures.json>
+// which would be that reminder. The journal also keeps each request body
+// whole: aimock replaces a body over 64 KB with a marker, and the CLI's
+// requests pass that size. Usage: node --experimental-strip-types aimock-serve.ts <aimock index.js> <fixtures.json>
 import type { ChatCompletionRequest, FixtureFile } from '@copilotkit/aimock';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -43,4 +45,7 @@ const fixtures = input.fixtures.map(({ match, ...fixture }) => {
 const mock = new LLMock({ host: '127.0.0.1', port: 0, strict: true, logLevel: 'info' });
 mock.addFixtures(fixtures);
 await mock.start();
+const { journal } = mock;
+const add = journal.add.bind(journal);
+journal.add = (entry, matched) => Object.assign(add(entry, matched), { body: entry.body });
 console.log(`listening on ${mock.url}`);

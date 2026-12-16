@@ -3,6 +3,7 @@ package copilot
 import (
 	"cmp"
 	"crypto/rand"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -118,7 +119,7 @@ func questionText(raw string) (string, bool) {
 // wrote it. The web UI knows the call by how it starts (SENT_BACK in
 // web/packages/ui/src/lib/transcript/interactions.ts) and shows no question.
 const bareQuestionNote = "uam, not the owner: the owner has not seen this question, because it does not say why you ask. " +
-	"Call ask_user again with the same question and choices, and start the question with one sentence on what you found and what depends on the answer."
+	"Call ask_user again with the same fields, and start message with one sentence on what you found and what depends on the answer."
 
 // questionSentence is one sentence of a question's text: up to an end mark that a
 // space or the end follows (so a path's dot does not end it), or a line break.
@@ -141,11 +142,40 @@ func bareQuestion(raw string) bool {
 // it asks, or "". It answers once: the agent's next question goes to the
 // owner whatever it says, so the owner always gets it.
 func (c *conversation) sendBareQuestionBack(question string) string {
-	if c.bareSentBack.Swap(false) || !bareQuestion(question) {
+	// Compare-and-swap keeps it once with questions asked in parallel: of two
+	// bare ones, only the first goes back.
+	if c.bareSentBack.CompareAndSwap(true, false) || !bareQuestion(question) || !c.bareSentBack.CompareAndSwap(false, true) {
 		return ""
 	}
-	c.bareSentBack.Store(true)
 	return bareQuestionNote
+}
+
+// sendBareFormBack refuses an ask_user form call whose words do not say why
+// it asks, once, before the owner sees it: an elicitation can only be
+// accepted or declined, so the note goes back as the refusal's reason. The
+// words are the message and each field's title and description, the whole
+// of what the owner reads.
+func (c *conversation) sendBareFormBack(in copilot.PreToolUseHookInput) string {
+	if in.ToolName != "ask_user" {
+		return ""
+	}
+	args, _ := in.ToolArgs.(map[string]any)
+	schema, form := args["requestedSchema"].(map[string]any)
+	if !form {
+		return ""
+	}
+	message, _ := args["message"].(string)
+	words := []string{message}
+	props, _ := schema["properties"].(map[string]any)
+	for _, name := range slices.Sorted(maps.Keys(props)) {
+		p, _ := props[name].(map[string]any)
+		for _, key := range []string{"title", "description"} {
+			if s, ok := p[key].(string); ok {
+				words = append(words, s)
+			}
+		}
+	}
+	return c.sendBareQuestionBack(strings.Join(words, "\n"))
 }
 
 // askUser is the SDK's ask_user callback. It runs on its own goroutine and

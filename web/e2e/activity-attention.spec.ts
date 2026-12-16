@@ -1,7 +1,7 @@
 // Where the agent needs the user: questions, Needs you across Threads, one Thread in two pages.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, newThread, send, startThread, test, threadState, toolResult } from './harness';
+import { askArgs, conversation, expect, newThread, send, startThread, test, threadState, toolResult } from './harness';
 import { script } from './activity-helpers';
 
 test('questions: nothing is staged, Enter sends the picked choice, several choices go together, and Decline declines', async ({
@@ -10,7 +10,7 @@ test('questions: nothing is staged, Enter sends the picked choice, several choic
   model,
 }) => {
   const ask = (id: string, question: string, choices: string[]) => [
-    { id, name: 'ask_user', arguments: { question, choices } },
+    { id, name: 'ask_user', arguments: askArgs(question, choices) },
   ];
   script(model, { userMessage: 'ask the colour' }, [
     ask('call_colour', 'The theme needs a colour. Which colour?', ['Blue (Recommended)', 'Red']),
@@ -204,10 +204,7 @@ test('a draft typed before a question comes back once it is answered, and a past
       {
         id: 'call_late',
         name: 'ask_user',
-        arguments: {
-          question: 'Two services can use these ports. Which port?',
-          choices: ['8080 (Recommended)', '9090'],
-        },
+        arguments: askArgs('Two services can use these ports. Which port?', ['8080 (Recommended)', '9090']),
       },
     ],
     'Port noted.',

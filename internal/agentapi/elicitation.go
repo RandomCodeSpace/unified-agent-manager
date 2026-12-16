@@ -133,6 +133,9 @@ func (q Question) FieldValue(values []string) (any, bool, error) {
 	v := values[0]
 	if len(q.Choices) > 0 {
 		i := slices.Index(q.Choices, v)
+		if i < 0 && q.Custom && f.Type == FieldString {
+			return f.stringValue(v)
+		}
 		if i < 0 {
 			return nil, false, errors.New("only accepts the listed choices")
 		}
@@ -161,12 +164,16 @@ func (q Question) FieldValue(values []string) (any, bool, error) {
 func (q Question) arrayValue(values []string) (any, bool, error) {
 	f := q.Field
 	out := make([]string, 0, len(values))
+	typed := 0
 	for _, v := range values {
 		i := slices.Index(q.Choices, v)
-		if i < 0 {
+		if i < 0 && q.Custom && typed == 0 {
+			// A custom field takes one typed value beside the listed choices.
+			typed++
+		} else if i < 0 {
 			return nil, false, errors.New("only accepts the listed choices")
 		}
-		if i < len(f.Values) {
+		if i >= 0 && i < len(f.Values) {
 			v = f.Values[i]
 		}
 		if slices.Contains(out, v) {

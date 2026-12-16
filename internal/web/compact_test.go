@@ -85,7 +85,7 @@ func TestCompactProjectionPreservesDisplayAndSemanticContent(t *testing.T) {
 		t.Fatal("recorded question/answer lost")
 	}
 	// A form's answered row shows the submitted values, so its row keeps them too.
-	form := projectItem(agentapi.Item{Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: formToolName, Input: `{"fields":[{"name":"env","label":"Environment"}]}`, Output: `{"status":"submitted","action":"go","values":{"env":"dev"}}`, Status: agentapi.ToolCompleted}})
+	form := projectItem(agentapi.Item{Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "uam_form", Input: `{"fields":[{"name":"env","label":"Environment"}]}`, Output: `{"status":"submitted","action":"go","values":{"env":"dev"}}`, Status: agentapi.ToolCompleted}})
 	if form.Tool.Input == "" || !strings.Contains(form.Tool.Output, `"env":"dev"`) {
 		t.Fatal("submitted form values lost")
 	}

@@ -193,8 +193,9 @@ func projectItem(it agentapi.Item) compactItem {
 			}
 		}
 		// Question text and its recorded answer are semantic UI, including after reload:
-		// a form's answered row names the values the owner submitted.
-		if tool.Name != "ask_user" && tool.Name != formToolName {
+		// a form's answered row names the values the owner submitted. uam_form is
+		// gone, but Threads from before keep their form rows.
+		if tool.Name != "ask_user" && tool.Name != "uam_form" {
 			tool.Input, tool.Output = "", ""
 		}
 		projected.ToolCall = tool

@@ -1,4 +1,4 @@
-import { expect, openHome, startThread, test, threadState } from './harness';
+import { askArgs, expect, openHome, startThread, test, threadState } from './harness';
 
 const MOCK_MODEL_ID = 'mock/mock-1';
 
@@ -13,10 +13,10 @@ test('Home Needs you lists a question under Answers with inline Markdown strippe
       {
         id: 'call_md_ask',
         name: 'ask_user',
-        arguments: {
-          question: 'Pick `darwin` if signing is **not** __ready__ — see [the docs](https://example.com).',
-          choices: ['linux/amd64', 'darwin/arm64'],
-        },
+        arguments: askArgs('Pick `darwin` if signing is **not** __ready__ — see [the docs](https://example.com).', [
+          'linux/amd64',
+          'darwin/arm64',
+        ]),
       },
     ],
     'Noted.',

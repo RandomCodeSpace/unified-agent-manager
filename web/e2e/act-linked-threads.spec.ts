@@ -1,5 +1,5 @@
 // Threads that message each other (uam_send): the strip's linked threads badge and its reader.
-import { expect, startThread, test, threadState } from './harness';
+import { askArgs, expect, startThread, test, threadState } from './harness';
 import { keepSettings } from './settings-helpers';
 
 test('a held message shows on the strip badge; its reader allows it, then keeps its history after unlink', async ({
@@ -97,7 +97,7 @@ test('Send now identifies the sending Thread in the receiver transcript after re
         {
           id: 'call_hold',
           name: 'ask_user',
-          arguments: { question: 'The next step changes files. Proceed?', choices: ['Yes', 'No'] },
+          arguments: askArgs('The next step changes files. Proceed?', ['Yes', 'No']),
         },
       ],
       'Decision recorded.',
@@ -169,7 +169,7 @@ test("cancelling another Thread's waiting message shows the message, not uam's l
         {
           id: 'call_hold',
           name: 'ask_user',
-          arguments: { question: 'The next step changes files. Proceed?', choices: ['Yes', 'No'] },
+          arguments: askArgs('The next step changes files. Proceed?', ['Yes', 'No']),
         },
       ],
       'Decision recorded.',

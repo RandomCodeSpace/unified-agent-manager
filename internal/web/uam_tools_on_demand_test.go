@@ -58,11 +58,11 @@ func TestUAMToolsOnDemandSetting(t *testing.T) {
 		t.Fatalf("turned on: stored %v, %v", cfg.WebSettings.UAMToolsOnDemand, err)
 	}
 	_, conv = createSession(t, m, prov)
-	if got := onDemand(conv); !slices.Equal(got, []string{createTaskToolName, publishToolName, formToolName, surfaceToolName}) {
+	if got := onDemand(conv); !slices.Equal(got, []string{createTaskToolName, publishToolName, surfaceToolName}) {
 		t.Fatalf("on: on demand %v of %v", got, toolNames(conv.Request().Tools))
 	}
 	// The tools' own definitions are untouched for the next Thread.
-	if createTaskTool.OnDemand || formTool.OnDemand {
+	if createTaskTool.OnDemand || surfaceTool.OnDemand {
 		t.Fatal("the setting changed the shared tool definitions")
 	}
 	noErr(t, m.Shutdown(context.Background()))

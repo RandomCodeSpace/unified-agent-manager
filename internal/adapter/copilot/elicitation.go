@@ -192,6 +192,21 @@ func elicitationOf(req copilot.ElicitationContext, now time.Time) (agentapi.Inte
 			return ix, errors.New("the form has no fields")
 		}
 		qs, err := formQuestions(req.RequestedSchema)
+		if source == "" {
+			// The runtime's own ask_user form keeps legacy ask_user's title,
+			// and its tool tells the model every choice also takes a typed
+			// answer, as legacy ask_user did. The CLI drops required, so a
+			// one-question form needs its answer here, as a legacy question did.
+			ix.Title = "Question from Copilot"
+			if len(qs) == 1 && qs[0].Field != nil {
+				qs[0].Field.Required = true
+			}
+			for i := range qs {
+				if f := qs[i].Field; f != nil && len(qs[i].Choices) > 0 && (f.Type == agentapi.FieldString || f.Type == agentapi.FieldArray) {
+					qs[i].Custom = true
+				}
+			}
+		}
 		ix.Questions = qs
 		return ix, err
 	default:

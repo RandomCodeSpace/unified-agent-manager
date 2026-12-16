@@ -1,45 +1,5 @@
-// uam's own tools the agent calls: uam_form and uam_surface (internal/web/form.go, surface.go).
-import { conversation, expect, lastUserText, send, startThread, test, threadState, toolResult } from './harness';
-
-test('uam_form renders, and the submitted answer reaches the model', async ({ page, project, model }) => {
-  model.toolRound(
-    'show the form',
-    [
-      {
-        id: 'call_form',
-        name: 'uam_form',
-        arguments: {
-          title: 'Release settings',
-          body: 'Pick what ships.',
-          fields: [
-            { kind: 'TextField', name: 'version', label: 'Version', required: true },
-            { kind: 'ChoicePicker', name: 'channel', label: 'Channel', options: ['beta', 'stable'] },
-          ],
-          actions: [
-            { name: 'ship', label: 'Ship' },
-            { name: 'hold', label: 'Hold' },
-          ],
-        },
-      },
-    ],
-    'Form result received.',
-  );
-  await startThread(page, project, 'show the form');
-  const form = conversation(page).getByRole('group', { name: 'Release settings' });
-  await expect(form.getByText('Pick what ships.')).toBeVisible();
-  await expect(threadState(page, 'Needs answer')).toBeVisible();
-
-  await form.getByRole('textbox', { name: /^Version/ }).fill('1.2.3');
-  await form.getByRole('radio', { name: 'stable' }).check();
-  await form.getByRole('button', { name: 'Ship' }).click();
-  await expect(conversation(page).getByText('Form result received.')).toBeVisible();
-  await expect(threadState(page, 'Finished')).toBeVisible();
-  expect(JSON.parse(toolResult(model, 'call_form') ?? 'null')).toEqual({
-    status: 'submitted',
-    action: 'ship',
-    values: { version: '1.2.3', channel: 'stable' },
-  });
-});
+// uam's own tool the agent calls: uam_surface (internal/web/surface.go).
+import { conversation, expect, lastUserText, send, startThread, test, threadState } from './harness';
 
 test('uam_surface draws a card; pressing its button reaches the model, which updates the card', async ({
   page,
@@ -298,34 +258,6 @@ test('after a card press, a new unsent value in a sent field survives the agent 
   await expect(card.getByRole('textbox', { name: /^Note/ })).toHaveValue('agent note');
   await expect(reason).toHaveValue('accepted, with a change not sent yet');
   await expect(card.getByText('Updated by the agent')).toHaveCount(0);
-});
-
-test('an invalid uam_form shows nothing, and the agent is told why', async ({ page, project, model }) => {
-  model.toolRound(
-    'show a broken form',
-    [
-      {
-        id: 'call_bad_form',
-        name: 'uam_form',
-        arguments: {
-          title: 'Broken form',
-          body: 'Never shown.',
-          fields: [{ kind: 'TextField', name: 'version', label: 'Version' }],
-          actions: [
-            { name: 'ship', label: 'Ship' },
-            { name: 'ship', label: 'Ship again' },
-          ],
-        },
-      },
-    ],
-    'The form was refused.',
-  );
-  await startThread(page, project, 'show a broken form');
-  await expect(conversation(page).getByText('The form was refused.')).toBeVisible();
-  await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Broken form' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Ship again' })).toHaveCount(0);
-  expect(toolResult(model, 'call_bad_form')).toContain('action name "ship" is used twice');
 });
 
 test('a card the agent deletes leaves a removed line, and cards survive a reload', async ({ page, project, model }) => {

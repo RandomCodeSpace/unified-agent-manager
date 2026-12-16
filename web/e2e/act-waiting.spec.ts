@@ -1,7 +1,7 @@
 // A request that waits on the owner: it stays in sight in every view, and a key already on its way cannot answer it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
+import { askArgs, conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
 import { delegate, script, subagentAsked } from './activity-helpers';
 import { lines } from './transcript-helpers';
 
@@ -105,10 +105,7 @@ test('an Enter on its way to a draft does not answer the question that arrives o
       {
         id: 'call_late',
         name: 'ask_user',
-        arguments: {
-          question: 'Two services can use these ports. Which port?',
-          choices: ['8080 (Recommended)', '9090'],
-        },
+        arguments: askArgs('Two services can use these ports. Which port?', ['8080 (Recommended)', '9090']),
       },
     ],
     'Port noted.',

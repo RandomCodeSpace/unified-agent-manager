@@ -1,13 +1,13 @@
 // What the owner reads when the agent waits on them (UI review 2026-12-13, question and permission mocks): the question
-// card with the agent's reason and each option's consequence, a subagent's question, Allow all with a waiting
+// card with the agent's reason and each option's consequence, Allow all with a waiting
 // request, the session grants, and a turn a Deny ended.
-import { conversation, expect, openHome, send, startThread, test, threadState, toolResult } from './harness';
-import { delegate, row, script, subagentAsked } from './activity-helpers';
+import { askArgs, conversation, expect, openHome, send, startThread, test, threadState, toolResult } from './harness';
+import { row, script } from './activity-helpers';
 
 const ask = (id: string, question: string, choices: string[]) => ({
   id,
   name: 'ask_user',
-  arguments: JSON.stringify({ question, choices }),
+  arguments: JSON.stringify(askArgs(question, choices)),
 });
 
 test("the agent's reason stays in the conversation, the question card shows each option's consequence, stages nothing, and keeps a draft typed before it", async ({
@@ -78,7 +78,7 @@ test('a question that does not say why it asks goes back to the agent once, and 
   // Results first: the first fixture that matches answers, and the user message matches every later request too.
   model.on({ userMessage: 'set up payouts' }, { toolCalls: [ask('call_bare', 'Which export format?', formats)] });
   await startThread(page, project, 'set up payouts');
-  const question = page.getByRole('group', { name: why });
+  const question = page.getByRole('group', { name: 'Which export format should payouts use?' });
   await expect(question).toBeVisible();
   // uam answered the bare question itself with what to add; it never reached the owner.
   expect(toolResult(model, 'call_bare')).toContain('does not say why you ask');
@@ -99,7 +99,7 @@ test('on a phone Decline is a word and Stop leaves the answer row', async ({ pag
       {
         id: 'call_phone',
         name: 'ask_user',
-        arguments: { question: 'The order needs a size. Which size?', choices: ['Small', 'Large'] },
+        arguments: askArgs('The order needs a size. Which size?', ['Small', 'Large']),
       },
     ],
     'Size noted.',
@@ -112,70 +112,6 @@ test('on a phone Decline is a word and Stop leaves the answer row', async ({ pag
   await page.getByRole('radio', { name: 'Small' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Size noted.')).toBeVisible();
-});
-
-test("a subagent's question says who asks in the strip and the card, and stays in the main conversation once answered", async ({
-  page,
-  project,
-  model,
-}) => {
-  delegate(
-    model,
-    { userMessage: 'total the regions' },
-    [
-      [
-        {
-          id: 'call_region_task',
-          name: 'task',
-          arguments: {
-            name: 'region',
-            description: 'Total by region',
-            prompt: 'Ask which region, then total it',
-            agent_type: 'general-purpose',
-          },
-        },
-      ],
-      'A subagent asks which region.',
-    ],
-    'region',
-    'West total noted.',
-  );
-  // A subagent has no ask_user: it asks with uam's form, as subagents did in the review's runs.
-  model.on({ toolCallId: 'call_region' }, { content: 'West total: 69,293.' }, {}, 'subagent answer');
-  model.on(
-    subagentAsked('Ask which region, then total it'),
-    {
-      toolCalls: [
-        {
-          id: 'call_region',
-          name: 'uam_form',
-          arguments: JSON.stringify({
-            title: 'Which region should I total?',
-            body: 'West has the most rows.',
-            fields: [{ kind: 'ChoicePicker', name: 'region', label: 'Region', options: ['West', 'North'] }],
-            actions: [{ name: 'total', label: 'Total' }],
-          }),
-        },
-      ],
-    },
-    {},
-    'subagent asks',
-  );
-  await startThread(page, project, 'total the regions');
-  const form = conversation(page).getByRole('group', { name: 'Which region should I total?' });
-  await expect(form).toBeVisible();
-  await expect(form.getByText('Asked by')).toBeVisible();
-  const live = page.locator('[data-live-progress]');
-  await expect(live).toContainText('Waiting on you');
-  await expect(live).toContainText(/asks/);
-  await expect(threadState(page, 'Needs answer').getByText('Needs answer')).toBeVisible();
-  await form.getByRole('radio', { name: 'West' }).check();
-  await form.getByRole('button', { name: 'Total' }).click();
-  await expect(conversation(page).getByText('West total noted.')).toBeVisible();
-  // The answered question stays in the main conversation, naming who asked.
-  const settled = conversation(page).getByRole('region', { name: 'Question' });
-  await expect(settled).toContainText('asked');
-  await expect(settled).toContainText(/Region|Which region should I total\?/);
 });
 
 test('Allow all names the request it also allows; session grants are listed in the picker and Clear all drops them in Copilot', async ({

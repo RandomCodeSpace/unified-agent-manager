@@ -760,7 +760,7 @@ export interface Settings {
   repo_tool?: boolean;
   /** Whether a test, build or lint command's output that was saved to a file for being over 8 KB gets a short digest (exit code, counts, first failing lines); absent while off, the default. It applies at once, to open Threads too. */
   check_digest?: boolean;
-  /** Whether the rarely used uam tools (`uam_create_task`, `uam_form`, `uam_publish`, `uam_surface`) load through tool search instead of being sent with every request; absent while off, the default. It needs `tools_on_demand` and changes for Tasks opened or reopened afterwards. */
+  /** Whether the rarely used uam tools (`uam_create_task`, `uam_publish`, `uam_surface`) load through tool search instead of being sent with every request; absent while off, the default. It needs `tools_on_demand` and changes for Tasks opened or reopened afterwards. */
   uam_tools_on_demand?: boolean;
   /** Whether a Thread's failed pipeline (GitHub Actions through gh, GitLab through the GitLab monitor) is sent back to it as a uam turn, at most twice before the owner's next message; absent while off, the default. */
   ci_fix_loop?: boolean;

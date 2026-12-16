@@ -1,5 +1,5 @@
 // The card a Thread shows for each Thread it started, the caption of the turn uam wakes it with, and a stopped child that wakes nothing.
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import { askArgs, conversation, expect, send, startThread, test, threadState } from './harness';
 import type { Page } from '@playwright/test';
 import { script, spawn } from './activity-helpers';
 
@@ -29,10 +29,7 @@ test('a started Thread is one live card in its parent: its question with Answer,
       {
         id: 'call_port',
         name: 'ask_user',
-        arguments: {
-          question: 'Two services can use these ports. Which port?',
-          choices: ['8080 (Recommended)', '9090'],
-        },
+        arguments: askArgs('Two services can use these ports. Which port?', ['8080 (Recommended)', '9090']),
       },
     ],
     'Port noted.',

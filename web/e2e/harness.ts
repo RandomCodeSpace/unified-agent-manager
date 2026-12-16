@@ -518,6 +518,26 @@ export function toolResult(model: Model, id: string): string | undefined {
   return undefined;
 }
 
+/**
+ * ask_user's arguments as UAM's Copilot sessions take them (the elicitation variant): the
+ * question's last sentence is the one field's title and what comes before it the message, as a
+ * model writes them. "(Choose any that apply)" at the end makes the field a multi-select.
+ */
+export function askArgs(question: string, choices: string[] = []) {
+  const marker = /\s*\(Choose any that apply\)\s*$/;
+  const multiple = marker.test(question);
+  const text = question.replace(marker, '').trim();
+  const last = text.match(/[^.!?]*\?$/)?.[0].trim() || text;
+  const message = text.slice(0, text.length - last.length).trim();
+  const options = choices.map((c) => ({ const: c, title: c }));
+  const field = !choices.length
+    ? { type: 'string', title: last }
+    : multiple
+      ? { type: 'array', title: last, items: { anyOf: options } }
+      : { type: 'string', title: last, oneOf: options };
+  return { message, requestedSchema: { properties: { answer: field } } };
+}
+
 /** The open Thread's state, as its header group names it ("State: Finished"). */
 export const threadState = (page: Page, state: string) => page.getByRole('group', { name: `State: ${state}` });
 

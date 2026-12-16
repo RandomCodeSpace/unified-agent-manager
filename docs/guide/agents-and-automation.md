@@ -11,7 +11,6 @@ covers:
   - internal/web/messages.go
   - internal/web/charts.go
   - internal/web/chart_pins.go
-  - internal/web/form.go
   - internal/web/artifacts.go
   - internal/web/artifact_bundle.go
   - internal/web/routines.go
@@ -245,11 +244,12 @@ leaves the previous rows intact. Agent-created pins always stay snapshots.
 
 ## Forms
 
-Ask for a form when several decisions belong together. The agent waits.
-Choosing a button sends your choice and all field values to the agent.
+Ask for a form when several decisions belong together. The agent asks
+them in one question and waits. Fields show in the order of the names the
+agent gave them. **Answer** sends every field's value to the agent.
 Keep secrets out of these fields.
-**Dismiss** tells the agent you declined to answer. Stop, rewind or a
-service restart withdraws a pending form.
+**Decline** tells the agent you won't answer, and **Cancel** dismisses the
+form. Stop, rewind or a service restart withdraws a pending form.
 
 ## Cards (uam_surface)
 

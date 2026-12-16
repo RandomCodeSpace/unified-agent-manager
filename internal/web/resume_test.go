@@ -193,7 +193,7 @@ func TestResumeInterruptedSkipsChangedTurn(t *testing.T) {
 		t.Fatal("permission needs a fresh request")
 	}
 	// A form is asked again with the tool that asked it, not as a plain question.
-	if a := (interruptedTurn{s, StateAwaitingAnswer, s.turnSeq}).prompt(); !strings.Contains(a, "the same tool that asked it (ask_user, uam_form") || strings.Contains(a, "using ask_user again") {
+	if a := (interruptedTurn{s, StateAwaitingAnswer, s.turnSeq}).prompt(); !strings.Contains(a, "the same tool that asked it (ask_user or another tool's form)") || strings.Contains(a, "using ask_user again") {
 		m.mu.Unlock()
 		t.Fatalf("answer prompt = %q", a)
 	}

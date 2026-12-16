@@ -55,7 +55,8 @@ export const canAnswer = (
 export function answerPlaceholder(question: Pick<Question, 'custom' | 'field' | 'choices'>, staged: boolean): string {
   if (!question.custom) return 'Choose an option above…';
   if (staged) return 'Or type your own answer…';
-  if (question.choices?.length && !question.field) return 'Choose an option above, or type your answer…';
+  // A custom question with choices (a legacy question, or Copilot's own ask_user form) takes either.
+  if (question.choices?.length) return 'Choose an option above, or type your answer…';
   const number = question.field?.type === 'number' || question.field?.type === 'integer';
   const ask = number ? 'Type a number' : 'Type your answer';
   return optional(question) ? `${ask}, or leave it empty…` : `${ask}…`;
