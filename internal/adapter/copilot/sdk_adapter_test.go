@@ -259,6 +259,7 @@ func TestSDKClientAdapterCallsAfterStop(t *testing.T) {
 		"CurrentAuth": func() error { _, err := a.CurrentAuth(ctx); return err },
 		"Login":       func() error { _, err := a.Login(ctx, &rpc.AccountLoginRequest{}); return err },
 		"Logout":      func() error { return a.Logout(ctx, &rpc.AccountLogoutRequest{}) },
+		"DeviceFlow":  func() error { _, err := a.DeviceFlow(); return err },
 		"ReadEvents": func() error {
 			_, err := a.ReadEvents(ctx, &rpc.SessionsReadPersistedEventsRequest{})
 			return err
@@ -292,6 +293,9 @@ func TestSDKClientAdapterRequests(t *testing.T) {
 	rt := startFakeRuntime(t)
 	a := startFakeSDK(t, rt)
 	ctx := context.Background()
+	if flow, err := a.DeviceFlow(); err != nil || flow == nil {
+		t.Fatalf("DeviceFlow = %v, %v", flow, err)
+	}
 
 	rt.set("ping", fmt.Sprintf(`{"message":"pong","timestamp":"2026-09-01T00:00:00Z","protocolVersion":%d}`, copilot.SDKProtocolVersion))
 	if err := a.Ping(ctx); err != nil {

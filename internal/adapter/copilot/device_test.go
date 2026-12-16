@@ -21,10 +21,12 @@ import (
 type fakeFlow struct {
 	mu       sync.Mutex
 	beginErr error
-	steps    []rpc.AccountAuthenticateStep
-	begins   []rpc.AccountAuthenticateBeginRequest
-	advances []rpc.AccountAuthenticateAdvanceRequest
-	cancels  int
+	// advanceErr fails the next Advance; cancelErr fails Cancel.
+	advanceErr, cancelErr error
+	steps                 []rpc.AccountAuthenticateStep
+	begins                []rpc.AccountAuthenticateBeginRequest
+	advances              []rpc.AccountAuthenticateAdvanceRequest
+	cancels               int
 }
 
 func (f *fakeFlow) Begin(_ context.Context, req rpc.AccountAuthenticateBeginRequest) (*rpc.AccountAuthenticateFlow, error) {
@@ -40,6 +42,10 @@ func (f *fakeFlow) Begin(_ context.Context, req rpc.AccountAuthenticateBeginRequ
 func (f *fakeFlow) Advance(ctx context.Context, req *rpc.AccountAuthenticateAdvanceRequest) (rpc.AccountAuthenticateStep, error) {
 	f.mu.Lock()
 	f.advances = append(f.advances, *req)
+	if err := f.advanceErr; err != nil {
+		f.mu.Unlock()
+		return nil, err
+	}
 	if len(f.steps) == 0 {
 		f.mu.Unlock()
 		<-ctx.Done()
@@ -55,7 +61,7 @@ func (f *fakeFlow) Cancel(context.Context, *rpc.AccountAuthenticateFlow) (*rpc.A
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cancels++
-	return &rpc.AccountAuthenticateCancelResult{}, nil
+	return &rpc.AccountAuthenticateCancelResult{}, f.cancelErr
 }
 
 func (f *fakeFlow) counts() (begins, cancels int) {
@@ -125,30 +131,53 @@ func TestDeviceSignInWithoutAKeychainAllowsPlaintextStorage(t *testing.T) {
 }
 
 func TestDeviceSignInFailuresSayWhy(t *testing.T) {
+	consents := make([]rpc.AccountAuthenticateStep, maxSignInSteps)
+	for i := range consents {
+		consents[i] = &rpc.AccountAuthenticateStepPlaintextConsentRequired{}
+	}
 	for _, tc := range []struct {
-		name  string
-		steps []rpc.AccountAuthenticateStep
-		begin error
-		want  string
+		name    string
+		steps   []rpc.AccountAuthenticateStep
+		begin   error
+		advance error
+		want    string
+		// cancelled: the flow was still running, so UAM cancels it.
+		cancelled bool
 	}{
-		{"expired", []rpc.AccountAuthenticateStep{deviceStep, &rpc.AccountAuthenticateStepFailed{Reason: rpc.AccountAuthenticateFailureOther, Message: "Device code expired before authorization completed"}}, nil, "the sign-in was refused: Device code expired before authorization completed"},
-		{"reason only", []rpc.AccountAuthenticateStep{deviceStep, &rpc.AccountAuthenticateStepFailed{Reason: rpc.AccountAuthenticateFailureTenantDenied}}, nil, "the sign-in was refused: tenant-denied"},
-		{"begin refused", nil, errors.New("Unknown method account.authenticate.begin"), "start the Copilot sign-in: Unknown method account.authenticate.begin"},
-		{"unsupported step", []rpc.AccountAuthenticateStep{&rpc.AccountAuthenticateStepOpenURL{URL: "https://github.com/login/oauth"}}, nil, "a step UAM does not support: open-url"},
+		{"expired", []rpc.AccountAuthenticateStep{deviceStep, &rpc.AccountAuthenticateStepFailed{Reason: rpc.AccountAuthenticateFailureOther, Message: "Device code expired before authorization completed"}}, nil, nil, "the sign-in was refused: Device code expired before authorization completed", false},
+		{"reason only", []rpc.AccountAuthenticateStep{deviceStep, &rpc.AccountAuthenticateStepFailed{Reason: rpc.AccountAuthenticateFailureTenantDenied}}, nil, nil, "the sign-in was refused: tenant-denied", false},
+		{"cancelled by the CLI", []rpc.AccountAuthenticateStep{deviceStep, &rpc.AccountAuthenticateStepFailed{Reason: rpc.AccountAuthenticateFailureCancelled}}, nil, nil, context.Canceled.Error(), false},
+		{"begin refused", nil, errors.New("Unknown method account.authenticate.begin"), nil, "start the Copilot sign-in: Unknown method account.authenticate.begin", false},
+		{"advance refused", nil, nil, errors.New("connection reset"), "copilot sign-in: connection reset", true},
+		{"unsupported step", []rpc.AccountAuthenticateStep{&rpc.AccountAuthenticateStepOpenURL{URL: "https://github.com/login/oauth"}}, nil, nil, "a step UAM does not support: open-url", true},
+		{"no end", consents, nil, nil, "copilot sign-in did not finish", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, _, flow := deviceFlowProvider(t, nil, tc.steps...)
-			flow.beginErr = tc.begin
+			flow.beginErr, flow.advanceErr = tc.begin, tc.advance
+			// A refused cancel is only logged.
+			flow.cancelErr = errors.New("flow gone")
 			_, err := p.DeviceSignIn(context.Background(), func(agentapi.DeviceCode) {})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("DeviceSignIn error = %v, want %q", err, tc.want)
 			}
 			// Only a flow the CLI left running is cancelled.
-			_, cancels := flow.counts()
-			if want := tc.name == "unsupported step"; (cancels == 1) != want {
+			if _, cancels := flow.counts(); (cancels == 1) != tc.cancelled {
 				t.Fatalf("cancels = %d", cancels)
 			}
 		})
+	}
+}
+
+// A CLI that cannot start fails the sign-in before any flow.
+func TestDeviceSignInWithoutACLI(t *testing.T) {
+	old := lookupEnv
+	lookupEnv = func(string) (string, bool) { return "", false }
+	t.Cleanup(func() { lookupEnv = old })
+	p := newWebProvider(func() (sdkClient, error) { return nil, errors.New("no copilot binary") }, time.Hour)
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	if _, err := p.DeviceSignIn(context.Background(), func(agentapi.DeviceCode) {}); err == nil || !strings.Contains(err.Error(), "no copilot binary") {
+		t.Fatalf("DeviceSignIn = %v", err)
 	}
 }
 
