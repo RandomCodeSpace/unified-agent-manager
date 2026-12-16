@@ -3,6 +3,7 @@ package agentapi
 import (
 	"context"
 	"errors"
+	"fmt"
 )
 
 var (
@@ -19,6 +20,10 @@ var (
 	// ErrSignInRejected wraps the runtime's refusal of a sign-in or
 	// sign-out, such as a token GitHub did not accept.
 	ErrSignInRejected = errors.New("the sign-in was refused")
+	// ErrSignInRevoked is returned, wrapped, by Provider.Check while the
+	// runtime reports a sign-in its host refuses, revoked or expired
+	// (Account.Rejected). It is also ErrSignedOut.
+	ErrSignInRevoked = fmt.Errorf("the provider's host refuses its sign-in: %w", ErrSignedOut)
 )
 
 // Account sources: how a signed-in runtime gets its credential.
@@ -50,6 +55,18 @@ type Account struct {
 	// Stored is false after a SignIn the runtime could not keep: it lasts
 	// until the runtime stops.
 	Stored *bool `json:"stored,omitempty"`
+	// Rejected is the host's sanitized reason for refusing the sign-in the
+	// runtime still reports (revoked or expired), found by
+	// AccountChecker.CheckAccount; empty while none was refused.
+	Rejected string `json:"rejected,omitempty"`
+}
+
+// AccountChecker is implemented by an AccountManager whose runtime reports
+// a saved sign-in without asking its host whether it still works.
+// CheckAccount reads the sign-in as Account does and also makes one call the
+// host must accept; a refusal comes back in Account.Rejected.
+type AccountChecker interface {
+	CheckAccount(ctx context.Context) (Account, error)
 }
 
 // AccountManager is implemented by a provider whose Capabilities.Account is

@@ -31,13 +31,31 @@ func signedOutReason(p agentapi.Provider) string {
 	return p.DisplayName() + " is signed out. Sign in in Settings."
 }
 
+// rejectedReason is the Reason of a provider whose host refuses the sign-in
+// its runtime still reports.
+func rejectedReason(p agentapi.Provider) string {
+	return p.DisplayName() + "'s sign-in was revoked or expired. Sign in again in Settings."
+}
+
 // unavailableReason is the Reason an unavailable provider shows, and whether
 // it is unavailable because it is signed out.
 func unavailableReason(p agentapi.Provider, err error) (string, bool) {
+	if errors.Is(err, agentapi.ErrSignInRevoked) {
+		return rejectedReason(p), true
+	}
 	if errors.Is(err, agentapi.ErrSignedOut) {
 		return signedOutReason(p), true
 	}
 	return shortError(err), false
+}
+
+// checkAccount reads am's sign-in, also asking its host whether it accepts
+// it when am is an agentapi.AccountChecker.
+func checkAccount(ctx context.Context, am agentapi.AccountManager) (agentapi.Account, error) {
+	if c, ok := am.(agentapi.AccountChecker); ok {
+		return c.CheckAccount(ctx)
+	}
+	return am.Account(ctx)
 }
 
 func (m *Manager) accountManager(name string) (agentapi.Provider, agentapi.AccountManager, error) {
@@ -54,14 +72,15 @@ func (m *Manager) accountManager(name string) (agentapi.Provider, agentapi.Accou
 	return p, am, nil
 }
 
-// Account reads a provider's sign-in and brings its availability in line
-// with it.
+// Account reads a provider's sign-in, checks with its host that a signed-in
+// account still works where the provider can (checkAccount), and brings its
+// availability in line with it.
 func (m *Manager) Account(ctx context.Context, name string) (agentapi.Account, error) {
 	p, am, err := m.accountManager(name)
 	if err != nil {
 		return agentapi.Account{}, err
 	}
-	acct, err := am.Account(ctx)
+	acct, err := checkAccount(ctx, am)
 	if err != nil {
 		return agentapi.Account{}, accountError(err)
 	}
@@ -134,6 +153,7 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 				m.mu.Lock()
 				info := m.infos[name]
 				info.Available, info.SignedOut, info.AccountMismatch, info.CLITooOld = false, false, true, false
+				info.SignInRejected = false
 				info.Reason = mismatchReason(p, acct, link)
 				m.infos[name] = info
 				m.mu.Unlock()
@@ -144,8 +164,14 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 	m.mu.Lock()
 	info := m.infos[name]
 	info.AccountMismatch = false
-	if !acct.SignedIn {
+	// A sign-in the host refuses cannot run a turn: the provider is signed
+	// out until it is replaced.
+	info.SignInRejected = acct.SignedIn && acct.Rejected != ""
+	if !acct.SignedIn || info.SignInRejected {
 		info.Available, info.SignedOut, info.Reason, info.CLITooOld = false, true, signedOutReason(p), false
+		if info.SignInRejected {
+			info.Reason = rejectedReason(p)
+		}
 		m.infos[name] = info
 		m.mu.Unlock()
 		m.kickQuota(name)
@@ -180,6 +206,7 @@ func (m *Manager) checkAvailability(ctx context.Context, p agentapi.Provider) {
 	info := m.infos[name]
 	info.Available, info.Reason, info.SignedOut = err == nil, "", false
 	info.CLITooOld = errors.Is(err, agentapi.ErrCLITooOld)
+	info.SignInRejected = errors.Is(err, agentapi.ErrSignInRevoked)
 	if err != nil {
 		info.Reason, info.SignedOut = unavailableReason(p, err)
 	}
@@ -263,18 +290,22 @@ func (m *Manager) kickSignedOutLocked(s *webSession, detail string) {
 		defer m.wg.Done()
 		ctx, cancel := context.WithTimeout(m.ctx, checkTimeout)
 		defer cancel()
-		acct, err := am.Account(ctx)
-		if err != nil || acct.SignedIn {
+		acct, err := checkAccount(ctx, am)
+		if err != nil || acct.SignedIn && acct.Rejected == "" {
 			return
 		}
 		m.applyAccount(ctx, p, acct)
+		reason := signedOutReason(p)
+		if acct.SignedIn {
+			reason = rejectedReason(p)
+		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if s.removed || s.base != StateFailed || s.detail != detail {
 			return
 		}
 		before := m.summaryLocked(s)
-		s.setBase(StateFailed, signedOutReason(p))
+		s.setBase(StateFailed, reason)
 		s.failKind = agentapi.ErrorAuthentication
 		m.changedLocked(s, before)
 	}()

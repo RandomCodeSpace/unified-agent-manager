@@ -3,8 +3,10 @@ package copilot
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -134,7 +136,76 @@ func (p *webProvider) readAccount(ctx context.Context) (agentapi.Account, error)
 	if err != nil {
 		return agentapi.Account{}, err
 	}
-	return readAccount(ctx, ac)
+	acct, err := readAccount(ctx, ac)
+	if err == nil && acct.SignedIn {
+		acct.Rejected = p.rejectedReason()
+	}
+	return acct, err
+}
+
+// CheckAccount implements agentapi.AccountChecker. The CLI keeps reporting a
+// saved sign-in after GitHub revoked it: its status, current auth and quota
+// stay as they were, also after a restart, and only a model request or a
+// fresh models.list fails, with HTTP 401 (probed 2026-12-16, CLI 1.0.127).
+// So a signed-in account is also checked with models.list, which uses no
+// credits.
+func (p *webProvider) CheckAccount(ctx context.Context) (agentapi.Account, error) {
+	acct, err := p.Account(ctx)
+	if err != nil || !acct.SignedIn {
+		return acct, err
+	}
+	acct.Rejected = p.checkSignIn(ctx)
+	return acct, nil
+}
+
+// checkSignIn asks GitHub, through a fresh models.list, whether it accepts
+// the running CLI's sign-in, records the answer and returns the reason it
+// refused, "" when it accepted. Any other failure keeps what was recorded.
+func (p *webProvider) checkSignIn(ctx context.Context) string {
+	client, err := p.ensureStarted(ctx)
+	if err != nil {
+		return p.rejectedReason()
+	}
+	lctx, cancel := context.WithTimeout(ctx, webAuthTimeout)
+	_, err = client.ListModels(lctx)
+	cancel()
+	if err == nil {
+		p.rejected.Store(nil)
+	} else if reason, ok := unauthorized(err); ok {
+		p.rejected.Store(&reason)
+	}
+	return p.rejectedReason()
+}
+
+// rejectedReason is GitHub's recorded reason for refusing the sign-in, ""
+// while none was refused.
+func (p *webProvider) rejectedReason() string {
+	if r := p.rejected.Load(); r != nil {
+		return *r
+	}
+	return ""
+}
+
+// unauthorized reports whether err is GitHub refusing the sign-in, an HTTP
+// 401 the CLI passes on as JSON after its message, and the reason to show.
+func unauthorized(err error) (string, bool) {
+	msg := rpcText(err)
+	i := strings.IndexByte(msg, '{')
+	if i < 0 {
+		return "", false
+	}
+	var failure struct {
+		Status int    `json:"status"`
+		Body   string `json:"body"`
+	}
+	if json.NewDecoder(strings.NewReader(msg[i:])).Decode(&failure) != nil || failure.Status != http.StatusUnauthorized {
+		return "", false
+	}
+	reason := "GitHub answered 401"
+	if body := cleanText(failure.Body); body != "" {
+		reason += ": " + body
+	}
+	return reason, true
 }
 
 // recheckSignIn reports whether a signed-out CLI may be restarted now: none
@@ -251,6 +322,7 @@ func (p *webProvider) signInChanged() {
 	p.quotaMu.Lock()
 	p.live, p.plan, p.credits = nil, "", nil
 	p.quotaMu.Unlock()
+	p.rejected.Store(nil)
 }
 
 func checkToken(token string) error {

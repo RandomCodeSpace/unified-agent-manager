@@ -92,8 +92,12 @@ type ProviderInfo struct {
 	// CLITooOld is set when the provider is unavailable because its runtime
 	// CLI is older than the oldest release this uam drives: the one CLI
 	// update the owner must act on.
-	CLITooOld    bool                  `json:"cli_too_old,omitempty"`
-	Capabilities agentapi.Capabilities `json:"capabilities"`
+	CLITooOld bool `json:"cli_too_old,omitempty"`
+	// SignInRejected is set, with SignedOut, while the runtime reports a
+	// sign-in its host refuses (revoked or expired); Reason then says to
+	// sign in again.
+	SignInRejected bool                  `json:"sign_in_rejected,omitempty"`
+	Capabilities   agentapi.Capabilities `json:"capabilities"`
 	// Models are the selectable models; empty means the provider default only.
 	Models []agentapi.Model `json:"models"`
 	// CheapestModel is the cheapest priced model not hidden in Settings: the

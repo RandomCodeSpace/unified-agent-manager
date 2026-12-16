@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -233,5 +235,85 @@ func TestModelsSignedOutOfferTheCustomModels(t *testing.T) {
 	fc.modelsErr = errors.New("models.list timed out")
 	if _, err := p.Models(context.Background()); err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("signed-in Models failure = %v", err)
+	}
+}
+
+// revokedModels is how CLI 1.0.127 fails models.list once GitHub revoked its
+// sign-in (probed 2026-12-16).
+var revokedModels = &copilot.RPCError{Code: -32603, Message: `Request models.list failed with message: GenericFailure, {"kind":"http","status":401,"statusText":"Unauthorized","body":"unauthorized: token authentication failed\n","hasRequestId":true}`}
+
+// GitHub revoked the sign-in the CLI still reports: CheckAccount finds it
+// with models.list, Account and Check keep it until GitHub accepts the
+// sign-in again, and a sign-in or sign-out forgets it.
+func TestCheckAccountFindsARevokedSignIn(t *testing.T) {
+	// Check needs a copilot on PATH that reports its version.
+	dir := t.TempDir()
+	mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte("#!/bin/sh\necho 'GitHub Copilot CLI 1.0.127.'\n"), 0o755))
+	t.Setenv("PATH", dir)
+	p, fc := accountProvider(t, nil)
+	fc.status = octoStatus
+	acct, err := p.CheckAccount(context.Background())
+	if err != nil || !acct.SignedIn || acct.Rejected != "" {
+		t.Fatalf("accepted sign-in: %+v, %v", acct, err)
+	}
+	fc.mu.Lock()
+	fc.modelsErr = revokedModels
+	fc.mu.Unlock()
+	want := "GitHub answered 401: unauthorized: token authentication failed"
+	if acct, err = p.CheckAccount(context.Background()); err != nil || !acct.SignedIn || acct.Rejected != want {
+		t.Fatalf("revoked sign-in: %+v, %v", acct, err)
+	}
+	if acct, err = p.Account(context.Background()); err != nil || acct.Rejected != want {
+		t.Fatalf("Account after the check: %+v, %v", acct, err)
+	}
+	if err := p.Check(context.Background()); !errors.Is(err, agentapi.ErrSignInRevoked) || !errors.Is(err, agentapi.ErrSignedOut) {
+		t.Fatalf("Check with a revoked sign-in = %v", err)
+	}
+	// Another failure says nothing about the sign-in: the refusal stays.
+	fc.mu.Lock()
+	fc.modelsErr = errors.New("connection reset")
+	fc.mu.Unlock()
+	if acct, _ = p.CheckAccount(context.Background()); acct.Rejected != want {
+		t.Fatalf("after an unrelated failure: %+v", acct)
+	}
+	// GitHub accepts the sign-in again, fixed outside UAM.
+	fc.mu.Lock()
+	fc.modelsErr = nil
+	fc.mu.Unlock()
+	if err := p.Check(context.Background()); err != nil {
+		t.Fatalf("Check once GitHub accepts the sign-in = %v", err)
+	}
+	if acct, _ = p.Account(context.Background()); acct.Rejected != "" {
+		t.Fatalf("Account once GitHub accepts the sign-in: %+v", acct)
+	}
+	// A sign-in made here forgets a refusal.
+	fc.mu.Lock()
+	fc.modelsErr = revokedModels
+	fc.mu.Unlock()
+	_, _ = p.CheckAccount(context.Background())
+	p.signInChanged()
+	if acct, _ = p.Account(context.Background()); acct.Rejected != "" {
+		t.Fatalf("Account after a sign-in: %+v", acct)
+	}
+}
+
+func TestUnauthorizedReadsOnlyA401(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+		ok   bool
+	}{
+		{"revoked", revokedModels, "GitHub answered 401: unauthorized: token authentication failed", true},
+		{"no body", &copilot.RPCError{Code: -32603, Message: `failed with message: GenericFailure, {"status":401}`}, "GitHub answered 401", true},
+		{"server error", &copilot.RPCError{Code: -32603, Message: `failed with message: GenericFailure, {"status":500,"body":"oops"}`}, "", false},
+		{"not json", errors.New("status 401 {broken"), "", false},
+		{"plain", errors.New("connection reset"), "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, ok := unauthorized(tc.err); got != tc.want || ok != tc.ok {
+				t.Fatalf("unauthorized = %q, %v", got, ok)
+			}
+		})
 	}
 }

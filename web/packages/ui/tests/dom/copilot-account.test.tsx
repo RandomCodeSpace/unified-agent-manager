@@ -230,6 +230,38 @@ describe('GitHub Copilot sign-in', () => {
     expect(card.queryByRole('button', { name: 'Sign in with GitHub' })).toBeNull();
   });
 
+  test('a sign-in GitHub revoked says so, marks the page, and Sign in again replaces it', async () => {
+    fakeDevicePolling();
+    const { user, card } = await renderAccount('?copilot=revoked');
+    expect(await card.findByText('GitHub rejects the sign-in for octocat')).toBeTruthy();
+    expect(
+      card.getByText(
+        'The saved sign-in was revoked or expired, so threads cannot start or run. GitHub answered 401: unauthorized: token authentication failed.',
+      ),
+    ).toBeTruthy();
+    expect(card.queryByRole('button', { name: 'Use another token' })).toBeNull();
+    expect(card.queryByRole('button', { name: 'Sign in with GitHub' })).toBeNull();
+    expect(card.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+    const meta = await api.meta();
+    const copilot = meta.providers.find((p) => p.name === 'copilot')!;
+    expect([copilot.available, copilot.signed_out, copilot.sign_in_rejected]).toEqual([false, true, true]);
+
+    window.open = () => null;
+    await user.click(card.getByRole('button', { name: 'Sign in again' }));
+    expect(await card.findByRole('group', { name: 'Device code' })).toBeTruthy();
+    expect(card.queryByRole('button', { name: 'Sign in again' })).toBeNull();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await card.findByText(SIGNED_IN)).toBeTruthy();
+    expect(card.queryByText(/GitHub rejects the sign-in/)).toBeNull();
+  });
+
+  test('Settings marks GitHub Copilot while GitHub rejects its sign-in', async () => {
+    renderApp('?copilot=revoked#settings');
+    expect(
+      await screen.findByRole('button', { name: 'GitHub Copilot', description: 'GitHub rejects the sign-in' }),
+    ).toBeTruthy();
+  });
+
   test('a gh sign-in says so in the headline; how to sign it out is its help', async () => {
     const { card } = await renderAccount('?copilot=gh');
     expect(await card.findByText('Signed in as octocat · via gh')).toBeTruthy();
@@ -277,6 +309,21 @@ describe('GitHub Copilot sign-in', () => {
     expect(await card.findByText(/takes precedence over any sign-in made here/)).toBeTruthy();
     expect(card.queryByText(/Could not read the Copilot sign-in/)).toBeNull();
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    [{ ...ENV_ACCOUNT }, 'The token in GH_TOKEN'],
+    [{ ...ENV_ACCOUNT, env_var: undefined }, 'The token in the service environment'],
+    [{ ...ENV_ACCOUNT, source: 'gh-cli', env_var: undefined }, 'The GitHub CLI (gh) sign-in'],
+    [{ ...ENV_ACCOUNT, source: 'other', env_var: undefined }, 'The sign-in'],
+  ] as [ProviderAccount, string][])('a revoked sign-in says where it came from: %#', async (acct, says) => {
+    const { meta, provider, read, shell } = await renderShell();
+    read.mockResolvedValue({ ...acct, rejected: 'GitHub answered 401' });
+    render(shell(meta, { ...provider }));
+    const card = within(screen.getByRole('region', { name: 'GitHub Copilot' }));
+    expect(
+      await card.findByText(`${says} was revoked or expired, so threads cannot start or run. GitHub answered 401.`),
+    ).toBeTruthy();
   });
 });
 

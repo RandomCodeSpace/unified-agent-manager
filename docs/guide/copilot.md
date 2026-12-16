@@ -38,6 +38,14 @@ where UAM starts and restart the service. Manage a GitHub CLI sign-in with
 `gh` on the host. **Sign out** removes a stored Copilot sign-in for both
 UAM and the CLI, leaving the account link in place.
 
+**A revoked or expired sign-in.** Copilot keeps reporting a sign-in after
+GitHub revoked it, for example after you revoke Copilot CLI's access on
+GitHub. UAM checks it with GitHub each time you open this section or choose
+**Check again**, and after a turn fails. When GitHub refuses it, the
+section says **GitHub rejects the sign-in**, marks **GitHub Copilot** in
+the Settings menu, and threads cannot start until you choose **Sign in
+again**. The check costs no AI credits.
+
 If another account signs in outside UAM, the mismatch can block work.
 Restore the linked account, or choose **Unlink** to switch accounts
 deliberately. This signs out a stored login and lets the next account

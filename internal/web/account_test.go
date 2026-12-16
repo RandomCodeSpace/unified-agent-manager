@@ -27,6 +27,8 @@ type accountProvider struct {
 	tokens   []string
 	// login and source are the account signed in; "octo" and stored when empty.
 	login, source string
+	// rejected is the host's refusal of the sign-in, found by CheckAccount.
+	rejected string
 }
 
 func newAccountProvider(signedIn bool) *accountProvider {
@@ -44,7 +46,31 @@ func (p *accountProvider) Check(ctx context.Context) error {
 	if !in {
 		return fmt.Errorf("not signed in: %w", agentapi.ErrSignedOut)
 	}
+	p.mu.Lock()
+	rejected := p.rejected
+	p.mu.Unlock()
+	if rejected != "" {
+		return fmt.Errorf("%s: %w", rejected, agentapi.ErrSignInRevoked)
+	}
 	return p.Provider.Check(ctx)
+}
+
+// CheckAccount is Account with the host's refusal, as the Copilot adapter
+// finds it.
+func (p *accountProvider) CheckAccount(context.Context) (agentapi.Account, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	acct := p.account()
+	if acct.SignedIn {
+		acct.Rejected = p.rejected
+	}
+	return acct, nil
+}
+
+func (p *accountProvider) reject(reason string) {
+	p.mu.Lock()
+	p.rejected = reason
+	p.mu.Unlock()
 }
 
 func (p *accountProvider) set(in bool) {
@@ -174,6 +200,51 @@ func TestTurnFailureWhileSignedOutSaysToSignIn(t *testing.T) {
 		return d.StateDetail == "Fake fake is signed out. Sign in in Settings." && d.FailureKind == string(agentapi.ErrorAuthentication)
 	})
 	if info := providerInfo(t, m, "fake"); info.Available || !info.SignedOut {
+		t.Fatalf("provider after the failed turn: %+v", info)
+	}
+}
+
+// A sign-in GitHub refuses while the runtime still reports it makes the
+// provider signed out with its own reason, from the start, an account read
+// or a failed turn, until the host accepts the sign-in again.
+func TestRevokedSignInSaysToSignInAgain(t *testing.T) {
+	t.Parallel()
+	const revoked = "GitHub answered 401: unauthorized: token authentication failed"
+	const reason = "Fake fake's sign-in was revoked or expired. Sign in again in Settings."
+	prov := newAccountProvider(true)
+	prov.reject(revoked)
+	m := startManager(t, openTestStore(t), prov)
+	if info := providerInfo(t, m, "fake"); info.Available || !info.SignedOut || !info.SignInRejected || info.Reason != reason {
+		t.Fatalf("provider at start: %+v", info)
+	}
+	prov.reject("")
+	if acct, err := m.Account(context.Background(), "fake"); err != nil || acct.Rejected != "" {
+		t.Fatalf("Account once accepted: %+v, %v", acct, err)
+	}
+	if info := providerInfo(t, m, "fake"); !info.Available || info.SignedOut || info.SignInRejected {
+		t.Fatalf("provider once accepted: %+v", info)
+	}
+	prov.reject(revoked)
+	if acct, err := m.Account(context.Background(), "fake"); err != nil || !acct.SignedIn || acct.Rejected != revoked {
+		t.Fatalf("Account once refused: %+v, %v", acct, err)
+	}
+	if info := providerInfo(t, m, "fake"); info.Available || !info.SignedOut || !info.SignInRejected || info.Reason != reason {
+		t.Fatalf("provider once refused: %+v", info)
+	}
+
+	// A turn that fails on the refused sign-in says to sign in again.
+	prov.reject("")
+	if _, err := m.Account(context.Background(), "fake"); err != nil {
+		t.Fatal(err)
+	}
+	sum, conv := createSession(t, m, prov.Provider)
+	prov.reject(revoked)
+	conv.EmitTurn(agentapi.TurnFailed, "Authorization error. Your credentials may be expired or invalid.")
+	waitUntil(t, "revoked sign-in failure detail", func() bool {
+		d := detail(t, m, sum.ID)
+		return d.StateDetail == reason && d.FailureKind == string(agentapi.ErrorAuthentication)
+	})
+	if info := providerInfo(t, m, "fake"); info.Available || !info.SignInRejected {
 		t.Fatalf("provider after the failed turn: %+v", info)
 	}
 }

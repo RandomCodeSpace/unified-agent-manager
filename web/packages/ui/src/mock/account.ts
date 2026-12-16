@@ -1,5 +1,6 @@
 // The in-browser fake's Copilot sign-in (docs/guide/copilot.md, GitHub Copilot sign-in). `?copilot=out` starts signed out,
-// `?copilot=env` with a token in GH_TOKEN, `?copilot=gh` through the GitHub CLI; otherwise a stored sign-in.
+// `?copilot=env` with a token in GH_TOKEN, `?copilot=gh` through the GitHub CLI, `?copilot=revoked` with a stored
+// sign-in GitHub refuses; otherwise a stored sign-in.
 // A token starting github_pat_ signs in; any other is refused the way GitHub refuses a bad one.
 // Sign in with GitHub shows a code; a read 1.5 s after it started signs in. `?device=off` lacks the capability,
 // `?device=waiting` has a sign-in waiting already, `?device=fail` fails it and `?device=hold` never finishes it.
@@ -27,6 +28,7 @@ const SIGNED_IN: ProviderAccount = {
 };
 const SIGNED_OUT: ProviderAccount = { signed_in: false, message: 'Not authenticated' };
 const REASON = 'GitHub Copilot is signed out. Sign in in Settings.';
+const REJECTED_REASON = "GitHub Copilot's sign-in was revoked or expired. Sign in again in Settings.";
 const GITHUB = 'https://github.com';
 const notLinked = (login: string) => `This server is linked to Copilot account ${login}. Sign in with that account.`;
 
@@ -34,6 +36,8 @@ function initial(mode: string | null): ProviderAccount {
   if (mode === 'out') return SIGNED_OUT;
   if (mode === 'env') return { ...SIGNED_IN, source: 'env', env_var: 'GH_TOKEN', message: 'octocat (via GH_TOKEN)' };
   if (mode === 'gh') return { ...SIGNED_IN, source: 'gh-cli', message: 'octocat (via gh)' };
+  if (mode === 'revoked')
+    return { ...SIGNED_IN, rejected: 'GitHub answered 401: unauthorized: token authentication failed' };
   return SIGNED_IN;
 }
 
@@ -72,15 +76,18 @@ export function accountMock(meta: Meta) {
   function sync() {
     if (!copilot) return;
     const mismatch = other(account);
-    copilot.available = account.signed_in && !mismatch;
-    copilot.signed_out = !account.signed_in || undefined;
+    const rejected = account.signed_in && !!account.rejected;
+    copilot.available = account.signed_in && !mismatch && !rejected;
+    copilot.signed_out = !account.signed_in || rejected || undefined;
+    copilot.sign_in_rejected = rejected || undefined;
     copilot.account_mismatch = mismatch || undefined;
-    copilot.reason = !account.signed_in ? REASON : mismatch ? mismatchReason() : undefined;
+    copilot.reason = !account.signed_in ? REASON : rejected ? REJECTED_REASON : mismatch ? mismatchReason() : undefined;
   }
   sync();
   /** The refusal a create or send gets while signed out or signed in as another account, or null. A custom model runs signed out. */
   function refusal(custom = false) {
     if (!account.signed_in && !custom) return fail(409, REASON, 'provider_signed_out');
+    if (account.rejected && !custom) return fail(409, REJECTED_REASON, 'provider_signed_out');
     return other(account) ? fail(409, mismatchReason(), 'account_not_linked') : null;
   }
   /** Signs in as `next`, or refuses another account than the linked one and removes that sign-in again. */

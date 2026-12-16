@@ -436,6 +436,8 @@ export interface ProviderInfo {
   cli_update?: string;
   /** Unavailable because the installed CLI is older than the oldest release this UAM drives: an update is required. */
   cli_too_old?: boolean;
+  /** Signed out because GitHub refuses the sign-in the runtime still reports (revoked or expired). */
+  sign_in_rejected?: boolean;
 }
 
 /** A provider runtime's sign-in, shared by every Task on the server; it never carries a credential. */
@@ -450,6 +452,8 @@ export interface ProviderAccount {
   message?: string;
   /** False after a sign-in the runtime could not store: it lasts until the service restarts. */
   stored?: boolean;
+  /** GitHub's reason for refusing the sign-in the runtime still reports (revoked or expired); absent while accepted. */
+  rejected?: string;
   /** The one account this server is linked to; absent until the first sign-in links one. */
   linked?: { login: string; host: string; linked_at: string };
 }

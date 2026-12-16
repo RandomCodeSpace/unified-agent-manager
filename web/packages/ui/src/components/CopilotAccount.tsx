@@ -43,6 +43,20 @@ export function sourceText(a: ProviderAccount): ReactNode {
   }
 }
 
+/** What GitHub refused, by where the runtime got the sign-in. */
+function rejectedText(a: ProviderAccount): string {
+  switch (a.source) {
+    case 'stored':
+      return 'The saved sign-in';
+    case 'env':
+      return `The token in ${a.env_var || 'the service environment'}`;
+    case 'gh-cli':
+      return 'The GitHub CLI (gh) sign-in';
+    default:
+      return 'The sign-in';
+  }
+}
+
 /** The notice after a sign-in, by token or by device code. */
 function signedInText(a: ProviderAccount): string {
   const who = a.login ? ` as ${a.login}` : '';
@@ -117,10 +131,11 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
       current = false;
     };
   }, [api, name, reads, started, tooOld]);
-  // The catalogs disagree with what was just read: reload them, so the signed-out banner and the models follow.
+  // The catalogs disagree with what was just read: reload them, so the signed-out banner and the models follow. A
+  // sign-in GitHub refuses is listed as signed out.
   const listedOut = provider.signed_out === true;
   useEffect(() => {
-    if (account && account.signed_in === listedOut) refresh.current();
+    if (account && (account.signed_in && !account.rejected) === listedOut) refresh.current();
   }, [account, listedOut]);
 
   async function signIn() {
@@ -296,7 +311,9 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
   }
 
   const env = account.env_var;
-  const offerDevice = deviceCapable && !env && !account.signed_in;
+  // GitHub refuses the sign-in Copilot still reports (revoked or expired): it is signed in again like a signed-out one.
+  const rejected = account.signed_in && !!account.rejected;
+  const offerDevice = deviceCapable && !env && (!account.signed_in || rejected);
   const showForm = !env && (!account.signed_in || replacing) && !(offerDevice && waiting);
   const host = onHost(account.host);
   const linked = account.linked;
@@ -331,10 +348,11 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
         <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1" role="status">
           <span className="flex items-center gap-2 text-ui font-medium text-ink">
-            <Dot tone={account.signed_in ? 'success' : 'warning'} />
+            <Dot tone={rejected ? 'error' : account.signed_in ? 'success' : 'warning'} />
             {account.signed_in ? (
               <span className="min-w-0 [overflow-wrap:anywhere]">
-                Signed in{account.login ? ` as ${account.login}` : ''}
+                {rejected ? 'GitHub rejects the sign-in' : 'Signed in'}
+                {account.login ? ` ${rejected ? 'for' : 'as'} ${account.login}` : ''}
                 {host}
                 {viaGh && ' · via gh'}
               </span>
@@ -347,14 +365,31 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
               </HelpTip>
             )}
           </span>
-          {!viaGh && (
-            <Note>
-              {account.signed_in ? sourceText(account) : 'Threads cannot start or run until Copilot is signed in.'}
-              {!account.signed_in && account.message ? <> Copilot says: {account.message}</> : null}
+          {rejected ? (
+            <Note tone="error">
+              {rejectedText(account)} was revoked or expired, so threads cannot start or run. {account.rejected}.
             </Note>
+          ) : (
+            !viaGh && (
+              <Note>
+                {account.signed_in ? sourceText(account) : 'Threads cannot start or run until Copilot is signed in.'}
+                {!account.signed_in && account.message ? <> Copilot says: {account.message}</> : null}
+              </Note>
+            )
           )}
         </div>
         <div className="flex flex-wrap gap-2">
+          {rejected && !env && !waiting && (
+            <Button
+              size="md"
+              variant="primary"
+              loading={starting}
+              disabled={busy}
+              onClick={() => (deviceCapable ? void startDevice() : setReplacing(true))}
+            >
+              Sign in again
+            </Button>
+          )}
           <Button
             size="md"
             variant="secondary"
@@ -366,7 +401,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
           >
             Check again
           </Button>
-          {account.signed_in && !env && !replacing && (
+          {account.signed_in && !rejected && !env && !replacing && (
             <Button size="md" variant="secondary" disabled={busy} onClick={() => setReplacing(true)}>
               Use another token
             </Button>
@@ -458,7 +493,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
                 </span>
               </div>
             </>
-          ) : (
+          ) : rejected ? null : (
             <>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Button
