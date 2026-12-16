@@ -80,9 +80,13 @@ func sdkClientAt(path string, export, skillNames bool) sdkClient {
 // wsMaxAge caps the age (seconds) at which the CLI still reuses its model
 // WebSocket. A firewall or proxy that drops an idle tunnel without closing it
 // leaves the CLI sending the next request into a dead socket, where it hangs
-// with no timeout; GitHub's edge closes idle sockets after about 20 s, so a
-// socket older than 15 s at reuse is replaced instead. Undocumented CLI
-// setting (1.0.103); the owner's own value wins.
+// with no timeout. GitHub's side does not end such a socket in time: a
+// healthy idle socket stayed open past 40 s, and a blackholed one was closed
+// about 61 s after its last traffic, after two unanswered pings. So a socket
+// older than 15 s at reuse is replaced instead. Probed on CLI 1.0.127
+// (2026-12-16): unset, a turn after a silent drop hung for 240 s; at 15 it
+// answered in 3 s. Undocumented CLI setting (1.0.103); the owner's own value
+// wins.
 const wsMaxAge = "COPILOT_CLI_WEBSOCKET_MAX_CONNECTION_AGE_SECS"
 
 // skillListBudget is the CLI's budget, in characters, for describing skills
