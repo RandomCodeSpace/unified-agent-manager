@@ -244,7 +244,7 @@ func TestSDKCLIEnvironmentEnablesAutoApproval(t *testing.T) {
 		t.Fatal("stub unexpectedly completed the SDK handshake")
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "environment"))
-	if want := "AHP_CLIENT,AUTO_APPROVAL,DECISIONS_API\ninherited\n"; err != nil || string(data) != want {
+	if want := "AHP_CLIENT,AUTO_APPROVAL\ninherited\n"; err != nil || string(data) != want {
 		t.Fatalf("child environment = %q, %v; want %q", data, err, want)
 	}
 	if os.Getenv("COPILOT_CLI_ENABLED_FEATURE_FLAGS") != "AHP_CLIENT" {

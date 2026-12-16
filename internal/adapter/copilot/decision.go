@@ -35,7 +35,7 @@ type decisionClient interface {
 }
 
 // RunDecision asks the selected decision model through
-// decisions.ask, which the CLI offers behind its DECISIONS_API feature flag.
+// decisions.ask, which the CLI offers by default from 1.0.125.
 // A choice question always picks an option, so a second question in the same
 // request asks whether any is a reasonable answer: the answer abstains unless
 // that is likelier than not and one option leads. req.Input goes as the

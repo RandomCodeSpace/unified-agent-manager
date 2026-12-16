@@ -101,7 +101,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	system := taskSystem + "\n\n" + rules
 	skills := p.discoverSkills(ctx, req)
 	skillsOff := disabledSkills(skills, req)
-	tools, search, programs := uamTools, toolSearch(), p.toolPrograms(ctx, client)
+	tools, search, programs := uamTools, toolSearch(), p.toolPrograms()
 	if !p.describedSkills.Load() {
 		tools = slices.Concat(uamTools, skillSearch(skills, skillsOff))
 	}

@@ -45,12 +45,12 @@ func installedCLI() (string, os.FileInfo, error) {
 
 // sdkClientAt points the SDK at the CLI at path, retaining the user's login
 // and configuration. Disable shell history in the runtime and its children
-// and turn on the features assisted permissions and decisions need, without changing the
+// and turn on the feature assisted permissions need, without changing the
 // service environment or the manual web terminal. export adds the local
 // usage export; a client that runs no model leaves it out, so it creates no
 // export file. skillNames sets skillListBudget.
 func sdkClientAt(path string, export, skillNames bool) sdkClient {
-	env := append(withFeatureFlag(withFeatureFlag(os.Environ(), "AUTO_APPROVAL"), "DECISIONS_API"), "HISTFILE="+os.DevNull, "HISTSIZE=0")
+	env := append(withFeatureFlag(os.Environ(), "AUTO_APPROVAL"), "HISTFILE="+os.DevNull, "HISTSIZE=0")
 	env = withDefault(env, wsMaxAge, "15")
 	if skillNames {
 		env = withDefault(env, skillListBudget, "1")
@@ -107,7 +107,7 @@ const cliFeatureFlags = "COPILOT_CLI_ENABLED_FEATURE_FLAGS"
 
 // withFeatureFlag returns a copy of env whose CLI feature flags include
 // flag, added to the flags env sets, if any. AUTO_APPROVAL is the CLI's gate
-// for the assisted permission mode, DECISIONS_API the one for decisions.ask.
+// for the assisted permission mode.
 func withFeatureFlag(env []string, flag string) []string {
 	out := slices.Clone(env)
 	for i := len(out) - 1; i >= 0; i-- {
