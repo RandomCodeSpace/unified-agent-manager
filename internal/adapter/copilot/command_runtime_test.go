@@ -1156,8 +1156,10 @@ func TestWebEmptyAutopilotContinuationAbortRefused(t *testing.T) {
 	continuation := userMessage("p2", rpc.UserMessageDeliveryIdle, "")
 	continuation.IsAutopilotContinuation = copilot.Bool(true)
 	c := h.conv.(*conversation)
+	// The CLI goes on from the idle of the refused continuation to the next
+	// continuation, with no idle between them.
+	h.fs.onEvent(ev("idle", &rpc.AssistantIdleData{}))
 	for i := 1; i <= 2; i++ {
-		h.fs.onEvent(ev(fmt.Sprint("idle-", i), &rpc.AssistantIdleData{}))
 		h.fs.onEvent(ev(fmt.Sprint("continue-", i), continuation))
 		h.fs.onEvent(ev(fmt.Sprint("m-", i), &rpc.AssistantMessageData{MessageID: fmt.Sprint("m-", i)}))
 		h.fs.onEvent(ev(fmt.Sprint("idle-after-", i), &rpc.AssistantIdleData{}))
