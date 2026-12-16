@@ -395,6 +395,15 @@ type ToolProgramsUser interface {
 	SetToolPrograms(on bool)
 }
 
+// AutoModeRecoveryUser is implemented by a provider whose runtime can offer
+// to finish a rate-limited request on its automatic model choice. The offer
+// is a question the user answers. SetAutoModeRecovery turns it on or off for
+// every conversation opened or reopened afterwards. It is off until the
+// first call.
+type AutoModeRecoveryUser interface {
+	SetAutoModeRecovery(on bool)
+}
+
 // GitRulesUser is implemented by a provider whose agents commit and open
 // pull or merge requests. SetGitRules gives conversations opened or reopened
 // afterwards, and the subagents they start, the owner's rules for them;

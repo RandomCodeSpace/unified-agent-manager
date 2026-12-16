@@ -210,6 +210,28 @@ test('Retry failed turns is off by default and saves on', async () => {
   await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
 });
 
+test('Offer Fusion when a model is rate-limited is off by default and saves on', async () => {
+  const { user } = renderApp('#settings');
+  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
+  const toggle = await screen.findByRole('switch', { name: 'Offer Fusion when a model is rate-limited' });
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
+    /UAM asks you first, every time/,
+  );
+  const fetch = vi.spyOn(window, 'fetch');
+  await user.click(toggle);
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.some(
+        ([url, init]) =>
+          url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"auto_mode_recovery":true}',
+      ),
+    ).toBe(true),
+  );
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+});
+
 test('Resume interrupted turns is opt-in and sends the service setting', async () => {
   const { user } = renderApp('#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });

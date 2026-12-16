@@ -130,6 +130,16 @@ func (m *Manager) setToolPrograms(on bool) {
 	}
 }
 
+// setAutoModeRecovery tells each provider that can offer to finish a
+// rate-limited request on Fusion whether to.
+func (m *Manager) setAutoModeRecovery(on bool) {
+	for _, name := range m.order {
+		if u, ok := m.providers[name].(agentapi.AutoModeRecoveryUser); ok {
+			u.SetAutoModeRecovery(on)
+		}
+	}
+}
+
 // reloadCustomCatalogs reloads the catalog of each available provider that
 // offers custom models, so a change is selectable at once. A failed load
 // keeps the old catalog and marks it stale for the next /api/meta.

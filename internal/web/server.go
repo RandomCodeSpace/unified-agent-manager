@@ -876,6 +876,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "failure_retry must be true or false")
 				return
 			}
+		case "auto_mode_recovery":
+			patch.AutoModeRecovery = new(bool)
+			if json.Unmarshal(raw, patch.AutoModeRecovery) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "auto_mode_recovery must be true or false")
+				return
+			}
 		case "resume_interrupted":
 			patch.ResumeInterrupted = new(bool)
 			if json.Unmarshal(raw, patch.ResumeInterrupted) != nil || string(raw) == "null" {

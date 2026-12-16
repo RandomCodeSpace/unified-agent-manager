@@ -573,6 +573,70 @@ func TestToolProgramsSetting(t *testing.T) {
 	}
 }
 
+// autoRecoveryProvider records each auto-mode recovery switch it is given,
+// as the Copilot adapter takes them.
+type autoRecoveryProvider struct {
+	agentapi.Provider
+	mu       sync.Mutex
+	switches []bool
+}
+
+func (p *autoRecoveryProvider) SetAutoModeRecovery(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.switches = append(p.switches, on)
+}
+
+func (p *autoRecoveryProvider) given() []bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.switches)
+}
+
+// Auto-mode recovery is off until Settings turns it on; only on is stored
+// and returned, and the setting is checked, given to the provider and kept
+// across a restart.
+func TestAutoModeRecoverySetting(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	prov := &autoRecoveryProvider{Provider: agenttest.NewProvider("fake", allCaps)}
+	m := startManager(t, st, prov)
+	if m.Settings().AutoModeRecovery || !slices.Equal(prov.given(), []bool{false}) {
+		t.Fatalf("default = %v, provider given %v", m.Settings().AutoModeRecovery, prov.given())
+	}
+	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	ts := &testServer{srv: srv, m: m}
+	patch := func(body string, want int) string {
+		t.Helper()
+		w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts))
+		if w.Code != want {
+			t.Fatalf("PATCH %s = %d %s, want %d", body, w.Code, w.Body, want)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	for _, body := range []string{`{"auto_mode_recovery":null}`, `{"auto_mode_recovery":"true"}`} {
+		if got := patch(body, http.StatusBadRequest); !strings.Contains(got, "auto_mode_recovery must be true or false") {
+			t.Fatalf("PATCH %s = %s", body, got)
+		}
+	}
+	if got := patch(`{"auto_mode_recovery":false}`, http.StatusOK); strings.Contains(got, "auto_mode_recovery") {
+		t.Fatalf("PATCH auto_mode_recovery false = %s", got)
+	}
+	if got := patch(`{"auto_mode_recovery":true}`, http.StatusOK); !strings.Contains(got, `"auto_mode_recovery":true`) {
+		t.Fatalf("PATCH auto_mode_recovery true = %s", got)
+	}
+	if cfg, err := st.Load(); err != nil || !cfg.WebSettings.AutoModeRecovery || !slices.Equal(prov.given(), []bool{false, true}) {
+		t.Fatalf("turned on: stored %v, %v; provider given %v", cfg.WebSettings.AutoModeRecovery, err, prov.given())
+	}
+	noErr(t, m.Shutdown(context.Background()))
+	again := &autoRecoveryProvider{Provider: agenttest.NewProvider("fake", allCaps)}
+	if !startManager(t, st, again).Settings().AutoModeRecovery || !slices.Equal(again.given(), []bool{true}) {
+		t.Fatalf("after a restart the provider was given %v", again.given())
+	}
+}
+
 // Hand-off evidence is off until Settings turns it on; only on is stored and
 // returned, non-bool PATCH values are rejected, and on is kept across restart.
 func TestHandoffEvidenceSetting(t *testing.T) {

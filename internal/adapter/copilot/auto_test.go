@@ -442,14 +442,27 @@ func TestUnattendedFusionDeadline(t *testing.T) {
 	}
 }
 
-// CLI 1.0.121 has no AutoModeRecovery capability and the SDK fails an open
-// that asks for it, so neither create nor resume may enroll.
-func TestWebAutoRecoveryStaysOff(t *testing.T) {
+// Recovery is the owner's switch, off by default. The CLI offers it only
+// under its experiment flag, and the SDK fails an open that enrolls without
+// it, so create and resume always send both or neither.
+func TestWebAutoRecoveryFollowsTheSwitch(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	_, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-2", ConversationID: "conv-2", Workdir: "/work", Events: &recSink{}})
 	mustOK(t, err)
-	if h.fc.create[0].Interaction.AutoModeRecovery || h.fc.resume[0].Interaction.AutoModeRecovery {
-		t.Fatal("AutoModeRecovery requested from a CLI that does not support it")
+	if h.fc.create[0].Interaction.AutoModeRecovery || h.fc.resume[0].Interaction.AutoModeRecovery || h.fc.create[0].Experiments.Flags != nil || h.fc.resume[0].Experiments.Flags != nil {
+		t.Fatal("AutoModeRecovery requested while the switch is off")
+	}
+	h.p.SetAutoModeRecovery(true)
+	_, err = h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-3", Workdir: "/work", Events: &recSink{}})
+	mustOK(t, err)
+	_, err = h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-4", ConversationID: "conv-4", Workdir: "/work", Events: &recSink{}})
+	mustOK(t, err)
+	create, resume := h.fc.create[1], h.fc.resume[1]
+	if !create.Interaction.AutoModeRecovery || !create.Experiments.Flags[autoModeRecoveryFlag] {
+		t.Fatalf("create: recovery %v, flags %v", create.Interaction.AutoModeRecovery, create.Experiments.Flags)
+	}
+	if !resume.Interaction.AutoModeRecovery || !resume.Experiments.Flags[autoModeRecoveryFlag] {
+		t.Fatalf("resume: recovery %v, flags %v", resume.Interaction.AutoModeRecovery, resume.Experiments.Flags)
 	}
 }

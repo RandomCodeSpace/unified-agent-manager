@@ -15,6 +15,26 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
+// SetAutoModeRecovery implements agentapi.AutoModeRecoveryUser.
+func (p *webProvider) SetAutoModeRecovery(on bool) { p.autoRecovery.Store(on) }
+
+// autoModeRecoveryFlag is the CLI experiment that offers active-request
+// recovery. CLI 1.0.125 and 1.0.127 report the capability only with it, and
+// the SDK fails an open that enrolls without the capability ("the runtime
+// does not support AutoModeRecovery", probed 2026-12-15).
+const autoModeRecoveryFlag = "AUTO_MODE_RECOVERY"
+
+// autoModeRecovery is what an open or a resume sends: the experiment flag
+// and the enrollment, which the SDK needs again on every resume. Both are
+// left out while the switch is off. confirmAuto answers the offer and never
+// sends or rewinds the request, as enrollment requires.
+func (p *webProvider) autoModeRecovery() (copilot.SessionExperimentOptions, bool) {
+	if !p.autoRecovery.Load() {
+		return copilot.SessionExperimentOptions{}, false
+	}
+	return copilot.SessionExperimentOptions{Flags: map[string]bool{autoModeRecoveryFlag: true}}, true
+}
+
 // confirmAuto is deliberately a question, never a permission. The SDK owns
 // the model switch; this callback consents to this request only.
 func (c *conversation) confirmAuto(req copilot.AutoModeSwitchRequest, inv copilot.AutoModeSwitchInvocation) (copilot.AutoModeSwitchResponse, error) {
