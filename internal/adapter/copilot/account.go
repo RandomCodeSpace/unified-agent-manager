@@ -43,6 +43,7 @@ type accountClient interface {
 	CurrentAuth(ctx context.Context) (*rpc.AccountGetCurrentAuthResult, error)
 	Login(ctx context.Context, req *rpc.AccountLoginRequest) (*rpc.AccountLoginResult, error)
 	Logout(ctx context.Context, req *rpc.AccountLogoutRequest) error
+	DeviceFlow() (deviceFlow, error)
 }
 
 // AuthStatus fails when the CLI is gone, as Ping does. Client.GetAuthStatus

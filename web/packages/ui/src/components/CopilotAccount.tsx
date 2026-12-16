@@ -430,10 +430,9 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
                   </Button>
                 </div>
               )}
-              {device?.notice && <Note tone="warn">{device.notice}</Note>}
               {code && (
                 <Note>
-                  {handed && !device?.notice
+                  {handed
                     ? `${handed.copied ? 'The code is copied. Paste it' : 'Enter the code'} on GitHub and approve Copilot CLI. If no GitHub tab opened, use Open GitHub. This page updates when you are done.`
                     : 'Enter the code on GitHub and approve Copilot CLI. This page updates when you are done.'}
                 </Note>

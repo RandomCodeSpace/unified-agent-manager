@@ -2,53 +2,103 @@ package copilot
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
-	"syscall"
+	"sync"
 	"testing"
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
-// fakeLogin replaces the login command with script, run by sh, and counts runs.
-func fakeLogin(t *testing.T, script string) *int {
-	t.Helper()
-	runs := 0
-	old := loginCommand
-	loginCommand = func(ctx context.Context) (*exec.Cmd, error) {
-		runs++
-		return exec.CommandContext(ctx, "sh", "-c", script), nil
-	}
-	t.Cleanup(func() { loginCommand = old })
-	return &runs
+// fakeFlow is the CLI's sign-in flow: Advance returns steps in order, then
+// waits until its context ends.
+type fakeFlow struct {
+	mu       sync.Mutex
+	beginErr error
+	steps    []rpc.AccountAuthenticateStep
+	begins   []rpc.AccountAuthenticateBeginRequest
+	advances []rpc.AccountAuthenticateAdvanceRequest
+	cancels  int
 }
 
-const devicePromptScript = `echo "To authenticate, visit https://github.com/login/device and enter code AB12-CD34"; echo "Waiting for authorization..."; `
+func (f *fakeFlow) Begin(_ context.Context, req rpc.AccountAuthenticateBeginRequest) (*rpc.AccountAuthenticateFlow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.begins = append(f.begins, req)
+	if f.beginErr != nil {
+		return nil, f.beginErr
+	}
+	return &rpc.AccountAuthenticateFlow{FlowID: "flow-1"}, nil
+}
+
+func (f *fakeFlow) Advance(ctx context.Context, req *rpc.AccountAuthenticateAdvanceRequest) (rpc.AccountAuthenticateStep, error) {
+	f.mu.Lock()
+	f.advances = append(f.advances, *req)
+	if len(f.steps) == 0 {
+		f.mu.Unlock()
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	step := f.steps[0]
+	f.steps = f.steps[1:]
+	f.mu.Unlock()
+	return step, nil
+}
+
+func (f *fakeFlow) Cancel(context.Context, *rpc.AccountAuthenticateFlow) (*rpc.AccountAuthenticateCancelResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cancels++
+	return &rpc.AccountAuthenticateCancelResult{}, nil
+}
+
+func (f *fakeFlow) counts() (begins, cancels int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.begins), f.cancels
+}
+
+var (
+	deviceStep = &rpc.AccountAuthenticateStepDeviceCode{UserCode: "AB12-CD34", VerificationURI: "https://github.com/login/device", ExpiresIn: 899, Interval: 5}
+	signedIn   = &rpc.AccountAuthenticateStepCompleted{Account: rpc.Account{AccountID: "https://github.com:octo", Login: "octo", Host: githubHost}}
+	octoStatus = copilot.GetAuthStatusResponse{IsAuthenticated: true, AuthType: copilot.String("user"), Login: copilot.String("octo"), Host: copilot.String(githubHost)}
+)
+
+// deviceFlowProvider is accountProvider whose CLI runs flow.
+func deviceFlowProvider(t *testing.T, env map[string]string, steps ...rpc.AccountAuthenticateStep) (*webProvider, *accountFake, *fakeFlow) {
+	t.Helper()
+	p, fc := accountProvider(t, env)
+	fc.flow = &fakeFlow{steps: steps}
+	return p, fc, fc.flow
+}
 
 func TestDeviceSignInShowsTheCodeAndRestartsTheCLI(t *testing.T) {
-	p, fc := accountProvider(t, nil)
+	p, fc, flow := deviceFlowProvider(t, nil, deviceStep, signedIn)
 	fc.status = copilot.GetAuthStatusResponse{StatusMessage: copilot.String("Not authenticated")}
 	if _, err := p.Account(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	fakeLogin(t, devicePromptScript+`echo "Signed in successfully as octo."`)
 	var shown []agentapi.DeviceCode
-	// The CLI stores the sign-in; the restarted runtime reads it.
-	fc.status = copilot.GetAuthStatusResponse{IsAuthenticated: true, AuthType: copilot.String("user"), Login: copilot.String("octo"), Host: copilot.String(githubHost)}
+	// The flow saves the sign-in; the restarted runtime uses it.
+	fc.status = octoStatus
 	acct, err := p.DeviceSignIn(context.Background(), func(c agentapi.DeviceCode) { shown = append(shown, c) })
 	if err != nil || !acct.SignedIn || acct.Login != "octo" || acct.Source != agentapi.AccountStored {
 		t.Fatalf("DeviceSignIn = %+v, %v", acct, err)
 	}
 	if len(shown) != 1 || shown[0] != (agentapi.DeviceCode{URL: "https://github.com/login/device", Code: "AB12-CD34"}) {
 		t.Fatalf("shown = %+v", shown)
+	}
+	if gh, ok := flow.begins[0].(rpc.AccountAuthenticateBeginRequestGitHub); len(flow.begins) != 1 || !ok || gh.Method == nil || *gh.Method != rpc.AuthenticateMethodDeviceCode {
+		t.Fatalf("begins = %+v", flow.begins)
+	}
+	if _, cancels := flow.counts(); cancels != 0 {
+		t.Fatalf("a completed flow was cancelled %d times", cancels)
 	}
 	fc.mu.Lock()
 	started, stopped := fc.started, fc.stopped
@@ -59,93 +109,51 @@ func TestDeviceSignInShowsTheCodeAndRestartsTheCLI(t *testing.T) {
 	}
 }
 
-func TestDeviceSignInWithoutAKeychainStoresInPlaintextAfterASecondCode(t *testing.T) {
-	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"model": "gpt-6-luna"}`), 0o644); err != nil {
-		t.Fatal(err)
+// With no system keychain the CLI asks before it stores the sign-in in its
+// own file; uam allows it, and only one code is shown.
+func TestDeviceSignInWithoutAKeychainAllowsPlaintextStorage(t *testing.T) {
+	p, fc, flow := deviceFlowProvider(t, nil, deviceStep, &rpc.AccountAuthenticateStepPlaintextConsentRequired{}, signedIn)
+	fc.status = octoStatus
+	shown := 0
+	acct, err := p.DeviceSignIn(context.Background(), func(agentapi.DeviceCode) { shown++ })
+	if err != nil || !acct.SignedIn || shown != 1 {
+		t.Fatalf("DeviceSignIn = %+v, %v, shown %d", acct, err, shown)
 	}
-	p, fc := accountProvider(t, map[string]string{"COPILOT_HOME": home})
-	// The first run is approved but cannot store the token; the second stores it.
-	fakeLogin(t, devicePromptScript+`if grep -q storeTokenPlaintext "$COPILOT_SETTINGS"; then echo "Signed in successfully as octo."; else echo "Login succeeded, but the token was not saved. Install a system keychain or rerun login and accept plaintext storage." >&2; exit 1; fi`)
-	t.Setenv("COPILOT_SETTINGS", filepath.Join(home, "settings.json"))
-	fc.status = copilot.GetAuthStatusResponse{IsAuthenticated: true, AuthType: copilot.String("user"), Login: copilot.String("octo"), Host: copilot.String(githubHost)}
-	var shown []agentapi.DeviceCode
-	acct, err := p.DeviceSignIn(context.Background(), func(c agentapi.DeviceCode) { shown = append(shown, c) })
-	if err != nil || !acct.SignedIn {
-		t.Fatalf("DeviceSignIn = %+v, %v", acct, err)
-	}
-	if len(shown) != 2 || shown[0].Notice != "" || shown[1].Notice != noKeychainNotice {
-		t.Fatalf("shown = %+v", shown)
-	}
-	data, err := os.ReadFile(filepath.Join(home, "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var settings map[string]any
-	if json.Unmarshal(data, &settings) != nil || settings["storeTokenPlaintext"] != true || settings["model"] != "gpt-6-luna" {
-		t.Fatalf("settings.json = %s", data)
-	}
-	if info, err := os.Stat(filepath.Join(home, "settings.json")); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("settings.json mode = %v, %v", info.Mode(), err)
-	}
-}
-
-func TestDeviceSignInWithoutAKeychainAndUnreadableSettingsSaysWhatToSet(t *testing.T) {
-	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte("// a comment\n{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	p, _ := accountProvider(t, map[string]string{"COPILOT_HOME": home})
-	runs := fakeLogin(t, devicePromptScript+`echo "Login succeeded, but the token was not saved." >&2; exit 1`)
-	_, err := p.DeviceSignIn(context.Background(), func(agentapi.DeviceCode) {})
-	if !errors.Is(err, agentapi.ErrSignInRejected) || !strings.Contains(err.Error(), "is not plain JSON") || !strings.Contains(err.Error(), `"storeTokenPlaintext": true`) || *runs != 1 {
-		t.Fatalf("DeviceSignIn error = %v after %d runs", err, *runs)
-	}
-}
-
-// A settings file that cannot be read or written keeps its cause in the
-// error.
-func TestAllowPlaintextTokenKeepsTheCause(t *testing.T) {
-	home := t.TempDir()
-	accountProvider(t, map[string]string{"COPILOT_HOME": home})
-	if err := os.Mkdir(filepath.Join(home, "settings.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := allowPlaintextToken(); !errors.Is(err, syscall.EISDIR) || !strings.Contains(err.Error(), "could not be read") {
-		t.Fatalf("directory settings: %v", err)
-	}
-	locked := t.TempDir()
-	if err := os.Chmod(locked, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
-	accountProvider(t, map[string]string{"COPILOT_HOME": locked})
-	if err := allowPlaintextToken(); !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "could not be written") {
-		t.Fatalf("unwritable settings: %v", err)
+	if len(flow.advances) != 3 || flow.advances[1].AllowPlaintext != nil || flow.advances[2].AllowPlaintext == nil || !*flow.advances[2].AllowPlaintext {
+		t.Fatalf("advances = %+v", flow.advances)
 	}
 }
 
 func TestDeviceSignInFailuresSayWhy(t *testing.T) {
-	for _, tc := range []struct{ name, script, want string }{
-		{"not stored", devicePromptScript + `echo "Login succeeded, but the token was not saved. Install a system keychain or rerun login and accept plaintext storage." >&2; exit 1`, "no system keychain"},
-		{"refused", devicePromptScript + `echo "Login failed: access_denied" >&2; exit 1`, "access_denied"},
-		{"expired", devicePromptScript + `echo "Login failed: Error: This 'device_code' has expired." >&2; exit 1`, "the sign-in was refused: the code expired; start again"},
-		{"no code", `echo "something else"; exit 0`, "showed no device code"},
+	for _, tc := range []struct {
+		name  string
+		steps []rpc.AccountAuthenticateStep
+		begin error
+		want  string
+	}{
+		{"expired", []rpc.AccountAuthenticateStep{deviceStep, &rpc.AccountAuthenticateStepFailed{Reason: rpc.AccountAuthenticateFailureOther, Message: "Device code expired before authorization completed"}}, nil, "the sign-in was refused: Device code expired before authorization completed"},
+		{"reason only", []rpc.AccountAuthenticateStep{deviceStep, &rpc.AccountAuthenticateStepFailed{Reason: rpc.AccountAuthenticateFailureTenantDenied}}, nil, "the sign-in was refused: tenant-denied"},
+		{"begin refused", nil, errors.New("Unknown method account.authenticate.begin"), "start the Copilot sign-in: Unknown method account.authenticate.begin"},
+		{"unsupported step", []rpc.AccountAuthenticateStep{&rpc.AccountAuthenticateStepOpenURL{URL: "https://github.com/login/oauth"}}, nil, "a step UAM does not support: open-url"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, _ := accountProvider(t, nil)
-			fakeLogin(t, tc.script)
+			p, _, flow := deviceFlowProvider(t, nil, tc.steps...)
+			flow.beginErr = tc.begin
 			_, err := p.DeviceSignIn(context.Background(), func(agentapi.DeviceCode) {})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("DeviceSignIn error = %v, want %q", err, tc.want)
+			}
+			// Only a flow the CLI left running is cancelled.
+			_, cancels := flow.counts()
+			if want := tc.name == "unsupported step"; (cancels == 1) != want {
+				t.Fatalf("cancels = %d", cancels)
 			}
 		})
 	}
 }
 
-func TestDeviceSignInIsRefusedBeforeTheCLIRuns(t *testing.T) {
-	p, _ := accountProvider(t, map[string]string{"GH_TOKEN": "secret-value"})
-	runs := fakeLogin(t, devicePromptScript)
+func TestDeviceSignInIsRefusedBeforeTheFlowBegins(t *testing.T) {
+	p, _, flow := deviceFlowProvider(t, map[string]string{"GH_TOKEN": "secret-value"}, deviceStep, signedIn)
 	if _, err := p.DeviceSignIn(context.Background(), func(agentapi.DeviceCode) {}); !errors.Is(err, agentapi.ErrEnvAccount) {
 		t.Fatalf("with an environment token: %v", err)
 	}
@@ -159,14 +167,14 @@ func TestDeviceSignInIsRefusedBeforeTheCLIRuns(t *testing.T) {
 	p.mu.Lock()
 	clear(p.convs)
 	p.mu.Unlock()
-	if *runs != 0 {
-		t.Fatalf("login ran %d times", *runs)
+	if begins, _ := flow.counts(); begins != 0 {
+		t.Fatalf("the flow began %d times", begins)
 	}
 }
 
-func TestDeviceSignInCanceledStopsTheCLI(t *testing.T) {
-	p, _ := accountProvider(t, nil)
-	fakeLogin(t, devicePromptScript+`exec sleep 60`)
+// A cancelled sign-in cancels the flow, so the CLI stops polling GitHub.
+func TestDeviceSignInCanceledCancelsTheFlow(t *testing.T) {
+	p, _, flow := deviceFlowProvider(t, nil, deviceStep)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -181,16 +189,30 @@ func TestDeviceSignInCanceledStopsTheCLI(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("DeviceSignIn kept waiting after cancel")
 	}
+	if _, cancels := flow.counts(); cancels != 1 {
+		t.Fatalf("flow cancelled %d times", cancels)
+	}
+}
+
+// The same code again is a poll: it is shown once.
+func TestDeviceSignInShowsARepeatedCodeOnce(t *testing.T) {
+	again := *deviceStep
+	again.Interval = 0
+	p, fc, _ := deviceFlowProvider(t, nil, &again, &again, signedIn)
+	fc.status = octoStatus
+	shown := 0
+	if _, err := p.DeviceSignIn(context.Background(), func(agentapi.DeviceCode) { shown++ }); err != nil || shown != 1 {
+		t.Fatalf("DeviceSignIn = %v, shown %d", err, shown)
+	}
 }
 
 // A conversation that opens while the code waits for approval keeps its CLI:
 // the restart is refused and the sign-in says why.
 func TestDeviceSignInDoesNotRestartUnderAConversationOpenedMeanwhile(t *testing.T) {
-	p, fc := accountProvider(t, nil)
+	p, fc, _ := deviceFlowProvider(t, nil, deviceStep, signedIn)
 	if _, err := p.Account(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	fakeLogin(t, devicePromptScript+`echo "Signed in successfully as octo."`)
 	fc.mu.Lock()
 	before := fc.stopped
 	fc.mu.Unlock()
@@ -214,53 +236,6 @@ func TestDeviceSignInDoesNotRestartUnderAConversationOpenedMeanwhile(t *testing.
 	if stopped != before || !open || !running || conv.closed {
 		t.Fatalf("CLI stopped %d more times, conversation open %v, client running %v, closed %v", stopped-before, open, running, conv.closed)
 	}
-}
-
-// The code and URL are read by their shapes, so a reworded prompt still
-// shows them.
-func TestDeviceSignInReadsARewordedPrompt(t *testing.T) {
-	p, fc := accountProvider(t, nil)
-	fc.status = copilot.GetAuthStatusResponse{IsAuthenticated: true, AuthType: copilot.String("user"), Login: copilot.String("octo"), Host: copilot.String(githubHost)}
-	fakeLogin(t, `echo "Copilot CLI 1.0.99-BETA1"; echo "Open https://github.com/login/device in a browser."; echo "Your one-time code: WX9Z-12K4"; echo "Signed in successfully as octo."`)
-	var shown []agentapi.DeviceCode
-	if _, err := p.DeviceSignIn(context.Background(), func(c agentapi.DeviceCode) { shown = append(shown, c) }); err != nil {
-		t.Fatal(err)
-	}
-	if len(shown) != 1 || shown[0] != (agentapi.DeviceCode{URL: "https://github.com/login/device", Code: "WX9Z-12K4"}) {
-		t.Fatalf("shown = %+v", shown)
-	}
-}
-
-// A login command that prints no code fails within deviceCodeWait, with what
-// it printed, instead of running until the code would expire. Code-shaped
-// text inside a URL is not a code.
-func TestDeviceSignInWithoutACodeFailsPromptly(t *testing.T) {
-	old := deviceCodeWait
-	deviceCodeWait = 200 * time.Millisecond
-	t.Cleanup(func() { deviceCodeWait = old })
-	p, _ := accountProvider(t, nil)
-	fakeLogin(t, `echo; echo "Sign in at the page below"; echo "https://github.com/login/AB12-CD34"; exec sleep 60`)
-	shown := 0
-	start := time.Now()
-	_, err := p.DeviceSignIn(context.Background(), func(agentapi.DeviceCode) { shown++ })
-	if err == nil || !strings.Contains(err.Error(), "showed no device code; it said: Sign in at the page below") || shown != 0 {
-		t.Fatalf("DeviceSignIn error = %v, shown %d", err, shown)
-	}
-	if d := time.Since(start); d > 10*time.Second {
-		t.Fatalf("DeviceSignIn took %v", d)
-	}
-}
-
-// A cancelled sign-in also stops the CLI the npm loader started as its child.
-func TestDeviceSignInCanceledStopsTheLoadersChild(t *testing.T) {
-	p, _ := accountProvider(t, nil)
-	pidFile := filepath.Join(t.TempDir(), "child.pid")
-	fakeLogin(t, `sleep 60 >/dev/null 2>&1 & echo $! >`+pidFile+`; `+devicePromptScript+`wait`)
-	ctx, cancel := context.WithCancel(context.Background())
-	if _, err := p.DeviceSignIn(ctx, func(agentapi.DeviceCode) { cancel() }); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled DeviceSignIn = %v", err)
-	}
-	waitProcessGone(t, pidFile)
 }
 
 // waitProcessGone fails unless the process whose pid is in pidFile ends

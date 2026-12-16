@@ -64,11 +64,9 @@ type AccountManager interface {
 }
 
 // DeviceCode is what a person enters at URL to approve a device sign-in.
-// Notice, when set, says why another approval is needed.
 type DeviceCode struct {
-	URL    string `json:"verification_uri"`
-	Code   string `json:"user_code"`
-	Notice string `json:"notice,omitempty"`
+	URL  string `json:"verification_uri"`
+	Code string `json:"user_code"`
 }
 
 // DeviceSignInManager is implemented by a provider whose
@@ -76,8 +74,8 @@ type DeviceCode struct {
 // device flow, so the person approves in their own browser and no token
 // passes through here.
 type DeviceSignInManager interface {
-	// DeviceSignIn starts the flow, calls show with the code to enter (again
-	// with a new code when a second approval is needed), and returns once the sign-in is approved and in effect, refused,
-	// expired, or ctx ends.
+	// DeviceSignIn starts the flow, calls show with the code to enter, and
+	// returns once the sign-in is approved and in effect, refused, expired,
+	// or ctx ends.
 	DeviceSignIn(ctx context.Context, show func(DeviceCode)) (Account, error)
 }
