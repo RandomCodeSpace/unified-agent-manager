@@ -210,7 +210,11 @@ func (c *conversation) reviewPlan(req copilot.ExitPlanModeRequest, _ copilot.Exi
 			c.mu.Unlock()
 		}
 	}
-	plan := &agentapi.PlanReview{Summary: planSummary(req.Summary), Content: req.PlanContent}
+	plan := &agentapi.PlanReview{RequestID: req.RequestID, Summary: planSummary(req.Summary), Content: req.PlanContent}
+	if plan.RequestID == "" {
+		// Older runtimes omit the ID. Keep the review answerable without guessing its receipt.
+		plan.RequestID = "plan-" + rand.Text()
+	}
 	for _, raw := range req.Actions {
 		if action := planAction(raw); action != "" && !slices.Contains(plan.Actions, action) {
 			plan.Actions = append(plan.Actions, action)
@@ -222,8 +226,7 @@ func (c *conversation) reviewPlan(req copilot.ExitPlanModeRequest, _ copilot.Exi
 	if action := planAction(req.RecommendedAction); slices.Contains(plan.Actions, action) {
 		plan.Recommended = action
 	}
-	in := &interaction{Interaction: agentapi.Interaction{ID: "plan-" + rand.Text(), Kind: agentapi.InteractionPlanReview, Title: "Plan ready", State: agentapi.InteractionPending, Time: time.Now(), Plan: plan}, planReply: make(chan copilot.AttributedExitPlanModeResult, 1)}
-	plan.RequestID = in.ID
+	in := &interaction{Interaction: agentapi.Interaction{ID: plan.RequestID, Kind: agentapi.InteractionPlanReview, Title: "Plan ready", State: agentapi.InteractionPending, Time: time.Now(), Plan: plan}, planReply: make(chan copilot.AttributedExitPlanModeResult, 1)}
 	c.mu.Lock()
 	if c.closed || c.planStopped || c.planEpoch != epoch {
 		c.mu.Unlock()
@@ -257,7 +260,6 @@ func (c *conversation) answerPlanLocked(in *interaction, ans agentapi.Answer) er
 	}
 	clearPlanBody(in)
 	c.emitInteractionLocked(in)
-	c.answeredPlanLocked(answeredPlan{id: in.ID, approved: a.Action != "", action: string(a.Action), feedback: a.Feedback})
 	if c.turnRunning {
 		c.act.now.Plan = a.Action != "" && a.Action != agentapi.PlanExitOnly
 		c.emitActivityLocked()
@@ -268,43 +270,6 @@ func (c *conversation) answerPlanLocked(in *interaction, ans agentapi.Answer) er
 }
 
 const planCancelled = "The plan review was cancelled. Do not start implementation."
-
-// maxAnsweredPlans bounds the answers waiting for their native receipt.
-const maxAnsweredPlans = 8
-
-// answeredPlan is an answer given to the review id, as the native receipt
-// of the decision records it. A conversation's planAnswered holds those
-// whose receipt has not arrived, oldest first.
-type answeredPlan struct {
-	id, action, feedback string
-	approved             bool
-}
-
-func (c *conversation) answeredPlanLocked(a answeredPlan) {
-	if len(c.planAnswered) >= maxAnsweredPlans {
-		c.planAnswered = c.planAnswered[1:]
-	}
-	c.planAnswered = append(c.planAnswered, a)
-}
-
-// decidedPlanLocked returns the review whose answer the native receipt d
-// records: the oldest one waiting, when the decision matches it; "" for a
-// receipt UAM's callback did not answer.
-func (c *conversation) decidedPlanLocked(d *rpc.ExitPlanModeCompletedData) string {
-	if len(c.planAnswered) == 0 {
-		return ""
-	}
-	a := c.planAnswered[0]
-	action := ""
-	if d.SelectedAction != nil {
-		action = string(*d.SelectedAction)
-	}
-	if d.Approved == nil || *d.Approved != a.approved || action != a.action || orEmpty(d.Feedback) != a.feedback {
-		return ""
-	}
-	c.planAnswered = c.planAnswered[1:]
-	return a.id
-}
 
 func clearPlanBody(in *interaction) {
 	if in.Plan != nil {
@@ -326,7 +291,6 @@ func (c *conversation) expirePlansLocked() {
 		in.State = agentapi.InteractionExpired
 		clearPlanBody(in)
 		c.emitInteractionLocked(in)
-		c.answeredPlanLocked(answeredPlan{id: in.ID, feedback: planCancelled})
 		in.planReply <- copilot.AttributedExitPlanModeResult{ExitPlanModeResult: copilot.ExitPlanModeResult{Feedback: planCancelled}}
 	}
 	c.plans.dropBodies()

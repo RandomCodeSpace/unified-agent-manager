@@ -555,46 +555,39 @@ func TestSDKNativePlanModeRequiresReadbackAndNoModelHandoff(t *testing.T) {
 	}
 }
 
-// The native request ID of a live plan receipt is not the review's ID: the
-// receipt names the review its answer decided, so the reader finds the
-// snapshot UAM kept for it. Another decision is not attributed to it.
-func TestLivePlanReceiptNamesTheReviewItDecided(t *testing.T) {
+func TestLivePlanReceiptsFollowRequestIDsOutOfOrder(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	callback := h.fc.create[0].Interaction.OnAttributedExitPlanModeRequest
-	done := make(chan struct{})
-	go func() {
-		_, _ = callback(copilot.ExitPlanModeRequest{Summary: "Migrate", PlanContent: "# Plan", Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{})
-		close(done)
-	}()
-	waitFor(t, "pending native plan review", func() bool { return pendingPlan(h.sink) != nil })
-	ix := pendingPlan(h.sink)
-	if !strings.HasPrefix(ix.ID, "plan-") {
-		t.Fatalf("review ID = %q", ix.ID)
+	reviews := map[string]*agentapi.Interaction{}
+	for _, id := range []string{"first", "second"} {
+		done := make(chan struct{})
+		go func() {
+			_, _ = callback(copilot.ExitPlanModeRequest{RequestID: id, PlanContent: "# " + id, Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{})
+			close(done)
+		}()
+		waitFor(t, "pending native plan review", func() bool { return pendingPlan(h.sink) != nil })
+		ix := pendingPlan(h.sink)
+		reviews[id] = ix
+		mustOK(t, h.conv.Respond(t.Context(), ix.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Action: agentapi.PlanInteractive}}))
+		<-done
 	}
-	mustOK(t, h.conv.Respond(context.Background(), ix.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Action: agentapi.PlanInteractive}}))
-	<-done
-	receipt := func(native string, approved bool, action string) *agentapi.Item {
-		d := &rpc.ExitPlanModeCompletedData{RequestID: native, Approved: copilot.Bool(approved)}
-		if action != "" {
-			a := rpc.ExitPlanModeAction(action)
-			d.SelectedAction = &a
-		}
-		h.fs.onEvent(ev("completed-"+native, d))
+
+	// Both answers are identical. Only the request ID distinguishes them.
+	action := rpc.ExitPlanModeAction("interactive")
+	for _, id := range []string{"second", "first"} {
+		h.fs.onEvent(ev("completed-"+id, &rpc.ExitPlanModeCompletedData{RequestID: id, Approved: copilot.Bool(true), SelectedAction: &action}))
+		var receipt *agentapi.PlanReview
 		for _, e := range slices.Backward(h.sink.all()) {
-			if e.Kind == agentapi.EventItem && e.Item.ID == "plan-"+native {
-				return e.Item
+			if e.Kind == agentapi.EventItem && e.Item.ID == "plan-"+id {
+				receipt = e.Item.Plan
+				break
 			}
 		}
-		t.Fatalf("no receipt for %s", native)
-		return nil
-	}
-	const native = "5b0c9b0e-6f1d-4d0a-9c39-0c7f3b1f2a11"
-	if it := receipt("aaaaaaaa-0000-4000-8000-000000000000", false, ""); it.Plan == nil || it.Plan.RequestID != "aaaaaaaa-0000-4000-8000-000000000000" {
-		t.Fatalf("unmatched decision = %+v", it.Plan)
-	}
-	if it := receipt(native, true, "interactive"); it.Plan == nil || it.Plan.RequestID != ix.ID {
-		t.Fatalf("decided receipt = %+v", it.Plan)
+		ix := reviews[id]
+		if receipt == nil || receipt.RequestID != ix.ID || ix.Plan.RequestID != id || ix.ID != id {
+			t.Errorf("request %q: receipt %+v, interaction %q, review %q", id, receipt, ix.ID, ix.Plan.RequestID)
+		}
 	}
 }
 
