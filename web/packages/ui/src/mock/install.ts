@@ -397,10 +397,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       st.tasks.find((t) => t.id === taskId && t.project_id === projectId)?.worktree?.path ??
       st.projects.find((p) => p.id === projectId)?.dir,
   );
-  const mcp = mcpMock(
-    () => !!st.settings.terminal,
-    () => !!st.settings.github_mcp,
-  );
+  const mcp = mcpMock(() => !!st.settings.github_mcp);
   const charts = chartMock(st.projects, (project) => broadcast('project', { project }));
   const surfaces = surfaceMock((name, payload, sessionId) => broadcast(name, payload, sessionId));
   const assist = assistMock({

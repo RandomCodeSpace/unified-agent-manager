@@ -200,11 +200,6 @@ func TestMCPStatusKeepsSignInThroughReauthorizationAndReload(t *testing.T) {
 	if err != nil || len(read.Servers) != 1 || !read.Servers[0].SignIn {
 		t.Fatalf("other session = %+v error=%v", read.Servers, err)
 	}
-	h.p.mcpSignIns.Delete("oauth")
-	read, err = c.MCPStatusSnapshot(context.Background())
-	if err != nil || len(read.Servers) != 1 || read.Servers[0].SignIn {
-		t.Fatalf("after removal = %+v error=%v", read.Servers, err)
-	}
 }
 
 // loginSession reports each sign-in a session starts.

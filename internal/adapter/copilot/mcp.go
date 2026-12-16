@@ -13,7 +13,6 @@ import (
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
@@ -91,16 +90,9 @@ const mcpSwitchTimeout = 45 * time.Second
 // finished; the browser that sees it may be on another machine.
 const mcpSignInMessage = "Signed in. You can close this tab and return to uam."
 
-// mcpConfigClient is the experimental, user-wide MCP configuration of the
-// CLI (mcp.config.* and mcp.discover). sdkClientAdapter implements it.
-type mcpConfigClient interface {
+// mcpConfigReader supplies remote and sign-in details for the Thread's server list.
+type mcpConfigReader interface {
 	MCPConfigList(ctx context.Context) (map[string]rpc.MCPSerializableServerConfig, error)
-	MCPDiscover(ctx context.Context, workdir string) ([]rpc.DiscoveredMCPServer, error)
-	MCPConfigAdd(ctx context.Context, name string, cfg rpc.MCPSerializableServerConfig) error
-	MCPConfigUpdate(ctx context.Context, name string, cfg rpc.MCPSerializableServerConfig) error
-	MCPConfigRemove(ctx context.Context, name string) error
-	MCPConfigEnable(ctx context.Context, name string, enabled bool) error
-	MCPConfigReload(ctx context.Context) error
 }
 
 // mcpSession is the experimental session.mcp.* surface of one session.
@@ -135,55 +127,6 @@ func (a sdkClientAdapter) MCPDiscover(ctx context.Context, workdir string) ([]rp
 		return nil, err
 	}
 	return res.Servers, nil
-}
-
-func (a sdkClientAdapter) MCPConfigAdd(ctx context.Context, name string, cfg rpc.MCPSerializableServerConfig) error {
-	server, err := a.server()
-	if err != nil {
-		return err
-	}
-	_, err = server.MCP.Config().Add(ctx, &rpc.MCPConfigAddRequest{Name: name, Config: cfg})
-	return err
-}
-
-func (a sdkClientAdapter) MCPConfigUpdate(ctx context.Context, name string, cfg rpc.MCPSerializableServerConfig) error {
-	server, err := a.server()
-	if err != nil {
-		return err
-	}
-	_, err = server.MCP.Config().Update(ctx, &rpc.MCPConfigUpdateRequest{Name: name, Config: cfg})
-	return err
-}
-
-func (a sdkClientAdapter) MCPConfigRemove(ctx context.Context, name string) error {
-	server, err := a.server()
-	if err != nil {
-		return err
-	}
-	_, err = server.MCP.Config().Remove(ctx, &rpc.MCPConfigRemoveRequest{Name: name})
-	return err
-}
-
-func (a sdkClientAdapter) MCPConfigEnable(ctx context.Context, name string, enabled bool) error {
-	server, err := a.server()
-	if err != nil {
-		return err
-	}
-	if enabled {
-		_, err = server.MCP.Config().Enable(ctx, &rpc.MCPConfigEnableRequest{Names: []string{name}})
-	} else {
-		_, err = server.MCP.Config().Disable(ctx, &rpc.MCPConfigDisableRequest{Names: []string{name}})
-	}
-	return err
-}
-
-func (a sdkClientAdapter) MCPConfigReload(ctx context.Context) error {
-	server, err := a.server()
-	if err != nil {
-		return err
-	}
-	_, err = server.MCP.Config().Reload(ctx)
-	return err
 }
 
 func (a sdkSessionAdapter) MCPList(ctx context.Context) ([]rpc.MCPServer, error) {
@@ -231,189 +174,8 @@ func (a sdkSessionAdapter) MCPComplete(ctx context.Context, req *rpc.MCPOauthCom
 	return a.s.RPC.MCP.Oauth().Complete(ctx, req)
 }
 
-func (p *webProvider) mcpClient(ctx context.Context) (mcpConfigClient, error) {
-	client, err := p.ensureStarted(ctx)
-	if err != nil {
-		return nil, err
-	}
-	mc, ok := client.(mcpConfigClient)
-	if !ok {
-		return nil, agentapi.ErrUnsupported
-	}
-	return mc, nil
-}
-
-// MCPServers lists the user-configured servers, then the plugin and built-in
-// ones discovery adds. A Project's own servers depend on its folder and show
-// only in its Tasks.
-func (p *webProvider) MCPServers(ctx context.Context) ([]agentapi.MCPServer, error) {
-	mc, err := p.mcpClient(ctx)
-	if err != nil {
-		return nil, err
-	}
-	configs, err := mc.MCPConfigList(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list MCP servers: %s", rpcText(err))
-	}
-	// Without a folder the CLI discovers from its own working directory,
-	// which fails once that directory is gone.
-	discovered, err := mc.MCPDiscover(ctx, daemonruntime.WorkDir())
-	if err != nil {
-		return nil, fmt.Errorf("discover MCP servers: %s", rpcText(err))
-	}
-	enabled := map[string]bool{}
-	out := make([]agentapi.MCPServer, 0, len(configs))
-	for _, d := range discovered {
-		if d.Source == rpc.MCPServerSourceUser {
-			enabled[d.Name] = d.Enabled
-			continue
-		}
-		if d.Source == rpc.MCPServerSourceWorkspace {
-			continue
-		}
-		if _, dup := configs[d.Name]; dup {
-			continue
-		}
-		kind := ""
-		if d.Type != nil {
-			kind = string(*d.Type)
-		}
-		out = append(out, agentapi.MCPServer{MCPServerConfig: agentapi.MCPServerConfig{Name: d.Name, Type: kind}, Enabled: d.Enabled, Source: string(d.Source)})
-	}
-	for name, cfg := range configs {
-		on, known := enabled[name]
-		out = append(out, agentapi.MCPServer{MCPServerConfig: fromRPCConfig(name, cfg), Enabled: on || !known, Source: string(rpc.MCPServerSourceUser)})
-	}
-	slices.SortFunc(out, func(a, b agentapi.MCPServer) int {
-		return cmp.Or(cmp.Compare(sourceRank(a.Source), sourceRank(b.Source)), strings.Compare(a.Name, b.Name))
-	})
-	return out, nil
-}
-
-func sourceRank(source string) int {
-	if source == string(rpc.MCPServerSourceUser) {
-		return 0
-	}
-	return 1
-}
-
-func fromRPCConfig(name string, cfg rpc.MCPSerializableServerConfig) agentapi.MCPServerConfig {
-	switch c := cfg.(type) {
-	case *rpc.MCPServerConfigStdio:
-		return agentapi.MCPServerConfig{Name: name, Type: agentapi.MCPStdio, Command: c.Command, Args: c.Args, Cwd: deref(c.Cwd), Env: c.Env, DeferTools: derefDefer(c.DeferTools)}
-	case *rpc.MCPServerConfigHTTP:
-		kind := agentapi.MCPHTTP
-		if c.Type != nil && *c.Type == rpc.MCPServerConfigHTTPTypeSSE {
-			kind = agentapi.MCPSSE
-		}
-		return agentapi.MCPServerConfig{Name: name, Type: kind, URL: c.URL, Headers: c.Headers, DeferTools: derefDefer(c.DeferTools)}
-	}
-	return agentapi.MCPServerConfig{Name: name}
-}
-
-func derefDefer(d *rpc.MCPServerConfigDeferTools) string {
-	if d == nil {
-		return ""
-	}
-	return string(*d)
-}
-
-func deferTools(v string) *rpc.MCPServerConfigDeferTools {
-	if v == "" {
-		return nil
-	}
-	d := rpc.MCPServerConfigDeferTools(v)
-	return &d
-}
-
-// toRPCConfig writes cfg's transport fields over base, the server's current
-// entry when it has the same transport, so the fields uam does not edit (tool
-// filters, timeouts, OAuth client settings) are kept. What the CLI records
-// about where it loaded an entry from is not written back.
-func toRPCConfig(cfg agentapi.MCPServerConfig, base rpc.MCPSerializableServerConfig) rpc.MCPSerializableServerConfig {
-	if cfg.Type == agentapi.MCPStdio {
-		c := rpc.MCPServerConfigStdio{Tools: []string{"*"}}
-		if b, ok := base.(*rpc.MCPServerConfigStdio); ok {
-			c = *b
-		}
-		kind := rpc.MCPServerConfigStdioTypeStdio
-		if c.Type == nil {
-			c.Type = &kind
-		}
-		c.Command, c.Args, c.Env, c.DeferTools = cfg.Command, cfg.Args, cfg.Env, deferTools(cfg.DeferTools)
-		c.Cwd = nil
-		if cfg.Cwd != "" {
-			c.Cwd = &cfg.Cwd
-		}
-		c.ConfigWarnings, c.Source, c.SourcePath, c.SourcePlugin, c.SourcePluginSpec, c.SourcePluginVersion = nil, nil, nil, nil, nil, nil
-		return &c
-	}
-	c := rpc.MCPServerConfigHTTP{Tools: []string{"*"}}
-	if b, ok := base.(*rpc.MCPServerConfigHTTP); ok {
-		c = *b
-	}
-	kind := rpc.MCPServerConfigHTTPTypeHTTP
-	if cfg.Type == agentapi.MCPSSE {
-		kind = rpc.MCPServerConfigHTTPTypeSSE
-	}
-	c.Type, c.URL, c.Headers, c.DeferTools = &kind, cfg.URL, cfg.Headers, deferTools(cfg.DeferTools)
-	c.ConfigWarnings, c.Source, c.SourcePath, c.SourcePlugin, c.SourcePluginSpec, c.SourcePluginVersion = nil, nil, nil, nil, nil, nil
-	return &c
-}
-
-func (p *webProvider) AddMCPServer(ctx context.Context, cfg agentapi.MCPServerConfig) error {
-	mc, err := p.mcpClient(ctx)
-	if err != nil {
-		return err
-	}
-	if err := mc.MCPConfigAdd(ctx, cfg.Name, toRPCConfig(cfg, nil)); err != nil {
-		return fmt.Errorf("add MCP server: %s", rpcText(err))
-	}
-	return p.reloadMCPConfig(ctx, mc)
-}
-
-func (p *webProvider) UpdateMCPServer(ctx context.Context, cfg agentapi.MCPServerConfig) error {
-	mc, err := p.mcpClient(ctx)
-	if err != nil {
-		return err
-	}
-	configs, err := mc.MCPConfigList(ctx)
-	if err != nil {
-		return fmt.Errorf("list MCP servers: %s", rpcText(err))
-	}
-	base, ok := configs[cfg.Name]
-	if !ok {
-		return fmt.Errorf("%w: MCP server %q", errMCPNotFound, cfg.Name)
-	}
-	if err := mc.MCPConfigUpdate(ctx, cfg.Name, toRPCConfig(cfg, base)); err != nil {
-		return fmt.Errorf("update MCP server: %s", rpcText(err))
-	}
-	p.mcpSignIns.Delete(cfg.Name)
-	return p.reloadMCPConfig(ctx, mc)
-}
-
-var errMCPNotFound = errors.New("not configured")
-
-func (p *webProvider) RemoveMCPServer(ctx context.Context, name string) error {
-	mc, err := p.mcpClient(ctx)
-	if err != nil {
-		return err
-	}
-	// The CLI keeps a removed server's name in its disabled list, where a
-	// server added later under that name would start off; it ignores names
-	// it does not know, so the name leaves the list before the server goes.
-	if err := mc.MCPConfigEnable(ctx, name, true); err != nil {
-		return fmt.Errorf("remove MCP server: %s", rpcText(err))
-	}
-	if err := mc.MCPConfigRemove(ctx, name); err != nil {
-		return fmt.Errorf("remove MCP server: %s", rpcText(err))
-	}
-	p.mcpSignIns.Delete(name)
-	return p.reloadMCPConfig(ctx, mc)
-}
-
 // mcpUsesSignIn records a server seen waiting for a sign-in and says
-// whether any session saw it wait for one since its configuration changed.
+// whether any session saw it wait for one.
 func (p *webProvider) mcpUsesSignIn(name string, needsAuth bool) bool {
 	if needsAuth {
 		p.mcpSignIns.Store(name, struct{}{})
@@ -452,26 +214,6 @@ func (c *conversation) waitsForMCPSignIn(name string) bool {
 	return slices.ContainsFunc(c.mcpStatus.Servers, func(s agentapi.MCPServerStatus) bool {
 		return s.Name == name && s.Status == agentapi.MCPNeedsAuth
 	})
-}
-
-func (p *webProvider) SetMCPServerEnabled(ctx context.Context, name string, enabled bool) error {
-	mc, err := p.mcpClient(ctx)
-	if err != nil {
-		return err
-	}
-	if err := mc.MCPConfigEnable(ctx, name, enabled); err != nil {
-		return fmt.Errorf("change MCP server: %s", rpcText(err))
-	}
-	return p.reloadMCPConfig(ctx, mc)
-}
-
-// reloadMCPConfig drops the CLI's cached server definitions so the next
-// session it opens reads the file just written.
-func (p *webProvider) reloadMCPConfig(ctx context.Context, mc mcpConfigClient) error {
-	if err := mc.MCPConfigReload(ctx); err != nil {
-		return fmt.Errorf("reload MCP servers: %s", rpcText(err))
-	}
-	return nil
 }
 
 func (c *conversation) mcp() (mcpSession, error) {
@@ -540,7 +282,7 @@ func (c *conversation) MCPStatus(ctx context.Context) ([]agentapi.MCPStatus, err
 		return nil, fmt.Errorf("list the thread's MCP servers: %s", rpcText(err))
 	}
 	remote, oauth := map[string]bool{}, map[string]bool{}
-	if mc, ok := c.client.(mcpConfigClient); ok {
+	if mc, ok := c.client.(mcpConfigReader); ok {
 		if configs, err := mc.MCPConfigList(ctx); err == nil {
 			for name, cfg := range configs {
 				http, ok := cfg.(*rpc.MCPServerConfigHTTP)

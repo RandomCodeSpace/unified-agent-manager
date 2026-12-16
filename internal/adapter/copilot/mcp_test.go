@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,78 +15,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
-
-func TestMCPEditKeepsFieldsUAMDoesNotEdit(t *testing.T) {
-	t.Parallel()
-	timeout, source, path := int64(4000), rpc.MCPServerSourceUser, "/home/u/.copilot/mcp-config.json"
-	clientID := "client"
-	base := &rpc.MCPServerConfigHTTP{URL: "https://old.example", Tools: []string{"search"}, Timeout: &timeout, OauthClientID: &clientID, Source: &source, SourcePath: &path, ConfigWarnings: []string{"w"}}
-	got := toRPCConfig(agentapi.MCPServerConfig{Type: agentapi.MCPSSE, URL: "https://new.example", Headers: map[string]string{"X": "y"}}, base)
-	h, ok := got.(*rpc.MCPServerConfigHTTP)
-	if !ok {
-		t.Fatalf("config = %T", got)
-	}
-	if h.URL != "https://new.example" || h.Type == nil || *h.Type != rpc.MCPServerConfigHTTPTypeSSE || h.Headers["X"] != "y" {
-		t.Fatalf("transport = %+v", h)
-	}
-	if !slices.Equal(h.Tools, []string{"search"}) || h.Timeout == nil || *h.Timeout != 4000 || h.OauthClientID == nil {
-		t.Fatalf("kept fields lost: %+v", h)
-	}
-	if h.Source != nil || h.SourcePath != nil || h.ConfigWarnings != nil {
-		t.Fatalf("load metadata written back: %+v", h)
-	}
-	if base.URL != "https://old.example" {
-		t.Fatal("the stored entry was changed in place")
-	}
-	// Tool loading is written as given: a value, or nil for the runtime's choice.
-	never := rpc.MCPServerConfigDeferToolsNever
-	base.DeferTools = &never
-	if h := toRPCConfig(agentapi.MCPServerConfig{Type: agentapi.MCPHTTP, URL: "https://x", DeferTools: agentapi.MCPDeferAuto}, base).(*rpc.MCPServerConfigHTTP); h.DeferTools == nil || *h.DeferTools != rpc.MCPServerConfigDeferToolsAuto || h.Timeout == nil {
-		t.Fatalf("defer auto = %+v", h)
-	}
-	if h := toRPCConfig(agentapi.MCPServerConfig{Type: agentapi.MCPHTTP, URL: "https://x"}, base).(*rpc.MCPServerConfigHTTP); h.DeferTools != nil {
-		t.Fatalf("defer default = %v", *h.DeferTools)
-	}
-	// Another transport starts from a fresh entry with every tool.
-	s, ok := toRPCConfig(agentapi.MCPServerConfig{Type: agentapi.MCPStdio, Command: "node", Args: []string{"a.js"}, Cwd: "/srv"}, base).(*rpc.MCPServerConfigStdio)
-	if !ok || s.Command != "node" || !slices.Equal(s.Args, []string{"a.js"}) || s.Cwd == nil || *s.Cwd != "/srv" || !slices.Equal(s.Tools, []string{"*"}) || s.Timeout != nil {
-		t.Fatalf("stdio = %+v", s)
-	}
-	raw, err := json.Marshal(s)
-	if err != nil || string(raw) == "" {
-		t.Fatal(err)
-	}
-	var back map[string]any
-	if err := json.Unmarshal(raw, &back); err != nil || back["type"] != "stdio" {
-		t.Fatalf("stdio JSON = %s", raw)
-	}
-}
-
-func TestMCPConfigReadsBothTransports(t *testing.T) {
-	t.Parallel()
-	sse := rpc.MCPServerConfigHTTPTypeSSE
-	cwd := "/w"
-	if got := fromRPCConfig("a", &rpc.MCPServerConfigHTTP{URL: "https://x", Type: &sse, Headers: map[string]string{"K": "v"}}); got.Type != agentapi.MCPSSE || got.URL != "https://x" || got.Headers["K"] != "v" {
-		t.Fatalf("http = %+v", got)
-	}
-	if got := fromRPCConfig("a", &rpc.MCPServerConfigHTTP{URL: "https://x"}); got.Type != agentapi.MCPHTTP {
-		t.Fatalf("untyped remote = %+v", got)
-	}
-	if got := fromRPCConfig("b", &rpc.MCPServerConfigStdio{Command: "c", Cwd: &cwd, Env: map[string]string{"E": "1"}}); got.Type != agentapi.MCPStdio || got.Cwd != "/w" || got.Env["E"] != "1" || got.DeferTools != "" {
-		t.Fatalf("stdio = %+v", got)
-	}
-	auto, never := rpc.MCPServerConfigDeferToolsAuto, rpc.MCPServerConfigDeferToolsNever
-	if got := fromRPCConfig("b", &rpc.MCPServerConfigStdio{Command: "c", DeferTools: &auto}); got.DeferTools != agentapi.MCPDeferAuto {
-		t.Fatalf("stdio defer = %+v", got)
-	}
-	if got := fromRPCConfig("a", &rpc.MCPServerConfigHTTP{URL: "https://x", DeferTools: &never}); got.DeferTools != agentapi.MCPDeferNever {
-		t.Fatalf("http defer = %+v", got)
-	}
-	s, ok := toRPCConfig(agentapi.MCPServerConfig{Type: agentapi.MCPStdio, Command: "c", DeferTools: agentapi.MCPDeferNever}, nil).(*rpc.MCPServerConfigStdio)
-	if !ok || s.DeferTools == nil || *s.DeferTools != never {
-		t.Fatalf("stdio write = %+v", s)
-	}
-}
 
 func TestMCPErrorTextDropsTheRPCWrapping(t *testing.T) {
 	t.Parallel()
@@ -114,103 +40,6 @@ func TestMCPStatusesAreTheContracts(t *testing.T) {
 	}
 	if got := mcpStatus(rpc.MCPServerStatusNotConfigured); got != agentapi.MCPNotConfigured {
 		t.Fatalf("not configured = %q", got)
-	}
-}
-
-// mcpFakeClient adds the user-wide MCP surface to fakeClient and records the
-// folder discovery ran in.
-type mcpFakeClient struct {
-	*fakeClient
-	discoverDirs []string
-}
-
-func (f *mcpFakeClient) MCPConfigList(context.Context) (map[string]rpc.MCPSerializableServerConfig, error) {
-	return map[string]rpc.MCPSerializableServerConfig{}, nil
-}
-
-func (f *mcpFakeClient) MCPDiscover(_ context.Context, workdir string) ([]rpc.DiscoveredMCPServer, error) {
-	f.discoverDirs = append(f.discoverDirs, workdir)
-	return []rpc.DiscoveredMCPServer{{Name: "github", Source: rpc.MCPServerSourceBuiltin, Enabled: true}}, nil
-}
-
-func (f *mcpFakeClient) MCPConfigAdd(context.Context, string, rpc.MCPSerializableServerConfig) error {
-	return nil
-}
-
-func (f *mcpFakeClient) MCPConfigUpdate(context.Context, string, rpc.MCPSerializableServerConfig) error {
-	return nil
-}
-func (f *mcpFakeClient) MCPConfigRemove(context.Context, string) error       { return nil }
-func (f *mcpFakeClient) MCPConfigEnable(context.Context, string, bool) error { return nil }
-func (f *mcpFakeClient) MCPConfigReload(context.Context) error               { return nil }
-
-// removeRecordingClient records the configuration changes a removal makes.
-type removeRecordingClient struct {
-	*mcpFakeClient
-	calls     []string
-	enableErr error
-}
-
-func (f *removeRecordingClient) MCPConfigEnable(_ context.Context, name string, enabled bool) error {
-	f.calls = append(f.calls, fmt.Sprintf("enable %s=%v", name, enabled))
-	return f.enableErr
-}
-func (f *removeRecordingClient) MCPConfigRemove(_ context.Context, name string) error {
-	f.calls = append(f.calls, "remove "+name)
-	return nil
-}
-
-// Removing a server takes its name off the CLI's disabled list first: a
-// server added later under that name starts on.
-func TestRemoveMCPServerClearsItsDisabledName(t *testing.T) {
-	t.Parallel()
-	fc := &removeRecordingClient{mcpFakeClient: &mcpFakeClient{fakeClient: &fakeClient{}}}
-	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
-	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-	p.mcpSignIns.Store("notes", struct{}{})
-	if err := p.RemoveMCPServer(context.Background(), "notes"); err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"enable notes=true", "remove notes"}; !slices.Equal(fc.calls, want) {
-		t.Fatalf("calls = %q, want %q", fc.calls, want)
-	}
-	if p.mcpUsesSignIn("notes", false) {
-		t.Fatal("a removed server still uses a sign-in")
-	}
-	fc.calls, fc.enableErr = nil, errors.New("settings are locked")
-	if err := p.RemoveMCPServer(context.Background(), "notes"); err == nil || !strings.Contains(err.Error(), "settings are locked") {
-		t.Fatalf("error = %v", err)
-	}
-	if want := []string{"enable notes=true"}; !slices.Equal(fc.calls, want) {
-		t.Fatalf("calls after a failed enable = %q, want %q", fc.calls, want)
-	}
-}
-
-// Discovery names an existing folder, the user's home, rather than leaving
-// the CLI to use its own working directory, which may have been deleted.
-func TestMCPServersDiscoverInTheHomeFolder(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	gone := filepath.Join(t.TempDir(), "worktree")
-	if err := os.Mkdir(gone, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(gone)
-	if err := os.Remove(gone); err != nil {
-		t.Fatal(err)
-	}
-	fc := &mcpFakeClient{fakeClient: &fakeClient{}}
-	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
-	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-	servers, err := p.MCPServers(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(servers) != 1 || servers[0].Name != "github" {
-		t.Fatalf("servers = %+v", servers)
-	}
-	if len(fc.discoverDirs) != 1 || fc.discoverDirs[0] != home {
-		t.Fatalf("discovery folders = %q, want [%q]", fc.discoverDirs, home)
 	}
 }
 

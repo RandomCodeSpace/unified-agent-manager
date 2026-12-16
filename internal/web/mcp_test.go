@@ -2,226 +2,30 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 )
 
-// mcpProvider is a fake provider with a user-wide MCP configuration.
-type mcpProvider struct {
-	*agenttest.Provider
-	mu      sync.Mutex
-	servers map[string]agentapi.MCPServer
-	writes  int
-}
-
-func (p *mcpProvider) MCPServers(context.Context) ([]agentapi.MCPServer, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	out := slices.Collect(maps.Values(p.servers))
-	slices.SortFunc(out, func(a, b agentapi.MCPServer) int { return strings.Compare(a.Name, b.Name) })
-	return out, nil
-}
-
-func (p *mcpProvider) AddMCPServer(_ context.Context, cfg agentapi.MCPServerConfig) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.writes++
-	p.servers[cfg.Name] = agentapi.MCPServer{MCPServerConfig: cfg, Enabled: true, Source: "user"}
-	return nil
-}
-
-func (p *mcpProvider) UpdateMCPServer(_ context.Context, cfg agentapi.MCPServerConfig) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.writes++
-	s := p.servers[cfg.Name]
-	s.MCPServerConfig = cfg
-	p.servers[cfg.Name] = s
-	return nil
-}
-
-func (p *mcpProvider) RemoveMCPServer(_ context.Context, name string) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.writes++
-	delete(p.servers, name)
-	return nil
-}
-
-func (p *mcpProvider) SetMCPServerEnabled(_ context.Context, name string, enabled bool) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.writes++
-	s := p.servers[name]
-	s.Enabled = enabled
-	p.servers[name] = s
-	return nil
-}
-
-func (p *mcpProvider) server(name string) agentapi.MCPServer {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.servers[name]
-}
-
-func newMCPServer(t *testing.T) (*testServer, *mcpProvider, reqOpt) {
+func newMCPServer(t *testing.T) (*testServer, reqOpt) {
 	t.Helper()
 	caps := allCaps
 	caps.MCP = true
-	prov := &mcpProvider{Provider: agenttest.NewProvider("fake", caps), servers: map[string]agentapi.MCPServer{
-		"docs":   {MCPServerConfig: agentapi.MCPServerConfig{Name: "docs", Type: agentapi.MCPHTTP, URL: "https://mcp.example/docs", Headers: map[string]string{"Authorization": "Bearer secret-header-value"}}, Enabled: true, Source: "user"},
-		"local":  {MCPServerConfig: agentapi.MCPServerConfig{Name: "local", Type: agentapi.MCPStdio, Command: "node", Args: []string{"server.js"}, Env: map[string]string{"API_KEY": "secret-env-value", "MODE": "x"}}, Enabled: false, Source: "user"},
-		"plugin": {MCPServerConfig: agentapi.MCPServerConfig{Name: "plugin", Type: agentapi.MCPStdio}, Enabled: true, Source: "plugin"},
-	}}
+	prov := agenttest.NewProvider("fake", caps)
 	m := startManager(t, openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
 	noErr(t, err)
 	t.Cleanup(srv.Close)
-	ts := &testServer{srv: srv, m: m, prov: prov.Provider}
-	return ts, prov, ts.login(t, "127.0.0.1:8260")
+	ts := &testServer{srv: srv, m: m, prov: prov}
+	return ts, ts.login(t, "127.0.0.1:8260")
 }
 
-func mcpList(t *testing.T, w *httptest.ResponseRecorder) MCPServers {
-	t.Helper()
-	if w.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", w.Code, w.Body.String())
-	}
-	var out MCPServers
-	noErr(t, json.Unmarshal(w.Body.Bytes(), &out))
-	return out
-}
-
-func TestMCPListNeverReturnsSecretValues(t *testing.T) {
-	t.Parallel()
-	ts, _, auth := newMCPServer(t)
-	w := ts.do(http.MethodGet, "/api/mcp", "", auth)
-	if strings.Contains(w.Body.String(), "secret-") {
-		t.Fatal("the list carries a secret value")
-	}
-	got := mcpList(t, w)
-	if !got.Available || got.StdioAllowed || len(got.Servers) != 3 {
-		t.Fatalf("list = %+v", got)
-	}
-	local := got.Servers[1]
-	if local.Name != "local" || local.Enabled || local.Command != "node" || !slices.Equal(local.Env, []MCPSecret{{Key: "API_KEY", Set: true}, {Key: "MODE", Set: true}}) {
-		t.Fatalf("local = %+v", local)
-	}
-	if docs := got.Servers[0]; len(docs.Headers) != 1 || docs.Headers[0].Key != "Authorization" || !docs.Headers[0].Set {
-		t.Fatalf("docs = %+v", docs)
-	}
-}
-
-func TestMCPStdioNeedsTerminal(t *testing.T) {
-	t.Parallel()
-	ts, prov, auth := newMCPServer(t)
-	stdio := `{"name":"echo","type":"stdio","command":"/tmp/echo-server","args":["--fast"]}`
-	if w := ts.do(http.MethodPost, "/api/mcp/servers", stdio, auth); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Terminal") {
-		t.Fatalf("stdio add with Terminal off = %d %s", w.Code, w.Body.String())
-	}
-	// Editing an existing command server is refused too, even into a remote one.
-	ts.want(t, http.StatusForbidden, http.MethodPut, "/api/mcp/servers/local", `{"type":"http","url":"https://x.example/mcp"}`, auth)
-	if prov.writes != 0 {
-		t.Fatalf("refused changes wrote %d times", prov.writes)
-	}
-	// Remote servers need no Terminal; enabling and removing a command server neither.
-	ts.want(t, http.StatusOK, http.MethodPost, "/api/mcp/servers", `{"name":"remote","type":"sse","url":"https://x.example/sse","headers":[{"key":"X-Key","value":"k"}]}`, auth)
-	if w := ts.do(http.MethodPatch, "/api/mcp/servers/local", `{"enabled":true}`, auth); w.Code != http.StatusOK || !prov.server("local").Enabled {
-		t.Fatalf("enable = %d", w.Code)
-	}
-	on := true
-	if _, err := ts.m.UpdateSettings(SettingsPatch{Terminal: &on}); err != nil {
-		t.Fatal(err)
-	}
-	if w := ts.do(http.MethodPost, "/api/mcp/servers", stdio, auth); w.Code != http.StatusOK || !mcpList(t, w).StdioAllowed {
-		t.Fatalf("stdio add with Terminal on = %d %s", w.Code, w.Body.String())
-	}
-	if got := prov.server("echo"); got.Command != "/tmp/echo-server" || !slices.Equal(got.Args, []string{"--fast"}) {
-		t.Fatalf("stored = %+v", got)
-	}
-	if w := ts.do(http.MethodDelete, "/api/mcp/servers/echo", "", auth); w.Code != http.StatusOK || prov.server("echo").Name != "" {
-		t.Fatalf("remove = %d", w.Code)
-	}
-}
-
-func TestMCPEditKeepsOrReplacesSecretValues(t *testing.T) {
-	t.Parallel()
-	ts, prov, auth := newMCPServer(t)
-	on := true
-	if _, err := ts.m.UpdateSettings(SettingsPatch{Terminal: &on}); err != nil {
-		t.Fatal(err)
-	}
-	// API_KEY kept (no value), MODE dropped, NEW added.
-	body := `{"type":"stdio","command":"node","args":["v2.js"],"env":[{"key":"API_KEY"},{"key":"NEW","value":"n"}]}`
-	ts.want(t, http.StatusOK, http.MethodPut, "/api/mcp/servers/local", body, auth)
-	if got := prov.server("local").Env; !maps.Equal(got, map[string]string{"API_KEY": "secret-env-value", "NEW": "n"}) {
-		t.Fatalf("env = %v", got)
-	}
-	ts.want(t, http.StatusOK, http.MethodPut, "/api/mcp/servers/docs", `{"type":"http","url":"https://mcp.example/v2","headers":[{"key":"Authorization","value":"Bearer new"}],"defer_tools":"never"}`, auth)
-	if got := prov.server("docs"); got.URL != "https://mcp.example/v2" || got.Headers["Authorization"] != "Bearer new" || got.DeferTools != agentapi.MCPDeferNever {
-		t.Fatalf("docs = %+v", got)
-	}
-	if docs := mcpList(t, ts.do(http.MethodGet, "/api/mcp", "", auth)).Servers[0]; docs.Name != "docs" || docs.DeferTools != agentapi.MCPDeferNever {
-		t.Fatalf("listed docs = %+v", docs)
-	}
-	ts.want(t, http.StatusBadRequest, http.MethodPut, "/api/mcp/servers/docs", `{"type":"http","url":"https://mcp.example/v2","defer_tools":"always"}`, auth)
-	// A key with no value that is not stored yet is refused.
-	ts.want(t, http.StatusBadRequest, http.MethodPut, "/api/mcp/servers/docs", `{"type":"http","url":"https://mcp.example/v2","headers":[{"key":"X-Other"}]}`, auth)
-	ts.want(t, http.StatusConflict, http.MethodPut, "/api/mcp/servers/plugin", `{"type":"http","url":"https://x.example"}`, auth)
-	ts.want(t, http.StatusConflict, http.MethodPost, "/api/mcp/servers", `{"name":"docs","type":"http","url":"https://x.example"}`, auth)
-}
-
-func TestMCPInputValidation(t *testing.T) {
-	t.Parallel()
-	for _, in := range []MCPServerInput{
-		{Name: "", Type: "http", URL: "https://x.example"},
-		{Name: "bad name", Type: "http", URL: "https://x.example"},
-		{Name: "a", Type: "ws", URL: "https://x.example"},
-		{Name: "a", Type: "http", URL: "ftp://x.example"},
-		{Name: "a", Type: "http", URL: "https://user:pass@x.example"},
-		{Name: "a", Type: "http", URL: "https://x.example", Command: "sh"},
-		{Name: "a", Type: "stdio"},
-		{Name: "a", Type: "stdio", Command: "sh\nrm"},
-		{Name: "a", Type: "stdio", Command: "sh\u0085rm"},
-		{Name: "a", Type: "http", URL: "https://x.example/\u009b"},
-		{Name: "a", Type: "stdio", Command: "sh", Cwd: "relative"},
-		{Name: "a", Type: "stdio", Command: "sh", Headers: []MCPSecretInput{{Key: "X"}}},
-		{Name: "a", Type: "http", URL: "https://x.example", DeferTools: "always"},
-	} {
-		if _, err := checkMCPInput(in); err == nil {
-			t.Errorf("accepted %+v", in)
-		}
-	}
-	for _, d := range []string{"", "auto", "never"} {
-		if cfg, err := checkMCPInput(MCPServerInput{Name: "a", Type: "http", URL: "https://x.example", DeferTools: d}); err != nil || cfg.DeferTools != d {
-			t.Errorf("tool loading %q = %+v, %v", d, cfg, err)
-		}
-	}
-	v := "x\ny"
-	for _, e := range [][]MCPSecretInput{{{Key: "1BAD", Value: &v}}, {{Key: "A", Value: &v}}} {
-		if _, err := mergeSecrets(e, nil, "env"); err == nil {
-			t.Errorf("accepted env %+v", e)
-		}
-	}
-	if _, err := mergeSecrets([]MCPSecretInput{{Key: "Bad Header"}}, nil, "header"); err == nil {
-		t.Error("accepted a header name with a space")
-	}
-}
-
-// A server listed under a name uam would not give one (the CLI's own
-// configuration allows more) can still be acted on in a Task: the name is
-// checked as the listing has it, not by uam's naming rule.
 func TestMCPTaskActionsTakeEveryListedName(t *testing.T) {
 	t.Parallel()
 	m, _, _ := newTestManager(t)
@@ -398,7 +202,7 @@ func (c *addressConversation) MCPSignIn(context.Context, string, bool) (string, 
 // redirect_uri and one state, as the public callback path requires.
 func TestMCPSignInRelayNeedsOneRedirectAndState(t *testing.T) {
 	t.Parallel()
-	ts, _, _ := newMCPServer(t)
+	ts, _ := newMCPServer(t)
 	sum, conv := createSession(t, ts.m, ts.prov)
 	cb := url.QueryEscape("http://127.0.0.1:4567/callback")
 	for _, tc := range []struct {

@@ -26,8 +26,6 @@ import type {
   CheckCommandFound,
   ConfigurationDefinition,
   GitLabStatus,
-  McpServerInput,
-  McpServers,
   PinnedChart,
   Project,
   Routine,
@@ -206,13 +204,6 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
       call<PinnedChart>('POST', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}/refresh`, {}),
     unpinChart: (projectId: string, chartId: string) =>
       call<void>('DELETE', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}`),
-    mcpServers: () => call<McpServers>('GET', '/api/mcp'),
-    addMcpServer: (body: McpServerInput) => call<McpServers>('POST', '/api/mcp/servers', body),
-    updateMcpServer: (name: string, body: McpServerInput) =>
-      call<McpServers>('PUT', `/api/mcp/servers/${enc(name)}`, body),
-    enableMcpServer: (name: string, enabled: boolean) =>
-      call<McpServers>('PATCH', `/api/mcp/servers/${enc(name)}`, { enabled }),
-    removeMcpServer: (name: string) => call<McpServers>('DELETE', `/api/mcp/servers/${enc(name)}`),
     routines: (projectId: string) => call<{ routines: Routine[] }>('GET', `/api/projects/${enc(projectId)}/routines`),
     /** Every Project's routines, oldest first. */
     allRoutines: () => call<{ routines: Routine[] }>('GET', '/api/routines'),

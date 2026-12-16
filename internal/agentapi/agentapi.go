@@ -113,8 +113,7 @@ type Capabilities struct {
 	Account bool `json:"account,omitempty"`
 	// DeviceSignIn is true when the provider implements DeviceSignInManager.
 	DeviceSignIn bool `json:"device_sign_in,omitempty"`
-	// MCP is true when the provider implements MCPConfigurer and its
-	// conversations implement MCPController.
+	// MCP is true when the provider's conversations implement MCPController.
 	MCP bool `json:"mcp,omitempty"`
 	// CLIUpdate is true when the provider implements CLIUpdater.
 	CLIUpdate bool `json:"cli_update,omitempty"`
