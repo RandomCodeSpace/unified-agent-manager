@@ -1,10 +1,7 @@
 package copilot
 
 import (
-	"context"
-
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
-	"golang.org/x/mod/semver"
 )
 
 // toolSearch routes every MCP and external tool through the CLI's tool
@@ -32,27 +29,13 @@ func (p *webProvider) SetToolsOnDemand(on bool) { p.sendAll.Store(!on) }
 // (agentapi.ToolProgramsUser).
 func (p *webProvider) SetToolPrograms(on bool) { p.programs.Store(on) }
 
-// toolProgramsCLI is the first Copilot CLI that knows the option. 1.0.121
-// and 1.0.122 refuse a session that names it, on or off ("Unknown session
-// option 'tools.programmaticToolCalling'", tried 2026-12-10).
-const toolProgramsCLI = "1.0.123"
-
 // toolPrograms is the option an open or a resume sends, nil for none: the
 // CLI does not keep it across a resume, so each one says it again. It is
-// left out while the switch is off, and for a running CLI older than
-// toolProgramsCLI or of an unknown release, which then has no run_program.
-// Each call a program makes still runs the pre-tool hook and asks for its
-// own permission (probed on CLI 1.0.124).
-func (p *webProvider) toolPrograms(ctx context.Context, client sdkClient) *copilot.ProgrammaticToolCallingConfig {
+// left out while the switch is off. Each call a program makes still runs the
+// pre-tool hook and asks for its own permission (probed on CLI 1.0.124).
+func (p *webProvider) toolPrograms() *copilot.ProgrammaticToolCallingConfig {
 	if !p.programs.Load() {
 		return nil
-	}
-	if c, ok := client.(interface {
-		Version(context.Context) (string, error)
-	}); ok {
-		if version, err := c.Version(ctx); err != nil || semver.Compare("v"+version, "v"+toolProgramsCLI) < 0 {
-			return nil
-		}
 	}
 	return &copilot.ProgrammaticToolCallingConfig{Enabled: copilot.Bool(true)}
 }
