@@ -22,6 +22,14 @@ type accountFake struct {
 	loginErr error
 	logins   []rpc.AccountLoginRequest
 	logouts  []rpc.AccountLogoutRequest
+	flow     *fakeFlow
+}
+
+func (f *accountFake) DeviceFlow() (deviceFlow, error) {
+	if f.flow == nil {
+		return nil, errors.New("no sign-in flow")
+	}
+	return f.flow, nil
 }
 
 func (f *accountFake) AuthStatus(context.Context) (*copilot.GetAuthStatusResponse, error) {

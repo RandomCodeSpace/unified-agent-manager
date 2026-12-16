@@ -1,21 +1,15 @@
 package copilot
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strings"
-	"sync/atomic"
-	"syscall"
 	"time"
+
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -24,51 +18,36 @@ import (
 const (
 	// deviceSignInTimeout is how long GitHub keeps a device code.
 	deviceSignInTimeout = 15 * time.Minute
-	// maxLoginOutput bounds what is kept of the login command's error output.
+	// maxLoginOutput bounds what is kept of a command's error output.
 	maxLoginOutput = 8 << 10
+	// maxSignInSteps bounds the steps one sign-in may take.
+	maxSignInSteps = 32
 )
 
-// deviceCodeWait bounds how long the login command may run without printing
-// a device code before the sign-in fails rather than wait out the code's
-// lifetime. Tests shorten it.
-var deviceCodeWait = 20 * time.Second
+// deviceFlow is the CLI's sign-in flow (account.authenticate), owned by the
+// SDK connection that began it.
+type deviceFlow interface {
+	Begin(ctx context.Context, req rpc.AccountAuthenticateBeginRequest) (*rpc.AccountAuthenticateFlow, error)
+	Advance(ctx context.Context, req *rpc.AccountAuthenticateAdvanceRequest) (rpc.AccountAuthenticateStep, error)
+	Cancel(ctx context.Context, flow *rpc.AccountAuthenticateFlow) (*rpc.AccountAuthenticateCancelResult, error)
+}
 
-// errTokenNotSaved is the CLI approving a sign-in it could not store: the
-// system has no keychain and plaintext storage is off.
-var errTokenNotSaved = fmt.Errorf("%w: GitHub approved the sign-in, but Copilot could not store it: this server has no system keychain", agentapi.ErrSignInRejected)
-
-// noKeychainNotice comes with the second code after errTokenNotSaved.
-const noKeychainNotice = "This server has no system keychain, so Copilot will keep the sign-in in its own settings folder, readable only by this user. Approve this new code to finish."
-
-// `copilot login --device-code` prints "To authenticate, visit <uri> and
-// enter code <code>". Only the shapes are matched, not the sentence, so a
-// reworded prompt still yields them: the first https URL, and a code of
-// upper-case letters and digits in two hyphenated groups standing alone.
-var (
-	deviceURL  = regexp.MustCompile(`https://[^\s"'<>]+`)
-	deviceCode = regexp.MustCompile(`(?:^|[^A-Za-z0-9-])([A-Z0-9]{4,}-[A-Z0-9]{4,})(?:$|[^A-Za-z0-9-])`)
-)
-
-// loginCommand runs `copilot login --device-code` with the CLI and
-// environment the runtime uses (newSDKClient), so the sign-in is stored where
-// the runtime reads it. Tests replace it.
-var loginCommand = func(ctx context.Context) (*exec.Cmd, error) {
-	path, err := resolveCopilot()
+func (a sdkClientAdapter) DeviceFlow() (deviceFlow, error) {
+	server, err := a.server()
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, nativeCopilot(path), "login", "--device-code") // #nosec G204 -- the service owner's copilot from PATH with fixed arguments.
-	cmd.Env = append(os.Environ(), "HISTFILE="+os.DevNull, "HISTSIZE=0")
-	return cmd, nil
+	return server.Account.Authenticate(), nil
 }
 
 // DeviceSignIn signs the CLI in through GitHub's device flow. show gets the
 // code to enter at GitHub; the person approves in their own browser and no
-// token passes through uam. With no system keychain the CLI cannot store an
-// approved sign-in: its plaintext storage is then turned on and show gets a
-// second code. The runtime reads its sign-in only when it starts, so the CLI
-// is restarted afterwards. That would end open conversations, so it is
-// refused while any is open, before the login and again at the restart.
+// token passes through uam. With no system keychain the CLI asks before it
+// stores the sign-in in its own config file, readable only by its user;
+// uam allows it. The flow saves the account without making it the one in
+// use, so the CLI is restarted afterwards: a new CLI uses it. That would end
+// open conversations, so it is refused while any is open, before the flow
+// and again at the restart.
 func (p *webProvider) DeviceSignIn(ctx context.Context, show func(agentapi.DeviceCode)) (agentapi.Account, error) {
 	if name := envTokenVar(); name != "" {
 		return agentapi.Account{}, fmt.Errorf("%w: %s", agentapi.ErrEnvAccount, name)
@@ -76,18 +55,15 @@ func (p *webProvider) DeviceSignIn(ctx context.Context, show func(agentapi.Devic
 	if p.openConversations() > 0 {
 		return agentapi.Account{}, fmt.Errorf("%w: close the open Copilot threads first; signing in restarts Copilot", agentapi.ErrSignInRejected)
 	}
-	err := deviceLogin(ctx, show)
-	if errors.Is(err, errTokenNotSaved) {
-		if serr := allowPlaintextToken(); serr != nil {
-			return agentapi.Account{}, fmt.Errorf("%w, and %w. Set \"storeTokenPlaintext\": true in it, then sign in again", errTokenNotSaved, serr)
-		}
-		log.Info("copilot sign-in: no system keychain, turned on plaintext token storage")
-		err = deviceLogin(ctx, func(c agentapi.DeviceCode) {
-			c.Notice = noKeychainNotice
-			show(c)
-		})
-	}
+	ac, err := p.accountClient(ctx)
 	if err != nil {
+		return agentapi.Account{}, err
+	}
+	flows, err := ac.DeviceFlow()
+	if err != nil {
+		return agentapi.Account{}, err
+	}
+	if err := deviceLogin(ctx, flows, show); err != nil {
 		return agentapi.Account{}, err
 	}
 	if err := p.restartClient(ctx); errors.Is(err, agentapi.ErrCLIBusy) {
@@ -96,95 +72,93 @@ func (p *webProvider) DeviceSignIn(ctx context.Context, show func(agentapi.Devic
 		log.Warn("restart copilot CLI after sign-in failed", "error", err)
 	}
 	p.signInChanged()
-	ac, err := p.accountClient(ctx)
-	if err != nil {
+	if ac, err = p.accountClient(ctx); err != nil {
 		return agentapi.Account{}, err
 	}
 	return readAccount(ctx, ac)
 }
 
-// deviceLogin runs the login command once, calling show with its code.
-func deviceLogin(ctx context.Context, show func(agentapi.DeviceCode)) error {
+// deviceLogin runs one device-code flow to its end, calling show with the
+// code. A flow that does not complete is cancelled, so the CLI stops polling
+// GitHub for it.
+func deviceLogin(ctx context.Context, flows deviceFlow, show func(agentapi.DeviceCode)) error {
 	lctx, cancel := context.WithTimeout(ctx, deviceSignInTimeout)
 	defer cancel()
-	cmd, err := loginCommand(lctx)
+	method := rpc.AuthenticateMethodDeviceCode
+	flow, err := flows.Begin(lctx, rpc.AccountAuthenticateBeginRequestGitHub{Method: &method})
 	if err != nil {
-		return err
+		return fmt.Errorf("start the Copilot sign-in: %s", rpcText(err))
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
+	ended := false
+	defer func() {
+		if !ended {
+			cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), webAuthTimeout)
+			defer ccancel()
+			if _, err := flows.Cancel(cctx, flow); err != nil {
+				log.Debug("cancel copilot sign-in failed", "error", rpcText(err))
+			}
+		}
+	}()
+	shown := ""
+	req := &rpc.AccountAuthenticateAdvanceRequest{FlowID: flow.FlowID}
+	for range maxSignInSteps {
+		step, err := flows.Advance(lctx, req)
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case lctx.Err() != nil:
+			return errCodeExpired
+		case err != nil:
+			return fmt.Errorf("copilot sign-in: %s", rpcText(err))
+		}
+		req = &rpc.AccountAuthenticateAdvanceRequest{FlowID: flow.FlowID}
+		switch s := step.(type) {
+		case *rpc.AccountAuthenticateStepDeviceCode:
+			if code := s.VerificationURI + " " + s.UserCode; code != shown {
+				shown = code
+				show(agentapi.DeviceCode{URL: s.VerificationURI, Code: s.UserCode})
+				break
+			}
+			// The same code again: wait as long as GitHub asks between polls.
+			sleepCtx(lctx, time.Duration(max(s.Interval, 1))*time.Second)
+		case *rpc.AccountAuthenticateStepPlaintextConsentRequired:
+			allow := true
+			req.AllowPlaintext = &allow
+			log.Info("copilot sign-in: no system keychain, the sign-in is kept in Copilot's own config file")
+		case *rpc.AccountAuthenticateStepCompleted:
+			ended = true
+			return nil
+		case *rpc.AccountAuthenticateStepFailed:
+			ended = true
+			return signInFailure(s)
+		default:
+			return fmt.Errorf("copilot sign-in asked for a step UAM does not support: %s", cleanText(string(step.Kind())))
+		}
 	}
-	var stderr boundedBuffer
-	cmd.Stderr = &stderr
-	cmd.WaitDelay = 5 * time.Second
-	// The npm loader runs the CLI as a child: a cancelled or expired sign-in
-	// kills the whole group, so no login keeps polling GitHub.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start copilot login: %s", errText(err))
-	}
-	defer func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }()
-	// state is codeWaiting until the code is shown or the wait for it ends,
-	// whichever comes first; only the wait ending stops the command.
-	var state atomic.Int32
-	noCode := time.AfterFunc(deviceCodeWait, func() {
-		if state.CompareAndSwap(codeWaiting, codeMissing) {
-			cancel()
-		}
-	})
-	defer noCode.Stop()
-	var url, code, first string
-	sc := bufio.NewScanner(stdout)
-	for sc.Scan() {
-		line := sc.Text()
-		if first == "" {
-			first = cleanText(line)
-		}
-		if url == "" {
-			url = deviceURL.FindString(line)
-		}
-		if m := deviceCode.FindStringSubmatch(deviceURL.ReplaceAllString(line, " ")); code == "" && m != nil {
-			code = m[1]
-		}
-		if url != "" && code != "" && state.CompareAndSwap(codeWaiting, codeShown) {
-			show(agentapi.DeviceCode{URL: url, Code: code})
-		}
-	}
-	werr := cmd.Wait()
-	switch {
-	case ctx.Err() != nil:
-		return ctx.Err()
-	case state.Load() == codeMissing:
-		return noCodeError(first, stderr.String())
-	case errors.Is(lctx.Err(), context.DeadlineExceeded):
-		return errCodeExpired
-	case werr != nil:
-		return loginFailure(stderr.String(), werr)
-	case state.Load() != codeShown:
-		return noCodeError(first, stderr.String())
-	}
-	return nil
+	return errors.New("copilot sign-in did not finish")
 }
 
-const (
-	codeWaiting int32 = iota
-	codeShown
-	codeMissing
-)
+// sleepCtx waits d, or less if ctx ends first.
+func sleepCtx(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+	}
+}
 
-// noCodeError says the login command printed no device code, with the first
-// line it printed so a reworded prompt can be told from a silent failure.
-func noCodeError(stdout, stderr string) error {
-	if stdout == "" {
-		line, _, _ := strings.Cut(strings.TrimSpace(stderr), "\n")
-		stdout = cleanText(line)
+// signInFailure is the reason shown for a flow the CLI ended without
+// signing in.
+func signInFailure(s *rpc.AccountAuthenticateStepFailed) error {
+	msg := cleanText(s.Message)
+	switch {
+	case s.Reason == rpc.AccountAuthenticateFailureCancelled:
+		return context.Canceled
+	case msg == "":
+		msg = cleanText(string(s.Reason))
 	}
-	if stdout == "" {
-		return errors.New("copilot login showed no device code")
-	}
-	return fmt.Errorf("copilot login showed no device code; it said: %s", stdout)
+	return fmt.Errorf("%w: %s", agentapi.ErrSignInRejected, msg)
 }
 
 // copilotSettings is the CLI's settings file: settings.json in COPILOT_HOME,
@@ -201,71 +175,8 @@ func copilotSettings() (string, error) {
 	return filepath.Join(home, "settings.json"), nil
 }
 
-// allowPlaintextToken turns on the CLI's storeTokenPlaintext setting and
-// keeps its others, so a sign-in on a system with no keychain is stored in
-// the CLI's own config file, which only its user can read: it is rewritten
-// with mode 0600 whatever its mode was.
-func allowPlaintextToken() error {
-	path, err := copilotSettings()
-	if err != nil {
-		return fmt.Errorf("its settings file could not be found: %s", errText(err))
-	}
-	settings := map[string]json.RawMessage{}
-	data, err := os.ReadFile(path) // #nosec G304 -- the CLI's own settings file in the service user's Copilot home.
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return fmt.Errorf("%s could not be read: %w", path, err)
-	default:
-		if json.Unmarshal(data, &settings) != nil || settings == nil {
-			return fmt.Errorf("%s is not plain JSON", path)
-		}
-	}
-	settings["storeTokenPlaintext"] = json.RawMessage("true")
-	out, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("%s could not be written: %w", path, err)
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "settings.json.tmp.*") // created 0600
-	if err != nil {
-		return fmt.Errorf("%s could not be written: %w", path, err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }() // gone after the rename; left only by a failure
-	_, err = tmp.Write(append(out, '\n'))
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if err = errors.Join(err, tmp.Close()); err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err != nil {
-		return fmt.Errorf("%s could not be written: %w", path, err)
-	}
-	return nil
-}
-
-// errCodeExpired is a device code not approved before it expired, at the
-// CLI's deadline or at UAM's own.
+// errCodeExpired is a device code not approved before UAM's deadline.
 var errCodeExpired = fmt.Errorf("%w: the code expired; start again", agentapi.ErrSignInRejected)
-
-// loginFailure turns the login command's error output into the reason shown.
-func loginFailure(out string, err error) error {
-	if strings.Contains(out, "token was not saved") {
-		return errTokenNotSaved
-	}
-	for line := range strings.Lines(out) {
-		if msg, ok := strings.CutPrefix(strings.TrimSpace(line), "Login failed: "); ok {
-			if strings.Contains(msg, "device_code' has expired") {
-				return errCodeExpired
-			}
-			return fmt.Errorf("%w: %s", agentapi.ErrSignInRejected, cleanText(msg))
-		}
-	}
-	return fmt.Errorf("copilot login: %s", exitText(err))
-}
 
 func (p *webProvider) openConversations() int {
 	p.mu.Lock()

@@ -163,24 +163,6 @@ describe('GitHub Copilot sign-in', () => {
     window.open = open;
   });
 
-  test('with no keychain on the server, a second code comes with a notice and then signs in', async () => {
-    fakeDevicePolling();
-    const open = window.open;
-    window.open = () => null;
-    const { user, card } = await renderAccount('?copilot=out&device=keychain');
-    await user.click(await card.findByRole('button', { name: 'Sign in with GitHub' }));
-    expect(await card.findByText('B4F2-9C1D')).toBeTruthy();
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(await card.findByText('K7Q3-2M8P', {}, { timeout: 5000 })).toBeTruthy();
-    expect(card.getByText(/^This server has no system keychain/)).toBeTruthy();
-    expect(
-      card.getByText('Enter the code on GitHub and approve Copilot CLI. This page updates when you are done.'),
-    ).toBeTruthy();
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(await card.findByText(SIGNED_IN, {}, { timeout: 5000 })).toBeTruthy();
-    window.open = open;
-  });
-
   test('a failed device sign-in says why and starts again with Try again', async () => {
     fakeDevicePolling();
     const { user, card } = await renderAccount('?copilot=out&device=fail');

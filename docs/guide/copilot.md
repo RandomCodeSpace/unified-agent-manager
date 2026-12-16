@@ -23,10 +23,9 @@ your browser leaves Copilot signed in.
 - **Sign in with GitHub**. Close open Copilot conversations first, since
   device sign-in restarts Copilot. Follow the GitHub link, enter the code
   and approve Copilot CLI. Reopen Settings to recover a pending code or
-  choose **Try again** after expiry. **On a host without a keychain, UAM
-  enables plaintext token storage in Copilot's settings.** If prompted for
-  a second approval, continue only if storing the sign-in in a file on
-  that host is acceptable.
+  choose **Try again** after expiry. **On a host without a keychain, Copilot
+  keeps the sign-in in its own config file, readable only by the service
+  user.** UAM allows this without asking.
 - **Sign in with a token**. Use a fine-grained personal access token with
   **Copilot Requests** permission. Classic tokens won't work. Copilot
   checks and stores it. If storage fails, the sign-in lasts only until the
