@@ -125,13 +125,17 @@ func TestTaskSystemCarriesTheAlwaysNeededRules(t *testing.T) {
 		"Start a new Thread with uam_create_task when the owner explicitly asks for a new Thread, and for a change in another existing UAM Project: start it in that Project without asking the owner first.",
 		"uam turns these Markdown shapes into rich blocks",
 		"Write Markdown only, never HTML.",
-		"as its own entry in choices",
+		"Put each thing you ask in requestedSchema.properties as its own field",
+		// The SDK loses the fields' order; UAM sorts them by name.
+		"name them in the order they should be read",
+		"Give answer options as the field's oneOf entries rather than listing them in message.",
 		"ask it with ask_user, not as a question at the end of your reply.",
 		// The question card shows only the question: it carries its own reason.
-		"so it must read on its own: start the question with one sentence on what you found and what depends on the answer, then ask.",
+		"so it must read on its own: start message with one sentence on what you found and what depends on the answer, then ask.",
 		` (Recommended)"`,
 		// The composer shows what each option changes from the text after " — ".
-		`Write each choice as a short label, then " — " and what picking it changes`,
+		`Write each option's title as a short label, then " — " and what picking it changes`,
+		"When several options may apply together, make the field an array.",
 		"\n\nFor work with more than two steps, keep a todo list in the session's `todos` table with the sql tool",
 		"UAM shows your progress in Todo. Do not repeat the tracker in replies or cards.",
 		"not in Markdown files in the project, unless the owner asks for a file.",
@@ -145,12 +149,6 @@ func TestTaskSystemCarriesTheAlwaysNeededRules(t *testing.T) {
 	// [!QUESTION] callout is display-only.
 	if strings.Contains(taskSystem, "[!QUESTION]") {
 		t.Error("taskSystem teaches the display-only [!QUESTION] callout for decisions")
-	}
-	// The multiple-choice marker taskSystem teaches is the one questionText reads.
-	_, marker, ok := strings.Cut(taskSystem, `end the question itself with "`)
-	marker, _, _ = strings.Cut(marker, `"`)
-	if text, multiple := questionText("Which targets?" + marker); !ok || !multiple || text != "Which targets?" {
-		t.Errorf("marker %q: questionText = %q, %v", marker, text, multiple)
 	}
 }
 

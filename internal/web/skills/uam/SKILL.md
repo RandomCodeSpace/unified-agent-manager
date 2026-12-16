@@ -17,7 +17,7 @@ Read the relevant files relative to this skill with the file viewer.
 - `references/diagrams.md` covers Mermaid.
 - `references/charts.md` covers comparisons with `uam_chart`.
 - `references/publish.md` covers versioned pages with `uam_publish`.
-- `references/forms.md` covers decisions with `ask_user` or `uam_form`.
+- `references/forms.md` covers decisions with `ask_user`.
 - `references/surfaces.md` covers interactive cards with `uam_surface`.
 - `references/uam-tool.md` covers state, history and actions with `uam`.
 - `references/repo.md` covers checks and changes with `uam_repo`.

@@ -28,7 +28,7 @@ const KEYS: Record<string, string[]> = {
   task: ['description', 'name', 'agent_type'],
   skill: ['skill', 'name'],
   store_memory: ['fact'],
-  ask_user: ['question'],
+  ask_user: ['question', 'message'],
   read_agent: ['agent_id'],
   write_agent: ['agent_id'],
 };
@@ -284,13 +284,63 @@ export async function rerunRequest(call: InterruptedCall, load: (id: string) => 
 
 /** Copilot's question tool; its input and output stand in for the interaction when history has no interactions. */
 export const ASK_TOOL = 'ask_user';
-/** uam's own form tool (internal/web/form.go): one question with fields and actions, answered at once. */
+/** uam's former form tool: one question with fields and actions. Removed; Threads from before keep its rows. */
 export const FORM_TOOL = 'uam_form';
 
-/** The question text an `ask_user` call asked, from its input. */
+/** The question text an `ask_user` call asked, from its input: legacy `question`, or the form's `message`. */
 export function askedText(tool: ToolCall | undefined): string {
   const obj = (tool && inputOf(tool)) ?? {};
-  return typeof obj.question === 'string' ? obj.question.trim() : '';
+  const text = typeof obj.question === 'string' ? obj.question : typeof obj.message === 'string' ? obj.message : '';
+  return text.trim();
+}
+
+/** One field of an `ask_user` form: its name, label, whether it takes several choices, and the choices it lists (value and label). */
+export interface AskField {
+  name: string;
+  title: string;
+  multiple: boolean;
+  choices: { value: string; label: string }[];
+}
+
+/**
+ * The fields of an `ask_user` form call (the elicitation variant's `requestedSchema`), sorted by
+ * name as UAM shows them; none for a legacy call.
+ */
+export function askFields(tool: ToolCall | undefined): AskField[] {
+  const obj = (tool && inputOf(tool)) ?? {};
+  const schema = obj.requestedSchema as { properties?: unknown } | undefined;
+  const props = schema?.properties;
+  if (!props || typeof props !== 'object' || Array.isArray(props)) return [];
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const options = (p: Record<string, unknown>): { value: string; label: string }[] => {
+    const list = (Array.isArray(p.oneOf) ? p.oneOf : Array.isArray(p.anyOf) ? p.anyOf : null) as unknown[] | null;
+    if (list)
+      return list.flatMap((o) => {
+        const v = o && typeof o === 'object' ? (o as Record<string, unknown>) : {};
+        const value = text(v.const);
+        return value ? [{ value, label: text(v.title) || value }] : [];
+      });
+    if (Array.isArray(p.enum)) {
+      const names = Array.isArray(p.enumNames) ? p.enumNames : [];
+      return p.enum.flatMap((v, i) => (text(v) ? [{ value: text(v), label: text(names[i]) || text(v) }] : []));
+    }
+    return [];
+  };
+  return Object.entries(props as Record<string, unknown>)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([name, raw]) => {
+      const p = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+      const items = p.items && typeof p.items === 'object' ? (p.items as Record<string, unknown>) : null;
+      // A yes/no field lists Yes and No, as UAM shows it.
+      const choices =
+        p.type === 'boolean'
+          ? [
+              { value: 'true', label: 'Yes' },
+              { value: 'false', label: 'No' },
+            ]
+          : options(items ?? p);
+      return { name, title: text(p.title) || text(p.description) || name, multiple: p.type === 'array', choices };
+    });
 }
 
 export const noun = (n: number, word: string, plural = `${word}s`) => `${n} ${n === 1 ? word : plural}`;

@@ -379,6 +379,7 @@ export function InteractionCard({
           onSubmit={(answers) => respond({ answers }, 'answer')}
           onDecline={() => respond({ reject: true }, 'decline')}
           onCancel={elicitation ? () => respond({ cancel: true }, 'cancel') : undefined}
+          agentChoices={!!elicitation && elicitation.mode === 'form' && !elicitation.source}
         />
       )}
       {!permission && !permitted && <Note className="mt-2">This agent does not take answers from here.</Note>}
@@ -542,9 +543,16 @@ export function ComposerQuestion({
   const labelId = useId();
   const interactionId = interaction.id;
   const hint = fieldHint(question.field);
+  // A server's form or a link names who sent it. Copilot's own ask_user form (no source) reads as
+  // a legacy question: its message (the reason) and its field's question as one Markdown text.
+  const fromLine =
+    !!interaction.elicitation && (!!interaction.elicitation.source || interaction.elicitation.mode === 'url');
+  const askUser = !!interaction.elicitation && !fromLine && (interaction.questions?.length ?? 0) === 1;
+  const text = askUser && interaction.detail?.trim() ? `${interaction.detail.trim()} ${question.text}` : question.text;
   // `more`: the list's end is below the box's foot.
   const [more, end] = useScrolled();
-  const aside = interaction.agent_id || (question.multiple && !question.field) || hint;
+  const anyThatApply = question.multiple && (!question.field || askUser);
+  const aside = interaction.agent_id || anyThatApply || hint;
   // One choice: a click chooses it. Several: clicks toggle. Answer (or Enter) sends either way.
   function toggle(choice: string) {
     if (question.multiple) onChoose(chosen.includes(choice) ? chosen.filter((c) => c !== choice) : [...chosen, choice]);
@@ -556,19 +564,18 @@ export function ComposerQuestion({
       {aside && (
         <div className="flex items-center gap-2">
           {interaction.agent_id && <AskedBy agentId={interaction.agent_id} />}
-          {question.multiple && !question.field && (
-            <span className="text-caption text-muted">Choose any that apply</span>
-          )}
+          {anyThatApply && <span className="text-caption text-muted">Choose any that apply</span>}
           {hint && <span className="text-caption text-muted">{hint}</span>}
         </div>
       )}
       {/* While options are below the box's foot, a fade sits on it: the list scrolls. */}
       <div className="relative min-h-0">
         <div className="max-h-[min(240px,30dvh)] overflow-y-auto overflow-x-hidden">
-          {interaction.elicitation && (
-            // A form's own words, as sent: plain text, never markdown links.
+          {interaction.elicitation && !askUser && (fromLine || interaction.detail) && (
+            // A form's own words, as sent: plain text, never markdown links. Copilot's own
+            // ask_user form (no source) reads as a question, without a "from" line.
             <div className="mb-1.5 text-ui">
-              <span className="block text-caption text-muted">{interaction.title}</span>
+              {fromLine && <span className="block text-caption text-muted">{interaction.title}</span>}
               {interaction.detail && (
                 <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{interaction.detail}</p>
               )}
@@ -576,7 +583,7 @@ export function ComposerQuestion({
           )}
           <div id={labelId} className="text-ui text-ink">
             {question.header && <span className="mb-0.5 block text-caption text-muted">{question.header}</span>}
-            <Markdown text={question.text} />
+            <Markdown text={text} />
           </div>
           {(question.choices?.length ?? 0) > 0 && (
             <ChoiceSet
@@ -876,6 +883,7 @@ function QuestionForm({
   onSubmit,
   onDecline,
   onCancel,
+  agentChoices = false,
 }: Readonly<{
   interactionId: string;
   questions: Question[];
@@ -888,6 +896,8 @@ function QuestionForm({
   onDecline: () => void;
   /** An elicitation may also be dismissed without declining it. */
   onCancel?: () => void;
+  /** Copilot's own ask_user form: its choices are the agent's Markdown, with a recommendation and what each changes. */
+  agentChoices?: boolean;
 }>) {
   const [chosen, setChosen] = useState<string[][]>(() => questions.map(() => []));
   const [custom, setCustom] = useState<string[]>(() => questions.map(() => ''));
@@ -949,6 +959,7 @@ function QuestionForm({
                 multiple={!!q.multiple}
                 on={(chosen[qi] ?? []).includes(c)}
                 disabled={disabled || !!sending}
+                code={agentChoices}
                 onToggle={() => toggle(qi, c, true)}
               />
             ))}

@@ -1,7 +1,7 @@
 // A waiting Thread says its state once in the header and once on its row; the live line keeps the wait's clock and the
 // card says what is asked, neither repeating the state (V2-07).
 import type { Page } from '@playwright/test';
-import { conversation, expect, startThread, test, threadState, type Project } from './harness';
+import { askArgs, conversation, expect, startThread, test, threadState, type Project } from './harness';
 
 const row = (page: Page, project: Project, title: string) =>
   page
@@ -54,7 +54,7 @@ test('a question in the composer: the header keeps its Needs answer pill, the co
         {
           id: 'call_colour',
           name: 'ask_user',
-          arguments: { question: 'The theme needs a colour. Which colour?', choices: ['Blue', 'Red'] },
+          arguments: askArgs('The theme needs a colour. Which colour?', ['Blue', 'Red']),
         },
       ],
       'Colour noted.',

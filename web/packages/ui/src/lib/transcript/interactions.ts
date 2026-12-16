@@ -1,6 +1,6 @@
 import type { Interaction, InteractionState, Item, ToolCall } from '../../api';
 import { isRealUserTurn } from '../turnState.ts';
-import { ASK_TOOL, FORM_TOOL, askedText, inputOf } from './tools.ts';
+import { ASK_TOOL, FORM_TOOL, askFields, askedText, inputOf, type AskField } from './tools.ts';
 
 /** Reveal roughly 100 more items, keeping the first turn whole (including steers). */
 export function transcriptWindowStart(items: Item[], before = items.length): number {
@@ -212,6 +212,43 @@ export const DECLINED_ANSWER =
   'The owner declined this question. Do not ask it again; continue without it or stop and say what you need.';
 /** How UAM's own answer to a question that did not say why it asks starts (the adapter's `bareQuestionNote`): the owner never saw that question. */
 export const SENT_BACK = 'uam, not the owner: the owner has not seen this question';
+/** How Copilot's CLI words a call UAM's preToolUse hook refused (CLI 1.0.127). */
+const REFUSED = /^Denied by preToolUse hook:\s*/;
+/** How Copilot's CLI words a declined or dismissed `ask_user` form to the model (CLI 1.0.127). */
+const DECLINED_FORM = 'The user is not available to respond';
+
+/**
+ * An `ask_user` form's answer in the owner's words, and the choices it picked. The CLI hands the
+ * model "name=value, ..." (CLI 1.0.127): each value reads as its choice's label, and with several
+ * fields each is named by its title ("Target: Beta; Ready: Yes"). Null when the answer is not that.
+ */
+function askFormAnswer(fields: AskField[], answer: string): { text: string; chosen: string[] } | null {
+  const read = (f: AskField, raw: string) => {
+    // Only a multi-select joins its values with ", "; one value may hold it.
+    const labels = (f.multiple ? raw.split(', ') : [raw]).map((v) => f.choices.find((c) => c.value === v)?.label ?? v);
+    return { text: labels.join(', '), chosen: labels.filter((l) => f.choices.some((c) => c.label === l)) };
+  };
+  if (fields.length === 1) {
+    const prefix = `${fields[0].name}=`;
+    return answer.startsWith(prefix) ? read(fields[0], answer.slice(prefix.length)) : null;
+  }
+  // Split at each known field name, in the order the fields come back.
+  const names = fields.map((f) => f.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const hits = [...answer.matchAll(new RegExp(`(?:^|, )(${names.join('|')})=`, 'g'))];
+  if (!hits.length || hits[0].index !== 0) return null;
+  const parts = hits.map((m, i) => {
+    const f = fields.find((x) => x.name === m[1])!;
+    const raw = answer.slice(m.index! + m[0].length, i + 1 < hits.length ? hits[i + 1].index : undefined);
+    return { f, ...read(f, raw) };
+  });
+  return { text: parts.map((p) => `${p.f.title}: ${p.text}`).join('; '), chosen: parts.flatMap((p) => p.chosen) };
+}
+
+/** Copilot's own ask_user form with one field (no source): its message (the reason) and its question read as one text. */
+function askUserText(detail: string | undefined, text: string): string {
+  return detail?.trim() ? `${detail.trim()} ${text}` : text;
+}
+
 /** Legacy answered resolution, "Answered: a, b; c". */
 const RESOLVED = /^Answered:\s*/;
 
@@ -255,14 +292,24 @@ export function questionOf(
     q.form = true;
     q.questions = [{ text: interaction.title || 'The agent showed a form.', choices: [] }];
   } else if (interaction?.questions?.length) {
+    const askUser =
+      interaction.elicitation?.mode === 'form' && !interaction.elicitation.source && interaction.questions.length === 1;
     q.questions = interaction.questions.map((x) => ({
-      text: x.text,
+      text: askUser ? askUserText(interaction.detail, x.text) : x.text,
       header: x.header || undefined,
       choices: x.choices ?? [],
     }));
   } else if (interaction?.elicitation?.mode === 'url') {
     // A link asks nothing in words: its title names where it came from.
     q.questions = [{ text: interaction.title, choices: [] }];
+  } else if (isAsk && askFields(tool).length) {
+    // ask_user's form: one field reads as the question it asks; several as their own questions.
+    const fields = askFields(tool);
+    const labels = (f: AskField) => f.choices.map((c) => c.label);
+    q.questions =
+      fields.length === 1
+        ? [{ text: askUserText(askedText(tool), fields[0].title), choices: labels(fields[0]) }]
+        : fields.map((f) => ({ text: f.title, choices: labels(f) }));
   } else if (isAsk) {
     const obj = inputOf(tool) ?? {};
     const choices = Array.isArray(obj.choices)
@@ -274,6 +321,8 @@ export function questionOf(
   const state = interaction?.state;
   // The tool's own result first: it is the provider's record of what the model got.
   if (isAsk && tool.status === 'failed') {
+    // UAM sent it back before it was shown (a form's question goes back as a refused call).
+    if (!interaction && out.replace(REFUSED, '').startsWith(SENT_BACK)) return null;
     q.outcome = out === DECLINED_ERROR || state === 'rejected' ? 'declined' : 'failed';
     if (q.outcome === 'failed' && out) q.error = out;
     return q;
@@ -282,11 +331,18 @@ export function questionOf(
     const answer = out.replace(ANSWER, '').trim();
     // UAM sent it back for a reason before it was shown: an ordinary call, not a question the owner answered.
     if (!interaction && answer.startsWith(SENT_BACK)) return null;
-    if (state === 'rejected' || answer === DECLINED_OUTPUT || answer === DECLINED_ANSWER) {
+    if (
+      state === 'rejected' ||
+      answer === DECLINED_OUTPUT ||
+      answer === DECLINED_ANSWER ||
+      answer.startsWith(DECLINED_FORM)
+    ) {
       q.outcome = 'declined';
       return q;
     }
-    return answered(q, answer);
+    const form = askFields(tool);
+    const got = form.length ? askFormAnswer(form, answer) : null;
+    return got ? answered(q, got.text, got.chosen) : answered(q, answer);
   }
   switch (state) {
     case 'answered': {
@@ -387,9 +443,13 @@ export function askedOn(
   );
 }
 
-function answered(q: AskedQuestion, answer: string): AskedQuestion {
+function answered(q: AskedQuestion, answer: string, chosen?: string[]): AskedQuestion {
   q.outcome = 'answered';
   q.answer = answer;
+  if (chosen) {
+    q.chosen = chosen;
+    return q;
+  }
   const parts = new Set(answer.split(/;\s*|,\s*/).map((s) => s.trim()));
   const all = q.questions.flatMap((x) => x.choices);
   q.chosen = all.filter((c) => c === answer || parts.has(c));

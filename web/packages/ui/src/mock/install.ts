@@ -2839,7 +2839,9 @@ function askOf(interactions: readonly Interaction[]): Ask | undefined {
   if (!i) return undefined;
   const line = (text = '') => text.trim().split('\n')[0] ?? '';
   if (i.kind === 'permission') return { kind: i.kind, title: i.title };
-  if (i.elicitation) return { kind: i.kind, title: line(i.detail) || i.title };
+  // Copilot's own ask_user form (no source) with one field reads as a question.
+  const askUser = i.elicitation?.mode === 'form' && !i.elicitation.source && i.questions?.length === 1;
+  if (i.elicitation && !askUser) return { kind: i.kind, title: line(i.detail) || i.title };
   const q = i.questions?.[0];
   return { kind: i.kind, title: line(q?.text) || q?.header || i.title };
 }

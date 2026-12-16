@@ -56,7 +56,10 @@ func (s *webSession) pendingAsk() *Ask {
 
 func askOf(ix agentapi.Interaction) Ask {
 	a := Ask{Kind: ix.Kind, Title: ix.Title}
-	if ix.Elicitation != nil {
+	// Copilot's own ask_user form (no source) with one field reads as a
+	// question: its field holds the question, its message the reason.
+	askUser := ix.Elicitation != nil && ix.Elicitation.Source == "" && ix.Elicitation.Mode == agentapi.ElicitationForm && len(ix.Questions) == 1
+	if ix.Elicitation != nil && !askUser {
 		// A form's or a link's message says what it is for; its fields do not.
 		a.Title = firstNonEmpty(firstLine(ix.Detail), ix.Title)
 	} else if ix.Kind != agentapi.InteractionPermission && len(ix.Questions) > 0 {

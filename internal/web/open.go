@@ -104,9 +104,9 @@ func (m *Manager) finishOpeningLocked(s *webSession) {
 
 // onDemandTools are the uam tools few turns call. With the owner's setting
 // on they load through the provider's tool search (HostTool.OnDemand)
-// instead of adding their definitions, about 2,400 tokens, to every request.
+// instead of adding their definitions to every request.
 // See docs/guide/copilot.md "MCP servers".
-var onDemandTools = map[string]bool{createTaskToolName: true, formToolName: true, publishToolName: true, surfaceToolName: true}
+var onDemandTools = map[string]bool{createTaskToolName: true, publishToolName: true, surfaceToolName: true}
 
 // withHostToolsLocked adds the host tools of s, req's Task, when there are
 // any, the built-in skills and the compaction threshold to req. The caller

@@ -35,6 +35,13 @@ func (c *conversation) preToolUse(in copilot.PreToolUseHookInput, _ copilot.Hook
 		out = &copilot.PreToolUseHookOutput{PermissionDecision: "deny", PermissionDecisionReason: deny}
 	} else {
 		out, err = c.checkToolUse(in)
+		// A bare ask_user form goes back only when uam's own checks let the
+		// call through: a refusal (a reached budget) says why first.
+		if err == nil && (out == nil || out.PermissionDecision != "deny") {
+			if note := c.sendBareFormBack(in); note != "" {
+				out = &copilot.PreToolUseHookOutput{PermissionDecision: "deny", PermissionDecisionReason: note}
+			}
+		}
 	}
 	// The last decision for a call ID wins: a deny drops the record an
 	// earlier allow kept.

@@ -14,7 +14,7 @@ type interruptedTurn struct {
 func (r interruptedTurn) prompt() string {
 	switch r.state {
 	case StateAwaitingAnswer:
-		return "UAM restarted while you were waiting for my answer. Ask the unanswered question again now by calling the same tool that asked it (ask_user, uam_form or another tool's form), with exactly the same wording, fields and choices. Wait for my answer. Do not assume an answer or take any other action first."
+		return "UAM restarted while you were waiting for my answer. Ask the unanswered question again now by calling the same tool that asked it (ask_user or another tool's form), with exactly the same wording, fields and choices. Wait for my answer. Do not assume an answer or take any other action first."
 	case StateAwaitingPermission:
 		return "UAM restarted while you were waiting for permission. The restart grants no approval. Check the current state, then call the tool that needed permission again directly: uam asks me for permission when you do. Do not ask me for permission with ask_user or in a message. Do not repeat completed actions."
 	default:

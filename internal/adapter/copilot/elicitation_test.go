@@ -49,14 +49,14 @@ func TestWebElicitationRegisteredOnCreateAndResume(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	create := h.fc.create[0]
-	if create.Interaction.OnAttributedElicitationRequest == nil || create.Interaction.OnElicitationRequest != nil || create.Interaction.AskUserVariant != copilot.AskUserVariantLegacy || create.Interaction.OnAttributedUserInputRequest == nil {
+	if create.Interaction.OnAttributedElicitationRequest == nil || create.Interaction.OnElicitationRequest != nil || create.Interaction.AskUserVariant != copilot.AskUserVariantElicitation || create.Interaction.OnAttributedUserInputRequest == nil {
 		t.Fatalf("create: elicitation %v, ask_user variant %q", create.Interaction.OnAttributedElicitationRequest != nil, create.Interaction.AskUserVariant)
 	}
 	if _, err := h.p.Open(context.Background(), agentapi.OpenRequest{ConversationID: "c-2", Workdir: "/w", Events: &recSink{}}); err != nil {
 		t.Fatal(err)
 	}
 	resume := h.fc.resume[0]
-	if resume.Interaction.OnAttributedElicitationRequest == nil || resume.Interaction.OnElicitationRequest != nil || resume.Interaction.AskUserVariant != copilot.AskUserVariantLegacy || resume.Interaction.OnAttributedUserInputRequest == nil {
+	if resume.Interaction.OnAttributedElicitationRequest == nil || resume.Interaction.OnElicitationRequest != nil || resume.Interaction.AskUserVariant != copilot.AskUserVariantElicitation || resume.Interaction.OnAttributedUserInputRequest == nil {
 		t.Fatalf("resume: elicitation %v, ask_user variant %q", resume.Interaction.OnAttributedElicitationRequest != nil, resume.Interaction.AskUserVariant)
 	}
 }
@@ -232,7 +232,7 @@ func TestWebElicitationLinksAndCompletesElsewhere(t *testing.T) {
 	done := elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r1", Message: "First", RequestedSchema: schema})
 	first := pendingElicitation(t, h)
 	h.fs.onEvent(copilot.SessionEvent{ID: "e1", AgentID: &sub, Data: &rpc.ElicitationRequestedData{RequestID: "r1", Message: "First", ToolCallID: strp("call-1"), RequestedSchema: &rpc.ElicitationRequestedSchema{}, ElicitationSourceDisplayName: strp("Docs")}})
-	if got := h.sink.interaction(first.ID); got.ToolCallID != "call-1" || got.AgentID != sub || got.State != agentapi.InteractionPending || first.Title != "Form from Copilot" || got.Title != "Form from Docs" {
+	if got := h.sink.interaction(first.ID); got.ToolCallID != "call-1" || got.AgentID != sub || got.State != agentapi.InteractionPending || first.Title != "Question from Copilot" || got.Title != "Form from Docs" {
 		t.Fatalf("linked after the callback = %+v", got)
 	}
 	cancel := rpc.ElicitationCompletedActionCancel
@@ -336,4 +336,61 @@ func TestWebElicitationConnectorLink(t *testing.T) {
 	}
 	mustOK(t, h.conv.Respond(t.Context(), q.ID, agentapi.Answer{}))
 	mustOK(t, (<-done).err)
+}
+
+// ask_user asks through elicitation with no source. Its tool tells the model
+// that every choice also takes a typed answer, as legacy ask_user did, so
+// those choices take one; a server's form keeps to its listed choices.
+func TestWebAskUserFormTakesTypedChoices(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	schema := &copilot.ElicitationSchema{Properties: map[string]any{
+		"a_target": map[string]any{"type": "string", "title": "Target", "oneOf": []any{map[string]any{"const": "beta", "title": "Beta (Recommended) — users on beta get it"}, map[string]any{"const": "stable", "title": "Stable"}}},
+		"b_ready":  map[string]any{"type": "boolean", "title": "Ready?"},
+		"c_os":     map[string]any{"type": "array", "title": "Platforms", "items": map[string]any{"type": "string", "enum": []any{"linux", "windows"}}},
+	}}
+	done := elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r1", Message: "The build passed. Where should it go?", RequestedSchema: schema})
+	q := pendingElicitation(t, h)
+	if q.Title != "Question from Copilot" || q.Elicitation.Source != "" {
+		t.Fatalf("form = %+v", q)
+	}
+	if target, ready, os := q.Questions[0], q.Questions[1], q.Questions[2]; !target.Custom || ready.Custom || !os.Custom {
+		t.Fatalf("custom: target %v, ready %v, platforms %v", target.Custom, ready.Custom, os.Custom)
+	}
+	if err := h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Answers: [][]string{{"nightly"}, {"Yes"}, {"linux", "macos"}}}); err != nil {
+		t.Fatalf("Respond: %v", err)
+	}
+	r := <-done
+	want := map[string]copilot.ElicitationFieldValue{"a_target": "nightly", "b_ready": true, "c_os": []string{"linux", "macos"}}
+	if r.err != nil || r.res.Action != copilot.ElicitationActionAccept || !reflect.DeepEqual(r.res.Content, want) {
+		t.Fatalf("handler got %+v %v, want accept %v", r.res, r.err, want)
+	}
+}
+
+// The CLI drops required from ask_user's form, so its one question needs
+// an answer in UAM, as a legacy question did; several fields stay optional.
+func TestWebAskUserOneQuestionNeedsItsAnswer(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	one := &copilot.ElicitationSchema{Properties: map[string]any{"colour": map[string]any{"type": "string", "title": "Which colour?", "enum": []any{"Blue", "Red"}}}}
+	done := elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r1", Message: "The theme needs a colour.", RequestedSchema: one})
+	q := pendingElicitation(t, h)
+	if !q.Questions[0].Field.Required {
+		t.Fatalf("one question = %+v", q.Questions[0].Field)
+	}
+	if err := h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Answers: [][]string{{}}}); err == nil || !strings.Contains(err.Error(), "is required") {
+		t.Fatalf("empty answer err = %v", err)
+	}
+	if err := h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Answers: [][]string{{"Red"}}}); err != nil {
+		t.Fatalf("Respond: %v", err)
+	}
+	if r := <-done; r.err != nil || r.res.Content["colour"] != "Red" {
+		t.Fatalf("handler got %+v %v", r.res, r.err)
+	}
+	two := &copilot.ElicitationSchema{Properties: map[string]any{"a": map[string]any{"type": "string"}, "b": map[string]any{"type": "string"}}}
+	elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r2", Message: "Release notes.", RequestedSchema: two})
+	waitFor(t, "two-field form", func() bool { q := h.sink.question(); return q != nil && q.ID != "" && len(q.Questions) == 2 })
+	if q := h.sink.question(); q.Questions[0].Field.Required || q.Questions[1].Field.Required {
+		t.Fatalf("several fields = %+v", q.Questions)
+	}
 }

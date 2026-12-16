@@ -1,7 +1,7 @@
 // Layouts that must fit small and short windows, and hit areas that grow without changing what is drawn.
 import fs from 'node:fs';
 import type { Locator } from '@playwright/test';
-import { conversation, expect, openHome, send, startThread, test } from './harness';
+import { askArgs, conversation, expect, openHome, send, startThread, test } from './harness';
 import { openSettings } from './settings-helpers';
 import { git, startWorktreeThread } from './workspace-helpers';
 
@@ -271,10 +271,12 @@ test('at 1024x600 a question shows every option, or says that more are below', a
       {
         id: 'call_region',
         name: 'ask_user',
-        arguments: {
-          question: 'Sales differ by region. Which region should I analyse?',
-          choices: ['North', 'South', 'East', 'West'],
-        },
+        arguments: askArgs('Sales differ by region. Which region should I analyse?', [
+          'North',
+          'South',
+          'East',
+          'West',
+        ]),
       },
     ],
     'Region noted.',
@@ -292,10 +294,10 @@ test('at 1024x600 a question shows every option, or says that more are below', a
       {
         id: 'call_platforms',
         name: 'ask_user',
-        arguments: {
-          question: 'Each platform adds build time. Which platforms should the release build?',
-          choices: Array.from({ length: 12 }, (_, i) => `platform ${i + 1}`),
-        },
+        arguments: askArgs(
+          'Each platform adds build time. Which platforms should the release build?',
+          Array.from({ length: 12 }, (_, i) => `platform ${i + 1}`),
+        ),
       },
     ],
     'Platforms noted.',
