@@ -1,27 +1,49 @@
 package web
 
-import "net/http"
+import (
+	"cmp"
+	"context"
+	"net/http"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+)
 
 // Rename sets the Task's typed name. An empty name shows the Task's title
-// again; the provider's conversation is not renamed. A title job running
-// meanwhile leaves the Task alone.
+// again. An open conversation takes the name the Task now shows, as it takes
+// a generated title (titles.go), so the provider's own session list matches;
+// a closed one keeps its name. A title job running meanwhile leaves the Task
+// alone.
 func (m *Manager) Rename(id, name string) (SessionSummary, error) {
 	clean, err := cleanTaskName(name)
 	if err != nil {
 		return SessionSummary{}, err
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	s := m.sessions[id]
 	if s == nil {
+		m.mu.Unlock()
 		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
 	if s.stage == StageArchived {
-		return SessionSummary{}, s.readOnlyLocked()
+		err := s.readOnlyLocked()
+		m.mu.Unlock()
+		return SessionSummary{}, err
 	}
 	before := m.summaryLocked(s)
 	s.name = clean
 	s.renames++
 	m.changedLocked(s, before)
-	return m.summaryLocked(s), nil
+	sum := m.summaryLocked(s)
+	conv, shown := s.conv, cmp.Or(clean, s.title)
+	m.mu.Unlock()
+	if conv == nil || shown == "" {
+		return sum, nil
+	}
+	ctx, cancel := context.WithTimeout(m.ctx, controlTimeout)
+	err = conv.SetTitle(ctx, shown)
+	cancel()
+	if err != nil {
+		log.Info("task renamed; the provider kept its own title", "session", id, "error", err)
+	}
+	return sum, nil
 }

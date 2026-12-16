@@ -162,6 +162,28 @@ func TestReopenedTaskIsNotTitled(t *testing.T) {
 	}
 }
 
+// A typed name reaches the provider's open conversation, clearing it sends
+// the title back, and a provider that refuses the name leaves it in UAM.
+func TestRenameNamesTheProviderConversation(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	conv.EmitTitle("Fix the build")
+	waitUntil(t, "the provider's title", func() bool { return summaryOf(t, m, sum.ID).Title == "Fix the build" })
+	for _, name := range []string{"mine", ""} {
+		if _, err := m.Rename(sum.ID, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conv.SetTitleError(errors.New("refused"))
+	if named, err := m.Rename(sum.ID, "kept"); err != nil || named.Name != "kept" {
+		t.Fatalf("Rename with the provider refusing = %+v, %v", named, err)
+	}
+	if got := conv.Titles(); !slices.Equal(got, []string{"mine", "Fix the build", "kept"}) {
+		t.Fatalf("provider names = %q", got)
+	}
+}
+
 func TestRenameDuringTitleWins(t *testing.T) {
 	t.Parallel()
 	m, prov, _, project := titleManager(t)
@@ -184,7 +206,8 @@ func TestRenameDuringTitleWins(t *testing.T) {
 	}
 	close(release)
 	noErr(t, m.Shutdown(context.Background()))
-	if got := summaryOf(t, m, sum.ID); got.Title != "do it" || len(conv.Titles()) != 0 {
+	// The provider takes each name the Task showed, never the job's title.
+	if got := summaryOf(t, m, sum.ID); got.Title != "do it" || !slices.Equal(conv.Titles(), []string{"mine", "do it"}) {
 		t.Fatalf("title %q, provider renames %v after a rename during the job", got.Title, conv.Titles())
 	}
 }
