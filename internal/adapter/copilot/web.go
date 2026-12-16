@@ -78,6 +78,9 @@ type webProvider struct {
 	// programs is the owner's choice to let the model call tools from a
 	// program (SetToolPrograms).
 	programs atomic.Bool
+	// rejected is GitHub's reason for refusing the sign-in the CLI still
+	// reports (checkSignIn); nil while none was refused.
+	rejected atomic.Pointer[string]
 	// autoRecovery is the owner's choice to let the CLI offer Fusion for a
 	// rate-limited request (SetAutoModeRecovery).
 	autoRecovery atomic.Bool
@@ -195,6 +198,13 @@ func (p *webProvider) Check(ctx context.Context) error {
 	}
 	if p.signedOut(ctx) {
 		return fmt.Errorf("copilot is not signed in: %w", agentapi.ErrSignedOut)
+	}
+	// A refused sign-in stays refused until GitHub accepts it again: asking
+	// once more lets a sign-in fixed outside UAM bring Copilot back.
+	if p.rejected.Load() != nil {
+		if reason := p.checkSignIn(ctx); reason != "" {
+			return fmt.Errorf("%s: %w", reason, agentapi.ErrSignInRevoked)
+		}
 	}
 	return nil
 }

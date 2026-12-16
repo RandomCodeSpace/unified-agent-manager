@@ -917,7 +917,9 @@ function pageAttention({
   if (repliesPaused) attention.composer = { tone: 'warning', text: 'Suggested replies are paused for today' };
   if (missingKeys.length)
     attention.providers = { tone: 'error', text: `API key missing: ${missingKeys.map((p) => p.name).join(', ')}` };
-  if (accounts.some((p) => p.signed_out)) attention.copilot = { tone: 'error', text: 'Signed out' };
+  if (accounts.some((p) => p.sign_in_rejected))
+    attention.copilot = { tone: 'error', text: 'GitHub rejects the sign-in' };
+  else if (accounts.some((p) => p.signed_out)) attention.copilot = { tone: 'error', text: 'Signed out' };
   // A newer CLI is only offered on the page; the mark asks for an update once the installed CLI is too old to start.
   else if (meta?.providers.some((p) => p.cli_too_old))
     attention.copilot = { tone: 'error', text: 'Copilot CLI update required' };
