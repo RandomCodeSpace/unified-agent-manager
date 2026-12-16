@@ -273,12 +273,6 @@ func TestSDKClientAdapterCallsAfterStop(t *testing.T) {
 		"SetSkillDisabled":     func() error { return a.SetSkillDisabled(ctx, "s", true) },
 		"MCPConfigList":        func() error { _, err := a.MCPConfigList(ctx); return err },
 		"MCPDiscover":          func() error { _, err := a.MCPDiscover(ctx, "/work"); return err },
-		"MCPConfigAdd":         func() error { return a.MCPConfigAdd(ctx, "m", nil) },
-		"MCPConfigUpdate":      func() error { return a.MCPConfigUpdate(ctx, "m", nil) },
-		"MCPConfigRemove":      func() error { return a.MCPConfigRemove(ctx, "m") },
-		"MCPConfigEnable":      func() error { return a.MCPConfigEnable(ctx, "m", true) },
-		"MCPConfigDisable":     func() error { return a.MCPConfigEnable(ctx, "m", false) },
-		"MCPConfigReload":      func() error { return a.MCPConfigReload(ctx) },
 	}
 	for name, call := range calls {
 		if err := call(); err == nil || err.Error() != "client is not connected" {

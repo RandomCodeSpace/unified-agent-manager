@@ -8,9 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -22,77 +19,13 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
-// MCP servers (docs/guide/copilot.md, MCP servers): the provider's user-wide
-// configuration, edited only through its own API, and each open Task's
-// servers. Env and header values are write-only: no response carries them.
-
 const (
 	mcpTimeout       = 45 * time.Second
 	maxMCPEntries    = 64
-	maxMCPArg        = 4096
 	maxMCPValue      = 8192
 	signInTTL        = 10 * time.Minute
 	signInRelayLimit = 15 * time.Second
 )
-
-var (
-	mcpNameExpr   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-	envKeyExpr    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
-	headerKeyExpr = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$")
-	errStdioOff   = newError(http.StatusForbidden, "a server that runs a command needs Settings → UAM and access → Terminal on; add a remote (HTTP or SSE) server instead")
-)
-
-// MCPSecret is one env variable or header: its name and whether a value is
-// stored. The value itself is never sent.
-type MCPSecret struct {
-	Key string `json:"key"`
-	Set bool   `json:"set"`
-}
-
-// MCPServerView is one configured server as the browser sees it.
-type MCPServerView struct {
-	Name    string      `json:"name"`
-	Type    string      `json:"type"`
-	Command string      `json:"command,omitempty"`
-	Args    []string    `json:"args,omitempty"`
-	Cwd     string      `json:"cwd,omitempty"`
-	URL     string      `json:"url,omitempty"`
-	Env     []MCPSecret `json:"env"`
-	Headers []MCPSecret `json:"headers"`
-	Enabled bool        `json:"enabled"`
-	Source  string      `json:"source"`
-
-	DeferTools string `json:"defer_tools,omitempty"`
-}
-
-// MCPServers is GET /api/mcp. Available is false when no provider manages
-// MCP servers; StdioAllowed mirrors the Terminal setting.
-type MCPServers struct {
-	Available    bool            `json:"available"`
-	StdioAllowed bool            `json:"stdio_allowed"`
-	Servers      []MCPServerView `json:"servers"`
-}
-
-// MCPSecretInput is one env variable or header of an add or edit. A nil
-// Value on an edit keeps the stored one.
-type MCPSecretInput struct {
-	Key   string  `json:"key"`
-	Value *string `json:"value"`
-}
-
-// MCPServerInput is the body of an add or edit.
-type MCPServerInput struct {
-	Name    string           `json:"name"`
-	Type    string           `json:"type"`
-	Command string           `json:"command"`
-	Args    []string         `json:"args"`
-	Cwd     string           `json:"cwd"`
-	URL     string           `json:"url"`
-	Env     []MCPSecretInput `json:"env"`
-	Headers []MCPSecretInput `json:"headers"`
-
-	DeferTools string `json:"defer_tools"`
-}
 
 // MCPSignIn is the answer to starting a sign-in. URL is empty when a kept
 // sign-in sufficed. Relay is true when the browser may paste the address it
@@ -102,20 +35,6 @@ type MCPSignIn struct {
 	URL      string `json:"url,omitempty"`
 	Relay    bool   `json:"relay,omitempty"`
 	Callback bool   `json:"callback,omitempty"`
-}
-
-func (m *Manager) mcpConfigurer() (agentapi.MCPConfigurer, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, name := range m.order {
-		if info := m.infos[name]; !info.Available || !info.Capabilities.MCP {
-			continue
-		}
-		if c, ok := m.providers[name].(agentapi.MCPConfigurer); ok {
-			return c, true
-		}
-	}
-	return nil, false
 }
 
 func mcpFailure(err error) error {
@@ -133,147 +52,6 @@ func mcpFailure(err error) error {
 	return newError(http.StatusBadGateway, "%s", shortError(err))
 }
 
-// MCPServers lists the configured servers without their secret values.
-func (m *Manager) MCPServers() (MCPServers, error) {
-	m.mu.Lock()
-	out := MCPServers{StdioAllowed: m.settings.Terminal, Servers: []MCPServerView{}}
-	m.mu.Unlock()
-	c, ok := m.mcpConfigurer()
-	if !ok {
-		return out, nil
-	}
-	out.Available = true
-	ctx, cancel := context.WithTimeout(m.ctx, mcpTimeout)
-	defer cancel()
-	servers, err := c.MCPServers(ctx)
-	if err != nil {
-		return MCPServers{}, mcpFailure(err)
-	}
-	for _, s := range servers {
-		out.Servers = append(out.Servers, MCPServerView{
-			Name: s.Name, Type: s.Type, Command: s.Command, Args: s.Args, Cwd: s.Cwd, URL: s.URL,
-			Env: secretKeys(s.Env), Headers: secretKeys(s.Headers), Enabled: s.Enabled, Source: s.Source,
-			DeferTools: s.DeferTools,
-		})
-	}
-	return out, nil
-}
-
-func secretKeys(values map[string]string) []MCPSecret {
-	out := make([]MCPSecret, 0, len(values))
-	for k := range values {
-		out = append(out, MCPSecret{Key: k, Set: true})
-	}
-	slices.SortFunc(out, func(a, b MCPSecret) int { return strings.Compare(a.Key, b.Key) })
-	return out
-}
-
-// SaveMCPServer adds a server (existing false) or replaces the one named
-// name. A server that runs a command needs Terminal on, checked under
-// settingsMu so the setting cannot turn off while the change is written.
-func (m *Manager) SaveMCPServer(name string, in MCPServerInput, existing bool) error {
-	c, ok := m.mcpConfigurer()
-	if !ok {
-		return newError(http.StatusConflict, "no provider here manages MCP servers")
-	}
-	if existing {
-		in.Name = name
-	}
-	cfg, err := checkMCPInput(in)
-	if err != nil {
-		return err
-	}
-	m.settingsMu.Lock()
-	defer m.settingsMu.Unlock()
-	m.mu.Lock()
-	terminal := m.settings.Terminal
-	m.mu.Unlock()
-	ctx, cancel := context.WithTimeout(m.ctx, mcpTimeout)
-	defer cancel()
-	servers, err := c.MCPServers(ctx)
-	if err != nil {
-		return mcpFailure(err)
-	}
-	i := slices.IndexFunc(servers, func(s agentapi.MCPServer) bool { return s.Name == cfg.Name })
-	switch {
-	case !existing && i >= 0:
-		return newError(http.StatusConflict, "an MCP server named %q already exists", cfg.Name)
-	case existing && i < 0:
-		return newError(http.StatusNotFound, "MCP server not found")
-	case existing && servers[i].Source != "user":
-		return newError(http.StatusConflict, "this server is not in your MCP configuration and cannot be edited here")
-	case !terminal && (cfg.Type == agentapi.MCPStdio || (existing && servers[i].Type == agentapi.MCPStdio)):
-		return errStdioOff
-	}
-	var stored agentapi.MCPServerConfig
-	if existing {
-		stored = servers[i].MCPServerConfig
-	}
-	if cfg.Env, err = mergeSecrets(in.Env, stored.Env, "env"); err != nil {
-		return err
-	}
-	if cfg.Headers, err = mergeSecrets(in.Headers, stored.Headers, "header"); err != nil {
-		return err
-	}
-	if existing {
-		err = c.UpdateMCPServer(ctx, cfg)
-	} else {
-		err = c.AddMCPServer(ctx, cfg)
-	}
-	return mcpFailure(err)
-}
-
-// checkMCPInput validates everything but the secret values' presence.
-func checkMCPInput(in MCPServerInput) (agentapi.MCPServerConfig, error) {
-	cfg := agentapi.MCPServerConfig{Name: strings.TrimSpace(in.Name), Type: in.Type, DeferTools: in.DeferTools}
-	if !mcpNameExpr.MatchString(cfg.Name) {
-		return cfg, newError(http.StatusBadRequest, "a name is 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit")
-	}
-	switch in.DeferTools {
-	case "", agentapi.MCPDeferAuto, agentapi.MCPDeferNever:
-	default:
-		return cfg, newError(http.StatusBadRequest, "tool loading must be auto, never or empty")
-	}
-	switch in.Type {
-	case agentapi.MCPStdio:
-		cfg.Command = strings.TrimSpace(in.Command)
-		if cfg.Command == "" || len(cfg.Command) > maxMCPArg || hasControl(cfg.Command) {
-			return cfg, newError(http.StatusBadRequest, "a command is required, on one line")
-		}
-		if len(in.Args) > maxMCPEntries {
-			return cfg, newError(http.StatusBadRequest, "at most %d arguments", maxMCPEntries)
-		}
-		for _, a := range in.Args {
-			if len(a) > maxMCPArg || hasControl(a) {
-				return cfg, newError(http.StatusBadRequest, "an argument is too long or has a control character")
-			}
-		}
-		cfg.Args = slices.Clone(in.Args)
-		cfg.Cwd = strings.TrimSpace(in.Cwd)
-		if cfg.Cwd != "" && (!filepath.IsAbs(cfg.Cwd) || hasControl(cfg.Cwd)) {
-			return cfg, newError(http.StatusBadRequest, "the working folder must be an absolute path")
-		}
-		if len(in.Headers) > 0 {
-			return cfg, newError(http.StatusBadRequest, "headers apply to remote servers only")
-		}
-	case agentapi.MCPHTTP, agentapi.MCPSSE:
-		cfg.URL = strings.TrimSpace(in.URL)
-		u, err := url.Parse(cfg.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || hasControl(cfg.URL) || len(cfg.URL) > maxMCPArg {
-			return cfg, newError(http.StatusBadRequest, "the address must be an http:// or https:// URL")
-		}
-		if u.User != nil {
-			return cfg, newError(http.StatusBadRequest, "put credentials in a header, not in the address: the address is shown to anyone signed in")
-		}
-		if in.Command != "" || len(in.Args) > 0 || in.Cwd != "" || len(in.Env) > 0 {
-			return cfg, newError(http.StatusBadRequest, "a command, arguments and environment apply to command (stdio) servers only")
-		}
-	default:
-		return cfg, newError(http.StatusBadRequest, "type must be stdio, http or sse")
-	}
-	return cfg, nil
-}
-
 func hasControl(s string) bool {
 	return strings.ContainsFunc(s, unicode.IsControl)
 }
@@ -282,83 +60,8 @@ func hasControl(s string) bool {
 const maxMCPName = 256
 
 // listedMCPName reports whether name can name a server the provider lists.
-// The provider's own configuration allows names uam would not give a new
-// server (mcpNameExpr), so actions on a listed server take any such name.
 func listedMCPName(name string) bool {
 	return name != "" && len(name) <= maxMCPName && utf8.ValidString(name) && !hasControl(name)
-}
-
-// mergeSecrets builds the stored map from the request: a new value, or the
-// stored one when Value is nil. Keys not in the request are dropped.
-func mergeSecrets(in []MCPSecretInput, stored map[string]string, kind string) (map[string]string, error) {
-	if len(in) > maxMCPEntries {
-		return nil, newError(http.StatusBadRequest, "at most %d %s entries", maxMCPEntries, kind)
-	}
-	if len(in) == 0 {
-		return nil, nil
-	}
-	out := make(map[string]string, len(in))
-	for _, e := range in {
-		valid := envKeyExpr.MatchString(e.Key)
-		if kind == "header" {
-			valid = headerKeyExpr.MatchString(e.Key)
-		}
-		if !valid {
-			return nil, newError(http.StatusBadRequest, "%q is not a valid %s name", e.Key, kind)
-		}
-		if _, dup := out[e.Key]; dup {
-			return nil, newError(http.StatusBadRequest, "%s %q is listed twice", kind, e.Key)
-		}
-		if e.Value == nil {
-			v, ok := stored[e.Key]
-			if !ok {
-				return nil, newError(http.StatusBadRequest, "%s %q needs a value", kind, e.Key)
-			}
-			out[e.Key] = v
-			continue
-		}
-		if len(*e.Value) > maxMCPValue || strings.ContainsAny(*e.Value, "\r\n\x00") {
-			return nil, newError(http.StatusBadRequest, "the value of %s %q is too long or spans lines", kind, e.Key)
-		}
-		out[e.Key] = *e.Value
-	}
-	return out, nil
-}
-
-// RemoveMCPServer and SetMCPServerEnabled change a user-configured server.
-// Neither starts a new command, so neither needs Terminal.
-func (m *Manager) RemoveMCPServer(name string) error {
-	return m.changeMCPServer(name, func(ctx context.Context, c agentapi.MCPConfigurer) error { return c.RemoveMCPServer(ctx, name) })
-}
-
-func (m *Manager) SetMCPServerEnabled(name string, enabled bool) error {
-	return m.changeMCPServer(name, func(ctx context.Context, c agentapi.MCPConfigurer) error {
-		return c.SetMCPServerEnabled(ctx, name, enabled)
-	})
-}
-
-func (m *Manager) changeMCPServer(name string, change func(context.Context, agentapi.MCPConfigurer) error) error {
-	if !listedMCPName(name) {
-		return newError(http.StatusNotFound, "MCP server not found")
-	}
-	c, ok := m.mcpConfigurer()
-	if !ok {
-		return newError(http.StatusConflict, "no provider here manages MCP servers")
-	}
-	ctx, cancel := context.WithTimeout(m.ctx, mcpTimeout)
-	defer cancel()
-	servers, err := c.MCPServers(ctx)
-	if err != nil {
-		return mcpFailure(err)
-	}
-	i := slices.IndexFunc(servers, func(s agentapi.MCPServer) bool { return s.Name == name })
-	if i < 0 {
-		return newError(http.StatusNotFound, "MCP server not found")
-	}
-	if servers[i].Source != "user" {
-		return newError(http.StatusConflict, "this server is not in your MCP configuration and cannot be changed here")
-	}
-	return mcpFailure(change(ctx, c))
 }
 
 // taskMCP opens the exact conversation of an active Task, as the command
@@ -698,11 +401,6 @@ func relaySignIn(ctx context.Context, target *url.URL) error {
 }
 
 func (s *Server) mcpRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/mcp", s.handleMCPServers)
-	mux.HandleFunc("POST /api/mcp/servers", s.handleSaveMCPServer(false))
-	mux.HandleFunc("PUT /api/mcp/servers/{name}", s.handleSaveMCPServer(true))
-	mux.HandleFunc("PATCH /api/mcp/servers/{name}", s.handleEnableMCPServer)
-	mux.HandleFunc("DELETE /api/mcp/servers/{name}", s.handleRemoveMCPServer)
 	mux.HandleFunc("GET /api/sessions/{id}/mcp", s.handleTaskMCP)
 	mux.HandleFunc("POST /api/sessions/{id}/mcp/reconnect", s.handleReconnectTaskMCP)
 	mux.HandleFunc("GET /api/sessions/{id}/mcp/servers/{name}/tools", s.handleTaskMCPTools)
@@ -711,50 +409,6 @@ func (s *Server) mcpRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sessions/{id}/mcp/servers/{name}/restart", s.handleTaskMCPAction("restart"))
 	mux.HandleFunc("POST /api/sessions/{id}/mcp/servers/{name}/sign-in", s.handleMCPSignIn)
 	mux.HandleFunc("POST /api/sessions/{id}/mcp/servers/{name}/sign-in/finish", s.handleFinishMCPSignIn)
-}
-
-func (s *Server) handleMCPServers(w http.ResponseWriter, _ *http.Request) {
-	respond(w, http.StatusOK)(s.m.MCPServers())
-}
-
-func (s *Server) handleSaveMCPServer(existing bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var in MCPServerInput
-		if !decodeBody(w, r, &in) {
-			return
-		}
-		if err := s.m.SaveMCPServer(r.PathValue("name"), in, existing); err != nil {
-			writeFailure(w, err)
-			return
-		}
-		s.handleMCPServers(w, r)
-	}
-}
-
-func (s *Server) handleEnableMCPServer(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Enabled *bool `json:"enabled"`
-	}
-	if !decodeBody(w, r, &in) {
-		return
-	}
-	if in.Enabled == nil {
-		writeError(w, http.StatusBadRequest, "enabled is required")
-		return
-	}
-	if err := s.m.SetMCPServerEnabled(r.PathValue("name"), *in.Enabled); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	s.handleMCPServers(w, r)
-}
-
-func (s *Server) handleRemoveMCPServer(w http.ResponseWriter, r *http.Request) {
-	if err := s.m.RemoveMCPServer(r.PathValue("name")); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	s.handleMCPServers(w, r)
 }
 
 func (s *Server) handleTaskMCP(w http.ResponseWriter, r *http.Request) {

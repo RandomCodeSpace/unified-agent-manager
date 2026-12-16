@@ -334,55 +334,6 @@ export interface FileDiff {
   patch?: string;
 }
 
-/** An env variable or header of an MCP server: its name and that a value is stored; the value never leaves the service. */
-export interface McpSecret {
-  key: string;
-  set: boolean;
-}
-export type McpType = 'stdio' | 'http' | 'sse';
-/** How the runtime loads a server's tools: on demand behind tool search (`auto`), always (`never` deferred); none leaves it to the runtime. */
-export type McpDeferTools = '' | 'auto' | 'never';
-
-/** One server of the provider's user-wide MCP configuration. `source` other than `user` is read-only. */
-export interface McpServer {
-  name: string;
-  type: McpType | '';
-  command?: string;
-  args?: string[];
-  cwd?: string;
-  url?: string;
-  env: McpSecret[];
-  headers: McpSecret[];
-  enabled: boolean;
-  source: string;
-  defer_tools?: McpDeferTools;
-}
-
-export interface McpServers {
-  available: boolean;
-  /** Settings → UAM and access → Terminal: a server that runs a command can be added or edited only while it is on. */
-  stdio_allowed: boolean;
-  servers: McpServer[];
-}
-
-/** An env variable or header to save; no `value` keeps the stored one (edit only). */
-export interface McpSecretInput {
-  key: string;
-  value?: string;
-}
-
-export interface McpServerInput {
-  name?: string;
-  type: McpType;
-  command?: string;
-  args?: string[];
-  cwd?: string;
-  url?: string;
-  env?: McpSecretInput[];
-  headers?: McpSecretInput[];
-  defer_tools?: McpDeferTools;
-}
-
 export interface McpTool {
   name: string;
   description?: string;

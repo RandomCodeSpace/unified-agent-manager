@@ -44,7 +44,7 @@ func (*statusConversation) MCPSignIn(context.Context, string, bool) (string, err
 
 func TestMCPStatusSummaryPreservesFullGETAndReadsOnlySelectedTools(t *testing.T) {
 	t.Parallel()
-	ts, _, auth := newMCPServer(t)
+	ts, auth := newMCPServer(t)
 	sum, conv := createSession(t, ts.m, ts.prov)
 	c := &statusConversation{Conversation: conv, status: func() agentapi.MCPStatusSnapshot {
 		return agentapi.MCPStatusSnapshot{Supported: true, Ready: true, Servers: []agentapi.MCPServerStatus{{Name: "notes", Status: agentapi.MCPConnected}}}
@@ -157,7 +157,7 @@ func TestMCPStatusToolsRejectOldGeneration(t *testing.T) {
 	t.Parallel()
 	for _, native := range []bool{true, false} {
 		t.Run(map[bool]string{true: "native", false: "fallback"}[native], func(t *testing.T) {
-			ts, _, _ := newMCPServer(t)
+			ts, _ := newMCPServer(t)
 			sum, conv := createSession(t, ts.m, ts.prov)
 			started, finish := make(chan struct{}), make(chan struct{})
 			tools := []agentapi.MCPTool{{Name: "old-generation", Description: "must not escape"}}

@@ -2,58 +2,6 @@ package agentapi
 
 import "context"
 
-// MCP server transports.
-const (
-	MCPStdio = "stdio"
-	MCPHTTP  = "http"
-	MCPSSE   = "sse"
-)
-
-// MCPServerConfig.DeferTools values; "" leaves the choice to the runtime.
-const (
-	MCPDeferAuto  = "auto"  // the runtime may load the tools on demand (tool search)
-	MCPDeferNever = "never" // the tools are always in the initial tool list
-)
-
-// MCPServerConfig is one MCP server of the provider's own, user-wide
-// configuration: a command it runs (MCPStdio) or a remote endpoint (MCPHTTP,
-// MCPSSE). Env and Headers carry real values; the web service never returns
-// them to a browser. DeferTools is "", MCPDeferAuto or MCPDeferNever.
-type MCPServerConfig struct {
-	Name    string            `json:"name"`
-	Type    string            `json:"type"`
-	Command string            `json:"command,omitempty"`
-	Args    []string          `json:"args,omitempty"`
-	Cwd     string            `json:"cwd,omitempty"`
-	Env     map[string]string `json:"-"`
-	URL     string            `json:"url,omitempty"`
-	Headers map[string]string `json:"-"`
-
-	DeferTools string `json:"defer_tools,omitempty"`
-}
-
-// MCPServer is a configured server and whether new conversations start it.
-// Source is where it is configured: "user" servers are the ones
-// MCPConfigurer edits; others (a plugin, built in) are listed read-only.
-type MCPServer struct {
-	MCPServerConfig
-	Enabled bool   `json:"enabled"`
-	Source  string `json:"source"`
-}
-
-// MCPConfigurer is implemented by a provider whose Capabilities.MCP is true.
-// It edits the provider's user-wide MCP configuration, which applies to
-// conversations opened afterwards. ctx bounds each call.
-type MCPConfigurer interface {
-	MCPServers(ctx context.Context) ([]MCPServer, error)
-	// AddMCPServer adds a new server; UpdateMCPServer replaces the
-	// transport fields of an existing one and keeps the rest of its entry.
-	AddMCPServer(ctx context.Context, cfg MCPServerConfig) error
-	UpdateMCPServer(ctx context.Context, cfg MCPServerConfig) error
-	RemoveMCPServer(ctx context.Context, name string) error
-	SetMCPServerEnabled(ctx context.Context, name string, enabled bool) error
-}
-
 // MCP server states in one conversation: MCPStatus.Status is one of them.
 const (
 	MCPConnected     = "connected"
