@@ -320,6 +320,11 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		}
 	}
 	m.finishOpeningLocked(s)
+	if err == nil && !stale {
+		// A Resume while the conversation opened found the Thread busy and
+		// left the queue to the next trigger: this is it.
+		m.kickDrainLocked(s)
+	}
 	if err != nil && s.history == "" {
 		// A viewer may be waiting for the transcript this open was to read.
 		m.viewHistoryLocked(s)

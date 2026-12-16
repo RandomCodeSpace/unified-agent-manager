@@ -99,6 +99,31 @@ func TestRestoredQueueIsRemovedAndResumedByTheOwner(t *testing.T) {
 	}
 }
 
+// A Resume that lands while a viewer reopens the conversation sends the
+// queue's head once the conversation is open.
+func TestRestoredQueueResumedWhileTheConversationOpensIsSent(t *testing.T) {
+	t.Parallel()
+	m, prov, _, sum, a, _, _ := restartWithQueue(t)
+	opening, release := make(chan struct{}), make(chan struct{})
+	prov.SetOpenHook(func(*agenttest.Conversation) {
+		close(opening)
+		<-release
+	})
+	go func() { _ = m.View(context.Background(), sum.ID) }()
+	<-opening
+	if d := detail(t, m, sum.ID); d.State != StateStarting || !d.QueuePaused {
+		t.Fatalf("while opening: state %s, paused %v", d.State, d.QueuePaused)
+	}
+	noErr(t, m.ResumeQueue(sum.ID))
+	close(release)
+	if last := waitLastSubmission(t, m, sum.ID, a); last.Status != SubmissionAccepted {
+		t.Fatalf("resumed prompt = %+v", last)
+	}
+	if sends := prov.Last().Sends(); len(sends) != 1 || sends[0] != "a" {
+		t.Fatalf("sends after the resume = %q", sends)
+	}
+}
+
 // A saved queue is untrusted: only the owner's well-formed prompts load.
 func TestLoadedQueueKeepsOnlyWellFormedOwnerPrompts(t *testing.T) {
 	t.Parallel()
