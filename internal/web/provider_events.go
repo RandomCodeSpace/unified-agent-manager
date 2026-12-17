@@ -132,6 +132,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 	case agentapi.EventSkill:
 		if ev.Skill != nil {
 			m.noteSkillsLocked(s, []agentapi.SkillLoad{*ev.Skill})
+			m.noteSpecSkillLocked(s, *ev.Skill)
 		}
 	case agentapi.EventContext:
 		if ev.Context != nil && ev.Context.Used >= 0 && ev.Context.Limit > 0 {

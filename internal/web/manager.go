@@ -472,7 +472,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	for id, p := range cfg.WebProjects {
-		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCheckCommand(p.CheckCommand), Scratch: p.Scratch}
+		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCheckCommand(p.CheckCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed}
 		if p.Scratch {
 			m.projects[id].Unavailable = scratchUnavailable
 		}
@@ -481,7 +481,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
 		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, GitHubMCP: cfg.WebSettings.GitHubMCP, ToolPrograms: cfg.WebSettings.ToolPrograms, RoutineEvents: cfg.WebSettings.RoutineEvents, CIFixLoop: cfg.WebSettings.CIFixLoop, MergeWhenGreen: cfg.WebSettings.MergeWhenGreen, ReviewFeedback: cfg.WebSettings.ReviewFeedback, UAMToolsOnDemand: cfg.WebSettings.UAMToolsOnDemand, CheckDigest: cfg.WebSettings.CheckDigest, RepoTool: cfg.WebSettings.RepoTool, CheckGate: cfg.WebSettings.CheckGate, FailureRetry: cfg.WebSettings.FailureRetry, AutoModeRecovery: cfg.WebSettings.AutoModeRecovery, ResumeInterrupted: cfg.WebSettings.ResumeInterrupted, ThreadMessages: cfg.WebSettings.ThreadMessages, HandoffEvidence: cfg.WebSettings.HandoffEvidence, Autopilot: cfg.WebSettings.Autopilot, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch, AllowAllDecide: cfg.WebSettings.AllowAllDecide, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,
-		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains)}
+		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SpecTools: !cfg.WebSettings.SpecToolsOff}
 	if p := cfg.WebSettings.BranchPrefix; p != nil {
 		m.settings.BranchPrefix = storedBranchPrefix(loadedBranchPrefix(*p, store.DefaultBranchPrefix))
 	}

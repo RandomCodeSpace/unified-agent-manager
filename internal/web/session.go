@@ -453,6 +453,12 @@ type webSession struct {
 	// as the tool gave them: the only files a revert may remove.
 	created   map[string]bool
 	turnStart time.Time
+	// spec is the Thread's Spec Kit or OpenSpec workflow (spec.go); nil
+	// before any. specSkill is the last of those tools' skills it loaded,
+	// at specSkillAt.
+	spec        *store.WebSpec
+	specSkill   string
+	specSkillAt time.Time
 	// activity is what the turn evidence keeps of the main agent's items,
 	// by ID (turn_evidence.go). Closed and staged Tasks retain these bounded
 	// facts without item bodies; other evicted transcripts rebuild them.

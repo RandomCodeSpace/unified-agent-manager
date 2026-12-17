@@ -88,6 +88,43 @@ func TestBudgetSavesItsCurrentValue(t *testing.T) {
 	}
 }
 
+// A saved spec workflow loads as the field, not as a newer version's: a
+// later save writes the current one, also once it is gone.
+func TestSpecSavesItsCurrentValue(t *testing.T) {
+	var web WebState
+	ok(t, json.Unmarshal([]byte(`{"turn":"completed","spec":{"mode":"accepted","tool":"speckit","ran":["specify"],"skipped":["clarify"]}}`), &web))
+	if web.Spec == nil || web.Spec.Tool != "speckit" || len(web.Spec.Ran) != 1 || len(web.Spec.Skipped) != 1 || len(web.unknown) != 0 {
+		t.Fatalf("loaded = %+v", web)
+	}
+	next := *web.Spec
+	next.Ran = append(next.Ran, "plan")
+	web.Update(WebState{Turn: "completed", Spec: &next})
+	if encoded, _ := json.Marshal(web); !strings.Contains(string(encoded), `"ran":["specify","plan"]`) {
+		t.Fatalf("saved = %s", encoded)
+	}
+	web.Update(WebState{Turn: "completed"})
+	if encoded, _ := json.Marshal(web); strings.Contains(string(encoded), "spec") {
+		t.Fatalf("removed spec saved as %s", encoded)
+	}
+}
+
+// A Project's dismissed setup offer loads, saves, and is dropped once
+// cleared.
+func TestSpecSetupDismissedSavesItsCurrentValue(t *testing.T) {
+	var p WebProject
+	ok(t, json.Unmarshal([]byte(`{"id":"p1","spec_setup_dismissed":true}`), &p))
+	if !p.SpecSetupDismissed || len(p.unknown) != 0 {
+		t.Fatalf("loaded = %+v", p)
+	}
+	if encoded, _ := json.Marshal(p); !strings.Contains(string(encoded), `"spec_setup_dismissed":true`) {
+		t.Fatalf("saved = %s", encoded)
+	}
+	p.SpecSetupDismissed = false
+	if encoded, _ := json.Marshal(p); strings.Contains(string(encoded), "spec_setup") {
+		t.Fatalf("cleared saved as %s", encoded)
+	}
+}
+
 // Every saved WebState field is known: an unknown key is kept as a newer
 // version's field, and its loaded copy would overwrite later changes.
 func TestEveryWebStateFieldIsKnown(t *testing.T) {

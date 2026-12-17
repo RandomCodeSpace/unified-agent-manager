@@ -101,7 +101,8 @@ func shouldSkipDir(rel string) bool {
 	}
 	base := filepath.Base(rel)
 	switch base {
-	case ".git", ".claude", ".worktrees", ".superpowers", ".omo", "graphify_out", "graphify-out",
+	// testdata holds test fixtures, which Go tooling ignores too.
+	case "testdata", ".git", ".claude", ".worktrees", ".superpowers", ".omo", "graphify_out", "graphify-out",
 		"_site", "node_modules", "bin", "dist", "coverage", "playwright-report", "test-results":
 		return true
 	}

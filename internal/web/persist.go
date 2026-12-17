@@ -198,6 +198,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 				StopReason: key.stopReason, OwnerStop: &ownerStop, FailureKind: string(key.failKind), NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(key.budget), Handoff: handoffRecord(key.handoff), Context: (*store.WebContext)(s.context),
 				ChildNotes: slices.Clone(s.childNotes), CILoop: cloneCILoop(s.ciLoop), Review: cloneReviewLoop(s.review), ChildThreads: cloneChildThreads(s.childThreads), SteeredPeers: slices.Clone(s.steeredPeers),
 				MemoryNotes: slices.Clone(s.memoryNotes), SubagentLabels: maps.Clone(s.subagentLabels), NativePaths: nativePathsRecord(s), MessageOutcomes: slices.Clone(s.messageOutcomes),
+				Spec: cloneSpec(s.spec),
 			},
 		})
 	}

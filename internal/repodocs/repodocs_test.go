@@ -313,6 +313,7 @@ func TestNewDocAndCheckErrors(t *testing.T) {
 
 	// Introduce several violations and confirm Check catches all of them.
 	writeTestFile(t, root, "STRAY.md", "# Stray\n")
+	writeTestFile(t, root, "internal/tool/testdata/fixture/spec.md", "# A test fixture\n")
 	writeTestFile(t, root, "docs/guide/bad.md", "# Missing frontmatter\n")
 	writeTestFile(t, root, "docs/guide/broken-link.md", `---
 id: guide/broken-link
@@ -345,6 +346,9 @@ See [missing](no-such-file.md) and [bad anchor](worktrees.md#no-such-anchor).
 	}
 	errs := repo.Check()
 	joined := strings.Join(errs, "\n")
+	if strings.Contains(joined, "testdata") {
+		t.Fatalf("a test fixture checked as a doc:\n%s", joined)
+	}
 	if strings.Contains(joined, `cited section "Button"`) {
 		t.Fatal("unquoted design topic treated as an exact heading")
 	}
