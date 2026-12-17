@@ -93,7 +93,9 @@ then checks the contents:
 When a file fails, its row says why, such as `HTTP 404` or
 `catalogs: entry 2 url must use https`, and UAM runs nothing. **Try
 again** fetches every file again. If writing a file fails, UAM removes
-the files it wrote in that attempt.
+the files it wrote in that attempt. If the init command then fails, UAM
+removes the org files it added, and the folders it made that are still
+empty, so the setup can run again.
 
 ## Steps
 

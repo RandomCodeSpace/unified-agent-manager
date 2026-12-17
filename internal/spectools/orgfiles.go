@@ -222,12 +222,38 @@ type orgData struct {
 	data         []byte
 }
 
+// OrgWritten is what one AddOrgFiles call made in the folder, in order:
+// folders and files.
+type OrgWritten struct{ made []string }
+
+// Remove takes back the files and folders w made in dir, latest first. A
+// folder that is not empty now, such as one an init command put files in,
+// stays.
+func (w OrgWritten) Remove(dir string) {
+	if len(w.made) == 0 {
+		return
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return
+	}
+	defer func() { _ = root.Close() }()
+	removeMade(root, w.made)
+}
+
+func removeMade(root *os.Root, made []string) {
+	for i := len(made) - 1; i >= 0; i-- {
+		_ = root.Remove(made[i])
+	}
+}
+
 // AddOrgFiles fetches and checks each org file sources names for tool
 // whose target dir lacks, then writes them all into dir, never replacing a
-// file. Nothing is written until every file is fetched and checked; a
-// failed write removes what this call wrote. rt nil downloads with the
-// service's proxy settings. The first failure is returned.
-func AddOrgFiles(ctx context.Context, dir, tool string, sources map[string]string, rt http.RoundTripper) *OrgError {
+// file, and returns what it made. Nothing is written until every file is
+// fetched and checked; a failed write removes what this call wrote. rt nil
+// downloads with the service's proxy settings. The first failure is
+// returned.
+func AddOrgFiles(ctx context.Context, dir, tool string, sources map[string]string, rt http.RoundTripper) (OrgWritten, *OrgError) {
 	t := openTree(dir)
 	var files []orgData
 	for _, k := range orgKinds {
@@ -238,17 +264,17 @@ func AddOrgFiles(ctx context.Context, dir, tool string, sources map[string]strin
 		data, msg := fetchOrg(ctx, src, rt)
 		if msg != "" {
 			t.close()
-			return &OrgError{Kind: k.kind, Stage: StageFetch, Message: msg}
+			return OrgWritten{}, &OrgError{Kind: k.kind, Stage: StageFetch, Message: msg}
 		}
 		if msg := k.check(data); msg != "" {
 			t.close()
-			return &OrgError{Kind: k.kind, Stage: StageCheck, Message: msg}
+			return OrgWritten{}, &OrgError{Kind: k.kind, Stage: StageCheck, Message: msg}
 		}
 		files = append(files, orgData{kind: k.kind, target: k.target, data: data})
 	}
 	t.close()
 	if len(files) == 0 {
-		return nil
+		return OrgWritten{}, nil
 	}
 	return writeOrgFiles(dir, files)
 }
@@ -490,19 +516,18 @@ func checkOpenSpecConfig(b []byte) string {
 }
 
 // writeOrgFiles creates each file in dir, with its parent folders, never
-// replacing one. On a failure it removes the files and folders it made.
-func writeOrgFiles(dir string, files []orgData) *OrgError {
+// replacing one, and returns what it made. On a failure it removes the
+// files and folders it made.
+func writeOrgFiles(dir string, files []orgData) (OrgWritten, *OrgError) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return &OrgError{Kind: files[0].kind, Stage: StageWrite, Message: "the Project folder cannot be opened"}
+		return OrgWritten{}, &OrgError{Kind: files[0].kind, Stage: StageWrite, Message: "the Project folder cannot be opened"}
 	}
 	defer func() { _ = root.Close() }()
 	var made []string
-	undo := func(f orgData, msg string) *OrgError {
-		for i := len(made) - 1; i >= 0; i-- {
-			_ = root.Remove(made[i])
-		}
-		return &OrgError{Kind: f.kind, Stage: StageWrite, Message: msg}
+	undo := func(f orgData, msg string) (OrgWritten, *OrgError) {
+		removeMade(root, made)
+		return OrgWritten{}, &OrgError{Kind: f.kind, Stage: StageWrite, Message: msg}
 	}
 	for _, f := range files {
 		parents, err := makeParents(root, path.Dir(f.target))
@@ -526,7 +551,7 @@ func writeOrgFiles(dir string, files []orgData) *OrgError {
 			return undo(f, "cannot write "+f.target)
 		}
 	}
-	return nil
+	return OrgWritten{made: made}, nil
 }
 
 // makeParents makes dir and each missing folder above it in root, and

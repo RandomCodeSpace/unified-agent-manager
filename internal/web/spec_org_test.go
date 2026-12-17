@@ -226,3 +226,62 @@ func TestSetupProjectSpecOrgFilesRefused(t *testing.T) {
 		t.Fatal("add_copilot wrote an org file")
 	}
 }
+
+// A failed init takes back the org files its setup wrote, and the folders
+// made for them that are empty now, so the folder is not set up and a
+// second setup runs.
+func TestSetupProjectSpecFailedInitRemovesOrgFiles(t *testing.T) {
+	bin := noSpecCLIs(t)
+	addCLI(t, bin, "specify")
+	src := t.TempDir()
+	noErr(t, os.WriteFile(filepath.Join(src, "constitution.md"), []byte("# Corp\n"), 0o600))
+	ts := newTestServer(t, ServerConfig{})
+	setSDD(t, ts, `{"sdd_speckit_constitution":"`+filepath.Join(src, "constitution.md")+`"}`)
+	dir := specFolder(t, "")
+	id := addProject(t, ts.m, dir)
+	runs := 0
+	stubSpecExec(t, func(context.Context, string, []string, []string) (int, string, error) {
+		runs++
+		return 1, "failed", nil
+	})
+	res, body := setupPost(t, ts, http.StatusOK, id, `{"tool":"speckit","mode":"init"}`)
+	if res.OK || res.ExitCode != 1 || runs != 1 {
+		t.Fatalf("first = %s", body)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("left %v", entries)
+	}
+	if st, _ := ts.m.ProjectSpec(id); st.Tools[0].Configured || !st.Tools[0].CanSetup {
+		t.Fatalf("after the failure = %+v", st.Tools[0])
+	}
+	if res, body = setupPost(t, ts, http.StatusOK, id, `{"tool":"speckit","mode":"init"}`); res.OK || runs != 2 {
+		t.Fatalf("second = %s runs %d", body, runs)
+	}
+}
+
+// A failed init that wrote files of its own keeps them and their folders;
+// only the org files and the folders left empty go.
+func TestSetupProjectSpecFailedInitKeepsItsFiles(t *testing.T) {
+	bin := noSpecCLIs(t)
+	addCLI(t, bin, "specify")
+	src := t.TempDir()
+	noErr(t, os.WriteFile(filepath.Join(src, "constitution.md"), []byte("# Corp\n"), 0o600))
+	ts := newTestServer(t, ServerConfig{})
+	setSDD(t, ts, `{"sdd_speckit_constitution":"`+filepath.Join(src, "constitution.md")+`"}`)
+	dir := specFolder(t, "")
+	id := addProject(t, ts.m, dir)
+	stubSpecExec(t, func(_ context.Context, dir string, _, _ []string) (int, string, error) {
+		noErr(t, os.MkdirAll(filepath.Join(dir, ".specify", "scripts"), 0o750))
+		noErr(t, os.WriteFile(filepath.Join(dir, ".specify", "scripts", "x"), []byte("x"), 0o600))
+		return 1, "failed", nil
+	})
+	if res, body := setupPost(t, ts, http.StatusOK, id, `{"tool":"speckit","mode":"init"}`); res.OK {
+		t.Fatalf("setup = %s", body)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".specify", "scripts", "x")); err != nil {
+		t.Fatalf("init's file removed: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".specify", "memory")); !os.IsNotExist(err) {
+		t.Fatalf("constitution or its folder kept: %v", err)
+	}
+}

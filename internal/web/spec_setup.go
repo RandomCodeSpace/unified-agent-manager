@@ -156,6 +156,8 @@ func (m *Manager) reloadSpecCustomizations(s *webSession) string {
 // folder again. An init first adds the org files the Project lacks
 // (spectools.AddOrgFiles); one that cannot be fetched, checked or written
 // stops the setup before anything runs, reported as the result's OrgError.
+// An init that fails takes the org files back, so the folder is not set up
+// unless the command itself wrote there.
 func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, error) {
 	if _, ok := spectools.SetupCommand(in.Tool, in.Mode); !ok {
 		return SpecSetupResult{}, newError(http.StatusBadRequest, "tool and mode must be speckit init, speckit add_copilot or openspec init")
@@ -190,17 +192,22 @@ func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, er
 	}
 	// The service's context, not the request's: a setup the owner confirmed
 	// finishes even when the page closes, and so does its download.
+	var written spectools.OrgWritten
 	if in.Mode == spectools.ModeInit {
 		m.mu.Lock()
 		defaults := m.settings.orgSources()
 		m.mu.Unlock()
 		sources, _ := spectools.OrgSources(in.Tool, defaults, in.OrgFiles)
-		if orgErr := spectools.AddOrgFiles(m.ctx, dir, in.Tool, sources, specTransport); orgErr != nil {
+		var orgErr *spectools.OrgError
+		if written, orgErr = spectools.AddOrgFiles(m.ctx, dir, in.Tool, sources, specTransport); orgErr != nil {
 			state, err := m.ProjectSpec(id)
 			return SpecSetupResult{SetupResult: spectools.SetupResult{OrgError: orgErr}, State: state}, err
 		}
 	}
 	res, err := spectools.RunSetup(m.ctx, dir, in.Tool, in.Mode, specExec)
+	if err != nil || !res.OK {
+		written.Remove(dir)
+	}
 	if err != nil {
 		return SpecSetupResult{}, err
 	}
