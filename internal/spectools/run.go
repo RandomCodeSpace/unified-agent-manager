@@ -127,7 +127,7 @@ func execSetup(ctx context.Context, dir string, env, argv []string) (int, string
 // the whole group when it ends or ctx is done, so children that inherit the
 // pipes do not outlive it. A non-zero exit is a code, not an error.
 func runGroup(ctx context.Context, dir string, env, argv []string, stdout, stderr io.Writer) (int, error) {
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) // #nosec G204 -- fixed spec-tool commands or the owner's login shell with a validated name; no user text.
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) // #nosec G204 G702 -- fixed spec-tool commands, or the owner's executable $SHELL or /bin/sh with a validated name; no user text.
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdout, cmd.Stderr = stdout, stderr
