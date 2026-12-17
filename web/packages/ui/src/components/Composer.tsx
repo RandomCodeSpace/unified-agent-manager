@@ -45,7 +45,7 @@ import { changeSettings, draftKey, newTaskKey } from '../lib/drafts';
 import { failureWords } from '../lib/failure';
 import { historyEntries, historyKey, lastPrompt, type Browsing } from '../lib/history';
 import { visibleModels } from '../lib/models';
-import { specPlaceholder, specRow, stepTurn } from '../lib/spec';
+import { specCommand, specPlaceholder, specRow, stepTurn } from '../lib/spec';
 import { awaitsUser } from '../lib/transcript';
 import { SUMMARY_KEYS } from '../state';
 import { ASIDE_COMMAND, TaskAsideReader, useAsides } from './AskAside';
@@ -562,13 +562,17 @@ function ComposerView({
   const sendOff = cannotSubmit || (!answering && !cmd && enter === 'steer' && !!settingsSteerReason);
 
   /**
-   * A new Task's first Send: the text stays here, with the reason, unless the Task was created. `step`: the text is a
-   * spec step's turn (a Run), which accepts the offer; a plain Send of an accepted draft runs its first step too.
+   * A new Task's first Send: the text stays here, with the reason, unless the Task was created; true once it was.
+   * `step`: the text is a spec step's turn (a Run), which accepts the offer; a plain Send of an accepted draft runs its
+   * first step too, unless the text is a step command already.
    */
   async function sendFirst(typed: string, step = false) {
-    if (!newTask) return;
+    if (!newTask) return false;
     const choice = step ? 'accept' : spec?.choice;
-    const t = !step && choice === 'accept' && shownSpec?.kind === 'start' ? stepTurn(shownSpec.command, typed) : typed;
+    const t =
+      !step && choice === 'accept' && shownSpec?.kind === 'start' && !specCommand(typed)
+        ? stepTurn(shownSpec.command, typed)
+        : typed;
     const heldUploads = attachments.uploads.flatMap((u) => {
       const file = attachments.held.current.get(u.key);
       return u.status === 'done' && file ? [{ file, kind: u.kind }] : [];
@@ -595,14 +599,17 @@ function ComposerView({
         },
         text: t,
         ...(!step && draftCmd?.name === 'plan' && { command: draftCmd }),
-        ...(choice && shownSpec && { spec: choice }),
+        // Not now hides the row, and still goes along: the Thread is not offered the tool again.
+        ...(choice && spec?.state?.enabled && { spec: choice }),
         files,
         uploads: heldUploads,
       });
       // The Task exists and holds the message now (or its composer does); this draft is done.
       modes.clearLatestDraft();
+      return true;
     } catch (e) {
       setError(describeError(e));
+      return false;
     } finally {
       setBusy(null);
     }
@@ -617,8 +624,12 @@ function ComposerView({
     setAsideCard({ open: true, phone: window.matchMedia(PHONE).matches, task: session.id });
   }
 
-  /** `step`: a spec step's Run, whose turn is the step command and the typed text, never a command of the CLI's. */
+  /**
+   * `step`: a spec step's Run, whose turn is the step command and the typed text, never a command of the CLI's; it
+   * never answers a question or sends an edit. True once the message went.
+   */
   async function send(promptMode: PromptMode, confirmed = false, step?: string) {
+    if (step !== undefined && (answering || modes.editing)) return false;
     if (answering) return modes.sendAnswer(cannotSubmit);
     if (modes.editing) return modes.sendEdited(cannotSubmit);
     const t = step === undefined ? text.trim() : stepTurn(step, text);
@@ -679,6 +690,7 @@ function ComposerView({
         // Gone at once, not after the debounce: a reload right after sending must not bring the prompt back.
         writeDraft(storageKey, { text: prefill, files: [], attachments: [] });
         if (!asCommand) onSent?.(promptMode);
+        return true;
       }
     } catch (e) {
       if (
@@ -719,13 +731,23 @@ function ComposerView({
   }
 
   /** A spec step's Run, from the row or the Feature panel: the step command and the typed text go as the turn. */
-  const { onRun: runStep } = useStableHandlers({ onRun: (command: string) => void send('send', false, command) });
+  const { onRun: runStep } = useStableHandlers({
+    onRun: async (command: string) => (await send('send', false, command)) === true,
+  });
   const registerRun = spec?.onRun;
   useLayoutEffect(() => {
     if (!registerRun) return;
     registerRun(runStep);
     return () => registerRun(null);
   }, [registerRun, runStep]);
+  // A question or an edit waiting, a turn, an upload or a card first: the row's and the panel's Run and Skip wait.
+  const runBlocked = !!answering || !!modes.editing || stepBlocked;
+  const blockRun = spec?.blockRun;
+  useEffect(() => {
+    if (!blockRun) return;
+    blockRun(runBlocked);
+    return () => blockRun(false);
+  }, [blockRun, runBlocked]);
 
   async function action(label: string, op: () => Promise<unknown>) {
     if (busy) return;
@@ -1024,13 +1046,7 @@ function ComposerView({
         />
       )}
       {spec && shownSpec && (
-        <SpecTopRow
-          row={shownSpec}
-          control={spec}
-          answering={!!answering}
-          disabled={!!busy || locked}
-          onRun={runStep}
-        />
+        <SpecTopRow row={shownSpec} control={spec} answering={!!answering} disabled={!!busy || locked} />
       )}
       {modes.editing && (
         <EditStrip

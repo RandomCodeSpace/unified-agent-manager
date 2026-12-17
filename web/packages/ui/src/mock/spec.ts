@@ -42,24 +42,27 @@ const LABEL: Record<SpecTool, string> = { speckit: 'Spec Kit', openspec: 'OpenSp
 const FEATURE = 'specs/004-csv-export';
 const CHANGE = 'openspec/changes/add-csv-export';
 
+// As the service's set-up previews (internal/spectools): an init only while the tool is not configured.
 const SPECKIT_SETUP_NEW: SpecSetup = {
+  mode: 'init',
   kind: 'new',
   command: 'specify init --here --force --non-interactive --integration copilot --script sh',
-  adds: ['.specify/ (scripts, templates, constitution)', '.github/skills/ (9 skills)'],
+  adds: ['.specify/', '.github/skills/ (9 skills)'],
   first_step: 'constitution',
 };
 const SPECKIT_SETUP_EXISTING: SpecSetup = { ...SPECKIT_SETUP_NEW, kind: 'existing' };
 const OPENSPEC_SETUP: SpecSetup = {
+  mode: 'init',
   kind: 'existing',
   command: 'openspec init --tools github-copilot --scope project --no-copilot-cloud --no-animation',
-  adds: ['openspec/ (config, specs, changes)', '.agents/skills/ (7 skills)'],
+  adds: ['openspec/', '.github/skills/'],
   first_step: 'explore',
 };
 const ADD_COPILOT: SpecSetup = {
+  mode: 'add_copilot',
   kind: 'existing',
   command: 'specify integration install copilot --force',
   adds: ['.github/skills/ (9 skills)'],
-  first_step: 'constitution',
 };
 
 function tool(
@@ -77,6 +80,17 @@ function tool(
     can_setup: false,
     ...over,
   };
+}
+
+/** A tool the folder does not use and whose CLI is not on PATH, as the service lists it beside the other. */
+const absent = (t: SpecTool): SpecToolStatus =>
+  tool(t, { configured: false, cli: { found: false }, copilot_skills: false });
+
+/** Both tools, Spec Kit first, as the service lists them: `one` as given, the other absent unless given too. */
+function both(one: SpecToolStatus, other?: SpecToolStatus): SpecToolStatus[] {
+  const sk = one.tool === 'speckit' ? one : (other ?? absent('speckit'));
+  const os = one.tool === 'openspec' ? one : (other ?? absent('openspec'));
+  return [sk, os];
 }
 
 const SK_STEPS: [string, string, boolean][] = [
@@ -98,9 +112,13 @@ const SK_GROUPS = [
   { title: 'US3 Column picker', done: 0, total: 6 },
 ];
 
-/** A Spec Kit feature at `current`: the steps before it done, the ones after pending. */
-function speckitFeature(current: string, running: boolean): SpecFeature {
-  const at = SK_STEPS.findIndex(([id]) => id === current);
+/**
+ * A Spec Kit feature at `current`, past the optional steps the Thread skipped: the steps before it done (or skipped),
+ * the ones after pending. `id` '' is the Thread before its first feature: the service's next step is Specify.
+ */
+function speckitFeature(current: string, running: boolean, skipped: string[] = [], id = '004-csv-export'): SpecFeature {
+  let at = SK_STEPS.findIndex(([step]) => step === current);
+  while (at >= 0 && skipped.includes(SK_STEPS[at][0])) at++;
   const complete = current === 'done';
   const steps: SpecStep[] = SK_STEPS.map(([id, label, optional], i) => {
     const done = complete || i < at;
@@ -108,7 +126,15 @@ function speckitFeature(current: string, running: boolean): SpecFeature {
       id,
       label,
       optional,
-      state: done ? 'done' : i === at ? (running ? 'running' : 'current') : 'pending',
+      state: skipped.includes(id)
+        ? 'skipped'
+        : done
+          ? 'done'
+          : i === at
+            ? running
+              ? 'running'
+              : 'current'
+            : 'pending',
     };
     if (id === 'constitution' && done) {
       step.summary = 'v1.0.0';
@@ -140,29 +166,50 @@ function speckitFeature(current: string, running: boolean): SpecFeature {
   });
   const next = SK_STEPS[at];
   const after = SK_STEPS[at + 1];
+  const now = complete ? '' : (next?.[0] ?? '');
   return {
-    id: '004-csv-export',
-    dir: FEATURE,
-    current: complete ? 'converge' : current,
+    id,
+    dir: id ? FEATURE : '',
+    current: now,
     running,
     steps,
-    next:
-      complete || !next
-        ? null
-        : {
-            step: next[0],
-            command: `/speckit-${next[0]}`,
-            label: `Run ${next[1]}`,
-            ...(next[2] && after && { skip_to: after[0] }),
-          },
-    blockers: current === 'clarify' ? [{ kind: 'clarifications', count: 2 }] : [],
-    tasks:
-      current === 'implement' || complete
-        ? complete
-          ? { done: 32, total: 32, groups: SK_GROUPS.map((g) => ({ ...g, done: g.total })) }
-          : { done: 14, total: 32, groups: SK_GROUPS }
-        : null,
+    ...(!complete &&
+      next && {
+        next: {
+          step: next[0],
+          command: `/speckit-${next[0]}`,
+          label: `Run ${next[1]}`,
+          ...(next[2] && after && { skip_to: after[0] }),
+        },
+      }),
+    ...(now === 'clarify' && { blockers: [{ kind: 'clarifications', count: 2 }] }),
+    ...((now === 'implement' || complete) && {
+      tasks: complete
+        ? { done: 32, total: 32, groups: SK_GROUPS.map((g) => ({ ...g, done: g.total })) }
+        : { done: 14, total: 32, groups: SK_GROUPS },
+    }),
     complete,
+  };
+}
+
+/** An OpenSpec Thread before its first change: the artifact steps of `spec-driven`, Proposal next. */
+function openspecNone(): SpecFeature {
+  const steps: SpecStep[] = [
+    ['proposal', 'Proposal'],
+    ['specs', 'Specs'],
+    ['design', 'Design'],
+    ['tasks', 'Tasks'],
+    ['apply', 'Apply'],
+    ['archive', 'Archive'],
+  ].map(([id, label], i) => ({ id, label, state: i ? 'pending' : 'current' }));
+  return {
+    id: '',
+    dir: '',
+    current: 'proposal',
+    running: false,
+    steps,
+    next: { step: 'proposal', command: '/openspec-propose', label: 'Run Proposal' },
+    complete: false,
   };
 }
 
@@ -187,8 +234,7 @@ function openspecApply(running: boolean): SpecFeature {
       { id: 'apply', label: 'Apply', state: running ? 'running' : 'current', summary: '5 of 9 tasks' },
       { id: 'archive', label: 'Archive', state: 'pending', summary: 'Merges the deltas into openspec/specs/reports' },
     ],
-    next: { step: 'archive', command: '/openspec-archive-change', label: 'Run Archive' },
-    blockers: [],
+    next: { step: 'apply', command: '/openspec-apply-change add-csv-export', label: 'Run Apply' },
     tasks: {
       done: 5,
       total: 9,
@@ -212,6 +258,7 @@ function ranSteps(items: Item[]): string[] {
 }
 
 interface Context {
+  /** The Thread's own record, once it answered the offer or skipped a step. */
   thread: SpecThread | null;
   ran: string[];
   live: boolean;
@@ -220,33 +267,59 @@ interface Context {
   dismissed: boolean;
 }
 
-function scenarioState(scenario: SpecScenario, c: Context): SpecState {
-  if (scenario === 'disabled') return { enabled: false };
-  const accepted = (t: SpecTool): SpecThread => ({ mode: 'accepted', tool: t, ran: c.ran });
-  const offered = (t: SpecTool): SpecThread => c.thread ?? { mode: 'offered', tool: t };
-  const sk = (problem: SpecProblem = '', over: Partial<SpecToolStatus> = {}) => tool('speckit', over, problem);
-  const os = (problem: SpecProblem = '', over: Partial<SpecToolStatus> = {}) => tool('openspec', over, problem);
-  const with_ = (
-    t: SpecTool,
-    tools: SpecToolStatus[],
-    thread: SpecThread | null,
-    feature: SpecFeature | null = null,
-  ) => ({
+/** The service's state for a Thread: its record, and the progress of the tool it uses. */
+function threadState(t: SpecTool, tools: SpecToolStatus[], c: Context, thread: SpecThread, feature?: SpecFeature) {
+  return {
     enabled: true,
     tool: t,
     tools,
     setup_dismissed: c.dismissed,
     thread,
-    feature,
+    ...(feature && { feature }),
+  };
+}
+
+function scenarioState(scenario: SpecScenario, c: Context): SpecState {
+  if (scenario === 'disabled') return { enabled: false };
+  // A Thread's record is the full one the service keeps: its mode and tool, the steps it ran and those it skipped.
+  const record = (t: SpecTool, mode: SpecThread['mode']): SpecThread => ({
+    mode,
+    tool: t,
+    ...(c.ran.length && { ran: c.ran }),
+    ...(c.thread?.skipped && { skipped: c.thread.skipped }),
+    ...(c.thread?.change && { change: c.thread.change }),
   });
+  const accepted = (t: SpecTool) => record(t, c.thread?.mode ?? 'accepted');
+  const offered = (t: SpecTool) => record(t, c.thread?.mode ?? 'offered');
+  const skipped = c.thread?.skipped ?? [];
+  const sk = (problem: SpecProblem = '', over: Partial<SpecToolStatus> = {}) => tool('speckit', over, problem);
+  const os = (problem: SpecProblem = '', over: Partial<SpecToolStatus> = {}) => tool('openspec', over, problem);
+  // Every configured tool has progress, as the service reads it: a Thread before its first feature is at Specify.
+  const first = (t: SpecTool) => (t === 'speckit' ? speckitFeature('specify', c.live, skipped, '') : openspecNone());
+  const offer = (t: SpecTool, problem: SpecProblem = '', over: Partial<SpecToolStatus> = {}) =>
+    threadState(t, both(tool(t, over, problem)), c, offered(t), first(t));
   if (c.setUp) {
-    const thread = c.thread ?? accepted(c.setUp);
+    const t = c.setUp;
+    const thread = accepted(t);
     const feature =
-      c.setUp === 'speckit' && thread.mode === 'accepted'
-        ? speckitFeature(c.ran.includes('constitution') ? 'specify' : 'constitution', c.live)
-        : null;
-    return with_(c.setUp, [c.setUp === 'speckit' ? sk() : os()], thread, feature);
+      t === 'speckit'
+        ? speckitFeature(c.ran.includes('constitution') ? 'specify' : 'constitution', c.live, skipped)
+        : openspecNone();
+    return threadState(t, both(t === 'speckit' ? sk() : os()), c, thread, feature);
   }
+  const unconfigured = (tools: SpecToolStatus[]): SpecState => ({
+    enabled: true,
+    tool: '',
+    tools,
+    setup_dismissed: c.dismissed,
+    ...(c.thread && { thread: c.thread }),
+  });
+  const setup = (s: SpecSetup): Partial<SpecToolStatus> => ({
+    configured: false,
+    copilot_skills: false,
+    can_setup: !c.dismissed,
+    ...(!c.dismissed && { setup: s }),
+  });
   switch (scenario) {
     case 'offer':
     case 'offer-openspec': {
@@ -254,59 +327,36 @@ function scenarioState(scenario: SpecScenario, c: Context): SpecState {
       const thread = offered(t);
       // Accepted, the Thread starts on Specify (Propose); once it ran, Spec Kit moves on to Clarify.
       const feature =
-        t === 'speckit' && thread.mode === 'accepted' && c.ran.includes('specify')
-          ? speckitFeature('clarify', c.live)
-          : null;
-      return with_(t, [t === 'speckit' ? sk() : os()], thread, feature);
+        t === 'speckit' && c.ran.includes('specify') ? speckitFeature('clarify', c.live, skipped) : first(t);
+      return threadState(t, both(t === 'speckit' ? sk() : os()), c, thread, feature);
     }
     case 'cli_missing':
-      return with_('openspec', [os('cli_missing', { cli: { found: false } })], offered('openspec'));
+      return offer('openspec', 'cli_missing', { cli: { found: false } });
     case 'cli_outside_path':
-      return with_(
-        'openspec',
-        [os('cli_outside_path', { cli: { found: false, path: '~/.local/share/pnpm/openspec' } })],
-        offered('openspec'),
-      );
+      return offer('openspec', 'cli_outside_path', { cli: { found: false, path: '~/.local/share/pnpm/openspec' } });
     case 'not_for_copilot':
-      return with_(
-        'speckit',
-        [sk('not_for_copilot', { copilot_skills: false, setup: ADD_COPILOT })],
-        offered('speckit'),
-      );
+      return offer('speckit', 'not_for_copilot', { copilot_skills: false, setup: ADD_COPILOT });
     case 'skills_hidden':
-      return with_('speckit', [sk('skills_hidden')], offered('speckit'));
+      return offer('speckit', 'skills_hidden');
     case 'store_elsewhere':
-      return with_('openspec', [os('store_elsewhere')], offered('openspec'));
+      return offer('openspec', 'store_elsewhere');
     case 'setup':
     case 'setup-fail':
-      return {
-        enabled: true,
-        tool: '',
-        tools: [
-          sk('', { configured: false, copilot_skills: false, can_setup: !c.dismissed, setup: SPECKIT_SETUP_NEW }),
-        ],
-        setup_dismissed: c.dismissed,
-        thread: c.thread,
-        feature: null,
-      };
+      return unconfigured(both(sk('', setup(SPECKIT_SETUP_NEW))));
     case 'setup-both':
-      return {
-        enabled: true,
-        tool: '',
-        tools: [
-          sk('', { configured: false, copilot_skills: false, can_setup: !c.dismissed, setup: SPECKIT_SETUP_EXISTING }),
-          os('', { configured: false, copilot_skills: false, can_setup: !c.dismissed, setup: OPENSPEC_SETUP }),
-        ],
-        setup_dismissed: c.dismissed,
-        thread: c.thread,
-        feature: null,
-      };
+      return unconfigured(both(sk('', setup(SPECKIT_SETUP_EXISTING)), os('', setup(OPENSPEC_SETUP))));
     case 'openspec-apply':
-      return with_('openspec', [os()], { ...accepted('openspec'), change: 'add-csv-export' }, openspecApply(true));
+      return threadState(
+        'openspec',
+        both(os()),
+        c,
+        { ...accepted('openspec'), change: 'add-csv-export' },
+        openspecApply(true),
+      );
     case 'specify-running':
-      return with_('speckit', [sk()], accepted('speckit'), speckitFeature('specify', true));
+      return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature('specify', true, skipped));
     default:
-      return with_('speckit', [sk()], accepted('speckit'), speckitFeature(scenario, c.live));
+      return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature(scenario, c.live, skipped));
   }
 }
 
@@ -336,7 +386,7 @@ export function specMock({
   const setUp = new Map<string, SpecTool>();
   const forThread = (t: SessionDetail) => byThread.get(t.id) ?? byProject.get(t.project_id) ?? all;
   const state = (s: SpecScenario, c: Context): SpecState => (enabled() ? scenarioState(s, c) : { enabled: false });
-  const threadState = (t: SessionDetail, s: SpecScenario) =>
+  const stateOf = (t: SessionDetail, s: SpecScenario) =>
     state(s, {
       thread: threads.get(t.id) ?? null,
       ran: ranSteps(t.items),
@@ -355,18 +405,29 @@ export function specMock({
         const t = task(decodeURIComponent(m[1]));
         const s = t && forThread(t);
         if (!t || !s) return json(404, { error: 'mock: no spec route' });
-        if (method === 'GET' || (m[2] && method === 'POST')) return json(200, threadState(t, s));
+        if (method === 'GET' || (m[2] && method === 'POST')) return json(200, stateOf(t, s));
         if (method !== 'POST') return null;
         const action = String(body.action ?? '');
-        const current = threadState(t, s);
-        const chosen = (current.tool || 'speckit') as SpecTool;
-        if (action === 'accept' || action === 'decline')
-          threads.set(t.id, { mode: action === 'accept' ? 'accepted' : 'declined', tool: chosen });
-        else if (action === 'skip') {
-          const prior = threads.get(t.id) ?? { mode: 'accepted' as const, tool: chosen };
-          threads.set(t.id, { ...prior, skipped: [...(prior.skipped ?? []), String(body.step ?? '')] });
-        } else return json(400, { error: `unknown action ${JSON.stringify(action)}` });
-        return json(200, threadState(t, s));
+        const current = stateOf(t, s);
+        if (!current.enabled) return json(200, current);
+        // As the service: accept and decline need a configured tool; only Spec Kit's Clarify and Analyze are skipped.
+        if (action === 'accept' || action === 'decline') {
+          if (!current.tool) return json(409, { error: 'neither Spec Kit nor OpenSpec is set up in this folder' });
+          threads.set(t.id, {
+            ...current.thread,
+            mode: action === 'accept' ? 'accepted' : 'declined',
+            tool: current.thread?.tool ?? current.tool,
+          });
+        } else if (action === 'skip') {
+          const step = String(body.step ?? '');
+          if (current.thread?.mode !== 'accepted')
+            return json(409, { error: 'the Thread does not use a spec workflow' });
+          if (current.thread.tool !== 'speckit' || (step !== 'clarify' && step !== 'analyze'))
+            return json(400, { error: "only Spec Kit's clarify and analyze steps can be skipped" });
+          const skipped = current.thread.skipped ?? [];
+          threads.set(t.id, { ...current.thread, skipped: skipped.includes(step) ? skipped : [...skipped, step] });
+        } else return json(400, { error: 'action must be accept, decline or skip' });
+        return json(200, stateOf(t, s));
       }
       m = /^\/api\/projects\/([^/]+)\/spec(\/setup)?$/.exec(path);
       if (!m) return null;
@@ -389,10 +450,12 @@ export function specMock({
         return json(200, { ok: true, exit_code: 0, stderr_tail: '', state: projectState() });
       }
       if (method === 'GET') {
-        const st = projectState();
-        return json(200, { ...st, thread: undefined, feature: undefined });
+        // A Project's state has neither a Thread's record nor progress.
+        const { thread: _, feature: __, ...st } = projectState();
+        return json(200, st);
       }
       if (method === 'POST' && body.action === 'dismiss_setup') {
+        if (!enabled()) return json(200, { enabled: false });
         dismissed.add(id);
         return json(204);
       }

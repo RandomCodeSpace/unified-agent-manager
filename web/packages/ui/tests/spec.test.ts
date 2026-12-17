@@ -5,6 +5,7 @@ import {
   blockerWords,
   currentStep,
   headerWords,
+  skippable,
   specCommand,
   specPlaceholder,
   specRow,
@@ -47,7 +48,6 @@ const state = (over: Partial<SpecState> = {}): SpecState => ({
   tool: 'speckit',
   tools: [tool()],
   thread: { mode: 'offered', tool: 'speckit' },
-  feature: null,
   ...over,
 });
 
@@ -76,12 +76,60 @@ test('a message that starts with a step command splits into the badge and the wo
     command: '/openspec-apply-change',
     rest: '',
   });
-  assert.equal(specCommand('/speckit-clarifyx')?.step, 'Clarifyx');
   assert.equal(specCommand('please /speckit-clarify'), null);
   assert.equal(specCommand('/speckitclarify'), null);
   assert.equal(specCommand('/plan do it'), null);
   assert.equal(stepTurn('/speckit-clarify', '  Prefer ISO dates. '), '/speckit-clarify Prefer ISO dates.');
   assert.equal(stepTurn('/speckit-clarify', '   '), '/speckit-clarify');
+});
+
+test('only the two tools’ real steps and skills count as step commands', () => {
+  for (const step of [
+    'constitution',
+    'specify',
+    'clarify',
+    'plan',
+    'tasks',
+    'analyze',
+    'checklist',
+    'implement',
+    'converge',
+  ])
+    assert.equal(specCommand(`/speckit-${step} x`)?.command, `/speckit-${step}`);
+  for (const skill of [
+    'openspec',
+    'openspec-propose',
+    'openspec-explore',
+    'openspec-apply-change',
+    'openspec-archive-change',
+    'openspec-sync-specs',
+    'openspec-update-change',
+    'openspec-continue-change',
+    'openspec-new-change',
+    'openspec-ff-change',
+    'openspec-verify-change',
+    'openspec-bulk-archive-change',
+    'openspec-onboard',
+  ])
+    assert.equal(specCommand(`/${skill}`)?.command, `/${skill}`);
+  assert.deepEqual(specCommand('/openspec how do I start?'), {
+    tool: 'openspec',
+    step: '',
+    command: '/openspec',
+    rest: 'how do I start?',
+  });
+  assert.equal(specSkillWords('openspec'), 'OpenSpec');
+  for (const text of [
+    '/speckit-foo',
+    '/speckit-clarifyx',
+    '/openspec-foo',
+    '/openspec-apply',
+    '/openspecx',
+    '/speckit',
+  ])
+    assert.equal(specCommand(text), null, text);
+  assert.equal(specSkillWords('speckit-foo'), '');
+  assert.equal(specSkillWords('openspec-apply'), '');
 });
 
 test('no row without the routes, with the switch off, or after Not now', () => {
@@ -94,8 +142,8 @@ test('no row without the routes, with the switch off, or after Not now', () => {
 
 test('a configured tool is offered, warned about, started, stepped and done', () => {
   assert.equal(specRow(state(), {})?.kind, 'offer');
-  assert.equal(specRow(state({ thread: null }), {})?.kind, 'offer');
-  assert.equal(specRow(state({ thread: null }), { draft: true })?.kind, 'offer');
+  assert.equal(specRow(state({ thread: undefined }), {})?.kind, 'offer');
+  assert.equal(specRow(state({ thread: undefined }), { draft: true })?.kind, 'offer');
   const warned = specRow(state({ tools: [tool({ problem: 'not_for_copilot' })] }), {});
   assert.deepEqual(warned?.kind === 'warning' && warned.problem, 'not_for_copilot');
   const accepted = { mode: 'accepted', tool: 'speckit' } as const;
@@ -106,7 +154,7 @@ test('a configured tool is offered, warned about, started, stepped and done', ()
     command: '/speckit-specify',
   });
   assert.deepEqual(
-    specRow(state({ tool: 'openspec', tools: [tool({ tool: 'openspec', label: 'OpenSpec' })], thread: null }), {
+    specRow(state({ tool: 'openspec', tools: [tool({ tool: 'openspec', label: 'OpenSpec' })], thread: undefined }), {
       draft: true,
       choice: 'accept',
     }),
@@ -130,7 +178,7 @@ test('a setup in flight, or its failure, takes the row', () => {
       tool({
         configured: false,
         can_setup: true,
-        setup: { kind: 'new', command: 'specify init --here', adds: [], first_step: 'constitution' },
+        setup: { mode: 'init', kind: 'new', command: 'specify init --here', adds: [], first_step: 'constitution' },
       }),
     ],
   });
@@ -156,25 +204,41 @@ test('setup is offered for installed tools, Spec Kit first only in a Project wit
     tool({
       configured: false,
       can_setup: true,
-      setup: { kind, command: 'specify init', adds: [], first_step: 'constitution' },
+      setup: { mode: 'init', kind, command: 'specify init', adds: [], first_step: 'constitution' },
     });
   const os = tool({
     tool: 'openspec',
     label: 'OpenSpec',
     configured: false,
     can_setup: true,
-    setup: { kind: 'existing', command: 'openspec init', adds: [], first_step: 'explore' },
+    setup: { mode: 'init', kind: 'existing', command: 'openspec init', adds: [], first_step: 'explore' },
   });
   const order = (s: SpecState) => {
     const row = specRow(s, {});
     return row?.kind === 'setup' ? row.tools.map((t) => t.tool) : row;
   };
-  assert.deepEqual(order(state({ tool: '', tools: [sk('new'), os], thread: null })), ['speckit', 'openspec']);
-  assert.deepEqual(order(state({ tool: '', tools: [sk('existing'), os], thread: null })), ['openspec', 'speckit']);
-  assert.deepEqual(order(state({ tool: '', tools: [os, sk('new')], thread: null })), ['speckit', 'openspec']);
+  assert.deepEqual(order(state({ tool: '', tools: [sk('new'), os], thread: undefined })), ['speckit', 'openspec']);
+  assert.deepEqual(order(state({ tool: '', tools: [sk('existing'), os], thread: undefined })), ['openspec', 'speckit']);
+  assert.deepEqual(order(state({ tool: '', tools: [os, sk('new')], thread: undefined })), ['speckit', 'openspec']);
   assert.equal(order(state({ tool: '', tools: [sk('new')], setup_dismissed: true })), null);
-  assert.equal(order(state({ tool: '', tools: [sk('new')], thread: { mode: 'accepted', tool: '' } })), null);
+  assert.equal(order(state({ tool: '', tools: [sk('new')], thread: { mode: 'accepted' } })), null);
   assert.equal(order(state({ tool: '', tools: [tool({ configured: false })] })), null);
+  // Adding Copilot to a configured Spec Kit is the warning's, never the setup offer's.
+  const addCopilot = tool({
+    configured: false,
+    can_setup: true,
+    setup: { mode: 'add_copilot', kind: 'existing', command: 'specify integration install copilot', adds: [] },
+  });
+  assert.equal(order(state({ tool: '', tools: [addCopilot], thread: undefined })), null);
+});
+
+test('only Spec Kit’s Clarify and Analyze can be skipped', () => {
+  const next = (step: string, skip_to?: string) => ({ step, command: `/speckit-${step}`, label: 'Run', skip_to });
+  assert.equal(skippable('speckit', next('clarify', 'plan')), true);
+  assert.equal(skippable('speckit', next('analyze', 'implement')), true);
+  assert.equal(skippable('speckit', next('clarify')), false);
+  assert.equal(skippable('speckit', next('plan', 'tasks')), false);
+  assert.equal(skippable('openspec', next('clarify', 'plan')), false);
 });
 
 test('the step, its place, its tasks and its blockers in words', () => {
@@ -219,6 +283,18 @@ test('the placeholder asks for the description while the first step waits', () =
     'Describe the feature, then Run Specify…',
   );
   assert.equal(specPlaceholder({ kind: 'step', tool: 'speckit', feature: { ...specify, running: true } }, false), '');
+  // OpenSpec before its first change: the service's next step is Proposal, sent as /openspec-propose.
+  const propose = feature({
+    id: '',
+    current: 'proposal',
+    next: { step: 'proposal', command: '/openspec-propose', label: 'Run Proposal' },
+  });
+  assert.equal(
+    specPlaceholder({ kind: 'step', tool: 'openspec', feature: propose }, false),
+    'Describe the change, then Run Proposal…',
+  );
+  const apply = feature({ next: { step: 'apply', command: '/openspec-apply-change add-export', label: 'Run Apply' } });
+  assert.equal(specPlaceholder({ kind: 'step', tool: 'openspec', feature: apply }, false), '');
   assert.equal(specPlaceholder({ kind: 'step', tool: 'speckit', feature: feature() }, false), '');
 });
 

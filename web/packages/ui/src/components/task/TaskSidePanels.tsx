@@ -348,13 +348,14 @@ export function useTaskSidePanels({
   // Stable, so the memoized header can take it (Set up git here reads Changes again).
   const refreshChanges = useCallback(() => setChangesTick((t) => t + 1), []);
 
-  // The spec tool's state is read on the Changes badge's events, and when a skill loads (a step starts running).
+  // The spec tool's state is read on the Changes badge's events, when a skill loads (a step starts running), and when
+  // the workdir or the history changes.
   const skillCalls = liveItems.flatMap((item) => (item.tool?.name === 'skill' ? [item.id] : [])).join('\n');
   const specBase = useSpec({
     sessionId: session.id,
     projectId: session.project_id,
     projectName: project?.name ?? '',
-    refresh: `${live}:${changesTick}:${skillCalls}`,
+    refresh: `${live}:${changesTick}:${skillCalls}:${session.workdir}:${session.epoch}:${historyGeneration}`,
   });
   const toggleSpec = useCallback(() => {
     closePreview(false);

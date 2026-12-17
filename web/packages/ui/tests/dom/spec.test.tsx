@@ -2,15 +2,16 @@
 // badge in the transcript and the Settings switch, driven through the mock's spec routes (src/mock/spec.ts).
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { api, type Item } from '../../src/api';
+import { api, ApiError, type Item, type SpecState } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
+import * as mockData from '../../src/mock/data';
 import { composer, fill, log, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
-/** Renders the app with every Thread and Project in `scenario` (`?mock&spec=`), on `hash`. */
-async function openSpec(hash: string, scenario: string, ready = true) {
-  history.replaceState(null, '', `/?spec=${scenario}${hash}`);
+/** Renders the app with every Thread and Project in `scenario` (`?mock&spec=`), on `hash`; `query` adds to the address. */
+async function openSpec(hash: string, scenario: string, ready = true, query = '') {
+  history.replaceState(null, '', `/?spec=${scenario}${query}${hash}`);
   onTestFinished(() => history.replaceState(null, '', '/'));
   const rendered = renderApp();
   if (ready) await waitFor(() => expect(composer()?.disabled).toBe(false));
@@ -20,6 +21,26 @@ async function openSpec(hash: string, scenario: string, ready = true) {
 const row = async (name: 'Spec tools' | 'Spec steps') => within(await screen.findByRole('group', { name }));
 const prompts = (mock: ReturnType<typeof renderApp>['mock']) =>
   mock.received.filter((r) => r.route === 'prompt').map((r) => String(r.body.text));
+
+/** The mock reads a live Thread's step as running; this reads it as waiting, as when the turn ran no step. */
+function stepNotRunning() {
+  const read = api.spec.bind(api);
+  vi.spyOn(api, 'spec').mockImplementation(async (id, signal) => {
+    const s = await read(id, signal);
+    return s.feature ? { ...s, feature: { ...s.feature, running: false } } : s;
+  });
+}
+
+/** A promise and the functions that settle it, for a read the test answers later. */
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 describe('the offer on a Thread', () => {
   test('Use takes the Thread through Specify: Run sends the command and the words, shown as a badge', async () => {
@@ -78,12 +99,33 @@ describe('warnings', () => {
     },
   );
 
-  test('a CLI outside UAM’s PATH offers Restart UAM, which waits for idle Threads', async () => {
+  test('a CLI outside UAM’s PATH offers Restart UAM, which restarts at once with no Thread busy', async () => {
     const restart = vi.spyOn(api, 'restartService');
     const { user } = await openSpec('#task=t3', 'cli_outside_path');
     const warning = await row('Spec tools');
     expect(warning.getByText('~/.local/share/pnpm/openspec')).toBeTruthy();
     await user.click(warning.getByRole('button', { name: 'Restart UAM' }));
+    await waitFor(() => expect(restart).toHaveBeenCalledWith({ now: false }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  test('Restart UAM with busy Threads asks first, as the logo menu does', async () => {
+    const restart = vi.spyOn(api, 'restartService');
+    const { user } = await openSpec('#task=t3', 'cli_outside_path', true, '&uam=busy');
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Restart UAM' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('Restart UAM? 2 threads are busy')).toBeTruthy();
+    expect(dialog.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Restart now (stops 2 threads)',
+      'Restart when idle',
+      'Cancel',
+    ]);
+    expect(restart).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(restart).not.toHaveBeenCalled();
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Restart UAM' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restart when idle' }));
     await waitFor(() => expect(restart).toHaveBeenCalledWith({ now: false }));
   });
 
@@ -127,6 +169,18 @@ describe('setup on a new Thread', () => {
     expect(await log().findByTitle('/speckit-constitution')).toBeTruthy();
   });
 
+  test('on an open Thread, Set up and start checks again (reloading its skills) before the first step', async () => {
+    const check = vi.spyOn(api, 'specCheck');
+    const accept = vi.spyOn(api, 'specAction');
+    const { user, mock } = await openSpec('#task=t3', 'setup');
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Set up Spec Kit…' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Set up and start' }));
+    await waitFor(() => expect(prompts(mock)).toEqual(['/speckit-constitution']));
+    expect(check).toHaveBeenCalledWith('t3');
+    expect(accept).toHaveBeenCalledWith('t3', { action: 'accept' });
+    expect(check.mock.invocationCallOrder[0]).toBeLessThan(accept.mock.invocationCallOrder[0]);
+  });
+
   test('a failed setup turns the row into a warning with the reason; Check again offers it again', async () => {
     const { user } = await openSpec('#new=p1', 'setup-fail');
     await user.click((await row('Spec tools')).getByRole('button', { name: 'Set up Spec Kit…' }));
@@ -164,15 +218,122 @@ describe('setup on a new Thread', () => {
   });
 });
 
+describe('a draft’s answer', () => {
+  test('Not now on a draft goes with its first message', async () => {
+    const action = vi.spyOn(api, 'specAction');
+    const { user } = await openSpec('#new=p1', 'offer');
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Not now' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
+    await fill(user, composer(), 'Just a question');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
+    expect(action).toHaveBeenCalledWith(window.location.hash.slice('#task='.length), { action: 'decline' });
+  });
+
+  test('a typed step command on an accepted draft goes as typed, not behind the first step', async () => {
+    const { user, mock } = await openSpec('#new=p1', 'offer');
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Use Spec Kit' }));
+    await row('Spec steps');
+    await fill(user, composer(), '/speckit-specify Add CSV export');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
+    expect(prompts(mock)).toEqual(['/speckit-specify Add CSV export']);
+  });
+
+  test('/plan on an accepted draft runs the plan command with the task, not behind the first step', async () => {
+    const { user, mock } = await openSpec('#new=p1', 'offer');
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Use Spec Kit' }));
+    await row('Spec steps');
+    const fetch = vi.spyOn(window, 'fetch');
+    await fill(user, composer(), '/plan Add CSV export');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
+    const bodies = fetch.mock.calls.map(([, init]) => String(init?.body ?? ''));
+    expect(bodies.some((b) => b.includes('/speckit-specify'))).toBe(false);
+    expect(prompts(mock).some((t) => t.includes('/speckit-specify'))).toBe(false);
+  });
+});
+
+describe('reading the state', () => {
+  test('a read that started before an action never replaces the action’s answer', async () => {
+    const { user, mock } = await openSpec('#task=t3', 'clarify');
+    await row('Spec steps');
+    const stale = await api.spec('t3');
+    const slow = deferred<SpecState>();
+    const read = vi.spyOn(api, 'spec').mockReturnValue(slow.promise);
+    // The Thread's workdir moves: the state is read again, and that read is slow.
+    const t3 = mockData.seed().tasks.find((t) => t.id === 't3')!;
+    mock.broadcast('session', { session: { ...t3, workdir: '/elsewhere' } });
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await user.click((await row('Spec steps')).getByRole('button', { name: 'Skip to Plan' }));
+    const plan = 'Plan, step 4 of 8. Show the steps';
+    expect(await screen.findByRole('button', { name: plan })).toBeTruthy();
+    slow.resolve(stale);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole('button', { name: plan })).toBeTruthy();
+  });
+
+  test('a moved workdir reads the state again', async () => {
+    const { mock } = await openSpec('#task=t3', 'clarify');
+    await row('Spec steps');
+    const read = vi.spyOn(api, 'spec');
+    const t3 = mockData.seed().tasks.find((t) => t.id === 't3')!;
+    mock.broadcast('session', { session: { ...t3, workdir: '/elsewhere' } });
+    await waitFor(() => expect(read).toHaveBeenCalledWith('t3', expect.anything()));
+  });
+
+  test('with the switch off, nothing is read', async () => {
+    const seeded = mockData.seed();
+    seeded.settings = { ...seeded.settings, spec_tools: false };
+    vi.spyOn(mockData, 'seed').mockReturnValue(seeded);
+    const read = vi.spyOn(api, 'spec');
+    await openSpec('#task=t3', 'clarify');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(read).not.toHaveBeenCalled();
+    expect(screen.queryByRole('group', { name: /^Spec / })).toBeNull();
+  });
+
+  test('a service without the routes is asked once per Thread, not on every refresh', async () => {
+    const read = vi.spyOn(api, 'spec');
+    const { user } = await openSpec('#task=t3', 'none');
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    await fill(user, composer(), 'hello');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('button', { name: /^Stop/ }, { timeout: 4000 });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull(), { timeout: 8000 });
+    expect(read).toHaveBeenCalledTimes(1);
+  }, 15_000);
+
+  test('Check again on a draft says it is checking, and says why it failed', async () => {
+    const { user } = await openSpec('#new=p1', 'cli_missing');
+    const warning = await row('Spec tools');
+    const slow = deferred<SpecState>();
+    vi.spyOn(api, 'projectSpec').mockReturnValue(slow.promise);
+    const check = warning.getByRole('button', { name: 'Check again' }) as HTMLButtonElement;
+    await user.click(check);
+    await waitFor(() => expect(check.disabled).toBe(true));
+    slow.reject(new ApiError(500, 'the folder cannot be read'));
+    expect(await warning.findByRole('alert')).toBeTruthy();
+    expect(warning.getByRole('alert').textContent).toMatch(/the folder cannot be read/);
+  });
+});
+
 describe('the steps', () => {
-  test('the step row and the Feature panel: blocker, Skip to, open questions, files and Run', async () => {
+  test('Skip to Plan skips Clarify, and the row moves on to Plan', async () => {
     const skip = vi.spyOn(api, 'specAction');
+    const { user } = await openSpec('#task=t3', 'clarify');
+    await user.click((await row('Spec steps')).getByRole('button', { name: 'Skip to Plan' }));
+    expect(skip).toHaveBeenCalledWith('t3', { action: 'skip', step: 'clarify' });
+    const steps = await row('Spec steps');
+    expect(await steps.findByRole('button', { name: 'Run Plan' })).toBeTruthy();
+    expect(steps.queryByRole('button', { name: /^Skip to/ })).toBeNull();
+  });
+
+  test('the step row and the Feature panel: blocker, Skip to, open questions, files and Run', async () => {
     const { user, mock } = await openSpec('#task=t3', 'clarify');
     const steps = await row('Spec steps');
     expect(steps.getByText('2 clarifications open')).toBeTruthy();
     expect(document.querySelectorAll('[data-spec-dots] > span')).toHaveLength(8);
-    await user.click(steps.getByRole('button', { name: 'Skip to Plan' }));
-    expect(skip).toHaveBeenCalledWith('t3', { action: 'skip', step: 'clarify' });
     // The row and the header's button both open the panel (a sheet at this width, over the rest).
     const opener = steps.getByRole('button', { name: 'Clarify, step 3 of 8. Show the steps' });
     expect(opener.getAttribute('aria-pressed')).toBe('false');
@@ -197,8 +358,52 @@ describe('the steps', () => {
       'Converge',
     ]);
     const foot = screen.getByText('step 3 of 8').parentElement!;
+    expect(within(foot).getByRole('button', { name: 'Skip to Plan' })).toBeTruthy();
     await user.click(within(foot).getByRole('button', { name: 'Run Clarify' }));
     await waitFor(() => expect(prompts(mock)).toEqual(['/speckit-clarify']));
+  });
+
+  test('an OpenSpec step sends the command the service gave, with the change it names', async () => {
+    stepNotRunning();
+    const { user, mock } = await openSpec('#task=t3', 'openspec-apply');
+    const steps = await row('Spec steps');
+    expect(steps.queryByRole('button', { name: /^Skip/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'OpenSpec: Apply · 5/9' }));
+    const foot = (await screen.findByText('step 5 of 6')).parentElement!;
+    await fill(user, composer(), 'Start with the endpoint');
+    await user.click(within(foot).getByRole('button', { name: 'Run Apply' }));
+    await waitFor(() =>
+      expect(prompts(mock)).toEqual(['/openspec-apply-change add-csv-export Start with the endpoint']),
+    );
+  });
+
+  test('Run from the panel while a question waits sends nothing, and the panel’s Run and Skip wait', async () => {
+    stepNotRunning();
+    const { user, mock } = await openSpec('#task=t16', 'clarify', false);
+    await row('Spec steps');
+    await user.click(screen.getByRole('button', { name: 'Spec Kit: Clarify · 3/8' }));
+    const foot = (await screen.findByText('step 3 of 8')).parentElement!;
+    await fill(user, composer(), 'ISO dates');
+    const run = within(foot).getByRole('button', { name: 'Run Clarify' }) as HTMLButtonElement;
+    await user.click(run);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(mock.received.filter((r) => r.route === 'answer' || r.route === 'prompt')).toEqual([]);
+    expect(run.disabled).toBe(true);
+    expect((within(foot).getByRole('button', { name: 'Skip to Plan' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('a second Run before the turn shows as working sends nothing more', async () => {
+    const prompt = vi
+      .spyOn(api, 'prompt')
+      .mockResolvedValue({ request_id: 'r1', status: 'accepted', time: new Date().toISOString() });
+    const { user } = await openSpec('#task=t3', 'clarify');
+    const steps = await row('Spec steps');
+    await user.click(steps.getByRole('button', { name: 'Run Clarify' }));
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+    await user.click(steps.getByRole('button', { name: 'Run Clarify' }));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect((steps.getByRole('button', { name: 'Run Clarify' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   test('a file in the panel opens in the Files preview, which takes the panel’s place', async () => {
@@ -290,6 +495,35 @@ describe('the transcript', () => {
     expect(screen.getByText('add-csv-export')).toBeTruthy();
     expect(screen.queryByTitle('/speckit-clarify later')).toBeNull();
     expect(screen.getByText(/Use \/speckit-clarify later/)).toBeTruthy();
+  });
+
+  test('a made-up step keeps its text; a shortened message still shows the badge', async () => {
+    const items: Item[] = [
+      { id: 'u1', kind: 'user', time: '2026-12-17T00:00:00Z', text: '/speckit-foo bar' },
+      {
+        id: 'u2',
+        kind: 'user',
+        time: '2026-12-17T00:00:01Z',
+        text: '/speckit-specify A long description\n[truncated by uam]',
+        clipped: true,
+      },
+    ];
+    render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
+    expect(screen.queryByTitle('/speckit-foo')).toBeNull();
+    expect(screen.getByText('/speckit-foo bar')).toBeTruthy();
+    expect(screen.getByTitle('/speckit-specify').textContent).toBe('Spec Kit·, Specify');
+    expect(screen.getByText(/A long description/)).toBeTruthy();
   });
 });
 

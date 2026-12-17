@@ -526,17 +526,21 @@ export type SpecProblem =
   | 'skills_hidden'
   | 'store_elsewhere';
 
-/** What setting a spec tool up in the Project runs and adds (`can_setup`, or adding Copilot to it). */
+/**
+ * What setting a spec tool up in the Project runs and adds: `init` for a folder without the tool (with `can_setup`),
+ * `add_copilot` to add Copilot's skills to a Spec Kit set up for another agent (`can_setup` stays false).
+ */
 export interface SpecSetup {
+  mode: 'init' | 'add_copilot';
   /** `new`: the Project has no code yet; `existing`: it has. */
   kind: 'new' | 'existing';
   command: string;
   adds: string[];
-  /** The step the first turn after setup runs. */
-  first_step: string;
+  /** The step the first turn after an init runs. */
+  first_step?: string;
 }
 
-/** One spec tool as UAM found it for the Thread's folder. */
+/** One spec tool as UAM found it for the Thread's folder; `tools` lists both, Spec Kit first. */
 export interface SpecToolStatus {
   tool: SpecTool;
   label: string;
@@ -548,10 +552,10 @@ export interface SpecToolStatus {
   setup?: SpecSetup;
 }
 
-/** The Thread's own answer to the offer, and the steps it ran or skipped. */
+/** The Thread's own answer to the offer, and the steps it ran or skipped: the record the service keeps. */
 export interface SpecThread {
   mode: 'offered' | 'accepted' | 'declined';
-  tool: SpecTool | '';
+  tool?: SpecTool;
   /** The OpenSpec change the Thread works on, when pinned. */
   change?: string;
   ran?: string[];
@@ -573,12 +577,15 @@ export interface SpecStep {
   open?: string[];
 }
 
-/** The step a Thread runs next: `command` is the tool's own skill command, sent as the turn. */
+/**
+ * The step a Thread runs next: `command` is the tool's own skill command, sent as the turn as given (OpenSpec's names
+ * the change).
+ */
 export interface SpecNext {
   step: string;
   command: string;
   label: string;
-  /** The step after an optional one, for Skip to. */
+  /** The step after an optional one (Spec Kit's Clarify and Analyze), for Skip to. */
   skip_to?: string;
 }
 
@@ -596,18 +603,20 @@ export interface SpecDelta {
   renamed: number;
 }
 
-/** A Spec Kit feature or an OpenSpec change, read from its files. */
+/** A Spec Kit feature or an OpenSpec change, read from its files; `id` is '' before the first one. */
 export interface SpecFeature {
   id: string;
   dir: string;
   current: string;
   running: boolean;
   steps: SpecStep[];
-  next?: SpecNext | null;
+  next?: SpecNext;
   blockers?: { kind: string; count: number }[];
-  tasks?: { done: number; total: number; groups?: SpecTaskGroup[] } | null;
-  deltas?: SpecDelta[] | null;
+  tasks?: { done: number; total: number; groups?: SpecTaskGroup[] };
+  deltas?: SpecDelta[];
   complete: boolean;
+  /** An OpenSpec change under changes/archive. */
+  archived?: boolean;
 }
 
 /**
@@ -620,8 +629,10 @@ export interface SpecState {
   tool?: SpecTool | '';
   tools?: SpecToolStatus[];
   setup_dismissed?: boolean;
-  thread?: SpecThread | null;
-  feature?: SpecFeature | null;
+  /** A Thread's record; absent from a Project's state. */
+  thread?: SpecThread;
+  /** The Thread's progress; absent from a Project's state and while no tool is configured. */
+  feature?: SpecFeature;
 }
 
 /** `POST /api/projects/{id}/spec/setup`'s answer: how the init went, and the state after it. */

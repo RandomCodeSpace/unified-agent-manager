@@ -1,6 +1,6 @@
 // Spec Kit and OpenSpec in a Thread: the words for a tool's steps, and which row the composer shows for a SpecState.
 // Everything here reads the state the service found on disk; nothing calls a model.
-import type { SpecFeature, SpecProblem, SpecSetup, SpecState, SpecTool, SpecToolStatus } from '../api';
+import type { SpecFeature, SpecNext, SpecProblem, SpecSetup, SpecState, SpecTool, SpecToolStatus } from '../api';
 
 export const SPEC_TOOL_LABEL: Record<SpecTool, string> = { speckit: 'Spec Kit', openspec: 'OpenSpec' };
 
@@ -8,6 +8,43 @@ export const SPEC_TOOL_LABEL: Record<SpecTool, string> = { speckit: 'Spec Kit', 
 export const FIRST_STEP: Record<SpecTool, string> = { speckit: 'specify', openspec: 'propose' };
 
 const OPENSPEC_WORDS: Record<string, string> = { ff: 'Fast-forward', 'sync-specs': 'Sync specs', onboard: 'Onboard' };
+
+/** Spec Kit's step skills (`speckit-<step>`), as its v1.5.1 templates ship them. */
+const SPECKIT_STEPS = [
+  'constitution',
+  'specify',
+  'clarify',
+  'plan',
+  'tasks',
+  'analyze',
+  'checklist',
+  'implement',
+  'converge',
+];
+/** OpenSpec's skills after `openspec-` (v2.4.1); the bare `openspec` skill is its guide. */
+const OPENSPEC_SKILLS = [
+  'propose',
+  'explore',
+  'apply-change',
+  'archive-change',
+  'sync-specs',
+  'update-change',
+  'continue-change',
+  'new-change',
+  'ff-change',
+  'verify-change',
+  'bulk-archive-change',
+  'onboard',
+];
+
+/** The tool and step of a skill name the two tools ship (`speckit-clarify`, `openspec-apply-change`, `openspec`). */
+function specSkill(name: string): { tool: SpecTool; step: string } | null {
+  if (name === 'openspec') return { tool: 'openspec', step: '' };
+  const m = /^(speckit|openspec)-(.+)$/.exec(name);
+  if (!m) return null;
+  const tool = m[1] as SpecTool;
+  return (tool === 'speckit' ? SPECKIT_STEPS : OPENSPEC_SKILLS).includes(m[2]) ? { tool, step: m[2] } : null;
+}
 
 /** A step's name from its skill's suffix: `clarify` is "Clarify", OpenSpec's `apply-change` is "Apply". */
 export function stepWord(tool: SpecTool, step: string): string {
@@ -20,28 +57,40 @@ export function stepWord(tool: SpecTool, step: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-const SKILL = /^(speckit|openspec)-([a-z][a-z0-9-]*)$/;
-const COMMAND = /^\/(speckit|openspec)-([a-z][a-z0-9-]*)(?=\s|$)\s*/;
+const COMMAND = /^\/((?:speckit|openspec)[a-z0-9-]*)(?=\s|$)\s*/;
 
-/** "Spec Kit · Clarify" for a spec tool's skill name (`speckit-clarify`); '' for any other skill. */
+/** "Spec Kit · Clarify" for a spec tool's skill name (`speckit-clarify`), "OpenSpec" for its guide; '' for any other skill. */
 export function specSkillWords(name: string): string {
-  const m = SKILL.exec(name.trim());
-  if (!m) return '';
-  const tool = m[1] as SpecTool;
-  return `${SPEC_TOOL_LABEL[tool]} · ${stepWord(tool, m[2])}`;
+  const skill = specSkill(name.trim());
+  if (!skill) return '';
+  const label = SPEC_TOOL_LABEL[skill.tool];
+  return skill.step ? `${label} · ${stepWord(skill.tool, skill.step)}` : label;
 }
 
-/** A message that starts with a spec tool's skill command: the tool, the step's words and the text after it; null for any other. */
+/**
+ * A message that starts with one of the tools' skill commands: the tool, the step's words ('' for OpenSpec's guide)
+ * and the text after it; null for any other.
+ */
 export function specCommand(text: string): { tool: SpecTool; step: string; command: string; rest: string } | null {
   const m = COMMAND.exec(text);
-  if (!m) return null;
-  const tool = m[1] as SpecTool;
-  return { tool, step: stepWord(tool, m[2]), command: `/${m[1]}-${m[2]}`, rest: text.slice(m[0].length) };
+  const skill = m && specSkill(m[1]);
+  if (!m || !skill) return null;
+  return {
+    tool: skill.tool,
+    step: skill.step && stepWord(skill.tool, skill.step),
+    command: `/${m[1]}`,
+    rest: text.slice(m[0].length),
+  };
 }
 
 export type SpecCommand = NonNullable<ReturnType<typeof specCommand>>;
 
-/** The turn a step's Run sends: the command, then whatever the owner typed. */
+/** Whether `next` can be skipped: only Spec Kit's optional Clarify and Analyze, as the service allows. */
+export function skippable(tool: SpecTool, next: SpecNext): next is SpecNext & { skip_to: string } {
+  return tool === 'speckit' && (next.step === 'clarify' || next.step === 'analyze') && !!next.skip_to;
+}
+
+/** The turn a step's Run sends: the command as the service gave it, then whatever the owner typed. */
 export function stepTurn(command: string, typed: string): string {
   const t = typed.trim();
   return t ? `${command} ${t}` : command;
@@ -98,7 +147,7 @@ export function specRow(
     return feature.complete ? { kind: 'done', tool: tool.tool, feature } : { kind: 'step', tool: tool.tool, feature };
   }
   // No tool configured: offer to set one up, on a Thread that has not answered.
-  const offered = tools.filter((t) => t.can_setup && !t.configured && t.setup);
+  const offered = tools.filter((t) => t.can_setup && !t.configured && t.setup?.mode === 'init');
   if (!offered.length || state.setup_dismissed || (mode && mode !== 'offered')) return null;
   // Spec Kit first for a Project with no code yet, OpenSpec first otherwise.
   const fresh = offered.some((t) => t.setup?.kind === 'new');
@@ -143,9 +192,12 @@ export function specPlaceholder(row: SpecRow | null, draft: boolean): string {
   const thing = (tool: SpecTool) => (tool === 'speckit' ? 'feature' : 'change');
   if (row.kind === 'setting-up') return `Describe the ${thing(row.tool)}…`;
   if (row.kind === 'start') return draft ? `Describe the ${thing(row.tool)}…` : startWords(row.tool, row.step);
-  if (row.kind === 'step' && !row.feature.running && row.feature.next?.step === FIRST_STEP[row.tool])
-    return startWords(row.tool, row.feature.next.step);
-  return '';
+  // The step that writes a new feature (change) from the owner's words: its command is the tool's first step's.
+  if (row.kind !== 'step' || row.feature.running) return '';
+  const next = row.feature.next;
+  return next?.command === `/${row.tool}-${FIRST_STEP[row.tool]}`
+    ? `Describe the ${thing(row.tool)}, then ${next.label}…`
+    : '';
 }
 
 const startWords = (tool: SpecTool, step: string) =>

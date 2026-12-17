@@ -3,14 +3,13 @@ import { useApi } from '../../ApiContext';
 import { describeError, routeMissing, type SpecState, type SpecTool } from '../../api';
 import type { DraftChoice } from '../../lib/spec';
 import { useApp } from '../common';
-import { saveRestartReceipt } from '../UamService';
 
 /**
  * A Thread's (or a new Thread's draft's) spec tool, for the composer's row, the Feature panel and the header: the state
  * the service read from disk and what the owner can do with it. `run` sends a step through the composer.
  */
 export interface SpecControl {
-  /** null while unread, and when the service has no spec routes. */
+  /** null while unread, when the service has no spec routes, and with the switch off. */
   state: SpecState | null;
   draft: boolean;
   projectName: string;
@@ -20,16 +19,22 @@ export interface SpecControl {
   setup?: { tool: SpecTool; error?: string };
   busy: boolean;
   error: string;
+  /**
+   * Whether a step's Run and Skip can go now: the composer can send a step (no question or edit waiting, no turn,
+   * upload or card first), and no step it sent waits to show as working.
+   */
+  canRun: boolean;
   answer: (action: 'accept' | 'decline') => Promise<void>;
   skip: (step: string) => Promise<void>;
   check: () => Promise<void>;
   dismissSetup: () => Promise<void>;
   runSetup: (tool: SpecTool, mode: 'init' | 'add_copilot') => Promise<boolean>;
-  restart: () => Promise<void>;
   /** Sends `command` and the composer's text as the turn, through the composer that registered with `onRun`. */
   run: (command: string) => void;
-  /** The composer gives the way it sends a step; null as it leaves. */
-  onRun: (send: ((command: string) => void) | null) => void;
+  /** The composer gives the way it sends a step, which answers whether the step went; null as it leaves. */
+  onRun: (send: ((command: string) => Promise<boolean>) | null) => void;
+  /** The composer says when it cannot send a step now. */
+  blockRun: (blocked: boolean) => void;
   /** A Thread's Feature panel, its Changes and the next feature's draft; absent on a draft. */
   panelOpen?: boolean;
   togglePanel?: () => void;
@@ -62,7 +67,8 @@ function takeNextFeature(projectId: string): DraftChoice {
 
 /**
  * Reads the spec state of a Thread (`sessionId`) or of a draft's Project, again each time `refresh` changes (the
- * Changes badge's events) or the Settings switch does. A 404 means a service without the routes: nothing shows.
+ * Changes badge's events, the workdir, the history) or the Settings switch does; with the switch off it reads nothing.
+ * A 404 means a service without the routes: nothing shows, and that Thread (Project) is not asked again.
  */
 export function useSpec({
   sessionId,
@@ -76,18 +82,52 @@ export function useSpec({
   refresh?: string;
 }): SpecControl {
   const api = useApi();
-  const { settings, refreshMeta } = useApp();
-  const switchOn = settings.spec_tools;
+  const { settings } = useApp();
+  const switchOn = settings.spec_tools !== false;
   const draft = !sessionId;
-  const [state, setState] = useState<SpecState | null>(null);
+  const key = sessionId ? `thread:${sessionId}` : `project:${projectId}`;
+  const [stored, setState] = useState<SpecState | null>(null);
+  const state = switchOn ? stored : null;
   const [choice, setChoice] = useState<DraftChoice>(() => (draft ? takeNextFeature(projectId) : undefined));
   const [setup, setSetup] = useState<{ tool: SpecTool; error?: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
-  const sender = useRef<((command: string) => void) | null>(null);
-  const run = useCallback((command: string) => sender.current?.(command), []);
-  const onRun = useCallback((send: ((command: string) => void) | null) => {
+  const [locked, setLocked] = useState(false);
+  const [runBlocked, blockRun] = useState(false);
+  /** The Threads and Projects the service answered 404 for. */
+  const missing = useRef(new Set<string>());
+  /** Each read takes the next number as it starts, and an action's answer one as it lands: an older read's answer is dropped. */
+  const seq = useRef(0);
+  const shown = useRef(0);
+  /** The number before a step's send: a read that started after it ends the wait. */
+  const lockedAt = useRef<number | null>(null);
+  const unlock = useCallback(() => {
+    lockedAt.current = null;
+    setLocked(false);
+  }, []);
+  const put = useCallback((n: number, next: SpecState | null) => {
+    if (n < shown.current) return;
+    shown.current = n;
+    setState(next);
+  }, []);
+
+  const sender = useRef<((command: string) => Promise<boolean>) | null>(null);
+  const run = useCallback(
+    (command: string) => {
+      const send = sender.current;
+      if (!send || lockedAt.current !== null) return;
+      // Held until the turn shows (its read) so a second press cannot send the step twice.
+      lockedAt.current = seq.current;
+      setLocked(true);
+      send(command).then(
+        (sent) => !sent && unlock(),
+        () => unlock(),
+      );
+    },
+    [unlock],
+  );
+  const onRun = useCallback((send: ((command: string) => Promise<boolean>) | null) => {
     sender.current = send;
   }, []);
 
@@ -96,33 +136,45 @@ export function useSpec({
     [api, sessionId, projectId],
   );
   useEffect(() => {
+    if (!switchOn || missing.current.has(key)) return;
     const controller = new AbortController();
+    const n = ++seq.current;
+    const done = () => {
+      if (lockedAt.current !== null && n > lockedAt.current) unlock();
+    };
     read(controller.signal).then(
       (s) => {
-        setState(s);
+        put(n, s);
         setError('');
+        done();
       },
       (e: unknown) => {
         if (controller.signal.aborted) return;
+        done();
         // An older service has no spec routes; any other failure keeps what was read last.
-        if (routeMissing(e)) setState(null);
+        if (!routeMissing(e)) return;
+        missing.current.add(key);
+        put(n, null);
       },
     );
     return () => controller.abort();
-  }, [read, refresh, switchOn, tick]);
+  }, [read, key, refresh, switchOn, tick, put, unlock]);
 
-  const act = useCallback(async (op: () => Promise<SpecState | void>) => {
-    setBusy(true);
-    setError('');
-    try {
-      const next = await op();
-      if (next) setState(next);
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const act = useCallback(
+    async (op: () => Promise<SpecState | void>) => {
+      setBusy(true);
+      setError('');
+      try {
+        const next = await op();
+        if (next) put(++seq.current, next);
+      } catch (e) {
+        setError(describeError(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [put],
+  );
 
   const answer = useCallback(
     async (action: 'accept' | 'decline') => {
@@ -142,9 +194,8 @@ export function useSpec({
   );
   const check = useCallback(async () => {
     setSetup(undefined);
-    if (sessionId) await act(() => api.specCheck(sessionId));
-    else setTick((t) => t + 1);
-  }, [act, api, sessionId]);
+    await act(() => (sessionId ? api.specCheck(sessionId) : read()));
+  }, [act, api, read, sessionId]);
   const dismissSetup = useCallback(async () => {
     await act(async () => {
       await api.dismissSpecSetup(projectId);
@@ -165,24 +216,16 @@ export function useSpec({
         setSetup(undefined);
         // The setup's own answer has no Thread in it: a Thread reads its state again.
         if (sessionId) setTick((t) => t + 1);
-        else setState(r.state);
+        else put(++seq.current, r.state);
         return true;
       } catch (e) {
         setSetup({ tool, error: describeError(e) });
         return false;
       }
     },
-    [api, projectId, sessionId],
+    [api, projectId, sessionId, put],
   );
-  const restart = useCallback(async () => {
-    await act(async () => {
-      const status = await api.service();
-      saveRestartReceipt(status, false);
-      // Not now: UAM restarts once no Thread is working, as the menu's Restart UAM does.
-      await api.restartService({ now: false });
-      refreshMeta();
-    });
-  }, [act, api, refreshMeta]);
+  const canRun = !locked && !runBlocked && !busy;
 
   // One value per change: the composer reads it from context and is memoized against everything else.
   return useMemo(
@@ -194,14 +237,15 @@ export function useSpec({
       setup,
       busy,
       error,
+      canRun,
       answer,
       skip,
       check,
       dismissSetup,
       runSetup,
-      restart,
       run,
       onRun,
+      blockRun,
     }),
     [
       state,
@@ -211,12 +255,12 @@ export function useSpec({
       setup,
       busy,
       error,
+      canRun,
       answer,
       skip,
       check,
       dismissSetup,
       runSetup,
-      restart,
       run,
       onRun,
     ],

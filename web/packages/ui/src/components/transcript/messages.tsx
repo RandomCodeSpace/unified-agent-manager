@@ -146,8 +146,9 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, 
   const width = 'min-w-0 max-w-[min(88%,720px)] max-sm:max-w-[88%]';
   // A card's Button press is stored and copied as the line the model reads, and shown as a chip.
   const action = peer ? null : parseActionLine(text);
-  // A spec step's command shows as its badge, the owner's words after it; Copy and the hover keep the command.
-  const spec = peer || whole ? null : specCommand(text);
+  // A spec step's command shows as its badge, the owner's words after it, also in a shortened message; Copy and the
+  // hover keep the command.
+  const spec = peer ? null : specCommand(text);
   const bubble = action ? (
     <SurfaceActionChip action={action} sessionId={sessionId} />
   ) : (
@@ -169,15 +170,18 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, 
       {spec ? (
         <div className="min-w-0">
           <SpecMessageBadge spec={spec} />
-          {spec.rest.trim() && (
-            <Markdown
-              text={spec.rest}
-              className="md-own inline [&>p:first-child]:inline"
-              breaks
-              tally={false}
-              rich={false}
-            />
-          )}
+          {spec.rest.trim() &&
+            (whole?.status === 'whole' ? (
+              plainText(spec.rest)
+            ) : (
+              <Markdown
+                text={spec.rest}
+                className="md-own inline [&>p:first-child]:inline"
+                breaks
+                tally={false}
+                rich={false}
+              />
+            ))}
         </div>
       ) : (
         text &&

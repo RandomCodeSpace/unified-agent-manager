@@ -31,7 +31,8 @@ that says what is missing:
 
 - the OpenSpec command line tool is not on the machine;
 - the tool is installed, but outside the `PATH` UAM started with.
-  **Restart UAM** picks it up once no Thread is working;
+  **Restart UAM** picks it up. When Threads are busy, it names them and
+  asks first, as the logo menu's **Restart UAM** does;
 - the Project set the tool up for another agent, so Copilot has no
   skills for it. **Set up for Copilot** adds them when the Spec Kit
   command line tool is installed;
@@ -54,8 +55,8 @@ Changes. **Set up and start** runs the setup and sends the first step.
 After **Use**, a row above the composer shows the current step, its place
 among the steps and what blocks it, such as open clarifications. **Run**
 sends the step's command, followed by whatever you typed. **Skip to**
-passes an optional step. While a step runs, the next one waits for the
-turn to end. During Implement (or Apply), the row counts the ticked tasks
+passes Spec Kit's optional Clarify or Analyze step. While a step runs, or
+a question or an edit waits in the composer, the next one waits. During Implement (or Apply), the row counts the ticked tasks
 in `tasks.md`.
 
 The transcript shows each step message as a badge, such as

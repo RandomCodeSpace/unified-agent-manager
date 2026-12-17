@@ -1,11 +1,21 @@
 import { ArrowRight, Check, FileText, TriangleAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import type { SpecFeature, SpecProblem, SpecSetup, SpecTool, SpecToolStatus } from '../../api';
+import { useApi } from '../../ApiContext';
+import {
+  describeError,
+  type ServiceStatus,
+  type SpecFeature,
+  type SpecProblem,
+  type SpecSetup,
+  type SpecTool,
+  type SpecToolStatus,
+} from '../../api';
 import { cn } from '../../lib/cn';
 import {
   SPEC_TOOL_LABEL,
   blockerWords,
   currentStep,
+  skippable,
   stepTasks,
   stepWord,
   type SpecCommand,
@@ -15,6 +25,8 @@ import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { Meter } from '../ui/meter';
 import { Spinner } from '../ui/spinner';
+import { useApp } from '../common';
+import { RestartConfirm, clearRestartReceipt, restartBusyCount, saveRestartReceipt } from '../UamService';
 import type { SpecControl } from './useSpec';
 
 const CLI: Record<SpecTool, string> = { speckit: 'specify', openspec: 'openspec' };
@@ -47,11 +59,15 @@ export function SpecMessageBadge({ spec }: Readonly<{ spec: SpecCommand }>) {
     >
       <FileText aria-hidden="true" className="size-3.5" />
       {SPEC_TOOL_LABEL[spec.tool]}
-      <span aria-hidden="true" className="text-muted">
-        ·
-      </span>
-      <span className="sr-only">, </span>
-      {spec.step}
+      {spec.step && (
+        <>
+          <span aria-hidden="true" className="text-muted">
+            ·
+          </span>
+          <span className="sr-only">, </span>
+          {spec.step}
+        </>
+      )}
     </span>
   );
 }
@@ -115,7 +131,9 @@ function problemWords(t: SpecToolStatus, problem: Exclude<SpecProblem, ''>): { t
       return {
         title: `This Project uses ${name}, but not for Copilot.`,
         body: `It was set up for another agent, so Copilot has no ${name} steps.${
-          t.setup && t.cli.found ? ` Set it up for Copilot to use them here.` : ' Check again once it has them.'
+          t.setup?.mode === 'add_copilot'
+            ? ` Set it up for Copilot to use them here.`
+            : ' Check again once it has them.'
         }`,
       };
     case 'skills_hidden':
@@ -132,26 +150,93 @@ function problemWords(t: SpecToolStatus, problem: Exclude<SpecProblem, ''>): { t
 }
 
 /**
+ * Restart UAM for a CLI UAM's PATH misses, as the logo menu's: at once with no Thread busy, else after the confirm that
+ * names the busy Threads (Restart now first, then Restart when idle, then Cancel).
+ */
+function RestartButton({ disabled, onError }: Readonly<{ disabled: boolean; onError: (reason: string) => void }>) {
+  const api = useApi();
+  const { refreshMeta } = useApp();
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [pressing, setPressing] = useState(false);
+  const [confirm, setConfirm] = useState<ServiceStatus | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [running, setRunning] = useState<'now' | 'idle' | null>(null);
+  async function restart(status: ServiceStatus, now: boolean, kind?: 'now' | 'idle') {
+    setRunning(kind ?? null);
+    saveRestartReceipt(status, now);
+    try {
+      await api.restartService({ now });
+      setConfirmOpen(false);
+      refreshMeta();
+    } catch (e) {
+      clearRestartReceipt();
+      onError(`Could not restart: ${describeError(e)}`);
+    } finally {
+      setRunning(null);
+    }
+  }
+  async function press() {
+    onError('');
+    setPressing(true);
+    try {
+      const status = await api.service();
+      if (status.error) onError(`Could not restart: ${status.error}`);
+      else if (status.restart === 'pending' || status.restart === 'restarting') refreshMeta();
+      else if (restartBusyCount(status) > 0) {
+        setConfirm(status);
+        setConfirmOpen(true);
+      } else await restart(status, false);
+    } catch (e) {
+      onError(`Could not restart: ${describeError(e)}`);
+    } finally {
+      setPressing(false);
+    }
+  }
+  return (
+    <>
+      <Button ref={setAnchor} size="sm" variant="ink" disabled={disabled || pressing} onClick={() => void press()}>
+        Restart UAM
+      </Button>
+      {confirm && (
+        <RestartConfirm
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          onClosed={() => setConfirm(null)}
+          anchor={anchor}
+          side="bottom"
+          align="end"
+          busy={confirm.busy ?? []}
+          busyTotal={restartBusyCount(confirm)}
+          runningAction={running}
+          onForce={() => void restart(confirm, true, 'now')}
+          onIdle={() => void restart(confirm, false, 'idle')}
+        />
+      )}
+    </>
+  );
+}
+
+/**
  * The row on top of the composer (owner picks 1A, 2A, R3A, S1A): the offer, a warning with its fix, the offer to set a
- * tool up, the setup in flight, then the feature's step with its next step as a button, and its end. `onRun` sends a
- * step command with whatever is typed; `answering`: a question waits in the composer, so the step waits too.
+ * tool up, the setup in flight, then the feature's step with its next step as a button, and its end. A step goes
+ * through `control.run` with whatever is typed; `answering`: a question waits in the composer, so the step waits too.
  */
 export function SpecTopRow({
   row,
   control,
   answering,
   disabled,
-  onRun,
 }: Readonly<{
   row: Row;
   control: SpecControl;
   answering: boolean;
   disabled: boolean;
-  onRun: (command: string) => void;
 }>) {
   const [dialog, setDialog] = useState<{ tool: SpecToolStatus; mode: 'init' | 'add_copilot' } | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [restartError, setRestartError] = useState('');
   const off = disabled || control.busy;
+  const error = control.error || restartError;
   const project = control.projectName;
   const openSetup = (tool: SpecToolStatus, mode: 'init' | 'add_copilot') => {
     setDialog({ tool, mode });
@@ -167,10 +252,12 @@ export function SpecTopRow({
       await control.check();
       return;
     }
-    // Set up and start: the Thread takes the tool, and its first step goes as the turn.
+    // Set up and start: an open Thread finds the tool again and reloads its skills, takes the tool, and its first
+    // step goes as the turn.
+    if (!control.draft) await control.check();
     await control.answer('accept');
     const first = tool.setup?.first_step;
-    if (first) onRun(`/${tool.tool}-${first}`);
+    if (first) control.run(`/${tool.tool}-${first}`);
   };
 
   let body: ReactNode;
@@ -207,12 +294,8 @@ export function SpecTopRow({
           : { title: `Could not set up ${SPEC_TOOL_LABEL[row.tool]} in ${project}.`, body: row.reason };
       let action: ReactNode;
       if (row.kind === 'warning' && row.problem === 'cli_outside_path')
-        action = (
-          <Button size="sm" variant="ink" disabled={off} onClick={() => void control.restart()}>
-            Restart UAM
-          </Button>
-        );
-      else if (row.kind === 'warning' && row.problem === 'not_for_copilot' && row.tool.setup && row.tool.cli.found) {
+        action = <RestartButton disabled={off} onError={setRestartError} />;
+      else if (row.kind === 'warning' && row.problem === 'not_for_copilot' && row.tool.setup?.mode === 'add_copilot') {
         const t = row.tool;
         action = (
           <Button size="sm" variant="ink" disabled={off} onClick={() => openSetup(t, 'add_copilot')}>
@@ -306,7 +389,7 @@ export function SpecTopRow({
           {answering ? (
             <Pill tone="attention">Waiting for you</Pill>
           ) : (
-            <Button size="sm" variant="ink" disabled={off} onClick={() => onRun(row.command)}>
+            <Button size="sm" variant="ink" disabled={off || !control.canRun} onClick={() => control.run(row.command)}>
               Run {word}
               <ArrowRight />
             </Button>
@@ -322,8 +405,7 @@ export function SpecTopRow({
           feature={row.feature}
           control={control}
           answering={answering}
-          off={off}
-          onRun={onRun}
+          off={off || !control.canRun}
         />
       );
       break;
@@ -374,9 +456,9 @@ export function SpecTopRow({
         )}
       >
         {body}
-        {control.error && (
+        {error && (
           <p role="alert" className="basis-full text-caption text-error">
-            {control.error}
+            {error}
           </p>
         )}
       </div>
@@ -403,14 +485,12 @@ function StepRow({
   control,
   answering,
   off,
-  onRun,
 }: Readonly<{
   tool: SpecTool;
   feature: SpecFeature;
   control: SpecControl;
   answering: boolean;
   off: boolean;
-  onRun: (command: string) => void;
 }>) {
   const { label, index, count } = currentStep(feature);
   const tasks = stepTasks(feature);
@@ -468,12 +548,12 @@ function StepRow({
             </Button>
           ) : (
             <>
-              {next.skip_to && (
+              {skippable(tool, next) && (
                 <Button size="sm" disabled={off} onClick={() => void control.skip(next.step)}>
                   Skip to {stepWord(tool, next.skip_to)}
                 </Button>
               )}
-              <Button size="sm" variant="ink" disabled={off} onClick={() => onRun(next.command)}>
+              <Button size="sm" variant="ink" disabled={off} onClick={() => control.run(next.command)}>
                 {next.label}
                 <ArrowRight />
               </Button>

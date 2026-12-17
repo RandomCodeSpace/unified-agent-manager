@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { SpecDelta, SpecFeature, SpecStep, SpecTool } from '../../api';
 import { cn } from '../../lib/cn';
 import { useInlineEscape } from '../../lib/overlays';
-import { currentStep, stepTasks, stepWord } from '../../lib/spec';
+import { currentStep, skippable, stepTasks, stepWord } from '../../lib/spec';
 import { Button } from '../ui/button';
 import { Meter } from '../ui/meter';
 import { PanelFoot } from '../ui/panel';
@@ -106,12 +106,12 @@ export function FeaturePanel({
             </Button>
           ) : (
             <>
-              {next.skip_to && (
-                <Button size="sm" disabled={control.busy} onClick={() => void control.skip(next.step)}>
+              {skippable(tool, next) && (
+                <Button size="sm" disabled={!control.canRun} onClick={() => void control.skip(next.step)}>
                   Skip to {stepWord(tool, next.skip_to)}
                 </Button>
               )}
-              <Button size="sm" variant="ink" disabled={control.busy} onClick={() => control.run(next.command)}>
+              <Button size="sm" variant="ink" disabled={!control.canRun} onClick={() => control.run(next.command)}>
                 {next.label}
                 <ArrowRight />
               </Button>

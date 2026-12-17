@@ -762,8 +762,8 @@ export interface Settings {
   tool_programs?: boolean;
   /** Whether a turn that edited files has its Project's check command run, a failure going back to the agent up to twice per message (`check-gate-v1`); absent while off, the default. */
   check_gate?: boolean;
-  /** Whether UAM finds Spec Kit and OpenSpec in a Thread's folder and guides the Thread through their steps (on by default); absent from a service without the feature. */
-  spec_tools?: boolean;
+  /** Whether UAM finds Spec Kit and OpenSpec in a Thread's folder and guides the Thread through their steps (on by default). */
+  spec_tools: boolean;
   /** Whether a turn that failed on a rate limit is continued after 30 s, 2 min and 5 min, and one that filled the context compacted and continued once (`failure-retry-v1`); absent while off, the default. */
   failure_retry?: boolean;
   /** Whether Copilot may offer to finish a rate-limited request on Fusion, which UAM always asks you about first; absent while off, the default. It changes for conversations opened or reopened afterwards. */
