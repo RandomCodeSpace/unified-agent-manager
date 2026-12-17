@@ -35,7 +35,7 @@ export type Auth = 'checking' | 'in' | 'out';
 export const loggedIn = (r: { authenticated: boolean; required?: boolean }) => r.authenticated || r.required === false;
 
 /** The service's defaults, in force until its snapshot arrives (and on a service too old to send one). */
-export const DEFAULT_SETTINGS: Settings = { send_default: 'steer', terminal: false };
+export const DEFAULT_SETTINGS: Settings = { send_default: 'steer', terminal: false, spec_tools: true };
 
 /** A frame that arrived for a subagent while its transcript fetch was in flight. */
 export type Buffered = Extract<UpdateData, { name: 'item' | 'delta' | 'tool_output' | 'subagent' | 'items_trimmed' }>;

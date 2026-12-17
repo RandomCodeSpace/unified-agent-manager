@@ -510,3 +510,144 @@ export interface CheckCommandFound {
   command: string;
   found_in: string;
 }
+
+/** A spec tool UAM can guide a Thread through: GitHub Spec Kit or OpenSpec. */
+export type SpecTool = 'speckit' | 'openspec';
+
+/**
+ * Why a configured spec tool cannot run its steps in a Thread; '' when it can. `cli_outside_path` comes from the
+ * check route alone: the CLI is in the login shell's PATH but not in the one UAM started with. `unsupported_version`
+ * (a version UAM does not read) comes before any other, and the feature then has no `next`.
+ */
+export type SpecProblem =
+  | ''
+  | 'unsupported_version'
+  | 'cli_missing'
+  | 'cli_outside_path'
+  | 'not_for_copilot'
+  | 'store_elsewhere';
+
+/**
+ * What setting a spec tool up in the Project runs and adds: `init` for a folder without the tool (with `can_setup`),
+ * `add_copilot` to add Copilot's skills to a Spec Kit set up for another agent (`can_setup` stays false).
+ */
+export interface SpecSetup {
+  mode: 'init' | 'add_copilot';
+  /** `new`: the Project has no code yet; `existing`: it has. */
+  kind: 'new' | 'existing';
+  command: string;
+  adds: string[];
+  /** The step the first turn after an init runs. */
+  first_step?: string;
+}
+
+/** One spec tool as UAM found it for the Thread's folder; `tools` lists both, Spec Kit first. */
+export interface SpecToolStatus {
+  tool: SpecTool;
+  label: string;
+  configured: boolean;
+  cli: { found: boolean; path?: string };
+  copilot_skills: boolean;
+  problem: SpecProblem;
+  /** The version the folder was set up with, '' when unknown; `supported` is the range UAM reads ("1.x"). */
+  version: string;
+  supported: string;
+  can_setup: boolean;
+  setup?: SpecSetup;
+}
+
+/** The Thread's own answer to the offer, and the steps it ran or skipped: the record the service keeps. */
+export interface SpecThread {
+  mode: 'offered' | 'accepted' | 'declined';
+  tool?: SpecTool;
+  /** The OpenSpec change the Thread works on, when pinned. */
+  change?: string;
+  ran?: string[];
+  skipped?: string[];
+}
+
+export type SpecStepState = 'done' | 'current' | 'running' | 'pending' | 'skipped';
+
+export interface SpecStep {
+  id: string;
+  label: string;
+  state: SpecStepState;
+  optional?: boolean;
+  /** A short line under the step ("2 open in spec.md"). */
+  summary?: string;
+  /** Workdir-relative paths the step wrote or reads. */
+  files?: string[];
+  /** Open questions (Spec Kit Clarify's `[NEEDS CLARIFICATION: …]` texts). */
+  open?: string[];
+}
+
+/**
+ * The step a Thread runs next: `command` is the tool's own skill command, sent as the turn as given (OpenSpec's names
+ * the change).
+ */
+export interface SpecNext {
+  step: string;
+  command: string;
+  label: string;
+  /** The step after an optional one (Spec Kit's Clarify and Analyze), for Skip to. */
+  skip_to?: string;
+}
+
+export interface SpecTaskGroup {
+  title: string;
+  done: number;
+  total: number;
+}
+
+export interface SpecDelta {
+  capability: string;
+  added: number;
+  modified: number;
+  removed: number;
+  renamed: number;
+}
+
+/** A Spec Kit feature or an OpenSpec change, read from its files; `id` is '' before the first one. */
+export interface SpecFeature {
+  id: string;
+  dir: string;
+  current: string;
+  running: boolean;
+  steps: SpecStep[];
+  next?: SpecNext;
+  blockers?: { kind: string; count: number }[];
+  tasks?: { done: number; total: number; groups?: SpecTaskGroup[] };
+  deltas?: SpecDelta[];
+  complete: boolean;
+  /** An OpenSpec change under changes/archive. */
+  archived?: boolean;
+}
+
+/**
+ * `GET /api/sessions/{id}/spec` (a Thread) or `GET /api/projects/{id}/spec` (a new Thread's draft, with no `thread` or
+ * `feature`): the spec tools found on disk and where the Thread is in one. `enabled` false: the Settings switch is off.
+ */
+export interface SpecState {
+  enabled: boolean;
+  /** The tool the Thread uses or is offered; '' when none is configured. */
+  tool?: SpecTool | '';
+  tools?: SpecToolStatus[];
+  setup_dismissed?: boolean;
+  /** A Thread's record; absent from a Project's state. */
+  thread?: SpecThread;
+  /** The Thread's progress; absent from a Project's state and while no tool is configured. */
+  feature?: SpecFeature;
+}
+
+/** `POST /api/sessions/{id}/spec/check`'s answer: the state, and why the Thread's skills were not reloaded, if not. */
+export interface SpecCheckResult extends SpecState {
+  reload_error?: string;
+}
+
+/** `POST /api/projects/{id}/spec/setup`'s answer: how the init went, and the state after it. */
+export interface SpecSetupResult {
+  ok: boolean;
+  exit_code: number;
+  stderr_tail: string;
+  state: SpecState;
+}

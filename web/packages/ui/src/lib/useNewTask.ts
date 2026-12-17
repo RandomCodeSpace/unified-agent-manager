@@ -134,6 +134,8 @@ export function useNewTask({
       const fellBack = first.settings.mode === 'assisted' && s.mode === 'safe';
       if (fellBack) refreshMeta();
       sessionsUpdate(() => dispatch({ type: 'upsert_session', session: s }));
+      // The draft's answer to the spec offer belongs to the Thread; a service without the route keeps none.
+      if (first.spec) await api.specAction(s.id, { action: first.spec }).catch(() => {});
       // Every file goes up, so one that fails costs none of the others; the stored ones wait in the draft.
       const ups = await Promise.allSettled(first.uploads.map((u) => api.upload(s.id, u.file, () => {}).done));
       const sent: DraftAttachment[] = [];

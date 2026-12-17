@@ -1,0 +1,490 @@
+// Development-only: the Spec Kit / OpenSpec routes of the in-browser mock service (see install.ts). No Thread or
+// Project has a spec tool unless `?mock&spec=<scenario>` gives every one the scenario, or a test sets one with
+// `set`. Every other request to these routes answers 404, as an older service does.
+
+import type {
+  Item,
+  SessionDetail,
+  SpecFeature,
+  SpecProblem,
+  SpecSetup,
+  SpecState,
+  SpecStep,
+  SpecThread,
+  SpecTool,
+  SpecToolStatus,
+} from '../api';
+
+export const SPEC_SCENARIOS = [
+  'offer',
+  'offer-openspec',
+  'cli_missing',
+  'cli_outside_path',
+  'not_for_copilot',
+  'store_elsewhere',
+  'unsupported_version',
+  'unsupported_version-unknown',
+  'reload_error',
+  'setup',
+  'setup-both',
+  'setup-fail',
+  'setup-conflict',
+  'constitution',
+  'specify',
+  'specify-running',
+  'clarify',
+  'analyze',
+  'implement',
+  'done',
+  'openspec-apply',
+  'disabled',
+] as const;
+export type SpecScenario = (typeof SPEC_SCENARIOS)[number];
+
+const LABEL: Record<SpecTool, string> = { speckit: 'Spec Kit', openspec: 'OpenSpec' };
+/** The versions the service's fixtures were set up with, and the ranges it reads. */
+const VERSION: Record<SpecTool, string> = { speckit: '1.5.1', openspec: '2.4.1' };
+const SUPPORTED: Record<SpecTool, string> = { speckit: '1.x', openspec: '2.x' };
+const FEATURE = 'specs/004-csv-export';
+const CHANGE = 'openspec/changes/add-csv-export';
+
+// As the service's set-up previews (internal/spectools): an init only while the tool is not configured.
+const SPECKIT_SETUP_NEW: SpecSetup = {
+  mode: 'init',
+  kind: 'new',
+  command: 'specify init --here --force --non-interactive --integration copilot --script sh',
+  adds: ['.specify/', '.github/skills/ (9 skills)'],
+  first_step: 'constitution',
+};
+const SPECKIT_SETUP_EXISTING: SpecSetup = { ...SPECKIT_SETUP_NEW, kind: 'existing' };
+const OPENSPEC_SETUP: SpecSetup = {
+  mode: 'init',
+  kind: 'existing',
+  command: 'openspec init --tools github-copilot --scope project --no-copilot-cloud --no-animation',
+  adds: ['openspec/', '.github/skills/'],
+  first_step: 'explore',
+};
+const ADD_COPILOT: SpecSetup = {
+  mode: 'add_copilot',
+  kind: 'existing',
+  command: 'specify integration install copilot --force',
+  adds: ['.github/skills/ (9 skills)'],
+};
+
+function tool(
+  t: SpecTool,
+  over: Partial<Omit<SpecToolStatus, 'tool' | 'label'>> = {},
+  problem: SpecProblem = '',
+): SpecToolStatus {
+  return {
+    tool: t,
+    label: LABEL[t],
+    configured: true,
+    cli: { found: true, path: t === 'speckit' ? '/usr/local/bin/specify' : '/usr/local/bin/openspec' },
+    copilot_skills: true,
+    problem,
+    version: VERSION[t],
+    supported: SUPPORTED[t],
+    can_setup: false,
+    ...over,
+  };
+}
+
+/** A tool the folder does not use and whose CLI is not on PATH, as the service lists it beside the other. */
+const absent = (t: SpecTool): SpecToolStatus =>
+  tool(t, { configured: false, cli: { found: false }, copilot_skills: false, version: '' });
+
+/** Both tools, Spec Kit first, as the service lists them: `one` as given, the other absent unless given too. */
+function both(one: SpecToolStatus, other?: SpecToolStatus): SpecToolStatus[] {
+  const sk = one.tool === 'speckit' ? one : (other ?? absent('speckit'));
+  const os = one.tool === 'openspec' ? one : (other ?? absent('openspec'));
+  return [sk, os];
+}
+
+const SK_STEPS: [string, string, boolean][] = [
+  ['constitution', 'Constitution', false],
+  ['specify', 'Specify', false],
+  ['clarify', 'Clarify', true],
+  ['plan', 'Plan', false],
+  ['tasks', 'Tasks', false],
+  ['analyze', 'Analyze', true],
+  ['implement', 'Implement', false],
+  ['converge', 'Converge', false],
+];
+const OPEN_QUESTIONS = ['Which date format does the file use?', 'Are archived reports included?'];
+const SK_GROUPS = [
+  { title: 'Setup', done: 3, total: 3 },
+  { title: 'Foundational', done: 4, total: 4 },
+  { title: 'US1 Export a month', done: 7, total: 11 },
+  { title: 'US2 Date range', done: 0, total: 8 },
+  { title: 'US3 Column picker', done: 0, total: 6 },
+];
+
+/**
+ * A Spec Kit feature at `current`, past the optional steps the Thread skipped: the steps before it done (or skipped),
+ * the ones after pending. `id` '' is the Thread before its first feature: the service's next step is Specify.
+ */
+function speckitFeature(current: string, running: boolean, skipped: string[] = [], id = '004-csv-export'): SpecFeature {
+  let at = SK_STEPS.findIndex(([step]) => step === current);
+  while (at >= 0 && skipped.includes(SK_STEPS[at][0])) at++;
+  const complete = current === 'done';
+  const steps: SpecStep[] = SK_STEPS.map(([id, label, optional], i) => {
+    const done = complete || i < at;
+    const step: SpecStep = {
+      id,
+      label,
+      optional,
+      state: skipped.includes(id)
+        ? 'skipped'
+        : done
+          ? 'done'
+          : i === at
+            ? running
+              ? 'running'
+              : 'current'
+            : 'pending',
+    };
+    if (id === 'constitution' && done) {
+      step.summary = 'v1.0.0';
+      step.files = ['.specify/memory/constitution.md'];
+    }
+    if (id === 'specify' && done) {
+      step.summary = '3 stories · 9 requirements';
+      step.files = [`${FEATURE}/spec.md`];
+    }
+    if (id === 'clarify') {
+      if (done) step.summary = '2 answered';
+      else if (i === at) {
+        step.summary = '2 open in spec.md';
+        step.files = [`${FEATURE}/spec.md`];
+        step.open = OPEN_QUESTIONS;
+      }
+    }
+    if (id === 'plan') {
+      step.summary = done ? '2 contracts' : 'plan.md, research.md, data-model.md';
+      if (done) step.files = [`${FEATURE}/plan.md`, `${FEATURE}/research.md`, `${FEATURE}/data-model.md`];
+    }
+    if (id === 'tasks' && done) {
+      step.summary = '32 tasks · 5 phases · 9 can run in parallel';
+      step.files = [`${FEATURE}/tasks.md`];
+    }
+    if (id === 'analyze' && done) step.summary = '1 high finding fixed';
+    if (id === 'implement' && (done || i === at)) step.summary = complete ? '32 of 32 tasks' : '14 of 32 tasks';
+    return step;
+  });
+  const next = SK_STEPS[at];
+  const after = SK_STEPS[at + 1];
+  const now = complete ? '' : (next?.[0] ?? '');
+  return {
+    id,
+    dir: id ? FEATURE : '',
+    current: now,
+    running,
+    steps,
+    ...(!complete &&
+      next && {
+        next: {
+          step: next[0],
+          command: `/speckit-${next[0]}`,
+          label: `Run ${next[1]}`,
+          ...(next[2] && after && { skip_to: after[0] }),
+        },
+      }),
+    ...(now === 'clarify' && { blockers: [{ kind: 'clarifications', count: 2 }] }),
+    ...((now === 'implement' || complete) && {
+      tasks: complete
+        ? { done: 32, total: 32, groups: SK_GROUPS.map((g) => ({ ...g, done: g.total })) }
+        : { done: 14, total: 32, groups: SK_GROUPS },
+    }),
+    complete,
+  };
+}
+
+/** An OpenSpec Thread before its first change: the artifact steps of `spec-driven`, Proposal next. */
+function openspecNone(): SpecFeature {
+  const steps: SpecStep[] = [
+    ['proposal', 'Proposal'],
+    ['specs', 'Specs'],
+    ['design', 'Design'],
+    ['tasks', 'Tasks'],
+    ['apply', 'Apply'],
+    ['archive', 'Archive'],
+  ].map(([id, label], i) => ({ id, label, state: i ? 'pending' : 'current' }));
+  return {
+    id: '',
+    dir: '',
+    current: 'proposal',
+    running: false,
+    steps,
+    next: { step: 'proposal', command: '/openspec-propose', label: 'Run Proposal' },
+    complete: false,
+  };
+}
+
+function openspecApply(running: boolean): SpecFeature {
+  const done = (id: string, label: string, summary: string, files?: string[]): SpecStep => ({
+    id,
+    label,
+    state: 'done',
+    ...(summary && { summary }),
+    ...(files && { files }),
+  });
+  return {
+    id: 'add-csv-export',
+    dir: CHANGE,
+    current: 'apply',
+    running,
+    steps: [
+      done('proposal', 'Proposal', '', [`${CHANGE}/proposal.md`]),
+      done('specs', 'Specs', '', [`${CHANGE}/specs/reports/spec.md`]),
+      done('design', 'Design', '', [`${CHANGE}/design.md`]),
+      done('tasks', 'Tasks', '9 tasks in 3 groups', [`${CHANGE}/tasks.md`]),
+      { id: 'apply', label: 'Apply', state: running ? 'running' : 'current', summary: '5 of 9 tasks' },
+      { id: 'archive', label: 'Archive', state: 'pending', summary: 'Merges the deltas into openspec/specs/reports' },
+    ],
+    next: { step: 'apply', command: '/openspec-apply-change add-csv-export', label: 'Run Apply' },
+    tasks: {
+      done: 5,
+      total: 9,
+      groups: [
+        { title: '1. Export endpoint', done: 4, total: 4 },
+        { title: '2. Report page', done: 1, total: 3 },
+        { title: '3. Docs', done: 0, total: 2 },
+      ],
+    },
+    deltas: [{ capability: 'reports', added: 1, modified: 1, removed: 0, renamed: 0 }],
+    complete: false,
+  };
+}
+
+/** The spec steps the Thread's messages ran: each owner message that starts with a tool's skill command. */
+function ranSteps(items: Item[]): string[] {
+  return items.flatMap((i) => {
+    const m = i.kind === 'user' ? /^\/(?:speckit|openspec)-([a-z-]+)/.exec(i.text ?? '') : null;
+    return m ? [m[1]] : [];
+  });
+}
+
+interface Context {
+  /** The Thread's own record, once it answered the offer or skipped a step. */
+  thread: SpecThread | null;
+  ran: string[];
+  live: boolean;
+  /** The tool set up in the Project through the setup route. */
+  setUp?: SpecTool;
+  dismissed: boolean;
+}
+
+/** The service's state for a Thread: its record, and the progress of the tool it uses. */
+function threadState(t: SpecTool, tools: SpecToolStatus[], c: Context, thread: SpecThread, feature?: SpecFeature) {
+  return {
+    enabled: true,
+    tool: t,
+    tools,
+    setup_dismissed: c.dismissed,
+    thread,
+    ...(feature && { feature }),
+  };
+}
+
+function scenarioState(scenario: SpecScenario, c: Context): SpecState {
+  if (scenario === 'disabled') return { enabled: false };
+  // A Thread's record is the full one the service keeps: its mode and tool, the steps it ran and those it skipped.
+  const record = (t: SpecTool, mode: SpecThread['mode']): SpecThread => ({
+    mode,
+    tool: t,
+    ...(c.ran.length && { ran: c.ran }),
+    ...(c.thread?.skipped && { skipped: c.thread.skipped }),
+    ...(c.thread?.change && { change: c.thread.change }),
+  });
+  const accepted = (t: SpecTool) => record(t, c.thread?.mode ?? 'accepted');
+  const offered = (t: SpecTool) => record(t, c.thread?.mode ?? 'offered');
+  const skipped = c.thread?.skipped ?? [];
+  const sk = (problem: SpecProblem = '', over: Partial<SpecToolStatus> = {}) => tool('speckit', over, problem);
+  const os = (problem: SpecProblem = '', over: Partial<SpecToolStatus> = {}) => tool('openspec', over, problem);
+  // Every configured tool has progress, as the service reads it: a Thread before its first feature is at Specify.
+  const first = (t: SpecTool) => (t === 'speckit' ? speckitFeature('specify', c.live, skipped, '') : openspecNone());
+  const offer = (t: SpecTool, problem: SpecProblem = '', over: Partial<SpecToolStatus> = {}) =>
+    threadState(t, both(tool(t, over, problem)), c, offered(t), first(t));
+  if (c.setUp) {
+    const t = c.setUp;
+    const thread = accepted(t);
+    const feature =
+      t === 'speckit'
+        ? speckitFeature(c.ran.includes('constitution') ? 'specify' : 'constitution', c.live, skipped)
+        : openspecNone();
+    return threadState(t, both(t === 'speckit' ? sk() : os()), c, thread, feature);
+  }
+  const unconfigured = (tools: SpecToolStatus[]): SpecState => ({
+    enabled: true,
+    tool: '',
+    tools,
+    setup_dismissed: c.dismissed,
+    ...(c.thread && { thread: c.thread }),
+  });
+  const setup = (s: SpecSetup): Partial<SpecToolStatus> => ({
+    configured: false,
+    copilot_skills: false,
+    can_setup: !c.dismissed,
+    ...(!c.dismissed && { setup: s }),
+  });
+  switch (scenario) {
+    case 'offer':
+    case 'offer-openspec': {
+      const t: SpecTool = scenario === 'offer' ? 'speckit' : 'openspec';
+      const thread = offered(t);
+      // Accepted, the Thread starts on Specify (Propose); once it ran, Spec Kit moves on to Clarify.
+      const feature =
+        t === 'speckit' && c.ran.includes('specify') ? speckitFeature('clarify', c.live, skipped) : first(t);
+      return threadState(t, both(t === 'speckit' ? sk() : os()), c, thread, feature);
+    }
+    case 'cli_missing':
+      return offer('openspec', 'cli_missing', { cli: { found: false } });
+    case 'cli_outside_path':
+      return offer('openspec', 'cli_outside_path', { cli: { found: false, path: '~/.local/share/pnpm/openspec' } });
+    case 'not_for_copilot':
+      return offer('speckit', 'not_for_copilot', { copilot_skills: false, setup: ADD_COPILOT });
+    case 'unsupported_version':
+    case 'unsupported_version-unknown': {
+      // As the service: the steps still read from the files, with no next step to run.
+      const { next: _, ...feature } = speckitFeature('clarify', c.live, skipped);
+      const version = scenario === 'unsupported_version' ? '2.0.0' : '';
+      return threadState('speckit', both(sk('unsupported_version', { version })), c, accepted('speckit'), feature);
+    }
+    case 'reload_error':
+      return offer('openspec', 'cli_missing', { cli: { found: false } });
+    case 'store_elsewhere':
+      return offer('openspec', 'store_elsewhere');
+    case 'setup':
+    case 'setup-fail':
+    case 'setup-conflict':
+      return unconfigured(both(sk('', setup(SPECKIT_SETUP_NEW))));
+    case 'setup-both':
+      return unconfigured(both(sk('', setup(SPECKIT_SETUP_EXISTING)), os('', setup(OPENSPEC_SETUP))));
+    case 'openspec-apply':
+      return threadState(
+        'openspec',
+        both(os()),
+        c,
+        { ...accepted('openspec'), change: 'add-csv-export' },
+        openspecApply(true),
+      );
+    case 'specify-running':
+      return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature('specify', true, skipped));
+    default:
+      return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature(scenario, c.live, skipped));
+  }
+}
+
+const json = (status: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+export function specMock({
+  task,
+  live,
+  enabled,
+  scenario,
+}: {
+  task: (id: string) => SessionDetail | undefined;
+  live: (t: SessionDetail) => boolean;
+  enabled: () => boolean;
+  /** `?mock&spec=<scenario>`: every Thread and Project has it. */
+  scenario: string | null;
+}) {
+  const all = SPEC_SCENARIOS.find((s) => s === scenario);
+  const byThread = new Map<string, SpecScenario>();
+  const byProject = new Map<string, SpecScenario>();
+  const threads = new Map<string, SpecThread>();
+  const dismissed = new Set<string>();
+  const setUp = new Map<string, SpecTool>();
+  const forThread = (t: SessionDetail) => byThread.get(t.id) ?? byProject.get(t.project_id) ?? all;
+  const state = (s: SpecScenario, c: Context): SpecState => (enabled() ? scenarioState(s, c) : { enabled: false });
+  const stateOf = (t: SessionDetail, s: SpecScenario) =>
+    state(s, {
+      thread: threads.get(t.id) ?? null,
+      ran: ranSteps(t.items),
+      live: live(t),
+      setUp: setUp.get(t.project_id),
+      dismissed: dismissed.has(t.project_id),
+    });
+  return {
+    /** Gives one Thread (or, with `project`, every Thread of a Project and its drafts) a scenario. */
+    set(id: string, s: SpecScenario, project = false) {
+      (project ? byProject : byThread).set(id, s);
+    },
+    route(method: string, path: string, body: Record<string, unknown>): Response | null {
+      let m = /^\/api\/sessions\/([^/]+)\/spec(\/check)?$/.exec(path);
+      if (m) {
+        const t = task(decodeURIComponent(m[1]));
+        const s = t && forThread(t);
+        if (!t || !s) return json(404, { error: 'mock: no spec route' });
+        if (method === 'GET') return json(200, stateOf(t, s));
+        if (m[2] && method === 'POST') {
+          // A busy Thread's check reads the state again but cannot reload its skills now.
+          const reload = s === 'reload_error' && {
+            reload_error: 'skills and agents were not reloaded: the Thread is busy',
+          };
+          return json(200, { ...stateOf(t, s), ...reload });
+        }
+        if (method !== 'POST') return null;
+        const action = String(body.action ?? '');
+        const current = stateOf(t, s);
+        if (!current.enabled) return json(200, current);
+        // As the service: accept and decline need a configured tool; only Spec Kit's Clarify and Analyze are skipped.
+        if (action === 'accept' || action === 'decline') {
+          if (!current.tool) return json(409, { error: 'neither Spec Kit nor OpenSpec is set up in this folder' });
+          threads.set(t.id, {
+            ...current.thread,
+            mode: action === 'accept' ? 'accepted' : 'declined',
+            tool: current.thread?.tool ?? current.tool,
+          });
+        } else if (action === 'skip') {
+          const step = String(body.step ?? '');
+          if (current.thread?.mode !== 'accepted')
+            return json(409, { error: 'the Thread does not use a spec workflow' });
+          if (current.thread.tool !== 'speckit' || (step !== 'clarify' && step !== 'analyze'))
+            return json(400, { error: "only Spec Kit's clarify and analyze steps can be skipped" });
+          const skipped = current.thread.skipped ?? [];
+          threads.set(t.id, { ...current.thread, skipped: skipped.includes(step) ? skipped : [...skipped, step] });
+        } else return json(400, { error: 'action must be accept, decline or skip' });
+        return json(200, stateOf(t, s));
+      }
+      m = /^\/api\/projects\/([^/]+)\/spec(\/setup)?$/.exec(path);
+      if (!m) return null;
+      const id = decodeURIComponent(m[1]);
+      const s = byProject.get(id) ?? all;
+      if (!s) return json(404, { error: 'mock: no spec route' });
+      const projectState = () =>
+        state(s, { thread: null, ran: [], live: false, setUp: setUp.get(id), dismissed: dismissed.has(id) });
+      if (m[2]) {
+        if (method !== 'POST') return null;
+        const chosen = body.tool === 'openspec' ? 'openspec' : 'speckit';
+        // Set up elsewhere since the page read the Project: the service refuses a second init.
+        if (s === 'setup-conflict') return json(409, { error: `${LABEL[chosen]} is already set up in this Project` });
+        if (s === 'setup-fail')
+          return json(200, {
+            ok: false,
+            exit_code: 1,
+            stderr_tail: 'Error: the folder is not writable',
+            state: projectState(),
+          });
+        setUp.set(id, chosen);
+        return json(200, { ok: true, exit_code: 0, stderr_tail: '', state: projectState() });
+      }
+      if (method === 'GET') {
+        // A Project's state has neither a Thread's record nor progress.
+        const { thread: _, feature: __, ...st } = projectState();
+        return json(200, st);
+      }
+      if (method === 'POST' && body.action === 'dismiss_setup') {
+        if (!enabled()) return json(200, { enabled: false });
+        dismissed.add(id);
+        return json(204);
+      }
+      return null;
+    },
+  };
+}

@@ -1,0 +1,288 @@
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useApi } from '../../ApiContext';
+import { describeError, routeMissing, type SpecState, type SpecTool } from '../../api';
+import type { DraftChoice } from '../../lib/spec';
+import { useApp } from '../common';
+
+/**
+ * A Thread's (or a new Thread's draft's) spec tool, for the composer's row, the Feature panel and the header: the state
+ * the service read from disk and what the owner can do with it. `run` sends a step through the composer.
+ */
+export interface SpecControl {
+  /** null while unread, when the service has no spec routes, and with the switch off. */
+  state: SpecState | null;
+  draft: boolean;
+  projectName: string;
+  /** The draft's answer to the offer, sent with its first message. */
+  choice: DraftChoice;
+  /** A setup in flight, or the reason the last one failed. */
+  setup?: { tool: SpecTool; error?: string };
+  busy: boolean;
+  error: string;
+  /** Why the last Check again did not reload the Thread's skills and agents; '' when it did. It blocks nothing. */
+  note: string;
+  /**
+   * Whether a step's Run and Skip can go now: the composer can send a step (no question or edit waiting, no turn,
+   * upload or card first), and no step it sent waits to show as working.
+   */
+  canRun: boolean;
+  answer: (action: 'accept' | 'decline') => Promise<void>;
+  skip: (step: string) => Promise<void>;
+  check: () => Promise<void>;
+  dismissSetup: () => Promise<void>;
+  runSetup: (tool: SpecTool, mode: 'init' | 'add_copilot') => Promise<boolean>;
+  /** Sends `command` and the composer's text as the turn, through the composer that registered with `onRun`. */
+  run: (command: string) => void;
+  /** The composer gives the way it sends a step, which answers whether the step went; null as it leaves. */
+  onRun: (send: ((command: string) => Promise<boolean>) | null) => void;
+  /** The composer says when it cannot send a step now. */
+  blockRun: (blocked: boolean) => void;
+  /** A Thread's Feature panel, its Changes and the next feature's draft; absent on a draft. */
+  panelOpen?: boolean;
+  togglePanel?: () => void;
+  reviewChanges?: () => void;
+  startNext?: () => void;
+}
+
+export const SpecContext = createContext<SpecControl | null>(null);
+
+/** A draft opened by Start next feature has the offer accepted already. */
+const NEXT_KEY = (projectId: string) => `uam.spec.next:${projectId}`;
+
+export function markNextFeature(projectId: string): void {
+  try {
+    sessionStorage.setItem(NEXT_KEY(projectId), 'accept');
+  } catch {
+    // Without storage the next draft offers the tool again.
+  }
+}
+
+function takeNextFeature(projectId: string): DraftChoice {
+  try {
+    const v = sessionStorage.getItem(NEXT_KEY(projectId));
+    sessionStorage.removeItem(NEXT_KEY(projectId));
+    return v === 'accept' ? 'accept' : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The check's `reload_error` as a sentence: the service names what was not reloaded for a busy Thread only. */
+function reloadNote(reason?: string): string {
+  const r = reason?.trim();
+  if (!r) return '';
+  return /^skills and agents/i.test(r)
+    ? r.charAt(0).toUpperCase() + r.slice(1)
+    : `Skills and agents were not reloaded: ${r}`;
+}
+
+/**
+ * Reads the spec state of a Thread (`sessionId`) or of a draft's Project, again each time `refresh` changes (the
+ * Changes badge's events, the workdir, the history) or the Settings switch does; with the switch off it reads nothing.
+ * A 404 means a service without the routes: nothing shows, and that Thread (Project) is not asked again.
+ */
+export function useSpec({
+  sessionId,
+  projectId,
+  projectName,
+  refresh = '',
+}: {
+  sessionId?: string;
+  projectId: string;
+  projectName: string;
+  refresh?: string;
+}): SpecControl {
+  const api = useApi();
+  const { settings } = useApp();
+  const switchOn = settings.spec_tools !== false;
+  const draft = !sessionId;
+  const key = sessionId ? `thread:${sessionId}` : `project:${projectId}`;
+  const [stored, setState] = useState<SpecState | null>(null);
+  const state = switchOn ? stored : null;
+  const [choice, setChoice] = useState<DraftChoice>(() => (draft ? takeNextFeature(projectId) : undefined));
+  const [setup, setSetup] = useState<{ tool: SpecTool; error?: string }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const [tick, setTick] = useState(0);
+  const [locked, setLocked] = useState(false);
+  const [runBlocked, blockRun] = useState(false);
+  /** The Threads and Projects the service answered 404 for. */
+  const missing = useRef(new Set<string>());
+  /** Each read takes the next number as it starts, and an action's answer one as it lands: an older read's answer is dropped. */
+  const seq = useRef(0);
+  const shown = useRef(0);
+  /** The number before a step's send: a read that started after it ends the wait. */
+  const lockedAt = useRef<number | null>(null);
+  const unlock = useCallback(() => {
+    lockedAt.current = null;
+    setLocked(false);
+  }, []);
+  const put = useCallback((n: number, next: SpecState | null) => {
+    if (n < shown.current) return;
+    shown.current = n;
+    setState(next);
+  }, []);
+
+  const sender = useRef<((command: string) => Promise<boolean>) | null>(null);
+  const run = useCallback(
+    (command: string) => {
+      const send = sender.current;
+      if (!send || lockedAt.current !== null) return;
+      // Held until the turn shows (its read) so a second press cannot send the step twice.
+      lockedAt.current = seq.current;
+      setLocked(true);
+      send(command).then(
+        (sent) => !sent && unlock(),
+        () => unlock(),
+      );
+    },
+    [unlock],
+  );
+  const onRun = useCallback((send: ((command: string) => Promise<boolean>) | null) => {
+    sender.current = send;
+  }, []);
+
+  const read = useCallback(
+    (signal?: AbortSignal) => (sessionId ? api.spec(sessionId, signal) : api.projectSpec(projectId, signal)),
+    [api, sessionId, projectId],
+  );
+  useEffect(() => {
+    if (!switchOn || missing.current.has(key)) return;
+    const controller = new AbortController();
+    const n = ++seq.current;
+    const done = () => {
+      if (lockedAt.current !== null && n > lockedAt.current) unlock();
+    };
+    read(controller.signal).then(
+      (s) => {
+        put(n, s);
+        setError('');
+        done();
+      },
+      (e: unknown) => {
+        if (controller.signal.aborted) return;
+        done();
+        // An older service has no spec routes; any other failure keeps what was read last.
+        if (!routeMissing(e)) return;
+        missing.current.add(key);
+        put(n, null);
+      },
+    );
+    return () => controller.abort();
+  }, [read, key, refresh, switchOn, tick, put, unlock]);
+
+  const act = useCallback(
+    async (op: () => Promise<SpecState | void>) => {
+      setBusy(true);
+      setError('');
+      try {
+        const next = await op();
+        if (next) put(++seq.current, next);
+      } catch (e) {
+        setError(describeError(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [put],
+  );
+
+  const answer = useCallback(
+    async (action: 'accept' | 'decline') => {
+      if (!sessionId) {
+        setChoice(action);
+        return;
+      }
+      await act(() => api.specAction(sessionId, { action }));
+    },
+    [act, api, sessionId],
+  );
+  const skip = useCallback(
+    async (step: string) => {
+      if (sessionId) await act(() => api.specAction(sessionId, { action: 'skip', step }));
+    },
+    [act, api, sessionId],
+  );
+  const check = useCallback(async () => {
+    setSetup(undefined);
+    setNote('');
+    await act(async () => {
+      if (!sessionId) return read();
+      const { reload_error: reloadError, ...next } = await api.specCheck(sessionId);
+      setNote(reloadNote(reloadError));
+      return next;
+    });
+  }, [act, api, read, sessionId]);
+  const dismissSetup = useCallback(async () => {
+    await act(async () => {
+      await api.dismissSpecSetup(projectId);
+      setTick((t) => t + 1);
+    });
+  }, [act, api, projectId]);
+  const runSetup = useCallback(
+    async (tool: SpecTool, mode: 'init' | 'add_copilot') => {
+      setSetup({ tool });
+      setError('');
+      try {
+        const r = await api.setupSpec(projectId, tool, mode);
+        if (!r.ok) {
+          const last = r.stderr_tail.trim().split('\n').at(-1) ?? '';
+          setSetup({ tool, error: last || `It ended with exit code ${r.exit_code}.` });
+          return false;
+        }
+        setSetup(undefined);
+        // The setup's own answer has no Thread in it: a Thread reads its state again.
+        if (sessionId) setTick((t) => t + 1);
+        else put(++seq.current, r.state);
+        return true;
+      } catch (e) {
+        setSetup({ tool, error: describeError(e) });
+        return false;
+      }
+    },
+    [api, projectId, sessionId, put],
+  );
+  const canRun = !locked && !runBlocked && !busy;
+
+  // One value per change: the composer reads it from context and is memoized against everything else.
+  return useMemo(
+    () => ({
+      state,
+      draft,
+      projectName,
+      choice,
+      setup,
+      busy,
+      error,
+      note,
+      canRun,
+      answer,
+      skip,
+      check,
+      dismissSetup,
+      runSetup,
+      run,
+      onRun,
+      blockRun,
+    }),
+    [
+      state,
+      draft,
+      projectName,
+      choice,
+      setup,
+      busy,
+      error,
+      note,
+      canRun,
+      answer,
+      skip,
+      check,
+      dismissSetup,
+      runSetup,
+      run,
+      onRun,
+    ],
+  );
+}

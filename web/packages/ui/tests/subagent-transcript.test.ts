@@ -8,6 +8,7 @@ import { runModule } from './oxc.ts';
 import * as chart from '../src/lib/chart.ts';
 import * as transcript from '../src/lib/transcript.ts';
 import * as surfaceLib from '../src/lib/surface.ts';
+import * as specLib from '../src/lib/spec.ts';
 import * as history from '../src/lib/historyState.ts';
 import * as subagentsLib from '../src/lib/subagents.ts';
 import * as receiptsLib from '../src/lib/receipts.ts';
@@ -50,6 +51,8 @@ const modules = {
   '../lib/previewContext': { usePreview: () => null },
   '../lib/chart': chart,
   '../lib/surface': surfaceLib,
+  '../lib/spec': specLib,
+  './spec/SpecRow': { SpecMessageBadge: () => null },
   './Chart': { ChartCard: () => null },
   './SurfaceActionChip': { SurfaceActionChip: () => null },
   '../lib/clipboard': { useCopied: () => [false, () => {}] },

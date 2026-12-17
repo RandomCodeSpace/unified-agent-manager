@@ -1711,6 +1711,14 @@ export function SettingsView({
     add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
     add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
     add('worktrees', 'check-gate', 'Check gate', 'check command tests', !!settings.check_gate);
+    if (settings.spec_tools !== undefined)
+      add(
+        'worktrees',
+        'spec-tools',
+        'Spec Kit and OpenSpec',
+        'speckit openspec specification feature steps workflow',
+        settings.spec_tools,
+      );
     add('models', 'token-prices-title', 'Token costs', 'prices pricing usd dollars cache input output');
     for (const p of titled) {
       const choice = settings.title_model?.[p.name] ?? '';
@@ -2198,6 +2206,11 @@ export function SettingsView({
         checkGate={
           loaded
             ? { on: !!settings.check_gate, saving, onChange: (check_gate) => void save({ check_gate }) }
+            : undefined
+        }
+        specTools={
+          loaded && settings.spec_tools !== undefined
+            ? { on: settings.spec_tools, saving, onChange: (spec_tools) => void save({ spec_tools }) }
             : undefined
         }
       />

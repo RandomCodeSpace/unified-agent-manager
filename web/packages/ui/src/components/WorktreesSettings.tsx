@@ -53,7 +53,14 @@ export function WorktreesSettings({
   projectFolder,
   branchPrefix,
   checkGate,
-}: Readonly<{ projectFolder?: ReactNode; branchPrefix?: ReactNode; checkGate?: CheckGateSwitch }>) {
+  specTools,
+}: Readonly<{
+  projectFolder?: ReactNode;
+  branchPrefix?: ReactNode;
+  checkGate?: CheckGateSwitch;
+  /** The Spec Kit and OpenSpec switch; absent from a service without the feature. */
+  specTools?: CheckGateSwitch;
+}>) {
   const api = useApi();
   const [list, setList] = useState<Worktrees | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +127,7 @@ export function WorktreesSettings({
         </section>
       )}
       {checkGate && <CheckGateCard {...checkGate} />}
+      {specTools && <SpecToolsCard {...specTools} />}
       {list.disk && <DiskCard disk={list.disk} worktrees={total} />}
       <WorktreeList list={list} total={total} measuring={measuring} onChanged={load} />
       {list.removed.length > 0 && <RemovedCard list={list} />}
@@ -133,6 +141,28 @@ export function WorktreesSettings({
 }
 
 type CheckGateSwitch = Readonly<{ on: boolean; saving: boolean; onChange: (on: boolean) => void }>;
+
+/** The Spec Kit and OpenSpec switch: on, a Thread in a Project that uses one is offered its steps. */
+function SpecToolsCard({ on, saving, onChange }: CheckGateSwitch) {
+  return (
+    <section aria-label="Spec Kit and OpenSpec" className={card}>
+      <Row
+        id="spec-tools"
+        label="Spec Kit and OpenSpec"
+        helpVisible
+        help="When a Project has Spec Kit or OpenSpec set up, a new Thread's composer offers to build it as a feature, and the steps show above the composer. UAM reads the tools' files on disk and sends their own step commands; it makes no model call of its own. On by default."
+      >
+        <Switch
+          aria-label="Spec Kit and OpenSpec"
+          aria-describedby="spec-tools-help"
+          checked={on}
+          disabled={saving}
+          onCheckedChange={onChange}
+        />
+      </Row>
+    </section>
+  );
+}
 
 /**
  * The Check gate card (mock 1B): its switch, then, while on, each Project's check command, found in its files or set
