@@ -8,6 +8,7 @@ covers:
   - internal/store/trusted_domains.go
   - internal/web/settings.go
   - internal/web/spec.go
+  - internal/web/spec_setup.go
   - internal/web/trusted_domains.go
   - internal/web/output_style.go
   - web/e2e/settings*.spec.ts
@@ -46,7 +47,13 @@ Settings apply across browsers unless marked **This browser**.
   OpenSpec**, on by default, reads a Project's Spec Kit (`.specify/`) or
   OpenSpec (`openspec/`) files to offer the tool's workflow in a Thread and
   show its steps. UAM does not install either tool. With the switch off,
-  UAM does not read those files and does not show the workflow.
+  UAM does not read those files and does not show the workflow. When a
+  tool's command is on UAM's `PATH`, UAM can set the tool up in a Project
+  for Copilot. It runs `specify init` or `openspec init` in the Project's
+  folder, with telemetry off and a 60 second limit, and never runs git.
+  Check again reloads the Thread's skills and agents and reads the folder
+  again. When OpenSpec's command is missing from UAM's `PATH` but your
+  login shell finds it, Check again reports that UAM needs a restart.
 - **Archived** lets you unarchive a Thread without starting work. See
   [[guide/threads#Settle, archive, and delete]] before deleting one.
 - **Commits & pull requests** holds UAM's own

@@ -39,6 +39,12 @@ func TestSetupCommand(t *testing.T) {
 	}
 }
 
+func TestCLIName(t *testing.T) {
+	if CLIName(SpecKit) != "specify" || CLIName(OpenSpec) != "openspec" || CLIName("other") != "" {
+		t.Fatalf("CLIName = %q %q %q", CLIName(SpecKit), CLIName(OpenSpec), CLIName("other"))
+	}
+}
+
 func TestRunSetupPassesDirEnvAndDeadline(t *testing.T) {
 	var gotDir string
 	var gotEnv, gotArgv []string

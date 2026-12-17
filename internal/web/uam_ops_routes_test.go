@@ -54,6 +54,8 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/projects/{id}/branch-link/detect":                        "project settings",
 	"POST /api/projects/{id}/spec":                                      "the owner's choice not to set up Spec Kit or OpenSpec in a Project",
 	"POST /api/sessions/{id}/spec":                                      "the owner's choice to run a Thread through Spec Kit or OpenSpec",
+	"POST /api/sessions/{id}/spec/check":                                "reloads a Thread's skills and agents, which change its tools",
+	"POST /api/projects/{id}/spec/setup":                                "runs Spec Kit's or OpenSpec's setup command in the Project's folder, which the owner confirms",
 	"POST /api/projects/{id}/previous/{conversation_id}/import":         "imports the owner's provider history",
 	"POST /api/projects/{id}/routines":                                  "routines run unattended on a schedule; the owner sets them",
 	"PATCH /api/routines/{id}":                                          "routines run unattended on a schedule; the owner sets them",

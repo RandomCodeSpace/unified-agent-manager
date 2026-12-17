@@ -90,6 +90,10 @@ type Manager struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
+	// specSetups holds a *sync.Mutex per Project ID that orders its spec
+	// tool setups (spec_setup.go).
+	specSetups sync.Map
+
 	// persistMu orders sessions.json writes: each write snapshots state after
 	// taking it, so a later write never carries older state. A write appends
 	// the queued turn records outside mu and then takes them from the queues'

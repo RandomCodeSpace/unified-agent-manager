@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -29,13 +30,26 @@ const (
 
 // setupCommands are the only commands setup runs, by tool and mode.
 var setupCommands = map[string]map[string][]string{
-	"speckit": {
-		ModeInit:       {"specify", "init", "--here", "--force", "--non-interactive", "--integration", "copilot", "--script", "sh"},
-		ModeAddCopilot: {"specify", "integration", "install", "copilot", "--force"},
+	SpecKit: {
+		ModeInit:       strings.Fields(SpecKitInit),
+		ModeAddCopilot: strings.Fields(SpecKitAddCopilot),
 	},
-	"openspec": {
-		ModeInit: {"openspec", "init", "--tools", "github-copilot", "--scope", "project", "--no-copilot-cloud", "--no-animation"},
+	OpenSpec: {
+		ModeInit: strings.Fields(OpenSpecInit),
 	},
+}
+
+// ProblemCLIOutsidePath: the CLI is missing from UAM's PATH but the owner's
+// login shell finds it, so UAM started with another PATH. Only an explicit
+// check sets it, in place of ProblemCLIMissing.
+const ProblemCLIOutsidePath = "cli_outside_path"
+
+// CLIName is the command tool's CLI runs as, or "" for an unknown tool.
+func CLIName(tool string) string {
+	if argv := setupCommands[tool][ModeInit]; len(argv) > 0 {
+		return argv[0]
+	}
+	return ""
 }
 
 // SetupCommand is the command setup runs for tool and mode, or false
