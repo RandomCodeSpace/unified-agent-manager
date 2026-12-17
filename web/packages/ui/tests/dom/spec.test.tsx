@@ -480,12 +480,10 @@ describe('the steps', () => {
     const panel = within(await screen.findByRole('region', { name: "The feature's steps" }));
     await user.click(panel.getAllByRole('button', { name: 'spec.md' })[0]);
     await waitFor(() => expect(screen.queryByRole('region', { name: "The feature's steps" })).toBeNull());
-    // The header may render again as the preview opens: wait for its button rather than read it once.
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Spec Kit: Clarify · 3/8' }).getAttribute('aria-pressed')).toBe(
-        'false',
-      ),
-    );
+    expect(await screen.findByRole('dialog', { name: 'Preview spec.md' })).toBeTruthy();
+    // Below 1280px the preview is a modal sheet, which hides the header from the accessibility tree once it opens.
+    const header = screen.getByRole('button', { name: 'Spec Kit: Clarify · 3/8', hidden: true });
+    expect(header.getAttribute('aria-pressed')).toBe('false');
   });
 
   test('a running step says so and holds its next step until the turn ends', async () => {
