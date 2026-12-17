@@ -1,12 +1,14 @@
 ---
 id: guide/getting-started
 kind: guide
-summary: Requirements, starting uam web, connecting over SSH/LAN, signing in, boot service, and installing as an app.
+summary: Requirements, starting uam web, connecting over SSH/LAN, signing in, boot service, installing as an app, and copying the source.
 status: current
 topics: [getting-started, install, sign-in, boot-service, pwa]
 covers:
   - internal/cli/web.go
   - internal/cli/boot_service.go
+  - internal/cli/source.go
+  - internal/sourcebundle/
   - web/e2e/sign-in.spec.ts
   - web/e2e/first-thread.spec.ts
 ---
@@ -131,3 +133,20 @@ In Safari on iPhone or iPad choose **Share → Add to Home Screen**.
 The app needs a live connection. After an update it reloads automatically
 when safe. If a draft, upload or dialog is open, finish or save your work
 before choosing **Reload**.
+
+## Copy the source
+
+Each binary built with `make build`, `make install` or `go install` from a
+release tag carries the source tree it was built from, including the frontend.
+`uam source` writes that tree into a new or empty directory:
+
+```sh
+uam source --module gitlab.com/your-group/uam ./uam
+```
+
+`--module` moves the copy to another Go module path. Every text file then
+names the new path in place of the original: `go.mod`, Go imports, the
+Makefile, release settings and repository links. Without `--module` the copy is
+unchanged. The copy has no Git history; run `git init` in it to start one.
+A binary built with plain `go build` from a source checkout has no archive and
+says so.

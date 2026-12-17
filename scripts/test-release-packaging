@@ -61,6 +61,14 @@ GONOSUMDB="$module" GOPROXY="file://$scratch/proxy,https://proxy.golang.org" GOB
   go install "$module/cmd/uam@$version"
 "$scratch/bin/uam" version | grep -F "$version"
 
+# The installed binary writes out its tagged source under another module path.
+"$scratch/bin/uam" source --module example.com/fork/uam "$scratch/fork"
+test -f "$scratch/fork/web/package.json"
+if grep -rlF -e 'RandomCodeSpace/unified-agent-manager' -e 'github.com/!random!code!space/unified-agent-manager' "$scratch/fork"; then
+  echo 'source copy still names the original repository' >&2; exit 1
+fi
+(cd "$scratch/fork" && go list -deps -test ./... >/dev/null)
+
 # Exact parity includes extra ignored files, missing files and changed contents.
 git worktree add -q --detach "$scratch/tag" "$version"
 make -C "$scratch/tag" check-web
@@ -83,12 +91,22 @@ make -C "$scratch/tag" check-web
 
 # A generated child cannot smuggle source edits into the release.
 git worktree add -q --detach "$scratch/tampered" "$source_commit"
-git archive "$version" internal/web/dist | tar -x -C "$scratch/tampered"
+generated=(internal/web/dist internal/sourcebundle/bundle.tar.gz)
+git archive "$version" "${generated[@]}" | tar -x -C "$scratch/tampered"
 printf '\nUnreviewed source change\n' >> "$scratch/tampered/README.md"
 git -C "$scratch/tampered" add README.md
-git -C "$scratch/tampered" add -f internal/web/dist
+git -C "$scratch/tampered" add -f "${generated[@]}"
 git -C "$scratch/tampered" commit -qm 'test: invalid release child'
 if scripts/verify-release-source "$version" "$(git -C "$scratch/tampered" rev-parse HEAD)" main >/dev/null 2>&1; then
   echo 'release verification accepted source edits in the generated child' >&2; exit 1
 fi
-printf 'PASS: alpha preparation, beta verification, version syntax, source isolation, annotated generated child, ancestry, duplicate refusal, tagged go install, exact bundle parity, source-tampering refusal\n'
+# Nor ship source in the bundle that differs from the reviewed parent.
+git worktree add -q --detach "$scratch/badbundle" "$source_commit"
+git archive "$version" internal/web/dist | tar -x -C "$scratch/badbundle"
+git archive --format=tar.gz -o "$scratch/badbundle/internal/sourcebundle/bundle.tar.gz" "$source_commit" README.md
+git -C "$scratch/badbundle" add -f "${generated[@]}"
+git -C "$scratch/badbundle" commit -qm 'test: invalid source bundle'
+if scripts/verify-release-source "$version" "$(git -C "$scratch/badbundle" rev-parse HEAD)" main >/dev/null 2>&1; then
+  echo 'release verification accepted a source bundle that differs from the parent' >&2; exit 1
+fi
+printf 'PASS: alpha preparation, beta verification, version syntax, source isolation, annotated generated child, ancestry, duplicate refusal, tagged go install, source copy under a new module path, exact bundle parity, source-tampering refusal, source-bundle refusal\n'
