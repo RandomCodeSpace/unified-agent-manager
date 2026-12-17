@@ -107,11 +107,25 @@ function Pill({ tone, children }: Readonly<{ tone: 'attention' | 'activity'; chi
   );
 }
 
-/** What a problem says, with no install instructions: the owner installs the tools their own way. */
-function problemWords(t: SpecToolStatus, problem: Exclude<SpecProblem, ''>): { title: string; body: ReactNode } {
+/**
+ * What a problem says, with no install or upgrade instructions: the owner installs the tools their own way. `files`:
+ * the Thread has a feature whose files the Feature panel still lists.
+ */
+function problemWords(
+  t: SpecToolStatus,
+  problem: Exclude<SpecProblem, ''>,
+  files: boolean,
+): { title: string; body: ReactNode } {
   const name = t.label || SPEC_TOOL_LABEL[t.tool];
   const cli = <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm">{CLI[t.tool]}</code>;
   switch (problem) {
+    case 'unsupported_version':
+      return {
+        title: t.version
+          ? `This Project uses ${name} ${t.version}, which this UAM doesn't support yet.`
+          : `This Project uses a ${name} setup this UAM doesn't support yet.`,
+        body: `UAM guides ${name} ${t.supported}.${files ? ` You can still open this ${WORK[t.tool].thing}'s files.` : ''}`,
+      };
     case 'cli_missing':
       return {
         title: `This Project uses ${name}, but the ${name} CLI is not installed.`,
@@ -135,11 +149,6 @@ function problemWords(t: SpecToolStatus, problem: Exclude<SpecProblem, ''>): { t
             ? ` Set it up for Copilot to use them here.`
             : ' Check again once it has them.'
         }`,
-      };
-    case 'skills_hidden':
-      return {
-        title: `This Project's skill list leaves out ${name}.`,
-        body: `Threads here are not offered its skills, so its steps cannot run. Allow them in the Project's skills, then check again.`,
       };
     case 'store_elsewhere':
       return {
@@ -290,7 +299,7 @@ export function SpecTopRow({
       tone = 'warning';
       const words =
         row.kind === 'warning'
-          ? problemWords(row.tool, row.problem)
+          ? problemWords(row.tool, row.problem, !!row.feature && !!control.togglePanel)
           : { title: `Could not set up ${SPEC_TOOL_LABEL[row.tool]} in ${project}.`, body: row.reason };
       let action: ReactNode;
       if (row.kind === 'warning' && row.problem === 'cli_outside_path')
@@ -308,6 +317,7 @@ export function SpecTopRow({
             Check again
           </Button>
         );
+      const filesOf = row.kind === 'warning' && row.feature ? control.togglePanel : undefined;
       body = (
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -317,6 +327,11 @@ export function SpecTopRow({
               {row.kind === 'warning' && (
                 <Button size="sm" disabled={off} onClick={() => void control.answer('decline')}>
                   Not now
+                </Button>
+              )}
+              {filesOf && (
+                <Button size="sm" variant="secondary" aria-pressed={!!control.panelOpen} onClick={filesOf}>
+                  Show files
                 </Button>
               )}
               {action}
@@ -461,6 +476,7 @@ export function SpecTopRow({
             {error}
           </p>
         )}
+        {control.note && <p className="basis-full text-caption text-muted">{control.note}</p>}
       </div>
       <div className="fade-rule" aria-hidden="true" />
       {dialog && (

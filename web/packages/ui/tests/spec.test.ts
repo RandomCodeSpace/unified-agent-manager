@@ -23,6 +23,8 @@ const tool = (over: Partial<SpecToolStatus> = {}): SpecToolStatus => ({
   cli: { found: true },
   copilot_skills: true,
   problem: '',
+  version: '1.5.1',
+  supported: '1.x',
   can_setup: false,
   ...over,
 });
@@ -169,6 +171,30 @@ test('a configured tool is offered, warned about, started, stepped and done', ()
   assert.equal(specRow(state({ thread: accepted, feature: feature({ complete: true }) }), {})?.kind, 'done');
   // An unknown mode shows nothing rather than guess.
   assert.equal(specRow(state({ thread: { mode: 'other' as 'accepted', tool: 'speckit' } }), {}), null);
+});
+
+test('a version UAM does not read warns; a Thread keeps its feature for the panel, with no next step', () => {
+  const old = tool({ problem: 'unsupported_version', version: '2.0.0' });
+  const f = feature();
+  delete f.next;
+  const thread = { mode: 'accepted', tool: 'speckit' } as const;
+  assert.deepEqual(specRow(state({ tools: [old], thread, feature: f }), {}), {
+    kind: 'warning',
+    tool: old,
+    problem: 'unsupported_version',
+    feature: f,
+  });
+  // A draft has no feature, and the warning comes before the offer.
+  assert.deepEqual(specRow(state({ tools: [old], feature: f }), { draft: true }), {
+    kind: 'warning',
+    tool: old,
+    problem: 'unsupported_version',
+  });
+  // Another problem keeps no feature.
+  const missing = specRow(state({ tools: [tool({ problem: 'cli_missing' })], thread, feature: f }), {});
+  assert.equal(missing?.kind === 'warning' && 'feature' in missing, false);
+  // A step row with no next step offers nothing to send.
+  assert.equal(specPlaceholder(specRow(state({ thread, feature: f }), {}), false), '');
 });
 
 test('a setup in flight, or its failure, takes the row', () => {

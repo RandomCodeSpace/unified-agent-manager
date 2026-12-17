@@ -21,11 +21,14 @@ export const SPEC_SCENARIOS = [
   'cli_missing',
   'cli_outside_path',
   'not_for_copilot',
-  'skills_hidden',
   'store_elsewhere',
+  'unsupported_version',
+  'unsupported_version-unknown',
+  'reload_error',
   'setup',
   'setup-both',
   'setup-fail',
+  'setup-conflict',
   'constitution',
   'specify',
   'specify-running',
@@ -39,6 +42,9 @@ export const SPEC_SCENARIOS = [
 export type SpecScenario = (typeof SPEC_SCENARIOS)[number];
 
 const LABEL: Record<SpecTool, string> = { speckit: 'Spec Kit', openspec: 'OpenSpec' };
+/** The versions the service's fixtures were set up with, and the ranges it reads. */
+const VERSION: Record<SpecTool, string> = { speckit: '1.5.1', openspec: '2.4.1' };
+const SUPPORTED: Record<SpecTool, string> = { speckit: '1.x', openspec: '2.x' };
 const FEATURE = 'specs/004-csv-export';
 const CHANGE = 'openspec/changes/add-csv-export';
 
@@ -77,6 +83,8 @@ function tool(
     cli: { found: true, path: t === 'speckit' ? '/usr/local/bin/specify' : '/usr/local/bin/openspec' },
     copilot_skills: true,
     problem,
+    version: VERSION[t],
+    supported: SUPPORTED[t],
     can_setup: false,
     ...over,
   };
@@ -84,7 +92,7 @@ function tool(
 
 /** A tool the folder does not use and whose CLI is not on PATH, as the service lists it beside the other. */
 const absent = (t: SpecTool): SpecToolStatus =>
-  tool(t, { configured: false, cli: { found: false }, copilot_skills: false });
+  tool(t, { configured: false, cli: { found: false }, copilot_skills: false, version: '' });
 
 /** Both tools, Spec Kit first, as the service lists them: `one` as given, the other absent unless given too. */
 function both(one: SpecToolStatus, other?: SpecToolStatus): SpecToolStatus[] {
@@ -336,12 +344,20 @@ function scenarioState(scenario: SpecScenario, c: Context): SpecState {
       return offer('openspec', 'cli_outside_path', { cli: { found: false, path: '~/.local/share/pnpm/openspec' } });
     case 'not_for_copilot':
       return offer('speckit', 'not_for_copilot', { copilot_skills: false, setup: ADD_COPILOT });
-    case 'skills_hidden':
-      return offer('speckit', 'skills_hidden');
+    case 'unsupported_version':
+    case 'unsupported_version-unknown': {
+      // As the service: the steps still read from the files, with no next step to run.
+      const { next: _, ...feature } = speckitFeature('clarify', c.live, skipped);
+      const version = scenario === 'unsupported_version' ? '2.0.0' : '';
+      return threadState('speckit', both(sk('unsupported_version', { version })), c, accepted('speckit'), feature);
+    }
+    case 'reload_error':
+      return offer('openspec', 'cli_missing', { cli: { found: false } });
     case 'store_elsewhere':
       return offer('openspec', 'store_elsewhere');
     case 'setup':
     case 'setup-fail':
+    case 'setup-conflict':
       return unconfigured(both(sk('', setup(SPECKIT_SETUP_NEW))));
     case 'setup-both':
       return unconfigured(both(sk('', setup(SPECKIT_SETUP_EXISTING)), os('', setup(OPENSPEC_SETUP))));
@@ -405,7 +421,14 @@ export function specMock({
         const t = task(decodeURIComponent(m[1]));
         const s = t && forThread(t);
         if (!t || !s) return json(404, { error: 'mock: no spec route' });
-        if (method === 'GET' || (m[2] && method === 'POST')) return json(200, stateOf(t, s));
+        if (method === 'GET') return json(200, stateOf(t, s));
+        if (m[2] && method === 'POST') {
+          // A busy Thread's check reads the state again but cannot reload its skills now.
+          const reload = s === 'reload_error' && {
+            reload_error: 'skills and agents were not reloaded: the Thread is busy',
+          };
+          return json(200, { ...stateOf(t, s), ...reload });
+        }
         if (method !== 'POST') return null;
         const action = String(body.action ?? '');
         const current = stateOf(t, s);
@@ -439,6 +462,8 @@ export function specMock({
       if (m[2]) {
         if (method !== 'POST') return null;
         const chosen = body.tool === 'openspec' ? 'openspec' : 'speckit';
+        // Set up elsewhere since the page read the Project: the service refuses a second init.
+        if (s === 'setup-conflict') return json(409, { error: `${LABEL[chosen]} is already set up in this Project` });
         if (s === 'setup-fail')
           return json(200, {
             ok: false,

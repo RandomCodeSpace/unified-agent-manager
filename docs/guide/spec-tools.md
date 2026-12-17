@@ -19,6 +19,8 @@ already uses one. UAM does not install either tool. It reads their files
 in the Thread's folder and sends each step as the tool's own command. It
 makes no model call of its own for this.
 
+UAM guides Spec Kit 1.x and OpenSpec 2.x.
+
 ## Offer
 
 When the Project has `.specify/` (Spec Kit) or `openspec/config.yaml`
@@ -36,10 +38,15 @@ that says what is missing:
 - the Project set the tool up for another agent, so Copilot has no
   skills for it. **Set up for Copilot** adds them when the Spec Kit
   command line tool is installed;
-- the Project's skill list leaves the tool's skills out;
-- the OpenSpec config keeps its specs outside the repository.
+- the OpenSpec config keeps its specs outside the repository;
+- the Project was set up with a version UAM does not guide, such as
+  Spec Kit 2.0.0. The warning names the version when the files give
+  one. It offers no step to run, but the **Feature** panel still lists the
+  feature's files.
 
 **Check again** looks for the tool again and reloads the Thread's skills.
+When the Thread cannot reload them now, such as during a turn, a note
+under the row says why.
 
 ## Setup
 

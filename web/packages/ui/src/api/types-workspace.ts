@@ -516,14 +516,15 @@ export type SpecTool = 'speckit' | 'openspec';
 
 /**
  * Why a configured spec tool cannot run its steps in a Thread; '' when it can. `cli_outside_path` comes from the
- * check route alone: the CLI is in the login shell's PATH but not in the one UAM started with.
+ * check route alone: the CLI is in the login shell's PATH but not in the one UAM started with. `unsupported_version`
+ * (a version UAM does not read) comes before any other, and the feature then has no `next`.
  */
 export type SpecProblem =
   | ''
+  | 'unsupported_version'
   | 'cli_missing'
   | 'cli_outside_path'
   | 'not_for_copilot'
-  | 'skills_hidden'
   | 'store_elsewhere';
 
 /**
@@ -548,6 +549,9 @@ export interface SpecToolStatus {
   cli: { found: boolean; path?: string };
   copilot_skills: boolean;
   problem: SpecProblem;
+  /** The version the folder was set up with, '' when unknown; `supported` is the range UAM reads ("1.x"). */
+  version: string;
+  supported: string;
   can_setup: boolean;
   setup?: SpecSetup;
 }
@@ -633,6 +637,11 @@ export interface SpecState {
   thread?: SpecThread;
   /** The Thread's progress; absent from a Project's state and while no tool is configured. */
   feature?: SpecFeature;
+}
+
+/** `POST /api/sessions/{id}/spec/check`'s answer: the state, and why the Thread's skills were not reloaded, if not. */
+export interface SpecCheckResult extends SpecState {
+  reload_error?: string;
 }
 
 /** `POST /api/projects/{id}/spec/setup`'s answer: how the init went, and the state after it. */

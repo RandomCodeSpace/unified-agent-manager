@@ -381,10 +381,17 @@ export function useTaskSidePanels({
     () => ({ ...specBase, panelOpen: specOpen, togglePanel: toggleSpec, reviewChanges: openChanges, startNext }),
     [specBase, specOpen, toggleSpec, openChanges, startNext],
   );
-  // The header's button and the panel: a Thread that took the tool and has a feature (or change) on disk.
+  // The header's button and the panel: a Thread that took the tool and has a feature (or change) on disk, or one on a
+  // version UAM does not read, for its files.
   const shownSpec = specRow(specBase.state, {});
-  const specFeature = shownSpec && (shownSpec.kind === 'step' || shownSpec.kind === 'done') ? shownSpec.feature : null;
-  const specTool = shownSpec && (shownSpec.kind === 'step' || shownSpec.kind === 'done') ? shownSpec.tool : null;
+  const specShown =
+    shownSpec?.kind === 'step' || shownSpec?.kind === 'done'
+      ? { tool: shownSpec.tool, feature: shownSpec.feature }
+      : shownSpec?.kind === 'warning' && shownSpec.feature
+        ? { tool: shownSpec.tool.tool, feature: shownSpec.feature }
+        : null;
+  const specFeature = specShown?.feature ?? null;
+  const specTool = specShown?.tool ?? null;
   const specHeader = useMemo(
     () => (specFeature && specTool ? { tool: specTool, feature: specFeature } : null),
     [specFeature, specTool],

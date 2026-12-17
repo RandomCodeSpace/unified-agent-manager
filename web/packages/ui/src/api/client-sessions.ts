@@ -57,6 +57,7 @@ import type {
   PinnedChart,
   Reference,
   Scope,
+  SpecCheckResult,
   SpecState,
   Surface,
   SurfaceAction,
@@ -503,6 +504,6 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
     specAction: (id: string, body: { action: 'accept' | 'decline' } | { action: 'skip'; step: string }) =>
       call<SpecState>('POST', `/api/sessions/${enc(id)}/spec`, body),
     /** Finds the tools again and reloads the Thread's skills (Check again). */
-    specCheck: (id: string) => call<SpecState>('POST', `/api/sessions/${enc(id)}/spec/check`),
+    specCheck: (id: string) => call<SpecCheckResult>('POST', `/api/sessions/${enc(id)}/spec/check`),
   };
 }

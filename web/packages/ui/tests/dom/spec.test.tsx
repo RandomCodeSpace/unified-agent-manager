@@ -83,7 +83,6 @@ describe('the offer on a Thread', () => {
 describe('warnings', () => {
   test.each([
     ['cli_missing', 'This Project uses OpenSpec, but the OpenSpec CLI is not installed.', 'Check again'],
-    ['skills_hidden', "This Project's skill list leaves out Spec Kit.", 'Check again'],
     ['store_elsewhere', 'This Project keeps its OpenSpec specs outside the repository.', 'Check again'],
   ])(
     '%s says what is missing, with no install command, and Check again finds the tools again',
@@ -98,6 +97,50 @@ describe('warnings', () => {
       expect(check).toHaveBeenCalledWith('t3');
     },
   );
+
+  test('a version UAM does not read warns with no step row and no Run; the Feature panel still lists the files', async () => {
+    const { user } = await openSpec('#task=t3', 'unsupported_version');
+    const warning = await row('Spec tools');
+    expect(document.querySelector('[data-spec-row]')!.getAttribute('data-spec-row')).toBe('warning');
+    expect(warning.getByText("This Project uses Spec Kit 2.0.0, which this UAM doesn't support yet.")).toBeTruthy();
+    expect(warning.getByText("UAM guides Spec Kit 1.x. You can still open this feature's files.")).toBeTruthy();
+    const words = document.querySelector('[data-spec-row]')!.textContent!;
+    expect(words).not.toMatch(/npm |pnpm |brew |pip |uv tool|install|upgrade/i);
+    expect(screen.queryByRole('group', { name: 'Spec steps' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Run / })).toBeNull();
+    const files = warning.getByRole('button', { name: 'Show files' });
+    expect(files.getAttribute('aria-pressed')).toBe('false');
+    await user.click(files);
+    const panel = within(await screen.findByRole('region', { name: "The feature's steps" }));
+    expect(files.getAttribute('aria-pressed')).toBe('true');
+    expect(panel.getAllByRole('button', { name: /spec\.md/ }).length).toBeGreaterThan(0);
+    const foot = screen.getByText('step 3 of 8').parentElement!;
+    expect(within(foot).queryAllByRole('button')).toEqual([]);
+    // The header's button opens the same panel.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('region', { name: "The feature's steps" })).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Spec Kit: Clarify · 3/8' }));
+    await screen.findByRole('region', { name: "The feature's steps" });
+  });
+
+  test('an unknown unsupported version names the setup; a draft has no files to show', async () => {
+    await openSpec('#new=p1', 'unsupported_version-unknown');
+    const warning = await row('Spec tools');
+    expect(warning.getByText("This Project uses a Spec Kit setup this UAM doesn't support yet.")).toBeTruthy();
+    expect(warning.getByText('UAM guides Spec Kit 1.x.')).toBeTruthy();
+    expect(warning.queryByRole('button', { name: 'Show files' })).toBeNull();
+    expect(warning.queryByRole('button', { name: /^Use / })).toBeNull();
+  });
+
+  test('a check that could not reload the skills says so under the row and blocks nothing', async () => {
+    const { user } = await openSpec('#task=t3', 'reload_error');
+    const warning = await row('Spec tools');
+    const check = warning.getByRole('button', { name: 'Check again' }) as HTMLButtonElement;
+    await user.click(check);
+    expect(await warning.findByText('Skills and agents were not reloaded: the Thread is busy')).toBeTruthy();
+    expect(warning.queryByRole('alert')).toBeNull();
+    await waitFor(() => expect(check.disabled).toBe(false));
+  });
 
   test('a CLI outside UAM’s PATH offers Restart UAM, which restarts at once with no Thread busy', async () => {
     const restart = vi.spyOn(api, 'restartService');
@@ -190,6 +233,15 @@ describe('setup on a new Thread', () => {
     expect(warning.getByText('Error: the folder is not writable')).toBeTruthy();
     await user.click(warning.getByRole('button', { name: 'Check again' }));
     expect(await screen.findByText('Spec Kit is installed on this machine.')).toBeTruthy();
+  });
+
+  test('a setup the service refuses (409) shows its reason as the row’s error text', async () => {
+    const { user } = await openSpec('#new=p1', 'setup-conflict');
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Set up Spec Kit…' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Set up and start' }));
+    const warning = await row('Spec tools');
+    expect(await warning.findByText('Could not set up Spec Kit in unified-agent-manager.')).toBeTruthy();
+    expect(warning.getByText('Spec Kit is already set up in this Project')).toBeTruthy();
   });
 
   test('with both installed, OpenSpec comes first in existing code; Not in this Project stops the offer', async () => {
@@ -363,6 +415,22 @@ describe('the steps', () => {
     await waitFor(() => expect(prompts(mock)).toEqual(['/speckit-clarify']));
   });
 
+  test('a feature with no next step offers no Run or Skip, in the row or the panel', async () => {
+    const read = api.spec.bind(api);
+    vi.spyOn(api, 'spec').mockImplementation(async (id, signal) => {
+      const s = await read(id, signal);
+      if (!s.feature) return s;
+      const { next: _, ...feature } = s.feature;
+      return { ...s, feature };
+    });
+    const { user } = await openSpec('#task=t3', 'clarify');
+    const steps = await row('Spec steps');
+    await waitFor(() => expect(steps.queryByRole('button', { name: /^(Run|Skip)/ })).toBeNull());
+    await user.click(steps.getByRole('button', { name: 'Clarify, step 3 of 8. Show the steps' }));
+    await screen.findByRole('region', { name: "The feature's steps" });
+    expect(within(screen.getByText('step 3 of 8').parentElement!).queryAllByRole('button')).toEqual([]);
+  });
+
   test('an OpenSpec step sends the command the service gave, with the change it names', async () => {
     stepNotRunning();
     const { user, mock } = await openSpec('#task=t3', 'openspec-apply');
@@ -412,7 +480,12 @@ describe('the steps', () => {
     const panel = within(await screen.findByRole('region', { name: "The feature's steps" }));
     await user.click(panel.getAllByRole('button', { name: 'spec.md' })[0]);
     await waitFor(() => expect(screen.queryByRole('region', { name: "The feature's steps" })).toBeNull());
-    expect(screen.getByRole('button', { name: 'Spec Kit: Clarify · 3/8' }).getAttribute('aria-pressed')).toBe('false');
+    // The header may render again as the preview opens: wait for its button rather than read it once.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Spec Kit: Clarify · 3/8' }).getAttribute('aria-pressed')).toBe(
+        'false',
+      ),
+    );
   });
 
   test('a running step says so and holds its next step until the turn ends', async () => {

@@ -102,7 +102,8 @@ export type DraftChoice = 'accept' | 'decline' | undefined;
 /** What the composer's top row shows. */
 export type SpecRow =
   | { kind: 'offer'; tool: SpecToolStatus }
-  | { kind: 'warning'; tool: SpecToolStatus; problem: Exclude<SpecProblem, ''> }
+  /** `feature`: a Thread on a version UAM does not read keeps its Feature panel, for the files. */
+  | { kind: 'warning'; tool: SpecToolStatus; problem: Exclude<SpecProblem, ''>; feature?: SpecFeature }
   | { kind: 'setup-failed'; tool: SpecTool; reason: string }
   | { kind: 'setup'; tools: SpecToolStatus[] }
   | { kind: 'setting-up'; tool: SpecTool; command: string }
@@ -136,7 +137,10 @@ export function specRow(
   if (mode === 'declined') return null;
   const tool = state.tool ? tools.find((t) => t.tool === state.tool && t.configured) : undefined;
   if (tool) {
-    if (tool.problem) return { kind: 'warning', tool, problem: tool.problem };
+    if (tool.problem) {
+      const feature = tool.problem === 'unsupported_version' && !draft ? state.feature : undefined;
+      return { kind: 'warning', tool, problem: tool.problem, ...(feature && { feature }) };
+    }
     if (!mode || mode === 'offered') return { kind: 'offer', tool };
     if (mode !== 'accepted') return null;
     const feature = state.feature;

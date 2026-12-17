@@ -19,6 +19,8 @@ export interface SpecControl {
   setup?: { tool: SpecTool; error?: string };
   busy: boolean;
   error: string;
+  /** Why the last Check again did not reload the Thread's skills and agents; '' when it did. It blocks nothing. */
+  note: string;
   /**
    * Whether a step's Run and Skip can go now: the composer can send a step (no question or edit waiting, no turn,
    * upload or card first), and no step it sent waits to show as working.
@@ -65,6 +67,15 @@ function takeNextFeature(projectId: string): DraftChoice {
   }
 }
 
+/** The check's `reload_error` as a sentence: the service names what was not reloaded for a busy Thread only. */
+function reloadNote(reason?: string): string {
+  const r = reason?.trim();
+  if (!r) return '';
+  return /^skills and agents/i.test(r)
+    ? r.charAt(0).toUpperCase() + r.slice(1)
+    : `Skills and agents were not reloaded: ${r}`;
+}
+
 /**
  * Reads the spec state of a Thread (`sessionId`) or of a draft's Project, again each time `refresh` changes (the
  * Changes badge's events, the workdir, the history) or the Settings switch does; with the switch off it reads nothing.
@@ -92,6 +103,7 @@ export function useSpec({
   const [setup, setSetup] = useState<{ tool: SpecTool; error?: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [note, setNote] = useState('');
   const [tick, setTick] = useState(0);
   const [locked, setLocked] = useState(false);
   const [runBlocked, blockRun] = useState(false);
@@ -194,7 +206,13 @@ export function useSpec({
   );
   const check = useCallback(async () => {
     setSetup(undefined);
-    await act(() => (sessionId ? api.specCheck(sessionId) : read()));
+    setNote('');
+    await act(async () => {
+      if (!sessionId) return read();
+      const { reload_error: reloadError, ...next } = await api.specCheck(sessionId);
+      setNote(reloadNote(reloadError));
+      return next;
+    });
   }, [act, api, read, sessionId]);
   const dismissSetup = useCallback(async () => {
     await act(async () => {
@@ -237,6 +255,7 @@ export function useSpec({
       setup,
       busy,
       error,
+      note,
       canRun,
       answer,
       skip,
@@ -255,6 +274,7 @@ export function useSpec({
       setup,
       busy,
       error,
+      note,
       canRun,
       answer,
       skip,
