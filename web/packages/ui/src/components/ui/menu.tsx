@@ -39,6 +39,9 @@ export const itemClass = `relative flex min-h-[30px] w-full cursor-default selec
 export const dangerItemClass =
   'text-error data-highlighted:bg-error-tint data-highlighted:text-error data-highlighted:active:bg-error-tint-press [&_svg]:text-error data-highlighted:[&_svg]:text-error';
 
+export const warningItemClass =
+  'text-warning data-highlighted:bg-warning-wash data-highlighted:text-warning [&_svg]:text-warning data-highlighted:[&_svg]:text-warning';
+
 export const separatorClass = 'my-1 fade-rule';
 
 export const labelClass = 'px-2 pt-2 pb-1 text-caption text-muted';
@@ -68,6 +71,9 @@ export interface ActionItem {
   /** The action moves focus itself (an inline editor); the closing menu then leaves focus alone. */
   takesFocus?: boolean;
   danger?: boolean;
+  warning?: boolean;
+  /** Optional trailing visual (such as a status dot), placed at the row's end. */
+  end?: ReactNode;
   /** Draws a separator above this item. */
   separator?: boolean;
 }
@@ -133,7 +139,7 @@ function renderActions(parts: MenuParts, items: ActionItem[], defer: Deferred['d
     <div key={it.key} className="contents">
       {it.separator && <parts.Separator className={separatorClass} />}
       <parts.Item
-        className={cn(itemClass, it.danger && dangerItemClass)}
+        className={cn(itemClass, it.danger && dangerItemClass, it.warning && warningItemClass)}
         disabled={it.disabled}
         aria-label={it.detail ? it.label : undefined}
         aria-describedby={reason(it) ? shownUnder(i) : it.detail ? `${id}-detail-${i}` : undefined}
@@ -149,6 +155,7 @@ function renderActions(parts: MenuParts, items: ActionItem[], defer: Deferred['d
           )}
         </span>
         {it.hint && <span className="text-caption text-muted">{it.hint}</span>}
+        {it.end}
       </parts.Item>
       {reason(it) && reason(items[i + 1]) !== reason(it) && (
         <p id={`${id}-${i}`} className="max-w-64 px-2 pb-1.5 text-caption text-muted">
@@ -271,6 +278,13 @@ export const ContextMenu = {
     );
   },
   Trigger: BaseContextMenu.Trigger,
+  Group: BaseContextMenu.Group,
+  Label({ className, ...props }: ComponentProps<typeof BaseContextMenu.GroupLabel>) {
+    return <BaseContextMenu.GroupLabel className={cn(labelClass, className)} {...props} />;
+  },
+  Separator({ className, ...props }: ComponentProps<typeof BaseContextMenu.Separator>) {
+    return <BaseContextMenu.Separator className={cn(separatorClass, className)} {...props} />;
+  },
   Content({ className, children, ...props }: ComponentProps<typeof BaseContextMenu.Popup>) {
     const { finalFocus } = useContext(DeferContext);
     return (

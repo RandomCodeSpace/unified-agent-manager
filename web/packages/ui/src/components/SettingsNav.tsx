@@ -119,7 +119,7 @@ export const SETTINGS_GROUPS = [
       {
         id: 'uam',
         label: 'UAM and access',
-        blurb: 'The version, a restart when an update is installed, terminal access, trusted domains, and signing out.',
+        blurb: 'The version, restarting UAM, terminal access, trusted domains, and signing out.',
         keywords:
           'version restart update binary terminal shell access log out logout sign out session domain domains trusted allow list csp intranet',
       },

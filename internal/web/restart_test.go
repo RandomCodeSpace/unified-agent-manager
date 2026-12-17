@@ -59,7 +59,12 @@ func restartManager(t *testing.T, w *binaryWatch) (*Manager, *agenttest.Provider
 
 func serviceCall(t *testing.T, ts *testServer, auth reqOpt, method, path string) (int, ServiceStatus, string) {
 	t.Helper()
-	w := ts.do(method, path, map[string]string{http.MethodGet: "", http.MethodPost: "{}"}[method], auth)
+	return serviceCallBody(t, ts, auth, method, path, map[string]string{http.MethodGet: "", http.MethodPost: "{}", http.MethodDelete: ""}[method])
+}
+
+func serviceCallBody(t *testing.T, ts *testServer, auth reqOpt, method, path, body string) (int, ServiceStatus, string) {
+	t.Helper()
+	w := ts.do(method, path, body, auth)
 	var st ServiceStatus
 	if w.Code == http.StatusOK {
 		if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil {
@@ -84,7 +89,7 @@ func TestBinaryWatchReadsAReplacedBinaryOnce(t *testing.T) {
 	path, w, reads := fakeBinary(t, "v1.0.0")
 	now := time.Now()
 	w.look(context.Background(), now, 0)
-	if st := w.status(); reads.Load() != 0 || st != (ServiceStatus{Running: "v1.0.0", Installed: "v1.0.0", Restart: restartNone}) {
+	if st := w.status(); reads.Load() != 0 || st.Running != "v1.0.0" || st.Installed != "v1.0.0" || st.Restart != restartNone || st.Error != "" || st.StartedAt.IsZero() {
 		t.Fatalf("unchanged binary: %d reads, %+v", reads.Load(), st)
 	}
 
@@ -95,7 +100,7 @@ func TestBinaryWatchReadsAReplacedBinaryOnce(t *testing.T) {
 		t.Fatalf("a look inside the gap read the binary")
 	}
 	w.look(context.Background(), now.Add(binaryReadGap), binaryReadGap)
-	if st := w.status(); reads.Load() != 1 || st != (ServiceStatus{Running: "v1.0.0", Installed: "v1.1.0", Restart: restartAvailable}) {
+	if st := w.status(); reads.Load() != 1 || st.Running != "v1.0.0" || st.Installed != "v1.1.0" || st.Restart != restartAvailable || st.Error != "" {
 		t.Fatalf("replaced binary: %d reads, %+v", reads.Load(), st)
 	}
 	w.look(context.Background(), now, 0)
@@ -149,8 +154,11 @@ func TestBinaryWatchReportsUnreadableBinaries(t *testing.T) {
 	if st := w.status(); st.Installed != "" || st.Restart != restartNone || !strings.Contains(st.Error, "exit status 3") {
 		t.Fatalf("failing version run: %+v", st)
 	}
-	if err := w.request(); err == nil || !strings.Contains(err.Error(), "cannot restart") {
+	if err := w.request(false); err == nil || !strings.Contains(err.Error(), "cannot restart") {
 		t.Fatalf("restart onto a failing binary = %v", err)
+	}
+	if err := w.request(true); err == nil || !strings.Contains(err.Error(), "cannot restart") {
+		t.Fatalf("forced restart onto a failing binary = %v", err)
 	}
 
 	installBinary(t, path, "echo")
@@ -306,25 +314,203 @@ func TestRestartWaitsForACLIUpdate(t *testing.T) {
 	}
 }
 
-// A requested restart is dropped when the binary is replaced by the running
-// version again before it begins.
-func TestRestartDroppedWhenTheRunningVersionReturns(t *testing.T) {
+// A same-version restart is accepted and begins immediately when idle;
+// returning to the running version does not drop a pending restart.
+func TestRestartSameVersionBeginsWhenIdle(t *testing.T) {
+	_, w, _ := fakeBinary(t, "v1.0.0")
+	m, prov, ts, auth := restartManager(t, w)
+	createSession(t, m, prov)
+
+	code, st, body := serviceCall(t, ts, auth, http.MethodGet, "/api/service")
+	if code != http.StatusOK || st.Running != "v1.0.0" || st.Installed != "v1.0.0" || st.Restart != restartNone || st.StartedAt.IsZero() {
+		t.Fatalf("GET = %d %s", code, body)
+	}
+	code, st, body = serviceCallBody(t, ts, auth, http.MethodPost, "/api/service/restart", "")
+	if code != http.StatusOK || st.Restart != restartRestarting || st.Installed != "v1.0.0" {
+		t.Fatalf("POST same version = %d %s", code, body)
+	}
+	if !restartBegun(w) {
+		t.Fatal("the daemon was not asked to restart")
+	}
+}
+
+// POST /api/service/restart with {"now": true} begins immediately while a
+// Thread is busy, and the forced shutdown marks it Interrupted without queuing
+// a ResumeInterrupted continuation.
+func TestRestartNowBeginsWhileBusyAndDoesNotResume(t *testing.T) {
+	_, w, _ := fakeBinary(t, "v1.0.0")
+	m, prov, ts, auth := restartManager(t, w)
+	on := true
+	if _, err := m.UpdateSettings(SettingsPatch{ResumeInterrupted: &on}); err != nil {
+		t.Fatal(err)
+	}
+	sum, conv := createSession(t, m, prov)
+	if _, err := m.Rename(sum.ID, "Fix session timeout"); err != nil {
+		t.Fatal(err)
+	}
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	waitUntil(t, "working", func() bool { return mustSummary(t, m, sum.ID).State == StateWorking })
+
+	code, st, body := serviceCallBody(t, ts, auth, http.MethodPost, "/api/service/restart", `{"now":true}`)
+	if code != http.StatusOK || st.Restart != restartRestarting {
+		t.Fatalf("POST now = %d %s", code, body)
+	}
+	if !restartBegun(w) {
+		t.Fatal("the daemon was not asked to restart")
+	}
+	if stopped, err := m.shutdownForRestart(context.Background(), w.forced()); !stopped || err != nil {
+		t.Fatalf("shutdownForRestart(true) = %v, %v", stopped, err)
+	}
+	if got := mustSummary(t, m, sum.ID); got.State != StateInterrupted {
+		t.Fatalf("state after forced restart = %q, want %q", got.State, StateInterrupted)
+	}
+	m.mu.Lock()
+	resumeTurn := m.sessions[sum.ID].resumeTurn
+	m.mu.Unlock()
+	if resumeTurn != "" {
+		t.Fatalf("forced restart set resumeTurn = %q, want empty", resumeTurn)
+	}
+}
+
+// A CLI update in progress still blocks a forced restart until the update ends.
+func TestRestartNowWaitsForACLIUpdate(t *testing.T) {
+	_, w, _ := fakeBinary(t, "v1.0.0")
+	m, prov, ts, auth := restartManager(t, w)
+	_, conv := createSession(t, m, prov)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	m.cli.mu.Lock()
+	m.cliStatusLocked("fake").State = cliUpdating
+	m.cli.mu.Unlock()
+
+	code, st, body := serviceCallBody(t, ts, auth, http.MethodPost, "/api/service/restart", `{"now":true}`)
+	if code != http.StatusOK || st.Restart != restartPending {
+		t.Fatalf("POST now during CLI update = %d %s", code, body)
+	}
+	if restartBegun(w) {
+		t.Fatal("forced restart began during a CLI update")
+	}
+	if stopped, _ := m.shutdownForRestart(context.Background(), true); stopped {
+		t.Fatal("shutdownForRestart(true) shut down during a CLI update")
+	}
+
+	m.cli.mu.Lock()
+	m.cliStatusLocked("fake").State = cliUpdated
+	m.cli.mu.Unlock()
+	m.tryRestart()
+	if !restartBegun(w) || w.status().Restart != restartRestarting {
+		t.Fatalf("forced restart did not begin after CLI update ended: %+v", w.status())
+	}
+}
+
+// DELETE /api/service/restart clears a pending restart and is harmless when none
+// is pending.
+func TestCancelRestartClearsPending(t *testing.T) {
 	path, w, _ := fakeBinary(t, "v1.0.0")
 	m, prov, ts, auth := restartManager(t, w)
 	_, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	installBinary(t, path, "echo v1.1.0")
-	if code, st, body := serviceCall(t, ts, auth, http.MethodPost, "/api/service/restart"); code != http.StatusOK || st.Restart != restartPending {
-		t.Fatalf("POST = %d %s", code, body)
+
+	// Harmless when no restart is pending.
+	code, st, body := serviceCall(t, ts, auth, http.MethodDelete, "/api/service/restart")
+	if code != http.StatusOK || st.Restart != restartNone {
+		t.Fatalf("DELETE when idle = %d %s", code, body)
 	}
-	installBinary(t, path, "echo v1.0.0")
+
+	// Same-version pending restart cancelled back to none.
+	code, st, body = serviceCall(t, ts, auth, http.MethodPost, "/api/service/restart")
+	if code != http.StatusOK || st.Restart != restartPending {
+		t.Fatalf("POST while working = %d %s", code, body)
+	}
+	code, st, body = serviceCall(t, ts, auth, http.MethodDelete, "/api/service/restart")
+	if code != http.StatusOK || st.Restart != restartNone {
+		t.Fatalf("DELETE pending same-version = %d %s", code, body)
+	}
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	m.tryRestart()
-	if restartBegun(w) || w.status().Restart != restartNone {
-		t.Fatalf("restart after the running version returned: %+v", w.status())
+	if restartBegun(w) {
+		t.Fatal("cancelled restart still began once idle")
 	}
-	if code, _, body := serviceCall(t, ts, auth, http.MethodPost, "/api/service/restart"); code != http.StatusConflict || !strings.Contains(body, "nothing to restart onto") {
-		t.Fatalf("POST with the running version installed = %d %s", code, body)
+
+	// Newer-version pending restart cancelled back to available.
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	installBinary(t, path, "echo v1.1.0")
+	code, st, body = serviceCall(t, ts, auth, http.MethodPost, "/api/service/restart")
+	if code != http.StatusOK || st.Restart != restartPending {
+		t.Fatalf("POST newer while working = %d %s", code, body)
+	}
+	code, st, body = serviceCall(t, ts, auth, http.MethodDelete, "/api/service/restart")
+	if code != http.StatusOK || st.Restart != restartAvailable {
+		t.Fatalf("DELETE pending newer = %d %s", code, body)
+	}
+}
+
+// ServiceStatus lists busy Threads (bounded to maxBusyThreads with busy_total)
+// and includes started_at.
+func TestServiceStatusListsBusyThreadsAndStartedAt(t *testing.T) {
+	_, w, _ := fakeBinary(t, "v1.0.0")
+	m, prov, ts, auth := restartManager(t, w)
+
+	// Idle thread should not appear.
+	createSession(t, m, prov)
+
+	// Working thread and awaiting-answer thread.
+	s1, c1 := createSession(t, m, prov)
+	noErr(t, func() error { _, err := m.Rename(s1.ID, "Fix session timeout"); return err }())
+	c1.EmitTurn(agentapi.TurnWorking, "")
+	waitUntil(t, "s1 working", func() bool { return mustSummary(t, m, s1.ID).State == StateWorking })
+
+	s2, c2 := createSession(t, m, prov)
+	noErr(t, func() error { _, err := m.Rename(s2.ID, "Bump katex override"); return err }())
+	c2.Emit(agentapi.Event{
+		Kind: agentapi.EventInteraction,
+		Interaction: &agentapi.Interaction{
+			ID: "q1", Kind: agentapi.InteractionQuestion, State: agentapi.InteractionPending, Title: "Proceed?",
+		},
+	})
+	waitUntil(t, "s2 awaiting answer", func() bool { return mustSummary(t, m, s2.ID).State == StateAwaitingAnswer })
+
+	code, st, body := serviceCall(t, ts, auth, http.MethodGet, "/api/service")
+	if code != http.StatusOK || st.StartedAt.IsZero() || st.BusyTotal != 2 || len(st.Busy) != 2 {
+		t.Fatalf("GET busy = %d %s", code, body)
+	}
+	byID := map[string]BusyThread{}
+	for _, b := range st.Busy {
+		byID[b.ID] = b
+	}
+	if byID[s1.ID] != (BusyThread{ID: s1.ID, Title: "Fix session timeout", State: StateWorking}) {
+		t.Fatalf("busy s1 = %+v", byID[s1.ID])
+	}
+	if byID[s2.ID] != (BusyThread{ID: s2.ID, Title: "Bump katex override", State: StateAwaitingAnswer}) {
+		t.Fatalf("busy s2 = %+v", byID[s2.ID])
+	}
+
+	// Bound list to maxBusyThreads while reporting full busy_total.
+	for range maxBusyThreads {
+		_, c := createSession(t, m, prov)
+		c.EmitTurn(agentapi.TurnWorking, "")
+	}
+	waitUntil(t, "all busy", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.busyTasksLocked() == maxBusyThreads+2
+	})
+	code, st, body = serviceCall(t, ts, auth, http.MethodGet, "/api/service")
+	if code != http.StatusOK || len(st.Busy) != maxBusyThreads || st.BusyTotal != maxBusyThreads+2 {
+		t.Fatalf("bounded GET = %d len=%d total=%d %s", code, len(st.Busy), st.BusyTotal, body)
+	}
+}
+
+// An unreadable binary still refuses both normal and forced restarts via HTTP.
+func TestRestartRefusesUnreadableBinary(t *testing.T) {
+	path, w, _ := fakeBinary(t, "v1.0.0")
+	_, _, ts, auth := restartManager(t, w)
+	installBinary(t, path, "exit 3")
+
+	for _, body := range []string{`{}`, `{"now":true}`} {
+		code, _, resp := serviceCallBody(t, ts, auth, http.MethodPost, "/api/service/restart", body)
+		if code != http.StatusConflict || !strings.Contains(resp, "cannot restart") {
+			t.Fatalf("POST %s onto broken binary = %d %s", body, code, resp)
+		}
 	}
 }
 
@@ -332,8 +518,12 @@ func TestServiceRoutesWithoutABinaryWatch(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		path := map[string]string{http.MethodGet: "/api/service", http.MethodPost: "/api/service/restart"}[method]
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
+		path := map[string]string{
+			http.MethodGet:    "/api/service",
+			http.MethodPost:   "/api/service/restart",
+			http.MethodDelete: "/api/service/restart",
+		}[method]
 		if code, _, body := serviceCall(t, ts, auth, method, path); code != http.StatusNotFound {
 			t.Fatalf("%s %s = %d %s", method, path, code, body)
 		}
@@ -412,5 +602,111 @@ func TestRestartServiceExecsTheBinary(t *testing.T) {
 	}
 	if gotPath != "/opt/uam/bin/uam" || !slices.Equal(gotArgv, []string{"/opt/uam/bin/uam", "__web", "--listen", "127.0.0.1:8260", "--log-headers"}) || !slices.Equal(gotEnv, []string{"HOME=/home/u", "PATH=/usr/bin"}) {
 		t.Fatalf("exec %q %q %q", gotPath, gotArgv, gotEnv)
+	}
+}
+
+// Restart now while a restart is already under way forces it, and a forced
+// restart the daemon postpones (a CLI update began) asks the loop to try again.
+func TestRestartNowForcesARestartUnderWay(t *testing.T) {
+	_, w, _ := fakeBinary(t, "v1.0.0")
+	noErr(t, w.request(false))
+	if !w.begin() {
+		t.Fatal("begin refused a wanted restart")
+	}
+	noErr(t, w.request(true))
+	if !w.forced() {
+		t.Fatal("Restart now while restarting did not force the restart")
+	}
+	<-w.requests
+	w.postpone()
+	select {
+	case <-w.kick:
+	default:
+		t.Fatal("a postponed forced restart did not ask the loop to try again")
+	}
+	if !w.wanted.Load() || w.status().Restart != restartPending {
+		t.Fatalf("postponed restart = %+v, want pending", w.status())
+	}
+}
+
+// A service that does not know its own version cannot restart, and a restart
+// that was wanted is dropped once the installed binary cannot be read.
+func TestRestartRefusedWithoutAKnownVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "uam")
+	installBinary(t, path, "echo v1.0.0")
+	w := newBinaryWatch(path, "", nil)
+	if err := w.request(false); err == nil || !strings.Contains(err.Error(), "installed uam version is unknown") {
+		t.Fatalf("request with no version = %v", err)
+	}
+
+	_, w, _ = fakeBinary(t, "v1.0.0")
+	noErr(t, w.request(true))
+	w.mu.Lock()
+	w.installed = ""
+	w.mu.Unlock()
+	if w.begin() || w.wanted.Load() || w.forced() {
+		t.Fatal("begin started, or kept, a restart onto an unknown binary")
+	}
+}
+
+func TestRestartServiceRefusesAMalformedBody(t *testing.T) {
+	_, w, _ := fakeBinary(t, "v1.0.0")
+	_, _, ts, auth := restartManager(t, w)
+	code, _, body := serviceCallBody(t, ts, auth, http.MethodPost, "/api/service/restart", `{"now":`)
+	if code != http.StatusBadRequest {
+		t.Fatalf("POST malformed body = %d %s", code, body)
+	}
+	if restartBegun(w) {
+		t.Fatal("a malformed request began a restart")
+	}
+}
+
+// A Thread that holds a restart back but whose reported state is not busy is
+// listed by what it does: work in the background, a claimed permission, or a
+// queued message.
+func TestBusyThreadStateOfAQuietThread(t *testing.T) {
+	pending := &interaction{Interaction: agentapi.Interaction{ID: "p1", Kind: agentapi.InteractionPermission, State: agentapi.InteractionPending}, yolo: true}
+	for _, tc := range []struct {
+		name string
+		s    *webSession
+		want string
+	}{
+		{"busy state", &webSession{base: StateWorking}, StateWorking},
+		{"asking", &webSession{base: StateIdle, asking: true}, StateWorking},
+		{"claimed permission", &webSession{base: StateIdle, interactions: []*interaction{pending}}, StateAwaitingPermission},
+		{"nothing running", &webSession{base: StateIdle}, "queued"},
+	} {
+		if got := busyThreadStateLocked(tc.s); got != tc.want {
+			t.Errorf("%s: busyThreadStateLocked = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Busy Threads with the same activity time are listed in id order.
+func TestBusyThreadsTieBreakByID(t *testing.T) {
+	_, w, _ := fakeBinary(t, "v1.0.0")
+	m, prov, _, _ := restartManager(t, w)
+	s1, c1 := createSession(t, m, prov)
+	s2, c2 := createSession(t, m, prov)
+	c1.EmitTurn(agentapi.TurnWorking, "")
+	c2.EmitTurn(agentapi.TurnWorking, "")
+	waitUntil(t, "both working", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.busyTasksLocked() == 2
+	})
+	m.mu.Lock()
+	at := time.Now()
+	for _, s := range m.sessions {
+		s.updatedAt = at
+	}
+	busy, total := m.busyThreadsLocked()
+	m.mu.Unlock()
+	first, second := s1.ID, s2.ID
+	if second < first {
+		first, second = second, first
+	}
+	if total != 2 || len(busy) != 2 || busy[0].ID != first || busy[1].ID != second {
+		t.Fatalf("busy = %+v (total %d), want %s then %s", busy, total, first, second)
 	}
 }

@@ -194,8 +194,8 @@ describe('settings', () => {
     expect(pages.filter((b) => b.tabIndex === 0).map((b) => b.textContent)).toEqual(['New threads']);
   });
 
-  test('each rail blurb says what its page holds: UAM and access offers a restart only once an update is installed', () => {
-    expect(SETTINGS_PAGES.find((p) => p.id === 'uam')!.blurb).not.toMatch(/version and restart/);
+  test('each rail blurb says what its page holds: UAM and access covers the version and restarting UAM', () => {
+    expect(SETTINGS_PAGES.find((p) => p.id === 'uam')!.blurb).toMatch(/restarting UAM/);
   });
 
   test('Find a setting jumps to a field on a page that loads on demand', async () => {

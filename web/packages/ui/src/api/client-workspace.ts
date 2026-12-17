@@ -55,8 +55,11 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
     meta: () => call<Meta>('GET', '/api/meta'),
     /** The running and installed UAM; the service looks at its binary first, at most every few seconds. */
     service: () => call<ServiceStatus>('GET', '/api/service'),
-    /** Restarts the service onto the installed UAM now, or once no Task works or waits. */
-    restartService: () => call<ServiceStatus>('POST', '/api/service/restart', {}),
+    /** Restarts the service onto the installed UAM now (when `now` is true), or once no Task works or waits. */
+    restartService: (options?: { now?: boolean }) =>
+      call<ServiceStatus>('POST', '/api/service/restart', options?.now ? { now: true } : {}),
+    /** Cancels a pending service restart that has not begun. */
+    cancelRestartService: () => call<ServiceStatus>('DELETE', '/api/service/restart'),
     account: (provider: string) => call<ProviderAccount>('GET', `/api/providers/${enc(provider)}/account`),
     /** The token goes to the provider's runtime only; nothing here keeps it. */
     signIn: (provider: string, token: string) =>

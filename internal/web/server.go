@@ -247,6 +247,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/providers/{provider}/cli/restart", s.handleRestartProviderCLI)
 	mux.HandleFunc("GET /api/service", s.handleService)
 	mux.HandleFunc("POST /api/service/restart", s.handleRestartService)
+	mux.HandleFunc("DELETE /api/service/restart", s.handleCancelRestartService)
 	mux.HandleFunc("GET /api/utility", s.handleUtility)
 	mux.HandleFunc("GET /api/push", s.handlePushKey)
 	mux.HandleFunc("POST /api/push/subscribe", s.handlePushSubscribe)

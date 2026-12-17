@@ -1248,7 +1248,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     if (accounted) return accounted;
     const versioned = cli(method, url);
     if (versioned) return versioned;
-    const serviced = service(method, url);
+    const serviced = service(method, url, body);
     if (serviced) return serviced;
     const gitted = git.route(method, url, body);
     if (gitted) return gitted;

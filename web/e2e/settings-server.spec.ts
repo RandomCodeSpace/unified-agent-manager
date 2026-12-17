@@ -95,7 +95,7 @@ test('UAM shows the running version; an installed binary that cannot be read giv
     await openSettings(page, 'UAM and access');
     const card = page.getByRole('region', { name: 'UAM', exact: true }).getByRole('group', { name: 'Version' });
     await expect(card.getByText(running, { exact: true })).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Restart' })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Restart UAM' })).toBeVisible();
     await expect(card.getByText(/is installed/)).toHaveCount(0);
     await expect(rail).toHaveAccessibleDescription('');
 
@@ -104,7 +104,7 @@ test('UAM shows the running version; an installed binary that cannot be read giv
     await page.reload();
     await openSettings(page, 'UAM and access');
     await expect(card.getByText(/^Could not read the installed UAM: /)).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Restart' })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: /Restart/ })).toHaveCount(0);
     await expect(card.getByText(/is installed/)).toHaveCount(0);
     await expect(card.getByText(running, { exact: true })).toBeVisible();
 
@@ -121,10 +121,10 @@ test('UAM shows the running version; an installed binary that cannot be read giv
     await page.getByRole('button', { name: 'Close settings' }).click();
     await expect(gear).toHaveAccessibleDescription(/UAM v9\.9\.9-pack installed; restart to run it/);
     await openSettings(page, 'UAM and access');
-    expect(await status()).toEqual({ running, installed: 'v9.9.9-pack', restart: 'available' });
+    expect(await status()).toMatchObject({ running, installed: 'v9.9.9-pack', restart: 'available' });
 
     // No Thread works or waits, so Restart runs the installed file at once, in the same process.
-    await card.getByRole('button', { name: 'Restart' }).click();
+    await card.getByRole('button', { name: 'Restart onto v9.9.9-pack' }).click();
     const log = () => fs.readFileSync(path.join(root, 'cache', 'uam.log'), 'utf8');
     await expect.poll(log).toContain('uam web restarting');
     await expect
@@ -133,11 +133,11 @@ test('UAM shows the running version; an installed binary that cannot be read giv
       })
       .toBe(200);
     expect(proc.exitCode).toBeNull();
-    // The page is still signed in and reads the restarted service: it runs what is installed, nothing is left to restart.
+    // The page is still signed in and reads the restarted service: it runs what is installed, with Restart UAM ready.
     await page.reload();
     await openSettings(page, 'UAM and access');
     await expect(card.getByText(running, { exact: true })).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Restart' })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Restart UAM' })).toBeVisible();
     await expect(card.getByText(/is installed/)).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Sign in to UAM' })).toBeHidden();
     expect((await status()).restart).toBe('none');
