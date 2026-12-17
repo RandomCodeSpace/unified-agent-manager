@@ -108,6 +108,9 @@ func Progress(dir string, st Status, tool string, th Thread, skill string) *Feat
 	} else {
 		f = openSpecProgress(tr, th, t.Skills, st.config, t.newest)
 	}
+	if t.Problem == ProblemUnsupportedVersion {
+		f.Next = nil
+	}
 	if step, ok := SkillStep(skill); ok && strings.HasPrefix(skill, skillPrefix(tool)) {
 		f.Running = true
 		i := indexStep(f.Steps, step)

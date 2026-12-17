@@ -82,10 +82,16 @@ func TestDetect(t *testing.T) {
 			speckit:  want{configured: true, skills: true, cli: "/usr/local/bin/specify"},
 			openspec: want{}},
 		{name: "Spec Kit for another agent", fixture: "", look: found("specify"), tool: SpecKit,
-			prepare: func(t *testing.T, dir string) { write(t, dir, ".specify/memory/constitution.md", "# C\n") },
+			prepare: func(t *testing.T, dir string) {
+				specKit1(t, dir)
+				write(t, dir, ".specify/memory/constitution.md", "# C\n")
+			},
 			speckit: want{configured: true, problem: ProblemNotForCopilot, setup: "add_copilot/existing", cli: "/usr/local/bin/specify"}},
 		{name: "Spec Kit for another agent without its CLI", fixture: "", tool: SpecKit,
-			prepare: func(t *testing.T, dir string) { write(t, dir, ".specify/memory/constitution.md", "# C\n") },
+			prepare: func(t *testing.T, dir string) {
+				specKit1(t, dir)
+				write(t, dir, ".specify/memory/constitution.md", "# C\n")
+			},
 			speckit: want{configured: true, problem: ProblemNotForCopilot}},
 		{name: "OpenSpec ready", fixture: "openspec", look: found("openspec"), tool: OpenSpec,
 			openspec: want{configured: true, skills: true, cli: "/usr/local/bin/openspec"}},
@@ -167,7 +173,10 @@ func TestOffer(t *testing.T) {
 		{name: "offered", canSetup: true, setup: "init"},
 		{name: "dismissed", dismissed: true},
 		{name: "configured, add Copilot stays", dismissed: true, setup: "add_copilot",
-			prepare: func(t *testing.T, dir string) { write(t, dir, ".specify/memory/constitution.md", "# C\n") }},
+			prepare: func(t *testing.T, dir string) {
+				specKit1(t, dir)
+				write(t, dir, ".specify/memory/constitution.md", "# C\n")
+			}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -227,6 +236,7 @@ func stepStates(f *Feature) string {
 
 func TestSpecKitProgress(t *testing.T) {
 	filled := func(t *testing.T, dir string) {
+		specKit1(t, dir)
 		write(t, dir, constitutionFile, "# Ledger Constitution\n\n### I. Library-First\n")
 	}
 	cases := []struct {

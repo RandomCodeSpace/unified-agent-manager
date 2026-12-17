@@ -53,6 +53,10 @@ type Tool struct {
 	CLI           CLI    `json:"cli"`
 	CopilotSkills bool   `json:"copilot_skills"`
 	Problem       string `json:"problem"`
+	// Version is the tool version the folder was set up with, "" when
+	// unknown; Supported is the range UAM reads, such as "1.x".
+	Version   string `json:"version"`
+	Supported string `json:"supported"`
 	// CanSetup: the folder opened, the CLI is on PATH, the tool is not
 	// configured and the owner did not turn the offer off for the Project
 	// (Offer).
@@ -104,6 +108,8 @@ func Detect(dir string, look LookPathFunc) Status {
 	defer t.close()
 	cfg, hasConfig := readConfig(t)
 	speckit, openspec := detectSpecKit(t, look), detectOpenSpec(t, look, cfg, hasConfig)
+	checkVersion(t, &speckit)
+	checkVersion(t, &openspec)
 	st := Status{Tools: []Tool{speckit, openspec}, noFolder: t == nil, config: cfg}
 	if t == nil {
 		for i := range st.Tools {
