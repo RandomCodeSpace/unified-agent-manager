@@ -214,3 +214,28 @@ export function headerWords(feature: SpecFeature): string {
   const { label, index, count } = currentStep(feature);
   return tasks ? `${label} · ${tasks.done}/${tasks.total}` : `${label} · ${index + 1}/${count}`;
 }
+
+/** What an org file's path-or-address is: an https address UAM downloads at setup, a file on its machine, or '' yet. */
+export function orgSource(value: string): 'address' | 'file' | '' {
+  const v = value.trim();
+  if (/^https:\/\/[^/\s]/i.test(v)) return 'address';
+  return v.startsWith('/') || v.startsWith('~/') ? 'file' : '';
+}
+
+/**
+ * Whether a setup's org_error is the file's check (Not valid) rather than reaching it (Not reachable). The service sends
+ * only the message: its checks name what they read (UTF-8, YAML, `catalogs`, `schema`, a `url`, `priority`), and
+ * fetch errors name the connection, the HTTP status, the size or the file.
+ */
+export function orgCheckFailed(message: string): boolean {
+  return /utf-8|blank|empty|yaml|mapping|catalogs|schema|priority|\burl\b|not valid/i.test(message);
+}
+
+/** The amber line under an org file that stopped a setup: what failed, the service's reason, and that nothing was written. */
+export function orgErrorWords(file: { label: string; origin: 'file' | 'address' }, message: string): string {
+  const what = file.label.toLowerCase();
+  const reason = message.trim().replace(/\.$/, '');
+  let lead = `Couldn't use the ${what}`;
+  if (!orgCheckFailed(message)) lead = `Couldn't ${file.origin === 'address' ? 'download' : 'read'} the ${what}`;
+  return `${lead}: ${reason}. Nothing was written.`;
+}

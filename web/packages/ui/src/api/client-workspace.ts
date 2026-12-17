@@ -32,6 +32,7 @@ import type {
   RoutineInput,
   SearchResults,
   SkillOption,
+  SpecOrgChoices,
   SpecSetupResult,
   SpecState,
   SpecTool,
@@ -224,8 +225,11 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
       call<SpecState>('GET', `/api/projects/${enc(id)}/spec`, undefined, false, signal),
     /** "Not in this Project": stops offering to set a spec tool up there. */
     dismissSpecSetup: (id: string) => call<void>('POST', `/api/projects/${enc(id)}/spec`, { action: 'dismiss_setup' }),
-    /** Runs the tool's own init (or adds Copilot to it) in the Project's folder; it may take up to a minute. */
-    setupSpec: (id: string, tool: SpecTool, mode: 'init' | 'add_copilot') =>
-      slow<SpecSetupResult>(`/api/projects/${enc(id)}/spec/setup`, { tool, mode }),
+    /**
+     * Runs the tool's own init (or adds Copilot to it) in the Project's folder; it may take up to a minute. An init first
+     * writes the org files, with `org_files` changing or skipping their defaults for this Project.
+     */
+    setupSpec: (id: string, tool: SpecTool, mode: 'init' | 'add_copilot', org_files?: SpecOrgChoices) =>
+      slow<SpecSetupResult>(`/api/projects/${enc(id)}/spec/setup`, { tool, mode, ...(org_files && { org_files }) }),
   };
 }

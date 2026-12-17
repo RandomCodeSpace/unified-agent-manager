@@ -5,6 +5,9 @@ import {
   blockerWords,
   currentStep,
   headerWords,
+  orgCheckFailed,
+  orgErrorWords,
+  orgSource,
   skippable,
   specCommand,
   specPlaceholder,
@@ -338,4 +341,32 @@ test('a spec skill load reads as its tool and step; any other skill keeps its na
   assert.equal(load('speckit-clarify'), 'Loaded Spec Kit · Clarify');
   assert.equal(load('openspec-apply-change'), 'Loaded OpenSpec · Apply');
   assert.equal(load('tdd'), 'Loaded skill tdd');
+});
+
+test('an org file value is an https address, a local file, or neither yet', () => {
+  assert.equal(orgSource('https://git.corp.example/eng/standards/raw/constitution.md'), 'address');
+  assert.equal(orgSource(' ~/org/extension-catalogs.yml '), 'file');
+  assert.equal(orgSource('/srv/team-b/extension-catalogs.yml'), 'file');
+  for (const v of ['', 'http://git.corp.example/c.md', 'https://', 'org/c.md', '~org/c.md'])
+    assert.equal(orgSource(v), '', v);
+});
+
+test("an org_error reads as the file's check or as reaching it, with nothing written", () => {
+  assert.equal(orgCheckFailed('catalogs: entry 2 url must use https'), true);
+  assert.equal(orgCheckFailed('not valid UTF-8'), true);
+  assert.equal(orgCheckFailed('connection refused (git.corp.example:443)'), false);
+  assert.equal(orgCheckFailed('HTTP 404'), false);
+  const address = { label: 'Constitution', origin: 'address' } as const;
+  assert.equal(
+    orgErrorWords(address, 'connection refused (git.corp.example:443)'),
+    "Couldn't download the constitution: connection refused (git.corp.example:443). Nothing was written.",
+  );
+  assert.equal(
+    orgErrorWords({ label: 'Extension catalogs', origin: 'file' }, 'not a regular file.'),
+    "Couldn't read the extension catalogs: not a regular file. Nothing was written.",
+  );
+  assert.equal(
+    orgErrorWords({ label: 'Extension catalogs', origin: 'file' }, 'catalogs: entry 2 url must use https'),
+    "Couldn't use the extension catalogs: catalogs: entry 2 url must use https. Nothing was written.",
+  );
 });

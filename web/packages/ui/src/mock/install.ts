@@ -32,7 +32,7 @@ import {
 import { itemCursor } from '../lib/historyWindow';
 import { gitMock } from './git';
 import { worktreesMock } from './worktrees';
-import { specMock } from './spec';
+import { orgSettings, specMock } from './spec';
 import { chartMock } from './charts';
 import { surfaceMock } from './surfaces';
 import { routinesMock } from './routines';
@@ -333,6 +333,8 @@ export function install(): {
   const gen = ++generation;
   const current = () => gen === generation;
   const st: MockState = seed();
+  // `?mock&spec=setup-org…`: both spec CLIs found, and the org files' defaults set in Settings → SDD.
+  st.settings = { ...st.settings, ...orgSettings(new URLSearchParams(window.location.search).get('spec')) };
   const received: Received[] = [];
   // Each Task's kept asides, oldest first; a new one is kept and sent as the service does.
   const asides = seedAsides();
@@ -511,6 +513,7 @@ export function install(): {
     task: find,
     live: (t) => LIVE.includes(t.state),
     enabled: () => st.settings.spec_tools !== false,
+    settings: () => st.settings,
     scenario: new URLSearchParams(window.location.search).get('spec'),
   });
   // The commit panel's routes; a Task's files are the ones its edit tools name.
@@ -1361,7 +1364,10 @@ export function install(): {
           key !== 'coauthor' &&
           key !== 'worktrees_dir' &&
           key !== 'branch_prefix' &&
-          key !== 'trusted_domains'
+          key !== 'trusted_domains' &&
+          key !== 'sdd_speckit_constitution' &&
+          key !== 'sdd_speckit_catalogs' &&
+          key !== 'sdd_openspec_config'
         )
           return fail(400, `unknown setting "${key}"`);
       if (typeof body.decision_model === 'string') {
@@ -1471,6 +1477,16 @@ export function install(): {
         if (typeof body.check_gate !== 'boolean') return fail(400, 'check_gate must be true or false');
         const { check_gate: _, ...rest } = st.settings;
         st.settings = body.check_gate ? { ...rest, check_gate: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      for (const key of ['sdd_speckit_constitution', 'sdd_speckit_catalogs', 'sdd_openspec_config'] as const) {
+        if (body[key] === undefined) continue;
+        const value = typeof body[key] === 'string' ? body[key].trim() : null;
+        // As the service: '' clears; else an absolute or ~/ path, or an https address with a host.
+        if (value === null || (value && !/^(\/|~\/|https:\/\/[^/\s])/.test(value)) || value.length > 2048)
+          return fail(400, `${key} must be an absolute path, a path starting ~/ or an https:// address`);
+        const { [key]: _, ...rest } = st.settings;
+        st.settings = value ? { ...rest, [key]: value } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.spec_tools !== undefined) {
