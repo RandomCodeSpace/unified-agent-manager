@@ -798,6 +798,8 @@ export interface Settings {
   worktrees_dir?: string;
   /** What the names of new Thread branches start with (`branch-prefix-v1`): `''` for none; absent for `DEFAULT_BRANCH_PREFIX`. A prefix not ending in `/` or `-` gets a `/`. Existing branches keep their names. */
   branch_prefix?: string;
+  /** Domains (host names, wildcard subdomains or IPv4 addresses, with optional port) added to the CSP of agent-made pages; omitted when empty. */
+  trusted_domains?: string[];
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts'>> & { gitlab_hosts?: GitLabHostPatch[] };

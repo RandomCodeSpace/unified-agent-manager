@@ -126,7 +126,9 @@ Switch between rendered Markdown or HTML and **Source**. Try HTML at
 **Desktop** or **Phone** width. The isolated HTML preview can load nearby
 images, styles and classic scripts. ES modules, `fetch`, browser storage,
 outbound connections and form submissions can fail or be blocked. Use a
-self-contained report if the preview needs those features.
+self-contained report if the preview needs those features, or add hosts under
+[[guide/settings#Server|Settings › UAM and access › Trusted domains]] to allow
+outbound connections from opened HTML files to those domains.
 
 ## Declared files
 

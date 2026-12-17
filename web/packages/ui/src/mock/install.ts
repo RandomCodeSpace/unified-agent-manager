@@ -85,6 +85,98 @@ function cleanBranchPrefix(raw: string): string | null {
   );
   return ok && prefix.length <= 40 && !prefix.includes('..') ? prefix : null;
 }
+
+const MAX_TRUSTED_DOMAINS = 50;
+const TRUSTED_SCHEMES = new Set(['http', 'https', 'ws', 'wss', 'ftp', 'file', 'data', 'blob', 'javascript', 'mailto']);
+
+function safeMockErrorEntry(s: string): string {
+  let out = '';
+  for (const ch of s) {
+    const code = ch.codePointAt(0) ?? 0;
+    const isCtrl = code < 0x20 || code === 0x7f;
+    if (isCtrl) {
+      if (ch === '\t' || ch === '\n' || ch === '\r') out += ' ';
+      continue;
+    }
+    if (out.length >= 120) return `${out}...`;
+    out += ch;
+  }
+  return out || s;
+}
+
+function hasNonSpaceControl(s: string): boolean {
+  for (const ch of s) {
+    const code = ch.codePointAt(0) ?? 0;
+    if ((code < 0x20 || code === 0x7f) && !/\s/.test(ch)) return true;
+  }
+  return false;
+}
+
+function cleanMockTrustedDomain(raw: string): { value?: string; error?: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { error: 'Enter a host name, for example x.com.' };
+  const shown = safeMockErrorEntry(trimmed);
+  const s = trimmed.toLowerCase();
+  if (hasNonSpaceControl(s))
+    return { error: `"${shown}" is not a valid host name. Enter a host name or IPv4 address, for example x.com.` };
+  const colonIdx = s.indexOf(':');
+  const hasScheme =
+    s.includes('://') ||
+    /[/?#]/.test(s) ||
+    (colonIdx > 0 && !/^\d+$/.test(s.slice(colonIdx + 1)) && TRUSTED_SCHEMES.has(s.slice(0, colonIdx)));
+  if (hasScheme)
+    return {
+      error: `"${shown}" is not a host name. Enter the host name only, for example x.com. Leave out https:// and the path.`,
+    };
+  if (/\s/.test(s)) return { error: `"${shown}" contains whitespace. Enter one host name, for example x.com.` };
+  const wildcard = s.startsWith('*.');
+  const rest = wildcard ? s.slice(2) : s;
+  if (!rest || rest.includes('*'))
+    return {
+      error: `"${shown}" is not a valid host name. Use * only as a leading *. prefix, for example *.example.com.`,
+    };
+  let host = rest;
+  const portColon = rest.indexOf(':');
+  if (portColon !== -1) {
+    const after = rest.slice(portColon + 1);
+    if (rest.startsWith('[') || after.includes(':') || portColon === 0)
+      return { error: `"${shown}" is not a valid host name. Enter a host name or IPv4 address, for example x.com.` };
+    const port = /^[1-9]\d{0,4}$/.test(after) ? Number(after) : 0;
+    if (port < 1 || port > 65535)
+      return { error: `"${shown}" has an invalid port. Use a port number from 1 to 65535.` };
+    host = rest.slice(0, portColon);
+  }
+  if (!host || host.length > 253)
+    return { error: `"${shown}" is not a valid host name. Enter a host name or IPv4 address, for example x.com.` };
+  const labels = host.split('.');
+  if (/^\d+$/.test(labels[labels.length - 1] ?? '')) {
+    const validIPv4 =
+      labels.length === 4 && labels.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
+    if (!validIPv4)
+      return { error: `"${shown}" is not a valid host name. Enter a host name or IPv4 address, for example x.com.` };
+    if (wildcard) return { error: `"${shown}" is not valid. Wildcards apply to host names, not IP addresses.` };
+    return { value: s };
+  }
+  if (!labels.every((l) => l.length >= 1 && l.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(l)))
+    return { error: `"${shown}" is not a valid host name. Enter a host name or IPv4 address, for example x.com.` };
+  return { value: s };
+}
+
+/** The server's trusted_domains check (store.CleanTrustedDomains). */
+function cleanMockTrustedDomains(domains: string[]): { value: string[]; error?: string } {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of domains) {
+    const res = cleanMockTrustedDomain(raw);
+    if (res.error || !res.value) return { value: [], error: res.error };
+    if (seen.has(res.value)) continue;
+    seen.add(res.value);
+    out.push(res.value);
+    if (out.length > MAX_TRUSTED_DOMAINS)
+      return { value: [], error: `At most ${MAX_TRUSTED_DOMAINS} trusted domains can be saved.` };
+  }
+  return { value: out };
+}
 const HELD = 200;
 /** Archive cursors are `a.` and the item cursor, as on the service. */
 const ARCHIVE_CURSOR = 'a.';
@@ -1251,7 +1343,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'output_styles' &&
           key !== 'coauthor' &&
           key !== 'worktrees_dir' &&
-          key !== 'branch_prefix'
+          key !== 'branch_prefix' &&
+          key !== 'trusted_domains'
         )
           return fail(400, `unknown setting "${key}"`);
       if (typeof body.decision_model === 'string') {
@@ -1279,6 +1372,15 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         if (prefix === null) return fail(400, BRANCH_PREFIX_RULE);
         const { branch_prefix: _, ...rest } = st.settings;
         st.settings = prefix === DEFAULT_BRANCH_PREFIX ? rest : { ...rest, branch_prefix: prefix };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.trusted_domains !== undefined) {
+        if (!Array.isArray(body.trusted_domains) || body.trusted_domains.some((d) => typeof d !== 'string'))
+          return fail(400, 'trusted_domains must be a list of domains');
+        const cleaned = cleanMockTrustedDomains(body.trusted_domains);
+        if (cleaned.error) return fail(400, cleaned.error);
+        const { trusted_domains: _, ...rest } = st.settings;
+        st.settings = cleaned.value.length ? { ...rest, trusted_domains: cleaned.value } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.token_prices !== undefined)

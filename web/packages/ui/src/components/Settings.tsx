@@ -128,7 +128,7 @@ function Section({
       >
         <h2
           id={`${id}-title`}
-          tabIndex={id === 'token-prices' || id.startsWith('account-') ? -1 : undefined}
+          tabIndex={id === 'token-prices' || id === 'trusted-domains' || id.startsWith('account-') ? -1 : undefined}
           className="text-display-sm text-ink"
         >
           {title}
@@ -830,6 +830,175 @@ function CustomModels({
   );
 }
 
+/** Plain-English match description for one normalized trusted domain entry. */
+export function describeTrustedDomain(domain: string): string {
+  const wildcard = domain.startsWith('*.');
+  const withoutWildcard = wildcard ? domain.slice(2) : domain;
+  const colon = withoutWildcard.indexOf(':');
+  const host = colon === -1 ? withoutWildcard : withoutWildcard.slice(0, colon);
+  const port = colon === -1 ? '' : withoutWildcard.slice(colon + 1);
+  if (wildcard) {
+    return port
+      ? `Any subdomain of ${host}, not ${host} itself, on port ${port} only`
+      : `Any subdomain of ${host}, not ${host} itself`;
+  }
+  return port ? `This host, on port ${port} only` : 'This host only';
+}
+
+/**
+ * Trusted domains for agent-made pages (published pages, opened HTML files and diagrams).
+ * Validation stays on the server: adding posts the candidate list and shows the server's message under the input.
+ */
+function TrustedDomains({
+  domains,
+  disabled,
+  onSave,
+}: Readonly<{ domains: string[]; disabled: boolean; onSave: (next: string[]) => Promise<string | null> }>) {
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [removed, setRemoved] = useState<string | null>(null);
+  const busy = disabled || submitting;
+
+  function cancel() {
+    setAdding(false);
+    setDraft('');
+    setFieldError(null);
+  }
+
+  const formRef = useInlineForm<HTMLFormElement>(() => {
+    if (!busy) cancel();
+  }, adding);
+
+  async function submit(e: SubmitEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setFieldError(null);
+    setRemoveError(null);
+    setSubmitting(true);
+    try {
+      const err = await onSave([...domains, draft]);
+      if (err) {
+        setFieldError(err);
+      } else {
+        setAdding(false);
+        setDraft('');
+        setRemoved(null);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function remove(domain: string) {
+    if (busy) return;
+    setRemoveError(null);
+    const err = await onSave(domains.filter((d) => d !== domain));
+    if (err) setRemoveError(err);
+    else setRemoved(domain);
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <SectionAction>
+        <Button
+          size="sm"
+          variant="secondary"
+          data-section-add=""
+          disabled={busy || adding}
+          onClick={() => {
+            setFieldError(null);
+            setRemoveError(null);
+            setAdding(true);
+          }}
+        >
+          Add domain
+        </Button>
+      </SectionAction>
+      {domains.length === 0 ? (
+        <Note>No trusted domains.</Note>
+      ) : (
+        <ul aria-label="Trusted domains" className="divide-y divide-hairline rounded-md bg-tint-well px-3">
+          {domains.map((domain) => (
+            <li key={domain} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2 sm:flex-nowrap">
+              <span className="min-w-0 shrink-0 break-all text-ui font-medium text-ink sm:w-56">{domain}</span>
+              <span className="min-w-0 flex-1 text-caption text-muted">{describeTrustedDomain(domain)}</span>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={busy}
+                aria-label={`Remove ${domain}`}
+                onClick={() => void remove(domain)}
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding && (
+        <form
+          ref={formRef}
+          aria-label="Add trusted domain"
+          noValidate
+          className="flex flex-col gap-1.5"
+          onSubmit={(e) => void submit(e)}
+        >
+          <label htmlFor="trusted-domain-input" className="text-caption text-muted">
+            Domain
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              id="trusted-domain-input"
+              size="md"
+              className="min-w-0 flex-1"
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="grafana.corp.example.com"
+              disabled={busy}
+              aria-invalid={!!fieldError || undefined}
+              aria-describedby={fieldError ? 'trusted-domain-error' : undefined}
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (fieldError) setFieldError(null);
+              }}
+            />
+            <Button type="submit" size="md" variant="positive" loading={submitting} disabled={busy}>
+              Add
+            </Button>
+            <Button size="md" variant="secondary" disabled={busy} onClick={cancel}>
+              Cancel
+            </Button>
+          </div>
+          {fieldError && (
+            <Note id="trusted-domain-error" tone="error" role="alert">
+              {fieldError}
+            </Note>
+          )}
+        </form>
+      )}
+      {removeError && (
+        <Note tone="error" role="alert">
+          {removeError}
+        </Note>
+      )}
+      {removed ? (
+        <Note role="status">Removed {removed}. A page already open can still reach it until you reopen the page.</Note>
+      ) : (
+        domains.length > 0 && (
+          <Note>
+            Applies to published pages, opened HTML files and diagrams. A page already open uses a change after you
+            reopen it.
+          </Note>
+        )
+      )}
+    </div>
+  );
+}
+
 /**
  * The Settings view (issue #183): a page in the main pane, not a dialog, reached from the
  * sidebar's gear and `#settings`. A change shows at once and is saved through PATCH; a
@@ -1321,6 +1490,22 @@ export function SettingsView({
     }
   }
 
+  /** Trusted domains save without the optimistic step so a server validation error leaves saved rows untouched. */
+  async function saveTrustedDomains(trusted_domains: string[]): Promise<string | null> {
+    const sequence = ++saveSequence.current;
+    setError(null);
+    setSaving(true);
+    try {
+      const saved = await api.updateWebSettings({ trusted_domains });
+      if (sequence === saveSequence.current) dispatch({ type: 'settings', settings: saved });
+      return null;
+    } catch (e) {
+      return describeError(e);
+    } finally {
+      if (sequence === saveSequence.current) setSaving(false);
+    }
+  }
+
   const other = settings.send_default === 'steer' ? 'After this turn' : 'Send now';
   const titled = (meta?.providers ?? []).filter((p) => p.capabilities.titles);
   // What New task uses today: the setting checked against the live catalog, or the provider's own defaults until it is set.
@@ -1587,6 +1772,15 @@ export function SettingsView({
       ["Copilot's own", ...[...(meta?.output_styles ?? []), ...(settings.output_styles ?? [])].map((s) => s.name)],
     );
     add('uam', 'terminal', 'Terminal', 'shell access', !!settings.terminal);
+    add(
+      'uam',
+      'trusted-domains-title',
+      'Trusted domains',
+      'domain trusted allow list csp intranet',
+      settings.trusted_domains?.length
+        ? `${settings.trusted_domains.length} ${settings.trusted_domains.length === 1 ? 'domain' : 'domains'}`
+        : 'None',
+    );
     add('browser', 'notify', 'Notify me when a thread needs me or finishes', 'notifications push alerts');
     add('browser', 'theme', 'Theme', 'appearance', { light: 'Light', dark: 'Dark', system: 'Match system' }[theme], [
       'Light',
@@ -2324,29 +2518,38 @@ export function SettingsView({
           </Section>
         )}
         {loaded && (
-          <Section id="access" title="Access">
-            <Row
-              id="terminal"
-              label="Terminal"
-              help="Run shell commands in the project folder from a Thread's header. Anyone signed in can then run them on this machine as the uam user, without the agent's permission prompts."
-            >
-              <Switch
-                aria-label="Terminal"
-                aria-describedby="terminal-help"
-                checked={!!settings.terminal}
-                disabled={saving}
-                onCheckedChange={(terminal) => void save({ terminal })}
-              />
-            </Row>
-            {onLogout && (
-              <Row id="logout" label="This browser" help="Log out ends this browser's sign-in to UAM.">
-                <Button variant="secondary" onClick={onLogout}>
-                  <LogOut aria-hidden="true" />
-                  Log out
-                </Button>
+          <>
+            <Section id="access" title="Access">
+              <Row
+                id="terminal"
+                label="Terminal"
+                help="Run shell commands in the project folder from a Thread's header. Anyone signed in can then run them on this machine as the uam user, without the agent's permission prompts."
+              >
+                <Switch
+                  aria-label="Terminal"
+                  aria-describedby="terminal-help"
+                  checked={!!settings.terminal}
+                  disabled={saving}
+                  onCheckedChange={(terminal) => void save({ terminal })}
+                />
               </Row>
-            )}
-          </Section>
+              {onLogout && (
+                <Row id="logout" label="This browser" help="Log out ends this browser's sign-in to UAM.">
+                  <Button variant="secondary" onClick={onLogout}>
+                    <LogOut aria-hidden="true" />
+                    Log out
+                  </Button>
+                </Row>
+              )}
+            </Section>
+            <Section
+              id="trusted-domains"
+              title="Trusted domains"
+              subtitle="Pages that agents make (published pages, opened HTML files and diagrams) can load images, fonts, scripts and data from these domains, and can send data to them. With no domains, those pages load only their own files."
+            >
+              <TrustedDomains domains={settings.trusted_domains ?? []} disabled={saving} onSave={saveTrustedDomains} />
+            </Section>
+          </>
         )}
       </>
     ),

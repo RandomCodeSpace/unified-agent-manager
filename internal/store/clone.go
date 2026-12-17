@@ -117,6 +117,7 @@ func cloneWebSettings(s *WebSettings) {
 	s.OutputStyles = slices.Clone(s.OutputStyles)
 	s.WorktreeRoots = slices.Clone(s.WorktreeRoots)
 	s.BranchPrefix = clonePtr(s.BranchPrefix)
+	s.TrustedDomains = slices.Clone(s.TrustedDomains)
 }
 
 func cloneWebRoutine(r *WebRoutine) {

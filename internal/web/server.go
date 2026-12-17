@@ -743,6 +743,13 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "branch_prefix must be a string")
 				return
 			}
+		case "trusted_domains":
+			var list []string
+			if json.Unmarshal(raw, &list) != nil || list == nil {
+				writeError(w, http.StatusBadRequest, "trusted_domains must be a list of domains")
+				return
+			}
+			patch.TrustedDomains = &list
 		case "send_default":
 			patch.SendDefault = new(string)
 			if json.Unmarshal(raw, patch.SendDefault) != nil {
@@ -1318,7 +1325,7 @@ func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f, err := s.m.ViewFile(id, r.PathValue("path"))
-	s.serveView(w, r, f, err, viewPolicy, "/api/sessions/"+url.PathEscape(id)+"/files/key/"+url.PathEscape(r.PathValue("key"))+"/")
+	s.serveView(w, r, f, err, s.viewPolicy, "/api/sessions/"+url.PathEscape(id)+"/files/key/"+url.PathEscape(r.PathValue("key"))+"/")
 }
 
 // serveView answers a view or artifact route with f, opened with err, under
@@ -1778,7 +1785,7 @@ func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request, name string)
 	case frameDocument:
 		// The document carries the whole renderer: revalidated, it costs a 304.
 		h := w.Header()
-		h.Set(headerContentSecurity, s.frameSecurity)
+		h.Set(headerContentSecurity, s.diagramFramePolicy())
 		h.Set(headerFrameOptions, "SAMEORIGIN")
 		h.Set(headerCacheControl, noCache)
 		h.Set("ETag", s.frameETag)

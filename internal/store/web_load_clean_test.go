@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -65,5 +66,21 @@ func TestLoadDropsInvalidWebProjects(t *testing.T) {
 		"control":{"id":"control","dir":"/srv/\u0007e"}}}`)
 	if len(cfg.WebProjects) != 1 || cfg.WebProjects["good"].Dir != "/srv/good" {
 		t.Fatalf("web projects = %+v, want only good", cfg.WebProjects)
+	}
+}
+
+func TestLoadCleansTrustedDomains(t *testing.T) {
+	cfg := loadRaw(t, `{"schema_version":4,"web_settings":{"trusted_domains":[
+		"  Grafana.Corp.Example.COM ",
+		"https://bad.example/path",
+		"x.com;script-src 'unsafe-eval'",
+		"*.CDN.example.net",
+		"grafana.corp.example.com",
+		"intranet:8443",
+		"*"
+	]}}`)
+	want := []string{"grafana.corp.example.com", "*.cdn.example.net", "intranet:8443"}
+	if !slices.Equal(cfg.WebSettings.TrustedDomains, want) {
+		t.Fatalf("trusted_domains = %v, want %v", cfg.WebSettings.TrustedDomains, want)
 	}
 }
