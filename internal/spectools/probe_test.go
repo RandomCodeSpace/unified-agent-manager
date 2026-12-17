@@ -142,9 +142,11 @@ func TestExecShellFailures(t *testing.T) {
 	}
 }
 
-// The login shell does not see UAM's own variables.
+// The login shell does not see UAM's own variables, gets OpenSpec's
+// opt-outs, and keeps generic settings such as DO_NOT_TRACK as they were.
 func TestExecShellDropsUAMEnv(t *testing.T) {
 	t.Setenv("UAM_BYOM_API_KEY", "secret")
+	t.Setenv("DO_NOT_TRACK", "0")
 	out, err := execShell(context.Background(), []string{"/bin/sh", "-c", "env"})
 	if err != nil {
 		t.Fatal(err)
@@ -156,12 +158,13 @@ func TestExecShellDropsUAMEnv(t *testing.T) {
 		switch {
 		case strings.HasPrefix(name, "UAM_"):
 			names = append(names, name)
-		case name == "DO_NOT_TRACK":
+		case name == "DO_NOT_TRACK", strings.HasPrefix(name, "OPENSPEC_"):
 			names = append(names, strings.TrimSpace(line))
 		}
 	}
-	if !slices.Equal(names, []string{"DO_NOT_TRACK=1"}) {
-		t.Fatalf("env has %q; want only DO_NOT_TRACK=1", names)
+	slices.Sort(names)
+	if want := []string{"DO_NOT_TRACK=0", "OPENSPEC_NO_UPDATE_CHECK=1", "OPENSPEC_TELEMETRY=0"}; !slices.Equal(names, want) {
+		t.Fatalf("env has %q; want %q", names, want)
 	}
 }
 

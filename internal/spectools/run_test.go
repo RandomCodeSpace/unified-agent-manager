@@ -65,7 +65,7 @@ func TestRunSetupPassesDirEnvAndDeadline(t *testing.T) {
 	if gotDir != "/work/p" || gotArgv[0] != "openspec" {
 		t.Fatalf("dir %q argv %q", gotDir, gotArgv)
 	}
-	if !slices.Contains(gotEnv, "DO_NOT_TRACK=1") || !slices.Contains(gotEnv, "OPENSPEC_TELEMETRY=0") {
+	if !slices.Contains(gotEnv, "OPENSPEC_TELEMETRY=0") || !slices.Contains(gotEnv, "OPENSPEC_NO_UPDATE_CHECK=1") {
 		t.Fatalf("env lacks telemetry opt-outs")
 	}
 	if deadline <= SetupTimeout-5*time.Second || deadline > SetupTimeout {
@@ -129,7 +129,7 @@ func fakeTool(t *testing.T, name, body string) string {
 
 func TestRunSetupRunsFakeCLI(t *testing.T) {
 	fakeTool(t, "specify", `printf '%s\n' "$@" > args.txt
-echo "$DO_NOT_TRACK $OPENSPEC_TELEMETRY" > env.txt
+echo "$OPENSPEC_TELEMETRY $OPENSPEC_NO_UPDATE_CHECK" > env.txt
 i=0
 while [ $i -lt 300 ]; do echo "line $i of the error output" >&2; i=$((i+1)); done
 echo "last line é" >&2
@@ -151,7 +151,7 @@ exit 3
 		t.Fatalf("args = %q", got)
 	}
 	env, _ := os.ReadFile(filepath.Join(project, "env.txt"))
-	if strings.TrimSpace(string(env)) != "1 0" {
+	if strings.TrimSpace(string(env)) != "0 1" {
 		t.Fatalf("env = %q", env)
 	}
 
@@ -224,12 +224,14 @@ func TestLastBytesStartsOnRune(t *testing.T) {
 	}
 }
 
-// Setup commands do not see UAM's own variables, and an inherited
-// telemetry setting cannot turn the opt-outs back off.
+// Setup commands do not see UAM's own variables, an inherited OpenSpec
+// setting cannot turn its opt-outs back off, and DO_NOT_TRACK stays as the
+// service has it.
 func TestRunSetupEnvDropsUAMAndTelemetry(t *testing.T) {
 	t.Setenv("UAM_BYOM_API_KEY", "secret")
 	t.Setenv("DO_NOT_TRACK", "0")
 	t.Setenv("OPENSPEC_TELEMETRY", "1")
+	t.Setenv("OPENSPEC_NO_UPDATE_CHECK", "")
 	var env []string
 	_, err := RunSetup(context.Background(), "/w", OpenSpec, ModeInit, func(_ context.Context, _ string, e, _ []string) (int, string, error) {
 		env = e
@@ -243,12 +245,24 @@ func TestRunSetupEnvDropsUAMAndTelemetry(t *testing.T) {
 		if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "UAM_") {
 			t.Errorf("env keeps %s", name)
 		}
-		if strings.HasPrefix(kv, "DO_NOT_TRACK=") || strings.HasPrefix(kv, "OPENSPEC_TELEMETRY=") {
+		if strings.HasPrefix(kv, "DO_NOT_TRACK=") || strings.HasPrefix(kv, "OPENSPEC_") {
 			telemetry = append(telemetry, kv)
 		}
 	}
-	if !slices.Equal(telemetry, []string{"DO_NOT_TRACK=1", "OPENSPEC_TELEMETRY=0"}) {
+	if !slices.Equal(telemetry, []string{"DO_NOT_TRACK=0", "OPENSPEC_TELEMETRY=0", "OPENSPEC_NO_UPDATE_CHECK=1"}) {
 		t.Fatalf("telemetry env = %q", telemetry)
+	}
+}
+
+// OpenSpecOffline overrides inherited settings and leaves its input alone.
+func TestOpenSpecOffline(t *testing.T) {
+	in := []string{"A=1", "OPENSPEC_TELEMETRY=1", "OPENSPEC_NO_UPDATE_CHECK=", "B=2"}
+	got := OpenSpecOffline(in)
+	if want := []string{"A=1", "B=2", "OPENSPEC_TELEMETRY=0", "OPENSPEC_NO_UPDATE_CHECK=1"}; !slices.Equal(got, want) {
+		t.Fatalf("OpenSpecOffline = %q, want %q", got, want)
+	}
+	if in[1] != "OPENSPEC_TELEMETRY=1" {
+		t.Fatalf("input changed: %q", in)
 	}
 }
 
