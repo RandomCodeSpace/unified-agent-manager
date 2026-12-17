@@ -12,6 +12,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -111,6 +112,65 @@ type SettingsPatch struct {
 	TrustedDomains *[]string
 	// SpecTools turns reading Spec Kit and OpenSpec on or off.
 	SpecTools *bool
+	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig set
+	// an org file's default source (spectools.CleanOrgSource); "" clears it.
+	SDDSpecKitConstitution *string
+	SDDSpecKitCatalogs     *string
+	SDDOpenSpecConfig      *string
+}
+
+// setSDD sets the org file default named by its JSON key.
+func (p *SettingsPatch) setSDD(key string, value *string) {
+	switch key {
+	case "sdd_speckit_constitution":
+		p.SDDSpecKitConstitution = value
+	case "sdd_speckit_catalogs":
+		p.SDDSpecKitCatalogs = value
+	case "sdd_openspec_config":
+		p.SDDOpenSpecConfig = value
+	}
+}
+
+// cleanSDD checks and trims the org file defaults p sets.
+func (p *SettingsPatch) cleanSDD() error {
+	for _, f := range []struct {
+		key   string
+		value *string
+	}{{"sdd_speckit_constitution", p.SDDSpecKitConstitution}, {"sdd_speckit_catalogs", p.SDDSpecKitCatalogs}, {"sdd_openspec_config", p.SDDOpenSpecConfig}} {
+		if f.value == nil {
+			continue
+		}
+		clean, err := spectools.CleanOrgSource(*f.value)
+		if err != nil {
+			return newError(http.StatusBadRequest, "%s %s", f.key, err.Error())
+		}
+		*f.value = clean
+	}
+	return nil
+}
+
+// orgSources are the org file defaults by kind.
+func (s Settings) orgSources() map[string]string {
+	return map[string]string{spectools.OrgConstitution: s.SDDSpecKitConstitution, spectools.OrgExtensionCatalogs: s.SDDSpecKitCatalogs, spectools.OrgOpenSpecConfig: s.SDDOpenSpecConfig}
+}
+
+// lookSDD looks the spec-tool CLIs up on PATH; it runs neither.
+func lookSDD() SDDFound {
+	found := func(name string) bool {
+		p, err := specLookPath(name)
+		return err == nil && p != ""
+	}
+	return SDDFound{SpecKit: found(spectools.CLIName(spectools.SpecKit)), OpenSpec: found(spectools.CLIName(spectools.OpenSpec))}
+}
+
+// lookSettingsSDD looks the spec-tool CLIs up again, keeps the answer for
+// later snapshots and returns the settings with it.
+func (m *Manager) lookSettingsSDD() Settings {
+	found := lookSDD()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.settings.SDDFound = found
+	return m.settings
 }
 
 // UpdateSettings applies p. An invalid value is refused with 400 and changes
@@ -149,6 +209,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		if trustedDomains, err = store.CleanTrustedDomains(*p.TrustedDomains); err != nil {
 			return Settings{}, newError(http.StatusBadRequest, "%s", err.Error())
 		}
+	}
+	if err := p.cleanSDD(); err != nil {
+		return Settings{}, err
 	}
 	if p.TokenPrices != nil {
 		count := 0
@@ -351,6 +414,15 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.SpecTools != nil {
 		next.SpecTools = *p.SpecTools
 	}
+	if p.SDDSpecKitConstitution != nil {
+		next.SDDSpecKitConstitution = *p.SDDSpecKitConstitution
+	}
+	if p.SDDSpecKitCatalogs != nil {
+		next.SDDSpecKitCatalogs = *p.SDDSpecKitCatalogs
+	}
+	if p.SDDOpenSpecConfig != nil {
+		next.SDDOpenSpecConfig = *p.SDDOpenSpecConfig
+	}
 	if p.GitLabAutoInvestigate != nil {
 		next.GitLabAutoInvestigate = *p.GitLabAutoInvestigate
 	}
@@ -475,7 +547,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !slices.Equal(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.AutoModeRecovery == current.AutoModeRecovery && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.Autopilot == current.Autopilot && next.AllowAllLaunch == current.AllowAllLaunch && next.AllowAllDecide == current.AllowAllDecide && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
+	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.AutoModeRecovery == current.AutoModeRecovery && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.Autopilot == current.Autopilot && next.AllowAllLaunch == current.AllowAllLaunch && next.AllowAllDecide == current.AllowAllDecide && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -496,6 +568,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.BranchPrefix = next.BranchPrefix
 		cfg.WebSettings.TrustedDomains = slices.Clone(next.TrustedDomains)
 		cfg.WebSettings.SpecToolsOff = !next.SpecTools
+		cfg.WebSettings.SDDSpecKitConstitution = next.SDDSpecKitConstitution
+		cfg.WebSettings.SDDSpecKitCatalogs = next.SDDSpecKitCatalogs
+		cfg.WebSettings.SDDOpenSpecConfig = next.SDDOpenSpecConfig
 		cfg.WebSettings.Terminal = next.Terminal
 		cfg.WebSettings.GitHubMCP = next.GitHubMCP
 		cfg.WebSettings.ToolPrograms = next.ToolPrograms

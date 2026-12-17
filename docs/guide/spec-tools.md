@@ -7,6 +7,7 @@ topics: [spec-kit, openspec, threads, composer]
 covers:
   - web/packages/ui/src/components/spec/
   - web/packages/ui/src/lib/spec.ts
+  - internal/spectools/orgfiles.go
 ---
 
 # Spec Kit and OpenSpec
@@ -61,6 +62,38 @@ runs, the folders it adds, what it leaves alone and the first step.
 UAM runs no git command and commits nothing; the new files appear in
 Changes. **Set up and start** runs the setup and sends the first step.
 **Not in this Project** stops the offer for that Project.
+
+### Org files
+
+When [[guide/settings#SDD]] names org files, the dialog lists each one
+with its source. **Change** uses another path or address for this
+Project only, and **Skip** leaves the file out of this setup. Settings
+keeps the default.
+
+UAM adds the files before it runs the init command, and both commands
+keep a file they find. UAM never replaces a file the Project already
+has. The dialog shows such a file as **Kept**. An extension catalogs file
+replaces Spec Kit's public catalogs in that Project. It does not add to
+them.
+
+UAM writes nothing until it has fetched and checked every file. It reads
+a local file of at most 1 MiB that must be a regular file. It downloads an
+address through the proxy settings UAM runs with, with no cookies or
+credentials, within 30 seconds, and follows redirects only to other
+`https://` addresses. It accepts only status 200 and at most 1 MiB. It
+then checks the contents:
+
+- the constitution is UTF-8 text that is not blank;
+- the extension catalogs file is YAML with a non-empty `catalogs` list.
+  At least one entry has a `url`, each `url` is an `https://` address
+  and each `priority` is a whole number;
+- the OpenSpec config is a YAML mapping whose `schema`, when set, is
+  text.
+
+When a file fails, its row says why, such as `HTTP 404` or
+`catalogs: entry 2 url must use https`, and UAM runs nothing. **Try
+again** fetches every file again. If writing a file fails, UAM removes
+the files it wrote in that attempt.
 
 ## Steps
 

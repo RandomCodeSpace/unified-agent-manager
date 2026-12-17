@@ -339,6 +339,21 @@ type Settings struct {
 	// SpecTools reads Spec Kit and OpenSpec set-ups and progress for
 	// Threads (spec.go); on by default.
 	SpecTools bool `json:"spec_tools"`
+	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
+	// the org files a setup adds to a Project (spectools.CleanOrgSource);
+	// omitted when unset.
+	SDDSpecKitConstitution string `json:"sdd_speckit_constitution,omitempty"`
+	SDDSpecKitCatalogs     string `json:"sdd_speckit_catalogs,omitempty"`
+	SDDOpenSpecConfig      string `json:"sdd_openspec_config,omitempty"`
+	// SDDFound says which spec-tool CLIs are on UAM's PATH, as last looked
+	// up: at start and on each GET /api/settings; omitted when neither is.
+	SDDFound SDDFound `json:"sdd_found,omitzero"`
+}
+
+// SDDFound says whether the Spec Kit and OpenSpec CLIs are on UAM's PATH.
+type SDDFound struct {
+	SpecKit  bool `json:"speckit"`
+	OpenSpec bool `json:"openspec"`
 }
 
 // GitLabHostSetting is one GitLab host in Settings. No token value is ever

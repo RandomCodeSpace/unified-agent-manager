@@ -102,9 +102,11 @@ func (m *Manager) ThreadSpec(id string) (SpecState, error) {
 		return SpecState{}, nil
 	}
 	dir, dismissed, scratch := m.specFolderLocked(s)
-	thread, skill := cloneSpec(s.spec), s.specSkillLocked()
+	thread, skill, sources := cloneSpec(s.spec), s.specSkillLocked(), m.settings.orgSources()
 	m.mu.Unlock()
-	return specState(dir, spectools.Detect(dir, specLookPath), dismissed, scratch, thread, skill), nil
+	detected := spectools.Detect(dir, specLookPath)
+	detected.PreviewOrgFiles(dir, sources)
+	return specState(dir, detected, dismissed, scratch, thread, skill), nil
 }
 
 // specFolderLocked returns the folder s reads spec tools in, whether its
@@ -136,13 +138,14 @@ func (m *Manager) ProjectSpec(id string) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, errProjectNotFound
 	}
-	on, dir, dismissed, scratch := m.settings.SpecTools, p.Dir, p.specSetupDismissed, p.Scratch
+	on, dir, dismissed, scratch, sources := m.settings.SpecTools, p.Dir, p.specSetupDismissed, p.Scratch, m.settings.orgSources()
 	m.mu.Unlock()
 	if !on {
 		return SpecState{}, nil
 	}
 	st := spectools.Detect(dir, specLookPath)
 	st.Offer(dismissed || scratch)
+	st.PreviewOrgFiles(dir, sources)
 	return SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed}, nil
 }
 
@@ -213,6 +216,7 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, err
 	}
+	sources := m.settings.orgSources()
 	next := cloneSpec(s.spec)
 	if next == nil {
 		next = &store.WebSpec{}
@@ -246,6 +250,7 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	m.persistLocked(s)
 	thread, skill := cloneSpec(s.spec), s.specSkillLocked()
 	m.mu.Unlock()
+	detected.PreviewOrgFiles(dir, sources)
 	return specState(dir, detected, dismissed, scratch, thread, skill), nil
 }
 

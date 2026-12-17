@@ -60,6 +60,26 @@ Settings apply across browsers unless marked **This browser**.
   [[guide/copilot#Copilot configuration|rules for commits and pull requests]].
   They apply to every Project.
 
+## SDD
+
+This section appears when the Spec Kit (`specify`) or OpenSpec
+(`openspec`) command is on UAM's `PATH`. It names the commands it found
+and shows only their fields. Each field sets an org file that a
+[[guide/spec-tools#Setup|setup]] adds to a Project before it runs the
+tool's init command:
+
+- **Constitution** becomes `.specify/memory/constitution.md` (Spec Kit).
+- **Extension catalogs** becomes `.specify/extension-catalogs.yml` (Spec
+  Kit). It replaces Spec Kit's public catalogs in that Project.
+- **Project config** becomes `openspec/config.yaml` (OpenSpec).
+
+A value is an absolute path, a path starting with `~/` (the home folder
+of the user UAM runs as) or an `https://` address, such as
+`https://git.corp.example/sdd/constitution.md`. UAM refuses `http://`
+addresses, addresses with a user name or password, and relative paths.
+UAM downloads an address at every setup and keeps no copy. Clear a field
+to stop adding that file.
+
 ## Models & AI
 
 Use **Models** for picker visibility and token prices, **Custom providers**

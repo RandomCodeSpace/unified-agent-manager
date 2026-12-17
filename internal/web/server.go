@@ -712,7 +712,7 @@ func (s *Server) handleRemoveProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.m.Settings())
+	writeJSON(w, http.StatusOK, s.m.lookSettingsSDD())
 }
 
 // handleUpdateSettings refuses a key it does not know, so a misspelt
@@ -756,6 +756,13 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "spec_tools must be true or false")
 				return
 			}
+		case "sdd_speckit_constitution", "sdd_speckit_catalogs", "sdd_openspec_config":
+			value := new(string)
+			if string(raw) == "null" || json.Unmarshal(raw, value) != nil {
+				writeError(w, http.StatusBadRequest, key+" must be a string")
+				return
+			}
+			patch.setSDD(key, value)
 		case "trusted_domains":
 			var list []string
 			if json.Unmarshal(raw, &list) != nil || list == nil {

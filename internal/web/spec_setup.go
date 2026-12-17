@@ -19,12 +19,18 @@ var specProbe = func(ctx context.Context, name string) string {
 // specExec runs a setup command; nil runs the process. Tests replace it.
 var specExec spectools.ExecFunc
 
+// specTransport downloads org files; nil uses the service's proxy settings.
+// Tests replace it.
+var specTransport http.RoundTripper
+
 // SpecSetup is a POST to a Project's spec/setup: init sets tool up in the
 // Project's folder; add_copilot adds Copilot skills to a Spec Kit set up
-// for another agent.
+// for another agent. OrgFiles changes or skips, by kind, an org file an
+// init adds; a kind left out uses its Settings default.
 type SpecSetup struct {
-	Tool string `json:"tool"`
-	Mode string `json:"mode"`
+	Tool     string                           `json:"tool"`
+	Mode     string                           `json:"mode"`
+	OrgFiles map[string]spectools.OrgOverride `json:"org_files,omitempty"`
 }
 
 // SpecSetupResult is how a setup command ended and the Project's spec
@@ -147,10 +153,15 @@ func (m *Manager) reloadSpecCustomizations(s *webSession) string {
 // set up (init), a Spec Kit not set up (add_copilot), a CLI missing from
 // PATH, the switch off and an unsafe folder (specSetupDir). One setup runs
 // at a time per Project; a second waits, then reads the Project and its
-// folder again.
+// folder again. An init first adds the org files the Project lacks
+// (spectools.AddOrgFiles); one that cannot be fetched, checked or written
+// stops the setup before anything runs, reported as the result's OrgError.
 func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, error) {
 	if _, ok := spectools.SetupCommand(in.Tool, in.Mode); !ok {
 		return SpecSetupResult{}, newError(http.StatusBadRequest, "tool and mode must be speckit init, speckit add_copilot or openspec init")
+	}
+	if _, err := spectools.OrgSources(in.Tool, nil, in.OrgFiles); err != nil {
+		return SpecSetupResult{}, newError(http.StatusBadRequest, "%s", err.Error())
 	}
 	if _, err := m.specSetupDir(id); err != nil {
 		return SpecSetupResult{}, err
@@ -178,7 +189,17 @@ func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, er
 		return SpecSetupResult{}, newError(http.StatusConflict, "%s is not on UAM's PATH", spectools.CLIName(in.Tool))
 	}
 	// The service's context, not the request's: a setup the owner confirmed
-	// finishes even when the page closes.
+	// finishes even when the page closes, and so does its download.
+	if in.Mode == spectools.ModeInit {
+		m.mu.Lock()
+		defaults := m.settings.orgSources()
+		m.mu.Unlock()
+		sources, _ := spectools.OrgSources(in.Tool, defaults, in.OrgFiles)
+		if orgErr := spectools.AddOrgFiles(m.ctx, dir, in.Tool, sources, specTransport); orgErr != nil {
+			state, err := m.ProjectSpec(id)
+			return SpecSetupResult{SetupResult: spectools.SetupResult{OrgError: orgErr}, State: state}, err
+		}
+	}
 	res, err := spectools.RunSetup(m.ctx, dir, in.Tool, in.Mode, specExec)
 	if err != nil {
 		return SpecSetupResult{}, err
