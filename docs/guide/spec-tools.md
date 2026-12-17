@@ -21,6 +21,11 @@ makes no model call of its own for this.
 
 UAM guides Spec Kit 1.x and OpenSpec 2.x.
 
+OpenSpec sends usage telemetry and checks for updates unless told not
+to. UAM turns both off for every OpenSpec command it starts, the setup
+and the ones Copilot runs in a Thread, whatever your environment sets.
+Spec Kit has no telemetry.
+
 ## Offer
 
 When the Project has `.specify/` (Spec Kit) or `openspec/config.yaml`

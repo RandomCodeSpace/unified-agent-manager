@@ -16,6 +16,7 @@ import (
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 )
 
 // newSDKClient points the SDK at the installed CLI, which lists skills by
@@ -48,10 +49,12 @@ func installedCLI() (string, os.FileInfo, error) {
 // and turn on the feature assisted permissions need, without changing the
 // service environment or the manual web terminal. export adds the local
 // usage export; a client that runs no model leaves it out, so it creates no
-// export file. skillNames sets skillListBudget.
+// export file. skillNames sets skillListBudget. OpenSpec's telemetry and
+// update check are off for every command the CLI runs.
 func sdkClientAt(path string, export, skillNames bool) sdkClient {
 	env := append(withFeatureFlag(os.Environ(), "AUTO_APPROVAL"), "HISTFILE="+os.DevNull, "HISTSIZE=0")
 	env = withDefault(env, wsMaxAge, "15")
+	env = spectools.OpenSpecOffline(env)
 	if skillNames {
 		env = withDefault(env, skillListBudget, "1")
 	}

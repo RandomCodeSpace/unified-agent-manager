@@ -105,14 +105,27 @@ func RunSetup(ctx context.Context, dir, tool, mode string, run ExecFunc) (SetupR
 }
 
 // toolEnv is the environment spec-tool commands and the login-shell probe
-// run with: the service's, less UAM's own variables and any telemetry
-// setting, with both tools' telemetry off.
+// run with: the service's, less UAM's own variables, with OpenSpec's
+// telemetry and update check off. Spec Kit has no telemetry. Generic
+// settings such as DO_NOT_TRACK stay as the service has them, since other
+// programs read them too.
 func toolEnv() []string {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return strings.HasPrefix(name, "UAM_") || name == "DO_NOT_TRACK" || name == "OPENSPEC_TELEMETRY"
+		return strings.HasPrefix(name, "UAM_")
 	})
-	return append(env, "DO_NOT_TRACK=1", "OPENSPEC_TELEMETRY=0")
+	return OpenSpecOffline(env)
+}
+
+// OpenSpecOffline returns a copy of env with OpenSpec's telemetry and its
+// update check off, whatever env set them to. The Copilot CLI gets it too,
+// because OpenSpec's skills run the openspec CLI from a Thread's shell.
+func OpenSpecOffline(env []string) []string {
+	env = slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return name == "OPENSPEC_TELEMETRY" || name == "OPENSPEC_NO_UPDATE_CHECK"
+	})
+	return append(env, "OPENSPEC_TELEMETRY=0", "OPENSPEC_NO_UPDATE_CHECK=1")
 }
 
 // execSetup runs argv as a process group, discarding its output and keeping
