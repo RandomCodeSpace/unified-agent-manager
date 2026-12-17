@@ -1439,6 +1439,37 @@ func TestAnswerImagesFollowTheQuestionLimits(t *testing.T) {
 	}
 }
 
+// A one-question ask_user elicitation marks its field required, yet images
+// alone still answer it when the question advertises image limits.
+func TestAnswerImagesOnRequiredElicitationForm(t *testing.T) {
+	t.Parallel()
+	m, _, sum, conv, _ := uploadTask(t, "auto")
+	img := mustUpload(t, m, sum.ID, "shot.png", pngBytes(t))
+	limits := &agentapi.ImageLimits{MIMETypes: []string{"image/png"}, MaxBytes: 3 << 20, MaxCount: 1}
+	conv.EmitInteraction(agentapi.Interaction{
+		ID:          "elicit-img",
+		Kind:        agentapi.InteractionQuestion,
+		Title:       "Question from Copilot",
+		Elicitation: &agentapi.Elicitation{Mode: agentapi.ElicitationForm},
+		Questions: []agentapi.Question{{
+			Text:   "Screenshot",
+			Custom: true,
+			Field:  &agentapi.Field{Name: "screenshot", Type: agentapi.FieldString, Required: true},
+			Images: limits,
+		}},
+	})
+	if _, err := m.Answer(sum.ID, "elicit-img", agentapi.Answer{Answers: [][]string{{}}}); statusOf(err) != http.StatusBadRequest {
+		t.Fatalf("empty answer without images = %v, want 400", err)
+	}
+	if _, err := m.Answer(sum.ID, "elicit-img", agentapi.Answer{Answers: [][]string{{}}, Attachments: []string{img.ID}}); err != nil {
+		t.Fatalf("image-only answer to required form field: %v", err)
+	}
+	got := conv.Responds()
+	if len(got) != 1 || len(got[0].Answer.Images) != 1 || got[0].Answer.Images[0].MIME != "image/png" || !bytes.Equal(got[0].Answer.Images[0].Data, pngBytes(t)) {
+		t.Fatalf("responds = %+v", got)
+	}
+}
+
 // The head a resumed queue is sending still carries its upload: a sweep while
 // the conversation opens, or while the provider takes the prompt, expires
 // nothing of it, however old the upload is.

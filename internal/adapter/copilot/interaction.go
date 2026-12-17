@@ -28,7 +28,7 @@ type interaction struct {
 
 type userReply struct {
 	resp   copilot.AttributedUserInputResponse
-	elicit copilot.ElicitationResult
+	elicit copilot.AttributedElicitationResult
 	err    error
 }
 
@@ -176,7 +176,15 @@ func (c *conversation) answerLocked(in *interaction, ans agentapi.Answer) error 
 func imageAttachments(images []agentapi.Blob) []rpc.UserInputImageAttachment {
 	var out []rpc.UserInputImageAttachment
 	for _, b := range images {
-		out = append(out, rpc.UserInputImageAttachment{Type: rpc.UserInputImageAttachmentTypeImage, MIMEType: b.MIME, Data: base64.StdEncoding.EncodeToString(b.Data), DisplayName: copilot.String(b.Name)})
+		att := rpc.UserInputImageAttachment{
+			Type:     rpc.UserInputImageAttachmentTypeImage,
+			MIMEType: b.MIME,
+			Data:     base64.StdEncoding.EncodeToString(b.Data),
+		}
+		if b.Name != "" {
+			att.DisplayName = copilot.String(b.Name)
+		}
+		out = append(out, att)
 	}
 	return out
 }

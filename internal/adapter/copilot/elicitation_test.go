@@ -2,11 +2,13 @@ package copilot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -15,7 +17,7 @@ import (
 )
 
 type elicitReply struct {
-	res copilot.ElicitationResult
+	res copilot.AttributedElicitationResult
 	err error
 }
 
@@ -23,7 +25,7 @@ func elicitAsync(fs *fakeSession, req copilot.ElicitationContext) <-chan elicitR
 	done := make(chan elicitReply, 1)
 	go func() {
 		res, err := fs.elicit(req)
-		done <- elicitReply{res.ElicitationResult, err}
+		done <- elicitReply{res, err}
 	}()
 	return done
 }
@@ -392,5 +394,243 @@ func TestWebAskUserOneQuestionNeedsItsAnswer(t *testing.T) {
 	waitFor(t, "two-field form", func() bool { q := h.sink.question(); return q != nil && q.ID != "" && len(q.Questions) == 2 })
 	if q := h.sink.question(); q.Questions[0].Field.Required || q.Questions[1].Field.Required {
 		t.Fatalf("several fields = %+v", q.Questions)
+	}
+}
+
+func askUserImageRequestMeta(fields []any, mimes []any, maxBytes, maxCount any) *map[string]any {
+	m := map[string]any{
+		askUserImagesMetaKey: map[string]any{
+			"version":    1.0,
+			"fieldNames": fields,
+			"imageAttachmentConstraints": map[string]any{
+				"allowedMimeTypes": mimes,
+				"maxBytesPerImage": maxBytes,
+				"maxCount":         maxCount,
+			},
+		},
+	}
+	return &m
+}
+
+// Built-in ask_user image negotiation parses request _meta into Question.Images,
+// sends image answers in result _meta with padded base64 data and primitive
+// content, leaves text-only answers unchanged, and enforces MaxCount.
+func TestWebElicitationAskUserImages(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	ctx := context.Background()
+	schema := &copilot.ElicitationSchema{Properties: map[string]any{
+		"screenshot": map[string]any{"type": "string", "title": "Screenshot", "description": "Attach an image"},
+	}}
+	meta := askUserImageRequestMeta([]any{"screenshot"}, []any{"image/png", "image/jpeg"}, 3145728.0, 2.0)
+	png := agentapi.Blob{Name: "red.png", MIME: "image/png", Data: []byte("image")}
+
+	done := elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r-img", Message: "Show me a screenshot of the error.", RequestedSchema: schema, Meta: meta})
+	q := pendingElicitation(t, h)
+	wantLimits := &agentapi.ImageLimits{MIMETypes: []string{"image/png", "image/jpeg"}, MaxBytes: 3145728, MaxCount: 2}
+	if !reflect.DeepEqual(q.Questions[0].Images, wantLimits) || !q.Questions[0].Field.Required {
+		t.Fatalf("question = %+v, images = %+v", q.Questions[0], q.Questions[0].Images)
+	}
+	if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{Answers: [][]string{{}}, Images: []agentapi.Blob{png, png, png}}); err == nil {
+		t.Fatal("accepted more images than MaxCount")
+	}
+	if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{Cancel: true, Images: []agentapi.Blob{png}}); err == nil {
+		t.Fatal("accepted cancel with images")
+	}
+	if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{Reject: true, Images: []agentapi.Blob{png}}); err == nil {
+		t.Fatal("accepted decline with images")
+	}
+	if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{Answers: [][]string{{}}, Images: []agentapi.Blob{png}}); err != nil {
+		t.Fatalf("Respond image only: %v", err)
+	}
+	r := <-done
+	if r.err != nil || r.res.Action != copilot.ElicitationActionAccept || r.res.DecisionContext == nil || r.res.DecisionContext.Source != copilot.PermissionDecisionSourceHumanResponse {
+		t.Fatalf("handler got %+v %v", r.res, r.err)
+	}
+	wire, err := json.Marshal(r.res)
+	if err != nil {
+		t.Fatalf("marshal result: %v", err)
+	}
+	var gotWire map[string]any
+	if err := json.Unmarshal(wire, &gotWire); err != nil {
+		t.Fatalf("unmarshal result: %v", err)
+	}
+	delete(gotWire, "decisionContext")
+	wantWire := map[string]any{
+		"action":  "accept",
+		"content": map[string]any{"screenshot": ""},
+		"_meta": map[string]any{
+			askUserImagesMetaKey: map[string]any{
+				"version": 1.0,
+				"attachments": map[string]any{
+					"screenshot": []any{map[string]any{
+						"type":        "image",
+						"data":        "aW1hZ2U=",
+						"mimeType":    "image/png",
+						"displayName": "red.png",
+					}},
+				},
+			},
+		},
+	}
+	if !reflect.DeepEqual(gotWire, wantWire) {
+		t.Fatalf("wire result = %s, want %+v", wire, wantWire)
+	}
+
+	// Text and image together keep the text in content and the image in _meta.
+	done = elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r-both", Message: "Show the crash.", RequestedSchema: schema, Meta: meta})
+	waitFor(t, "second image elicitation", func() bool {
+		cur := h.sink.question()
+		return cur != nil && cur.ID != q.ID && cur.State == agentapi.InteractionPending
+	})
+	q2 := h.sink.question()
+	unnamed := agentapi.Blob{MIME: "image/jpeg", Data: []byte("jpg")}
+	if err := h.conv.Respond(ctx, q2.ID, agentapi.Answer{Answers: [][]string{{"see attached"}}, Images: []agentapi.Blob{png, unnamed}}); err != nil {
+		t.Fatalf("Respond text and image: %v", err)
+	}
+	r2 := <-done
+	if r2.err != nil || r2.res.Action != copilot.ElicitationActionAccept || r2.res.Content["screenshot"] != "see attached" || r2.res.Meta == nil {
+		t.Fatalf("text+image got %+v %v", r2.res, r2.err)
+	}
+	wire2, err := json.Marshal(r2.res.Meta)
+	if err != nil {
+		t.Fatalf("marshal meta: %v", err)
+	}
+	var gotMeta2 map[string]any
+	if err := json.Unmarshal(wire2, &gotMeta2); err != nil {
+		t.Fatalf("unmarshal meta: %v", err)
+	}
+	wantMeta2 := map[string]any{
+		askUserImagesMetaKey: map[string]any{
+			"version": 1.0,
+			"attachments": map[string]any{
+				"screenshot": []any{
+					map[string]any{"type": "image", "data": "aW1hZ2U=", "mimeType": "image/png", "displayName": "red.png"},
+					map[string]any{"type": "image", "data": "anBn", "mimeType": "image/jpeg"},
+				},
+			},
+		},
+	}
+	if !reflect.DeepEqual(gotMeta2, wantMeta2) {
+		t.Fatalf("text+image meta = %s, want %+v", wire2, wantMeta2)
+	}
+
+	// A text-only answer to an image-capable question sends no _meta.
+	done = elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r-text", Message: "Describe the crash.", RequestedSchema: schema, Meta: meta})
+	waitFor(t, "third image elicitation", func() bool {
+		cur := h.sink.question()
+		return cur != nil && cur.ID != q2.ID && cur.State == agentapi.InteractionPending
+	})
+	q3 := h.sink.question()
+	if err := h.conv.Respond(ctx, q3.ID, agentapi.Answer{Answers: [][]string{{"no image needed"}}}); err != nil {
+		t.Fatalf("Respond text only: %v", err)
+	}
+	if r := <-done; r.err != nil || r.res.Action != copilot.ElicitationActionAccept || r.res.Content["screenshot"] != "no image needed" || r.res.Meta != nil {
+		t.Fatalf("text-only got %+v %v", r.res, r.err)
+	}
+}
+
+// Images are refused when the question did not advertise image limits or when
+// more than one field takes images; selective fieldNames only mark listed fields.
+func TestWebElicitationImagesRefusedWhenUnsupported(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	ctx := context.Background()
+	png := agentapi.Blob{Name: "red.png", MIME: "image/png", Data: []byte("png")}
+
+	one := &copilot.ElicitationSchema{Properties: map[string]any{"note": map[string]any{"type": "string"}}}
+	done := elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r-noimg", Message: "Provide a note.", RequestedSchema: one})
+	q := pendingElicitation(t, h)
+	if q.Questions[0].Images != nil {
+		t.Fatalf("unexpected images = %+v", q.Questions[0].Images)
+	}
+	if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{Answers: [][]string{{"ok"}}, Images: []agentapi.Blob{png}}); err == nil {
+		t.Fatal("accepted images on a non-image question")
+	}
+	if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{Answers: [][]string{{"ok"}}}); err != nil {
+		t.Fatalf("Respond text after refusal: %v", err)
+	}
+	if r := <-done; r.err != nil || r.res.Content["note"] != "ok" || r.res.Meta != nil {
+		t.Fatalf("text reply got %+v %v", r.res, r.err)
+	}
+
+	two := &copilot.ElicitationSchema{Properties: map[string]any{
+		"a": map[string]any{"type": "string"},
+		"b": map[string]any{"type": "string"},
+	}}
+	metaBoth := askUserImageRequestMeta([]any{"a", "b"}, []any{"image/png"}, 1024.0, 2.0)
+	done = elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r-two", Message: "Two fields.", RequestedSchema: two, Meta: metaBoth})
+	waitFor(t, "two-field image elicitation", func() bool {
+		cur := h.sink.question()
+		return cur != nil && cur.ID != q.ID && cur.State == agentapi.InteractionPending
+	})
+	q2 := h.sink.question()
+	if q2.Questions[0].Images == nil || q2.Questions[1].Images == nil {
+		t.Fatalf("expected images on both fields: %+v", q2.Questions)
+	}
+	if err := h.conv.Respond(ctx, q2.ID, agentapi.Answer{Answers: [][]string{{"x"}, {"y"}}, Images: []agentapi.Blob{png}}); err == nil {
+		t.Fatal("accepted images when more than one field takes images")
+	}
+	if err := h.conv.Respond(ctx, q2.ID, agentapi.Answer{Answers: [][]string{{"x"}, {"y"}}}); err != nil {
+		t.Fatalf("Respond text to two-field form: %v", err)
+	}
+	if r := <-done; r.err != nil || r.res.Meta != nil {
+		t.Fatalf("two-field text reply got %+v %v", r.res, r.err)
+	}
+
+	// Only fields named in fieldNames receive Images.
+	metaOne := askUserImageRequestMeta([]any{"b"}, []any{"image/png"}, 1024.0, 2.0)
+	ix, err := elicitationOf(copilot.ElicitationContext{Message: "Selective.", RequestedSchema: two, Meta: metaOne}, time.Now())
+	if err != nil || ix.Questions[0].Images != nil || ix.Questions[1].Images == nil {
+		t.Fatalf("selective fieldNames = %+v, %v", ix.Questions, err)
+	}
+}
+
+// Malformed, unknown-version, or third-party-source image metadata is ignored
+// without declining the form.
+func TestElicitationImageMetaIgnoresUnknownOrMalformed(t *testing.T) {
+	t.Parallel()
+	schema := &copilot.ElicitationSchema{Properties: map[string]any{"shot": map[string]any{"type": "string"}}}
+	metaOf := func(m map[string]any) *map[string]any { return &m }
+	for name, req := range map[string]copilot.ElicitationContext{
+		"nil meta":        {Message: "m", RequestedSchema: schema},
+		"empty meta":      {Message: "m", RequestedSchema: schema, Meta: metaOf(map[string]any{})},
+		"wrong value":     {Message: "m", RequestedSchema: schema, Meta: metaOf(map[string]any{askUserImagesMetaKey: "nope"})},
+		"version 2":       {Message: "m", RequestedSchema: schema, Meta: metaOf(map[string]any{askUserImagesMetaKey: map[string]any{"version": 2.0, "fieldNames": []any{"shot"}, "imageAttachmentConstraints": map[string]any{"allowedMimeTypes": []any{"image/png"}, "maxBytesPerImage": 100.0, "maxCount": 1.0}}})},
+		"string version":  {Message: "m", RequestedSchema: schema, Meta: metaOf(map[string]any{askUserImagesMetaKey: map[string]any{"version": "1", "fieldNames": []any{"shot"}, "imageAttachmentConstraints": map[string]any{"allowedMimeTypes": []any{"image/png"}, "maxBytesPerImage": 100.0, "maxCount": 1.0}}})},
+		"float version":   {Message: "m", RequestedSchema: schema, Meta: metaOf(map[string]any{askUserImagesMetaKey: map[string]any{"version": 1.5, "fieldNames": []any{"shot"}, "imageAttachmentConstraints": map[string]any{"allowedMimeTypes": []any{"image/png"}, "maxBytesPerImage": 100.0, "maxCount": 1.0}}})},
+		"empty fields":    {Message: "m", RequestedSchema: schema, Meta: askUserImageRequestMeta([]any{}, []any{"image/png"}, 100.0, 1.0)},
+		"bad field item":  {Message: "m", RequestedSchema: schema, Meta: askUserImageRequestMeta([]any{123}, []any{"image/png"}, 100.0, 1.0)},
+		"other field":     {Message: "m", RequestedSchema: schema, Meta: askUserImageRequestMeta([]any{"other"}, []any{"image/png"}, 100.0, 1.0)},
+		"no constraints":  {Message: "m", RequestedSchema: schema, Meta: metaOf(map[string]any{askUserImagesMetaKey: map[string]any{"version": 1.0, "fieldNames": []any{"shot"}}})},
+		"empty mimes":     {Message: "m", RequestedSchema: schema, Meta: askUserImageRequestMeta([]any{"shot"}, []any{}, 100.0, 1.0)},
+		"blank mime":      {Message: "m", RequestedSchema: schema, Meta: askUserImageRequestMeta([]any{"shot"}, []any{" "}, 100.0, 1.0)},
+		"zero maxBytes":   {Message: "m", RequestedSchema: schema, Meta: askUserImageRequestMeta([]any{"shot"}, []any{"image/png"}, 0.0, 1.0)},
+		"zero maxCount":   {Message: "m", RequestedSchema: schema, Meta: askUserImageRequestMeta([]any{"shot"}, []any{"image/png"}, 100.0, 0.0)},
+		"non-int count":   {Message: "m", RequestedSchema: schema, Meta: askUserImageRequestMeta([]any{"shot"}, []any{"image/png"}, 100.0, 1.5)},
+		"mcp source meta": {Message: "m", RequestedSchema: schema, ElicitationSource: strp("github"), Meta: askUserImageRequestMeta([]any{"shot"}, []any{"image/png"}, 100.0, 1.0)},
+	} {
+		ix, err := elicitationOf(req, time.Now())
+		if err != nil || len(ix.Questions) != 1 || ix.Questions[0].Images != nil {
+			t.Errorf("%s: got images=%+v err=%v, want nil images and nil err", name, ix.Questions[0].Images, err)
+		}
+	}
+
+	// json.Number values in decoded metadata are accepted alongside float64.
+	numMeta := metaOf(map[string]any{
+		askUserImagesMetaKey: map[string]any{
+			"version":    json.Number("1"),
+			"fieldNames": []any{"shot"},
+			"imageAttachmentConstraints": map[string]any{
+				"allowedMimeTypes": []any{"image/png"},
+				"maxBytesPerImage": json.Number("2048"),
+				"maxCount":         json.Number("3"),
+			},
+		},
+	})
+	ix, err := elicitationOf(copilot.ElicitationContext{Message: "m", RequestedSchema: schema, Meta: numMeta}, time.Now())
+	want := &agentapi.ImageLimits{MIMETypes: []string{"image/png"}, MaxBytes: 2048, MaxCount: 3}
+	if err != nil || !reflect.DeepEqual(ix.Questions[0].Images, want) {
+		t.Fatalf("json.Number meta: got %+v, err=%v", ix.Questions[0].Images, err)
 	}
 }
