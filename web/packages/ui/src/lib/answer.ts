@@ -44,13 +44,6 @@ export function choiceParts(choice: string): ChoiceParts {
 /** A form field the user may leave empty. */
 const optional = (question: Pick<Question, 'field'>): boolean => !!question.field && !question.field.required;
 
-/** Whether the composer can send now: an option is staged, the question takes free text and some is typed, or the field is optional. */
-export const canAnswer = (
-  question: Pick<Question, 'custom' | 'field'>,
-  staged: readonly string[],
-  text: string,
-): boolean => staged.length > 0 || (question.custom && !!text.trim()) || optional(question);
-
 /** The textarea's invitation: typed text is the answer, replacing a staged option; a question without free text takes only an option. */
 export function answerPlaceholder(question: Pick<Question, 'custom' | 'field' | 'choices'>, staged: boolean): string {
   if (!question.custom) return 'Choose an option above…';
@@ -100,3 +93,36 @@ export function answerFromComposer(
   if (staged.length) return [[...staged]];
   return optional(question) ? [[]] : null;
 }
+
+/** The options a question starts with picked: the one the agent recommends, or with several answers every one it recommends. */
+export function recommendedChoices(question: Pick<Question, 'choices' | 'multiple'>): string[] {
+  const marked = (question.choices ?? []).filter((c) => choiceParts(c).recommended);
+  return question.multiple ? marked : marked.slice(0, 1);
+}
+
+/** What one question of a form holds: its picked options and the text typed for it. */
+export interface QuestionPick {
+  choices: readonly string[];
+  typed: string;
+}
+
+/**
+ * The answers to every question of a form, one array each, or null while one cannot be sent yet. Each question's
+ * answer follows `answerFromComposer`: its typed text, else its picked options, else nothing for an optional field.
+ */
+export function formAnswers(
+  questions: readonly Pick<Question, 'custom' | 'field'>[],
+  picks: readonly QuestionPick[],
+): string[][] | null {
+  const out: string[][] = [];
+  for (const [i, q] of questions.entries()) {
+    const a = answerFromComposer(q, picks[i]?.typed ?? '', picks[i]?.choices ?? []);
+    if (!a) return null;
+    out.push(a[0]);
+  }
+  return out;
+}
+
+/** Whether a question has an answer to send: a picked option, or typed text where it takes free text. */
+export const answered = (question: Pick<Question, 'custom'>, pick: QuestionPick | undefined): boolean =>
+  !!pick && (pick.choices.length > 0 || (!!question.custom && !!pick.typed.trim()));

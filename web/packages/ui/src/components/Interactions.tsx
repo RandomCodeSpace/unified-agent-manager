@@ -1,7 +1,10 @@
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
+import { Tabs } from '@base-ui/react/tabs';
 import {
+  Check,
   ChevronDown,
+  Circle,
   MessageCircleQuestion,
   Shield,
   Sparkles,
@@ -35,7 +38,7 @@ import {
   type SessionDetail,
 } from '../api';
 import { cn } from '../lib/cn';
-import { choiceParts, fieldHint } from '../lib/answer';
+import { answered, choiceParts, fieldHint, type QuestionPick } from '../lib/answer';
 import { subagentName } from '../lib/subagents';
 import { hintPath } from '../lib/fileReferences';
 import { useArrivalGuard } from '../lib/arrivalGuard';
@@ -436,8 +439,8 @@ function ChoiceSet({
 /**
  * One choice as a selectable row inside a ChoiceSet: a radio (`value`, the choice unless given) or a checkbox per
  * `multiple`, 44px on a coarse pointer. A checkbox toggles through `onToggle`; a radio turns on through its set. A
- * click only chooses: sending is always the form's own action, Answer or Enter, so a double click on
- * an option cannot send it.
+ * click only chooses. On the composer a radio row also reports a pointer's press (`onPress`) and a double click
+ * (`onConfirm`), which confirms the choice as Answer does (owner, 2026-12-17).
  */
 function ChoiceRow({
   name,
@@ -449,6 +452,9 @@ function ChoiceRow({
   disabled,
   code = false,
   onToggle,
+  onPress,
+  onConfirm,
+  ignoreClick,
 }: Readonly<{
   name: string;
   choice: string;
@@ -460,15 +466,36 @@ function ChoiceRow({
   /** The agent's Markdown choice (a question's, not a form's plain text): its `inline code` shows as code. */
   code?: boolean;
   onToggle?: () => void;
+  /** A pointer's click on a radio row (never a key's). */
+  onPress?: () => void;
+  onConfirm?: () => void;
+  /** While true, a pointer's click chooses nothing; keys still choose. */
+  ignoreClick?: () => boolean;
 }>) {
   const control = { 'aria-label': choice, 'aria-describedby': describedBy };
+  const confirms = !multiple && !disabled && !!onConfirm;
   // An agent's choice reads as its label, what the agent recommends and what destroys something marked, and what picking it changes.
   const parts = code ? choiceParts(choice) : null;
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- The row is its radio's label: a click on it chooses, as Space does, and a double click confirms, as Enter does; its radio takes the keys.
     <label
       data-selected={on || undefined}
       data-disabled={disabled || undefined}
       className={cn(rowClass, 'min-h-8 cursor-pointer py-0 pointer-coarse:min-h-11 data-disabled:pointer-events-none')}
+      onClickCapture={
+        ignoreClick
+          ? (e) => {
+              // A key's click (Space, an arrow) has no count: only a pointer's is ignored.
+              if (e.detail === 0 || !ignoreClick()) return;
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          : undefined
+      }
+      onClick={confirms && onPress ? (e) => e.detail === 1 && onPress() : undefined}
+      // A double click confirms; its second press selects no words.
+      onMouseDown={confirms ? (e) => e.detail > 1 && e.preventDefault() : undefined}
+      onDoubleClick={confirms ? onConfirm : undefined}
     >
       {multiple ? (
         <Checkbox name={name} checked={on} disabled={disabled} onCheckedChange={onToggle} {...control} />
@@ -521,45 +548,86 @@ function AskedBy({ agentId, className }: Readonly<{ agentId: string; className?:
   );
 }
 
+/** After another question of a form opens, clicks wait this long: a late second click of a double click lands on nothing. */
+export const LATE_CLICK_MS = 300;
+
 /**
- * A question with one question as the composer's extension (DESIGN.md Composer, answer mode):
- * who asks and how to choose, the question as markdown and its choices as rows that choose the answer
- * in place. The text, the files, Decline and Answer are the composer's. A long question or
- * many options scroll inside a capped box, so the surface never outgrows the pane.
+ * A pending request's questions as the composer's extension (DESIGN.md Composer, answer mode): who asks and how
+ * to choose, the question as markdown and its choices as rows that choose the answer in place. A form of several
+ * questions shows one at a time, with a tab for each that says whether it is answered (owner, 2026-12-17). The text,
+ * the files, Decline and Answer are the composer's. A long question or many options scroll inside a capped box, so
+ * the surface never outgrows the pane.
  */
 export function ComposerQuestion({
   interaction,
-  question,
+  questions,
+  tab,
+  picks,
+  seen,
   chosen,
   disabled,
   onChoose,
+  onTab,
+  onPicked,
+  onConfirm,
 }: Readonly<{
   interaction: Interaction;
-  question: Question;
+  questions: Question[];
+  /** The open question. */
+  tab: number;
+  /** What each question holds now. */
+  picks: QuestionPick[];
+  /** The questions the owner has opened. */
+  seen: readonly boolean[];
+  /** The open question's picked options. */
   chosen: string[];
   disabled: boolean;
   onChoose: (choices: string[]) => void;
+  onTab: (i: number) => void;
+  /** A pointer pressed a single-choice option. */
+  onPicked: () => void;
+  /** A double click confirmed a single-choice option. */
+  onConfirm: () => void;
 }>) {
   const labelId = useId();
   const interactionId = interaction.id;
+  const question = questions[tab] ?? questions[0];
+  const several = questions.length > 1;
   const hint = fieldHint(question.field);
   // A server's form or a link names who sent it. Copilot's own ask_user form (no source) reads as
   // a legacy question: its message (the reason) and its field's question as one Markdown text.
   const fromLine =
     !!interaction.elicitation && (!!interaction.elicitation.source || interaction.elicitation.mode === 'url');
-  const askUser = !!interaction.elicitation && !fromLine && (interaction.questions?.length ?? 0) === 1;
-  const text = askUser && interaction.detail?.trim() ? `${interaction.detail.trim()} ${question.text}` : question.text;
+  const agentForm = !!interaction.elicitation && !fromLine;
+  const reason = interaction.detail?.trim() ?? '';
+  const text = agentForm && !several && reason ? `${reason} ${question.text}` : question.text;
   // `more`: the list's end is below the box's foot.
   const [more, end] = useScrolled();
-  const anyThatApply = question.multiple && (!question.field || askUser);
+  const anyThatApply = question.multiple && (!question.field || agentForm);
   const aside = interaction.agent_id || anyThatApply || hint;
+  const marks = questions.map((q, i) =>
+    answered(q, picks[i]) ? (seen[i] ? 'answered' : 'recommended') : ('empty' as const),
+  );
+  // A press is a pointer's, not a key's: only a pointer's pick moves on to the next question.
+  const openedAt = useRef({ tab, at: -Infinity });
+  useEffect(() => {
+    if (openedAt.current.tab !== tab) openedAt.current = { tab, at: performance.now() };
+  }, [tab]);
+  // When a click was ignored: the click after it would end a double click the owner never made.
+  const ignoredAt = useRef(-Infinity);
+  const tooSoon = () => {
+    const soon = several && performance.now() - openedAt.current.at < LATE_CLICK_MS;
+    if (soon) ignoredAt.current = performance.now();
+    return soon;
+  };
+  const afterIgnored = () => performance.now() - ignoredAt.current < LATE_CLICK_MS * 2;
   // One choice: a click chooses it. Several: clicks toggle. Answer (or Enter) sends either way.
   function toggle(choice: string) {
     if (question.multiple) onChoose(chosen.includes(choice) ? chosen.filter((c) => c !== choice) : [...chosen, choice]);
     else if (!chosen.includes(choice)) onChoose([choice]);
   }
-  return (
-    <div className="flex flex-col gap-1.5 px-3.5 pt-3">
+  const body = (
+    <>
       {/* The header and the Thread row say Needs answer; the card says only who asks and how to choose. */}
       {aside && (
         <div className="flex items-center gap-2">
@@ -570,15 +638,13 @@ export function ComposerQuestion({
       )}
       {/* While options are below the box's foot, a fade sits on it: the list scrolls. */}
       <div className="relative min-h-0">
-        <div className="max-h-[min(240px,30dvh)] overflow-y-auto overflow-x-hidden">
-          {interaction.elicitation && !askUser && (fromLine || interaction.detail) && (
+        <div key={tab} className="max-h-[min(240px,30dvh)] overflow-y-auto overflow-x-hidden">
+          {!several && interaction.elicitation && !agentForm && (fromLine || reason) && (
             // A form's own words, as sent: plain text, never markdown links. Copilot's own
             // ask_user form (no source) reads as a question, without a "from" line.
             <div className="mb-1.5 text-ui">
               {fromLine && <span className="block text-caption text-muted">{interaction.title}</span>}
-              {interaction.detail && (
-                <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{interaction.detail}</p>
-              )}
+              {reason && <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{interaction.detail}</p>}
             </div>
           )}
           <div id={labelId} className="text-ui text-ink">
@@ -588,7 +654,7 @@ export function ComposerQuestion({
           {(question.choices?.length ?? 0) > 0 && (
             <ChoiceSet
               multiple={!!question.multiple}
-              name={`q-${interactionId}-0`}
+              name={`q-${interactionId}-${tab}`}
               value={chosen[0]}
               onPick={toggle}
               aria-labelledby={labelId}
@@ -598,13 +664,20 @@ export function ComposerQuestion({
               {question.choices!.map((c) => (
                 <ChoiceRow
                   key={c}
-                  name={`q-${interactionId}-0`}
+                  name={`q-${interactionId}-${tab}`}
                   choice={c}
                   multiple={!!question.multiple}
                   on={chosen.includes(c)}
                   disabled={disabled}
                   code
                   onToggle={() => toggle(c)}
+                  ignoreClick={several ? tooSoon : undefined}
+                  onPress={onPicked}
+                  onConfirm={() => {
+                    // A double click confirms the option its first click chose; anything else was no double click.
+                    if (afterIgnored() || !chosen.includes(c)) return;
+                    onConfirm();
+                  }}
                 />
               ))}
             </ChoiceSet>
@@ -623,6 +696,78 @@ export function ComposerQuestion({
           </div>
         )}
       </div>
+    </>
+  );
+  if (!several)
+    return (
+      <div className="flex flex-col gap-1.5 px-3.5 pt-3">
+        {body}
+        <div className="fade-rule" aria-hidden="true" />
+      </div>
+    );
+  const done = marks.filter((m) => m === 'answered').length;
+  return (
+    <div className="flex flex-col gap-1.5 px-3.5 pt-3">
+      {(fromLine || reason) && (
+        <div className="max-h-24 overflow-y-auto text-ui text-ink">
+          {fromLine && <span className="block text-caption text-muted">{interaction.title}</span>}
+          {reason &&
+            (agentForm ? (
+              <Markdown text={reason} />
+            ) : (
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{interaction.detail}</p>
+            ))}
+        </div>
+      )}
+      <Tabs.Root value={tab} onValueChange={(v) => onTab(v as number)} className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex min-w-0 items-center gap-2 border-b border-hairline">
+          <Tabs.List
+            activateOnFocus
+            loopFocus
+            aria-label="Questions"
+            className="-mb-px flex min-w-0 flex-1 gap-0.5 overflow-x-auto"
+          >
+            {questions.map((q, i) => {
+              const label = q.header || q.text;
+              const mark = marks[i];
+              const Mark = mark === 'answered' ? Check : mark === 'recommended' ? Sparkles : Circle;
+              return (
+                <Tabs.Tab
+                  key={i}
+                  value={i}
+                  title={label}
+                  disabled={disabled}
+                  className="flex h-7 max-w-[16rem] min-w-0 items-center gap-1 border-b-2 border-transparent px-2 text-ui whitespace-nowrap text-muted hover:text-ink focus-visible:-outline-offset-2 data-active:border-ink data-active:text-ink pointer-coarse:h-11"
+                >
+                  <Mark
+                    aria-hidden="true"
+                    className={cn(
+                      'shrink-0',
+                      mark === 'empty' ? 'size-2.5 text-faint' : 'size-3.5',
+                      mark === 'answered' && 'text-success',
+                      mark === 'recommended' && 'text-muted',
+                    )}
+                  />
+                  <span className="min-w-0 truncate">{label}</span>
+                  <span className="sr-only">
+                    {mark === 'answered'
+                      ? ', answered'
+                      : mark === 'recommended'
+                        ? ', Recommended picked'
+                        : ', not answered'}
+                  </span>
+                </Tabs.Tab>
+              );
+            })}
+          </Tabs.List>
+          <span className="shrink-0 pb-1 text-caption text-muted" aria-live="polite" aria-atomic="true">
+            {done} of {questions.length} answered
+          </span>
+        </div>
+        <Tabs.Panel value={tab} tabIndex={-1} className="flex min-w-0 flex-col gap-1.5 outline-hidden">
+          {body}
+        </Tabs.Panel>
+      </Tabs.Root>
       <div className="fade-rule" aria-hidden="true" />
     </div>
   );

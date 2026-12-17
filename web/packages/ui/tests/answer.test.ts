@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { answerFromComposer, answerPlaceholder, canAnswer, choiceParts, fieldHint } from '../src/lib/answer.ts';
+import {
+  answered,
+  answerFromComposer,
+  answerPlaceholder,
+  choiceParts,
+  fieldHint,
+  formAnswers,
+  recommendedChoices,
+} from '../src/lib/answer.ts';
 
 const both = { custom: true };
 const optionsOnly = { custom: false };
@@ -27,11 +35,59 @@ test('the result never shares arrays with the input', () => {
 });
 
 test('Answer is enabled by a staged option, or by typed text where free text is allowed', () => {
-  assert.equal(canAnswer(both, [], ''), false);
-  assert.equal(canAnswer(both, [], '  '), false);
-  assert.equal(canAnswer(both, [], 'yes'), true);
-  assert.equal(canAnswer(optionsOnly, [], 'yes'), false);
-  assert.equal(canAnswer(optionsOnly, ['npm'], ''), true);
+  const can = (q: { custom: boolean }, choices: string[], typed: string) =>
+    formAnswers([q], [{ choices, typed }]) !== null;
+  assert.equal(can(both, [], ''), false);
+  assert.equal(can(both, [], '  '), false);
+  assert.equal(can(both, [], 'yes'), true);
+  assert.equal(can(optionsOnly, [], 'yes'), false);
+  assert.equal(can(optionsOnly, ['npm'], ''), true);
+});
+
+test('a form sends one answer per question, and waits while one cannot be sent', () => {
+  const qs = [both, optionsOnly, { custom: true, field: { name: 'notes', type: 'string' } }];
+  assert.deepEqual(
+    formAnswers(qs, [
+      { choices: ['npm'], typed: '' },
+      { choices: ['Lint', 'Unit tests'], typed: '' },
+      { choices: [], typed: ' ship it ' },
+    ]),
+    [['npm'], ['Lint', 'Unit tests'], ['ship it']],
+  );
+  assert.deepEqual(
+    formAnswers(qs, [
+      { choices: [], typed: 'bun' },
+      { choices: ['Lint'], typed: '' },
+      { choices: [], typed: '' },
+    ]),
+    [['bun'], ['Lint'], []],
+  );
+  assert.equal(
+    formAnswers(qs, [
+      { choices: [], typed: '' },
+      { choices: ['Lint'], typed: '' },
+    ]),
+    null,
+  );
+});
+
+test('a question counts as answered by a pick, or by typed text where it takes free text', () => {
+  assert.equal(answered(both, { choices: [], typed: ' ' }), false);
+  assert.equal(answered(both, { choices: [], typed: 'bun' }), true);
+  assert.equal(answered(optionsOnly, { choices: [], typed: 'bun' }), false);
+  assert.equal(answered(optionsOnly, { choices: ['npm'], typed: '' }), true);
+  assert.equal(answered(both, undefined), false);
+});
+
+test('a question starts with the options its agent recommends', () => {
+  const choices = ['npm', 'pnpm (Recommended)', 'Rebase onto main — linear history (Recommended)'];
+  assert.deepEqual(recommendedChoices({ choices }), ['pnpm (Recommended)']);
+  assert.deepEqual(recommendedChoices({ choices, multiple: true }), [
+    'pnpm (Recommended)',
+    'Rebase onto main — linear history (Recommended)',
+  ]);
+  assert.deepEqual(recommendedChoices({ choices: ['npm', 'yarn'] }), []);
+  assert.deepEqual(recommendedChoices({}), []);
 });
 
 test('the placeholder invites a typed answer, which replaces a staged option', () => {
@@ -83,10 +139,10 @@ const optionalCount = { custom: true, field: { name: 'count', type: 'integer', m
 const requiredName = { custom: true, field: { name: 'name', type: 'string', required: true, min_length: 2 } };
 
 test('an optional form field may be sent empty; a required one may not', () => {
-  assert.equal(canAnswer(optionalCount, [], ''), true);
+  assert.notEqual(formAnswers([optionalCount], [{ choices: [], typed: '' }]), null);
   assert.deepEqual(answerFromComposer(optionalCount, '  ', []), [[]]);
   assert.deepEqual(answerFromComposer(optionalCount, '3', []), [['3']]);
-  assert.equal(canAnswer(requiredName, [], ''), false);
+  assert.equal(formAnswers([requiredName], [{ choices: [], typed: '' }]), null);
   assert.equal(answerFromComposer(requiredName, '', []), null);
 });
 

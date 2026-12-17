@@ -3074,23 +3074,6 @@ describe('requests', () => {
     expect(await screen.findByRole('button', { name: 'Stop turn' })).toBeTruthy();
   });
 
-  test('a question takes chosen options and typed text', async () => {
-    const { user } = await openTask('t2');
-    const card = within(screen.getByRole('group', { name: 'Which terminals should the explanation cover?' }));
-    const answer = card.getByRole('button', { name: 'Answer' });
-    expect(answer).toHaveProperty('disabled', true);
-    await user.click(card.getByRole('checkbox', { name: 'GNOME Terminal' }));
-    await user.click(card.getByRole('checkbox', { name: 'tmux inside either' }));
-    await user.click(card.getByRole('checkbox', { name: 'GNOME Terminal' }));
-    const texts = card.getAllByRole('textbox', { name: 'Your answer' });
-    await user.type(texts[1], 'Mention the glyph set');
-    expect(answer).toHaveProperty('disabled', false);
-    await user.click(answer);
-    await waitFor(() =>
-      expect(screen.queryByRole('group', { name: 'Which terminals should the explanation cover?' })).toBeNull(),
-    );
-  });
-
   test('a pending permission card lists its options', async () => {
     await openTask('t6');
     const card = within(screen.getByRole('group', { name: 'Run a shell command outside the project' }));

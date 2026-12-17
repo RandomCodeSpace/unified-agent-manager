@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import type { Interaction, SessionDetail } from '../../src/api';
+import type { Interaction, Question, SessionDetail } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { DirectoryAccess } from '../../src/components/DirectoryAccess';
 import { ComposerQuestion, InteractionCard, permissionButtons } from '../../src/components/Interactions';
@@ -112,6 +112,30 @@ test('paths in the Thread folder read relative to it on read and write cards', a
   expect(screen.getByText('/etc/hosts')).toBeTruthy();
 });
 
+/** One question on the composer, as the composer renders a request of one question. */
+function OneQuestion({
+  interaction,
+  question,
+  chosen,
+  disabled,
+}: Readonly<{ interaction: Interaction; question: Question; chosen: string[]; disabled: boolean }>) {
+  return (
+    <ComposerQuestion
+      interaction={interaction}
+      questions={[question]}
+      tab={0}
+      picks={[{ choices: chosen, typed: '' }]}
+      seen={[true]}
+      chosen={chosen}
+      disabled={disabled}
+      onChoose={() => {}}
+      onTab={() => {}}
+      onPicked={() => {}}
+      onConfirm={() => {}}
+    />
+  );
+}
+
 test('a choice row is named by its choice alone and never offers a second click to answer', () => {
   const question = { text: 'Which one?', choices: ['Red', 'Blue'], custom: false };
   const asked: Interaction = {
@@ -122,9 +146,7 @@ test('a choice row is named by its choice alone and never offers a second click 
     time: '2026-11-04T00:00:00Z',
     questions: [question],
   };
-  render(
-    <ComposerQuestion interaction={asked} question={question} chosen={['Red']} disabled={false} onChoose={() => {}} />,
-  );
+  render(<OneQuestion interaction={asked} question={question} chosen={['Red']} disabled={false} />);
   const red = screen.getByRole('radio', { name: 'Red' });
   expect(red.hasAttribute('aria-describedby')).toBe(false);
   expect(screen.queryByText(/again to answer/)).toBeNull();
@@ -140,9 +162,7 @@ test("a composer question's choices show inline code as code, and a short viewpo
     time: '2026-11-04T00:00:00Z',
     questions: [question],
   };
-  const { container } = render(
-    <ComposerQuestion interaction={asked} question={question} chosen={[]} disabled={false} onChoose={() => {}} />,
-  );
+  const { container } = render(<OneQuestion interaction={asked} question={question} chosen={[]} disabled={false} />);
   // The radio keeps the choice's words as its name.
   const row = screen.getByRole('radio', { name: 'Delete only `w1-probe.txt`' }).closest('label')!;
   expect(row.querySelector('code')?.textContent).toBe('w1-probe.txt');
@@ -337,10 +357,10 @@ test('while an answer is on its way the choice rows say they are disabled, so th
   const rows = () =>
     ['Red', 'Blue'].map((name) => screen.getByRole('radio', { name }).closest('label')!.hasAttribute('data-disabled'));
   const { rerender } = render(
-    <ComposerQuestion interaction={asked} question={question} chosen={['Red']} disabled={false} onChoose={() => {}} />,
+    <OneQuestion interaction={asked} question={question} chosen={['Red']} disabled={false} />,
   );
   expect(rows()).toEqual([false, false]);
-  rerender(<ComposerQuestion interaction={asked} question={question} chosen={['Red']} disabled onChoose={() => {}} />);
+  rerender(<OneQuestion interaction={asked} question={question} chosen={['Red']} disabled />);
   expect(rows()).toEqual([true, true]);
 });
 

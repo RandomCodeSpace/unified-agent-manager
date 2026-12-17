@@ -643,7 +643,7 @@ describe('composer menus and notices', () => {
   });
 
   test('the toolbar has no empty Tools menu and Attach has a clean name', async () => {
-    await openTask('t2');
+    await openTask('t4');
     expect(screen.queryByRole('button', { name: 'Tools' })).toBeNull();
     expect(screen.getByRole('button', { name: /^Attach files/ }).getAttribute('aria-label')).not.toMatch(/\.$/);
   });

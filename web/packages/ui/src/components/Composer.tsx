@@ -28,7 +28,7 @@ import {
   type SessionSummary,
   type Submission,
 } from '../api';
-import { answerPlaceholder, canAnswer } from '../lib/answer';
+import { answerPlaceholder, formAnswers } from '../lib/answer';
 import { kindOf } from '../lib/attachments';
 import { cn } from '../lib/cn';
 import {
@@ -129,8 +129,10 @@ function ComposerView({
 }: Readonly<ComposerProps>) {
   const api = useApi();
   const answerFirst = answering?.kind === 'plan' ? 'Review the plan first.' : ANSWER_FIRST;
-  // A question whose provider takes images lets its answer carry them; any other answer carries no files.
-  const answerImages = answering?.kind === 'question' ? answering.question.images : undefined;
+  // A question whose provider takes images lets its answer carry them; any other answer carries no files. A form
+  // of several questions takes none: an image would answer no one question.
+  const answerImages =
+    answering?.kind === 'question' && answering.questions.length === 1 ? answering.questions[0].images : undefined;
   const { meta, metaError, settings: appSettings, dispatch, refreshMeta, openUsage, openAccount } = useApp();
   const budgetWarning = useBudgetWarning(session);
   // A send the service refused at the budget before this client saw it reached; it holds until the budget changes.
@@ -308,6 +310,8 @@ function ComposerView({
     askRiskConfirm: (run) => riskConfirm.ask({ run }),
     clearBuffer,
   });
+  /** The question the composer shows: a form's open tab. */
+  const asked = answering?.kind === 'question' ? answering.questions[modes.tab] : undefined;
 
   // "Tell the agent why": the start of a reply goes first in the text box, once per press, with the caret at its end;
   // a draft already there stays after it.
@@ -333,9 +337,11 @@ function ComposerView({
     setHighlight(0);
     setFiles((f) => pruneFiles(next, f));
     if (!triggerAt(next, nextCaret)) setDismissed(null);
-    // Typing an answer replaces the staged option(s): the answer is one or the other.
-    if (answering && (answering.kind === 'plan' || answering.question.custom) && modes.staged.length && next.trim())
-      modes.setChosen({ id: answering.interaction.id, choices: NO_CHOICES });
+    // Typing an answer replaces the open question's staged option(s): the answer is one or the other.
+    if (answering && (answering.kind === 'plan' || asked?.custom) && modes.staged.length && next.trim())
+      modes.choose(NO_CHOICES);
+    // Typing keeps the owner on the open question; choosing an option clears the text without that.
+    if (next.trim() && next !== text) modes.stay();
   }
 
   const pickers = useComposerPickers({
@@ -483,14 +489,12 @@ function ComposerView({
       ? `/${draftCmd.name} runs once the Thread has started. Send a message first.`
       : '') ||
     (draftCmd && !draftCmd.args ? '/plan needs a task as the first message.' : '');
-  // A form of several questions (or with its own actions) is answered in its card: the one way to answer it, so no message competes.
+  // A form with its own actions is answered in its card: the one way to answer it, so no message competes.
   const cardWaits =
     !answering &&
     !newTask &&
     !!session.capabilities.questions &&
-    session.interactions.some(
-      (i) => awaitsUser(i) && i.kind === 'question' && ((i.questions?.length ?? 0) > 1 || !!i.options?.length),
-    );
+    session.interactions.some((i) => awaitsUser(i) && i.kind === 'question' && !!i.options?.length);
   /** Why nothing can be sent now; empty when it can. */
   function describeBlocked(): string {
     if (cardWaits && !cmd) return CARD_FIRST;
@@ -515,7 +519,7 @@ function ComposerView({
   const empty = answering
     ? answering.kind === 'plan'
       ? !(text.trim() || (!answering.plan.truncated && answering.plan.actions?.some((a) => modes.staged.includes(a))))
-      : !canAnswer(answering.question, modes.staged, text) && !(answerImages && attachments.attachmentIds.length)
+      : !formAnswers(answering.questions, modes.formPicks) && !(answerImages && attachments.attachmentIds.length)
     : !text.trim() && !files.length && !attachments.uploads.some((u) => u.status === 'done');
   const cannotSubmit =
     !!busy ||
@@ -873,7 +877,7 @@ function ComposerView({
     if (answering)
       return answering.kind === 'plan'
         ? 'Type feedback to revise this plan…'
-        : answerPlaceholder(answering.question, modes.staged.length > 0);
+        : answerPlaceholder(asked!, modes.staged.length > 0);
     if (modes.editing) return 'Edit your prompt';
     if (cardWaits) return `${CARD_FIRST}…`;
     if (!live) return 'Ask anything, @ files, $ skills, / commands';
@@ -922,7 +926,8 @@ function ComposerView({
         attachments.uploads.length ||
         modes.parked?.text.trim() ||
         modes.parked?.files.length ||
-        modes.parked?.uploads.length
+        modes.parked?.uploads.length ||
+        modes.picks.typed.some((t) => t.trim())
           ? ''
           : undefined
       }
@@ -983,12 +988,20 @@ function ComposerView({
         // Choosing an option replaces a typed answer, as typing replaces the option.
         <ComposerQuestion
           interaction={answering.interaction}
-          question={answering.question}
+          questions={answering.questions}
+          tab={modes.tab}
+          picks={modes.formPicks}
+          seen={modes.seen}
           chosen={modes.staged}
           disabled={!!busy || locked}
           onChoose={(choices) => {
-            modes.setChosen({ id: answering.interaction.id, choices });
-            if (choices.length && answering.question.custom && text) updateText('', 0);
+            modes.choose(choices);
+            if (choices.length && asked?.custom && text) updateText('', 0);
+          }}
+          onTab={modes.openTab}
+          onPicked={modes.picked}
+          onConfirm={() => {
+            if (!modes.confirm()) void modes.sendAnswer(cannotSubmit);
           }}
         />
       )}
@@ -1021,7 +1034,7 @@ function ComposerView({
           chosen={modes.staged}
           disabled={!!busy || locked}
           onChoose={(choices) => {
-            modes.setChosen({ id: answering.interaction.id, choices });
+            modes.choose(choices);
             if (choices.length && text) updateText('', 0);
           }}
         />

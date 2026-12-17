@@ -4,7 +4,7 @@ import path from 'node:path';
 import { askArgs, conversation, expect, newThread, send, startThread, test, threadState, toolResult } from './harness';
 import { script } from './activity-helpers';
 
-test('questions: nothing is staged, Enter sends the picked choice, several choices go together, and Decline declines', async ({
+test('questions: the recommended choice arrives staged, Enter sends it, several choices go together, and Decline declines', async ({
   page,
   project,
   model,
@@ -31,13 +31,9 @@ test('questions: nothing is staged, Enter sends the picked choice, several choic
   await startThread(page, project, 'ask the colour');
   const answer = page.getByRole('textbox', { name: 'Your answer' });
   const blue = page.getByRole('group', { name: 'Which colour?' }).getByRole('radio', { name: 'Blue (Recommended)' });
-  await expect(blue).not.toBeChecked();
+  // The recommended option arrives staged (owner, 2026-12-17): Enter in the empty box sends it.
+  await expect(blue).toBeChecked();
   await expect(answer).toBeFocused();
-  // Enter in the empty box sends nothing: no option is staged, even the recommended one.
-  await answer.press('Enter');
-  await expect(threadState(page, 'Needs answer')).toBeVisible();
-  expect(toolResult(model, 'call_colour')).toBeUndefined();
-  await blue.click();
   await answer.press('Enter');
   await expect(conversation(page).getByText('Colour noted.')).toBeVisible();
   expect(toolResult(model, 'call_colour')).toContain('Blue');
@@ -55,10 +51,75 @@ test('questions: nothing is staged, Enter sends the picked choice, several choic
 
   await send(page, 'ask the size');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
+  // Without a recommended option nothing is staged: Enter in the empty box sends nothing.
+  await answer.press('Enter');
+  await expect(threadState(page, 'Needs answer')).toBeVisible();
+  expect(toolResult(model, 'call_size')).toBeUndefined();
   await page.getByRole('button', { name: 'Decline' }).click();
   await expect(conversation(page).getByText('No size then.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(toolResult(model, 'call_size')).not.toMatch(/Small|Large/);
+});
+
+test('a form of several questions: a tab each on the composer, recommended picks, a click moves on, a double click confirms', async ({
+  page,
+  project,
+  model,
+}) => {
+  const choice = (value: string, title: string) => ({ const: value, title });
+  script(model, { userMessage: 'ask three things' }, [
+    [
+      {
+        id: 'call_form',
+        name: 'ask_user',
+        arguments: {
+          message: 'Three choices before I push the fix.',
+          requestedSchema: {
+            properties: {
+              a_approach: {
+                type: 'string',
+                title: 'Approach',
+                description: 'How should I bring the branch up to date?',
+                oneOf: [
+                  choice('rebase', 'Rebase onto main (Recommended)'),
+                  choice('merge', 'Merge main into the branch'),
+                ],
+              },
+              b_target: {
+                type: 'string',
+                title: 'Target',
+                description: 'Where should it deploy?',
+                oneOf: [choice('staging', 'staging (Recommended)'), choice('production', 'production')],
+              },
+              c_notes: { type: 'string', title: 'Notes', description: 'Anything the commit message should mention?' },
+            },
+          },
+        },
+      },
+    ],
+    'Form noted.',
+  ]);
+  await startThread(page, project, 'ask three things');
+  const tabs = page.getByRole('tablist', { name: 'Questions' }).getByRole('tab');
+  await expect(tabs).toHaveText(['Approach, answered', 'Target, Recommended picked', 'Notes, not answered']);
+  await expect(page.getByText('1 of 3 answered')).toBeVisible();
+  // A click picks and the next question to answer opens; a double click confirms, opening the one still unopened.
+  await page.getByRole('radio', { name: 'Merge main into the branch' }).click();
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs).toHaveText(['Approach, answered', 'Target, answered', 'Notes, not answered']);
+  // Clicks right after a question opens are ignored: try until the double click lands.
+  await expect(async () => {
+    await page.getByRole('radio', { name: 'production' }).dblclick();
+    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true', { timeout: 500 });
+  }).toPass();
+  expect(toolResult(model, 'call_form')).toBeUndefined();
+  await page.getByRole('textbox', { name: 'Your answer' }).fill('Mention the rollout');
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await expect(conversation(page).getByText('Form noted.')).toBeVisible();
+  const result = toolResult(model, 'call_form') ?? '';
+  expect(result).toContain('a_approach=merge');
+  expect(result).toContain('b_target=production');
+  expect(result).toContain('c_notes=Mention the rollout');
 });
 
 test('Needs you: a Thread waiting on permission is flagged in the sidebar while another Thread is open, and clears once answered', async ({

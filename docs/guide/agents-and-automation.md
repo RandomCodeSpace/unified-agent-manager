@@ -245,8 +245,9 @@ leaves the previous rows intact. Agent-created pins always stay snapshots.
 ## Forms
 
 Ask for a form when several decisions belong together. The agent asks
-them in one question and waits. Fields show in the order of the names the
-agent gave them. **Answer** sends every field's value to the agent.
+them in one question and waits. Each field gets a tab above the message
+box, in the order of the names the agent gave them. **Answer** sends every
+field's value to the agent.
 Keep secrets out of these fields.
 **Decline** tells the agent you won't answer, and **Cancel** dismisses the
 form. Stop, rewind or a service restart withdraws a pending form.

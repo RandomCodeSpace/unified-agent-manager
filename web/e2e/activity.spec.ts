@@ -68,8 +68,8 @@ test('a question is answered from the composer and the turn continues', async ({
   );
   await startThread(page, project, 'ask me a colour');
   const choices = page.getByRole('group', { name: 'Which colour?' });
-  // Recommended is a mark, not a pick: nothing is staged.
-  await expect(choices.getByRole('radio', { name: 'Blue (Recommended)' })).not.toBeChecked();
+  // The recommended option arrives staged; typed text replaces it.
+  await expect(choices.getByRole('radio', { name: 'Blue (Recommended)' })).toBeChecked();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
 
   await page.getByRole('textbox', { name: 'Your answer' }).fill('Green');

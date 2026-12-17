@@ -43,12 +43,13 @@ test("the agent's reason stays in the conversation, the question card shows each
   await expect(form.getByText('Nothing reads it any more.')).toHaveCount(0);
   const remove = form.getByRole('radio', { name: 'Yes, delete it — The 12 Dec snapshot is gone.' });
   const keep = form.getByRole('radio', { name: 'No, keep it (Recommended) — The file stays.' });
+  // The recommended option arrives staged (owner, 2026-12-17).
   await expect(remove).not.toBeChecked();
-  await expect(keep).not.toBeChecked();
+  await expect(keep).toBeChecked();
   await expect(form.getByText('Destructive')).toBeVisible();
   await expect(form.getByText('Recommended', { exact: true })).toBeVisible();
   await expect(form.getByText('The file stays.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Answer', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('button', { name: 'Answer', exact: true })).not.toHaveAttribute('aria-disabled', 'true');
   // The header keeps its pill while the question waits.
   await expect(threadState(page, 'Needs answer').getByText('Needs answer')).toBeVisible();
 

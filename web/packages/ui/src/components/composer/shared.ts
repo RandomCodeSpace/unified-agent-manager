@@ -209,9 +209,10 @@ export interface NewTask {
 export const NO_COMMANDS: Command[] = [];
 
 /**
- * A pending question or native plan review answered from the composer's isolated buffer.
+ * A pending question or native plan review answered from the composer's isolated buffer. A question's form has one
+ * or more questions; the composer shows one at a time, with a tab for each when there are several.
  */
-export type Answering = ({ kind: 'question'; question: Question } | { kind: 'plan'; plan: PlanReview }) & {
+export type Answering = ({ kind: 'question'; questions: Question[] } | { kind: 'plan'; plan: PlanReview }) & {
   interaction: Interaction;
   onAnswered: (i: Interaction) => void;
 };
@@ -220,7 +221,7 @@ export type Answering = ({ kind: 'question'; question: Question } | { kind: 'pla
 export const NO_CHOICES: string[] = [];
 /** Why files cannot be added while a question waits: an answer is an option or typed text, nothing else. */
 export const ANSWER_FIRST = 'Answer the question first.';
-/** While a form card waits: the card is where it is answered. */
+/** While a form card waits (a form with its own actions, or a question while a plan holds the composer): the card is where it is answered. */
 export const CARD_FIRST = 'Answer in the card above';
 /** Why other files are left out of an answer whose question takes images. */
 export const IMAGES_ONLY = 'An answer takes images only.';
