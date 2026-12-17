@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { SpecFeature, SpecState, SpecToolStatus } from '../src/api/types-workspace.ts';
+import {
+  blockerWords,
+  currentStep,
+  headerWords,
+  specCommand,
+  specPlaceholder,
+  specRow,
+  specSkillWords,
+  stepTasks,
+  stepTurn,
+  stepWord,
+} from '../src/lib/spec.ts';
+import { callWords } from '../src/lib/transcript/timeline.ts';
+
+const tool = (over: Partial<SpecToolStatus> = {}): SpecToolStatus => ({
+  tool: 'speckit',
+  label: 'Spec Kit',
+  configured: true,
+  cli: { found: true },
+  copilot_skills: true,
+  problem: '',
+  can_setup: false,
+  ...over,
+});
+
+const feature = (over: Partial<SpecFeature> = {}): SpecFeature => ({
+  id: '004-csv-export',
+  dir: 'specs/004-csv-export',
+  current: 'clarify',
+  running: false,
+  steps: [
+    { id: 'constitution', label: 'Constitution', state: 'done' },
+    { id: 'specify', label: 'Specify', state: 'done' },
+    { id: 'clarify', label: 'Clarify', state: 'current', optional: true },
+    { id: 'plan', label: 'Plan', state: 'pending' },
+  ],
+  next: { step: 'clarify', command: '/speckit-clarify', label: 'Run Clarify', skip_to: 'plan' },
+  complete: false,
+  ...over,
+});
+
+const state = (over: Partial<SpecState> = {}): SpecState => ({
+  enabled: true,
+  tool: 'speckit',
+  tools: [tool()],
+  thread: { mode: 'offered', tool: 'speckit' },
+  feature: null,
+  ...over,
+});
+
+test('step words name the step, never the skill id', () => {
+  assert.equal(stepWord('speckit', 'clarify'), 'Clarify');
+  assert.equal(stepWord('openspec', 'apply-change'), 'Apply');
+  assert.equal(stepWord('openspec', 'sync-specs'), 'Sync specs');
+  assert.equal(stepWord('openspec', 'ff-change'), 'Fast-forward');
+  assert.equal(stepWord('openspec', 'bulk-archive-change'), 'Bulk archive');
+  assert.equal(specSkillWords('speckit-clarify'), 'Spec Kit · Clarify');
+  assert.equal(specSkillWords(' openspec-apply-change '), 'OpenSpec · Apply');
+  assert.equal(specSkillWords('code-review'), '');
+  assert.equal(specSkillWords('uam'), '');
+});
+
+test('a message that starts with a step command splits into the badge and the words', () => {
+  assert.deepEqual(specCommand('/speckit-specify Add CSV export'), {
+    tool: 'speckit',
+    step: 'Specify',
+    command: '/speckit-specify',
+    rest: 'Add CSV export',
+  });
+  assert.deepEqual(specCommand('/openspec-apply-change'), {
+    tool: 'openspec',
+    step: 'Apply',
+    command: '/openspec-apply-change',
+    rest: '',
+  });
+  assert.equal(specCommand('/speckit-clarifyx')?.step, 'Clarifyx');
+  assert.equal(specCommand('please /speckit-clarify'), null);
+  assert.equal(specCommand('/speckitclarify'), null);
+  assert.equal(specCommand('/plan do it'), null);
+  assert.equal(stepTurn('/speckit-clarify', '  Prefer ISO dates. '), '/speckit-clarify Prefer ISO dates.');
+  assert.equal(stepTurn('/speckit-clarify', '   '), '/speckit-clarify');
+});
+
+test('no row without the routes, with the switch off, or after Not now', () => {
+  assert.equal(specRow(null, {}), null);
+  assert.equal(specRow({ enabled: false }, {}), null);
+  assert.equal(specRow(state({ thread: { mode: 'declined', tool: 'speckit' } }), {}), null);
+  assert.equal(specRow(state(), { draft: true, choice: 'decline' }), null);
+  assert.equal(specRow(state({ tool: '', tools: [] }), {}), null);
+});
+
+test('a configured tool is offered, warned about, started, stepped and done', () => {
+  assert.equal(specRow(state(), {})?.kind, 'offer');
+  assert.equal(specRow(state({ thread: null }), {})?.kind, 'offer');
+  assert.equal(specRow(state({ thread: null }), { draft: true })?.kind, 'offer');
+  const warned = specRow(state({ tools: [tool({ problem: 'not_for_copilot' })] }), {});
+  assert.deepEqual(warned?.kind === 'warning' && warned.problem, 'not_for_copilot');
+  const accepted = { mode: 'accepted', tool: 'speckit' } as const;
+  assert.deepEqual(specRow(state({ thread: accepted }), {}), {
+    kind: 'start',
+    tool: 'speckit',
+    step: 'specify',
+    command: '/speckit-specify',
+  });
+  assert.deepEqual(
+    specRow(state({ tool: 'openspec', tools: [tool({ tool: 'openspec', label: 'OpenSpec' })], thread: null }), {
+      draft: true,
+      choice: 'accept',
+    }),
+    {
+      kind: 'start',
+      tool: 'openspec',
+      step: 'propose',
+      command: '/openspec-propose',
+    },
+  );
+  assert.equal(specRow(state({ thread: accepted, feature: feature() }), {})?.kind, 'step');
+  assert.equal(specRow(state({ thread: accepted, feature: feature({ complete: true }) }), {})?.kind, 'done');
+  // An unknown mode shows nothing rather than guess.
+  assert.equal(specRow(state({ thread: { mode: 'other' as 'accepted', tool: 'speckit' } }), {}), null);
+});
+
+test('a setup in flight, or its failure, takes the row', () => {
+  const s = state({
+    tool: '',
+    tools: [
+      tool({
+        configured: false,
+        can_setup: true,
+        setup: { kind: 'new', command: 'specify init --here', adds: [], first_step: 'constitution' },
+      }),
+    ],
+  });
+  assert.deepEqual(specRow(s, { setup: { tool: 'speckit' } }), {
+    kind: 'setting-up',
+    tool: 'speckit',
+    command: 'specify init',
+  });
+  assert.deepEqual(specRow(state({ tools: [] }), { setup: { tool: 'openspec' } }), {
+    kind: 'setting-up',
+    tool: 'openspec',
+    command: '',
+  });
+  assert.deepEqual(specRow(s, { setup: { tool: 'speckit', error: 'not writable' } }), {
+    kind: 'setup-failed',
+    tool: 'speckit',
+    reason: 'not writable',
+  });
+});
+
+test('setup is offered for installed tools, Spec Kit first only in a Project with no code', () => {
+  const sk = (kind: 'new' | 'existing') =>
+    tool({
+      configured: false,
+      can_setup: true,
+      setup: { kind, command: 'specify init', adds: [], first_step: 'constitution' },
+    });
+  const os = tool({
+    tool: 'openspec',
+    label: 'OpenSpec',
+    configured: false,
+    can_setup: true,
+    setup: { kind: 'existing', command: 'openspec init', adds: [], first_step: 'explore' },
+  });
+  const order = (s: SpecState) => {
+    const row = specRow(s, {});
+    return row?.kind === 'setup' ? row.tools.map((t) => t.tool) : row;
+  };
+  assert.deepEqual(order(state({ tool: '', tools: [sk('new'), os], thread: null })), ['speckit', 'openspec']);
+  assert.deepEqual(order(state({ tool: '', tools: [sk('existing'), os], thread: null })), ['openspec', 'speckit']);
+  assert.deepEqual(order(state({ tool: '', tools: [os, sk('new')], thread: null })), ['speckit', 'openspec']);
+  assert.equal(order(state({ tool: '', tools: [sk('new')], setup_dismissed: true })), null);
+  assert.equal(order(state({ tool: '', tools: [sk('new')], thread: { mode: 'accepted', tool: '' } })), null);
+  assert.equal(order(state({ tool: '', tools: [tool({ configured: false })] })), null);
+});
+
+test('the step, its place, its tasks and its blockers in words', () => {
+  const f = feature();
+  assert.deepEqual(currentStep(f), { label: 'Clarify', index: 2, count: 4 });
+  assert.deepEqual(currentStep(feature({ current: 'unknown' })), { label: 'Unknown', index: 0, count: 4 });
+  assert.equal(headerWords(f), 'Clarify · 3/4');
+  assert.equal(stepTasks(f), null);
+  const implement = feature({
+    current: 'implement',
+    steps: [{ id: 'implement', label: 'Implement', state: 'running' }],
+    tasks: { done: 14, total: 32 },
+  });
+  assert.deepEqual(stepTasks(implement), { done: 14, total: 32 });
+  assert.equal(headerWords(implement), 'Implement · 14/32');
+  assert.equal(stepTasks(feature({ tasks: { done: 0, total: 0 } })), null);
+  assert.equal(headerWords(feature({ complete: true })), 'Done');
+  assert.equal(blockerWords({ kind: 'clarifications', count: 2 }), '2 clarifications open');
+  assert.equal(blockerWords({ kind: 'clarifications', count: 1 }), '1 clarification open');
+  assert.equal(blockerWords({ kind: 'findings', count: 1 }), '1 high finding');
+  assert.equal(blockerWords({ kind: 'findings', count: 3 }), '3 high findings');
+  assert.equal(blockerWords({ kind: 'open_tasks', count: 3 }), '3 open tasks');
+});
+
+test('the placeholder asks for the description while the first step waits', () => {
+  assert.equal(specPlaceholder(null, false), '');
+  assert.equal(
+    specPlaceholder({ kind: 'start', tool: 'speckit', step: 'specify', command: '/speckit-specify' }, true),
+    'Describe the feature…',
+  );
+  assert.equal(
+    specPlaceholder({ kind: 'start', tool: 'openspec', step: 'propose', command: '/openspec-propose' }, false),
+    'Describe the change, then Run Propose…',
+  );
+  assert.equal(specPlaceholder({ kind: 'setting-up', tool: 'speckit', command: '' }, true), 'Describe the feature…');
+  const specify = feature({
+    current: 'specify',
+    next: { step: 'specify', command: '/speckit-specify', label: 'Run Specify' },
+  });
+  assert.equal(
+    specPlaceholder({ kind: 'step', tool: 'speckit', feature: specify }, false),
+    'Describe the feature, then Run Specify…',
+  );
+  assert.equal(specPlaceholder({ kind: 'step', tool: 'speckit', feature: { ...specify, running: true } }, false), '');
+  assert.equal(specPlaceholder({ kind: 'step', tool: 'speckit', feature: feature() }, false), '');
+});
+
+test('a spec skill load reads as its tool and step; any other skill keeps its name', () => {
+  const load = (skill: string) =>
+    callWords(
+      {
+        id: 's',
+        kind: 'tool',
+        time: '',
+        tool: { name: 'skill', status: 'completed', input: JSON.stringify({ skill }) },
+      },
+      false,
+    ).label;
+  assert.equal(load('speckit-clarify'), 'Loaded Spec Kit · Clarify');
+  assert.equal(load('openspec-apply-change'), 'Loaded OpenSpec · Apply');
+  assert.equal(load('tdd'), 'Loaded skill tdd');
+});

@@ -3193,6 +3193,8 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       terminal: true,
       // On here, unlike the service, so a Thread's menu shows its execution modes.
       autopilot: true,
+      // On by default, as on the service; the routes answer only under `?mock&spec=<scenario>` (mock/spec.ts).
+      spec_tools: true,
       // The setting names a model with effort and a long context, so the Settings section and a draft show them resolved.
       task_defaults: {
         provider: 'copilot',

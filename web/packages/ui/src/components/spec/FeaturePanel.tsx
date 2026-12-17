@@ -1,0 +1,256 @@
+import { ArrowRight, Check, X } from 'lucide-react';
+import type { ReactNode } from 'react';
+import type { SpecDelta, SpecFeature, SpecStep, SpecTool } from '../../api';
+import { cn } from '../../lib/cn';
+import { useInlineEscape } from '../../lib/overlays';
+import { currentStep, stepTasks, stepWord } from '../../lib/spec';
+import { Button } from '../ui/button';
+import { Meter } from '../ui/meter';
+import { PanelFoot } from '../ui/panel';
+import { PanelHeader, SidePanel } from '../ui/side-panel';
+import { ToolBadge } from './SpecRow';
+import type { SpecControl } from './useSpec';
+
+/**
+ * The Feature panel (mock 2C): every step of the Thread's feature or change with its files, open questions, task
+ * groups and spec deltas, and the next step in its foot. A right side panel like Changes; a file opens in the
+ * Files preview.
+ */
+export function FeaturePanel({
+  tool,
+  feature,
+  control,
+  inline,
+  open,
+  onClose,
+  onClosed,
+  onOpenFile,
+}: Readonly<{
+  tool: SpecTool;
+  feature: SpecFeature;
+  control: SpecControl;
+  inline: boolean;
+  open: boolean;
+  onClose: () => void;
+  onClosed: () => void;
+  onOpenFile: (path: string, opener: HTMLElement) => void;
+}>) {
+  useInlineEscape(inline && open, onClose);
+  const noun = tool === 'speckit' ? 'Feature' : 'Change';
+  const slash = feature.dir.lastIndexOf('/');
+  const { index, count, label } = currentStep(feature);
+  const next = feature.next;
+  const tasks = feature.tasks;
+  // The step that works through tasks.md: the current one while it does, Implement (Apply) once all is done.
+  const taskStep = feature.complete
+    ? feature.steps.find((s) => s.id === 'implement' || s.id === 'apply')?.id
+    : stepTasks(feature)
+      ? feature.current
+      : undefined;
+  return (
+    <SidePanel
+      id="spec"
+      inline={inline}
+      open={open}
+      onClose={onClose}
+      onClosed={onClosed}
+      label={noun}
+      defaultWidth={380}
+    >
+      <PanelHeader>
+        <ToolBadge tool={tool} />
+        <h2 className="min-w-0 flex-1 truncate text-title text-ink">{noun}</h2>
+        <Button size="icon-md" aria-label={`Close ${noun.toLowerCase()}`} className="text-muted" onClick={onClose}>
+          <X />
+        </Button>
+      </PanelHeader>
+      <div
+        role="region"
+        aria-label={`The ${noun.toLowerCase()}'s steps`}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.
+        tabIndex={0}
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-1 pb-4"
+      >
+        <p className="truncate text-caption text-muted" title={feature.dir}>
+          {feature.dir.slice(0, slash + 1)}
+          <span className="font-mono text-code-sm text-ink">{feature.dir.slice(slash + 1)}</span>
+        </p>
+        <ol aria-label="Steps" className="flex flex-col">
+          {feature.steps.map((step, i) => (
+            <StepItem
+              key={step.id}
+              tool={tool}
+              step={step}
+              last={i === feature.steps.length - 1}
+              tasks={tasks?.total && step.id === taskStep ? tasks : undefined}
+              deltas={step.id === 'specs' ? feature.deltas : undefined}
+              onOpenFile={onOpenFile}
+            />
+          ))}
+        </ol>
+      </div>
+      <PanelFoot className="h-auto min-h-12 flex-wrap justify-end py-2">
+        <span className="mr-auto">
+          {feature.complete
+            ? `${count} of ${count} steps`
+            : feature.running
+              ? `${label} running`
+              : `step ${index + 1} of ${count}`}
+        </span>
+        {next &&
+          !feature.complete &&
+          (feature.running ? (
+            <Button size="sm" variant="secondary" disabled>
+              {stepWord(tool, next.step)}
+              <ArrowRight />
+            </Button>
+          ) : (
+            <>
+              {next.skip_to && (
+                <Button size="sm" disabled={control.busy} onClick={() => void control.skip(next.step)}>
+                  Skip to {stepWord(tool, next.skip_to)}
+                </Button>
+              )}
+              <Button size="sm" variant="ink" disabled={control.busy} onClick={() => control.run(next.command)}>
+                {next.label}
+                <ArrowRight />
+              </Button>
+            </>
+          ))}
+      </PanelFoot>
+    </SidePanel>
+  );
+}
+
+function Marker({ state }: Readonly<{ state: SpecStep['state'] }>) {
+  if (state === 'done')
+    return (
+      <span className="flex size-4 items-center justify-center rounded-full bg-positive text-on-positive">
+        <Check aria-hidden="true" className="size-3" strokeWidth={3} />
+      </span>
+    );
+  if (state === 'current' || state === 'running')
+    return (
+      <span
+        className={cn(
+          'flex size-4 items-center justify-center rounded-full border-2',
+          state === 'running' ? 'border-activity' : 'border-ink',
+        )}
+      >
+        <span className={cn('size-1.5 rounded-full', state === 'running' ? 'bg-activity' : 'bg-ink')} />
+      </span>
+    );
+  return <span className="block size-4 rounded-full border-[1.5px] border-hairline-strong" />;
+}
+
+const STATE_WORD: Record<SpecStep['state'], string> = {
+  done: 'done',
+  current: 'next',
+  running: 'running',
+  pending: 'to do',
+  skipped: 'skipped',
+};
+
+function StepItem({
+  tool,
+  step,
+  last,
+  tasks,
+  deltas,
+  onOpenFile,
+}: Readonly<{
+  tool: SpecTool;
+  step: SpecStep;
+  last: boolean;
+  tasks?: SpecFeature['tasks'];
+  deltas?: SpecDelta[] | null;
+  onOpenFile: (path: string, opener: HTMLElement) => void;
+}>) {
+  const lit = step.state === 'done' || step.state === 'current' || step.state === 'running';
+  const files = step.files ?? [];
+  return (
+    <li className="relative flex gap-3 pb-3 last:pb-0">
+      {!last && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            'absolute top-5 bottom-0.5 left-[7px] w-0.5 rounded-full',
+            step.state === 'done' ? 'bg-positive' : 'bg-fill-strong',
+          )}
+        />
+      )}
+      <span aria-hidden="true" className="mt-0.5 shrink-0">
+        <Marker state={step.state} />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <p className={cn('text-ui font-medium', lit ? 'text-ink' : 'text-muted')}>
+          {step.label}
+          {tasks && step.state !== 'done' && !step.summary && ` · ${tasks.done} of ${tasks.total}`}
+          <span className="sr-only">, {STATE_WORD[step.state]}</span>
+          {step.state === 'skipped' && <span className="font-normal"> · skipped</span>}
+          {step.optional && step.state === 'pending' && <span className="font-normal"> · optional</span>}
+        </p>
+        {(files.length > 0 || step.summary) && (
+          <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-muted">
+            {files.map((path) => (
+              <button
+                key={path}
+                type="button"
+                title={`Open ${path}`}
+                className="rounded-xs bg-tint-well px-1 font-mono text-code-sm text-file-link hover:underline focus-visible:outline-2 focus-visible:outline-focus"
+                onClick={(e) => onOpenFile(path, e.currentTarget)}
+              >
+                {path.slice(path.lastIndexOf('/') + 1)}
+              </button>
+            ))}
+            {step.summary && (
+              <span>
+                {files.length > 0 && '· '}
+                {step.summary}
+              </span>
+            )}
+          </p>
+        )}
+        {step.open?.map((q) => (
+          <p key={q} className="rounded-sm bg-attention-wash px-2 py-1 text-caption text-attention">
+            {q}
+          </p>
+        ))}
+        {deltas?.map((d) => (
+          <p key={d.capability} className="flex flex-wrap items-center gap-1 text-caption text-muted">
+            {d.capability}
+            {d.added > 0 && <Delta className="bg-diff-add-bg text-diff-add-text">+{d.added} ADDED</Delta>}
+            {d.modified > 0 && <Delta className="bg-warning-wash text-warning">~{d.modified} MODIFIED</Delta>}
+            {d.removed > 0 && <Delta className="bg-diff-del-bg text-diff-del-text">−{d.removed} REMOVED</Delta>}
+            {d.renamed > 0 && <Delta className="bg-fill text-body">{d.renamed} RENAMED</Delta>}
+          </p>
+        ))}
+        {tasks && (
+          <div className="mt-1 flex flex-col gap-1.5">
+            <Meter
+              share={tasks.done / tasks.total}
+              fill={step.state === 'running' ? 'bg-activity' : 'bg-positive'}
+              className="h-1"
+            />
+            {tasks.groups && tasks.groups.length > 0 && (
+              <ul aria-label={`${stepWord(tool, step.id)} task groups`} className="flex flex-col gap-1 text-caption">
+                {tasks.groups.map((g) => (
+                  <li key={g.title} className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate text-body">{g.title}</span>
+                    <span className="shrink-0 text-muted tabular-nums">
+                      {g.done} / {g.total}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Delta({ className, children }: Readonly<{ className: string; children: ReactNode }>) {
+  return <span className={cn('rounded-xs px-1 font-mono text-code-sm font-semibold', className)}>{children}</span>;
+}

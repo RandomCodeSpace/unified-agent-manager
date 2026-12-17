@@ -1,0 +1,590 @@
+import { ArrowRight, Check, FileText, TriangleAlert } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import type { SpecFeature, SpecProblem, SpecSetup, SpecTool, SpecToolStatus } from '../../api';
+import { cn } from '../../lib/cn';
+import {
+  SPEC_TOOL_LABEL,
+  blockerWords,
+  currentStep,
+  stepTasks,
+  stepWord,
+  type SpecCommand,
+  type SpecRow as Row,
+} from '../../lib/spec';
+import { Button } from '../ui/button';
+import { Dialog } from '../ui/dialog';
+import { Meter } from '../ui/meter';
+import { Spinner } from '../ui/spinner';
+import type { SpecControl } from './useSpec';
+
+const CLI: Record<SpecTool, string> = { speckit: 'specify', openspec: 'openspec' };
+const WORK: Record<SpecTool, { thing: string; steps: string }> = {
+  speckit: { thing: 'feature', steps: 'Specify, Plan, Tasks and Implement' },
+  openspec: { thing: 'change', steps: 'Propose, Apply and Archive' },
+};
+
+/** The tool's name on a quiet tile with a page glyph: the row's, the panel's and the dialog's lead. */
+export function ToolBadge({ tool, className }: Readonly<{ tool: SpecTool; className?: string }>) {
+  return (
+    <span
+      className={cn(
+        'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-sm bg-fill px-2 text-ui font-medium text-ink',
+        className,
+      )}
+    >
+      <FileText aria-hidden="true" className="size-3.5" />
+      {SPEC_TOOL_LABEL[tool]}
+    </span>
+  );
+}
+
+/** A message that ran a step: "Spec Kit · Clarify" in place of the command, which stays in its hover and its Copy. */
+export function SpecMessageBadge({ spec }: Readonly<{ spec: SpecCommand }>) {
+  return (
+    <span
+      title={spec.command}
+      className="mr-1.5 inline-flex h-6 items-center gap-1.5 rounded-full bg-raised px-2 align-[-0.2em] text-ui font-medium whitespace-nowrap text-ink shadow-raised"
+    >
+      <FileText aria-hidden="true" className="size-3.5" />
+      {SPEC_TOOL_LABEL[spec.tool]}
+      <span aria-hidden="true" className="text-muted">
+        ·
+      </span>
+      <span className="sr-only">, </span>
+      {spec.step}
+    </span>
+  );
+}
+
+/** One dot per step: green done, a wide pill for the current one (blue while it runs), grey still to come. */
+function StepDots({ feature }: Readonly<{ feature: SpecFeature }>) {
+  return (
+    <span aria-hidden="true" data-spec-dots="" className="flex shrink-0 items-center gap-1">
+      {feature.steps.map((s) => (
+        <span
+          key={s.id}
+          title={s.label}
+          className={cn(
+            'h-1.5 rounded-full',
+            s.state === 'done' && 'w-1.5 bg-positive',
+            s.state === 'current' && 'w-4 bg-ink',
+            s.state === 'running' && 'w-4 bg-activity',
+            s.state === 'pending' && 'w-1.5 bg-hairline-strong',
+            s.state === 'skipped' && 'w-1.5 bg-transparent ring-1 ring-hairline-strong ring-inset',
+          )}
+        />
+      ))}
+    </span>
+  );
+}
+
+function Pill({ tone, children }: Readonly<{ tone: 'attention' | 'activity'; children: ReactNode }>) {
+  return (
+    <span
+      className={cn(
+        'inline-flex h-6 shrink-0 items-center rounded-full px-2 text-ui whitespace-nowrap',
+        tone === 'attention' ? 'bg-attention-wash text-attention' : 'bg-activity-wash text-activity',
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** What a problem says, with no install instructions: the owner installs the tools their own way. */
+function problemWords(t: SpecToolStatus, problem: Exclude<SpecProblem, ''>): { title: string; body: ReactNode } {
+  const name = t.label || SPEC_TOOL_LABEL[t.tool];
+  const cli = <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm">{CLI[t.tool]}</code>;
+  switch (problem) {
+    case 'cli_missing':
+      return {
+        title: `This Project uses ${name}, but the ${name} CLI is not installed.`,
+        body: <>Its steps call {cli}, which UAM cannot find. Check again once it is on this machine.</>,
+      };
+    case 'cli_outside_path':
+      return {
+        title: `${name} is installed, but UAM cannot see it yet.`,
+        body: (
+          <>
+            Found at <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm">{t.cli.path}</code> in your
+            login shell, outside the PATH UAM started with. A restart picks it up; running Threads continue after it.
+          </>
+        ),
+      };
+    case 'not_for_copilot':
+      return {
+        title: `This Project uses ${name}, but not for Copilot.`,
+        body: `It was set up for another agent, so Copilot has no ${name} steps.${
+          t.setup && t.cli.found ? ` Set it up for Copilot to use them here.` : ' Check again once it has them.'
+        }`,
+      };
+    case 'skills_hidden':
+      return {
+        title: `This Project's skill list leaves out ${name}.`,
+        body: `Threads here are not offered its skills, so its steps cannot run. Allow them in the Project's skills, then check again.`,
+      };
+    case 'store_elsewhere':
+      return {
+        title: `This Project keeps its ${name} specs outside the repository.`,
+        body: `Its config sets a store, and UAM reads only inside the Thread's folder, so it cannot follow the steps.`,
+      };
+  }
+}
+
+/**
+ * The row on top of the composer (owner picks 1A, 2A, R3A, S1A): the offer, a warning with its fix, the offer to set a
+ * tool up, the setup in flight, then the feature's step with its next step as a button, and its end. `onRun` sends a
+ * step command with whatever is typed; `answering`: a question waits in the composer, so the step waits too.
+ */
+export function SpecTopRow({
+  row,
+  control,
+  answering,
+  disabled,
+  onRun,
+}: Readonly<{
+  row: Row;
+  control: SpecControl;
+  answering: boolean;
+  disabled: boolean;
+  onRun: (command: string) => void;
+}>) {
+  const [dialog, setDialog] = useState<{ tool: SpecToolStatus; mode: 'init' | 'add_copilot' } | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const off = disabled || control.busy;
+  const project = control.projectName;
+  const openSetup = (tool: SpecToolStatus, mode: 'init' | 'add_copilot') => {
+    setDialog({ tool, mode });
+    setDialogOpen(true);
+  };
+  const confirmSetup = async () => {
+    if (!dialog) return;
+    const { tool, mode } = dialog;
+    setDialogOpen(false);
+    const ok = await control.runSetup(tool.tool, mode);
+    if (!ok) return;
+    if (mode === 'add_copilot') {
+      await control.check();
+      return;
+    }
+    // Set up and start: the Thread takes the tool, and its first step goes as the turn.
+    await control.answer('accept');
+    const first = tool.setup?.first_step;
+    if (first) onRun(`/${tool.tool}-${first}`);
+  };
+
+  let body: ReactNode;
+  let tone: 'plain' | 'warning' | 'success' = 'plain';
+  switch (row.kind) {
+    case 'offer': {
+      const t = row.tool.tool;
+      const name = SPEC_TOOL_LABEL[t];
+      body = (
+        <>
+          <ToolBadge tool={t} />
+          <p className="min-w-48 flex-1 text-ui text-body">
+            <strong className="font-semibold text-ink">This Project uses {name}.</strong> Build this Thread as a{' '}
+            {WORK[t].thing}? UAM takes it through {WORK[t].steps}.
+          </p>
+          <span className="flex shrink-0 items-center gap-1">
+            <Button size="sm" disabled={off} onClick={() => void control.answer('decline')}>
+              Not now
+            </Button>
+            <Button size="sm" variant="ink" disabled={off} onClick={() => void control.answer('accept')}>
+              Use {name}
+            </Button>
+          </span>
+        </>
+      );
+      break;
+    }
+    case 'warning':
+    case 'setup-failed': {
+      tone = 'warning';
+      const words =
+        row.kind === 'warning'
+          ? problemWords(row.tool, row.problem)
+          : { title: `Could not set up ${SPEC_TOOL_LABEL[row.tool]} in ${project}.`, body: row.reason };
+      let action: ReactNode;
+      if (row.kind === 'warning' && row.problem === 'cli_outside_path')
+        action = (
+          <Button size="sm" variant="ink" disabled={off} onClick={() => void control.restart()}>
+            Restart UAM
+          </Button>
+        );
+      else if (row.kind === 'warning' && row.problem === 'not_for_copilot' && row.tool.setup && row.tool.cli.found) {
+        const t = row.tool;
+        action = (
+          <Button size="sm" variant="ink" disabled={off} onClick={() => openSetup(t, 'add_copilot')}>
+            Set up for Copilot
+          </Button>
+        );
+      } else
+        action = (
+          <Button size="sm" variant="ink" disabled={off} onClick={() => void control.check()}>
+            Check again
+          </Button>
+        );
+      body = (
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
+            <p className="min-w-48 flex-1 text-ui font-semibold text-ink">{words.title}</p>
+            <span className="flex shrink-0 items-center gap-1">
+              {row.kind === 'warning' && (
+                <Button size="sm" disabled={off} onClick={() => void control.answer('decline')}>
+                  Not now
+                </Button>
+              )}
+              {action}
+            </span>
+          </div>
+          <p className="text-caption text-body">{words.body}</p>
+        </div>
+      );
+      break;
+    }
+    case 'setup': {
+      const [first, second] = row.tools;
+      body = (
+        <>
+          {!second && <ToolBadge tool={first.tool} />}
+          <p className="min-w-48 flex-1 text-ui text-body">
+            {second ? (
+              <>
+                <strong className="font-semibold text-ink">
+                  {SPEC_TOOL_LABEL.speckit} and {SPEC_TOOL_LABEL.openspec} are installed.
+                </strong>{' '}
+                Use one in {project}?
+              </>
+            ) : (
+              <>
+                <strong className="font-semibold text-ink">{first.label} is installed on this machine.</strong> Set it
+                up in {project} and build this Thread as a {WORK[first.tool].thing}?
+              </>
+            )}
+          </p>
+          <span className="flex shrink-0 flex-wrap items-center gap-1">
+            <Button size="sm" disabled={off} onClick={() => void control.dismissSetup()}>
+              Not in this Project
+            </Button>
+            {second && (
+              <Button size="sm" variant="secondary" disabled={off} onClick={() => openSetup(second, 'init')}>
+                <FileText />
+                Set up {second.label}…
+              </Button>
+            )}
+            <Button size="sm" variant="ink" disabled={off} onClick={() => openSetup(first, 'init')}>
+              {second && <FileText />}
+              Set up {first.label}…
+            </Button>
+          </span>
+        </>
+      );
+      break;
+    }
+    case 'setting-up':
+      body = (
+        <>
+          <ToolBadge tool={row.tool} />
+          <Spinner />
+          <span role="status" className="min-w-0 flex-1 truncate text-ui font-medium text-activity">
+            Setting up {SPEC_TOOL_LABEL[row.tool]} in {project}…
+          </span>
+          {row.command && <span className="shrink-0 text-caption text-muted">{row.command}</span>}
+        </>
+      );
+      break;
+    case 'start': {
+      const word = stepWord(row.tool, row.step);
+      body = (
+        <>
+          <ToolBadge tool={row.tool} />
+          <span className="min-w-0 flex-1 truncate text-ui text-body">
+            <strong className="font-semibold text-ink">{word}</strong> · first step
+          </span>
+          {answering ? (
+            <Pill tone="attention">Waiting for you</Pill>
+          ) : (
+            <Button size="sm" variant="ink" disabled={off} onClick={() => onRun(row.command)}>
+              Run {word}
+              <ArrowRight />
+            </Button>
+          )}
+        </>
+      );
+      break;
+    }
+    case 'step':
+      body = (
+        <StepRow
+          tool={row.tool}
+          feature={row.feature}
+          control={control}
+          answering={answering}
+          off={off}
+          onRun={onRun}
+        />
+      );
+      break;
+    case 'done': {
+      tone = 'success';
+      const { feature } = row;
+      const tasks = stepTasks(feature);
+      body = (
+        <>
+          <ToolBadge tool={row.tool} />
+          <Check aria-hidden="true" className="size-4 shrink-0 text-positive" strokeWidth={2.5} />
+          <p className="min-w-0 flex-1 truncate text-ui text-body">
+            <strong className="font-semibold text-ink">
+              {row.tool === 'speckit' ? 'Feature done' : 'Change done'}
+            </strong>
+            {tasks && ` · ${tasks.done} of ${tasks.total} tasks`} · {feature.steps.length} of {feature.steps.length}{' '}
+            steps
+          </p>
+          <span className="flex shrink-0 items-center gap-1">
+            {control.reviewChanges && (
+              <Button size="sm" variant="secondary" onClick={control.reviewChanges}>
+                Review changes
+              </Button>
+            )}
+            {control.startNext && (
+              <Button size="sm" variant="ink" onClick={control.startNext}>
+                Start next {WORK[row.tool].thing}
+                <ArrowRight />
+              </Button>
+            )}
+          </span>
+        </>
+      );
+      break;
+    }
+  }
+
+  return (
+    <>
+      <div
+        role="group"
+        aria-label={row.kind === 'step' || row.kind === 'done' || row.kind === 'start' ? 'Spec steps' : 'Spec tools'}
+        data-spec-row={row.kind}
+        className={cn(
+          'flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg px-2.5 py-2',
+          tone === 'warning' && 'bg-warning-wash',
+          tone === 'success' && 'bg-success-wash',
+        )}
+      >
+        {body}
+        {control.error && (
+          <p role="alert" className="basis-full text-caption text-error">
+            {control.error}
+          </p>
+        )}
+      </div>
+      <div className="fade-rule" aria-hidden="true" />
+      {dialog && (
+        <SetupDialog
+          tool={dialog.tool}
+          mode={dialog.mode}
+          project={project}
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
+          onClosed={() => setDialog(null)}
+          onConfirm={() => void confirmSetup()}
+        />
+      )}
+    </>
+  );
+}
+
+/** The step row (2A): the tool, the step and its place, a blocker, and the next step as the button. */
+function StepRow({
+  tool,
+  feature,
+  control,
+  answering,
+  off,
+  onRun,
+}: Readonly<{
+  tool: SpecTool;
+  feature: SpecFeature;
+  control: SpecControl;
+  answering: boolean;
+  off: boolean;
+  onRun: (command: string) => void;
+}>) {
+  const { label, index, count } = currentStep(feature);
+  const tasks = stepTasks(feature);
+  const next = feature.next;
+  const place = tasks ? `${tasks.done} of ${tasks.total} tasks` : `step ${index + 1} of ${count}`;
+  const lead = (
+    <>
+      <ToolBadge tool={tool} />
+      <span className="min-w-0 truncate text-ui text-body">
+        <strong className="font-semibold text-ink">{label}</strong> · {place}
+      </span>
+      {tasks ? (
+        <Meter
+          share={tasks.done / tasks.total}
+          fill={feature.running ? 'bg-activity' : 'bg-positive'}
+          className="w-24 shrink sm:w-40"
+        />
+      ) : (
+        <StepDots feature={feature} />
+      )}
+    </>
+  );
+  const blocker = feature.blockers?.[0];
+  return (
+    <>
+      {control.togglePanel ? (
+        <button
+          type="button"
+          aria-pressed={!!control.panelOpen}
+          aria-label={`${label}, ${place}. Show the steps`}
+          title="Show the steps"
+          className="-my-1 -ml-1 flex min-w-0 items-center gap-2 rounded-md py-1 pr-1.5 pl-1 outline-hidden hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-focus"
+          onClick={control.togglePanel}
+        >
+          {lead}
+        </button>
+      ) : (
+        <span className="flex min-w-0 items-center gap-2">{lead}</span>
+      )}
+      <span className="min-w-2 flex-1" />
+      <span className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+        {answering ? (
+          <Pill tone="attention">Waiting for you</Pill>
+        ) : feature.running ? (
+          <Pill tone="activity">Running</Pill>
+        ) : (
+          blocker && <Pill tone="attention">{blockerWords(blocker)}</Pill>
+        )}
+        {!answering &&
+          next &&
+          (feature.running ? (
+            <Button size="sm" variant="secondary" disabled>
+              {next.step === feature.current ? 'Next' : stepWord(tool, next.step)}
+              <ArrowRight />
+            </Button>
+          ) : (
+            <>
+              {next.skip_to && (
+                <Button size="sm" disabled={off} onClick={() => void control.skip(next.step)}>
+                  Skip to {stepWord(tool, next.skip_to)}
+                </Button>
+              )}
+              <Button size="sm" variant="ink" disabled={off} onClick={() => onRun(next.command)}>
+                {next.label}
+                <ArrowRight />
+              </Button>
+            </>
+          ))}
+      </span>
+    </>
+  );
+}
+
+const firstStepWords: Record<string, string> = {
+  constitution: "Copilot asks for your project's principles and writes constitution.md.",
+  explore: 'Copilot reads the existing code and describes it before the first change is proposed.',
+  specify: 'Copilot writes the spec from your description.',
+  propose: 'Copilot writes the proposal from your description.',
+};
+
+/** "`.specify/` (scripts, templates)": the path as code, the words after it plain. */
+function Added({ entry }: Readonly<{ entry: string }>) {
+  const m = /^(\S+)(.*)$/.exec(entry);
+  if (!m) return <>{entry}</>;
+  return (
+    <>
+      <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm">{m[1]}</code>
+      {m[2]}
+    </>
+  );
+}
+
+/** The setup's confirmation (S2A): what UAM runs, what it adds and leaves alone, and the first step. Nothing is written before Set up. */
+function SetupDialog({
+  tool,
+  mode,
+  project,
+  open,
+  onOpenChange,
+  onClosed,
+  onConfirm,
+}: Readonly<{
+  tool: SpecToolStatus;
+  mode: 'init' | 'add_copilot';
+  project: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onClosed: () => void;
+  onConfirm: () => void;
+}>) {
+  const setup: SpecSetup | undefined = tool.setup;
+  const name = SPEC_TOOL_LABEL[tool.tool];
+  const code = (s: string) => <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm">{s}</code>;
+  const first = mode === 'init' ? setup?.first_step : undefined;
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onClosed={onClosed}
+      className="max-w-sheet-wide"
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          <ToolBadge tool={tool.tool} />
+          <span>{mode === 'init' ? `Set up ${name} in ${project}` : `Set up ${name} for Copilot in ${project}`}</span>
+          {setup && (
+            <span
+              className={cn(
+                'ml-auto inline-flex h-6 items-center rounded-full px-2 text-ui font-medium',
+                setup.kind === 'new' ? 'bg-fill text-body' : 'bg-success-wash text-success',
+              )}
+            >
+              {setup.kind === 'new' ? 'New project' : 'Existing code'}
+            </span>
+          )}
+        </span>
+      }
+      footer={
+        <>
+          <span className="mr-auto self-center text-caption text-muted max-sm:basis-full">
+            Review the new files in Changes
+          </span>
+          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant="ink" disabled={!setup} onClick={onConfirm}>
+            {mode === 'init' ? 'Set up and start' : 'Set up'}
+          </Button>
+        </>
+      }
+    >
+      <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-ui">
+        <dt className="text-muted">UAM runs</dt>
+        <dd className="min-w-0 break-words">{setup ? code(setup.command) : '—'}</dd>
+        <dt className="text-muted">Adds</dt>
+        <dd className="min-w-0">
+          {setup?.adds.map((entry, i) => (
+            <span key={entry}>
+              {i > 0 && (i === setup.adds.length - 1 ? ' and ' : ', ')}
+              <Added entry={entry} />
+            </span>
+          ))}
+        </dd>
+        <dt className="text-muted">Leaves alone</dt>
+        <dd className="min-w-0">
+          Your code, {code('.gitignore')}, {code('AGENTS.md')}. No git commands; nothing is committed.
+        </dd>
+      </dl>
+      {first && (
+        <div className="mt-4 flex flex-col gap-1 rounded-md bg-fill p-3 text-ui">
+          <span className="text-caption text-muted">First step after setup</span>
+          <strong className="font-semibold text-ink">
+            {name} · {stepWord(tool.tool, first)}
+          </strong>
+          {firstStepWords[first] && <span className="text-body">{firstStepWords[first]}</span>}
+        </div>
+      )}
+    </Dialog>
+  );
+}

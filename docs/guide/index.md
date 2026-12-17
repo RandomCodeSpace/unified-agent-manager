@@ -36,6 +36,7 @@ See [[guide/limitations]] before relying on it across logout or restart.
 
 - [[guide/agents-and-automation]] covers subagents, messages and routines.
 - [[guide/usage-and-budgets]] explains limits, credits and cost estimates.
+- [[guide/spec-tools]] guides a Thread through Spec Kit or OpenSpec steps.
 - [[guide/settings]] covers preferences.
 - [[guide/running-the-service]] covers reconnecting, notifications, remote
   access and upgrades.

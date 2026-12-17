@@ -5,6 +5,7 @@ import {
   CheckCheck,
   CircleStop,
   Ellipsis,
+  FileText,
   Pencil,
   Plug,
   SquareTerminal,
@@ -22,9 +23,12 @@ import {
   type SessionDetail,
   type SessionState,
   type SessionSummary,
+  type SpecFeature,
+  type SpecTool,
 } from '../../api';
 import { cn } from '../../lib/cn';
 import { failureWords } from '../../lib/failure';
+import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
 import { BUDGET_REACHED, STOPPED_BY_YOU, commandsLeft } from '../../lib/tasks';
 import type { GitLabRef } from '../../lib/gitlabRefs';
 import { stopWords } from '../../lib/stop';
@@ -117,6 +121,10 @@ export interface HeaderProps {
   onToggleCharts: () => void;
   artifactsOpen: boolean;
   onToggleArtifacts: () => void;
+  /** The Thread's Spec Kit feature or OpenSpec change, while it follows one: its button opens the Feature panel. */
+  spec: { tool: SpecTool; feature: SpecFeature } | null;
+  specOpen: boolean;
+  onToggleSpec: () => void;
   terminal: boolean;
   terminalOpen: boolean;
   onTerminal: (projectId: string) => void;
@@ -352,6 +360,9 @@ export const TaskHeader = memo(
     onToggleCharts,
     artifactsOpen,
     onToggleArtifacts,
+    spec,
+    specOpen,
+    onToggleSpec,
     terminal,
     terminalOpen,
     onTerminal,
@@ -416,6 +427,16 @@ export const TaskHeader = memo(
         label: artifactsOpen ? 'Close published pages' : `Published pages, ${published}`,
         icon: <AppWindow />,
         onSelect: onToggleArtifacts,
+      });
+    const specWords = spec && headerWords(spec.feature);
+    if (fold && spec)
+      folded.push({
+        key: 'spec',
+        label: specOpen
+          ? `Close ${spec.tool === 'speckit' ? 'feature' : 'change'}`
+          : `${SPEC_TOOL_LABEL[spec.tool]}: ${specWords}`,
+        icon: <FileText />,
+        onSelect: onToggleSpec,
       });
     if (fold && terminal && project)
       folded.push({
@@ -566,6 +587,23 @@ export const TaskHeader = memo(
                 </Tip>
               )}
             </>
+          )}
+          {spec && !fold && (
+            <Tip
+              label={`${SPEC_TOOL_LABEL[spec.tool]} ${spec.tool === 'speckit' ? 'feature' : 'change'}: ${spec.feature.id}`}
+            >
+              <Button
+                id="spec-link"
+                size="md"
+                aria-pressed={specOpen}
+                aria-label={`${SPEC_TOOL_LABEL[spec.tool]}: ${specWords}`}
+                className="px-2 text-muted"
+                onClick={onToggleSpec}
+              >
+                <FileText />
+                <span className="text-ink">{specWords}</span>
+              </Button>
+            </Tip>
           )}
           {pinned > 0 && !fold && (
             <Tip label={`Charts pinned to ${project?.name ?? 'the project'}`}>

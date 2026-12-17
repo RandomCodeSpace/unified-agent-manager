@@ -79,7 +79,7 @@ test('the active composer permits draft settings and retains settings in prompt 
     t: 'follow up',
     files: ['notes.md'],
     attachmentIds: ['image-id'],
-    cmd: null,
+    asCommand: null,
     selection: current,
     compacts: false,
   };

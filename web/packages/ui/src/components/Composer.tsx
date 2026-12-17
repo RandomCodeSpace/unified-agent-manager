@@ -45,6 +45,7 @@ import { changeSettings, draftKey, newTaskKey } from '../lib/drafts';
 import { failureWords } from '../lib/failure';
 import { historyEntries, historyKey, lastPrompt, type Browsing } from '../lib/history';
 import { visibleModels } from '../lib/models';
+import { specPlaceholder, specRow, stepTurn } from '../lib/spec';
 import { awaitsUser } from '../lib/transcript';
 import { SUMMARY_KEYS } from '../state';
 import { ASIDE_COMMAND, TaskAsideReader, useAsides } from './AskAside';
@@ -56,6 +57,8 @@ import { EditStrip } from './EditResend';
 import { InlinePicker } from './InlinePicker';
 import { ComposerPlan, ComposerQuestion } from './Interactions';
 import { useApp } from './common';
+import { SpecTopRow } from './spec/SpecRow';
+import { SpecContext } from './spec/useSpec';
 import { CompactFirst, usePassed } from './composer/CompactFirst';
 import { ComposerNotices } from './composer/ComposerNotices';
 import { ComposerQueue } from './composer/ComposerQueue';
@@ -495,6 +498,12 @@ function ComposerView({
     !newTask &&
     !!session.capabilities.questions &&
     session.interactions.some((i) => awaitsUser(i) && i.kind === 'question' && !!i.options?.length);
+  // The spec tool's row on top (Spec Kit, OpenSpec): not for a subagent's view, a past prompt's edit or a read-only Thread.
+  const spec = useContext(SpecContext);
+  const shownSpec =
+    spec && !subagent && !modes.editing && !locked
+      ? specRow(spec.state, { draft: !!newTask, choice: spec.choice, setup: spec.setup })
+      : null;
   /** Why nothing can be sent now; empty when it can. */
   function describeBlocked(): string {
     if (cardWaits && !cmd) return CARD_FIRST;
@@ -528,6 +537,17 @@ function ComposerView({
     empty ||
     !!blocked ||
     (!!modes.editing && !modes.shownPreview.preview);
+  // A spec step's Run needs no typed text: its command alone is a turn. It waits for the turn, an upload, the budget and a card.
+  const stepBlocked =
+    !!busy ||
+    locked ||
+    live ||
+    session.state === 'starting' ||
+    attachments.uploading ||
+    !!attachments.refused ||
+    !!attachments.modelRefusal ||
+    cardWaits ||
+    atBudget;
   // Offered once the prompt cache has expired, for a plain message to a quiet Thread (the service leaves the time out otherwise).
   const compactOffered =
     cacheExpired && !session.compacting && !live && !newTask && !answering && !cmd && !modes.editing && !locked;
@@ -541,9 +561,14 @@ function ComposerView({
   // Send looks disabled but stays hoverable and focusable (`aria-disabled`), so its tooltip can say why.
   const sendOff = cannotSubmit || (!answering && !cmd && enter === 'steer' && !!settingsSteerReason);
 
-  /** A new Task's first Send: the text stays here, with the reason, unless the Task was created. */
-  async function sendFirst(t: string) {
+  /**
+   * A new Task's first Send: the text stays here, with the reason, unless the Task was created. `step`: the text is a
+   * spec step's turn (a Run), which accepts the offer; a plain Send of an accepted draft runs its first step too.
+   */
+  async function sendFirst(typed: string, step = false) {
     if (!newTask) return;
+    const choice = step ? 'accept' : spec?.choice;
+    const t = !step && choice === 'accept' && shownSpec?.kind === 'start' ? stepTurn(shownSpec.command, typed) : typed;
     const heldUploads = attachments.uploads.flatMap((u) => {
       const file = attachments.held.current.get(u.key);
       return u.status === 'done' && file ? [{ file, kind: u.kind }] : [];
@@ -569,7 +594,8 @@ function ComposerView({
           ...(autopilot && autopilotOffered && { autopilot: true }),
         },
         text: t,
-        ...(draftCmd?.name === 'plan' && { command: draftCmd }),
+        ...(!step && draftCmd?.name === 'plan' && { command: draftCmd }),
+        ...(choice && shownSpec && { spec: choice }),
         files,
         uploads: heldUploads,
       });
@@ -591,34 +617,44 @@ function ComposerView({
     setAsideCard({ open: true, phone: window.matchMedia(PHONE).matches, task: session.id });
   }
 
-  async function send(promptMode: PromptMode, confirmed = false) {
+  /** `step`: a spec step's Run, whose turn is the step command and the typed text, never a command of the CLI's. */
+  async function send(promptMode: PromptMode, confirmed = false, step?: string) {
     if (answering) return modes.sendAnswer(cannotSubmit);
     if (modes.editing) return modes.sendEdited(cannotSubmit);
-    const t = text.trim();
-    if (cannotSubmit || (!cmd && promptMode === 'send' && live)) return;
-    if (cmd?.name === ASIDE_COMMAND && pickers.asideOK) return askAside(cmd.args);
-    if (newTask) return sendFirst(t);
+    const t = step === undefined ? text.trim() : stepTurn(step, text);
+    const asCommand = step === undefined ? cmd : null;
+    if (step === undefined ? cannotSubmit : stepBlocked) return;
+    if (!asCommand && promptMode === 'send' && live) return;
+    if (asCommand?.name === ASIDE_COMMAND && pickers.asideOK) return askAside(asCommand.args);
+    if (newTask) return sendFirst(t, step !== undefined);
     if (
-      cmd &&
+      asCommand &&
       !confirmed &&
-      entersRiskiest(cmd.name, cmd.args, { yolo: mode === 'yolo', autopilot, offered: autopilotOffered })
+      entersRiskiest(asCommand.name, asCommand.args, { yolo: mode === 'yolo', autopilot, offered: autopilotOffered })
     ) {
       riskConfirm.ask({ run: () => void send(promptMode, true) });
       return;
     }
-    if (!cmd && promptMode === 'steer' && steerBlocked) {
+    if (!asCommand && promptMode === 'steer' && steerBlocked) {
       setError(steerBlocked);
       return;
     }
-    const key = JSON.stringify([t, files, attachmentIds, cmd?.name ?? '', cmd ? null : selection, compacts]);
+    const key = JSON.stringify([
+      t,
+      files,
+      attachmentIds,
+      asCommand?.name ?? '',
+      asCommand ? null : selection,
+      compacts,
+    ]);
     if (pending.current?.key !== key) pending.current = { key, id: newRequestId() };
     const id = pending.current.id;
     refocus.current = true;
     setBusy(promptMode);
     setError(null);
     try {
-      const sub = cmd
-        ? await api.command(session.id, cmd.name, cmd.args, id, extras)
+      const sub = asCommand
+        ? await api.command(session.id, asCommand.name, asCommand.args, id, extras)
         : await api.prompt(session.id, t, id, promptMode, {
             ...extras,
             settings: selection,
@@ -630,11 +666,11 @@ function ComposerView({
         const result = sub.command_result;
         const prefill = result?.kind === 'text' ? (result.prefill_input ?? '') : '';
         clearBuffer(prefill);
-        if (cmd) {
+        if (asCommand) {
           if (result?.kind === 'action') setCommandAction(result.action);
           if (onCommandOutput && isPanelOutput(result)) {
-            onCommandOutput(panelOutput(sub.request_id, cmd.name, result));
-            setAnnounced(`Output of /${cmd.name} is in the side panel.`);
+            onCommandOutput(panelOutput(sub.request_id, asCommand.name, result));
+            setAnnounced(`Output of /${asCommand.name} is in the side panel.`);
           }
           pickers.setCommandVersion((v) => v + 1);
         }
@@ -642,10 +678,15 @@ function ComposerView({
         setCompactFirst(false);
         // Gone at once, not after the debounce: a reload right after sending must not bring the prompt back.
         writeDraft(storageKey, { text: prefill, files: [], attachments: [] });
-        if (!cmd) onSent?.(promptMode);
+        if (!asCommand) onSent?.(promptMode);
       }
     } catch (e) {
-      if (!cmd && promptMode === 'steer' && isStatus(e, 409) && e.message.includes('cannot steer a running turn')) {
+      if (
+        !asCommand &&
+        promptMode === 'steer' &&
+        isStatus(e, 409) &&
+        e.message.includes('cannot steer a running turn')
+      ) {
         setSteerUnavailable('This agent cannot take a message during a turn');
         setError(
           'This agent cannot take a message during a turn. Your message is still here; Enter sends it after this turn.',
@@ -676,6 +717,15 @@ function ComposerView({
       setBusy(null);
     }
   }
+
+  /** A spec step's Run, from the row or the Feature panel: the step command and the typed text go as the turn. */
+  const { onRun: runStep } = useStableHandlers({ onRun: (command: string) => void send('send', false, command) });
+  const registerRun = spec?.onRun;
+  useLayoutEffect(() => {
+    if (!registerRun) return;
+    registerRun(runStep);
+    return () => registerRun(null);
+  }, [registerRun, runStep]);
 
   async function action(label: string, op: () => Promise<unknown>) {
     if (busy) return;
@@ -880,6 +930,8 @@ function ComposerView({
         : answerPlaceholder(asked!, modes.staged.length > 0);
     if (modes.editing) return 'Edit your prompt';
     if (cardWaits) return `${CARD_FIRST}…`;
+    const step = specPlaceholder(shownSpec, !!newTask);
+    if (step && !live) return step;
     if (!live) return 'Ask anything, @ files, $ skills, / commands';
     return enter === 'steer'
       ? 'Send now to guide this turn, or after it…'
@@ -969,6 +1021,15 @@ function ComposerView({
           onHighlight={pickers.setHighlight}
           onPick={pickers.pick}
           popupRef={pickers.popup}
+        />
+      )}
+      {spec && shownSpec && (
+        <SpecTopRow
+          row={shownSpec}
+          control={spec}
+          answering={!!answering}
+          disabled={!!busy || locked}
+          onRun={runStep}
         />
       )}
       {modes.editing && (

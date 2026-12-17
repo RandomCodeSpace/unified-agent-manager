@@ -193,6 +193,8 @@ export interface FirstMessage {
   uploads: { file: File; kind: Kind }[];
   /** Where the Thread runs, when not on the Project folder's current branch. */
   place?: ThreadPlace;
+  /** The draft's answer to its spec tool's offer, recorded on the Thread before the message goes. */
+  spec?: 'accept' | 'decline';
 }
 
 /** A composer for a Task that does not exist yet: `send` creates it and delivers the message, and throws while nothing was created. */

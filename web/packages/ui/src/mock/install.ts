@@ -32,6 +32,7 @@ import {
 import { itemCursor } from '../lib/historyWindow';
 import { gitMock } from './git';
 import { worktreesMock } from './worktrees';
+import { specMock } from './spec';
 import { chartMock } from './charts';
 import { surfaceMock } from './surfaces';
 import { routinesMock } from './routines';
@@ -324,7 +325,11 @@ export interface Received {
   body: Json;
 }
 
-export function install(): { received: Received[]; broadcast: (name: string, payload: Json) => void } {
+export function install(): {
+  received: Received[];
+  broadcast: (name: string, payload: Json) => void;
+  spec: ReturnType<typeof specMock>;
+} {
   const gen = ++generation;
   const current = () => gen === generation;
   const st: MockState = seed();
@@ -501,6 +506,13 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     summary: (t) => summary(t),
   });
   const worktrees = worktreesMock(() => st.settings.worktrees_dir);
+  // Spec Kit / OpenSpec: `?mock&spec=<scenario>` gives every Thread and Project one (mock/spec.ts); none by default.
+  const spec = specMock({
+    task: find,
+    live: (t) => LIVE.includes(t.state),
+    enabled: () => st.settings.spec_tools !== false,
+    scenario: new URLSearchParams(window.location.search).get('spec'),
+  });
   // The commit panel's routes; a Task's files are the ones its edit tools name.
   const git = gitMock({
     projects: () => st.projects,
@@ -925,6 +937,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     if (/\/items\/[^/]+$/.test(url.pathname)) await wait(fastMs(600, 80));
     // Re-reading changes after a confirmed revert lands after the confirm dialog closes.
     if (/\/changes$/.test(url.pathname)) await wait(fastMs(60, 20));
+    // A spec tool's setup runs its CLI's init: a moment, to watch the row say so.
+    if (/\/spec\/setup$/.test(url.pathname)) await wait(fastMs(1500, 40));
     // An aside takes a moment to answer.
     if (/\/aside$/.test(url.pathname)) await wait(fastMs(900, 40));
     return terminal.route(method, url.pathname, body, init?.signal) ?? route(method, url, body);
@@ -1204,6 +1218,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           ].map(([key, value]) => ({ key: String(key), value: String(value) })),
         ],
       });
+    const specced = spec.route(method, path, body);
+    if (specced) return specced;
     const worktreed = worktrees.route(method, path, body);
     if (worktreed) return worktreed;
     if (path === '/api/glab' && method === 'GET')
@@ -1320,6 +1336,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'github_mcp' &&
           key !== 'tool_programs' &&
           key !== 'check_gate' &&
+          key !== 'spec_tools' &&
           key !== 'failure_retry' &&
           key !== 'auto_mode_recovery' &&
           key !== 'resume_interrupted' &&
@@ -1454,6 +1471,11 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         if (typeof body.check_gate !== 'boolean') return fail(400, 'check_gate must be true or false');
         const { check_gate: _, ...rest } = st.settings;
         st.settings = body.check_gate ? { ...rest, check_gate: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.spec_tools !== undefined) {
+        if (typeof body.spec_tools !== 'boolean') return fail(400, 'spec_tools must be true or false');
+        st.settings = { ...st.settings, spec_tools: body.spec_tools };
         broadcast('settings', { settings: st.settings });
       }
       if (body.resume_interrupted !== undefined) {
@@ -2931,7 +2953,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     return next;
   }
 
-  return { received, broadcast };
+  return { received, broadcast, spec };
 }
 
 /** Mirrors the server's pendingAsk: the first pending permission, else the first pending question, yolo's own left out. */

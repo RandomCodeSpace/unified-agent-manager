@@ -1,6 +1,7 @@
 import type { Interaction, Item, Subagent, ToolCall } from '../../api';
 import { lineCountsText } from '../cost.ts';
 import { openCall } from '../turnState.ts';
+import { specSkillWords } from '../spec.ts';
 import { approvalMark, isWork, questionOf, type Entry } from './interactions.ts';
 import {
   ASK_TOOL,
@@ -105,7 +106,9 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
   } else if (n === 'glob') w = words('find', `Found ${arg}`, 'search');
   else if (n === 'web_search' || n === 'websearch') w = words('search', `Searched the web for “${arg}”`);
   else if (SEARCH_TOOLS.has(n)) w = words('fetch', `Fetched ${arg.replace(/^https?:\/\//, '')}`);
-  else if (n === 'skill') w = words('skill', `Loaded skill ${arg}`);
+  // A spec tool's step names its tool and step, never the skill's id ("Loaded Spec Kit · Clarify").
+  else if (n === 'skill')
+    w = words('skill', specSkillWords(arg) ? `Loaded ${specSkillWords(arg)}` : `Loaded skill ${arg}`);
   else if (n === 'report_intent')
     return { icon: 'intent', label: arg || 'Intent', result: [], tone: 'muted', intent: true };
   else if (n === 'task') w = words('subagent', arg || 'Subagent');

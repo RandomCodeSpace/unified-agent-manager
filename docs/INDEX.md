@@ -24,6 +24,7 @@ Run `./scripts/docs help` for search and editing commands.
 | [[guide/limitations]] | [docs/guide/limitations.md](guide/limitations.md) | current | Known limitations and out-of-scope behaviours of uam web. | limitations, caveats |
 | [[guide/running-the-service]] | [docs/guide/running-the-service.md](guide/running-the-service.md) | current | Browser notifications, reconnecting, stopping/restarting uam web, listening beyond loopback, and reverse proxy setup. | service, notifications, reconnect, reverse-proxy, loopback, daemon |
 | [[guide/settings]] | [docs/guide/settings.md](guide/settings.md) | current | Settings view navigation rail and options across Threads, Models & AI, Accounts, Replies (Output styles), Server, and This browser. | settings, preferences, output-styles, task-defaults, configuration |
+| [[guide/spec-tools]] | [docs/guide/spec-tools.md](guide/spec-tools.md) | current | How a Thread follows Spec Kit or OpenSpec steps that a Project already uses. | spec-kit, openspec, threads, composer |
 | [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | current | Projects, Threads, titles, sidebar ordering, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, settle, archive, history, since-you-left |
 | [[guide/usage-and-budgets]] | [docs/guide/usage-and-budgets.md](guide/usage-and-budgets.md) | current | Context usage, compacting, Copilot credits, thread budgets, stats, Background AI, and token cost tracking. | usage, budgets, credits, context, background-ai, tokens, cost |
 

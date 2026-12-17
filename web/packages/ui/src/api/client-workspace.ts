@@ -32,6 +32,9 @@ import type {
   RoutineInput,
   SearchResults,
   SkillOption,
+  SpecSetupResult,
+  SpecState,
+  SpecTool,
 } from './types-workspace.ts';
 
 export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
@@ -216,5 +219,13 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
       call<Routine>('PATCH', `/api/routines/${enc(id)}`, body),
     deleteRoutine: (id: string) => call<void>('DELETE', `/api/routines/${enc(id)}`),
     runRoutine: (id: string) => call<Routine>('POST', `/api/routines/${enc(id)}/run`),
+    /** The spec tools in a Project's folder, for a new Thread's draft (no `thread` or `feature`). */
+    projectSpec: (id: string, signal?: AbortSignal) =>
+      call<SpecState>('GET', `/api/projects/${enc(id)}/spec`, undefined, false, signal),
+    /** "Not in this Project": stops offering to set a spec tool up there. */
+    dismissSpecSetup: (id: string) => call<void>('POST', `/api/projects/${enc(id)}/spec`, { action: 'dismiss_setup' }),
+    /** Runs the tool's own init (or adds Copilot to it) in the Project's folder; it may take up to a minute. */
+    setupSpec: (id: string, tool: SpecTool, mode: 'init' | 'add_copilot') =>
+      slow<SpecSetupResult>(`/api/projects/${enc(id)}/spec/setup`, { tool, mode }),
   };
 }
