@@ -223,3 +223,41 @@ func TestLastBytesStartsOnRune(t *testing.T) {
 		t.Fatalf("tail len %d", len(s))
 	}
 }
+
+// Setup commands do not see UAM's own variables, and an inherited
+// telemetry setting cannot turn the opt-outs back off.
+func TestRunSetupEnvDropsUAMAndTelemetry(t *testing.T) {
+	t.Setenv("UAM_BYOM_API_KEY", "secret")
+	t.Setenv("DO_NOT_TRACK", "0")
+	t.Setenv("OPENSPEC_TELEMETRY", "1")
+	var env []string
+	_, err := RunSetup(context.Background(), "/w", OpenSpec, ModeInit, func(_ context.Context, _ string, e, _ []string) (int, string, error) {
+		env = e
+		return 0, "", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var telemetry []string
+	for _, kv := range env {
+		if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "UAM_") {
+			t.Errorf("env keeps %s", name)
+		}
+		if strings.HasPrefix(kv, "DO_NOT_TRACK=") || strings.HasPrefix(kv, "OPENSPEC_TELEMETRY=") {
+			telemetry = append(telemetry, kv)
+		}
+	}
+	if !slices.Equal(telemetry, []string{"DO_NOT_TRACK=1", "OPENSPEC_TELEMETRY=0"}) {
+		t.Fatalf("telemetry env = %q", telemetry)
+	}
+}
+
+// A command that exits 0 while a background helper keeps its error output
+// open succeeded.
+func TestExecSetupExitZeroWithHelperHoldingOutput(t *testing.T) {
+	fakeTool(t, "specify", "sleep 30 &\nexit 0\n")
+	code, _, err := execSetup(context.Background(), t.TempDir(), os.Environ(), []string{"specify"})
+	if code != 0 || err != nil {
+		t.Fatalf("code %d err %v; want 0", code, err)
+	}
+}

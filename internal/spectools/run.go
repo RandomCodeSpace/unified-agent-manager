@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -75,8 +76,7 @@ type SetupResult struct {
 type ExecFunc func(ctx context.Context, dir string, env, argv []string) (exitCode int, stderrTail string, err error)
 
 // RunSetup runs the setup command for tool and mode in dir, with no shell,
-// within SetupTimeout. The environment is the service's own plus opt-outs
-// for both tools' telemetry. run nil uses the process runner. Only an
+// within SetupTimeout, in toolEnv. run nil uses the process runner. Only an
 // unsupported tool or mode returns an error; a command failure is reported
 // in the result.
 func RunSetup(ctx context.Context, dir, tool, mode string, run ExecFunc) (SetupResult, error) {
@@ -87,7 +87,7 @@ func RunSetup(ctx context.Context, dir, tool, mode string, run ExecFunc) (SetupR
 	if run == nil {
 		run = execSetup
 	}
-	env := append(os.Environ(), "DO_NOT_TRACK=1", "OPENSPEC_TELEMETRY=0")
+	env := toolEnv()
 	rctx, cancel := context.WithTimeout(ctx, setupTimeout)
 	defer cancel()
 	code, tail, err := run(rctx, dir, env, argv)
@@ -102,6 +102,17 @@ func RunSetup(ctx context.Context, dir, tool, mode string, run ExecFunc) (SetupR
 		return SetupResult{ExitCode: -1, StderrTail: lastBytes(msg, stderrTailMax)}, nil
 	}
 	return SetupResult{OK: code == 0, ExitCode: code, StderrTail: tail}, nil
+}
+
+// toolEnv is the environment spec-tool commands and the login-shell probe
+// run with: the service's, less UAM's own variables and any telemetry
+// setting, with both tools' telemetry off.
+func toolEnv() []string {
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return strings.HasPrefix(name, "UAM_") || name == "DO_NOT_TRACK" || name == "OPENSPEC_TELEMETRY"
+	})
+	return append(env, "DO_NOT_TRACK=1", "OPENSPEC_TELEMETRY=0")
 }
 
 // execSetup runs argv as a process group, discarding its output and keeping
@@ -130,6 +141,11 @@ func runGroup(ctx context.Context, dir string, env, argv []string, stdout, stder
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	if ctx.Err() != nil {
 		return -1, ctx.Err()
+	}
+	// A helper left in the background kept the output open past WaitDelay;
+	// the command itself exited.
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil {
+		return cmd.ProcessState.ExitCode(), nil
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {

@@ -2,9 +2,12 @@ package web
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"sync"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 )
 
@@ -43,26 +46,47 @@ func (s *Server) handleProjectSpecSetup(w http.ResponseWriter, r *http.Request) 
 	respond(w, http.StatusOK)(s.m.SetupProjectSpec(r.PathValue("id"), body))
 }
 
-// CheckThreadSpec reads Thread id's spec state again after reloading the
-// Thread's skills and agents, for an owner who fixed a problem outside
-// UAM. A CLI missing from UAM's PATH that the owner's login shell finds is
-// reported as ProblemCLIOutsidePath with that path.
-func (m *Manager) CheckThreadSpec(ctx context.Context, id string) (SpecState, error) {
+// SpecCheckResult is a Thread's spec state after a check, and why its
+// skills and agents were not reloaded, if they were not.
+type SpecCheckResult struct {
+	SpecState
+	ReloadError string `json:"reload_error,omitempty"`
+}
+
+// MarshalJSON is SpecState's JSON with reload_error added when set.
+func (r SpecCheckResult) MarshalJSON() ([]byte, error) {
+	state, err := json.Marshal(r.SpecState)
+	if err != nil || r.ReloadError == "" {
+		return state, err
+	}
+	reloadErr, err := json.Marshal(r.ReloadError)
+	if err != nil {
+		return nil, err
+	}
+	out := append(state[:len(state)-1], `,"reload_error":`...)
+	return append(append(out, reloadErr...), '}'), nil
+}
+
+// CheckThreadSpec reads Thread id's spec state again, for an owner who
+// fixed a problem outside UAM. An open, quiet conversation reloads its
+// skills and agents first; a reload that fails or cannot run now is
+// reported, not returned as an error. A CLI missing from UAM's PATH that
+// the owner's login shell finds is reported as ProblemCLIOutsidePath with
+// that path.
+func (m *Manager) CheckThreadSpec(ctx context.Context, id string) (SpecCheckResult, error) {
 	m.mu.Lock()
 	s, on := m.sessions[id], m.settings.SpecTools
 	m.mu.Unlock()
 	switch {
 	case s == nil:
-		return SpecState{}, newError(http.StatusNotFound, msgSessionNotFound)
+		return SpecCheckResult{}, newError(http.StatusNotFound, msgSessionNotFound)
 	case !on:
-		return SpecState{}, nil
+		return SpecCheckResult{}, nil
 	}
-	if err := m.ReconnectTaskMCP(id); err != nil {
-		return SpecState{}, err
-	}
+	reloadErr := m.reloadSpecCustomizations(s)
 	st, err := m.ThreadSpec(id)
 	if err != nil || !st.Enabled {
-		return st, err
+		return SpecCheckResult{SpecState: st}, err
 	}
 	for i := range st.Tools {
 		t := &st.Tools[i]
@@ -73,34 +97,73 @@ func (m *Manager) CheckThreadSpec(ctx context.Context, id string) (SpecState, er
 			t.Problem, t.CLI.Path = spectools.ProblemCLIOutsidePath, path
 		}
 	}
-	return st, nil
+	return SpecCheckResult{SpecState: st, ReloadError: reloadErr}, nil
+}
+
+// reloadSpecCustomizations reloads the skills and agents of s's open,
+// quiet conversation and returns why it did not, or "". A closed
+// conversation loads them at its next open. Unlike ReconnectTaskMCP it
+// keeps the conversation and its MCP switches, except that a conversation
+// whose custom agent the reload lost is closed: its next open selects the
+// agent again or fails.
+func (m *Manager) reloadSpecCustomizations(s *webSession) string {
+	s.op.Lock()
+	defer s.op.Unlock()
+	m.mu.Lock()
+	conv, gen := s.conv, s.gen
+	err := s.settleableLocked()
+	m.mu.Unlock()
+	reload, ok := conv.(agentapi.CustomizationsReloader)
+	switch {
+	case !ok:
+		return ""
+	case err != nil:
+		return "skills and agents were not reloaded: " + err.Error()
+	}
+	ctx, cancel := context.WithTimeout(m.ctx, mcpTimeout)
+	err = reload.ReloadCustomizations(ctx)
+	cancel()
+	switch {
+	case err == nil, errors.Is(err, agentapi.ErrUnsupported):
+		return ""
+	case errors.Is(err, agentapi.ErrAgentUnavailable):
+		m.mu.Lock()
+		var closing agentapi.Conversation
+		if s.gen == gen && s.conv != nil {
+			before := m.summaryLocked(s)
+			closing = m.disconnectLocked(s)
+			m.changedLocked(s, before)
+		}
+		m.mu.Unlock()
+		if closing != nil {
+			m.closeConversation(closing)
+		}
+	}
+	return shortError(err)
 }
 
 // SetupProjectSpec runs the setup command for in.Tool and in.Mode in
 // Project id's folder and returns how it ended. It refuses a tool already
 // set up (init), a Spec Kit not set up (add_copilot), a CLI missing from
-// PATH and the switch off. One setup runs at a time per Project; a second
-// waits, then reads the folder again.
+// PATH, the switch off and an unsafe folder (specSetupDir). One setup runs
+// at a time per Project; a second waits, then reads the Project and its
+// folder again.
 func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, error) {
 	if _, ok := spectools.SetupCommand(in.Tool, in.Mode); !ok {
 		return SpecSetupResult{}, newError(http.StatusBadRequest, "tool and mode must be speckit init, speckit add_copilot or openspec init")
 	}
-	m.mu.Lock()
-	p, on := m.projects[id], m.settings.SpecTools
-	var dir string
-	if p != nil {
-		dir = p.Dir
-	}
-	m.mu.Unlock()
-	switch {
-	case p == nil:
-		return SpecSetupResult{}, errProjectNotFound
-	case !on:
-		return SpecSetupResult{}, newError(http.StatusConflict, "Spec Kit and OpenSpec are off in Settings")
+	if _, err := m.specSetupDir(id); err != nil {
+		return SpecSetupResult{}, err
 	}
 	lock, _ := m.specSetups.LoadOrStore(id, new(sync.Mutex))
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
+	// The Project, the switch or the service may have changed while this
+	// setup waited for another.
+	dir, err := m.specSetupDir(id)
+	if err != nil {
+		return SpecSetupResult{}, err
+	}
 
 	st := spectools.Detect(dir, specLookPath)
 	t := st.Find(in.Tool)
@@ -109,6 +172,8 @@ func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, er
 		return SpecSetupResult{}, newError(http.StatusConflict, "%s is already set up in this Project", t.Label)
 	case in.Mode == spectools.ModeAddCopilot && !t.Configured:
 		return SpecSetupResult{}, newError(http.StatusConflict, "%s is not set up in this Project", t.Label)
+	case in.Mode == spectools.ModeAddCopilot && t.CopilotSkills:
+		return SpecSetupResult{}, newError(http.StatusConflict, "%s already has Copilot skills in this Project", t.Label)
 	case !t.CLI.Found:
 		return SpecSetupResult{}, newError(http.StatusConflict, "%s is not on UAM's PATH", spectools.CLIName(in.Tool))
 	}
@@ -120,4 +185,36 @@ func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, er
 	}
 	state, err := m.ProjectSpec(id)
 	return SpecSetupResult{SetupResult: res, State: state}, err
+}
+
+// specSetupDir is the folder setup runs in for Project id. It refuses a
+// missing Project, No Project (its folder holds every scratch Thread's),
+// the switch off, the service closing, and a folder that is gone or now
+// resolves elsewhere, such as through a link put in its place.
+func (m *Manager) specSetupDir(id string) (string, error) {
+	m.mu.Lock()
+	p, on, closed := m.projects[id], m.settings.SpecTools, m.closed
+	var dir string
+	if p != nil {
+		dir = p.Dir
+	}
+	m.mu.Unlock()
+	switch {
+	case closed:
+		return "", errShuttingDown
+	case p == nil:
+		// A Project removed while this setup waited leaves no lock behind.
+		m.specSetups.Delete(id)
+		return "", errProjectNotFound
+	case p.Scratch:
+		return "", newError(http.StatusConflict, "Spec Kit and OpenSpec cannot be set up in No Project")
+	case !on:
+		return "", newError(http.StatusConflict, "Spec Kit and OpenSpec are off in Settings")
+	case dir == "":
+		return "", newError(http.StatusConflict, "this Project has no folder")
+	}
+	if resolved, err := canonicalWorkdir("project directory", dir); err != nil || resolved != dir {
+		return "", newError(http.StatusConflict, "the project directory %s no longer exists or now points elsewhere", dir)
+	}
+	return dir, nil
 }

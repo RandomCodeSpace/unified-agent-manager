@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 )
 
@@ -77,18 +79,74 @@ func TestCheckThreadSpec(t *testing.T) {
 	}
 }
 
-// A Thread that cannot reload now answers the reload's refusal.
-func TestCheckThreadSpecRefusedWhileArchived(t *testing.T) {
+// specCheck posts a check and returns its state and reload error.
+func specCheck(t *testing.T, ts *testServer, id string) SpecCheckResult {
+	t.Helper()
+	w := ts.want(t, http.StatusOK, http.MethodPost, "/api/sessions/"+id+"/spec/check", "", withCookie(ts))
+	var res SpecCheckResult
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &res))
+	if !res.Enabled || len(res.Tools) == 0 {
+		t.Fatalf("check = %s", w.Body)
+	}
+	return res
+}
+
+// A check always reads the folder again and probes the login shell. It
+// reloads only an open, quiet conversation, keeps the Thread's MCP
+// switches, and reports a reload that failed or was skipped.
+func TestCheckThreadSpecReloadOnlyWhenOpenAndQuiet(t *testing.T) {
 	noSpecCLIs(t)
 	ts := newTestServer(t, ServerConfig{})
-	sum, _ := specThread(t, ts, specFolder(t, "openspec"))
-	asked := stubSpecProbe(t, nil)
+	sum, conv := specThread(t, ts, specFolder(t, "openspec"))
+	var reloads atomic.Int32
+	reloadErr := errors.New("MCP server other failed to start")
+	wrapped := &reloadConversation{Conversation: conv, reload: func(context.Context) error { reloads.Add(1); return reloadErr }}
 	ts.m.mu.Lock()
-	ts.m.sessions[sum.ID].stage = StageArchived
+	s := ts.m.sessions[sum.ID]
+	s.conv = wrapped
 	ts.m.mu.Unlock()
-	ts.want(t, http.StatusConflict, http.MethodPost, "/api/sessions/"+sum.ID+"/spec/check", "", withCookie(ts))
-	if len(*asked) != 0 {
-		t.Fatalf("probed %q after a refusal", *asked)
+	asked := stubSpecProbe(t, nil)
+	state := func() (bool, bool) {
+		ts.m.mu.Lock()
+		defer ts.m.mu.Unlock()
+		return s.conv != nil, s.applyMCP
+	}
+
+	// An unrelated server failing the reload does not fail the check.
+	res := specCheck(t, ts, sum.ID)
+	if open, apply := state(); res.ReloadError != reloadErr.Error() || reloads.Load() != 1 || len(*asked) != 1 || !open || apply {
+		t.Fatalf("failed reload: %+v reloads %d asked %q open %t applyMCP %t", res, reloads.Load(), *asked, open, apply)
+	}
+
+	// A busy Thread is not reloaded.
+	ts.m.mu.Lock()
+	s.queue = []QueuedPrompt{{RequestID: "queued", Text: "keep me"}}
+	ts.m.mu.Unlock()
+	res = specCheck(t, ts, sum.ID)
+	if !strings.Contains(res.ReloadError, "queued") || reloads.Load() != 1 || len(*asked) != 2 {
+		t.Fatalf("busy: %+v reloads %d asked %q", res, reloads.Load(), *asked)
+	}
+	ts.m.mu.Lock()
+	s.queue = nil
+	ts.m.mu.Unlock()
+
+	// A reload that lost the Thread's custom agent closes the conversation.
+	wrapped.reload = func(context.Context) error { reloads.Add(1); return agentapi.ErrAgentUnavailable }
+	res = specCheck(t, ts, sum.ID)
+	if open, apply := state(); res.ReloadError == "" || reloads.Load() != 2 || open || apply {
+		t.Fatalf("agent lost: %+v reloads %d open %t applyMCP %t", res, reloads.Load(), open, apply)
+	}
+
+	// A closed or archived Thread is not reloaded and keeps its switches.
+	ts.m.mu.Lock()
+	s.stage = StageArchived
+	ts.m.mu.Unlock()
+	res = specCheck(t, ts, sum.ID)
+	if open, apply := state(); res.ReloadError != "" || reloads.Load() != 2 || len(*asked) != 4 || open || apply {
+		t.Fatalf("closed: %+v reloads %d asked %q open %t applyMCP %t", res, reloads.Load(), *asked, open, apply)
+	}
+	if w := ts.want(t, http.StatusOK, http.MethodPost, "/api/sessions/"+sum.ID+"/spec/check", "", withCookie(ts)); strings.Contains(w.Body.String(), "reload_error") {
+		t.Fatalf("no reload error = %s", w.Body)
 	}
 }
 
@@ -213,5 +271,107 @@ func TestSetupProjectSpecRunsFakeCLI(t *testing.T) {
 	noErr(t, err)
 	if got := strings.TrimSpace(string(ran)); got != "0 "+strings.TrimPrefix(spectools.OpenSpecInit, "openspec ") {
 		t.Fatalf("ran %q", got)
+	}
+}
+
+// Adding Copilot to a Spec Kit that already has Copilot skills is refused.
+func TestSetupProjectSpecAddCopilotRefusedWithSkills(t *testing.T) {
+	bin := noSpecCLIs(t)
+	addCLI(t, bin, "specify")
+	ts := newTestServer(t, ServerConfig{})
+	id := addProject(t, ts.m, specFolder(t, "speckit-clarify"))
+	ran := false
+	stubSpecExec(t, func(context.Context, string, []string, []string) (int, string, error) { ran = true; return 0, "", nil })
+	if _, body := setupPost(t, ts, http.StatusConflict, id, `{"tool":"speckit","mode":"add_copilot"}`); ran || !strings.Contains(body, "Copilot skills") {
+		t.Fatalf("ran %t: %s", ran, body)
+	}
+}
+
+// Setup runs only in a Project's own folder: never in No Project's scratch
+// root, a folder that is gone or empty, or a folder replaced by a link.
+func TestSetupProjectSpecRefusesUnsafeFolders(t *testing.T) {
+	bin := noSpecCLIs(t)
+	addCLI(t, bin, "openspec")
+	ts := newTestServer(t, ServerConfig{})
+	var ran []string
+	stubSpecExec(t, func(_ context.Context, dir string, _, _ []string) (int, string, error) {
+		ran = append(ran, dir)
+		return 0, "", nil
+	})
+	const body = `{"tool":"openspec","mode":"init"}`
+	if _, got := setupPost(t, ts, http.StatusConflict, scratchOf(t, ts.m).ID, body); !strings.Contains(got, "No Project") {
+		t.Errorf("No Project = %s", got)
+	}
+
+	missing := specFolder(t, "")
+	missingID := addProject(t, ts.m, missing)
+	noErr(t, os.Remove(missing))
+	setupPost(t, ts, http.StatusConflict, missingID, body)
+
+	linked := specFolder(t, "")
+	linkedID := addProject(t, ts.m, linked)
+	noErr(t, os.Remove(linked))
+	noErr(t, os.Symlink(t.TempDir(), linked))
+	setupPost(t, ts, http.StatusConflict, linkedID, body)
+
+	empty := addProject(t, ts.m, specFolder(t, ""))
+	ts.m.mu.Lock()
+	ts.m.projects[empty].Dir = ""
+	ts.m.mu.Unlock()
+	setupPost(t, ts, http.StatusConflict, empty, body)
+
+	if len(ran) != 0 {
+		t.Fatalf("setup ran in %q", ran)
+	}
+}
+
+// A setup waiting for another one reads the Project, the switch and the
+// service again before it runs; a removed Project drops its setup lock.
+func TestSetupProjectSpecWaiterRechecks(t *testing.T) {
+	bin := noSpecCLIs(t)
+	addCLI(t, bin, "openspec")
+	ts := newTestServer(t, ServerConfig{})
+	var runs atomic.Int32
+	stubSpecExec(t, func(context.Context, string, []string, []string) (int, string, error) { runs.Add(1); return 0, "", nil })
+	for name, c := range map[string]struct {
+		code   int
+		change func(id string)
+		undo   func()
+	}{
+		"removed": {http.StatusNotFound, func(id string) { noErr(t, ts.m.RemoveProject(id)) }, func() {}},
+		"off": {http.StatusConflict, func(string) {
+			ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"spec_tools":false}`, withCookie(ts))
+		}, func() {
+			ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"spec_tools":true}`, withCookie(ts))
+		}},
+		"closed": {http.StatusServiceUnavailable, func(string) {
+			ts.m.mu.Lock()
+			ts.m.closed = true
+			ts.m.mu.Unlock()
+		}, func() {
+			ts.m.mu.Lock()
+			ts.m.closed = false
+			ts.m.mu.Unlock()
+		}},
+	} {
+		id := addProject(t, ts.m, specFolder(t, ""))
+		held := new(sync.Mutex)
+		held.Lock()
+		ts.m.specSetups.Store(id, held)
+		done := make(chan int)
+		go func() {
+			done <- ts.do(http.MethodPost, "/api/projects/"+id+"/spec/setup", `{"tool":"openspec","mode":"init"}`, withCookie(ts)).Code
+		}()
+		time.Sleep(100 * time.Millisecond)
+		c.change(id)
+		held.Unlock()
+		code := <-done
+		c.undo()
+		if code != c.code || runs.Load() != 0 {
+			t.Errorf("%s: code %d runs %d; want %d and none", name, code, runs.Load(), c.code)
+		}
+		if _, kept := ts.m.specSetups.Load(id); name == "removed" && kept {
+			t.Errorf("removed Project kept its setup lock")
+		}
 	}
 }

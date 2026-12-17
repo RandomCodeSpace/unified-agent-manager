@@ -3,8 +3,10 @@ package spectools
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -14,6 +16,9 @@ import (
 // ProbeTimeout bounds one login-shell lookup.
 const ProbeTimeout = 5 * time.Second
 
+// probeTimeout is ProbeTimeout; tests shorten it.
+var probeTimeout = ProbeTimeout
+
 // probeName is a command name safe to put in a shell script.
 var probeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
@@ -21,11 +26,12 @@ var probeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 type ShellFunc func(ctx context.Context, argv []string) (stdout string, err error)
 
 // LoginShellPath is where the owner's login shell finds the command name:
-// `$SHELL -lc 'command -v name'`, or /bin/sh when SHELL is not an absolute
-// path. It returns "" when the shell does not find an absolute path, fails
-// or takes longer than ProbeTimeout. Only the found path is read; the
-// shell's environment and error output are discarded. run nil uses the
-// process runner.
+// `$SHELL -lc 'command -v name'`, bracketed by a random marker so login
+// profile output is not taken for the answer. When SHELL is not an
+// executable absolute path, or it does not answer with a path, /bin/sh is
+// asked. It returns "" when neither finds an absolute path to name or
+// ProbeTimeout passes. Only the found path is read; the shell's error
+// output is discarded. run nil uses the process runner.
 func LoginShellPath(ctx context.Context, name string, run ShellFunc) string {
 	if !probeName.MatchString(name) {
 		return ""
@@ -33,32 +39,48 @@ func LoginShellPath(ctx context.Context, name string, run ShellFunc) string {
 	if run == nil {
 		run = execShell
 	}
-	shell := os.Getenv("SHELL")
-	if !filepath.IsAbs(shell) {
-		shell = "/bin/sh"
-	}
-	pctx, cancel := context.WithTimeout(ctx, ProbeTimeout)
+	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	out, err := run(pctx, []string{shell, "-lc", "command -v " + name})
-	if err != nil {
-		return ""
+	marker := "UAM-PROBE-" + rand.Text()
+	script := "echo " + marker + "; command -v " + name + "; echo " + marker
+	shells := []string{"/bin/sh"}
+	if shell := os.Getenv("SHELL"); filepath.IsAbs(shell) && shell != "/bin/sh" {
+		if _, err := exec.LookPath(shell); err == nil {
+			shells = []string{shell, "/bin/sh"}
+		}
 	}
-	// A login profile may print first; the path is the last line.
-	path := strings.TrimSpace(out)
-	if i := strings.LastIndexByte(path, '\n'); i >= 0 {
-		path = strings.TrimSpace(path[i+1:])
+	for _, shell := range shells {
+		out, err := run(pctx, []string{shell, "-lc", script})
+		if err == nil {
+			if path := between(out, marker); filepath.IsAbs(path) && filepath.Base(path) == name {
+				return path
+			}
+		}
+		if pctx.Err() != nil {
+			break
+		}
 	}
-	if !filepath.IsAbs(path) || filepath.Base(path) != name {
-		return ""
-	}
-	return path
+	return ""
 }
 
-// execShell runs argv in the service's environment and returns its output
+// between is the trimmed text between the first two markers in out, or "".
+func between(out, marker string) string {
+	_, rest, ok := strings.Cut(out, marker)
+	if !ok {
+		return ""
+	}
+	inner, _, ok := strings.Cut(rest, marker)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(inner)
+}
+
+// execShell runs argv in toolEnv and returns its output
 // when it exits 0.
 func execShell(ctx context.Context, argv []string) (string, error) {
 	var stdout bytes.Buffer
-	code, err := runGroup(ctx, "", os.Environ(), argv, &limitWriter{w: &stdout, n: 64 << 10}, nil)
+	code, err := runGroup(ctx, "", toolEnv(), argv, &limitWriter{w: &stdout, n: 64 << 10}, nil)
 	if err != nil {
 		return "", err
 	}
