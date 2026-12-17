@@ -10,16 +10,24 @@ import (
 )
 
 // maxFileBytes caps one file read; a larger file reads as absent.
-// maxEntries caps one directory listing.
+// maxEntries caps one directory listing. maxGlobDirs caps the folders all
+// globs of one tree enter, and maxGlobDepth how far below its base one glob
+// goes.
 const (
 	maxFileBytes = 1 << 20
 	maxEntries   = 1000
+	maxGlobDirs  = 256
+	maxGlobDepth = 16
 )
 
 // tree reads files under one folder and never outside it: os.Root refuses
 // paths and symbolic links that leave the folder, and every check below uses
 // Lstat, so a link inside it is neither a folder nor a file.
-type tree struct{ root *os.Root }
+type tree struct {
+	root *os.Root
+	// globDirs counts the folders globs entered.
+	globDirs int
+}
 
 func openTree(dir string) *tree {
 	if dir == "" {
@@ -61,8 +69,8 @@ func (t *tree) isFile(name string) bool {
 	return info != nil && info.Mode().IsRegular()
 }
 
-// read returns name's contents when it is a regular file of at most
-// maxFileBytes.
+// read returns name's contents, without a UTF-8 byte order mark, when it
+// is a regular file of at most maxFileBytes.
 func (t *tree) read(name string) (string, bool) {
 	info := t.lstat(name)
 	if info == nil || !info.Mode().IsRegular() || info.Size() > maxFileBytes {
@@ -77,7 +85,7 @@ func (t *tree) read(name string) (string, bool) {
 	if err != nil || len(b) > maxFileBytes {
 		return "", false
 	}
-	return string(b), true
+	return strings.TrimPrefix(string(b), "\ufeff"), true
 }
 
 // list returns name's entries, at most maxEntries, unsorted; nil when name
@@ -141,19 +149,32 @@ func (t *tree) newest(parent string, skip ...string) (string, time.Time) {
 
 // glob returns the files under base that match pattern, a slash-separated
 // path whose segments are path.Match patterns or "**" for any number of
-// folders; at most limit.
+// folders; at most limit. It goes at most maxGlobDepth folders below base,
+// and stops when the tree's globs entered maxGlobDirs folders.
 func (t *tree) glob(base, pattern string, limit int) []string {
+	var segs []string
+	for _, seg := range strings.Split(pattern, "/") {
+		if seg != "**" || len(segs) == 0 || segs[len(segs)-1] != "**" {
+			segs = append(segs, seg)
+		}
+	}
 	var out []string
-	var walk func(dir string, segs []string)
-	walk = func(dir string, segs []string) {
+	var walk func(dir string, depth int, segs []string)
+	enter := func(dir string, depth int, segs []string) {
+		if depth <= maxGlobDepth && t.globDirs < maxGlobDirs {
+			t.globDirs++
+			walk(dir, depth, segs)
+		}
+	}
+	walk = func(dir string, depth int, segs []string) {
 		if len(out) >= limit || len(segs) == 0 {
 			return
 		}
 		seg, rest := segs[0], segs[1:]
 		if seg == "**" {
-			walk(dir, rest)
+			walk(dir, depth, rest)
 			for _, d := range t.dirs(dir) {
-				walk(path.Join(dir, d), segs)
+				enter(path.Join(dir, d), depth+1, segs)
 			}
 			return
 		}
@@ -168,11 +189,13 @@ func (t *tree) glob(base, pattern string, limit int) []string {
 					out = append(out, p)
 				}
 			case len(rest) > 0 && e.Type().IsDir():
-				walk(p, rest)
+				enter(p, depth+1, rest)
 			}
 		}
 	}
-	walk(base, strings.Split(pattern, "/"))
+	if t != nil {
+		walk(base, 0, segs)
+	}
 	return out
 }
 

@@ -104,9 +104,9 @@ func Progress(dir string, st Status, tool string, th Thread, skill string) *Feat
 	defer tr.close()
 	var f *Feature
 	if tool == SpecKit {
-		f = specKitProgress(tr, th)
+		f = specKitProgress(tr, th, t.newest)
 	} else {
-		f = openSpecProgress(tr, th, t.Skills)
+		f = openSpecProgress(tr, th, t.Skills, st.config, t.newest)
 	}
 	if step, ok := SkillStep(skill); ok && strings.HasPrefix(skill, skillPrefix(tool)) {
 		f.Running = true
@@ -194,8 +194,23 @@ func settle(f *Feature, done []bool, skipped []string, passable func(Step) bool)
 // done.
 var taskLine = regexp.MustCompile(`^\s*(?:[-*+]|\d{1,9}[.)])\s*\[(\s*([^\]\s]?)\s*)\]`)
 
-// parseTask reports whether line is a task and whether it is done. A box
-// with a marker followed by ( or [ is a link, not a task.
+// specKitTask matches a task as Spec Kit's implement command counts it:
+// "[ ]", "[x]" or "[X]" after a list bullet and a space, then a space or
+// the end of the line.
+var specKitTask = regexp.MustCompile(`^\s*[-*+]\s+\[([ xX])\](?:\s|$)`)
+
+// parseSpecKitTask reports whether line is a Spec Kit task and whether it
+// is done.
+func parseSpecKitTask(line string) (task, done bool) {
+	m := specKitTask.FindStringSubmatch(line)
+	if m == nil {
+		return false, false
+	}
+	return true, m[1] != " "
+}
+
+// parseTask reports whether line is an OpenSpec task and whether it is
+// done. A box with a marker followed by ( or [ is a link, not a task.
 func parseTask(line string) (task, done bool) {
 	m := taskLine.FindStringSubmatchIndex(line)
 	if m == nil {
@@ -209,10 +224,11 @@ func parseTask(line string) (task, done bool) {
 	return true, marker == "x" || marker == "X"
 }
 
-// countTasks counts the tasks of content by its level-two headings, named
-// by title. inGroup, when not nil, splits the tasks: it gets each heading
-// and the second count holds the tasks under headings it accepts.
-func countTasks(content string, title func(string) string, inGroup func(string) bool) (all, split Tasks) {
+// countTasks counts the tasks of content, as parse reads them, by its
+// level-two headings, named by title. inGroup, when not nil, splits the
+// tasks: it gets each heading and the second count holds the tasks under
+// headings it accepts.
+func countTasks(content string, parse func(string) (bool, bool), title func(string) string, inGroup func(string) bool) (all, split Tasks) {
 	var group *TaskGroup
 	heading, grouped := "", false
 	for line := range strings.SplitSeq(content, "\n") {
@@ -223,7 +239,7 @@ func countTasks(content string, title func(string) string, inGroup func(string) 
 			group = nil
 			continue
 		}
-		task, done := parseTask(line)
+		task, done := parse(line)
 		if !task {
 			continue
 		}

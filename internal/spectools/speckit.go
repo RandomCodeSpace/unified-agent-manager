@@ -34,7 +34,11 @@ func SpecKitSteps() map[string]bool {
 const constitutionFile = ".specify/memory/constitution.md"
 
 var (
-	placeholder    = regexp.MustCompile(`\[[A-Z][A-Z0-9_]+\]`)
+	// placeholder is a token of Spec Kit's constitution template, such as
+	// [PROJECT_NAME] or [PRINCIPLE_1_NAME]: every one has an underscore.
+	placeholder    = regexp.MustCompile(`\[[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\]`)
+	htmlComment    = regexp.MustCompile(`(?s)<!--.*?-->`)
+	codeSpan       = regexp.MustCompile("`+[^`]*`+")
 	clarification  = regexp.MustCompile(`\[NEEDS CLARIFICATION:\s*([^\]]*)\]`)
 	phasePrefix    = regexp.MustCompile(`^Phase\s+\d+:\s*`)
 	userStory      = regexp.MustCompile(`^User Story\s+(\d+)\s*[-–—:]\s*`)
@@ -45,7 +49,7 @@ var (
 // maxOpen caps the open questions listed.
 const maxOpen = 50
 
-func specKitProgress(t *tree, th Thread) *Feature {
+func specKitProgress(t *tree, th Thread, newest string) *Feature {
 	f := &Feature{Steps: append([]Step(nil), specKitSteps...)}
 	done := make([]bool, len(f.Steps))
 	step := func(id string) *Step { return &f.Steps[indexStep(f.Steps, id)] }
@@ -53,14 +57,14 @@ func specKitProgress(t *tree, th Thread) *Feature {
 	if text, ok := t.read(constitutionFile); ok {
 		c := step("constitution")
 		c.Files = []string{constitutionFile}
-		if n := len(placeholder.FindAllString(text, -1)); n > 0 {
+		if n := placeholders(text); n > 0 {
 			c.Summary = plural(n, "placeholder") + " left"
 		} else {
 			done[0] = true
 		}
 	}
 
-	f.ID = specKitFeature(t)
+	f.ID = specKitFeature(t, newest)
 	if f.ID != "" {
 		f.Dir = "specs/" + f.ID
 		file := func(name string) string { return f.Dir + "/" + name }
@@ -95,7 +99,7 @@ func specKitProgress(t *tree, th Thread) *Feature {
 					f.Blockers = append(f.Blockers, Blocker{Kind: "clarifications", Count: open})
 				}
 			}
-			done[2] = open == 0 && (section || contains(th.Ran, "clarify") || contains(th.Skipped, "clarify"))
+			done[2] = open == 0 && (section || contains(th.Ran, "clarify"))
 		}
 		if t.isFile(file("plan.md")) {
 			done[3] = true
@@ -104,7 +108,7 @@ func specKitProgress(t *tree, th Thread) *Feature {
 		done[5] = contains(th.Ran, "analyze")
 		if text, ok := t.read(file("tasks.md")); ok {
 			done[4] = true
-			all, conv := countTasks(text, specKitGroup, convergence.MatchString)
+			all, conv := countTasks(text, parseSpecKitTask, specKitGroup, convergence.MatchString)
 			f.Tasks = &all
 			main := Tasks{Done: all.Done - conv.Done, Total: all.Total - conv.Total}
 			files := []string{file("tasks.md")}
@@ -131,10 +135,23 @@ func specKitProgress(t *tree, th Thread) *Feature {
 	return f
 }
 
+// placeholders counts the template tokens left in a constitution, outside
+// HTML comments and code spans; a token followed by ( or [ is a link.
+func placeholders(text string) int {
+	text = codeSpan.ReplaceAllString(htmlComment.ReplaceAllString(text, ""), "")
+	n := 0
+	for _, m := range placeholder.FindAllStringIndex(text, -1) {
+		if m[1] == len(text) || text[m[1]] != '(' && text[m[1]] != '[' {
+			n++
+		}
+	}
+	return n
+}
+
 // specKitFeature is the active feature's folder name under specs/:
-// .specify/feature.json's feature_directory when it names one, else the
-// one modified last.
-func specKitFeature(t *tree) string {
+// .specify/feature.json's feature_directory when it names one, else newest,
+// the one modified last.
+func specKitFeature(t *tree, newest string) string {
 	if text, ok := t.read(".specify/feature.json"); ok {
 		var v struct {
 			Dir string `json:"feature_directory"`
@@ -146,8 +163,7 @@ func specKitFeature(t *tree) string {
 			}
 		}
 	}
-	name, _ := t.newest("specs")
-	return name
+	return newest
 }
 
 // specKitGroup names a tasks.md phase: "Phase 3: User Story 1 - Export a

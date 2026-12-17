@@ -81,17 +81,12 @@ func (s *Server) handleProjectSpecAction(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "action must be dismiss_setup")
 		return
 	}
-	if !s.m.specOn() {
+	on, err := s.m.DismissSpecSetup(r.PathValue("id"))
+	if err == nil && !on {
 		writeJSON(w, http.StatusOK, SpecState{})
 		return
 	}
-	writeNoContent(w, s.m.DismissSpecSetup(r.PathValue("id")))
-}
-
-func (m *Manager) specOn() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.settings.SpecTools
+	writeNoContent(w, err)
 }
 
 // ThreadSpec reads the spec state for Thread id's folder.
@@ -106,17 +101,30 @@ func (m *Manager) ThreadSpec(id string) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, nil
 	}
-	dir, dismissed := s.workdir, false
-	if p := m.projects[s.projectID]; p != nil {
-		dir, dismissed = cmp.Or(dir, p.Dir), p.specSetupDismissed
-	}
-	thread := cloneSpec(s.spec)
-	skill := ""
-	if turnRunning(s.state()) && s.specSkill != "" && !s.specSkillAt.Before(s.turnStart) {
-		skill = s.specSkill
-	}
+	dir, dismissed, scratch := m.specFolderLocked(s)
+	thread, skill := cloneSpec(s.spec), s.specSkillLocked()
 	m.mu.Unlock()
-	return specState(dir, dismissed, thread, skill), nil
+	return specState(dir, spectools.Detect(dir, specLookPath), dismissed, scratch, thread, skill), nil
+}
+
+// specFolderLocked returns the folder s reads spec tools in, whether its
+// Project turned the set-up offer off, and whether it is No Project, which
+// never offers set-up. The caller holds mu.
+func (m *Manager) specFolderLocked(s *webSession) (dir string, dismissed, scratch bool) {
+	dir = s.workdir
+	if p := m.projects[s.projectID]; p != nil {
+		dir, dismissed, scratch = cmp.Or(dir, p.Dir), p.specSetupDismissed, p.Scratch
+	}
+	return dir, dismissed, scratch
+}
+
+// specSkillLocked is the tool skill s's running turn loaded last; "" when
+// none. The caller holds mu.
+func (s *webSession) specSkillLocked() string {
+	if turnRunning(s.state()) && s.specSkill != "" && !s.specSkillAt.Before(s.turnStart) {
+		return s.specSkill
+	}
+	return ""
 }
 
 // ProjectSpec reads the spec state for Project id's folder, for a new
@@ -128,21 +136,21 @@ func (m *Manager) ProjectSpec(id string) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, errProjectNotFound
 	}
-	on, dir, dismissed := m.settings.SpecTools, p.Dir, p.specSetupDismissed
+	on, dir, dismissed, scratch := m.settings.SpecTools, p.Dir, p.specSetupDismissed, p.Scratch
 	m.mu.Unlock()
 	if !on {
 		return SpecState{}, nil
 	}
 	st := spectools.Detect(dir, specLookPath)
-	st.Offer(dismissed)
+	st.Offer(dismissed || scratch)
 	return SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed}, nil
 }
 
-// specState reads dir for a Thread whose workflow is thread (nil before
-// any) and whose running turn last loaded skill.
-func specState(dir string, dismissed bool, thread *store.WebSpec, skill string) SpecState {
-	st := spectools.Detect(dir, specLookPath)
-	st.Offer(dismissed)
+// specState reads dir, whose tools Detect found as st, for a Thread whose
+// workflow is thread (nil before any) and whose running turn last loaded
+// skill. No Project (scratch) offers no set-up.
+func specState(dir string, st spectools.Status, dismissed, scratch bool, thread *store.WebSpec, skill string) SpecState {
+	st.Offer(dismissed || scratch)
 	out := SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Thread: thread}
 	tool := st.Tool
 	if thread != nil && thread.Tool != "" {
@@ -186,19 +194,24 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, err
 	}
-	dir, dismissed := s.workdir, false
-	if p := m.projects[s.projectID]; p != nil {
-		dir, dismissed = cmp.Or(dir, p.Dir), p.specSetupDismissed
-	}
+	dir, dismissed, scratch := m.specFolderLocked(s)
 	m.mu.Unlock()
 
 	// The folder is read without the lock; the Thread's record is changed
-	// with it, from its value then.
+	// with it, from its value then, after the checks above pass again.
 	detected := spectools.Detect(dir, specLookPath)
 	m.mu.Lock()
 	if m.sessions[id] != s {
 		m.mu.Unlock()
 		return SpecState{}, newError(http.StatusNotFound, msgSessionNotFound)
+	}
+	if !m.settings.SpecTools {
+		m.mu.Unlock()
+		return SpecState{}, nil
+	}
+	if err := s.readOnlyLocked(); err != nil {
+		m.mu.Unlock()
+		return SpecState{}, err
 	}
 	next := cloneSpec(s.spec)
 	if next == nil {
@@ -231,19 +244,22 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	}
 	s.spec = next
 	m.persistLocked(s)
-	thread := cloneSpec(s.spec)
+	thread, skill := cloneSpec(s.spec), s.specSkillLocked()
 	m.mu.Unlock()
-	return specState(dir, dismissed, thread, ""), nil
+	return specState(dir, detected, dismissed, scratch, thread, skill), nil
 }
 
 // DismissSpecSetup turns the offer to set up a spec tool off for Project
-// id.
-func (m *Manager) DismissSpecSetup(id string) error {
+// id. False, with nothing changed, when the setting is off.
+func (m *Manager) DismissSpecSetup(id string) (bool, error) {
 	m.mu.Lock()
-	p := m.projects[id]
+	p, on := m.projects[id], m.settings.SpecTools
 	m.mu.Unlock()
 	if p == nil {
-		return errProjectNotFound
+		return false, errProjectNotFound
+	}
+	if !on {
+		return false, nil
 	}
 	if err := m.store.Update(func(cfg *store.Config) error {
 		stored, ok := cfg.WebProjects[id]
@@ -254,12 +270,12 @@ func (m *Manager) DismissSpecSetup(id string) error {
 		cfg.WebProjects[id] = stored
 		return nil
 	}); err != nil {
-		return err
+		return false, err
 	}
 	m.mu.Lock()
 	p.specSetupDismissed = true
 	m.mu.Unlock()
-	return nil
+	return true, nil
 }
 
 // noteSpecSkillLocked records a skill load of Spec Kit or OpenSpec in s:

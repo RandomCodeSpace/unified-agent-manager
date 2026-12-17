@@ -38,6 +38,11 @@ type Status struct {
 	// are, the one whose newest feature or change was modified last.
 	Tool  string `json:"tool"`
 	Tools []Tool `json:"tools"`
+
+	// noFolder: the folder could not be opened, so nothing can be set up.
+	noFolder bool
+	// config is OpenSpec's config.yaml, for Progress.
+	config openSpecConfig
 }
 
 // Tool is one tool's set-up in the folder.
@@ -48,14 +53,17 @@ type Tool struct {
 	CLI           CLI    `json:"cli"`
 	CopilotSkills bool   `json:"copilot_skills"`
 	Problem       string `json:"problem"`
-	// CanSetup: the CLI is on PATH, the tool is not configured and the
-	// owner did not turn the offer off for the Project (Offer).
+	// CanSetup: the folder opened, the CLI is on PATH, the tool is not
+	// configured and the owner did not turn the offer off for the Project
+	// (Offer).
 	CanSetup bool   `json:"can_setup"`
 	Setup    *Setup `json:"setup,omitempty"`
 	// Skills are the names of the tool's skills found.
 	Skills []string `json:"-"`
 
-	newest time.Time
+	// newest is the feature or change folder modified last, and when.
+	newest     string
+	newestTime time.Time
 }
 
 // CLI is the tool's command on PATH.
@@ -89,16 +97,23 @@ const (
 var skillDirs = []string{".github/skills", ".claude/skills", ".agents/skills"}
 
 // Detect reads dir's Spec Kit and OpenSpec set-ups and looks their CLIs up
-// with look. Cheap: a few Lstat calls and small reads.
+// with look. Cheap: a few Lstat calls and small reads. A folder that cannot
+// be opened offers no set-up.
 func Detect(dir string, look LookPathFunc) Status {
 	t := openTree(dir)
 	defer t.close()
-	speckit, openspec := detectSpecKit(t, look), detectOpenSpec(t, look)
-	st := Status{Tools: []Tool{speckit, openspec}}
+	cfg, hasConfig := readConfig(t)
+	speckit, openspec := detectSpecKit(t, look), detectOpenSpec(t, look, cfg, hasConfig)
+	st := Status{Tools: []Tool{speckit, openspec}, noFolder: t == nil, config: cfg}
+	if t == nil {
+		for i := range st.Tools {
+			st.Tools[i].Setup = nil
+		}
+	}
 	switch {
 	case speckit.Configured && openspec.Configured:
 		st.Tool = SpecKit
-		if openspec.newest.After(speckit.newest) {
+		if openspec.newestTime.After(speckit.newestTime) {
 			st.Tool = OpenSpec
 		}
 	case speckit.Configured:
@@ -122,7 +137,7 @@ func Detect(dir string, look LookPathFunc) Status {
 func (s *Status) Offer(dismissed bool) {
 	for i := range s.Tools {
 		t := &s.Tools[i]
-		t.CanSetup = t.CLI.Found && !t.Configured && !dismissed
+		t.CanSetup = !s.noFolder && t.CLI.Found && !t.Configured && !dismissed
 		if t.Setup != nil && t.Setup.Mode == "init" && !t.CanSetup {
 			t.Setup = nil
 		}
@@ -163,7 +178,7 @@ func detectSpecKit(t *tree, look LookPathFunc) Tool {
 	}
 	tool.CopilotSkills = len(tool.Skills) > 0 || agents
 	if tool.Configured {
-		_, tool.newest = t.newest("specs")
+		tool.newest, tool.newestTime = t.newest("specs")
 		if !tool.CopilotSkills {
 			tool.Problem = ProblemNotForCopilot
 			if tool.CLI.Found {
@@ -176,14 +191,14 @@ func detectSpecKit(t *tree, look LookPathFunc) Tool {
 	return tool
 }
 
-func detectOpenSpec(t *tree, look LookPathFunc) Tool {
+func detectOpenSpec(t *tree, look LookPathFunc, cfg openSpecConfig, hasConfig bool) Tool {
 	tool := Tool{Tool: OpenSpec, Label: "OpenSpec", CLI: lookCLI(look, "openspec")}
-	cfg, hasConfig := readConfig(t)
 	tool.Configured = hasConfig || t.isDir("openspec/specs") || t.isDir("openspec/changes")
 	for _, d := range skillDirs {
 		tool.Skills = append(tool.Skills, skillNames(t, d, "openspec")...)
 	}
-	if home, err := os.UserHomeDir(); err == nil {
+	// The user's own skills matter only to a configured OpenSpec.
+	if home, err := os.UserHomeDir(); err == nil && tool.Configured {
 		h := openTree(home)
 		tool.Skills = append(tool.Skills, skillNames(h, ".agents/skills", "openspec")...)
 		h.close()
@@ -195,7 +210,7 @@ func detectOpenSpec(t *tree, look LookPathFunc) Tool {
 		}
 		return tool
 	}
-	_, tool.newest = t.newest("openspec/changes", "archive")
+	tool.newest, tool.newestTime = t.newest(changesDir, "archive")
 	switch {
 	case !tool.CLI.Found:
 		tool.Problem = ProblemCLIMissing
