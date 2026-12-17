@@ -280,17 +280,18 @@ func TestSpecKitProgress(t *testing.T) {
 				if s := f.Steps[0]; !strings.HasSuffix(s.Summary, "placeholders left") || s.Files[0] != constitutionFile {
 					t.Errorf("constitution = %+v", s)
 				}
-				want := &Tasks{Done: 6, Total: 10, Groups: []TaskGroup{
+				// "- [~] T007" is no Spec Kit task.
+				want := &Tasks{Done: 6, Total: 9, Groups: []TaskGroup{
 					{Title: "Setup (Shared Infrastructure)", Done: 3, Total: 3},
 					{Title: "US1 Export a month", Done: 1, Total: 2},
-					{Title: "US2 Email the report", Done: 0, Total: 2},
+					{Title: "US2 Email the report", Done: 0, Total: 1},
 					{Title: "Polish & Cross-Cutting Concerns", Done: 1, Total: 1},
 					{Title: "Convergence", Done: 1, Total: 2},
 				}}
 				if !reflect.DeepEqual(f.Tasks, want) {
 					t.Errorf("tasks = %+v", f.Tasks)
 				}
-				if s := f.Steps[6]; s.Summary != "5 of 8 tasks" {
+				if s := f.Steps[6]; s.Summary != "5 of 7 tasks" {
 					t.Errorf("implement = %+v", s)
 				}
 				if s := f.Steps[7]; s.Summary != "1 of 2 convergence tasks" {
