@@ -24,8 +24,11 @@ covers:
 # Release preparation
 
 Source branches track the frontend source and lockfile, not `internal/web/dist`.
-Release tags point to a child commit that adds only that generated directory.
-This lets a versioned Go install embed the UI without running pnpm or a generator.
+Release tags point to a child commit that adds only that generated directory and
+`internal/sourcebundle/bundle.tar.gz`, the source parent's tree that
+`uam source` writes out.
+This lets a versioned Go install embed the UI and its source without running
+pnpm or a generator.
 Do not merge the generated child back into a source branch.
 
 Use the Node version in `web/.node-version` and the Go toolchain in `go.mod`.
@@ -43,7 +46,8 @@ It creates a disposable detached worktree, installs locked frontend
 dependencies, typechecks/builds the UI, checks the embedded index and assets,
 builds Go, and creates an annotated tag. It preserves the source branch and
 refuses to replace an existing tag. It never pushes. The child commit's only
-changes must be regular files added under `internal/web/dist`.
+changes must be regular files added under `internal/web/dist`, plus the source
+bundle, whose contents must match the source parent's tree exactly.
 
 Versions are `vMAJOR.MINOR.PATCH`, `vMAJOR.MINOR.PATCH-alpha.N` or
 `vMAJOR.MINOR.PATCH-beta.N`. Stable preparation
@@ -74,7 +78,10 @@ by this workflow. Use the exact beta tag. For a source checkout use `make build`
 or `make install`; `make web` followed by Go commands also works. A source-only
 binary's help and version commands work, while `uam web` explains that the UI must be
 built. `internal/web/dist.placeholder` makes that source-only compilation
-intentional without tracking a fake UI.
+intentional without tracking a fake UI; `internal/sourcebundle/bundle.placeholder`
+does the same for the source archive, and `uam source` then explains that the
+build has no source. `make build` and `make install` run `scripts/source-bundle`,
+which archives the working tree as Git sees it, ignored files left out.
 
 The version a source build embeds comes from `scripts/version`: the newest
 release tag whose source parent is an ancestor of the checkout, with the

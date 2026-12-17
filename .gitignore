@@ -23,3 +23,4 @@ web/e2e/test-results/
 web/e2e/playwright-report/
 
 /internal/web/dist/
+/internal/sourcebundle/bundle.tar.gz

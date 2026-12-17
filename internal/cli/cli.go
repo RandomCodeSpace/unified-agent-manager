@@ -73,6 +73,9 @@ usage:
   uam web stop                      stop the web service
   uam web service remove            remove the boot service uam web installs
   uam web token set                 set the access token from stdin
+  uam source [--module <path>] <dir>
+                                   write the source this build came from into
+                                   dir, moved to the given Go module path
   uam help
   uam version`)
 }
@@ -87,6 +90,8 @@ func Run(ctx context.Context, args []string) error {
 		return runWeb(ctx, args[1:])
 	case "__web":
 		return runWebDaemon(args[1:])
+	case "source":
+		return runSource(args[1:])
 	case "new", "dispatch", "attach", "last", "ls", "list", "stop", "restart", "rm", "kill-all", "profile", "doctor", "notify-closed", "__host", "__attach", "__opencode":
 		return fmt.Errorf("%s: terminal support has been removed; use uam web", args[0])
 	default:

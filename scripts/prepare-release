@@ -52,9 +52,10 @@ make web
 # Do not conceal a changed lockfile or any other source change.
 git diff --exit-code -- . ':!internal/web/dist'
 UAM_EXPECT_WEB_ASSETS=built go test ./internal/web -run '^TestEmbeddedFrontendPackaging$' -count=1
+scripts/source-bundle "$source_commit"
 CGO_ENABLED=0 go build -tags copilot_no_inprocess -trimpath -o "$scratch/uam" ./cmd/uam
-git add -f internal/web/dist
-git commit -m "build(release): embed web assets for $version"
+git add -f internal/web/dist internal/sourcebundle/bundle.tar.gz
+git commit -m "build(release): embed web assets and source for $version"
 release_commit=$(git rev-parse HEAD)
 scripts/verify-release-source "$version" "$release_commit" origin/main
 git tag -a "$version" "$release_commit" -m "$version" -m "Source: $source_commit"

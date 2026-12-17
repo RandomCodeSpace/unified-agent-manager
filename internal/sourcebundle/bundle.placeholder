@@ -1,0 +1,1 @@
+Source checkouts compile without the source archive. Run make build or make install to embed it.

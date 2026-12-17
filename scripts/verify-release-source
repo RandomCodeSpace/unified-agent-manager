@@ -18,17 +18,31 @@ if [[ ${#parents[@]} -ne 1 ]]; then
   exit 1
 fi
 source_commit=${parents[0]}
-if [[ -n $(git ls-tree -r --name-only "$source_commit" -- internal/web/dist) ]]; then
-  echo "source parent must not track generated web assets" >&2
+bundle=internal/sourcebundle/bundle.tar.gz
+if [[ -n $(git ls-tree -r --name-only "$source_commit" -- internal/web/dist "$bundle") ]]; then
+  echo "source parent must not track generated web assets or the source bundle" >&2
   exit 1
 fi
 changes=$(git diff-tree --no-commit-id --name-status -r "$commit")
-if [[ -z $changes ]] || ! awk '$1 != "A" || $2 !~ /^internal\/web\/dist\// {bad=1} END {exit bad}' <<< "$changes"; then
-  echo "release child may only add files under internal/web/dist" >&2
+if [[ -z $changes ]] || ! awk -v bundle="$bundle" '$1 != "A" || ($2 !~ /^internal\/web\/dist\// && $2 != bundle) {bad=1} END {exit bad}' <<< "$changes"; then
+  echo "release child may only add files under internal/web/dist and $bundle" >&2
   exit 1
 fi
-if ! git ls-tree -r "$commit" -- internal/web/dist | awk '$1 != "100644" {bad=1} END {exit bad}'; then
-  echo "release web assets must be regular files" >&2
+if ! git ls-tree -r "$commit" -- internal/web/dist "$bundle" | awk '$1 != "100644" {bad=1} END {exit bad}'; then
+  echo "release web assets and source bundle must be regular files" >&2
+  exit 1
+fi
+# The bundle is what uam source writes out: it must be the source parent's tree.
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/uam-verify-source.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+mkdir "$scratch/tree"
+git cat-file -e "$commit:$bundle"
+git cat-file blob "$commit:$bundle" | tar -xz -C "$scratch/tree"
+git_dir=$(git rev-parse --absolute-git-dir)
+GIT_DIR=$git_dir GIT_INDEX_FILE=$scratch/index git -C "$scratch/tree" --work-tree=. add -A -f
+bundled_tree=$(GIT_DIR=$git_dir GIT_INDEX_FILE=$scratch/index git write-tree)
+if [[ $bundled_tree != $(git rev-parse "$source_commit^{tree}") ]]; then
+  echo "release source bundle differs from the source parent" >&2
   exit 1
 fi
 git cat-file -e "$commit:internal/web/dist/index.html"

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Write internal/sourcebundle/bundle.tar.gz, the tree `uam source` writes out.
+# With COMMIT, archive that commit. Without it, archive the working tree as git
+# sees it: tracked and untracked files, ignored files left out. The real index
+# is not touched.
+set -euo pipefail
+if [[ $# -gt 1 ]]; then
+  echo "usage: $0 [COMMIT]" >&2
+  exit 2
+fi
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+out=$root/internal/sourcebundle/bundle.tar.gz
+top=$(git -C "$root" rev-parse --show-toplevel 2>/dev/null || true)
+if [[ -z $top || $(cd "$top" && pwd -P) != "$root" ]]; then
+  rm -f "$out"
+  echo "source-bundle: $root is not a git checkout; the build will not bundle its source" >&2
+  exit 0
+fi
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/uam-source-bundle.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+if [[ $# -eq 1 ]]; then
+  tree=$(git -C "$root" rev-parse --verify "$1^{commit}")
+else
+  index=$(git -C "$root" rev-parse --path-format=absolute --git-path index)
+  if [[ -f $index ]]; then
+    cp "$index" "$scratch/index"
+  fi
+  GIT_INDEX_FILE=$scratch/index git -C "$root" add -A
+  tree=$(GIT_INDEX_FILE=$scratch/index git -C "$root" write-tree)
+fi
+git -C "$root" archive --format=tar.gz -9 -o "$scratch/bundle.tar.gz" "$tree"
+mv "$scratch/bundle.tar.gz" "$out"

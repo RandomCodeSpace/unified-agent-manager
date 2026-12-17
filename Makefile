@@ -7,16 +7,20 @@ GOBIN ?= $(shell go env GOPATH)/bin
 VERSION ?= $(shell scripts/version 2>/dev/null || echo dev)
 LDFLAGS := -X $(MODULE)/internal/version.Override=$(VERSION)
 
-.PHONY: all build install run test test-race test-e2e test-aimock test-ui cover cover-web fmt lint check-docs docs-site cpd tidy clean web check-web
+.PHONY: all build install source-bundle run test test-race test-e2e test-aimock test-ui cover cover-web fmt lint check-docs docs-site cpd tidy clean web check-web
 
 all: build
 
-build: web
+build: web source-bundle
 	CGO_ENABLED=0 go build -tags copilot_no_inprocess -trimpath -ldflags "-s -w $(LDFLAGS)" -o bin/$(BINARY) $(CMD)
 
-install: web
+install: web source-bundle
 	mkdir -p $(GOBIN)
 	CGO_ENABLED=0 go build -tags copilot_no_inprocess -trimpath -ldflags "-s -w $(LDFLAGS)" -o $(GOBIN)/$(BINARY) $(CMD)
+
+# uam source writes out this archive of the source tree; release tags include it.
+source-bundle:
+	scripts/source-bundle
 
 # The web interface is a Vite build embedded into the binary from
 # internal/web/dist. Source builds need Node.js; release tags include the bundle.
