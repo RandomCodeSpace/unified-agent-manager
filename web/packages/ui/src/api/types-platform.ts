@@ -523,9 +523,16 @@ export interface OutputStyle {
 /** The name a Thread or Project picks for the provider's own style; absent (or '') inherits instead. */
 export const PROVIDER_STYLE = 'Copilot';
 
+/** One busy Thread that holds back a service restart until idle, or that a forced restart stops. */
+export interface BusyThread {
+  id: string;
+  title: string;
+  state: string;
+}
+
 /**
  * The UAM the service runs and the one installed at its binary's path (`go install`, `make install`, a package
- * manager). A different one installed offers a restart onto it, which waits until no Task works or waits.
+ * manager). A restart runs the installed binary (even the same version), waiting until idle unless forced with `now`.
  */
 export interface ServiceStatus {
   running: string;
@@ -533,6 +540,11 @@ export interface ServiceStatus {
   installed?: string;
   restart: 'none' | 'available' | 'pending' | 'restarting';
   error?: string;
+  /** When this service process started; a change means a restart happened even onto the same version. */
+  started_at?: string;
+  /** Busy Threads a restart waits for or stops (bounded); `busy_total` holds the full count when > 0. */
+  busy?: BusyThread[];
+  busy_total?: number;
 }
 
 export interface DiskInfo {

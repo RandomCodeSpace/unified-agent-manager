@@ -42,6 +42,7 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/push/subscribe":    "browser push subscription",
 	"POST /api/push/unsubscribe":  "browser push subscription",
 	"POST /api/service/restart":   "restarts uam and every Thread",
+	"DELETE /api/service/restart": "cancels a pending uam restart",
 
 	"POST /api/projects":                                                "adding a project is the owner's confirmation (uam_create_task asks for it)",
 	"PATCH /api/projects/{id}":                                          "project settings",

@@ -7,6 +7,8 @@ topics: [service, notifications, reconnect, reverse-proxy, loopback, daemon]
 covers:
   - internal/daemonruntime/
   - internal/cli/web.go
+  - internal/web/restart.go
+  - web/packages/ui/src/components/UamService.tsx
   - web/e2e/act-restart.spec.ts
   - web/e2e/shell-restart.spec.ts
 ---
@@ -104,20 +106,34 @@ routine runs, exhausted budgets and unconfirmed submissions are
 skipped. If the provider cannot reopen a conversation, check its
 status and continue manually.
 
-## Restart onto a new version
+## Restart UAM
 
-Install the update yourself, for example with `make install`. UAM
-checks the binary path it resolved at startup. If Settings → Server →
-UAM and access shows a different installed version, choose **Restart**.
-If UAM cannot read its version, check the reported error and the
-binary at that path. UAM checks again automatically.
+Choose **Restart UAM** in **Settings → Server → UAM and access** or from the
+UAM logo's right-click (or long-press) menu to start the installed binary
+again with the same flags, environment, PID and sign-ins. When you install a
+new binary at the path UAM resolved at startup (for example with
+`make install`), both controls read **Restart onto \<version\>** instead. If
+UAM cannot read the installed binary's version, check the reported error and
+the file at that path; UAM checks again automatically.
 
-Restart waits for turns, answers, queued prompts, subagents, background
-work and Copilot CLI updates. Resolve pending requests and review queues
-if it stays pending. Startup flags and sign-ins carry over. Open pages
-reconnect and reload or offer **Reload** when you have unsaved work.
-If the new binary fails to start, check the log, fix the installation
-and run `uam web` again.
+When no Thread is busy, the restart starts at once. When Threads are working
+or waiting, UAM lists them and asks how to proceed:
+
+- **Restart now** stops the busy Threads and restarts at once. They return as
+  **Interrupted** after the restart and are not automatically resumed; send
+  their message again afterwards. A Copilot CLI update in progress still holds
+  the restart back until it finishes.
+- **Restart when idle** waits until no Thread has an active turn, pending
+  answer or permission, queued prompt, running subagent or background work,
+  and no Copilot CLI update is installing. While waiting, both Settings and
+  the logo menu list what holds the restart back and offer **Restart now**
+  and **Cancel restart**.
+
+Open pages reconnect after the restart (or reload onto a new version, or
+offer **Reload** when you have unsaved work) and **UAM and access** reports
+the restarted version and any Threads stopped by **Restart now**. If the
+installed binary fails to start, check the log, fix the installation and run
+`uam web` again.
 
 ## Listen beyond loopback
 

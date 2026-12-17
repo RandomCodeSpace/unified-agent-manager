@@ -481,7 +481,7 @@ wait:
 		case <-mgr.restartRequests():
 			// Decided under the manager's lock: no Task starts in between.
 			ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-			stopped, err := mgr.shutdownIfIdle(ctx)
+			stopped, err := mgr.shutdownForRestart(ctx, mgr.binary.forced())
 			cancel()
 			if !stopped {
 				mgr.binary.postpone()

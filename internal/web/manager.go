@@ -621,11 +621,19 @@ func (m *Manager) isClosed() bool {
 	return m.closed
 }
 
+type shutdownMode uint8
+
+const (
+	shutdownNormal shutdownMode = iota
+	shutdownIdleOnly
+	shutdownForceRestart
+)
+
 // Shutdown ends every conversation this service drives: running turns are
 // recorded as interrupted, conversations are closed, and every provider is
 // asked to stop the runtimes it started.
 func (m *Manager) Shutdown(ctx context.Context) error {
-	_, err := m.shutdown(ctx, false)
+	_, err := m.shutdown(ctx, shutdownNormal)
 	return err
 }
 
@@ -633,10 +641,21 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 // installs, decided under mu, so no turn starts in between. It reports
 // whether the manager is shut down.
 func (m *Manager) shutdownIfIdle(ctx context.Context) (bool, error) {
-	return m.shutdown(ctx, true)
+	return m.shutdown(ctx, shutdownIdleOnly)
 }
 
-func (m *Manager) shutdown(ctx context.Context, idleOnly bool) (bool, error) {
+// shutdownForRestart shuts down for a binary restart. When force is false it
+// waits until no Task works or waits and no CLI update installs; when force is
+// true only a CLI update holds it back, and interrupted turns are not marked
+// to resume on startup.
+func (m *Manager) shutdownForRestart(ctx context.Context, force bool) (bool, error) {
+	if force {
+		return m.shutdown(ctx, shutdownForceRestart)
+	}
+	return m.shutdown(ctx, shutdownIdleOnly)
+}
+
+func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error) {
 	m.registerMu.Lock()
 	m.mu.Lock()
 	m.registerMu.Unlock()
@@ -644,7 +663,11 @@ func (m *Manager) shutdown(ctx context.Context, idleOnly bool) (bool, error) {
 		m.mu.Unlock()
 		return true, nil
 	}
-	if idleOnly && (m.busyTasksLocked() > 0 || m.updatingCLI()) {
+	if mode == shutdownIdleOnly && (m.busyTasksLocked() > 0 || m.updatingCLI()) {
+		m.mu.Unlock()
+		return false, nil
+	}
+	if mode == shutdownForceRestart && m.updatingCLI() {
 		m.mu.Unlock()
 		return false, nil
 	}
@@ -659,7 +682,7 @@ func (m *Manager) shutdown(ctx context.Context, idleOnly bool) (bool, error) {
 			s.setBase(StateInterrupted, interruptedDetail)
 			// Before the conversations close: what the CLI records after it is this stop's doing.
 			s.interruptedAt = m.now()
-			if m.settings.ResumeInterrupted {
+			if m.settings.ResumeInterrupted && mode != shutdownForceRestart {
 				s.resumeTurn = st
 			}
 		}

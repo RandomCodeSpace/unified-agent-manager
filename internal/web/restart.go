@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -30,6 +33,8 @@ const (
 	restartTick = 5 * time.Second
 	// maxVersionBytes bounds what `<binary> version` may print.
 	maxVersionBytes = 4 << 10
+	// maxBusyThreads bounds how many busy Threads ServiceStatus lists.
+	maxBusyThreads = 20
 )
 
 // Service restart states, as the UI sees them.
@@ -47,6 +52,14 @@ var errRestart = errors.New("restart onto the installed binary")
 // execve replaces the process image; tests replace it.
 var execve = syscall.Exec
 
+// BusyThread is a Thread that holds back a restart until idle, or that a
+// forced restart stops.
+type BusyThread struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	State string `json:"state"`
+}
+
 // ServiceStatus is the uam version the service runs, the one installed at
 // its binary's path, and the restart onto it, as GET /api/service reports
 // them.
@@ -59,6 +72,13 @@ type ServiceStatus struct {
 	// (requested, waiting for no Task to work or wait) or restarting.
 	Restart string `json:"restart"`
 	Error   string `json:"error,omitempty"`
+	// StartedAt is when this service process started; a change means a
+	// restart happened even onto the same version.
+	StartedAt time.Time `json:"started_at,omitzero"`
+	// Busy lists up to maxBusyThreads Threads that a restart waits for or
+	// stops. BusyTotal is the total count when any Thread is busy.
+	Busy      []BusyThread `json:"busy,omitempty"`
+	BusyTotal int          `json:"busy_total,omitempty"`
 }
 
 // binaryStamp identifies the file at the binary's path: replacing it changes
@@ -88,8 +108,9 @@ func statBinary(path string) (binaryStamp, error) {
 // resolved once at start, since a replaced binary leaves the running one's
 // /proc/self/exe pointing at a deleted file.
 type binaryWatch struct {
-	path    string
-	running string
+	path      string
+	running   string
+	startedAt time.Time
 	// readVersion runs the binary's `version`; tests replace it.
 	readVersion func(ctx context.Context, path string) (string, error)
 	// requests asks the daemon to shut down and run the installed binary.
@@ -106,6 +127,7 @@ type binaryWatch struct {
 	lookedAt   time.Time
 	installed  string
 	err        string
+	force      bool
 	restarting bool
 }
 
@@ -113,7 +135,7 @@ type binaryWatch struct {
 // means it could not be resolved; resolveErr says why.
 func newBinaryWatch(path, running string, resolveErr error) *binaryWatch {
 	w := &binaryWatch{
-		path: path, running: running, readVersion: runVersion,
+		path: path, running: running, startedAt: time.Now().UTC(), readVersion: runVersion,
 		requests: make(chan struct{}, 1), kick: make(chan struct{}, 1),
 		installed: running,
 	}
@@ -202,27 +224,31 @@ func (w *binaryWatch) look(ctx context.Context, now time.Time, gap time.Duration
 		}
 		w.installed = ""
 		w.wanted.Store(false)
+		w.force = false
 		return
 	}
 	if v != w.installed {
 		log.Info("installed uam binary changed", "path", w.path, "version", v, "running", w.running)
 	}
 	w.installed, w.err = v, ""
-	if v == w.running {
-		w.wanted.Store(false)
-	}
 }
 
-// newer reports whether a version other than the running one is installed.
+// newerLocked reports whether a version other than the running one is installed.
 // The caller holds w.mu.
 func (w *binaryWatch) newerLocked() bool {
 	return w.err == "" && w.installed != "" && w.installed != w.running
 }
 
+// runnableLocked reports whether an installed binary is readable. The caller
+// holds w.mu.
+func (w *binaryWatch) runnableLocked() bool {
+	return w.err == "" && w.installed != ""
+}
+
 func (w *binaryWatch) status() ServiceStatus {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	st := ServiceStatus{Running: w.running, Installed: w.installed, Error: w.err, Restart: restartNone}
+	st := ServiceStatus{Running: w.running, Installed: w.installed, Error: w.err, Restart: restartNone, StartedAt: w.startedAt}
 	switch {
 	case w.restarting:
 		st.Restart = restartRestarting
@@ -234,33 +260,55 @@ func (w *binaryWatch) status() ServiceStatus {
 	return st
 }
 
-// request asks for a restart onto the installed binary.
-func (w *binaryWatch) request() error {
+// request asks for a restart onto the installed binary (even the same version).
+// When now is true, busy Threads do not hold the restart back.
+func (w *binaryWatch) request(now bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	switch {
 	case w.restarting:
+		if now {
+			w.force = true
+		}
 	case w.err != "":
 		return newError(http.StatusConflict, "cannot restart: %s", w.err)
-	case !w.newerLocked():
-		return newError(http.StatusConflict, "uam %s is the version installed; there is nothing to restart onto", w.running)
+	case !w.runnableLocked():
+		return newError(http.StatusConflict, "cannot restart: installed uam version is unknown")
 	default:
 		w.wanted.Store(true)
+		if now {
+			w.force = true
+		}
 	}
 	return nil
 }
 
+// cancel clears a pending restart that has not begun.
+func (w *binaryWatch) cancel() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.wanted.Store(false)
+	w.force = false
+}
+
+// forced reports whether the requested or active restart ignores busy Threads.
+func (w *binaryWatch) forced() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.force
+}
+
 // begin turns a wanted restart into one under way and asks the daemon for
-// it. It reports false when none is wanted, or the file no longer holds a
-// newer version.
+// it. It reports false when none is wanted or the binary cannot be read.
 func (w *binaryWatch) begin() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.wanted.Load() || w.restarting {
 		return false
 	}
-	if !w.newerLocked() {
+	if !w.runnableLocked() {
 		w.wanted.Store(false)
+		w.force = false
 		return false
 	}
 	w.wanted.Store(false)
@@ -275,9 +323,13 @@ func (w *binaryWatch) begin() bool {
 // postpone puts a restart the daemon could not begin back to pending.
 func (w *binaryWatch) postpone() {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.restarting = false
 	w.wanted.Store(true)
+	force := w.force
+	w.mu.Unlock()
+	if force {
+		w.nudge()
+	}
 }
 
 // nudge asks the loop to look for idle Tasks while a restart is pending. It
@@ -302,6 +354,62 @@ func (m *Manager) busyTasksLocked() int {
 		}
 	}
 	return n
+}
+
+// busyThreadsLocked returns up to maxBusyThreads busy Threads (most recently
+// active first) and the total count of busy Threads. The caller holds mu.
+func (m *Manager) busyThreadsLocked() ([]BusyThread, int) {
+	var sessions []*webSession
+	for _, s := range m.sessions {
+		if s.runsOrWaitsLocked() {
+			sessions = append(sessions, s)
+		}
+	}
+	total := len(sessions)
+	if total == 0 {
+		return nil, 0
+	}
+	slices.SortFunc(sessions, func(a, b *webSession) int {
+		if c := b.updatedAt.Compare(a.updatedAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.id, b.id)
+	})
+	if len(sessions) > maxBusyThreads {
+		sessions = sessions[:maxBusyThreads]
+	}
+	out := make([]BusyThread, len(sessions))
+	for i, s := range sessions {
+		out[i] = BusyThread{
+			ID:    s.id,
+			Title: cmp.Or(s.name, s.title, "New thread"),
+			State: busyThreadStateLocked(s),
+		}
+	}
+	return out, total
+}
+
+func busyThreadStateLocked(s *webSession) string {
+	if st := s.state(); busy(st) {
+		return st
+	}
+	if s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 || s.asking || s.queueSending != nil ||
+		(s.backgroundTasks != nil && s.conv != nil && !s.backgroundTasks.Known) ||
+		(s.conv != nil && s.execution != nil && s.execution.Objective != nil && s.execution.Objective.Status == "active") {
+		return StateWorking
+	}
+	if slices.ContainsFunc(s.interactions, func(ix *interaction) bool { return ix.State == agentapi.InteractionPending }) {
+		return StateAwaitingPermission
+	}
+	return "queued"
+}
+
+func (m *Manager) serviceStatus() ServiceStatus {
+	st := m.binary.status()
+	m.mu.Lock()
+	st.Busy, st.BusyTotal = m.busyThreadsLocked()
+	m.mu.Unlock()
+	return st
 }
 
 // updatingCLI reports whether a provider's CLI update is installing: a
@@ -339,23 +447,29 @@ func (m *Manager) binaryLoop() {
 	}
 }
 
-// tryRestart begins a pending restart when no Task works or waits. The
-// daemon checks again under mu as it shuts down.
+// tryRestart begins a pending restart when no CLI update runs and either
+// the restart is forced or no Task works or waits. The daemon checks again
+// under mu as it shuts down.
 func (m *Manager) tryRestart() {
 	w := m.binary
 	if !w.wanted.Load() {
 		return
 	}
-	m.mu.Lock()
-	busy := m.busyTasksLocked()
-	m.mu.Unlock()
-	if busy > 0 || m.updatingCLI() {
+	if m.updatingCLI() {
 		return
+	}
+	if !w.forced() {
+		m.mu.Lock()
+		busy := m.busyTasksLocked()
+		m.mu.Unlock()
+		if busy > 0 {
+			return
+		}
 	}
 	// The file may have changed again since its version was read.
 	w.look(m.ctx, m.now(), 0)
 	if w.begin() {
-		log.Info("uam web restart begins", "version", w.status().Installed)
+		log.Info("uam web restart begins", "version", w.status().Installed, "forced", w.forced())
 	}
 }
 
@@ -376,7 +490,7 @@ func (m *Manager) ServiceStatus(ctx context.Context, look bool) (ServiceStatus, 
 	if look {
 		m.binary.look(ctx, m.now(), binaryReadGap)
 	}
-	return m.binary.status(), nil
+	return m.serviceStatus(), nil
 }
 
 // serviceMeta is the restart status for GET /api/meta, without a look.
@@ -384,23 +498,33 @@ func (m *Manager) serviceMeta() *ServiceStatus {
 	if m.binary == nil {
 		return nil
 	}
-	st := m.binary.status()
+	st := m.serviceStatus()
 	return &st
 }
 
 // RequestRestart restarts the service onto the installed binary now when no
-// Task works or waits, and otherwise as soon as none does. It is refused
-// when the installed version is the running one or cannot be read.
-func (m *Manager) RequestRestart(ctx context.Context) (ServiceStatus, error) {
+// CLI update runs and either now is true or no Task works or waits; otherwise
+// it waits until allowed. It is refused when the installed binary cannot be
+// read.
+func (m *Manager) RequestRestart(ctx context.Context, now bool) (ServiceStatus, error) {
 	if m.binary == nil {
 		return ServiceStatus{}, newError(http.StatusNotFound, "this service cannot restart itself")
 	}
 	m.binary.look(ctx, m.now(), 0)
-	if err := m.binary.request(); err != nil {
+	if err := m.binary.request(now); err != nil {
 		return ServiceStatus{}, err
 	}
 	m.tryRestart()
-	return m.binary.status(), nil
+	return m.serviceStatus(), nil
+}
+
+// CancelRestart clears a pending restart that has not begun.
+func (m *Manager) CancelRestart() (ServiceStatus, error) {
+	if m.binary == nil {
+		return ServiceStatus{}, newError(http.StatusNotFound, "this service cannot restart itself")
+	}
+	m.binary.cancel()
+	return m.serviceStatus(), nil
 }
 
 // restartService replaces this process with path, run with args and env:
@@ -417,5 +541,15 @@ func (s *Server) handleService(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRestartService(w http.ResponseWriter, r *http.Request) {
-	respond(w, http.StatusOK)(s.m.RequestRestart(r.Context()))
+	var body struct {
+		Now bool `json:"now"`
+	}
+	if !decodeOptionalBody(w, r, &body) {
+		return
+	}
+	respond(w, http.StatusOK)(s.m.RequestRestart(r.Context(), body.Now))
+}
+
+func (s *Server) handleCancelRestartService(w http.ResponseWriter, _ *http.Request) {
+	respond(w, http.StatusOK)(s.m.CancelRestart())
 }
