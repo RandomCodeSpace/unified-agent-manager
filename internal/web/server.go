@@ -319,6 +319,10 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/sessions/{id}/plan-reviews/{rid}", s.handlePlanReview)
 	mux.HandleFunc("GET /api/sessions/{id}/plan", s.handlePlanDraft)
 	mux.HandleFunc("GET /api/sessions/{id}/changes", s.handleChanges)
+	mux.HandleFunc("GET /api/sessions/{id}/spec", s.handleSpec)
+	mux.HandleFunc("POST /api/sessions/{id}/spec", s.handleSpecAction)
+	mux.HandleFunc("GET /api/projects/{id}/spec", s.handleProjectSpec)
+	mux.HandleFunc("POST /api/projects/{id}/spec", s.handleProjectSpecAction)
 	mux.HandleFunc("GET /api/sessions/{id}/evidence", s.handleTurnEvidence)
 	mux.HandleFunc("GET /api/sessions/{id}/references", s.handleReferences)
 	mux.HandleFunc("GET /api/sessions/{id}/usage-metrics", s.handleTaskUsageMetrics)
@@ -742,6 +746,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			patch.BranchPrefix = new(string)
 			if string(raw) == "null" || json.Unmarshal(raw, patch.BranchPrefix) != nil {
 				writeError(w, http.StatusBadRequest, "branch_prefix must be a string")
+				return
+			}
+		case "spec_tools":
+			patch.SpecTools = new(bool)
+			if json.Unmarshal(raw, patch.SpecTools) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "spec_tools must be true or false")
 				return
 			}
 		case "trusted_domains":

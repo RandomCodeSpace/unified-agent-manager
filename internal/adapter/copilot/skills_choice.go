@@ -15,6 +15,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 )
 
 // discoverSkills lists the skills discovery finds for req's working
@@ -36,7 +37,8 @@ func (p *webProvider) discoverSkills(ctx context.Context, req agentapi.OpenReque
 
 // disabledSkills turns req's skill list into the session's disabled skills:
 // every skill of skills, what discovery found for the working directory,
-// that the list does not name, except those in req's own skill directories.
+// that the list does not name, except those in req's own skill directories
+// and, with req.SpecSkills, Spec Kit's and OpenSpec's.
 // Nil when req has no list, or when discovery failed (skills is nil), which
 // offers every skill rather than failing the open.
 func disabledSkills(skills []rpc.ServerSkill, req agentapi.OpenRequest) []string {
@@ -45,7 +47,8 @@ func disabledSkills(skills []rpc.ServerSkill, req agentapi.OpenRequest) []string
 	}
 	off := []string{}
 	for _, skill := range skills {
-		if slices.Contains(*req.Skills, skill.Name) || slices.Contains(off, skill.Name) || (skill.Path != nil && inDirs(*skill.Path, req.SkillDirectories)) {
+		if slices.Contains(*req.Skills, skill.Name) || slices.Contains(off, skill.Name) || (skill.Path != nil && inDirs(*skill.Path, req.SkillDirectories)) ||
+			req.SpecSkills && spectools.IsSkill(skill.Name) {
 			continue
 		}
 		off = append(off, skill.Name)

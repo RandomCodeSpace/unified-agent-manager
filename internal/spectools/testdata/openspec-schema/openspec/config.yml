@@ -1,0 +1,4 @@
+schema: research-first
+store:
+  id: team-specs
+  checkout: shared

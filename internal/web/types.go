@@ -164,6 +164,9 @@ type Project struct {
 	// its own under Dir and is deleted when that folder is.
 	Scratch     bool     `json:"scratch,omitempty"`
 	directories []string // Immutable owner grants, served by the directories endpoint.
+	// specSetupDismissed is the owner's "Not in this Project" for setting up
+	// Spec Kit or OpenSpec (spec.go).
+	specSetupDismissed bool
 	// linkTried is set once this run tried to detect a nil BranchLink.
 	linkTried bool
 	// originWeb is the web address Dir's origin remote gives (originWebURL),
@@ -333,6 +336,9 @@ type Settings struct {
 	// (with optional port) added to the CSP of agent-made pages; omitted when
 	// empty.
 	TrustedDomains []string `json:"trusted_domains,omitempty"`
+	// SpecTools reads Spec Kit and OpenSpec set-ups and progress for
+	// Threads (spec.go); on by default.
+	SpecTools bool `json:"spec_tools"`
 }
 
 // GitLabHostSetting is one GitLab host in Settings. No token value is ever

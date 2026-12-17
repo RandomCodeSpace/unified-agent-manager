@@ -7,6 +7,7 @@ topics: [settings, preferences, output-styles, task-defaults, configuration]
 covers:
   - internal/store/trusted_domains.go
   - internal/web/settings.go
+  - internal/web/spec.go
   - internal/web/trusted_domains.go
   - internal/web/output_style.go
   - web/e2e/settings*.spec.ts
@@ -41,7 +42,11 @@ Settings apply across browsers unless marked **This browser**.
   agent's recommended choices without asking.
 - **Projects & worktrees** sets the default folder and branch prefix. Review
   disk usage here. Before enabling [[guide/conversation#Check gate]], check
-  which command each Project will run after edits.
+  which command each Project will run after edits. **Spec Kit and
+  OpenSpec**, on by default, reads a Project's Spec Kit (`.specify/`) or
+  OpenSpec (`openspec/`) files to offer the tool's workflow in a Thread and
+  show its steps. UAM does not install either tool. With the switch off,
+  UAM does not read those files and does not show the workflow.
 - **Archived** lets you unarchive a Thread without starting work. See
   [[guide/threads#Settle, archive, and delete]] before deleting one.
 - **Commits & pull requests** holds UAM's own

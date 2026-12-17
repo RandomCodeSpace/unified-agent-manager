@@ -135,6 +135,7 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	}
 	req.OutputStyle = m.outputStyleLocked(s)
 	req.Skills = s.skillChoice
+	req.SpecSkills = m.settings.SpecTools
 	req.AdditionalDirectories = m.directoriesLocked(s)
 	s.openStyle = req.OutputStyle
 	if t := m.settings.CompactionThreshold; t != nil {

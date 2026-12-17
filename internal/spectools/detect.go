@@ -1,0 +1,233 @@
+// Package spectools reads Spec Kit (github/spec-kit) and OpenSpec
+// (Fission-AI/OpenSpec) set-ups and progress from a folder's files. It runs
+// nothing and keeps nothing: every call reads the folder again, and no read
+// leaves it.
+package spectools
+
+import (
+	"os"
+	"path"
+	"strings"
+	"time"
+)
+
+// The tools.
+const (
+	SpecKit  = "speckit"
+	OpenSpec = "openspec"
+)
+
+// The problems a configured tool can have; Tool.Problem holds the first
+// that applies, in this order.
+const (
+	// ProblemCLIMissing: OpenSpec's skills call its CLI, which is not on PATH.
+	ProblemCLIMissing = "cli_missing"
+	// ProblemNotForCopilot: no skill Copilot loads is installed.
+	ProblemNotForCopilot = "not_for_copilot"
+	// ProblemStoreElsewhere: OpenSpec's config keeps specs in a store
+	// outside the folder, which is never read.
+	ProblemStoreElsewhere = "store_elsewhere"
+)
+
+// LookPathFunc finds a command on PATH, as exec.LookPath does.
+type LookPathFunc func(file string) (string, error)
+
+// Status is what Detect found.
+type Status struct {
+	// Tool is the configured tool a Thread uses; "" when none is. When both
+	// are, the one whose newest feature or change was modified last.
+	Tool  string `json:"tool"`
+	Tools []Tool `json:"tools"`
+}
+
+// Tool is one tool's set-up in the folder.
+type Tool struct {
+	Tool          string `json:"tool"`
+	Label         string `json:"label"`
+	Configured    bool   `json:"configured"`
+	CLI           CLI    `json:"cli"`
+	CopilotSkills bool   `json:"copilot_skills"`
+	Problem       string `json:"problem"`
+	// CanSetup: the CLI is on PATH, the tool is not configured and the
+	// owner did not turn the offer off for the Project (Offer).
+	CanSetup bool   `json:"can_setup"`
+	Setup    *Setup `json:"setup,omitempty"`
+	// Skills are the names of the tool's skills found.
+	Skills []string `json:"-"`
+
+	newest time.Time
+}
+
+// CLI is the tool's command on PATH.
+type CLI struct {
+	Found bool   `json:"found"`
+	Path  string `json:"path,omitempty"`
+}
+
+// Setup previews what setting the tool up in the folder runs and adds.
+// Mode is "init" for a folder without the tool, or "add_copilot" to add
+// Copilot skills to a Spec Kit set up for another agent. Kind is "new"
+// when the folder holds nothing but dotfiles, a README and a LICENSE,
+// otherwise "existing".
+type Setup struct {
+	Mode      string   `json:"mode"`
+	Kind      string   `json:"kind"`
+	Command   string   `json:"command"`
+	Adds      []string `json:"adds"`
+	FirstStep string   `json:"first_step,omitempty"`
+}
+
+// The set-up commands, as the CLIs of Spec Kit v1.5.1 and OpenSpec v2.4.1
+// take them.
+const (
+	SpecKitInit       = "specify init --here --force --non-interactive --integration copilot --script sh"
+	SpecKitAddCopilot = "specify integration install copilot --force"
+	OpenSpecInit      = "openspec init --tools github-copilot --scope project --no-copilot-cloud --no-animation"
+)
+
+// skillDirs are the project skill folders Copilot loads.
+var skillDirs = []string{".github/skills", ".claude/skills", ".agents/skills"}
+
+// Detect reads dir's Spec Kit and OpenSpec set-ups and looks their CLIs up
+// with look. Cheap: a few Lstat calls and small reads.
+func Detect(dir string, look LookPathFunc) Status {
+	t := openTree(dir)
+	defer t.close()
+	speckit, openspec := detectSpecKit(t, look), detectOpenSpec(t, look)
+	st := Status{Tools: []Tool{speckit, openspec}}
+	switch {
+	case speckit.Configured && openspec.Configured:
+		st.Tool = SpecKit
+		if openspec.newest.After(speckit.newest) {
+			st.Tool = OpenSpec
+		}
+	case speckit.Configured:
+		st.Tool = SpecKit
+	case openspec.Configured:
+		st.Tool = OpenSpec
+	}
+	if speckit.Setup != nil || openspec.Setup != nil {
+		kind := folderKind(t)
+		for i := range st.Tools {
+			if s := st.Tools[i].Setup; s != nil && s.Kind == "" {
+				s.Kind = kind
+			}
+		}
+	}
+	return st
+}
+
+// Offer sets each tool's CanSetup and drops an init preview the owner
+// cannot use; dismissed is the Project's "Not in this Project".
+func (s *Status) Offer(dismissed bool) {
+	for i := range s.Tools {
+		t := &s.Tools[i]
+		t.CanSetup = t.CLI.Found && !t.Configured && !dismissed
+		if t.Setup != nil && t.Setup.Mode == "init" && !t.CanSetup {
+			t.Setup = nil
+		}
+	}
+}
+
+// Find returns the tool named tool, or nil.
+func (s *Status) Find(tool string) *Tool {
+	for i := range s.Tools {
+		if s.Tools[i].Tool == tool {
+			return &s.Tools[i]
+		}
+	}
+	return nil
+}
+
+func lookCLI(look LookPathFunc, name string) CLI {
+	if look == nil {
+		return CLI{}
+	}
+	p, err := look(name)
+	if err != nil || p == "" {
+		return CLI{}
+	}
+	return CLI{Found: true, Path: p}
+}
+
+func detectSpecKit(t *tree, look LookPathFunc) Tool {
+	tool := Tool{Tool: SpecKit, Label: "Spec Kit", Configured: t.isDir(".specify"), CLI: lookCLI(look, "specify")}
+	for _, d := range skillDirs {
+		tool.Skills = append(tool.Skills, skillNames(t, d, "speckit-")...)
+	}
+	agents := false
+	for _, e := range t.list(".github/agents") {
+		if name := e.Name(); strings.HasPrefix(name, "speckit.") && strings.HasSuffix(name, ".agent.md") && e.Type().IsRegular() {
+			agents = true
+		}
+	}
+	tool.CopilotSkills = len(tool.Skills) > 0 || agents
+	if tool.Configured {
+		_, tool.newest = t.newest("specs")
+		if !tool.CopilotSkills {
+			tool.Problem = ProblemNotForCopilot
+			if tool.CLI.Found {
+				tool.Setup = &Setup{Mode: "add_copilot", Kind: "existing", Command: SpecKitAddCopilot, Adds: []string{".github/skills/ (9 skills)"}}
+			}
+		}
+	} else if tool.CLI.Found {
+		tool.Setup = &Setup{Mode: "init", Command: SpecKitInit, Adds: []string{".specify/", ".github/skills/ (9 skills)"}, FirstStep: "constitution"}
+	}
+	return tool
+}
+
+func detectOpenSpec(t *tree, look LookPathFunc) Tool {
+	tool := Tool{Tool: OpenSpec, Label: "OpenSpec", CLI: lookCLI(look, "openspec")}
+	cfg, hasConfig := readConfig(t)
+	tool.Configured = hasConfig || t.isDir("openspec/specs") || t.isDir("openspec/changes")
+	for _, d := range skillDirs {
+		tool.Skills = append(tool.Skills, skillNames(t, d, "openspec")...)
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		h := openTree(home)
+		tool.Skills = append(tool.Skills, skillNames(h, ".agents/skills", "openspec")...)
+		h.close()
+	}
+	tool.CopilotSkills = len(tool.Skills) > 0
+	if !tool.Configured {
+		if tool.CLI.Found {
+			tool.Setup = &Setup{Mode: "init", Command: OpenSpecInit, Adds: []string{"openspec/", ".github/skills/"}, FirstStep: "explore"}
+		}
+		return tool
+	}
+	_, tool.newest = t.newest("openspec/changes", "archive")
+	switch {
+	case !tool.CLI.Found:
+		tool.Problem = ProblemCLIMissing
+	case !tool.CopilotSkills:
+		tool.Problem = ProblemNotForCopilot
+	case cfg.Store != nil:
+		tool.Problem = ProblemStoreElsewhere
+	}
+	return tool
+}
+
+// skillNames lists the skills in folder dir whose names start with prefix
+// and that have a SKILL.md, without duplicates.
+func skillNames(t *tree, dir, prefix string) []string {
+	var out []string
+	for _, name := range t.dirs(dir) {
+		if strings.HasPrefix(name, prefix) && t.isFile(path.Join(dir, name, "SKILL.md")) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// folderKind is "new" when the folder holds only dotfiles, READMEs and
+// LICENSEs, otherwise "existing".
+func folderKind(t *tree) string {
+	for _, e := range t.list(".") {
+		name := strings.ToUpper(e.Name())
+		if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "README") || strings.HasPrefix(name, "LICENSE") {
+			continue
+		}
+		return "existing"
+	}
+	return "new"
+}

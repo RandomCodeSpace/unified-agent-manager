@@ -78,6 +78,7 @@ func cloneWebState(w *WebState) {
 	w.Place = clonePtr(w.Place)
 	w.Context = clonePtr(w.Context)
 	w.NativePaths = cloneDeep(w.NativePaths, func(p *WebNativePaths) { p.Paths = slices.Clone(p.Paths) })
+	w.Spec = cloneDeep(w.Spec, func(s *WebSpec) { s.Ran, s.Skipped = slices.Clone(s.Ran), slices.Clone(s.Skipped) })
 	w.MessageOutcomes = slices.Clone(w.MessageOutcomes)
 	w.Queue = slices.Clone(w.Queue)
 }

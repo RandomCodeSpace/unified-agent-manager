@@ -52,6 +52,8 @@ var uamRouteExclusions = map[string]string{
 	"DELETE /api/sessions/{id}/session-grants":                          "only the owner clears the permissions they granted for the session",
 	"POST /api/projects/{id}/icon":                                      "project settings",
 	"POST /api/projects/{id}/branch-link/detect":                        "project settings",
+	"POST /api/projects/{id}/spec":                                      "the owner's choice not to set up Spec Kit or OpenSpec in a Project",
+	"POST /api/sessions/{id}/spec":                                      "the owner's choice to run a Thread through Spec Kit or OpenSpec",
 	"POST /api/projects/{id}/previous/{conversation_id}/import":         "imports the owner's provider history",
 	"POST /api/projects/{id}/routines":                                  "routines run unattended on a schedule; the owner sets them",
 	"PATCH /api/routines/{id}":                                          "routines run unattended on a schedule; the owner sets them",

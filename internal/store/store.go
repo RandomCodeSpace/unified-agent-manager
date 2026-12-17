@@ -681,8 +681,24 @@ type WebState struct {
 	// first, as the web service holds them: the text, the files and stored
 	// attachments by reference, and the settings chosen when each was queued.
 	Queue json.RawMessage `json:"queue,omitempty"`
+	// Spec is the Thread's Spec Kit or OpenSpec workflow; nil before the
+	// owner was offered one.
+	Spec *WebSpec `json:"spec,omitempty"`
 
 	unknown map[string]json.RawMessage
+}
+
+// WebSpec is a Thread's spec workflow. Mode is "offered", "accepted" or
+// "declined"; Tool is "speckit" or "openspec"; Change is the OpenSpec change
+// the Thread works on, "" for the newest. Ran lists the steps whose skills
+// the Thread loaded, and Skipped the optional steps the owner skipped, in
+// order, without duplicates.
+type WebSpec struct {
+	Mode    string   `json:"mode"`
+	Tool    string   `json:"tool,omitempty"`
+	Change  string   `json:"change,omitempty"`
+	Ran     []string `json:"ran,omitempty"`
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // WebNativePaths is a native session diff read: the files it listed, with a
@@ -818,6 +834,9 @@ type WebProject struct {
 	// Scratch marks No Project: each of its Threads runs in a folder of its
 	// own under UAM's config folder, and is deleted with that folder.
 	Scratch bool `json:"scratch,omitempty"`
+	// SpecSetupDismissed turns the offer to set up Spec Kit or OpenSpec off
+	// for the Project ("Not in this Project").
+	SpecSetupDismissed bool `json:"spec_setup_dismissed,omitempty"`
 
 	unknown map[string]json.RawMessage
 }
@@ -1017,6 +1036,9 @@ type WebSettings struct {
 	// TrustedDomains are host names, wildcard subdomains or IPv4 addresses
 	// (with optional port) added to the CSP of agent-made pages.
 	TrustedDomains []string `json:"trusted_domains,omitempty"`
+	// SpecToolsOff turns off reading Spec Kit and OpenSpec set-ups and
+	// progress. On when absent.
+	SpecToolsOff bool `json:"spec_tools_off,omitempty"`
 
 	unknown map[string]json.RawMessage
 }

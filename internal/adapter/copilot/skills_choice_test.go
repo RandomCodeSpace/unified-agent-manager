@@ -54,6 +54,21 @@ func TestSkillListDisablesTheRest(t *testing.T) {
 	}
 }
 
+// With SpecSkills, a skill list leaves Spec Kit's and OpenSpec's skills on;
+// without it, they are off like any skill the list does not name.
+func TestSkillListKeepsSpecSkills(t *testing.T) {
+	t.Parallel()
+	skills := []rpc.ServerSkill{{Name: "keep"}, {Name: "drop"}, {Name: "speckit-clarify"}, {Name: "openspec-apply-change"}, {Name: "openspec"}}
+	req := agentapi.OpenRequest{Skills: &[]string{"keep"}, SpecSkills: true}
+	if got := disabledSkills(skills, req); !slices.Equal(got, []string{"drop"}) {
+		t.Fatalf("with spec skills disabled %v", got)
+	}
+	req.SpecSkills = false
+	if got := disabledSkills(skills, req); !slices.Equal(got, []string{"drop", "speckit-clarify", "openspec-apply-change", "openspec"}) {
+		t.Fatalf("without spec skills disabled %v", got)
+	}
+}
+
 // One tool finds a skill by what it is for: among the enabled skills that are
 // on for the session, a word of the name outweighing one of the description.
 func TestSkillSearchFindsASkillByWhatItDoes(t *testing.T) {
