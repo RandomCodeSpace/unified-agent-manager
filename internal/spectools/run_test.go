@@ -1,0 +1,219 @@
+package spectools
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func TestSetupCommand(t *testing.T) {
+	cases := []struct {
+		tool, mode, want string
+	}{
+		{"speckit", ModeInit, "specify init --here --force --non-interactive --integration copilot --script sh"},
+		{"speckit", ModeAddCopilot, "specify integration install copilot --force"},
+		{"openspec", ModeInit, "openspec init --tools github-copilot --scope project --no-copilot-cloud --no-animation"},
+	}
+	for _, c := range cases {
+		argv, ok := SetupCommand(c.tool, c.mode)
+		if !ok || strings.Join(argv, " ") != c.want {
+			t.Errorf("SetupCommand(%q, %q) = %q, %v; want %q", c.tool, c.mode, argv, ok, c.want)
+		}
+	}
+	for _, bad := range [][2]string{{"openspec", ModeAddCopilot}, {"other", ModeInit}, {"speckit", "git"}} {
+		if argv, ok := SetupCommand(bad[0], bad[1]); ok {
+			t.Errorf("SetupCommand(%q, %q) = %q; want unsupported", bad[0], bad[1], argv)
+		}
+	}
+	argv, _ := SetupCommand("speckit", ModeInit)
+	argv[0] = "changed"
+	if again, _ := SetupCommand("speckit", ModeInit); again[0] != "specify" {
+		t.Fatal("SetupCommand returned the shared slice")
+	}
+}
+
+func TestRunSetupPassesDirEnvAndDeadline(t *testing.T) {
+	var gotDir string
+	var gotEnv, gotArgv []string
+	var deadline time.Duration
+	run := func(ctx context.Context, dir string, env, argv []string) (int, string, error) {
+		gotDir, gotEnv, gotArgv = dir, env, argv
+		d, _ := ctx.Deadline()
+		deadline = time.Until(d)
+		return 2, "boom", nil
+	}
+	res, err := RunSetup(context.Background(), "/work/p", "openspec", ModeInit, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res != (SetupResult{ExitCode: 2, StderrTail: "boom"}) {
+		t.Fatalf("result = %+v", res)
+	}
+	if gotDir != "/work/p" || gotArgv[0] != "openspec" {
+		t.Fatalf("dir %q argv %q", gotDir, gotArgv)
+	}
+	if !slices.Contains(gotEnv, "DO_NOT_TRACK=1") || !slices.Contains(gotEnv, "OPENSPEC_TELEMETRY=0") {
+		t.Fatalf("env lacks telemetry opt-outs")
+	}
+	if deadline <= SetupTimeout-5*time.Second || deadline > SetupTimeout {
+		t.Fatalf("deadline in %s; want about %s", deadline, SetupTimeout)
+	}
+
+	ok, _ := RunSetup(context.Background(), "/w", "speckit", ModeAddCopilot,
+		func(context.Context, string, []string, []string) (int, string, error) { return 0, "", nil })
+	if !ok.OK || ok.ExitCode != 0 {
+		t.Fatalf("exit 0 result = %+v", ok)
+	}
+}
+
+func TestRunSetupRejectsUnsupported(t *testing.T) {
+	called := false
+	_, err := RunSetup(context.Background(), "/w", "openspec", ModeAddCopilot,
+		func(context.Context, string, []string, []string) (int, string, error) {
+			called = true
+			return 0, "", nil
+		})
+	if err == nil || called {
+		t.Fatalf("err %v called %v; want refusal without running", err, called)
+	}
+}
+
+func TestRunSetupReportsStartFailureAndTimeout(t *testing.T) {
+	res, _ := RunSetup(context.Background(), "/w", "speckit", ModeInit,
+		func(context.Context, string, []string, []string) (int, string, error) {
+			return -1, "", errors.New(`exec: "specify": executable file not found in $PATH`)
+		})
+	if res.OK || res.ExitCode != -1 || !strings.Contains(res.StderrTail, "not found") {
+		t.Fatalf("start failure = %+v", res)
+	}
+
+}
+
+func TestRunSetupReportsTimeout(t *testing.T) {
+	setupTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { setupTimeout = SetupTimeout })
+	res, _ := RunSetup(context.Background(), "/w", "speckit", ModeInit,
+		func(ctx context.Context, _ string, _, _ []string) (int, string, error) {
+			<-ctx.Done()
+			return -1, "partial", ctx.Err()
+		})
+	if res.OK || res.ExitCode != -1 || res.StderrTail != "partial\nspecify did not finish within 50ms" {
+		t.Fatalf("timeout = %+v", res)
+	}
+}
+
+// fakeTool writes an executable shell script named name into a new
+// directory put first on PATH.
+func fakeTool(t *testing.T, name, body string) string {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return bin
+}
+
+func TestRunSetupRunsFakeCLI(t *testing.T) {
+	fakeTool(t, "specify", `printf '%s\n' "$@" > args.txt
+echo "$DO_NOT_TRACK $OPENSPEC_TELEMETRY" > env.txt
+i=0
+while [ $i -lt 300 ]; do echo "line $i of the error output" >&2; i=$((i+1)); done
+echo "last line é" >&2
+exit 3
+`)
+	project := t.TempDir()
+	res, err := RunSetup(context.Background(), project, "speckit", ModeInit, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.OK || res.ExitCode != 3 {
+		t.Fatalf("result = %+v", res)
+	}
+	if len(res.StderrTail) > stderrTailMax || !strings.HasSuffix(res.StderrTail, "last line é\n") {
+		t.Fatalf("stderr tail %d bytes, ends %q", len(res.StderrTail), res.StderrTail[max(0, len(res.StderrTail)-20):])
+	}
+	args, _ := os.ReadFile(filepath.Join(project, "args.txt"))
+	if got := strings.Fields(string(args)); strings.Join(got, " ") != "init --here --force --non-interactive --integration copilot --script sh" {
+		t.Fatalf("args = %q", got)
+	}
+	env, _ := os.ReadFile(filepath.Join(project, "env.txt"))
+	if strings.TrimSpace(string(env)) != "1 0" {
+		t.Fatalf("env = %q", env)
+	}
+
+	fakeTool(t, "openspec", "exit 0\n")
+	res, _ = RunSetup(context.Background(), project, "openspec", ModeInit, nil)
+	if !res.OK || res.ExitCode != 0 || res.StderrTail != "" {
+		t.Fatalf("openspec result = %+v", res)
+	}
+}
+
+func TestExecSetupMissingCLI(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	res, _ := RunSetup(context.Background(), t.TempDir(), "openspec", ModeInit, nil)
+	if res.OK || res.ExitCode != -1 || res.StderrTail == "" {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestRunGroupKillsGroupOnTimeout(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "child.pid")
+	fakeTool(t, "specify", `sleep 30 &
+echo $! > `+pidFile+`
+echo started >&2
+wait
+`)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	code, tail, err := execSetup(ctx, dir, os.Environ(), []string{"specify"})
+	if !errors.Is(err, context.DeadlineExceeded) || code != -1 {
+		t.Fatalf("code %d err %v; want deadline", code, err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatalf("took %s", time.Since(start))
+	}
+	if !strings.Contains(tail, "started") {
+		t.Fatalf("tail = %q", tail)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+	deadline := time.Now().Add(2 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		// The killed child may linger briefly as a zombie of init.
+		if time.Now().After(deadline) {
+			if b, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); strings.Contains(string(b), ") Z ") {
+				break
+			}
+			t.Fatalf("child %d still running", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestLastBytesStartsOnRune(t *testing.T) {
+	if got := lastBytes("aé", 1); got != "" {
+		t.Fatalf("got %q", got)
+	}
+	if got := lastBytes("abc", 2); got != "bc" {
+		t.Fatalf("got %q", got)
+	}
+	var tb tailBuffer
+	_, _ = tb.Write([]byte(strings.Repeat("x", stderrTailMax)))
+	_, _ = tb.Write([]byte("end"))
+	if s := tb.String(); len(s) != stderrTailMax || !strings.HasSuffix(s, "end") {
+		t.Fatalf("tail len %d", len(s))
+	}
+}

@@ -1,0 +1,152 @@
+package spectools
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"syscall"
+	"time"
+	"unicode/utf8"
+)
+
+// SetupTimeout bounds one setup command.
+const SetupTimeout = 60 * time.Second
+
+// setupTimeout is SetupTimeout; tests shorten it.
+var setupTimeout = SetupTimeout
+
+// stderrTailMax is how much of a setup command's error output is kept.
+const stderrTailMax = 2048
+
+// Setup modes.
+const (
+	ModeInit       = "init"
+	ModeAddCopilot = "add_copilot"
+)
+
+// setupCommands are the only commands setup runs, by tool and mode.
+var setupCommands = map[string]map[string][]string{
+	"speckit": {
+		ModeInit:       {"specify", "init", "--here", "--force", "--non-interactive", "--integration", "copilot", "--script", "sh"},
+		ModeAddCopilot: {"specify", "integration", "install", "copilot", "--force"},
+	},
+	"openspec": {
+		ModeInit: {"openspec", "init", "--tools", "github-copilot", "--scope", "project", "--no-copilot-cloud", "--no-animation"},
+	},
+}
+
+// SetupCommand is the command setup runs for tool and mode, or false
+// when the pair is not supported.
+func SetupCommand(tool, mode string) ([]string, bool) {
+	argv, ok := setupCommands[tool][mode]
+	if !ok {
+		return nil, false
+	}
+	return append([]string(nil), argv...), true
+}
+
+// SetupResult is the outcome of one setup command.
+type SetupResult struct {
+	OK         bool   `json:"ok"`
+	ExitCode   int    `json:"exit_code"`
+	StderrTail string `json:"stderr_tail"`
+}
+
+// ExecFunc runs argv in dir with env and returns its exit code and the end
+// of its error output. A command that could not start or did not finish
+// returns an error.
+type ExecFunc func(ctx context.Context, dir string, env, argv []string) (exitCode int, stderrTail string, err error)
+
+// RunSetup runs the setup command for tool and mode in dir, with no shell,
+// within SetupTimeout. The environment is the service's own plus opt-outs
+// for both tools' telemetry. run nil uses the process runner. Only an
+// unsupported tool or mode returns an error; a command failure is reported
+// in the result.
+func RunSetup(ctx context.Context, dir, tool, mode string, run ExecFunc) (SetupResult, error) {
+	argv, ok := SetupCommand(tool, mode)
+	if !ok {
+		return SetupResult{}, fmt.Errorf("unsupported setup %q for %q", mode, tool)
+	}
+	if run == nil {
+		run = execSetup
+	}
+	env := append(os.Environ(), "DO_NOT_TRACK=1", "OPENSPEC_TELEMETRY=0")
+	rctx, cancel := context.WithTimeout(ctx, setupTimeout)
+	defer cancel()
+	code, tail, err := run(rctx, dir, env, argv)
+	if err != nil {
+		msg := err.Error()
+		if rctx.Err() != nil && ctx.Err() == nil {
+			msg = fmt.Sprintf("%s did not finish within %s", argv[0], setupTimeout)
+		}
+		if tail != "" {
+			msg = tail + "\n" + msg
+		}
+		return SetupResult{ExitCode: -1, StderrTail: lastBytes(msg, stderrTailMax)}, nil
+	}
+	return SetupResult{OK: code == 0, ExitCode: code, StderrTail: tail}, nil
+}
+
+// execSetup runs argv as a process group, discarding its output and keeping
+// the last stderrTailMax bytes of its error output.
+func execSetup(ctx context.Context, dir string, env, argv []string) (int, string, error) {
+	var stderr tailBuffer
+	code, err := runGroup(ctx, dir, env, argv, nil, &stderr)
+	return code, stderr.String(), err
+}
+
+// runGroup runs argv in its own process group with stdin closed and kills
+// the whole group when it ends or ctx is done, so children that inherit the
+// pipes do not outlive it. A non-zero exit is a code, not an error.
+func runGroup(ctx context.Context, dir string, env, argv []string, stdout, stderr io.Writer) (int, error) {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) // #nosec G204 -- fixed spec-tool commands or the owner's login shell with a validated name; no user text.
+	cmd.Dir = dir
+	cmd.Env = env
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	if err := cmd.Start(); err != nil {
+		return -1, err
+	}
+	err := cmd.Wait()
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	if ctx.Err() != nil {
+		return -1, ctx.Err()
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), nil
+	}
+	if err != nil {
+		return -1, err
+	}
+	return 0, nil
+}
+
+// tailBuffer keeps the last stderrTailMax bytes written to it.
+type tailBuffer struct{ b []byte }
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.b = append(t.b, p...)
+	if len(t.b) > stderrTailMax {
+		t.b = append(t.b[:0], t.b[len(t.b)-stderrTailMax:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string { return lastBytes(string(t.b), stderrTailMax) }
+
+// lastBytes is the end of s, at most n bytes, starting on a whole rune.
+func lastBytes(s string, n int) string {
+	if len(s) > n {
+		s = s[len(s)-n:]
+	}
+	for s != "" && !utf8.RuneStart(s[0]) {
+		s = s[1:]
+	}
+	return s
+}
