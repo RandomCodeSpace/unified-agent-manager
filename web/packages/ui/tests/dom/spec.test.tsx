@@ -2,7 +2,7 @@
 // badge in the transcript and the Settings switch, driven through the mock's spec routes (src/mock/spec.ts).
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { api, ApiError, type Item, type SpecState } from '../../src/api';
+import { api, ApiError, type Item, type SpecOrgKind, type SpecState } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import * as mockData from '../../src/mock/data';
 import { composer, fill, log, renderApp } from './render';
@@ -381,28 +381,43 @@ describe('org files at setup', () => {
     expect(prompts(mock)).toEqual(['/speckit-constitution']);
   });
 
-  test('a file that fails its check reads Not valid; a reason for a file not listed shows on its own', async () => {
+  test('a file that fails its check or its write reads Not valid; a reason for a file not listed shows on its own', async () => {
     const read = api.setupSpec.bind(api);
     const setup = vi.spyOn(api, 'setupSpec');
-    const refuse = (kind: 'extension_catalogs' | 'openspec_config', message: string) =>
+    const refuse = (kind: SpecOrgKind, stage: 'check' | 'write', message: string) =>
       setup.mockImplementationOnce(async (...args) => ({
         ...(await read(...args)),
         ok: false,
-        org_error: { kind, message },
+        org_error: { kind, stage, message },
       }));
-    refuse('extension_catalogs', 'catalogs: entry 2 url must use https');
+    refuse('extension_catalogs', 'check', 'catalogs: entry 2 url must use https');
     const { user, dialog } = await openOrgSetup('setup-org');
     await user.click(dialog.getByRole('button', { name: 'Set up and start' }));
     const back = within(await screen.findByRole('dialog'));
     const failed = within(await back.findByRole('listitem', { name: 'Extension catalogs' }));
     expect(failed.getByText('Not valid')).toBeTruthy();
     expect(failed.getByRole('alert').textContent).toBe(
-      "Couldn't use the extension catalogs: catalogs: entry 2 url must use https. Nothing was written.",
+      "The extension catalogs isn't valid: catalogs: entry 2 url must use https. Nothing was written.",
     );
-    refuse('openspec_config', 'not a Spec Kit file');
+    refuse('constitution', 'write', 'permission denied');
     await user.click(back.getByRole('button', { name: 'Try again' }));
+    const again = within(await screen.findByRole('dialog'));
+    const unwritten = within(await again.findByRole('listitem', { name: 'Constitution' }));
+    expect(await unwritten.findByText('Not valid')).toBeTruthy();
+    expect(unwritten.getByRole('alert').textContent).toBe(
+      "Couldn't write the constitution: permission denied. Nothing was written.",
+    );
+    refuse('openspec_config', 'check', 'not a Spec Kit file');
+    await user.click(again.getByRole('button', { name: 'Try again' }));
     const third = within(await screen.findByRole('dialog'));
     expect((await third.findByRole('alert')).textContent).toBe('not a Spec Kit file');
+  });
+
+  test('an open Thread lists the org files too, from its own spec state', async () => {
+    const { user } = await openSpec('#task=t3', 'setup-org');
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Set up Spec Kit…' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(within(dialog.getByRole('listitem', { name: 'Constitution' })).getByText(URL_C)).toBeTruthy();
   });
 });
 

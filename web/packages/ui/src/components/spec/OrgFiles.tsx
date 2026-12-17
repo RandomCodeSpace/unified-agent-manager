@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { SpecOrgChoices, SpecOrgFile, SpecOrgKind, SpecSetupResult } from '../../api';
 import { cn } from '../../lib/cn';
-import { orgCheckFailed, orgErrorWords, orgSource } from '../../lib/spec';
+import { orgErrorWords, orgSource } from '../../lib/spec';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 
@@ -124,8 +124,7 @@ export function OrgFiles({
               </>
             );
           }
-          if (failed)
-            chip = <OrgChip tone="amber">{orgCheckFailed(failed.message) ? 'Not valid' : 'Not reachable'}</OrgChip>;
+          if (failed) chip = <OrgChip tone="amber">{failed.stage === 'fetch' ? 'Not reachable' : 'Not valid'}</OrgChip>;
           const edit = editing?.kind === file.kind ? editing : null;
           return (
             <li
@@ -178,7 +177,7 @@ export function OrgFiles({
               )}
               {failed && (
                 <p role="alert" className="rounded-md bg-warning-wash px-2.5 py-2 text-caption text-warning">
-                  {orgErrorWords(file, failed.message)}
+                  {orgErrorWords(file, failed)}
                 </p>
               )}
             </li>

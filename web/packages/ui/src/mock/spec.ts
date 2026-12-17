@@ -571,7 +571,7 @@ export function specMock({
             exit_code: 0,
             stderr_tail: '',
             state: projectState(),
-            org_error: { kind: 'constitution', message: 'connection refused (git.corp.example:443)' },
+            org_error: { kind: 'constitution', stage: 'fetch', message: 'connection refused (git.corp.example:443)' },
           });
         }
         setUp.set(id, chosen);

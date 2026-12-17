@@ -671,6 +671,6 @@ export interface SpecSetupResult {
   exit_code: number;
   stderr_tail: string;
   state: SpecState;
-  /** The org file that could not be fetched, checked or written; nothing ran and nothing was written. */
-  org_error?: { kind: SpecOrgKind; message: string };
+  /** The org file that could not be fetched, checked or written (`stage`); nothing ran and nothing was written. */
+  org_error?: { kind: SpecOrgKind; stage: 'fetch' | 'check' | 'write'; message: string };
 }
