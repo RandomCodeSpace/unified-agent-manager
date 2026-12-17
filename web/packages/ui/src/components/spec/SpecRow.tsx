@@ -1,10 +1,11 @@
 import { ArrowRight, Check, FileText, TriangleAlert } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
   describeError,
   type ServiceStatus,
   type SpecFeature,
+  type SpecOrgChoices,
   type SpecProblem,
   type SpecSetup,
   type SpecTool,
@@ -27,6 +28,7 @@ import { Meter } from '../ui/meter';
 import { Spinner } from '../ui/spinner';
 import { useApp } from '../common';
 import { RestartConfirm, clearRestartReceipt, restartBusyCount, saveRestartReceipt } from '../UamService';
+import { OrgFiles, type OrgError } from './OrgFiles';
 import type { SpecControl } from './useSpec';
 
 const CLI: Record<SpecTool, string> = { speckit: 'specify', openspec: 'openspec' };
@@ -241,21 +243,39 @@ export function SpecTopRow({
   answering: boolean;
   disabled: boolean;
 }>) {
-  const [dialog, setDialog] = useState<{ tool: SpecToolStatus; mode: 'init' | 'add_copilot' } | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
+  // `org`: this Project's changes to the org files' defaults; `orgError`: the file that stopped the last try.
+  const [dialog, setDialog] = useState<{
+    tool: SpecToolStatus;
+    mode: 'init' | 'add_copilot';
+    org: SpecOrgChoices;
+    orgError?: OrgError;
+  } | null>(null);
+  const [dialogOpen, setOpen] = useState(false);
+  // A setup an org file stopped opens the dialog again, maybe before its closing finished: that must not unmount it.
+  const openNow = useRef(false);
+  const setDialogOpen = (open: boolean) => {
+    openNow.current = open;
+    setOpen(open);
+  };
   const [restartError, setRestartError] = useState('');
   const off = disabled || control.busy;
   const error = control.error || restartError;
   const project = control.projectName;
   const openSetup = (tool: SpecToolStatus, mode: 'init' | 'add_copilot') => {
-    setDialog({ tool, mode });
+    setDialog({ tool, mode, org: {} });
     setDialogOpen(true);
   };
   const confirmSetup = async () => {
     if (!dialog) return;
-    const { tool, mode } = dialog;
+    const { tool, mode, org } = dialog;
     setDialogOpen(false);
-    const ok = await control.runSetup(tool.tool, mode);
+    const ok = await control.runSetup(tool.tool, mode, Object.keys(org).length ? org : undefined);
+    if (typeof ok === 'object') {
+      // Nothing was written: the dialog comes back with the file's reason and this Project's choices.
+      setDialog({ ...dialog, orgError: ok });
+      setDialogOpen(true);
+      return;
+    }
     if (!ok) return;
     if (mode === 'add_copilot') {
       await control.check();
@@ -486,8 +506,11 @@ export function SpecTopRow({
           project={project}
           open={dialogOpen}
           onOpenChange={setDialogOpen}
-          onClosed={() => setDialog(null)}
+          onClosed={() => !openNow.current && setDialog(null)}
           onConfirm={() => void confirmSetup()}
+          org={dialog.org}
+          onOrg={(org) => setDialog({ ...dialog, org })}
+          orgError={dialog.orgError && !dialog.org[dialog.orgError.kind] ? dialog.orgError : undefined}
         />
       )}
     </>
@@ -608,6 +631,9 @@ function SetupDialog({
   onOpenChange,
   onClosed,
   onConfirm,
+  org,
+  onOrg,
+  orgError,
 }: Readonly<{
   tool: SpecToolStatus;
   mode: 'init' | 'add_copilot';
@@ -616,11 +642,16 @@ function SetupDialog({
   onOpenChange: (open: boolean) => void;
   onClosed: () => void;
   onConfirm: () => void;
+  org: SpecOrgChoices;
+  onOrg: (org: SpecOrgChoices) => void;
+  /** The org file that stopped the last try, while this Project still uses the source tried. */
+  orgError?: OrgError;
 }>) {
   const setup: SpecSetup | undefined = tool.setup;
   const name = SPEC_TOOL_LABEL[tool.tool];
   const code = (s: string) => <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm">{s}</code>;
   const first = mode === 'init' ? setup?.first_step : undefined;
+  const orgFiles = mode === 'init' ? (setup?.org_files ?? []) : [];
   return (
     <Dialog
       open={open}
@@ -646,11 +677,11 @@ function SetupDialog({
       footer={
         <>
           <span className="mr-auto self-center text-caption text-muted max-sm:basis-full">
-            Review the new files in Changes
+            {orgError ? 'Nothing is written until every file is ready' : 'Review the new files in Changes'}
           </span>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button variant="ink" disabled={!setup} onClick={onConfirm}>
-            {mode === 'init' ? 'Set up and start' : 'Set up'}
+            {orgError ? 'Try again' : mode === 'init' ? 'Set up and start' : 'Set up'}
           </Button>
         </>
       }
@@ -672,6 +703,7 @@ function SetupDialog({
           Your code, {code('.gitignore')}, {code('AGENTS.md')}. No git commands; nothing is committed.
         </dd>
       </dl>
+      {orgFiles.length > 0 && <OrgFiles files={orgFiles} choices={org} onChoices={onOrg} error={orgError} />}
       {first && (
         <div className="mt-4 flex flex-col gap-1 rounded-md bg-fill p-3 text-ui">
           <span className="text-caption text-muted">First step after setup</span>

@@ -33,6 +33,7 @@ import { GitLabSettings } from './GitLabSettings';
 import { GitSettings } from './GitSettings';
 import { OutputStyleSettings } from './OutputStyles';
 import { restartOffered, UamService } from './UamService';
+import { SddSettings } from './SddSettings';
 import { BAR_BOX, Note, Skeleton, Spinner, VIEW_BAR, useApp, useMedia, useScrolled, ScrollSentinel } from './common';
 import {
   SETTINGS_PAGES,
@@ -1240,9 +1241,11 @@ function pageSummary({
 }
 
 /** The pages this server can fill; the others are left out of the rail. */
-function offeredPages(meta: Catalog, accounts: boolean): readonly (typeof SETTINGS_PAGES)[number][] {
+function offeredPages(meta: Catalog, accounts: boolean, sdd: boolean): readonly (typeof SETTINGS_PAGES)[number][] {
   return SETTINGS_PAGES.filter((p) => {
     if (p.id === 'copilot') return !meta || accounts;
+    // SDD's defaults are for an init, which needs the tool's CLI on UAM's PATH.
+    if (p.id === 'sdd') return sdd;
     return true;
   });
 }
@@ -1490,13 +1493,16 @@ export function SettingsView({
     }
   }
 
-  /** Trusted domains save without the optimistic step so a server validation error leaves saved rows untouched. */
-  async function saveTrustedDomains(trusted_domains: string[]): Promise<string | null> {
+  /**
+   * Trusted domains and SDD's org files save without the optimistic step, so a server validation error leaves the saved
+   * value untouched; the refusal comes back for the field to show.
+   */
+  async function saveChecked(patch: SettingsPatch): Promise<string | null> {
     const sequence = ++saveSequence.current;
     setError(null);
     setSaving(true);
     try {
-      const saved = await api.updateWebSettings({ trusted_domains });
+      const saved = await api.updateWebSettings(patch);
       if (sequence === saveSequence.current) dispatch({ type: 'settings', settings: saved });
       return null;
     } catch (e) {
@@ -1591,7 +1597,8 @@ export function SettingsView({
     configured,
     theme,
   });
-  const pages = offeredPages(meta, accounts.length > 0);
+  const sddFound = settings.sdd_found;
+  const pages = offeredPages(meta, accounts.length > 0, !!(sddFound?.speckit || sddFound?.openspec));
   // Use only public labels and options. Reading mounted fields would miss unvisited pages and index private drafts.
   const { results, add } = settingSearch(query, pages);
   if (searching) {
@@ -1718,6 +1725,29 @@ export function SettingsView({
         'Spec Kit and OpenSpec',
         'speckit openspec specification feature steps workflow',
         settings.spec_tools,
+      );
+    const sddField = (id: string, label: string, aliases: string, value?: string) =>
+      add('sdd', id, label, aliases, value || 'None');
+    if (sddFound?.speckit) {
+      sddField(
+        'sdd-speckit-constitution',
+        'Constitution',
+        'spec kit speckit org file',
+        settings.sdd_speckit_constitution,
+      );
+      sddField(
+        'sdd-speckit-catalogs',
+        'Extension catalogs',
+        'spec kit speckit org file yml',
+        settings.sdd_speckit_catalogs,
+      );
+    }
+    if (sddFound?.openspec)
+      sddField(
+        'sdd-openspec-config',
+        'OpenSpec project config',
+        'org file yaml context rules',
+        settings.sdd_openspec_config,
       );
     add('models', 'token-prices-title', 'Token costs', 'prices pricing usd dollars cache input output');
     for (const p of titled) {
@@ -2215,6 +2245,15 @@ export function SettingsView({
         }
       />
     ),
+    sdd: (
+      <Section
+        id="sdd"
+        title="SDD"
+        subtitle="Spec-driven development with the Spec Kit and OpenSpec CLIs installed on this machine."
+      >
+        <SddSettings settings={settings} onSave={saveChecked} />
+      </Section>
+    ),
     archived: loaded ? (
       <Section
         id="archived"
@@ -2560,7 +2599,11 @@ export function SettingsView({
               title="Trusted domains"
               subtitle="Pages that agents make (published pages, opened HTML files and diagrams) can load images, fonts, scripts and data from these domains, and can send data to them. With no domains, those pages load only their own files."
             >
-              <TrustedDomains domains={settings.trusted_domains ?? []} disabled={saving} onSave={saveTrustedDomains} />
+              <TrustedDomains
+                domains={settings.trusted_domains ?? []}
+                disabled={saving}
+                onSave={(trusted_domains) => saveChecked({ trusted_domains })}
+              />
             </Section>
           </>
         )}

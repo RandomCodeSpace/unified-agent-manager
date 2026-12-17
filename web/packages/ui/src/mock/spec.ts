@@ -5,6 +5,9 @@
 import type {
   Item,
   SessionDetail,
+  Settings,
+  SpecOrgFile,
+  SpecOrgKind,
   SpecFeature,
   SpecProblem,
   SpecSetup,
@@ -29,6 +32,9 @@ export const SPEC_SCENARIOS = [
   'setup-both',
   'setup-fail',
   'setup-conflict',
+  'setup-org',
+  'setup-org-kept',
+  'setup-org-error',
   'constitution',
   'specify',
   'specify-running',
@@ -265,6 +271,62 @@ function ranSteps(items: Item[]): string[] {
   });
 }
 
+/** The org files' Settings defaults the `setup-org` scenarios start with (`orgSettings`), as an owner behind a firewall sets them. */
+export const ORG_DEFAULTS = {
+  sdd_found: { speckit: true, openspec: true },
+  sdd_speckit_constitution: 'https://git.corp.example/eng/standards/raw/constitution.md',
+  sdd_speckit_catalogs: '~/org/extension-catalogs.yml',
+  sdd_openspec_config: 'https://git.corp.example/eng/standards/raw/openspec-config.yaml',
+} satisfies Partial<Settings>;
+
+/** The Settings that start a scenario: the org defaults for the `setup-org` ones, none for any other. */
+export function orgSettings(scenario: string | null): Partial<Settings> {
+  return scenario?.startsWith('setup-org') ? ORG_DEFAULTS : {};
+}
+
+/** As the service's table: each org file, its tool, the Settings default it takes and where it goes. */
+const ORG_FILES: { kind: SpecOrgKind; tool: SpecTool; label: string; setting: keyof Settings; target: string }[] = [
+  {
+    kind: 'constitution',
+    tool: 'speckit',
+    label: 'Constitution',
+    setting: 'sdd_speckit_constitution',
+    target: '.specify/memory/constitution.md',
+  },
+  {
+    kind: 'extension_catalogs',
+    tool: 'speckit',
+    label: 'Extension catalogs',
+    setting: 'sdd_speckit_catalogs',
+    target: '.specify/extension-catalogs.yml',
+  },
+  {
+    kind: 'openspec_config',
+    tool: 'openspec',
+    label: 'Project config',
+    setting: 'sdd_openspec_config',
+    target: 'openspec/config.yaml',
+  },
+];
+
+/** A setup's org files: one per default set for the tool; `kept` names the targets the Project already has. */
+function orgFiles(t: SpecTool, settings: Settings, kept: SpecOrgKind[]): SpecOrgFile[] {
+  return ORG_FILES.flatMap((f) => {
+    const source = settings[f.setting];
+    if (f.tool !== t || typeof source !== 'string' || !source) return [];
+    return [
+      {
+        kind: f.kind,
+        label: f.label,
+        source,
+        origin: source.startsWith('https://') ? 'address' : 'file',
+        target: f.target,
+        state: kept.includes(f.kind) ? 'kept' : 'add',
+      },
+    ];
+  });
+}
+
 interface Context {
   /** The Thread's own record, once it answered the offer or skipped a step. */
   thread: SpecThread | null;
@@ -273,6 +335,7 @@ interface Context {
   /** The tool set up in the Project through the setup route. */
   setUp?: SpecTool;
   dismissed: boolean;
+  settings: Settings;
 }
 
 /** The service's state for a Thread: its record, and the progress of the tool it uses. */
@@ -359,6 +422,15 @@ function scenarioState(scenario: SpecScenario, c: Context): SpecState {
     case 'setup-fail':
     case 'setup-conflict':
       return unconfigured(both(sk('', setup(SPECKIT_SETUP_NEW))));
+    case 'setup-org':
+    case 'setup-org-kept':
+    case 'setup-org-error': {
+      const kept: SpecOrgKind[] = scenario === 'setup-org-kept' ? ['constitution'] : [];
+      const files = orgFiles('speckit', c.settings, kept);
+      return unconfigured(
+        both(sk('', setup({ ...SPECKIT_SETUP_EXISTING, ...(files.length && { org_files: files }) }))),
+      );
+    }
     case 'setup-both':
       return unconfigured(both(sk('', setup(SPECKIT_SETUP_EXISTING)), os('', setup(OPENSPEC_SETUP))));
     case 'openspec-apply':
@@ -386,11 +458,13 @@ export function specMock({
   task,
   live,
   enabled,
+  settings,
   scenario,
 }: {
   task: (id: string) => SessionDetail | undefined;
   live: (t: SessionDetail) => boolean;
   enabled: () => boolean;
+  settings: () => Settings;
   /** `?mock&spec=<scenario>`: every Thread and Project has it. */
   scenario: string | null;
 }) {
@@ -400,6 +474,8 @@ export function specMock({
   const threads = new Map<string, SpecThread>();
   const dismissed = new Set<string>();
   const setUp = new Map<string, SpecTool>();
+  /** The Projects whose setup an org file stopped once (`setup-org-error`): the next try goes through. */
+  const orgFailed = new Set<string>();
   const forThread = (t: SessionDetail) => byThread.get(t.id) ?? byProject.get(t.project_id) ?? all;
   const state = (s: SpecScenario, c: Context): SpecState => (enabled() ? scenarioState(s, c) : { enabled: false });
   const stateOf = (t: SessionDetail, s: SpecScenario) =>
@@ -409,6 +485,7 @@ export function specMock({
       live: live(t),
       setUp: setUp.get(t.project_id),
       dismissed: dismissed.has(t.project_id),
+      settings: settings(),
     });
   return {
     /** Gives one Thread (or, with `project`, every Thread of a Project and its drafts) a scenario. */
@@ -458,7 +535,14 @@ export function specMock({
       const s = byProject.get(id) ?? all;
       if (!s) return json(404, { error: 'mock: no spec route' });
       const projectState = () =>
-        state(s, { thread: null, ran: [], live: false, setUp: setUp.get(id), dismissed: dismissed.has(id) });
+        state(s, {
+          thread: null,
+          ran: [],
+          live: false,
+          setUp: setUp.get(id),
+          dismissed: dismissed.has(id),
+          settings: settings(),
+        });
       if (m[2]) {
         if (method !== 'POST') return null;
         const chosen = body.tool === 'openspec' ? 'openspec' : 'speckit';
@@ -471,6 +555,25 @@ export function specMock({
             stderr_tail: 'Error: the folder is not writable',
             state: projectState(),
           });
+        // As the service: org files are an init's, and each kind belongs to one tool.
+        const org = body.org_files;
+        if (org !== undefined) {
+          if (typeof org !== 'object' || org === null || Array.isArray(org) || body.mode !== 'init')
+            return json(400, { error: 'org_files apply to an init only' });
+          for (const kind of Object.keys(org))
+            if (!ORG_FILES.some((f) => f.kind === kind && f.tool === chosen))
+              return json(400, { error: `org_files: ${kind} is not a ${LABEL[chosen]} file` });
+        }
+        if (s === 'setup-org-error' && !orgFailed.has(id)) {
+          orgFailed.add(id);
+          return json(200, {
+            ok: false,
+            exit_code: 0,
+            stderr_tail: '',
+            state: projectState(),
+            org_error: { kind: 'constitution', message: 'connection refused (git.corp.example:443)' },
+          });
+        }
         setUp.set(id, chosen);
         return json(200, { ok: true, exit_code: 0, stderr_tail: '', state: projectState() });
       }

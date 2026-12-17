@@ -1,6 +1,13 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, routeMissing, type SpecState, type SpecTool } from '../../api';
+import {
+  describeError,
+  routeMissing,
+  type SpecOrgChoices,
+  type SpecSetupResult,
+  type SpecState,
+  type SpecTool,
+} from '../../api';
 import type { DraftChoice } from '../../lib/spec';
 import { useApp } from '../common';
 
@@ -30,7 +37,15 @@ export interface SpecControl {
   skip: (step: string) => Promise<void>;
   check: () => Promise<void>;
   dismissSetup: () => Promise<void>;
-  runSetup: (tool: SpecTool, mode: 'init' | 'add_copilot') => Promise<boolean>;
+  /**
+   * Whether the setup ran, or the org file that stopped it before anything was written (the row stays the offer, and the
+   * dialog shows the reason).
+   */
+  runSetup: (
+    tool: SpecTool,
+    mode: 'init' | 'add_copilot',
+    orgFiles?: SpecOrgChoices,
+  ) => Promise<boolean | NonNullable<SpecSetupResult['org_error']>>;
   /** Sends `command` and the composer's text as the turn, through the composer that registered with `onRun`. */
   run: (command: string) => void;
   /** The composer gives the way it sends a step, which answers whether the step went; null as it leaves. */
@@ -221,11 +236,17 @@ export function useSpec({
     });
   }, [act, api, projectId]);
   const runSetup = useCallback(
-    async (tool: SpecTool, mode: 'init' | 'add_copilot') => {
+    async (tool: SpecTool, mode: 'init' | 'add_copilot', orgFiles?: SpecOrgChoices) => {
       setSetup({ tool });
       setError('');
       try {
-        const r = await api.setupSpec(projectId, tool, mode);
+        const r = await (orgFiles
+          ? api.setupSpec(projectId, tool, mode, orgFiles)
+          : api.setupSpec(projectId, tool, mode));
+        if (r.org_error) {
+          setSetup(undefined);
+          return r.org_error;
+        }
         if (!r.ok) {
           const last = r.stderr_tail.trim().split('\n').at(-1) ?? '';
           setSetup({ tool, error: last || `It ended with exit code ${r.exit_code}.` });

@@ -539,7 +539,28 @@ export interface SpecSetup {
   adds: string[];
   /** The step the first turn after an init runs. */
   first_step?: string;
+  /** An init's org files: one per Settings default set for the tool, in the service's order. */
+  org_files?: SpecOrgFile[];
 }
+
+/** A file UAM writes into the Project before an init: an org's Spec Kit constitution, extension catalogs or OpenSpec config. */
+export type SpecOrgKind = 'constitution' | 'extension_catalogs' | 'openspec_config';
+
+/**
+ * One org file of a setup, from the Settings default: `source` is a path on the service's machine (`origin` `file`) or an
+ * https address UAM downloads at setup (`address`). `kept`: the Project already has `target`, which UAM never replaces.
+ */
+export interface SpecOrgFile {
+  kind: SpecOrgKind;
+  label: string;
+  source: string;
+  origin: 'file' | 'address';
+  target: string;
+  state: 'add' | 'kept';
+}
+
+/** One Project's change to an org file's default at setup: another source, or skip it. A kind left out takes the default. */
+export type SpecOrgChoices = Partial<Record<SpecOrgKind, { source?: string; skip?: boolean }>>;
 
 /** One spec tool as UAM found it for the Thread's folder; `tools` lists both, Spec Kit first. */
 export interface SpecToolStatus {
@@ -650,4 +671,6 @@ export interface SpecSetupResult {
   exit_code: number;
   stderr_tail: string;
   state: SpecState;
+  /** The org file that could not be fetched, checked or written; nothing ran and nothing was written. */
+  org_error?: { kind: SpecOrgKind; message: string };
 }

@@ -814,6 +814,14 @@ export interface Settings {
   branch_prefix?: string;
   /** Domains (host names, wildcard subdomains or IPv4 addresses, with optional port) added to the CSP of agent-made pages; omitted when empty. */
   trusted_domains?: string[];
+  /** Which spec CLIs are on UAM's PATH (`specify`, `openspec`); read only, from a newer service. The SDD page shows with either. */
+  sdd_found?: { speckit: boolean; openspec: boolean };
+  /** The Spec Kit constitution an init writes when the Project has none: an absolute or `~/` path, or an https address; absent for none. PATCH `''` clears it. */
+  sdd_speckit_constitution?: string;
+  /** The Spec Kit `extension-catalogs.yml` an init writes, as `sdd_speckit_constitution`. */
+  sdd_speckit_catalogs?: string;
+  /** The OpenSpec `config.yaml` an init writes when the Project has none, as `sdd_speckit_constitution`. */
+  sdd_openspec_config?: string;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts'>> & { gitlab_hosts?: GitLabHostPatch[] };

@@ -39,6 +39,13 @@ export const SETTINGS_GROUPS = [
           'default project location folder folders directory home path worktree worktrees disk space free size branch branches prefix name remove clean settle',
       },
       {
+        id: 'sdd',
+        label: 'SDD',
+        blurb: 'The org files UAM adds when it sets up Spec Kit or OpenSpec in a Project.',
+        keywords:
+          'spec-driven development spec kit speckit specify openspec constitution extension catalogs config yaml org organization defaults setup file path address https download',
+      },
+      {
         id: 'archived',
         label: 'Archived',
         blurb: 'Archived threads, read-only until you unarchive them.',
