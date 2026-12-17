@@ -1222,6 +1222,9 @@ func validateAnswer(ix agentapi.Interaction, a agentapi.Answer) error {
 			return newError(http.StatusBadRequest, "answers must have one entry per question (%d)", len(ix.Questions))
 		}
 		for i, q := range ix.Questions {
+			if len(a.Attachments) > 0 && len(a.Answers[i]) == 0 {
+				continue // images alone answer it
+			}
 			if q.Field != nil {
 				// Required fields bind the form's first action; another (the agent's own Cancel) may leave them empty.
 				if len(a.Answers[i]) == 0 && !primaryAction(ix, a.Decision) {
@@ -1231,9 +1234,6 @@ func validateAnswer(ix agentapi.Interaction, a agentapi.Answer) error {
 					return err
 				}
 				continue
-			}
-			if len(a.Attachments) > 0 && len(a.Answers[i]) == 0 {
-				continue // images alone answer it
 			}
 			if err := validateQuestionAnswer(i, q, a.Answers[i]); err != nil {
 				return err

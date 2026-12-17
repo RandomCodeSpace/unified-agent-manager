@@ -3,6 +3,7 @@ package copilot
 import (
 	"cmp"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -27,6 +28,10 @@ const (
 	maxFormLabel    = 1 << 10
 	maxElicitURL    = 2 << 10
 )
+
+// askUserImagesMetaKey is the CLI's private _meta key for built-in ask_user
+// image negotiation (version 1).
+const askUserImagesMetaKey = "github.com/copilot/ask-user-images"
 
 // choiceKeywords enumerate a field's answers. A field type the form shows
 // without choices declines a form that uses one, since it would offer
@@ -97,29 +102,45 @@ func (c *conversation) elicitAttributed(req copilot.ElicitationContext) (copilot
 	if r.err != nil {
 		return copilot.AttributedElicitationResult{}, r.err
 	}
-	return copilot.AttributedElicitationResult{ElicitationResult: r.elicit, DecisionContext: humanAnswer()}, nil
+	r.elicit.DecisionContext = humanAnswer()
+	return r.elicit, nil
 }
 
 // answerElicitationLocked releases a blocked elicitation handler with the
 // action the answer names: Cancel, Reject (decline) or accept with the
 // form's values, each checked against its field.
 func (c *conversation) answerElicitationLocked(in *interaction, ans agentapi.Answer) error {
-	var r copilot.ElicitationResult
+	var r copilot.AttributedElicitationResult
 	switch {
-	case ans.Cancel && (ans.Reject || len(ans.Answers) > 0):
+	case ans.Cancel && (ans.Reject || len(ans.Answers) > 0 || len(ans.Images) > 0):
 		return errors.New("copilot: a cancel takes no answers")
 	case ans.Cancel:
 		r.Action = copilot.ElicitationActionCancel
 		in.State, in.Resolution = agentapi.InteractionRejected, "cancelled"
+	case ans.Reject && len(ans.Images) > 0:
+		return errors.New("copilot: a declined form takes no images")
 	case ans.Reject:
 		r.Action = copilot.ElicitationActionDecline
 		in.State, in.Resolution = agentapi.InteractionRejected, "declined"
 	default:
-		content, err := formContent(in.Questions, ans.Answers)
+		imgField := -1
+		if len(ans.Images) > 0 {
+			var err error
+			if imgField, err = imageQuestion(in.Questions); err != nil {
+				return err
+			}
+			if maxCount := in.Questions[imgField].Images.MaxCount; len(ans.Images) > maxCount {
+				return fmt.Errorf("copilot: at most %d images are allowed", maxCount)
+			}
+		}
+		content, err := formContent(in.Questions, ans.Answers, imgField)
 		if err != nil {
 			return err
 		}
-		r = copilot.ElicitationResult{Action: copilot.ElicitationActionAccept, Content: content}
+		r.ElicitationResult = copilot.ElicitationResult{Action: copilot.ElicitationActionAccept, Content: content}
+		if imgField >= 0 {
+			r.Meta = askUserImageMeta(in.Questions[imgField].Field.Name, ans.Images)
+		}
 		in.State, in.Resolution = agentapi.InteractionAnswered, elicitAccepted(in.Interaction)
 	}
 	delete(c.pending, in.ID)
@@ -127,6 +148,37 @@ func (c *conversation) answerElicitationLocked(in *interaction, ans agentapi.Ans
 	c.emitInteractionLocked(in)
 	in.reply <- userReply{elicit: r}
 	return nil
+}
+
+// imageQuestion returns the index of the single form question that takes
+// images, or an error when none or more than one does.
+func imageQuestion(questions []agentapi.Question) (int, error) {
+	idx := -1
+	for i, q := range questions {
+		if q.Images == nil {
+			continue
+		}
+		if idx >= 0 {
+			return -1, errors.New("copilot: only one question may take images")
+		}
+		idx = i
+	}
+	if idx < 0 || questions[idx].Field == nil {
+		return -1, errors.New("copilot: this question takes no images")
+	}
+	return idx, nil
+}
+
+// askUserImageMeta is the response _meta carrying image answers for field.
+func askUserImageMeta(field string, images []agentapi.Blob) map[string]any {
+	return map[string]any{
+		askUserImagesMetaKey: map[string]any{
+			"version": 1,
+			"attachments": map[string]any{
+				field: imageAttachments(images),
+			},
+		},
+	}
 }
 
 // elicitAccepted is the resolution of an accepted elicitation: a form is
@@ -139,12 +191,21 @@ func elicitAccepted(ix agentapi.Interaction) string {
 }
 
 // formContent is the accepted form's content: one entry per answered field.
-func formContent(questions []agentapi.Question, answers [][]string) (map[string]copilot.ElicitationFieldValue, error) {
+// When imageField >= 0 and that field has no text answer, it gets "" so the
+// primitive content carries the field the image attachments belong to.
+func formContent(questions []agentapi.Question, answers [][]string, imageField int) (map[string]copilot.ElicitationFieldValue, error) {
 	if len(answers) != len(questions) {
 		return nil, fmt.Errorf("copilot: a form needs one answer per field (%d)", len(questions))
 	}
 	var content map[string]copilot.ElicitationFieldValue
 	for i, q := range questions {
+		if i == imageField && len(answers[i]) == 0 {
+			if content == nil {
+				content = map[string]copilot.ElicitationFieldValue{}
+			}
+			content[q.Field.Name] = ""
+			continue
+		}
 		v, ok, err := q.FieldValue(answers[i])
 		if err != nil {
 			return nil, fmt.Errorf("copilot: field %d %v", i+1, err)
@@ -201,9 +262,21 @@ func elicitationOf(req copilot.ElicitationContext, now time.Time) (agentapi.Inte
 			if len(qs) == 1 && qs[0].Field != nil {
 				qs[0].Field.Required = true
 			}
+			fields, limits := askUserImageLimits(req.Meta)
 			for i := range qs {
-				if f := qs[i].Field; f != nil && len(qs[i].Choices) > 0 && (f.Type == agentapi.FieldString || f.Type == agentapi.FieldArray) {
+				f := qs[i].Field
+				if f == nil {
+					continue
+				}
+				if len(qs[i].Choices) > 0 && (f.Type == agentapi.FieldString || f.Type == agentapi.FieldArray) {
 					qs[i].Custom = true
+				}
+				if limits != nil && slices.Contains(fields, f.Name) {
+					qs[i].Images = &agentapi.ImageLimits{
+						MIMETypes: slices.Clone(limits.MIMETypes),
+						MaxBytes:  limits.MaxBytes,
+						MaxCount:  limits.MaxCount,
+					}
 				}
 			}
 		}
@@ -212,6 +285,37 @@ func elicitationOf(req copilot.ElicitationContext, now time.Time) (agentapi.Inte
 	default:
 		return ix, fmt.Errorf("unknown request mode %q", clip(mode, 64))
 	}
+}
+
+// askUserImageLimits reads version 1 of the CLI's built-in ask_user image
+// offer: the fields that take images and their limits. An unknown version or
+// a malformed offer is no offer.
+func askUserImageLimits(meta *map[string]any) ([]string, *agentapi.ImageLimits) {
+	if meta == nil {
+		return nil, nil
+	}
+	raw, err := json.Marshal((*meta)[askUserImagesMetaKey])
+	if err != nil {
+		return nil, nil
+	}
+	var offer struct {
+		Version     int      `json:"version"`
+		FieldNames  []string `json:"fieldNames"`
+		Constraints *struct {
+			AllowedMIMETypes []string `json:"allowedMimeTypes"`
+			MaxBytesPerImage int64    `json:"maxBytesPerImage"`
+			MaxCount         int32    `json:"maxCount"`
+		} `json:"imageAttachmentConstraints"`
+	}
+	if json.Unmarshal(raw, &offer) != nil || offer.Version != 1 || len(offer.FieldNames) == 0 || offer.Constraints == nil {
+		return nil, nil
+	}
+	c := offer.Constraints
+	if len(c.AllowedMIMETypes) == 0 || slices.ContainsFunc(c.AllowedMIMETypes, func(m string) bool { return strings.TrimSpace(m) == "" }) ||
+		c.MaxBytesPerImage <= 0 || c.MaxCount <= 0 {
+		return nil, nil
+	}
+	return offer.FieldNames, &agentapi.ImageLimits{MIMETypes: c.AllowedMIMETypes, MaxBytes: c.MaxBytesPerImage, MaxCount: int(c.MaxCount)}
 }
 
 // linkOf checks a link the user may open: an https URL of at most
