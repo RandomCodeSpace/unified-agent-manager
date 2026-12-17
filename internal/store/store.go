@@ -1014,6 +1014,9 @@ type WebSettings struct {
 	// BranchPrefix starts the names of the branches uam makes for Threads;
 	// nil means DefaultBranchPrefix, "" no prefix.
 	BranchPrefix *string `json:"branch_prefix,omitempty"`
+	// TrustedDomains are host names, wildcard subdomains or IPv4 addresses
+	// (with optional port) added to the CSP of agent-made pages.
+	TrustedDomains []string `json:"trusted_domains,omitempty"`
 
 	unknown map[string]json.RawMessage
 }
@@ -1518,6 +1521,7 @@ func (s *Store) clean(cfg *Config) (dropped []string, plainKeys bool) {
 	}
 	cleanGitLabHosts(&cfg.WebSettings)
 	cleanTaskDefaults(&cfg.WebSettings)
+	cleanTrustedDomains(&cfg.WebSettings)
 	if l := cfg.WebSettings.UtilityDailyLimit; l != nil && *l < 0 {
 		log.Warn("clearing invalid stored utility daily limit")
 		cfg.WebSettings.UtilityDailyLimit = nil

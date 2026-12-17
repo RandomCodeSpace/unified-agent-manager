@@ -295,10 +295,12 @@ the version's access URL private. A snapshot can hold up to 500 files and
 folders and 25 MiB.
 
 If a page works locally but fails here, ask for a self-contained build
-with relative paths and local assets. The [[guide/conversation#File previews|preview sandbox]]
-blocks external scripts and images, `localStorage` and fetch requests.
-Paths starting with `/` point outside the snapshot. Check the result for scripts
-that couldn't be bundled.
+with relative paths and local assets. By default, the
+[[guide/conversation#File previews|preview sandbox]] blocks external scripts
+and images, `localStorage` and fetch requests; add hosts under
+[[guide/settings#Server|Settings › UAM and access › Trusted domains]] to let
+published pages load from and send data to them. Paths starting with `/` point
+outside the snapshot. Check the result for scripts that couldn't be bundled.
 
 A Thread keeps up to 20 pages and the latest 10 versions of each.
 Save important versions elsewhere before replacing or deleting them.

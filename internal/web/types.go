@@ -329,6 +329,10 @@ type Settings struct {
 	// GitLabHosts are the GitLab hosts with their own credential settings
 	// (gitlab_auth.go); omitted when there are none.
 	GitLabHosts []GitLabHostSetting `json:"gitlab_hosts,omitempty"`
+	// TrustedDomains are host names, wildcard subdomains or IPv4 addresses
+	// (with optional port) added to the CSP of agent-made pages; omitted when
+	// empty.
+	TrustedDomains []string `json:"trusted_domains,omitempty"`
 }
 
 // GitLabHostSetting is one GitLab host in Settings. No token value is ever
