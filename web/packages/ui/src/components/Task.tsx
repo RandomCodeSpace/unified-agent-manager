@@ -296,12 +296,12 @@ export const Task = memo(
     const [fill, setFill] = useState<{ text: string; n: number } | undefined>();
     const explain = useCallback((text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 })), []);
 
-    // A pending question with one question is the composer's extension (DESIGN.md Composer, answer mode),
-    // never a card: the composer shows it, holds the text and files, and answers or declines it. A form
-    // with actions (`uam_form`) is always its card.
+    // A pending question is the composer's extension (DESIGN.md Composer, answer mode), never a card: the
+    // composer shows it, one tab per question when it has several, holds the text and files, and answers or
+    // declines it. A form with actions of its own is always its card.
     const question = session.capabilities.questions
       ? session.interactions.find(
-          (i) => awaitsUser(i) && i.kind === 'question' && i.questions?.length === 1 && !i.options?.length,
+          (i) => awaitsUser(i) && i.kind === 'question' && !!i.questions?.length && !i.options?.length,
         )
       : undefined;
     const plan = session.capabilities.plan
@@ -337,7 +337,7 @@ export const Task = memo(
               onAnswered,
             }
           : question
-            ? { kind: 'question', interaction: question, question: question.questions![0], onAnswered }
+            ? { kind: 'question', interaction: question, questions: question.questions!, onAnswered }
             : null,
       [question, plan, onAnswered, autopilotOffered],
     );

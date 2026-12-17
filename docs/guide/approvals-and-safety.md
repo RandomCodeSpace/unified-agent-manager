@@ -35,13 +35,22 @@ any tab wins. If automatic approval fails, UAM reports it and retries
 once if the request still qualifies. You can answer a pending request
 yourself.
 
-For a question, check any preselected recommendation before pressing
+For a question, check the preselected recommendation before pressing
 Enter or **Answer**. You can select an option, tick multiple choices
 when offered, or type your own answer. Typing replaces your selection
-and selecting replaces your text. **Decline** dismisses the question.
+and selecting replaces your text. Double-clicking an option confirms it,
+as **Answer** does. **Decline** dismisses the question.
 Your previous draft returns when the question is settled. When Copilot
 accepts images for the question, you can attach images to your answer or
 send images alone as the answer. Attach other files afterwards.
+
+When the agent asks several questions at once, each one gets a tab above
+the message box, and the message box answers the open tab. A tab shows a
+tick once you have opened it and it has an answer. A recommendation you
+have not looked at yet shows as **Recommended picked**. Clicking an option
+opens the next question you have not answered. Double-clicking opens the
+next question you have not opened, or sends the answers once you have
+opened them all. Enter or **Answer** sends every answer at once.
 
 Ordinary questions wait for you even in Allow all, unless
 [[#Allow all switches|Allow all takes recommended choices]] is on. An unanswered
