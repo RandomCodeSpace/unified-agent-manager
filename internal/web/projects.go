@@ -377,6 +377,7 @@ func (m *Manager) removeProject(id string) error {
 	}
 	delete(m.projects, id)
 	delete(m.branchAt, id)
+	m.specSetups.Delete(id)
 	m.broadcastLocked("project_removed", "", func(seq uint64) any { return projectRemovedEvent{Seq: seq, ProjectID: id} })
 	m.mu.Unlock()
 	for _, conv := range convs {
