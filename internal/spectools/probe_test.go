@@ -108,6 +108,12 @@ func TestLoginShellPathReadsBetweenMarkers(t *testing.T) {
 	if p != "/usr/bin/openspec" {
 		t.Fatalf("path = %q", p)
 	}
+	p = LoginShellPath(context.Background(), "openspec", func(_ context.Context, argv []string) (string, error) {
+		return sentinel(argv) + "\n/usr/bin/openspec\n", nil
+	})
+	if p != "" {
+		t.Fatalf("one marker: path = %q", p)
+	}
 }
 
 // A login shell that hangs is given up on after the probe's time limit.
@@ -123,6 +129,16 @@ func TestLoginShellPathTimesOut(t *testing.T) {
 	})
 	if p != "" || time.Since(start) > 2*time.Second {
 		t.Fatalf("path %q after %s", p, time.Since(start))
+	}
+}
+
+// A shell that exits non-zero or cannot start gives no output.
+func TestExecShellFailures(t *testing.T) {
+	if out, err := execShell(context.Background(), []string{"/bin/sh", "-c", "echo /bin/x; exit 3"}); !errors.Is(err, errNotFound) || out != "" {
+		t.Fatalf("exit 3: %q %v", out, err)
+	}
+	if _, err := execShell(context.Background(), []string{filepath.Join(t.TempDir(), "missing")}); err == nil {
+		t.Fatal("missing shell started")
 	}
 }
 
