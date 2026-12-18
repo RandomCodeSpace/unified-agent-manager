@@ -175,6 +175,9 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 			m.kickMemoryNotesLocked(s)
 		}
 		if ev.Compacted {
+			if ev.CompactionSummary != "" {
+				s.compactionSummary = ev.CompactionSummary
+			}
 			m.kickMemoryPinLocked(s, ev.CompactionSummary)
 		}
 		if !s.compacting && !busy(s.state()) {
@@ -341,6 +344,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 			m.titleAfterReplyLocked(s)
 		}
 		m.replyFallbackLocked(s)
+		m.retitleAfterTurnLocked(s, turn.State)
 		m.wrapTurnEndLocked(s, turn.State)
 		m.peerTurnEndLocked(s, turn.State)
 	}

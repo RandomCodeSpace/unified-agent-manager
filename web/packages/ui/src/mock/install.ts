@@ -1360,6 +1360,7 @@ export function install(): {
           key !== 'check_gate' &&
           key !== 'spec_tools' &&
           key !== 'failure_retry' &&
+          key !== 'retitle_threads' &&
           key !== 'auto_mode_recovery' &&
           key !== 'resume_interrupted' &&
           key !== 'repo_tool' &&
@@ -1554,6 +1555,12 @@ export function install(): {
         if (typeof body.resume_interrupted !== 'boolean') return fail(400, 'resume_interrupted must be true or false');
         const { resume_interrupted: _, ...rest } = st.settings;
         st.settings = body.resume_interrupted ? { ...rest, resume_interrupted: true } : rest;
+      }
+      if (body.retitle_threads !== undefined) {
+        if (typeof body.retitle_threads !== 'boolean') return fail(400, 'retitle_threads must be true or false');
+        const { retitle_threads: _, ...rest } = st.settings;
+        st.settings = body.retitle_threads ? { ...rest, retitle_threads: true } : rest;
+        broadcast('settings', { settings: st.settings });
       }
       if (body.failure_retry !== undefined) {
         if (typeof body.failure_retry !== 'boolean') return fail(400, 'failure_retry must be true or false');

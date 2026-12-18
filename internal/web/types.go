@@ -262,6 +262,10 @@ type Settings struct {
 	// FailureRetry continues a turn that failed on a rate limit or a full
 	// context by itself (failure_retry.go); omitted while off, the default.
 	FailureRetry bool `json:"failure_retry,omitempty"`
+	// RetitleThreads has the Decision model check a Thread's title every
+	// third turn that ends with a reply, and the Utility model retitle it
+	// when it is out of date (titles.go); omitted while off, the default.
+	RetitleThreads bool `json:"retitle_threads,omitempty"`
 	// AutoModeRecovery lets the provider offer to finish a rate-limited
 	// request on Fusion (agentapi.AutoModeRecoveryUser); omitted while off,
 	// the default.

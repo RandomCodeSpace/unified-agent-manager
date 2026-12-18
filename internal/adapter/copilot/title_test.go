@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,6 +115,37 @@ func TestTitleSendsImagesAndTheReply(t *testing.T) {
 	b, ok := msgs[0].Attachments[0].(*rpc.AttachmentBlob)
 	if !ok || b.MIMEType != "image/png" || b.Data == nil || *b.Data != "AQID" || b.DisplayName == nil || *b.DisplayName != "shot.png" {
 		t.Fatalf("image attachment = %#v", msgs[0].Attachments[0])
+	}
+}
+
+// A retitle sends the current title and the Thread's summary in place of
+// the first message, then a rejected title when it is asked again.
+func TestTitleSendsTheSummaryAndTheCurrentTitle(t *testing.T) {
+	t.Parallel()
+	var msgs []copilot.MessageOptions
+	p, fc := titleProvider(func(_ context.Context, msg copilot.MessageOptions) (string, error) {
+		msgs = append(msgs, msg)
+		return "t", nil
+	})
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	req := agentapi.TitleRequest{Model: "gpt-6-luna", Current: "Fix login", Summary: "<first_message>\nfix login\n</first_message>"}
+	if _, err := p.Title(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	req.Rejected = `"Too long" was not used`
+	if _, err := p.Title(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{
+		"<current_title>\nFix login\n</current_title>\n<thread_summary>\n<first_message>\nfix login\n</first_message>\n</thread_summary>",
+		"<current_title>\nFix login\n</current_title>\n<thread_summary>\n<first_message>\nfix login\n</first_message>\n</thread_summary>\n<rejected_title>\n\"Too long\" was not used\n</rejected_title>",
+	} {
+		if msgs[i].Prompt != want {
+			t.Fatalf("prompt %d = %q, want %q", i, msgs[i].Prompt, want)
+		}
+	}
+	if fc.create[0].SystemMessage.Content != titleSystem || !strings.Contains(titleSystem, "<thread_summary>") {
+		t.Fatalf("system message = %q", fc.create[0].SystemMessage.Content)
 	}
 }
 

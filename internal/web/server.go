@@ -932,6 +932,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "failure_retry must be true or false")
 				return
 			}
+		case "retitle_threads":
+			patch.RetitleThreads = new(bool)
+			if json.Unmarshal(raw, patch.RetitleThreads) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "retitle_threads must be true or false")
+				return
+			}
 		case "auto_mode_recovery":
 			patch.AutoModeRecovery = new(bool)
 			if json.Unmarshal(raw, patch.AutoModeRecovery) != nil || string(raw) == "null" {

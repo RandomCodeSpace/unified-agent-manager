@@ -970,6 +970,9 @@ type WebSettings struct {
 	// FailureRetry continues a turn that failed on a rate limit or a full
 	// context by itself. Off when absent.
 	FailureRetry bool `json:"failure_retry,omitempty"`
+	// RetitleThreads has the Decision model check a Thread's title every
+	// third turn that ends with a reply. Off when absent.
+	RetitleThreads bool `json:"retitle_threads,omitempty"`
 	// AutoModeRecovery lets the provider offer to finish a rate-limited
 	// request on Fusion, after the owner agrees. Off when absent.
 	AutoModeRecovery bool `json:"auto_mode_recovery,omitempty"`

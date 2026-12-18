@@ -766,6 +766,8 @@ export interface Settings {
   spec_tools: boolean;
   /** Whether a turn that failed on a rate limit is continued after 30 s, 2 min and 5 min, and one that filled the context compacted and continued once (`failure-retry-v1`); absent while off, the default. */
   failure_retry?: boolean;
+  /** Whether the Decision model checks a Thread's title every third turn that ends with a reply, and the Utility model retitles it when the title is out of date; absent while off, the default. Renamed, pinned and settled Threads are skipped. */
+  retitle_threads?: boolean;
   /** Whether Copilot may offer to finish a rate-limited request on Fusion, which UAM always asks you about first; absent while off, the default. It changes for conversations opened or reopened afterwards. */
   auto_mode_recovery?: boolean;
   /** Ask agents to continue turns interrupted by the last service stop. Absent while off, the default. */
