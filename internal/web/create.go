@@ -267,10 +267,18 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	s.gen = 1
 	m.mu.Lock()
 	open := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: id, Workdir: workdir, Title: name, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, Events: sink{m: m, s: s, gen: 1}, ValidateFile: m.declarationValidator(id, workdir), AssistedApprovalModel: approvalModel(mode)}, s)
+	// The Project's own grants and specs repo, which the open included.
+	var projectDirs []string
+	var specsRepo store.WebSpecsRepo
+	if p := m.projects[s.projectID]; p != nil && !p.Scratch {
+		projectDirs = p.directories
+		if p.SpecsRepo != nil {
+			specsRepo = *p.SpecsRepo
+		}
+	}
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
-	projectDirs := open.AdditionalDirectories
-	open.AdditionalDirectories = validDirectories(projectDirs)
+	open.AdditionalDirectories = validDirectories(open.AdditionalDirectories)
 	conv, err := prov.Open(ctx, open)
 	cancel()
 	if err != nil && mode == store.ModeAssisted && errors.Is(err, agentapi.ErrUnsupported) {
@@ -317,7 +325,8 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	stopMark := m.stopMarkOf(s)
 	// A Project grant may have been revoked while the provider was opening.
 	registerCheck := func(cfg *store.Config) error {
-		if !slices.Equal(projectDirs, cfg.WebProjects[s.projectID].Directories) {
+		stored := cfg.WebProjects[s.projectID]
+		if !slices.Equal(projectDirs, stored.Directories) || specsRepo != derefSpecsRepo(stored.SpecsRepo) {
 			return newError(http.StatusConflict, "project directory access changed while starting the thread, try again")
 		}
 		if check != nil {
@@ -469,7 +478,7 @@ func canonicalWorkdir(field, p string) (string, error) {
 	if err != nil {
 		return "", newError(http.StatusBadRequest, "%s does not exist", field)
 	}
-	info, err := os.Stat(resolved)
+	info, err := os.Stat(resolved) // #nosec G703 -- an absolute path from the signed-in owner, checked as a folder; nothing is read from it.
 	if err != nil || !info.IsDir() {
 		if field == "folder" {
 			// "folder is not a directory" would give one thing two names.

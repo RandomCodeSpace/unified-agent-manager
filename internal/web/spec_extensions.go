@@ -96,7 +96,7 @@ func (m *Manager) SpecExtensions(ctx context.Context, project string, refresh bo
 	installed := make([][]spectools.InstalledExtension, len(projects))
 	for i, p := range projects {
 		var speckit bool
-		speckit, installed[i] = spectools.InstalledExtensions(p.Dir)
+		speckit, installed[i] = spectools.InstalledExtensions(m.specKitDirFor(p))
 		out.Projects = append(out.Projects, SpecExtensionProject{ID: p.ID, Name: p.Name, SpecKit: speckit, Installed: len(installed[i])})
 	}
 	specify := specifyPath()
@@ -164,6 +164,9 @@ func (m *Manager) ChangeSpecExtension(id string, in SpecExtensionAction) (SpecSe
 	dir, err := m.specSetupDir(id)
 	if err != nil {
 		return SpecSetupResult{}, err
+	}
+	if r := m.projectSpecs(id); r != nil {
+		dir = specsOf(r).Dir
 	}
 	speckit, installed := spectools.InstalledExtensions(dir)
 	specify := specifyPath()

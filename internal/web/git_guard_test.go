@@ -77,7 +77,7 @@ func TestGitGuard(t *testing.T) {
 		"for b in a b; do git push -f origin $b; done",
 	}
 	for _, command := range denied {
-		if got := gitGuardToolUse(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}, "", false); !strings.HasPrefix(got, gitGuardLead) {
+		if got := gitGuardToolUse(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}, "", "", false); !strings.HasPrefix(got, gitGuardLead) {
 			t.Errorf("%q not refused", command)
 		}
 	}
@@ -121,11 +121,11 @@ func TestGitGuard(t *testing.T) {
 		"gh pr merge 12 --squash",
 	}
 	for _, command := range allowed {
-		if got := gitGuardToolUse(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}, "", false); got != "" {
+		if got := gitGuardToolUse(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}, "", "", false); got != "" {
 			t.Errorf("%q refused: %s", command, got)
 		}
 	}
-	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "edit", Args: map[string]any{"command": "git add -A"}}, "", false); got != "" {
+	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "edit", Args: map[string]any{"command": "git add -A"}}, "", "", false); got != "" {
 		t.Errorf("non-shell tool refused: %s", got)
 	}
 
@@ -217,7 +217,7 @@ func TestGitGuardReadsWrappedAndQuotedCommands(t *testing.T) {
 		{`git log --grep="push -f"`, false},
 		{`git commit -m ""`, false},
 	} {
-		if got := gitGuardToolUse(shellUse(tc.command), "", false); (got != "") != tc.refused || tc.refused && !strings.HasPrefix(got, gitGuardLead) {
+		if got := gitGuardToolUse(shellUse(tc.command), "", "", false); (got != "") != tc.refused || tc.refused && !strings.HasPrefix(got, gitGuardLead) {
 			t.Errorf("%q: refused %q, want refused=%v", tc.command, got, tc.refused)
 		}
 	}
@@ -304,7 +304,7 @@ func TestGitGuardRefusesMoreDestructiveForms(t *testing.T) {
 		{"git commit -am x", false},
 		{"git add -u", false},
 	} {
-		if got := gitGuardToolUse(shellUse(tc.command), "", false); (got != "") != tc.refused || tc.refused && !strings.HasPrefix(got, gitGuardLead) {
+		if got := gitGuardToolUse(shellUse(tc.command), "", "", false); (got != "") != tc.refused || tc.refused && !strings.HasPrefix(got, gitGuardLead) {
 			t.Errorf("%q: refused %q, want refused=%v", tc.command, got, tc.refused)
 		}
 	}
@@ -329,14 +329,14 @@ func TestGitGuardReadsKeysSentToARunningShell(t *testing.T) {
 		"{up}{enter}":                        false,
 		"git commit -m 'git push -f'{enter}": false,
 	} {
-		if got := gitGuardToolUse(keys(input), "", false); (got != "") != refused {
+		if got := gitGuardToolUse(keys(input), "", "", false); (got != "") != refused {
 			t.Errorf("%q: refused %q, want refused=%v", input, got, refused)
 		}
 	}
 	if got := noPushToolUse(keys("git push origin HEAD\n"), "uam/x"); got == "" {
 		t.Error("keys running git push were not refused for a Thread whose branch is merged by its creator")
 	}
-	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "read_bash", Args: map[string]any{"input": "git push -f"}}, "", false); got != "" {
+	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "read_bash", Args: map[string]any{"input": "git push -f"}}, "", "", false); got != "" {
 		t.Errorf("read_bash refused: %s", got)
 	}
 }
@@ -417,11 +417,11 @@ func TestGitGuardInAFolderSharedWithAnotherThread(t *testing.T) {
 		"git log --all --oneline":          false,
 	}
 	for command, refused := range cases {
-		got := gitGuardToolUse(shellUse(command), "", true)
+		got := gitGuardToolUse(shellUse(command), "", "", true)
 		if (got != "") != refused || refused && !strings.HasPrefix(got, gitGuardLead+"another thread is working in this folder") {
 			t.Errorf("shared %q: refused %q, want refused=%v", command, got, refused)
 		}
-		if got := gitGuardToolUse(shellUse(command), "", false); got != "" {
+		if got := gitGuardToolUse(shellUse(command), "", "", false); got != "" {
 			t.Errorf("alone %q refused: %s", command, got)
 		}
 	}
@@ -440,7 +440,7 @@ func TestGitGuardInAFolderSharedWithAnotherThread(t *testing.T) {
 	} {
 		use := shellUse(command)
 		use.Workdir = scope
-		if got := gitGuardToolUse(use, scope, false); (got != "") != refused {
+		if got := gitGuardToolUse(use, scope, "", false); (got != "") != refused {
 			t.Errorf("worktree %q: refused %q, want refused=%v", command, got, refused)
 		}
 	}

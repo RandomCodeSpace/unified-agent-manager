@@ -20,8 +20,12 @@ type Thread struct {
 type Feature struct {
 	// ID is the feature or change folder's name; "" before the first one.
 	ID string `json:"id"`
-	// Dir is the folder, relative to the Thread's folder.
+	// Dir is the folder, relative to the Thread's folder, or with Specs
+	// set to the Project's specs repo folder, as Files are.
 	Dir string `json:"dir"`
+	// Specs names the specs repo folder the feature is in, such as
+	// team-specs/ledger-app; "" when it is in the Thread's folder.
+	Specs string `json:"specs,omitempty"`
 	// Current is the first step neither done nor skipped; "" when complete.
 	Current string `json:"current"`
 	// Running is set while a turn runs one of the tool's skills.
@@ -115,13 +119,20 @@ func Progress(dir string, st Status, tool string, th Thread, skill string) *Feat
 	if t == nil || !t.Configured {
 		return nil
 	}
+	base := ""
+	if st.inSpecs[tool] {
+		dir, base = st.specs.Dir, st.specs.Dir
+	}
 	tr := openTree(dir)
 	defer tr.close()
 	var f *Feature
 	if tool == SpecKit {
-		f = specKitProgress(tr, th, t.newest)
+		f = specKitProgress(tr, th, t.newest, base)
 	} else {
 		f = openSpecProgress(tr, th, t.Skills, st.config, t.newest)
+	}
+	if base != "" {
+		f.Specs = st.specs.Label
 	}
 	if t.Problem == ProblemUnsupportedVersion {
 		f.Next = nil

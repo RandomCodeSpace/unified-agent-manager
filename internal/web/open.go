@@ -133,6 +133,9 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	if req.Instructions != "" {
 		s.toldBranch = s.branch // "" with noBranchNote
 	}
+	if note := m.specsNoteLocked(s); note != "" {
+		req.Instructions = strings.TrimSpace(req.Instructions + "\n\n" + note)
+	}
 	req.OutputStyle = m.outputStyleLocked(s)
 	req.Skills = s.skillChoice
 	req.SpecSkills = m.settings.SpecTools

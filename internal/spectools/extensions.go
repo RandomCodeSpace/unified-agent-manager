@@ -551,7 +551,8 @@ func extensionEnv(catalog string) []string {
 	return env
 }
 
-// InstallExtension installs e in dir with the specify CLI, with no shell,
+// InstallExtension installs e in dir with the specify CLI, with no shell
+// and SPECIFY_INIT_DIR=dir,
 // within SetupTimeout: a built-in from the CLI itself, offline; an org
 // entry at its version from its own catalog only. run nil runs the
 // process. An id, version or catalog UAM would not list is an error.
@@ -567,7 +568,7 @@ func InstallExtension(ctx context.Context, dir string, e Extension, run ExecFunc
 		}
 		argv, catalog = append(argv, "--version", e.Version), e.CatalogURL
 	}
-	return runTool(ctx, dir, extensionEnv(catalog), argv, run), nil
+	return runTool(ctx, dir, SpecKitEnv(extensionEnv(catalog), dir), argv, run), nil
 }
 
 // RemoveExtension removes extension id from dir with the specify CLI,
@@ -576,5 +577,5 @@ func RemoveExtension(ctx context.Context, dir, id string, run ExecFunc) (SetupRe
 	if !extensionID.MatchString(id) {
 		return SetupResult{}, errors.New("not a valid extension id")
 	}
-	return runTool(ctx, dir, extensionEnv(""), []string{"specify", "extension", "remove", id, "--force", "--keep-config"}, run), nil
+	return runTool(ctx, dir, SpecKitEnv(extensionEnv(""), dir), []string{"specify", "extension", "remove", id, "--force", "--keep-config"}, run), nil
 }

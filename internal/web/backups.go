@@ -11,11 +11,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"mime"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -62,10 +64,14 @@ const (
 	usageDBName   = "web-token-usage.db"
 	usageJSONName = "web-token-usage.json"
 	sddOrgDir     = "sdd-org"
+	// specsReposDir holds a backup's copies of the Projects' folders in
+	// their specs repos, as specs-repos/<project ID>/; a restore puts them
+	// under UAM's folder, never back in the specs repo.
+	specsReposDir = "specs-repos"
 )
 
 // The UAM data a restore replaces, as backup.Plan names them.
-var restoredData = []string{"sessions.json", usageJSONName, agentapi.UploadsDir, "scratch", chartsDir, sddOrgDir}
+var restoredData = []string{"sessions.json", usageJSONName, agentapi.UploadsDir, "scratch", chartsDir, sddOrgDir, specsReposDir}
 
 // BackupRunning is the backup or restore under way, or one that failed
 // (Phase backupFailed, Note saying why) until it is dismissed.
@@ -536,6 +542,7 @@ func (m *Manager) collectBackup(ctx context.Context, b *backup.Builder, opts bac
 			return addOrgFiles(ctx, b, cfg.WebSettings, home)
 		},
 		func() error { return m.addCopilotSessions(ctx, b, cfg) },
+		func() error { return addSpecsRepos(ctx, b, cfg) },
 	}
 	for _, tree := range trees {
 		steps = append(steps, func() error { return addConfigTree(ctx, b, configRoot, tree) })
@@ -743,6 +750,56 @@ func addOrgFiles(ctx context.Context, b *backup.Builder, w store.WebSettings, ho
 		}
 	}
 	return nil
+}
+
+// addSpecsRepos copies each Project's folder in its specs repo, with the
+// setting on, as specs-repos/<project ID>/: regular files only, through an
+// os.Root on that folder, without .git and links. A folder it cannot open
+// is left out.
+func addSpecsRepos(ctx context.Context, b *backup.Builder, cfg store.Config) error {
+	if !cfg.WebSettings.SDDSpecsRepo {
+		return nil
+	}
+	for _, pid := range slices.Sorted(maps.Keys(cfg.WebProjects)) {
+		p := cfg.WebProjects[pid]
+		r := loadedSpecsRepo(p.SpecsRepo)
+		if r == nil || p.Scratch || !validSpecsBackupID(pid) {
+			continue
+		}
+		if real, err := filepath.EvalSymlinks(r.Dir); err != nil || real != r.Dir {
+			log.Warn("specs repo left out of the backup", "project", pid)
+			continue
+		}
+		repo, err := os.OpenRoot(r.Dir)
+		if err != nil {
+			log.Warn("specs repo left out of the backup", "project", pid, "error", err)
+			continue
+		}
+		info, err := repo.Lstat(r.Folder)
+		var root *os.Root
+		if err == nil && info.IsDir() {
+			root, err = repo.OpenRoot(r.Folder)
+		}
+		_ = repo.Close()
+		if root == nil || err != nil {
+			continue
+		}
+		err = b.AddTree(ctx, backup.UAMTree+specsReposDir+"/"+pid+"/", root, func(_ string, d fs.DirEntry) bool { return d.Name() == ".git" })
+		_ = root.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// specsBackupID is a Project ID that can name its folder in a backup.
+var specsBackupID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+// validSpecsBackupID reports whether a Project ID can name its folder in a
+// backup.
+func validSpecsBackupID(id string) bool {
+	return specsBackupID.MatchString(id)
 }
 
 // copilotLockFile reports the Copilot session files a backup leaves out:

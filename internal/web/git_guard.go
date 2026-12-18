@@ -133,15 +133,16 @@ func shellScriptAt(words []string) int {
 
 // gitGuardToolUse refuses a shell call whose git command loses work or skips
 // checks with no undo, and, with scope (a Thread's own worktree), one whose
-// -C, --git-dir or --work-tree points outside it. shared says another
+// -C, --git-dir or --work-tree points outside it and specs, the Thread's
+// Project folder in its specs repo ("" for none). shared says another
 // unfinished Thread works in the same repository: commands that take in
 // its edits or move its branch are refused too. It is a seatbelt against
 // common mistakes, not a sandbox: it cannot interpret every shell command.
-func gitGuardToolUse(use agentapi.ToolUse, scope string, shared bool) string {
+func gitGuardToolUse(use agentapi.ToolUse, scope, specs string, shared bool) string {
 	return walkShellCalls(use, func(words []string, assigns []*syntax.Assign) string {
 		sub, args := gitSubcommand(words)
 		if scope != "" {
-			if deny := gitScopeCall(words, assigns, use.Workdir, scope); deny != "" {
+			if deny := gitScopeCall(words, assigns, use.Workdir, scope, specs); deny != "" {
 				return deny
 			}
 			// A Thread's own worktree stays on the branch it was made on.
@@ -448,14 +449,15 @@ var gitScopeEnv = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_IN
 // -c core.worktree or GIT_DIR-like assignment names a folder outside scope,
 // the Thread's worktree; relative values are read from dir (scope when
 // unknown), after any earlier -C. A value starting with ~ is taken as
-// outside: the shell expands it to the home folder.
-func gitScopeCall(words []string, assigns []*syntax.Assign, dir, scope string) string {
+// outside: the shell expands it to the home folder. A folder in specs, the
+// Thread's Project folder in its specs repo ("" for none), is allowed.
+func gitScopeCall(words []string, assigns []*syntax.Assign, dir, scope, specs string) string {
 	if len(words) == 0 || path.Base(words[0]) != "git" {
 		return ""
 	}
 	scope = resolvedPath(scope)
 	return gitTargets(words, assigns, cmp.Or(dir, scope), func(flag, value, target string) string {
-		if target != "" && withinOwnDir(scope, target) {
+		if target != "" && (withinOwnDir(scope, target) || specs != "" && withinDir(specs, target)) {
 			return ""
 		}
 		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree; to change another folder, tell the owner (a subagent reports it to the main agent instead).", flag, value, scope)

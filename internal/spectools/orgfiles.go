@@ -192,22 +192,22 @@ func toolLabel(tool string) string {
 
 // PreviewOrgFiles lists in each init preview the org files sources names
 // for its tool, in setup order; a file whose target dir already has is
-// kept. It reads no source.
+// kept. It reads no source. Spec Kit's go to the Project's specs repo
+// folder when it has one (OrgDir); an OpenSpec store gets none.
 func (s *Status) PreviewOrgFiles(dir string, sources map[string]string) {
-	var t *tree
-	defer func() { t.close() }()
 	for i := range s.Tools {
 		tool := &s.Tools[i]
-		if tool.Setup == nil || tool.Setup.Mode != ModeInit {
+		if tool.Setup == nil || tool.Setup.Mode != ModeInit || tool.Setup.Store != "" {
 			continue
 		}
+		var t *tree
 		for _, k := range orgKinds {
 			src := sources[k.kind]
 			if k.tool != tool.Tool || src == "" {
 				continue
 			}
 			if t == nil {
-				t = openTree(dir)
+				t = openTree(s.ToolDir(tool.Tool, dir))
 			}
 			state := OrgAdd
 			if t.lstat(k.target) != nil {
@@ -215,7 +215,17 @@ func (s *Status) PreviewOrgFiles(dir string, sources map[string]string) {
 			}
 			tool.Setup.OrgFiles = append(tool.Setup.OrgFiles, OrgFile{Kind: k.kind, Label: k.label, Source: src, Origin: originOf(src), Target: k.target, State: state})
 		}
+		t.close()
 	}
+}
+
+// ToolDir is the folder tool's set-up and its org files go in: the
+// Project's specs repo folder for Spec Kit when it has one, else dir.
+func (s *Status) ToolDir(tool, dir string) string {
+	if s.specs != nil && tool == SpecKit {
+		return s.specs.Dir
+	}
+	return dir
 }
 
 type orgData struct {

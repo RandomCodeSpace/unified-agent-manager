@@ -705,6 +705,28 @@ func (m *Manager) ViewFile(id, rel string) (*ServedFile, error) {
 	return openView(workdir, rel)
 }
 
+// ViewSpecsFile is ViewFile for a file of the Thread's Project folder in
+// its specs repo, opened through an os.Root on that folder alone. It also
+// refuses any ".." and any link on the way, inside the folder or not.
+func (m *Manager) ViewSpecsFile(id, rel string) (*ServedFile, error) {
+	s, err := m.lookup(id)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	dir := m.specsDirLocked(m.projects[s.projectID])
+	m.mu.Unlock()
+	notFound := newError(http.StatusNotFound, msgFileNotFound)
+	clean := filepath.FromSlash(strings.TrimSuffix(rel, "/"))
+	if dir == "" || !filepath.IsLocal(clean) || slices.Contains(strings.Split(filepath.ToSlash(clean), "/"), "..") {
+		return nil, notFound
+	}
+	if real, err := filepath.EvalSymlinks(filepath.Join(dir, clean)); err != nil || real != filepath.Join(dir, clean) {
+		return nil, notFound
+	}
+	return openView(dir, rel)
+}
+
 func openView(workdir, rel string) (*ServedFile, error) {
 	// Joined, never taken as absolute: the route names a path inside the
 	// directory.

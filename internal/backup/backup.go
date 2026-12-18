@@ -126,7 +126,7 @@ func validName(name string) bool {
 // The UAM data an archive carries: files by name, and trees by folder.
 var (
 	uamFiles = []string{"sessions.json", "web-token-usage.json", "web-token-usage.db"}
-	uamTrees = []string{"web-attachments", "scratch", "charts", "sdd-org"}
+	uamTrees = []string{"web-attachments", "scratch", "charts", "sdd-org", "specs-repos"}
 )
 
 // LockFile reports whether name, a file or folder in a Copilot session

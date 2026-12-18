@@ -620,6 +620,19 @@ func remapConfig(cfg *store.Config, man backup.Manifest, dirs map[string]string,
 		}
 		cfg.WebBranches = branches
 	}
+	// A specs repo missing here moves with the home folder when it is there,
+	// else keeps its path, which the Feature panel reports as not found.
+	for pid, p := range cfg.WebProjects {
+		if p.SpecsRepo == nil || isDir(p.SpecsRepo.Dir) {
+			continue
+		}
+		if rest, ok := under(p.SpecsRepo.Dir, man.Machine.Home); ok && man.Machine.Home != "" && home != "" && isDir(filepath.Join(home, rest)) {
+			r := *p.SpecsRepo
+			r.Dir = filepath.Join(home, rest)
+			p.SpecsRepo = &r
+			cfg.WebProjects[pid] = p
+		}
+	}
 	w := &cfg.WebSettings
 	if rest, ok := under(w.DefaultProjectDir, man.Machine.Home); ok && man.Machine.Home != "" && home != "" {
 		w.DefaultProjectDir = filepath.Join(home, rest)

@@ -43,6 +43,20 @@ type Status struct {
 	noFolder bool
 	// config is OpenSpec's config.yaml, for Progress.
 	config openSpecConfig
+	// specs is the Project's specs repo folder, nil for specs in the
+	// folder; inSpecs lists the tools Progress reads there.
+	specs   *Specs
+	inSpecs map[string]bool
+}
+
+// Specs is a Project's own folder in a specs repo: a separate git
+// checkout, maybe shared by several Projects. Dir, its absolute path,
+// holds Spec Kit's .specify/ and specs/, and the OpenSpec store StoreID.
+// Label names it for the owner, such as team-specs/ledger-app.
+type Specs struct {
+	Dir     string
+	StoreID string
+	Label   string
 }
 
 // Tool is one tool's set-up in the folder.
@@ -62,6 +76,9 @@ type Tool struct {
 	// (Offer).
 	CanSetup bool   `json:"can_setup"`
 	Setup    *Setup `json:"setup,omitempty"`
+	// Specs is the specs repo folder the tool's specs are in, such as
+	// team-specs/ledger-app; "" when they are in the Project's folder.
+	Specs string `json:"specs,omitempty"`
 	// Skills are the names of the tool's skills found.
 	Skills []string `json:"-"`
 
@@ -89,6 +106,9 @@ type Setup struct {
 	FirstStep string   `json:"first_step,omitempty"`
 	// OrgFiles are the org files an init adds first (PreviewOrgFiles).
 	OrgFiles []OrgFile `json:"org_files,omitempty"`
+	// Store is the OpenSpec store an init registers the Project's specs
+	// repo folder as, before it runs Command in the Project's folder.
+	Store string `json:"store,omitempty"`
 }
 
 // The set-up commands, as the CLIs of Spec Kit v1.5.1 and OpenSpec v2.4.1
@@ -105,14 +125,45 @@ var skillDirs = []string{".github/skills", ".claude/skills", ".agents/skills"}
 // Detect reads dir's Spec Kit and OpenSpec set-ups and looks their CLIs up
 // with look. Cheap: a few Lstat calls and small reads. A folder that cannot
 // be opened offers no set-up.
-func Detect(dir string, look LookPathFunc) Status {
+func Detect(dir string, look LookPathFunc) Status { return DetectIn(dir, nil, look) }
+
+// DetectIn is Detect for a Project whose specs go to specs; nil is Detect.
+// Spec Kit is read in specs.Dir only. OpenSpec's config is read in dir;
+// its changes are read in specs.Dir when the config's store is
+// specs.StoreID. Every read stays in one of the two folders.
+func DetectIn(dir string, specs *Specs, look LookPathFunc) Status {
 	t := openTree(dir)
 	defer t.close()
+	sk, store := t, false
 	cfg, hasConfig := readConfig(t)
-	speckit, openspec := detectSpecKit(t, look), detectOpenSpec(t, look, cfg, hasConfig)
-	checkVersion(t, &speckit)
+	if specs != nil {
+		sk = openTree(specs.Dir)
+		defer sk.close()
+		store = specs.StoreID != "" && cfg.storeID() == specs.StoreID
+	}
+	changes := t
+	if store {
+		changes = sk
+	}
+	speckit, openspec := detectSpecKit(sk, look), detectOpenSpec(t, changes, look, cfg, hasConfig, store)
+	checkVersion(sk, &speckit)
 	checkVersion(t, &openspec)
-	st := Status{Tools: []Tool{speckit, openspec}, noFolder: t == nil, config: cfg}
+	st := Status{Tools: []Tool{speckit, openspec}, noFolder: t == nil, config: cfg, specs: specs, inSpecs: map[string]bool{}}
+	if specs != nil {
+		st.inSpecs[SpecKit], st.inSpecs[OpenSpec] = true, store
+		st.Tools[0].Specs = specs.Label
+		if s := st.Tools[0].Setup; s != nil {
+			s.Adds = inFolder(s.Adds, specs.Label)
+		}
+		switch {
+		case store:
+			st.Tools[1].Specs = specs.Label
+		case !openspec.Configured && st.Tools[1].Setup != nil:
+			st.Tools[1].Specs = specs.Label
+			st.Tools[1].Setup.Store = specs.StoreID
+			st.Tools[1].Setup.Adds = []string{"openspec/ in " + specs.Label + "/", "openspec/config.yaml with store: " + specs.StoreID, ".agents/skills/"}
+		}
+	}
 	if t == nil {
 		for i := range st.Tools {
 			st.Tools[i].Setup = nil
@@ -138,6 +189,15 @@ func Detect(dir string, look LookPathFunc) Status {
 		}
 	}
 	return st
+}
+
+// inFolder names the folder each added path goes to.
+func inFolder(adds []string, label string) []string {
+	out := make([]string, len(adds))
+	for i, a := range adds {
+		out[i] = a + " in " + label + "/"
+	}
+	return out
 }
 
 // Offer sets each tool's CanSetup and drops an init preview the owner
@@ -199,7 +259,9 @@ func detectSpecKit(t *tree, look LookPathFunc) Tool {
 	return tool
 }
 
-func detectOpenSpec(t *tree, look LookPathFunc, cfg openSpecConfig, hasConfig bool) Tool {
+// detectOpenSpec reads OpenSpec's set-up in t, and its changes in os: t
+// itself, or the specs repo folder that is the config's store (store).
+func detectOpenSpec(t, changes *tree, look LookPathFunc, cfg openSpecConfig, hasConfig, store bool) Tool {
 	tool := Tool{Tool: OpenSpec, Label: "OpenSpec", CLI: lookCLI(look, "openspec")}
 	tool.Configured = hasConfig || t.isDir("openspec/specs") || t.isDir("openspec/changes")
 	for _, d := range skillDirs {
@@ -218,13 +280,13 @@ func detectOpenSpec(t *tree, look LookPathFunc, cfg openSpecConfig, hasConfig bo
 		}
 		return tool
 	}
-	tool.newest, tool.newestTime = t.newest(changesDir, "archive")
+	tool.newest, tool.newestTime = changes.newest(changesDir, "archive")
 	switch {
 	case !tool.CLI.Found:
 		tool.Problem = ProblemCLIMissing
 	case !tool.CopilotSkills:
 		tool.Problem = ProblemNotForCopilot
-	case cfg.Store != nil:
+	case cfg.Store != nil && !store:
 		tool.Problem = ProblemStoreElsewhere
 	}
 	return tool

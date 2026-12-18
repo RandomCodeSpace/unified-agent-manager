@@ -376,6 +376,7 @@ func (s *Server) routes() {
 	s.routineRoutes(mux)
 	s.assistRoutes(mux)
 	s.directoryRoutes(mux)
+	s.specsRepoRoutes(mux)
 	s.sessionGrantRoutes(mux)
 	s.mcpRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
@@ -817,6 +818,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			patch.SpecAutoRun = new(bool)
 			if json.Unmarshal(raw, patch.SpecAutoRun) != nil || string(raw) == "null" {
 				writeError(w, http.StatusBadRequest, "spec_auto_run must be true or false")
+				return
+			}
+		case "sdd_specs_repo":
+			patch.SDDSpecsRepo = new(bool)
+			if json.Unmarshal(raw, patch.SDDSpecsRepo) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "sdd_specs_repo must be true or false")
 				return
 			}
 		case "sdd_speckit_constitution", "sdd_speckit_catalogs", "sdd_openspec_config":
@@ -1445,13 +1452,25 @@ func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 		if s.secureRequest(r) {
 			setFileCookie(w, fileCookie(s.signKey, r.Host, session, id, exp), prefix, int(fileKeyTTL/time.Second))
 		}
-		if r.URL.Query().Get("download") == "1" {
-			target += "?download=1"
+		query := url.Values{}
+		for _, name := range []string{"download", "specs"} {
+			if r.URL.Query().Get(name) == "1" {
+				query.Set(name, "1")
+			}
+		}
+		if len(query) > 0 {
+			target += "?" + query.Encode()
 		}
 		http.Redirect(w, r, target, http.StatusFound) // #nosec G710 -- a path under /api/sessions/ built from the route's escaped values; never another host.
 		return
 	}
-	f, err := s.m.ViewFile(id, r.PathValue("path"))
+	var f *ServedFile
+	var err error
+	if r.URL.Query().Get("specs") == "1" {
+		f, err = s.m.ViewSpecsFile(id, r.PathValue("path"))
+	} else {
+		f, err = s.m.ViewFile(id, r.PathValue("path"))
+	}
 	s.serveView(w, r, f, err, s.viewPolicy, "/api/sessions/"+url.PathEscape(id)+"/files/key/"+url.PathEscape(r.PathValue("key"))+"/")
 }
 

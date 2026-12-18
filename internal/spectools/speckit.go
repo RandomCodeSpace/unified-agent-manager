@@ -49,7 +49,10 @@ var (
 // maxOpen caps the open questions listed.
 const maxOpen = 50
 
-func specKitProgress(t *tree, th Thread, newest string) *Feature {
+// specKitProgress reads the feature in t; base is t's absolute path when
+// it is a Project's specs repo folder, whose feature.json may name the
+// feature by its absolute path.
+func specKitProgress(t *tree, th Thread, newest, base string) *Feature {
 	f := &Feature{Steps: append([]Step(nil), specKitSteps...)}
 	done := make([]bool, len(f.Steps))
 	step := func(id string) *Step { return &f.Steps[indexStep(f.Steps, id)] }
@@ -64,7 +67,7 @@ func specKitProgress(t *tree, th Thread, newest string) *Feature {
 		}
 	}
 
-	f.ID = specKitFeature(t, newest)
+	f.ID = specKitFeature(t, newest, base)
 	if f.ID != "" {
 		f.Dir = "specs/" + f.ID
 		file := func(name string) string { return f.Dir + "/" + name }
@@ -157,13 +160,20 @@ func placeholders(text string) int {
 
 // specKitFeature is the active feature's folder name under specs/:
 // .specify/feature.json's feature_directory when it names one, else newest,
-// the one modified last.
-func specKitFeature(t *tree, newest string) string {
+// the one modified last. An absolute feature_directory counts only below
+// base, a specs repo folder; "" refuses every absolute one.
+func specKitFeature(t *tree, newest, base string) string {
 	if text, ok := t.read(".specify/feature.json"); ok {
 		var v struct {
 			Dir string `json:"feature_directory"`
 		}
-		if json.Unmarshal([]byte(text), &v) == nil && v.Dir != "" && !filepath.IsAbs(v.Dir) {
+		err := json.Unmarshal([]byte(text), &v)
+		if err == nil && filepath.IsAbs(v.Dir) && base != "" {
+			if rel, relErr := filepath.Rel(base, filepath.Clean(v.Dir)); relErr == nil && filepath.IsLocal(rel) {
+				v.Dir = rel
+			}
+		}
+		if err == nil && v.Dir != "" && !filepath.IsAbs(v.Dir) {
 			p := path.Clean(filepath.ToSlash(v.Dir))
 			if name, ok := strings.CutPrefix(p, "specs/"); ok && name != "" && !strings.Contains(name, "/") && name != ".." && t.isDir(p) {
 				return name

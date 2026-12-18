@@ -57,11 +57,15 @@ func (s *Server) handleDirectoryChange(project bool) http.HandlerFunc {
 }
 
 // Grant lists are replaced, never edited in place. A new Thread receives
-// Project grants but never inherits a creator's Thread grants.
+// Project grants but never inherits a creator's Thread grants. Its
+// Project's folder in a specs repo comes with them (specs_repo.go).
 func (m *Manager) directoriesLocked(s *webSession) []string {
 	var dirs []string
 	if p := m.projects[s.projectID]; p != nil && !p.Scratch {
 		dirs = slices.Clone(p.directories)
+		if specs := m.specsDirLocked(p); specs != "" && isDir(specs) && !slices.Contains(dirs, specs) {
+			dirs = append(dirs, specs)
+		}
 	}
 	for _, dir := range s.directories {
 		if !slices.Contains(dirs, dir) {

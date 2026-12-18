@@ -556,6 +556,7 @@ type specAutoJob struct {
 	hold              string
 	dir, reply        string
 	dismissed, closed bool
+	specs             *spectools.Specs
 	thread            *store.WebSpec
 	seq, stop, rec    uint64
 }
@@ -566,7 +567,7 @@ type specAutoJob struct {
 func (m *Manager) startSpecLookLocked(s *webSession, pending store.WebSpecPending, eval bool) {
 	s.specRec++
 	job := specAutoJob{s: s, pending: pending, mode: m.specAutoModeLocked(s), eval: eval, thread: cloneSpec(s.spec), seq: s.turnSeq, stop: s.stopSeq, rec: s.specRec}
-	job.dir, job.dismissed, job.closed = m.specFolderLocked(s)
+	job.dir, job.dismissed, job.closed, job.specs = m.specFolderLocked(s)
 	if eval {
 		s.specEvaluating = true
 		if s.gateFailed {
@@ -622,7 +623,7 @@ func specCoreStep(tool, step string, f *spectools.Feature) bool {
 // or taken over: the change that ends that looks again.
 func (m *Manager) specAuto(job specAutoJob) {
 	read := func() *spectools.Feature {
-		return specState(job.dir, spectools.Detect(job.dir, specLookPath), job.dismissed, job.closed, job.thread, "", nil).Feature
+		return specState(job.dir, detectSpecs(job.dir, job.specs), job.dismissed, job.closed, job.thread, "", nil).Feature
 	}
 	f := read()
 	core := f != nil && (!job.pending.Ran || specCoreStep(job.thread.Tool, job.pending.After, f))
