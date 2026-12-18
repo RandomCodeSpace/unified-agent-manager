@@ -118,7 +118,8 @@ export function SpecProvider({
   children,
 }: Readonly<{ value: SpecControl; on: boolean; children: ReactNode }>) {
   const st = value.state;
-  const spec = on && st?.tool === 'speckit' && st.thread?.tool === 'speckit' && st.thread.mode === 'accepted';
+  // The Thread's own tool wins, as in the service: a folder with both tools may have a Spec Kit Thread.
+  const spec = on && st?.thread?.tool === 'speckit' && st.thread.mode === 'accepted';
   const key = (spec && hookCommands(st.hooks)?.key) || '';
   // One value while the commands stay the same: the turns compare it.
   const hooks = useMemo<SpecHookCommands | null>(
@@ -358,7 +359,8 @@ export function useSpec({
   );
   const runHook = useCallback(
     async (h: SpecHook) => {
-      if (!sessionId) return;
+      // As a step's Run: nothing while a step's send waits, the composer cannot send, or an action runs.
+      if (!sessionId || lockedAt.current !== null || runBlocked || busy) return;
       setError('');
       try {
         await api.specAction(sessionId, { action: 'hook', step: h.step, when: h.when, skill: h.skill });
@@ -368,7 +370,7 @@ export function useSpec({
       }
       run(`/${h.skill}`);
     },
-    [api, sessionId, run],
+    [api, sessionId, run, runBlocked, busy],
   );
   const canRun = !locked && !runBlocked && !busy;
 

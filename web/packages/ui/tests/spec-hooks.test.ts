@@ -211,3 +211,11 @@ test('extension commands lead a message; both switches show extension steps', ()
   assert.equal(extensionStepsOn({ spec_tools: false, sdd_extension_steps: true }), false);
   assert.equal(extensionStepsOn({ spec_tools: true }), false);
 });
+
+test('a line that starts with a code span opens no fence', () => {
+  // As CommonMark: a backtick fence's info string holds no backtick, so the block after this line is read.
+  const text = `\`\`\`git status\`\`\` shows a clean tree.\n\n${optionalAfter}`;
+  assert.equal(parseHookBlocks(text).hooks.length, 1);
+  // A tilde fence may hold backticks in its info string, and still opens one.
+  assert.equal(parseHookBlocks(`~~~ \`x\`\n${optionalAfter}\n~~~`).hooks.length, 0);
+});

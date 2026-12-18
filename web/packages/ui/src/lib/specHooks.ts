@@ -34,8 +34,11 @@ const TO_EXECUTE = new RegExp(String.raw`^To execute: \x60/(${CMD})\x60$`);
 const EXECUTING = new RegExp(String.raw`^Executing: \x60/(${CMD})\x60$`);
 const EXECUTE_COMMAND = new RegExp(String.raw`^EXECUTE_COMMAND: (${CMD})$`);
 const WAIT = /^Wait for the result of the hook command before proceeding to the [^.]+\.$/;
-/** A fence's opening or closing line: up to 3 spaces, then 3 or more backticks or tildes. */
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+/**
+ * A fence's opening or closing line: up to 3 spaces, then 3 or more backticks or tildes. As in CommonMark, a backtick
+ * fence's info string holds no backtick: a line that starts with a code span opens no fence.
+ */
+const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/;
 
 /** One block from `lines[at]` (its heading) on: the hook and the index after its last line, or null. */
 function blockAt(lines: string[], at: number): { hook: HookBlock; end: number } | null {
