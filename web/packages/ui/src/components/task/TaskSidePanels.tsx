@@ -356,7 +356,7 @@ export function useTaskSidePanels({
     sessionId: session.id,
     projectId: session.project_id,
     projectName: project?.name ?? '',
-    refresh: `${live}:${changesTick}:${skillCalls}:${session.workdir}:${session.epoch}:${historyGeneration}:${background}`,
+    refresh: `${live}:${changesTick}:${skillCalls}:${session.workdir}:${session.epoch}:${historyGeneration}:${background}:${session.spec_rev ?? 0}`,
   });
   const toggleSpec = useCallback(() => {
     closePreview(false);
@@ -378,9 +378,17 @@ export function useTaskSidePanels({
       }),
     [continueFrom, projectId],
   );
+  const permission = session.mode_unknown ? undefined : session.mode;
   const spec: SpecControl = useMemo(
-    () => ({ ...specBase, panelOpen: specOpen, togglePanel: toggleSpec, reviewChanges: openChanges, startNext }),
-    [specBase, specOpen, toggleSpec, openChanges, startNext],
+    () => ({
+      ...specBase,
+      permission,
+      panelOpen: specOpen,
+      togglePanel: toggleSpec,
+      reviewChanges: openChanges,
+      startNext,
+    }),
+    [specBase, permission, specOpen, toggleSpec, openChanges, startNext],
   );
   // The header's button and the panel: a Thread that took the tool and has a feature (or change) on disk, or one on a
   // version UAM does not read, for its files.

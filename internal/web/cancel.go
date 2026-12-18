@@ -246,6 +246,7 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 // holds mu.
 func (m *Manager) holdStopLocked(s *webSession) {
 	s.ownerStop, s.stopTurn = s.stopSeq, s.provTurn
+	m.specStopLocked(s)
 	m.persistLocked(s)
 }
 

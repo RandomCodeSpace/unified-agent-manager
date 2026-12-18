@@ -16,6 +16,7 @@ covers:
   - internal/web/spec_agents.go
   - internal/web/spec_issue.go
   - web/packages/ui/src/lib/specHooks.ts
+  - internal/web/spec_auto.go
 ---
 
 # Spec Kit and OpenSpec
@@ -25,8 +26,9 @@ Part of [[guide/index]].
 UAM can guide a Thread through [GitHub Spec Kit](https://github.com/github/spec-kit)
 or [OpenSpec](https://github.com/Fission-AI/OpenSpec) when the Project
 already uses one. UAM does not install either tool. It reads their files
-in the Thread's folder and sends each step as the tool's own command. It
-makes no model call of its own for this.
+in the Thread's folder and sends each step as the tool's own command. Only
+an Assisted Thread's check before the next step calls a model, the
+Decision model, described in "Steps that start by themselves" below.
 
 UAM guides Spec Kit 1.x and OpenSpec 2.x.
 
@@ -269,6 +271,116 @@ row says "Copilot did the step itself: the turn ended without starting
 
 When every step is done, **Review changes** opens Changes and
 **Start next feature** opens a new Thread with the tool already chosen.
+
+## Steps that start by themselves
+
+When a step's turn ends, UAM can send the next step by itself, as a new
+turn with the step's command. What happens depends on the Thread's
+[[guide/approvals-and-safety|permission mode]]:
+
+- **Allow all** sends the next step at once.
+- **Assisted** first asks the Decision model one question: did the step
+  that ended leave a question or an open point for you? If it did, or the
+  model is not sure, the next step waits. If it did not, UAM sends it. A
+  failed or missing Decision model also leaves the step for you, and the
+  row says why.
+- **Safe** never sends a step by itself. You select the step's button, as
+  before.
+
+While a step runs, the row names the step after it: "Then Tasks · starts
+by itself" in Allow all, or "Then Tasks · Decision model decides" in
+Assisted. **Hold** keeps that step for you, and the row says "held for
+you". **Resume** lets steps start by themselves again; on an idle Thread
+it also sends the waiting step at once, under the mode's rules. Hold lasts
+for the Thread, also after a restart, until you select Resume. Starting a
+step by hand does not resume it. Resume lifts only your Hold: a step UAM
+held for a reason below stays held.
+
+A step that was due when UAM restarted never starts by itself afterwards.
+The row reads "Held after UAM restarted. Clarify was due." until you
+select Resume. If UAM was sending the step as it stopped, the row reads
+"UAM may have sent Clarify before it restarted. Check the conversation,
+then Resume." Check whether the message arrived before you resume, so
+the step does not run twice. UAM never continues such a Thread's
+interrupted turn by itself. When Copilot does not confirm that it got a
+step, the row says "UAM may have sent" it in the same way. A step that UAM could not send, for example
+because the last message's outcome is unknown or a rewind is not
+finished, is held the same way, with the reason.
+
+A step UAM sent shows as an ordinary message with a line under it: "Sent
+by UAM when Clarify ended · Allow all", or "Sent by UAM · Decision model:"
+with the model's reason. When the Decision model waits, the row shows
+"1 question for you" and **Go to question**, which scrolls to the reply
+that asks it. Answer it; when that turn ends, UAM asks again, and the next
+step starts if nothing is left for you.
+
+The next step always waits for you when:
+
+- the agent asks a question that is still open,
+- the step has a blocker, such as open clarifications after Clarify ran,
+  or critical issues that Analyze reported (the row shows "Held." with the
+  reason; starting the next step by hand clears it). When Analyze mentions
+  critical issues without a count UAM can read, it holds too,
+- the [[guide/conversation#Check gate|check gate]] used its rounds and the
+  checks still fail ("Held. Checks still fail."),
+- the turn failed or was stopped, or you selected Stop, also after UAM
+  queued the step: a queued step that a turn or a Stop overtook is
+  dropped,
+- a message waits in the queue: what you queued always goes first,
+- a subagent, a background task, a compaction, an active objective or a
+  child Thread still works: the step goes when that work ends,
+- you switched to Safe, turned the switch off, declined the workflow,
+  settled or archived the Thread, rewound it, or sent a message into the
+  running turn: the step that was due is dropped and never starts later,
+- UAM could not send the step ("Held. Clarify was not sent:" and why),
+- UAM already sent that step by itself once. Each step starts by itself at
+  most once, apart from the Implement and Converge rules below.
+
+Only a step you start or one UAM sent moves the chain on, and only your
+own message answers what the Decision model waited for. A turn from
+another Thread, a check gate round or a CI round does neither.
+
+UAM never sends or clears text you typed in the composer. Implement
+follows the same rules as every other step. The Feature panel repeats the
+held or automatic state in one line under its steps.
+
+### Open tasks after Implement
+
+When Implement (Apply in OpenSpec) ends with tasks still open in
+`tasks.md`, UAM compares the ticked tasks at the step's start and end:
+
+- If the run ticked at least one task, UAM sends Implement again for the
+  rest, by itself in Allow all, or when the Decision model agrees in
+  Assisted. It runs it again at most as many times as tasks were open
+  when it first started. Starting Implement yourself starts that count
+  again.
+- If the run ticked none, UAM stops running it. A turn that only answers
+  a question does not count as a run. In Allow all and Assisted
+  it sends one turn of its own that asks Copilot to use `ask_user`: the
+  question names the open tasks and says why Copilot could not finish
+  them. The row reads "Held. Implement ticked no task; 3 open." UAM sends
+  that turn once per stall.
+- In Safe the row shows the open count, and you select Implement.
+
+Copilot also gets this rule in every mode: never end an Implement or Apply
+step with open tasks without asking you through `ask_user`.
+
+### The Converge loop
+
+Spec Kit's Converge either appends a "Phase N: Convergence" section of
+tasks to `tasks.md`, or reports that the code already meets the spec. While
+convergence tasks are open, the row reads "Converge · 2 of 5 convergence
+tasks" and its button is **Run Implement**, which does them. Once they are
+ticked, Converge runs again. Only a Converge run that appends nothing after
+every convergence task was ticked completes the feature.
+
+The loop follows the mode rules above. After three Converge runs that each
+left convergence tasks open, appended or replaced, UAM stops and the row reads "Held. Converge added tasks 3
+times." The open-task rules for Implement apply inside the loop too.
+
+The **Start the next step by itself** switch in [[guide/settings#SDD|Settings
+→ SDD]] turns this on. It is off by default. With it off, every mode waits
+for your click.
 
 The [[guide/settings|Spec Kit and OpenSpec]] switch in **Projects &
 worktrees** turns the feature off.

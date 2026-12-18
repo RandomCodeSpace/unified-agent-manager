@@ -4,7 +4,15 @@ import { useApi } from '../../ApiContext';
 import type { SpecDelta, SpecFeature, SpecStep, SpecTool } from '../../api';
 import { cn } from '../../lib/cn';
 import { useInlineEscape } from '../../lib/overlays';
-import { currentStep, extensionStepsOn, skippable, stepTasks, stepWord } from '../../lib/spec';
+import {
+  autoRunMode,
+  autoRunWords,
+  currentStep,
+  extensionStepsOn,
+  skippable,
+  stepTasks,
+  stepWord,
+} from '../../lib/spec';
 import { Button } from '../ui/button';
 import { useApp } from '../common';
 import { Meter } from '../ui/meter';
@@ -42,7 +50,11 @@ export function FeaturePanel({
   onOpenFile: (path: string, opener: HTMLElement) => void;
 }>) {
   useInlineEscape(inline && open, onClose);
-  const hooksShown = extensionStepsOn(useApp().settings);
+  const { settings } = useApp();
+  const thread = control.state?.thread;
+  // The step row's held or auto state, as one line under the steps.
+  const auto = autoRunWords(autoRunMode(settings, control.permission, thread), feature, thread);
+  const hooksShown = extensionStepsOn(settings);
   const noun = tool === 'speckit' ? 'Feature' : 'Change';
   const slash = feature.dir.lastIndexOf('/');
   const issue = control.state?.thread?.issue;
@@ -100,6 +112,11 @@ export function FeaturePanel({
             />
           ))}
         </ol>
+        {auto && (
+          <p data-spec-auto-line={auto.kind} className="text-caption text-body">
+            <strong className="font-semibold text-ink">{auto.lead}</strong> {auto.text}
+          </p>
+        )}
         {/* One scroll column: the steps at full height, then the Project's extensions and suggestions. */}
         {tool === 'speckit' && control.state?.extensions && (
           <Extensions

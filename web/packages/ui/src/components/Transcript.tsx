@@ -222,6 +222,10 @@ export const Transcript = memo(function Transcript({
   const ciTurns = new Map<string, TurnTiming>(
     agentId ? [] : turnTimings.flatMap((t) => (t.ci && t.user_item_id ? [[t.user_item_id, t] as const] : [])),
   );
+  // The spec steps uam sent by itself, by their prompt's item.
+  const specTurns = new Map<string, TurnTiming>(
+    agentId ? [] : turnTimings.flatMap((t) => (t.spec_auto && t.user_item_id ? [[t.user_item_id, t] as const] : [])),
+  );
   // The turns uam started with a prompt of its own (a restart's note, the budget's wrap-up), by their prompt's item.
   const uamTurns = new Map<string, TurnTiming>(
     agentId ? [] : turnTimings.flatMap((t) => (t.uam_prompt && t.user_item_id ? [[t.user_item_id, t] as const] : [])),
@@ -420,6 +424,7 @@ export const Transcript = memo(function Transcript({
           peer={agentId ? undefined : peers.get(entry.item.id)}
           onEdit={agentId ? undefined : onEdit}
           editBlocked={editBlocked}
+          specAuto={specTurns.get(entry.item.id)?.spec_auto}
         />,
       ),
     );

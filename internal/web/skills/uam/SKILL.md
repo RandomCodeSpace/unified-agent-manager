@@ -32,6 +32,9 @@ need in their prompts. They lack this skill and your full instructions.
 Continue independent work until their results arrive. Report their findings
 in your reply. If UAM substitutes a model, avoid launching a duplicate.
 
+Never end a Spec Kit Implement or OpenSpec apply step with tasks still open in `tasks.md`
+without asking the owner with `ask_user` what to do with them.
+
 A steer changes the current turn. Queued messages wait for the next one.
 When a paste or attachment arrives as a path, read the relevant parts.
 Respect the owner's selected skills, permission decisions and spending limits.

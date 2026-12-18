@@ -1754,6 +1754,14 @@ export function SettingsView({
         'step agents custom agent subagent reviewer implementer',
         !!settings.sdd_step_agents,
       );
+    if ((sddFound?.speckit || sddFound?.openspec) && settings.spec_auto_run !== undefined)
+      add(
+        'sdd',
+        'sdd-auto-run',
+        'Start the next step by itself',
+        'spec kit openspec auto run next step hold resume decision model',
+        settings.spec_auto_run,
+      );
     if (sddFound?.speckit) {
       sddField(
         'sdd-speckit-constitution',

@@ -54,6 +54,7 @@ func cloneWebState(w *WebState) {
 		t.Peer = cloneDeep(t.Peer, cloneTurnPeer)
 		t.Woke = slices.Clone(t.Woke)
 		t.CI = cloneDeep(t.CI, func(c *TurnCI) { c.Jobs = slices.Clone(c.Jobs) })
+		t.SpecAuto = clonePtr(t.SpecAuto)
 	})
 	w.CommandResult = slices.Clone(w.CommandResult)
 	w.CommandSubmissions = slices.Clone(w.CommandSubmissions)
@@ -80,7 +81,10 @@ func cloneWebState(w *WebState) {
 	w.NativePaths = cloneDeep(w.NativePaths, func(p *WebNativePaths) { p.Paths = slices.Clone(p.Paths) })
 	w.Spec = cloneDeep(w.Spec, func(s *WebSpec) {
 		s.Ran, s.Skipped, s.Hooks, s.Commands, s.Issue = slices.Clone(s.Ran), slices.Clone(s.Skipped), slices.Clone(s.Hooks), slices.Clone(s.Commands), clonePtr(s.Issue)
+		s.AutoSent, s.Wait, s.TasksDone = slices.Clone(s.AutoSent), clonePtr(s.Wait), clonePtr(s.TasksDone)
 		s.Agents = cloneDeep(s.Agents, func(a *WebSpecAgents) { a.Agents = slices.Clone(a.Agents) })
+		s.ConvTotal = clonePtr(s.ConvTotal)
+		s.Pending = cloneDeep(s.Pending, func(p *WebSpecPending) { p.TasksDone, p.ConvTotal = clonePtr(p.TasksDone), clonePtr(p.ConvTotal) })
 	})
 	w.MessageOutcomes = slices.Clone(w.MessageOutcomes)
 	w.Queue = slices.Clone(w.Queue)

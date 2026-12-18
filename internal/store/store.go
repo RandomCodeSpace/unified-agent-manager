@@ -323,7 +323,11 @@ const SurfaceWeb = "web"
 // TurnTiming records foreground boundaries observed by the web service. An
 // unfinished observation becomes unknown after its runtime connection is lost.
 type TurnTiming struct {
-	ID         string    `json:"id"`
+	ID string `json:"id"`
+	// Origin is where the turn came from, for a continuation after a
+	// restart: "owner" (the owner's message), "spec" (a spec step uam
+	// sent), or "" for anything else.
+	Origin     string    `json:"origin,omitempty"`
 	UserItemID string    `json:"user_item_id,omitempty"`
 	StartedAt  time.Time `json:"started_at"`
 	EndedAt    time.Time `json:"ended_at,omitzero"`
@@ -359,9 +363,24 @@ type TurnTiming struct {
 	// restart (resume_answer, resume_permission or resume) or at the budget
 	// (wrap). The page shows that prompt as uam's caption, not the owner's.
 	UAMPrompt string `json:"uam_prompt,omitempty"`
+	// SpecAuto is set when uam sent a guided spec step by itself.
+	SpecAuto *TurnSpecAuto `json:"spec_auto,omitempty"`
 	// BudgetWrapAt is the share of the Thread's budget used, in percent,
 	// when uam told the agent in this turn to wrap up; zero when it did not.
 	BudgetWrapAt int `json:"budget_wrap_at,omitempty"`
+}
+
+// TurnSpecAuto is a spec step uam started by itself when the step After
+// ended: in Mode "yolo" (Allow all) at once, in "assisted" because the
+// Decision model found nothing left for the owner, which Reason says, or to
+// have the agent ask about open tasks (Ask).
+type TurnSpecAuto struct {
+	After  string `json:"after"`
+	Mode   string `json:"mode"`
+	Reason string `json:"reason,omitempty"`
+	// Ask marks uam's turn that has the agent ask the owner about the
+	// tasks an Implement (Apply) run left open.
+	Ask bool `json:"ask,omitempty"`
 }
 
 // TurnCI names the failed pipeline a uam turn sent back to its Thread. A
@@ -692,14 +711,45 @@ type WebState struct {
 // "declined"; Tool is "speckit" or "openspec"; Change is the OpenSpec change
 // the Thread works on, "" for the newest. Ran lists the steps whose skills
 // the Thread loaded, and Skipped the optional steps the owner skipped, in
-// order, without duplicates. Issue is the GitLab issue its first step
-// started from; nil when none.
+// order, without duplicates. Hold keeps uam from starting the next step by
+// itself until the owner resumes; AutoSent lists the steps uam started by
+// itself, each at most once. Critical counts the critical issues the last
+// Analyze reported, until a later step starts. Wait says why uam did not
+// start the next step by itself after the last one. Issue is the GitLab
+// issue its first step started from; nil when none.
 type WebSpec struct {
-	Mode    string   `json:"mode"`
-	Tool    string   `json:"tool,omitempty"`
-	Change  string   `json:"change,omitempty"`
-	Ran     []string `json:"ran,omitempty"`
-	Skipped []string `json:"skipped,omitempty"`
+	Mode     string       `json:"mode"`
+	Tool     string       `json:"tool,omitempty"`
+	Change   string       `json:"change,omitempty"`
+	Ran      []string     `json:"ran,omitempty"`
+	Skipped  []string     `json:"skipped,omitempty"`
+	Hold     bool         `json:"hold,omitempty"`
+	AutoSent []string     `json:"auto_sent,omitempty"`
+	Critical int          `json:"critical,omitempty"`
+	Wait     *WebSpecWait `json:"wait,omitempty"`
+	// TasksDone counts the tasks done when uam last looked at the next
+	// step; nil before. Reruns counts the times uam ran Implement (Apply)
+	// again for its open tasks, and Asked is set once it had the agent ask
+	// the owner about tasks a run did not tick.
+	TasksDone *int `json:"tasks_done,omitempty"`
+	Reruns    int  `json:"reruns,omitempty"`
+	Asked     bool `json:"asked,omitempty"`
+	// RerunLimit bounds Reruns: the tasks open as Implement (Apply) started
+	// the current chain of runs; zero before one.
+	RerunLimit int `json:"rerun_limit,omitempty"`
+	// ConvTotal counts the convergence tasks when uam last looked at the
+	// next step; ConvergeRounds the Converge runs that appended tasks.
+	// Converged is set once a Converge run appended none after every
+	// convergence task was ticked: Spec Kit's feature is complete.
+	ConvTotal      *int `json:"conv_total,omitempty"`
+	ConvergeRounds int  `json:"converge_rounds,omitempty"`
+	Converged      bool `json:"converged,omitempty"`
+	// Last is the last of the tool's steps a turn ran: the step Resume
+	// looks past.
+	Last string `json:"last,omitempty"`
+	// Pending is the step whose turn ended and whose next step is due once
+	// the Thread is idle; nil when none is.
+	Pending *WebSpecPending `json:"pending,omitempty"`
 	// Hooks are the Spec Kit extension hook skills the Thread loaded, each
 	// as "<step>:<when>:<skill>" (spectools.HookKey). Commands are the
 	// extension skills it loaded outside a step's turn and not as a hook.
@@ -732,6 +782,40 @@ type WebSpecAgent struct {
 type WebSpecIssue struct {
 	IID int64  `json:"iid"`
 	URL string `json:"url"`
+}
+
+// WebSpecPending is a step whose end uam looks past once the Thread is
+// idle: After ended, in a turn that ran it when Ran is set, with the counts
+// TasksDone and ConvTotal recorded before it. State is "" while the next
+// step is due and "sending" from just before uam sends Next, saved before
+// the send. Held, when set, keeps it for the owner's Resume: "restart"
+// (it was due as UAM restarted), "sent" (UAM may have sent it before it
+// restarted) or "guard" (Reason says what refused it). ID tells one from
+// the next in memory; it is not saved.
+type WebSpecPending struct {
+	After     string `json:"after"`
+	Ran       bool   `json:"ran,omitempty"`
+	TasksDone *int   `json:"tasks_done,omitempty"`
+	ConvTotal *int   `json:"conv_total,omitempty"`
+	State     string `json:"state,omitempty"`
+	Next      string `json:"next,omitempty"`
+	Held      string `json:"held,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+	ID        uint64 `json:"-"`
+	// Resumed is set, in memory, once the owner Resumed a step UAM may
+	// have sent: it goes even from an interrupted turn.
+	Resumed bool `json:"-"`
+}
+
+// WebSpecWait is why uam left the step Next, after the step After ended,
+// for the owner: Kind "held" (a blocker, or Next already started by itself
+// once), "question" (the Decision model found a question or an open point)
+// or "error" (the Decision model could not answer). Reason is one line.
+type WebSpecWait struct {
+	Kind   string `json:"kind"`
+	Next   string `json:"next"`
+	After  string `json:"after,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // WebNativePaths is a native session diff read: the files it listed, with a
@@ -1135,6 +1219,9 @@ type WebSettings struct {
 	// SDDExtensionSteps shows Spec Kit extension hooks and command sets in
 	// Threads. Off when absent.
 	SDDExtensionSteps bool `json:"sdd_extension_steps,omitempty"`
+	// SpecAutoRun has uam start the next guided spec step by itself. Off
+	// when absent.
+	SpecAutoRun bool `json:"spec_auto_run,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a Spec Kit or OpenSpec setup adds to a Project: an
 	// absolute path, a path starting with ~/ or an https address. None when

@@ -429,6 +429,7 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 			discarded = append(discarded, t.UserItemID)
 		}
 	}
+	m.specDropPendingLocked(s) // the rewind is the owner's to follow
 	s.rewind = &store.WebRewind{RequestID: req.RequestID, UserItemID: req.UserItemID, UserEventID: preview.UserEventID, Mode: req.Mode, State: rewindPending, Discarded: discarded, CreatedAt: m.now()}
 	m.dirty[s.id] = struct{}{}
 	m.mu.Unlock()

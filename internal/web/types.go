@@ -383,6 +383,9 @@ type Settings struct {
 	SDDSpecKitFirstNew       string `json:"sdd_speckit_first_new"`
 	SDDOpenSpecFirstExisting string `json:"sdd_openspec_first_existing"`
 	SDDOpenSpecFirstNew      string `json:"sdd_openspec_first_new"`
+	// SpecAutoRun has uam start a Thread's next guided spec step by itself
+	// when one ends (spec_auto.go); off by default.
+	SpecAutoRun bool `json:"spec_auto_run"`
 	// sddFirstSet marks the first-step texts the owner set, in
 	// sddFirstSteps order; the others are defaults.
 	sddFirstSet [4]bool
@@ -611,6 +614,9 @@ type SessionSummary struct {
 	RoutineID string `json:"routine_id,omitempty"`
 	// Pinned keeps an active Thread in the sidebar's Pinned section.
 	Pinned bool `json:"pinned,omitempty"`
+	// SpecRev changes each time uam changes the Thread's spec workflow on
+	// its own (spec_auto.go), so a viewer reads its spec state again.
+	SpecRev uint64 `json:"spec_rev,omitempty"`
 	// NoSettleSuggestion: the owner turned the settle suggestion off for
 	// this Thread; the settle check skips it.
 	NoSettleSuggestion bool `json:"no_settle_suggestion,omitempty"`
@@ -917,6 +923,8 @@ type QueuedPrompt struct {
 	ci *store.TurnCI
 	// step is a queued guided step's agents (turnInput.step); not saved.
 	step *specStep
+	// spec is the spec step uam sends by itself (spec_auto.go).
+	spec *specQueued
 }
 
 // PromptRequest is the POST /api/sessions/{id}/prompt body.

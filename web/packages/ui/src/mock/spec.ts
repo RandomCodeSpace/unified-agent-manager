@@ -56,6 +56,10 @@ export const SPEC_SCENARIOS = [
   'agents-ended',
   'agents-implement',
   'disabled',
+  // `?mock&specauto` gives its Threads these (install.ts): Plan sent by itself, Assisted waiting, Analyze's blocker.
+  'auto-run',
+  'auto-question',
+  'auto-blocker',
 ] as const;
 export type SpecScenario = (typeof SPEC_SCENARIOS)[number];
 
@@ -441,6 +445,7 @@ function scenarioState(scenario: SpecScenario, c: Context): SpecState {
     ...(c.thread?.skipped && { skipped: c.thread.skipped }),
     ...(c.thread?.change && { change: c.thread.change }),
     ...(c.thread?.issue && { issue: c.thread.issue }),
+    ...(c.thread?.hold && { hold: true }),
   });
   const accepted = (t: SpecTool) => record(t, c.thread?.mode ?? 'accepted');
   const offered = (t: SpecTool) => record(t, c.thread?.mode ?? 'offered');
@@ -528,6 +533,45 @@ function scenarioState(scenario: SpecScenario, c: Context): SpecState {
     case 'extensions-suggestions':
       // A Spec Kit Project whose Thread is at Analyze; its extensions come with the state (`specMock`'s `extensions`).
       return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature('analyze', c.live, skipped));
+    case 'auto-run':
+      return threadState(
+        'speckit',
+        both(sk()),
+        c,
+        { ...accepted('speckit'), auto_sent: ['plan'] },
+        speckitFeature('plan', c.live, skipped),
+      );
+    case 'auto-question':
+      return threadState(
+        'speckit',
+        both(sk()),
+        c,
+        {
+          ...accepted('speckit'),
+          wait: {
+            kind: 'question',
+            next: 'plan',
+            after: 'clarify',
+            reason: "Clarify's reply asks you whether archived reports are included",
+          },
+        },
+        speckitFeature('plan', c.live, skipped),
+      );
+    case 'auto-blocker':
+      return threadState(
+        'speckit',
+        both(sk()),
+        c,
+        {
+          ...accepted('speckit'),
+          critical: 2,
+          wait: { kind: 'held', next: 'implement', after: 'analyze', reason: 'Analyze found 2 critical issues' },
+        },
+        {
+          ...speckitFeature('implement', c.live, skipped),
+          blockers: [{ kind: 'critical_issues', count: 2 }],
+        },
+      );
     case 'specify-running':
       return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature('specify', true, skipped));
     // Send steps to agents: Analyze runs with reviewer started; Analyze ended without it; Implement runs with two.
@@ -848,7 +892,14 @@ export function specMock({
           // As the service: a hook sent from More steps, with its step and phase; the mock records nothing.
           if (!settings().sdd_extension_steps || current.thread?.mode !== 'accepted')
             return json(409, { error: 'the Thread shows no Spec Kit extension steps' });
-        } else return json(400, { error: 'action must be accept, decline, reoffer, skip, issue, clear_issue or hook' });
+        } else if (action === 'hold' || action === 'resume') {
+          if (current.thread?.mode !== 'accepted')
+            return json(409, { error: 'the Thread does not use a spec workflow' });
+          threads.set(t.id, { ...current.thread, hold: action === 'hold' });
+        } else
+          return json(400, {
+            error: 'action must be accept, decline, reoffer, skip, issue, clear_issue, hook, hold or resume',
+          });
         return json(200, stateOf(t, s));
       }
       m = /^\/api\/projects\/([^/]+)\/spec\/issue$/.exec(path);

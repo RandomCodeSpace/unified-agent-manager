@@ -1,9 +1,9 @@
-import { ChevronRight, Pencil } from 'lucide-react';
+import { ChevronRight, FastForward, Pencil, Sparkles } from 'lucide-react';
 import { memo, useContext, useState, type ReactNode } from 'react';
-import type { Item, TurnPeer } from '../../api';
+import type { Item, TurnPeer, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import type { Stamp } from '../../lib/receipts';
-import { issueStart, specCommand, splitAgentLines } from '../../lib/spec';
+import { issueStart, specCommand, splitAgentLines, stepWord } from '../../lib/spec';
 import { parseActionLine } from '../../lib/surface';
 import { duration, peerText, rerunShown } from '../../lib/transcript';
 import { ItemAttachments } from '../Attachments';
@@ -31,6 +31,7 @@ export const UserBubble = memo(function UserBubble({
   peer,
   onEdit,
   editBlocked = '',
+  specAuto,
 }: {
   item: Item;
   sessionId?: string;
@@ -39,6 +40,7 @@ export const UserBubble = memo(function UserBubble({
   /** Set when another Thread's message, or the reply to this Thread's, started the turn. */ peer?: TurnPeer;
   /** Set on a message of the owner's that started a turn: its Edit. */ onEdit?: BranchReply;
   editBlocked?: string;
+  /** Set when UAM sent this spec step by itself: the line under it says why. */ specAuto?: TurnTiming['spec_auto'];
 }) {
   // The CLI's autopilot nudge shows no text of its own: a note (as uam now records it), not an empty message of the owner.
   if (item.delivery === 'autopilot' && !item.text && !item.clipped && !item.attachments?.length)
@@ -55,9 +57,34 @@ export const UserBubble = memo(function UserBubble({
   return item.clipped ? (
     <ClippedMessage item={item} sessionId={sessionId} className={className} asideTurn={asideTurn} edit={edit} />
   ) : (
-    userBubble({ item, text: item.text ?? '', sessionId, className, asideTurn, edit })
+    userBubble({ item, text: item.text ?? '', sessionId, className, asideTurn, edit, specAuto })
   );
 });
+
+/** The line under a step UAM sent by itself (mock D): when it was sent, in Allow all, or the Decision model's reason. */
+function SpecAutoLine({ auto, text }: Readonly<{ auto: NonNullable<TurnTiming['spec_auto']>; text: string }>) {
+  const tool = specCommand(text)?.tool;
+  const after = tool ? stepWord(tool, auto.after) : auto.after;
+  return (
+    <p
+      data-spec-sent=""
+      className="flex max-w-[min(88%,720px)] items-start justify-end gap-1.5 text-right text-caption text-muted"
+    >
+      {auto.mode === 'yolo' ? (
+        <FastForward aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-activity" />
+      ) : (
+        <Sparkles aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-activity" />
+      )}
+      <span>
+        {auto.ask
+          ? `Sent by UAM · ${auto.reason ?? `${after} left tasks open`}`
+          : auto.mode === 'yolo'
+            ? `Sent by UAM when ${after} ended · Allow all`
+            : `Sent by UAM · Decision model: ${(auto.reason || 'nothing was left for you').replace(/\.$/, '')}.`}
+      </span>
+    </p>
+  );
+}
 
 /** A Run again request the owner sent from an interrupted card, shown as that card with when it ran again. */
 function RanAgain({ id, at, call, className }: Readonly<{ id: string; at: string; call: string; className?: string }>) {
@@ -137,9 +164,10 @@ interface MessageParts {
   peer?: TurnPeer;
   /** The owner's Edit, in the message's foot. */ edit?: ReactNode;
   /** A receipt whose summary is the reply above it (an older uam sends both): no fold repeats it. */ replied?: boolean;
+  specAuto?: TurnTiming['spec_auto'];
 }
 
-function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, edit }: MessageParts) {
+function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, edit, specAuto }: MessageParts) {
   const attachments = item.attachments ?? [];
   const chips = attachments.length > 0 && !!sessionId;
   const accepted = item.steer_status === 'accepted';
@@ -206,7 +234,10 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, 
     </div>
   );
   return (
-    <div data-history-anchor={item.id} className={cn('flex justify-end', className)}>
+    <div
+      data-history-anchor={item.id}
+      className={cn('flex justify-end', specAuto && 'flex-col items-end gap-1', className)}
+    >
       {/* A message without text has nothing to copy: its chips alone, with the foot only for the owner's Edit. */}
       {text || edit ? (
         <Copyable
@@ -224,6 +255,7 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, 
       ) : (
         <div className={width}>{bubble}</div>
       )}
+      {specAuto && <SpecAutoLine auto={specAuto} text={text} />}
     </div>
   );
 }

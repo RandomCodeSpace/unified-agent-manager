@@ -200,10 +200,13 @@ func (m *Manager) startCheckGateLocked(s *webSession, ended time.Time) {
 			return // a new turn or the Thread's end took it
 		}
 		s.gate = nil
-		if command == "" || res.cancelled || !m.checkGateOpenLocked(s) {
-			return
+		if command != "" && !res.cancelled && m.checkGateOpenLocked(s) {
+			// A failure holds the next spec step: the gate sends it back
+			// while rounds are left, and holds it for the owner after.
+			s.gateFailed = !res.passed()
+			m.checkGateEndLocked(s, command, res, ended)
 		}
-		m.checkGateEndLocked(s, command, res, ended)
+		m.specAutoEvaluateLocked(s)
 	}()
 }
 
@@ -216,7 +219,7 @@ func (m *Manager) endCheckGateLocked(s *webSession, reqID string) {
 		s.gate = nil
 	}
 	if !isPeerRequest(reqID) {
-		s.gateRounds = 0
+		s.gateRounds, s.gateFailed = 0, false
 	}
 }
 

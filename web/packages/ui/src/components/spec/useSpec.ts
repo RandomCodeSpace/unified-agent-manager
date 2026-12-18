@@ -1,9 +1,20 @@
-import { createContext, createElement, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { useApi } from '../../ApiContext';
 import {
   describeError,
   routeMissing,
   type SpecIssue,
+  type PermissionMode,
   type SpecOrgChoices,
   type SpecSetupResult,
   type SpecState,
@@ -39,6 +50,8 @@ export interface SpecControl {
   canRun: boolean;
   answer: (action: 'accept' | 'decline') => Promise<void>;
   skip: (step: string) => Promise<void>;
+  /** Hold keeps the next step from starting by itself until Resume (`false`). */
+  hold: (on: boolean) => Promise<void>;
   check: () => Promise<void>;
   dismissSetup: () => Promise<void>;
   /** Offer again: undoes this Thread's (draft's) Not now. */
@@ -87,6 +100,10 @@ export interface SpecControl {
   /** The step row's More steps menu (Settings → SDD, extension hooks and commands): a hook's "Run it from More steps" opens it. */
   moreOpen: boolean;
   setMoreOpen: (open: boolean) => void;
+  /** The Thread's permission mode, which decides whether the next step starts by itself; absent on a draft. */
+  permission?: PermissionMode;
+  /** Brings the reply that left a question into view; absent on a draft. */
+  goToQuestion?: (e: MouseEvent<HTMLButtonElement>) => void;
   /** A Thread's Feature panel, its Changes and the next feature's draft; absent on a draft. */
   panelOpen?: boolean;
   togglePanel?: () => void;
@@ -297,6 +314,12 @@ export function useSpec({
     },
     [act, api, sessionId],
   );
+  const hold = useCallback(
+    async (on: boolean) => {
+      if (sessionId) await act(() => api.specAction(sessionId, { action: on ? 'hold' : 'resume' }));
+    },
+    [act, api, sessionId],
+  );
   const check = useCallback(async () => {
     setSetup(undefined);
     setNote('');
@@ -477,6 +500,7 @@ export function useSpec({
       canRun,
       answer,
       skip,
+      hold,
       check,
       dismissSetup,
       reoffer,
@@ -510,6 +534,7 @@ export function useSpec({
       canRun,
       answer,
       skip,
+      hold,
       check,
       dismissSetup,
       reoffer,

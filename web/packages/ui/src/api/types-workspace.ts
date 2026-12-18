@@ -595,6 +595,20 @@ export interface SpecThread {
   commands?: string[];
   /** The GitLab issue the first step started from. */
   issue?: SpecIssueRef;
+  /** The owner's Hold: no step starts by itself until Resume. */
+  hold?: boolean;
+  /** The steps UAM started by itself, each at most once. */
+  auto_sent?: string[];
+  /** Critical issues the last Analyze reported, until a later step starts. */
+  critical?: number;
+  /** Why UAM left `next` for the owner after `after` ended. */
+  wait?: SpecWait;
+  /** Tasks done when UAM last looked at the next step; Implement's runs again for open tasks; whether it had the agent ask about them. */
+  tasks_done?: number;
+  reruns?: number;
+  asked?: boolean;
+  /** The step whose next step is due once the Thread is idle. */
+  pending?: SpecPending;
 }
 
 /** A GitLab issue of the Project's own GitLab project: its number there and its web address. */
@@ -619,6 +633,26 @@ export interface SpecIssue extends SpecIssueRef {
   /** The description was longer than the service keeps. */
   truncated?: boolean;
   project: string;
+}
+
+/**
+ * A due step. `state` is `sending` while UAM sends `next`. `held` keeps it for the owner's Resume: `restart` (it was due
+ * as UAM restarted), `sent` (UAM may have sent `next` before it restarted), `guard` (`reason` says what refused it).
+ */
+export interface SpecPending {
+  after: string;
+  state?: 'sending';
+  next?: string;
+  held?: 'restart' | 'sent' | 'guard';
+  reason?: string;
+}
+
+/** `held`: a blocker, or the step already started by itself once; `question`: the Decision model waited; `error`: it could not answer. */
+export interface SpecWait {
+  kind: 'held' | 'question' | 'error';
+  next: string;
+  after?: string;
+  reason?: string;
 }
 
 export type SpecStepState = 'done' | 'current' | 'running' | 'pending' | 'skipped';
@@ -698,6 +732,8 @@ export interface SpecFeature {
   next?: SpecNext;
   blockers?: { kind: string; count: number }[];
   tasks?: { done: number; total: number; groups?: SpecTaskGroup[] };
+  /** The tasks Spec Kit's Converge appended, for Implement to do; absent when it appended none. */
+  convergence?: { done: number; total: number };
   deltas?: SpecDelta[];
   complete: boolean;
   /** An OpenSpec change under changes/archive. */

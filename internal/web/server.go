@@ -813,6 +813,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "sdd_extension_steps must be true or false")
 				return
 			}
+		case "spec_auto_run":
+			patch.SpecAutoRun = new(bool)
+			if json.Unmarshal(raw, patch.SpecAutoRun) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "spec_auto_run must be true or false")
+				return
+			}
 		case "sdd_speckit_constitution", "sdd_speckit_catalogs", "sdd_openspec_config":
 			value := new(string)
 			if string(raw) == "null" || json.Unmarshal(raw, value) != nil {

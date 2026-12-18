@@ -506,7 +506,7 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       id: string,
       body:
         | { action: 'accept'; issue?: SpecIssueRef }
-        | { action: 'decline' | 'reoffer' | 'clear_issue' }
+        | { action: 'decline' | 'reoffer' | 'clear_issue' | 'hold' | 'resume' }
         | { action: 'skip'; step: string }
         | { action: 'issue'; issue: SpecIssueRef }
         | { action: 'hook'; step: string; when: 'before' | 'after'; skill: string },

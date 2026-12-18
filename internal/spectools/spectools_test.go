@@ -328,14 +328,40 @@ func TestSpecKitProgress(t *testing.T) {
 		{name: "another tool's skill is not running", fixture: "speckit-implement", prepare: filled, thread: Thread{Skipped: []string{"analyze"}}, skill: "openspec-apply-change",
 			states: "constitution:done specify:done clarify:done plan:done tasks:done analyze:skipped implement:current converge:pending",
 			next:   Next{Step: "implement", Command: "/speckit-implement", Label: "Run Implement"}},
+		// Converge appended a task: Implement does it.
 		{name: "implemented, analyze passed by", fixture: "speckit-implement", thread: Thread{},
 			prepare: func(t *testing.T, dir string) {
 				filled(t, dir)
 				write(t, dir, "specs/002-report/tasks.md", "## Phase 1: Setup\n\n- [x] T001 Setup\n\n## Phase 2: Convergence\n\n- [ ] T002 Fix\n")
 			},
 			states: "constitution:done specify:done clarify:done plan:done tasks:done analyze:skipped implement:done converge:current",
+			next:   Next{Step: "implement", Command: "/speckit-implement", Label: "Run Implement"},
+			check: func(t *testing.T, f *Feature) {
+				if c := f.Convergence; c == nil || c.Done != 0 || c.Total != 1 {
+					t.Errorf("convergence = %+v", f.Convergence)
+				}
+			}},
+		// Its tasks ticked, Converge runs again; a run before they were all
+		// ticked does not end the feature.
+		{name: "convergence tasks ticked", fixture: "speckit-implement", thread: Thread{Ran: []string{"converge"}},
+			prepare: func(t *testing.T, dir string) {
+				filled(t, dir)
+				write(t, dir, "specs/002-report/tasks.md", "## Phase 1: Setup\n\n- [x] T001 Setup\n\n## Phase 2: Convergence\n\n- [x] T002 Fix\n")
+			},
+			states: "constitution:done specify:done clarify:done plan:done tasks:done analyze:skipped implement:done converge:current",
 			next:   Next{Step: "converge", Command: "/speckit-converge", Label: "Run Converge"}},
-		{name: "converged", fixture: "speckit-implement", thread: Thread{Ran: []string{"converge"}},
+		{name: "clean converge pass", fixture: "speckit-implement", thread: Thread{Converged: true},
+			prepare: func(t *testing.T, dir string) {
+				filled(t, dir)
+				write(t, dir, "specs/002-report/tasks.md", "## Phase 1: Setup\n\n- [x] T001 Setup\n\n## Phase 2: Convergence\n\n- [x] T002 Fix\n")
+			},
+			states: "constitution:done specify:done clarify:done plan:done tasks:done analyze:skipped implement:done converge:done",
+			check: func(t *testing.T, f *Feature) {
+				if !f.Complete || f.Next != nil {
+					t.Errorf("feature = %+v", f)
+				}
+			}},
+		{name: "converged", fixture: "speckit-implement", thread: Thread{Converged: true},
 			prepare: func(t *testing.T, dir string) {
 				filled(t, dir)
 				write(t, dir, "specs/002-report/tasks.md", "## Phase 1: Setup\n\n- [x] T001 Setup\n")

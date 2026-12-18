@@ -54,7 +54,7 @@ import { backupsMock } from './backups';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
 import { assistMock } from './assist';
-import { budgetTasks, manyTasks, perfTask, seed, type MockState, type MockTask } from './data';
+import { budgetTasks, manyTasks, perfTask, seed, specAutoTasks, type MockState, type MockTask } from './data';
 import { seedAsides } from './asides';
 import { seedUtility, utilityLog } from './utility';
 import { cleanPath } from '../lib/folders';
@@ -386,6 +386,12 @@ export function install(): {
   // `?mock&perf=2000` adds Thread t-perf with that many items; a prompt there streams for about a minute (scripts/perf.ts).
   const perf = Number(new URLSearchParams(window.location.search).get('perf')) || 0;
   if (perf > 0) st.tasks.push(perfTask(st.projects.find((p) => p.id === 'p1')!.dir, perf));
+  // `?mock&specauto`: the Spec Kit Threads whose next step starts by itself (mock D), with the switch on.
+  const specAuto = new URLSearchParams(window.location.search).has('specauto');
+  if (specAuto) {
+    st.tasks.push(...specAutoTasks(st.projects.find((p) => p.id === 'p1')!.dir));
+    st.settings = { ...st.settings, spec_auto_run: true, sdd_found: { speckit: true, openspec: false } };
+  }
   const many = Number(new URLSearchParams(window.location.search).get('threads')) || 0;
   if (many > 0) st.tasks.push(...manyTasks(st.projects.find((p) => p.id === 'p1')!.dir, many));
   // Background AI: today's limit (40 here) is reached, so Settings shows the paused notice.
@@ -563,6 +569,13 @@ export function install(): {
     scenario: new URLSearchParams(window.location.search).get('spec'),
     extensions,
   });
+  if (specAuto) {
+    spec.set('t-spec-yolo', 'auto-run');
+    spec.set('t-spec-assisted', 'auto-run');
+    spec.set('t-spec-question', 'auto-question');
+    spec.set('t-spec-safe', 'auto-question');
+    spec.set('t-spec-blocker', 'auto-blocker');
+  }
   // The commit panel's routes; a Task's files are the ones its edit tools name.
   const git = gitMock({
     projects: () => st.projects,
@@ -1451,6 +1464,7 @@ export function install(): {
           key !== 'sdd_step_agent_map' &&
           key !== 'sdd_gitlab_issues' &&
           key !== 'sdd_extension_steps' &&
+          key !== 'spec_auto_run' &&
           key !== 'failure_retry' &&
           key !== 'retitle_threads' &&
           key !== 'auto_mode_recovery' &&
@@ -1649,6 +1663,11 @@ export function install(): {
           return fail(400, 'sdd_extension_steps must be true or false');
         const { sdd_extension_steps: _, ...rest } = st.settings;
         st.settings = body.sdd_extension_steps ? { ...rest, sdd_extension_steps: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.spec_auto_run !== undefined) {
+        if (typeof body.spec_auto_run !== 'boolean') return fail(400, 'spec_auto_run must be true or false');
+        st.settings = { ...st.settings, spec_auto_run: body.spec_auto_run };
         broadcast('settings', { settings: st.settings });
       }
       if (body.resume_interrupted !== undefined) {
