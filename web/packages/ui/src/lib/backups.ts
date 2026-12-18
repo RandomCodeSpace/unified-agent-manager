@@ -1,7 +1,16 @@
-import type { BackupProject, Backups } from '../api';
+import type { ApiClient, BackupProject, Backups } from '../api';
 
-/** The SSE event `backups` re-sent to the open Backups page (useEventStream); `detail` is the event's data. */
-export const backupEvents = new EventTarget();
+const targets = new WeakMap<ApiClient, EventTarget>();
+
+/** Where one service's SSE event `backups` is re-sent for its open Backups page (useEventStream); `detail` is the event's data. */
+export function backupEventsFor(api: ApiClient): EventTarget {
+  let target = targets.get(api);
+  if (!target) {
+    target = new EventTarget();
+    targets.set(api, target);
+  }
+  return target;
+}
 
 /** The event's data when it carries the whole list, as GET /api/backups does; otherwise the page reads the list again. */
 export function backupsFromEvent(data: unknown): Backups | null {
@@ -60,17 +69,24 @@ export function remapBody(
   return Object.fromEntries(projects.filter((p) => !p.found).map((p) => [p.id, (remap[p.id] ?? '').trim()]));
 }
 
-/** The first remap: each missing Project's suggested folder. */
+/** The first remap: each missing Project's suggested folder when it has the same remote; a name-only match is left for the owner to choose. */
 export function initialRemap(projects: readonly BackupProject[]): Record<string, string> {
-  return Object.fromEntries(projects.filter((p) => !p.found).map((p) => [p.id, p.suggestion?.dir ?? '']));
+  return Object.fromEntries(
+    projects.filter((p) => !p.found).map((p) => [p.id, p.suggestion?.same_remote ? p.suggestion.dir : '']),
+  );
 }
+
+/** How long the page waits for UAM to come back after a restore before it offers to stop waiting. */
+export const RESTART_WAIT_MS = 120_000;
 
 /** What a restore left for the page after UAM restarts: the banner's title, and whether Copilot sign-in comes next. */
 export interface ImportReceipt {
   title: string;
   sign_in: boolean;
-  /** The service's start time before the restore; a different one means UAM restarted. */
-  from_started_at?: string;
+  /** The service before the restore (version and start time); a change in either means UAM restarted. */
+  from: { running: string; started_at?: string };
+  /** When the restore was asked for (ms since the epoch). */
+  asked_at: number;
   done?: boolean;
 }
 
@@ -81,11 +97,15 @@ export function loadReceipt(): ImportReceipt | null {
     const raw = sessionStorage.getItem(RECEIPT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ImportReceipt>;
-    if (typeof parsed.title !== 'string') return null;
+    if (typeof parsed.title !== 'string' || typeof parsed.from?.running !== 'string') return null;
     return {
       title: parsed.title,
       sign_in: parsed.sign_in === true,
-      ...(typeof parsed.from_started_at === 'string' ? { from_started_at: parsed.from_started_at } : {}),
+      from: {
+        running: parsed.from.running,
+        ...(typeof parsed.from.started_at === 'string' ? { started_at: parsed.from.started_at } : {}),
+      },
+      asked_at: typeof parsed.asked_at === 'number' ? parsed.asked_at : 0,
       ...(parsed.done === true ? { done: true } : {}),
     };
   } catch {

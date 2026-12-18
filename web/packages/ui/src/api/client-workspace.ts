@@ -181,7 +181,11 @@ export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Tra
         true,
       ),
     /** Replaces UAM's data with the backup's; UAM restarts when it is done. A wrong passphrase answers 422 with `tries_left`. */
-    restoreBackup: (id: string, body: BackupRestore) => call<void>('POST', `/api/backups/${enc(id)}/restore`, body),
+    restoreBackup: (id: string, body: BackupRestore) =>
+      call<void>('POST', `/api/backups/${enc(id)}/restore`, body).catch((err: unknown): undefined => {
+        // An empty 202: the restore runs; there is nothing to read.
+        if (!(err instanceof SyntaxError)) throw err;
+      }),
     /** Web Push: the service's public key, and this browser's subscription (lib/notify.ts). */
     pushKey: () => call<{ public_key: string }>('GET', '/api/push'),
     pushSubscribe: (subscription: PushSubscriptionJSON) => call<void>('POST', '/api/push/subscribe', subscription),

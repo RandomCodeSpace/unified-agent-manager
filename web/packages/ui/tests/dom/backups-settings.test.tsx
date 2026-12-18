@@ -1,11 +1,13 @@
 // Settings → Server → Backups (mock D): the switch, Make backup, the list, the running row, Upload backup, the import
 // preview page and the banner after the restart, through the in-browser fake (src/mock/backups.ts).
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { MOCK_PASSPHRASE } from '../../src/mock/backups';
 import { fill, renderApp, type User } from './render';
 
-afterEach(() => sessionStorage.clear());
+const OLD = 'uam-backup-2026-12-11-0915.tar.gz';
+const KEYS = 'uam-backup-2026-12-04-1720.tar.gz';
+const AUTO = 'Before import, 2 Dec 2026';
 
 async function openBackups(scenario?: string) {
   const rendered = renderApp(scenario ? `?backups=${scenario}#settings` : '#settings');
@@ -15,12 +17,49 @@ async function openBackups(scenario?: string) {
 }
 
 const list = () => within(screen.getByRole('list', { name: 'Backups' }));
-const row = (name: string | RegExp) => list().getByText(name).closest('li')!;
+const row = (name: string) => list().getByText(name).closest('li')!;
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
 
 async function openPreview(user: User, name: string) {
   await user.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
   await user.click(await screen.findByRole('menuitem', { name: 'Import…' }));
-  return screen.findByRole('region', { name: name });
+  return within(await screen.findByRole('region', { name }));
+}
+
+/** Records every /api request's method, path and JSON body; `hold` makes the matching requests wait for `release`. */
+function capture(hold?: RegExp) {
+  const sent: { method: string; path: string; body: Record<string, unknown> }[] = [];
+  const mocked = window.fetch;
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  window.fetch = async (input, init) => {
+    const path = new URL(String(input), location.href).pathname;
+    const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+    sent.push({ method: (init?.method ?? 'GET').toUpperCase(), path, body });
+    if (hold?.test(path)) await gate;
+    return mocked(input, init);
+  };
+  return {
+    sent,
+    release: () => release(),
+    posts: (re: RegExp) => sent.filter((s) => s.method === 'POST' && re.test(s.path)),
+  };
+}
+
+/** Answers matching requests with `response` instead of the fake. */
+function answer(match: RegExp, response: () => Response) {
+  const mocked = window.fetch;
+  window.fetch = async (input, init) =>
+    match.test(new URL(String(input), location.href).pathname) ? response() : mocked(input, init);
+}
+
+const jsonResponse = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+async function replace(user: User, page: ReturnType<typeof within>) {
+  await user.click(page.getByRole('button', { name: 'Replace UAM data' }));
+  const dialog = within(await screen.findByRole('alertdialog', { name: 'Replace UAM data?' }));
+  await user.click(dialog.getByRole('button', { name: 'Replace UAM data' }));
 }
 
 describe('Settings → Backups', () => {
@@ -33,76 +72,119 @@ describe('Settings → Backups', () => {
     expect(screen.queryByRole('list', { name: 'Backups' })).toBeNull();
     await user.click(toggle);
     expect(await screen.findByRole('button', { name: 'Make backup' })).toBeTruthy();
-    expect(await screen.findByText('uam-backup-2026-12-11-0915.tar.gz')).toBeTruthy();
+    expect(await screen.findByText(OLD)).toBeTruthy();
     expect(
       screen.getByText('14 Projects, 398 Threads, 6 Routines, settings, daily usage totals and SDD org files.'),
     ).toBeTruthy();
   });
 
-  test('each export row has Download and the automatic row Restore; … deletes after a confirm', async () => {
+  test('each export row has Download and the automatic row Restore; … deletes after a confirm, then focus moves on', async () => {
     const { user } = await openBackups('on');
-    await screen.findByText('uam-backup-2026-12-11-0915.tar.gz');
-    const exported = within(row('uam-backup-2026-12-11-0915.tar.gz'));
-    const download = exported.getByRole('link', { name: 'Download uam-backup-2026-12-11-0915.tar.gz' });
-    expect(download.getAttribute('href')).toBe('/api/backups/b-1211/download');
-    expect(exported.getByText(/^Export · 30\.2 MB · /)).toBeTruthy();
-    const automatic = within(row('Before import, 2 Dec 2026'));
-    expect(automatic.getByRole('button', { name: 'Restore' })).toBeTruthy();
-    expect(automatic.queryByRole('link', { name: /Download/ })).toBeNull();
-
-    await user.click(exported.getByRole('button', { name: 'Actions for uam-backup-2026-12-11-0915.tar.gz' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
-    const dialog = within(
-      await screen.findByRole('alertdialog', { name: 'Delete uam-backup-2026-12-11-0915.tar.gz?' }),
+    await screen.findByText(OLD);
+    const exported = within(row(OLD));
+    expect(exported.getByRole('link', { name: `Download ${OLD}` }).getAttribute('href')).toBe(
+      '/api/backups/b-1211/download',
     );
+    expect(exported.getByText(/^Export · 30\.2 MB · /)).toBeTruthy();
+    expect(within(row(AUTO)).getByRole('button', { name: `Restore ${AUTO}` })).toBeTruthy();
+    expect(within(row(AUTO)).queryByRole('link', { name: /Download/ })).toBeNull();
+
+    await user.click(exported.getByRole('button', { name: `Actions for ${OLD}` }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: `Delete ${OLD}?` }));
     await user.click(dialog.getByRole('button', { name: 'Delete backup' }));
-    await waitFor(() => expect(screen.queryByText('uam-backup-2026-12-11-0915.tar.gz')).toBeNull());
+    await waitFor(() => expect(screen.queryByText(OLD)).toBeNull());
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(`Actions for ${KEYS}`));
   });
 
-  test('Make backup shows the run as a row with its progress, then marks the finished file', async () => {
+  test('a list that cannot be read again after a delete says so above the list', async () => {
     const { user } = await openBackups('on');
-    await user.click(await screen.findByRole('button', { name: 'Make backup' }));
-    const running = await screen.findByText('Making backup…');
-    expect(within(running.closest('li')!).getByRole('button', { name: 'Cancel' })).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Make backup' }).disabled).toBe(true);
+    await screen.findByText(OLD);
+    await user.click(within(row(OLD)).getByRole('button', { name: `Actions for ${OLD}` }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
+    answer(/^\/api\/backups$/, () => jsonResponse(500, { error: 'disk unreadable' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: `Delete ${OLD}?` }));
+    await user.click(dialog.getByRole('button', { name: 'Delete backup' }));
+    expect((await screen.findByText(/Could not read the backups: disk unreadable/)).textContent).toContain('Retry');
+    expect(screen.getByText(KEYS)).toBeTruthy();
+  });
+
+  test('Make backup shows the run as a progress bar, then marks the finished file; usage_detail is sent', async () => {
+    const { user } = await openBackups('on');
+    const requests = capture();
+    await user.click(await screen.findByRole('checkbox', { name: /Include the detailed usage database/ }));
+    await user.click(button('Make backup'));
+    expect(await screen.findByRole('progressbar', { name: 'Making backup…' })).toBeTruthy();
+    expect(requests.posts(/^\/api\/backups$/)[0].body).toEqual({ usage_detail: true });
+    expect(screen.getByRole('button', { name: 'Cancel making the backup' })).toBeTruthy();
+    expect(button('Make backup').disabled).toBe(true);
     await waitFor(() => expect(screen.queryByText('Making backup…')).toBeNull(), { timeout: 3000 });
     const done = list().getAllByRole('listitem')[0];
     expect(done.className).toContain('bg-fill');
+    expect(within(done).getByText(/· 91\.8 MB ·/)).toBeTruthy();
     expect(within(done).getByRole('link', { name: /^Download uam-backup-/ }).className).toContain('bg-accent-fill');
   });
 
-  test('Cancel on a running backup stops it', async () => {
+  test('a running backup is a progress bar read out in steps; Cancel stops it', async () => {
     const { user } = await openBackups('running');
-    const running = await screen.findByText('Making backup…');
+    const bar = await screen.findByRole('progressbar', { name: 'Making backup…' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('61');
+    expect(screen.getByText('Making backup… 60%')).toBeTruthy();
     expect(screen.getByText('Export · 19.4 MB so far, about 32.0 MB in all')).toBeTruthy();
-    await user.click(within(running.closest('li')!).getByRole('button', { name: 'Cancel' }));
+    const requests = capture();
+    await user.click(button('Cancel making the backup'));
     await waitFor(() => expect(screen.queryByText('Making backup…')).toBeNull());
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Make backup' }).disabled).toBe(false);
+    // Read again after the cancel, not only through the event stream.
+    await waitFor(() =>
+      expect(requests.sent.filter((s) => s.method === 'GET' && s.path === '/api/backups')).toHaveLength(1),
+    );
+    expect(button('Make backup').disabled).toBe(false);
   });
 
-  test('Include keys and tokens asks for a passphrase twice and warns it cannot be recovered', async () => {
+  test('busy Threads refuse a backup with the server message', async () => {
+    const { user } = await openBackups('busy');
+    await user.click(await screen.findByRole('button', { name: 'Make backup' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not make a backup: 2 Threads are running; stop them first',
+    );
+  });
+
+  test('Include keys and tokens asks for a passphrase twice; unticking it clears both', async () => {
     const { user } = await openBackups('on');
     const make = await screen.findByRole<HTMLButtonElement>('button', { name: 'Make backup' });
-    await user.click(screen.getByRole('checkbox', { name: /Include keys and tokens/ }));
+    const keys = screen.getByRole('checkbox', { name: /Include keys and tokens/ });
+    await user.click(keys);
     expect(screen.getByText('UAM cannot recover this passphrase.')).toBeTruthy();
+    expect(screen.getByLabelText('Passphrase').getAttribute('autocomplete')).toBe('new-password');
     expect(make.disabled).toBe(true);
     await fill(user, screen.getByLabelText('Passphrase'), 'long enough phrase');
     await fill(user, screen.getByLabelText('Confirm passphrase'), 'long enough phrase!');
     expect((await screen.findByRole('alert')).textContent).toBe('The passphrases do not match.');
     expect(make.disabled).toBe(true);
-    await user.type(screen.getByLabelText('Confirm passphrase'), '{Backspace}');
+    await user.click(keys);
+    await user.click(keys);
+    expect(screen.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Confirm passphrase').value).toBe('');
+    await fill(user, screen.getByLabelText('Passphrase'), 'long enough phrase');
+    await fill(user, screen.getByLabelText('Confirm passphrase'), 'long enough phrase');
     expect(make.disabled).toBe(false);
+    const requests = capture();
     await user.click(make);
     expect(await screen.findByText('Making backup…')).toBeTruthy();
+    expect(requests.posts(/^\/api\/backups$/)[0].body).toEqual({
+      usage_detail: false,
+      passphrase: 'long enough phrase',
+    });
+    expect(screen.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
   });
 
-  test('the import preview: counts, a same-remote folder prefilled, versions, then Replace after a confirm and the banner', async () => {
+  test('the import preview: counts, a same-remote folder prefilled, versions, then Replace and the banner', async () => {
     const { user } = await openBackups('on');
-    const page = within(await openPreview(user, 'uam-backup-2026-12-11-0915.tar.gz'));
+    const page = await openPreview(user, OLD);
+    expect(document.activeElement?.id).toBe('import-preview-title');
     expect(page.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toContain('Import preview');
     expect(page.getByText(/Keys and tokens left out\./)).toBeTruthy();
     expect(page.getByText('398')).toBeTruthy();
-    expect(page.getByText('13 Project folders found on this machine')).toBeTruthy();
     const ledger = within(page.getByRole('group', { name: 'ledger-app' }));
     expect(ledger.getByRole<HTMLInputElement>('textbox', { name: 'New folder for ledger-app' }).value).toBe(
       '/srv/work/ledger-app',
@@ -116,24 +198,65 @@ describe('Settings → Backups', () => {
     expect(page.getByText('~/.config/uam.pre-import-2026-12-18-1102')).toBeTruthy();
     expect(page.getByText('2 MCP servers with OAuth')).toBeTruthy();
 
-    await user.click(page.getByRole('button', { name: 'Replace UAM data' }));
-    const dialog = within(await screen.findByRole('alertdialog', { name: 'Replace UAM data?' }));
-    await user.click(dialog.getByRole('button', { name: 'Replace UAM data' }));
-    expect(await screen.findByText('Replacing UAM data. UAM restarts when it is done.')).toBeTruthy();
+    const requests = capture();
+    // The restore answers an empty 202: that is success, not an error.
+    await replace(user, page);
+    const waiting = await screen.findByText('Replacing UAM data. UAM restarts when it is done.');
+    expect(document.activeElement).toBe(waiting.closest('[tabindex="-1"]'));
+    expect(requests.posts(/\/restore$/)[0].body).toEqual({ remap: { 'p-ledger': '/srv/work/ledger-app' } });
+    expect(button('Make backup').disabled).toBe(true);
+    expect(button(`Restore ${AUTO}`).disabled).toBe(true);
+    expect(button('Upload backup').disabled).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(
       await screen.findByText('Imported 14 Projects, 398 Threads and 6 Routines', undefined, { timeout: 5000 }),
     ).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Sign in to Copilot' }));
+    expect(button('Make backup').disabled).toBe(false);
+    await user.click(button('Sign in to Copilot'));
     await waitFor(() =>
       expect(document.querySelector('[data-settings-page="copilot"]')?.getAttribute('aria-current')).toBe('page'),
     );
   });
 
-  test('the remap: Skip, then an empty folder holds Replace back until a folder is chosen', async () => {
+  test('a second press on Replace sends one restore, and the dialog stays while it runs', async () => {
     const { user } = await openBackups('on');
-    const page = within(await openPreview(user, 'uam-backup-2026-12-11-0915.tar.gz'));
+    const page = await openPreview(user, OLD);
+    const requests = capture(/\/restore$/);
+    await user.click(page.getByRole('button', { name: 'Replace UAM data' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Replace UAM data?' }));
+    const confirm = dialog.getByRole('button', { name: 'Replace UAM data' });
+    await user.dblClick(confirm);
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('alertdialog', { name: 'Replace UAM data?' })).toBeTruthy();
+    // Behind the modal confirmation, so out of the accessibility tree.
+    expect(page.getByRole<HTMLButtonElement>('button', { name: 'Backups', hidden: true }).disabled).toBe(true);
+    expect(page.getByRole<HTMLButtonElement>('button', { name: 'Cancel', hidden: true }).disabled).toBe(true);
+    requests.release();
+    expect(await screen.findByText('Replacing UAM data. UAM restarts when it is done.')).toBeTruthy();
+    expect(requests.posts(/\/restore$/)).toHaveLength(1);
+  });
+
+  test('a refused restore shows the server message; a 422 without tries is not a wrong passphrase', async () => {
+    const { user } = await openBackups('on');
+    const page = await openPreview(user, OLD);
+    answer(/\/restore$/, () => jsonResponse(422, { error: 'the remap names a folder that is a file' }));
+    await replace(user, page);
+    expect((await page.findByRole('alert')).textContent).toBe(
+      'Could not import: the remap names a folder that is a file',
+    );
+    expect(page.queryByText(/Wrong passphrase/)).toBeNull();
+  });
+
+  test('the remap: Skip, an emptied folder holds Replace back, Choose picks a folder; Show lists the found ones', async () => {
+    const { user } = await openBackups('on');
+    const page = await openPreview(user, OLD);
+    await user.click(page.getByRole('button', { name: 'Show' }));
+    expect(within(page.getByRole('list', { name: 'Project folders found' })).getAllByRole('listitem')).toHaveLength(13);
+    await user.click(page.getByRole('button', { name: 'Hide' }));
+    expect(page.queryByRole('list', { name: 'Project folders found' })).toBeNull();
+
     const ledger = within(page.getByRole('group', { name: 'ledger-app' }));
-    await user.click(ledger.getByRole('button', { name: 'Skip' }));
+    await user.click(ledger.getByRole('button', { name: 'Skip ledger-app' }));
     expect(ledger.getByText('Skipped. It comes in archived, with its Threads.')).toBeTruthy();
     expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(false);
     await user.click(ledger.getByRole('button', { name: 'Use a folder' }));
@@ -141,80 +264,181 @@ describe('Settings → Backups', () => {
     await user.clear(field);
     expect(page.getByText('Choose a folder or Skip for 1 Project.')).toBeTruthy();
     expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(true);
-    await fill(user, field, '/srv/other/ledger');
+
+    await user.click(ledger.getByRole('button', { name: 'Choose a folder for ledger-app' }));
+    await user.click(await ledger.findByRole('button', { name: 'Use this folder' }));
+    await waitFor(() => expect(field.value).toBe('/home/user'));
     expect(ledger.queryByText(/Folder found/)).toBeNull();
-    expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(false);
-    await user.click(ledger.getByRole('button', { name: 'Choose' }));
-    expect(ledger.getByRole('button', { name: 'Choose' }).getAttribute('aria-expanded')).toBe('true');
-    await user.click(page.getByRole('button', { name: 'Backups' }));
-    expect(await screen.findByRole('button', { name: 'Make backup' })).toBeTruthy();
+    const requests = capture();
+    await replace(user, page);
+    await screen.findByText('Replacing UAM data. UAM restarts when it is done.');
+    expect(requests.posts(/\/restore$/)[0].body).toEqual({ remap: { 'p-ledger': '/home/user' } });
   });
 
-  test('keys and tokens: a wrong passphrase says the tries left; the right one unlocks; or import without them', async () => {
+  test('a name-only match or no match is left for the owner; an older UAM here is a warning', async () => {
     const { user } = await openBackups('on');
-    const page = within(await openPreview(user, 'uam-backup-2026-12-04-1720.tar.gz'));
+    const page = await openPreview(user, KEYS);
+    expect(page.getByText(/UAM v0\.24\.41 made it; this machine runs v0\.24\.40-beta\.18\. Update UAM/)).toBeTruthy();
+    const notes = within(page.getByRole('group', { name: 'notes-site' }));
+    const field = notes.getByRole<HTMLInputElement>('textbox', { name: 'New folder for notes-site' });
+    expect(field.value).toBe('');
+    expect(notes.queryByText(/Folder found/)).toBeNull();
+    expect(notes.getByText(/A folder of the same name is at/)).toBeTruthy();
+    await user.click(notes.getByRole('button', { name: 'Use it' }));
+    expect(field.value).toBe('/srv/notes-site');
+    const old = within(page.getByRole('group', { name: 'old-tool' }));
+    expect(old.getByRole<HTMLInputElement>('textbox', { name: 'New folder for old-tool' }).value).toBe('');
+    expect(page.getByText('Choose a folder or Skip for 1 Project.')).toBeTruthy();
+  });
+
+  test('keys and tokens: a wrong passphrase says the tries left and clears the field; the right one unlocks', async () => {
+    const { user } = await openBackups('on');
+    const page = await openPreview(user, KEYS);
+    await user.click(page.getByRole('button', { name: 'Skip notes-site' }));
+    await user.click(page.getByRole('button', { name: 'Skip old-tool' }));
     expect(page.getByText('5 tries left.')).toBeTruthy();
     expect(page.getByText('Unlock the keys and tokens, or import without them.')).toBeTruthy();
-    expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(true);
-    await fill(user, page.getByLabelText('Passphrase'), 'not the one');
+    const field = page.getByLabelText<HTMLInputElement>('Passphrase');
+    expect(field.getAttribute('autocomplete')).toBe('new-password');
+    expect(field.getAttribute('spellcheck')).toBe('false');
+    await fill(user, field, 'not the one');
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     expect((await page.findByRole('alert')).textContent).toBe('Wrong passphrase. 4 tries left.');
+    expect(page.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
 
+    await fill(user, page.getByLabelText('Passphrase'), 'typed then dropped');
     await user.click(page.getByRole('checkbox', { name: 'Import without keys and tokens' }));
+    expect(page.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
     expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(false);
     await user.click(page.getByRole('checkbox', { name: 'Import without keys and tokens' }));
 
-    await user.clear(page.getByLabelText('Passphrase'));
     await fill(user, page.getByLabelText('Passphrase'), MOCK_PASSPHRASE);
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     expect(await page.findByText(/^Unlocked\./)).toBeTruthy();
-    expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(false);
+    const requests = capture();
+    await replace(user, page);
+    await screen.findByText('Replacing UAM data. UAM restarts when it is done.');
+    expect(requests.posts(/\/restore$/)[0].body).toEqual({
+      remap: { 'p-ledger': '/srv/work/ledger-app', 'p-notes': 'skip', 'p-old': 'skip' },
+      passphrase: MOCK_PASSPHRASE,
+    });
   });
 
-  test('a wrong passphrase on Replace stays on the preview with the tries left', async () => {
+  test('Import without keys and tokens sends without_secrets and no passphrase', async () => {
     const { user } = await openBackups('on');
-    const page = within(await openPreview(user, 'uam-backup-2026-12-04-1720.tar.gz'));
+    const page = await openPreview(user, KEYS);
+    await user.click(page.getByRole('button', { name: 'Skip notes-site' }));
+    await user.click(page.getByRole('button', { name: 'Skip old-tool' }));
+    await user.click(page.getByRole('checkbox', { name: 'Import without keys and tokens' }));
+    const requests = capture();
+    await replace(user, page);
+    await screen.findByText('Replacing UAM data. UAM restarts when it is done.');
+    expect(requests.posts(/\/restore$/)[0].body).toEqual({
+      remap: { 'p-ledger': '/srv/work/ledger-app', 'p-notes': 'skip', 'p-old': 'skip' },
+      without_secrets: true,
+    });
+  });
+
+  test('a wrong passphrase on Replace stays on the preview; at 0 tries the field goes', async () => {
+    const { user } = await openBackups('on');
+    const page = await openPreview(user, KEYS);
+    await user.click(page.getByRole('button', { name: 'Skip notes-site' }));
+    await user.click(page.getByRole('button', { name: 'Skip old-tool' }));
     await fill(user, page.getByLabelText('Passphrase'), MOCK_PASSPHRASE);
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     await page.findByText(/^Unlocked\./);
-    // The server refuses it at restore time (as when the passphrase changed under it).
-    const mocked = window.fetch;
-    window.fetch = async (input, init) =>
-      String(input).endsWith('/restore')
-        ? new Response(JSON.stringify({ error: 'wrong passphrase', tries_left: 0 }), { status: 422 })
-        : mocked(input, init);
-    try {
-      await user.click(page.getByRole('button', { name: 'Replace UAM data' }));
-      const dialog = within(await screen.findByRole('alertdialog', { name: 'Replace UAM data?' }));
-      await user.click(dialog.getByRole('button', { name: 'Replace UAM data' }));
-      expect((await page.findByRole('alert')).textContent).toBe(
-        'Wrong passphrase. No tries left; import without keys and tokens.',
-      );
-      expect(page.queryByLabelText('Passphrase')).toBeNull();
-    } finally {
-      window.fetch = mocked;
-    }
+    answer(/\/restore$/, () => jsonResponse(422, { error: 'wrong passphrase', tries_left: 0 }));
+    await replace(user, page);
+    expect((await page.findByRole('alert')).textContent).toBe(
+      'Wrong passphrase. No tries left; import without keys and tokens.',
+    );
+    expect(page.queryByLabelText('Passphrase')).toBeNull();
+    expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(true);
   });
 
-  test('Upload backup sends the file and opens its preview', async () => {
+  test('a failed passphrase check is said inside Keys and tokens', async () => {
+    const { user } = await openBackups('on');
+    const page = await openPreview(user, KEYS);
+    answer(/\/preview$/, () => jsonResponse(500, { error: 'scrypt ran out of memory' }));
+    await fill(user, page.getByLabelText('Passphrase'), 'anything at all');
+    await user.click(page.getByRole('button', { name: 'Unlock' }));
+    expect((await page.findByRole('alert')).textContent).toBe(
+      'Could not check the passphrase: scrypt ran out of memory',
+    );
+    expect(page.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
+  });
+
+  test('Upload backup sends the file and opens its preview; Backups goes back to its row', async () => {
     const { user } = await openBackups('empty');
     expect(await screen.findByText('No backups yet.')).toBeTruthy();
-    const file = new File([new Uint8Array([0x1f, 0x8b])], 'from-laptop.tar.gz', { type: 'application/gzip' });
+    const file = new File([new Uint8Array(2048)], 'from-laptop.tar.gz', { type: 'application/gzip' });
     await user.upload(screen.getByLabelText('Backup file'), file);
-    expect(await screen.findByRole('region', { name: 'from-laptop.tar.gz' })).toBeTruthy();
+    const page = within(await screen.findByRole('region', { name: 'from-laptop.tar.gz' }));
+    await user.click(page.getByRole('button', { name: 'Backups' }));
+    expect(await screen.findByText('Export · 2 KB', { exact: false })).toBeTruthy();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Actions for from-laptop.tar.gz');
+  });
+
+  test('Cancel on an upload stops it without an error; leaving the page drops one under way', async () => {
+    const { user } = await openBackups('on');
+    await screen.findByText(OLD);
+    let aborts = 0;
+    class Stuck {
+      upload = { onprogress: null };
+      onabort: (() => void) | null = null;
+      open() {}
+      setRequestHeader() {}
+      send() {}
+      abort() {
+        aborts++;
+        this.onabort?.();
+      }
+    }
+    window.XMLHttpRequest = Stuck as unknown as typeof XMLHttpRequest;
+    const file = new File([new Uint8Array(4)], 'slow.tar.gz');
+    await user.upload(screen.getByLabelText('Backup file'), file);
+    expect(await screen.findByRole('progressbar', { name: 'Uploading slow.tar.gz…' })).toBeTruthy();
+    await user.click(button('Cancel the upload of slow.tar.gz'));
+    await waitFor(() => expect(screen.queryByText('Uploading slow.tar.gz…')).toBeNull());
+    expect(aborts).toBe(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await user.upload(screen.getByLabelText('Backup file'), file);
+    await screen.findByText('Uploading slow.tar.gz…');
+    await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
+    await waitFor(() => expect(aborts).toBe(2));
   });
 
   test('Restore on the automatic row puts the earlier data back after a confirm', async () => {
     const { user } = await openBackups('on');
-    await screen.findByText('Before import, 2 Dec 2026');
-    await user.click(within(row('Before import, 2 Dec 2026')).getByRole('button', { name: 'Restore' }));
-    const dialog = within(await screen.findByRole('alertdialog', { name: 'Restore Before import, 2 Dec 2026?' }));
+    await screen.findByText(AUTO);
+    await user.click(button(`Restore ${AUTO}`));
+    const dialog = within(await screen.findByRole('alertdialog', { name: `Restore ${AUTO}?` }));
     await user.click(dialog.getByRole('button', { name: 'Restore' }));
     expect(await screen.findByText('Replacing UAM data. UAM restarts when it is done.')).toBeTruthy();
-    expect(await screen.findByText('Restored Before import, 2 Dec 2026', undefined, { timeout: 5000 })).toBeTruthy();
+    expect(await screen.findByText(`Restored ${AUTO}`, undefined, { timeout: 5000 })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Sign in to Copilot' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByText('Restored Before import, 2 Dec 2026')).toBeNull();
+    await user.click(button('Dismiss'));
+    expect(screen.queryByText(`Restored ${AUTO}`)).toBeNull();
+  });
+
+  test('without a start time to compare, the wait never ends early; a stalled one can be dismissed', async () => {
+    // A restore asked long ago, from a service that gave no start time: the same version running is no restart.
+    sessionStorage.setItem(
+      'uam.backups.receipt',
+      JSON.stringify({ title: 'Imported 1 Project', sign_in: true, from: { running: 'dev-mock' }, asked_at: 0 }),
+    );
+    const { user } = await openBackups('on');
+    expect(await screen.findByText('Replacing UAM data. UAM restarts when it is done.')).toBeTruthy();
+    expect(button('Make backup').disabled).toBe(true);
+    await user.click(screen.getByRole('button', { name: `Actions for ${OLD}` }));
+    expect((await screen.findByRole('menuitem', { name: 'Delete…' })).getAttribute('aria-disabled')).toBe('true');
+    await user.keyboard('{Escape}');
+    expect(await screen.findByText(/UAM has not come back after 2 minutes/, undefined, { timeout: 5000 })).toBeTruthy();
+    expect(screen.queryByText('Imported 1 Project')).toBeNull();
+    await user.click(button('Dismiss'));
+    expect(screen.queryByText(/Replacing UAM data/)).toBeNull();
+    expect(button('Make backup').disabled).toBe(false);
   });
 
   test('after an import the banner leads to Copilot sign-in', async () => {

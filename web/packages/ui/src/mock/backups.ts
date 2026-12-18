@@ -1,11 +1,14 @@
 // The in-browser fake's Backups (Settings → Server → Backups). The switch is off by default; `?backups=on` turns it
 // on with two exports and an automatic backup, `?backups=running` adds a backup being made that never finishes,
-// `?backups=imported` opens on the banner after an import's restart, and `?backups=empty` has no backups yet.
-// A new backup finishes after about 3 s; an uploaded file is listed as an export. Each export's preview misses one
-// Project folder (ledger-app, with a same-remote suggestion) and has a newer Copilot CLI; one with keys and tokens
-// unlocks with the passphrase `correct horse battery staple`, 5 tries. A restore "restarts" UAM after 1.6 s.
+// `?backups=imported` opens on the banner after an import's restart, `?backups=empty` has no backups yet, and
+// `?backups=busy` refuses to make or restore a backup while 2 Threads run (409).
+// A new backup finishes after eight progress steps; the 5 newest of each kind are kept. An uploaded file is listed
+// as an export of its size. The export of 11 Dec misses one Project folder (ledger-app, with a same-remote
+// suggestion) and has a newer Copilot CLI; the export of 4 Dec has keys and tokens (passphrase
+// `correct horse battery staple`, 5 tries), was made by another UAM version, and also misses notes-site (a folder of
+// the same name only) and old-tool (no suggestion). A restore answers an empty 202 and "restarts" UAM after four steps.
 
-import type { BackupItem, BackupPreview, Backups, BackupRun } from '../api';
+import type { BackupItem, BackupPreview, BackupProject, Backups, BackupRun } from '../api';
 
 function json(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -16,6 +19,7 @@ function json(status: number, body?: unknown): Response {
 
 const MB = 1024 * 1024;
 export const MOCK_PASSPHRASE = 'correct horse battery staple';
+const KEEP = 5;
 
 function seed(mode: string | null): BackupItem[] {
   if (mode === 'empty') return [];
@@ -33,7 +37,7 @@ function seed(mode: string | null): BackupItem[] {
       id: 'b-1204',
       kind: 'export',
       name: 'uam-backup-2026-12-04-1720.tar.gz',
-      size: 29.6 * MB,
+      size: 89.6 * MB,
       made_at: '2026-12-04T17:20:00',
       secrets: 'encrypted',
       usage_detail: true,
@@ -50,36 +54,51 @@ function seed(mode: string | null): BackupItem[] {
   ];
 }
 
+const pad = (n: number) => String(n).padStart(2, '0');
 const stamp = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+
+const FOUND_NAMES = ['api-gateway', 'billing', 'docs-site', 'infra', 'mobile-app'];
 
 function preview(item: BackupItem, tries: number, unlocked: boolean): BackupPreview {
-  const found = Array.from({ length: 13 }, (_, i) => ({
-    id: `p${i}`,
-    name: ['api-gateway', 'billing', 'docs-site', 'infra', 'mobile-app'][i % 5] + (i >= 5 ? `-${i}` : ''),
-    dir: `/home/user/projects/${['api-gateway', 'billing', 'docs-site', 'infra', 'mobile-app'][i % 5]}${i >= 5 ? `-${i}` : ''}`,
-    found: true,
-  }));
+  const keys = item.secrets === 'encrypted';
+  const found: BackupProject[] = Array.from({ length: keys ? 11 : 13 }, (_, i) => {
+    const name = FOUND_NAMES[i % 5] + (i >= 5 ? `-${i}` : '');
+    return { id: `p${i}`, name, dir: `/home/user/projects/${name}`, found: true };
+  });
+  const missing: BackupProject[] = [
+    {
+      id: 'p-ledger',
+      name: 'ledger-app',
+      dir: '/home/user/projects/ledger-app',
+      found: false,
+      suggestion: { dir: '/srv/work/ledger-app', same_remote: true },
+      git_remote: 'github.com/acme/ledger-app',
+    },
+  ];
+  if (keys)
+    missing.push(
+      {
+        id: 'p-notes',
+        name: 'notes-site',
+        dir: '/home/user/projects/notes-site',
+        found: false,
+        suggestion: { dir: '/srv/notes-site', same_remote: false },
+      },
+      { id: 'p-old', name: 'old-tool', dir: '/home/user/projects/old-tool', found: false },
+    );
   let secrets: BackupPreview['secrets'] = 'none';
-  if (item.secrets === 'encrypted') secrets = unlocked ? 'unlocked' : 'encrypted';
+  if (keys) secrets = unlocked ? 'unlocked' : 'encrypted';
   return {
     manifest: { made_at: item.made_at || new Date().toISOString(), uam_version: 'v0.24.40-beta.18' },
     counts: { projects: 14, threads: 398, routines: 6 },
     versions: {
-      uam: { backup: 'v0.24.40-beta.18', here: 'v0.24.40-beta.18', ok: true },
+      uam: keys
+        ? { backup: 'v0.24.41', here: 'v0.24.40-beta.18', ok: false }
+        : { backup: 'v0.24.40-beta.18', here: 'v0.24.40-beta.18', ok: true },
       copilot_cli: { backup: '1.0.128', here: '1.0.127', newer_in_backup: true },
     },
-    projects: [
-      {
-        id: 'p-ledger',
-        name: 'ledger-app',
-        dir: '/home/user/projects/ledger-app',
-        found: false,
-        suggestion: { dir: '/srv/work/ledger-app', same_remote: true },
-        git_remote: 'github.com/acme/ledger-app',
-      },
-      ...found,
-    ],
+    projects: [...missing, ...found],
     secrets,
     tries_left: tries,
     backup_first: { projects: 2, threads: 37, path: '~/.config/uam.pre-import-2026-12-18-1102' },
@@ -107,21 +126,20 @@ export function backupsMock({
   let items = seed(mode);
   let running: BackupRun | null =
     mode === 'running'
-      ? {
-          id: 'run-hold',
-          kind: 'export',
-          phase: 'sessions',
-          done_bytes: 19.4 * MB,
-          total_bytes: 32 * MB,
-          note: '',
-        }
+      ? { id: 'run-hold', kind: 'export', phase: 'sessions', done_bytes: 19.4 * MB, total_bytes: 32 * MB, note: '' }
       : null;
   let timer: ReturnType<typeof setInterval> | undefined;
   const tries = new Map<string, number>();
   if (mode === 'imported')
     sessionStorage.setItem(
       'uam.backups.receipt',
-      JSON.stringify({ title: 'Imported 14 Projects, 398 Threads and 6 Routines', sign_in: true, done: true }),
+      JSON.stringify({
+        title: 'Imported 14 Projects, 398 Threads and 6 Routines',
+        sign_in: true,
+        from: { running: 'dev-mock' },
+        asked_at: Date.now(),
+        done: true,
+      }),
     );
 
   const state = (): Backups => ({
@@ -131,6 +149,12 @@ export function backupsMock({
     estimate: { projects: 14, threads: 398, routines: 6, bytes: 32 * MB, usage_detail_bytes: 60 * MB },
   });
   const send = () => broadcast(state());
+  /** Newest first; the 5 newest of each kind stay. */
+  const add = (item: BackupItem) => {
+    const next = [item, ...items];
+    items = next.filter((i) => next.filter((j) => j.kind === i.kind).indexOf(i) < KEEP);
+  };
+  const busy = () => mode === 'busy' && json(409, { error: '2 Threads are running; stop them first', running: 2 });
 
   function start(usageDetail: boolean, secrets: boolean) {
     const now = new Date();
@@ -142,28 +166,29 @@ export function backupsMock({
       running = { ...running, done_bytes: Math.min(total, running.done_bytes + total / 8) };
       if (running.done_bytes >= total) {
         clearInterval(timer);
-        const item: BackupItem = {
+        add({
           id: running.id,
           kind: 'export',
           name,
-          size: 31.8 * MB,
+          size: (usageDetail ? 91.8 : 31.8) * MB,
           made_at: now.toISOString(),
           secrets: secrets ? 'encrypted' : 'none',
           usage_detail: usageDetail,
-        };
+        });
         running = null;
-        items = [item, ...items];
       }
       send();
     }, tick);
   }
 
-  return (method: string, url: URL, body: Record<string, unknown>): Response | null => {
+  return (method: string, url: URL, body: Record<string, unknown>, raw?: Uint8Array): Response | null => {
     const path = url.pathname;
     if (path !== '/api/backups' && !path.startsWith('/api/backups/')) return null;
     if (!enabled()) return json(404, { error: 'backups are off' });
     if (path === '/api/backups' && method === 'GET') return json(200, state());
     if (path === '/api/backups' && method === 'POST') {
+      const refused = busy();
+      if (refused) return refused;
       if (running) return json(409, { error: 'a backup is already being made' });
       start(body.usage_detail === true, typeof body.passphrase === 'string');
       return json(202, { id: running!.id });
@@ -179,12 +204,12 @@ export function backupsMock({
         id: `u-${Date.now()}`,
         kind: 'export',
         name: typeof body.name === 'string' ? body.name : 'uploaded-backup.tar.gz',
-        size: 30.9 * MB,
+        size: raw?.length ?? 0,
         made_at: new Date().toISOString(),
         secrets: 'none',
         usage_detail: false,
       };
-      items = [item, ...items];
+      add(item);
       send();
       return json(200, { id: item.id });
     }
@@ -204,31 +229,35 @@ export function backupsMock({
       });
     const left = tries.get(item.id) ?? 5;
     const passphrase = typeof body.passphrase === 'string' ? body.passphrase : '';
-    const wrong = item.secrets === 'encrypted' && !!passphrase && passphrase !== MOCK_PASSPHRASE;
-    if (wrong) tries.set(item.id, left - 1);
+    const encrypted = item.secrets === 'encrypted';
+    // A wrong passphrase costs a try; with none left every passphrase is refused.
+    const wrong = encrypted && !!passphrase && (left <= 0 || passphrase !== MOCK_PASSPHRASE);
+    if (wrong) tries.set(item.id, Math.max(0, left - 1));
+    const triesLeft = tries.get(item.id) ?? 5;
     if (action === 'preview' && method === 'POST') {
-      const p = preview(item, tries.get(item.id) ?? 5, passphrase === MOCK_PASSPHRASE);
+      const p = preview(item, triesLeft, encrypted && !wrong && passphrase === MOCK_PASSPHRASE);
       return json(200, wrong ? { ...p, secrets: 'wrong_passphrase' } : p);
     }
     if (action === 'restore' && method === 'POST') {
-      if (wrong) return json(422, { error: 'wrong passphrase', tries_left: tries.get(item.id) });
+      const refused = busy();
+      if (refused) return refused;
+      if (wrong) return json(422, { error: 'wrong passphrase', tries_left: triesLeft });
+      if (encrypted && !passphrase && body.without_secrets !== true && item.kind === 'export')
+        return json(400, { error: 'this backup has keys and tokens: give the passphrase or import without them' });
       setTimeout(() => {
         const now = new Date();
-        items = [
-          {
-            id: `a-${now.getTime()}`,
-            kind: 'automatic',
-            name: `Before import, ${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`,
-            size: 7.1 * MB,
-            made_at: now.toISOString(),
-            secrets: 'none',
-            usage_detail: false,
-          },
-          ...items,
-        ];
+        add({
+          id: `a-${now.getTime()}`,
+          kind: 'automatic',
+          name: `Before import, ${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`,
+          size: 7.1 * MB,
+          made_at: now.toISOString(),
+          secrets: 'none',
+          usage_detail: false,
+        });
         restarted();
       }, tick * 4);
-      return json(202, {});
+      return new Response(null, { status: 202 });
     }
     return json(405, { error: 'method not allowed' });
   };

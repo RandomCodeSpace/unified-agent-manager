@@ -1000,9 +1000,10 @@ export function install(): {
     setRequestHeader() {}
     async send(body?: Blob | FormData | null) {
       const url = new URL(this.url, window.location.origin);
-      // A multipart upload (a backup) is read as its file's name only.
+      // A multipart upload (a backup) is read as its file: name and bytes.
       const file = body instanceof FormData ? body.get('file') : null;
-      const bytes = body instanceof Blob ? new Uint8Array(await body.arrayBuffer()) : new Uint8Array();
+      const blob = body instanceof Blob ? body : file instanceof Blob ? file : null;
+      const bytes = blob ? new Uint8Array(await blob.arrayBuffer()) : new Uint8Array();
       const total = Math.max(1, bytes.length);
       for (let step = 1; step <= 4; step++) {
         await wait(fastMs(110, 10));
@@ -1303,7 +1304,7 @@ export function install(): {
     if (versioned) return versioned;
     const serviced = service(method, url, body);
     if (serviced) return serviced;
-    const backedUp = backups(method, url, body);
+    const backedUp = backups(method, url, body, raw);
     if (backedUp) return backedUp;
     const gitted = git.route(method, url, body);
     if (gitted) return gitted;

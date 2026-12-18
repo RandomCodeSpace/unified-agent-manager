@@ -13,11 +13,11 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, isStatus, type BackupItem, type BackupPreview, type BackupRun, type Backups } from '../api';
 import {
-  backupEvents,
+  backupEventsFor,
   backupSize,
   backupsFromEvent,
   backupWhen,
@@ -27,6 +27,7 @@ import {
   passphraseProblem,
   PASSPHRASE_MIN,
   remapBody,
+  RESTART_WAIT_MS,
   saveReceipt,
   unmapped,
   type ImportReceipt,
@@ -34,6 +35,7 @@ import {
 import { cn } from '../lib/cn';
 import { Note, Skeleton, Spinner, useApp } from './common';
 import type { SettingsPage } from './SettingsNav';
+import { serviceRestarted } from './UamService';
 import { AlertDialog, useConfirm } from './ui/dialog';
 import { Button, buttonVariants, corner } from './ui/button';
 import { Checkbox } from './ui/checkbox';
@@ -50,6 +52,20 @@ export const BACKUPS_SUBTITLE =
 const kindLabel = (kind: BackupItem['kind']) => (kind === 'export' ? 'Export' : 'Automatic');
 const listClass = cn('flex flex-col divide-y divide-hairline overflow-hidden border border-hairline', corner.md);
 const rowBox = 'flex min-h-14 items-center gap-3 px-3 py-2';
+const LOCKED_REASON = 'UAM is replacing its data.';
+
+/** Runs a restore: reads the service first (to know when it has restarted), then asks for it. */
+type StartRestore = (run: () => Promise<void>, title: string, signIn: boolean) => Promise<void>;
+
+/** Focuses a row's actions button, else Upload backup: after a delete, or back from the preview. */
+function focusRow(id: string | null, index = -1) {
+  const rows = [...document.querySelectorAll<HTMLElement>('[data-backup-id]')];
+  const row = (id && rows.find((r) => r.dataset.backupId === id)) || rows[Math.min(index, rows.length - 1)];
+  const target =
+    row?.querySelector<HTMLElement>('[data-backup-actions]') ??
+    document.querySelector<HTMLElement>('[data-backups-upload]');
+  target?.focus();
+}
 
 /** A line with a check or a warning in front. */
 function Mark({ ok, children }: Readonly<{ ok: boolean; children: ReactNode }>) {
@@ -84,49 +100,77 @@ export function BackupsSettings({
   onOpenPage: (id: SettingsPage) => void;
 }>) {
   const api = useApi();
-  const { meta, refreshMeta } = useApp();
+  const { refreshMeta } = useApp();
   const [data, setData] = useState<Backups | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ id: string; name: string } | null>(null);
   const [receipt, setReceipt] = useState<ImportReceipt | null>(loadReceipt);
+  const [stalled, setStalled] = useState(false);
   const [reload, setReload] = useState(0);
+  // Another service (a connected instance) starts afresh: nothing of the last one's list, preview or restore stays.
+  const [forApi, setForApi] = useState(api);
+  if (forApi !== api) {
+    setForApi(api);
+    setData(null);
+    setLoadError(null);
+    setPreview(null);
+    setReceipt(null);
+    setStalled(false);
+  }
+  // Every read and SSE frame takes a number; a read answered after a newer one is dropped.
+  const seq = useRef(0);
+  // Where focus goes when the preview closes: the row it was opened from, or the banner after a restore.
+  const returnTo = useRef<string | null>(null);
+  const banner = useRef<HTMLDivElement>(null);
+
+  // A newer read or frame (a higher `seq`) wins; an answer to an older read is dropped.
+  const refresh = useCallback(() => {
+    const mine = ++seq.current;
+    return api.backups().then(
+      (next) => {
+        if (mine !== seq.current) return;
+        setData(next);
+        setLoadError(null);
+      },
+      (e: unknown) => {
+        if (mine === seq.current) setLoadError(describeError(e));
+      },
+    );
+  }, [api]);
 
   useEffect(() => {
     if (!enabled) return;
-    let alive = true;
-    const read = () =>
-      api.backups().then(
-        (next) => {
-          if (!alive) return;
-          setData(next);
-          setLoadError(null);
-        },
-        (e: unknown) => alive && setLoadError(describeError(e)),
-      );
-    void read();
+    // Starting a read; a new effect's read is newer than any still out from the last one.
+    void refresh();
+    const target = backupEventsFor(api);
     const onEvent = (e: Event) => {
       const next = backupsFromEvent((e as CustomEvent).detail);
-      if (next) setData(next);
-      else void read();
+      if (!next) {
+        void refresh();
+        return;
+      }
+      seq.current++;
+      setData(next);
+      setLoadError(null);
     };
-    backupEvents.addEventListener('backups', onEvent);
-    return () => {
-      alive = false;
-      backupEvents.removeEventListener('backups', onEvent);
-    };
-  }, [api, enabled, reload]);
+    target.addEventListener('backups', onEvent);
+    return () => target.removeEventListener('backups', onEvent);
+  }, [api, enabled, refresh, reload]);
 
-  // A restore under way: the service is asked every 2 s until it runs as a new process, then the banner shows.
+  // A restore under way: the service is asked every 2 s until it runs as a new process, then the banner says so.
   const waiting = receipt && !receipt.done ? receipt : null;
   useEffect(() => {
     if (!waiting) return;
+    let alive = true;
     const timer = setInterval(() => {
+      if (Date.now() - waiting.asked_at > RESTART_WAIT_MS) setStalled(true);
       api.service().then(
         (status) => {
-          if (status.restart === 'restarting' || status.started_at === waiting.from_started_at) return;
+          if (!alive || !serviceRestarted(waiting.from, status)) return;
           const done = { ...waiting, done: true };
           saveReceipt(done);
           setReceipt(done);
+          setStalled(false);
           refreshMeta();
           setReload((n) => n + 1);
         },
@@ -135,60 +179,91 @@ export function BackupsSettings({
         },
       );
     }, 2000);
-    return () => clearInterval(timer);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
   }, [api, waiting, refreshMeta]);
 
-  function restoring(title: string, signIn: boolean) {
-    const next: ImportReceipt = { title, sign_in: signIn, from_started_at: meta?.service?.started_at };
+  useEffect(() => {
+    if (preview || !returnTo.current) return;
+    const to = returnTo.current;
+    returnTo.current = null;
+    if (to === 'banner') banner.current?.focus();
+    else focusRow(to);
+  }, [preview]);
+
+  const startRestore: StartRestore = async (run, title, signIn) => {
+    const before = await api.service();
+    await run();
+    const next: ImportReceipt = {
+      title,
+      sign_in: signIn,
+      from: { running: before.running, ...(before.started_at ? { started_at: before.started_at } : {}) },
+      asked_at: Date.now(),
+    };
     saveReceipt(next);
     setReceipt(next);
+    setStalled(false);
+    returnTo.current = 'banner';
     setPreview(null);
+  };
+
+  function openPreview(item: { id: string; name: string }) {
+    returnTo.current = item.id;
+    setPreview({ id: item.id, name: item.name });
   }
 
   if (preview && enabled)
     return (
       <ImportPreview
+        key={preview.id}
         id={preview.id}
         name={preview.name}
         onBack={() => setPreview(null)}
-        onRestoring={(counts) => restoring(`Imported ${countsText(counts)}`, true)}
+        onRestore={(run, counts) => startRestore(run, `Imported ${countsText(counts)}`, true)}
       />
     );
 
   let body: ReactNode = null;
-  if (enabled) {
-    if (loadError && !data)
-      body = (
-        <Note tone="error" role="alert">
-          Could not read the backups: {loadError}{' '}
-          <Button size="sm" onClick={() => setReload((n) => n + 1)}>
-            Retry
-          </Button>
-        </Note>
-      );
-    else if (!data) body = <Skeleton label="Loading backups…" rows={3} />;
-    else
-      body = (
-        <>
-          <MakeBackup data={data} onStarted={setData} />
-          <BackupList
-            data={data}
-            onChanged={setData}
-            onPreview={(item) => setPreview({ id: item.id, name: item.name })}
-            onRestored={(item) => restoring(`Restored ${item.name}`, false)}
-          />
-        </>
-      );
-  }
+  if (enabled)
+    body = (
+      <>
+        {loadError && (
+          <Note tone="error" role="alert">
+            Could not read the backups: {loadError}{' '}
+            <Button size="sm" onClick={() => setReload((n) => n + 1)}>
+              Retry
+            </Button>
+          </Note>
+        )}
+        {data && (
+          <>
+            <MakeBackup data={data} locked={!!waiting} refresh={refresh} />
+            <BackupList
+              data={data}
+              locked={!!waiting}
+              refresh={refresh}
+              onPreview={openPreview}
+              onRestore={(item, run) => startRestore(run, `Restored ${item.name}`, false)}
+            />
+          </>
+        )}
+        {!data && !loadError && <Skeleton label="Loading backups…" rows={3} />}
+      </>
+    );
   return (
     <>
       {receipt && (
         <ImportBanner
+          ref={banner}
           receipt={receipt}
+          stalled={stalled}
           onSignIn={() => onOpenPage('copilot')}
           onDismiss={() => {
             saveReceipt(null);
             setReceipt(null);
+            setStalled(false);
           }}
         />
       )}
@@ -199,21 +274,49 @@ export function BackupsSettings({
 
 /** The restore's outcome above the page: waiting for the restart, then what came in and the next step. */
 function ImportBanner({
+  ref,
   receipt,
+  stalled,
   onSignIn,
   onDismiss,
-}: Readonly<{ receipt: ImportReceipt; onSignIn: () => void; onDismiss: () => void }>) {
+}: Readonly<{
+  ref: Ref<HTMLDivElement>;
+  receipt: ImportReceipt;
+  stalled: boolean;
+  onSignIn: () => void;
+  onDismiss: () => void;
+}>) {
+  const dismiss = (
+    <Button size="icon" aria-label="Dismiss" className="text-muted" onClick={onDismiss}>
+      <X />
+    </Button>
+  );
   if (!receipt.done)
     return (
-      <div role="status" className={cn('flex items-center gap-3 bg-fill px-4 py-3 text-ui text-ink', corner.md)}>
+      <div
+        ref={ref}
+        tabIndex={-1}
+        role="status"
+        className={cn('flex items-center gap-3 bg-fill px-4 py-3 text-ui text-ink outline-hidden', corner.md)}
+      >
         <Spinner />
-        Replacing UAM data. UAM restarts when it is done.
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p>Replacing UAM data. UAM restarts when it is done.</p>
+          {stalled && (
+            <p className="text-caption text-warning">
+              UAM has not come back after {RESTART_WAIT_MS / 60_000} minutes. Check the server, then dismiss this.
+            </p>
+          )}
+        </div>
+        {stalled && dismiss}
       </div>
     );
   return (
     <div
+      ref={ref}
+      tabIndex={-1}
       role="status"
-      className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 bg-success-wash px-4 py-3', corner.md)}
+      className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 bg-success-wash px-4 py-3 outline-hidden', corner.md)}
     >
       <Check aria-hidden="true" className="size-4 shrink-0 text-success" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -227,15 +330,17 @@ function ImportBanner({
           Sign in to Copilot
         </Button>
       )}
-      <Button size="icon" aria-label="Dismiss" className="text-muted" onClick={onDismiss}>
-        <X />
-      </Button>
+      {dismiss}
     </div>
   );
 }
 
 /** Make a backup: what goes in, the two options, and the passphrase when keys and tokens go in too. */
-function MakeBackup({ data, onStarted }: Readonly<{ data: Backups; onStarted: (next: Backups) => void }>) {
+function MakeBackup({
+  data,
+  locked,
+  refresh,
+}: Readonly<{ data: Backups; locked: boolean; refresh: () => Promise<void> }>) {
   const api = useApi();
   const id = useId();
   const [usage, setUsage] = useState(false);
@@ -256,7 +361,7 @@ function MakeBackup({ data, onStarted }: Readonly<{ data: Backups; onStarted: (n
       await api.makeBackup({ usage_detail: usage, ...(keys ? { passphrase } : {}) });
       setPassphrase('');
       setConfirm('');
-      onStarted(await api.backups());
+      await refresh();
     } catch (err) {
       setError(`Could not make a backup: ${describeError(err)}`);
     } finally {
@@ -273,7 +378,12 @@ function MakeBackup({ data, onStarted }: Readonly<{ data: Backups; onStarted: (n
             {countsText(e, ', ')}, settings, daily usage totals and SDD org files.
           </p>
         </div>
-        <Button variant="primary" loading={busy} disabled={!!data.running || !!problem} onClick={() => void make()}>
+        <Button
+          variant="primary"
+          loading={busy}
+          disabled={locked || !!data.running || !!problem}
+          onClick={() => void make()}
+        >
           Make backup
         </Button>
       </div>
@@ -297,7 +407,12 @@ function MakeBackup({ data, onStarted }: Readonly<{ data: Backups; onStarted: (n
           id={`${id}-keys-box`}
           className="mt-0.5"
           checked={keys}
-          onCheckedChange={setKeys}
+          onCheckedChange={(on) => {
+            setKeys(on);
+            if (on) return;
+            setPassphrase('');
+            setConfirm('');
+          }}
           aria-describedby={`${id}-keys`}
         />
         <span className="flex flex-col gap-0.5">
@@ -315,6 +430,7 @@ function MakeBackup({ data, onStarted }: Readonly<{ data: Backups; onStarted: (n
               id={`${id}-pass`}
               type="password"
               autoComplete="new-password"
+              spellCheck={false}
               placeholder={`At least ${PASSPHRASE_MIN} characters`}
               value={passphrase}
               onChange={(ev) => setPassphrase(ev.target.value)}
@@ -326,6 +442,7 @@ function MakeBackup({ data, onStarted }: Readonly<{ data: Backups; onStarted: (n
               id={`${id}-confirm`}
               type="password"
               autoComplete="new-password"
+              spellCheck={false}
               aria-invalid={!!shownProblem || undefined}
               value={confirm}
               onChange={(ev) => setConfirm(ev.target.value)}
@@ -351,22 +468,28 @@ function MakeBackup({ data, onStarted }: Readonly<{ data: Backups; onStarted: (n
 /** The backups kept on the server, newest first, under the run in progress or an upload. */
 function BackupList({
   data,
-  onChanged,
+  locked,
+  refresh,
   onPreview,
-  onRestored,
+  onRestore,
 }: Readonly<{
   data: Backups;
-  onChanged: (next: Backups) => void;
-  onPreview: (item: BackupItem) => void;
-  onRestored: (item: BackupItem) => void;
+  locked: boolean;
+  refresh: () => Promise<void>;
+  onPreview: (item: { id: string; name: string }) => void;
+  onRestore: (item: BackupItem, run: () => Promise<void>) => Promise<void>;
 }>) {
   const api = useApi();
   const file = useRef<HTMLInputElement>(null);
   const [upload, setUpload] = useState<{ name: string; fraction: number; abort: () => void } | null>(null);
+  const abortUpload = useRef<(() => void) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const removal = useConfirm<BackupItem>();
   const restore = useConfirm<BackupItem>();
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  // The row to focus once the delete's confirmation has closed: the next one in the list.
+  const deleted = useRef<number | null>(null);
   // The run that just finished: its row stays marked, with Download as the main action.
   const [runId, setRunId] = useState<string | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
@@ -376,7 +499,13 @@ function BackupList({
     setRunId(current);
   }
 
+  // Leaving the page drops an upload under way.
+  useEffect(() => () => abortUpload.current?.(), []);
+
+  /** Runs one action at a time; a second press while one runs does nothing. */
   async function act(run: () => Promise<unknown>, failed: string): Promise<boolean> {
+    if (inFlight.current) return false;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -386,6 +515,7 @@ function BackupList({
       setError(`${failed}: ${describeError(err)}`);
       return false;
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -393,21 +523,16 @@ function BackupList({
   function startUpload(f: File) {
     setError(null);
     const sent = api.uploadBackup(f, (fraction) => setUpload((u) => u && { ...u, fraction }));
+    abortUpload.current = sent.abort;
     setUpload({ name: f.name, fraction: 0, abort: sent.abort });
     sent.done.then(
       ({ id }) => {
+        abortUpload.current = null;
         setUpload(null);
-        onPreview({
-          id,
-          kind: 'export',
-          name: f.name,
-          size: f.size,
-          made_at: '',
-          secrets: 'none',
-          usage_detail: false,
-        });
+        onPreview({ id, name: f.name });
       },
       (err: unknown) => {
+        abortUpload.current = null;
         setUpload(null);
         if (describeError(err) !== 'Upload cancelled') setError(`Could not upload ${f.name}: ${describeError(err)}`);
       },
@@ -423,7 +548,12 @@ function BackupList({
             UAM keeps the 5 newest. Import replaces this machine&apos;s data and keeps a backup first.
           </p>
         </div>
-        <Button variant="secondary" disabled={!!upload} onClick={() => file.current?.click()}>
+        <Button
+          variant="secondary"
+          data-backups-upload=""
+          disabled={!!upload || locked}
+          onClick={() => file.current?.click()}
+        >
           <Upload />
           Upload backup
         </Button>
@@ -447,6 +577,7 @@ function BackupList({
               title={`Uploading ${upload.name}…`}
               share={upload.fraction}
               caption={`${Math.round(upload.fraction * 100)}% sent`}
+              cancelLabel={`Cancel the upload of ${upload.name}`}
               onCancel={upload.abort}
             />
           )}
@@ -454,7 +585,7 @@ function BackupList({
             <RunRow
               run={data.running}
               busy={busy}
-              onCancel={() => void act(() => api.cancelBackup(), 'Could not cancel')}
+              onCancel={() => void act(() => api.cancelBackup(), 'Could not cancel').then(() => refresh())}
             />
           )}
           {data.items.map((item) => (
@@ -462,6 +593,7 @@ function BackupList({
               key={item.id}
               item={item}
               fresh={item.id === fresh}
+              locked={locked}
               href={api.backupDownloadUrl(item.id)}
               onPreview={() => onPreview(item)}
               onRestore={() => restore.ask(item)}
@@ -478,6 +610,13 @@ function BackupList({
       )}
       <AlertDialog
         {...removal.props}
+        onOpenChange={(open) => !open && !inFlight.current && removal.close()}
+        onClosed={() => {
+          removal.props.onClosed();
+          if (deleted.current === null) return;
+          focusRow(null, deleted.current);
+          deleted.current = null;
+        }}
         title={`Delete ${removal.target?.name ?? 'this backup'}?`}
         description="The file is removed from this server. Copies you downloaded stay."
         confirmLabel="Delete backup"
@@ -486,14 +625,19 @@ function BackupList({
         onConfirm={() => {
           const item = removal.target;
           if (!item) return;
+          const index = data.items.indexOf(item);
           void act(() => api.deleteBackup(item.id), 'Could not delete the backup').then(async (ok) => {
+            if (ok) {
+              deleted.current = index;
+              await refresh();
+            }
             removal.close();
-            if (ok) onChanged(await api.backups());
           });
         }}
       />
       <AlertDialog
         {...restore.props}
+        onOpenChange={(open) => !open && !inFlight.current && restore.close()}
         title={`Restore ${restore.target?.name ?? 'this backup'}?`}
         description="UAM puts this data back in place of its current Projects, Threads and settings, then restarts. The current data is backed up first."
         confirmLabel="Restore"
@@ -502,10 +646,9 @@ function BackupList({
         onConfirm={() => {
           const item = restore.target;
           if (!item) return;
-          void act(() => api.restoreBackup(item.id, {}), 'Could not restore').then((ok) => {
-            restore.close();
-            if (ok) onRestored(item);
-          });
+          void act(() => onRestore(item, () => api.restoreBackup(item.id, {})), 'Could not restore').then(() =>
+            restore.close(),
+          );
         }}
       />
     </div>
@@ -516,18 +659,40 @@ function ProgressRow({
   title,
   share,
   caption,
+  cancelLabel,
   cancelling = false,
   onCancel,
-}: Readonly<{ title: string; share: number; caption: string; cancelling?: boolean; onCancel: () => void }>) {
+}: Readonly<{
+  title: string;
+  share: number;
+  caption: string;
+  cancelLabel: string;
+  cancelling?: boolean;
+  onCancel: () => void;
+}>) {
+  const percent = Math.round(Math.min(1, Math.max(0, share)) * 100);
   return (
     <li className={cn(rowBox, 'bg-fill')}>
       <Archive aria-hidden="true" className="size-4 shrink-0 text-muted" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate text-ui text-ink">{title}</span>
-        <Meter share={share} fill="bg-activity" className="max-w-72" />
+        <div
+          role="progressbar"
+          aria-label={title}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          className="max-w-72"
+        >
+          <Meter share={share} fill="bg-activity" />
+        </div>
         <span className="text-caption text-muted">{caption}</span>
+        {/* Read out in steps of 10%, not at every frame. */}
+        <span role="status" className="sr-only">
+          {title} {Math.floor(percent / 10) * 10}%
+        </span>
       </div>
-      <Button variant="ghost" size="sm" loading={cancelling} onClick={onCancel}>
+      <Button variant="ghost" size="sm" aria-label={cancelLabel} loading={cancelling} onClick={onCancel}>
         Cancel
       </Button>
     </li>
@@ -537,11 +702,13 @@ function ProgressRow({
 function RunRow({ run, busy, onCancel }: Readonly<{ run: BackupRun; busy: boolean; onCancel: () => void }>) {
   const share = run.total_bytes ? run.done_bytes / run.total_bytes : 0;
   const sizes = `${backupSize(run.done_bytes)} so far, about ${backupSize(run.total_bytes)} in all`;
+  const title = run.kind === 'export' ? 'Making backup…' : 'Backing up before the import…';
   return (
     <ProgressRow
-      title={run.kind === 'export' ? 'Making backup…' : 'Backing up before the import…'}
+      title={title}
       share={share}
       caption={[kindLabel(run.kind), sizes, run.note].filter(Boolean).join(' · ')}
+      cancelLabel={run.kind === 'export' ? 'Cancel making the backup' : 'Cancel the backup before the import'}
       cancelling={busy}
       onCancel={onCancel}
     />
@@ -551,6 +718,7 @@ function RunRow({ run, busy, onCancel }: Readonly<{ run: BackupRun; busy: boolea
 function ItemRow({
   item,
   fresh,
+  locked,
   href,
   onPreview,
   onRestore,
@@ -558,6 +726,7 @@ function ItemRow({
 }: Readonly<{
   item: BackupItem;
   fresh: boolean;
+  locked: boolean;
   href: string;
   onPreview: () => void;
   onRestore: () => void;
@@ -570,15 +739,16 @@ function ItemRow({
     backupWhen(item.made_at),
     item.secrets === 'encrypted' && 'keys and tokens',
   ].filter(Boolean);
+  const lockedReason = locked ? LOCKED_REASON : undefined;
   return (
-    <li className={cn(rowBox, fresh && 'bg-fill')}>
+    <li data-backup-id={item.id} className={cn(rowBox, fresh && 'bg-fill')}>
       <Archive aria-hidden="true" className="size-4 shrink-0 text-muted" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-ui text-ink">{item.name}</span>
         <span className="text-caption text-muted">{details.join(' · ')}</span>
       </div>
       {automatic ? (
-        <Button variant="secondary" size="sm" onClick={onRestore}>
+        <Button variant="secondary" size="sm" aria-label={`Restore ${item.name}`} disabled={locked} onClick={onRestore}>
           <Undo2 />
           Restore
         </Button>
@@ -595,7 +765,14 @@ function ItemRow({
       )}
       <Menu.Root modal={false}>
         <Menu.Trigger
-          render={<Button size="icon" aria-label={`Actions for ${item.name}`} className="shrink-0 text-muted" />}
+          render={
+            <Button
+              size="icon"
+              data-backup-actions=""
+              aria-label={`Actions for ${item.name}`}
+              className="shrink-0 text-muted"
+            />
+          }
         >
           <Ellipsis />
         </Menu.Trigger>
@@ -611,8 +788,27 @@ function ItemRow({
                       onSelect: () => window.location.assign(href),
                     },
                   ]
-                : [{ key: 'preview', label: 'Import…', icon: <FileInput />, onSelect: onPreview }]),
-              { key: 'delete', label: 'Delete…', icon: <Trash2 />, danger: true, onSelect: onDelete },
+                : [
+                    {
+                      key: 'preview',
+                      label: 'Import…',
+                      icon: <FileInput />,
+                      disabled: locked,
+                      reason: lockedReason,
+                      // The preview's title takes focus.
+                      takesFocus: true,
+                      onSelect: onPreview,
+                    },
+                  ]),
+              {
+                key: 'delete',
+                label: 'Delete…',
+                icon: <Trash2 />,
+                danger: true,
+                disabled: locked,
+                reason: lockedReason,
+                onSelect: onDelete,
+              },
             ]}
           />
         </Menu.Content>
@@ -626,25 +822,31 @@ function ImportPreview({
   id,
   name,
   onBack,
-  onRestoring,
+  onRestore,
 }: Readonly<{
   id: string;
   name: string;
   onBack: () => void;
-  onRestoring: (counts: BackupPreview['counts']) => void;
+  onRestore: (run: () => Promise<void>, counts: BackupPreview['counts']) => Promise<void>;
 }>) {
   const api = useApi();
   const [preview, setPreview] = useState<BackupPreview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [remap, setRemap] = useState<Record<string, string>>({});
+  // The field; the passphrase that unlocked the keys moves out of it into `unlocked`, sent with the restore.
   const [passphrase, setPassphrase] = useState('');
+  const unlocked = useRef('');
   const [without, setWithout] = useState(false);
   const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const replace = useConfirm<true>();
+  const title = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
+    title.current?.focus();
     let alive = true;
     api.previewBackup(id).then(
       (p) => {
@@ -660,45 +862,58 @@ function ImportPreview({
   }, [api, id]);
 
   async function unlock() {
+    const typed = passphrase;
     setUnlocking(true);
-    setError(null);
+    setUnlockError(null);
+    setPassphrase('');
     try {
-      const p = await api.previewBackup(id, passphrase);
+      const p = await api.previewBackup(id, typed);
+      if (p.secrets === 'unlocked') unlocked.current = typed;
       setPreview((prev) => prev && { ...prev, secrets: p.secrets, tries_left: p.tries_left });
     } catch (e) {
-      setError(`Could not check the passphrase: ${describeError(e)}`);
+      setUnlockError(`Could not check the passphrase: ${describeError(e)}`);
     } finally {
       setUnlocking(false);
     }
   }
 
-  async function restore() {
-    if (!preview) return;
+  async function restore(p: BackupPreview) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
-    const withSecrets = preview.secrets !== 'none' && !without;
+    const secret = p.secrets === 'unlocked' && !without ? unlocked.current : '';
     try {
-      await api.restoreBackup(id, {
-        remap: remapBody(preview.projects, remap),
-        ...(withSecrets ? { passphrase } : {}),
-        ...(without ? { without_secrets: true } : {}),
-      });
-      replace.close();
-      onRestoring(preview.counts);
+      await onRestore(
+        () =>
+          api.restoreBackup(id, {
+            remap: remapBody(p.projects, remap),
+            ...(secret ? { passphrase: secret } : {}),
+            ...(without ? { without_secrets: true } : {}),
+          }),
+        p.counts,
+      );
     } catch (e) {
       replace.close();
-      if (isStatus(e, 422)) {
-        const tries = Number(e.body.tries_left ?? 0);
-        setPreview({ ...preview, secrets: 'wrong_passphrase', tries_left: tries });
-      } else setError(`Could not import: ${describeError(e)}`);
+      if (isStatus(e, 422) && typeof e.body.tries_left === 'number') {
+        const tries = e.body.tries_left;
+        setPreview((prev) => prev && { ...prev, secrets: 'wrong_passphrase', tries_left: tries });
+      } else {
+        setError(`Could not import: ${describeError(e)}`);
+        // The passphrase is not kept past a failed restore: the keys are locked again.
+        setPreview((prev) => prev && (prev.secrets === 'unlocked' ? { ...prev, secrets: 'encrypted' } : prev));
+      }
     } finally {
+      unlocked.current = '';
+      setPassphrase('');
+      inFlight.current = false;
       setBusy(false);
     }
   }
 
   const crumbs = (
     <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-ui">
-      <Button size="sm" className="gap-1 px-1 text-muted" onClick={onBack}>
+      <Button size="sm" className="gap-1 px-1 text-muted" disabled={busy} onClick={onBack}>
         <ChevronLeft aria-hidden="true" />
         Backups
       </Button>
@@ -710,13 +925,22 @@ function ImportPreview({
       </span>
     </nav>
   );
+  const heading = (
+    <h2
+      ref={title}
+      tabIndex={-1}
+      id="import-preview-title"
+      className="text-display-sm break-all text-ink outline-hidden"
+    >
+      {name}
+    </h2>
+  );
   if (!preview)
     return (
-      <section aria-labelledby="import-preview-title" className="flex flex-col gap-4 px-1">
+      // The same section, nav and heading box as the loaded page: the heading (focused on open) stays the same element.
+      <section aria-labelledby="import-preview-title" className="flex flex-col gap-5 px-1">
         {crumbs}
-        <h2 id="import-preview-title" className="text-display-sm break-all text-ink">
-          {name}
-        </h2>
+        <div className="flex flex-col gap-0.5">{heading}</div>
         {loadError ? (
           <Note tone="error" role="alert">
             Could not read this backup: {loadError}
@@ -730,7 +954,6 @@ function ImportPreview({
   const missing = unmapped(preview.projects, remap);
   const locked = preview.secrets === 'encrypted' || preview.secrets === 'wrong_passphrase';
   const noTries = locked && preview.tries_left <= 0;
-  const secretsBlock = locked && !without;
   const madeAt = preview.manifest?.made_at;
   const secretsLine = { none: 'Keys and tokens left out.', unlocked: 'Keys and tokens unlocked.' }[
     preview.secrets as 'none' | 'unlocked'
@@ -738,15 +961,14 @@ function ImportPreview({
   let blocked: string | null = null;
   if (missing.length)
     blocked = `Choose a folder or Skip for ${missing.length === 1 ? '1 Project' : `${missing.length} Projects`}.`;
-  else if (secretsBlock) blocked = 'Unlock the keys and tokens, or import without them.';
+  else if (locked && !without) blocked = 'Unlock the keys and tokens, or import without them.';
+  const tries = (n: number) => `${n} ${n === 1 ? 'try' : 'tries'} left.`;
 
   return (
     <section aria-labelledby="import-preview-title" className="flex flex-col gap-5 px-1">
       {crumbs}
       <div className="flex flex-col gap-0.5">
-        <h2 id="import-preview-title" className="text-display-sm break-all text-ink">
-          {name}
-        </h2>
+        {heading}
         <p className="text-caption text-muted">
           {[madeAt && `Made ${backupWhen(madeAt)}.`, secretsLine ?? 'Keys and tokens encrypted.']
             .filter(Boolean)
@@ -774,6 +996,7 @@ function ImportPreview({
           {preview.versions.uam.backup === preview.versions.uam.here
             ? `UAM ${preview.versions.uam.backup} made it; this machine runs the same version.`
             : `UAM ${preview.versions.uam.backup} made it; this machine runs ${preview.versions.uam.here}.`}
+          {!preview.versions.uam.ok && ' Update UAM on this machine before you import.'}
         </Mark>
         <Mark ok={!preview.versions.copilot_cli.newer_in_backup}>
           {`Copilot CLI ${preview.versions.copilot_cli.backup} made it; this machine has ${preview.versions.copilot_cli.here}.`}
@@ -802,14 +1025,20 @@ function ImportPreview({
                     type="password"
                     aria-label="Passphrase"
                     placeholder="Passphrase"
-                    autoComplete="off"
+                    autoComplete="new-password"
+                    spellCheck={false}
                     className="min-w-0 flex-1 basis-48"
-                    disabled={without}
+                    disabled={without || busy}
                     aria-invalid={preview.secrets === 'wrong_passphrase' || undefined}
                     value={passphrase}
                     onChange={(e) => setPassphrase(e.target.value)}
                   />
-                  <Button type="submit" variant="secondary" loading={unlocking} disabled={!passphrase || without}>
+                  <Button
+                    type="submit"
+                    variant="secondary"
+                    loading={unlocking}
+                    disabled={!passphrase || without || busy}
+                  >
                     Unlock
                   </Button>
                 </form>
@@ -818,16 +1047,27 @@ function ImportPreview({
                 <Note tone="error" role="alert">
                   {noTries
                     ? 'Wrong passphrase. No tries left; import without keys and tokens.'
-                    : `Wrong passphrase. ${preview.tries_left} ${preview.tries_left === 1 ? 'try' : 'tries'} left.`}
+                    : `Wrong passphrase. ${tries(preview.tries_left)}`}
                 </Note>
               )}
               {preview.secrets === 'encrypted' && (
-                <p className="text-caption text-muted">
-                  {preview.tries_left} {preview.tries_left === 1 ? 'try' : 'tries'} left.
-                </p>
+                <p className="text-caption text-muted">{tries(preview.tries_left)}</p>
+              )}
+              {unlockError && (
+                <Note tone="error" role="alert">
+                  {unlockError}
+                </Note>
               )}
               <label htmlFor="import-without-secrets" className="flex items-center gap-3 text-ui text-ink">
-                <Checkbox id="import-without-secrets" checked={without} onCheckedChange={setWithout} />
+                <Checkbox
+                  id="import-without-secrets"
+                  checked={without}
+                  disabled={busy}
+                  onCheckedChange={(on) => {
+                    setWithout(on);
+                    if (on) setPassphrase('');
+                  }}
+                />
                 Import without keys and tokens
               </label>
             </>
@@ -858,8 +1098,10 @@ function ImportPreview({
       )}
       <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-4">
         <p className="min-w-0 flex-1 text-caption text-muted">{blocked ?? 'UAM restarts when it is done.'}</p>
-        <Button onClick={onBack}>Cancel</Button>
-        <Button variant="destructive" disabled={!!blocked} onClick={() => replace.ask(true)}>
+        <Button disabled={busy} onClick={onBack}>
+          Cancel
+        </Button>
+        <Button variant="destructive" disabled={!!blocked || busy} onClick={() => replace.ask(true)}>
           Replace UAM data
         </Button>
       </div>
@@ -870,12 +1112,13 @@ function ImportPreview({
       )}
       <AlertDialog
         {...replace.props}
+        onOpenChange={(open) => !open && !inFlight.current && replace.close()}
         title="Replace UAM data?"
         description={`UAM replaces its Projects, Threads and settings with the ${countsText(preview.counts)} in this backup, then restarts. The current data is backed up first; Restore on that backup puts it back.`}
         confirmLabel="Replace UAM data"
         danger
         busy={busy}
-        onConfirm={() => void restore()}
+        onConfirm={() => void restore(preview)}
       />
     </section>
   );
@@ -923,7 +1166,9 @@ function ProjectFolders({
       {missing.map((p) => {
         const value = remap[p.id] ?? '';
         const skipped = value === 'skip';
-        const suggested = !!p.suggestion && value === p.suggestion.dir;
+        const sameRemote = p.suggestion?.same_remote ? p.suggestion : null;
+        // A folder of the same name only: offered, never filled in for the owner.
+        const nameOnly = p.suggestion && !p.suggestion.same_remote ? p.suggestion : null;
         return (
           <div
             key={p.id}
@@ -942,7 +1187,7 @@ function ProjectFolders({
                 <p className="min-w-0 flex-1 text-caption text-muted">
                   Skipped. It comes in archived, with its Threads.
                 </p>
-                <Button size="sm" variant="secondary" onClick={() => onRemap(p.id, p.suggestion?.dir ?? '')}>
+                <Button size="sm" variant="secondary" onClick={() => onRemap(p.id, sameRemote?.dir ?? '')}>
                   Use a folder
                 </Button>
               </div>
@@ -960,6 +1205,7 @@ function ProjectFolders({
                   />
                   <Button
                     variant="secondary"
+                    aria-label={`Choose a folder for ${p.name}`}
                     aria-expanded={choosing === p.id}
                     onClick={() => setChoosing(choosing === p.id ? null : p.id)}
                   >
@@ -967,6 +1213,7 @@ function ProjectFolders({
                     Choose
                   </Button>
                   <Button
+                    aria-label={`Skip ${p.name}`}
                     onClick={() => {
                       setChoosing(null);
                       onRemap(p.id, 'skip');
@@ -979,7 +1226,7 @@ function ProjectFolders({
                   <Suspense fallback={null}>
                     <FolderPicker
                       id={`remap-${p.id}`}
-                      start={value}
+                      start={value || nameOnly?.dir || ''}
                       onUse={(dir) => {
                         onRemap(p.id, dir);
                         setChoosing(null);
@@ -988,12 +1235,19 @@ function ProjectFolders({
                     />
                   </Suspense>
                 )}
-                {suggested && (
-                  <Mark ok>
-                    {p.suggestion?.same_remote
-                      ? `Folder found. Same remote${p.git_remote ? `, ${p.git_remote}` : ''}.`
-                      : 'Folder found with the same name.'}
-                  </Mark>
+                {sameRemote && value === sameRemote.dir && (
+                  <Mark ok>Folder found. Same remote{p.git_remote ? `, ${p.git_remote}` : ''}.</Mark>
+                )}
+                {nameOnly && value !== nameOnly.dir && (
+                  <p className="flex flex-wrap items-center gap-x-2 text-caption text-muted">
+                    <span>
+                      A folder of the same name is at <span className="font-mono">{nameOnly.dir}</span>, with another
+                      remote or none.
+                    </span>
+                    <Button variant="link" onClick={() => onRemap(p.id, nameOnly.dir)}>
+                      Use it
+                    </Button>
+                  </p>
                 )}
               </>
             )}
