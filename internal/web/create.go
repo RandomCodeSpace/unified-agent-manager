@@ -259,6 +259,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	s.modeInherited, s.creatorLeftYolo = req.spawnedBy != "" && mode == store.ModeYolo, req.creatorLeftYolo
 	s.routineID = req.routineID
 	s.budget = store.Budget{Credits: req.budget.Credits, QuotaPercent: req.budget.QuotaPercent}
+	s.budgetQuotaFrom = req.budget.QuotaPercent > 0
 	s.rerunOf = req.rerunOf
 	s.nativeChanges = prov.Capabilities().SessionDiffNeedsTracking
 	// A new conversation has no earlier record: everything streams in.

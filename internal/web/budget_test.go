@@ -297,6 +297,130 @@ func TestBudgetTurnNoteSaysWhatIsUsed(t *testing.T) {
 	}
 }
 
+// aiCredits is an account quota counted in AI credits: used of 100,000.
+func aiCredits(used int64) agentapi.Quota {
+	return agentapi.Quota{Type: "premium_interactions", Used: used, Entitlement: 100_000, RemainingPercent: float64(100_000-used) / 1000, Unit: agentapi.QuotaUnitCredits, ResetAt: usageT0.Add(24 * time.Hour)}
+}
+
+func toolWrapNote(t *testing.T, m *Manager, id string) bool {
+	t.Helper()
+	v := m.preToolUse(t.Context(), budgetSession(t, m, id), agentapi.ToolUse{Tool: "bash"})
+	return strings.Contains(v.Context, "Wrap up")
+}
+
+// The owner's case: 60% of 100,000 AI credits used and a budget of 62%
+// leaves 2,000 credits. The agent is told the room in credits, and to wrap
+// up only at 80% of that room (61.6%), not from its first tool.
+func TestBudgetQuotaWarnsAtItsShareOfTheHeadroom(t *testing.T) {
+	t.Parallel()
+	m, prov := startUsageManager(t, []agentapi.Quota{aiCredits(60_000)}, nil)
+	sum, _ := createSession(t, m, prov)
+	if _, err := m.SetBudget(sum.ID, 0, 62); err != nil {
+		t.Fatal(err)
+	}
+	s := budgetSession(t, m, sum.ID)
+	want := "uam budget: account quota 60% used, limit 62%, about 2000 AI credits left before the limit. At the limit uam denies tools and asks for a handoff."
+	if got := m.budgetTurnNote(s); got != want {
+		t.Fatalf("note = %q", got)
+	}
+	if toolWrapNote(t, m, sum.ID) {
+		t.Fatal("first tool was told to wrap up")
+	}
+	prov.SetQuota([]agentapi.Quota{aiCredits(61_500)}, nil)
+	m.refreshQuota()
+	if toolWrapNote(t, m, sum.ID) {
+		t.Fatal("told to wrap up at 61.5%")
+	}
+	prov.SetQuota([]agentapi.Quota{aiCredits(61_600)}, nil)
+	m.refreshQuota()
+	if !toolWrapNote(t, m, sum.ID) {
+		t.Fatal("not told to wrap up at 61.6%")
+	}
+	noErr(t, m.flush())
+	cfg, err := m.store.Load()
+	noErr(t, err)
+	if rec := cfg.Sessions[store.Key(prov.Name(), sum.ID)]; rec.Web == nil || rec.Web.Budget == nil || rec.Web.Budget.QuotaFrom == nil || *rec.Web.Budget.QuotaFrom != 60 {
+		t.Fatalf("stored budget = %+v", rec.Web)
+	}
+}
+
+// A quota budget set before any quota reading starts at the first one.
+func TestBudgetQuotaStartsAtTheFirstReading(t *testing.T) {
+	t.Parallel()
+	m, prov := startUsageManager(t, nil, errors.New("offline"))
+	sum, _ := createSession(t, m, prov)
+	if _, err := m.SetBudget(sum.ID, 0, 62); err != nil {
+		t.Fatal(err)
+	}
+	s := budgetSession(t, m, sum.ID)
+	m.mu.Lock()
+	from := s.budget.QuotaFrom
+	m.mu.Unlock()
+	if from != nil {
+		t.Fatalf("start before a reading = %v", *from)
+	}
+	prov.SetQuota([]agentapi.Quota{aiCredits(60_000)}, nil)
+	m.refreshQuota()
+	prov.SetQuota([]agentapi.Quota{aiCredits(61_000)}, nil)
+	m.refreshQuota()
+	m.mu.Lock()
+	from = s.budget.QuotaFrom
+	m.mu.Unlock()
+	if from == nil || *from != 60 {
+		t.Fatalf("start = %v", from)
+	}
+	if toolWrapNote(t, m, sum.ID) {
+		t.Fatal("told to wrap up at 61%")
+	}
+}
+
+// A budget kept before uam recorded its start reading warns 5 points short
+// of its limit, but no earlier than 80% of the limit.
+func TestBudgetQuotaWithoutAStartKeepsTheOldRule(t *testing.T) {
+	t.Parallel()
+	m, prov := startUsageManager(t, []agentapi.Quota{aiCredits(56_000)}, nil)
+	sum, _ := createSession(t, m, prov)
+	s := budgetSession(t, m, sum.ID)
+	m.mu.Lock()
+	s.budget = store.Budget{QuotaPercent: 62}
+	m.mu.Unlock()
+	if toolWrapNote(t, m, sum.ID) {
+		t.Fatal("told to wrap up at 56%")
+	}
+	prov.SetQuota([]agentapi.Quota{aiCredits(57_000)}, nil)
+	m.refreshQuota()
+	if !toolWrapNote(t, m, sum.ID) {
+		t.Fatal("not told to wrap up at 57%")
+	}
+	m.mu.Lock()
+	from := s.budget.QuotaFrom
+	m.mu.Unlock()
+	if from != nil {
+		t.Fatalf("an old budget took a start = %v", *from)
+	}
+	from60, from70 := 60.0, 70.0
+	for _, c := range []struct {
+		b    store.Budget
+		want float64
+	}{
+		{store.Budget{QuotaPercent: 62, QuotaFrom: &from60}, 61.6},
+		{store.Budget{QuotaPercent: 62, QuotaFrom: &from70}, 62},
+		{store.Budget{QuotaPercent: 62}, 57},
+		{store.Budget{QuotaPercent: 10}, 8},
+	} {
+		if got := quotaWarnAt(c.b); math.Abs(got-c.want) > 1e-9 {
+			t.Fatalf("quotaWarnAt(%v) = %v, want %v", c.b.QuotaPercent, got, c.want)
+		}
+	}
+	// The sign-off's wrap-up share is of the room; a budget with none is spent.
+	if got := quotaShare(store.Budget{QuotaPercent: 62, QuotaFrom: &from60}, 61.6); math.Abs(got-0.8) > 1e-9 {
+		t.Fatalf("share of the room = %v", got)
+	}
+	if got := quotaShare(store.Budget{QuotaPercent: 62, QuotaFrom: &from70}, 65); got != 1 {
+		t.Fatalf("share past the limit = %v", got)
+	}
+}
+
 // The pace rule is the Usage panel's (cost.test.ts): on Friday 16 October
 // 2026, 11 of the month's 22 working days are gone.
 func TestAccountFactFollowsThePanelsPace(t *testing.T) {

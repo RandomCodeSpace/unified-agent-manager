@@ -24,8 +24,10 @@ import (
 const (
 	// maxBudgetCredits bounds a Thread's credit budget.
 	maxBudgetCredits = 1_000_000
-	// budgetWarnShare of the credits, or budgetWarnPoints short of the quota
-	// limit, the agent is told to wrap up.
+	// At budgetWarnShare of the credits, or of the quota room the budget
+	// started with, the agent is told to wrap up. A quota budget with no
+	// start reading warns budgetWarnPoints short of its limit instead
+	// (quotaWarnAt).
 	budgetWarnShare  = 0.8
 	budgetWarnPoints = 5
 )
@@ -75,17 +77,59 @@ func (s *webSession) budgetSpent() float64 {
 
 // quotaUsedLocked is the highest share used of provider's limited quotas.
 func (m *Manager) quotaUsedLocked(provider string) (float64, bool) {
+	q, ok := m.quotaTopLocked(provider)
+	return 100 - q.RemainingPercent, ok
+}
+
+// quotaTopLocked is the limited quota of provider with the highest share used.
+func (m *Manager) quotaTopLocked(provider string) (top Quota, ok bool) {
 	c := m.quota[provider]
 	if c == nil {
-		return 0, false
+		return Quota{}, false
 	}
-	used, ok := 0.0, false
 	for _, q := range c.quotas {
-		if !q.Unlimited {
-			used, ok = max(used, 100-q.RemainingPercent), true
+		if !q.Unlimited && (!ok || q.RemainingPercent < top.RemainingPercent) {
+			top, ok = q, true
 		}
 	}
-	return used, ok
+	return top, ok
+}
+
+// quotaWarnAt is the quota used, in percent, at which the agent of a Thread
+// with budget b is told to wrap up: budgetWarnShare of the room between the
+// reading the budget started from and its limit. A budget kept before uam
+// recorded that reading has no known room: it warns budgetWarnPoints short
+// of the limit, as uam did then, but not before budgetWarnShare of the limit,
+// so a small limit is not warned from its first tool.
+func quotaWarnAt(b store.Budget) float64 {
+	if b.QuotaFrom == nil {
+		return max(b.QuotaPercent-budgetWarnPoints, b.QuotaPercent*budgetWarnShare)
+	}
+	from := min(*b.QuotaFrom, b.QuotaPercent)
+	return from + budgetWarnShare*(b.QuotaPercent-from)
+}
+
+// quotaShare is the share of budget b's quota room that used is.
+func quotaShare(b store.Budget, used float64) float64 {
+	from := 0.0
+	if b.QuotaFrom != nil {
+		from = *b.QuotaFrom
+	}
+	if b.QuotaPercent <= from {
+		return 1
+	}
+	return (used - from) / (b.QuotaPercent - from)
+}
+
+// budgetQuotaFromLocked records the quota reading s's quota limit starts
+// from, once one is known after the limit was set.
+func (m *Manager) budgetQuotaFromLocked(s *webSession) {
+	if !s.budgetQuotaFrom {
+		return
+	}
+	if used, ok := m.quotaUsedLocked(s.provider); ok {
+		s.budget.QuotaFrom, s.budgetQuotaFrom = &used, false
+	}
 }
 
 // budgetViewLocked is s's budget as its summary shows it. The pointer is
@@ -126,6 +170,7 @@ func (m *Manager) budgetOverLocked(s *webSession) string {
 // (budgetWrap) and leaves a handoff. Autopilot between its turns is stopped
 // as before. The caller reports the change (changedLocked).
 func (m *Manager) checkBudgetLocked(s *webSession) {
+	m.budgetQuotaFromLocked(s)
 	why := m.budgetOverLocked(s)
 	if why != "" {
 		if !s.budget.Reached {
@@ -199,9 +244,9 @@ func (m *Manager) budgetToolLocked(s *webSession) (deny, note string) {
 	if b.Credits > 0 {
 		share = s.budgetSpent() / b.Credits
 	}
-	if used, ok := m.quotaUsedLocked(s.provider); ok && b.QuotaPercent > 0 && used >= b.QuotaPercent-budgetWarnPoints {
+	if used, ok := m.quotaUsedLocked(s.provider); ok && b.QuotaPercent > 0 && used >= quotaWarnAt(b)-1e-9 {
 		near = true
-		share = max(share, used/b.QuotaPercent)
+		share = max(share, quotaShare(b, used))
 	}
 	if !near {
 		return "", ""
@@ -260,8 +305,14 @@ func (m *Manager) budgetNoteLocked(s *webSession) string {
 	if b.Credits > 0 {
 		parts = append(parts, fmt.Sprintf("%s of %s AI credits used", creditText(s.budgetSpent()), creditText(b.Credits)))
 	}
-	if used, ok := m.quotaUsedLocked(s.provider); ok && b.QuotaPercent > 0 {
-		parts = append(parts, fmt.Sprintf("account quota %s%% used, limit %s%%", creditText(used), creditText(b.QuotaPercent)))
+	if q, ok := m.quotaTopLocked(s.provider); ok && b.QuotaPercent > 0 {
+		used := 100 - q.RemainingPercent
+		part := fmt.Sprintf("account quota %s%% used, limit %s%%", creditText(used), creditText(b.QuotaPercent))
+		if q.Unit == agentapi.QuotaUnitCredits && q.Entitlement > 0 {
+			left := max(0, b.QuotaPercent-used) / 100 * float64(q.Entitlement)
+			part += fmt.Sprintf(", about %s AI credits left before the limit", creditText(left))
+		}
+		parts = append(parts, part)
 	}
 	if len(parts) == 0 {
 		return ""
@@ -309,6 +360,7 @@ func (m *Manager) setBudget(id string, credits, quotaPercent float64, allow func
 	before := m.summaryLocked(s)
 	m.dropWrapLocked(s)
 	s.budget, s.budgetWarned = store.Budget{}, false
+	s.budgetQuotaFrom = quotaPercent > 0
 	if credits > 0 || quotaPercent > 0 {
 		s.budget = store.Budget{Credits: credits, From: s.usedUnits(), QuotaPercent: quotaPercent}
 		m.count("budget_set")
