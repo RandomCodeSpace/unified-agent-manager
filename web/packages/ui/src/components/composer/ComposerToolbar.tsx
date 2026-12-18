@@ -1073,15 +1073,15 @@ function ComposerToolbarView({
               </Button>
             </Tip>
           ) : compactOffered ? (
-            // Compact first is offered: Send compacts, then sends, as Enter does; the menu beside it can send without.
-            <span className="ml-1 flex items-center max-sm:ml-0.5">
+            // Compact first is offered: Send compacts, then sends, as Enter does; the quiet arrow beside it can send without.
+            <span className="ml-1 flex items-center gap-[3px] max-sm:ml-0.5">
               <Tip label={describeSendTip()}>
                 <Button
                   type="submit"
                   size={phone ? 'icon-md' : 'md'}
-                  variant="ink"
+                  variant="positive"
                   aria-label={blocked ? `Compact and send. ${blocked}` : 'Compact and send'}
-                  className={cn('rounded-r-none', !phone && 'pr-2.5 pl-3 in-data-[fold~=model]:px-2.5')}
+                  className={cn(!phone && 'pr-2.5 pl-3 in-data-[fold~=model]:px-2.5')}
                   loading={busy === 'send'}
                   aria-disabled={sendOff || undefined}
                   onClick={(e) => {
@@ -1097,13 +1097,7 @@ function ComposerToolbarView({
                 <Tip label="More send options">
                   <Menu.Trigger
                     render={
-                      <Button
-                        size="icon-md"
-                        variant="ink"
-                        aria-label="More send options"
-                        className="rounded-l-none border-l border-current/25"
-                        disabled={sendOff}
-                      />
+                      <Button size="icon-md" variant="secondary" aria-label="More send options" disabled={sendOff} />
                     }
                   >
                     <ChevronDown aria-hidden="true" strokeWidth={2.25} />

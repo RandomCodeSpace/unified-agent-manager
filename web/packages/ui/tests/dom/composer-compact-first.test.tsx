@@ -98,11 +98,15 @@ test('the menu holds Send without compacting alone; it skips the compaction for 
   expect(promptBodies(mock)[1]).toMatchObject({ text: 'by the main part', compact_first: true });
 });
 
-test('both halves of the split Send take the Button corners', async () => {
+test('Compact & send is the green Send and the arrow a separate quiet button, each with the Button corners', async () => {
   await openWithCache(-60_000);
   const main = (await waitFor(() => compactSend()))!;
-  expect(main.classList.contains('rounded-full')).toBe(false);
-  expect(moreOptions()!.classList.contains('rounded-full')).toBe(false);
+  const more = moreOptions()!;
+  expect(main.classList.contains('bg-positive')).toBe(true);
+  expect(more.classList.contains('bg-fill')).toBe(true);
+  for (const part of [main, more])
+    for (const joined of ['rounded-full', 'rounded-l-none', 'rounded-r-none'])
+      expect(part.classList.contains(joined)).toBe(false);
 });
 
 test('on a phone the main part is the arrow alone, named Compact and send', async () => {
