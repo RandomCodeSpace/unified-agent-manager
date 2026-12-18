@@ -798,6 +798,20 @@ describe('reading the state', () => {
     await waitFor(() => expect(read).toHaveBeenCalledWith('t3', expect.anything()));
   });
 
+  test('a subagent or background task that ends after the turn reads the state again', async () => {
+    const { mock } = await openSpec('#task=t3', 'implement');
+    await row('Spec steps');
+    const t3 = { ...mockData.seed().tasks.find((t) => t.id === 't3')!, state: 'completed' as const };
+    for (const extra of [{ subagents_running: 1 }, { background_tasks_running: 1 }]) {
+      act(() => mock.broadcast('session', { session: { ...t3, ...extra } }));
+      await new Promise((r) => setTimeout(r, 50));
+      const read = vi.spyOn(api, 'spec');
+      act(() => mock.broadcast('session', { session: t3 }));
+      await waitFor(() => expect(read).toHaveBeenCalledWith('t3', expect.anything()));
+      read.mockRestore();
+    }
+  });
+
   test('with the switch off, nothing is read', async () => {
     const seeded = mockData.seed();
     seeded.settings = { ...seeded.settings, spec_tools: false };
@@ -936,6 +950,42 @@ describe('the steps', () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(prompt).toHaveBeenCalledTimes(1);
     expect((steps.getByRole('button', { name: 'Run Clarify' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('Run and Skip wait while the Thread works after its turn, with or without a step running', async () => {
+    const { user, mock } = await openSpec('#task=t3', 'clarify');
+    const steps = await row('Spec steps');
+    await user.click(screen.getByRole('button', { name: 'Spec Kit: Clarify · 3/8' }));
+    const foot = (await screen.findByText('step 3 of 8')).parentElement!;
+    const buttons = () =>
+      [
+        // The panel is a modal sheet at this width, which hides the row from the accessibility tree.
+        steps.getByRole('button', { name: 'Run Clarify', hidden: true }),
+        steps.getByRole('button', { name: 'Skip to Plan', hidden: true }),
+        within(foot).getByRole('button', { name: 'Run Clarify' }),
+        within(foot).getByRole('button', { name: 'Skip to Plan' }),
+      ] as HTMLButtonElement[];
+    await waitFor(() => expect(buttons().map((b) => b.disabled)).toEqual([false, false, false, false]));
+    const t3 = { ...mockData.seed().tasks.find((t) => t.id === 't3')!, state: 'completed' as const };
+    const session = (extra: object) => () => mock.broadcast('session', { session: { ...t3, ...extra } });
+    const queue = (queue: object[]) => () => mock.broadcast('queue', { session_id: 't3', queue, paused: false });
+    const queued = { request_id: 'q1', text: 'next', queued_at: new Date().toISOString() };
+    const objective = { id: 1, objective: 'Ship it', status: 'active' as const, turn_count: 1 };
+    const cases: [string, () => void, () => void][] = [
+      ['a subagent', session({ subagents_running: 1 }), session({})],
+      ['a background task', session({ background_tasks_running: 1 }), session({})],
+      ['a compaction', session({ compacting: true }), session({})],
+      ['a queued message', queue([queued]), queue([])],
+      ['an objective', session({ execution: { known: true, mode: 'autopilot', objective } }), session({})],
+    ];
+    for (const [name, start, end] of cases) {
+      act(start);
+      await waitFor(() => expect([name, ...buttons().map((b) => b.disabled)]).toEqual([name, true, true, true, true]));
+      act(end);
+      await waitFor(() =>
+        expect([name, ...buttons().map((b) => b.disabled)]).toEqual([name, false, false, false, false]),
+      );
+    }
   });
 
   test('a file in the panel opens in the Files preview, which takes the panel’s place', async () => {

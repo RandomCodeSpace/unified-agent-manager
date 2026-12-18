@@ -536,10 +536,16 @@ function ComposerView({
     !!blocked ||
     (!!modes.editing && !modes.shownPreview.preview);
   // A spec step's Run needs no typed text: its command alone is a turn. It waits for the turn, an upload, the budget and a card.
+  // The Thread still works after its turn while a subagent, a background task, a compaction, a queued message or an
+  // objective's next turn is left.
   const stepBlocked =
     !!busy ||
     locked ||
     live ||
+    backgroundRunning ||
+    !!session.compacting ||
+    queue.length > 0 ||
+    session.execution?.objective?.status === 'active' ||
     session.state === 'starting' ||
     attachments.uploading ||
     !!attachments.refused ||
