@@ -7,14 +7,10 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	"mvdan.cc/sh/v3/syntax"
-
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -36,29 +32,89 @@ type specsBounds struct {
 type specsOwner struct{ name, dir string }
 
 // overlaps reports whether a and b are the same folder or one holds the
-// other.
+// other, by path.
 func overlaps(a, b string) bool { return withinDir(a, b) || withinDir(b, a) }
+
+// chainOf is the identity of path and of each folder above it, path first;
+// nil when path is not there. Identities match a folder however it is
+// named: in another case on a case-insensitive filesystem or through a bind
+// mount.
+func chainOf(path string) []os.FileInfo {
+	var out []os.FileInfo
+	for p := path; ; p = filepath.Dir(p) {
+		info, err := os.Stat(p) // #nosec G703 -- a folder of the owner's choice or UAM's own; only its identity is read.
+		switch {
+		case err == nil:
+			out = append(out, info)
+		case len(out) == 0:
+			return nil
+		}
+		if filepath.Dir(p) == p {
+			return out
+		}
+	}
+}
+
+// inChain reports whether chain holds the folder info.
+func inChain(chain []os.FileInfo, info os.FileInfo) bool {
+	return slices.ContainsFunc(chain, func(c os.FileInfo) bool { return os.SameFile(c, info) })
+}
+
+// overlapsAt is overlaps by path or by identity.
+func overlapsAt(a, b string) bool {
+	if overlaps(a, b) {
+		return true
+	}
+	ca, cb := chainOf(a), chainOf(b)
+	return len(ca) > 0 && len(cb) > 0 && (inChain(ca, cb[0]) || inChain(cb, ca[0]))
+}
+
+// sameDir reports whether a and b name one folder, by path or identity.
+func sameDir(a, b string) bool {
+	if a == b {
+		return true
+	}
+	ia, errA := os.Stat(a) // #nosec G703 -- stored specs repo folders; only their identity is read.
+	ib, errB := os.Stat(b) // #nosec G703 -- as above.
+	return errA == nil && errB == nil && os.SameFile(ia, ib)
+}
 
 // checkPlace refuses dir, an absolute folder with its links resolved, as a
 // specs repo for where it is: the filesystem root, the home folder or a
 // folder holding it, and a folder that is, is in or holds UAM's folder, the
 // Copilot home, a Project folder or a tracked worktree.
+// Folders compare by path and by identity (chainOf). dir need not exist
+// yet: a folder about to be made is in what its parent is in.
 func (b specsBounds) checkPlace(dir string) error {
 	bad := func(format string, args ...any) error {
 		return newError(http.StatusBadRequest, format, args...)
 	}
+	here := chainOf(dir)
+	in := here
+	if here == nil {
+		in = chainOf(filepath.Dir(dir))
+	}
+	// isIn: dir is or is in root; holds: dir is or holds root.
+	isIn := func(root string) bool {
+		rc := chainOf(root)
+		return withinDir(root, dir) || len(rc) > 0 && inChain(in, rc[0])
+	}
+	holds := func(root string) bool {
+		return withinDir(dir, root) || here != nil && inChain(chainOf(root), here[0])
+	}
+	near := func(root string) bool { return root != "" && (isIn(root) || holds(root)) }
 	switch {
 	case dir == string(filepath.Separator):
 		return bad("choose a folder below the filesystem root")
-	case b.home != "" && withinDir(dir, b.home):
+	case b.home != "" && holds(b.home):
 		return bad("%s is or holds your home folder, not a specs repo", dir)
-	case b.config != "" && overlaps(dir, b.config):
+	case near(b.config):
 		return bad("%s is, is in or holds UAM's own folder, not a specs repo", dir)
-	case b.copilot != "" && overlaps(dir, b.copilot):
+	case near(b.copilot):
 		return bad("%s is, is in or holds the Copilot home folder, not a specs repo", dir)
 	}
 	for _, o := range b.owned {
-		if overlaps(dir, o.dir) {
+		if near(o.dir) {
 			return bad("%s is, is in or holds a UAM Project (%s), not a specs repo", dir, o.name)
 		}
 	}
@@ -96,7 +152,8 @@ func (b specsBounds) checkRepo(dir string) error {
 
 // check refuses r as Project id's specs repo: checkRepo, a Project folder
 // name that is not one plain name, a Project folder that exists as anything
-// but a real folder, and the folder another Project already uses there.
+// but a real folder, and the folder another Project already uses there,
+// whatever the case of its name.
 func (b specsBounds) check(r store.WebSpecsRepo, id string) error {
 	if err := checkSpecsFolder(r.Folder); err != nil {
 		return err
@@ -109,7 +166,7 @@ func (b specsBounds) check(r store.WebSpecsRepo, id string) error {
 		return newError(http.StatusBadRequest, "%s in the specs repo is not a folder", r.Folder)
 	}
 	for _, other := range slices.Sorted(maps.Keys(b.bound)) {
-		if other != id && b.bound[other] == r {
+		if o := b.bound[other]; other != id && strings.EqualFold(o.Folder, r.Folder) && sameDir(o.Dir, r.Dir) {
 			return newError(http.StatusBadRequest, "another Project already keeps its specs in %s", filepath.Join(r.Dir, r.Folder))
 		}
 	}
@@ -236,158 +293,21 @@ func inSpecsRepo(path string, repos []string) bool {
 	return slices.ContainsFunc(repos, func(r string) bool { return withinDir(r, path) })
 }
 
-// specsGitReads are the git commands that only read, allowed anywhere in
-// the Thread's own specs folder; specsGitWrites change only the paths they
-// name, each of which must stay in it.
-var (
-	specsGitReads  = []string{"status", "diff", "log", "show", "ls-files", "blame"}
-	specsGitWrites = []string{"add", "commit", "rm", "mv", "restore"}
-)
-
-// specsGitDeny confines the shell calls of use that touch a specs repo,
-// any Project's, to own, the Thread's Project folder in its specs repo (""
-// for none). The repository there is shared by Projects, so a git call in
-// it must stand in own through -C, run one of specsGitReads or
-// specsGitWrites, and name each path it changes inside own: -a, --all,
-// --update, --include, --amend and --pathspec-from-file, which reach the
-// rest of the repository, are refused, as is a commit that names no path.
-// --git-dir, --work-tree, -c core.worktree and GIT_DIR-like variables may
-// not point into a specs repo, and a cd into one is refused, so that no
-// later call runs there unnamed. dir is where the shell stands. It is a
-// seatbelt like gitGuardToolUse, not a sandbox.
-func specsGitDeny(use agentapi.ToolUse, dir, own string, repos []string) string {
-	if len(repos) == 0 {
-		return ""
+// openSpecsRoot opens dir, a Project folder in the specs repo repo, through
+// an os.Root on the repo: dir must be a real folder in it, not a link, and
+// the root refuses any path that leaves the repo.
+func openSpecsRoot(repo, dir string) (*os.Root, error) {
+	rel, err := filepath.Rel(repo, dir)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return nil, fs.ErrNotExist
 	}
-	at := func(base, value string) string {
-		if rest, ok := strings.CutPrefix(value, "~"); ok {
-			home, err := os.UserHomeDir()
-			if err != nil || rest != "" && rest[0] != '/' {
-				return ""
-			}
-			return resolvedPath(home + rest)
-		}
-		return resolvedPath(rawJoin(base, value))
+	r, err := os.OpenRoot(repo)
+	if err != nil {
+		return nil, err
 	}
-	return walkShellCalls(use, func(words []string, assigns []*syntax.Assign) string {
-		if len(words) == 0 {
-			return ""
-		}
-		switch path.Base(words[0]) {
-		case "cd", "pushd":
-			for _, w := range words[1:] {
-				if !strings.HasPrefix(w, "-") && inSpecsRepo(at(dir, w), repos) {
-					return "uam scope: do not cd into a specs repo; run git there with git -C " + cmp.Or(own, "<folder>") + "."
-				}
-			}
-			return ""
-		case "git":
-		default:
-			return ""
-		}
-		for _, a := range assigns {
-			if a.Name != nil && slices.Contains(gitScopeEnv, a.Name.Value) && a.Value != nil && inSpecsRepo(at(dir, glabLiteral(a.Value.Parts)), repos) {
-				return "uam scope: " + a.Name.Value + " may not point into a specs repo; use git -C " + cmp.Or(own, "<folder>") + "."
-			}
-		}
-		cwd, other, i := resolvedPath(dir), "", 1
-		for ; i < len(words) && strings.HasPrefix(words[i], "-"); i++ {
-			flag, value, inline := strings.Cut(words[i], "=")
-			if !inline && gitGlobalTakesValue(flag) && i+1 < len(words) {
-				i++
-				value = words[i]
-			}
-			switch {
-			case flag == "-C":
-				cwd = at(cwd, value)
-			case flag == "--git-dir" || flag == "--work-tree":
-				if inSpecsRepo(at(cwd, value), repos) {
-					return "uam scope: git " + flag + " may not point into a specs repo; use git -C " + cmp.Or(own, "<folder>") + "."
-				}
-				other = flag
-			case flag == "-c":
-				if key, v, ok := strings.Cut(value, "="); ok && strings.EqualFold(key, "core.worktree") && inSpecsRepo(at(cwd, v), repos) {
-					return "uam scope: git -c core.worktree may not point into a specs repo."
-				}
-				other = flag
-			case flag != "--no-pager" && flag != "-P":
-				other = flag
-			}
-		}
-		if !inSpecsRepo(cwd, repos) {
-			return ""
-		}
-		if own == "" {
-			return "uam scope: " + cwd + " is in a specs repo this Project does not use; leave it to the Projects that do."
-		}
-		if !withinDir(own, cwd) {
-			return "uam scope: " + cwd + " is in the specs repo but outside this Project's folder there; run git with -C " + own + "."
-		}
-		if other != "" {
-			return "uam scope: in the specs repo, run git with -C " + own + " and no other option before the command, not " + other + "."
-		}
-		if i >= len(words) {
-			return ""
-		}
-		sub, args := words[i], words[i+1:]
-		switch {
-		case slices.Contains(specsGitReads, sub):
-			if slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--output") }) {
-				return "uam scope: in the specs repo, git " + sub + " may not write --output files."
-			}
-			return ""
-		case slices.Contains(specsGitWrites, sub):
-			return specsGitPaths(sub, args, own)
-		}
-		return "uam scope: in the specs repo, which other Projects share, git runs only " + strings.Join(append(slices.Clone(specsGitReads), specsGitWrites...), ", ") + ". Ask the owner for anything else."
-	})
-}
-
-// specsGitPaths refuses args of git sub, one of specsGitWrites, that reach
-// past the paths it names in own, or name none: the paths must be relative
-// and stay in the folder, with no pathspec magic.
-func specsGitPaths(sub string, args []string, own string) string {
-	deny := func(what string) string {
-		return "uam scope: in the specs repo, git " + sub + " " + what + ". Name each path inside " + own + ", as in git -C " + own + " " + sub + " -- specs/."
+	defer func() { _ = r.Close() }()
+	if info, err := r.Lstat(rel); err != nil || !info.IsDir() {
+		return nil, fs.ErrNotExist
 	}
-	shortValue := map[string]string{"commit": "mFCct", "restore": "s"}[sub]
-	longValue := []string{"--message", "--file", "--reuse-message", "--reedit-message", "--author", "--date", "--template", "--fixup", "--squash", "--cleanup", "--trailer", "--source"}
-	refused := []string{"--all", "--update", "--include", "--amend", "--pathspec-from-file", "--no-ignore-removal"}
-	paths, options := 0, true
-	for j := 0; j < len(args); j++ {
-		a := args[j]
-		switch {
-		case options && a == "--":
-			options = false
-		case options && strings.HasPrefix(a, "--"):
-			name, _, inline := strings.Cut(a, "=")
-			if slices.Contains(refused, name) {
-				return deny("may not use " + name)
-			}
-			if !inline && slices.Contains(longValue, name) {
-				j++
-			}
-		case options && strings.HasPrefix(a, "-") && a != "-":
-			for k := 1; k < len(a); k++ {
-				if strings.ContainsRune("aAuiI", rune(a[k])) {
-					return deny("may not use -" + string(a[k]))
-				}
-				if strings.ContainsRune(shortValue, rune(a[k])) {
-					if k == len(a)-1 {
-						j++
-					}
-					break
-				}
-			}
-		default:
-			if strings.HasPrefix(a, ":") || !filepath.IsLocal(a) {
-				return deny("may not name " + a)
-			}
-			paths++
-		}
-	}
-	if paths == 0 {
-		return deny("names no path")
-	}
-	return ""
+	return r.OpenRoot(rel)
 }

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -235,5 +236,98 @@ func TestRestoreSpecsRepoTraversal(t *testing.T) {
 	dropInvalidSpecsRepos(&cfg, specsBoundsOf(&cfg, home, filepath.Join(top, "config"), ""))
 	if p := cfg.WebProjects["p1"]; p.SpecsRepo != nil || p.SpecsRepoNote != specsRepoRemoved {
 		t.Fatalf("restored project = %+v", p)
+	}
+}
+
+// Folders compare by identity too, so a second name for one folder, as on a
+// case-insensitive filesystem or through a bind mount, is no way around a
+// bound; two Projects' folder names compare whatever their case.
+func TestSpecsRepoIdentity(t *testing.T) {
+	real := gitFolder(t, filepath.Join(resolvedTemp(t), "team-specs"))
+	alias := filepath.Join(resolvedTemp(t), "alias")
+	noErr(t, os.Symlink(real, alias))
+	// The bounds keep the alias as given, as a second name would be.
+	for name, b := range map[string]specsBounds{
+		"config":  {config: alias},
+		"copilot": {copilot: alias},
+		"project": {owned: []specsOwner{{"app", alias}}},
+		"holds":   {owned: []specsOwner{{"app", filepath.Join(alias, "app")}}},
+		"home":    {home: alias},
+	} {
+		if name == "holds" {
+			mkdir(t, real, "app")
+		}
+		if err := b.check(store.WebSpecsRepo{Dir: real, Folder: "x"}, "p"); err == nil {
+			t.Errorf("%s: %s passed through its second name", name, real)
+		}
+	}
+	if !overlapsAt(alias, mkdir(t, real, "sub")) || overlapsAt(alias, resolvedTemp(t)) {
+		t.Fatal("overlapsAt")
+	}
+	b := specsBounds{bound: map[string]store.WebSpecsRepo{"q": {Dir: alias, Folder: "Ledger-App"}}}
+	if err := b.check(store.WebSpecsRepo{Dir: real, Folder: "ledger-app"}, "p"); err == nil || !strings.Contains(err.Error(), "another Project") {
+		t.Fatalf("same folder in another case: %v", err)
+	}
+	// A new specs repo inside a Project folder known by a second name.
+	if err := (specsBounds{owned: []specsOwner{{"app", alias}}}).checkPlace(filepath.Join(real, "new")); err == nil {
+		t.Fatal("made a specs repo in a Project through its second name")
+	}
+}
+
+// Extension changes check the specs repo again after the catalogs load,
+// just before specify runs there.
+func TestSpecExtensionRechecksSpecsRepo(t *testing.T) {
+	for name, change := range map[string]func(ts *testServer, id, repo, specs string){
+		"linked": func(_ *testServer, _, _, specs string) {
+			noErr(t, os.Rename(specs, specs+".moved"))
+			noErr(t, os.Symlink(specs+".moved", specs))
+		},
+		"changed": func(ts *testServer, id, repo, _ string) {
+			noErr(t, os.MkdirAll(filepath.Join(repo, "other", ".specify"), 0o755))
+			if _, err := ts.m.SetProjectSpecsRepo(id, &store.WebSpecsRepo{Dir: repo, Folder: "other"}); err != nil {
+				t.Errorf("SetProjectSpecsRepo: %v", err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bin := noSpecCLIs(t)
+			fakeSpecifyCLI(t, bin)
+			ts := newTestServer(t, ServerConfig{})
+			specsRepoOn(t, ts)
+			repo := specsRepoDir(t)
+			specs := filepath.Join(repo, "ledger-app")
+			noErr(t, os.CopyFS(specs, os.DirFS(filepath.Join("..", "spectools", "testdata", "speckit-clarify"))))
+			var id string
+			var once sync.Once
+			extensionCatalogs(t, ts, func() { once.Do(func() { change(ts, id, repo, specs) }) })
+			runs := stubExtensionExec(t)
+			id = addProject(t, ts.m, resolvedTemp(t))
+			putSpecsRepo(t, ts, http.StatusOK, id, specsBody(repo, "ledger-app"))
+			if _, raw := extensionPost(t, ts, http.StatusConflict, id, `{"action":"install","id":"corp-secreview","source":"platform"}`); !strings.Contains(raw, "specs repo") {
+				t.Fatalf("install = %s", raw)
+			}
+			if len(*runs) != 0 {
+				t.Fatalf("ran %+v", *runs)
+			}
+		})
+	}
+}
+
+// The viewer opens a specs file through the repo root, then the folder:
+// a folder that is a link, or a link on the way, is refused.
+func TestOpenSpecsRoot(t *testing.T) {
+	repo := specsRepoDir(t)
+	specs := mkdir(t, repo, "ledger-app")
+	if r, err := openSpecsRoot(repo, specs); err != nil {
+		t.Fatal(err)
+	} else {
+		_ = r.Close()
+	}
+	noErr(t, os.Symlink(specs, filepath.Join(repo, "linked")))
+	for _, dir := range []string{filepath.Join(repo, "linked"), repo, filepath.Dir(repo), filepath.Join(repo, "missing")} {
+		if r, err := openSpecsRoot(repo, dir); err == nil {
+			_ = r.Close()
+			t.Errorf("opened %s", dir)
+		}
 	}
 }

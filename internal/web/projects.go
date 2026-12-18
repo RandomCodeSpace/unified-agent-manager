@@ -86,7 +86,7 @@ func (m *Manager) AddProject(dir, name string) (Project, error) {
 			existing = p.ID
 		}
 		// A specs repo is in no Project (validSpecsRepoLocked).
-		if p.SpecsRepo != nil && overlaps(canonical, p.SpecsRepo.Dir) {
+		if p.SpecsRepo != nil && overlapsAt(canonical, p.SpecsRepo.Dir) {
 			specsOf = p.Name
 		}
 	}

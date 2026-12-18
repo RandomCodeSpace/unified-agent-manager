@@ -199,6 +199,25 @@ func TestSpecsRepoAccess(t *testing.T) {
 		t.Fatalf("other request = %+v", otherConv.Request())
 	}
 	o := budgetSession(t, m, otherSum.ID)
+	// Its git may not reach into the specs repo either, but it may set its
+	// own GIT_ variables and git options.
+	for command, deny := range map[string]bool{
+		"GIT_DIR=" + repo + "/.git git log":                                   true,
+		"export GIT_WORK_TREE=" + specs:                                       true,
+		"env -C " + specs + " git status":                                     true,
+		"env GIT_DIR=" + repo + "/.git git status":                            true,
+		"cd " + filepath.Dir(repo) + " && git -C team-specs/ledger-app add .": true,
+		"git --git-dir=" + repo + "/.git status":                              true,
+		"git -c core.worktree=" + specs + " status":                           true,
+		"export GIT_DIR=/elsewhere/.git":                                      false,
+		"git -c user.name=x status":                                           false,
+		"env -C /tmp git status":                                              false,
+	} {
+		use := agentapi.ToolUse{Tool: "bash", Workdir: o.workdir, Args: map[string]any{"command": command}}
+		if got := m.preToolUse(t.Context(), o, use).Deny; (got != "") != deny {
+			t.Errorf("other Project %q: deny = %q", command, got)
+		}
+	}
 	m.mu.Lock()
 	o.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/y", Worktree: o.workdir}
 	m.mu.Unlock()
@@ -229,7 +248,8 @@ func gitTable(t *testing.T, git func(string) string, specs, repo string, worktre
 		"git -C " + specs + "/specs add 004/spec.md":                     false,
 		"git -C " + specs + " add -- specs/":                             false,
 		"git -C " + specs + " commit -m 'spec: csv' -- specs/004":        false,
-		"git -C " + specs + " commit -sm wip specs/004":                  false,
+		"git -C " + specs + " commit -s -m wip specs/004":                false,
+		"git -C " + specs + " commit -sm wip specs/004":                  true,
 		"git -C " + specs + " restore --staged -- specs/004/spec.md":     false,
 		"git -C " + specs + " mv specs/a specs/b":                        false,
 		"git -C " + specs + " log -- ../billing-api":                     false,
@@ -261,12 +281,48 @@ func gitTable(t *testing.T, git func(string) string, specs, repo string, worktre
 		"git -C " + specs + " push":                                      true,
 		"git --git-dir=" + repo + "/.git log":                            true,
 		"git -C " + filepath.Dir(repo) + " status":                       worktree,
-		"GIT_WORK_TREE=" + specs + "/../.. git status":                   worktree,
+		"GIT_WORK_TREE=" + specs + "/../.. git status":                   true,
 		"GIT_DIR=" + repo + "/.git git add x":                            true,
 		"cd " + specs + " && git add .":                                  true,
 		"cd " + specs:                                                    true,
 		"cd " + repo + "; ls":                                            true,
 		"sh -c 'cd " + specs + " && git commit -a -m x'":                 true,
+		// Shortened long options are refused like any unlisted one.
+		"git -C " + specs + " add --pathspec-from-f=list":  true,
+		"git -C " + specs + " add --al specs":              true,
+		"git -C " + specs + " commit --am -m x -- specs":   true,
+		"git -C " + specs + " commit --inc -m x -- specs":  true,
+		"git -C " + specs + " commit --mess=x -- specs":    true,
+		"git -C " + specs + " commit --message=x -- specs": false,
+		"git -C " + specs + " status --porc":               true,
+		"git -C " + specs + " log -5 --oneline":            false,
+		"git -C " + specs + " log -n 5":                    false,
+		"git -C " + specs + " log --output=/tmp/x":         true,
+		// env, GIT_ variables and git's own redirections.
+		"env -C " + specs + " git add ../billing-api/spec.md": true,
+		"env -C " + specs + " git status":                     true,
+		"env --chdir=" + repo + " git status":                 true,
+		"timeout 5 env -C " + repo + " git status":            true,
+		"env GIT_DIR=" + repo + "/.git git status":            true,
+		"env GIT_CONFIG_COUNT=1 git status":                   true,
+		"env GIT_DIR=/elsewhere/.git ls":                      true,
+		"export GIT_DIR=/elsewhere/.git":                      true,
+		"export GIT_WORK_TREE":                                true,
+		"declare -x GIT_CONFIG_PARAMETERS=x":                  true,
+		"GIT_DIR=/elsewhere/.git":                             true,
+		"GIT_INDEX_FILE=/tmp/i git status":                    true,
+		"git -c user.name=x status":                           true,
+		"git --git-dir=/elsewhere/.git status":                true,
+		"git --work-tree=/elsewhere status":                   true,
+		"git -C \"$(echo " + specs + ")\" status":             true,
+		"git status": false,
+		// cd followed through the command line.
+		"cd " + filepath.Dir(repo) + " && cd team-specs/billing-api && git add .":    true,
+		"cd " + filepath.Dir(repo) + "; git -C team-specs/billing-api status":        true,
+		"cd " + filepath.Dir(repo) + " || true; git -C team-specs/ledger-app status": false,
+		"cd $HOME/x && git status": true,
+		"cd - && git status":       true,
+		"cd /tmp && git status":    false,
 	} {
 		if got := git(command); (got != "") != deny {
 			t.Errorf("%q: deny = %q", command, got)

@@ -706,33 +706,59 @@ func (m *Manager) ViewFile(id, rel string) (*ServedFile, error) {
 }
 
 // ViewSpecsFile is ViewFile for a file of the Thread's Project folder in
-// its specs repo, opened through an os.Root on that folder alone. It also
-// refuses any ".." and any link on the way, inside the folder or not.
+// its specs repo. It opens the file through an os.Root on the repo, then
+// one on the folder, then the file in it, so nothing reached by a link
+// swapped in later can leave the folder; it also refuses any ".." and any
+// link on the way.
 func (m *Manager) ViewSpecsFile(id, rel string) (*ServedFile, error) {
 	s, err := m.lookup(id)
 	if err != nil {
 		return nil, err
 	}
 	m.mu.Lock()
-	dir := m.specsDirLocked(m.projects[s.projectID])
+	specs := m.specsLocked(m.projects[s.projectID])
 	m.mu.Unlock()
 	notFound := newError(http.StatusNotFound, msgFileNotFound)
 	clean := filepath.FromSlash(strings.TrimSuffix(rel, "/"))
-	if dir == "" || !filepath.IsLocal(clean) || slices.Contains(strings.Split(filepath.ToSlash(clean), "/"), "..") {
+	if specs == nil || !filepath.IsLocal(clean) || slices.Contains(strings.Split(filepath.ToSlash(clean), "/"), "..") {
 		return nil, notFound
 	}
-	full := filepath.Join(dir, clean)
-	if real, err := filepath.EvalSymlinks(full); err != nil || real != full {
+	root, err := openSpecsRoot(specs.Repo, specs.Dir)
+	if err != nil {
 		return nil, notFound
 	}
-	// A folder serves its index.html, which may not be a link either.
-	if info, err := os.Lstat(full); err == nil && info.IsDir() { // #nosec G703 -- full is in the validated specs folder, links refused above.
-		index := filepath.Join(full, indexDocument)
-		if real, err := filepath.EvalSymlinks(index); err == nil && real != index {
+	defer func() { _ = root.Close() }()
+	parts := strings.Split(filepath.ToSlash(clean), "/")
+	var info fs.FileInfo
+	for i := range parts {
+		if info, err = root.Lstat(filepath.Join(parts[:i+1]...)); err != nil || info.Mode()&fs.ModeSymlink != 0 {
 			return nil, notFound
 		}
 	}
-	return openView(dir, rel)
+	name := clean
+	if info.IsDir() {
+		// A folder serves its index.html, which may not be a link either.
+		if !strings.HasSuffix(rel, "/") {
+			return nil, errViewFolder
+		}
+		name = filepath.Join(clean, indexDocument)
+		if info, err = root.Lstat(name); err != nil {
+			return nil, notFound
+		}
+	}
+	if !info.Mode().IsRegular() {
+		return nil, notFound
+	}
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, notFound
+	}
+	served, err := viewType(f, name)
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return served, nil
 }
 
 func openView(workdir, rel string) (*ServedFile, error) {

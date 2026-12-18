@@ -205,6 +205,19 @@ func (m *Manager) ChangeSpecExtension(id string, in SpecExtensionAction) (SpecSe
 	if changed {
 		return SpecSetupResult{}, newError(http.StatusConflict, "the Extension catalogs setting changed; try again")
 	}
+	// The specs repo is checked again just before specify runs in it.
+	if r != nil {
+		again, err := m.projectSpecs(id)
+		if err != nil {
+			return SpecSetupResult{}, err
+		}
+		if again == nil || *again != *r {
+			return SpecSetupResult{}, newError(http.StatusConflict, "the specs repo changed; try again")
+		}
+		if err := sameSpecDir(dir); err != nil {
+			return SpecSetupResult{}, newError(http.StatusConflict, "the specs repo cannot be used: %s", err.Error())
+		}
+	}
 	// The service's context: a change the owner confirmed finishes even
 	// when the page closes.
 	var res spectools.SetupResult

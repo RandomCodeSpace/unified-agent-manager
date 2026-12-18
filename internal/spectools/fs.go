@@ -49,7 +49,7 @@ func openSpecsTree(specs *Specs) *tree {
 		return nil
 	}
 	rel, err := filepath.Rel(specs.Repo, specs.Dir)
-	if err != nil || !filepath.IsLocal(rel) {
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
 		return nil
 	}
 	repo, err := os.OpenRoot(specs.Repo)
