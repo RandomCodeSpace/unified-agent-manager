@@ -3,7 +3,9 @@ package web
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -98,8 +100,9 @@ type BackupsView struct {
 type backupsEvent struct {
 	Seq     uint64         `json:"seq"`
 	Running *BackupRunning `json:"running"`
-	// Items is set when a backup or restore ends.
-	Items []backup.Item `json:"items,omitempty"`
+	// Items is set, an empty list included, when a backup or restore ends
+	// and after an upload or a delete.
+	Items *[]backup.Item `json:"items,omitempty"`
 }
 
 // backupState is the manager's backups bookkeeping, under Manager.mu.
@@ -184,7 +187,7 @@ func (e *triesError) Error() string {
 
 // noteBackupLocked sends the backups event: always when force, else at most
 // every backupEventGap. The caller holds mu.
-func (m *Manager) noteBackupLocked(force bool, items []backup.Item) {
+func (m *Manager) noteBackupLocked(force bool, items *[]backup.Item) {
 	now := time.Now()
 	if !force && now.Sub(m.backups.sentAt) < backupEventGap {
 		return
@@ -240,11 +243,7 @@ func (m *Manager) startBackupJob(id, kind string) (context.Context, error) {
 // endBackupJob ends the job id: cleared on success, kept as failed with why
 // otherwise, and the list sent again.
 func (m *Manager) endBackupJob(id string, err error) {
-	dir, _ := m.backupsDir()
-	items, listErr := backup.List(dir)
-	if listErr != nil {
-		log.Warn("list backups failed", "error", listErr)
-	}
+	items := m.listForEvent()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r := m.backups.running
@@ -268,6 +267,21 @@ func (m *Manager) endBackupJob(id string, err error) {
 		r.Phase, r.Note = backupFailed, err.Error()
 	}
 	m.noteBackupLocked(true, items)
+}
+
+// listForEvent is the backups list for the backups event, nil when it
+// cannot be read.
+func (m *Manager) listForEvent() *[]backup.Item {
+	dir, err := m.backupsDir()
+	var items []backup.Item
+	if err == nil {
+		items, err = backup.List(dir)
+	}
+	if err != nil {
+		log.Warn("list backups failed", "error", err)
+		return nil
+	}
+	return &items
 }
 
 // BackupsView is the backups page.
@@ -387,9 +401,10 @@ type backupOptions struct {
 	version     string
 }
 
-// makeBackup writes backup fileID into the backups folder for job id and
-// prunes its kind. The automatic backup of a restore shows as its
-// backup_first phase.
+// makeBackup writes backup fileID into the backups folder for job id. An
+// export prunes the exports after it; a restore prunes the automatic
+// backups only once it has read the backup it restores. The automatic
+// backup of a restore shows as its backup_first phase.
 func (m *Manager) makeBackup(ctx context.Context, id, fileID string, opts backupOptions) error {
 	dir, err := m.backupsDir()
 	if err != nil {
@@ -422,14 +437,32 @@ func (m *Manager) makeBackup(ctx context.Context, id, fileID string, opts backup
 		return err
 	}
 	phase(backupCompress, total)
-	return saveBackup(dir, fileID, opts.kind, func(f *os.File) error {
+	err = saveBackup(dir, fileID, func(f *os.File) error {
 		return b.Finish(ctx, f, &man, secrets, opts.passphrase)
 	})
+	if err == nil && opts.kind == backup.KindExport {
+		m.pruneBackups(dir, backup.KindExport)
+	}
+	return err
 }
 
-// saveBackup writes backup id of kind through a temporary file in dir,
-// renames it once whole and prunes the kind.
-func saveBackup(dir, id, kind string, write func(*os.File) error) error {
+// pruneBackups keeps the newest backup.Keep backups of kind, and always
+// the one a running backup or restore uses.
+func (m *Manager) pruneBackups(dir, kind string) {
+	var protect []string
+	m.mu.Lock()
+	if r := m.backups.running; r != nil {
+		protect = append(protect, r.ID)
+	}
+	m.mu.Unlock()
+	if err := backup.Prune(dir, kind, backup.Keep, protect...); err != nil {
+		log.Warn("prune backups failed", "kind", kind, "error", err)
+	}
+}
+
+// saveBackup writes backup id through a temporary file in dir and renames
+// it once whole.
+func saveBackup(dir, id string, write func(*os.File) error) error {
 	f, err := os.CreateTemp(dir, ".writing-*"+backup.Ext)
 	if err != nil {
 		return err
@@ -441,11 +474,6 @@ func saveBackup(dir, id, kind string, write func(*os.File) error) error {
 	}
 	if err = errors.Join(err, f.Close()); err == nil {
 		err = os.Rename(f.Name(), filepath.Join(dir, id+backup.Ext))
-	}
-	if err == nil {
-		if pruneErr := backup.Prune(dir, kind, backup.Keep); pruneErr != nil {
-			log.Warn("prune backups failed", "kind", kind, "error", pruneErr)
-		}
 	}
 	return err
 }
@@ -710,11 +738,8 @@ func addOrgFiles(ctx context.Context, b *backup.Builder, w store.WebSettings, ho
 }
 
 // copilotLockFile reports the Copilot session files a backup leaves out:
-// the CLI's live locks.
-func copilotLockFile(rel string, d fs.DirEntry) bool {
-	name := d.Name()
-	return strings.HasSuffix(name, ".lock") || strings.HasPrefix(name, "inuse.") || name == ".session-operation-locks" || name == "session-store.db"
-}
+// the CLI's live locks and index (backup.LockFile).
+func copilotLockFile(_ string, d fs.DirEntry) bool { return backup.LockFile(d.Name()) }
 
 // addCopilotSessions adds session-state/<convID> for each Thread's
 // conversation, without lock files.
@@ -827,13 +852,11 @@ func (m *Manager) DeleteBackup(id string) error {
 		m.mu.Unlock()
 		return newError(http.StatusConflict, "the backup is in use")
 	}
-	delete(m.backups.tries, id)
 	m.mu.Unlock()
 	if err := os.Remove(path); err != nil {
 		return err
 	}
-	dir, _ := m.backupsDir()
-	items, _ := backup.List(dir)
+	items := m.listForEvent()
 	m.mu.Lock()
 	m.noteBackupLocked(true, items)
 	m.mu.Unlock()
@@ -848,16 +871,16 @@ func (m *Manager) UploadBackup(body io.Reader) (string, error) {
 		return "", err
 	}
 	id := backup.NewID(backup.KindExport, m.now())
-	err = saveBackup(dir, id, backup.KindExport, func(f *os.File) error {
+	err = saveBackup(dir, id, func(f *os.File) error {
 		var tooLarge *http.MaxBytesError
 		if _, err := io.Copy(f, body); errors.As(err, &tooLarge) {
-			return newError(http.StatusRequestEntityTooLarge, "the backup is larger than 4 GiB")
+			return newError(http.StatusRequestEntityTooLarge, "the backup is larger than the upload cap of %d bytes", tooLarge.Limit)
 		} else if err != nil {
 			return err
 		}
 		_, err := f.Seek(0, io.SeekStart)
 		if err == nil {
-			_, err = backup.ReadManifest(f)
+			_, err = backup.ReadManifest(m.ctx, f)
 		}
 		if err != nil {
 			return newError(http.StatusBadRequest, "%s", err.Error())
@@ -867,42 +890,69 @@ func (m *Manager) UploadBackup(body io.Reader) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	items, _ := backup.List(dir)
+	m.pruneBackups(dir, backup.KindExport)
+	items := m.listForEvent()
 	m.mu.Lock()
 	m.noteBackupLocked(true, items)
 	m.mu.Unlock()
 	return id, nil
 }
 
-// triesLeftLocked is how many wrong passphrases backup id still takes.
-// The caller holds mu.
-func (m *Manager) triesLeftLocked(id string) int {
-	if left, ok := m.backups.tries[id]; ok {
+// triesKey names the keys and tokens an archive seals, whatever upload of
+// it holds them: the SHA-256 of its secrets.enc.
+func triesKey(a *backup.Archive) string {
+	h := sha256.Sum256(a.Secrets)
+	return hex.EncodeToString(h[:])
+}
+
+// triesLeftLocked is how many wrong passphrases the keys of key still
+// take. The caller holds mu.
+func (m *Manager) triesLeftLocked(key string) int {
+	if left, ok := m.backups.tries[key]; ok {
 		return left
 	}
 	return backupTries
 }
 
-// unlockSecrets opens a's secrets with passphrase, counting a wrong one
-// against id's tries.
-func (m *Manager) unlockSecrets(id string, a *backup.Archive, passphrase string) ([]byte, error) {
+// takeTry takes one try at key's passphrase, refused when none is left.
+func (m *Manager) takeTry(key string) error {
 	m.mu.Lock()
-	left := m.triesLeftLocked(id)
-	m.mu.Unlock()
+	defer m.mu.Unlock()
+	left := m.triesLeftLocked(key)
 	if left == 0 {
-		return nil, &triesError{0}
+		return &triesError{0}
+	}
+	if m.backups.tries == nil {
+		m.backups.tries = map[string]int{}
+	}
+	m.backups.tries[key] = left - 1
+	return nil
+}
+
+// giveTry gives back a try that did not meet a wrong passphrase.
+func (m *Manager) giveTry(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if left, ok := m.backups.tries[key]; ok && left < backupTries {
+		m.backups.tries[key] = left + 1
+	}
+}
+
+// unlockSecrets opens a's secrets with passphrase. A try is taken before
+// the key is derived, so attempts at once cannot pass the limit, and given
+// back unless the passphrase was wrong.
+func (m *Manager) unlockSecrets(a *backup.Archive, passphrase string) ([]byte, error) {
+	key := triesKey(a)
+	if err := m.takeTry(key); err != nil {
+		return nil, err
 	}
 	plain, err := a.OpenSecrets(passphrase)
 	if errors.Is(err, backup.ErrWrongPassphrase) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if m.backups.tries == nil {
-			m.backups.tries = map[string]int{}
-		}
-		left = max(m.triesLeftLocked(id)-1, 0)
-		m.backups.tries[id] = left
-		return nil, &triesError{left}
+		return nil, &triesError{m.triesLeftLocked(key)}
 	}
+	m.giveTry(key)
 	return plain, err
 }
 
@@ -963,7 +1013,7 @@ func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
-	man, err := backup.ReadManifestFile(path)
+	man, err := backup.ReadManifestFile(r.Context(), path)
 	if err != nil {
 		writeFailure(w, newError(http.StatusUnprocessableEntity, "%s", err.Error()))
 		return

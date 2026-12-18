@@ -19,6 +19,12 @@ import (
 // putBackup writes an archive of files as a backup of kind in e's folder.
 func (e *backupEnv) putBackup(t *testing.T, kind string, man backup.Manifest, files map[string]string) string {
 	t.Helper()
+	return e.putBackupAt(t, kind, time.Now(), man, files)
+}
+
+// putBackupAt is putBackup arriving at at.
+func (e *backupEnv) putBackupAt(t *testing.T, kind string, at time.Time, man backup.Manifest, files map[string]string) string {
+	t.Helper()
 	dir, err := e.m.backupsDir()
 	noErr(t, err)
 	b, err := backup.NewBuilder(dir)
@@ -27,7 +33,7 @@ func (e *backupEnv) putBackup(t *testing.T, kind string, man backup.Manifest, fi
 	for name, body := range files {
 		noErr(t, b.Add(context.Background(), name, int64(len(body)), strings.NewReader(body)))
 	}
-	id := backup.NewID(kind, time.Now())
+	id := backup.NewID(kind, at)
 	f, err := os.Create(filepath.Join(dir, id+backup.Ext))
 	noErr(t, err)
 	noErr(t, b.Finish(context.Background(), f, &man, nil, ""))
@@ -58,12 +64,12 @@ func TestRemapConfigMovesWorktreesScratchAndBranches(t *testing.T) {
 	}
 	newRepo, home := t.TempDir(), t.TempDir()
 	noErr(t, os.Mkdir(filepath.Join(home, "code"), 0o700))
-	moved := remapConfig(&cfg, backup.Manifest{Machine: backup.Machine{Home: "/old/home"}}, map[string]string{"p1": newRepo, "p2": remapSkip}, "/new/config", home, now)
+	remapConfig(&cfg, backup.Manifest{Machine: backup.Machine{Home: "/old/home"}}, map[string]string{"p1": newRepo, "p2": remapSkip}, "/new/config", home, now)
 	got := func(key string) store.SessionRecord { return cfg.Sessions[key] }
-	if got("a").Workdir != filepath.Join(newRepo, "sub") || moved["ca"] != filepath.Join(newRepo, "sub") {
-		t.Errorf("a = %s, moved %v", got("a").Workdir, moved)
+	if got("a").Workdir != filepath.Join(newRepo, "sub") {
+		t.Errorf("a = %s", got("a").Workdir)
 	}
-	if w := got("w"); w.Workdir != newRepo || w.Web.Place.Worktree != "" || w.Web.Place.Branch != "uam/feature" || moved["cw"] != newRepo {
+	if w := got("w"); w.Workdir != newRepo || w.Web.Place.Worktree != "" || w.Web.Place.Branch != "uam/feature" {
 		t.Errorf("worktree thread = %s %+v", w.Workdir, w.Web.Place)
 	}
 	if got("s").Workdir != "/new/config/scratch/thread-s" || cfg.WebProjects["ns"].Dir != "/new/config/scratch" {
@@ -229,30 +235,22 @@ func TestFailedAndCancelledJobs(t *testing.T) {
 
 // The service applies a staged restore before it opens the store.
 func TestApplyStagedRestoreAtStart(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("COPILOT_HOME", filepath.Join(home, ".copilot"))
+	copilotHome := filepath.Join(home, ".copilot")
 	config := filepath.Join(home, "config")
 	staging := filepath.Join(config, backup.DirName, backup.StagingName)
 	writeBackupFile(t, filepath.Join(staging, "uam", "sessions.json"), "new")
 	writeBackupFile(t, filepath.Join(staging, "copilot", "session-state", "c", "events.jsonl"), "{}")
 	noErr(t, backup.WritePlan(staging, backup.Plan{Replace: []string{"sessions.json"}, Included: []string{"sessions.json"}}))
-	applyStagedRestore(filepath.Join(config, "sessions.json"))
+	noErr(t, applyStagedRestore(filepath.Join(config, "sessions.json"), copilotHome))
 	if got, _ := os.ReadFile(filepath.Join(config, "sessions.json")); string(got) != "new" {
 		t.Fatalf("sessions.json = %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".copilot", "session-state", "c", "events.jsonl")); err != nil {
+	if _, err := os.Stat(filepath.Join(copilotHome, "session-state", "c", "events.jsonl")); err != nil {
 		t.Fatal(err)
 	}
-	// A broken staging is logged and kept for the next start.
-	noErr(t, os.MkdirAll(staging, 0o700))
-	writeBackupFile(t, filepath.Join(staging, "ready"), "")
-	applyStagedRestore(filepath.Join(config, "sessions.json"))
-	if _, err := os.Stat(staging); err != nil {
-		t.Fatal("broken staging removed")
-	}
-	t.Setenv("COPILOT_HOME", "relative")
-	noErr(t, os.RemoveAll(staging))
-	applyStagedRestore(filepath.Join(config, "sessions.json"))
+	noErr(t, applyStagedRestore(filepath.Join(config, "sessions.json"), copilotHome))
 }
 
 func TestCopilotHomeMustBeAbsolute(t *testing.T) {

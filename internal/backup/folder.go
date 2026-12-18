@@ -3,6 +3,7 @@ package backup
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -10,15 +11,16 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // Backup kinds: made by the owner (or uploaded), or made by UAM before a
@@ -102,7 +104,7 @@ func List(dir string) ([]Item, error) {
 		if err != nil {
 			continue
 		}
-		m, err := ReadManifestFile(filepath.Join(dir, e.Name()))
+		m, err := ReadManifestFile(context.Background(), filepath.Join(dir, e.Name()))
 		if err != nil {
 			log.Warn("unreadable backup left out of the list", "id", id, "error", err)
 			continue
@@ -120,8 +122,9 @@ func idOrder(id string) string {
 	return rest
 }
 
-// Prune removes the oldest backups of kind in dir past the newest keep.
-func Prune(dir, kind string, keep int) error {
+// Prune removes the oldest backups of kind in dir past the newest keep,
+// never one of the IDs in protect, such as a backup being restored.
+func Prune(dir, kind string, keep int, protect ...string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -136,7 +139,9 @@ func Prune(dir, kind string, keep int) error {
 	slices.SortFunc(ids, func(a, b string) int { return cmp.Compare(idOrder(b), idOrder(a)) })
 	var errs []error
 	for _, id := range ids[min(keep, len(ids)):] {
-		errs = append(errs, os.Remove(filepath.Join(dir, id+Ext)))
+		if !slices.Contains(protect, id) {
+			errs = append(errs, os.Remove(filepath.Join(dir, id+Ext)))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -176,30 +181,101 @@ type Plan struct {
 	Counts   Counts   `json:"counts"`
 }
 
+// KeyFileName is the store's key file, which a restore with keys and tokens
+// stages beside the store it sealed with it.
+const KeyFileName = "byom.key"
+
+// replaceable reports whether a plan may name name: the UAM data an archive
+// carries, or the key file a restore staged itself.
+func replaceable(name string) bool {
+	return slices.Contains(uamFiles, name) || slices.Contains(uamTrees, name) || name == KeyFileName
+}
+
 // Imported is the record of the last restore applied.
 type Imported struct {
 	Counts Counts    `json:"counts"`
 	At     time.Time `json:"at"`
 }
 
-// WritePlan writes plan in staging and marks the staging ready to apply.
-func WritePlan(staging string, plan Plan) error {
-	data, err := json.Marshal(plan)
+// Apply bookkeeping in the staging folder: the originals moved aside, and
+// the mark that every original is aside.
+const (
+	asideDir    = "old"
+	swappedName = "swapped"
+)
+
+// writeSynced writes data to path whole: through a synced temporary file
+// in the same folder, renamed into place, and the folder synced.
+func writeSynced(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(staging, planName), data, 0o600); err != nil {
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err == nil {
+		err = syncDir(dir)
+	}
+	return err
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir) // #nosec G304 -- a folder of the service's own config.
+	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(staging, readyName), nil, 0o600)
+	return errors.Join(d.Sync(), d.Close())
+}
+
+// WritePlan writes plan in staging, then marks the staging ready to apply;
+// each lands whole.
+func WritePlan(staging string, plan Plan) error {
+	data, err := json.Marshal(plan)
+	if err == nil {
+		err = writeSynced(filepath.Join(staging, planName), data)
+	}
+	if err == nil {
+		err = writeSynced(filepath.Join(staging, readyName), nil)
+	}
+	return err
+}
+
+// Disarm removes the staged restore under configDir, ready mark first, so
+// no start applies it.
+func Disarm(configDir string) error {
+	staging := filepath.Join(configDir, DirName, StagingName)
+	err := os.Remove(filepath.Join(staging, readyName))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.RemoveAll(staging)
 }
 
 // ApplyStaged applies a restore staged under configDir before anything
-// opens UAM's data: it replaces the names its plan lists, adds the staged
-// Copilot session folders copilotHome does not have yet, and the staged
-// mcp-config.json when copilotHome has none. Staging never marked ready is
-// removed. Each step can run again after a crash halfway.
+// opens UAM's data. It adds the staged Copilot session folders copilotHome
+// does not have, and the staged mcp-config.json when it has none; it then
+// moves the originals of every name the plan replaces aside and the staged
+// copies in. A failure puts the originals back and keeps the restore
+// staged, so the next start tries again; a crash leaves a state the next
+// start finishes. Once applied, the ready mark goes first, so no later
+// start applies it again. Staging never marked ready is removed.
 func ApplyStaged(configDir, copilotHome string) (bool, error) {
+	return applyStaged(configDir, copilotHome, nil)
+}
+
+// applyStaged is ApplyStaged with step, when not nil, called before each
+// step; tests fail or crash a step with it.
+func applyStaged(configDir, copilotHome string, step func(string) error) (bool, error) {
+	if step == nil {
+		step = func(string) error { return nil }
+	}
 	staging := filepath.Join(configDir, DirName, StagingName)
 	if _, err := os.Stat(filepath.Join(staging, readyName)); err != nil {
 		if _, dirErr := os.Stat(staging); dirErr == nil {
@@ -207,110 +283,232 @@ func ApplyStaged(configDir, copilotHome string) (bool, error) {
 		}
 		return false, nil
 	}
-	data, err := os.ReadFile(filepath.Join(staging, planName)) // #nosec G304 -- the service's own staging folder.
+	plan, err := readPlan(staging)
 	if err != nil {
 		return false, err
 	}
-	var plan Plan
-	if err := json.Unmarshal(data, &plan); err != nil {
+	// Copilot first: it only adds folders, so a failure there leaves UAM's
+	// data as it was.
+	if err := step("copilot"); err != nil {
 		return false, err
-	}
-	for _, name := range plan.Replace {
-		if !validName(UAMTree + name) {
-			return false, fmt.Errorf("the staged restore names %q", name)
-		}
-		src, dst := filepath.Join(staging, "uam", name), filepath.Join(configDir, name)
-		if _, err := os.Lstat(src); err != nil {
-			if slices.Contains(plan.Included, name) {
-				continue // moved in by an earlier, interrupted apply
-			}
-			if err := removeData(dst); err != nil {
-				return false, err
-			}
-			continue
-		}
-		if err := removeData(dst); err != nil {
-			return false, err
-		}
-		if err := os.Rename(src, dst); err != nil {
-			return false, err
-		}
 	}
 	if copilotHome != "" {
 		if err := addCopilot(staging, copilotHome); err != nil {
-			return false, err
+			return false, fmt.Errorf("add the restored Copilot sessions: %w", err)
 		}
 	}
-	rec, err := json.Marshal(Imported{Counts: plan.Counts, At: time.Now().UTC()})
+	err = swapIn(staging, configDir, plan, step)
+	if err == nil {
+		err = step("disarm")
+	}
+	if err == nil {
+		// The ready mark goes first: from here no start applies this again.
+		if err = os.Remove(filepath.Join(staging, readyName)); err == nil {
+			err = syncDir(staging)
+		}
+	}
 	if err != nil {
+		if backErr := putBack(staging, configDir, plan); backErr != nil {
+			return false, fmt.Errorf("%w; putting the earlier data back also failed: %w", err, backErr)
+		}
 		return false, err
 	}
-	if err := os.WriteFile(filepath.Join(configDir, DirName, importedName), rec, 0o600); err != nil {
-		return false, err
+	rec, err := json.Marshal(Imported{Counts: plan.Counts, At: time.Now().UTC()})
+	if err == nil {
+		err = writeSynced(filepath.Join(configDir, DirName, importedName), rec)
 	}
-	return true, os.RemoveAll(staging)
+	if err = errors.Join(err, os.RemoveAll(staging)); err != nil {
+		log.Warn("finish the applied restore failed", "error", err)
+	}
+	return true, nil
 }
 
-// removeData removes dst, and an SQLite database's journal files with it.
-func removeData(dst string) error {
-	errs := []error{os.RemoveAll(dst)}
-	if strings.HasSuffix(dst, ".db") {
-		errs = append(errs, os.RemoveAll(dst+"-wal"), os.RemoveAll(dst+"-shm"))
+func readPlan(staging string) (Plan, error) {
+	var plan Plan
+	data, err := os.ReadFile(filepath.Join(staging, planName)) // #nosec G304 -- the service's own staging folder.
+	if err == nil {
+		err = json.Unmarshal(data, &plan)
 	}
-	return errors.Join(errs...)
+	if err != nil {
+		return Plan{}, fmt.Errorf("read the staged restore's plan: %w", err)
+	}
+	for _, name := range plan.Replace {
+		if !replaceable(name) {
+			return Plan{}, fmt.Errorf("the staged restore names %q, which a restore never replaces", name)
+		}
+	}
+	for _, name := range plan.Included {
+		if !slices.Contains(plan.Replace, name) {
+			return Plan{}, fmt.Errorf("the staged restore includes %q without replacing it", name)
+		}
+	}
+	return plan, nil
 }
 
-// addCopilot moves the staged session folders and mcp-config.json into
-// copilotHome where it has none of the same name.
+// dataFiles are the files name stands for: an SQLite database comes with
+// its journal files.
+func dataFiles(name string) []string {
+	if strings.HasSuffix(name, ".db") {
+		return []string{name, name + "-wal", name + "-shm"}
+	}
+	return []string{name}
+}
+
+// swapIn moves the original of every name the plan replaces into the
+// staging's aside folder, marks that done, then moves each staged copy in.
+// Nothing is removed; each move is a rename, skipped when already made.
+func swapIn(staging, configDir string, plan Plan, step func(string) error) error {
+	aside := filepath.Join(staging, asideDir)
+	if _, err := os.Stat(filepath.Join(staging, swappedName)); err != nil {
+		if err := os.MkdirAll(aside, 0o700); err != nil {
+			return err
+		}
+		for _, name := range plan.Replace {
+			if err := step("aside:" + name); err != nil {
+				return err
+			}
+			for _, f := range dataFiles(name) {
+				if err := moveAside(filepath.Join(configDir, f), filepath.Join(aside, f)); err != nil {
+					return err
+				}
+			}
+		}
+		if err := step("swapped"); err != nil {
+			return err
+		}
+		if err := writeSynced(filepath.Join(staging, swappedName), nil); err != nil {
+			return err
+		}
+	}
+	for _, name := range plan.Included {
+		if err := step("in:" + name); err != nil {
+			return err
+		}
+		src := filepath.Join(staging, "uam", name)
+		if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
+			continue // moved in by an earlier, interrupted apply
+		}
+		if err := os.Rename(src, filepath.Join(configDir, name)); err != nil {
+			return err
+		}
+	}
+	return syncDir(configDir)
+}
+
+// moveAside moves dst to aside unless it is there already or dst is
+// missing.
+func moveAside(dst, aside string) error {
+	if _, err := os.Lstat(aside); err == nil {
+		return nil
+	}
+	if _, err := os.Lstat(dst); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return os.Rename(dst, aside)
+}
+
+// putBack undoes swapIn: each staged copy moved in goes back to the
+// staging, each original comes back, and the swapped mark goes.
+func putBack(staging, configDir string, plan Plan) error {
+	aside := filepath.Join(staging, asideDir)
+	var errs []error
+	if _, err := os.Stat(filepath.Join(staging, swappedName)); err == nil {
+		for _, name := range plan.Included {
+			src, dst := filepath.Join(staging, "uam", name), filepath.Join(configDir, name)
+			if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, os.Rename(dst, src))
+			}
+		}
+	}
+	for _, name := range plan.Replace {
+		for _, f := range dataFiles(name) {
+			from, to := filepath.Join(aside, f), filepath.Join(configDir, f)
+			if _, err := os.Lstat(from); err == nil {
+				errs = append(errs, os.Rename(from, to))
+			}
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	err := os.Remove(filepath.Join(staging, swappedName))
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	return err
+}
+
+// addCopilot copies the staged session folders, and the staged
+// mcp-config.json, into copilotHome where it has none of the same name.
+// Every copy goes through os.Root and lands by a rename from a sibling
+// temporary name, so a folder is never seen half copied.
 func addCopilot(staging, copilotHome string) error {
-	from := filepath.Join(staging, "copilot", "session-state")
-	entries, err := os.ReadDir(from)
+	src, err := os.OpenRoot(filepath.Join(staging, "copilot"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = src.Close() }()
+	if err := os.MkdirAll(copilotHome, 0o700); err != nil {
+		return err
+	}
+	dst, err := os.OpenRoot(copilotHome)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dst.Close() }()
+	entries, err := fs.ReadDir(src.FS(), "session-state")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if len(entries) > 0 {
-		if err := os.MkdirAll(filepath.Join(copilotHome, "session-state"), 0o700); err != nil {
-			return err
-		}
-	}
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || !store.ValidProviderSessionID(e.Name()) {
 			continue
 		}
-		if err := moveNew(filepath.Join(from, e.Name()), filepath.Join(copilotHome, "session-state", e.Name())); err != nil {
+		if err := copyNew(src, dst, "session-state/"+e.Name()); err != nil {
 			return err
 		}
 	}
-	mcp := filepath.Join(staging, "copilot", "mcp-config.json")
-	if _, err := os.Stat(mcp); err == nil {
-		return moveNew(mcp, filepath.Join(copilotHome, "mcp-config.json"))
+	if _, err := src.Lstat("mcp-config.json"); err == nil {
+		return copyNew(src, dst, "mcp-config.json")
 	}
 	return nil
 }
 
-// moveNew moves src to dst unless dst exists, copying across file systems.
-func moveNew(src, dst string) error {
-	if _, err := os.Lstat(dst); err == nil {
+// copyNew copies the file or folder name of src to the same name in dst
+// unless dst has it: into a sibling temporary name first, then renamed.
+func copyNew(src, dst *os.Root, name string) error {
+	if _, err := dst.Lstat(name); err == nil {
 		return nil
 	}
-	err := os.Rename(src, dst)
-	var linkErr *os.LinkError
-	if err == nil || !errors.As(err, &linkErr) || !errors.Is(linkErr.Err, syscall.EXDEV) {
+	tmp := path.Join(path.Dir(name), ".restoring-"+path.Base(name))
+	if err := errors.Join(dst.RemoveAll(tmp), dst.MkdirAll(path.Dir(name), 0o700)); err != nil {
 		return err
 	}
-	fi, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-	if !fi.IsDir() {
-		data, err := os.ReadFile(src) // #nosec G304 -- the service's own staging folder.
+	err := fs.WalkDir(src.FS(), name, func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(dst, data, 0o600) // #nosec G703 -- dst is a fixed name or a staged session folder's name under the service's own Copilot home.
+		to := tmp + strings.TrimPrefix(rel, name)
+		switch {
+		case d.IsDir():
+			return dst.MkdirAll(to, 0o700)
+		case d.Type().IsRegular():
+			data, err := src.ReadFile(rel)
+			if err != nil {
+				return err
+			}
+			return dst.WriteFile(to, data, 0o600)
+		}
+		return nil // only files and folders: the staging holds nothing else
+	})
+	if err == nil {
+		err = dst.Rename(tmp, name)
 	}
-	if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
-		return errors.Join(err, os.RemoveAll(dst))
+	if err != nil {
+		return errors.Join(err, dst.RemoveAll(tmp))
 	}
 	return nil
 }

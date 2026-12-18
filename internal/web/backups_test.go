@@ -122,6 +122,12 @@ func (e *backupEnv) waitPhase(t *testing.T, phase string) BackupsView {
 		if phase == "" {
 			return v.Running == nil
 		}
+		if phase == backupRestart {
+			// Armed: the staging is ready and the restart asked for.
+			if _, err := os.Stat(filepath.Join(e.m.stagingDir(), "ready")); err != nil || e.m.binary.status().Restart == restartNone {
+				return false
+			}
+		}
 		return v.Running != nil && v.Running.Phase == phase
 	})
 	return v

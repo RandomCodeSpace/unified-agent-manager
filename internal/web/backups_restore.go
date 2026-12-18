@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -128,7 +129,7 @@ func (m *Manager) PreviewBackup(ctx context.Context, id string, req PreviewReque
 	p.Versions.CopilotCLI.Backup, p.Versions.CopilotCLI.Here = man.CopilotCLIVersion, here
 	p.Versions.CopilotCLI.NewerInBackup = newerVersion(man.CopilotCLIVersion, here)
 	if man.Secrets == backup.SecretsEncrypted && req.Passphrase != "" {
-		if _, err := m.unlockSecrets(id, a, req.Passphrase); err == nil {
+		if _, err := m.unlockSecrets(a, req.Passphrase); err == nil {
 			p.Secrets = secretsUnlocked
 		} else if !errors.As(err, new(*triesError)) {
 			return BackupPreview{}, err
@@ -137,7 +138,7 @@ func (m *Manager) PreviewBackup(ctx context.Context, id string, req PreviewReque
 		}
 	}
 	m.mu.Lock()
-	p.TriesLeft = m.triesLeftLocked(id)
+	p.TriesLeft = m.triesLeftLocked(triesKey(a))
 	m.mu.Unlock()
 	if kind == backup.KindExport {
 		home, _ := m.userHomeDir()
@@ -253,7 +254,7 @@ func (m *Manager) StartRestore(ctx context.Context, id string, req RestoreReques
 		if dirs, err = checkRemap(man, req.Remap); err != nil {
 			return err
 		}
-		if secrets, err = m.restoreSecrets(id, a, req); err != nil {
+		if secrets, err = m.restoreSecrets(a, req); err != nil {
 			return err
 		}
 	}
@@ -308,7 +309,7 @@ func checkRemap(man backup.Manifest, remap map[string]string) (map[string]string
 
 // restoreSecrets opens the keys and tokens req asks for: nil without
 // them.
-func (m *Manager) restoreSecrets(id string, a *backup.Archive, req RestoreRequest) (*backupSecrets, error) {
+func (m *Manager) restoreSecrets(a *backup.Archive, req RestoreRequest) (*backupSecrets, error) {
 	switch {
 	case a.Manifest.Secrets != backup.SecretsEncrypted:
 		if req.Passphrase != "" {
@@ -319,14 +320,14 @@ func (m *Manager) restoreSecrets(id string, a *backup.Archive, req RestoreReques
 		return nil, nil
 	case req.Passphrase == "":
 		m.mu.Lock()
-		left := m.triesLeftLocked(id)
+		left := m.triesLeftLocked(triesKey(a))
 		m.mu.Unlock()
 		if left == 0 {
 			return nil, &triesError{0}
 		}
 		return nil, newError(http.StatusBadRequest, "enter the passphrase, or import without keys and tokens")
 	}
-	plain, err := m.unlockSecrets(id, a, req.Passphrase)
+	plain, err := m.unlockSecrets(a, req.Passphrase)
 	if err != nil {
 		return nil, err
 	}
@@ -344,12 +345,15 @@ func (m *Manager) stagingDir() string {
 
 // restore makes the automatic backup, stages backup id and restarts.
 func (m *Manager) restore(ctx context.Context, id, path, kind string, a *backup.Archive, dirs map[string]string, secrets *backupSecrets, version string) (err error) {
-	staging := m.stagingDir()
 	defer func() {
 		if err != nil {
-			_ = os.RemoveAll(staging)
+			err = errors.Join(err, backup.Disarm(m.configDir()))
 		}
 	}()
+	dir, err := m.backupsDir()
+	if err != nil {
+		return err
+	}
 	automatic := backup.NewID(backup.KindAutomatic, m.now())
 	if err := m.makeBackup(ctx, id, automatic, backupOptions{kind: backup.KindAutomatic, usageDetail: a.Manifest.UsageDetail, version: version}); err != nil {
 		return fmt.Errorf("make the automatic backup first: %w", err)
@@ -359,24 +363,27 @@ func (m *Manager) restore(ctx context.Context, id, path, kind string, a *backup.
 		total += e.Size
 	}
 	m.setBackupPhase(id, backupVerify, total)
-	root, err := extractStaging(ctx, staging, path, m.backupProgress(id))
+	root, err := extractStaging(ctx, m.configDir(), path, m.backupProgress(id))
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
+	// The backup is read: pruning can no longer take it away.
+	m.pruneBackups(dir, backup.KindAutomatic)
 	m.setBackupPhase(id, backupStage, 0)
 	plan := backup.Plan{Replace: slices.Clone(restoredData), Counts: a.Manifest.Counts}
 	if a.Manifest.UsageDetail {
 		plan.Replace = append(plan.Replace, usageDBName)
 	}
 	if kind == backup.KindExport {
-		if err := m.stageExport(root, a.Manifest, dirs, secrets); err != nil {
+		keyStaged, err := m.stageExport(root, a.Manifest, dirs, secrets)
+		if err != nil {
 			return err
 		}
-		// A key file only an export with keys stages; without one, this
-		// machine's stays for its automatic backups.
-		if _, err := root.Lstat(filepath.Join("uam", keyFileName)); err == nil {
-			plan.Replace = append(plan.Replace, keyFileName)
+		// Only a key file this restore sealed the keys with replaces this
+		// machine's; without one, it stays for the automatic backups.
+		if keyStaged {
+			plan.Replace = append(plan.Replace, backup.KeyFileName)
 		}
 	}
 	for _, name := range plan.Replace {
@@ -384,29 +391,63 @@ func (m *Manager) restore(ctx context.Context, id, path, kind string, a *backup.
 			plan.Included = append(plan.Included, name)
 		}
 	}
-	if err := backup.WritePlan(staging, plan); err != nil {
+	if err := m.armRestore(ctx, id, plan); err != nil {
 		return err
-	}
-	if dir, err := m.backupsDir(); err == nil {
-		if err := backup.Prune(dir, backup.KindAutomatic, backup.Keep); err != nil {
-			log.Warn("prune backups failed", "error", err)
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	m.setBackupPhase(id, backupRestart, 0)
-	if _, err := m.RequestRestart(ctx, true); err != nil {
-		return fmt.Errorf("restart UAM: %w", err)
 	}
 	log.Info("restore staged; UAM restarts onto it", "backup", id)
 	return nil
 }
 
+// armRestore moves job id to its restart phase, so it can no longer be
+// cancelled, and only then marks the staging ready and asks for the
+// restart. A cancelled job or a CLI update leaves it unarmed.
+func (m *Manager) armRestore(ctx context.Context, id string, plan backup.Plan) error {
+	m.mu.Lock()
+	r := m.backups.running
+	switch {
+	case r == nil || r.ID != id:
+		m.mu.Unlock()
+		return context.Canceled
+	case ctx.Err() != nil:
+		m.mu.Unlock()
+		return ctx.Err()
+	case m.updatingCLI():
+		m.mu.Unlock()
+		return newError(http.StatusConflict, "a Copilot CLI update is installing; restore again once it ends")
+	}
+	r.Phase, r.DoneBytes, r.TotalBytes = backupRestart, 0, 0
+	m.noteBackupLocked(true, nil)
+	m.mu.Unlock()
+	if err := backup.WritePlan(m.stagingDir(), plan); err != nil {
+		return err
+	}
+	if _, err := m.RequestRestart(context.WithoutCancel(ctx), true); err != nil {
+		return fmt.Errorf("restart UAM: %w", err)
+	}
+	return nil
+}
+
+// disarmRestore drops a restore armed for a restart that was cancelled
+// before it began; the job then shows why.
+func (m *Manager) disarmRestore() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r := m.backups.running
+	if r == nil || r.Kind != kindRestore || r.Phase != backupRestart {
+		return
+	}
+	if err := backup.Disarm(m.configDir()); err != nil {
+		log.Warn("disarm the staged restore failed", "error", err)
+	}
+	r.Phase, r.Note = backupFailed, "The restart was cancelled, so the backup was not restored."
+	m.noteBackupLocked(true, nil)
+}
+
 // extractStaging checks the backup at path again and writes it into a new
-// staging folder.
-func extractStaging(ctx context.Context, staging, path string, progress func(int64)) (*os.Root, error) {
-	if err := errors.Join(os.RemoveAll(staging), os.MkdirAll(staging, 0o700)); err != nil {
+// staging folder under configDir.
+func extractStaging(ctx context.Context, configDir, path string, progress func(int64)) (*os.Root, error) {
+	staging := filepath.Join(configDir, backup.DirName, backup.StagingName)
+	if err := errors.Join(backup.Disarm(configDir), os.MkdirAll(staging, 0o700)); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(staging)
@@ -425,14 +466,12 @@ func extractStaging(ctx context.Context, staging, path string, progress func(int
 	return root, nil
 }
 
-// keyFileName is the store's key file (store's customKeyFileName).
-const keyFileName = "byom.key"
-
 // stageExport prepares an export's staged data for this machine: the
 // store with the remap and the keys, sealed with this machine's key file
-// (one is made when it has none), each moved session's cwd, and the MCP
-// configuration.
-func (m *Manager) stageExport(root *os.Root, man backup.Manifest, dirs map[string]string, secrets *backupSecrets) error {
+// (one is made when it has none), the MCP configuration from the keys, and
+// the cwd of each Thread's session folder. It reports whether it staged a
+// key file; the archive itself never holds one (backup.Read refuses it).
+func (m *Manager) stageExport(root *os.Root, man backup.Manifest, dirs map[string]string, secrets *backupSecrets) (bool, error) {
 	name := filepath.Join("uam", "sessions.json")
 	data, err := root.ReadFile(name)
 	var cfg store.Config
@@ -440,25 +479,26 @@ func (m *Manager) stageExport(root *os.Root, man backup.Manifest, dirs map[strin
 		err = cfg.UnmarshalJSON(data)
 	}
 	if err != nil {
-		return fmt.Errorf("read the backup's sessions.json: %w", err)
+		return false, fmt.Errorf("read the backup's sessions.json: %w", err)
 	}
 	keepSealed(&cfg.WebSettings)
 	home, _ := m.userHomeDir()
-	moved := remapConfig(&cfg, man, dirs, m.configDir(), home, m.now().UTC())
+	remapConfig(&cfg, man, dirs, m.configDir(), home, m.now().UTC())
 	repointOrgFiles(&cfg.WebSettings, root, m.configDir())
+	keyFile := filepath.Join("uam", backup.KeyFileName)
 	if secrets != nil {
 		applySecrets(&cfg.WebSettings, *secrets)
-		key, err := os.ReadFile(filepath.Join(m.configDir(), keyFileName)) // #nosec G304 -- the store's own key file.
+		key, err := os.ReadFile(filepath.Join(m.configDir(), backup.KeyFileName)) // #nosec G304 -- the store's own key file.
 		if err == nil {
-			err = root.WriteFile(filepath.Join("uam", keyFileName), key, 0o600)
+			err = root.WriteFile(keyFile, key, 0o600)
 		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+			return false, err
 		}
 		if secrets.MCPConfig != "" {
 			err = errors.Join(root.MkdirAll("copilot", 0o700), root.WriteFile(filepath.Join("copilot", "mcp-config.json"), []byte(secrets.MCPConfig), 0o600))
 			if err != nil {
-				return err
+				return false, err
 			}
 		}
 	}
@@ -466,25 +506,35 @@ func (m *Manager) stageExport(root *os.Root, man backup.Manifest, dirs map[strin
 	if err == nil {
 		err = errors.Join(root.Remove(name), st.Update(func(c *store.Config) error { *c = cfg; return nil }))
 	}
-	if err != nil {
-		return fmt.Errorf("stage the restored data: %w", err)
+	if err == nil {
+		// Load cleans the records: one it drops, or whose conversation ID
+		// is not valid, never names a folder to write in.
+		cfg, err = st.Load()
 	}
-	for conv, dir := range moved {
-		ws := filepath.Join("copilot", "session-state", conv, "workspace.yaml")
+	if err != nil {
+		return false, fmt.Errorf("stage the restored data: %w", err)
+	}
+	for _, rec := range cfg.Sessions {
+		if rec.Web == nil || !store.ValidProviderSessionID(rec.ProviderSessionID) {
+			continue
+		}
+		ws := filepath.Join("copilot", "session-state", rec.ProviderSessionID, "workspace.yaml")
 		data, err := root.ReadFile(ws)
-		if next, ok := backup.RewriteCwd(data, dir); err == nil && ok {
+		if next, ok := backup.RewriteCwd(data, rec.Workdir); err == nil && ok && !bytes.Equal(next, data) {
 			if err := root.WriteFile(ws, next, 0o600); err != nil {
-				return err
+				return false, err
 			}
 		}
 	}
-	return nil
+	_, keyErr := root.Lstat(keyFile)
+	return secrets != nil && keyErr == nil, nil
 }
 
 // remapConfig points cfg's Projects and Threads at their folders here and
-// archives the Threads of a skipped Project. It returns the new working
-// directory of each moved conversation.
-func remapConfig(cfg *store.Config, man backup.Manifest, dirs map[string]string, configDir, home string, now time.Time) map[string]string {
+// archives the Threads of a skipped Project. Every Project restored, moved
+// or not, takes back its Threads that ran in a worktree or outside its
+// folder: they work in its folder, on the same branch name.
+func remapConfig(cfg *store.Config, man backup.Manifest, dirs map[string]string, configDir, home string, now time.Time) {
 	type move struct{ from, to string }
 	moves := map[string]move{}
 	skipped := map[string]bool{}
@@ -499,11 +549,9 @@ func remapConfig(cfg *store.Config, man backup.Manifest, dirs map[string]string,
 		case to == "":
 			continue
 		}
-		if to != p.Dir {
-			moves[pid] = move{p.Dir, to}
-			p.Dir = to
-			cfg.WebProjects[pid] = p
-		}
+		moves[pid] = move{p.Dir, to}
+		p.Dir = to
+		cfg.WebProjects[pid] = p
 	}
 	under := func(path, dir string) (string, bool) {
 		if path == dir {
@@ -512,7 +560,6 @@ func remapConfig(cfg *store.Config, man backup.Manifest, dirs map[string]string,
 		rest, ok := strings.CutPrefix(path, dir+string(filepath.Separator))
 		return rest, ok
 	}
-	moved := map[string]string{}
 	for key, rec := range cfg.Sessions {
 		if rec.Web == nil {
 			continue
@@ -529,11 +576,10 @@ func remapConfig(cfg *store.Config, man backup.Manifest, dirs map[string]string,
 		if !ok {
 			continue
 		}
-		if rest, ok := under(rec.Workdir, mv.from); ok {
+		rest, inside := under(rec.Workdir, mv.from)
+		if inside && (rec.Web.Place == nil || rec.Web.Place.Worktree == "") {
 			rec.Workdir = filepath.Join(mv.to, rest)
 		} else {
-			// A worktree on the old machine: the Thread works in its
-			// Project's folder now, on the same branch name.
 			rec.Workdir = mv.to
 			if rec.Web.Place != nil {
 				place := *rec.Web.Place
@@ -542,9 +588,6 @@ func remapConfig(cfg *store.Config, man backup.Manifest, dirs map[string]string,
 			}
 		}
 		cfg.Sessions[key] = rec
-		if rec.ProviderSessionID != "" {
-			moved[rec.ProviderSessionID] = rec.Workdir
-		}
 	}
 	if len(cfg.WebBranches) > 0 {
 		branches := map[string][]string{}
@@ -567,7 +610,6 @@ func remapConfig(cfg *store.Config, man backup.Manifest, dirs map[string]string,
 		w.DefaultProjectDir = ""
 	}
 	w.WorktreesDir, w.WorktreeRoots = "", nil
-	return moved
 }
 
 // repointOrgFiles points the SDD org file settings at the copies a backup
@@ -652,20 +694,18 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 }
 
 // applyStagedRestore applies a restore staged before the last restart, as
-// the service starts and before the store at storePath opens. A failure is
-// logged and the staging kept, so the next start tries again; the
-// automatic backup made before it still holds the earlier data.
-func applyStagedRestore(storePath string) {
-	copilotHome, err := (&Manager{}).copilotHomeDir()
+// the service starts and before the store at storePath opens. A restore
+// that cannot be applied stops the start: the earlier data is put back and
+// the restore stays staged, so the next start tries again.
+func applyStagedRestore(storePath, copilotHome string) error {
+	configDir := filepath.Dir(storePath)
+	applied, err := backup.ApplyStaged(configDir, copilotHome)
 	if err != nil {
-		log.Warn("restore leaves the Copilot sessions out", "error", err)
-		copilotHome = ""
+		staging := filepath.Join(configDir, backup.DirName, backup.StagingName)
+		return fmt.Errorf("UAM did not start: the restore staged in %s could not be applied: %w. Start UAM again to retry, or remove that folder to keep the data UAM has now; the automatic backup made before the restore is in %s", staging, err, filepath.Dir(staging))
 	}
-	applied, err := backup.ApplyStaged(filepath.Dir(storePath), copilotHome)
-	switch {
-	case err != nil:
-		log.Error("apply the staged restore failed", "error", err)
-	case applied:
+	if applied {
 		log.Info("applied the staged restore")
 	}
+	return nil
 }

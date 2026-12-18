@@ -100,7 +100,7 @@ func TestManifestIsFirstAndListsEveryChecksum(t *testing.T) {
 	t.Parallel()
 	files := map[string]string{"uam/sessions.json": `{"schema_version":4}`, "copilot/session-state/c1/events.jsonl": "{}\n"}
 	data, _ := build(t, files, nil, "")
-	m, err := ReadManifest(bytes.NewReader(data))
+	m, err := ReadManifest(context.Background(), bytes.NewReader(data))
 	noErr(t, err)
 	if m.Format != Format || m.Secrets != SecretsNone || m.UAMVersion != "v1" || len(m.Entries) != 2 {
 		t.Fatalf("manifest = %+v", m)
@@ -181,7 +181,7 @@ func TestReadRefusesUnsafeArchives(t *testing.T) {
 
 func TestReadEnforcesSizeAndCountCaps(t *testing.T) {
 	t.Parallel()
-	a, b := Entry{Path: "uam/a", Size: 3, SHA256: sum("aaa")}, Entry{Path: "uam/b", Size: 3, SHA256: sum("bbb")}
+	a, b := Entry{Path: "uam/charts/a", Size: 3, SHA256: sum("aaa")}, Entry{Path: "uam/charts/b", Size: 3, SHA256: sum("bbb")}
 	data := rawArchive(t, manifestEntry(t, a, b), rawEntry{h: tar.Header{Name: a.Path}, body: "aaa"}, rawEntry{h: tar.Header{Name: b.Path}, body: "bbb"})
 	if _, err := read(context.Background(), bytes.NewReader(data), nil, nil, limits{total: 5, entries: 10}); err == nil || !strings.Contains(err.Error(), "GiB") && !strings.Contains(err.Error(), "bytes") {
 		t.Fatalf("size cap: %v", err)
@@ -204,7 +204,7 @@ func TestBuilderRefusesUnsafeNames(t *testing.T) {
 			t.Errorf("Add(%q) succeeded", name)
 		}
 	}
-	if err := b.Add(context.Background(), "uam/short", 5, strings.NewReader("abc")); err == nil {
+	if err := b.Add(context.Background(), "uam/charts/short", 5, strings.NewReader("abc")); err == nil {
 		t.Error("a file shorter than its size was added")
 	}
 }
@@ -411,7 +411,7 @@ func TestReadRefusesBrokenArchives(t *testing.T) {
 		"unexpected keys": rawArchive(t, manifest(Manifest{Format: Format, Secrets: SecretsNone}), rawEntry{h: tar.Header{Name: SecretsName}, body: "x"}),
 		"missing keys":    rawArchive(t, manifest(Manifest{Format: Format, Secrets: SecretsEncrypted})),
 		"unsafe listed":   rawArchive(t, manifest(Manifest{Format: Format, Secrets: SecretsNone, Entries: []Entry{{Path: "../x"}}})),
-		"listed twice":    rawArchive(t, manifest(Manifest{Format: Format, Secrets: SecretsNone, Entries: []Entry{{Path: "uam/x"}, {Path: "uam/x"}}})),
+		"listed twice":    rawArchive(t, manifest(Manifest{Format: Format, Secrets: SecretsNone, Entries: []Entry{{Path: "uam/charts/x"}, {Path: "uam/charts/x"}}})),
 		"truncated":       rawArchive(t, manifest(Manifest{Format: Format, Secrets: SecretsNone}))[:30],
 	}
 	for name, data := range cases {
@@ -419,26 +419,26 @@ func TestReadRefusesBrokenArchives(t *testing.T) {
 			t.Errorf("%s: read", name)
 		}
 	}
-	if _, err := ReadManifest(bytes.NewReader([]byte("x"))); err == nil {
+	if _, err := ReadManifest(context.Background(), bytes.NewReader([]byte("x"))); err == nil {
 		t.Error("ReadManifest of text")
 	}
-	if _, err := ReadManifestFile(filepath.Join(t.TempDir(), "missing")); err == nil {
+	if _, err := ReadManifestFile(context.Background(), filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Error("ReadManifestFile of nothing")
 	}
-	many := rawArchive(t, manifest(Manifest{Format: Format, Secrets: SecretsNone, Entries: []Entry{{Path: "uam/a"}, {Path: "uam/b"}}}))
+	many := rawArchive(t, manifest(Manifest{Format: Format, Secrets: SecretsNone, Entries: []Entry{{Path: "uam/charts/a"}, {Path: "uam/charts/b"}}}))
 	if _, err := read(context.Background(), bytes.NewReader(many), nil, nil, limits{total: 10, entries: 1}); err == nil {
 		t.Error("read past the entry cap")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	data, _ := build(t, map[string]string{"uam/a": "a"}, nil, "")
+	data, _ := build(t, map[string]string{"uam/charts/a": "a"}, nil, "")
 	if _, err := Read(ctx, bytes.NewReader(data), nil, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled read: %v", err)
 	}
 	// An entry the root already has is not overwritten.
 	dir := t.TempDir()
-	noErr(t, os.MkdirAll(filepath.Join(dir, "uam"), 0o700))
-	noErr(t, os.WriteFile(filepath.Join(dir, "uam", "a"), []byte("kept"), 0o600))
+	noErr(t, os.MkdirAll(filepath.Join(dir, "uam", "charts"), 0o700))
+	noErr(t, os.WriteFile(filepath.Join(dir, "uam", "charts", "a"), []byte("kept"), 0o600))
 	root, err := os.OpenRoot(dir)
 	noErr(t, err)
 	defer func() { _ = root.Close() }()
@@ -463,16 +463,16 @@ func TestBuilderTreesAndFailures(t *testing.T) {
 	defer b.Close()
 	var progress int64
 	b.Progress = func(n int64) { progress = n }
-	noErr(t, b.AddTree(context.Background(), "uam/t/", root, func(rel string, d fs.DirEntry) bool {
+	noErr(t, b.AddTree(context.Background(), "uam/scratch/t/", root, func(rel string, d fs.DirEntry) bool {
 		return d.Name() == "skip" || strings.HasSuffix(rel, ".lock")
 	}))
-	if err := b.AddFile(context.Background(), "uam/dir", root, "keep"); err == nil {
+	if err := b.AddFile(context.Background(), "uam/scratch/dir", root, "keep"); err == nil {
 		t.Error("a folder was added as a file")
 	}
-	if err := b.AddFile(context.Background(), "uam/none", root, "none"); err == nil {
+	if err := b.AddFile(context.Background(), "uam/scratch/none", root, "none"); err == nil {
 		t.Error("a missing file was added")
 	}
-	if err := b.Add(context.Background(), "uam/t/d", 1, strings.NewReader("d")); err == nil {
+	if err := b.Add(context.Background(), "uam/scratch/t/d", 1, strings.NewReader("d")); err == nil {
 		t.Error("an entry was added twice")
 	}
 	if progress == 0 {
@@ -486,16 +486,16 @@ func TestBuilderTreesAndFailures(t *testing.T) {
 	b2, err := NewBuilder(t.TempDir())
 	noErr(t, err)
 	defer b2.Close()
-	noErr(t, b2.AddTree(context.Background(), "uam/t/", root, nil))
+	noErr(t, b2.AddTree(context.Background(), "uam/scratch/t/", root, nil))
 	noErr(t, b2.Finish(context.Background(), &out, &m, nil, ""))
 	got := map[string]bool{}
 	for _, e := range m.Entries {
 		got[e.Path] = true
 	}
-	if !got["uam/t/keep/a"] || !got["uam/t/c.lock"] || got["uam/t/link"] {
+	if !got["uam/scratch/t/keep/a"] || !got["uam/scratch/t/c.lock"] || got["uam/scratch/t/link"] {
 		t.Fatalf("entries = %v", got)
 	}
-	if err := b.Add(context.Background(), "uam/long", 1, strings.NewReader("too long")); err == nil {
+	if err := b.Add(context.Background(), "uam/charts/long", 1, strings.NewReader("too long")); err == nil {
 		t.Error("a file longer than its size was added")
 	}
 	if _, err := NewBuilder(filepath.Join(t.TempDir(), "missing")); err == nil {
@@ -569,12 +569,15 @@ func TestApplyStagedRefusesABadPlanAndResumes(t *testing.T) {
 	}
 	// A plan an interrupted apply already moved in, with a usage database.
 	noErr(t, os.WriteFile(filepath.Join(config, "sessions.json"), []byte("moved"), 0o600))
+	// The originals were moved aside before the interruption.
+	noErr(t, os.MkdirAll(filepath.Join(staging, asideDir), 0o700))
 	for _, f := range []string{"web-token-usage.db", "web-token-usage.db-wal"} {
-		noErr(t, os.WriteFile(filepath.Join(config, f), []byte("old"), 0o600))
+		noErr(t, os.WriteFile(filepath.Join(staging, asideDir, f), []byte("old"), 0o600))
 	}
 	noErr(t, os.MkdirAll(filepath.Join(staging, "uam"), 0o700))
 	noErr(t, os.WriteFile(filepath.Join(staging, "uam", "web-token-usage.db"), []byte("new"), 0o600))
 	noErr(t, WritePlan(staging, Plan{Replace: []string{"sessions.json", "web-token-usage.db"}, Included: []string{"sessions.json", "web-token-usage.db"}}))
+	noErr(t, os.WriteFile(filepath.Join(staging, swappedName), nil, 0o600))
 	applied, err := ApplyStaged(config, "")
 	if !applied || err != nil {
 		t.Fatalf("apply = %v %v", applied, err)
@@ -589,30 +592,6 @@ func TestApplyStagedRefusesABadPlanAndResumes(t *testing.T) {
 	}
 }
 
-// A move across file systems copies the folder or file.
-func TestMoveNewAcrossFileSystems(t *testing.T) {
-	t.Parallel()
-	shm, err := os.MkdirTemp("/dev/shm", "uam-backup-test-")
-	if err != nil {
-		t.Skip("no /dev/shm here")
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(shm) })
-	src := t.TempDir()
-	noErr(t, os.MkdirAll(filepath.Join(src, "dir", "sub"), 0o700))
-	noErr(t, os.WriteFile(filepath.Join(src, "dir", "sub", "f"), []byte("f"), 0o600))
-	noErr(t, os.WriteFile(filepath.Join(src, "file"), []byte("g"), 0o600))
-	noErr(t, moveNew(filepath.Join(src, "dir"), filepath.Join(shm, "dir")))
-	noErr(t, moveNew(filepath.Join(src, "file"), filepath.Join(shm, "file")))
-	for path, want := range map[string]string{filepath.Join(shm, "dir", "sub", "f"): "f", filepath.Join(shm, "file"): "g"} {
-		if got, err := os.ReadFile(path); err != nil || string(got) != want {
-			t.Errorf("%s = %q %v", path, got, err)
-		}
-	}
-	if err := moveNew(filepath.Join(src, "missing"), filepath.Join(shm, "missing")); err == nil {
-		t.Error("moved nothing")
-	}
-}
-
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
@@ -622,7 +601,7 @@ func TestFinishReportsAFailedWrite(t *testing.T) {
 	b, err := NewBuilder(t.TempDir())
 	noErr(t, err)
 	defer b.Close()
-	noErr(t, b.Add(context.Background(), "uam/a", 1, strings.NewReader("a")))
+	noErr(t, b.Add(context.Background(), "uam/charts/a", 1, strings.NewReader("a")))
 	if err := b.Finish(context.Background(), failingWriter{}, &Manifest{}, nil, ""); err == nil {
 		t.Fatal("Finish to a failing writer succeeded")
 	}

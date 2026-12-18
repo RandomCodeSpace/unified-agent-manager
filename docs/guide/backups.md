@@ -60,7 +60,8 @@ Choose **Upload backup** for a file from another machine, then
   archived. UAM suggests a folder in your home with the same name and,
   when it can tell, the same git remote.
 - the keys and tokens. Enter the passphrase to unlock them. After five
-  wrong passphrases, only **Import without keys and tokens** remains.
+  wrong passphrases, only **Import without keys and tokens** remains,
+  for every copy of the same backup.
   Custom models imported without keys ask for their keys again.
 - the sign-ins to repeat afterwards.
 
@@ -68,7 +69,11 @@ Choose **Upload backup** for a file from another machine, then
 merges the two. First, UAM makes an automatic backup of the current data
 and lists it on the page. UAM keeps the five newest automatic backups.
 Then UAM restarts and applies the backup as it starts. A banner names
-what it imported. Sign in to Copilot next.
+what it imported. Sign in to Copilot next. Cancelling the restart before
+it begins also cancels the restore. If UAM cannot apply the backup, it
+puts the earlier data back, does not start and says which folder holds
+the staged restore: start UAM again to retry, or remove that folder to
+keep the earlier data.
 
 Threads that worked in a worktree on the other machine work in their
 Project's folder. They keep their branch names. Copilot's own session

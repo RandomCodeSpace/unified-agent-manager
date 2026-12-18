@@ -411,7 +411,14 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	if err != nil {
 		return err
 	}
-	applyStagedRestore(store.DefaultPath())
+	copilotHome, err := (&Manager{}).copilotHomeDir()
+	if err != nil {
+		log.Warn("a restore leaves the Copilot sessions out", "error", err)
+		copilotHome = ""
+	}
+	if err := applyStagedRestore(store.DefaultPath(), copilotHome); err != nil {
+		return err
+	}
 	st, err := store.Open(store.DefaultPath())
 	if err != nil {
 		return err

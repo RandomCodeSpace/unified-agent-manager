@@ -143,6 +143,8 @@ type Server struct {
 	frameSecurity, frameETag string
 	// publicOrigins are the normalised public origins.
 	publicOrigins []string
+	// backupUploadLimit caps a backup upload's body; tests lower it.
+	backupUploadLimit int64
 }
 
 // NewServer validates cfg and builds the handler.
@@ -156,7 +158,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	s := &Server{
 		m: cfg.Manager, token: cfg.Token, headerLog: cfg.LogHeaders,
 		csrf: http.NewCrossOriginProtection(), assets: cfg.Assets, version: cfg.Version, heartbeat: heartbeatInterval,
-		signIns: newSignInLimiter(), started: time.Now().UTC(),
+		signIns: newSignInLimiter(), started: time.Now().UTC(), backupUploadLimit: backup.MaxTotalBytes,
 	}
 	for _, origin := range cfg.PublicOrigins {
 		normalized, err := NormalizePublicOrigin(origin)
@@ -441,7 +443,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				s.refuse(w, r, http.StatusUnsupportedMediaType, "backup uploads must use Content-Type: application/octet-stream")
 				return
 			}
-			limit = backup.MaxTotalBytes
+			limit = s.backupUploadLimit
 		case !bodyless && !jsonContentType(r.Header.Get(headerContentType)):
 			s.refuse(w, r, http.StatusUnsupportedMediaType, "requests must use Content-Type: application/json")
 			return

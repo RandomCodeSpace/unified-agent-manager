@@ -17,10 +17,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // Format is the archive format this package writes and reads.
@@ -120,6 +123,39 @@ func validName(name string) bool {
 	return true
 }
 
+// The UAM data an archive carries: files by name, and trees by folder.
+var (
+	uamFiles = []string{"sessions.json", "web-token-usage.json", "web-token-usage.db"}
+	uamTrees = []string{"web-attachments", "scratch", "charts", "sdd-org"}
+)
+
+// LockFile reports whether name, a file or folder in a Copilot session
+// folder, is one of the CLI's live locks or its session index, which a
+// backup never carries.
+func LockFile(name string) bool {
+	return strings.HasSuffix(name, ".lock") || strings.HasPrefix(name, "inuse.") || name == ".session-operation-locks" || name == "session-store.db"
+}
+
+// allowedEntry reports whether name is an entry an archive may hold: one of
+// uamFiles, a file under one of uamTrees, or a file in the session folder of
+// a valid conversation ID that is not a lock. Never a key file, an MCP
+// configuration or any other file of either folder.
+func allowedEntry(name string) bool {
+	if !validName(name) {
+		return false
+	}
+	if rest, ok := strings.CutPrefix(name, UAMTree); ok {
+		folder, _, nested := strings.Cut(rest, "/")
+		return !nested && slices.Contains(uamFiles, rest) || nested && slices.Contains(uamTrees, folder)
+	}
+	rest, ok := strings.CutPrefix(name, CopilotTree+"session-state/")
+	parts := strings.Split(rest, "/")
+	if !ok || len(parts) < 2 || !store.ValidProviderSessionID(parts[0]) {
+		return false
+	}
+	return !slices.ContainsFunc(parts[1:], LockFile)
+}
+
 // Builder collects entries in a payload file, hashing each, so the final
 // archive can start with a manifest that lists them all.
 type Builder struct {
@@ -175,8 +211,8 @@ func (p progressWriter) Write(data []byte) (int, error) {
 // Add adds name with size bytes read from r. A reader that ends early or
 // holds more fails the add, as for a file that changed while read.
 func (b *Builder) Add(ctx context.Context, name string, size int64, r io.Reader) error {
-	if !validName(name) {
-		return fmt.Errorf("backup entry %q is not a valid name", name)
+	if !allowedEntry(name) {
+		return fmt.Errorf("backup entry %q is not one a backup holds", name)
 	}
 	if b.seen[name] {
 		return fmt.Errorf("backup entry %q is added twice", name)
@@ -326,23 +362,60 @@ func (a *Archive) OpenSecrets(passphrase string) ([]byte, error) {
 }
 
 // ReadManifest reads the manifest, the archive's first entry, alone.
-func ReadManifest(r io.Reader) (Manifest, error) {
-	zr, err := gzip.NewReader(r)
+func ReadManifest(ctx context.Context, r io.Reader) (Manifest, error) {
+	tr, err := openTar(ctx, r, maxManifestBytes+maxHeaderBytes)
 	if err != nil {
-		return Manifest{}, fmt.Errorf("not a UAM backup: %w", err)
+		return Manifest{}, err
 	}
-	m, _, err := readManifest(tar.NewReader(zr))
+	m, _, err := readManifest(tr)
 	return m, err
 }
 
 // ReadManifestFile is ReadManifest of the file at path.
-func ReadManifestFile(path string) (Manifest, error) {
+func ReadManifestFile(ctx context.Context, path string) (Manifest, error) {
 	f, err := os.Open(path) // #nosec G304 -- a backup file under the service's own backups folder.
 	if err != nil {
 		return Manifest{}, err
 	}
 	defer func() { _ = f.Close() }()
-	return ReadManifest(f)
+	return ReadManifest(ctx, f)
+}
+
+// maxHeaderBytes is what an entry's headers may take beside its data: its
+// tar header, a PAX header with its records, and the padding.
+const maxHeaderBytes = 64 << 10
+
+// errTooLarge is an archive that unpacks to more than its cap.
+var errTooLarge = errors.New("the backup unpacks to more than its size cap")
+
+// capReader ends a read past n bytes with errTooLarge. tar.Reader.Next
+// reads any run of PAX headers in one call, so the cap is on what the
+// gzip stream unpacks to, not on the entries.
+type capReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *capReader) Read(p []byte) (int, error) {
+	if c.n <= 0 {
+		return 0, errTooLarge
+	}
+	if int64(len(p)) > c.n {
+		p = p[:c.n]
+	}
+	n, err := c.r.Read(p)
+	c.n -= int64(n)
+	return n, err
+}
+
+// openTar reads r as a .tar.gz unpacking to at most limit bytes, stopping
+// once ctx ends.
+func openTar(ctx context.Context, r io.Reader, limit int64) (*tar.Reader, error) {
+	zr, err := gzip.NewReader(ctxReader{ctx, r})
+	if err != nil {
+		return nil, fmt.Errorf("not a UAM backup: %w", err)
+	}
+	return tar.NewReader(&capReader{ctxReader{ctx, zr}, limit}), nil
 }
 
 func readManifest(tr *tar.Reader) (Manifest, []byte, error) {
@@ -375,6 +448,12 @@ type limits struct {
 	entries int
 }
 
+// raw is what an archive within the limits can unpack to: its entries,
+// their headers, the manifest, secrets.enc and the end blocks.
+func (l limits) raw() int64 {
+	return l.total + int64(l.entries+3)*maxHeaderBytes + maxManifestBytes + maxSecretsBytes
+}
+
 // Read checks every entry of the archive r against its manifest and the
 // caps: each is a regular file with a valid name, listed once with its size
 // and SHA-256, and none is missing. With root not nil it writes each entry
@@ -385,11 +464,10 @@ func Read(ctx context.Context, r io.Reader, root *os.Root, progress func(int64))
 }
 
 func read(ctx context.Context, r io.Reader, root *os.Root, progress func(int64), lim limits) (*Archive, error) {
-	zr, err := gzip.NewReader(r)
+	tr, err := openTar(ctx, r, lim.raw())
 	if err != nil {
-		return nil, fmt.Errorf("not a UAM backup: %w", err)
+		return nil, err
 	}
-	tr := tar.NewReader(zr)
 	m, raw, err := readManifest(tr)
 	if err != nil {
 		return nil, err
@@ -400,7 +478,7 @@ func read(ctx context.Context, r io.Reader, root *os.Root, progress func(int64),
 	want := make(map[string]Entry, len(m.Entries))
 	var listed int64
 	for _, e := range m.Entries {
-		if !validName(e.Path) || e.Size < 0 {
+		if !allowedEntry(e.Path) || e.Size < 0 {
 			return nil, fmt.Errorf("the backup lists an unsafe entry %q", e.Path)
 		}
 		if _, dup := want[e.Path]; dup {
