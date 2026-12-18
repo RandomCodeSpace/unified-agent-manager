@@ -143,7 +143,7 @@ func (p *webProvider) DiscoverAgents(ctx context.Context, projectPaths []string)
 		if agent.Source != nil {
 			source = string(*agent.Source)
 		}
-		return agentapi.ConfigurationDefinition{ID: cmp.Or(agent.ID, agent.Name), Name: agent.Name, DisplayName: agent.DisplayName, Description: agent.Description, Source: source, Path: deref(agent.Path), UserInvocable: agent.UserInvocable}
+		return agentapi.ConfigurationDefinition{ID: cmp.Or(agent.ID, agent.Name), Name: agent.Name, DisplayName: agent.DisplayName, Description: agent.Description, Source: source, Path: deref(agent.Path), UserInvocable: agent.UserInvocable, DisableModelInvocation: agent.DisableModelInvocation}
 	}), nil
 }
 

@@ -12,6 +12,7 @@ covers:
   - internal/web/spec_extensions.go
   - internal/spectools/suggest.go
   - internal/web/spec_suggest.go
+  - internal/web/spec_agents.go
 ---
 
 # Spec Kit and OpenSpec
@@ -232,6 +233,33 @@ Select the row, or the step button in the Thread's header, to open the
 **Feature** panel (**Change** for OpenSpec). It lists every step with its
 files, open questions, task groups and spec changes. Selecting a file opens
 it in the file preview.
+
+### Step agents
+
+With [[guide/settings#SDD|Send steps to agents]] on, **Run** adds a line
+for the agent the step maps to, after the command and your words:
+"Use the `reviewer` agent for this step." Implement also adds "Give test
+tasks to the `tester` agent." and "Give parallel [P] tasks to the
+`implementer` agent.". UAM leaves out a task kind's line when the
+feature's `tasks.md` has no task of that kind. A test task names a test,
+or sits under a heading that does. A parallel task is marked `[P]`. A
+step mapped to **Copilot decides** goes as before. So does a step whose
+agent Copilot no longer lists, which the table shows as **missing,
+Copilot decides**.
+
+**Edit project** has a **Step agents** section with the same rows and
+the Project's own agents. A row that follows Settings shows the Settings
+value in grey. A changed row shows a dot, and the header counts the rows
+that differ from Settings. Picking the agent Settings picks makes the row
+follow Settings again. **Use Settings for all** clears the Project's rows.
+
+The line asks Copilot to start the agent as a subagent; it cannot force
+it. The transcript shows the lines under the step's badge, each with an
+agent icon. While the step runs, the row reads "Analyze · `reviewer`".
+Under it, "Copilot started `reviewer` at 11:02:12" comes from the
+subagent start Copilot reports. If the turn ends without that start, the
+row says "Copilot did the step itself: the turn ended without starting
+`reviewer`." The next step UAM sends replaces the line.
 
 When every step is done, **Review changes** opens Changes and
 **Start next feature** opens a new Thread with the tool already chosen.

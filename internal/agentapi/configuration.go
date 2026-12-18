@@ -14,6 +14,9 @@ type ConfigurationDefinition struct {
 	Path          string `json:"path,omitempty"`
 	Enabled       *bool  `json:"enabled,omitempty"`
 	UserInvocable *bool  `json:"user_invocable,omitempty"`
+	// DisableModelInvocation is set on an agent the model may not start as
+	// a subagent; nil when the provider does not say.
+	DisableModelInvocation *bool `json:"disable_model_invocation,omitempty"`
 	// ManagedEnabled is the enabled state enterprise managed settings force
 	// on a hook; nil when they do not control it.
 	ManagedEnabled *bool `json:"managed_enabled,omitempty"`

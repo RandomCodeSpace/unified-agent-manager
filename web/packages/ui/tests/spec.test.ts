@@ -12,6 +12,7 @@ import {
   specPlaceholder,
   specRow,
   specSkillWords,
+  splitAgentLines,
   stepTasks,
   stepTurn,
   stepWord,
@@ -369,4 +370,34 @@ test('an org_error reads by its stage, with nothing written', () => {
     orgErrorWords(address, { stage: 'write', message: 'permission denied' }),
     "Couldn't write the constitution: permission denied. Nothing was written.",
   );
+});
+
+test('splitAgentLines takes the agent lines UAM added off the end of a step message', () => {
+  const rest =
+    'Keep the API.\n\nUse the `reviewer` agent for this step.\nGive test tasks to the `tester` agent.\nGive parallel [P] tasks to the `a.b:c` agent.';
+  const out = splitAgentLines(rest);
+  assert.equal(out.rest, 'Keep the API.');
+  assert.deepEqual(out.lines, [
+    { before: 'Use the ', name: 'reviewer', after: ' agent for this step.' },
+    { before: 'Give test tasks to the ', name: 'tester', after: ' agent.' },
+    { before: 'Give parallel [P] tasks to the ', name: 'a.b:c', after: ' agent.' },
+  ]);
+  // Only lines at the end count; a line in the owner's words stays.
+  const mid = 'Use the `x` agent for this step.\nand more';
+  assert.deepEqual(splitAgentLines(mid), { rest: mid, lines: [] });
+  assert.deepEqual(splitAgentLines('\n\nUse the `x` agent for this step.').rest, '');
+});
+
+test('specRow carries the step agents into the step row', () => {
+  const st = {
+    enabled: true,
+    tool: 'speckit',
+    tools: [{ tool: 'speckit', configured: true }],
+    thread: { mode: 'accepted', tool: 'speckit' },
+    feature: { id: 'f', dir: 'd', current: 'plan', running: false, steps: [], complete: false },
+    step_agents: { step: 'plan', agents: [{ kind: 'step', name: 'a' }], ended: true },
+  } as unknown as SpecState;
+  const row = specRow(st, {});
+  assert.equal(row?.kind, 'step');
+  assert.deepEqual(row?.kind === 'step' && row.agents, st.step_agents);
 });

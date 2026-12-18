@@ -30,6 +30,7 @@ export function Select({
   'aria-describedby': describedBy,
   open,
   onOpenChange,
+  renderValue,
 }: Readonly<{
   id?: string;
   value: string;
@@ -42,6 +43,8 @@ export function Select({
   /** Opens the list from outside, for a control that points at this one; omit to let the trigger alone open it. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Draws the trigger's value; omit for the picked item's text. */
+  renderValue?: (value: string) => ReactNode;
 }>) {
   const plain = items.map(({ value: v, label }) => ({ value: v, label: typeof label === 'string' ? label : v }));
   return (
@@ -63,7 +66,7 @@ export function Select({
           className,
         )}
       >
-        <BaseSelect.Value className="truncate" />
+        <BaseSelect.Value className="truncate">{renderValue && ((v: string) => renderValue(v))}</BaseSelect.Value>
         <BaseSelect.Icon className="flex text-muted">
           <ChevronsUpDown className="size-4" />
         </BaseSelect.Icon>

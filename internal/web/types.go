@@ -162,8 +162,11 @@ type Project struct {
 	CheckCommand string `json:"check_command,omitempty"`
 	// Scratch marks No Project (scratch.go): each Thread gets a folder of
 	// its own under Dir and is deleted when that folder is.
-	Scratch     bool     `json:"scratch,omitempty"`
-	directories []string // Immutable owner grants, served by the directories endpoint.
+	Scratch bool `json:"scratch,omitempty"`
+	// StepAgents are the step agents the Project sets apart from Settings
+	// (spec_agents.go); "" is Copilot decides.
+	StepAgents  map[string]string `json:"step_agents,omitempty"`
+	directories []string          // Immutable owner grants, served by the directories endpoint.
 	// specSetupDismissed is the owner's "Not in this Project" for setting up
 	// Spec Kit or OpenSpec (spec.go).
 	specSetupDismissed bool
@@ -355,6 +358,11 @@ type Settings struct {
 	// SDDSuggestExtensions suggests Spec Kit extensions for each Project
 	// with Spec Kit set up (spec_suggest.go); off by default.
 	SDDSuggestExtensions bool `json:"sdd_suggest_extensions,omitempty"`
+	// SDDStepAgents sends guided steps to the agents SDDStepAgentMap names
+	// by step key (spec_agents.go); off by default, and an unnamed step is
+	// Copilot decides.
+	SDDStepAgents   bool              `json:"sdd_step_agents,omitempty"`
+	SDDStepAgentMap map[string]string `json:"sdd_step_agent_map,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a setup adds to a Project (spectools.CleanOrgSource);
 	// omitted when unset.
@@ -920,6 +928,9 @@ type PromptRequest struct {
 	// a Thread with no turn running and nothing queued; otherwise it is
 	// ignored (docs/guide/usage-and-budgets.md "Compact first").
 	CompactFirst bool `json:"compact_first,omitempty"`
+	// SpecStep marks a guided step's Run: Text starts with the step's
+	// command, and the step's agent lines are added (SpecStepTurn).
+	SpecStep bool `json:"spec_step,omitempty"`
 }
 
 // CommandRequest is the POST /api/sessions/{id}/command body. Name is a

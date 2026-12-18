@@ -583,10 +583,8 @@ function ComposerView({
   async function sendFirst(typed: string, step = false) {
     if (!newTask) return false;
     const choice = step ? 'accept' : spec?.choice;
-    const t =
-      !step && choice === 'accept' && shownSpec?.kind === 'start' && !specCommand(typed)
-        ? stepTurn(shownSpec.command, typed)
-        : typed;
+    const startsStep = !step && choice === 'accept' && shownSpec?.kind === 'start' && !specCommand(typed);
+    const t = startsStep ? stepTurn(shownSpec.command, typed) : typed;
     const heldUploads = attachments.uploads.flatMap((u) => {
       const file = attachments.held.current.get(u.key);
       return u.status === 'done' && file ? [{ file, kind: u.kind }] : [];
@@ -615,6 +613,7 @@ function ComposerView({
         ...(!step && draftCmd?.name === 'plan' && { command: draftCmd }),
         // Not now hides the row, and still goes along: the Thread is not offered the tool again.
         ...(choice && spec?.state?.enabled && { spec: choice }),
+        ...((step || startsStep) && { spec_step: true }),
         files,
         uploads: heldUploads,
       });
@@ -686,6 +685,7 @@ function ComposerView({
             ...extras,
             settings: selection,
             ...(compacts && { compact_first: true }),
+            ...(step !== undefined && { spec_step: true }),
           });
       setOutcome(sub);
       if (sub.status === 'accepted' || sub.status === 'queued') {

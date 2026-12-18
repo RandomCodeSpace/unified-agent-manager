@@ -8,6 +8,7 @@ import type {
   SpecProblem,
   SpecSetup,
   SpecState,
+  SpecStepAgents,
   SpecTool,
   SpecToolStatus,
 } from '../api';
@@ -131,7 +132,8 @@ export type SpecRow =
   | { kind: 'setup'; tools: SpecToolStatus[] }
   | { kind: 'setting-up'; tool: SpecTool; command: string }
   | { kind: 'start'; tool: SpecTool; step: string; command: string }
-  | { kind: 'step'; tool: SpecTool; feature: SpecFeature }
+  /** `agents`: the agents the last step UAM sent named (Send steps to agents). */
+  | { kind: 'step'; tool: SpecTool; feature: SpecFeature; agents?: SpecStepAgents }
   | { kind: 'done'; tool: SpecTool; feature: SpecFeature };
 
 /**
@@ -171,7 +173,8 @@ export function specRow(
       const step = FIRST_STEP[tool.tool];
       return { kind: 'start', tool: tool.tool, step, command: `/${tool.tool}-${step}` };
     }
-    return feature.complete ? { kind: 'done', tool: tool.tool, feature } : { kind: 'step', tool: tool.tool, feature };
+    if (feature.complete) return { kind: 'done', tool: tool.tool, feature };
+    return { kind: 'step', tool: tool.tool, feature, ...(state.step_agents && { agents: state.step_agents }) };
   }
   // No tool configured: offer to set one up, on a Thread that has not answered.
   const offered = tools.filter((t) => t.can_setup && !t.configured && t.setup?.mode === 'init');
@@ -278,4 +281,50 @@ export function orgErrorWords(
     write: `Couldn't write ${what}`,
   }[error.stage];
   return `${lead}: ${reason}. Nothing was written.`;
+}
+
+/**
+ * The steps an agent can be mapped to in Settings → SDD and Project settings, by the service's step key; `kind` marks
+ * Implement's task kinds, listed under it.
+ */
+export const STEP_AGENT_ROWS: readonly { tool: SpecTool; key: string; label: string; kind?: true }[] = [
+  { tool: 'speckit', key: 'speckit.constitution', label: 'Constitution' },
+  { tool: 'speckit', key: 'speckit.specify', label: 'Specify' },
+  { tool: 'speckit', key: 'speckit.clarify', label: 'Clarify' },
+  { tool: 'speckit', key: 'speckit.plan', label: 'Plan' },
+  { tool: 'speckit', key: 'speckit.tasks', label: 'Tasks' },
+  { tool: 'speckit', key: 'speckit.analyze', label: 'Analyze' },
+  { tool: 'speckit', key: 'speckit.implement', label: 'Implement' },
+  { tool: 'speckit', key: 'speckit.implement.test', label: 'Test tasks', kind: true },
+  { tool: 'speckit', key: 'speckit.implement.parallel', label: 'Parallel [P] tasks', kind: true },
+  { tool: 'speckit', key: 'speckit.converge', label: 'Converge' },
+  { tool: 'openspec', key: 'openspec.propose', label: 'Propose' },
+  { tool: 'openspec', key: 'openspec.apply', label: 'Apply' },
+  { tool: 'openspec', key: 'openspec.archive', label: 'Archive' },
+];
+
+/** The agent line UAM adds after a step (the service's stepAgentLines), with the agent's name. */
+const AGENT_LINE =
+  /^(?:Use the `([^`\n]+)` agent for this step\.|Give test tasks to the `([^`\n]+)` agent\.|Give parallel \[P\] tasks to the `([^`\n]+)` agent\.)$/;
+
+/** One agent line of a step's message, split at the agent's name for its code span. */
+export interface AgentLine {
+  before: string;
+  name: string;
+  after: string;
+}
+
+/** A step message's text after the command, without the agent lines UAM added at its end, and those lines. */
+export function splitAgentLines(rest: string): { rest: string; lines: AgentLine[] } {
+  const all = rest.split('\n');
+  let end = all.length;
+  while (end > 0 && AGENT_LINE.test(all[end - 1])) end--;
+  if (end === all.length) return { rest, lines: [] };
+  const lines = all.slice(end).map((line) => {
+    const m = AGENT_LINE.exec(line)!;
+    const name = m[1] ?? m[2] ?? m[3];
+    const at = line.indexOf(`\`${name}\``);
+    return { before: line.slice(0, at), name, after: line.slice(at + name.length + 2) };
+  });
+  return { rest: all.slice(0, end).join('\n').trimEnd(), lines };
 }

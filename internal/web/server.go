@@ -276,6 +276,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/projects/{id}/terminal/run", s.handleRunCommand)
 	mux.HandleFunc("POST /api/projects/{id}/terminal/cancel", s.handleCancelCommand)
 	mux.HandleFunc("GET /api/projects/{id}/agents", s.handleTaskAgents)
+	mux.HandleFunc("GET /api/projects/{id}/step-agents", s.handleStepAgents)
+	mux.HandleFunc("GET /api/step-agents", s.handleStepAgents)
 	mux.HandleFunc("GET /api/projects/{id}/skills", s.handleSkillOptions)
 	mux.HandleFunc("GET /api/previous/counts", s.handlePreviousCounts)
 	mux.HandleFunc("POST /api/projects/{id}/previous/{conversation_id}/import", s.handleImport)
@@ -715,8 +717,8 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil && body.BranchPrefix == nil && body.CheckCommand == nil && body.Badge == nil {
-		writeError(w, http.StatusBadRequest, "name, branch_link, output_style, skills, branch_prefix, check_command or badge is required")
+	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil && body.BranchPrefix == nil && body.CheckCommand == nil && body.Badge == nil && body.StepAgents == nil {
+		writeError(w, http.StatusBadRequest, "name, branch_link, output_style, skills, branch_prefix, check_command, step_agents or badge is required")
 		return
 	}
 	if body.Skills != nil {
@@ -784,6 +786,19 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "sdd_suggest_extensions must be true or false")
 				return
 			}
+		case "sdd_step_agents":
+			patch.SDDStepAgents = new(bool)
+			if json.Unmarshal(raw, patch.SDDStepAgents) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "sdd_step_agents must be true or false")
+				return
+			}
+		case "sdd_step_agent_map":
+			var agents map[string]string
+			if json.Unmarshal(raw, &agents) != nil {
+				writeError(w, http.StatusBadRequest, "sdd_step_agent_map must map step keys to agent IDs")
+				return
+			}
+			patch.SDDStepAgentMap = &agents
 		case "sdd_speckit_constitution", "sdd_speckit_catalogs", "sdd_openspec_config":
 			value := new(string)
 			if string(raw) == "null" || json.Unmarshal(raw, value) != nil {

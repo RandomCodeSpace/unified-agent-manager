@@ -105,6 +105,15 @@ func (m *Manager) Submit(id string, req PromptRequest) (Submission, error) {
 	if err := m.refuseSignedOut(s, req.Settings); err != nil {
 		return Submission{}, err
 	}
+	if req.SpecStep {
+		// A retry of a sent step keeps its record and its text.
+		m.mu.Lock()
+		_, sent := s.findRequest(req.RequestID)
+		m.mu.Unlock()
+		if !sent {
+			req.Text = m.SpecStepTurn(id, req.Text)
+		}
+	}
 	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true, compactFirst: req.CompactFirst}, req.RequestID, mode)
 }
 

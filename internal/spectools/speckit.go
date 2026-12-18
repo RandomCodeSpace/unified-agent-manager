@@ -185,3 +185,32 @@ func plural(n int, noun string) string {
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
 }
+
+// testWord marks a test task, or a tasks.md heading over test tasks.
+var testWord = regexp.MustCompile(`(?i)\btests?\b`)
+
+// TaskKinds reports whether the tasks.md of the Spec Kit feature in
+// featureDir, relative to dir, has test tasks (a task, or the heading over
+// it, names a test) and parallel tasks (marked [P]). Both false when there
+// is no tasks.md.
+func TaskKinds(dir, featureDir string) (test, parallel bool) {
+	t := openTree(dir)
+	defer t.close()
+	text, ok := t.read(path.Join(featureDir, "tasks.md"))
+	if !ok {
+		return false, false
+	}
+	heading := ""
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.HasPrefix(line, "#") {
+			heading = line
+			continue
+		}
+		if task, _ := parseSpecKitTask(line); !task {
+			continue
+		}
+		test = test || testWord.MatchString(line) || testWord.MatchString(heading)
+		parallel = parallel || strings.Contains(line, "[P]")
+	}
+	return test, parallel
+}

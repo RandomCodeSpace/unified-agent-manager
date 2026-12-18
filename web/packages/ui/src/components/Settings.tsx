@@ -1746,6 +1746,14 @@ export function SettingsView({
       );
     const sddField = (id: string, label: string, aliases: string, value?: string) =>
       add('sdd', id, label, aliases, value || 'None');
+    if (settings.spec_tools !== false)
+      add(
+        'sdd',
+        'sdd-step-agents',
+        'Send steps to agents',
+        'step agents custom agent subagent reviewer implementer',
+        !!settings.sdd_step_agents,
+      );
     if (sddFound?.speckit) {
       sddField(
         'sdd-speckit-constitution',

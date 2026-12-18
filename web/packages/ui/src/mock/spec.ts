@@ -47,6 +47,9 @@ export const SPEC_SCENARIOS = [
   'extensions',
   'extensions-blocked',
   'extensions-suggestions',
+  'agents-analyze',
+  'agents-ended',
+  'agents-implement',
   'disabled',
 ] as const;
 export type SpecScenario = (typeof SPEC_SCENARIOS)[number];
@@ -292,9 +295,68 @@ export const ORG_DEFAULTS = {
   ...FIRST_DEFAULTS,
 } satisfies Partial<Settings>;
 
-/** The Settings that start a scenario: the org defaults for the `setup-org` and `extensions` ones, none for any other. */
+/** The step agents the `agents-…` scenarios start with: one Plugin agent, one gone, two User ones. */
+export const STEP_AGENT_SETTINGS: Partial<Settings> = {
+  sdd_found: { speckit: true, openspec: true },
+  sdd_step_agents: true,
+  sdd_step_agent_map: {
+    'speckit.clarify': 'research-kit:researcher',
+    'speckit.analyze': 'spec-critic',
+    'speckit.implement': 'implementer',
+    'speckit.implement.test': 'tester',
+    'openspec.apply': 'implementer',
+  },
+};
+
+/** The agents Copilot lists outside a Project, and a Project's own, for the step agents tables. */
+export const MOCK_STEP_AGENTS = [
+  { id: 'implementer', name: 'implementer', source: 'user', path: '~/.copilot/agents/implementer.agent.md' },
+  { id: 'tester', name: 'tester', source: 'user', path: '~/.copilot/agents/tester.agent.md' },
+  { id: 'research-kit:researcher', name: 'researcher', source: 'plugin' },
+];
+export const MOCK_PROJECT_STEP_AGENTS = [
+  ...MOCK_STEP_AGENTS,
+  { id: 'reviewer', name: 'reviewer', source: 'project', path: '.github/agents/reviewer.agent.md' },
+];
+
+/** The Settings that start a scenario: the org defaults for the `setup-org` and `extensions` ones, the step agents for the `agents` ones, none for any other. */
 export function orgSettings(scenario: string | null): Partial<Settings> {
+  if (scenario?.startsWith('agents')) return STEP_AGENT_SETTINGS;
   return scenario?.startsWith('setup-org') || scenario?.startsWith('extensions') ? ORG_DEFAULTS : {};
+}
+
+/** A step's turn with the agent lines the service adds (SpecStepTurn): Settings' agents under the Project's own rows, a missing agent left out. */
+export function mockStepTurn(text: string, settings: Settings, project?: Record<string, string>): string {
+  const m = /^\/speckit-([a-z]+)(?=\s|$)/.exec(text);
+  if (!m || !settings.sdd_step_agents) return text;
+  const pick = (key: string) =>
+    project && Object.hasOwn(project, key) ? project[key] : settings.sdd_step_agent_map?.[key];
+  const name = (id?: string) => (id ? MOCK_PROJECT_STEP_AGENTS.find((a) => a.id === id)?.name : undefined);
+  const key = `speckit.${m[1]}`;
+  const step = name(pick(key));
+  const lines = [step && `Use the \`${step}\` agent for this step.`];
+  if (m[1] === 'implement') {
+    const test = name(pick(`${key}.test`));
+    lines.push(test && `Give test tasks to the \`${test}\` agent.`);
+  }
+  const out = lines.filter(Boolean);
+  return out.length ? `${text.trimEnd()}\n\n${out.join('\n')}` : text;
+}
+
+/** The message each Thread of an `agents-…` scenario last sent. */
+export function agentsScenarioMessage(scenario: string | null): string | null {
+  if (scenario === 'agents-analyze' || scenario === 'agents-ended')
+    return '/speckit-analyze\n\nUse the `reviewer` agent for this step.';
+  if (scenario === 'agents-implement')
+    return '/speckit-implement\n\nUse the `implementer` agent for this step.\nGive test tasks to the `tester` agent.';
+  return null;
+}
+
+/** Today at a clock time, for a subagent start. */
+function today(h: number, m: number, s: number): string {
+  const d = new Date();
+  d.setHours(h, m, s, 0);
+  return d.toISOString();
 }
 
 /** As the service's table: each org file, its tool, the Settings default it takes and where it goes. */
@@ -461,6 +523,34 @@ function scenarioState(scenario: SpecScenario, c: Context): SpecState {
       return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature('analyze', c.live, skipped));
     case 'specify-running':
       return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature('specify', true, skipped));
+    // Send steps to agents: Analyze runs with reviewer started; Analyze ended without it; Implement runs with two.
+    case 'agents-analyze':
+      return {
+        ...threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature('analyze', true, skipped)),
+        step_agents: {
+          step: 'analyze',
+          agents: [{ kind: 'step', name: 'reviewer', started_at: today(11, 2, 12) }],
+          ended: false,
+        },
+      };
+    case 'agents-ended':
+      return {
+        ...threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature('implement', false, skipped)),
+        step_agents: { step: 'analyze', agents: [{ kind: 'step', name: 'reviewer' }], ended: true },
+      };
+    case 'agents-implement':
+      return {
+        ...threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature('implement', true, skipped)),
+        step_agents: {
+          step: 'implement',
+          agents: [
+            { kind: 'step', name: 'implementer', started_at: today(11, 20, 6) },
+            { kind: 'test', name: 'tester', started_at: today(11, 26, 20) },
+            { kind: 'parallel', name: 'implementer', none: true },
+          ],
+          ended: false,
+        },
+      };
     default:
       return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature(scenario, c.live, skipped));
   }
