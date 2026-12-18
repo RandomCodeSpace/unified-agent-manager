@@ -317,7 +317,8 @@ func Disarm(configDir string) error {
 //	                       originals in old/ back, then apply from the
 //	                       start
 //
-// The rollback reads swapped and old/, never plan.json, so a plan that
+// The rollback reads swapped, old/ and the earlier import record kept in
+// imported.prev, which it puts back, never plan.json, so a plan that
 // cannot be read still leaves the earlier data in place. A start cut short
 // while applying or rolling back, and a rollback that failed, are rolled
 // back again by the next start. The import record is written before ready
@@ -365,11 +366,10 @@ func applyStaged(configDir, copilotHome string, step func(string) error) (bool, 
 	if err == nil {
 		err = step("disarm")
 	}
-	var undo func() error
 	if err == nil {
 		// The record lands before the ready mark goes, so a start that
 		// finds no ready mark also finds the record.
-		undo, err = recordImport(configDir, plan.Counts)
+		err = recordImport(staging, configDir, plan.Counts)
 	}
 	if err == nil {
 		err = step("ready")
@@ -379,36 +379,80 @@ func applyStaged(configDir, copilotHome string, step func(string) error) (bool, 
 		err = os.Remove(filepath.Join(staging, readyName))
 	}
 	if err != nil {
-		if undo != nil {
-			err = errors.Join(err, undo())
-		}
 		if backErr := putBack(staging, configDir, step); backErr != nil {
 			return false, fmt.Errorf("%w; putting the earlier data back also failed: %w", err, backErr)
 		}
 		return false, err
 	}
-	// Applied: what is left only tidies up, so a failure is logged.
-	if err := errors.Join(step("tidy"), syncDir(staging), os.RemoveAll(staging)); err != nil {
+	// Applied: what is left only tidies up, so a failure is logged. The
+	// staging goes only once the ready mark's removal is on disk; else the
+	// next start removes it.
+	err = errors.Join(step("tidy"), syncDir(staging))
+	if err == nil {
+		err = os.RemoveAll(staging)
+	}
+	if err != nil {
 		log.Warn("finish the applied restore failed", "error", err)
 	}
 	return true, nil
 }
 
-// recordImport writes the record of a restore applied with counts, and
-// returns what puts the earlier record back.
-func recordImport(configDir string, counts Counts) (func() error, error) {
+// prevImport is the import record a restore replaces, kept in the staging
+// so a rollback puts it back.
+type prevImport struct {
+	Had  bool   `json:"had"`
+	Data []byte `json:"data,omitempty"`
+}
+
+const prevImportName = "imported.prev"
+
+// recordImport keeps the earlier import record in staging, then writes the
+// record of a restore applied with counts. An earlier record it cannot
+// read is not kept, so a rollback leaves the file as it finds it.
+func recordImport(staging, configDir string, counts Counts) error {
 	path := filepath.Join(configDir, DirName, importedName)
-	prev, prevErr := os.ReadFile(path) // #nosec G304 -- the service's own backups folder.
-	rec, err := json.Marshal(Imported{Counts: counts, At: time.Now().UTC()})
-	if err == nil {
-		err = WriteSynced(path, rec)
-	}
-	return func() error {
-		if errors.Is(prevErr, fs.ErrNotExist) {
-			return os.Remove(path)
+	prev, err := os.ReadFile(path) // #nosec G304 -- the service's own backups folder.
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		keep, mErr := json.Marshal(prevImport{Had: err == nil, Data: prev})
+		if err = mErr; err == nil {
+			err = WriteSynced(filepath.Join(staging, prevImportName), keep)
 		}
-		return WriteSynced(path, prev)
-	}, err
+		if err != nil {
+			return err
+		}
+	}
+	rec, err := json.Marshal(Imported{Counts: counts, At: time.Now().UTC()})
+	if err != nil {
+		return err
+	}
+	return WriteSynced(path, rec)
+}
+
+// restoreImport puts back the import record recordImport kept, if any.
+func restoreImport(staging, configDir string) error {
+	keep := filepath.Join(staging, prevImportName)
+	data, err := os.ReadFile(keep) // #nosec G304 -- the service's own staging folder.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	var prev prevImport
+	if err == nil {
+		err = json.Unmarshal(data, &prev)
+	}
+	path := filepath.Join(configDir, DirName, importedName)
+	switch {
+	case err != nil:
+	case prev.Had:
+		err = WriteSynced(path, prev.Data)
+	default:
+		if err = os.Remove(path); err == nil || errors.Is(err, fs.ErrNotExist) {
+			err = syncDir(filepath.Dir(path))
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("put back the earlier import record: %w", err)
+	}
+	return errors.Join(os.Remove(keep), syncDir(staging))
 }
 
 func readPlan(staging string) (Plan, error) {
@@ -447,7 +491,11 @@ func dataFiles(name string) []string {
 // Nothing is removed; each move is a rename.
 func swapIn(staging, configDir string, plan Plan, step func(string) error) error {
 	aside := filepath.Join(staging, asideDir)
+	// The aside folder is on disk before anything moves into it.
 	if err := os.MkdirAll(aside, 0o700); err != nil {
+		return err
+	}
+	if err := syncDir(staging); err != nil {
 		return err
 	}
 	for _, name := range plan.Replace {
@@ -502,6 +550,9 @@ func moveAside(dst, aside string) error {
 // folder comes back. It needs no plan. It stops at the first failure,
 // which leaves a state the next start rolls back again.
 func putBack(staging, configDir string, step func(string) error) error {
+	if err := restoreImport(staging, configDir); err != nil {
+		return err
+	}
 	swapped := filepath.Join(staging, swappedName)
 	data, err := os.ReadFile(swapped) // #nosec G304 -- the service's own staging folder.
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -609,9 +660,16 @@ func addCopilot(staging, copilotHome string) error {
 		}
 	}
 	if _, err := src.Lstat("mcp-config.json"); err == nil {
-		return copyNew(src, dst, "mcp-config.json")
+		if err := copyNew(src, dst, "mcp-config.json"); err != nil {
+			return err
+		}
 	}
-	return nil
+	// copilotHome's own entries, and copilotHome in its parent, may be new.
+	home, err := dst.Open(".")
+	if err != nil {
+		return err
+	}
+	return errors.Join(home.Sync(), home.Close(), syncDir(filepath.Dir(copilotHome)))
 }
 
 // copyNew copies the file or folder name of src to the same name in dst

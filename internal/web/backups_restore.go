@@ -138,8 +138,11 @@ func (m *Manager) PreviewBackup(ctx context.Context, id string, req PreviewReque
 		}
 	}
 	m.mu.Lock()
-	p.TriesLeft = m.triesLeftLocked(triesKey(a))
+	p.TriesLeft, err = m.triesLeftLocked(triesKey(a))
 	m.mu.Unlock()
+	if err != nil {
+		return BackupPreview{}, err
+	}
 	if kind == backup.KindExport {
 		home, _ := m.userHomeDir()
 		for _, bp := range man.Projects {
@@ -323,8 +326,11 @@ func (m *Manager) restoreSecrets(a *backup.Archive, req RestoreRequest) (*backup
 		return nil, nil
 	case req.Passphrase == "":
 		m.mu.Lock()
-		left := m.triesLeftLocked(triesKey(a))
+		left, err := m.triesLeftLocked(triesKey(a))
 		m.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
 		if left == 0 {
 			return nil, &triesError{0}
 		}

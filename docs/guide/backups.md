@@ -96,8 +96,11 @@ the marks it finds:
 | yes | no | yes | Moves the earlier data in `old` back, then applies the restore from the start. |
 | yes | yes | any | Moves the restored data that `swapped` lists back into the staging folder, removes `swapped`, moves the earlier data in `old` back, then applies the restore from the start. |
 
-The rollback reads only `swapped` and `old`, never `plan.json`, so a
-`plan.json` that cannot be read still leaves the earlier data in place.
+The rollback reads only `swapped`, `old` and `imported.prev`, never
+`plan.json`, so a `plan.json` that cannot be read still leaves the
+earlier data in place. `imported.prev` holds the import record the
+restore replaces, so the banner never names a restore that was rolled
+back.
 When a start fails, UAM rolls back in the same order. It stops at the
 first move that fails and leaves the marks as they are. The next start
 rolls back again before it retries the restore, so start UAM again

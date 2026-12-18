@@ -106,14 +106,50 @@ func TestPassphraseTriesSurviveARestart(t *testing.T) {
 	if fi.Mode().Perm() != 0o600 {
 		t.Fatalf("tries file mode = %v", fi.Mode().Perm())
 	}
-	// A file that cannot be read counts as no wrong tries yet.
-	noErr(t, os.WriteFile(path, []byte("{"), 0o600))
+	// A file that cannot be read refuses the unlock and is left as it is.
+	before, err := os.ReadFile(path)
+	noErr(t, err)
+	noErr(t, os.Chmod(path, 0o000))
 	e.m.mu.Lock()
 	e.m.backups.tries = nil
-	left := e.m.triesLeftLocked("unknown")
 	e.m.mu.Unlock()
-	if left != backupTries {
-		t.Fatalf("tries left from a broken file = %d", left)
+	for _, call := range []struct{ route, body string }{{"preview", `{"passphrase":"` + testPassphrase + `"}`}, {"preview", `{}`}, {"restore", `{}`}} {
+		e.ts.want(t, http.StatusInternalServerError, http.MethodPost, "/api/backups/"+id+"/"+call.route, call.body, e.auth)
+	}
+	noErr(t, os.Chmod(path, 0o600))
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Fatalf("tries file after a refused read = %s, was %s", after, before)
+	}
+	// A file holding null reads as no wrong tries yet.
+	noErr(t, os.WriteFile(path, []byte("null"), 0o600))
+	e.m.mu.Lock()
+	e.m.backups.tries = nil
+	e.m.mu.Unlock()
+	noErr(t, json.Unmarshal(e.ts.want(t, http.StatusOK, http.MethodPost, "/api/backups/"+id+"/preview", `{"passphrase":"wrong"}`, e.auth).Body.Bytes(), &p))
+	if p.TriesLeft != backupTries-1 {
+		t.Fatalf("tries left after a null file = %d", p.TriesLeft)
+	}
+}
+
+// A try that cannot be saved is not taken.
+func TestTryNotTakenWhenItCannotBeSaved(t *testing.T) {
+	t.Parallel()
+	e := newBackupEnv(t, true, nil)
+	dir, err := e.m.backupsDir()
+	noErr(t, err)
+	// A folder in the file's place makes every save fail.
+	writeBackupFile(t, filepath.Join(dir, triesFileName, "x"), "")
+	e.m.mu.Lock()
+	e.m.backups.tries = map[string]int{}
+	e.m.mu.Unlock()
+	if err := e.m.takeTry("key"); err == nil {
+		t.Fatal("a try that could not be saved was taken")
+	}
+	e.m.mu.Lock()
+	_, taken := e.m.backups.tries["key"]
+	e.m.mu.Unlock()
+	if taken {
+		t.Fatal("the unsaved try stayed taken in memory")
 	}
 }
 

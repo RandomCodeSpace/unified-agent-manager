@@ -416,3 +416,79 @@ func TestPruneCountsProtectedBackups(t *testing.T) {
 		t.Fatalf("after pruning with the oldest protected: %d left", len(entries))
 	}
 }
+
+// A failed tidy-up after the restore is applied leaves the staging for the
+// next start to remove, never removing it unsynced.
+func TestTidyFailureLeavesTheStagingToTheNextStart(t *testing.T) {
+	t.Parallel()
+	config, copilotHome, staging := stagedRestore(t)
+	if applied, err := applyStaged(config, copilotHome, failAt("tidy")); !applied || err != nil {
+		t.Fatalf("apply with a failing tidy = %v %v", applied, err)
+	}
+	if !exists(staging) {
+		t.Fatal("the staging was removed after a failed tidy")
+	}
+	if applied, err := ApplyStaged(config, copilotHome); applied || err != nil || exists(staging) {
+		t.Fatalf("next start = %v %v, staging kept %v", applied, err, exists(staging))
+	}
+	checkNew(t, config)
+}
+
+// A start killed after the import record is written, but before the ready
+// mark goes, and a next start that fails, leave the earlier record: the
+// rollback puts it back with the data.
+func TestRollbackRestoresTheEarlierImportRecord(t *testing.T) {
+	t.Parallel()
+	prev := `{"counts":{"projects":1,"threads":2,"routines":3},"at":"2026-12-01T00:00:00Z"}`
+	for _, had := range []bool{true, false} {
+		config, copilotHome, _ := stagedRestore(t)
+		path := filepath.Join(config, DirName, importedName)
+		if had {
+			noErr(t, os.WriteFile(path, []byte(prev), 0o600))
+		}
+		runCrashing(func() { _, _ = applyStaged(config, copilotHome, crashAt("ready")) })
+		if _, err := applyStaged(config, copilotHome, failAt("disarm")); err == nil {
+			t.Fatal("the failing start reported no error")
+		}
+		checkOld(t, config)
+		if got, want := readOr(path), map[bool]string{true: prev, false: "<missing>"}[had]; got != want {
+			t.Errorf("had %v: import record after the rollback = %s", had, got)
+		}
+	}
+}
+
+// An import record that cannot be read is never replaced by an empty one
+// when the apply rolls back.
+func TestUnreadableImportRecordIsNeverEmptied(t *testing.T) {
+	t.Parallel()
+	config, copilotHome, _ := stagedRestore(t)
+	path := filepath.Join(config, DirName, importedName)
+	noErr(t, os.WriteFile(path, []byte(`{"counts":{},"at":"2026-12-01T00:00:00Z"}`), 0o000))
+	if _, err := applyStaged(config, copilotHome, failAt("ready")); err == nil {
+		t.Fatal("the failed apply reported no error")
+	}
+	noErr(t, os.Chmod(path, 0o600))
+	if got := readOr(path); got == "" || got == "<missing>" {
+		t.Fatalf("import record after the rollback = %q", got)
+	}
+}
+
+// Import records that cannot be kept or put back fail the start with the
+// earlier data in place.
+func TestImportRecordFailures(t *testing.T) {
+	t.Parallel()
+	// A folder in the record's place: the new record cannot be written.
+	config, copilotHome, _ := stagedRestore(t)
+	noErr(t, os.MkdirAll(filepath.Join(config, DirName, importedName, "x"), 0o700))
+	if applied, err := ApplyStaged(config, copilotHome); applied || err == nil {
+		t.Fatalf("apply with no room for the record = %v %v", applied, err)
+	}
+	checkOld(t, config)
+
+	// A kept record that cannot be read stops the rollback.
+	config, copilotHome, staging := stagedRestore(t)
+	noErr(t, os.WriteFile(filepath.Join(staging, prevImportName), []byte("{"), 0o600))
+	if _, err := ApplyStaged(config, copilotHome); err == nil || !strings.Contains(err.Error(), "earlier import record") {
+		t.Fatalf("start with a broken kept record = %v", err)
+	}
+}
