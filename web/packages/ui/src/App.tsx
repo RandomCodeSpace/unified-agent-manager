@@ -61,7 +61,7 @@ import { NewTaskPane, Task } from './components/Task';
 import { TaskActionsContext, TaskList, type Renaming, type TaskActions } from './components/taskActions';
 import { TryModelDialog } from './components/Assist';
 import { saveBlob } from './lib/assist';
-import { Button } from './components/ui/button';
+import { Button, corner } from './components/ui/button';
 import { AlertDialog, CommandDialog, PHONE, Sheet } from './components/ui/dialog';
 import { CoveredContext } from './components/ui/reader';
 import { SettleGuard, useUnsavedGuard, type UnsavedTarget } from './components/SettleGuard';
@@ -1219,15 +1219,15 @@ export default function App() {
                         {/* Notices float over the pane under the header bar, so nothing above them moves. */}
                         <div className="pointer-events-none absolute top-14 left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 flex-col items-center gap-2 *:pointer-events-auto">
                           {updated && (
-                            <output className="flex items-center gap-3 rounded-full bg-raised py-1 pr-1 pl-3 text-caption text-body shadow-float animate-fade-in">
+                            <output
+                              className={cn(
+                                'flex items-center gap-3 bg-raised py-1 pr-1 pl-3 text-caption text-body shadow-float animate-fade-in',
+                                corner.md,
+                              )}
+                            >
                               <Dot tone="accent" />
                               UAM was updated.
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                className="rounded-full"
-                                onClick={() => window.location.reload()}
-                              >
+                              <Button size="sm" variant="primary" onClick={() => window.location.reload()}>
                                 Reload
                               </Button>
                             </output>

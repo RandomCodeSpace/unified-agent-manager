@@ -1,9 +1,12 @@
-import { act, renderHook } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { act, fireEvent, renderHook, screen } from '@testing-library/react';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { api, type Meta } from '../../src/api';
 import { useMeta } from '../../src/lib/useMeta';
 import { useReadMarks } from '../../src/lib/useReadMarks';
-import { seed } from '../../src/mock/data';
+import * as mockData from '../../src/mock/data';
+import { composer, fill, openTask } from './render';
+
+const { seed } = mockData;
 
 test('uncovering a Thread reads its latest update without another frame', async () => {
   const session = { ...seed().tasks[0], updated_at: '2099-01-01T00:00:00Z' };
@@ -47,4 +50,26 @@ test.each(['success', 'failure'])('a late metadata %s cannot replace the reconne
   await act(async () => finish());
   expect(result.current.meta).toBe(current);
   expect(result.current.metaError).toBeNull();
+});
+
+test('a new version with a draft open offers Reload in a toast with the popover corners, and Reload reloads', async () => {
+  const state = seed();
+  const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+  onTestFinished(() => spy.mockRestore());
+  const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+  onTestFinished(() => reload.mockRestore());
+  const { user } = await openTask('t3');
+  await fill(user, composer(), 'unsent words');
+  state.meta = { ...state.meta, version: 'dev-mock-2' };
+  // Coming back into view checks the version at most once a minute.
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 120_000);
+  fireEvent(document, new Event('visibilitychange'));
+  clock.mockRestore();
+  const toast = (await screen.findByText('UAM was updated.')).closest('output')!;
+  expect(toast.classList.contains('rounded-full')).toBe(false);
+  const button = screen.getByRole('button', { name: 'Reload' });
+  expect(button.classList.contains('rounded-full')).toBe(false);
+  await user.click(button);
+  expect(reload).toHaveBeenCalledTimes(1);
 });

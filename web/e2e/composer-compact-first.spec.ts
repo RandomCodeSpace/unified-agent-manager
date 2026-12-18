@@ -1,5 +1,5 @@
 // "Compact first": once a Thread's prompt cache has expired, a message can compact the conversation before it is sent.
-import type { Browser } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
 import { binary, conversation, expect, send, startThread, test, threadState, type Model } from './harness';
 import { ownService, type OwnService } from './shell-helpers';
 
@@ -7,6 +7,15 @@ import { ownService, type OwnService } from './shell-helpers';
 // gives every call's cache this lifetime instead (UAM_E2E_CACHE_TTL), so the same path runs in seconds.
 const TTL = '20s';
 const SUMMARY = 'Please create a detailed summary of the conversation so far';
+
+/** Send while Compact first is offered: its main part compacts the conversation, then sends. */
+const compactSend = (page: Page) => page.getByRole('button', { name: 'Compact and send', exact: true });
+
+/** Types a message and sends it with Send's main part. */
+async function compactAndSend(page: Page, text: string) {
+  await page.getByRole('textbox', { name: 'Message' }).fill(text);
+  await compactSend(page).click();
+}
 
 /**
  * A Thread past half the model's window whose last turn just ended: the offer needs a context large enough to pay
@@ -33,7 +42,7 @@ async function largeThread(browser: Browser, mockURL: string, workdir: string, m
   return own;
 }
 
-test('Compact first appears when the prompt cache expires, with no reload; on, Send compacts and then sends, and a reload meanwhile keeps the waiting message', async ({
+test('Send becomes Compact & send when the prompt cache expires, with no reload; it compacts and then sends, and a reload meanwhile keeps the waiting message', async ({
   browser,
   uam,
   workdir,
@@ -48,15 +57,14 @@ test('Compact first appears when the prompt cache expires, with no reload; on, S
   const own = await largeThread(browser, uam.mock.url, workdir, model);
   try {
     const { page } = own;
-    const toggle = page.getByRole('switch', { name: 'Compact first' });
+    const offer = compactSend(page);
     // The turn just ended: its cache is warm, and nothing is offered.
-    await expect(toggle).toHaveCount(0);
-    await expect(toggle).toBeVisible({ timeout: 60_000 });
-    // Off each time.
-    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(offer).toHaveCount(0);
+    await expect(offer).toBeVisible({ timeout: 60_000 });
+    // The old switch row is gone.
+    await expect(page.getByRole('switch', { name: 'Compact first' })).toHaveCount(0);
 
-    await toggle.click();
-    await send(page, 'after the break');
+    await compactAndSend(page, 'after the break');
     const status = page
       .getByRole('main')
       .getByRole('status')
@@ -65,7 +73,7 @@ test('Compact first appears when the prompt cache expires, with no reload; on, S
     await expect(page.getByText('1 waiting', { exact: true })).toBeVisible();
     await expect(page.getByText('Sent after compacting', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Stop turn' })).toBeVisible();
-    await expect(toggle).toHaveCount(0);
+    await expect(offer).toHaveCount(0);
     // The message is the service's now: a reload shows it still waiting, and it is not sent early.
     await page.reload();
     await expect(page.getByText('1 waiting', { exact: true })).toBeVisible();
@@ -83,7 +91,7 @@ test('Compact first appears when the prompt cache expires, with no reload; on, S
     const served = model.served().map((s) => s.fixture);
     expect(served.indexOf(`reply ${SUMMARY}`)).toBeGreaterThan(-1);
     expect(served.indexOf(`reply ${SUMMARY}`)).toBeLessThan(served.indexOf('reply after the break'));
-    await expect(toggle).toHaveCount(0);
+    await expect(offer).toHaveCount(0);
   } finally {
     await own.stop();
   }
@@ -103,10 +111,8 @@ test('Stop while a message waits for its compaction holds it in the paused queue
   const own = await largeThread(browser, uam.mock.url, workdir, model);
   try {
     const { page } = own;
-    const toggle = page.getByRole('switch', { name: 'Compact first' });
-    await expect(toggle).toBeVisible({ timeout: 60_000 });
-    await toggle.click();
-    await send(page, 'keep these words');
+    await expect(compactSend(page)).toBeVisible({ timeout: 60_000 });
+    await compactAndSend(page, 'keep these words');
     await expect(page.getByText('Sent after compacting', { exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Stop turn' }).click();
