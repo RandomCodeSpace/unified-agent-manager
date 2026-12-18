@@ -296,6 +296,41 @@ describe('task lifecycle', () => {
     expect(await screen.findByText(/Could not regenerate the title: no model can title this thread/)).toBeTruthy();
   });
 
+  test('Regenerate title says when it is done whether a new title was made or the old one was kept', async () => {
+    const { user } = renderApp('#task=t3');
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    const regenerate = async () =>
+      user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Regenerate title' }));
+    const toast = () => document.querySelector('[data-title-toast]')?.textContent ?? null;
+    await regenerate();
+    // Nothing is said while the title is made.
+    expect(toast()).toBeNull();
+    await waitFor(() => expect(toast()).toBe('Title updated: Regenerated title'), { timeout: 3000 });
+    expect(header().textContent).toBe('Regenerated title');
+    // The mock's model gives no title the second time, so the one the Thread has stays.
+    await regenerate();
+    await waitFor(() => expect(toast()).toBe('Title kept: Regenerated title'), { timeout: 3000 });
+    expect(header().textContent).toBe('Regenerated title');
+  });
+
+  test('Regenerate title says nothing about a Thread deleted while its title was made', async () => {
+    const { user } = renderApp('#task=t3');
+    onTestFinished(() => vi.restoreAllMocks());
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    const asked = vi.spyOn(api, 'regenerateTitle');
+    await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Regenerate title' }));
+    await act(async () => {
+      // Accepted, then deleted at once: the mock makes the title a second later.
+      expect((await asked.mock.results[0].value).title_pending).toBe(true);
+      await api.stage('t3', 'archive', { force: true });
+      await api.deleteSession('t3');
+    });
+    await waitFor(() => expect(document.querySelector('[data-task-row="t3"]')).toBeNull());
+    // Longer than the mock takes to make the title.
+    await act(() => new Promise((done) => setTimeout(done, 1600)));
+    expect(document.querySelector('[data-title-toast]')).toBeNull();
+  });
+
   test('a busy task cannot be settled and says why', async () => {
     const { user } = renderApp('#task=t1');
     await waitFor(() => expect(header().textContent).toBe('Fix re-attach redraw regression'));
