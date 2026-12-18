@@ -1834,6 +1834,7 @@ func TestSpecIdleChanged(t *testing.T) {
 		"background": func(s *SessionSummary) { s.BackgroundTasksRunning = 1 },
 		"spec":       func(s *SessionSummary) { s.SpecRev = 1 },
 		"budget":     func(s *SessionSummary) { s.Budget = &BudgetView{Reached: true} },
+		"wrap-up":    func(s *SessionSummary) { s.Budget = &BudgetView{WrappingUp: true} },
 		"mode lost":  func(s *SessionSummary) { s.ModeUnknown = true },
 		"objective": func(s *SessionSummary) {
 			s.Execution = &agentapi.ExecutionState{Known: true, Objective: &agentapi.AutopilotObjective{Status: "active"}}
@@ -1935,26 +1936,54 @@ func TestSpecAutoRunBudgetHold(t *testing.T) {
 	}
 }
 
+// A step due while the budget's wrap-up runs is held as the handoff ends
+// the wrap-up, not left due for a later budget raise.
+func TestSpecAutoRunHoldsAfterWrapUp(t *testing.T) {
+	m, _, sum, conv, _ := autoThread(t, store.ModeYolo)
+	setSession(m, sum.ID, func(s *webSession) {
+		s.budget.Credits, s.budget.Reached, s.budget.WrapUp = 1, true, true
+		s.wrap = newWrap(s, "Stopped at its budget")
+	})
+	setDue(m, sum.ID)
+	setSession(m, sum.ID, func(s *webSession) { m.finishWrapLocked(s, "", "the agent wrote no handoff") })
+	waitLong(t, "the handoff", func() bool { return detail(t, m, sum.ID).Handoff != nil })
+	p := threadSpec(m, sum.ID).Pending
+	if p == nil || p.Held != specHeldGuard || p.Reason != "Thread budget reached" || len(conv.Sends()) != 0 {
+		t.Fatalf("pending after the wrap-up = %+v, sends %q", p, conv.Sends())
+	}
+}
+
 // A peer message steered into a turn that ended meanwhile looks at the due
 // step as the steer clears its slot (finding 4).
 func TestSpecAutoRunAfterSteerQueued(t *testing.T) {
 	m, _, _, _, ca, b, cb := twoThreads(t)
-	allowedQueued(t, m, ca, b)
+	pair := allowedQueued(t, m, ca, b)
 	_, err := m.UpdateSettings(SettingsPatch{SpecAutoRun: new(true)})
 	noErr(t, err)
+	m.mu.Lock()
+	// A linked pair may steer into a Thread that runs on Allow all.
+	p := m.pairs[pair.ID]
+	p.Linked = true
+	m.pairs[pair.ID] = p
+	m.sessions[b.ID].mode = store.ModeYolo
+	m.mu.Unlock()
+	cb.EmitTurn(agentapi.TurnWorking, "")
+	waitLong(t, "the turn", func() bool { return mustSummary(t, m, b.ID).State == StateWorking })
 	setSession(m, b.ID, func(s *webSession) {
 		s.spec = &store.WebSpec{Mode: specAccepted, Tool: spectools.SpecKit, Pending: &store.WebSpecPending{After: "specify", Ran: true}}
 	})
-	cb.EmitTurn(agentapi.TurnWorking, "")
-	waitLong(t, "the turn", func() bool { return mustSummary(t, m, b.ID).State == StateWorking })
 	cb.SetSteerHook(func(context.Context, string) error {
-		// Allow all from now: the pair's check passed before the steer.
-		setSession(m, b.ID, func(s *webSession) { s.mode = store.ModeYolo })
+		// The step's turn ends while the peer steer is in flight: the
+		// Thread is not open yet, so the turn's end leaves the step due.
 		cb.EmitTurn(agentapi.TurnCompleted, "")
 		waitLong(t, "the turn's end", func() bool { return mustSummary(t, m, b.ID).State == StateCompleted })
+		if threadSpec(m, b.ID).Pending == nil {
+			t.Error("the step went while the steer was in flight")
+		}
 		return nil
 	})
 	noErr(t, m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[0].ID))
-	// The look finds no feature in the folder: nothing is due any more.
+	// Only the steer's end looks again. The look finds no feature in the
+	// folder: nothing is due any more.
 	waitLong(t, "the look", func() bool { return threadSpec(m, b.ID).Pending == nil })
 }

@@ -72,10 +72,14 @@ func specIdleChanged(before, after SessionSummary) bool {
 		before.BackgroundTasksRunning != after.BackgroundTasksRunning || before.Compacting != after.Compacting ||
 		before.Mode != after.Mode || before.Stage != after.Stage || before.SpecRev != after.SpecRev ||
 		before.QueuePaused != after.QueuePaused || objectiveActive(before.Execution) != objectiveActive(after.Execution) ||
-		before.ModeUnknown != after.ModeUnknown || budgetReached(before.Budget) != budgetReached(after.Budget)
+		before.ModeUnknown != after.ModeUnknown || budgetReached(before.Budget) != budgetReached(after.Budget) ||
+		budgetWrapping(before.Budget) != budgetWrapping(after.Budget)
 }
 
 func budgetReached(b *BudgetView) bool { return b != nil && b.Reached }
+
+// budgetWrapping is set while the Thread writes its budget handoff (s.wrap).
+func budgetWrapping(b *BudgetView) bool { return b != nil && b.WrappingUp }
 
 func objectiveActive(e *agentapi.ExecutionState) bool {
 	return e != nil && e.Known && e.Objective != nil && e.Objective.Status == "active"
