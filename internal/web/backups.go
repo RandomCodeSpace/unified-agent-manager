@@ -292,25 +292,27 @@ func (m *Manager) listForEvent() *[]backup.Item {
 
 // BackupsView is the backups page.
 func (m *Manager) BackupsView() (BackupsView, error) {
-	dir, err := m.backupsDir()
-	var items []backup.Item
-	if err == nil {
-		items, err = backup.List(dir)
-	}
-	if err != nil {
-		return BackupsView{}, err
-	}
-	last, err := backup.LastImport(m.configDir())
-	if err != nil {
-		log.Warn("read the last import failed", "error", err)
-	}
-	v := BackupsView{Enabled: true, Items: items, Estimate: m.backupEstimate(), LastImport: last}
+	// The running job is read before the list, so the list holds every
+	// backup the job has made by the phase it shows, such as the automatic
+	// backup a restore makes first.
+	v := BackupsView{Enabled: true}
 	m.mu.Lock()
 	if r := m.backups.running; r != nil {
 		c := *r
 		v.Running = &c
 	}
 	m.mu.Unlock()
+	dir, err := m.backupsDir()
+	if err == nil {
+		v.Items, err = backup.List(dir)
+	}
+	if err != nil {
+		return BackupsView{}, err
+	}
+	if v.LastImport, err = backup.LastImport(m.configDir()); err != nil {
+		log.Warn("read the last import failed", "error", err)
+	}
+	v.Estimate = m.backupEstimate()
 	return v, nil
 }
 
