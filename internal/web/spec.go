@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
@@ -43,6 +44,9 @@ type SpecState struct {
 	// StepAgents are the agents the last step UAM sent named
 	// (spec_agents.go); nil when it named none.
 	StepAgents *SpecStepAgents `json:"step_agents,omitempty"`
+	// CommandSets are the installed extensions' own commands, with the
+	// extension steps setting on and a Thread on Spec Kit.
+	CommandSets []spectools.CommandSet `json:"command_sets,omitempty"`
 }
 
 type specStateAlias SpecState
@@ -124,11 +128,11 @@ func (m *Manager) ThreadSpec(id string) (SpecState, error) {
 		return SpecState{}, nil
 	}
 	dir, dismissed, scratch := m.specFolderLocked(s)
-	thread, skill, sources, agents := cloneSpec(s.spec), s.specSkillLocked(), m.settings.orgSources(), m.stepAgentsStateLocked(s)
+	thread, skill, sources, agents, ext := cloneSpec(s.spec), s.specSkillLocked(), m.settings.orgSources(), m.stepAgentsStateLocked(s), m.specExtrasLocked(s)
 	m.mu.Unlock()
 	detected := spectools.Detect(dir, specLookPath)
 	detected.PreviewOrgFiles(dir, sources)
-	out := specState(dir, detected, dismissed, scratch, thread, skill)
+	out := specState(dir, detected, dismissed, scratch, thread, skill, ext)
 	out.StepAgents = agents
 	return out, nil
 }
@@ -151,6 +155,26 @@ func (s *webSession) specSkillLocked() string {
 		return s.specSkill
 	}
 	return ""
+}
+
+// specExtras is what a Thread's spec state adds with the extension steps
+// setting on: hook is the hook skill the running turn loaded after its
+// step's skill, "" when none.
+type specExtras struct {
+	hook string
+}
+
+// specExtrasLocked is s's specExtras, nil with the setting off. The caller
+// holds mu.
+func (m *Manager) specExtrasLocked(s *webSession) *specExtras {
+	if !m.settings.SDDExtensionSteps {
+		return nil
+	}
+	ext := &specExtras{}
+	if step := s.specSkillLocked(); step != "" && s.specHook != "" && !s.specHookAt.Before(s.specSkillAt) {
+		ext.hook = s.specHook
+	}
+	return ext
 }
 
 // ProjectSpec reads the spec state for Project id's folder, for a new
@@ -176,8 +200,9 @@ func (m *Manager) ProjectSpec(id string) (SpecState, error) {
 
 // specState reads dir, whose tools Detect found as st, for a Thread whose
 // workflow is thread (nil before any) and whose running turn last loaded
-// skill. No Project (scratch) offers no set-up.
-func specState(dir string, st spectools.Status, dismissed, scratch bool, thread *store.WebSpec, skill string) SpecState {
+// skill. No Project (scratch) offers no set-up. ext adds a Spec Kit
+// Thread's extension hooks and command sets; nil leaves them out.
+func specState(dir string, st spectools.Status, dismissed, scratch bool, thread *store.WebSpec, skill string, ext *specExtras) SpecState {
 	st.Offer(dismissed || scratch)
 	out := SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Thread: thread}
 	_, out.Extensions = spectools.InstalledExtensions(dir)
@@ -196,6 +221,19 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 	}
 	if tool != "" {
 		out.Feature = spectools.Progress(dir, st, tool, th, skill)
+	}
+	if ext != nil && tool == spectools.SpecKit {
+		if f := out.Feature; f != nil {
+			var ran []string
+			if thread != nil {
+				ran = thread.Hooks
+			}
+			f.AddHooks(spectools.ExtensionHooks(dir), ran)
+			if f.Running {
+				f.RunningHook = ext.hook
+			}
+		}
+		out.CommandSets = spectools.CommandSets(dir)
 	}
 	return out
 }
@@ -316,10 +354,10 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	}
 	s.spec = next
 	m.persistLocked(s)
-	thread, skill, agents := cloneSpec(s.spec), s.specSkillLocked(), m.stepAgentsStateLocked(s)
+	thread, skill, agents, ext := cloneSpec(s.spec), s.specSkillLocked(), m.stepAgentsStateLocked(s), m.specExtrasLocked(s)
 	m.mu.Unlock()
 	detected.PreviewOrgFiles(dir, sources)
-	out := specState(dir, detected, dismissed, scratch, thread, skill)
+	out := specState(dir, detected, dismissed, scratch, thread, skill, ext)
 	out.StepAgents = agents
 	return out, nil
 }
@@ -401,6 +439,7 @@ func (m *Manager) noteSpecSkillLocked(s *webSession, load agentapi.SkillLoad) {
 	name := strings.TrimSpace(load.Name)
 	step, ok := spectools.SkillStep(name)
 	if !ok {
+		m.noteSpecHookLocked(s, name, load.At)
 		return
 	}
 	tool := spectools.OpenSpec
@@ -421,6 +460,28 @@ func (m *Manager) noteSpecSkillLocked(s *webSession, load agentapi.SkillLoad) {
 	m.persistLocked(s)
 }
 
+// noteSpecHookLocked records a Spec Kit extension's skill load in a Thread
+// on Spec Kit, with the extension steps setting on: for the step it counts
+// for (spectools.HookStep), and as the running turn's hook. The caller
+// holds mu.
+func (m *Manager) noteSpecHookLocked(s *webSession, name string, at time.Time) {
+	if !m.settings.SDDExtensionSteps || s.spec == nil || s.spec.Mode != specAccepted || s.spec.Tool != spectools.SpecKit {
+		return
+	}
+	step, ok := spectools.HookStep(name, s.specSkillLocked(), s.spec.Ran)
+	if !ok {
+		return
+	}
+	s.specHook, s.specHookAt = name, at
+	if s.specHookAt.IsZero() {
+		s.specHookAt = m.now()
+	}
+	if entry := step + ":" + name; !slices.Contains(s.spec.Hooks, entry) {
+		s.spec.Hooks = appendStep(s.spec.Hooks, entry)
+		m.persistLocked(s)
+	}
+}
+
 // appendStep adds step to list once, keeping at most maxSpecSteps.
 func appendStep(list []string, step string) []string {
 	if slices.Contains(list, step) || len(list) >= maxSpecSteps {
@@ -434,7 +495,7 @@ func cloneSpec(s *store.WebSpec) *store.WebSpec {
 		return nil
 	}
 	c := *s
-	c.Ran, c.Skipped = slices.Clone(s.Ran), slices.Clone(s.Skipped)
+	c.Ran, c.Skipped, c.Hooks = slices.Clone(s.Ran), slices.Clone(s.Skipped), slices.Clone(s.Hooks)
 	if s.Agents != nil {
 		a := *s.Agents
 		a.Agents = slices.Clone(s.Agents.Agents)
@@ -454,7 +515,7 @@ func loadSpec(s *store.WebSpec) *store.WebSpec {
 		return nil
 	}
 	c := cloneSpec(s)
-	c.Ran, c.Skipped = c.Ran[:min(len(c.Ran), maxSpecSteps)], c.Skipped[:min(len(c.Skipped), maxSpecSteps)]
+	c.Ran, c.Skipped, c.Hooks = c.Ran[:min(len(c.Ran), maxSpecSteps)], c.Skipped[:min(len(c.Skipped), maxSpecSteps)], c.Hooks[:min(len(c.Hooks), maxSpecSteps)]
 	if i := c.Issue; i != nil {
 		if u, err := url.Parse(i.URL); i.IID <= 0 || err != nil || u.Scheme != "https" || u.Host == "" {
 			c.Issue = nil

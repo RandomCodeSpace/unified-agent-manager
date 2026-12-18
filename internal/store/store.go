@@ -700,6 +700,9 @@ type WebSpec struct {
 	Change  string   `json:"change,omitempty"`
 	Ran     []string `json:"ran,omitempty"`
 	Skipped []string `json:"skipped,omitempty"`
+	// Hooks are the Spec Kit extension hook skills the Thread loaded, each
+	// as "<step>:<skill>" for the step it counts for.
+	Hooks []string `json:"hooks,omitempty"`
 	// Agents are the agents the last step UAM sent named; nil when it
 	// named none.
 	Agents *WebSpecAgents `json:"agents,omitempty"`
@@ -1127,6 +1130,9 @@ type WebSettings struct {
 	// from an issue of the Project's GitLab project, read with glab. Off
 	// when absent.
 	SDDGitLabIssues bool `json:"sdd_gitlab_issues,omitempty"`
+	// SDDExtensionSteps shows Spec Kit extension hooks and command sets in
+	// Threads. Off when absent.
+	SDDExtensionSteps bool `json:"sdd_extension_steps,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a Spec Kit or OpenSpec setup adds to a Project: an
 	// absolute path, a path starting with ~/ or an https address. None when

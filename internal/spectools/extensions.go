@@ -294,6 +294,7 @@ type manifest struct {
 		Commands []any `yaml:"commands"`
 	} `yaml:"provides"`
 	Hooks map[string]any `yaml:"hooks"`
+	Tags  []string       `yaml:"tags"`
 }
 
 func (m manifest) extension() Extension {
