@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 )
 
@@ -283,5 +284,94 @@ func TestSetupProjectSpecFailedInitKeepsItsFiles(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(dir, ".specify", "memory")); !os.IsNotExist(err) {
 		t.Fatalf("constitution or its folder kept: %v", err)
+	}
+}
+
+// gitRulesHook calls hook when the settings reach the provider, which
+// UpdateSettings does between reading the settings and storing the new
+// ones.
+type gitRulesHook struct {
+	*agenttest.Provider
+	hook func()
+}
+
+func (p gitRulesHook) SetGitRules(string, bool) {
+	if p.hook != nil {
+		p.hook()
+	}
+}
+
+// A CLI lookup that lands while a settings change is saved is kept.
+func TestSDDFoundSurvivesConcurrentUpdate(t *testing.T) {
+	bin := noSpecCLIs(t)
+	prov := gitRulesHook{Provider: agenttest.NewProvider("fake", allCaps)}
+	m := startManager(t, openTestStore(t), prov)
+	addCLI(t, bin, "specify")
+	prov.hook = func() { m.lookSettingsSDD() }
+	m.providers[prov.Name()] = prov
+	got, err := m.UpdateSettings(SettingsPatch{SDDSpecKitConstitution: new("/etc/corp/constitution.md")})
+	noErr(t, err)
+	if !got.SDDFound.SpecKit || !m.Settings().SDDFound.SpecKit {
+		t.Fatalf("returned %+v, kept %+v", got.SDDFound, m.Settings().SDDFound)
+	}
+}
+
+// A Project folder replaced by a link while its org files download gets
+// none of them, and the setup runs nothing.
+func TestSetupProjectSpecFolderSwappedDuringDownload(t *testing.T) {
+	bin := noSpecCLIs(t)
+	addCLI(t, bin, "specify")
+	dir := specFolder(t, "")
+	elsewhere := t.TempDir()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		noErr(t, os.Remove(dir))
+		noErr(t, os.Symlink(elsewhere, dir))
+		_, _ = w.Write([]byte("# Corp\n"))
+	}))
+	t.Cleanup(srv.Close)
+	stubSpecTransport(t, srv.Client().Transport)
+	ts := newTestServer(t, ServerConfig{})
+	setSDD(t, ts, `{"sdd_speckit_constitution":"`+srv.URL+`/constitution.md"}`)
+	id := addProject(t, ts.m, dir)
+	ran := false
+	stubSpecExec(t, func(context.Context, string, []string, []string) (int, string, error) { ran = true; return 0, "", nil })
+	res, body := setupPost(t, ts, http.StatusOK, id, `{"tool":"speckit","mode":"init"}`)
+	if res.OK || ran || res.OrgError == nil || res.OrgError.Stage != spectools.StageWrite || res.OrgError.Kind != spectools.OrgConstitution {
+		t.Fatalf("swapped = %s ran %t", body, ran)
+	}
+	if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
+		t.Fatalf("wrote through the link: %v", entries)
+	}
+}
+
+// A Project folder replaced by a link while init runs keeps the org files:
+// nothing is removed through the link.
+func TestSetupProjectSpecFolderSwappedDuringInit(t *testing.T) {
+	bin := noSpecCLIs(t)
+	addCLI(t, bin, "specify")
+	src := t.TempDir()
+	noErr(t, os.WriteFile(filepath.Join(src, "constitution.md"), []byte("# Corp\n"), 0o600))
+	ts := newTestServer(t, ServerConfig{})
+	setSDD(t, ts, `{"sdd_speckit_constitution":"`+filepath.Join(src, "constitution.md")+`"}`)
+	dir := specFolder(t, "")
+	id := addProject(t, ts.m, dir)
+	moved := dir + ".moved"
+	elsewhere := t.TempDir()
+	noErr(t, os.MkdirAll(filepath.Join(elsewhere, ".specify", "memory"), 0o750))
+	noErr(t, os.WriteFile(filepath.Join(elsewhere, ".specify", "memory", "constitution.md"), []byte("theirs"), 0o600))
+	stubSpecExec(t, func(context.Context, string, []string, []string) (int, string, error) {
+		noErr(t, os.Rename(dir, moved))
+		noErr(t, os.Symlink(elsewhere, dir))
+		return 1, "failed", nil
+	})
+	t.Cleanup(func() { _ = os.RemoveAll(moved) })
+	if res, body := setupPost(t, ts, http.StatusOK, id, `{"tool":"speckit","mode":"init"}`); res.OK {
+		t.Fatalf("setup = %s", body)
+	}
+	if b, err := os.ReadFile(filepath.Join(elsewhere, ".specify", "memory", "constitution.md")); err != nil || string(b) != "theirs" {
+		t.Fatalf("removed through the link: %q, %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(moved, ".specify", "memory", "constitution.md")); err != nil {
+		t.Fatalf("org file not left in place: %v", err)
 	}
 }

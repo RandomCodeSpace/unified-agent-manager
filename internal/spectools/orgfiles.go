@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -251,9 +252,10 @@ func removeMade(root *os.Root, made []string) {
 // whose target dir lacks, then writes them all into dir, never replacing a
 // file, and returns what it made. Nothing is written until every file is
 // fetched and checked; a failed write removes what this call wrote. rt nil
-// downloads with the service's proxy settings. The first failure is
-// returned.
-func AddOrgFiles(ctx context.Context, dir, tool string, sources map[string]string, rt http.RoundTripper) (OrgWritten, *OrgError) {
+// downloads with the service's proxy settings. ready, when set, runs just
+// before the first write; its error stops the setup at the write stage. The
+// first failure is returned.
+func AddOrgFiles(ctx context.Context, dir, tool string, sources map[string]string, rt http.RoundTripper, ready func() error) (OrgWritten, *OrgError) {
 	t := openTree(dir)
 	var files []orgData
 	for _, k := range orgKinds {
@@ -275,6 +277,11 @@ func AddOrgFiles(ctx context.Context, dir, tool string, sources map[string]strin
 	t.close()
 	if len(files) == 0 {
 		return OrgWritten{}, nil
+	}
+	if ready != nil {
+		if err := ready(); err != nil {
+			return OrgWritten{}, &OrgError{Kind: files[0].kind, Stage: StageWrite, Message: err.Error()}
+		}
 	}
 	return writeOrgFiles(dir, files)
 }
@@ -339,8 +346,14 @@ func fileMessage(err error) string {
 
 var (
 	errRedirectNotHTTPS = errors.New("redirect to a non-https address refused")
+	errRedirectUser     = errors.New("redirect to an address with a user name or password refused")
+	errRedirectNoHost   = errors.New("redirect to an address with no host refused")
 	errTooManyRedirects = errors.New("too many redirects")
 )
+
+// sharedOrgTransport is the one transport every download uses, so idle
+// connections are reused and capped rather than left per call.
+var sharedOrgTransport = sync.OnceValue(orgTransport)
 
 // orgTransport is the service's transport: its proxy settings, no
 // credentials.
@@ -358,12 +371,16 @@ func orgTransport() http.RoundTripper {
 // with a body of at most maxFileBytes.
 func download(ctx context.Context, source string, rt http.RoundTripper) ([]byte, string) {
 	if rt == nil {
-		rt = orgTransport()
+		rt = sharedOrgTransport()
 	}
 	client := &http.Client{Transport: rt, Timeout: OrgFetchTimeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		switch {
 		case req.URL.Scheme != "https":
 			return errRedirectNotHTTPS
+		case req.URL.User != nil:
+			return errRedirectUser
+		case req.URL.Hostname() == "":
+			return errRedirectNoHost
 		case len(via) >= maxRedirects:
 			return errTooManyRedirects
 		}
@@ -415,11 +432,15 @@ func netMessage(err error, u *url.URL) string {
 	switch {
 	case errors.Is(err, errRedirectNotHTTPS):
 		return errRedirectNotHTTPS.Error()
+	case errors.Is(err, errRedirectUser):
+		return errRedirectUser.Error()
+	case errors.Is(err, errRedirectNoHost):
+		return errRedirectNoHost.Error()
 	case errors.Is(err, errTooManyRedirects):
 		return errTooManyRedirects.Error()
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return "connection refused (" + host + ")"
-	case errors.As(err, &dns):
+	case errors.As(err, &dns) && !dns.IsTimeout:
 		return "host not found (" + u.Hostname() + ")"
 	case errors.As(err, &unknownCA), errors.As(err, &hostname), errors.As(err, &invalid), errors.As(err, &verify):
 		return "certificate not trusted (" + host + ")"

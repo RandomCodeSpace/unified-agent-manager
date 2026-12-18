@@ -650,6 +650,8 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			beforeSettle[s] = m.summaryLocked(s)
 		}
 	}
+	// A CLI lookup may have landed since current was read (lookSettingsSDD).
+	next.SDDFound = m.settings.SDDFound
 	m.settings = next
 	m.oldWorktreeRoots = oldRoots
 	if !next.Terminal {

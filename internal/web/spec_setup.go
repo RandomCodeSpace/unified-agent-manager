@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 )
 
@@ -199,20 +200,33 @@ func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, er
 		m.mu.Unlock()
 		sources, _ := spectools.OrgSources(in.Tool, defaults, in.OrgFiles)
 		var orgErr *spectools.OrgError
-		if written, orgErr = spectools.AddOrgFiles(m.ctx, dir, in.Tool, sources, specTransport); orgErr != nil {
+		if written, orgErr = spectools.AddOrgFiles(m.ctx, dir, in.Tool, sources, specTransport, func() error { return sameSpecDir(dir) }); orgErr != nil {
 			state, err := m.ProjectSpec(id)
 			return SpecSetupResult{SetupResult: spectools.SetupResult{OrgError: orgErr}, State: state}, err
 		}
 	}
 	res, err := spectools.RunSetup(m.ctx, dir, in.Tool, in.Mode, specExec)
 	if err != nil || !res.OK {
-		written.Remove(dir)
+		if moved := sameSpecDir(dir); moved != nil {
+			log.Warn("org files left after a failed setup", "error", moved)
+		} else {
+			written.Remove(dir)
+		}
 	}
 	if err != nil {
 		return SpecSetupResult{}, err
 	}
 	state, err := m.ProjectSpec(id)
 	return SpecSetupResult{SetupResult: res, State: state}, err
+}
+
+// sameSpecDir refuses dir when it is gone or now resolves elsewhere, such
+// as through a link put in its place while a setup downloaded or ran.
+func sameSpecDir(dir string) error {
+	if resolved, err := canonicalWorkdir("project directory", dir); err != nil || resolved != dir {
+		return errors.New("the Project folder is gone or now points elsewhere")
+	}
+	return nil
 }
 
 // specSetupDir is the folder setup runs in for Project id. It refuses a

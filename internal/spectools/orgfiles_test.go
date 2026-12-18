@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 )
@@ -127,7 +128,7 @@ func TestAddOrgFilesFromFiles(t *testing.T) {
 	src := t.TempDir()
 	write(t, src, "catalogs.yml", validCatalogs)
 	sources := map[string]string{OrgConstitution: "~/corp/constitution.md", OrgExtensionCatalogs: filepath.Join(src, "catalogs.yml"), OrgOpenSpecConfig: "/missing/config.yaml"}
-	if _, err := AddOrgFiles(t.Context(), dir, SpecKit, sources, nil); err != nil {
+	if _, err := AddOrgFiles(t.Context(), dir, SpecKit, sources, nil, nil); err != nil {
 		t.Fatalf("AddOrgFiles = %+v", err)
 	}
 	if got := readFile(t, dir, ".specify/memory/constitution.md"); got != "# Corp constitution\n" {
@@ -147,13 +148,13 @@ func TestAddOrgFilesFromFiles(t *testing.T) {
 	// A kept target is neither read nor replaced; nothing left to add is
 	// no error.
 	write(t, src, "catalogs.yml", "not: [valid")
-	if _, err := AddOrgFiles(t.Context(), dir, SpecKit, sources, nil); err != nil {
+	if _, err := AddOrgFiles(t.Context(), dir, SpecKit, sources, nil, nil); err != nil {
 		t.Fatalf("kept = %+v", err)
 	}
 	if got := readFile(t, dir, ".specify/extension-catalogs.yml"); got != validCatalogs {
 		t.Fatalf("kept catalogs replaced: %q", got)
 	}
-	if _, err := AddOrgFiles(t.Context(), dir, SpecKit, map[string]string{OrgConstitution: ""}, nil); err != nil {
+	if _, err := AddOrgFiles(t.Context(), dir, SpecKit, map[string]string{OrgConstitution: ""}, nil, nil); err != nil {
 		t.Fatalf("no sources = %+v", err)
 	}
 }
@@ -191,7 +192,7 @@ func TestAddOrgFilesFileErrors(t *testing.T) {
 	}
 	for source, want := range cases {
 		dir := fixture(t, "")
-		_, err := AddOrgFiles(t.Context(), dir, SpecKit, map[string]string{OrgConstitution: source}, nil)
+		_, err := AddOrgFiles(t.Context(), dir, SpecKit, map[string]string{OrgConstitution: source}, nil, nil)
 		if err == nil || *err != (OrgError{Kind: OrgConstitution, Stage: StageFetch, Message: want}) {
 			t.Errorf("%s = %+v, want %q", source, err, want)
 		}
@@ -246,7 +247,7 @@ func TestAddOrgFilesFromAddresses(t *testing.T) {
 	rt := srv.Client().Transport
 	dir := fixture(t, "")
 	sources := map[string]string{OrgConstitution: srv.URL + "/moved", OrgExtensionCatalogs: srv.URL + "/catalogs.yml"}
-	if _, err := AddOrgFiles(t.Context(), dir, SpecKit, sources, rt); err != nil {
+	if _, err := AddOrgFiles(t.Context(), dir, SpecKit, sources, rt, nil); err != nil {
 		t.Fatalf("speckit = %+v", err)
 	}
 	if readFile(t, dir, ".specify/memory/constitution.md") != "# Corp\n" || readFile(t, dir, ".specify/extension-catalogs.yml") != validCatalogs {
@@ -255,7 +256,7 @@ func TestAddOrgFilesFromAddresses(t *testing.T) {
 	if strings.Join(cookies, "") != "" || strings.Join(auth, "") != "" {
 		t.Fatalf("sent cookies %q, auth %q", cookies, auth)
 	}
-	if _, err := AddOrgFiles(t.Context(), dir, OpenSpec, map[string]string{OrgOpenSpecConfig: srv.URL + "/config.yaml"}, rt); err != nil {
+	if _, err := AddOrgFiles(t.Context(), dir, OpenSpec, map[string]string{OrgOpenSpecConfig: srv.URL + "/config.yaml"}, rt, nil); err != nil {
 		t.Fatalf("openspec = %+v", err)
 	}
 	if readFile(t, dir, "openspec/config.yaml") != validConfig {
@@ -264,6 +265,12 @@ func TestAddOrgFilesFromAddresses(t *testing.T) {
 }
 
 func TestAddOrgFilesDownloadErrors(t *testing.T) {
+	var sentAuth atomic.Bool
+	defer func() {
+		if sentAuth.Load() {
+			t.Error("a redirect sent credentials")
+		}
+	}()
 	plain := httptest.NewServer(body("# Corp\n"))
 	t.Cleanup(plain.Close)
 	srv := orgServer(t, map[string]http.HandlerFunc{
@@ -271,6 +278,15 @@ func TestAddOrgFilesDownloadErrors(t *testing.T) {
 			http.Redirect(w, r, plain.URL+"/c.md", http.StatusFound)
 		},
 		"/loop": func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/loop", http.StatusFound) },
+		"/to-user": func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://user:secret@"+r.Host+"/c.md", http.StatusFound)
+		},
+		"/c.md": func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "" {
+				sentAuth.Store(true)
+			}
+			_, _ = w.Write([]byte("# Corp\n"))
+		},
 		"/big": func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write(make([]byte, maxFileBytes+1))
 		},
@@ -291,6 +307,7 @@ func TestAddOrgFilesDownloadErrors(t *testing.T) {
 	for source, want := range map[string]string{
 		srv.URL + "/to-http":     "redirect to a non-https address refused",
 		srv.URL + "/loop":        "too many redirects",
+		srv.URL + "/to-user":     "redirect to an address with a user name or password refused",
 		srv.URL + "/big":         "larger than 1 MiB",
 		srv.URL + "/big-chunked": "larger than 1 MiB",
 		srv.URL + "/missing":     "HTTP 404",
@@ -298,7 +315,7 @@ func TestAddOrgFilesDownloadErrors(t *testing.T) {
 		closedURL + "/c.md":      "connection refused (" + u.Host + ")",
 	} {
 		dir := fixture(t, "")
-		_, err := AddOrgFiles(t.Context(), dir, SpecKit, map[string]string{OrgConstitution: source}, srv.Client().Transport)
+		_, err := AddOrgFiles(t.Context(), dir, SpecKit, map[string]string{OrgConstitution: source}, srv.Client().Transport, nil)
 		if err == nil || *err != (OrgError{Kind: OrgConstitution, Stage: StageFetch, Message: want}) {
 			t.Errorf("%s = %+v, want %q", source, err, want)
 		}
@@ -309,12 +326,12 @@ func TestAddOrgFilesDownloadErrors(t *testing.T) {
 
 	// The service's own transport does not trust the test certificate.
 	host := strings.TrimPrefix(srv.URL, "https://")
-	if _, err := AddOrgFiles(t.Context(), fixture(t, ""), SpecKit, map[string]string{OrgConstitution: srv.URL + "/c.md"}, nil); err == nil || err.Message != "certificate not trusted ("+host+")" {
+	if _, err := AddOrgFiles(t.Context(), fixture(t, ""), SpecKit, map[string]string{OrgConstitution: srv.URL + "/c.md"}, nil, nil); err == nil || err.Message != "certificate not trusted ("+host+")" {
 		t.Errorf("untrusted = %+v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := AddOrgFiles(ctx, fixture(t, ""), SpecKit, map[string]string{OrgConstitution: srv.URL + "/c.md"}, srv.Client().Transport); err == nil || err.Message != "download canceled" {
+	if _, err := AddOrgFiles(ctx, fixture(t, ""), SpecKit, map[string]string{OrgConstitution: srv.URL + "/c.md"}, srv.Client().Transport, nil); err == nil || err.Message != "download canceled" {
 		t.Errorf("canceled = %+v", err)
 	}
 }
@@ -322,14 +339,15 @@ func TestAddOrgFilesDownloadErrors(t *testing.T) {
 func TestNetMessage(t *testing.T) {
 	u, _ := url.Parse("https://git.corp.example/path?token=secret")
 	for err, want := range map[error]string{
-		&net.DNSError{Name: "git.corp.example"}:      "host not found (git.corp.example)",
-		x509.UnknownAuthorityError{}:                 "certificate not trusted (git.corp.example:443)",
-		context.DeadlineExceeded:                     "no answer within 30s (git.corp.example:443)",
-		&net.OpError{Err: timeoutErr{}}:              "no answer within 30s (git.corp.example:443)",
-		errors.New("tls: secret detail"):             "download failed (git.corp.example:443)",
-		fmt.Errorf("x: %w", syscall.ECONNREFUSED):    "connection refused (git.corp.example:443)",
-		&url.Error{Err: errTooManyRedirects}:         "too many redirects",
-		&url.Error{Op: "Get", Err: context.Canceled}: "download canceled",
+		&net.DNSError{Name: "git.corp.example", IsTimeout: true}: "no answer within 30s (git.corp.example:443)",
+		&net.DNSError{Name: "git.corp.example"}:                  "host not found (git.corp.example)",
+		x509.UnknownAuthorityError{}:                             "certificate not trusted (git.corp.example:443)",
+		context.DeadlineExceeded:                                 "no answer within 30s (git.corp.example:443)",
+		&net.OpError{Err: timeoutErr{}}:                          "no answer within 30s (git.corp.example:443)",
+		errors.New("tls: secret detail"):                         "download failed (git.corp.example:443)",
+		fmt.Errorf("x: %w", syscall.ECONNREFUSED):                "connection refused (git.corp.example:443)",
+		&url.Error{Err: errTooManyRedirects}:                     "too many redirects",
+		&url.Error{Op: "Get", Err: context.Canceled}:             "download canceled",
 	} {
 		if got := netMessage(err, u); got != want {
 			t.Errorf("netMessage(%v) = %q, want %q", err, got, want)
@@ -397,7 +415,7 @@ func TestAddOrgFilesCheckFailsBeforeWriting(t *testing.T) {
 		{OpenSpec, map[string]string{OrgOpenSpecConfig: filepath.Join(src, "bad-config.yaml")}, OrgOpenSpecConfig, "not valid YAML"},
 	} {
 		dir := fixture(t, "")
-		_, err := AddOrgFiles(t.Context(), dir, tc.tool, tc.sources, nil)
+		_, err := AddOrgFiles(t.Context(), dir, tc.tool, tc.sources, nil, nil)
 		if err == nil || *err != (OrgError{Kind: tc.kind, Stage: StageCheck, Message: tc.want}) {
 			t.Errorf("%v = %+v", tc.sources, err)
 		}
@@ -421,7 +439,7 @@ func TestAddOrgFilesNeverOverwrites(t *testing.T) {
 		},
 	})
 	sources := map[string]string{OrgConstitution: filepath.Join(src, "c.md"), OrgExtensionCatalogs: srv.URL + "/catalogs.yml"}
-	_, err := AddOrgFiles(t.Context(), dir, SpecKit, sources, srv.Client().Transport)
+	_, err := AddOrgFiles(t.Context(), dir, SpecKit, sources, srv.Client().Transport, nil)
 	if err == nil || *err != (OrgError{Kind: OrgExtensionCatalogs, Stage: StageWrite, Message: ".specify/extension-catalogs.yml already exists"}) {
 		t.Fatalf("race = %+v", err)
 	}
@@ -441,7 +459,7 @@ func TestAddOrgFilesWriteErrors(t *testing.T) {
 	// openspec is a file, so its config cannot be created.
 	dir := fixture(t, "")
 	write(t, dir, "openspec", "a file")
-	if _, err := AddOrgFiles(t.Context(), dir, OpenSpec, sources, nil); err == nil || err.Message != "cannot create openspec/config.yaml" || err.Stage != StageWrite {
+	if _, err := AddOrgFiles(t.Context(), dir, OpenSpec, sources, nil, nil); err == nil || err.Message != "cannot create openspec/config.yaml" || err.Stage != StageWrite {
 		t.Fatalf("file in the way = %+v", err)
 	}
 
@@ -452,7 +470,7 @@ func TestAddOrgFilesWriteErrors(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-		if _, err := AddOrgFiles(t.Context(), dir, OpenSpec, sources, nil); err == nil || err.Message != "cannot create openspec" {
+		if _, err := AddOrgFiles(t.Context(), dir, OpenSpec, sources, nil, nil); err == nil || err.Message != "cannot create openspec" {
 			t.Fatalf("read-only = %+v", err)
 		}
 	}
@@ -469,7 +487,7 @@ func TestOrgWrittenRemove(t *testing.T) {
 	dir := fixture(t, "")
 	src := t.TempDir()
 	write(t, src, "c.md", "# Corp\n")
-	written, err := AddOrgFiles(t.Context(), dir, SpecKit, map[string]string{OrgConstitution: filepath.Join(src, "c.md")}, nil)
+	written, err := AddOrgFiles(t.Context(), dir, SpecKit, map[string]string{OrgConstitution: filepath.Join(src, "c.md")}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
