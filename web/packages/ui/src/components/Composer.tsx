@@ -624,7 +624,7 @@ function ComposerView({
   /**
    * `step`: a spec step's Run, whose turn is the step command and the typed text, never a command of the CLI's; it
    * never answers a question or sends an edit. `compact`: while Compact first is offered, whether the conversation is
-   * compacted before the message goes; on unless the Send menu said otherwise. True once the message went.
+   * compacted before the message goes; on unless the Send menu's Send without compacting sent it. True once the message went.
    */
   async function send(promptMode: PromptMode, confirmed = false, step?: string, compact = true) {
     if (step !== undefined && (answering || modes.editing)) return false;
@@ -985,7 +985,7 @@ function ComposerView({
       }),
     onDecline: (how?: 'decline' | 'cancel') => void modes.decline(how),
     onSend: (m: PromptMode) => void send(m),
-    onSendCompact: (compact: boolean) => void send('send', false, undefined, compact),
+    onSendWithoutCompacting: () => void send('send', false, undefined, false),
     onSendPress: pickers.wakeCommands,
   });
 
@@ -1312,7 +1312,7 @@ function ComposerView({
         steerBlocked={steerBlocked}
         onSend={toolbarHandlers.onSend}
         compactOffered={compactOffered}
-        onSendCompact={toolbarHandlers.onSendCompact}
+        onSendWithoutCompacting={toolbarHandlers.onSendWithoutCompacting}
         onSendPress={toolbarHandlers.onSendPress}
       />
       {busy && busy !== 'settings' && <output className="sr-only">Updating {busy}…</output>}

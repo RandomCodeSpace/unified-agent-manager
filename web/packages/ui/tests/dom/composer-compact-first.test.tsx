@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import * as mockData from '../../src/mock/data';
+import { PHONE } from '../../src/components/ui/dialog';
 import { composer, fill, openMenu, openTask } from './render';
 
 /** Opens t3, a finished Thread; `ms` is when its prompt cache expires, from now, as the service reports it. */
@@ -24,6 +25,8 @@ test('not offered, Send is the plain round Send with no menu and sends no compac
   const { user, mock } = await openWithCache();
   expect(compactSend()).toBeNull();
   expect(moreOptions()).toBeNull();
+  // The plain Send is an icon alone, and stays a circle.
+  expect(sendButton().classList.contains('rounded-full')).toBe(true);
   await fill(user, composer(), 'a plain message');
   await user.click(sendButton());
   await waitFor(() => expect(promptBodies(mock)).toHaveLength(1));
@@ -73,29 +76,50 @@ test('Enter does what the main part does: compact, then send', async () => {
   expect(promptBodies(mock)[0]).toMatchObject({ text: 'by the key', mode: 'send', compact_first: true });
 });
 
-test('the menu sends at once: Send without compacting sends no compact_first, Compact & send asks for it', async () => {
+test('the menu holds Send without compacting alone; it skips the compaction for that message only', async () => {
   const { user, mock } = await openWithCache(-60_000);
   await waitFor(() => expect(compactSend()).toBeTruthy());
   await fill(user, composer(), 'the whole conversation');
-  let menu = await openMenu(user, 'More send options');
-  expect(menu.getByRole('menuitem', { name: 'Compact & send' }).textContent).toContain(
-    'Shorter prompt; waits for the compaction',
-  );
-  const plain = menu.getByRole('menuitem', { name: 'Send without compacting' });
-  expect(plain.textContent).toContain('Sends the whole conversation again');
-  await user.click(plain);
+  const menu = await openMenu(user, 'More send options');
+  const items = menu.getAllByRole('menuitem');
+  expect(items.map((it) => it.getAttribute('aria-label') ?? it.textContent)).toEqual(['Send without compacting']);
+  expect(items[0].textContent).toContain('Sends the whole conversation again');
+  await user.click(items[0]);
   await waitFor(() => expect(promptBodies(mock)).toHaveLength(1));
   expect(promptBodies(mock)[0]).toMatchObject({ text: 'the whole conversation', mode: 'send' });
   expect(promptBodies(mock)[0]).not.toHaveProperty('compact_first');
 
-  // The turn the message started hides the offer; once it ends the offer is back with its menu.
-  await waitFor(() => expect(moreOptions()).toBeNull());
-  await waitFor(() => expect(moreOptions()).toBeTruthy(), { timeout: 10_000 });
-  await fill(user, composer(), 'shorter this time');
-  menu = await openMenu(user, 'More send options');
-  await user.click(menu.getByRole('menuitem', { name: 'Compact & send' }));
+  // The turn the message started hides the offer; once it ends the offer is back, compacting again.
+  await waitFor(() => expect(compactSend()).toBeNull());
+  await waitFor(() => expect(compactSend()).toBeTruthy(), { timeout: 10_000 });
+  await fill(user, composer(), 'by the main part');
+  await user.click(compactSend()!);
   await waitFor(() => expect(promptBodies(mock)).toHaveLength(2));
-  expect(promptBodies(mock)[1]).toMatchObject({ text: 'shorter this time', compact_first: true });
+  expect(promptBodies(mock)[1]).toMatchObject({ text: 'by the main part', compact_first: true });
+});
+
+test('both halves of the split Send take the Button corners', async () => {
+  await openWithCache(-60_000);
+  const main = (await waitFor(() => compactSend()))!;
+  expect(main.classList.contains('rounded-full')).toBe(false);
+  expect(moreOptions()!.classList.contains('rounded-full')).toBe(false);
+});
+
+test('on a phone the main part is the arrow alone, named Compact and send', async () => {
+  const original = window.matchMedia.bind(window);
+  const media = vi
+    .spyOn(window, 'matchMedia')
+    .mockImplementation((query) =>
+      query === PHONE
+        ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+        : original(query),
+    );
+  onTestFinished(() => media.mockRestore());
+  await openWithCache(-60_000);
+  const main = await within(composer().form!).findByRole('button', { name: 'Compact and send' });
+  expect(main.textContent).toBe('');
+  expect(main.querySelector('svg')).toBeTruthy();
+  expect(moreOptions()).toBeTruthy();
 });
 
 test('Compact first is not offered while the conversation compacts, even with no message waiting', async () => {

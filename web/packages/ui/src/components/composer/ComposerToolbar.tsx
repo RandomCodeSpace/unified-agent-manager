@@ -154,7 +154,7 @@ function ComposerToolbarView({
   onSend,
   onSendPress,
   compactOffered,
-  onSendCompact,
+  onSendWithoutCompacting,
 }: Readonly<{
   session: SessionDetail;
   meta: Meta | null;
@@ -229,8 +229,8 @@ function ComposerToolbarView({
   onSendPress: () => void;
   /** Compact first is offered (docs/guide/usage-and-budgets.md "Compact first"): Send compacts, then sends, with a menu to send without. */
   compactOffered: boolean;
-  /** The Send menu's pick while Compact first is offered: sends at once, compacted first or not. */
-  onSendCompact: (compact: boolean) => void;
+  /** The Send menu's one item while Compact first is offered: sends this message at once, without compacting. */
+  onSendWithoutCompacting: () => void;
 }>) {
   // The control row folds to fit its width (lib/toolbarFold) whenever that or its contents change. Folding writes one
   // attribute on the row, never state, so a resize does not render the composer. The row renders with no folds, so
@@ -524,23 +524,14 @@ function ComposerToolbarView({
     if (choice === enter) return 'enter';
     return choice === modified ? 'modified' : '';
   }
-  // While Compact first is offered, Send's menu: either choice sends at once.
-  const compactActions: ActionItem[] = [
-    {
-      key: 'compact',
-      label: 'Compact & send',
-      detail: 'Shorter prompt; waits for the compaction',
-      takesFocus: true,
-      onSelect: () => onSendCompact(true),
-    },
-    {
-      key: 'plain',
-      label: 'Send without compacting',
-      detail: 'Sends the whole conversation again',
-      takesFocus: true,
-      onSelect: () => onSendCompact(false),
-    },
-  ];
+  // While Compact first is offered, Send's menu has the one action Send does not: it sends this message at once, uncompacted.
+  const skipCompact: ActionItem = {
+    key: 'plain',
+    label: 'Send without compacting',
+    detail: 'Sends the whole conversation again',
+    takesFocus: true,
+    onSelect: onSendWithoutCompacting,
+  };
   // A phone's one split Send takes the colour of what Enter does: green when it goes now, amber when it waits.
   const pillVariant = primary === 'steer' ? 'positive' : 'warning';
   // A question's Answer reads in words beside Decline on a desktop; a plain Send and a phone keep the round glyph.
@@ -1119,7 +1110,7 @@ function ComposerToolbarView({
                   </Menu.Trigger>
                 </Tip>
                 <Menu.Content side="top" align="end">
-                  <Menu.Actions items={compactActions} />
+                  <Menu.Actions items={[skipCompact]} />
                 </Menu.Content>
               </Menu.Root>
             </span>

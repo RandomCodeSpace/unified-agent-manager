@@ -209,8 +209,10 @@ describe('settings in the toolbar', () => {
       expect(within(document.getElementById('composer-effort-context')!).getByText('Default')).toBeTruthy();
       expect(document.getElementById('composer-more')).toBeTruthy();
       expect(within(model).getByText('Fusion').hasAttribute('data-squeeze')).toBe(true);
-      expect(screen.getByRole('button', { name: 'Send now' })).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Queue' })).toBeTruthy();
+      // The worded actions take the Button corners; Stop, an icon alone, stays a circle.
+      expect(screen.getByRole('button', { name: 'Send now' }).classList.contains('rounded-full')).toBe(false);
+      expect(screen.getByRole('button', { name: 'Queue' }).classList.contains('rounded-full')).toBe(false);
+      expect(screen.getByRole('button', { name: 'Stop turn' }).classList.contains('rounded-full')).toBe(true);
     } finally {
       Object.defineProperty(proto, 'scrollWidth', saved.scroll ?? { configurable: true, value: 0 });
       Object.defineProperty(proto, 'clientWidth', saved.client ?? { configurable: true, value: 0 });
