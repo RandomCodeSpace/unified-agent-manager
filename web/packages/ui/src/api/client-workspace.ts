@@ -32,6 +32,8 @@ import type {
   RoutineInput,
   SearchResults,
   SkillOption,
+  SpecExtensionResult,
+  SpecExtensions,
   SpecOrgChoices,
   SpecSetupResult,
   SpecState,
@@ -231,5 +233,16 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
      */
     setupSpec: (id: string, tool: SpecTool, mode: 'init' | 'add_copilot', org_files?: SpecOrgChoices) =>
       slow<SpecSetupResult>(`/api/projects/${enc(id)}/spec/setup`, { tool, mode, ...(org_files && { org_files }) }),
+    /**
+     * The Spec Kit extensions built into `specify` and listed in the org catalogs, with the Projects that have each;
+     * `refresh` reads the catalogs again.
+     */
+    specExtensions: (refresh = false, signal?: AbortSignal) =>
+      call<SpecExtensions>('GET', `/api/spec/extensions${refresh ? '?refresh=1' : ''}`, undefined, false, signal),
+    /** Installs or removes a Spec Kit extension in a Project with Spec Kit's own command. */
+    changeSpecExtension: (
+      projectId: string,
+      body: { action: 'install' | 'remove'; id: string; version: string; source: string },
+    ) => slow<SpecExtensionResult>(`/api/projects/${enc(projectId)}/spec/extensions`, body),
   };
 }

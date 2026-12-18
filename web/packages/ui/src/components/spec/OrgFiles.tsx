@@ -17,7 +17,7 @@ const chipTone = {
   amber: 'bg-warning-wash text-warning',
 } as const;
 
-function OrgChip({ tone, children }: Readonly<{ tone: keyof typeof chipTone; children: ReactNode }>) {
+export function OrgChip({ tone, children }: Readonly<{ tone: keyof typeof chipTone; children: ReactNode }>) {
   return (
     <span
       className={cn(

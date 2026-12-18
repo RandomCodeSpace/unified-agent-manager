@@ -33,6 +33,12 @@ export interface AppContextValue {
   openAccount?: (provider: string) => void;
   /** Opens Settings on Models (which models the menus show). */
   openModels?: () => void;
+  /** Opens Settings on SDD with its Spec Kit extensions list on one Project. */
+  openSdd?: (projectId: string) => void;
+  /** Counts the Spec Kit extension changes made here: the spec state is read again on each (no event carries them). */
+  specChanges?: number;
+  /** An extension was installed or removed: open spec states read again. */
+  specChanged?: () => void;
   /** Reads GET /api/meta again: the catalogs and each provider's cheapest_model. */
   refreshMeta: () => void;
 }

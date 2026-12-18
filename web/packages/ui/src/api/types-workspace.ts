@@ -658,6 +658,8 @@ export interface SpecState {
   thread?: SpecThread;
   /** The Thread's progress; absent from a Project's state and while no tool is configured. */
   feature?: SpecFeature;
+  /** The Spec Kit extensions installed in the Project; absent from an older service. */
+  extensions?: { id: string; name: string }[];
 }
 
 /** `POST /api/sessions/{id}/spec/check`'s answer: the state, and why the Thread's skills were not reloaded, if not. */
@@ -673,4 +675,66 @@ export interface SpecSetupResult {
   state: SpecState;
   /** The org file that could not be fetched, checked or written (`stage`); nothing ran and nothing was written. */
   org_error?: { kind: SpecOrgKind; stage: 'fetch' | 'check' | 'write'; message: string };
+}
+
+/** A catalog listed in the SDD Extension catalogs file; `error` says why it did not load ('' when it did). */
+export interface SpecExtensionCatalog {
+  name: string;
+  url: string;
+  install_allowed: boolean;
+  error: string;
+}
+
+/**
+ * A Spec Kit extension built into the `specify` CLI (`source` `builtin`) or listed in an org catalog (`source` its name).
+ * `installable` is false for a catalog without `install_allowed` and for an entry with no usable version.
+ * `installed_in` lists the Spec Kit Projects that have it; `installed_version` is '' unless the list was read for one
+ * Project that has it.
+ */
+export interface SpecExtension {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  category: string;
+  effect: string;
+  source: string;
+  builtin: boolean;
+  installable: boolean;
+  commands: number;
+  hooks: number;
+  license: string;
+  repository: string;
+  installed_in: string[];
+  installed_version: string;
+}
+
+/** A Project in the extensions list; one without Spec Kit (`speckit` false) cannot be picked. */
+export interface SpecExtensionProject {
+  id: string;
+  name: string;
+  speckit: boolean;
+  installed: number;
+}
+
+/**
+ * `GET /api/spec/extensions`: the built-in extensions and those of the org catalogs; `found` false without `specify` or
+ * with the Spec Kit and OpenSpec switch off (`note` says so, and the lists are empty).
+ */
+export interface SpecExtensions {
+  found: boolean;
+  catalogs: SpecExtensionCatalog[];
+  extensions: SpecExtension[];
+  projects: SpecExtensionProject[];
+  /** Why the list is short or empty, '' when nothing is missing: the built-ins could not be read, or the switch is off. */
+  note: string;
+}
+
+/** `POST /api/projects/{id}/spec/extensions`'s answer: how Spec Kit's command ended, and the Project's spec state after it. */
+export interface SpecExtensionResult {
+  ok: boolean;
+  exit_code: number;
+  stderr_tail: string;
+  state: SpecState;
 }

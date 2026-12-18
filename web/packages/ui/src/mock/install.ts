@@ -8,6 +8,7 @@ import {
   DEFAULT_BRANCH_PREFIX,
   DEFAULT_COMMIT_PROMPT,
   DEFAULT_MR_PROMPT,
+  DEFAULT_SDD_FIRST,
   LIVE,
   type Aside,
   type Ask,
@@ -21,6 +22,7 @@ import {
   type ModelCalls,
   type Project,
   type QueuedPrompt,
+  type SddFirstField,
   type SessionDetail,
   type SessionSummary,
   type Settings,
@@ -33,6 +35,8 @@ import { itemCursor } from '../lib/historyWindow';
 import { gitMock } from './git';
 import { worktreesMock } from './worktrees';
 import { orgSettings, specMock } from './spec';
+import { extensionsMock } from './spec-extensions';
+import { FIRST_KEY } from '../lib/spec';
 import { chartMock } from './charts';
 import { surfaceMock } from './surfaces';
 import { routinesMock } from './routines';
@@ -47,6 +51,9 @@ import { seedAsides } from './asides';
 import { seedUtility, utilityLog } from './utility';
 import { cleanPath } from '../lib/folders';
 import { tokenPriceFixture, tokenUsageFixture } from './token-usage';
+
+/** The SDD first-step texts' Settings keys. */
+const FIRST_KEYS = Object.values(FIRST_KEY);
 
 /** The Project agents every mock Project offers a Task. */
 const MOCK_AGENTS = [
@@ -509,12 +516,20 @@ export function install(): {
   });
   const worktrees = worktreesMock(() => st.settings.worktrees_dir);
   // Spec Kit / OpenSpec: `?mock&spec=<scenario>` gives every Thread and Project one (mock/spec.ts); none by default.
+  // `?mock&spec=extensions` adds the Spec Kit extensions list (mock/spec-extensions.ts).
+  const extensions = extensionsMock({
+    projects: () => st.projects,
+    enabled: () => st.settings.spec_tools !== false,
+    state: (id) => spec.projectState(id),
+    scenario: new URLSearchParams(window.location.search).get('spec'),
+  });
   const spec = specMock({
     task: find,
     live: (t) => LIVE.includes(t.state),
     enabled: () => st.settings.spec_tools !== false,
     settings: () => st.settings,
     scenario: new URLSearchParams(window.location.search).get('spec'),
+    extensions,
   });
   // The commit panel's routes; a Task's files are the ones its edit tools name.
   const git = gitMock({
@@ -942,6 +957,8 @@ export function install(): {
     if (/\/changes$/.test(url.pathname)) await wait(fastMs(60, 20));
     // A spec tool's setup runs its CLI's init: a moment, to watch the row say so.
     if (/\/spec\/setup$/.test(url.pathname)) await wait(fastMs(1500, 40));
+    // Installing or removing an extension runs Spec Kit's command.
+    if (/\/spec\/extensions$/.test(url.pathname) && method === 'POST') await wait(fastMs(1200, 40));
     // An aside takes a moment to answer.
     if (/\/aside$/.test(url.pathname)) await wait(fastMs(900, 40));
     return terminal.route(method, url.pathname, body, init?.signal) ?? route(method, url, body);
@@ -1221,6 +1238,8 @@ export function install(): {
           ].map(([key, value]) => ({ key: String(key), value: String(value) })),
         ],
       });
+    const extended = extensions.route(method, url, body);
+    if (extended) return extended;
     const specced = spec.route(method, path, body);
     if (specced) return specced;
     const worktreed = worktrees.route(method, path, body);
@@ -1367,7 +1386,9 @@ export function install(): {
           key !== 'trusted_domains' &&
           key !== 'sdd_speckit_constitution' &&
           key !== 'sdd_speckit_catalogs' &&
-          key !== 'sdd_openspec_config'
+          key !== 'sdd_openspec_config' &&
+          !FIRST_KEYS.includes(key as (typeof FIRST_KEYS)[number]) &&
+          key !== 'sdd_first_reset'
         )
           return fail(400, `unknown setting "${key}"`);
       if (typeof body.decision_model === 'string') {
@@ -1487,6 +1508,34 @@ export function install(): {
           return fail(400, `${key} must be an absolute path, a path starting ~/ or an https:// address`);
         const { [key]: _, ...rest } = st.settings;
         st.settings = value ? { ...rest, [key]: value } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      // As the service: a first-step text set and reset in one request is refused, before anything is saved.
+      const resetting = Array.isArray(body.sdd_first_reset) ? (body.sdd_first_reset as SddFirstField[]) : [];
+      const both = resetting.find((n) => n in FIRST_KEY && body[FIRST_KEY[n]] !== undefined);
+      if (both) return fail(400, `${FIRST_KEY[both]} cannot be set and reset at once`);
+      for (const key of FIRST_KEYS) {
+        const value = body[key];
+        if (value === undefined) continue;
+        // As the service: valid UTF-8 of at most 4000 bytes, no control characters but newline and tab; '' is none.
+        if (
+          typeof value !== 'string' ||
+          new TextEncoder().encode(value).length > 4000 ||
+          [...value].some((ch) => {
+            const c = ch.charCodeAt(0);
+            return (c < 32 && c !== 9 && c !== 10) || c === 127;
+          })
+        )
+          return fail(400, `${key} must be text of at most 4000 bytes without control characters`);
+        st.settings = { ...st.settings, [key]: value };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.sdd_first_reset !== undefined) {
+        const names = body.sdd_first_reset;
+        if (!Array.isArray(names) || names.some((n) => typeof n !== 'string' || !(n in DEFAULT_SDD_FIRST)))
+          return fail(400, 'sdd_first_reset names unknown fields');
+        for (const n of names as SddFirstField[])
+          st.settings = { ...st.settings, [FIRST_KEY[n]]: DEFAULT_SDD_FIRST[n] };
         broadcast('settings', { settings: st.settings });
       }
       if (body.spec_tools !== undefined) {

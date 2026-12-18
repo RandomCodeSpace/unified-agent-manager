@@ -193,6 +193,11 @@ export default function App() {
   const [accountFocus, setAccountFocus] = useState<string | null>(null);
   // Settings opens on Models (the model menu's Manage), else on its usual page.
   const [modelsFocus, setModelsFocus] = useState(false);
+  // Settings opens on SDD with this Project's extensions (Manage in the Feature panel and Project settings), or null.
+  const [sddFocus, setSddFocus] = useState<string | null>(null);
+  // Extension installs and removes in Settings → SDD send no event: open spec states read again on each.
+  const [specChanges, setSpecChanges] = useState(0);
+  const specChanged = useCallback(() => setSpecChanges((n) => n + 1), []);
   const [routinesFor, setRoutinesFor] = useState<string | null>(() => hashRoutines());
   const [newRoutineRequest, setNewRoutineRequest] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -430,6 +435,7 @@ export default function App() {
       setTokenPricesRequest(0);
       setAccountFocus(null);
       setModelsFocus(false);
+      setSddFocus(null);
       setSettingsOpen(true);
       setRoutinesFor(null);
     });
@@ -447,6 +453,7 @@ export default function App() {
         setTokenPricesRequest(0);
         setAccountFocus(name);
         setModelsFocus(false);
+        setSddFocus(null);
         setSettingsOpen(true);
         setRoutinesFor(null);
       });
@@ -461,10 +468,27 @@ export default function App() {
       setTokenPricesRequest(0);
       setAccountFocus(null);
       setModelsFocus(true);
+      setSddFocus(null);
       setSettingsOpen(true);
       setRoutinesFor(null);
     });
   }, [noteOpener, setDrawerOpen]);
+  /** Settings on SDD, its extensions list on `projectId`. */
+  const openSdd = useCallback(
+    (projectId: string) => {
+      noteOpener();
+      setDrawerOpen(false);
+      startTransition(() => {
+        setTokenPricesRequest(0);
+        setAccountFocus(null);
+        setModelsFocus(false);
+        setSddFocus(projectId);
+        setSettingsOpen(true);
+        setRoutinesFor(null);
+      });
+    },
+    [noteOpener, setDrawerOpen],
+  );
   const ctx = useMemo(
     () => ({
       meta,
@@ -478,6 +502,9 @@ export default function App() {
       openUsage,
       openAccount,
       openModels,
+      openSdd,
+      specChanges,
+      specChanged,
     }),
     [
       meta,
@@ -490,6 +517,9 @@ export default function App() {
       openUsage,
       openAccount,
       openModels,
+      openSdd,
+      specChanges,
+      specChanged,
     ],
   );
   /** Routines in the main pane, one Project's or `all` (like Settings, it keeps the selected Task behind it). */
@@ -779,6 +809,7 @@ export default function App() {
           setTokenPricesRequest((request) => (target === 'token-prices' ? request + 1 : 0));
           setAccountFocus(null);
           setModelsFocus(false);
+          setSddFocus(null);
           setSettingsOpen((o) => (target ? true : !o));
           setRoutinesFor(null);
         });
@@ -935,6 +966,7 @@ export default function App() {
                 tokenPricesRequest={tokenPricesRequest}
                 focusAccount={accountFocus ?? undefined}
                 focusModels={modelsFocus}
+                focusSdd={sddFocus ?? undefined}
               />
             </Suspense>
           </Contained>

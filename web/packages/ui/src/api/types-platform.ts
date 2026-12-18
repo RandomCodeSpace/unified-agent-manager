@@ -822,9 +822,37 @@ export interface Settings {
   sdd_speckit_catalogs?: string;
   /** The OpenSpec `config.yaml` an init writes when the Project has none, as `sdd_speckit_constitution`. */
   sdd_openspec_config?: string;
+  /**
+   * The text sent with Spec Kit's first step after a setup in a Project with code: the effective value, the default
+   * (`DEFAULT_SDD_FIRST`) until set; '' sends the step alone. Absent from an older service. PATCH `''` stores none.
+   */
+  sdd_speckit_first_existing?: string;
+  /** As `sdd_speckit_first_existing`, for a Project with no code yet. */
+  sdd_speckit_first_new?: string;
+  /** As `sdd_speckit_first_existing`, for OpenSpec's first step. */
+  sdd_openspec_first_existing?: string;
+  /** As `sdd_openspec_first_existing`, for a Project with no code yet. */
+  sdd_openspec_first_new?: string;
 }
 
-export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts'>> & { gitlab_hosts?: GitLabHostPatch[] };
+/** A first-step text in SDD, as `sdd_first_reset` names it. */
+export type SddFirstField = 'speckit_existing' | 'speckit_new' | 'openspec_existing' | 'openspec_new';
+
+export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts'>> & {
+  gitlab_hosts?: GitLabHostPatch[];
+  /** Puts these first-step texts back to their defaults. */
+  sdd_first_reset?: SddFirstField[];
+};
+
+/** The first-step texts the service uses until the owner sets them. */
+export const DEFAULT_SDD_FIRST: Record<SddFirstField, string> = {
+  speckit_existing:
+    'Review the repository structure, README, and CI configuration. Establish principles that preserve public API compatibility, respect existing service boundaries, reuse current dependencies, and run our existing test suite.',
+  speckit_new: '',
+  openspec_existing:
+    'Read the repository structure, README, and CI configuration, and describe how the system is built today before proposing any change.',
+  openspec_new: '',
+};
 
 /** The prefix of new Thread branches while `Settings.branch_prefix` is absent. */
 export const DEFAULT_BRANCH_PREFIX = 'uam/';

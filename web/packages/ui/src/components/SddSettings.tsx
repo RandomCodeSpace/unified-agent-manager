@@ -1,9 +1,12 @@
-import { useState, type ReactNode } from 'react';
-import type { Settings, SettingsPatch } from '../api';
+import { useRef, useState, type ReactNode } from 'react';
+import { DEFAULT_SDD_FIRST, type SddFirstField, type Settings, type SettingsPatch } from '../api';
+import { FIRST_KEY } from '../lib/spec';
 import { OrgSourceChip } from './spec/OrgFiles';
 import { Note } from './common';
+import { SddExtensions } from './SddExtensions';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
+import { Textarea } from './ui/textarea';
 
 type SddKey = 'sdd_speckit_constitution' | 'sdd_speckit_catalogs' | 'sdd_openspec_config';
 
@@ -86,6 +89,111 @@ function OrgFileField({
   );
 }
 
+/**
+ * The text sent with a tool's first step after a setup (q1 A), saved with Save; Reset to default shows while the saved
+ * text is not the default. An empty text is saved as none: the step goes alone.
+ */
+function FirstStepField({
+  id,
+  label,
+  name,
+  value,
+  fallback,
+  placeholder,
+  hint,
+  onSave,
+  onReset,
+}: Readonly<{
+  id: string;
+  label: string;
+  /** The field with its tool, for its buttons' names: "Spec Kit first step for existing code". */
+  name: string;
+  value: string;
+  fallback: string;
+  placeholder: string;
+  hint?: string;
+  onSave: (value: string) => Promise<string | null>;
+  onReset: () => Promise<string | null>;
+}>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const shown = draft ?? value;
+  const changed = shown.trim() !== value;
+  // A second press before the first re-renders must not send twice.
+  const inFlight = useRef(false);
+  const settle = (op: () => Promise<string | null>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSaving(true);
+    void op().then((refused) => {
+      inFlight.current = false;
+      setSaving(false);
+      setError(refused);
+      if (!refused) setDraft(null);
+    });
+  };
+  const described = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ') || undefined;
+  return (
+    <form
+      data-setting={id}
+      className="flex min-w-0 flex-col gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!saving && changed) settle(() => onSave(shown.trim()));
+      }}
+    >
+      <label htmlFor={id} className="text-ui font-medium text-ink">
+        {label}
+      </label>
+      <Textarea
+        id={id}
+        rows={value || draft ? 4 : 2}
+        placeholder={placeholder}
+        aria-describedby={described}
+        aria-invalid={!!error || undefined}
+        value={shown}
+        readOnly={saving}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setError(null);
+        }}
+      />
+      {error && (
+        <Note id={`${id}-error`} tone="error" role="alert">
+          {error}
+        </Note>
+      )}
+      <div className="flex flex-wrap items-start gap-2">
+        <p id={hint ? `${id}-hint` : undefined} className="min-w-48 flex-1 text-caption text-muted">
+          {hint}
+        </p>
+        {value !== fallback && !changed && (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Reset ${name} to default`}
+            disabled={saving}
+            onClick={() => settle(onReset)}
+          >
+            Reset to default
+          </Button>
+        )}
+        <Button
+          type="submit"
+          size="sm"
+          variant="positive"
+          aria-label={`Save ${name}`}
+          loading={saving}
+          disabled={saving || !changed}
+        >
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function Defaults({
   id,
   title,
@@ -109,13 +217,38 @@ function Defaults({
 export function SddSettings({
   settings,
   onSave,
-}: Readonly<{ settings: Settings; onSave: (patch: SettingsPatch) => Promise<string | null> }>) {
+  project,
+}: Readonly<{
+  settings: Settings;
+  onSave: (patch: SettingsPatch) => Promise<string | null>;
+  /** The Project the extensions list opens on (Manage). */
+  project?: string;
+}>) {
   const found = settings.sdd_found;
   const names = [found?.speckit && 'Spec Kit', found?.openspec && 'OpenSpec'].filter(Boolean).join(' · ');
   const field = (key: SddKey) => ({
     value: settings[key] ?? '',
     onSave: (value: string) => onSave({ [key]: value }),
   });
+  // A service older than the first-step texts sends none of them: their fields stay away.
+  const first = (which: SddFirstField, label: string, placeholder: string, hint?: string) => {
+    const key = FIRST_KEY[which];
+    const value = settings[key];
+    if (value === undefined) return null;
+    return (
+      <FirstStepField
+        id={`sdd-${which.replace('_', '-first-')}`}
+        label={label}
+        name={`${which.startsWith('speckit') ? 'Spec Kit' : 'OpenSpec'} ${label.charAt(0).toLowerCase()}${label.slice(1)}`}
+        value={value}
+        fallback={DEFAULT_SDD_FIRST[which]}
+        placeholder={placeholder}
+        hint={hint}
+        onSave={(text) => onSave({ [key]: text })}
+        onReset={() => onSave({ sdd_first_reset: [which] })}
+      />
+    );
+  };
   return (
     <>
       <div className="flex flex-col gap-0.5 border-t border-hairline pt-4">
@@ -145,6 +278,13 @@ export function SddSettings({
             }
             {...field('sdd_speckit_catalogs')}
           />
+          {first(
+            'speckit_existing',
+            'First step for existing code',
+            'Empty: sends the step alone',
+            "Sent with Spec Kit's Constitution step when UAM sets up a Project that already has code. Empty sends the step alone.",
+          )}
+          {first('speckit_new', 'First step for a new project', "Empty: Copilot asks for the project's principles")}
         </Defaults>
       )}
       {found?.openspec && (
@@ -160,8 +300,16 @@ export function SddSettings({
             }
             {...field('sdd_openspec_config')}
           />
+          {first(
+            'openspec_existing',
+            'First step for existing code',
+            'Empty: sends the step alone',
+            "Sent with OpenSpec's Explore step when UAM sets up a Project that already has code. Empty sends the step alone.",
+          )}
+          {first('openspec_new', 'First step for a new project', 'Empty: sends the Explore step alone')}
         </Defaults>
       )}
+      {found?.speckit && <SddExtensions initialProject={project} />}
     </>
   );
 }
