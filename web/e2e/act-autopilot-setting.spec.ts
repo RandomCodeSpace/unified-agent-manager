@@ -279,7 +279,10 @@ test('an automatic continuation that gives no reply ends the Autopilot run inste
     await expect(threadState(page, 'Finished')).toBeVisible();
     const log = conversation(page);
     await expect(log.getByText(/^Autopilot stopped: its last automatic continuation gave no reply/)).toBeVisible();
-    await expect(log.getByText('Autopilot continued.')).toHaveCount(1);
+    // uam aborts the run at the empty continuation's idle. The CLI may have started its next continuation by then:
+    // the abort ends that one before it asks the model, and the transcript counts both.
+    await expect(log.getByText(/^Autopilot continued( 2 times)?\.$/)).toHaveCount(1);
+    expect(model.served().filter((s) => s.fixture === 'continue')).toHaveLength(1);
     await expect(log.getByText(/automatic continuations before the task was marked complete/)).toHaveCount(0);
   } finally {
     await restore();
