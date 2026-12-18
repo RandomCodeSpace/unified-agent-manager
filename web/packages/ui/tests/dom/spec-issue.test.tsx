@@ -134,11 +134,34 @@ describe('From issue on the first step', () => {
     const id = window.location.hash.slice('#task='.length);
     expect(prompts(mock)[0]).toMatch(/^\/speckit-specify Start from GitLab issue #128, quoted below\./);
     expect(prompts(mock)[0]).not.toContain('Notes from the owner');
+    expect(mock.received.find((r) => r.route === 'prompt')!.body.spec_step).toBe(true);
     await waitFor(() =>
       expect(record).toHaveBeenCalledWith(id, { action: 'issue', issue: { iid: 128, url: URL_128 } }),
     );
     expect(record).toHaveBeenCalledWith(id, { action: 'accept' });
   });
+});
+
+describe('From issue with step agents', () => {
+  test('Specify with an issue goes as a step: the mapped agent line follows it', async () => {
+    const { user, mock } = await startRow();
+    await api.updateWebSettings({ sdd_step_agents: true, sdd_step_agent_map: { 'speckit.specify': 'reviewer' } });
+    await read(user, '#128');
+    await screen.findByRole('region', { name: 'GitLab issue #128' });
+    await fill(user, composer(), 'Keep it to one CSV file.');
+    await user.click((await row('Spec steps')).getByRole('button', { name: 'Run Specify with #128' }));
+    await waitFor(() => expect(prompts(mock)).toHaveLength(1));
+    const sent = mock.received.filter((r) => r.route === 'prompt').at(-1)!.body;
+    expect(sent.spec_step).toBe(true);
+    expect(String(sent.text)).toMatch(/^\/speckit-specify Start from GitLab issue #128/);
+    // The bubble keeps the issue's chip and notes, and shows the agent line under them, not inside the notes.
+    expect(
+      await log().findByText(/went in as quoted data, then your notes: "Keep it to one CSV file\."$/),
+    ).toBeTruthy();
+    const line = (_: string, el: Element | null) =>
+      el?.tagName === 'SPAN' && el.textContent === 'Use the reviewer agent for this step.';
+    expect(await log().findAllByText(line)).not.toHaveLength(0);
+  }, 30_000);
 });
 
 describe('From issue in the setup dialog', () => {
