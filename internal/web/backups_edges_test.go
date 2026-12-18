@@ -179,9 +179,12 @@ func TestBackupRequestsAreChecked(t *testing.T) {
 	e.m.backups.running = nil
 	e.m.mu.Unlock()
 
-	// Without a binary to restart onto, nothing restores.
-	e.m.binary = nil
-	e.ts.want(t, http.StatusConflict, http.MethodPost, "/api/backups/"+newer+"/restore", `{}`, e.auth)
+	// Without a binary to restart onto, nothing restores. A Manager never
+	// started has none, and no goroutine reads it.
+	bare := NewManager(e.m.store, nil)
+	if err := bare.StartRestore(context.Background(), newer, RestoreRequest{}, "v1.0.0"); statusOf(err) != http.StatusConflict {
+		t.Fatalf("restore without a binary = %v", err)
+	}
 }
 
 func TestFailedAndCancelledJobs(t *testing.T) {
@@ -255,7 +258,7 @@ func TestApplyStagedRestoreAtStart(t *testing.T) {
 
 func TestCopilotHomeMustBeAbsolute(t *testing.T) {
 	t.Parallel()
-	m, _, _ := newTestManager(t)
+	m := NewManager(openTestStore(t), nil)
 	m.copilotHome = "relative/copilot"
 	if _, err := m.configurationScope(""); statusOf(err) != http.StatusConflict {
 		t.Fatalf("relative COPILOT_HOME = %v", err)

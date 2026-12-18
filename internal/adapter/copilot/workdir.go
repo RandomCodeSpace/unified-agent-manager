@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -33,7 +34,12 @@ func (a sdkSessionAdapter) SetWorkingDirectory(ctx context.Context, dir string) 
 // the session still runs, as before the move.
 func moveWorkdir(ctx context.Context, sess sdkSession, workdir string) {
 	s, ok := sess.(workdirSession)
-	if !ok || !filepath.IsAbs(workdir) {
+	if !ok {
+		return
+	}
+	// Only a clean absolute folder: no element may climb out with "..".
+	workdir = filepath.Clean(workdir)
+	if !filepath.IsAbs(workdir) || strings.Contains(workdir, "..") {
 		return
 	}
 	if fi, err := os.Stat(workdir); err != nil || !fi.IsDir() {

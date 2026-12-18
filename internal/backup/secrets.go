@@ -26,8 +26,9 @@ const (
 	minLogN = 10
 )
 
-// sealLogN is the cost Seal uses; tests lower it.
-var sealLogN = DefaultLogN
+// SealLogN is the cost Seal uses. Tests lower it before any Seal runs;
+// nothing else changes it.
+var SealLogN = DefaultLogN
 
 // aeadFor is AES-256-GCM under the key scrypt derives from passphrase.
 func aeadFor(passphrase string, salt []byte, logN int) (cipher.AEAD, error) {
@@ -44,7 +45,7 @@ func aeadFor(passphrase string, salt []byte, logN int) (cipher.AEAD, error) {
 
 // Seal encrypts plain with a key derived from passphrase, binding aad.
 func Seal(passphrase string, aad, plain []byte) ([]byte, error) {
-	return seal(passphrase, aad, plain, sealLogN)
+	return seal(passphrase, aad, plain, SealLogN)
 }
 
 func seal(passphrase string, aad, plain []byte, logN int) ([]byte, error) {

@@ -27,6 +27,12 @@ const (
 	testPassphrase = "synthetic passphrase"
 )
 
+func init() {
+	// Backups seal with a cheap key cost in tests, so -race runs stay fast;
+	// production uses backup.DefaultLogN.
+	backup.SealLogN = 10
+}
+
 type backupEnv struct {
 	m                      *Manager
 	prov                   *agenttest.Provider
@@ -114,7 +120,10 @@ func (e *backupEnv) view(t *testing.T) BackupsView {
 func (e *backupEnv) waitPhase(t *testing.T, phase string) BackupsView {
 	t.Helper()
 	var v BackupsView
-	waitUntil(t, "backup phase "+phase, func() bool {
+	// A backup job derives keys and packs files: slow under -race, so it
+	// gets a longer bound than waitUntil's; a passing wait returns as soon
+	// as the phase shows.
+	waitUntilFor(t, 30*time.Second, "backup phase "+phase, func() bool {
 		v = e.view(t)
 		if v.Running != nil && v.Running.Phase == backupFailed {
 			t.Fatalf("backup failed: %s", v.Running.Note)

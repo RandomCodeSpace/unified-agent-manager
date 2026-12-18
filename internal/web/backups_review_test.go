@@ -125,8 +125,12 @@ func TestRestoreIsArmedOnlyForItsRestart(t *testing.T) {
 	if _, err := os.Stat(ready); err != nil {
 		t.Fatal("the restore was not armed")
 	}
+	// A CLI update holds the postponed restart pending: postpone nudges
+	// the restart loop, which would otherwise begin it again.
+	setCLIState(e.m, cliUpdating)
 	e.m.binary.postpone()
 	e.ts.want(t, http.StatusOK, http.MethodDelete, "/api/service/restart", "", e.auth)
+	setCLIState(e.m, cliIdle)
 	if _, err := os.Stat(e.m.stagingDir()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("cancelling the pending restart left the restore staged")
 	}
@@ -258,4 +262,10 @@ func TestStartStopsOnAFailedRestore(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), staging) {
 		t.Fatalf("start with a broken restore = %v", err)
 	}
+}
+
+func setCLIState(m *Manager, state string) {
+	m.cli.mu.Lock()
+	m.cliStatusLocked("copilot").State = state
+	m.cli.mu.Unlock()
 }

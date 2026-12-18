@@ -20,7 +20,7 @@ import (
 
 func init() {
 	// Tests derive keys with a cheap cost; production uses DefaultLogN.
-	sealLogN = 10
+	SealLogN = 10
 }
 
 func noErr(t *testing.T, err error) {
