@@ -165,7 +165,11 @@ func (m *Manager) ChangeSpecExtension(id string, in SpecExtensionAction) (SpecSe
 	if err != nil {
 		return SpecSetupResult{}, err
 	}
-	if r := m.projectSpecs(id); r != nil {
+	r, err := m.projectSpecs(id)
+	if err != nil {
+		return SpecSetupResult{}, err
+	}
+	if r != nil {
 		dir = specsOf(r).Dir
 	}
 	speckit, installed := spectools.InstalledExtensions(dir)

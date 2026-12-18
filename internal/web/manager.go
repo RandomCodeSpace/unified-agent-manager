@@ -467,6 +467,21 @@ func (m *Manager) Start(ctx context.Context) error {
 			assignBadges(&cfg, nil)
 		}
 	}
+	// A specs repo choice that no longer passes validSpecsRepoLocked is
+	// removed, with a note on its Project; one that is gone stays.
+	if dropped := dropInvalidSpecsRepos(&cfg, m.specsBoundsFor(&cfg)); len(dropped) > 0 {
+		if err := m.store.Update(func(c *store.Config) error {
+			for _, id := range dropped {
+				if p, ok := c.WebProjects[id]; ok {
+					p.SpecsRepo, p.SpecsRepoNote = nil, specsRepoRemoved
+					c.WebProjects[id] = p
+				}
+			}
+			return nil
+		}); err != nil {
+			log.Warn("save the removed specs repos failed", "error", err)
+		}
+	}
 	removePlannerFiles(ctx, filepath.Dir(m.store.Path()))
 	// Tasks open without the built-in skills when they cannot be installed.
 	var skillDirs []string
@@ -488,7 +503,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	for id, p := range cfg.WebProjects {
-		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCheckCommand(p.CheckCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed, specSuggest: p.SpecSuggest, StepAgents: loadedStepAgents(p.StepAgents), SpecsRepo: loadedSpecsRepo(p.SpecsRepo)}
+		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCheckCommand(p.CheckCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed, specSuggest: p.SpecSuggest, StepAgents: loadedStepAgents(p.StepAgents), SpecsRepo: clonedSpecsRepo(p.SpecsRepo), SpecsRepoNote: p.SpecsRepoNote}
 		if p.Scratch {
 			m.projects[id].Unavailable = scratchUnavailable
 		}

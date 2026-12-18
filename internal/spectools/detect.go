@@ -54,6 +54,9 @@ type Status struct {
 // holds Spec Kit's .specify/ and specs/, and the OpenSpec store StoreID.
 // Label names it for the owner, such as team-specs/ledger-app.
 type Specs struct {
+	// Repo is the specs repo; Dir is the Project's folder in it, read
+	// through Repo (openSpecsTree), "" when it cannot be read now.
+	Repo    string
 	Dir     string
 	StoreID string
 	Label   string
@@ -137,7 +140,7 @@ func DetectIn(dir string, specs *Specs, look LookPathFunc) Status {
 	sk, store := t, false
 	cfg, hasConfig := readConfig(t)
 	if specs != nil {
-		sk = openTree(specs.Dir)
+		sk = openSpecsTree(specs)
 		defer sk.close()
 		store = specs.StoreID != "" && cfg.storeID() == specs.StoreID
 	}

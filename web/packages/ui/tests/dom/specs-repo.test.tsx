@@ -10,7 +10,7 @@ import { composer, renderApp, sidebar, type User } from './render';
 afterEach(() => vi.restoreAllMocks());
 
 /** Renders the app on `hash` with the spec `scenario` and `?specsrepo=` `mode` (absent: the setting stays off). */
-function open(hash: string, scenario: string, mode?: '1' | 'off' | 'missing') {
+function open(hash: string, scenario: string, mode?: '1' | 'off' | 'missing' | 'removed') {
   history.replaceState(null, '', `/?spec=${scenario}${mode ? `&specsrepo=${mode}` : ''}${hash}`);
   onTestFinished(() => history.replaceState(null, '', '/'));
   return renderApp();
@@ -40,6 +40,8 @@ async function choose(user: User, path: string) {
   expect(item('notes').getAttribute('aria-disabled')).toBe('true');
   expect(folders.getAllByText(/A UAM Project, not a specs repo/).length).toBeGreaterThan(0);
   expect(item('design-docs').getAttribute('aria-disabled')).toBeNull();
+  expect(item('ledger-app-wt').getAttribute('aria-disabled')).toBe('true');
+  expect(folders.getByText(/not a worktree or submodule/)).toBeTruthy();
   await user.click(item(path.slice(path.lastIndexOf('/') + 1)));
   await user.click(chooser.getByRole('button', { name: 'Use this folder' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Choose the specs repo' })).toBeNull());
@@ -111,6 +113,14 @@ describe('Specs in Edit project', () => {
     const { user } = open('', 'setup-org');
     const dialog = await editProject(user, 'unified-agent-manager');
     expect(dialog.queryByRole('heading', { name: 'Specs' })).toBeNull();
+  });
+
+  test('a choice UAM removed as invalid says so in Edit project', async () => {
+    const { user } = open('', 'setup-org', 'removed');
+    const dialog = await editProject(user, 'unified-agent-manager');
+    expect(dialog.getByText('Specs repo setting was invalid and was removed.')).toBeTruthy();
+    const where = within(dialog.getByRole('radiogroup', { name: 'Specs go to' }));
+    expect(where.getByRole('radio', { name: /^In this repo/ }).getAttribute('aria-checked')).toBe('true');
   });
 
   test('a shared specs repo warns, refuses a bad folder, and goes back to this repo on Save', async () => {

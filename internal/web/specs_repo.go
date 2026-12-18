@@ -30,13 +30,15 @@ const maxSpecsCandidates = 200
 // check of one folder. Git says it is the top of a git checkout; Branch
 // is the branch checked out there, "" when unknown. Project names the UAM
 // Project the folder is, is in or holds, which cannot be a specs repo.
-// UsedBy are the Projects whose specs repo it is.
+// Problem is why another git repo cannot be one, "" when it can. UsedBy
+// are the Projects whose specs repo it is.
 type SpecsRepoFolder struct {
 	Name    string   `json:"name"`
 	Path    string   `json:"path"`
 	Git     bool     `json:"git"`
 	Branch  string   `json:"branch,omitempty"`
 	Project string   `json:"project,omitempty"`
+	Problem string   `json:"problem,omitempty"`
 	UsedBy  []string `json:"used_by"`
 }
 
@@ -104,10 +106,9 @@ func (s *Server) handleSetSpecsRepo(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK)(s.m.SetProjectSpecsRepo(r.PathValue("id"), body.SpecsRepo))
 }
 
-// loadedSpecsRepo is a stored specs repo as the service keeps it: nil when
-// its folder or name could never be one.
-func loadedSpecsRepo(r *store.WebSpecsRepo) *store.WebSpecsRepo {
-	if r == nil || checkPathText("specs repo", r.Dir) != nil || filepath.Clean(r.Dir) != r.Dir || checkSpecsFolder(r.Folder) != nil {
+// clonedSpecsRepo is a copy of r, nil for nil.
+func clonedSpecsRepo(r *store.WebSpecsRepo) *store.WebSpecsRepo {
+	if r == nil {
 		return nil
 	}
 	return &store.WebSpecsRepo{Dir: r.Dir, Folder: r.Folder}
@@ -133,19 +134,34 @@ func checkSpecsFolder(name string) error {
 	return nil
 }
 
-// specsLocked is where Project p's specs go: its folder in its specs repo,
-// or nil while it has none, it is No Project or the setting is off. The
-// caller holds mu.
-func (m *Manager) specsLocked(p *Project) *spectools.Specs {
+// specsViewLocked is where Project p's specs go as its Feature panel shows
+// it: nil while it has none, it is No Project or the setting is off, and
+// with Dir "" while validSpecsRepoLocked refuses it, as for a repo that is
+// gone. The caller holds mu.
+func (m *Manager) specsViewLocked(p *Project) *spectools.Specs {
 	if p == nil || p.Scratch || p.SpecsRepo == nil || !m.settings.SDDSpecsRepo {
 		return nil
 	}
-	return specsOf(p.SpecsRepo)
+	specs := specsOf(p.SpecsRepo)
+	if m.validSpecsRepoLocked(p.SpecsRepo.Dir, p.SpecsRepo.Folder, p.ID) != nil {
+		specs.Dir = ""
+	}
+	return specs
+}
+
+// specsLocked is Project p's folder in its specs repo when its Threads may
+// use it now, checked again at each call; nil otherwise. The caller holds
+// mu.
+func (m *Manager) specsLocked(p *Project) *spectools.Specs {
+	if specs := m.specsViewLocked(p); specs != nil && specs.Dir != "" {
+		return specs
+	}
+	return nil
 }
 
 func specsOf(r *store.WebSpecsRepo) *spectools.Specs {
 	repo := filepath.Base(r.Dir)
-	return &spectools.Specs{Dir: filepath.Join(r.Dir, r.Folder), StoreID: spectools.StoreID(repo, r.Folder), Label: repo + "/" + r.Folder}
+	return &spectools.Specs{Repo: r.Dir, Dir: filepath.Join(r.Dir, r.Folder), StoreID: spectools.StoreID(repo, r.Folder), Label: repo + "/" + r.Folder}
 }
 
 // specsDirLocked is Project p's folder in its specs repo, "" without one.
@@ -157,11 +173,11 @@ func (m *Manager) specsDirLocked(p *Project) string {
 	return ""
 }
 
-// gitTop reports whether dir is the top of a git checkout: it holds .git,
-// a folder or, in a linked worktree or submodule, a file.
+// gitTop reports whether dir is the top of a repository: its .git is a
+// folder, not the file of a linked worktree or a submodule.
 func gitTop(dir string) bool {
 	info, err := os.Lstat(filepath.Join(dir, ".git")) // #nosec G703 -- an absolute folder the signed-in owner chose or UAM lists; only its .git entry is looked at.
-	return err == nil && (info.IsDir() || info.Mode().IsRegular())
+	return err == nil && info.IsDir()
 }
 
 // specsRepoBranch reads the branch checked out in dir from .git/HEAD, without
@@ -183,16 +199,16 @@ func specsRepoBranch(dir string) string {
 	return branch
 }
 
-// projectAtLocked names the Project dir is, is in or holds, "" for none:
-// such a folder cannot be a specs repo, whose edits would then be another
-// Project's. UAM's own folder counts as one. The caller holds mu.
-func (m *Manager) projectAtLocked(dir string) string {
-	if config := m.configDir(); withinDir(config, dir) || withinDir(dir, config) {
+// projectAt names the Project whose folder or tracked worktree dir is, is
+// in or holds, "" for none: such a folder cannot be a specs repo. UAM's own
+// folder counts as one.
+func (b specsBounds) projectAt(dir string) string {
+	if b.config != "" && overlaps(dir, b.config) {
 		return "UAM"
 	}
-	for _, p := range m.projects {
-		if p.Dir != "" && (withinDir(p.Dir, dir) || withinDir(dir, p.Dir)) {
-			return p.Name
+	for _, o := range b.owned {
+		if overlaps(dir, o.dir) {
+			return o.name
 		}
 	}
 	return ""
@@ -211,10 +227,13 @@ func (m *Manager) usedByLocked(dir string) []string {
 	return used
 }
 
-func (m *Manager) folderLocked(dir string) SpecsRepoFolder {
-	f := SpecsRepoFolder{Name: filepath.Base(dir), Path: dir, Git: gitTop(dir), Project: m.projectAtLocked(dir), UsedBy: m.usedByLocked(dir)}
+func (m *Manager) folderLocked(dir string, b specsBounds) SpecsRepoFolder {
+	f := SpecsRepoFolder{Name: filepath.Base(dir), Path: dir, Git: gitTop(dir), Project: b.projectAt(dir), UsedBy: m.usedByLocked(dir)}
 	if f.Git {
 		f.Branch = specsRepoBranch(dir)
+	}
+	if err := b.checkRepo(dir); f.Git && f.Project == "" && err != nil {
+		f.Problem = err.Error()
 	}
 	return f
 }
@@ -268,17 +287,18 @@ func (m *Manager) SpecsRepoCandidates() SpecsRepoList {
 	}
 	m.mu.Lock()
 	out := SpecsRepoList{Folders: []SpecsRepoFolder{}}
+	b := m.specsBoundsLocked()
 	for _, dir := range dirs {
 		if isDir(dir) {
-			out.Folders = append(out.Folders, m.folderLocked(dir))
+			out.Folders = append(out.Folders, m.folderLocked(dir, b))
 		}
 	}
 	m.mu.Unlock()
 	rank := func(f SpecsRepoFolder) int {
 		switch {
-		case f.Git && f.Project == "" && len(f.UsedBy) > 0:
+		case f.Git && f.Project == "" && f.Problem == "" && len(f.UsedBy) > 0:
 			return 0
-		case f.Git && f.Project == "":
+		case f.Git && f.Project == "" && f.Problem == "":
 			return 1
 		case f.Project == "":
 			return 2
@@ -305,7 +325,7 @@ func (m *Manager) CheckSpecsRepo(dir string) (SpecsRepoFolder, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.folderLocked(dir), nil
+	return m.folderLocked(dir, m.specsBoundsLocked()), nil
 }
 
 // CreateSpecsRepo makes the folder name in parent and runs git init in
@@ -324,10 +344,10 @@ func (m *Manager) CreateSpecsRepo(ctx context.Context, parent, name string) (Spe
 		return SpecsRepoFolder{}, newError(http.StatusBadRequest, "name cannot start with a dot or hold / or control characters")
 	}
 	m.mu.Lock()
-	inProject := m.projectAtLocked(filepath.Join(parent, name))
+	err := m.specsBoundsLocked().checkPlace(filepath.Join(parent, name))
 	m.mu.Unlock()
-	if inProject != "" {
-		return SpecsRepoFolder{}, newError(http.StatusBadRequest, "a specs repo cannot be in a UAM Project (%s)", inProject)
+	if err != nil {
+		return SpecsRepoFolder{}, err
 	}
 	git, err := execpath.Resolve("git")
 	if err != nil {
@@ -347,35 +367,6 @@ func (m *Manager) CreateSpecsRepo(ctx context.Context, parent, name string) (Spe
 	}
 	log.Info("specs repo created", "path", dir)
 	return m.CheckSpecsRepo(dir)
-}
-
-// checkSpecsRepoLocked refuses r as Project id's specs repo: a folder that
-// is not the clean, link-free top of a git checkout, the file system root,
-// a folder that is, is in or holds a UAM Project or UAM's own folder, and a
-// Project folder in it that is not a real folder. The caller holds mu.
-func (m *Manager) checkSpecsRepoLocked(r *store.WebSpecsRepo) error {
-	if err := checkSpecsFolder(r.Folder); err != nil {
-		return err
-	}
-	canonical, err := canonicalWorkdir("specs repo", r.Dir)
-	switch {
-	case err != nil:
-		return err
-	case canonical != r.Dir:
-		return newError(http.StatusBadRequest, "use the resolved folder path %q", canonical)
-	case r.Dir == string(filepath.Separator):
-		return newError(http.StatusBadRequest, "choose a folder below the filesystem root")
-	case !gitTop(r.Dir):
-		return newError(http.StatusBadRequest, "%s is not a git repo", r.Dir)
-	}
-	if name := m.projectAtLocked(r.Dir); name != "" {
-		return newError(http.StatusBadRequest, "%s is a UAM Project (%s), not a specs repo", r.Dir, name)
-	}
-	info, err := os.Lstat(filepath.Join(r.Dir, r.Folder))
-	if err == nil && !info.IsDir() || err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return newError(http.StatusBadRequest, "%s in the specs repo is not a folder", r.Folder)
-	}
-	return nil
 }
 
 // SetProjectSpecsRepo sets Project id's specs repo, or with nil keeps its
@@ -401,43 +392,37 @@ func (m *Manager) SetProjectSpecsRepo(id string, in *store.WebSpecsRepo) (Projec
 	case p.Scratch:
 		err = newError(http.StatusBadRequest, "No Project keeps no specs")
 	case next != nil:
-		err = m.checkSpecsRepoLocked(next)
+		err = m.validSpecsRepoLocked(next.Dir, next.Folder, id)
 	}
 	if err != nil {
 		m.mu.Unlock()
 		m.projectMu.Unlock()
 		return Project{}, err
 	}
-	oldDir, newDir := m.specsDirLocked(p), ""
+	oldDir, newDir := "", ""
+	if p.SpecsRepo != nil {
+		oldDir = specsOf(p.SpecsRepo).Dir
+	}
 	if next != nil {
 		newDir = specsOf(next).Dir
 	}
-	var locked []*webSession
-	var live []agentapi.Conversation
+	m.mu.Unlock()
+	revoke := map[string]string{}
 	if oldDir != "" && oldDir != newDir {
-		locked, err = m.lockDirectoryThreadsLocked(id, nil, oldDir, false)
-		for _, s := range locked {
-			if s.conv != nil {
-				live = append(live, s.conv)
-			}
-		}
+		revoke[id] = oldDir
 	}
+	locked, live, err := m.detachSpecsThreads(revoke)
 	defer func() {
 		for _, s := range locked {
 			s.op.Unlock()
 		}
 	}()
-	m.mu.Unlock()
-	ctx, cancel := context.WithTimeout(m.ctx, controlTimeout)
-	defer cancel()
-	if err == nil && len(locked) > 0 {
-		if err = m.detachForRevocation(ctx, locked, live); err == nil {
-			defer func() {
-				for _, conv := range live {
-					m.closeConversation(conv)
-				}
-			}()
-		}
+	if err == nil {
+		defer func() {
+			for _, conv := range live {
+				m.closeConversation(conv)
+			}
+		}()
 	}
 	if err == nil {
 		err = m.store.Update(func(cfg *store.Config) error {
@@ -445,7 +430,7 @@ func (m *Manager) SetProjectSpecsRepo(id string, in *store.WebSpecsRepo) (Projec
 			if !ok {
 				return errProjectNotFound
 			}
-			stored.SpecsRepo = next
+			stored.SpecsRepo, stored.SpecsRepoNote = next, ""
 			cfg.WebProjects[id] = stored
 			return nil
 		})
@@ -456,7 +441,7 @@ func (m *Manager) SetProjectSpecsRepo(id string, in *store.WebSpecsRepo) (Projec
 	}
 	m.mu.Lock()
 	updated := *p
-	updated.SpecsRepo = next
+	updated.SpecsRepo, updated.SpecsRepoNote = next, ""
 	m.setProjectLocked(p, updated)
 	out := *p
 	var grant []agentapi.Conversation
@@ -469,6 +454,8 @@ func (m *Manager) SetProjectSpecsRepo(id string, in *store.WebSpecsRepo) (Projec
 	}
 	m.mu.Unlock()
 	m.projectMu.Unlock()
+	ctx, cancel := context.WithTimeout(m.ctx, controlTimeout)
+	defer cancel()
 	for _, conv := range grant {
 		if g, ok := conv.(agentapi.DirectoryGranter); ok {
 			_ = g.GrantDirectory(ctx, newDir)
@@ -476,6 +463,38 @@ func (m *Manager) SetProjectSpecsRepo(id string, in *store.WebSpecsRepo) (Projec
 	}
 	log.Info("project specs repo set", "project", id, "specs_repo", next != nil)
 	return out, nil
+}
+
+// detachSpecsThreads takes Project folders in specs repos, dirs by Project
+// ID, back from the live Threads of those Projects: each idle conversation
+// is saved for reopening and detached, and a busy one refuses the change.
+// The caller holds projectMu, releases the op locks of the returned Threads
+// and closes live once the change is saved.
+func (m *Manager) detachSpecsThreads(dirs map[string]string) ([]*webSession, []agentapi.Conversation, error) {
+	m.mu.Lock()
+	var locked []*webSession
+	var err error
+	for _, id := range slices.Sorted(maps.Keys(dirs)) {
+		var more []*webSession
+		more, err = m.lockDirectoryThreadsLocked(id, nil, dirs[id], false)
+		locked = append(locked, more...)
+		if err != nil {
+			break
+		}
+	}
+	var live []agentapi.Conversation
+	for _, s := range locked {
+		if s.conv != nil {
+			live = append(live, s.conv)
+		}
+	}
+	m.mu.Unlock()
+	if err == nil && len(locked) > 0 {
+		ctx, cancel := context.WithTimeout(m.ctx, controlTimeout)
+		defer cancel()
+		err = m.detachForRevocation(ctx, locked, live)
+	}
+	return locked, live, err
 }
 
 // makeSpecsFolder makes Project folder specs.Dir in its specs repo, inside
@@ -497,25 +516,29 @@ func makeSpecsFolder(r *store.WebSpecsRepo) error {
 }
 
 // projectSpecs is Project id's specs repo, nil without one or with the
-// setting off.
-func (m *Manager) projectSpecs(id string) *store.WebSpecsRepo {
+// setting off, checked again now: one validSpecsRepoLocked refuses is a
+// 409, so that nothing falls back to the Project's own folder.
+func (m *Manager) projectSpecs(id string) (*store.WebSpecsRepo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := m.projects[id]
-	if m.specsLocked(p) == nil {
-		return nil
+	if m.specsViewLocked(p) == nil {
+		return nil, nil
 	}
 	r := *p.SpecsRepo
-	return &r
+	if err := m.validSpecsRepoLocked(r.Dir, r.Folder, id); err != nil {
+		return nil, newError(http.StatusConflict, "the specs repo cannot be used: %s", err.Error())
+	}
+	return &r, nil
 }
 
 // specKitDirFor is where Project p's Spec Kit is: its folder in its specs
-// repo, else its own folder.
+// repo, "" while that cannot be used, else its own folder.
 func (m *Manager) specKitDirFor(p Project) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if dir := m.specsDirLocked(&p); dir != "" {
-		return dir
+	if specs := m.specsViewLocked(&p); specs != nil {
+		return specs.Dir
 	}
 	return p.Dir
 }

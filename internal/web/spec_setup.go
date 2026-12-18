@@ -182,14 +182,11 @@ func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, er
 	// A Project with a specs repo sets Spec Kit up in its folder there, and
 	// OpenSpec in its own folder with that folder as its store.
 	var specs *spectools.Specs
-	repo := m.projectSpecs(id)
+	repo, err := m.projectSpecs(id)
+	if err != nil {
+		return SpecSetupResult{}, err
+	}
 	if repo != nil {
-		m.mu.Lock()
-		err = m.checkSpecsRepoLocked(repo)
-		m.mu.Unlock()
-		if err != nil {
-			return SpecSetupResult{}, newError(http.StatusConflict, "the specs repo cannot be used: %s", err.Error())
-		}
 		specs = specsOf(repo)
 	}
 	st := spectools.DetectIn(dir, specs, specLookPath)

@@ -115,7 +115,7 @@ func TestSetProjectSpecsRepoRefuses(t *testing.T) {
 		"control":        {repo, "a\x01", "control"},
 		"linked folder":  {repo, "linked", "not a folder"},
 		"file folder":    {repo, "file", "not a folder"},
-		"traversal path": {repo + "/../team-specs", "ledger-app", "resolved folder path"},
+		"traversal path": {repo + "/../team-specs", "ledger-app", "clean folder path"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, body := putSpecsRepo(t, ts, http.StatusBadRequest, id, specsBody(tc.dir, tc.folder)); !strings.Contains(body, tc.want) {
@@ -157,40 +157,29 @@ func TestSpecsRepoAccess(t *testing.T) {
 	}
 	s := budgetSession(t, m, sum.ID)
 
-	// The repo becomes a Project later: the Thread keeps its own folder.
-	addProject(t, m, repo)
+	// The repo, a folder in it or one holding it cannot become a Project.
+	for _, dir := range []string{repo, specs, filepath.Dir(repo)} {
+		if _, err := m.AddProject(dir, ""); err == nil || !strings.Contains(err.Error(), "specs repo of Project") {
+			t.Fatalf("AddProject %s: %v", dir, err)
+		}
+	}
 	edit := func(path string) string {
 		return m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "edit", Workdir: s.workdir, Args: map[string]any{"path": path}}).Deny
 	}
 	if deny := edit(filepath.Join(specs, "specs", "004-csv-export", "spec.md")); deny != "" {
 		t.Fatalf("edit in the specs folder: %q", deny)
 	}
-	for _, path := range []string{filepath.Join(repo, "README.md"), filepath.Join(specs, "..", "billing-api", "spec.md")} {
-		if deny := edit(path); !strings.Contains(deny, "uam scope:") {
-			t.Fatalf("edit %s: %q", path, deny)
-		}
-	}
 
-	// A worktree Thread runs git in its worktree and its specs folder only.
-	m.mu.Lock()
-	s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
-	m.mu.Unlock()
+	// git in the shared specs repo stays in the Thread's own folder there,
+	// in its Project's folder or in a worktree alike.
 	git := func(command string) string {
 		return m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Workdir: s.workdir, Args: map[string]any{"command": command}}).Deny
 	}
-	for command, deny := range map[string]bool{
-		"git -C " + specs + " status":                  false,
-		"git -C " + specs + "/specs add 004/spec.md":   false,
-		"git -C " + repo + " status":                   true,
-		"git -C " + specs + "/.. status":               true,
-		"git --git-dir=" + repo + "/.git log":          true,
-		"git -C " + filepath.Dir(repo) + " status":     true,
-		"GIT_WORK_TREE=" + specs + "/../.. git status": true,
-	} {
-		if got := git(command); (got != "") != deny {
-			t.Errorf("%q: deny = %q", command, got)
-		}
-	}
+	gitTable(t, git, specs, repo, false)
+	m.mu.Lock()
+	s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
+	m.mu.Unlock()
+	gitTable(t, git, specs, repo, true)
 
 	// Shell commands that name specify get SPECIFY_INIT_DIR; others do not.
 	v := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Workdir: s.workdir, Args: map[string]any{"command": specs + "/.specify/scripts/bash/check-prerequisites.sh --json"}})
@@ -228,6 +217,63 @@ func TestSpecsRepoAccess(t *testing.T) {
 	}
 }
 
+// gitTable checks the git commands a Thread with the specs folder specs in
+// repo may run there: those that stay in specs only.
+// worktree adds the folders outside the repo a worktree Thread may not
+// name either.
+func gitTable(t *testing.T, git func(string) string, specs, repo string, worktree bool) {
+	t.Helper()
+	other := filepath.Join(repo, "billing-api")
+	for command, deny := range map[string]bool{
+		"git -C " + specs + " status":                                    false,
+		"git -C " + specs + "/specs add 004/spec.md":                     false,
+		"git -C " + specs + " add -- specs/":                             false,
+		"git -C " + specs + " commit -m 'spec: csv' -- specs/004":        false,
+		"git -C " + specs + " commit -sm wip specs/004":                  false,
+		"git -C " + specs + " restore --staged -- specs/004/spec.md":     false,
+		"git -C " + specs + " mv specs/a specs/b":                        false,
+		"git -C " + specs + " log -- ../billing-api":                     false,
+		"git --no-pager -C " + specs + " diff":                           false,
+		"git -C " + repo + " status":                                     true,
+		"git -C " + specs + "/.. status":                                 true,
+		"git -C " + other + " status":                                    true,
+		"git -C " + specs + " add ../billing-api/spec.md":                true,
+		"git -C " + specs + "/specs add ../../billing-api/spec.md":       true,
+		"git -C " + specs + " add " + other + "/spec.md":                 true,
+		"git -C " + specs + " add ':(top)billing-api'":                   true,
+		"git -C " + specs + " add :/":                                    true,
+		"git -C " + specs + " add -A":                                    true,
+		"git -C " + specs + " add -u":                                    true,
+		"git -C " + specs + " add --all specs":                           true,
+		"git -C " + specs + " add --pathspec-from-file=list":             true,
+		"git -C " + specs + " checkout -- ../billing-api/spec.md":        true,
+		"git -C " + specs + " checkout main":                             true,
+		"git -C " + specs + " reset --hard":                              true,
+		"git -C " + specs + " commit -a -m x":                            true,
+		"git -C " + specs + " commit -am x":                              true,
+		"git -C " + specs + " commit --all -m x":                         true,
+		"git -C " + specs + " commit -m x":                               true,
+		"git -C " + specs + " commit --amend -m x -- specs":              true,
+		"git -C " + specs + " commit -i -m x -- specs":                   true,
+		"git -C " + specs + " mv specs/a ../billing-api/a":               true,
+		"git -C " + specs + " -c core.hooksPath=/tmp/h commit -m x -- a": true,
+		"git -C " + specs + " diff --output=/tmp/x":                      true,
+		"git -C " + specs + " push":                                      true,
+		"git --git-dir=" + repo + "/.git log":                            true,
+		"git -C " + filepath.Dir(repo) + " status":                       worktree,
+		"GIT_WORK_TREE=" + specs + "/../.. git status":                   worktree,
+		"GIT_DIR=" + repo + "/.git git add x":                            true,
+		"cd " + specs + " && git add .":                                  true,
+		"cd " + specs:                                                    true,
+		"cd " + repo + "; ls":                                            true,
+		"sh -c 'cd " + specs + " && git commit -a -m x'":                 true,
+	} {
+		if got := git(command); (got != "") != deny {
+			t.Errorf("%q: deny = %q", command, got)
+		}
+	}
+}
+
 // The viewer opens files of the specs folder through a root on it alone,
 // never through "..", a link or for a Project without a specs repo.
 func TestViewSpecsFile(t *testing.T) {
@@ -253,7 +299,14 @@ func TestViewSpecsFile(t *testing.T) {
 	f, err := ts.m.ViewSpecsFile(sum.ID, "specs/004-csv-export/spec.md")
 	noErr(t, err)
 	_ = f.File.Close()
-	for _, rel := range []string{"../secret.md", "specs/../../secret.md", "link.md", "inner/004-csv-export/spec.md", "/etc/passwd", ""} {
+	// A folder serves its index.html, but not one that is a link.
+	writeBackupFile(t, filepath.Join(specs, "site", "index.html"), "<p>site</p>")
+	mkdir(t, specs, "linked-site")
+	noErr(t, os.Symlink(filepath.Join(specs, "specs", "004-csv-export", "spec.md"), filepath.Join(specs, "linked-site", "index.html")))
+	f, err = ts.m.ViewSpecsFile(sum.ID, "site/")
+	noErr(t, err)
+	_ = f.File.Close()
+	for _, rel := range []string{"../secret.md", "specs/../../secret.md", "link.md", "inner/004-csv-export/spec.md", "/etc/passwd", "", "linked-site", "linked-site/"} {
 		if f, err := ts.m.ViewSpecsFile(sum.ID, rel); err == nil {
 			_ = f.File.Close()
 			t.Errorf("%q opened", rel)
@@ -355,6 +408,29 @@ func TestSpecStateWithSpecsRepo(t *testing.T) {
 	}
 	if _, body := setupPost(t, ts, http.StatusConflict, pid, `{"tool":"speckit","mode":"init"}`); !strings.Contains(body, "specs repo cannot be used") {
 		t.Fatalf("setup with the repo gone = %s", body)
+	}
+
+	// The Project's folder swapped for a link after the choice is checked
+	// again at each use: it reads as missing and grants nothing.
+	noErr(t, os.MkdirAll(filepath.Join(repo, ".git"), 0o755))
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+	noErr(t, os.Rename(specs, elsewhere))
+	noErr(t, os.Symlink(elsewhere, specs))
+	st, body = specGet(t, ts, "/api/sessions/"+sum.ID+"/spec")
+	if st.SpecsRepo == nil || !st.SpecsRepo.Missing || st.Feature != nil {
+		t.Fatalf("linked folder state = %s", body)
+	}
+	if _, err := ts.m.ChangeSpecExtension(pid, SpecExtensionAction{Action: "install", ID: "x"}); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "specs repo cannot be used") {
+		t.Fatalf("extension change through a link: %v", err)
+	}
+	if _, err := ts.m.ViewSpecsFile(sum.ID, "specs/001-report-export/spec.md"); err == nil {
+		t.Fatal("viewed a file through a linked folder")
+	}
+	ts.m.mu.Lock()
+	dirs, note := ts.m.directoriesLocked(ts.m.sessions[sum.ID]), ts.m.specsNoteLocked(ts.m.sessions[sum.ID])
+	ts.m.mu.Unlock()
+	if slices.Contains(dirs, specs) || slices.Contains(dirs, elsewhere) || note != "" {
+		t.Fatalf("linked folder granted: dirs %q note %q", dirs, note)
 	}
 }
 

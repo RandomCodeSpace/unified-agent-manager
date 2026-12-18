@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -34,6 +35,32 @@ func openTree(dir string) *tree {
 		return nil
 	}
 	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil
+	}
+	return &tree{root: root}
+}
+
+// openSpecsTree opens specs.Dir through the specs repo's root: the
+// Project's folder must be a real folder in it, not a link, and the os.Root
+// on the repo refuses a path that leaves it. Nil when it cannot be read.
+func openSpecsTree(specs *Specs) *tree {
+	if specs == nil || specs.Dir == "" || specs.Repo == "" {
+		return nil
+	}
+	rel, err := filepath.Rel(specs.Repo, specs.Dir)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil
+	}
+	repo, err := os.OpenRoot(specs.Repo)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = repo.Close() }()
+	if info, err := repo.Lstat(rel); err != nil || !info.IsDir() {
+		return nil
+	}
+	root, err := repo.OpenRoot(rel)
 	if err != nil {
 		return nil
 	}

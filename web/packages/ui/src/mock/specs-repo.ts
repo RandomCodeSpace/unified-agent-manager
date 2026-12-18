@@ -1,6 +1,7 @@
 // The specs repo routes in the mock: `?mock&specsrepo=1` turns Settings → SDD → Allow a specs repo on and gives the
 // first Project the specs repo team-specs, shared with two other Projects; `?mock&specsrepo=off` only turns the
-// setting on; `?mock&specsrepo=missing` gives a specs repo that is gone. A spec state of a Project with a specs repo
+// setting on; `?mock&specsrepo=missing` gives a specs repo that is gone; `?mock&specsrepo=removed` gives the first
+// Project the note of a choice UAM removed as invalid. A spec state of a Project with a specs repo
 // reads its Spec Kit there, as the service does.
 
 import type { Project, Settings, SpecState, SpecsRepoChoice, SpecsRepoFolder } from '../api';
@@ -37,12 +38,13 @@ export function specsRepoMock({
         .map((p) => p.name),
       ...(dir === MOCK_SPECS_REPO ? others : []),
     ].sort();
-  const folder = (path: string, git: boolean, project?: string): SpecsRepoFolder => ({
+  const folder = (path: string, git: boolean, project?: string, problem?: string): SpecsRepoFolder => ({
     name: path.slice(path.lastIndexOf('/') + 1),
     path,
     git,
     ...(git && { branch: 'main' }),
     ...(project && { project }),
+    ...(problem && { problem }),
     used_by: usedBy(path),
   });
   const list = (): SpecsRepoFolder[] => [
@@ -50,6 +52,12 @@ export function specsRepoMock({
     folder(`${SRC}/design-docs`, true),
     ...[...made].map((p) => folder(p, true)),
     folder('/home/user/notes', false),
+    folder(
+      `${SRC}/ledger-app-wt`,
+      true,
+      undefined,
+      `${SRC}/ledger-app-wt is not a git repo: choose the top folder of a repository, not a worktree or submodule`,
+    ),
     ...projects()
       .filter((p) => !p.scratch)
       .map((p) => folder(p.dir, true, p.name)),
@@ -59,7 +67,9 @@ export function specsRepoMock({
     seed(st: { settings: Settings; projects: Project[] }) {
       if (!mode) return;
       st.settings = { ...st.settings, sdd_specs_repo: true };
-      if (mode !== 'off' && st.projects[0])
+      if (mode === 'removed' && st.projects[0])
+        st.projects[0].specs_repo_note = 'Specs repo setting was invalid and was removed';
+      else if (mode !== 'off' && st.projects[0])
         st.projects[0].specs_repo = { dir: MOCK_SPECS_REPO, folder: st.projects[0].name };
     },
     /** A spec state as the service reads it for a Project with a specs repo: Spec Kit there, said where. */
@@ -130,11 +140,11 @@ export function specsRepoMock({
         const next = body.specs_repo as SpecsRepoChoice | null | undefined;
         if (next) {
           const f = list().find((x) => x.path === next.dir);
-          if (!f?.git || f.project) return json(400, { error: `${next.dir} is not a git repo` });
+          if (!f?.git || f.project || f.problem) return json(400, { error: `${next.dir} is not a git repo` });
           if (!next.folder || next.folder.startsWith('.') || next.folder.includes('/'))
             return json(400, { error: 'folder for this Project cannot start with a dot' });
         }
-        const { specs_repo: _, ...rest } = p;
+        const { specs_repo: _, specs_repo_note: _note, ...rest } = p;
         const updated: Project = next ? { ...rest, specs_repo: { dir: next.dir, folder: next.folder } } : rest;
         changed(updated);
         return json(200, updated);

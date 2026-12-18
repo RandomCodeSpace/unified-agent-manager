@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -65,6 +66,7 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		folder = s.workdir
 	}
 	specs := m.specsDirLocked(m.projects[s.projectID])
+	specsRepos, shellDir := m.specsReposLocked(), cmp.Or(use.Workdir, s.workdir)
 	// A yolo Thread holds nothing for the owner (autoAllowLocked), so it
 	// neither refuses keys nor raises a request.
 	holds := s.mode != store.ModeYolo || s.modeUnknown
@@ -84,6 +86,11 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 	m.mu.Unlock()
 	if out.Deny == "" && mergeBranch != "" {
 		if out.Deny = noPushToolUse(use, mergeBranch); out.Deny != "" {
+			m.count("git_guard")
+		}
+	}
+	if out.Deny == "" {
+		if out.Deny = specsGitDeny(use, shellDir, specs, specsRepos); out.Deny != "" {
 			m.count("git_guard")
 		}
 	}

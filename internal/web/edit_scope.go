@@ -19,18 +19,16 @@ import (
 // report all their targets; of them, a git command a Thread outside a
 // worktree points at another Project with -C, --git-dir, --work-tree or
 // the like is refused too (a worktree Thread's git stays in its worktree:
-// gitScopeCall). The Thread's Project folder in its specs repo is the
-// Thread's to change, whichever Project holds it.
+// gitScopeCall). A specs repo is in no Project (validSpecsRepoLocked);
+// git in it is confined by specsGitDeny.
 func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) string {
 	dir := cmp.Or(use.Workdir, s.workdir)
-	specs := m.specsDirLocked(m.projects[s.projectID])
-	inSpecs := func(path string) bool { return specs != "" && withinDir(specs, path) }
 	for _, path := range toolPaths(use) {
 		path, ok := resolveEditPath(rawJoin(dir, path))
 		if !ok {
 			return fmt.Sprintf("uam scope: cannot resolve %s. Tell the owner before retrying.", path)
 		}
-		if p := m.editProjectLocked(path); p != nil && p.ID != s.projectID && !inSpecs(path) {
+		if p := m.editProjectLocked(path); p != nil && p.ID != s.projectID {
 			return fmt.Sprintf("uam scope: %s belongs to project %q. %s", path, p.Name, otherProjectStep(s, use, p))
 		}
 	}
@@ -44,7 +42,7 @@ func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) strin
 					target = resolvedPath(home + rest)
 				}
 			}
-			if p := m.editProjectLocked(target); target != "" && p != nil && p.ID != s.projectID && !inSpecs(target) {
+			if p := m.editProjectLocked(target); target != "" && p != nil && p.ID != s.projectID {
 				return fmt.Sprintf("uam scope: git %s %s is in project %q. %s", flag, value, p.Name, otherProjectStep(s, use, p))
 			}
 			return ""

@@ -542,7 +542,7 @@ func (m *Manager) collectBackup(ctx context.Context, b *backup.Builder, opts bac
 			return addOrgFiles(ctx, b, cfg.WebSettings, home)
 		},
 		func() error { return m.addCopilotSessions(ctx, b, cfg) },
-		func() error { return addSpecsRepos(ctx, b, cfg) },
+		func() error { return addSpecsRepos(ctx, b, cfg, m.specsBoundsFor(&cfg)) },
 	}
 	for _, tree := range trees {
 		steps = append(steps, func() error { return addConfigTree(ctx, b, configRoot, tree) })
@@ -754,20 +754,20 @@ func addOrgFiles(ctx context.Context, b *backup.Builder, w store.WebSettings, ho
 
 // addSpecsRepos copies each Project's folder in its specs repo, with the
 // setting on, as specs-repos/<project ID>/: regular files only, through an
-// os.Root on that folder, without .git and links. A folder it cannot open
-// is left out.
-func addSpecsRepos(ctx context.Context, b *backup.Builder, cfg store.Config) error {
+// os.Root on that folder, without .git and links. A choice bounds refuses
+// and a folder it cannot open are left out.
+func addSpecsRepos(ctx context.Context, b *backup.Builder, cfg store.Config, bounds specsBounds) error {
 	if !cfg.WebSettings.SDDSpecsRepo {
 		return nil
 	}
 	for _, pid := range slices.Sorted(maps.Keys(cfg.WebProjects)) {
 		p := cfg.WebProjects[pid]
-		r := loadedSpecsRepo(p.SpecsRepo)
+		r := p.SpecsRepo
 		if r == nil || p.Scratch || !validSpecsBackupID(pid) {
 			continue
 		}
-		if real, err := filepath.EvalSymlinks(r.Dir); err != nil || real != r.Dir {
-			log.Warn("specs repo left out of the backup", "project", pid)
+		if err := bounds.check(*r, pid); err != nil {
+			log.Warn("specs repo left out of the backup", "project", pid, "error", err)
 			continue
 		}
 		repo, err := os.OpenRoot(r.Dir)

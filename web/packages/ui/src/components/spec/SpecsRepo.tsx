@@ -184,7 +184,7 @@ export function SpecsRepoField({
               {dir && !check && <Loading label="Checking the folder" />}
               {check?.error && <Note tone="error">{check.error}</Note>}
               {check?.folder &&
-                (check.folder.git && !check.folder.project ? (
+                (check.folder.git && !check.folder.project && !check.folder.problem ? (
                   <p className="flex items-center gap-1.5 text-caption text-body">
                     <Check aria-hidden="true" className="size-3.5 text-success" />
                     <span>
@@ -202,7 +202,7 @@ export function SpecsRepoField({
                   <Note tone="error">
                     {check.folder.project
                       ? `${dir} is a UAM Project (${check.folder.project}), not a specs repo.`
-                      : `${dir} is not a git repo.`}
+                      : (check.folder.problem ?? `${dir} is not a git repo.`)}
                   </Note>
                 ))}
               {dir && <SpecsWarnings path={dir} shared={shared} />}
@@ -319,9 +319,15 @@ export function SpecsRepoChooser({
           className="flex flex-col"
         >
           {folders.map((f) => {
-            const usable = f.git && !f.project;
+            const usable = f.git && !f.project && !f.problem;
             const others = f.used_by.length ? ` · used by ${f.used_by.join(', ')}` : '';
-            const why = f.project ? 'A UAM Project, not a specs repo' : f.git ? `Git repo${others}` : 'Not a git repo';
+            const why = f.project
+              ? 'A UAM Project, not a specs repo'
+              : f.problem
+                ? f.problem
+                : f.git
+                  ? `Git repo${others}`
+                  : 'Not a git repo';
             return (
               <Radio.Root
                 key={f.path}

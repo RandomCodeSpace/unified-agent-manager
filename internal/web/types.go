@@ -168,8 +168,11 @@ type Project struct {
 	StepAgents map[string]string `json:"step_agents,omitempty"`
 	// SpecsRepo is the specs repo the Project's new specs go to
 	// (specs_repo.go); nil keeps them in Dir. Sent whatever the setting.
-	SpecsRepo   *store.WebSpecsRepo `json:"specs_repo,omitempty"`
-	directories []string            // Immutable owner grants, served by the directories endpoint.
+	SpecsRepo *store.WebSpecsRepo `json:"specs_repo,omitempty"`
+	// SpecsRepoNote says UAM removed the Project's specs repo choice as
+	// invalid, "" otherwise.
+	SpecsRepoNote string   `json:"specs_repo_note,omitempty"`
+	directories   []string // Immutable owner grants, served by the directories endpoint.
 	// specSetupDismissed is the owner's "Not in this Project" for setting up
 	// Spec Kit or OpenSpec (spec.go).
 	specSetupDismissed bool

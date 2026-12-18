@@ -721,8 +721,16 @@ func (m *Manager) ViewSpecsFile(id, rel string) (*ServedFile, error) {
 	if dir == "" || !filepath.IsLocal(clean) || slices.Contains(strings.Split(filepath.ToSlash(clean), "/"), "..") {
 		return nil, notFound
 	}
-	if real, err := filepath.EvalSymlinks(filepath.Join(dir, clean)); err != nil || real != filepath.Join(dir, clean) {
+	full := filepath.Join(dir, clean)
+	if real, err := filepath.EvalSymlinks(full); err != nil || real != full {
 		return nil, notFound
+	}
+	// A folder serves its index.html, which may not be a link either.
+	if info, err := os.Lstat(full); err == nil && info.IsDir() { // #nosec G703 -- full is in the validated specs folder, links refused above.
+		index := filepath.Join(full, indexDocument)
+		if real, err := filepath.EvalSymlinks(index); err == nil && real != index {
+			return nil, notFound
+		}
 	}
 	return openView(dir, rel)
 }

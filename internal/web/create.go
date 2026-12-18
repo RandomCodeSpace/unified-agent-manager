@@ -270,6 +270,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	// The Project's own grants and specs repo, which the open included.
 	var projectDirs []string
 	var specsRepo store.WebSpecsRepo
+	specsOn := m.settings.SDDSpecsRepo
 	if p := m.projects[s.projectID]; p != nil && !p.Scratch {
 		projectDirs = p.directories
 		if p.SpecsRepo != nil {
@@ -326,7 +327,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	// A Project grant may have been revoked while the provider was opening.
 	registerCheck := func(cfg *store.Config) error {
 		stored := cfg.WebProjects[s.projectID]
-		if !slices.Equal(projectDirs, stored.Directories) || specsRepo != derefSpecsRepo(stored.SpecsRepo) {
+		if !slices.Equal(projectDirs, stored.Directories) || specsRepo != derefSpecsRepo(stored.SpecsRepo) || specsOn != cfg.WebSettings.SDDSpecsRepo {
 			return newError(http.StatusConflict, "project directory access changed while starting the thread, try again")
 		}
 		if check != nil {

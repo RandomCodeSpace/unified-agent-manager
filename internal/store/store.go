@@ -973,6 +973,9 @@ type WebProject struct {
 	// keeps them in the Project's folder. Used only with
 	// WebSettings.SDDSpecsRepo on.
 	SpecsRepo *WebSpecsRepo `json:"specs_repo,omitempty"`
+	// SpecsRepoNote says why UAM removed SpecsRepo, "Specs repo setting
+	// was invalid and was removed", until the owner chooses again.
+	SpecsRepoNote string `json:"specs_repo_note,omitempty"`
 
 	unknown map[string]json.RawMessage
 }

@@ -2,6 +2,8 @@ package spectools
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,7 +25,7 @@ func specsFixture(t *testing.T, name string) (string, *Specs) {
 			t.Fatal(err)
 		}
 	}
-	return dir, &Specs{Dir: dir, StoreID: StoreID("team-specs", "ledger-app"), Label: "team-specs/ledger-app"}
+	return dir, &Specs{Repo: repo, Dir: dir, StoreID: StoreID("team-specs", "ledger-app"), Label: "team-specs/ledger-app"}
 }
 
 // Spec Kit in a specs repo is read there only: the Project's own folder,
@@ -99,6 +101,26 @@ func TestSpecsRepoLinksAreNotRead(t *testing.T) {
 	}
 	if st := DetectIn(fixture(t, ""), specs, found("specify")); st.Find(SpecKit).Configured {
 		t.Fatal("a linked .specify counted")
+	}
+	// The Project's folder swapped for a link, to a folder in the repo or
+	// outside it, is not read either.
+	for _, target := range []string{filepath.Join(specs.Repo, "other"), outside} {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.CopyFS(filepath.Join(specs.Repo, "other"), os.DirFS(outside)); err != nil && !errors.Is(err, fs.ErrExist) {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, dir); err != nil {
+			t.Fatal(err)
+		}
+		st := DetectIn(fixture(t, ""), specs, found("specify"))
+		if st.Find(SpecKit).Configured {
+			t.Fatalf("a Project folder linked to %s counted", target)
+		}
+		if f := Progress(fixture(t, ""), Status{specs: specs, inSpecs: map[string]bool{SpecKit: true}, Tools: []Tool{{Tool: SpecKit, Configured: true}}}, SpecKit, Thread{}, ""); f != nil && len(f.Steps) > 0 && len(f.Steps[0].Files) > 0 {
+			t.Fatalf("progress read through a link to %s", target)
+		}
 	}
 }
 

@@ -68,6 +68,8 @@ export interface Project {
   step_agents?: Record<string, string>;
   /** The specs repo its new specs go to (`Settings.sdd_specs_repo`): a git checkout's folder and this Project's folder in it; absent keeps them in `dir`. */
   specs_repo?: SpecsRepoChoice;
+  /** UAM removed the specs repo choice as invalid: "Specs repo setting was invalid and was removed". */
+  specs_repo_note?: string;
 }
 
 /** A Project's place in a specs repo: the repo's absolute folder and the one folder name in it for this Project. */
@@ -83,6 +85,8 @@ export interface SpecsRepoFolder {
   git: boolean;
   branch?: string;
   project?: string;
+  /** Why this git repo cannot be a specs repo, such as the Copilot home folder. */
+  problem?: string;
   used_by: string[];
 }
 

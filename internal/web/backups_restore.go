@@ -502,6 +502,9 @@ func (m *Manager) stageExport(root *os.Root, man backup.Manifest, dirs map[strin
 	keepSealed(&cfg.WebSettings)
 	home, _ := m.userHomeDir()
 	remapConfig(&cfg, man, dirs, m.configDir(), home, m.now().UTC())
+	// A specs repo choice the remapped configuration refuses is removed with
+	// its note now; one that is not on this machine is kept.
+	dropInvalidSpecsRepos(&cfg, m.specsBoundsFor(&cfg))
 	repointOrgFiles(&cfg.WebSettings, root, m.configDir())
 	keyFile := filepath.Join("uam", backup.KeyFileName)
 	if secrets != nil {
@@ -626,7 +629,7 @@ func remapConfig(cfg *store.Config, man backup.Manifest, dirs map[string]string,
 		if p.SpecsRepo == nil || isDir(p.SpecsRepo.Dir) {
 			continue
 		}
-		if rest, ok := under(p.SpecsRepo.Dir, man.Machine.Home); ok && man.Machine.Home != "" && home != "" && isDir(filepath.Join(home, rest)) {
+		if rest, ok := under(p.SpecsRepo.Dir, man.Machine.Home); ok && man.Machine.Home != "" && home != "" && (rest == "" || filepath.IsLocal(rest)) && isDir(filepath.Join(home, rest)) {
 			r := *p.SpecsRepo
 			r.Dir = filepath.Join(home, rest)
 			p.SpecsRepo = &r

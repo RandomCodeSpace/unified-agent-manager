@@ -643,18 +643,21 @@ export function EditProjectDialog({
             />
           </Field>
         )}
-        {specsShown && (
+        {(specsShown || !!project.specs_repo_note) && (
           <section aria-labelledby="edit-specs" className="flex min-w-0 flex-col gap-2">
             <h3 id="edit-specs" className="text-ui font-medium text-ink">
               Specs
             </h3>
-            <SpecsRepoField
-              projectName={project.name}
-              value={specs}
-              onChange={setSpecs}
-              disabled={busy}
-              moved={!project.specs_repo}
-            />
+            {project.specs_repo_note && <Note tone="warn">{project.specs_repo_note}.</Note>}
+            {specsShown && (
+              <SpecsRepoField
+                projectName={project.name}
+                value={specs}
+                onChange={setSpecs}
+                disabled={busy}
+                moved={!project.specs_repo}
+              />
+            )}
             {specsProblem && <Note tone="error">{specsProblem}</Note>}
           </section>
         )}

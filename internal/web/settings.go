@@ -618,6 +618,35 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		}
 		return current, nil
 	}
+	if current.SDDSpecsRepo && !next.SDDSpecsRepo {
+		// The switch going off takes each Project's specs folder back from
+		// its live Threads now, as SetProjectSpecsRepo does; projectMu keeps
+		// a new choice out until the switch is off.
+		m.projectMu.Lock()
+		defer m.projectMu.Unlock()
+		m.mu.Lock()
+		dirs := map[string]string{}
+		for id, p := range m.projects {
+			if p.SpecsRepo != nil && !p.Scratch {
+				dirs[id] = specsOf(p.SpecsRepo).Dir
+			}
+		}
+		m.mu.Unlock()
+		locked, live, err := m.detachSpecsThreads(dirs)
+		defer func() {
+			for _, s := range locked {
+				s.op.Unlock()
+			}
+		}()
+		if err != nil {
+			return Settings{}, err
+		}
+		defer func() {
+			for _, conv := range live {
+				m.closeConversation(conv)
+			}
+		}()
+	}
 	var oldRoots []string
 	if err := m.store.Update(func(cfg *store.Config) error {
 		if p.TokenPrices != nil {

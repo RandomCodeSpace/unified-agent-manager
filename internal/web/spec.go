@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -66,21 +65,18 @@ type SpecsRepoState struct {
 	Missing bool   `json:"missing,omitempty"`
 }
 
-// specsRepoState is specs's state, nil for none.
+// specsRepoState is specs's state, nil for none. A specs repo that cannot
+// be used now (specsViewLocked) is missing.
 func specsRepoState(specs *spectools.Specs) *SpecsRepoState {
 	if specs == nil {
 		return nil
 	}
-	repo := filepath.Dir(specs.Dir)
-	return &SpecsRepoState{Label: specs.Label, Dir: specs.Dir, Repo: repo, Missing: !gitTop(repo)}
+	return &SpecsRepoState{Label: specs.Label, Dir: specs.Dir, Repo: specs.Repo, Missing: specs.Dir == ""}
 }
 
-// detectSpecs is spectools.DetectIn, with a missing specs repo read as an
-// empty folder that offers no set-up.
+// detectSpecs is spectools.DetectIn; a specs repo that cannot be used now
+// reads as an empty folder that offers no set-up.
 func detectSpecs(dir string, specs *spectools.Specs) spectools.Status {
-	if state := specsRepoState(specs); state != nil && state.Missing {
-		specs = &spectools.Specs{Dir: "", StoreID: specs.StoreID, Label: specs.Label}
-	}
 	return spectools.DetectIn(dir, specs, specLookPath)
 }
 
@@ -184,7 +180,7 @@ func (m *Manager) ThreadSpec(id string) (SpecState, error) {
 func (m *Manager) specFolderLocked(s *webSession) (dir string, dismissed, scratch bool, specs *spectools.Specs) {
 	dir = s.workdir
 	if p := m.projects[s.projectID]; p != nil {
-		dir, dismissed, scratch, specs = cmp.Or(dir, p.Dir), p.specSetupDismissed, p.Scratch, m.specsLocked(p)
+		dir, dismissed, scratch, specs = cmp.Or(dir, p.Dir), p.specSetupDismissed, p.Scratch, m.specsViewLocked(p)
 	}
 	return dir, dismissed, scratch, specs
 }
@@ -227,7 +223,7 @@ func (m *Manager) ProjectSpec(id string) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, errProjectNotFound
 	}
-	on, dir, dismissed, scratch, sources, specs := m.settings.SpecTools, p.Dir, p.specSetupDismissed, p.Scratch, m.settings.orgSources(), m.specsLocked(p)
+	on, dir, dismissed, scratch, sources, specs := m.settings.SpecTools, p.Dir, p.specSetupDismissed, p.Scratch, m.settings.orgSources(), m.specsViewLocked(p)
 	m.mu.Unlock()
 	if !on {
 		return SpecState{}, nil

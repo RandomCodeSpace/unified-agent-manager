@@ -120,10 +120,12 @@ func Progress(dir string, st Status, tool string, th Thread, skill string) *Feat
 		return nil
 	}
 	base := ""
+	var tr *tree
 	if st.inSpecs[tool] {
-		dir, base = st.specs.Dir, st.specs.Dir
+		base, tr = st.specs.Dir, openSpecsTree(st.specs)
+	} else {
+		tr = openTree(dir)
 	}
-	tr := openTree(dir)
 	defer tr.close()
 	var f *Feature
 	if tool == SpecKit {
