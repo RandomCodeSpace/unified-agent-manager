@@ -35,6 +35,8 @@ type SpecState struct {
 	SetupDismissed bool               `json:"setup_dismissed"`
 	Thread         *store.WebSpec     `json:"thread,omitempty"`
 	Feature        *spectools.Feature `json:"feature,omitempty"`
+	// Extensions are the Spec Kit extensions installed in the folder.
+	Extensions []spectools.InstalledExtension `json:"extensions"`
 }
 
 type specStateAlias SpecState
@@ -146,7 +148,8 @@ func (m *Manager) ProjectSpec(id string) (SpecState, error) {
 	st := spectools.Detect(dir, specLookPath)
 	st.Offer(dismissed || scratch)
 	st.PreviewOrgFiles(dir, sources)
-	return SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed}, nil
+	_, extensions := spectools.InstalledExtensions(dir)
+	return SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Extensions: extensions}, nil
 }
 
 // specState reads dir, whose tools Detect found as st, for a Thread whose
@@ -155,6 +158,7 @@ func (m *Manager) ProjectSpec(id string) (SpecState, error) {
 func specState(dir string, st spectools.Status, dismissed, scratch bool, thread *store.WebSpec, skill string) SpecState {
 	st.Offer(dismissed || scratch)
 	out := SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Thread: thread}
+	_, out.Extensions = spectools.InstalledExtensions(dir)
 	tool := st.Tool
 	if thread != nil && thread.Tool != "" {
 		if t := st.Find(thread.Tool); t != nil && t.Configured {

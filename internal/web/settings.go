@@ -117,6 +117,10 @@ type SettingsPatch struct {
 	SDDSpecKitConstitution *string
 	SDDSpecKitCatalogs     *string
 	SDDOpenSpecConfig      *string
+	// SDDFirst sets the first-step texts, in sddFirstSteps order; "" sends
+	// the step alone. SDDFirstReset puts them back to their defaults.
+	SDDFirst      [4]*string
+	SDDFirstReset [4]bool
 }
 
 // setSDD sets the org file default named by its JSON key.
@@ -211,6 +215,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		}
 	}
 	if err := p.cleanSDD(); err != nil {
+		return Settings{}, err
+	}
+	if err := p.checkFirstSteps(); err != nil {
 		return Settings{}, err
 	}
 	if p.TokenPrices != nil {
@@ -423,6 +430,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.SDDOpenSpecConfig != nil {
 		next.SDDOpenSpecConfig = *p.SDDOpenSpecConfig
 	}
+	p.applyFirstSteps(&next)
 	if p.GitLabAutoInvestigate != nil {
 		next.GitLabAutoInvestigate = *p.GitLabAutoInvestigate
 	}
@@ -547,7 +555,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !slices.Equal(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.AutoModeRecovery == current.AutoModeRecovery && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.Autopilot == current.Autopilot && next.AllowAllLaunch == current.AllowAllLaunch && next.AllowAllDecide == current.AllowAllDecide && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
+	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.AutoModeRecovery == current.AutoModeRecovery && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.Autopilot == current.Autopilot && next.AllowAllLaunch == current.AllowAllLaunch && next.AllowAllDecide == current.AllowAllDecide && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -571,6 +579,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.SDDSpecKitConstitution = next.SDDSpecKitConstitution
 		cfg.WebSettings.SDDSpecKitCatalogs = next.SDDSpecKitCatalogs
 		cfg.WebSettings.SDDOpenSpecConfig = next.SDDOpenSpecConfig
+		next.saveFirstSteps(&cfg.WebSettings)
 		cfg.WebSettings.Terminal = next.Terminal
 		cfg.WebSettings.GitHubMCP = next.GitHubMCP
 		cfg.WebSettings.ToolPrograms = next.ToolPrograms

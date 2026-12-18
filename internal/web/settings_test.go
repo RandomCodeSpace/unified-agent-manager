@@ -28,7 +28,7 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 	noErr(t, err)
 	sub, snap, err := m.Subscribe("")
 	noErr(t, err)
-	if f := parseFrame(t, snap); string(f.data["settings"]) != `{"send_default":"steer","terminal":false,"spec_tools":true}` {
+	if f := parseFrame(t, snap); string(f.data["settings"]) != `{"send_default":"steer","terminal":false,"spec_tools":true`+sddFirstDefaults+`}` {
 		t.Fatalf("snapshot settings = %s", f.data["settings"])
 	}
 
@@ -43,7 +43,7 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 		t.Fatalf("set queue = %+v, %v", got, err)
 	}
 	f := frameOf(t, sub, "settings")
-	if string(f.data["settings"]) != `{"send_default":"queue","terminal":false,"spec_tools":true}` || f.seq == 0 {
+	if string(f.data["settings"]) != `{"send_default":"queue","terminal":false,"spec_tools":true`+sddFirstDefaults+`}` || f.seq == 0 {
 		t.Fatalf("settings frame = %+v", f.data)
 	}
 	cfg, err := st.Load()
@@ -88,7 +88,7 @@ func TestSettingsRoutes(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
-	queue, queued := `{"send_default":"queue"}`, `{"send_default":"queue","terminal":false,"spec_tools":true}`
+	queue, queued := `{"send_default":"queue"}`, `{"send_default":"queue","terminal":false,"spec_tools":true`+sddFirstDefaults+`}`
 	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/settings", "")
 	for name, opts := range map[string][]reqOpt{
 		"no sign-in":   nil,
@@ -109,7 +109,7 @@ func TestSettingsRoutes(t *testing.T) {
 		}
 		return strings.TrimSpace(w.Body.String())
 	}
-	if got := get(); got != `{"send_default":"steer","terminal":false,"spec_tools":true}` {
+	if got := get(); got != `{"send_default":"steer","terminal":false,"spec_tools":true`+sddFirstDefaults+`}` {
 		t.Fatalf("GET default = %s", got)
 	}
 	patch := func(body string, want int) string {
@@ -144,7 +144,7 @@ func TestSettingsRoutes(t *testing.T) {
 	if got := patch(`{}`, http.StatusOK); got != queued {
 		t.Fatalf("empty PATCH = %s", got)
 	}
-	if got := patch(`{"send_default":"steer"}`, http.StatusOK); got != `{"send_default":"steer","terminal":false,"spec_tools":true}` || get() != got {
+	if got := patch(`{"send_default":"steer"}`, http.StatusOK); got != `{"send_default":"steer","terminal":false,"spec_tools":true`+sddFirstDefaults+`}` || get() != got {
 		t.Fatalf("PATCH steer = %s", got)
 	}
 }
@@ -169,7 +169,7 @@ func TestHiddenModelsStoredStreamedAndNotEnforced(t *testing.T) {
 		t.Fatalf("hide = %+v, %v", got, err)
 	}
 	f := frameOf(t, sub, "settings")
-	if string(f.data["settings"]) != `{"send_default":"steer","terminal":false,"hidden_models":{"fake":["b","c","gone"],"other":["x"]},"spec_tools":true}` {
+	if string(f.data["settings"]) != `{"send_default":"steer","terminal":false,"hidden_models":{"fake":["b","c","gone"],"other":["x"]},"spec_tools":true`+sddFirstDefaults+`}` {
 		t.Fatalf("settings frame = %s", f.data["settings"])
 	}
 
@@ -245,7 +245,7 @@ func TestHiddenModelsRoute(t *testing.T) {
 		}
 		return strings.TrimSpace(w.Body.String())
 	}
-	hidden := `{"send_default":"steer","terminal":false,"hidden_models":{"fake":["a","b"]},"spec_tools":true}`
+	hidden := `{"send_default":"steer","terminal":false,"hidden_models":{"fake":["a","b"]},"spec_tools":true` + sddFirstDefaults + `}`
 	if got := patch(`{"hidden_models":{"fake":["b","a"]}}`, http.StatusOK); got != hidden {
 		t.Fatalf("PATCH hidden_models = %s", got)
 	}
@@ -264,7 +264,7 @@ func TestHiddenModelsRoute(t *testing.T) {
 	if got := patch(`{"hidden_models":{}}`, http.StatusOK); got != hidden {
 		t.Fatalf("empty hidden_models = %s", got)
 	}
-	if got := patch(`{"hidden_models":{"fake":[]}}`, http.StatusOK); got != `{"send_default":"steer","terminal":false,"spec_tools":true}` {
+	if got := patch(`{"hidden_models":{"fake":[]}}`, http.StatusOK); got != `{"send_default":"steer","terminal":false,"spec_tools":true`+sddFirstDefaults+`}` {
 		t.Fatalf("clear hidden_models = %s", got)
 	}
 }
@@ -413,7 +413,7 @@ func TestGitHubMCPSetting(t *testing.T) {
 			t.Fatalf("PATCH %s = %s", body, got)
 		}
 	}
-	on := `{"send_default":"steer","terminal":true,"github_mcp":true,"spec_tools":true}`
+	on := `{"send_default":"steer","terminal":true,"github_mcp":true,"spec_tools":true` + sddFirstDefaults + `}`
 	if got := patch(`{"github_mcp":true}`, http.StatusOK); got != on {
 		t.Fatalf("PATCH github_mcp = %s", got)
 	}

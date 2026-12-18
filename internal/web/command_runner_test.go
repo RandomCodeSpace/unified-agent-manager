@@ -239,7 +239,7 @@ func TestTerminalSetting(t *testing.T) {
 	if m.Settings().Terminal {
 		t.Fatal("the terminal is on by default")
 	}
-	on := `{"send_default":"steer","terminal":true,"spec_tools":true}`
+	on := `{"send_default":"steer","terminal":true,"spec_tools":true` + sddFirstDefaults + `}`
 	if got := patch(`{"terminal":true}`, http.StatusOK); got != on {
 		t.Fatalf("PATCH terminal = %s", got)
 	}

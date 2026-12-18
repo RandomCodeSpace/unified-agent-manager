@@ -1,6 +1,7 @@
 package spectools
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -294,7 +296,7 @@ func fetchOrg(ctx context.Context, source string, rt http.RoundTripper) ([]byte,
 		return nil, "the source is not valid"
 	}
 	if isAddress(source) {
-		return download(ctx, source, rt)
+		return download(ctx, source, rt, maxFileBytes)
 	}
 	return readSource(source)
 }
@@ -368,8 +370,8 @@ func orgTransport() http.RoundTripper {
 
 // download GETs source over rt within OrgFetchTimeout, with no cookies or
 // credentials, following redirects to https only, and accepts status 200
-// with a body of at most maxFileBytes.
-func download(ctx context.Context, source string, rt http.RoundTripper) ([]byte, string) {
+// with a body of at most limit bytes, a whole number of MiB.
+func download(ctx context.Context, source string, rt http.RoundTripper, limit int64) ([]byte, string) {
 	if rt == nil {
 		rt = sharedOrgTransport()
 	}
@@ -386,10 +388,11 @@ func download(ctx context.Context, source string, rt http.RoundTripper) ([]byte,
 		}
 		return nil
 	}}
-	u, err := url.Parse(source)
-	if err != nil {
-		return nil, "the source is not valid"
+	// Redirects are checked the same way (CheckRedirect).
+	if p := catalogURLProblem(source); p != "" {
+		return nil, "the address " + p
 	}
+	u, _ := url.Parse(source)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, "the source is not valid"
@@ -402,15 +405,15 @@ func download(ctx context.Context, source string, rt http.RoundTripper) ([]byte,
 	switch {
 	case resp.StatusCode != http.StatusOK:
 		return nil, fmt.Sprintf("HTTP %d", resp.StatusCode)
-	case resp.ContentLength > maxFileBytes:
-		return nil, "larger than 1 MiB"
+	case resp.ContentLength > limit:
+		return nil, fmt.Sprintf("larger than %d MiB", limit>>20)
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxFileBytes+1))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	switch {
 	case err != nil:
 		return nil, netMessage(err, u)
-	case len(b) > maxFileBytes:
-		return nil, "larger than 1 MiB"
+	case int64(len(b)) > limit:
+		return nil, fmt.Sprintf("larger than %d MiB", limit>>20)
 	}
 	return b, ""
 }
@@ -475,49 +478,99 @@ func yamlMapping(b []byte) (map[string]any, string) {
 	return m, ""
 }
 
-// checkCatalogs checks an extension-catalogs.yml as Spec Kit's loader reads
-// it: a non-empty catalogs list of mappings, at least one with a url, every
-// url https with a host, and every priority an integer.
+// checkCatalogs checks an extension-catalogs.yml (parseCatalogs).
 func checkCatalogs(b []byte) string {
+	_, msg := parseCatalogs(b)
+	return msg
+}
+
+// maxCatalogs caps the entries of a catalogs file.
+const maxCatalogs = 16
+
+// parseCatalogs checks an extension-catalogs.yml as Spec Kit's loader
+// reads it, and returns its entries with a url in file order, or why the
+// file cannot be used: a non-empty catalogs list of at most maxCatalogs
+// mappings, at least one with a url, every url an https address with a
+// host and no user name, password or control character, and every
+// priority an integer, and names unique and not SourceBuiltin, so each
+// names one catalog for installs. An entry without a name is named by its
+// url's host; one without a priority takes its position.
+func parseCatalogs(b []byte) ([]Catalog, string) {
 	m, msg := yamlMapping(b)
 	if msg != "" {
-		return msg
+		return nil, msg
 	}
 	list, ok := m["catalogs"].([]any)
-	if !ok || len(list) == 0 {
-		return "catalogs must be a non-empty list"
+	switch {
+	case !ok || len(list) == 0:
+		return nil, "catalogs must be a non-empty list"
+	case len(list) > maxCatalogs:
+		return nil, fmt.Sprintf("catalogs: at most %d entries", maxCatalogs)
 	}
-	withURL := false
+	var out []Catalog
+	// taken maps each name used to the entry that uses it.
+	taken := map[string]int{}
 	for i, e := range list {
 		n := i + 1
 		entry, ok := e.(map[string]any)
 		if !ok {
-			return fmt.Sprintf("catalogs: entry %d is not a mapping", n)
+			return nil, fmt.Sprintf("catalogs: entry %d is not a mapping", n)
 		}
-		if raw := entry["url"]; raw != nil {
-			s, ok := raw.(string)
-			if !ok {
-				return fmt.Sprintf("catalogs: entry %d url must be a string", n)
-			}
-			if s != "" {
-				withURL = true
-				u, err := url.Parse(s)
-				switch {
-				case err != nil || u.Scheme != "https":
-					return fmt.Sprintf("catalogs: entry %d url must use https", n)
-				case u.Hostname() == "":
-					return fmt.Sprintf("catalogs: entry %d url has no host", n)
-				}
-			}
-		}
-		switch entry["priority"].(type) {
-		case nil, int, int64, uint64:
+		priority := n
+		switch p := entry["priority"].(type) {
+		case nil:
+		case int:
+			priority = p
+		case int64, uint64:
+			priority = math.MaxInt
 		default:
-			return fmt.Sprintf("catalogs: entry %d priority must be an integer", n)
+			return nil, fmt.Sprintf("catalogs: entry %d priority must be an integer", n)
 		}
+		s, ok := entry["url"].(string)
+		if !ok && entry["url"] != nil {
+			return nil, fmt.Sprintf("catalogs: entry %d url must be a string", n)
+		}
+		if s == "" {
+			continue
+		}
+		if p := catalogURLProblem(s); p != "" {
+			return nil, fmt.Sprintf("catalogs: entry %d url %s", n, p)
+		}
+		u, _ := url.Parse(s)
+		label, _ := entry["name"].(string)
+		label = strings.TrimSpace(label)
+		name := cmp.Or(label, u.Host)
+		switch first, used := taken[name]; {
+		case name == SourceBuiltin:
+			return nil, fmt.Sprintf("catalogs: entry %d cannot be named %q", n, SourceBuiltin)
+		case used && label == "":
+			return nil, fmt.Sprintf("catalogs: entry %d has no name and the same host as entry %d (%s); give each catalog a name", n, first, name)
+		case used:
+			return nil, fmt.Sprintf("catalogs: entry %d name %q is also the name of entry %d", n, name, first)
+		}
+		taken[name] = n
+		allowed, _ := entry["install_allowed"].(bool)
+		out = append(out, Catalog{Name: name, URL: s, InstallAllowed: allowed, priority: priority})
 	}
-	if !withURL {
-		return "catalogs: no entry has a url"
+	if len(out) == 0 {
+		return nil, "catalogs: no entry has a url"
+	}
+	return out, ""
+}
+
+// catalogURLProblem says why s cannot be a catalog address, or "".
+func catalogURLProblem(s string) string {
+	if strings.IndexFunc(s, unicode.IsControl) >= 0 {
+		return "must not contain control characters"
+	}
+	u, err := url.Parse(s)
+	switch {
+	case err != nil || u.Scheme != "https":
+		return "must use https"
+	case u.Hostname() == "":
+		return "has no host"
+	case u.User != nil:
+		return "must not contain a user name or password"
 	}
 	return ""
 }

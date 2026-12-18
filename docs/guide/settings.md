@@ -9,6 +9,8 @@ covers:
   - internal/web/settings.go
   - internal/web/spec.go
   - internal/web/spec_setup.go
+  - internal/web/spec_extensions.go
+  - internal/web/sdd_first.go
   - internal/web/trusted_domains.go
   - internal/web/output_style.go
   - web/e2e/settings*.spec.ts
@@ -79,6 +81,21 @@ of the user UAM runs as) or an `https://` address, such as
 addresses, addresses with a user name or password, and relative paths.
 UAM downloads an address at every setup and keeps no copy. Clear a field
 to stop adding that file.
+
+Each tool's block also has two first-step texts: **First step for
+existing code** and **First step for a new project**. The setup dialog
+offers the one that matches the folder, sent after the first step's
+command. Spec Kit's text for existing code starts as "Review the
+repository structure, README, and CI configuration..." and OpenSpec's as
+"Read the repository structure, README, and CI configuration...". The
+texts for a new project start empty, so the first step asks. A saved
+empty text sends the command alone. **Reset to default** puts the
+default back. A text holds at most 4000 bytes and no control characters
+other than newline and tab.
+
+When `specify` is found, **Spec Kit extensions** lists the built-in
+extensions and the entries of your org's catalogs. Pick a Project to
+install or remove them there. See [[guide/spec-tools#Extensions]].
 
 ## Models & AI
 
