@@ -538,7 +538,9 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 		// A question is asked again once: a startup after the re-ask leaves
 		// it waiting for the owner.
-		if m.settings.ResumeInterrupted && turnRunning(prior) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) {
+		// A Thread whose spec step UAM may have sent as it stopped is never
+		// continued by itself: it shows that hold (loadSpec).
+		if m.settings.ResumeInterrupted && turnRunning(prior) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
 			resume = append(resume, interruptedTurn{s, prior, s.turnSeq})
 		}
 		s.persisted = s.key()

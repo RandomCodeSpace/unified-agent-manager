@@ -1682,3 +1682,162 @@ func TestSpecAutoRunSendGuard(t *testing.T) {
 		t.Fatalf("pending = %+v, sends %q", p, conv.Sends())
 	}
 }
+
+// Sixth review regressions.
+
+// restartSending saves a Thread stopped while UAM sent its spec step, its
+// turn marked working, and starts the service again.
+func restartSending(t *testing.T, resume bool) (*Manager, *agenttest.Provider, SessionSummary) {
+	t.Helper()
+	m, prov, sum, _, _ := autoThread(t, store.ModeYolo)
+	setSession(m, sum.ID, func(s *webSession) {
+		s.base = StateWorking
+		s.spec.Ran, s.spec.Last = []string{"specify"}, "specify"
+		s.spec.Pending = &store.WebSpecPending{After: "specify", Ran: true, State: specSending, Next: "clarify"}
+		m.persistLocked(s)
+	})
+	_, err := m.UpdateSettings(SettingsPatch{ResumeInterrupted: new(resume)})
+	noErr(t, err)
+	noErr(t, m.flush())
+	noErr(t, m.Shutdown(context.Background()))
+	return startManager(t, m.store, prov), prov, sum
+}
+
+func allSends(prov *agenttest.Provider) []string {
+	var all []string
+	for _, c := range prov.Conversations() {
+		all = append(all, c.Sends()...)
+	}
+	return all
+}
+
+// A Thread whose step UAM may have sent as it stopped is never continued
+// by itself (finding 1); with continuations off, its Resume sends the
+// step from the interrupted state (finding 3).
+func TestSpecAutoRunMaybeSentRestart(t *testing.T) {
+	m, prov, sum := restartSending(t, true)
+	time.Sleep(200 * time.Millisecond) // a continuation would have gone by now
+	if sends := allSends(prov); len(sends) != 0 {
+		t.Fatalf("continued by itself: %q", sends)
+	}
+	m.mu.Lock()
+	err := m.uamSendGuardLocked(m.sessions[sum.ID])
+	m.mu.Unlock()
+	if p := threadSpec(m, sum.ID).Pending; p == nil || p.Held != specHeldSent || err == nil {
+		t.Fatalf("pending = %+v, guard %v", p, err)
+	}
+
+	m2, prov2, sum2 := restartSending(t, false)
+	if st := mustSummary(t, m2, sum2.ID).State; st != StateInterrupted {
+		t.Fatalf("state = %s", st)
+	}
+	_, err = m2.UpdateThreadSpec(sum2.ID, SpecAction{Action: "resume"})
+	noErr(t, err)
+	waitUntil(t, "the resumed step", func() bool { return len(allSends(prov2)) == 1 })
+	if sends := allSends(prov2); sends[0] != "/speckit-clarify" {
+		t.Fatalf("sends = %q", sends)
+	}
+}
+
+// The send's last check, after its mark was saved: a Hold, Safe, the
+// switch off, a decline or another turn stops the step; Safe and the rest
+// drop a step being sent too (finding 2).
+func TestSpecAutoRunStillSending(t *testing.T) {
+	for name, c := range map[string]struct {
+		set func(m *Manager, s *webSession)
+		ok  bool
+	}{
+		"sending":    {func(*Manager, *webSession) {}, true},
+		"held":       {func(_ *Manager, s *webSession) { s.spec.Hold = true }, false},
+		"safe":       {func(_ *Manager, s *webSession) { s.mode = store.ModeSafe }, false},
+		"switch off": {func(m *Manager, _ *webSession) { m.settings.SpecAutoRun = false }, false},
+		"declined":   {func(_ *Manager, s *webSession) { s.spec.Mode = specDeclined }, false},
+		"turn":       {func(_ *Manager, s *webSession) { s.turnSeq++ }, false},
+		"dropped":    {func(_ *Manager, s *webSession) { s.spec.Pending = nil }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _, sum, _, _ := autoThread(t, store.ModeYolo)
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			s := m.sessions[sum.ID]
+			s.spec.Pending = &store.WebSpecPending{After: "specify", Ran: true, State: specSending, ID: 4}
+			q := &specQueued{pid: 4, stop: s.stopSeq, auto: store.TurnSpecAuto{Mode: "yolo"}}
+			mark := s.turnSeq
+			c.set(m, s)
+			if got := m.specStillSendingLocked(s, q, mark); got != c.ok {
+				t.Fatalf("still sending = %v", got)
+			}
+		})
+	}
+	m, _, sum, _, _ := autoThread(t, store.ModeYolo)
+	setSession(m, sum.ID, func(s *webSession) {
+		s.spec.Pending = &store.WebSpecPending{After: "specify", Ran: true, State: specSending, ID: 4}
+	})
+	_, err := m.SetMode(sum.ID, string(store.ModeSafe))
+	noErr(t, err)
+	if p := threadSpec(m, sum.ID).Pending; p != nil {
+		t.Fatalf("pending = %+v", p)
+	}
+}
+
+// A guard's hold is published to the open tabs (finding 4).
+func TestSpecAutoRunGuardPublished(t *testing.T) {
+	m, _, sum, _, _ := autoThread(t, store.ModeYolo)
+	setDue(m, sum.ID)
+	sub, _, err := m.Subscribe("")
+	noErr(t, err)
+	setSession(m, sum.ID, func(s *webSession) {
+		s.last = &Submission{RequestID: "r", Status: SubmissionUncertain}
+		m.specAutoEvaluateLocked(s)
+	})
+	rev := mustSummary(t, m, sum.ID).SpecRev
+	for {
+		var got SessionSummary
+		decodeField(t, frameOf(t, sub, "session"), "session", &got)
+		if got.ID == sum.ID && got.SpecRev == rev {
+			break
+		}
+	}
+}
+
+// A step the provider may or may not have is held as maybe sent, and not
+// recorded as sent (finding 5).
+func TestSpecAutoRunUncertainSend(t *testing.T) {
+	m, _, sum, conv, _ := autoThread(t, store.ModeYolo)
+	conv.SetSendHook(func(context.Context, string) error { return agentapi.ErrSubmissionUncertain })
+	setDue(m, sum.ID)
+	m.mu.Lock()
+	m.specAutoEvaluateLocked(m.sessions[sum.ID])
+	m.mu.Unlock()
+	spec := waitSpec(t, m, sum.ID, "the hold", func(s *store.WebSpec) bool { return s.Pending != nil && s.Pending.Held != "" })
+	if spec.Pending.Held != specHeldSent || spec.Pending.Next != "clarify" || len(spec.AutoSent) != 0 {
+		t.Fatalf("spec = %+v, pending %+v", spec, spec.Pending)
+	}
+}
+
+// The evaluator looks only when what may let a step go changed, not on a
+// token count (finding 6).
+func TestSpecIdleChanged(t *testing.T) {
+	t.Parallel()
+	base := SessionSummary{State: StateCompleted}
+	tokens := base
+	tokens.Title = "renamed"
+	if specIdleChanged(base, tokens) {
+		t.Error("an unrelated change looks")
+	}
+	for name, change := range map[string]func(*SessionSummary){
+		"state":      func(s *SessionSummary) { s.State = StateWorking },
+		"subagents":  func(s *SessionSummary) { s.SubagentsRunning = 1 },
+		"background": func(s *SessionSummary) { s.BackgroundTasksRunning = 1 },
+		"spec":       func(s *SessionSummary) { s.SpecRev = 1 },
+		"objective": func(s *SessionSummary) {
+			s.Execution = &agentapi.ExecutionState{Known: true, Objective: &agentapi.AutopilotObjective{Status: "active"}}
+		},
+	} {
+		after := base
+		change(&after)
+		if !specIdleChanged(base, after) {
+			t.Errorf("%s does not look", name)
+		}
+	}
+}

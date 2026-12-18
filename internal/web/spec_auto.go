@@ -64,6 +64,27 @@ const (
 	specHeldGuard   = "guard"
 )
 
+// specIdleChanged reports whether a Thread's change from before to after
+// may let a due spec step go, or end one: its state, the work after its
+// turn, its mode, stage or spec record changed.
+func specIdleChanged(before, after SessionSummary) bool {
+	return before.State != after.State || before.SubagentsRunning != after.SubagentsRunning ||
+		before.BackgroundTasksRunning != after.BackgroundTasksRunning || before.Compacting != after.Compacting ||
+		before.Mode != after.Mode || before.Stage != after.Stage || before.SpecRev != after.SpecRev ||
+		before.QueuePaused != after.QueuePaused || objectiveActive(before.Execution) != objectiveActive(after.Execution)
+}
+
+func objectiveActive(e *agentapi.ExecutionState) bool {
+	return e != nil && e.Known && e.Objective != nil && e.Objective.Status == "active"
+}
+
+// specMaybeSent reports whether UAM may have sent spec's due step without
+// knowing: held until the owner checks and Resumes.
+func specMaybeSent(spec *store.WebSpec) bool {
+	p := specPending(spec)
+	return p != nil && p.Held == specHeldSent
+}
+
 // specPending is spec's due step; nil when none or no spec.
 func specPending(spec *store.WebSpec) *store.WebSpecPending {
 	if spec == nil {
@@ -229,7 +250,7 @@ func (m *Manager) specIdleLocked(s *webSession) bool {
 	// A question or permission waiting is in the state; what Allow all
 	// answers by itself does not hold the step.
 	st := s.state()
-	return !m.closed && !s.removed && s.stage == StageActive && (st == StateCompleted || st == StateIdle || st == StateClosed) && s.ownerStop == 0 &&
+	return !m.closed && !s.removed && s.stage == StageActive && (st == StateCompleted || st == StateIdle || st == StateClosed || st == StateInterrupted) && s.ownerStop == 0 &&
 		!s.budget.Reached && s.wrap == nil && s.gate == nil && !m.specWorkingLocked(s)
 }
 
@@ -344,6 +365,39 @@ func (m *Manager) specNotSentLocked(s *webSession, q *specQueued, why string) {
 	m.changedLocked(s, before)
 }
 
+// specStillSendingLocked reports whether the step q is for may still go
+// after its sending mark was saved: nothing held, dropped or refused it,
+// the mode and switch still start it by itself and no turn or Stop came.
+// mark is the Thread's turnSeq as the send started its turn. The caller
+// holds mu.
+func (m *Manager) specStillSendingLocked(s *webSession, q *specQueued, mark uint64) bool {
+	p := specPending(s.spec)
+	return p != nil && p.ID == q.pid && p.State == specSending && p.Held == "" && s.turnSeq == mark && s.stopSeq == q.stop &&
+		s.stage == StageActive && !s.removed && m.specAutoModeLocked(s) == q.auto.Mode && m.uamSendGuardLocked(s) == nil
+}
+
+// specUncertainLocked holds the step q is for when the provider may or
+// may not have it: the owner checks the conversation, then Resumes. The
+// caller holds mu.
+func (m *Manager) specUncertainLocked(s *webSession, q *specQueued) {
+	if p := specPending(s.spec); p != nil && p.ID == q.pid {
+		before := m.summaryLocked(s)
+		p.State, p.Next, p.Held = "", q.next, specHeldSent
+		s.specRev++
+		m.persistLocked(s)
+		m.changedLocked(s, before)
+	}
+}
+
+// specOvertakenLocked makes the step q is for due again after its send
+// was refused before the provider had it. The caller holds mu.
+func (m *Manager) specOvertakenLocked(s *webSession, q *specQueued) {
+	if p := specPending(s.spec); p != nil && p.ID == q.pid && p.State == specSending {
+		p.State = ""
+		m.persistLocked(s)
+	}
+}
+
 // specSendingLocked marks the step q is for as being sent, just before
 // the send: it is saved first, and a restart then holds it for the owner
 // (loadSpec). The caller holds mu.
@@ -440,23 +494,28 @@ func (m *Manager) specAutoAfterTurnLocked(s *webSession) {
 // after it. The caller holds mu.
 func (m *Manager) specAutoEvaluateLocked(s *webSession) {
 	p := specPending(s.spec)
-	if p == nil || p.State == specSending {
+	if p == nil {
 		return
 	}
 	if m.specAutoModeHeldLocked(s) == "" || s.stage != StageActive || s.removed {
 		// Safe, the switch off, a declined workflow, a settled or archived
-		// Thread: the due step never goes later.
+		// Thread: the due step never goes later, nor one being sent (the
+		// send's last check finds it gone).
+		before := m.summaryLocked(s)
 		m.specDropPendingLocked(s)
+		m.changedLocked(s, before)
 		return
 	}
-	if p.Held != "" || m.specAutoModeLocked(s) == "" || !m.specAutoOpenLocked(s) {
+	if p.State == specSending || p.Held != "" || m.specAutoModeLocked(s) == "" || !m.specAutoOpenLocked(s) {
 		return
 	}
 	if err := m.uamSendGuardLocked(s); err != nil {
 		// What would refuse the send holds the step, and says why.
+		before := m.summaryLocked(s)
 		p.Held, p.Reason = specHeldGuard, shortError(err)
 		s.specRev++
 		m.persistLocked(s)
+		m.changedLocked(s, before)
 		return
 	}
 	if s.specEvaluating {

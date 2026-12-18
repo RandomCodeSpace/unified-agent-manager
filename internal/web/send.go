@@ -464,6 +464,10 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		m.mu.Lock()
 		if s.ownerStop != 0 {
 			err = errStoppedFirst
+		} else if in.spec != nil && !m.specStillSendingLocked(s, in.spec, mark) {
+			// A Hold, Safe, a decline or the switch off while the mark was
+			// saved: the step does not go.
+			err = errSpecOvertaken
 		} else {
 			// The turn's events can arrive before the send returns.
 			m.armPeerLocked(s, in.peer)
@@ -549,7 +553,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.mu.Unlock()
 	log.Warn("web prompt submission failed", "session", s.id, "error", err)
 	switch {
-	case errors.Is(err, errStoppedFirst):
+	case errors.Is(err, errStoppedFirst), errors.Is(err, errSpecOvertaken):
 		m.unreserve(s, reqID)
 		return Submission{}, err
 	case reserveErr != nil:

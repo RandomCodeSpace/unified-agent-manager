@@ -62,7 +62,7 @@ func (m *Manager) uamSendGuardLocked(s *webSession) error {
 	if err := s.rewindHoldLocked(); err != nil {
 		return err
 	}
-	if s.last != nil && s.last.Status == SubmissionUncertain {
+	if s.last != nil && s.last.Status == SubmissionUncertain || specMaybeSent(s.spec) {
 		return errUncertainSend
 	}
 	return nil

@@ -16,16 +16,6 @@ import (
 // changed since before, and schedules a sessions.json write when its durable
 // part or its queue changed.
 func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
-	// A due spec step goes once the Thread is idle: its turn, the work
-	// after it here or in a child, its queue and its check all ended
-	// (spec_auto.go). Looked at on every change, published or not; cheap
-	// when nothing is due.
-	defer func() {
-		m.specAutoEvaluateLocked(s)
-		if p := m.sessions[s.spawnedBy]; s.spawnedBy != "" && p != nil {
-			m.specAutoEvaluateLocked(p)
-		}
-	}()
 	m.updateTurnTimingPauseLocked(s)
 	m.updatePhaseLocked(s)
 	after := m.summaryLocked(s)
@@ -34,6 +24,18 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 	durable := key != s.persisted
 	queue := s.queueChanged
 	s.queueChanged = false
+	// A due spec step goes once the Thread is idle: its turn, the work
+	// after it here or in a child, its queue and its check all ended
+	// (spec_auto.go). Looked at when any of those may have changed, not on
+	// a token count.
+	if queue || specIdleChanged(before, after) {
+		defer func() {
+			m.specAutoEvaluateLocked(s)
+			if p := m.sessions[s.spawnedBy]; s.spawnedBy != "" && p != nil {
+				m.specAutoEvaluateLocked(p)
+			}
+		}()
+	}
 	if after == before && !durable && !queue {
 		return
 	}

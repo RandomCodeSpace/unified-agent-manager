@@ -231,9 +231,13 @@ func (m *Manager) drain(s *webSession) {
 		// A spec step uam queued is sent once or dropped, never queued
 		// again: a failure holds the next step and says why.
 		switch {
-		case err == nil && (sub.Status == SubmissionAccepted || sub.Status == SubmissionUncertain):
+		case err == nil && sub.Status == SubmissionAccepted:
 			m.specSentLocked(s, head.spec)
+		case errors.Is(err, agentapi.ErrSubmissionUncertain) || err == nil && sub.Status == SubmissionUncertain:
+			// It may or may not have gone: held for the owner, unrecorded.
+			m.specUncertainLocked(s, head.spec)
 		case errors.Is(err, errSpecOvertaken):
+			m.specOvertakenLocked(s, head.spec)
 		case err != nil:
 			m.specNotSentLocked(s, head.spec, shortError(err))
 		default:

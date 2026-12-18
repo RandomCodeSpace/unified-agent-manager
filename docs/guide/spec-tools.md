@@ -301,7 +301,9 @@ The row reads "Held after UAM restarted. Clarify was due." until you
 select Resume. If UAM was sending the step as it stopped, the row reads
 "UAM may have sent Clarify before it restarted. Check the conversation,
 then Resume." Check whether the message arrived before you resume, so
-the step does not run twice. A step that UAM could not send, for example
+the step does not run twice. UAM never continues such a Thread's
+interrupted turn by itself. When Copilot does not confirm that it got a
+step, the row says "UAM may have sent" it in the same way. A step that UAM could not send, for example
 because the last message's outcome is unknown or a rewind is not
 finished, is held the same way, with the reason.
 
