@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"strings"
@@ -264,6 +265,201 @@ func TestTaskUsageIsTheConversationTotal(t *testing.T) {
 	}
 	if got := detail(t, m, sum.ID).Usage; got == nil || got.AIUnits != 4.5 {
 		t.Fatalf("usage after reopening = %+v", got)
+	}
+}
+
+// models_used carries the Thread's use by model brand for its sidebar row:
+// most AI units first, then most calls, then by model, at most
+// maxSummaryModels brands, and nothing while no model is reported.
+func TestTaskModelsUsedOrderedBoundedAndOmittedWhenEmpty(t *testing.T) {
+	t.Parallel()
+	m, prov := startUsageManager(t, nil, nil)
+	sum, conv := createSession(t, m, prov)
+	report := func(models ...agentapi.ModelUsage) {
+		conv.Emit(agentapi.Event{Kind: agentapi.EventModelUsage, Models: models})
+	}
+	report()
+	if data, _ := json.Marshal(detail(t, m, sum.ID)); strings.Contains(string(data), "models_used") {
+		t.Fatalf("summary without models = %s", data)
+	}
+
+	models := []agentapi.ModelUsage{
+		{Model: "gpt-5.5", AIUnits: 2.1, Requests: 3},
+		{Model: "claude-opus-5.5", AIUnits: 12.4, Requests: 9},
+		{Model: "byok/qwen3", Requests: 4},
+		{Model: "byok/local-b", Requests: 7},
+		{Model: "gemini-3-pro", AIUnits: 2.1, Requests: 5},
+		{Model: "a-model", AIUnits: 0.5},
+		{Model: "b-model", AIUnits: 0.5},
+		{Model: "grok-5", AIUnits: 0.1, Requests: 1},
+		{Model: "mistral-large", AIUnits: 0.05, Requests: 1},
+		{Model: "phi-5", AIUnits: 0.04, Requests: 1},
+		// One brand: added to claude-opus-5.5's row.
+		{Model: "claude-haiku-4.5", AIUnits: 0.2, Requests: 1},
+		{Model: "copilot/claude-sonnet-4.6", AIUnits: 0.3, Requests: 2},
+		// Sanitized and clipped.
+		{Model: " x-\x1b[31mred\x1b[0m ", AIUnits: 0.03},
+		{Model: strings.Repeat("z", 200), AIUnits: 0.02},
+		// Dropped: no name, a bad count, nothing used.
+		{AIUnits: 99},
+		{Model: "nan", AIUnits: math.NaN()},
+		{Model: "inf", AIUnits: math.Inf(1)},
+		{Model: "minus", AIUnits: -1},
+		{Model: "minus-calls", Requests: -1},
+		{Model: "unused"},
+	}
+	report(models...)
+	want := []agentapi.ModelUsage{
+		{Model: "claude-opus-5.5", AIUnits: 12.9, Requests: 12},
+		{Model: "gemini-3-pro", AIUnits: 2.1, Requests: 5},
+		{Model: "gpt-5.5", AIUnits: 2.1, Requests: 3},
+		{Model: "a-model", AIUnits: 0.5},
+		{Model: "b-model", AIUnits: 0.5},
+		{Model: "grok-5", AIUnits: 0.1, Requests: 1},
+		{Model: "mistral-large", AIUnits: 0.05, Requests: 1},
+		{Model: "phi-5", AIUnits: 0.04, Requests: 1},
+	}
+	got := detail(t, m, sum.ID).ModelsUsed
+	if got == nil || len(*got) != len(want) {
+		t.Fatalf("models = %+v", got)
+	}
+	for i, w := range want {
+		if g := (*got)[i]; g.Model != w.Model || math.Abs(g.AIUnits-w.AIUnits) > 1e-9 || g.Requests != w.Requests {
+			t.Fatalf("models[%d] = %+v, want %+v", i, g, w)
+		}
+	}
+	if models[0].Model != "gpt-5.5" {
+		t.Fatal("the provider's report was reordered in place")
+	}
+	data, _ := json.Marshal(detail(t, m, sum.ID))
+	if !strings.Contains(string(data), `"models_used":[{"model":"claude-opus-5.5","ai_units":12.9`) || !strings.Contains(string(data), `{"model":"a-model","ai_units":0.5}`) {
+		t.Fatalf("summary JSON = %s", data)
+	}
+	// Sanitized and clipped IDs, when nothing larger crowds them out.
+	report(agentapi.ModelUsage{Model: " x-\x1b[31mred\x1b[0m ", AIUnits: 0.03}, agentapi.ModelUsage{Model: strings.Repeat("z", 200), AIUnits: 0.02})
+	got = detail(t, m, sum.ID).ModelsUsed
+	if len(*got) != 2 || strings.ContainsRune((*got)[0].Model, 0x1b) || strings.HasPrefix((*got)[0].Model, " ") || len([]rune((*got)[1].Model)) != maxNameRunes+1 {
+		t.Fatalf("sanitized models = %+v", *got)
+	}
+
+	// Without AI units, calls order the models; many models of one brand
+	// never push another brand out.
+	var many []agentapi.ModelUsage
+	for i := range 9 {
+		many = append(many, agentapi.ModelUsage{Model: fmt.Sprintf("claude-%d", i), AIUnits: 5})
+	}
+	report(append(many, agentapi.ModelUsage{Model: "byok/qwen3", Requests: 4}, agentapi.ModelUsage{Model: "byok/local-b", Requests: 7})...)
+	if got := *detail(t, m, sum.ID).ModelsUsed; len(got) != 3 || got[0].Model != "claude-0" || got[0].AIUnits != 45 || got[1].Model != "byok/local-b" || got[2].Model != "byok/qwen3" {
+		t.Fatalf("models by brand = %+v", got)
+	}
+	// A report without models keeps the last ones.
+	report()
+	if got := detail(t, m, sum.ID).ModelsUsed; got == nil || len(*got) != 3 {
+		t.Fatalf("models after a report without them = %+v", got)
+	}
+}
+
+// A Thread on models that report no AI units shows them in models_used and
+// keeps its AI units not reported, so a budget handoff says so.
+func TestModelsWithoutAIUnitsKeepUsageNotReported(t *testing.T) {
+	t.Parallel()
+	m, prov := startUsageManager(t, []agentapi.Quota{premium(600)}, nil) // 40% used
+	sum, conv := createSession(t, m, prov)
+	if _, err := m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
+		t.Fatal(err)
+	}
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.Emit(agentapi.Event{Kind: agentapi.EventModelUsage, Models: []agentapi.ModelUsage{{Model: "ollama/qwen3", Requests: 3}}})
+	d := detail(t, m, sum.ID)
+	if d.Usage != nil || d.ModelsUsed == nil || len(*d.ModelsUsed) != 1 {
+		t.Fatalf("usage %+v, models %+v", d.Usage, d.ModelsUsed)
+	}
+	if data, _ := json.Marshal(d); strings.Contains(string(data), `"usage":{`) {
+		t.Fatalf("summary JSON = %s", data)
+	}
+	if _, err := m.SetBudget(sum.ID, 2, 80); err != nil {
+		t.Fatal(err)
+	}
+	prov.SetQuota([]agentapi.Quota{premium(1260)}, nil) // 84% used
+	m.refreshQuota()
+	wrapping(t, m, conv, sum.ID)
+	denied(conv, "d1", "")
+	reply(conv, "r1", "## Done\nHalf.")
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	if h := handoffOf(t, m, sum.ID); !strings.Contains(h.Facts, "**AI credits:** spend not reported yet; budget 2.0") {
+		t.Fatalf("handoff = %+v", h)
+	}
+}
+
+// Without the usage capability nothing is kept.
+func TestModelsUsedNeedsTheCapability(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	conv.Emit(agentapi.Event{Kind: agentapi.EventModelUsage, Models: []agentapi.ModelUsage{{Model: "gpt-5.5", Requests: 1}}})
+	if got := detail(t, m, sum.ID).ModelsUsed; got != nil {
+		t.Fatalf("models without the capability = %+v", got)
+	}
+}
+
+// The brands match modelBrand in web/packages/ui/src/lib/models.ts.
+func TestModelBrandMatchesTheUI(t *testing.T) {
+	t.Parallel()
+	for id, want := range map[string]string{
+		"gpt-5.5": "openai", "o3": "openai", "codex-mini": "openai", "claude-opus-5.5": "claude", "GEMINI-3-pro": "gemini",
+		"gemma-3": "gemini", "qwq-32b": "qwen", "deepseek-v3.2": "deepseek", "moonshot-v1": "kimi", "grok-5": "grok",
+		"mai-ds": "microsoft", "phi-5": "microsoft", "ollama/llama-4": "meta", "devstral": "mistral", "auto": "copilot",
+		"ollama/deepseek-v4.1-flash": "deepseek", "local-coder": "", "": "",
+	} {
+		if got := modelBrand(id); got != want {
+			t.Errorf("modelBrand(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+// Show provider icons on Threads is off by default, set by PATCH, saved,
+// and gone from the file once off again.
+func TestProviderIconsSetting(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+	if m.Settings().ProviderIcons {
+		t.Fatal("provider icons are on by default")
+	}
+	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	ts := &testServer{srv: srv, m: m}
+	patch := func(body string, want int) string {
+		t.Helper()
+		w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts))
+		if w.Code != want {
+			t.Fatalf("PATCH %s = %d %s, want %d", body, w.Code, w.Body, want)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	for _, body := range []string{`{"provider_icons":null}`, `{"provider_icons":"true"}`} {
+		if got := patch(body, http.StatusBadRequest); !strings.Contains(got, "provider_icons must be true or false") {
+			t.Fatalf("PATCH %s = %s", body, got)
+		}
+	}
+	if got := patch(`{"provider_icons":true}`, http.StatusOK); !strings.Contains(got, `"provider_icons":true`) {
+		t.Fatalf("PATCH provider_icons = %s", got)
+	}
+	cfg, err := st.Load()
+	if err != nil || !cfg.WebSettings.ProviderIcons {
+		t.Fatalf("stored settings = %+v, %v", cfg.WebSettings, err)
+	}
+	noErr(t, m.Shutdown(context.Background()))
+	again := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+	if !again.Settings().ProviderIcons {
+		t.Fatal("the setting was lost across a restart")
+	}
+	off := false
+	_, err = again.UpdateSettings(SettingsPatch{ProviderIcons: &off})
+	noErr(t, err)
+	if cfg, err = st.Load(); err != nil || cfg.WebSettings.ProviderIcons {
+		t.Fatalf("stored settings after turning it off = %+v, %v", cfg.WebSettings, err)
 	}
 }
 

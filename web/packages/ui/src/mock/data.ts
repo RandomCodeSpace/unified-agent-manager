@@ -891,6 +891,11 @@ export function seed(): MockState {
       name: 'Fix re-attach redraw regression',
       title: '',
       state: 'working',
+      // Claude and OpenAI: two marks.
+      models_used: [
+        { model: 'claude-opus-5.5', ai_units: 12.4, requests: 9 },
+        { model: 'gpt-5.5', ai_units: 2.1, requests: 3 },
+      ],
       background_tasks_running: 1,
       capabilities: { ...CAPS, execution_modes: true, assisted_permissions: true },
       execution: { known: true, mode: 'interactive' },
@@ -1099,6 +1104,12 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       name: '',
       title: 'Explain how the CPR probe decides the glyph set',
       state: 'awaiting_answer',
+      // Claude, OpenAI and Gemini: two marks and +1.
+      models_used: [
+        { model: 'claude-sonnet-4.6', ai_units: 7.5, requests: 6 },
+        { model: 'gpt-5.5', ai_units: 3.2, requests: 4 },
+        { model: 'gemini-3-pro', ai_units: 0.9, requests: 2 },
+      ],
       pending: 1,
       created_at: ago(20),
       updated_at: ago(14),
@@ -1138,6 +1149,8 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       },
       context: { used: 84_300, limit: 200_000, prompt: 82_100, cached: 61_400 },
       usage: { ai_units: 1.84 },
+      // Opus, Sonnet and Haiku: the service sends one row per brand, named by the model with the most use.
+      models_used: [{ model: 'claude-opus-5.5', ai_units: 1.84, requests: 5 }],
       outcome: 'Explained how a dumb terminal is reported',
       created_at: ago(60),
       updated_at: ago(42),
@@ -1355,6 +1368,13 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       name: 'Accessibility pass on the post template',
       title: '',
       state: 'working',
+      // Four brands: two marks and +2.
+      models_used: [
+        { model: 'gpt-5-mini', ai_units: 6, requests: 11 },
+        { model: 'claude-haiku-4.5', ai_units: 3, requests: 8 },
+        { model: 'gemini-3-pro', ai_units: 1.8, requests: 3 },
+        { model: 'deepseek-v3.2', ai_units: 0.4, requests: 2 },
+      ],
       subagents_running: 2,
       // Three earlier turns changed the list (their records are in `turnTodos`); the fourth runs.
       turn_timings: [
@@ -2318,6 +2338,11 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       name: 'Remove unused exports across packages',
       title: '',
       state: 'completed',
+      // A model no brand matches counts in +N under its ID.
+      models_used: [
+        { model: 'claude-haiku-4.5', ai_units: 0.6, requests: 3 },
+        { model: 'ollama/local-coder', requests: 12 },
+      ],
       // Runs in its own worktree, with work saved nowhere else (the composer's strip).
       branch: 'uam/remove-unused-exports',
       worktree: {

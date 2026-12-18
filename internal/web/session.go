@@ -43,9 +43,12 @@ type webSession struct {
 	openStyle string
 	context   *agentapi.Context
 	usage     *agentapi.Usage
-	name      string
-	title     string
-	lastModel string
+	// modelsUsed is the conversation's use by brand (summaryModels); it is
+	// replaced, never changed in place.
+	modelsUsed *[]agentapi.ModelUsage
+	name       string
+	title      string
+	lastModel  string
 	// renames counts Rename calls, so a title job knows when a rename came
 	// while it ran.
 	renames uint64

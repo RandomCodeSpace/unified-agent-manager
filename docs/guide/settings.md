@@ -33,7 +33,9 @@ Settings apply across browsers unless marked **This browser**.
   applies to existing Threads when reopened.
 - **Conversation** controls whether Enter adds to a running turn (**Send now**)
   or queues the message (**After this turn**). Look here for suggestions,
-  messages between Threads and child Thread reports. **Retry failed turns**
+  messages between Threads and child Thread reports. **Show provider icons
+  on Threads** adds the [[guide/threads#Sidebar|model providers]] a Thread
+  used to its sidebar row. **Retry failed turns**
   continues after rate limits or compacts a full context and continues once.
   Your next message, Stop or settling cancels a pending retry. **Offer
   Fusion when a model is rate-limited** lets Copilot offer to finish a

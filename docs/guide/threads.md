@@ -131,6 +131,14 @@ open one with Enter.
   or archiving clears the pin. Reopening leaves it unpinned.
 - Open **Settled** for the ten most recently settled Threads, then
   **Show all** for the rest. See [[#Archived]] for archived work.
+- With **Settings → Conversation → Show provider icons on Threads** on,
+  a row ends its title with the marks of the 2 model providers whose
+  models used the most AI units. All Claude models share one Claude mark.
+  Requests order providers with equal or no AI units. **+N** counts the rest,
+  including models UAM cannot match to a provider. Hover or tap **+N**,
+  or move to it with Right from the row, to list them with their AI
+  units. A Thread with no usage yet shows no marks. The switch is off by
+  default.
 
 The file count belongs to this Thread. Check
 [[guide/git-and-gitlab#Changes]] for other edits in the same folder.

@@ -1352,6 +1352,7 @@ export function install(): {
           key !== 'routine_events' &&
           key !== 'thread_messages' &&
           key !== 'handoff_evidence' &&
+          key !== 'provider_icons' &&
           key !== 'autopilot' &&
           key !== 'allow_all_launch' &&
           key !== 'allow_all_decide' &&
@@ -1456,6 +1457,12 @@ export function install(): {
         if (typeof body.handoff_evidence !== 'boolean') return fail(400, 'handoff_evidence must be true or false');
         const { handoff_evidence: _, ...rest } = st.settings;
         st.settings = body.handoff_evidence ? { ...rest, handoff_evidence: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.provider_icons !== undefined) {
+        if (typeof body.provider_icons !== 'boolean') return fail(400, 'provider_icons must be true or false');
+        const { provider_icons: _, ...rest } = st.settings;
+        st.settings = body.provider_icons ? { ...rest, provider_icons: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.autopilot !== undefined) {

@@ -1001,6 +1001,9 @@ type WebSettings struct {
 	// checks, commits ahead and merge check to its creator's end notes. Off
 	// when absent.
 	HandoffEvidence bool `json:"handoff_evidence,omitempty"`
+	// ProviderIcons shows on each Thread's sidebar row the brands of the
+	// models it used. Off when absent.
+	ProviderIcons bool `json:"provider_icons,omitempty"`
 	// Autopilot lets the owner turn autopilot on in a Thread. Off when
 	// absent; a routine's own choice does not depend on it.
 	Autopilot bool `json:"autopilot,omitempty"`

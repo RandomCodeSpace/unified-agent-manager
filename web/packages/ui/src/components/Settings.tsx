@@ -1676,6 +1676,13 @@ export function SettingsView({
     }
     add(
       'composer',
+      'provider-icons',
+      'Show provider icons on Threads',
+      'sidebar row model brand claude openai gemini',
+      !!settings.provider_icons,
+    );
+    add(
+      'composer',
       'thread-messages',
       'Threads can message each other',
       'messaging peer link uam_send',
@@ -2113,6 +2120,19 @@ export function SettingsView({
               </div>
             </div>
           )}
+          <Row
+            id="provider-icons"
+            label="Show provider icons on Threads"
+            help="Each thread in the sidebar ends its title with the marks of the 2 providers whose models used the most AI units, then +N for the rest. Every Claude model counts as Claude."
+          >
+            <Switch
+              aria-label="Show provider icons on Threads"
+              aria-describedby="provider-icons-help"
+              checked={!!settings.provider_icons}
+              disabled={saving}
+              onCheckedChange={(provider_icons) => void save({ provider_icons })}
+            />
+          </Row>
           <Row
             id="thread-messages"
             label="Threads can message each other"

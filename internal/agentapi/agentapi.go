@@ -750,6 +750,15 @@ type Usage struct {
 	AIUnits float64 `json:"ai_units"`
 }
 
+// ModelUsage is what a conversation used of one model, main agent and
+// subagents together: its AI units, absent while none are reported, and its
+// model calls.
+type ModelUsage struct {
+	Model    string  `json:"model"`
+	AIUnits  float64 `json:"ai_units,omitempty"`
+	Requests int64   `json:"requests,omitempty"`
+}
+
 // ToolUse identifies a provider tool call for pre-execution or failure hooks.
 // Providers normalize raw
 // patch strings to Args["patch"].
@@ -1259,6 +1268,9 @@ type History struct {
 	// Usage is the conversation's AI units as recorded, or nil when the
 	// record has none.
 	Usage *Usage
+	// Models is the conversation's use by model as recorded, or nil when
+	// the record has none.
+	Models []ModelUsage
 	// Model is the main agent's model as the record last states it, or ""
 	// when the record does not say.
 	Model string
@@ -1301,8 +1313,11 @@ const (
 	// EventContext reports main-agent context usage; it is never persisted.
 	EventContext EventKind = "context"
 	// EventUsage reports the conversation's AI units so far in Event.Usage.
-	EventUsage  EventKind = "usage"
-	EventTokens EventKind = "tokens"
+	EventUsage EventKind = "usage"
+	// EventModelUsage reports the conversation's use so far by model in
+	// Event.Models, in no order; it replaces the last report.
+	EventModelUsage EventKind = "model_usage"
+	EventTokens     EventKind = "tokens"
 	// EventModelCall reports how one model call ended in Event.ModelCall.
 	EventModelCall EventKind = "model_call"
 	EventExecution EventKind = "execution"
@@ -1344,6 +1359,7 @@ type Event struct {
 	Schedules       *ScheduleSnapshot
 	Context         *Context
 	Usage           *Usage
+	Models          []ModelUsage
 	Tokens          *TokenUsage
 	ModelCall       *ModelCall
 	Execution       *ExecutionState

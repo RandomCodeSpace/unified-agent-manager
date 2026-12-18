@@ -1,9 +1,11 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -336,6 +338,100 @@ func (m *Manager) applyUsageLocked(s *webSession, u *agentapi.Usage) {
 		s.usage = &usage
 		m.checkBudgetLocked(s)
 	}
+}
+
+// applyModelsLocked records the conversation's use by model for s when its
+// provider has the usage capability. It never touches s.usage: a Thread on
+// models that report no AI units keeps its usage not reported. A report
+// with no usable model keeps the last one.
+func (m *Manager) applyModelsLocked(s *webSession, models []agentapi.ModelUsage) {
+	if !m.infos[s.provider].Capabilities.Usage {
+		return
+	}
+	if used := summaryModels(models); used != nil && (s.modelsUsed == nil || !sameModels(*s.modelsUsed, used)) {
+		s.modelsUsed = &used
+	}
+}
+
+// maxSummaryModels bounds the rows a summary's models_used carries; a
+// Thread's row shows a few of them.
+const maxSummaryModels = 8
+
+// summaryModels is the named models of a report with valid counts that used
+// anything, one row per brand (modelBrand), named by the brand's model with
+// the most use and summed: most AI units first, then most calls, then by
+// name, at most maxSummaryModels. Grouping comes before the bound, so many
+// models of one brand never push another brand out. Model IDs are
+// sanitized and clipped. nil when none is left; models is not changed.
+func summaryModels(models []agentapi.ModelUsage) []agentapi.ModelUsage {
+	byUse := func(a, b agentapi.ModelUsage) int {
+		return cmp.Or(cmp.Compare(b.AIUnits, a.AIUnits), cmp.Compare(b.Requests, a.Requests), strings.Compare(a.Model, b.Model))
+	}
+	var valid []agentapi.ModelUsage
+	for _, mu := range models {
+		mu.Model = clipRunes(strings.TrimSpace(displaytext.Sanitize(mu.Model)), maxNameRunes)
+		if mu.Model != "" && mu.AIUnits >= 0 && !math.IsInf(mu.AIUnits, 0) && mu.Requests >= 0 && (mu.AIUnits > 0 || mu.Requests > 0) {
+			valid = append(valid, mu)
+		}
+	}
+	slices.SortFunc(valid, byUse)
+	var out []agentapi.ModelUsage
+	at := map[string]int{}
+	for _, mu := range valid {
+		key := modelBrand(mu.Model)
+		if key == "" {
+			key = "model:" + mu.Model
+		}
+		if i, ok := at[key]; ok {
+			out[i].AIUnits += mu.AIUnits
+			out[i].Requests += mu.Requests
+			continue
+		}
+		at[key] = len(out)
+		out = append(out, mu)
+	}
+	slices.SortStableFunc(out, byUse)
+	return slices.Clip(out[:min(len(out), maxSummaryModels)])
+}
+
+// sameModels reports whether a and b encode alike.
+func sameModels(a, b []agentapi.ModelUsage) bool {
+	return sameSliceFunc(a, b, func(x, y agentapi.ModelUsage) bool {
+		return x.Model == y.Model && sameFloat(x.AIUnits, y.AIUnits) && x.Requests == y.Requests
+	})
+}
+
+// modelBrands match a model ID's last path segment, lower-cased, to the
+// brand whose mark the UI draws, in order. They are modelBrand's BRANDS in
+// web/packages/ui/src/lib/models.ts: keep the two alike.
+var modelBrands = []struct {
+	brand string
+	re    *regexp.Regexp
+}{
+	{"openai", regexp.MustCompile(`^(gpt|o\d|codex|chatgpt)`)},
+	{"claude", regexp.MustCompile(`^claude`)},
+	{"gemini", regexp.MustCompile(`^(gemini|gemma)`)},
+	{"qwen", regexp.MustCompile(`^(qwen|qwq)`)},
+	{"deepseek", regexp.MustCompile(`^deepseek`)},
+	{"kimi", regexp.MustCompile(`^(kimi|moonshot)`)},
+	{"grok", regexp.MustCompile(`^grok`)},
+	{"microsoft", regexp.MustCompile(`^(mai-|phi)`)},
+	{"meta", regexp.MustCompile(`^(llama|meta-llama)`)},
+	{"mistral", regexp.MustCompile(`^(mistral|codestral|devstral|magistral|ministral)`)},
+}
+
+// modelBrand is the brand of model ID id, "" when none matches.
+func modelBrand(id string) string {
+	name := strings.ToLower(id[strings.LastIndex(id, "/")+1:])
+	if name == "auto" {
+		return "copilot"
+	}
+	for _, b := range modelBrands {
+		if b.re.MatchString(name) {
+			return b.brand
+		}
+	}
+	return ""
 }
 
 // cleanPrices copies a model's prices, dropping any that is negative or not

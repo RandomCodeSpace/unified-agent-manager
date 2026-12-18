@@ -296,6 +296,9 @@ type Settings struct {
 	// checks, commits ahead and merge check to its creator's end notes
 	// (handoff.go); omitted while off, the default.
 	HandoffEvidence bool `json:"handoff_evidence,omitempty"`
+	// ProviderIcons shows on each Thread's sidebar row the brands of the
+	// models it used (SessionSummary.Usage); omitted while off, the default.
+	ProviderIcons bool `json:"provider_icons,omitempty"`
 	// Autopilot lets the owner turn autopilot on in a Thread
 	// (autopilot.go); omitted while off, the default.
 	Autopilot bool `json:"autopilot,omitempty"`
@@ -490,6 +493,11 @@ type SessionSummary struct {
 	// subagents together, once the provider reports them; it is not
 	// persisted and after a restart comes back only from provider history.
 	Usage *agentapi.Usage `json:"usage,omitempty"`
+	// ModelsUsed is what the conversation used by model brand, one row per
+	// brand named by its model with the most use, most AI units first, then
+	// most calls, at most 8. Models that report no AI units count too, while
+	// Usage stays absent. Omitted while none is reported; not persisted.
+	ModelsUsed *[]agentapi.ModelUsage `json:"models_used,omitempty"`
 	// Budget is the Thread's spending limit and how much of it is used;
 	// omitted without one.
 	Budget *BudgetView `json:"budget,omitempty"`

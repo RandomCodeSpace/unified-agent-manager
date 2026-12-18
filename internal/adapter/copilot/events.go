@@ -3,6 +3,7 @@ package copilot
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -151,6 +152,8 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			c.nanoAIU += d.CopilotUsage.TotalNanoAiu
 			c.emitUsageLocked()
 		}
+		c.countModelCallLocked(d)
+		c.emitModelsLocked()
 		if sa, ok := c.subs.count(ev); ok {
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})
 		}
@@ -169,6 +172,8 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			c.nanoAIU = d.TotalNanoAiu
 			c.emitUsageLocked()
 		}
+		c.setModelsLocked(providerModels(d.ProviderModelMetrics))
+		c.emitModelsLocked()
 		return
 	case *rpc.SessionUsageInfoData:
 		if agentID == "" && d.CurrentTokens >= 0 && d.TokenLimit > 0 {
@@ -401,6 +406,8 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			c.nanoAIU = *d.TotalNanoAiu
 			c.emitUsageLocked()
 		}
+		c.setModelsLocked(shutdownModels(d))
+		c.emitModelsLocked()
 		if d.ShutdownType == rpc.ShutdownTypeError {
 			reason := "Copilot session shut down"
 			if d.ErrorReason != nil {
@@ -461,6 +468,108 @@ func (c *conversation) emitUsageLocked() {
 	}
 	c.usageSent = c.nanoAIU
 	c.emitLocked(agentapi.Event{Kind: agentapi.EventUsage, Usage: &agentapi.Usage{AIUnits: c.nanoAIU / nanoPerUnit}})
+}
+
+// modelUse is one model's share of a conversation's use: nano-AI units and
+// model calls.
+type modelUse struct {
+	nano     float64
+	requests int64
+}
+
+// emitModelsLocked reports the conversation's use by model when it changed,
+// at most once per model call or CLI accounting report, as usage is.
+func (c *conversation) emitModelsLocked() {
+	if !c.modelsChanged {
+		return
+	}
+	c.modelsChanged = false
+	c.emitLocked(agentapi.Event{Kind: agentapi.EventModelUsage, Models: modelUsage(c.models)})
+}
+
+func modelUsage(models map[string]modelUse) []agentapi.ModelUsage {
+	var out []agentapi.ModelUsage
+	for model, u := range models {
+		out = append(out, agentapi.ModelUsage{Model: model, AIUnits: u.nano / nanoPerUnit, Requests: u.requests})
+	}
+	return out
+}
+
+// countModelCallLocked adds a model call, a subagent's included, to its
+// model.
+func (c *conversation) countModelCallLocked(d *rpc.AssistantUsageData) {
+	if d.Model == "" {
+		return
+	}
+	if c.models == nil {
+		c.models = map[string]modelUse{}
+	}
+	u := c.models[d.Model]
+	u.requests++
+	if d.CopilotUsage != nil && d.CopilotUsage.TotalNanoAiu > 0 {
+		u.nano += d.CopilotUsage.TotalNanoAiu
+	}
+	c.models[d.Model] = u
+	c.modelsChanged = true
+}
+
+// setModelsLocked replaces the use by model with the CLI's accounting, which
+// covers every call before it; nil keeps the calls counted.
+func (c *conversation) setModelsLocked(models map[string]modelUse) {
+	if models != nil && !maps.Equal(models, c.models) {
+		c.models, c.modelsChanged = models, true
+	}
+}
+
+// providerModels is the CLI's accounting by model, nil when it has none.
+func providerModels(metrics []rpc.UsageMetricsProviderModelMetric) map[string]modelUse {
+	var out map[string]modelUse
+	for _, m := range metrics {
+		if m.ModelID == nil || *m.ModelID == "" {
+			continue
+		}
+		var nano float64
+		if m.Metrics.TotalNanoAiu != nil {
+			nano = *m.Metrics.TotalNanoAiu
+		}
+		out = addModelUse(out, *m.ModelID, nano, m.Metrics.Requests.Count)
+	}
+	return out
+}
+
+// shutdownModels is a shutdown's accounting by model, nil when it has none.
+func shutdownModels(d *rpc.SessionShutdownData) map[string]modelUse {
+	if out := providerModels(d.ProviderModelMetrics); out != nil {
+		return out
+	}
+	var out map[string]modelUse
+	for model, m := range d.ModelMetrics {
+		var nano float64
+		var requests int64
+		if m.TotalNanoAiu != nil {
+			nano = *m.TotalNanoAiu
+		}
+		if m.Requests.Count != nil {
+			requests = *m.Requests.Count
+		}
+		if model != "" {
+			out = addModelUse(out, model, nano, requests)
+		}
+	}
+	return out
+}
+
+// addModelUse adds nano-AI units and calls to model in out, ignoring
+// negative ones; providers may report one model twice.
+func addModelUse(out map[string]modelUse, model string, nano float64, requests int64) map[string]modelUse {
+	if out == nil {
+		out = map[string]modelUse{}
+	}
+	u := out[model]
+	u.nano += max(nano, 0)
+	u.requests += max(requests, 0)
+	out[model] = u
+	return out
 }
 
 // maxCacheBreakReasons bounds the reasons kept per turn; each becomes a

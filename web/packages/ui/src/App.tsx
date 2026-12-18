@@ -914,6 +914,7 @@ export default function App() {
       count={needsYouTasks}
       progressive
       customModels={customModels}
+      providerIcons={!!state.settings.provider_icons}
     />
   );
 
