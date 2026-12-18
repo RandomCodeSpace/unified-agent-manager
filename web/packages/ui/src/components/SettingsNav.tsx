@@ -292,12 +292,12 @@ export function SettingsRail({
       aria-label="Settings sections"
       onKeyDown={onListKeyDown}
       className={cn(
-        'flex min-h-0 shrink-0 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-6',
+        'flex min-h-0 shrink-0 flex-col gap-2 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-6',
         list ? 'w-full' : 'w-64',
       )}
     >
       {/* Stays at the top while the pages scroll; its padding paints over them in place of the gap below it. */}
-      <div className="sticky top-0 z-10 -mb-3 bg-canvas pt-2 pb-3">
+      <div className="sticky top-0 z-10 -mb-2 bg-canvas pt-2 pb-3">
         <div className="relative">
           <Search
             aria-hidden="true"
@@ -362,7 +362,7 @@ export function SettingsRail({
       {groups.map(({ group, pages: items }, index) => (
         // The index, not the label, in the id: a label with spaces would split `aria-labelledby` into ids that do not exist.
         <div key={group.label} role="group" aria-labelledby={`${id}-group-${index}`} className="flex flex-col gap-0.5">
-          <div id={`${id}-group-${index}`} className="truncate px-2 pb-1 text-eyebrow uppercase text-muted">
+          <div id={`${id}-group-${index}`} className="truncate px-2 pb-0.5 text-eyebrow uppercase text-muted">
             {group.label}
           </div>
           {items.map((page) => {
@@ -415,11 +415,11 @@ export function SettingsRail({
         </div>
       ))}
       {/* The rail's end: `more` while it is below the foot. */}
-      <div ref={end} aria-hidden="true" className="-mt-3 -mb-px h-px shrink-0" />
+      <div ref={end} aria-hidden="true" className="-mt-2 -mb-px h-px shrink-0" />
       {/* A scroll cue: while pages are below, this fade stays on the rail's foot over them (past the bottom padding, where sticky stops) and says so; at the end it rests in that padding, over nothing. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none sticky -bottom-6 -mt-3 -mb-6 flex h-6 shrink-0 items-end justify-end bg-linear-to-t from-canvas text-caption text-muted"
+        className="pointer-events-none sticky -bottom-6 -mt-2 -mb-6 flex h-6 shrink-0 items-end justify-end bg-linear-to-t from-canvas text-caption text-muted"
       >
         {more && (
           <span className="flex items-center gap-0.5 bg-canvas pl-1">
