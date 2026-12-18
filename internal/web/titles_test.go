@@ -210,6 +210,10 @@ func TestRenameDuringTitleWins(t *testing.T) {
 	if got := summaryOf(t, m, sum.ID); got.Title != "do it" || !slices.Equal(conv.Titles(), []string{"mine", "do it"}) {
 		t.Fatalf("title %q, provider renames %v after a rename during the job", got.Title, conv.Titles())
 	}
+	// The rename won, so the job kept the title the Thread had.
+	if got := summaryOf(t, m, sum.ID); got.TitleJob != 1 || !got.TitleKept {
+		t.Fatalf("title job %d, kept %v after a rename during the job", got.TitleJob, got.TitleKept)
+	}
 }
 
 // A failure, the timeout or an unusable reply leaves the provider's title.
@@ -246,6 +250,9 @@ func TestTitleFailureKeepsTheProviderTitle(t *testing.T) {
 			noErr(t, m.Shutdown(context.Background()))
 			if got := summaryOf(t, m, sum.ID); got.Title != "fix the build" || len(conv.Titles()) != 0 || len(prov.TitleRequests()) != want {
 				t.Fatalf("title %q, provider renames %v, %d requests", got.Title, conv.Titles(), len(prov.TitleRequests()))
+			}
+			if got := summaryOf(t, m, sum.ID); got.TitleJob != 1 || !got.TitleKept {
+				t.Fatalf("title job %d, kept %v after a job without a title", got.TitleJob, got.TitleKept)
 			}
 		})
 	}
@@ -848,6 +855,9 @@ func TestRegenerateTitleRoute(t *testing.T) {
 	noErr(t, err)
 	conv := prov.Last()
 	waitUntil(t, "the first title", func() bool { s := summaryOf(t, m, sum.ID); return s.Title == "First title" && !s.TitlePending })
+	if s := summaryOf(t, m, sum.ID); s.TitleJob != 1 || s.TitleKept {
+		t.Fatalf("after the first title: title job %d, kept %v", s.TitleJob, s.TitleKept)
+	}
 	conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "make the widget spin"})
 	conv.EmitItem(agentapi.Item{ID: "r1", Kind: agentapi.ItemAssistant, Text: "The widget now spins."})
 	conv.EmitTurn(agentapi.TurnCompleted, "")
@@ -863,7 +873,7 @@ func TestRegenerateTitleRoute(t *testing.T) {
 		return w.Body.String()
 	}
 	post("no-such-thread", http.StatusNotFound)
-	if body := post(sum.ID, http.StatusOK); !strings.Contains(body, `"title_pending":true`) {
+	if body := post(sum.ID, http.StatusOK); !strings.Contains(body, `"title_pending":true`) || !strings.Contains(body, `"title_job":2`) {
 		t.Fatalf("POST title = %s", body)
 	}
 	<-started
@@ -873,6 +883,9 @@ func TestRegenerateTitleRoute(t *testing.T) {
 		s := summaryOf(t, m, sum.ID)
 		return s.Name == "" && s.Title == "Regenerated title" && !s.TitlePending
 	})
+	if s := summaryOf(t, m, sum.ID); s.TitleJob != 2 || s.TitleKept {
+		t.Fatalf("after Regenerate title: title job %d, kept %v", s.TitleJob, s.TitleKept)
+	}
 	if reqs := prov.TitleRequests(); len(reqs) != 2 || reqs[1].Model != "a" || reqs[1].Text != "make the widget spin" || reqs[1].Reply != "The widget now spins." {
 		t.Fatalf("title requests = %+v", reqs)
 	}

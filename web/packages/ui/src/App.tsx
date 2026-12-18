@@ -70,6 +70,7 @@ import { readJSON, writeJSON } from './lib/storage';
 import { useChangesSheet } from './lib/useChangesSheet';
 import { useEventStream, type SweptMembership } from './lib/useEventStream';
 import { useMeta } from './lib/useMeta';
+import { useTitleToast } from './lib/useTitleToast';
 import { COARSE, useNewTask, type NewTaskDraft } from './lib/useNewTask';
 import { usePageTitle } from './lib/usePageTitle';
 import { useReadMarks } from './lib/useReadMarks';
@@ -640,6 +641,8 @@ export default function App() {
     [api, runTask, select],
   );
   const [tryModel, setTryModel] = useState<string | null>(null);
+  const titleToast = useTitleToast(api, state.sessions);
+  const { start: watchTitle, watched: titleWatched } = titleToast;
 
   const taskActions: TaskActions = useMemo(
     () => ({
@@ -654,7 +657,13 @@ export default function App() {
         if (!current || taskName(current) === name) return;
         await runTask(id, () => api.rename(id, name), 'rename the thread').catch(() => {});
       },
-      regenerateTitle: (id) => void runTask(id, () => api.regenerateTitle(id), 'regenerate the title').catch(() => {}),
+      regenerateTitle: (id) => {
+        // The title is made in the background and the toast says how it ended. The reply is not upserted: the stream
+        // alone carries title_pending, as the reply's could land after the frame that ended the job and undo it.
+        const watch = watchTitle(id, latestSessions.current.find((s) => s.id === id) ?? {});
+        runTask(id, () => api.regenerateTitle(id).then(watch.accepted), 'regenerate the title').catch(watch.rejected);
+      },
+      titling: titleWatched,
       checkSettle: (id) => void runTask(id, () => api.checkSettle(id), 'check the thread').catch(() => {}),
       settleSuggestions: (id, on) =>
         void runTask(
@@ -741,6 +750,8 @@ export default function App() {
       latestStartTask,
       state.projects,
       openDialog,
+      watchTitle,
+      titleWatched,
     ],
   );
 
@@ -1232,6 +1243,28 @@ export default function App() {
                               </Button>
                             </output>
                           )}
+                          {/* One polite live region stays mounted; a Regenerate title toast changes its text in place. */}
+                          <p
+                            data-title-toast=""
+                            role="status"
+                            aria-live="polite"
+                            aria-atomic="true"
+                            className={cn(
+                              titleToast.toast
+                                ? 'flex min-w-0 items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-body shadow-float animate-fade-in'
+                                : 'sr-only',
+                            )}
+                          >
+                            {titleToast.toast && (
+                              <>
+                                <Dot tone={titleToast.toast.kept ? 'muted' : 'success'} />
+                                <span className="truncate">
+                                  {titleToast.toast.kept ? 'Title kept' : 'Title updated'}
+                                  {titleToast.toast.title && `: ${titleToast.toast.title}`}
+                                </span>
+                              </>
+                            )}
+                          </p>
                           {stale && state.previousCached && (
                             <output className="flex items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-muted shadow-float animate-fade-in">
                               <Dot tone="accent" /> Refreshing thread…

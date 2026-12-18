@@ -342,6 +342,7 @@ func (m *Manager) startTitleLocked(s *webSession, plan *titlePlan, blobs []agent
 	}
 	call := UtilityCall{Purpose: purposeTitle, Provider: s.provider, TaskID: s.id, ProjectID: s.projectID}
 	s.titling = true
+	s.titleJob++
 	m.titles.Add(1)
 	go m.title(s, titler, plan.models, blobs, req, call, plan.renames)
 }
@@ -470,6 +471,7 @@ func (m *Manager) title(s *webSession, titler agentapi.Titler, models []titleCan
 		// in renames, so this clears only the name a regeneration replaces.
 		s.name, s.title, s.titleFallback = "", title, false
 	}
+	s.titleKept = title == ""
 	conv := s.conv
 	m.changedLocked(s, before)
 	m.mu.Unlock()

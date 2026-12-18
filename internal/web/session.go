@@ -54,6 +54,10 @@ type webSession struct {
 	titleWait *titlePlan
 	// titling is set while a title job is queued or running; not persisted.
 	titling bool
+	// titleJob counts the title jobs started for the Thread, and titleKept
+	// is set when the last one that ended kept the title; not persisted.
+	titleJob  int
+	titleKept bool
 	// titleFallback is set while title is the deterministic fallback, made
 	// from the first message or reply, which a model's title replaces; not
 	// persisted.

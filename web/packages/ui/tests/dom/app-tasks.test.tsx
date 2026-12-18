@@ -296,6 +296,76 @@ describe('task lifecycle', () => {
     expect(await screen.findByText(/Could not regenerate the title: no model can title this thread/)).toBeTruthy();
   });
 
+  test('Regenerate title says when it is done whether a new title was made or the old one was kept', async () => {
+    const { user } = renderApp('#task=t3');
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    const regenerate = async () =>
+      user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Regenerate title' }));
+    const region = () => document.querySelector('[data-title-toast]')!;
+    const toast = () => region().textContent;
+    // One live region stays mounted and its text changes in place.
+    expect(region().getAttribute('role')).toBe('status');
+    expect(region().getAttribute('aria-live')).toBe('polite');
+    expect(region().getAttribute('aria-atomic')).toBe('true');
+    const mounted = region();
+    await regenerate();
+    // Nothing is said while the title is made.
+    expect(toast()).toBe('');
+    await waitFor(() => expect(toast()).toBe('Title updated: Regenerated title'), { timeout: 3000 });
+    expect(region()).toBe(mounted);
+    expect(header().textContent).toBe('Regenerated title');
+    // The toast hides after 5 seconds.
+    await waitFor(() => expect(toast()).toBe(''), { timeout: 7000 });
+    // The mock's model gives no title the second time, so the one the Thread has stays.
+    await regenerate();
+    await waitFor(() => expect(toast()).toBe('Title kept: Regenerated title'), { timeout: 3000 });
+    expect(header().textContent).toBe('Regenerated title');
+  });
+
+  test('Regenerate title says nothing about a Thread deleted while its title was made', async () => {
+    const { user } = renderApp('#task=t3');
+    onTestFinished(() => vi.restoreAllMocks());
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    const asked = vi.spyOn(api, 'regenerateTitle');
+    await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Regenerate title' }));
+    await act(async () => {
+      // Accepted, then deleted at once: the mock makes the title a second later.
+      expect((await asked.mock.results[0].value).title_pending).toBe(true);
+      await api.stage('t3', 'archive', { force: true });
+      await api.deleteSession('t3');
+    });
+    await waitFor(() => expect(document.querySelector('[data-task-row="t3"]')).toBeNull());
+    // Longer than the mock takes to make the title.
+    await act(() => new Promise((done) => setTimeout(done, 1600)));
+    expect(document.querySelector('[data-title-toast]')?.textContent).toBe('');
+  });
+
+  test('Regenerate title leaves title_pending to the stream: a reply that lands after the job ended does not undo it', async () => {
+    const { user } = renderApp('#task=t3');
+    onTestFinished(() => vi.restoreAllMocks());
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    const real = api.regenerateTitle;
+    // The reply says pending, at a time no older than the frame that ended the job, and comes after it.
+    vi.spyOn(api, 'regenerateTitle').mockImplementation(async (id) => {
+      const s = await real(id);
+      await new Promise((done) => setTimeout(done, 1600));
+      return { ...s, title_pending: true, updated_at: '2999-01-01T00:00:00Z' };
+    });
+    await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Regenerate title' }));
+    await waitFor(
+      () => expect(document.querySelector('[data-title-toast]')?.textContent).toBe('Title updated: Regenerated title'),
+      { timeout: 4000 },
+    );
+    await waitFor(async () =>
+      expect(
+        within(await openMenu(user))
+          .getByRole('menuitem', { name: 'Regenerate title' })
+          .getAttribute('aria-disabled'),
+      ).toBeNull(),
+    );
+    expect(screen.queryByText('Waiting for a title…')).toBeNull();
+  });
+
   test('a busy task cannot be settled and says why', async () => {
     const { user } = renderApp('#task=t1');
     await waitFor(() => expect(header().textContent).toBe('Fix re-attach redraw regression'));

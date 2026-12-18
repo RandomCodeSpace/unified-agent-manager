@@ -2113,15 +2113,24 @@ export function install(): {
       }
     }
 
-    // Regenerate title: the Utility model's new title replaces the name a moment later.
+    // Regenerate title: the Utility model's new title replaces the name a moment later. Asked again, it gives none and
+    // the title stays, so both outcomes show. A Thread deleted meanwhile is left alone.
     if ((r = m(/^\/api\/sessions\/([^/]+)\/title$/)) && method === 'POST') {
       const t = find(decodeURIComponent(r[1]));
       if (!t) return fail(404, 'session not found');
       if (t.stage === 'archived') return fail(409, 'the thread is archived');
       if (t.title_pending) return fail(409, 'a title is already being made for this thread');
-      touch(t, { title_pending: true });
+      const kept = t.title === 'Regenerated title';
+      touch(t, { title_pending: true, title_job: (t.title_job ?? 0) + 1 });
       later(
-        () => current() && touch(t, { title_pending: false, name: '', title: 'Regenerated title' }),
+        () =>
+          current() &&
+          st.tasks.includes(t) &&
+          touch(t, {
+            title_pending: false,
+            title_kept: kept,
+            ...(kept ? {} : { name: '', title: 'Regenerated title' }),
+          }),
         fastMs(1500, 1200),
       );
       return json(200, summary(t));

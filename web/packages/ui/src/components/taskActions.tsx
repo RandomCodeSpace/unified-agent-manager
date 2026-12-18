@@ -41,6 +41,8 @@ export interface TaskActions {
   rename: (id: string, name: string) => Promise<void>;
   /** Asks the Utility model for a new title, replacing the name; absent where the instance cannot. */
   regenerateTitle?: (id: string) => void;
+  /** Threads whose Regenerate title is still being made, by id: their Regenerate title waits. */
+  titling?: Readonly<Record<string, unknown>>;
   settle: (id: string) => void;
   /** Judges now whether a finished Thread can settle, also after a check (one decision call); absent where the instance cannot. */
   checkSettle?: (id: string) => void;
@@ -170,7 +172,7 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       key: 'regenerate-title',
       label: 'Regenerate title',
       icon: <Sparkles />,
-      disabled: !canRename(s, a) || !!s.title_pending,
+      disabled: !canRename(s, a) || !!s.title_pending || !!a.titling?.[s.id],
       onSelect: () => regenerateTitle(s.id),
     });
   if (stage === 'active' && s.open)
