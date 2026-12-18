@@ -45,7 +45,16 @@ import { changeSettings, draftKey, newTaskKey } from '../lib/drafts';
 import { failureWords } from '../lib/failure';
 import { historyEntries, historyKey, lastPrompt, type Browsing } from '../lib/history';
 import { visibleModels } from '../lib/models';
-import { specCommand, specPlaceholder, specRow, stepTurn } from '../lib/spec';
+import {
+  issueStart,
+  issueStep,
+  issueTurn,
+  specCommand,
+  specPlaceholder,
+  specRow,
+  stepTurn,
+  stepWord,
+} from '../lib/spec';
 import { awaitsUser } from '../lib/transcript';
 import { SUMMARY_KEYS } from '../state';
 import { ASIDE_COMMAND, TaskAsideReader, useAsides } from './AskAside';
@@ -514,6 +523,12 @@ function ComposerView({
     spec && !subagent && !modes.editing && !locked
       ? specRow(spec.state, { draft: !!newTask, choice: spec.choice, setup: spec.setup })
       : null;
+  // From issue: the first step's issue, which its Run (or Send) sends with the typed text as the owner's notes.
+  const firstStep = issueStep(shownSpec);
+  const firstIssue = firstStep && spec?.issue ? spec.issue : null;
+  /** The issue a step turn `t` starts from, to record on the Thread once it went. */
+  const turnIssue = (t: string) =>
+    spec?.issue && issueStart(specCommand(t)?.rest ?? '')?.iid === spec.issue.iid ? spec.issue : null;
   /** Why nothing can be sent now; empty when it can. */
   function describeBlocked(): string {
     if (cardWaits && !cmd) return CARD_FIRST;
@@ -584,7 +599,13 @@ function ComposerView({
     if (!newTask) return false;
     const choice = step ? 'accept' : spec?.choice;
     const startsStep = !step && choice === 'accept' && shownSpec?.kind === 'start' && !specCommand(typed);
-    const t = startsStep ? stepTurn(shownSpec.command, typed) : typed;
+    const t = startsStep
+      ? firstIssue
+        ? issueTurn(shownSpec.command, firstIssue, typed)
+        : stepTurn(shownSpec.command, typed)
+      : typed;
+    // The issue goes with the step it starts, or waits on the new Thread for Specify (Propose) after a setup's first step.
+    const issue = turnIssue(t) ?? (choice === 'accept' ? (spec?.issue ?? null) : null);
     const heldUploads = attachments.uploads.flatMap((u) => {
       const file = attachments.held.current.get(u.key);
       return u.status === 'done' && file ? [{ file, kind: u.kind }] : [];
@@ -614,11 +635,13 @@ function ComposerView({
         // Not now hides the row, and still goes along: the Thread is not offered the tool again.
         ...(choice && spec?.state?.enabled && { spec: choice }),
         ...((step || startsStep) && { spec_step: true }),
+        ...(issue && choice === 'accept' && { specIssue: { iid: issue.iid, url: issue.url } }),
         files,
         uploads: heldUploads,
       });
       // The Task exists and holds the message now (or its composer does); this draft is done.
       modes.clearLatestDraft();
+      if (issue) spec?.dropIssue();
       return true;
     } catch (e) {
       setError(describeError(e));
@@ -642,11 +665,19 @@ function ComposerView({
    * never answers a question or sends an edit. `compact`: while Compact first is offered, whether the conversation is
    * compacted before the message goes; on unless the Send menu's Send without compacting sent it. True once the message went.
    */
-  async function send(promptMode: PromptMode, confirmed = false, step?: string, compact = true) {
+  async function send(promptMode: PromptMode, confirmed = false, runStep?: string, compact = true) {
+    // With an issue on the first step, a plain Send runs that step too: the typed text is the notes.
+    const step =
+      runStep ?? (firstIssue && firstStep && !cmd && !answering && !modes.editing ? firstStep.command : undefined);
     if (step !== undefined && (answering || modes.editing)) return false;
     if (answering) return modes.sendAnswer(cannotSubmit);
     if (modes.editing) return modes.sendEdited(cannotSubmit);
-    const t = step === undefined ? text.trim() : stepTurn(step, text);
+    const t =
+      step === undefined
+        ? text.trim()
+        : firstIssue && step === firstStep?.command
+          ? issueTurn(step, firstIssue, text)
+          : stepTurn(step, text);
     const asCommand = step === undefined ? cmd : null;
     if (step === undefined ? cannotSubmit : stepBlocked) return;
     if (!asCommand && promptMode === 'send' && live) return;
@@ -705,6 +736,8 @@ function ComposerView({
         // Gone at once, not after the debounce: a reload right after sending must not bring the prompt back.
         writeDraft(storageKey, { text: prefill, files: [], attachments: [] });
         if (!asCommand) onSent?.(promptMode);
+        const sentIssue = asCommand ? null : turnIssue(t);
+        if (sentIssue) void spec?.recordIssue(session.id, sentIssue);
         return true;
       }
     } catch (e) {
@@ -967,6 +1000,12 @@ function ComposerView({
         : answerPlaceholder(asked!, modes.staged.length > 0);
     if (modes.editing) return 'Edit your prompt';
     if (cardWaits) return `${CARD_FIRST}…`;
+    if (firstStep && !live && spec?.issues) {
+      const thing = firstStep.tool === 'speckit' ? 'feature' : 'change';
+      return firstIssue
+        ? `Add notes for ${stepWord(firstStep.tool, firstStep.step)} (optional)`
+        : `Describe the ${thing}, or start from a GitLab issue`;
+    }
     const step = specPlaceholder(shownSpec, !!newTask);
     if (step && !live) return step;
     if (!live) return 'Ask anything, @ files, $ skills, / commands';

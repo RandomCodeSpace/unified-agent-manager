@@ -136,6 +136,9 @@ export function useNewTask({
       sessionsUpdate(() => dispatch({ type: 'upsert_session', session: s }));
       // The draft's answer to the spec offer belongs to the Thread; a service without the route keeps none.
       if (first.spec) await api.specAction(s.id, { action: first.spec }).catch(() => {});
+      // The issue its first step starts from: a refused record leaves the Thread without its "From issue" only.
+      if (first.spec === 'accept' && first.specIssue)
+        await api.specAction(s.id, { action: 'issue', issue: first.specIssue }).catch(() => {});
       // Every file goes up, so one that fails costs none of the others; the stored ones wait in the draft.
       const ups = await Promise.allSettled(first.uploads.map((u) => api.upload(s.id, u.file, () => {}).done));
       const sent: DraftAttachment[] = [];

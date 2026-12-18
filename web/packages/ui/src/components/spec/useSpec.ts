@@ -3,6 +3,7 @@ import { useApi } from '../../ApiContext';
 import {
   describeError,
   routeMissing,
+  type SpecIssue,
   type SpecOrgChoices,
   type SpecSetupResult,
   type SpecState,
@@ -57,6 +58,28 @@ export interface SpecControl {
   onRun: (send: ((command: string) => Promise<boolean>) | null) => void;
   /** The composer says when it cannot send a step now. */
   blockRun: (blocked: boolean) => void;
+  /**
+   * From issue: whether the Project offers it (the SDD switch is on, its origin is GitLab and glab is signed in for it),
+   * the issue read for the first step, the read's error, and whether a read runs.
+   */
+  issues: boolean;
+  issue: SpecIssue | null;
+  issueError: string;
+  issueBusy: boolean;
+  /** Reads `ref` (`#128`, `128` or the issue's address) with one glab call; true once it is the step's issue. */
+  readIssue: (ref: string) => Promise<boolean>;
+  /**
+   * Takes the issue off the step (and clears its error). A Thread that recorded it before its Specify (Propose) drops the
+   * record too, so a reload neither shows it nor sends it; its reason shows when the service refuses.
+   */
+  dropIssue: () => void;
+  /**
+   * Records the issue on Thread `id`. After its step went (`keep` false) the issue leaves the composer; a setup whose
+   * first step comes before Specify (Propose) keeps it there for that step. A draft's goes with its first message.
+   */
+  recordIssue: (id: string, issue: SpecIssue, keep?: boolean) => Promise<void>;
+  /** Records the issue on this Thread and keeps it for Specify (Propose); a draft's goes with its first message. */
+  keepIssue: () => Promise<void>;
   /** A Thread's Feature panel, its Changes and the next feature's draft; absent on a draft. */
   panelOpen?: boolean;
   togglePanel?: () => void;
@@ -65,6 +88,15 @@ export interface SpecControl {
 }
 
 export const SpecContext = createContext<SpecControl | null>(null);
+
+/**
+ * The issues read in this page, by address: a Thread whose record names an issue its Specify (Propose) has not taken
+ * yet shows it again from here, a new Thread included, with no second glab call.
+ */
+const readIssues = new Map<string, SpecIssue>();
+
+/** Whether the Thread ran the step an issue goes with. */
+const ranFirst = (state: SpecState | null) => !!state?.thread?.ran?.some((s) => s === 'specify' || s === 'propose');
 
 /** A draft opened by Start next feature has the offer accepted already. */
 const NEXT_KEY = (projectId: string) => `uam.spec.next:${projectId}`;
@@ -293,6 +325,94 @@ export function useSpec({
   );
   const canRun = !locked && !runBlocked && !busy;
 
+  // From issue: the service checks glab once per host and keeps the answer; this reads it once per Project and switch.
+  const issuesOn = switchOn && !!settings.sdd_gitlab_issues && !!state?.enabled;
+  const [issuesFor, setIssuesFor] = useState<string | null>(null);
+  const [issue, setIssue] = useState<SpecIssue | null>(null);
+  const [issueError, setIssueError] = useState('');
+  const [issueBusy, setIssueBusy] = useState(false);
+  useEffect(() => {
+    if (!issuesOn) return;
+    const controller = new AbortController();
+    api.specIssueStatus(projectId, controller.signal).then(
+      (s) => setIssuesFor(s.available ? projectId : null),
+      () => !controller.signal.aborted && setIssuesFor(null),
+    );
+    return () => controller.abort();
+  }, [api, projectId, issuesOn]);
+  const issues = issuesOn && issuesFor === projectId;
+  const readIssue = useCallback(
+    async (ref: string) => {
+      setIssueBusy(true);
+      setIssueError('');
+      try {
+        const read = await api.readSpecIssue(projectId, ref.trim());
+        readIssues.set(read.url, read);
+        setIssue(read);
+        return true;
+      } catch (e) {
+        setIssueError(describeError(e));
+        return false;
+      } finally {
+        setIssueBusy(false);
+      }
+    },
+    [api, projectId],
+  );
+  // The Thread's recorded issue waits for its Specify (Propose) until that step went or the owner took it off here.
+  const recorded = state?.thread?.issue;
+  const [doneWith, setDoneWith] = useState<string | null>(null);
+  const waiting = issues && recorded && recorded.url !== doneWith && !ranFirst(state) ? recorded.url : null;
+  const [reread, setReread] = useState<SpecIssue | null>(null);
+  useEffect(() => {
+    // A page opened after the setup has not read it: one read, as the owner's own.
+    if (!waiting || readIssues.has(waiting)) return;
+    let live = true;
+    api.readSpecIssue(projectId, waiting).then(
+      (read) => {
+        readIssues.set(read.url, read);
+        if (live) setReread(read);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, projectId, waiting]);
+  const carried = waiting ? (readIssues.get(waiting) ?? (reread?.url === waiting ? reread : null)) : null;
+  const shownIssue = issue ?? carried;
+  const dropIssue = useCallback(() => {
+    setIssue(null);
+    setIssueError('');
+    if (!recorded || !sessionId) return;
+    setDoneWith(recorded.url);
+    api.specAction(sessionId, { action: 'clear_issue' }).then(
+      (next) => put(++seq.current, next),
+      (e: unknown) => {
+        setDoneWith(null);
+        setIssueError(describeError(e));
+      },
+    );
+  }, [api, put, recorded, sessionId]);
+  const recordIssue = useCallback(
+    async (id: string, read: SpecIssue, keep = false) => {
+      if (!keep) {
+        setIssue(null);
+        setDoneWith(read.url);
+      }
+      // The step went already: a refused record only leaves the Thread without its "From issue".
+      const next = await api
+        .specAction(id, { action: 'issue', issue: { iid: read.iid, url: read.url } })
+        .catch(() => null);
+      if (next && id === sessionId) put(++seq.current, next);
+    },
+    [api, put, sessionId],
+  );
+
+  const keepIssue = useCallback(async () => {
+    if (sessionId && issue) await recordIssue(sessionId, issue, true);
+  }, [issue, recordIssue, sessionId]);
+
   // One value per change: the composer reads it from context and is memoized against everything else.
   return useMemo(
     () => ({
@@ -316,6 +436,14 @@ export function useSpec({
       run,
       onRun,
       blockRun,
+      issues,
+      issue: issues ? shownIssue : null,
+      issueError,
+      issueBusy,
+      readIssue,
+      dropIssue,
+      recordIssue,
+      keepIssue,
     }),
     [
       state,
@@ -337,6 +465,14 @@ export function useSpec({
       runSetup,
       run,
       onRun,
+      issues,
+      shownIssue,
+      issueError,
+      issueBusy,
+      readIssue,
+      dropIssue,
+      recordIssue,
+      keepIssue,
     ],
   );
 }

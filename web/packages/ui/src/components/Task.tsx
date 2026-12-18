@@ -475,6 +475,7 @@ export const Task = memo(
                                     artifactsOpen={panels.artifactsOpen}
                                     onToggleArtifacts={panels.toggleArtifacts}
                                     spec={panels.specHeader}
+                                    specIssue={panels.spec?.state?.thread?.issue}
                                     specOpen={panels.specOpen}
                                     onToggleSpec={panels.toggleSpec}
                                     terminal={settings.terminal}

@@ -24,6 +24,7 @@ import {
   type SessionState,
   type SessionSummary,
   type SpecFeature,
+  type SpecIssueRef,
   type SpecTool,
 } from '../../api';
 import { cn } from '../../lib/cn';
@@ -31,6 +32,7 @@ import { failureWords } from '../../lib/failure';
 import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
 import { BUDGET_REACHED, STOPPED_BY_YOU, commandsLeft } from '../../lib/tasks';
 import type { GitLabRef } from '../../lib/gitlabRefs';
+import { IssueLink } from '../spec/FromIssue';
 import { stopWords } from '../../lib/stop';
 import { awaitsUser } from '../../lib/transcript';
 import { turnBusy } from '../../lib/turnState';
@@ -123,6 +125,8 @@ export interface HeaderProps {
   onToggleArtifacts: () => void;
   /** The Thread's Spec Kit feature or OpenSpec change, while it follows one: its button opens the Feature panel. */
   spec: { tool: SpecTool; feature: SpecFeature } | null;
+  /** The GitLab issue the Thread's first spec step started from: "From issue #N" beside the title opens it. */
+  specIssue?: SpecIssueRef;
   specOpen: boolean;
   onToggleSpec: () => void;
   terminal: boolean;
@@ -361,6 +365,7 @@ export const TaskHeader = memo(
     artifactsOpen,
     onToggleArtifacts,
     spec,
+    specIssue,
     specOpen,
     onToggleSpec,
     terminal,
@@ -511,6 +516,7 @@ export const TaskHeader = memo(
                 <TaskTitle session={session} />
               </h1>
             )}
+            {specIssue && !renaming && <IssueLink issue={specIssue} className="max-sm:hidden" />}
             {/* The state, in the Thread list's label (StateLabel). A phone keeps the glyph alone, and a Settled Thread says so in its composer row, so the squeezed title keeps the room. */}
             <HeaderState session={session} state={state} shown={shown} phone={phone} />
             {/* A Task action in flight is words: nothing in the header turns. */}

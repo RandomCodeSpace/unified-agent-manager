@@ -363,6 +363,9 @@ type Settings struct {
 	// Copilot decides.
 	SDDStepAgents   bool              `json:"sdd_step_agents,omitempty"`
 	SDDStepAgentMap map[string]string `json:"sdd_step_agent_map,omitempty"`
+	// SDDGitLabIssues starts a first spec step from a GitLab issue read
+	// with glab (spec_issue.go); off by default.
+	SDDGitLabIssues bool `json:"sdd_gitlab_issues,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a setup adds to a Project (spectools.CleanOrgSource);
 	// omitted when unset.

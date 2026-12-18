@@ -1,4 +1,4 @@
-import { ArrowRight, Bot, Check, FileText, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Bot, Check, CircleDot, FileText, TriangleAlert } from 'lucide-react';
 import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
@@ -15,10 +15,14 @@ import {
 } from '../../api';
 import { cn } from '../../lib/cn';
 import {
+  FIRST_STEP,
   SPEC_TOOL_LABEL,
   blockerWords,
   currentStep,
   firstStepText,
+  issueStart,
+  issueStep,
+  issueTurn,
   skippable,
   stepTasks,
   stepTurn,
@@ -34,6 +38,7 @@ import { Spinner } from '../ui/spinner';
 import { Textarea } from '../ui/textarea';
 import { clockTime, useApp } from '../common';
 import { RestartConfirm, clearRestartReceipt, restartBusyCount, saveRestartReceipt } from '../UamService';
+import { IssueCard, IssueField, IssueLink } from './FromIssue';
 import { OrgFiles, type OrgEditing, type OrgError } from './OrgFiles';
 import type { SpecControl } from './useSpec';
 
@@ -158,6 +163,31 @@ function StepAgentsLine({ agents }: Readonly<{ agents: SpecStepAgents }>) {
         {noneWords}
       </span>
     </p>
+  );
+}
+
+/**
+ * A first step started from a GitLab issue (f2 shared): its badge and "From issue #N", then a line that says the issue
+ * went in as quoted data, and the owner's notes. The message's Copy and hover keep the whole turn.
+ */
+export function IssueStartMessage({ spec }: Readonly<{ spec: SpecCommand }>) {
+  const start = issueStart(spec.rest);
+  if (!start) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="flex flex-wrap items-center gap-1">
+        <SpecMessageBadge spec={spec} />
+        {start.url ? (
+          <IssueLink issue={{ iid: start.iid, url: start.url }} />
+        ) : (
+          <span className="text-ui text-activity">From issue #{start.iid}</span>
+        )}
+      </span>
+      <span className="text-caption text-muted">
+        Issue #{start.iid} title, labels and description went in as quoted data
+        {start.notes ? `, then your notes: "${start.notes}"` : '.'}
+      </span>
+    </div>
   );
 }
 
@@ -338,6 +368,8 @@ export function SpecTopRow({
     org: SpecOrgChoices;
     orgError?: OrgError;
     first: string;
+    /** The owner's notes for a first step that starts from a GitLab issue. */
+    notes: string;
   } | null>(null);
   const { settings } = useApp();
   const [dialogOpen, setOpen] = useState(false);
@@ -349,16 +381,17 @@ export function SpecTopRow({
   };
   const [restartError, setRestartError] = useState('');
   const off = disabled || control.busy;
-  const error = control.error || restartError;
+  const error = control.error || restartError || (control.issues ? control.issueError : '');
   const project = control.projectName;
   const firstDefault = (tool: SpecToolStatus) => tool.setup && firstStepText(settings, tool.tool, tool.setup.kind);
   const openSetup = (tool: SpecToolStatus, mode: 'init' | 'add_copilot') => {
-    setDialog({ tool, mode, org: {}, first: firstDefault(tool) ?? '' });
+    setDialog({ tool, mode, org: {}, first: firstDefault(tool) ?? '', notes: '' });
     setDialogOpen(true);
   };
   const confirmSetup = async () => {
     if (!dialog) return;
-    const { tool, mode, org, first: text } = dialog;
+    const { tool, mode, org, first: text, notes } = dialog;
+    const issue = mode === 'init' ? control.issue : null;
     setDialogOpen(false);
     const ok = await control.runSetup(tool.tool, mode, Object.keys(org).length ? org : undefined);
     if (typeof ok === 'object') {
@@ -377,8 +410,25 @@ export function SpecTopRow({
     if (!control.draft) await control.check();
     await control.answer('accept');
     const first = tool.setup?.first_step;
-    if (first) control.run(stepTurn(`/${tool.tool}-${first}`, text));
+    // An issue goes with Specify (Propose). A setup that starts with Constitution (Explore) runs that step as set up,
+    // and the issue waits on the Thread for Specify (Propose); a draft's goes with its first message.
+    if (issue && first === FIRST_STEP[tool.tool]) control.run(issueTurn(`/${tool.tool}-${first}`, issue, notes));
+    else {
+      if (issue) await control.keepIssue();
+      if (first) control.run(stepTurn(`/${tool.tool}-${first}`, text));
+    }
   };
+  // From issue on the row's first step (A): a button, then the field, then the issue in the composer as its input.
+  const [issueOpen, setIssueOpen] = useState(false);
+  const firstStep = issueStep(row);
+  const fromIssue = control.issues && !!firstStep && !answering;
+  const issueButton = fromIssue && !control.issue && (
+    <Button size="sm" variant="secondary" disabled={off} onClick={() => setIssueOpen(true)}>
+      <CircleDot />
+      From issue
+    </Button>
+  );
+  const withIssue = fromIssue && control.issue ? ` with #${control.issue.iid}` : '';
 
   let body: ReactNode;
   let tone: 'plain' | 'warning' | 'success' = 'plain';
@@ -513,15 +563,27 @@ export function SpecTopRow({
         <>
           <ToolBadge tool={row.tool} />
           <span className="min-w-0 flex-1 truncate text-ui text-body">
-            <strong className="font-semibold text-ink">{word}</strong> · first step
+            <strong className="font-semibold text-ink">{word}</strong> ·{' '}
+            {fromIssue && issueOpen ? 'from a GitLab issue' : 'first step'}
           </span>
           {answering ? (
             <Pill tone="attention">Waiting for you</Pill>
+          ) : fromIssue && issueOpen ? (
+            <IssueField control={control} disabled={off} onClose={() => setIssueOpen(false)} />
           ) : (
-            <Button size="sm" variant="ink" disabled={off || !control.canRun} onClick={() => control.run(row.command)}>
-              Run {word}
-              <ArrowRight />
-            </Button>
+            <span className="flex shrink-0 items-center gap-1">
+              {issueButton}
+              <Button
+                size="sm"
+                variant="ink"
+                disabled={off || !control.canRun}
+                onClick={() => control.run(row.command)}
+              >
+                Run {word}
+                {withIssue}
+                <ArrowRight />
+              </Button>
+            </span>
           )}
         </>
       );
@@ -536,6 +598,16 @@ export function SpecTopRow({
           control={control}
           answering={answering}
           off={off || !control.canRun}
+          issue={
+            fromIssue
+              ? {
+                  open: issueOpen,
+                  field: <IssueField control={control} disabled={off} onClose={() => setIssueOpen(false)} />,
+                  button: issueButton,
+                  with: withIssue,
+                }
+              : undefined
+          }
         />
       );
       break;
@@ -586,6 +658,9 @@ export function SpecTopRow({
         )}
       >
         {body}
+        {fromIssue && control.issue && (
+          <IssueCard issue={control.issue} onRemove={control.dropIssue} className="mt-1 basis-full" />
+        )}
         {error && (
           <p role="alert" className="basis-full text-caption text-error">
             {error}
@@ -614,6 +689,9 @@ export function SpecTopRow({
           firstText={dialog.first}
           firstDefault={firstDefault(dialog.tool)}
           onFirstText={(first) => setDialog({ ...dialog, first })}
+          control={control}
+          notes={dialog.notes}
+          onNotes={(notes) => setDialog({ ...dialog, notes })}
         />
       )}
     </>
@@ -628,6 +706,7 @@ function StepRow({
   control,
   answering,
   off,
+  issue,
 }: Readonly<{
   tool: SpecTool;
   feature: SpecFeature;
@@ -635,6 +714,8 @@ function StepRow({
   control: SpecControl;
   answering: boolean;
   off: boolean;
+  /** From issue, when the next step is the tool's first: the field while open, the button, and the Run's " with #N". */
+  issue?: { open: boolean; field: ReactNode; button: ReactNode; with: string };
 }>) {
   const current = currentStep(feature);
   const { index, count } = current;
@@ -644,7 +725,11 @@ function StepRow({
   const named = agents && (feature.running || agents.ended) ? agents : undefined;
   const stepAgent = named?.agents.find((a) => a.kind === 'step')?.name;
   const label = named && !feature.running ? stepWord(tool, named.step) : current.label;
-  const place = tasks ? `${tasks.done} of ${tasks.total} tasks` : `step ${index + 1} of ${count}`;
+  const place = issue?.open
+    ? 'from a GitLab issue'
+    : tasks
+      ? `${tasks.done} of ${tasks.total} tasks`
+      : `step ${index + 1} of ${count}`;
   const lead = (
     <>
       <ToolBadge tool={tool} />
@@ -688,26 +773,30 @@ function StepRow({
         ) : (
           blocker && <Pill tone="attention">{blockerWords(blocker)}</Pill>
         )}
-        {!answering &&
-          next &&
-          (feature.running ? (
-            <Button size="sm" variant="secondary" disabled>
-              {next.step === feature.current ? 'Next' : stepWord(tool, next.step)}
-              <ArrowRight />
-            </Button>
-          ) : (
-            <>
-              {skippable(tool, next) && (
-                <Button size="sm" disabled={off} onClick={() => void control.skip(next.step)}>
-                  Skip to {stepWord(tool, next.skip_to)}
-                </Button>
-              )}
-              <Button size="sm" variant="ink" disabled={off} onClick={() => control.run(next.command)}>
-                {next.label}
+        {issue?.open
+          ? issue.field
+          : !answering &&
+            next &&
+            (feature.running ? (
+              <Button size="sm" variant="secondary" disabled>
+                {next.step === feature.current ? 'Next' : stepWord(tool, next.step)}
                 <ArrowRight />
               </Button>
-            </>
-          ))}
+            ) : (
+              <>
+                {skippable(tool, next) && (
+                  <Button size="sm" disabled={off} onClick={() => void control.skip(next.step)}>
+                    Skip to {stepWord(tool, next.skip_to)}
+                  </Button>
+                )}
+                {issue?.button}
+                <Button size="sm" variant="ink" disabled={off} onClick={() => control.run(next.command)}>
+                  {next.label}
+                  {issue?.with}
+                  <ArrowRight />
+                </Button>
+              </>
+            ))}
       </span>
       {named && named.agents.length > 0 && <StepAgentsLine agents={named} />}
     </>
@@ -748,6 +837,9 @@ function SetupDialog({
   firstText,
   firstDefault,
   onFirstText,
+  control,
+  notes,
+  onNotes,
 }: Readonly<{
   tool: SpecToolStatus;
   mode: 'init' | 'add_copilot';
@@ -765,6 +857,13 @@ function SetupDialog({
   /** Undefined from a service older than the first-step texts. */
   firstDefault?: string;
   onFirstText: (text: string) => void;
+  /**
+   * From issue (A4): the same field as the row's, for the first step. The issue goes with Specify (Propose): with that
+   * step it is the step's input, and after Constitution (Explore) it waits on the Thread for it.
+   */
+  control: SpecControl;
+  notes: string;
+  onNotes: (notes: string) => void;
 }>) {
   const setup: SpecSetup | undefined = tool.setup;
   // The org file whose Change field is open: setup waits for its Done or Cancel, and each opening starts with none.
@@ -776,7 +875,13 @@ function SetupDialog({
   }
   const name = SPEC_TOOL_LABEL[tool.tool];
   const code = (s: string) => <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm">{s}</code>;
-  const first = mode === 'init' ? setup?.first_step : undefined;
+  const setupFirst = mode === 'init' ? setup?.first_step : undefined;
+  const [issueOpen, setIssueOpen] = useState(false);
+  const fromIssue = !!setupFirst && control.issues;
+  const issue = fromIssue ? control.issue : null;
+  const first = setupFirst;
+  // Whether the issue goes with this first step, or waits for Specify (Propose) after it.
+  const issueNow = !!issue && first === FIRST_STEP[tool.tool];
   const orgFiles = mode === 'init' ? (setup?.org_files ?? []) : [];
   return (
     <Dialog
@@ -848,23 +953,46 @@ function SetupDialog({
             <strong className="font-semibold text-ink">
               {name} · {stepWord(tool.tool, first)}
             </strong>
-            {firstText === firstDefault && (
-              <span className="ml-auto inline-flex h-5 items-center rounded-full bg-tint-well px-1.5 text-caption font-medium text-body">
+            {!issueNow && firstText === firstDefault && (
+              <span className="inline-flex h-5 items-center rounded-full bg-tint-well px-1.5 text-caption font-medium text-body">
                 From Settings
               </span>
             )}
+            {fromIssue && !issue && !issueOpen && (
+              <Button variant="link" className="ml-auto text-activity" onClick={() => setIssueOpen(true)}>
+                <CircleDot />
+                From a GitLab issue
+              </Button>
+            )}
           </div>
+          {fromIssue && issueOpen && !issue && (
+            <IssueField control={control} disabled={false} onClose={() => setIssueOpen(false)} />
+          )}
+          {fromIssue && control.issueError && (
+            <p role="alert" className="text-caption text-error">
+              {control.issueError}
+            </p>
+          )}
+          {issue && <IssueCard issue={issue} onRemove={control.dropIssue} lines={0} />}
+          {issue && !issueNow && (
+            <p className="text-caption text-body">
+              Issue #{issue.iid} goes with {stepWord(tool.tool, FIRST_STEP[tool.tool])}, after{' '}
+              {stepWord(tool.tool, first)}
+            </p>
+          )}
           <Textarea
             id="spec-first-text"
-            rows={4}
+            rows={issueNow ? 2 : 4}
             className="bg-raised"
-            placeholder={firstStepWords[first]}
+            placeholder={issueNow ? 'Add notes (optional)' : firstStepWords[first]}
             aria-describedby="spec-first-sends"
-            value={firstText}
-            onChange={(e) => onFirstText(e.target.value)}
+            value={issueNow ? notes : firstText}
+            onChange={(e) => (issueNow ? onNotes(e.target.value) : onFirstText(e.target.value))}
           />
           <span id="spec-first-sends" className="font-mono text-code-sm text-muted">
-            Sends /{tool.tool}-{first} {firstText.trim() ? 'with this text' : 'alone'}
+            {issueNow
+              ? `Sends /${tool.tool}-${first} with issue #${issue.iid}${notes.trim() ? ' and your notes' : ''}`
+              : `Sends /${tool.tool}-${first} ${firstText.trim() ? 'with this text' : 'alone'}`}
           </span>
         </div>
       )}

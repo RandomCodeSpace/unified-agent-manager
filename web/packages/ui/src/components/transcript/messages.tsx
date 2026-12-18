@@ -3,7 +3,7 @@ import { memo, useContext, useState, type ReactNode } from 'react';
 import type { Item, TurnPeer } from '../../api';
 import { cn } from '../../lib/cn';
 import type { Stamp } from '../../lib/receipts';
-import { specCommand, splitAgentLines } from '../../lib/spec';
+import { issueStart, specCommand, splitAgentLines } from '../../lib/spec';
 import { parseActionLine } from '../../lib/surface';
 import { duration, peerText, rerunShown } from '../../lib/transcript';
 import { ItemAttachments } from '../Attachments';
@@ -12,7 +12,7 @@ import { BodyNotice, HELD_PREVIEW, useItemBody, useWholeText, type WholeText } f
 import { PlanNotice } from '../Plan';
 import { Receipts } from '../Receipts';
 import { ReferenceProse } from '../ReferenceCite';
-import { SpecAgentLines, SpecMessageBadge } from '../spec/SpecRow';
+import { IssueStartMessage, SpecAgentLines, SpecMessageBadge } from '../spec/SpecRow';
 import { SurfaceActionChip } from '../SurfaceActionChip';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
@@ -169,7 +169,12 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, 
       )}
       {item.delivery === 'autopilot' && <span className="block text-caption text-accent">Autopilot</span>}
       {item.steer_status === 'not_delivered' && <span className="block text-caption text-error">Not delivered</span>}
-      {spec ? (
+      {spec && agentParts && issueStart(agentParts.rest) ? (
+        <div className="min-w-0">
+          <IssueStartMessage spec={{ ...spec, rest: agentParts.rest }} />
+          {!!agentParts.lines.length && <SpecAgentLines lines={agentParts.lines} />}
+        </div>
+      ) : spec ? (
         <div className="min-w-0">
           <SpecMessageBadge spec={spec} />
           {agentParts?.rest.trim() &&

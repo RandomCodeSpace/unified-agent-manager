@@ -16,6 +16,7 @@ import {
   type QueuedPrompt,
   type SessionDetail,
   type SessionSummary,
+  type SpecIssueRef,
   type Subagent,
   type TaskSettings,
   type ThreadPlace,
@@ -197,6 +198,8 @@ export interface FirstMessage {
   spec?: 'accept' | 'decline';
   /** The text is a spec step's turn (a Run, or the accepted draft's first step): the service adds its agent lines. */
   spec_step?: boolean;
+  /** The GitLab issue the first step starts from, recorded with the accept. */
+  specIssue?: SpecIssueRef;
 }
 
 /** A composer for a Task that does not exist yet: `send` creates it and delivers the message, and throws while nothing was created. */

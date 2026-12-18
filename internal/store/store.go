@@ -692,7 +692,8 @@ type WebState struct {
 // "declined"; Tool is "speckit" or "openspec"; Change is the OpenSpec change
 // the Thread works on, "" for the newest. Ran lists the steps whose skills
 // the Thread loaded, and Skipped the optional steps the owner skipped, in
-// order, without duplicates.
+// order, without duplicates. Issue is the GitLab issue its first step
+// started from; nil when none.
 type WebSpec struct {
 	Mode    string   `json:"mode"`
 	Tool    string   `json:"tool,omitempty"`
@@ -702,6 +703,7 @@ type WebSpec struct {
 	// Agents are the agents the last step UAM sent named; nil when it
 	// named none.
 	Agents *WebSpecAgents `json:"agents,omitempty"`
+	Issue  *WebSpecIssue  `json:"issue,omitempty"`
 }
 
 // WebSpecAgents are the agents a step's turn named, sent at At.
@@ -718,6 +720,13 @@ type WebSpecAgent struct {
 	Kind string `json:"kind"`
 	Name string `json:"name"`
 	None bool   `json:"none,omitempty"`
+}
+
+// WebSpecIssue is a GitLab issue of the Thread's Project: its number in the
+// project and its web address.
+type WebSpecIssue struct {
+	IID int64  `json:"iid"`
+	URL string `json:"url"`
 }
 
 // WebNativePaths is a native session diff read: the files it listed, with a
@@ -1114,6 +1123,10 @@ type WebSettings struct {
 	// decides.
 	SDDStepAgents   bool              `json:"sdd_step_agents,omitempty"`
 	SDDStepAgentMap map[string]string `json:"sdd_step_agent_map,omitempty"`
+	// SDDGitLabIssues lets a Thread's first Spec Kit or OpenSpec step start
+	// from an issue of the Project's GitLab project, read with glab. Off
+	// when absent.
+	SDDGitLabIssues bool `json:"sdd_gitlab_issues,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a Spec Kit or OpenSpec setup adds to a Project: an
 	// absolute path, a path starting with ~/ or an https address. None when

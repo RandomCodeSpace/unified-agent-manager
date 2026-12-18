@@ -855,6 +855,8 @@ export interface Settings {
   sdd_step_agents?: boolean;
   /** The step agents by step key (`STEP_AGENT_ROWS`); a step not listed is Copilot decides. */
   sdd_step_agent_map?: Record<string, string>;
+  /** Whether a first Spec Kit or OpenSpec step can start from an issue of the Project's GitLab project, read with one glab call; absent while off, the default. */
+  sdd_gitlab_issues?: boolean;
   /** Whether a turn that failed on a rate limit is continued after 30 s, 2 min and 5 min, and one that filled the context compacted and continued once (`failure-retry-v1`); absent while off, the default. */
   failure_retry?: boolean;
   /** Whether the Decision model checks a Thread's title every third turn that ends with a reply, and the Utility model retitles it when the title is out of date; absent while off, the default. Renamed, pinned and settled Threads are skipped. */

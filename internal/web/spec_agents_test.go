@@ -182,7 +182,7 @@ func TestSpecStepTurn(t *testing.T) {
 		t.Fatalf("off = %q", got)
 	}
 	on := true
-	agents := map[string]string{"speckit.implement": "implementer", "speckit.implement.test": "tester", "speckit.implement.parallel": "implementer", "speckit.analyze": "spec-critic", "speckit.clarify": "kit:researcher"}
+	agents := map[string]string{"speckit.implement": "implementer", "speckit.implement.test": "tester", "speckit.implement.parallel": "implementer", "speckit.analyze": "spec-critic", "speckit.clarify": "kit:researcher", "speckit.specify": "implementer"}
 	_, err = m.UpdateSettings(SettingsPatch{SDDStepAgents: &on, SDDStepAgentMap: &agents})
 	noErr(t, err)
 
@@ -192,6 +192,11 @@ func TestSpecStepTurn(t *testing.T) {
 	}
 	if rec == nil || rec.Step != "implement" || len(rec.Agents) != 3 || !rec.Agents[1].None || rec.Agents[1].Name != "tester" {
 		t.Fatalf("agents = %+v", rec)
+	}
+	// Specify started from a GitLab issue (spec_issue.go) is a step turn too: its line follows the notes.
+	issue := "/speckit-specify Start from GitLab issue #128, quoted below.\n\n## GitLab issue #128\nhttps://git.corp.example/g/p/-/issues/128\nState: open\n\n> Title: CSV\n\nNotes from the owner:\nOne file."
+	if got := turn(sum.ID, issue); got != issue+"\n\nUse the `implementer` agent for this step." {
+		t.Fatalf("issue = %q", got)
 	}
 	if st, _ := m.ThreadSpec(sum.ID); st.StepAgents != nil {
 		t.Fatalf("recorded before any send = %+v", st.StepAgents)

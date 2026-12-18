@@ -58,6 +58,7 @@ import type {
   Reference,
   Scope,
   SpecCheckResult,
+  SpecIssueRef,
   SpecState,
   Surface,
   SurfaceAction,
@@ -501,8 +502,14 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
     spec: (id: string, signal?: AbortSignal) =>
       call<SpecState>('GET', `/api/sessions/${enc(id)}/spec`, undefined, false, signal),
     /** Answers the offer (accept, decline), offers it again after a decline, or skips an optional step; the answer is the new state. */
-    specAction: (id: string, body: { action: 'accept' | 'decline' | 'reoffer' } | { action: 'skip'; step: string }) =>
-      call<SpecState>('POST', `/api/sessions/${enc(id)}/spec`, body),
+    specAction: (
+      id: string,
+      body:
+        | { action: 'accept'; issue?: SpecIssueRef }
+        | { action: 'decline' | 'reoffer' | 'clear_issue' }
+        | { action: 'skip'; step: string }
+        | { action: 'issue'; issue: SpecIssueRef },
+    ) => call<SpecState>('POST', `/api/sessions/${enc(id)}/spec`, body),
     /** Finds the tools again and reloads the Thread's skills (Check again). */
     specCheck: (id: string) => call<SpecCheckResult>('POST', `/api/sessions/${enc(id)}/spec/check`),
   };
