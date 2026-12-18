@@ -73,7 +73,8 @@ describe('useTitleToast', () => {
     t.start('a').accepted(2);
     t.set({ sessions: [kept('a', 2), row('b')] });
     expect(t.shown()).toMatchObject({ kept: true, title: 'Old a' });
-    expect(vi.getTimerCount()).toBe(1);
+    // The toast's hide timer and the watch's 2-minute bound.
+    expect(vi.getTimerCount()).toBe(2);
     t.hook.unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -156,6 +157,23 @@ describe('useTitleToast', () => {
     expect(t.hook.result.current.watched.a).toBeUndefined();
     t.set({ sessions: [made('a', 4), row('b')] });
     expect(t.shown()).toBeNull();
+  });
+
+  test('a watch still open after 2 minutes ends without a toast, and another instance clears its bound', () => {
+    const t = setup();
+    t.start('a').accepted(2);
+    t.set({ sessions: [running('a', 2), row('b')] });
+    act(() => vi.advanceTimersByTime(119_999));
+    expect(t.hook.result.current.watched.a).toBeTruthy();
+    act(() => vi.advanceTimersByTime(1));
+    expect(t.hook.result.current.watched.a).toBeUndefined();
+    t.set({ sessions: [made('a', 2), row('b')] });
+    expect(t.shown()).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    t.start('b');
+    expect(vi.getTimerCount()).toBe(1);
+    t.set({ api: {} });
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   test('a Thread removed while its title is made gets no toast', () => {
