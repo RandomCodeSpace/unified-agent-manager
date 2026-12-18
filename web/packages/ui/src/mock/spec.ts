@@ -510,14 +510,23 @@ export function specMock({
         const action = String(body.action ?? '');
         const current = stateOf(t, s);
         if (!current.enabled) return json(200, current);
-        // As the service: accept and decline need a configured tool; only Spec Kit's Clarify and Analyze are skipped.
+        // As the service: accept needs a configured tool, and a decline without one declines the setup offer;
+        // reoffer undoes a decline; only Spec Kit's Clarify and Analyze are skipped.
         if (action === 'accept' || action === 'decline') {
-          if (!current.tool) return json(409, { error: 'neither Spec Kit nor OpenSpec is set up in this folder' });
+          if (!current.tool && action === 'accept')
+            return json(409, { error: 'neither Spec Kit nor OpenSpec is set up in this folder' });
+          const tool = current.thread?.tool ?? (current.tool || undefined);
           threads.set(t.id, {
             ...current.thread,
             mode: action === 'accept' ? 'accepted' : 'declined',
-            tool: current.thread?.tool ?? current.tool,
+            ...(tool && { tool }),
           });
+        } else if (action === 'reoffer') {
+          const record = threads.get(t.id);
+          if (record?.mode === 'declined') {
+            if (record.tool) threads.set(t.id, { ...record, mode: 'offered' });
+            else threads.delete(t.id);
+          }
         } else if (action === 'skip') {
           const step = String(body.step ?? '');
           if (current.thread?.mode !== 'accepted')
@@ -526,7 +535,7 @@ export function specMock({
             return json(400, { error: "only Spec Kit's clarify and analyze steps can be skipped" });
           const skipped = current.thread.skipped ?? [];
           threads.set(t.id, { ...current.thread, skipped: skipped.includes(step) ? skipped : [...skipped, step] });
-        } else return json(400, { error: 'action must be accept, decline or skip' });
+        } else return json(400, { error: 'action must be accept, decline, reoffer or skip' });
         return json(200, stateOf(t, s));
       }
       m = /^\/api\/projects\/([^/]+)\/spec(\/setup)?$/.exec(path);
@@ -586,6 +595,12 @@ export function specMock({
         if (!enabled()) return json(200, { enabled: false });
         dismissed.add(id);
         return json(204);
+      }
+      if (method === 'POST' && body.action === 'offer_setup') {
+        if (!enabled()) return json(200, { enabled: false });
+        dismissed.delete(id);
+        const { thread: _, feature: __, ...st } = projectState();
+        return json(200, st);
       }
       return null;
     },

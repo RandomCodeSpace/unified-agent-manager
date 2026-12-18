@@ -383,6 +383,9 @@ export function SpecTopRow({
             )}
           </p>
           <span className="flex shrink-0 flex-wrap items-center gap-1">
+            <Button size="sm" disabled={off} onClick={() => void control.answer('decline')}>
+              Not now
+            </Button>
             <Button size="sm" disabled={off} onClick={() => void control.dismissSetup()}>
               Not in this Project
             </Button>

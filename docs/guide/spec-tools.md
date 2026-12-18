@@ -34,6 +34,12 @@ When the Project has `.specify/` (Spec Kit) or `openspec/config.yaml`
 (or **Use OpenSpec**) builds the Thread as a feature (or change). **Not now**
 removes the offer for that Thread.
 
+To get a removed offer back, open **Tools** in the composer, then the
+**Agent** tab. Its **Spec Kit and OpenSpec** section lists each offer
+turned off for the Thread or its Project. The section appears only when
+an offer is off. **Offer again** on the Thread's row shows the offer in
+that Thread again.
+
 If the tool cannot run its steps in a Thread, the offer becomes a warning
 that says what is missing:
 
@@ -61,7 +67,11 @@ Thread's composer offers to set it up. A dialog shows the command UAM
 runs, the folders it adds, what it leaves alone and the first step.
 UAM runs no git command and commits nothing; the new files appear in
 Changes. **Set up and start** runs the setup and sends the first step.
-**Not in this Project** stops the offer for that Project.
+**Not now** removes the offer for that Thread only. **Not in this
+Project** stops the offer for every Thread of that Project. In
+**Tools**, the **Agent** tab's **Spec Kit and OpenSpec** section lists
+either choice. **Offer again** on the **Setup offer** row shows the offer
+again in every Thread of the Project.
 
 ### Org files
 

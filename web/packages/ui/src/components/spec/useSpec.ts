@@ -37,6 +37,10 @@ export interface SpecControl {
   skip: (step: string) => Promise<void>;
   check: () => Promise<void>;
   dismissSetup: () => Promise<void>;
+  /** Offer again: undoes this Thread's (draft's) Not now. */
+  reoffer: () => Promise<void>;
+  /** Offer again: undoes the Project's Not in this Project. */
+  offerSetup: () => Promise<void>;
   /**
    * Whether the setup ran, or the org file that stopped it before anything was written (the row stays the offer, and the
    * dialog shows the reason).
@@ -241,6 +245,21 @@ export function useSpec({
       setTick((t) => t + 1);
     });
   }, [act, api, projectId]);
+  const reoffer = useCallback(async () => {
+    if (!sessionId) {
+      setChoice(undefined);
+      return;
+    }
+    await act(() => api.specAction(sessionId, { action: 'reoffer' }));
+  }, [act, api, sessionId]);
+  const offerSetup = useCallback(async () => {
+    await act(async () => {
+      const next = await api.offerSpecSetup(projectId);
+      // The answer is the Project's state, which a draft shows; a Thread reads its own again.
+      if (!sessionId) return next;
+      setTick((t) => t + 1);
+    });
+  }, [act, api, projectId, sessionId]);
   const runSetup = useCallback(
     async (tool: SpecTool, mode: 'init' | 'add_copilot', orgFiles?: SpecOrgChoices) => {
       setSetup({ tool });
@@ -288,6 +307,8 @@ export function useSpec({
       skip,
       check,
       dismissSetup,
+      reoffer,
+      offerSetup,
       runSetup,
       run,
       onRun,
@@ -307,6 +328,8 @@ export function useSpec({
       skip,
       check,
       dismissSetup,
+      reoffer,
+      offerSetup,
       runSetup,
       run,
       onRun,

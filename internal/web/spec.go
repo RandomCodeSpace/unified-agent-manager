@@ -47,7 +47,8 @@ func (s SpecState) MarshalJSON() ([]byte, error) {
 }
 
 // SpecAction is a POST to a Thread's spec: accept or decline the workflow,
-// or skip one of its optional steps.
+// offer it again after a decline, or skip one of its optional steps. A
+// Project's spec takes dismiss_setup and offer_setup.
 type SpecAction struct {
 	Action string `json:"action"`
 	Step   string `json:"step,omitempty"`
@@ -77,16 +78,20 @@ func (s *Server) handleProjectSpecAction(w http.ResponseWriter, r *http.Request)
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if body.Action != "dismiss_setup" {
-		writeError(w, http.StatusBadRequest, "action must be dismiss_setup")
+	if body.Action != "dismiss_setup" && body.Action != "offer_setup" {
+		writeError(w, http.StatusBadRequest, "action must be dismiss_setup or offer_setup")
 		return
 	}
-	on, err := s.m.DismissSpecSetup(r.PathValue("id"))
-	if err == nil && !on {
+	id, dismiss := r.PathValue("id"), body.Action == "dismiss_setup"
+	on, err := s.m.SetSpecSetupDismissed(id, dismiss)
+	switch {
+	case err == nil && !on:
 		writeJSON(w, http.StatusOK, SpecState{})
-		return
+	case err != nil || dismiss:
+		writeNoContent(w, err)
+	default:
+		respond(w, http.StatusOK)(s.m.ProjectSpec(id))
 	}
-	writeNoContent(w, err)
 }
 
 // ThreadSpec reads the spec state for Thread id's folder.
@@ -175,13 +180,15 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 }
 
 // UpdateThreadSpec applies a to Thread id's workflow and returns the new
-// state. Accept and decline name the tool the Thread uses; skip records an
-// optional Spec Kit step the owner skipped, in an accepted workflow.
+// state. Accept and decline name the tool the Thread uses; a decline with
+// no tool set up declines the offer to set one up. Reoffer undoes a
+// decline. Skip records an optional Spec Kit step the owner skipped, in an
+// accepted workflow.
 func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	switch a.Action {
-	case "accept", "decline", "skip":
+	case "accept", "decline", "reoffer", "skip":
 	default:
-		return SpecState{}, newError(http.StatusBadRequest, "action must be accept, decline or skip")
+		return SpecState{}, newError(http.StatusBadRequest, "action must be accept, decline, reoffer or skip")
 	}
 	m.mu.Lock()
 	s := m.sessions[id]
@@ -226,13 +233,23 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		if next.Tool == "" || detected.Find(next.Tool) == nil || !detected.Find(next.Tool).Configured {
 			next.Tool = detected.Tool
 		}
-		if next.Tool == "" {
+		if next.Tool == "" && a.Action == "accept" {
 			m.mu.Unlock()
 			return SpecState{}, newError(http.StatusConflict, "neither Spec Kit nor OpenSpec is set up in this folder")
 		}
 		next.Mode = specAccepted
 		if a.Action == "decline" {
 			next.Mode = specDeclined
+		}
+	case "reoffer":
+		// A Thread that declined no tool has nothing else to keep.
+		switch {
+		case next.Mode != specDeclined:
+			next = s.spec
+		case next.Tool == "":
+			next = nil
+		default:
+			next.Mode = specOffered
 		}
 	case "skip":
 		optional, known := spectools.SpecKitSteps()[a.Step]
@@ -254,9 +271,10 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	return specState(dir, detected, dismissed, scratch, thread, skill), nil
 }
 
-// DismissSpecSetup turns the offer to set up a spec tool off for Project
-// id. False, with nothing changed, when the setting is off.
-func (m *Manager) DismissSpecSetup(id string) (bool, error) {
+// SetSpecSetupDismissed turns the offer to set up a spec tool off for
+// Project id, or back on. False, with nothing changed, when the setting is
+// off.
+func (m *Manager) SetSpecSetupDismissed(id string, dismissed bool) (bool, error) {
 	m.mu.Lock()
 	p, on := m.projects[id], m.settings.SpecTools
 	m.mu.Unlock()
@@ -271,14 +289,14 @@ func (m *Manager) DismissSpecSetup(id string) (bool, error) {
 		if !ok {
 			return errProjectNotFound
 		}
-		stored.SpecSetupDismissed = true
+		stored.SpecSetupDismissed = dismissed
 		cfg.WebProjects[id] = stored
 		return nil
 	}); err != nil {
 		return false, err
 	}
 	m.mu.Lock()
-	p.specSetupDismissed = true
+	p.specSetupDismissed = dismissed
 	m.mu.Unlock()
 	return true, nil
 }

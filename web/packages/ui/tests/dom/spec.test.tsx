@@ -250,7 +250,7 @@ describe('setup on a new Thread', () => {
     const offer = await row('Spec tools');
     expect(offer.getByText('Spec Kit and OpenSpec are installed.')).toBeTruthy();
     const buttons = offer.getAllByRole('button').map((b) => b.textContent);
-    expect(buttons).toEqual(['Not in this Project', 'Set up Spec Kit…', 'Set up OpenSpec…']);
+    expect(buttons).toEqual(['Not now', 'Not in this Project', 'Set up Spec Kit…', 'Set up OpenSpec…']);
     await user.click(offer.getByRole('button', { name: 'Not in this Project' }));
     expect(dismiss).toHaveBeenCalledWith('p1');
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
@@ -613,6 +613,107 @@ describe('a draft’s answer', () => {
     const bodies = fetch.mock.calls.map(([, init]) => String(init?.body ?? ''));
     expect(bodies.some((b) => b.includes('/speckit-specify'))).toBe(false);
     expect(prompts(mock).some((t) => t.includes('/speckit-specify'))).toBe(false);
+  });
+});
+
+/** Opens the composer's Tools on its Agent tab; null when the Agent tab is not there. */
+async function agentTab(user: ReturnType<typeof renderApp>['user']) {
+  await user.click(document.getElementById('composer-tools')!);
+  const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
+  const tab = panel.queryByRole('tab', { name: 'Agent' });
+  if (!tab) return null;
+  await user.click(tab);
+  return panel;
+}
+
+const offers = (panel: ReturnType<typeof within>) => panel.queryByRole('region', { name: 'Spec Kit and OpenSpec' });
+
+describe('Not now on the setup offer', () => {
+  test('a draft keeps it and sends it with the first message; the new Thread stays without the offer', async () => {
+    const action = vi.spyOn(api, 'specAction');
+    const dismiss = vi.spyOn(api, 'dismissSpecSetup');
+    const { user } = await openSpec('#new=p1', 'setup');
+    const offer = await row('Spec tools');
+    expect(offer.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Not now',
+      'Not in this Project',
+      'Set up Spec Kit…',
+    ]);
+    await user.click(offer.getByRole('button', { name: 'Not now' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
+    expect(action).not.toHaveBeenCalled();
+    await fill(user, composer(), 'Just a question');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
+    const id = window.location.hash.slice('#task='.length);
+    expect(action).toHaveBeenCalledWith(id, { action: 'decline' });
+    expect(dismiss).not.toHaveBeenCalled();
+    expect((await api.spec(id)).thread?.mode).toBe('declined');
+    expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull();
+  });
+
+  test('an open Thread saves it for this Thread only', async () => {
+    const action = vi.spyOn(api, 'specAction');
+    const dismiss = vi.spyOn(api, 'dismissSpecSetup');
+    const { user } = await openSpec('#task=t3', 'setup');
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Not now' }));
+    expect(action).toHaveBeenCalledWith('t3', { action: 'decline' });
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
+    expect(dismiss).not.toHaveBeenCalled();
+    expect((await api.projectSpec('p1')).setup_dismissed).toBe(false);
+  });
+});
+
+describe('offering again from Tools', () => {
+  test('the Agent tab has no Spec Kit and OpenSpec section while nothing is turned off', async () => {
+    const { user } = await openSpec('#task=t3', 'setup');
+    await row('Spec tools');
+    const panel = await agentTab(user);
+    // The Thread's custom agents give it the Agent tab; the tab ends without the section.
+    expect(panel?.getByRole('tab', { name: 'Agent' }).getAttribute('aria-selected')).toBe('true');
+    expect(offers(panel!)).toBeNull();
+  });
+
+  test('a Thread’s Not now: Offer again brings the notice back in this Thread', async () => {
+    const action = vi.spyOn(api, 'specAction');
+    const { user } = await openSpec('#task=t3', 'offer');
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Not now' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
+    const section = within(offers((await agentTab(user))!)!);
+    expect(section.getByText('Spec Kit in this Thread')).toBeTruthy();
+    expect(section.getByText('Declined: you chose Not now')).toBeTruthy();
+    expect(section.queryByText(/^Setup offer/)).toBeNull();
+    await user.click(section.getByRole('button', { name: 'Offer again' }));
+    expect(action).toHaveBeenLastCalledWith('t3', { action: 'reoffer' });
+    expect(await screen.findByText('This Project uses Spec Kit.')).toBeTruthy();
+    await waitFor(() => expect(offers(within(screen.getByRole('dialog', { name: 'Tools' })))).toBeNull());
+  });
+
+  test('a draft’s Not now on the setup offer: Offer again brings it back, with nothing sent', async () => {
+    const action = vi.spyOn(api, 'specAction');
+    const { user } = await openSpec('#new=p1', 'setup');
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Not now' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
+    const section = within(offers((await agentTab(user))!)!);
+    expect(section.getByText('Spec Kit in this Thread')).toBeTruthy();
+    await user.click(section.getByRole('button', { name: 'Offer again' }));
+    expect(await screen.findByText('Spec Kit is installed on this machine.')).toBeTruthy();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  test('a Project’s Not in this Project: Offer again brings the setup offer back for its Threads', async () => {
+    const offer = vi.spyOn(api, 'offerSpecSetup');
+    const { user } = await openSpec('#task=t3', 'setup');
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Not in this Project' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
+    const section = within(offers((await agentTab(user))!)!);
+    expect(section.getByText('Setup offer · unified-agent-manager')).toBeTruthy();
+    expect(section.getByText('Hidden: you chose Not in this Project')).toBeTruthy();
+    expect(section.queryByText(/in this Thread$/)).toBeNull();
+    await user.click(section.getByRole('button', { name: 'Offer again' }));
+    expect(offer).toHaveBeenCalledWith('p1');
+    expect(await screen.findByText('Spec Kit is installed on this machine.')).toBeTruthy();
+    expect((await api.projectSpec('p1')).setup_dismissed).toBe(false);
   });
 });
 

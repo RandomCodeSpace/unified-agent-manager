@@ -159,6 +159,25 @@ export function specRow(
   return { kind: 'setup', tools: [...offered].sort((a, b) => Number(order(b)) - Number(order(a))) };
 }
 
+/**
+ * What the owner turned off, for the Tools' Agent tab: `thread`, the tool's name when this Thread (or the draft) said
+ * Not now to the offer or the setup offer; `project`, when its Project said Not in this Project. null when nothing is off.
+ */
+export function specTurnedOff(
+  state: SpecState | null,
+  { draft, choice }: { draft?: boolean; choice?: DraftChoice },
+): { thread?: string; project: boolean } | null {
+  if (!state?.enabled) return null;
+  const declined = draft ? choice === 'decline' : state.thread?.mode === 'declined';
+  const project = !!state.setup_dismissed;
+  if (!declined && !project) return null;
+  if (!declined) return { project };
+  const tool = state.thread?.tool || state.tool;
+  // A declined setup offer names the tools it offered.
+  const offered = (state.tools ?? []).filter((t) => t.can_setup).map((t) => SPEC_TOOL_LABEL[t.tool]);
+  return { thread: tool ? SPEC_TOOL_LABEL[tool] : offered.join(' and ') || SPEC_TOOL_LABEL.speckit, project };
+}
+
 /** The CLI and its subcommand ("specify init"), for the setting-up row. */
 function commandName(setup?: SpecSetup): string {
   return setup?.command.split(/\s+/).slice(0, 2).join(' ') ?? '';
