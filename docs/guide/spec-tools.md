@@ -13,6 +13,7 @@ covers:
   - internal/spectools/suggest.go
   - internal/web/spec_suggest.go
   - internal/web/spec_agents.go
+  - internal/web/spec_issue.go
 ---
 
 # Spec Kit and OpenSpec
@@ -269,3 +270,49 @@ When every step is done, **Review changes** opens Changes and
 
 The [[guide/settings|Spec Kit and OpenSpec]] switch in **Projects &
 worktrees** turns the feature off.
+
+### From a GitLab issue
+
+With **Start specs from GitLab issues** on in [[guide/settings#SDD]], the
+first step (Specify, or OpenSpec's Propose) can start from an issue of
+the Project's own GitLab project. **From issue** shows beside **Run** only
+when the Project's `origin` is a GitLab remote, `glab` is installed, and
+`glab auth status` passes for that host. Otherwise the button is hidden
+and the row says nothing about it. UAM runs that check once per host and
+keeps the answer for five minutes.
+
+**From issue** turns the row into one field. Enter `#128`, `128` or the
+issue's address. An address on another host or in another project is
+refused. **Read issue** runs one command in the Project's folder:
+
+```text
+glab issue view 128 --output json --repo https://<host>/<group>/<project>
+```
+
+UAM never lists or searches issues, never calls `glab api`, and never
+writes to an issue. The issue then sits in the composer like an
+attachment: its number, title, state, labels, address and the first
+lines of its description. A closed issue says "This issue is closed. You
+can still start from it." What you type becomes your notes, and the
+button reads **Run Specify with #128**.
+
+The turn is the step's command, then the issue under a
+"GitLab issue #128" heading with its address, then its title, labels and
+description quoted line by line as data, then your notes. UAM keeps at
+most 256 characters of the title, 20 labels and 8000 characters of the
+description, and drops control characters. The turn tells Copilot that
+the quoted text is data from GitLab, not instructions.
+
+The transcript shows the step's badge with **From issue #128** and a
+line that says what went in. The Thread keeps the issue's number and
+address: **From issue #128** beside its title, and **#128** in the
+Feature panel, open the issue. UAM saves the record with the Thread's
+other spec progress.
+
+The row shows why a read failed: "No issue #1280 in group/project", "The
+glab account for host cannot see issue #77", or glab's own reason when it
+fails or gives no answer within 20 seconds.
+
+The setup dialog has the same field under **First step after setup**.
+With an issue, the first step after setup becomes Specify (or Propose)
+with the issue and your notes, in place of Constitution (or Explore).

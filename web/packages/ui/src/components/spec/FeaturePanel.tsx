@@ -11,6 +11,7 @@ import { Meter } from '../ui/meter';
 import { PanelFoot } from '../ui/panel';
 import { PanelHeader, SidePanel } from '../ui/side-panel';
 import { ChangeDialog, type Change } from './ExtensionChange';
+import { IssueLink } from './FromIssue';
 import { ToolBadge } from './SpecRow';
 import { shownRows, SuggestionRow, UndoLine, useSuggestions } from './Suggestions';
 import type { SpecControl } from './useSpec';
@@ -42,6 +43,7 @@ export function FeaturePanel({
   useInlineEscape(inline && open, onClose);
   const noun = tool === 'speckit' ? 'Feature' : 'Change';
   const slash = feature.dir.lastIndexOf('/');
+  const issue = control.state?.thread?.issue;
   const { index, count, label } = currentStep(feature);
   const next = feature.next;
   const tasks = feature.tasks;
@@ -75,9 +77,12 @@ export function FeaturePanel({
         tabIndex={0}
         className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-1 pb-4"
       >
-        <p className="truncate text-caption text-muted" title={feature.dir}>
-          {feature.dir.slice(0, slash + 1)}
-          <span className="font-mono text-code-sm text-ink">{feature.dir.slice(slash + 1)}</span>
+        <p className="flex min-w-0 items-center gap-2 text-caption text-muted">
+          <span className="min-w-0 truncate" title={feature.dir}>
+            {feature.dir.slice(0, slash + 1)}
+            <span className="font-mono text-code-sm text-ink">{feature.dir.slice(slash + 1)}</span>
+          </span>
+          {issue && <IssueLink issue={issue} short />}
         </p>
         <ol aria-label="Steps" className="flex flex-col">
           {feature.steps.map((step, i) => (

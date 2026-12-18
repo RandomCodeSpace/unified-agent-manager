@@ -362,6 +362,9 @@ export function install(): {
   if (agentsMessage)
     for (const t of st.tasks)
       t.items.push({ id: `u-agents-${t.id}`, kind: 'user', text: agentsMessage, time: new Date().toISOString() });
+  // `?mock&issues=1` starts with Start specs from GitLab issues on, glab signed in.
+  if (new URLSearchParams(window.location.search).get('issues') === '1')
+    st.settings = { ...st.settings, sdd_gitlab_issues: true };
   const received: Received[] = [];
   // Each Task's kept asides, oldest first; a new one is kept and sent as the service does.
   const asides = seedAsides();
@@ -1393,6 +1396,7 @@ export function install(): {
           key !== 'sdd_suggest_extensions' &&
           key !== 'sdd_step_agents' &&
           key !== 'sdd_step_agent_map' &&
+          key !== 'sdd_gitlab_issues' &&
           key !== 'failure_retry' &&
           key !== 'retitle_threads' &&
           key !== 'auto_mode_recovery' &&
@@ -1609,6 +1613,12 @@ export function install(): {
           return fail(400, 'sdd_suggest_extensions must be true or false');
         const { sdd_suggest_extensions: _, ...rest } = st.settings;
         st.settings = body.sdd_suggest_extensions ? { ...rest, sdd_suggest_extensions: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.sdd_gitlab_issues !== undefined) {
+        if (typeof body.sdd_gitlab_issues !== 'boolean') return fail(400, 'sdd_gitlab_issues must be true or false');
+        const { sdd_gitlab_issues: _, ...rest } = st.settings;
+        st.settings = body.sdd_gitlab_issues ? { ...rest, sdd_gitlab_issues: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.retitle_threads !== undefined) {

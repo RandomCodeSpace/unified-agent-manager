@@ -65,6 +65,7 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/projects/{id}/spec/setup":                                "runs Spec Kit's or OpenSpec's setup command in the Project's folder, which the owner confirms",
 	"POST /api/projects/{id}/spec/extensions":                           "installs or removes a Spec Kit extension in the Project's folder, which the owner confirms",
 	"POST /api/projects/{id}/spec/suggestions":                          "the owner's choice that a suggested Spec Kit extension is not useful in a Project",
+	"POST /api/projects/{id}/spec/issue":                                "reads a GitLab issue with the owner's glab sign-in, for the owner's first spec step",
 	"POST /api/projects/{id}/previous/{conversation_id}/import":         "imports the owner's provider history",
 	"POST /api/projects/{id}/routines":                                  "routines run unattended on a schedule; the owner sets them",
 	"PATCH /api/routines/{id}":                                          "routines run unattended on a schedule; the owner sets them",

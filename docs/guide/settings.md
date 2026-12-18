@@ -114,6 +114,10 @@ table offers the agents Copilot lists outside a Project: User
 has the same rows, with the Project's own agents (`.github/agents`) too.
 See [[guide/spec-tools#Step agents]].
 
+**Start specs from GitLab issues**, off by default, offers **From issue**
+on a Thread's first Spec Kit or OpenSpec step when the Project's GitLab
+host has `glab` signed in. See [[guide/spec-tools#From a GitLab issue]].
+
 ## Models & AI
 
 Use **Models** for picker visibility and token prices, **Custom providers**

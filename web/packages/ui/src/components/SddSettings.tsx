@@ -213,6 +213,45 @@ function Defaults({
   );
 }
 
+/** Start specs from GitLab issues: From issue on a Thread's first step, off by default. */
+function IssuesSwitch({
+  on,
+  onSave,
+}: Readonly<{ on: boolean; onSave: (patch: SettingsPatch) => Promise<string | null> }>) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const label = 'Start specs from GitLab issues';
+  return (
+    <div className="flex flex-col gap-2 border-t border-hairline pt-4">
+      <Row
+        id="sdd-gitlab-issues"
+        label={label}
+        helpVisible
+        help="Uses glab for the Project's GitLab host. UAM reads one issue when you give its number, with one glab call. It never lists or searches issues, and never writes to them."
+      >
+        <Switch
+          aria-label={label}
+          aria-describedby="sdd-gitlab-issues-help"
+          checked={on}
+          disabled={saving}
+          onCheckedChange={(sdd_gitlab_issues) => {
+            setSaving(true);
+            void onSave({ sdd_gitlab_issues }).then((refused) => {
+              setSaving(false);
+              setError(refused);
+            });
+          }}
+        />
+      </Row>
+      {error && (
+        <Note tone="error" role="alert">
+          {error}
+        </Note>
+      )}
+    </div>
+  );
+}
+
 /**
  * Send steps to agents (rsa D): the switch, and with it on, the step agents table. Off, steps go as they always did.
  */
@@ -325,6 +364,7 @@ export function SddSettings({
         <h3 className="text-ui font-semibold text-ink">Found on this machine</h3>
         <p className="text-ui text-muted">{names}</p>
       </div>
+      <IssuesSwitch on={!!settings.sdd_gitlab_issues} onSave={onSave} />
       {settings.spec_tools !== false && <StepAgentsSettings settings={settings} onSave={onSave} />}
       {found?.speckit && (
         <Defaults id="sdd-speckit" title="Spec Kit setup defaults" lead="Used when UAM sets up Spec Kit in a Project">

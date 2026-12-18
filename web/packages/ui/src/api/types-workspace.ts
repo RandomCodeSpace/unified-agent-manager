@@ -589,6 +589,32 @@ export interface SpecThread {
   change?: string;
   ran?: string[];
   skipped?: string[];
+  /** The GitLab issue the first step started from. */
+  issue?: SpecIssueRef;
+}
+
+/** A GitLab issue of the Project's own GitLab project: its number there and its web address. */
+export interface SpecIssueRef {
+  iid: number;
+  url: string;
+}
+
+/** Whether the Project offers From issue: the SDD switch is on, its origin is GitLab, and glab is signed in for it. */
+export interface SpecIssueStatus {
+  available: boolean;
+  /** The GitLab project's path, `group/project`. */
+  project?: string;
+}
+
+/** One GitLab issue as glab read it, capped by the service. Its text is GitLab's: the turn quotes it as data. */
+export interface SpecIssue extends SpecIssueRef {
+  title: string;
+  state: 'opened' | 'closed';
+  labels: string[];
+  description: string;
+  /** The description was longer than the service keeps. */
+  truncated?: boolean;
+  project: string;
 }
 
 export type SpecStepState = 'done' | 'current' | 'running' | 'pending' | 'skipped';

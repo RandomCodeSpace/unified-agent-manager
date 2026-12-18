@@ -2,8 +2,10 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os/exec"
 	"slices"
 	"strings"
@@ -53,11 +55,13 @@ func (s SpecState) MarshalJSON() ([]byte, error) {
 }
 
 // SpecAction is a POST to a Thread's spec: accept or decline the workflow,
-// offer it again after a decline, or skip one of its optional steps. A
+// offer it again after a decline, skip one of its optional steps, or record
+// the GitLab issue its first step started from (issue, or with accept). A
 // Project's spec takes dismiss_setup and offer_setup.
 type SpecAction struct {
-	Action string `json:"action"`
-	Step   string `json:"step,omitempty"`
+	Action string              `json:"action"`
+	Step   string              `json:"step,omitempty"`
+	Issue  *store.WebSpecIssue `json:"issue,omitempty"`
 }
 
 // specLookPath finds the tools' CLIs; tests replace it.
@@ -71,6 +75,12 @@ func (s *Server) handleSpecAction(w http.ResponseWriter, r *http.Request) {
 	var body SpecAction
 	if !decodeBody(w, r, &body) {
 		return
+	}
+	if body.Issue != nil {
+		if err := s.m.checkThreadSpecIssue(r.Context(), r.PathValue("id"), body); err != nil {
+			writeFailure(w, err)
+			return
+		}
 	}
 	respond(w, http.StatusOK)(s.m.UpdateThreadSpec(r.PathValue("id"), body))
 }
@@ -195,10 +205,14 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 // decline. Skip records an optional Spec Kit step the owner skipped, in an
 // accepted workflow.
 func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
-	switch a.Action {
-	case "accept", "decline", "reoffer", "skip":
+	switch {
+	case a.Action == "issue" && a.Issue == nil:
+		return SpecState{}, newError(http.StatusBadRequest, "issue needs the issue")
+	case a.Issue != nil && a.Action != "accept" && a.Action != "issue":
+		return SpecState{}, newError(http.StatusBadRequest, "only accept and issue take an issue")
+	case a.Action == "accept", a.Action == "decline", a.Action == "reoffer", a.Action == "skip", a.Action == "issue":
 	default:
-		return SpecState{}, newError(http.StatusBadRequest, "action must be accept, decline, reoffer or skip")
+		return SpecState{}, newError(http.StatusBadRequest, "action must be accept, decline, reoffer, skip or issue")
 	}
 	m.mu.Lock()
 	s := m.sessions[id]
@@ -278,6 +292,19 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 			return SpecState{}, newError(http.StatusBadRequest, "only Spec Kit's clarify and analyze steps can be skipped")
 		}
 		next.Skipped = appendStep(next.Skipped, a.Step)
+	case "issue":
+		if next.Mode != specAccepted {
+			m.mu.Unlock()
+			return SpecState{}, newError(http.StatusConflict, "the Thread does not use a spec workflow")
+		}
+	}
+	if a.Issue != nil {
+		if !m.settings.SDDGitLabIssues {
+			m.mu.Unlock()
+			return SpecState{}, newError(http.StatusConflict, "starting from GitLab issues is off in Settings")
+		}
+		issue := *a.Issue
+		next.Issue = &issue
 	}
 	s.spec = next
 	m.persistLocked(s)
@@ -405,6 +432,10 @@ func cloneSpec(s *store.WebSpec) *store.WebSpec {
 		a.Agents = slices.Clone(s.Agents.Agents)
 		c.Agents = &a
 	}
+	if s.Issue != nil {
+		issue := *s.Issue
+		c.Issue = &issue
+	}
 	return &c
 }
 
@@ -416,5 +447,24 @@ func loadSpec(s *store.WebSpec) *store.WebSpec {
 	}
 	c := cloneSpec(s)
 	c.Ran, c.Skipped = c.Ran[:min(len(c.Ran), maxSpecSteps)], c.Skipped[:min(len(c.Skipped), maxSpecSteps)]
+	if i := c.Issue; i != nil {
+		if u, err := url.Parse(i.URL); i.IID <= 0 || err != nil || u.Scheme != "https" || u.Host == "" {
+			c.Issue = nil
+		}
+	}
 	return c
+}
+
+// checkThreadSpecIssue refuses a's issue unless it is one of the issues of
+// the GitLab project at Thread id's folder's origin.
+func (m *Manager) checkThreadSpecIssue(ctx context.Context, id string, a SpecAction) error {
+	m.mu.Lock()
+	s := m.sessions[id]
+	if s == nil {
+		m.mu.Unlock()
+		return newError(http.StatusNotFound, msgSessionNotFound)
+	}
+	dir, _, _ := m.specFolderLocked(s)
+	m.mu.Unlock()
+	return m.checkSpecIssue(ctx, dir, a.Issue)
 }

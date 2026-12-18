@@ -37,6 +37,8 @@ import type {
   SkillOption,
   SpecExtensionResult,
   SpecExtensions,
+  SpecIssue,
+  SpecIssueStatus,
   SpecSuggestions,
   SpecOrgChoices,
   SpecSetupResult,
@@ -263,6 +265,11 @@ export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Tra
     /** The spec tools in a Project's folder, for a new Thread's draft (no `thread` or `feature`). */
     projectSpec: (id: string, signal?: AbortSignal) =>
       call<SpecState>('GET', `/api/projects/${enc(id)}/spec`, undefined, false, signal),
+    /** Whether the Project offers From issue; the service checks glab's sign-in once per host and keeps it a while. */
+    specIssueStatus: (id: string, signal?: AbortSignal) =>
+      call<SpecIssueStatus>('GET', `/api/projects/${enc(id)}/spec/issue`, undefined, false, signal),
+    /** Reads one issue of the Project's GitLab project: `#128`, `128` or its address. */
+    readSpecIssue: (id: string, ref: string) => call<SpecIssue>('POST', `/api/projects/${enc(id)}/spec/issue`, { ref }),
     /** "Not in this Project": stops offering to set a spec tool up there. */
     dismissSpecSetup: (id: string) => call<void>('POST', `/api/projects/${enc(id)}/spec`, { action: 'dismiss_setup' }),
     /** Offer again: offers to set a spec tool up in the Project again; the answer is the Project's state. */

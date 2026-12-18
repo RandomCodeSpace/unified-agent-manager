@@ -8,6 +8,7 @@ covers:
   - internal/web/worktrees.go
   - internal/web/project_web.go
   - internal/web/gitlab_*.go
+  - internal/web/spec_issue.go
   - web/e2e/workspace-worktrees.spec.ts
   - web/e2e/workspace-changes*.spec.ts
   - web/e2e/workspace-revert-safety.spec.ts
@@ -194,3 +195,22 @@ Two independent settings can act on the same failure.
   the Thread** sends failed jobs and log excerpts to the original Thread
   for up to two turns before your next message. See
   [[guide/agents-and-automation#Failed pipelines]].
+
+## GitLab issues for specs
+
+**Settings → SDD → Start specs from GitLab issues**, off by default, lets
+a Thread's first Spec Kit or OpenSpec step start from one issue of the
+Project's GitLab project. It uses `glab`, not the credentials above:
+the Project's `origin` must be a GitLab remote, and `glab` must be
+installed and signed in for that host. UAM checks with
+`glab auth status --hostname <host>` once per host every five minutes,
+and reads each issue with one `glab issue view <iid> --output json`.
+It never lists or searches issues and never writes to them.
+
+Every `glab` run starts without a shell, with a 20-second limit and a
+1 MiB output limit. Where no session bus runs, UAM sets
+`DBUS_SESSION_BUS_ADDRESS=disabled:`, so `glab`'s keyring lookup cannot
+start a `dbus-daemon` that outlives the call. Environment tokens reach
+`glab` only for the hosts listed under
+[GitLab authentication and settings](#gitlab-authentication-and-settings).
+See [[guide/spec-tools#From a GitLab issue]].

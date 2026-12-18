@@ -10,6 +10,8 @@ import type {
   SpecOrgFile,
   SpecOrgKind,
   SpecFeature,
+  SpecIssue,
+  SpecIssueRef,
   SpecProblem,
   SpecSetup,
   SpecState,
@@ -427,13 +429,15 @@ function threadState(t: SpecTool, tools: SpecToolStatus[], c: Context, thread: S
 
 function scenarioState(scenario: SpecScenario, c: Context): SpecState {
   if (scenario === 'disabled') return { enabled: false };
-  // A Thread's record is the full one the service keeps: its mode and tool, the steps it ran and those it skipped.
+  // A Thread's record is the full one the service keeps: its mode and tool, the steps it ran and those it skipped,
+  // and the GitLab issue its first step started from.
   const record = (t: SpecTool, mode: SpecThread['mode']): SpecThread => ({
     mode,
     tool: t,
     ...(c.ran.length && { ran: c.ran }),
     ...(c.thread?.skipped && { skipped: c.thread.skipped }),
     ...(c.thread?.change && { change: c.thread.change }),
+    ...(c.thread?.issue && { issue: c.thread.issue }),
   });
   const accepted = (t: SpecTool) => record(t, c.thread?.mode ?? 'accepted');
   const offered = (t: SpecTool) => record(t, c.thread?.mode ?? 'offered');
@@ -567,6 +571,38 @@ const json = (status: number, body?: unknown) =>
     headers: { 'Content-Type': 'application/json' },
   });
 
+/** From issue's GitLab project, and the issues glab "reads" there (`?mock&spec=…&issues=1`). */
+const ISSUE_PROJECT = 'finance/ledger-app';
+const issueAddress = (iid: number) => `https://git.corp.example/${ISSUE_PROJECT}/-/issues/${iid}`;
+const CSV_ISSUE: Omit<SpecIssue, 'iid' | 'url' | 'state'> = {
+  title: 'Export the monthly report as CSV',
+  labels: ['feature', 'reports', 'finance'],
+  description:
+    'Finance asks for the monthly report as a CSV file so they can reconcile in their own sheets.\n\nThey need a date range, a column picker, and ISO 8601 dates.',
+  project: ISSUE_PROJECT,
+};
+const MOCK_ISSUES: Record<number, SpecIssue> = {
+  128: { ...CSV_ISSUE, iid: 128, url: issueAddress(128), state: 'opened' },
+  130: { ...CSV_ISSUE, iid: 130, url: issueAddress(130), state: 'closed' },
+};
+
+/** As the service reads a ref: `#N`, `N` or the issue's address in the Project's own GitLab project. */
+function mockIssue(ref: string): { code: number; body: SpecIssue | { error: string } } {
+  const r = ref.trim();
+  const m =
+    /^#?(\d{1,12})$/.exec(r) ??
+    new RegExp(`^https://git\\.corp\\.example/${ISSUE_PROJECT}/-/issues/(\\d{1,12})/?$`, 'i').exec(r);
+  if (!m) {
+    if (r.includes('://'))
+      return { code: 400, body: { error: `That issue is not in ${ISSUE_PROJECT}. Enter an issue of this Project.` } };
+    return { code: 400, body: { error: "Enter an issue number, such as #128, or the issue's address." } };
+  }
+  const iid = Number(m[1]);
+  if (iid === 77) return { code: 403, body: { error: 'The glab account for git.corp.example cannot see issue #77.' } };
+  const issue = MOCK_ISSUES[iid];
+  return issue ? { code: 200, body: issue } : { code: 404, body: { error: `No issue #${iid} in ${ISSUE_PROJECT}.` } };
+}
+
 export function specMock({
   task,
   live,
@@ -585,6 +621,8 @@ export function specMock({
   extensions?: { on: boolean; of: (projectId: string) => { id: string; name: string }[] | undefined };
 }) {
   const scenarioAll = SPEC_SCENARIOS.find((s) => s === scenario);
+  /** `?mock&issues=1`: glab is signed in for every Project's GitLab host. */
+  const glab = new URLSearchParams(window.location.search).get('issues') === '1';
   /** The scenario every Project has, but none for a Project the extensions scenarios give no Spec Kit. */
   const allFor = (projectId: string) => (extensions?.on && !extensions.of(projectId) ? undefined : scenarioAll);
   /** The state with the Project's installed extensions, where the extensions scenarios give it Spec Kit. */
@@ -655,6 +693,18 @@ export function specMock({
         if (!current.enabled) return json(200, current);
         // As the service: accept needs a configured tool, and a decline without one declines the setup offer;
         // reoffer undoes a decline; only Spec Kit's Clarify and Analyze are skipped.
+        const issue = body.issue as SpecIssueRef | undefined;
+        if (issue !== undefined && action !== 'accept' && action !== 'issue')
+          return json(400, { error: 'only accept and issue take an issue' });
+        if (issue && (!settings().sdd_gitlab_issues || !glab))
+          return json(409, { error: 'starting from GitLab issues is off in Settings' });
+        if (action === 'issue') {
+          if (!issue) return json(400, { error: 'issue needs the issue' });
+          if (current.thread?.mode !== 'accepted')
+            return json(409, { error: 'the Thread does not use a spec workflow' });
+          threads.set(t.id, { ...current.thread, issue: { iid: issue.iid, url: issue.url } });
+          return json(200, stateOf(t, s));
+        }
         if (action === 'accept' || action === 'decline') {
           if (!current.tool && action === 'accept')
             return json(409, { error: 'neither Spec Kit nor OpenSpec is set up in this folder' });
@@ -665,6 +715,7 @@ export function specMock({
             ...current.thread,
             mode: action === 'accept' ? 'accepted' : 'declined',
             ...(tool && { tool }),
+            ...(issue && { issue: { iid: issue.iid, url: issue.url } }),
           });
         } else if (action === 'reoffer') {
           const record = threads.get(t.id);
@@ -682,8 +733,19 @@ export function specMock({
             return json(400, { error: "only Spec Kit's clarify and analyze steps can be skipped" });
           const skipped = current.thread.skipped ?? [];
           threads.set(t.id, { ...current.thread, skipped: skipped.includes(step) ? skipped : [...skipped, step] });
-        } else return json(400, { error: 'action must be accept, decline, reoffer or skip' });
+        } else return json(400, { error: 'action must be accept, decline, reoffer, skip or issue' });
         return json(200, stateOf(t, s));
+      }
+      m = /^\/api\/projects\/([^/]+)\/spec\/issue$/.exec(path);
+      if (m) {
+        const id = decodeURIComponent(m[1]);
+        if (!(byProject.get(id) ?? allFor(id))) return json(404, { error: 'mock: no spec route' });
+        const on = enabled() && !!settings().sdd_gitlab_issues && glab;
+        if (method === 'GET') return json(200, on ? { available: true, project: ISSUE_PROJECT } : { available: false });
+        if (method !== 'POST') return null;
+        if (!on) return json(409, { error: 'This Project cannot start from GitLab issues.' });
+        const read = mockIssue(String(body.ref ?? ''));
+        return json(read.code, read.body);
       }
       m = /^\/api\/projects\/([^/]+)\/spec(\/setup)?$/.exec(path);
       if (!m) return null;

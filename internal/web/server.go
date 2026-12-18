@@ -343,6 +343,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/projects/{id}/spec/extensions", s.handleProjectSpecExtension)
 	mux.HandleFunc("GET /api/projects/{id}/spec/suggestions", s.handleSpecSuggestions)
 	mux.HandleFunc("POST /api/projects/{id}/spec/suggestions", s.handleSpecSuggestionAction)
+	mux.HandleFunc("GET /api/projects/{id}/spec/issue", s.handleSpecIssueStatus)
+	mux.HandleFunc("POST /api/projects/{id}/spec/issue", s.handleSpecIssueRead)
 	mux.HandleFunc("GET /api/sessions/{id}/evidence", s.handleTurnEvidence)
 	mux.HandleFunc("GET /api/sessions/{id}/references", s.handleReferences)
 	mux.HandleFunc("GET /api/sessions/{id}/usage-metrics", s.handleTaskUsageMetrics)
@@ -799,6 +801,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			patch.SDDStepAgentMap = &agents
+		case "sdd_gitlab_issues":
+			patch.SDDGitLabIssues = new(bool)
+			if json.Unmarshal(raw, patch.SDDGitLabIssues) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "sdd_gitlab_issues must be true or false")
+				return
+			}
 		case "sdd_speckit_constitution", "sdd_speckit_catalogs", "sdd_openspec_config":
 			value := new(string)
 			if string(raw) == "null" || json.Unmarshal(raw, value) != nil {
