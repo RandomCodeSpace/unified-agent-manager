@@ -72,7 +72,7 @@ func cloneWebState(w *WebState) {
 	w.SettleVerdict = clonePtr(w.SettleVerdict)
 	w.SubagentLabels = maps.Clone(w.SubagentLabels)
 	w.OwnerStop = clonePtr(w.OwnerStop)
-	w.Budget = clonePtr(w.Budget)
+	w.Budget = cloneDeep(w.Budget, cloneBudget)
 	w.Handoff = clonePtr(w.Handoff)
 	w.MemoryNotes = slices.Clone(w.MemoryNotes)
 	w.Place = clonePtr(w.Place)
@@ -82,6 +82,8 @@ func cloneWebState(w *WebState) {
 	w.MessageOutcomes = slices.Clone(w.MessageOutcomes)
 	w.Queue = slices.Clone(w.Queue)
 }
+
+func cloneBudget(b *Budget) { b.QuotaFrom = clonePtr(b.QuotaFrom) }
 
 func cloneTurnPeer(p *TurnPeer) { p.UnlinkReplyLinked = clonePtr(p.UnlinkReplyLinked) }
 
@@ -123,7 +125,7 @@ func cloneWebSettings(s *WebSettings) {
 
 func cloneWebRoutine(r *WebRoutine) {
 	r.Place = clonePtr(r.Place)
-	r.Budget = clonePtr(r.Budget)
+	r.Budget = cloneDeep(r.Budget, cloneBudget)
 	r.Runs = slices.Clone(r.Runs)
 	r.Events = cloneDeep(r.Events, func(e *WebRoutineEvents) { e.Seen = slices.Clone(e.Seen) })
 }
