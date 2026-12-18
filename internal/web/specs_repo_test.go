@@ -62,6 +62,8 @@ func TestSpecsRepoRoutesFollowTheSetting(t *testing.T) {
 	putSpecsRepo(t, ts, http.StatusNotFound, id, specsBody(repo, "ledger-app"))
 
 	specsRepoOn(t, ts)
+	ts.want(t, http.StatusBadRequest, http.MethodPost, "/api/specs-repos", `{"parent":`, withCookie(ts))
+	ts.want(t, http.StatusBadRequest, http.MethodPut, "/api/projects/"+id+"/specs-repo", `{"specs_repo":`, withCookie(ts))
 	p, _ := putSpecsRepo(t, ts, http.StatusOK, id, specsBody(repo, "ledger-app"))
 	if p.SpecsRepo == nil || p.SpecsRepo.Dir != repo || p.SpecsRepo.Folder != "ledger-app" {
 		t.Fatalf("project = %+v", p)
