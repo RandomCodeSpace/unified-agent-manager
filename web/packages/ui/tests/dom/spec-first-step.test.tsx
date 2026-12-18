@@ -191,7 +191,7 @@ describe('the setup dialog’s first step', () => {
     expect(prompts(mock)).toEqual([`/speckit-constitution ${text}`]);
     const badges = await log().findAllByTitle(/^\/speckit-/);
     expect(badges.map((b) => b.getAttribute('title'))).toEqual(['/speckit-constitution']);
-    expect(log().getByText(new RegExp(text.split('\n').at(-1)!.replace(/[/]/g, '\\/')))).toBeTruthy();
+    expect(log().getByText(text.split('\n').at(-1)!, { exact: false })).toBeTruthy();
   });
 
   test('an explicit empty text sends the step alone', async () => {
