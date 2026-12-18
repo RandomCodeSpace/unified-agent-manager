@@ -125,6 +125,19 @@ func TestThreadSpecWorkflow(t *testing.T) {
 	if !st.Feature.Running || st.Feature.Steps[3].State != spectools.StateRunning {
 		t.Fatalf("running = %+v", st.Feature)
 	}
+	// An extension's hook in the step's turn is no step, and the step it
+	// runs in stays the running one.
+	conv.Emit(agentapi.Event{Kind: agentapi.EventSkill, Skill: &agentapi.SkillLoad{ID: "g", Name: "speckit-git-commit"}})
+	conv.Emit(agentapi.Event{Kind: agentapi.EventSkill, Skill: &agentapi.SkillLoad{ID: "t", Name: "tdd"}})
+	waitUntil(t, "the skill after the hook", func() bool {
+		ts.m.mu.Lock()
+		defer ts.m.mu.Unlock()
+		return slices.ContainsFunc(ts.m.sessions[sum.ID].skills, func(k LoadedSkill) bool { return k.Name == "tdd" })
+	})
+	st, _ = specGet(t, ts, path)
+	if !slices.Equal(st.Thread.Ran, []string{"plan"}) || !st.Feature.Running || st.Feature.Steps[3].State != spectools.StateRunning {
+		t.Fatalf("after the hook: ran %v, feature %+v", st.Thread.Ran, st.Feature)
+	}
 	setSession(ts.m, sum.ID, func(s *webSession) { s.base = StateCompleted })
 	if st, _ = specGet(t, ts, path); st.Feature.Running {
 		t.Fatal("running after the turn")
