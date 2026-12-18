@@ -113,7 +113,7 @@ func (m *Manager) ThreadSpec(id string) (SpecState, error) {
 		return SpecState{}, nil
 	}
 	dir, dismissed, scratch := m.specFolderLocked(s)
-	thread, skill, sources, agents := cloneSpec(s.spec), s.specSkillLocked(), m.settings.orgSources(), stepAgentsStateLocked(s)
+	thread, skill, sources, agents := cloneSpec(s.spec), s.specSkillLocked(), m.settings.orgSources(), m.stepAgentsStateLocked(s)
 	m.mu.Unlock()
 	detected := spectools.Detect(dir, specLookPath)
 	detected.PreviewOrgFiles(dir, sources)
@@ -281,7 +281,7 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	}
 	s.spec = next
 	m.persistLocked(s)
-	thread, skill, agents := cloneSpec(s.spec), s.specSkillLocked(), stepAgentsStateLocked(s)
+	thread, skill, agents := cloneSpec(s.spec), s.specSkillLocked(), m.stepAgentsStateLocked(s)
 	m.mu.Unlock()
 	detected.PreviewOrgFiles(dir, sources)
 	out := specState(dir, detected, dismissed, scratch, thread, skill)

@@ -17,6 +17,9 @@ const SOURCE: Record<string, string> = {
 
 const COPILOT_DECIDES = 'Copilot decides';
 
+/** The sources of a Project's own agents, which only its own rows may name. */
+const OWN_SOURCES = new Set(['project', 'inherited']);
+
 /** The provider whose agents a step can go to: the one new Threads start with. */
 export function stepAgentProvider(settings: Settings): string {
   return settings.task_defaults?.provider || 'copilot';
@@ -100,7 +103,13 @@ export function StepAgentsTable({
 }>) {
   const listed = agents ?? [];
   return (
-    <div role="table" aria-label="Step agents" className="grid min-w-0 grid-cols-[minmax(6rem,9rem)_minmax(0,20rem)]">
+    // The agent selects fill one fixed column, over Settings' rule that fits each select to its text.
+    <div
+      role="table"
+      aria-label="Step agents"
+      data-step-agents-table=""
+      className="grid min-w-0 grid-cols-[minmax(6rem,9rem)_minmax(0,20rem)] [&_[role=row]_button[role=combobox]]:w-full [&_[role=row]_button[role=combobox]]:max-w-none"
+    >
       <div role="row" className="contents">
         <span role="columnheader" className="pb-1 text-caption font-medium text-muted">
           Step
@@ -118,10 +127,13 @@ export function StepAgentsTable({
           </div>
           {STEP_AGENT_ROWS.filter((r) => r.tool === tool).map((row) => {
             const own = Object.hasOwn(value, row.key);
-            const follows = !!base && !own;
             const picked = (own ? value[row.key] : base?.[row.key]) ?? '';
-            const changed = !!base && own;
-            const missing = !!picked && !!agents && !listed.some((a) => a.id === picked);
+            // As stepAgentsDiffer: a Project row that picks what Settings picks follows Settings.
+            const changed = !!base && own && value[row.key] !== (base[row.key] ?? '');
+            const follows = !!base && !changed;
+            // A Settings value names no Project agent: the service resolves it outside the Project only.
+            const missing =
+              !!picked && !!agents && !listed.some((a) => a.id === picked && (changed || !OWN_SOURCES.has(a.source)));
             const items: SelectOption[] = [
               { value: '', label: COPILOT_DECIDES },
               ...listed.map((a) => ({ value: a.id, label: a.name, description: SOURCE[a.source] ?? a.source })),

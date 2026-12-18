@@ -909,6 +909,8 @@ type QueuedPrompt struct {
 	stopMark uint64
 	// ci is the failed pipeline a ci round sends back (ci_loop.go).
 	ci *store.TurnCI
+	// step is a queued guided step's agents (turnInput.step); not saved.
+	step *specStep
 }
 
 // PromptRequest is the POST /api/sessions/{id}/prompt body.

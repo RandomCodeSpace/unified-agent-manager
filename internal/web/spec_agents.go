@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -31,9 +32,9 @@ var stepAgentKeys = []string{
 // maxStepAgentBytes caps an agent ID in a step mapping.
 const maxStepAgentBytes = 200
 
-// startedSlack is how much earlier than the step's send a subagent's start
-// may read and still count, for the provider's clock.
-const startedSlack = 5 * time.Second
+// stepAgentName is a name a step's line may put between backticks: an
+// agent whose name is anything else is never offered.
+var stepAgentName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
 // validStepAgent reports whether id can name an agent in a step's line:
 // one line of text with no backtick.
@@ -140,21 +141,32 @@ func stepAgentLines(agents []store.WebSpecAgent) []string {
 	return lines
 }
 
+// specStep is a guided step's turn as Submit or auto-run sends it: Key
+// names the step (stepKey) and Agents the agents its lines named, nil for
+// none. The send records it on the Thread once the turn goes
+// (recordSpecAgentsLocked).
+type specStep struct {
+	key    string
+	agents *store.WebSpecAgents
+}
+
 // SpecStepTurn returns text, the turn of a guided step whose command starts
 // it, with the lines that name the step's agents after it: "Use the
 // `reviewer` agent for this step." Implement adds "Give test tasks to the
 // `tester` agent." and "Give parallel [P] tasks to the `implementer`
 // agent.", each left out when the feature's tasks.md has no such task. The
-// agents are Settings → SDD's step agents, with the Thread's Project's own
-// rows over them; an agent Copilot no longer offers is Copilot decides.
-// With the switch off, no agent named or text no step command, text comes
-// back unchanged. A step command replaces the Thread's record of the agents
-// the last step named (SpecState.StepAgents), for its step row. Every step
-// UAM sends goes through it: the Run button's (Submit) and auto-run's.
-func (m *Manager) SpecStepTurn(threadID, text string) string {
+// agents are Settings → SDD's step agents (Copilot's user, plugin and
+// remote agents), with the Thread's Project's own rows over them (which
+// may also name the Project's agents); an agent Copilot no longer offers
+// is Copilot decides. With the switch off, no agent named or text no step
+// command, text comes back unchanged. The agents come back for the send to
+// record; nil for none. It records nothing itself: a send marked specStep
+// (turnInput) calls it under the Thread's op lock and records the agents
+// when the turn goes.
+func (m *Manager) SpecStepTurn(threadID, text string) (string, *store.WebSpecAgents) {
 	key, step := stepKey(text)
 	if key == "" {
-		return text
+		return text, nil
 	}
 	rec := m.specStepAgents(threadID, key, step)
 	var lines []string
@@ -162,13 +174,15 @@ func (m *Manager) SpecStepTurn(threadID, text string) string {
 		lines = stepAgentLines(rec.Agents)
 	}
 	if len(lines) == 0 {
-		rec = nil
+		return text, nil
 	}
-	m.recordSpecAgents(threadID, key, rec)
-	if rec == nil {
-		return text
-	}
-	return strings.TrimRight(text, " \t\r\n") + "\n\n" + strings.Join(lines, "\n")
+	return strings.TrimRight(text, " \t\r\n") + "\n\n" + strings.Join(lines, "\n"), rec
+}
+
+// ownAgent reports whether d is a Project's own agent (.github/agents, or
+// a parent folder's), which only a Project's own rows may name.
+func ownAgent(d agentapi.ConfigurationDefinition) bool {
+	return d.Source == "project" || d.Source == "inherited"
 }
 
 // specStepAgents are the agents step (key) of Thread threadID names; nil
@@ -184,24 +198,27 @@ func (m *Manager) specStepAgents(threadID, key, step string) *store.WebSpecAgent
 	if p := m.projects[s.projectID]; p != nil {
 		project = p.StepAgents
 	}
-	pick := func(k string) string {
-		if id, ok := project[k]; ok {
-			return id
-		}
-		return m.settings.SDDStepAgentMap[k]
-	}
 	kinds := []string{"step"}
 	if key == "speckit.implement" {
 		kinds = append(kinds, "test", "parallel")
 	}
-	ids := map[string]string{}
+	// The agent of each kind, and whether the Project's own row named it.
+	type pick struct {
+		id      string
+		project bool
+	}
+	picks := map[string]pick{}
 	for _, kind := range kinds {
 		k := key
 		if kind != "step" {
 			k += "." + kind
 		}
-		if id := pick(k); id != "" {
-			ids[kind] = id
+		p := pick{id: m.settings.SDDStepAgentMap[k]}
+		if id, ok := project[k]; ok {
+			p = pick{id: id, project: true}
+		}
+		if p.id != "" {
+			picks[kind] = p
 		}
 	}
 	provider, dir, spec := s.provider, s.workdir, cloneSpec(s.spec)
@@ -209,7 +226,7 @@ func (m *Manager) specStepAgents(threadID, key, step string) *store.WebSpecAgent
 		dir = d
 	}
 	m.mu.Unlock()
-	if len(ids) == 0 {
+	if len(picks) == 0 {
 		return nil
 	}
 	offered, err := m.stepAgentChoices(provider, dir, true)
@@ -218,33 +235,46 @@ func (m *Manager) specStepAgents(threadID, key, step string) *store.WebSpecAgent
 		return nil
 	}
 	test, parallel := true, true
-	if ids["test"] != "" || ids["parallel"] != "" {
+	if picks["test"].id != "" || picks["parallel"].id != "" {
 		test, parallel = specKitTaskKinds(dir, spec)
 	}
-	rec := &store.WebSpecAgents{Step: step, At: m.now()}
+	rec := &store.WebSpecAgents{Step: step}
 	for _, kind := range kinds {
-		i := slices.IndexFunc(offered, func(d agentapi.ConfigurationDefinition) bool { return ids[kind] != "" && d.ID == ids[kind] })
+		p := picks[kind]
+		// A Settings row names only an agent Copilot finds outside the
+		// Project: a repository's agent of the same name is not it.
+		i := slices.IndexFunc(offered, func(d agentapi.ConfigurationDefinition) bool {
+			return p.id != "" && d.ID == p.id && (p.project || !ownAgent(d))
+		})
 		if i < 0 {
 			continue
 		}
 		none := kind == "test" && !test || kind == "parallel" && !parallel
-		rec.Agents = append(rec.Agents, store.WebSpecAgent{Kind: kind, Name: cmp.Or(offered[i].Name, offered[i].ID), None: none})
+		rec.Agents = append(rec.Agents, store.WebSpecAgent{Kind: kind, Name: agentName(offered[i]), None: none})
 	}
 	return rec
 }
 
-// recordSpecAgents saves rec as the agents Thread threadID's last step
-// (key) named; nil clears the record.
-func (m *Manager) recordSpecAgents(threadID, key string, rec *store.WebSpecAgents) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	s := m.sessions[threadID]
-	if s == nil || rec == nil && (s.spec == nil || s.spec.Agents == nil) {
+// agentName is the name a step's line gives d.
+func agentName(d agentapi.ConfigurationDefinition) string { return cmp.Or(d.Name, d.ID) }
+
+// recordSpecAgentsLocked records the agents the step a send is about to
+// send named, replacing the last step's; no agents clears the record. At
+// is now, before the step's turn starts. The caller holds mu.
+func (m *Manager) recordSpecAgentsLocked(s *webSession, step *specStep) {
+	if step == nil || step.agents == nil && (s.spec == nil || s.spec.Agents == nil) {
 		return
+	}
+	var rec *store.WebSpecAgents
+	if step.agents != nil {
+		c := *step.agents
+		c.Agents = slices.Clone(step.agents.Agents)
+		c.At = m.now()
+		rec = &c
 	}
 	if s.spec == nil {
 		tool := spectools.OpenSpec
-		if strings.HasPrefix(key, "speckit.") {
+		if strings.HasPrefix(step.key, "speckit.") {
 			tool = spectools.SpecKit
 		}
 		s.spec = &store.WebSpec{Mode: specAccepted, Tool: tool}
@@ -282,30 +312,35 @@ type SpecStepAgent struct {
 	StartedAt *time.Time `json:"started_at,omitempty"`
 }
 
-// stepAgentsStateLocked reads s's step agents record against its
-// subagents and turns. The caller holds mu.
-func stepAgentsStateLocked(s *webSession) *SpecStepAgents {
-	if s.spec == nil || s.spec.Agents == nil {
+// stepAgentsStateLocked reads s's step agents record against the turn
+// that ran the step: the first turn that started after the step was sent.
+// Only a subagent that started within that turn counts as started; Ended
+// says the turn ended. Nil with the switch off. The caller holds mu.
+func (m *Manager) stepAgentsStateLocked(s *webSession) *SpecStepAgents {
+	if !m.settings.SDDStepAgents || s.spec == nil || s.spec.Agents == nil {
 		return nil
 	}
 	rec := s.spec.Agents
 	out := &SpecStepAgents{Step: rec.Step, Agents: make([]SpecStepAgent, 0, len(rec.Agents))}
-	from := rec.At.Add(-startedSlack)
+	turn := slices.IndexFunc(s.turnTimings, func(t TurnTiming) bool { return !t.StartedAt.Before(rec.At) })
+	var from, to time.Time
+	if turn >= 0 {
+		from, to = s.turnTimings[turn].StartedAt, s.turnTimings[turn].EndedAt
+		out.Ended = !to.IsZero()
+	}
+	within := func(at time.Time) bool {
+		return turn >= 0 && !at.IsZero() && !at.Before(from) && (to.IsZero() || !at.After(to))
+	}
 	for _, a := range rec.Agents {
 		row := SpecStepAgent{WebSpecAgent: a}
 		for _, sa := range s.subagents {
-			if (sa.Type == a.Name || sa.Name == a.Name) && !sa.StartedAt.IsZero() && !sa.StartedAt.Before(from) &&
+			if (sa.Type == a.Name || sa.Name == a.Name) && within(sa.StartedAt) &&
 				(row.StartedAt == nil || sa.StartedAt.Before(*row.StartedAt)) {
 				at := sa.StartedAt
 				row.StartedAt = &at
 			}
 		}
 		out.Agents = append(out.Agents, row)
-	}
-	if !turnRunning(s.state()) {
-		out.Ended = slices.ContainsFunc(s.turnTimings, func(t TurnTiming) bool {
-			return !t.StartedAt.Before(rec.At) && !t.EndedAt.IsZero()
-		})
 	}
 	return out
 }
@@ -326,9 +361,10 @@ func (m *Manager) stepAgentChoices(provider, workdir string, withProject bool) (
 	}
 	out := []agentapi.ConfigurationDefinition{}
 	for _, d := range all {
-		own := d.Source == "project" || d.Source == "inherited"
+		own := ownAgent(d)
 		if d.Source == "builtin" || own && !withProject || d.DisableModelInvocation != nil && *d.DisableModelInvocation ||
-			strings.HasPrefix(d.ID, "speckit.") || strings.HasPrefix(d.Name, "speckit.") {
+			strings.HasPrefix(d.ID, "speckit.") || strings.HasPrefix(d.Name, "speckit.") ||
+			!validStepAgent(d.ID) || !stepAgentName.MatchString(agentName(d)) {
 			continue
 		}
 		out = append(out, d)
@@ -337,8 +373,15 @@ func (m *Manager) stepAgentChoices(provider, workdir string, withProject bool) (
 }
 
 // StepAgentChoices lists the agents Settings → SDD (projectID "") or a
-// Project's settings can map a step to, for provider.
+// Project's settings can map a step to, for provider. It asks Copilot only
+// while Spec Kit and OpenSpec and Send steps to agents are both on.
 func (m *Manager) StepAgentChoices(projectID, provider string) ([]agentapi.ConfigurationDefinition, error) {
+	m.mu.Lock()
+	on := m.settings.SpecTools && m.settings.SDDStepAgents
+	m.mu.Unlock()
+	if !on {
+		return nil, newError(http.StatusConflict, "Send steps to agents is off")
+	}
 	if projectID == "" {
 		return m.stepAgentChoices(provider, "", false)
 	}

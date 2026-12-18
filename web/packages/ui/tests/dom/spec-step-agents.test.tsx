@@ -1,8 +1,9 @@
 // Send steps to agents (rsa D): Settings → SDD's switch and step agents table, a Project's own rows, the agent lines
 // a step's Run sends and the step row's sub-line, driven through the mock (src/mock/spec.ts, install.ts).
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
+import { StepAgentsTable } from '../../src/components/spec/StepAgents';
 import { composer, log, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -131,6 +132,38 @@ describe('a mapped step in a Thread', () => {
     await waitFor(() => expect(document.querySelector('[data-step-agents="started"]')).toBeTruthy());
     expect(document.querySelector('[data-step-agents="started"]')!.textContent).toBe(
       'Copilot started implementer and tester · parallel [P] tasks: none in this feature',
+    );
+  });
+});
+
+describe('the step agents table', () => {
+  const agents = [
+    { id: 'implementer', name: 'implementer', source: 'user' },
+    { id: 'reviewer', name: 'reviewer', source: 'project' },
+  ];
+
+  test('a Project row equal to Settings follows Settings; a Settings value never names a Project agent', () => {
+    render(
+      <StepAgentsTable
+        id="t"
+        tools={['speckit']}
+        agents={agents}
+        value={{ 'speckit.plan': 'implementer', 'speckit.tasks': 'reviewer' }}
+        base={{ 'speckit.plan': 'implementer', 'speckit.analyze': 'reviewer' }}
+        onChange={() => {}}
+      />,
+    );
+    // Same value as Settings: grey, no dot.
+    expect(stepRow('speckit.plan').textContent).toContain('Settings ·implementerUser');
+    expect(stepRow('speckit.plan').textContent).not.toContain('differs from Settings');
+    // The Project's own row reaches its own agent.
+    expect(stepRow('speckit.tasks').textContent).toContain('reviewerProject');
+    expect(stepRow('speckit.tasks').textContent).toContain('differs from Settings');
+    // Settings' reviewer is not the repository's reviewer.
+    expect(stepRow('speckit.analyze').textContent).toContain('reviewermissing, Copilot decides');
+    // The selects fill one column, scoped to this table.
+    expect(screen.getByRole('table', { name: 'Step agents' }).className).toContain(
+      '[&_[role=row]_button[role=combobox]]:w-full',
     );
   });
 });

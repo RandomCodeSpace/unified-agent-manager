@@ -252,12 +252,15 @@ the Project's own agents. A row that follows Settings shows the Settings
 value in grey. A changed row shows a dot, and the header counts the rows
 that differ from Settings. Picking the agent Settings picks makes the row
 follow Settings again. **Use Settings for all** clears the Project's rows.
+A Settings row never names a Project's agent, even one with the same
+name: only the Project's own row can. UAM never offers an agent whose
+name has characters other than letters, digits, `.`, `_` and `-`.
 
 The line asks Copilot to start the agent as a subagent; it cannot force
 it. The transcript shows the lines under the step's badge, each with an
 agent icon. While the step runs, the row reads "Analyze · `reviewer`".
 Under it, "Copilot started `reviewer` at 11:02:12" comes from the
-subagent start Copilot reports. If the turn ends without that start, the
+subagent start Copilot reports during the step's own turn. If the turn ends without that start, the
 row says "Copilot did the step itself: the turn ended without starting
 `reviewer`." The next step UAM sends replaces the line.
 

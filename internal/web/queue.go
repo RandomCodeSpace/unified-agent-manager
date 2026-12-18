@@ -64,7 +64,7 @@ func (m *Manager) enqueueLocked(s *webSession, in turnInput, uploads []*upload, 
 	before := m.summaryLocked(s)
 	// The owner's new message replaces a pending continuation.
 	m.cancelRetryLocked(s, reqID)
-	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, stopMark: in.stopMark}
+	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, stopMark: in.stopMark, step: in.step}
 	s.queue = append(s.queue, q)
 	s.queueChanged = true
 	m.changedLocked(s, before)
@@ -178,7 +178,7 @@ func (m *Manager) drain(s *webSession) {
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	// Not held now. A Stop from here on holds it: send checks again.
-	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke, ci: head.ci}
+	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke, ci: head.ci, step: head.step}
 	for _, a := range head.Attachments {
 		in.attachments = append(in.attachments, a.ID)
 	}
