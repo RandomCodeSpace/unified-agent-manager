@@ -54,7 +54,7 @@ const modules = {
   '../lib/surface': surfaceLib,
   '../lib/spec': specLib,
   '../lib/specHooks': specHooksLib,
-  './spec/useSpec': { SpecContext: React.createContext(null), SpecHooksShown: React.createContext(false) },
+  './spec/useSpec': { SpecContext: React.createContext(null), SpecHookCommandsContext: React.createContext(null) },
   './spec/SpecRow': { SpecMessageBadge: () => null },
   './Chart': { ChartCard: () => null },
   './SurfaceActionChip': { SurfaceActionChip: () => null },

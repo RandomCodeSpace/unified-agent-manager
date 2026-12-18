@@ -589,8 +589,10 @@ export interface SpecThread {
   change?: string;
   ran?: string[];
   skipped?: string[];
-  /** The extension hook skills it loaded, each as "<step>:<skill>" for the step it counts for. */
+  /** The extension hook skills it loaded, each as "<step>:<when>:<skill>" (when '' for a load in a step's turn). */
   hooks?: string[];
+  /** The extension skills it loaded on their own, not as a hook. */
+  commands?: string[];
   /** The GitLab issue the first step started from. */
   issue?: SpecIssueRef;
 }
@@ -725,7 +727,8 @@ export interface SpecState {
   feature?: SpecFeature;
   /** The Spec Kit extensions installed in the Project; absent from an older service. */
   extensions?: { id: string; name: string }[];
-  /** The installed extensions' own command sets, with extension steps shown and a Thread on Spec Kit. */
+  /** The hooks the Project's extensions register, and their own command sets: with extension steps shown and a Thread on Spec Kit. */
+  hooks?: SpecHook[];
   command_sets?: SpecCommandSet[];
   /** The agents the last step UAM sent named (Send steps to agents); absent when it named none. */
   step_agents?: SpecStepAgents;

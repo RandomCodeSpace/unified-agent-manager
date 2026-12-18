@@ -444,14 +444,20 @@ function StepHook({
     <StepFrame
       at={hook.at}
       icon={<Icon aria-hidden="true" />}
-      iconClass={block.optional ? 'text-attention' : 'text-positive'}
+      iconClass={block.optional ? 'text-attention' : hook.ran ? 'text-positive' : 'text-muted'}
       edge={edge}
       dur={hook.items.length ? formatMs(end - Date.parse(hook.at)) : null}
       under={under}
     >
       <StepButton
         label={`${hookLabel(block.command)} · ${boundary}`}
-        result={[block.optional ? { text: 'offered', tone: 'attention' } : { text: 'ran', tone: 'positive' }]}
+        result={[
+          block.optional
+            ? { text: 'offered', tone: 'attention' }
+            : hook.ran
+              ? { text: 'ran', tone: 'positive' }
+              : { text: 'not run', tone: 'muted' },
+        ]}
         open={open}
         fold
         onClick={() => {

@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Item } from '../src/api/types-session.ts';
-import { hookLabel, hookSkillCommand, parseHookBlocks, turnHooks } from '../src/lib/specHooks.ts';
+import { summarizeTurn } from '../src/lib/transcript/activity.ts';
+import { extensionStepsOn, leadsWithSpecCommand } from '../src/lib/spec.ts';
+import { hookCommands, hookLabel, hookSkillCommand, parseHookBlocks, turnHooks } from '../src/lib/specHooks.ts';
+
+const registered = hookCommands([
+  { extension: 'git', command: 'speckit.git.commit' },
+  { extension: 'agent-context', command: 'speckit.agent-context.update' },
+])!;
 
 const optionalAfter = `## Extension Hooks
 
@@ -116,7 +123,7 @@ test('a turn hands its hooks to the timeline and nests an automatic hook calls',
     item('a2', 'assistant', { text: `Implement is done.\n\n${optionalAfter}` }),
     item('sub', 'assistant', { text: optionalAfter, agent_id: 'x' }),
   ].map((i) => ({ item: i }));
-  const r = turnHooks(entries);
+  const r = turnHooks(entries, registered);
   assert.ok(r);
   assert.deepEqual(
     r.entries.map((e) => e.item?.id),
@@ -134,16 +141,73 @@ test('a turn hands its hooks to the timeline and nests an automatic hook calls',
   assert.equal(r.hooks.byItem.get('a2')![0].items.length, 0);
   assert.ok(r.hooks.key.includes('hook:a1:0'));
   // The same items parse once: the stripped reply keeps its identity.
-  assert.equal(turnHooks(entries)!.entries[6].item, r.entries[6].item);
-  assert.equal(turnHooks([{ item: item('x', 'assistant', { text: 'plain' }) }]), null);
+  assert.equal(turnHooks(entries, registered)!.entries[6].item, r.entries[6].item);
+  assert.equal(turnHooks([{ item: item('x', 'assistant', { text: 'plain' }) }], registered), null);
   // With no step command, the step skill names the step; with neither, none.
-  const loaded = turnHooks([
-    { item: call('s', 'skill', { skill: 'speckit-plan' }) },
-    { item: item('a', 'assistant', { text: optionalAfter }) },
-  ])!;
+  const loaded = turnHooks(
+    [
+      { item: call('s', 'skill', { skill: 'speckit-plan' }) },
+      { item: item('a', 'assistant', { text: optionalAfter }) },
+    ],
+    registered,
+  )!;
   assert.equal(loaded.hooks.byItem.get('a')![0].step, 'Plan');
   assert.equal(
-    turnHooks([{ item: item('a', 'assistant', { text: optionalAfter }) }])!.hooks.byItem.get('a')![0].step,
+    turnHooks([{ item: item('a', 'assistant', { text: optionalAfter }) }], registered)!.hooks.byItem.get('a')![0].step,
     '',
   );
+});
+
+test('a hostile reply parses in linear time', () => {
+  const lines = [
+    'Description: ' + ' \t'.repeat(20_000) + 'x',
+    '## Extension Hooks\n\n**Optional Hook**: git\nCommand: `/speckit.git.commit`\nDescription: ' + ' '.repeat(50_000),
+    ('## Extension Hooks\n**Automatic Pre-Hook**: git\nExecuting: `/speckit.git.commit`\n' + '\n'.repeat(5_000)).repeat(
+      20,
+    ),
+    'Prompt: ' + 'a '.repeat(50_000) + '\nTo execute: `/speckit.git.commit',
+  ];
+  for (const text of lines) {
+    const start = performance.now();
+    const r = parseHookBlocks(text);
+    assert.equal(r.hooks.length, 0);
+    assert.ok(performance.now() - start < 200, `took ${performance.now() - start} ms`);
+  }
+  // Past the cap, nothing is parsed.
+  const big = `${optionalAfter}\n${'x'.repeat(200_001)}`;
+  assert.equal(parseHookBlocks(big).text, big);
+});
+
+test('a block inside a larger fence stays, as does one with no Spec Kit command or no registered hook', () => {
+  const quoted = `The template looks like this:\n\n\`\`\`markdown\nIntro\n${optionalAfter}\n\`\`\`\n\nThat is all.`;
+  assert.deepEqual(parseHookBlocks(quoted), { text: quoted, hooks: [] });
+  const tilde = `~~~\n${optionalAfter}\n~~~`;
+  assert.equal(parseHookBlocks(tilde).hooks.length, 0);
+  // After a fence closes, a block is read again.
+  assert.equal(parseHookBlocks(`\`\`\`\ncode\n\`\`\`\n\n${optionalAfter}`).hooks.length, 1);
+  const other = optionalAfter.replaceAll('speckit.git.commit', 'deploy.prod');
+  assert.equal(parseHookBlocks(other).hooks.length, 0);
+  const unregistered = optionalAfter.replaceAll('speckit.git.commit', 'speckit.git.push');
+  const turn = turnHooks([{ item: item('a', 'assistant', { text: unregistered }) }], registered);
+  assert.equal(turn, null);
+  assert.equal(hookCommands([]), null);
+});
+
+test('an automatic hook whose skill never loaded has not run', () => {
+  const r = turnHooks([{ item: item('a', 'assistant', { text: automaticBefore }) }], registered)!;
+  assert.equal(r.hooks.byItem.get('a')![0].ran, false);
+});
+
+test('the turn line counts the hooks', () => {
+  const s = summarizeTurn([], { live: false, hooks: 2 });
+  assert.equal(s.count, 2);
+  assert.equal(s.label, '2 hooks');
+});
+
+test('extension commands lead a message; both switches show extension steps', () => {
+  assert.equal(leadsWithSpecCommand('/speckit-bug-assess the login fails'), true);
+  assert.equal(leadsWithSpecCommand('fix /speckit-bug-assess'), false);
+  assert.equal(extensionStepsOn({ spec_tools: true, sdd_extension_steps: true }), true);
+  assert.equal(extensionStepsOn({ spec_tools: false, sdd_extension_steps: true }), false);
+  assert.equal(extensionStepsOn({ spec_tools: true }), false);
 });

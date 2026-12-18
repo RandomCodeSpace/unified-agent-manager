@@ -343,8 +343,11 @@ hook is only printed. With the switch on:
   Implement · ran** or **Git commit · after Implement · offered**. Open
   the line to see the prompt, the command and the description. A hook
   that ran also lists its skill load and the shell commands right after
-  it. A block that differs from the template in any way stays in the
-  reply as text. UAM leaves the transcript on disk as it is.
+  it; a mandatory hook whose skill never loaded shows as **not run**. The
+  turn line counts the hooks. A block stays in the reply as text when it
+  differs from the template in any way, sits inside another code block,
+  or names a hook the Project's extensions do not register. UAM leaves
+  the transcript on disk as it is.
 - **More steps**, next to the next step's button, counts the optional
   hooks offered at the current step boundary: after the last step done,
   then before the current one. A hook that already ran there is not
@@ -356,7 +359,9 @@ hook is only printed. With the switch on:
   goes to the Thread as a turn, as the step buttons do, and waits while
   the Thread works. An extension tagged `workflow`, such as Bug triage or
   Idea assessment, opens a new Thread in the same Project instead, with
-  its command in the composer.
+  its command at the start of the composer, before any text the draft
+  holds. A hook run from **More steps** counts as run for the step and
+  phase it was offered for.
 - The **Feature** panel shows under each step how many hooks it has and
   how many ran in this Thread, and has the same **More steps** menu.
 - While a step's turn runs a hook, the row names it after the step, such

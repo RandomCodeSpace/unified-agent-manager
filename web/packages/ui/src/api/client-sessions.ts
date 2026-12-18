@@ -508,7 +508,8 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
         | { action: 'accept'; issue?: SpecIssueRef }
         | { action: 'decline' | 'reoffer' | 'clear_issue' }
         | { action: 'skip'; step: string }
-        | { action: 'issue'; issue: SpecIssueRef },
+        | { action: 'issue'; issue: SpecIssueRef }
+        | { action: 'hook'; step: string; when: 'before' | 'after'; skill: string },
     ) => call<SpecState>('POST', `/api/sessions/${enc(id)}/spec`, body),
     /** Finds the tools again and reloads the Thread's skills (Check again). */
     specCheck: (id: string) => call<SpecCheckResult>('POST', `/api/sessions/${enc(id)}/spec/check`),

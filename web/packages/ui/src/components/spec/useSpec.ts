@@ -7,9 +7,11 @@ import {
   type SpecOrgChoices,
   type SpecSetupResult,
   type SpecState,
+  type SpecHook,
   type SpecTool,
 } from '../../api';
 import type { DraftChoice } from '../../lib/spec';
+import { hookCommands, type SpecHookCommands } from '../../lib/specHooks';
 import { useApp } from '../common';
 
 /**
@@ -54,6 +56,8 @@ export interface SpecControl {
   ) => Promise<boolean | NonNullable<SpecSetupResult['org_error']>>;
   /** Sends `command` and the composer's text as the turn, through the composer that registered with `onRun`. */
   run: (command: string) => void;
+  /** Sends an offered hook as the turn, once the service knows the step and phase it runs for. */
+  runHook: (hook: SpecHook) => Promise<void>;
   /** The composer gives the way it sends a step, which answers whether the step went; null as it leaves. */
   onRun: (send: ((command: string) => Promise<boolean>) | null) => void;
   /** The composer says when it cannot send a step now. */
@@ -100,16 +104,28 @@ const readIssues = new Map<string, SpecIssue>();
 
 /** Whether the Thread ran the step an issue goes with. */
 const ranFirst = (state: SpecState | null) => !!state?.thread?.ran?.some((s) => s === 'specify' || s === 'propose');
-/** Whether Settings → SDD shows Spec Kit extension hooks and commands: the turns take hook blocks out of replies. */
-export const SpecHooksShown = createContext(false);
 
-/** A Thread's spec control, and whether its turns show extension hooks, for everything under it. */
+/**
+ * The hooks the Thread's Project registers, while its turns take hook blocks out of their replies: a Thread on Spec Kit
+ * with the spec tools switch and Settings → SDD's extension steps on (`extensionStepsOn`); null otherwise.
+ */
+export const SpecHookCommandsContext = createContext<SpecHookCommands | null>(null);
+
+/** A Thread's spec control, and its registered hooks with `on`, for everything under it. */
 export function SpecProvider({
   value,
-  hooks,
+  on,
   children,
-}: Readonly<{ value: SpecControl; hooks: boolean; children: ReactNode }>) {
-  return createElement(SpecContext, { value }, createElement(SpecHooksShown, { value: hooks }, children));
+}: Readonly<{ value: SpecControl; on: boolean; children: ReactNode }>) {
+  const st = value.state;
+  const spec = on && st?.tool === 'speckit' && st.thread?.tool === 'speckit' && st.thread.mode === 'accepted';
+  const key = (spec && hookCommands(st.hooks)?.key) || '';
+  // One value while the commands stay the same: the turns compare it.
+  const hooks = useMemo<SpecHookCommands | null>(
+    () => (key ? { commands: new Set(key.split('|')), key } : null),
+    [key],
+  );
+  return createElement(SpecContext, { value }, createElement(SpecHookCommandsContext, { value: hooks }, children));
 }
 
 /** A draft opened by Start next feature has the offer accepted already. */
@@ -340,6 +356,20 @@ export function useSpec({
     },
     [api, projectId, sessionId, put],
   );
+  const runHook = useCallback(
+    async (h: SpecHook) => {
+      if (!sessionId) return;
+      setError('');
+      try {
+        await api.specAction(sessionId, { action: 'hook', step: h.step, when: h.when, skill: h.skill });
+      } catch (e) {
+        setError(describeError(e));
+        return;
+      }
+      run(`/${h.skill}`);
+    },
+    [api, sessionId, run],
+  );
   const canRun = !locked && !runBlocked && !busy;
 
   // From issue: the service checks glab once per host and keeps the answer; this reads it once per Project and switch.
@@ -451,6 +481,7 @@ export function useSpec({
       offerSetup,
       runSetup,
       run,
+      runHook,
       onRun,
       blockRun,
       issues,
@@ -483,6 +514,7 @@ export function useSpec({
       offerSetup,
       runSetup,
       run,
+      runHook,
       onRun,
       issues,
       shownIssue,

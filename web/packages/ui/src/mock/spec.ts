@@ -654,7 +654,12 @@ export function withExtensionSteps(st: SpecState): SpecState {
   const offered = MOCK_HOOKS.filter((h) => h.optional && h.when === 'after' && h.step === prev);
   // A running Implement runs its git commit hook first.
   const hook = f.running && f.current === 'implement' ? { running_hook: 'speckit-git-commit' } : {};
-  return { ...st, feature: { ...f, steps, ...(offered.length && { offered }), ...hook }, command_sets: MOCK_SETS };
+  return {
+    ...st,
+    feature: { ...f, steps, ...(offered.length && { offered }), ...hook },
+    hooks: MOCK_HOOKS,
+    command_sets: MOCK_SETS,
+  };
 }
 
 /** A Project's state has neither a Thread's record nor progress. */
@@ -839,7 +844,11 @@ export function specMock({
             return json(400, { error: "only Spec Kit's clarify and analyze steps can be skipped" });
           const skipped = current.thread.skipped ?? [];
           threads.set(t.id, { ...current.thread, skipped: skipped.includes(step) ? skipped : [...skipped, step] });
-        } else return json(400, { error: 'action must be accept, decline, reoffer, skip, issue or clear_issue' });
+        } else if (action === 'hook') {
+          // As the service: a hook sent from More steps, with its step and phase; the mock records nothing.
+          if (!settings().sdd_extension_steps || current.thread?.mode !== 'accepted')
+            return json(409, { error: 'the Thread shows no Spec Kit extension steps' });
+        } else return json(400, { error: 'action must be accept, decline, reoffer, skip, issue, clear_issue or hook' });
         return json(200, stateOf(t, s));
       }
       m = /^\/api\/projects\/([^/]+)\/spec\/issue$/.exec(path);

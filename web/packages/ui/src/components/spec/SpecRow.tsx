@@ -19,6 +19,7 @@ import {
   SPEC_TOOL_LABEL,
   blockerWords,
   currentStep,
+  extensionStepsOn,
   firstStepText,
   issueStart,
   issueStep,
@@ -727,6 +728,7 @@ function StepRow({
   const named = agents && (feature.running || agents.ended) ? agents : undefined;
   const stepAgent = named?.agents.find((a) => a.kind === 'step')?.name;
   const label = named && !feature.running ? stepWord(tool, named.step) : current.label;
+  const runningHook = extensionStepsOn(useApp().settings) && feature.running_hook;
   const place = issue?.open
     ? 'from a GitLab issue'
     : tasks
@@ -737,7 +739,7 @@ function StepRow({
       <ToolBadge tool={tool} />
       <span className="min-w-0 truncate text-ui text-body">
         <strong className="font-semibold text-ink">{label}</strong>
-        {feature.running_hook && ` · ${hookLabel(feature.running_hook)}`} · {stepAgent ? agentCode(stepAgent) : place}
+        {runningHook && ` · ${hookLabel(runningHook)}`} · {stepAgent ? agentCode(stepAgent) : place}
       </span>
       {tasks ? (
         <Meter

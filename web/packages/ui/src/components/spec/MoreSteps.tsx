@@ -3,7 +3,7 @@ import { Bug, ChevronDown, ChevronRight, CircleDot, GitBranch, Lightbulb, Puzzle
 import type { ReactNode } from 'react';
 import type { SpecCommandSet, SpecFeature, SpecHook } from '../../api';
 import { cn } from '../../lib/cn';
-import { commandWord, setName } from '../../lib/spec';
+import { commandWord, extensionStepsOn, setName } from '../../lib/spec';
 import { hookLabel } from '../../lib/specHooks';
 import { useApp } from '../common';
 import { useTaskActions } from '../taskActions';
@@ -60,7 +60,7 @@ export function MoreSteps({
   const { continueFrom } = useTaskActions();
   const offered = feature.offered ?? [];
   const sets = control.state?.command_sets ?? [];
-  if (!settings.sdd_extension_steps || (!offered.length && !sets.length)) return null;
+  if (!extensionStepsOn(settings) || (!offered.length && !sets.length)) return null;
   const item = (key: string, label: string, run: () => void, more: Partial<ActionItem> = {}): ActionItem => ({
     key,
     label,
@@ -75,7 +75,8 @@ export function MoreSteps({
             item(
               c.skill,
               commandWord(c.command),
-              () => (set.new_thread ? continueFrom?.(control.projectId, `/${c.skill} `) : control.run(`/${c.skill}`)),
+              () =>
+                set.new_thread ? continueFrom?.(control.projectId, `/${c.skill}`, true) : control.run(`/${c.skill}`),
               { icon: setIcon(set), end: skillCode(c.skill), disabled: !set.new_thread && off },
             ),
           ],
@@ -106,7 +107,7 @@ export function MoreSteps({
             <Menu.Label>{g.title}</Menu.Label>
             <Menu.Actions
               items={g.hooks.map((h) =>
-                item(h.skill, hookLabel(h.command), () => control.run(`/${h.skill}`), {
+                item(h.skill, hookLabel(h.command), () => void control.runHook(h), {
                   icon: h.extension === 'git' ? <GitBranch /> : <Puzzle />,
                   detail: h.prompt && !/^Execute speckit[.\w-]*\?$/.test(h.prompt) ? h.prompt : undefined,
                   end: skillCode(h.skill),

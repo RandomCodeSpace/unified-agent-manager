@@ -19,80 +19,124 @@ export interface HookBlock {
   prompt?: string;
 }
 
-const LINE_END = String.raw`[ \t]*(?:\n|$)`;
-const BLANKS = String.raw`(?:[ \t]*\n)*`;
-const VALUE = String.raw`([^\n]*?)`;
-const EXT = String.raw`([a-z0-9][a-z0-9-]*)`;
-const CMD = String.raw`([A-Za-z0-9][\w.-]*)`;
+/** Longer replies, or longer lines, are not parsed: Spec Kit's blocks are short, and the parse stays linear. */
+const MAX_TEXT = 200_000;
+const MAX_LINE = 1_000;
 
-/** The two templates Spec Kit's step commands print, each under its own "## Extension Hooks" heading, maybe fenced. */
-const BLOCK = new RegExp(
-  [
-    String.raw`^(\x60\x60\x60[a-z]*[ \t]*\n)?## Extension Hooks[ \t]*\n${BLANKS}`,
-    '(?:',
-    String.raw`\*\*Optional (Pre-)?Hook\*\*: ${EXT}[ \t]*\n`,
-    String.raw`Command: \x60/${CMD}\x60[ \t]*\n`,
-    String.raw`Description: ${VALUE}[ \t]*\n${BLANKS}`,
-    String.raw`Prompt: ${VALUE}[ \t]*\n`,
-    String.raw`To execute: \x60/${CMD}\x60`,
-    '|',
-    String.raw`\*\*Automatic (Pre-)?Hook\*\*: ${EXT}[ \t]*\n`,
-    String.raw`Executing: \x60/${CMD}\x60[ \t]*\n`,
-    String.raw`EXECUTE_COMMAND: ${CMD}`,
-    String.raw`(\n${BLANKS}Wait for the result of the hook command before proceeding to the [^\n.]+\.)?`,
-    ')',
-    String.raw`(?:[ \t]*\n${BLANKS}(\x60\x60\x60))?`,
-    String.raw`(?=${LINE_END})`,
-  ].join(''),
-  'gm',
-);
+// Each line of a block is matched alone, by an anchored pattern with no overlapping quantifiers.
+const CMD = String.raw`speckit\.[a-z0-9][a-z0-9-]{0,127}\.[a-z0-9][a-z0-9-]{0,63}`;
+const HEADING = /^## Extension Hooks$/;
+const LEAD = /^\*\*(Optional|Automatic) (Pre-)?Hook\*\*: ([a-z0-9][a-z0-9-]{0,127})$/;
+const COMMAND = new RegExp(String.raw`^Command: \x60/(${CMD})\x60$`);
+const DESCRIPTION = /^Description:(?: (.*))?$/;
+const PROMPT = /^Prompt: (.*\S.*)$/;
+const TO_EXECUTE = new RegExp(String.raw`^To execute: \x60/(${CMD})\x60$`);
+const EXECUTING = new RegExp(String.raw`^Executing: \x60/(${CMD})\x60$`);
+const EXECUTE_COMMAND = new RegExp(String.raw`^EXECUTE_COMMAND: (${CMD})$`);
+const WAIT = /^Wait for the result of the hook command before proceeding to the [^.]+\.$/;
+/** A fence's opening or closing line: up to 3 spaces, then 3 or more backticks or tildes. */
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/** One block from `lines[at]` (its heading) on: the hook and the index after its last line, or null. */
+function blockAt(lines: string[], at: number): { hook: HookBlock; end: number } | null {
+  let i = at + 1;
+  const blanks = () => {
+    while (i < lines.length && lines[i] === '') i++;
+  };
+  const next = (re: RegExp) => {
+    const m = i < lines.length ? re.exec(lines[i]) : null;
+    if (m) i++;
+    return m;
+  };
+  blanks();
+  const lead = next(LEAD);
+  if (!lead) return null;
+  const [, kind, pre, extension] = lead;
+  const when = pre ? 'before' : 'after';
+  if (kind === 'Optional') {
+    const command = next(COMMAND);
+    const description = command && next(DESCRIPTION);
+    if (!description) return null;
+    blanks();
+    const prompt = next(PROMPT);
+    const execute = prompt && next(TO_EXECUTE);
+    if (!execute || execute[1] !== command[1]) return null;
+    const desc = description[1]?.trim();
+    return {
+      hook: {
+        optional: true,
+        when,
+        extension,
+        command: command[1],
+        prompt: prompt[1].trim(),
+        ...(desc && { description: desc }),
+      },
+      end: i,
+    };
+  }
+  const executing = next(EXECUTING);
+  const execute = executing && next(EXECUTE_COMMAND);
+  if (!execute || execute[1] !== executing[1]) return null;
+  const end = i;
+  blanks();
+  const waits = i < lines.length && WAIT.test(lines[i]);
+  // A pre-hook ends with its wait line; a hook after the step has none.
+  if (!!pre !== waits) return null;
+  return { hook: { optional: false, when, extension, command: execute[1] }, end: pre ? i + 1 : end };
+}
 
 /**
- * The reply's hook blocks, and its text without them. A block leaves only when it matches a template whole: the same
- * command on both of its lines, an opening fence closed, an automatic pre-hook with its wait line and an automatic
- * hook after the step without one. Text with no such block comes back unchanged.
+ * The reply's hook blocks, and its text without them. A block leaves only when every line of it matches Spec Kit's
+ * template: the same `speckit.<extension>.<command>` on both of its command lines, an automatic pre-hook with its wait
+ * line and an automatic hook after the step without one. A block stands alone or alone inside its own fence; nothing
+ * inside any other fence is touched. `accept` refuses a block that is otherwise whole (a command no extension of the
+ * Project registers): it stays text. Text with no such block comes back unchanged.
  */
-export function parseHookBlocks(text: string): { text: string; hooks: HookBlock[] } {
+export function parseHookBlocks(
+  text: string,
+  accept: (hook: HookBlock) => boolean = () => true,
+): { text: string; hooks: HookBlock[] } {
+  if (text.length > MAX_TEXT || !text.includes('## Extension Hooks')) return { text, hooks: [] };
+  const raw = text.split('\n');
+  const lines = raw.map((l) => (l.length > MAX_LINE ? '\0' : l.trimEnd()));
   const hooks: HookBlock[] = [];
   const kept: string[] = [];
-  let from = 0;
-  for (const m of text.matchAll(BLOCK)) {
-    const [
-      whole,
-      open,
-      optPre,
-      optExt,
-      optCmd,
-      desc,
-      prompt,
-      optCmd2,
-      autoPre,
-      autoExt,
-      autoCmd,
-      autoCmd2,
-      wait,
-      close,
-    ] = m;
-    const optional = optExt !== undefined;
-    const fenced = !!open === !!close;
-    const same = optional ? optCmd === optCmd2 : autoCmd === autoCmd2;
-    const waits = optional || !!autoPre === !!wait;
-    if (!fenced || !same || !waits || (optional && !prompt?.trim())) continue;
-    kept.push(text.slice(from, m.index));
-    from = m.index + whole.length;
-    hooks.push({
-      optional,
-      when: (optional ? optPre : autoPre) ? 'before' : 'after',
-      extension: optional ? optExt : autoExt,
-      command: optional ? optCmd : autoCmd,
-      ...(optional && { prompt: prompt.trim(), ...(desc.trim() && { description: desc.trim() }) }),
-    });
+  let fence = '';
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const f = FENCE.exec(line);
+    if (fence) {
+      // Inside a fence only its own closing line counts.
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !f[2].trim()) fence = '';
+      kept.push(raw[i++]);
+      continue;
+    }
+    if (HEADING.test(line)) {
+      const b = blockAt(lines, i);
+      if (b && accept(b.hook)) {
+        hooks.push(b.hook);
+        i = b.end;
+        continue;
+      }
+    } else if (f && /^ {0,3}```\w*$/.test(line) && HEADING.test(lines[i + 1] ?? '')) {
+      // A block alone in its own fence, as the command file shows it.
+      const b = blockAt(lines, i + 1);
+      let end = b?.end ?? -1;
+      while (b && lines[end] === '') end++;
+      if (b && accept(b.hook) && /^ {0,3}```$/.test(lines[end] ?? '')) {
+        hooks.push(b.hook);
+        i = end + 1;
+        continue;
+      }
+    }
+    if (f) fence = f[1];
+    kept.push(raw[i++]);
   }
   if (!hooks.length) return { text, hooks };
-  kept.push(text.slice(from));
   return {
     text: kept
-      .join('')
+      .join('\n')
       .replace(/\n{3,}/g, '\n\n')
       .trim(),
     hooks,
@@ -111,6 +155,24 @@ export function hookSkillCommand(command: string): string {
   return `/${command.replaceAll('.', '-')}`;
 }
 
+/**
+ * The hooks a Thread's Project registers, as "<extension>:<command>", for the turns to take out of their replies; `key`
+ * changes with them. Null while the Thread does not use Spec Kit or a setting is off.
+ */
+export interface SpecHookCommands {
+  commands: ReadonlySet<string>;
+  key: string;
+}
+
+/** The registered hooks of a spec state (`SpecState.hooks`), or null when there are none. */
+export function hookCommands(
+  hooks: readonly { extension: string; command: string }[] | undefined,
+): SpecHookCommands | null {
+  if (!hooks?.length) return null;
+  const list = [...new Set(hooks.map((h) => `${h.extension}:${h.command}`))].sort();
+  return { commands: new Set(list), key: list.join('|') };
+}
+
 /** One hook as a timeline step: the block, the step it runs before or after, and the calls it made (an automatic one's). */
 export interface HookStep {
   key: string;
@@ -119,6 +181,8 @@ export interface HookStep {
   step: string;
   at: string;
   items: Item[];
+  /** An automatic hook whose skill the turn loaded after its block: "ran"; one without is "not run". */
+  ran: boolean;
 }
 
 /** A turn's hooks: where each stands (after the reply that printed it), and the calls nested under them. */
@@ -129,16 +193,20 @@ export interface TurnHooks {
   key: string;
 }
 
-/** Each reply's parse, kept while its text is unchanged; `item` null when nothing else is left of it. */
-const parsed = new WeakMap<Item, { text: string; item: Item | null; hooks: HookBlock[] }>();
+/**
+ * Each reply's parse, kept while its text and the registered commands are unchanged; `item` null when nothing else is
+ * left of it.
+ */
+const parsed = new WeakMap<Item, { text: string; registered: string; item: Item | null; hooks: HookBlock[] }>();
 
-function parseItem(item: Item): { item: Item | null; hooks: HookBlock[] } {
+function parseItem(item: Item, registered: SpecHookCommands): { item: Item | null; hooks: HookBlock[] } {
   const text = item.text ?? '';
   let held = parsed.get(item);
-  if (held?.text !== text) {
-    const r = parseHookBlocks(text);
+  if (held?.text !== text || held.registered !== registered.key) {
+    const r = parseHookBlocks(text, (h) => registered.commands.has(`${h.extension}:${h.command}`));
     held = {
       text,
+      registered: registered.key,
       hooks: r.hooks,
       item: !r.hooks.length ? item : r.text ? { ...item, text: r.text } : null,
     };
@@ -168,7 +236,10 @@ function turnStep(entries: readonly Entry[]): string {
  * and the hooks for its timeline; null when no reply holds one. An automatic hook nests the load of its skill after
  * its block and the shell commands right after that load.
  */
-export function turnHooks(entries: Entry[]): { entries: Entry[]; hooks: TurnHooks } | null {
+export function turnHooks(
+  entries: Entry[],
+  registered: SpecHookCommands,
+): { entries: Entry[]; hooks: TurnHooks } | null {
   let found = false;
   const out: Entry[] = [];
   const byItem = new Map<string, HookStep[]>();
@@ -180,7 +251,7 @@ export function turnHooks(entries: Entry[]): { entries: Entry[]; hooks: TurnHook
       out.push(entry);
       return;
     }
-    const r = parseItem(item);
+    const r = parseItem(item, registered);
     if (r.item) out.push(r.item === item ? entry : { item: r.item });
     if (!r.hooks.length) return;
     found = true;
@@ -201,7 +272,7 @@ export function turnHooks(entries: Entry[]): { entries: Entry[]; hooks: TurnHook
           }
         }
         for (const x of items) nested.add(x.id);
-        return { key: `hook:${item.id}:${k}`, block, step, at: item.time, items };
+        return { key: `hook:${item.id}:${k}`, block, step, at: item.time, items, ran: items.length > 0 };
       }),
     );
   });

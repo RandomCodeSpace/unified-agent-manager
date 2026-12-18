@@ -194,6 +194,8 @@ export interface ActivityContext {
   approvals?: Map<string, Interaction[]>;
   /** The Task's scratch plan file (`scratchPlan`): editing it changes no file of the Task. */
   scratch?: (path: string) => boolean;
+  /** The Spec Kit hook steps the turn's replies printed (lib/specHooks): they count as steps of their own. */
+  hooks?: number;
 }
 
 /** Whether a changed path is exactly the provider's scratch plan file: a relative path is in `workdir`, as the service compares it. */
@@ -321,6 +323,8 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
         other++;
     }
   }
+  const hooks = ctx.hooks ?? 0;
+  count += hooks;
   const asked = (outcome: AskedQuestion['outcome']) => outcomes.filter((o) => o === outcome).length;
   failed += asked('failed');
   const quiet = (text: string | 0, kind?: SummaryPart['kind']): SummaryPart | null =>
@@ -332,6 +336,7 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
     quiet(read.size && `${noun(read.size, 'file')} read`),
     quiet(searches && noun(searches, 'search', 'searches')),
     quiet(other && noun(other, 'tool')),
+    quiet(hooks && noun(hooks, 'hook')),
     quiet(asked('answered') && `${noun(asked('answered'), 'question')} answered`),
     quiet(asked('declined') && `${noun(asked('declined'), 'question')} declined`),
     quiet(asked('cancelled') && `${noun(asked('cancelled'), 'question')} cancelled`),

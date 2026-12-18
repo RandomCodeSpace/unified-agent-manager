@@ -40,6 +40,7 @@ import {
 import { lastTurnContradicted } from '../lib/receipts';
 import { backgroundCommands, commandRunning } from '../lib/subagents';
 import { outcomeFailures, showsFinish, shownState } from '../lib/tasks';
+import { extensionStepsOn } from '../lib/spec';
 import { awaitsUser, interruptedCall } from '../lib/transcript';
 import { isRealUserTurn, turnBusy } from '../lib/turnState';
 import { type AgentTranscript, type HistoryRequest } from '../state';
@@ -441,7 +442,7 @@ export const Task = memo(
                     >
                       <GitLabItemsContext.Provider value={gitlabItems}>
                         <LiveTodosContext.Provider value={session.turn_activity?.todos}>
-                          <SpecProvider value={panels.spec} hooks={settings.sdd_extension_steps === true}>
+                          <SpecProvider value={panels.spec} on={extensionStepsOn(settings)}>
                             <div className="flex min-h-0 flex-1">
                               <div className="flex min-w-0 flex-1 flex-col" inert={expanded && sidePanelInline}>
                                 {viewed ? (

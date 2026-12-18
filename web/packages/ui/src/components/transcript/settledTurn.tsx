@@ -35,7 +35,7 @@ import {
 } from './shared';
 import { CallProduct, ToolRow, ownsProduct } from './tools';
 import { TurnHead, TurnShell } from './turnHead';
-import { SpecHooksShown } from '../spec/useSpec';
+import { SpecHookCommandsContext } from '../spec/useSpec';
 import { turnHooks } from '../../lib/specHooks';
 
 /** Per reply's subagent list, the link its bold and inline code spans draw for the one subagent they name (`namedSubagent`); kept so a streamed token re-renders none of them. */
@@ -302,7 +302,8 @@ export const SettledTurn = memo(
   }: Readonly<SettledTurnProps>) {
     const gitlab = useContext(GitLabItemsContext);
     // Spec Kit's hook blocks leave the replies for the timeline (Settings → SDD); the raw items are unchanged.
-    const hooks = useContext(SpecHooksShown) ? turnHooks(entries) : null;
+    const registered = useContext(SpecHookCommandsContext);
+    const hooks = registered ? turnHooks(entries, registered) : null;
     const shown = hooks?.entries ?? entries;
     const items = entries.flatMap((e) => (e.item ? [e.item] : []));
     const receipts = new Map<string, Stamp[]>();
@@ -332,7 +333,13 @@ export const SettledTurn = memo(
     // at the end and streamed content lands below it: nothing on screen moves at either moment.
     // Compact: the head row carries the turn's counts and opens its timeline; only promoted
     // entries stand in the answer, and a steer bubble sits in the turn at its place.
-    const summary = summarizeTurn(entries, { live, streamingId, approvals, scratch });
+    const summary = summarizeTurn(entries, {
+      live,
+      streamingId,
+      approvals,
+      scratch,
+      ...(hooks && { hooks: [...hooks.hooks.byItem.values()].flat().length }),
+    });
     const changed = changedFiles(entries, scratch);
     const edits =
       changedLine && changed.length > 0

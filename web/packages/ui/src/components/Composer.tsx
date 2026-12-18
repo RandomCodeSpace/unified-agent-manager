@@ -49,6 +49,7 @@ import {
   issueStart,
   issueStep,
   issueTurn,
+  leadsWithSpecCommand,
   specCommand,
   specPlaceholder,
   specRow,
@@ -598,7 +599,7 @@ function ComposerView({
   async function sendFirst(typed: string, step = false) {
     if (!newTask) return false;
     const choice = step ? 'accept' : spec?.choice;
-    const startsStep = !step && choice === 'accept' && shownSpec?.kind === 'start' && !specCommand(typed);
+    const startsStep = !step && choice === 'accept' && shownSpec?.kind === 'start' && !leadsWithSpecCommand(typed);
     const t = startsStep
       ? firstIssue
         ? issueTurn(shownSpec.command, firstIssue, typed)
