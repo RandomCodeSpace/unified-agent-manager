@@ -342,6 +342,9 @@ export function install(): {
   const st: MockState = seed();
   // `?mock&spec=setup-org…`: both spec CLIs found, and the org files' defaults set in Settings → SDD.
   st.settings = { ...st.settings, ...orgSettings(new URLSearchParams(window.location.search).get('spec')) };
+  // `?mock&spec=extensions-suggestions` starts with extension suggestions on.
+  if (new URLSearchParams(window.location.search).get('spec') === 'extensions-suggestions')
+    st.settings = { ...st.settings, sdd_suggest_extensions: true };
   const received: Received[] = [];
   // Each Task's kept asides, oldest first; a new one is kept and sent as the service does.
   const asides = seedAsides();
@@ -520,6 +523,7 @@ export function install(): {
   const extensions = extensionsMock({
     projects: () => st.projects,
     enabled: () => st.settings.spec_tools !== false,
+    suggest: () => !!st.settings.sdd_suggest_extensions,
     state: (id) => spec.projectState(id),
     scenario: new URLSearchParams(window.location.search).get('spec'),
   });
@@ -1359,6 +1363,7 @@ export function install(): {
           key !== 'tool_programs' &&
           key !== 'check_gate' &&
           key !== 'spec_tools' &&
+          key !== 'sdd_suggest_extensions' &&
           key !== 'failure_retry' &&
           key !== 'retitle_threads' &&
           key !== 'auto_mode_recovery' &&
@@ -1555,6 +1560,13 @@ export function install(): {
         if (typeof body.resume_interrupted !== 'boolean') return fail(400, 'resume_interrupted must be true or false');
         const { resume_interrupted: _, ...rest } = st.settings;
         st.settings = body.resume_interrupted ? { ...rest, resume_interrupted: true } : rest;
+      }
+      if (body.sdd_suggest_extensions !== undefined) {
+        if (typeof body.sdd_suggest_extensions !== 'boolean')
+          return fail(400, 'sdd_suggest_extensions must be true or false');
+        const { sdd_suggest_extensions: _, ...rest } = st.settings;
+        st.settings = body.sdd_suggest_extensions ? { ...rest, sdd_suggest_extensions: true } : rest;
+        broadcast('settings', { settings: st.settings });
       }
       if (body.retitle_threads !== undefined) {
         if (typeof body.retitle_threads !== 'boolean') return fail(400, 'retitle_threads must be true or false');

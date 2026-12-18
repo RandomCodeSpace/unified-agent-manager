@@ -1,4 +1,4 @@
-import { ChevronDown, RefreshCw } from 'lucide-react';
+import { Check, ChevronDown, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import {
@@ -8,44 +8,33 @@ import {
   type SpecExtensionProject,
   type SpecExtensions,
   type SpecState,
+  type SettingsPatch,
 } from '../api';
 import { cn } from '../lib/cn';
 import { Note, useApp } from './common';
+import { ChangeDialog, EffectChip, type Change } from './spec/ExtensionChange';
 import { OrgChip } from './spec/OrgFiles';
+import {
+  checkedText,
+  dismissedRows,
+  shownRows,
+  SuggestionRow,
+  UndoLine,
+  useSuggestions,
+  type SuggestionsControl,
+} from './spec/Suggestions';
+import { Row } from './TaskDefaults';
 import { Button, buttonVariants } from './ui/button';
-import { Dialog } from './ui/dialog';
 import { Input } from './ui/input';
 import { Menu } from './ui/menu';
 import { Spinner } from './ui/spinner';
+import { Switch } from './ui/switch';
 
 const CHIP =
   'rounded-full bg-fill px-2 font-normal tabular-nums aria-pressed:bg-primary aria-pressed:text-on-primary pointer-coarse:min-h-11';
-const code = (s: string) => <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm break-all">{s}</code>;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-/** read-write in amber, read-only in green, as the catalogs name an extension's effect. */
-function EffectChip({ effect }: Readonly<{ effect: string }>) {
-  if (!effect) return null;
-  return (
-    <OrgChip tone={effect === 'read-only' ? 'green' : effect === 'read-write' ? 'amber' : 'plain'}>{effect}</OrgChip>
-  );
-}
-
 const sourceWord = (e: SpecExtension) => (e.builtin ? 'Built-in' : e.source);
-
-/** Spec Kit's own command for the change, as UAM runs it (the catalog's address goes in its environment, not here). */
-function command(action: 'install' | 'remove', e: SpecExtension) {
-  if (action === 'remove') return `specify extension remove ${e.id} --force --keep-config`;
-  return e.builtin ? `specify extension add ${e.id}` : `specify extension add ${e.id} --version ${e.version}`;
-}
-
-/** What Install or Remove is about to change: one extension in one Project, through the instance that listed it. */
-interface Change {
-  action: 'install' | 'remove';
-  ext: SpecExtension;
-  project: SpecExtensionProject;
-  client: ReturnType<typeof useApi>;
-}
 
 /** A row's key, as its `data-extension` names it. */
 const rowKey = (e: SpecExtension) => `${e.source}:${e.id}`;
@@ -76,7 +65,14 @@ function matchesFacet(e: SpecExtension, facet: string) {
  * the public ones. With Project: All each row says where it is installed and offers Install in…; with one Project
  * picked, Install or Remove for that Project. Both ask first. `initialProject`: Manage's Project.
  */
-export function SddExtensions({ initialProject }: Readonly<{ initialProject?: string }>) {
+export function SddExtensions({
+  initialProject,
+  onSave,
+}: Readonly<{
+  initialProject?: string;
+  /** Saves a Settings change, answering the service's refusal or null; without it the suggestions switch stays away. */
+  onSave?: (patch: SettingsPatch) => Promise<string | null>;
+}>) {
   const api = useApi();
   const { settings, specChanged } = useApp();
   const [project, setProject] = useState(initialProject ?? '');
@@ -118,6 +114,10 @@ export function SddExtensions({ initialProject }: Readonly<{ initialProject?: st
     openNow.current = open;
     setChangeOpenState(open);
   };
+
+  const suggestOn = !!settings.sdd_suggest_extensions;
+  const pickedId = data?.projects.find((p) => p.id === project && p.speckit)?.id;
+  const suggest = useSuggestions(pickedId, suggestOn);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -168,8 +168,9 @@ export function SddExtensions({ initialProject }: Readonly<{ initialProject?: st
         ? `Installed ${c.ext.name} in ${c.project.name}.`
         : `Removed ${c.ext.name} from ${c.project.name}.`,
     );
-    // Open Feature panels read their Project's extensions again.
+    // Open Feature panels read their Project's extensions again; an installed suggestion leaves the group.
     specChanged?.();
+    suggest.reload();
   };
   /** Focus after the dialog: the row's control, else the list's title when the row moved out of view. */
   const focusAfter = (c: Change) => () =>
@@ -239,7 +240,10 @@ export function SddExtensions({ initialProject }: Readonly<{ initialProject?: st
           variant="ghost"
           className="text-muted"
           disabled={loading}
-          onClick={() => setReload((r) => ({ n: r.n + 1, refresh: true }))}
+          onClick={() => {
+            setReload((r) => ({ n: r.n + 1, refresh: true }));
+            suggest.reload(true);
+          }}
         >
           {loading && data ? <Spinner /> : <RefreshCw />}
           Refresh
@@ -248,6 +252,7 @@ export function SddExtensions({ initialProject }: Readonly<{ initialProject?: st
       <p role="status" className="sr-only">
         {announce}
       </p>
+      {data?.found && onSave && <SuggestSwitch on={suggestOn} picked={!!picked} projects={projects} onSave={onSave} />}
       {data && !data.found ? (
         <>
           {data.note && <p className="text-ui text-muted">{data.note}</p>}
@@ -356,6 +361,14 @@ export function SddExtensions({ initialProject }: Readonly<{ initialProject?: st
               </>
             )}
           </div>
+          {picked && suggestOn && (
+            <SuggestedGroup
+              project={picked}
+              control={suggest}
+              busy={loading}
+              onInstall={(row) => ask('install', row, picked)}
+            />
+          )}
           <ul aria-label="Spec Kit extensions" className="flex flex-col divide-y divide-hairline">
             {list.map((e) => (
               <ExtensionRow
@@ -384,6 +397,176 @@ export function SddExtensions({ initialProject }: Readonly<{ initialProject?: st
           onDone={(state) => done(change, state)}
           finalFocus={focusAfter(change)}
         />
+      )}
+    </section>
+  );
+}
+
+/**
+ * The switch at the top of Spec Kit extensions (switch mock): off by default; on, the Projects checked so far and how
+ * many suggestions each has left.
+ */
+function SuggestSwitch({
+  on,
+  picked,
+  projects,
+  onSave,
+}: Readonly<{
+  on: boolean;
+  picked: boolean;
+  projects: SpecExtensionProject[];
+  onSave: (patch: SettingsPatch) => Promise<string | null>;
+}>) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const checked = projects.filter((p) => p.speckit && p.suggested !== undefined);
+  const label = 'Suggest extensions for each Project';
+  return (
+    <div className="flex flex-col gap-2">
+      <Row
+        id="sdd-suggest-extensions"
+        label={label}
+        helpVisible
+        help="For Projects with Spec Kit set up. UAM matches extensions to the git host, CI files, issue templates, languages and what the Project's Threads did; the Utility model ranks the matches and writes the reasons. Runs once per Project after a catalog change."
+      >
+        <Switch
+          aria-label={label}
+          aria-describedby="sdd-suggest-extensions-help"
+          checked={on}
+          disabled={saving}
+          onCheckedChange={(sdd_suggest_extensions) => {
+            setSaving(true);
+            void onSave({ sdd_suggest_extensions }).then((refused) => {
+              setSaving(false);
+              setError(refused);
+            });
+          }}
+        />
+      </Row>
+      {error && (
+        <Note tone="error" role="alert">
+          {error}
+        </Note>
+      )}
+      {on && checked.length > 0 && (
+        <p className="flex items-start gap-1.5 text-caption text-body">
+          <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-success" />
+          <span>
+            Checked:{' '}
+            {checked
+              .map((p, i) => `${i === 0 ? plural(p.suggested ?? 0, 'suggestion') : (p.suggested ?? 0)} for ${p.name}`)
+              .join(', ')}
+            . Next check after a catalog change.
+          </span>
+        </p>
+      )}
+      {on && !picked && (
+        <p className="text-caption text-muted">The list below starts with the suggestions when you pick one Project.</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Settings → SDD with one Project picked (mock A): "Suggested for <Project>" above the list, every suggestion with its
+ * source, Install (the shipped confirmation) and Not useful, which leaves an undo line; "N dismissed · Show" lists the
+ * dismissed ones with Suggest again. It leaves once nothing is suggested or dismissed.
+ */
+function SuggestedGroup({
+  project,
+  control,
+  busy,
+  onInstall,
+}: Readonly<{
+  project: SpecExtensionProject;
+  control: SuggestionsControl;
+  busy: boolean;
+  onInstall: (row: SpecExtension) => void;
+}>) {
+  const [showDismissed, setShowDismissed] = useState(false);
+  const { data, loading, error, actionError, hidden } = control;
+  const title = `Suggested for ${project.name}`;
+  if (!data) {
+    if (error)
+      return (
+        <Note tone="error" role="alert">
+          Could not read the suggestions: {error}
+        </Note>
+      );
+    if (!loading) return null;
+    return (
+      <p
+        role="status"
+        className="flex items-center gap-2 rounded-sm border border-hairline px-3 py-2.5 text-ui text-muted"
+      >
+        <Spinner />
+        Checking suggestions for {project.name}…
+      </p>
+    );
+  }
+  const rows = shownRows(data, hidden);
+  const dismissed = dismissedRows(data, hidden);
+  if (rows.length === 0 && dismissed.length === 0) return null;
+  return (
+    <section aria-label={title} className="flex flex-col gap-2 rounded-sm border border-hairline px-3 py-2.5">
+      <div className="flex flex-col">
+        <h4 className="text-ui font-semibold text-ink">{title}</h4>
+        {data.checked_at && <p className="text-caption text-muted">{checkedText(data.checked_at)}</p>}
+        {data.note && <p className="text-caption text-muted">Reasons from Project facts. {data.note}</p>}
+      </div>
+      {rows.length > 0 && (
+        <ul aria-label={title} className="flex flex-col divide-y divide-hairline">
+          {rows.map(({ row, undo }) =>
+            undo ? (
+              <UndoLine key={rowKey(row)} row={row} project={project.name} onUndo={() => control.undo(row)} />
+            ) : (
+              <SuggestionRow
+                key={rowKey(row)}
+                row={row}
+                busy={busy}
+                onInstall={() => onInstall(row)}
+                onDismiss={() => control.dismiss(row)}
+              />
+            ),
+          )}
+        </ul>
+      )}
+      {actionError && (
+        <Note tone="error" role="alert">
+          {actionError}
+        </Note>
+      )}
+      {error && (
+        <Note tone="error" role="alert">
+          Could not read the suggestions again: {error}
+        </Note>
+      )}
+      {dismissed.length > 0 && (
+        <p className="flex items-center gap-1.5 border-t border-hairline pt-2 text-caption text-muted">
+          {dismissed.length} dismissed
+          <span aria-hidden="true">·</span>
+          <Button variant="link" aria-expanded={showDismissed} onClick={() => setShowDismissed((s) => !s)}>
+            {showDismissed ? 'Hide' : 'Show'}
+          </Button>
+        </p>
+      )}
+      {showDismissed && dismissed.length > 0 && (
+        <ul aria-label={`Dismissed for ${project.name}`} className="flex flex-col divide-y divide-hairline">
+          {dismissed.map((row) => (
+            <li key={rowKey(row)} aria-label={row.name} className="flex flex-wrap items-center gap-2 py-2 text-ui">
+              <span className="min-w-0 flex-1 text-body">{row.name}</span>
+              <Button size="sm" aria-label={`Suggest ${row.name} again`} onClick={() => control.undo(row)}>
+                Suggest again
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {loading && (
+        <p role="status" className="flex items-center gap-2 text-caption text-muted">
+          <Spinner />
+          Checking again…
+        </p>
       )}
     </section>
   );
@@ -506,120 +689,5 @@ function ExtensionRow({
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">{action}</div>
     </li>
-  );
-}
-
-/** Install or Remove's confirmation (r7 A): what UAM runs, where from and what it adds, then Spec Kit's answer. */
-function ChangeDialog({
-  change: { action, ext: e, project },
-  catalogUrl,
-  open,
-  onOpenChange,
-  onClosed,
-  onDone,
-  finalFocus,
-}: Readonly<{
-  change: Change;
-  catalogUrl: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onClosed: () => void;
-  finalFocus: () => HTMLElement | null;
-  /** The command went through: the Project's spec state after it. */
-  onDone: (state: SpecState) => void;
-}>) {
-  const api = useApi();
-  const [running, setRunning] = useState(false);
-  const [failure, setFailure] = useState<{ reason: string; tail?: string } | null>(null);
-  // A second press before the first re-renders must not run the command twice.
-  const inFlight = useRef(false);
-  const install = action === 'install';
-  async function run() {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setRunning(true);
-    setFailure(null);
-    try {
-      const r = await api.changeSpecExtension(project.id, { action, id: e.id, version: e.version, source: e.source });
-      if (r.ok) onDone(r.state);
-      else setFailure({ reason: `Spec Kit ended with exit code ${r.exit_code}.`, tail: r.stderr_tail.trim() });
-    } catch (err) {
-      setFailure({ reason: describeError(err) });
-    } finally {
-      inFlight.current = false;
-      setRunning(false);
-    }
-  }
-  return (
-    <Dialog
-      open={open}
-      finalFocus={finalFocus}
-      onOpenChange={(o) => !running && onOpenChange(o)}
-      onClosed={onClosed}
-      className="max-w-sheet-wide"
-      title={
-        <span className="flex items-start gap-3">
-          <span className="min-w-0 flex-1 break-words">
-            {install ? `Install ${e.name} in ${project.name}` : `Remove ${e.name} from ${project.name}`}
-          </span>
-          <span className="mt-1 shrink-0">
-            <EffectChip effect={e.effect} />
-          </span>
-        </span>
-      }
-      footer={
-        <>
-          <span className="mr-auto self-center text-caption text-muted max-sm:basis-full">
-            Not committed. Review it in Changes.
-          </span>
-          <Button disabled={running} onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button variant={install ? 'ink' : 'danger'} loading={running} disabled={running} onClick={() => void run()}>
-            {install ? 'Install' : 'Remove'}
-          </Button>
-        </>
-      }
-    >
-      <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-ui">
-        <dt className="text-muted">UAM runs</dt>
-        <dd className="min-w-0">{code(command(action, e))}</dd>
-        <dt className="text-muted">From</dt>
-        <dd className="min-w-0">
-          {e.builtin ? (
-            'Built-in'
-          ) : (
-            <>
-              {e.source} catalog{catalogUrl && <> · {code(catalogUrl)}</>}
-            </>
-          )}
-        </dd>
-        {install && (
-          <>
-            <dt className="text-muted">Adds</dt>
-            <dd className="min-w-0">
-              {plural(e.commands, 'command')}, {plural(e.hooks, 'hook')}
-            </dd>
-          </>
-        )}
-      </dl>
-      {install ? (
-        <p className="mt-4 rounded-md bg-warning-wash px-2.5 py-2 text-ui text-warning">
-          An extension's scripts and hooks run in this Project's Threads. Install only what your team trusts.
-        </p>
-      ) : (
-        <p className="mt-4 text-ui text-body">Keeps its config files.</p>
-      )}
-      {failure && (
-        <div role="alert" className="mt-3 flex flex-col gap-1.5">
-          <p className="text-ui text-error">{failure.reason}</p>
-          {failure.tail && (
-            <pre className="max-h-48 overflow-auto rounded-md bg-sunken p-2 font-mono text-code-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-body">
-              {failure.tail}
-            </pre>
-          )}
-        </div>
-      )}
-    </Dialog>
   );
 }

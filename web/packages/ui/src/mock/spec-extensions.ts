@@ -1,10 +1,19 @@
 // Development-only: the Spec Kit extensions routes of the in-browser mock service (see install.ts). They answer only
-// under `?mock&spec=extensions` (two org catalogs, one search only) or `?mock&spec=extensions-blocked` (the search-only
-// catalog fails to load); any other scenario answers 404, as an older service does.
+// under `?mock&spec=extensions` (two org catalogs, one search only), `?mock&spec=extensions-blocked` (the search-only
+// catalog fails to load) or `?mock&spec=extensions-suggestions` (suggestions on, with GitHub Issues Sync built in); any
+// other scenario answers 404, as an older service does. The suggestions route answers only under the last.
 
-import type { Project, SpecExtension, SpecExtensionCatalog, SpecExtensions, SpecState } from '../api';
+import type {
+  Project,
+  SpecExtension,
+  SpecExtensionCatalog,
+  SpecExtensions,
+  SpecState,
+  SpecSuggestion,
+  SpecSuggestions,
+} from '../api';
 
-export const EXTENSION_SCENARIOS = ['extensions', 'extensions-blocked'] as const;
+export const EXTENSION_SCENARIOS = ['extensions', 'extensions-blocked', 'extensions-suggestions'] as const;
 
 const CATALOGS: SpecExtensionCatalog[] = [
   {
@@ -138,6 +147,60 @@ const ENTRIES: Entry[] = [
   ),
 ];
 
+/** Built into `specify` under `?mock&spec=extensions-suggestions` only, after Git Branching Workflow. */
+const GITHUB_ISSUES = entry(
+  'gh-issues',
+  'GitHub Issues Sync',
+  '1.2.0',
+  'spec-kit-core',
+  'Opens a GitHub issue per feature and ticks it off from tasks.md.',
+  'integration',
+  'read-write',
+  'builtin',
+  2,
+  1,
+);
+
+type Suggested = Pick<SpecSuggestion, 'id' | 'by' | 'reason' | 'facts'>;
+
+/** What the service suggests for each Spec Kit Project, in its order (rules' reasons say what matched). */
+const SUGGESTED: Record<string, Suggested[]> = {
+  p1: [
+    {
+      id: 'gh-issues',
+      by: 'facts',
+      reason: "Matches this Project's git host, CI files and issue templates.",
+      facts: ['github.com remote', '.github/ISSUE_TEMPLATE', '.github/workflows'],
+    },
+    {
+      id: 'bug',
+      by: 'utility',
+      reason: '9 of the last 22 Threads here fixed reported bugs; this gives them one flow.',
+      facts: ['.github/ISSUE_TEMPLATE', '9 of the last 22 Threads fixed bugs'],
+    },
+    {
+      id: 'corp-api',
+      by: 'facts',
+      reason: "Matches this Project's API files and languages.",
+      facts: ['api/openapi.yaml', 'Go 41%'],
+    },
+    {
+      id: 'assess',
+      by: 'utility',
+      reason: 'Several Threads here started from a loose idea; this shapes one before Specify.',
+      facts: ['4 of the last 22 Threads worked on docs'],
+    },
+  ],
+  p3: [
+    {
+      id: 'bug',
+      by: 'facts',
+      reason: "Matches this Project's issue templates.",
+      facts: ['.gitlab/issue_templates'],
+    },
+  ],
+};
+
 /** The mock Projects without Spec Kit: listed, but not to be picked. */
 const NO_SPECKIT = new Set(['p2']);
 
@@ -152,10 +215,13 @@ export function extensionsMock({
   enabled,
   state,
   scenario,
+  suggest = () => false,
 }: {
   projects: () => Project[];
   /** The Spec Kit and OpenSpec switch in Settings. */
   enabled: () => boolean;
+  /** The "Suggest extensions for each Project" switch in Settings. */
+  suggest?: () => boolean;
   /** A Project's spec state, as the change's answer carries it. */
   state: (projectId: string) => SpecState | undefined;
   /** `?mock&spec=<scenario>`. */
@@ -163,6 +229,9 @@ export function extensionsMock({
 }) {
   const on = EXTENSION_SCENARIOS.some((s) => s === scenario);
   const blocked = scenario === 'extensions-blocked';
+  const suggesting = scenario === 'extensions-suggestions';
+  /** The suggestions marked "Not useful", by Project, as `source:id`. */
+  const dismissed = new Map<string, string[]>();
   /** What each Spec Kit Project has installed, by id. */
   const installed = new Map<string, string[]>([
     ['p1', ['git', 'corp-secreview', 'corp-jira']],
@@ -175,24 +244,52 @@ export function extensionsMock({
     );
   const entries = () => {
     const failed = new Set(catalogs().flatMap((c) => (c.error ? [c.name] : [])));
-    return ENTRIES.filter((e) => !failed.has(e.source));
+    const all = suggesting ? ENTRIES.flatMap((e) => (e.id === 'git' ? [e, GITHUB_ISSUES] : [e])) : ENTRIES;
+    return all.filter((e) => !failed.has(e.source));
+  };
+  const installable = (e: Entry) => e.builtin || !!CATALOGS.find((c) => c.name === e.source)?.install_allowed;
+  /** The Project's suggestions as the service answers them: installed ones leave, dismissed ones move to `dismissed`. */
+  const suggestions = (projectId: string): SpecSuggestions => {
+    const out: SpecSuggestions = {
+      on: true,
+      checked_at: new Date().toISOString(),
+      note: '',
+      catalogs: catalogs(),
+      suggestions: [],
+      dismissed: [],
+    };
+    for (const s of SUGGESTED[projectId] ?? []) {
+      const e = entries().find((x) => x.id === s.id);
+      if (!e || installed.get(projectId)?.includes(e.id)) continue;
+      const row: SpecSuggestion = { ...e, installable: installable(e), installed_in: [], installed_version: '', ...s };
+      (dismissed.get(projectId)?.includes(`${e.source}:${e.id}`) ? out.dismissed : out.suggestions).push(row);
+    }
+    return out;
   };
   const list = (project: string | null): SpecExtensions => ({
     found: true,
     catalogs: catalogs(),
     extensions: entries().map((e) => {
-      const installable = e.builtin || !!CATALOGS.find((c) => c.name === e.source)?.install_allowed;
       const has = installed.get(project ?? '')?.includes(e.id);
       return {
         ...e,
-        installable,
+        installable: installable(e),
         installed_in: [...installed].flatMap(([id, ids]) => (ids.includes(e.id) ? [id] : [])),
         installed_version: project && has ? e.version : '',
       };
     }),
     projects: projects()
       .filter((p) => !p.scratch)
-      .map((p) => ({ id: p.id, name: p.name, speckit: speckit(p), installed: installed.get(p.id)?.length ?? 0 })),
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        speckit: speckit(p),
+        installed: installed.get(p.id)?.length ?? 0,
+        ...(suggesting &&
+          suggest() &&
+          speckit(p) &&
+          SUGGESTED[p.id] && { suggested: suggestions(p.id).suggestions.length }),
+      })),
     note: '',
   });
   return {
@@ -202,7 +299,7 @@ export function extensionsMock({
       if (!on || !p || !speckit(p)) return undefined;
       return (installed.get(projectId) ?? []).map((id) => ({
         id,
-        name: ENTRIES.find((e) => e.id === id)?.name ?? id,
+        name: entries().find((e) => e.id === id)?.name ?? id,
       }));
     },
     /** Whether these scenarios are on: a Project without Spec Kit then has no spec state. */
@@ -225,6 +322,27 @@ export function extensionsMock({
         if (project && !projects().some((p) => p.id === project && !p.scratch))
           return json(404, { error: 'no such project', code: 'not_found' });
         return json(200, list(project));
+      }
+      const s = /^\/api\/projects\/([^/]+)\/spec\/suggestions$/.exec(path);
+      if (s) {
+        if (!suggesting) return json(404, { error: 'mock: no suggestions route' });
+        const id = decodeURIComponent(s[1]);
+        const project = projects().find((p) => p.id === id && !p.scratch);
+        if (!project) return json(404, { error: 'project not found', code: 'not_found' });
+        const off = !enabled() || !suggest() || !speckit(project);
+        if (method === 'GET')
+          return json(
+            200,
+            off ? { on: false, note: '', catalogs: [], suggestions: [], dismissed: [] } : suggestions(id),
+          );
+        if (method !== 'POST') return null;
+        if (off) return json(409, { error: 'extension suggestions are off in Settings' });
+        if (body.action !== 'dismiss' && body.action !== 'undo')
+          return json(400, { error: 'action must be dismiss or undo' });
+        const key = `${String(body.source)}:${String(body.id)}`;
+        const keys = (dismissed.get(id) ?? []).filter((k) => k !== key);
+        dismissed.set(id, body.action === 'dismiss' ? [...keys, key] : keys);
+        return new Response(null, { status: 204 });
       }
       const m = /^\/api\/projects\/([^/]+)\/spec\/extensions$/.exec(path);
       if (!m) return null;

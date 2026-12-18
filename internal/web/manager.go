@@ -94,6 +94,9 @@ type Manager struct {
 	// specSetups holds a *sync.Mutex per Project ID that orders its spec
 	// tool setups (spec_setup.go).
 	specSetups sync.Map
+	// specSuggests holds a *sync.Mutex per Project ID that orders its
+	// extension suggestion reads (spec_suggest.go).
+	specSuggests sync.Map
 	// specExtensions keeps the Spec Kit extensions Settings lists
 	// (spec_extensions.go).
 	specExtensions spectools.ExtensionCache
@@ -480,7 +483,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	for id, p := range cfg.WebProjects {
-		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCheckCommand(p.CheckCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed}
+		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCheckCommand(p.CheckCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed, specSuggest: p.SpecSuggest}
 		if p.Scratch {
 			m.projects[id].Unavailable = scratchUnavailable
 		}
@@ -489,7 +492,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
 		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, GitHubMCP: cfg.WebSettings.GitHubMCP, ToolPrograms: cfg.WebSettings.ToolPrograms, RoutineEvents: cfg.WebSettings.RoutineEvents, CIFixLoop: cfg.WebSettings.CIFixLoop, MergeWhenGreen: cfg.WebSettings.MergeWhenGreen, ReviewFeedback: cfg.WebSettings.ReviewFeedback, UAMToolsOnDemand: cfg.WebSettings.UAMToolsOnDemand, CheckDigest: cfg.WebSettings.CheckDigest, RepoTool: cfg.WebSettings.RepoTool, CheckGate: cfg.WebSettings.CheckGate, FailureRetry: cfg.WebSettings.FailureRetry, RetitleThreads: cfg.WebSettings.RetitleThreads, AutoModeRecovery: cfg.WebSettings.AutoModeRecovery, ResumeInterrupted: cfg.WebSettings.ResumeInterrupted, ThreadMessages: cfg.WebSettings.ThreadMessages, HandoffEvidence: cfg.WebSettings.HandoffEvidence, ProviderIcons: cfg.WebSettings.ProviderIcons, Autopilot: cfg.WebSettings.Autopilot, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch, AllowAllDecide: cfg.WebSettings.AllowAllDecide, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,
-		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SpecTools: !cfg.WebSettings.SpecToolsOff,
+		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SpecTools: !cfg.WebSettings.SpecToolsOff, SDDSuggestExtensions: cfg.WebSettings.SDDSuggestExtensions,
 		SDDSpecKitConstitution: cfg.WebSettings.SDDSpecKitConstitution, SDDSpecKitCatalogs: cfg.WebSettings.SDDSpecKitCatalogs, SDDOpenSpecConfig: cfg.WebSettings.SDDOpenSpecConfig, SDDFound: lookSDD()}
 	m.settings.loadFirstSteps(&cfg.WebSettings)
 	if p := cfg.WebSettings.BranchPrefix; p != nil {

@@ -309,7 +309,7 @@ export function SddSettings({
           {first('openspec_new', 'First step for a new project', 'Empty: sends the Explore step alone')}
         </Defaults>
       )}
-      {found?.speckit && <SddExtensions initialProject={project} />}
+      {found?.speckit && <SddExtensions initialProject={project} onSave={onSave} />}
     </>
   );
 }

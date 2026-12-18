@@ -1,5 +1,6 @@
 import { ArrowRight, Check, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useApi } from '../../ApiContext';
 import type { SpecDelta, SpecFeature, SpecStep, SpecTool } from '../../api';
 import { cn } from '../../lib/cn';
 import { useInlineEscape } from '../../lib/overlays';
@@ -9,7 +10,9 @@ import { useApp } from '../common';
 import { Meter } from '../ui/meter';
 import { PanelFoot } from '../ui/panel';
 import { PanelHeader, SidePanel } from '../ui/side-panel';
+import { ChangeDialog, type Change } from './ExtensionChange';
 import { ToolBadge } from './SpecRow';
+import { shownRows, SuggestionRow, UndoLine, useSuggestions } from './Suggestions';
 import type { SpecControl } from './useSpec';
 
 /**
@@ -91,11 +94,7 @@ export function FeaturePanel({
         </ol>
       </div>
       {tool === 'speckit' && control.state?.extensions && (
-        <Extensions
-          project={control.projectName}
-          projectId={control.projectId}
-          names={control.state.extensions.map((e) => e.name)}
-        />
+        <Extensions project={control.projectName} projectId={control.projectId} installed={control.state.extensions} />
       )}
       <PanelFoot className="h-auto min-h-12 flex-wrap justify-end py-2">
         <span className="mr-auto">
@@ -130,9 +129,31 @@ export function FeaturePanel({
   );
 }
 
-/** The Project's Spec Kit extensions (r8 A), read-only: Manage opens Settings → SDD on this Project. */
-function Extensions({ project, projectId, names }: Readonly<{ project: string; projectId: string; names: string[] }>) {
-  const { openSdd, settings } = useApp();
+/** The Feature panel shows at most this many suggestions; See all opens the rest in Settings. */
+const SHORT_SUGGESTIONS = 3;
+
+/**
+ * The Project's Spec Kit extensions (r8 A), read-only: Manage opens Settings → SDD on this Project. With suggestions on,
+ * a short Suggested list under them (mock B): Install asks with the shipped confirmation, Not useful leaves an undo line.
+ */
+function Extensions({
+  project,
+  projectId,
+  installed,
+}: Readonly<{ project: string; projectId: string; installed: { id: string; name: string }[] }>) {
+  const { openSdd, settings, specChanged } = useApp();
+  const api = useApi();
+  const names = installed.map((e) => e.name);
+  const suggest = useSuggestions(projectId, !!settings.sdd_suggest_extensions && settings.spec_tools !== false);
+  const [change, setChange] = useState<Change | null>(null);
+  const [changeOpen, setChangeOpen] = useState(false);
+  const [opened, setOpened] = useState(0);
+  // Installed since the list was read (here or in Settings): those leave it.
+  const rows = suggest.data
+    ? shownRows(suggest.data, suggest.hidden).filter(({ row }) => !installed.some((e) => e.id === row.id))
+    : [];
+  const live = rows.filter((r) => !r.undo).length;
+  const shown = rows.filter((r, i) => r.undo || rows.slice(0, i).filter((x) => !x.undo).length < SHORT_SUGGESTIONS);
   return (
     <section
       aria-label={`Extensions in ${project}`}
@@ -153,6 +174,79 @@ function Extensions({ project, projectId, names }: Readonly<{ project: string; p
         )}
       </div>
       {names.length > 0 && <p className="text-body">{names.join(', ')}</p>}
+      {shown.length > 0 && (
+        <div
+          id={`spec-suggested-${projectId}`}
+          className="mt-1.5 flex flex-col gap-2 rounded-sm bg-fill/60 px-3 py-2.5"
+          aria-label={`Suggested for ${project}`}
+          role="group"
+        >
+          <div className="flex items-center gap-2">
+            <h4 className="font-semibold text-ink">Suggested</h4>
+            {live > 0 && <span className="text-caption text-muted tabular-nums">{live}</span>}
+            {openSdd && (
+              <Button
+                variant="link"
+                className="ml-auto"
+                aria-label={`See all suggestions for ${project} in Settings`}
+                onClick={() => openSdd(projectId)}
+              >
+                See all
+              </Button>
+            )}
+          </div>
+          <ul aria-label={`Suggested for ${project}`} className="flex flex-col divide-y divide-hairline">
+            {shown.map(({ row, undo }) =>
+              undo ? (
+                <UndoLine
+                  key={`${row.source}:${row.id}`}
+                  row={row}
+                  project={project}
+                  onUndo={() => suggest.undo(row)}
+                />
+              ) : (
+                <SuggestionRow
+                  key={`${row.source}:${row.id}`}
+                  row={row}
+                  short
+                  busy={suggest.loading}
+                  onInstall={() => {
+                    setChange({
+                      action: 'install',
+                      ext: row,
+                      project: { id: projectId, name: project, speckit: true, installed: installed.length },
+                      client: api,
+                    });
+                    setOpened((n) => n + 1);
+                    setChangeOpen(true);
+                  }}
+                  onDismiss={() => suggest.dismiss(row)}
+                />
+              ),
+            )}
+          </ul>
+          {suggest.actionError && <p className="text-caption text-error">{suggest.actionError}</p>}
+        </div>
+      )}
+      {change && (
+        <ChangeDialog
+          key={opened}
+          change={change}
+          catalogUrl={suggest.data?.catalogs.find((c) => c.name === change.ext.source)?.url ?? ''}
+          open={changeOpen}
+          onOpenChange={setChangeOpen}
+          onClosed={() => setChange((c) => (changeOpen ? c : null))}
+          onDone={() => {
+            setChangeOpen(false);
+            // The panel reads its Project's extensions again, and the list leaves the installed one out.
+            specChanged?.();
+            suggest.reload();
+          }}
+          finalFocus={() =>
+            document.getElementById(`spec-suggested-${projectId}`)?.querySelector<HTMLElement>('button') ?? null
+          }
+        />
+      )}
     </section>
   );
 }

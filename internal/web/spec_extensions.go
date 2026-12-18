@@ -31,12 +31,15 @@ type SpecExtension struct {
 }
 
 // SpecExtensionProject is a Project the list covers. One without Spec Kit
-// cannot install extensions.
+// cannot install extensions. Suggested counts the extensions suggested for
+// it at the last check for this catalog content, less the installed and
+// dismissed ones; nil while suggestions are off or before a check.
 type SpecExtensionProject struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	SpecKit   bool   `json:"speckit"`
 	Installed int    `json:"installed"`
+	Suggested *int   `json:"suggested,omitempty"`
 }
 
 // SpecExtensionAction is a POST to a Project's spec/extensions: install
@@ -77,7 +80,7 @@ func specifyPath() string {
 // org catalogs again.
 func (m *Manager) SpecExtensions(ctx context.Context, project string, refresh bool) (SpecExtensions, error) {
 	m.mu.Lock()
-	on, source := m.settings.SpecTools, m.settings.SDDSpecKitCatalogs
+	on, source, suggest := m.settings.SpecTools, m.settings.SDDSpecKitCatalogs, m.settings.SDDSuggestExtensions
 	all := m.projectsLocked()
 	m.mu.Unlock()
 	projects := slices.DeleteFunc(all, func(p Project) bool { return p.Scratch })
@@ -115,6 +118,22 @@ func (m *Manager) SpecExtensions(ctx context.Context, project string, refresh bo
 			}
 		}
 		out.Extensions = append(out.Extensions, row)
+	}
+	if suggest {
+		hash := spectools.CatalogHash(list.Extensions)
+		for i, p := range projects {
+			rec := p.specSuggest
+			if !out.Projects[i].SpecKit || rec == nil || rec.Catalog != hash || rec.CheckedAt.IsZero() {
+				continue
+			}
+			n := 0
+			for _, r := range rec.Ranked {
+				if !slices.Contains(rec.Dismissed, suggestKey(r.Source, r.ID)) && !slices.ContainsFunc(installed[i], func(x spectools.InstalledExtension) bool { return x.ID == r.ID }) {
+					n++
+				}
+			}
+			out.Projects[i].Suggested = &n
+		}
 	}
 	return out, nil
 }

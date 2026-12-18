@@ -34,6 +34,7 @@ import type {
   SkillOption,
   SpecExtensionResult,
   SpecExtensions,
+  SpecSuggestions,
   SpecOrgChoices,
   SpecSetupResult,
   SpecState,
@@ -241,6 +242,18 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
      */
     specExtensions: (refresh = false, signal?: AbortSignal) =>
       call<SpecExtensions>('GET', `/api/spec/extensions${refresh ? '?refresh=1' : ''}`, undefined, false, signal),
+    /** The Spec Kit extensions suggested for a Project; the first read after a catalog change may wait on the Utility model. */
+    specSuggestions: (projectId: string, refresh = false, signal?: AbortSignal) =>
+      call<SpecSuggestions>(
+        'GET',
+        `/api/projects/${enc(projectId)}/spec/suggestions${refresh ? '?refresh=1' : ''}`,
+        undefined,
+        false,
+        signal,
+      ),
+    /** "Not useful" (`dismiss`) hides a suggestion for the Project until the catalog changes; `undo` brings it back. */
+    changeSpecSuggestion: (projectId: string, body: { action: 'dismiss' | 'undo'; id: string; source: string }) =>
+      call<void>('POST', `/api/projects/${enc(projectId)}/spec/suggestions`, body),
     /** Installs or removes a Spec Kit extension in a Project with Spec Kit's own command. */
     changeSpecExtension: (
       projectId: string,

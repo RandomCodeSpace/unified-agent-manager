@@ -46,6 +46,7 @@ export const SPEC_SCENARIOS = [
   'openspec-apply',
   'extensions',
   'extensions-blocked',
+  'extensions-suggestions',
   'disabled',
 ] as const;
 export type SpecScenario = (typeof SPEC_SCENARIOS)[number];
@@ -455,6 +456,7 @@ function scenarioState(scenario: SpecScenario, c: Context): SpecState {
       );
     case 'extensions':
     case 'extensions-blocked':
+    case 'extensions-suggestions':
       // A Spec Kit Project whose Thread is at Analyze; its extensions come with the state (`specMock`'s `extensions`).
       return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature('analyze', c.live, skipped));
     case 'specify-running':

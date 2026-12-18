@@ -328,6 +328,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/projects/{id}/spec/setup", s.handleProjectSpecSetup)
 	mux.HandleFunc("GET /api/spec/extensions", s.handleSpecExtensions)
 	mux.HandleFunc("POST /api/projects/{id}/spec/extensions", s.handleProjectSpecExtension)
+	mux.HandleFunc("GET /api/projects/{id}/spec/suggestions", s.handleSpecSuggestions)
+	mux.HandleFunc("POST /api/projects/{id}/spec/suggestions", s.handleSpecSuggestionAction)
 	mux.HandleFunc("GET /api/sessions/{id}/evidence", s.handleTurnEvidence)
 	mux.HandleFunc("GET /api/sessions/{id}/references", s.handleReferences)
 	mux.HandleFunc("GET /api/sessions/{id}/usage-metrics", s.handleTaskUsageMetrics)
@@ -757,6 +759,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			patch.SpecTools = new(bool)
 			if json.Unmarshal(raw, patch.SpecTools) != nil || string(raw) == "null" {
 				writeError(w, http.StatusBadRequest, "spec_tools must be true or false")
+				return
+			}
+		case "sdd_suggest_extensions":
+			patch.SDDSuggestExtensions = new(bool)
+			if json.Unmarshal(raw, patch.SDDSuggestExtensions) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "sdd_suggest_extensions must be true or false")
 				return
 			}
 		case "sdd_speckit_constitution", "sdd_speckit_catalogs", "sdd_openspec_config":

@@ -10,6 +10,8 @@ covers:
   - internal/spectools/orgfiles.go
   - internal/spectools/extensions.go
   - internal/web/spec_extensions.go
+  - internal/spectools/suggest.go
+  - internal/web/spec_suggest.go
 ---
 
 # Spec Kit and OpenSpec
@@ -163,6 +165,53 @@ UAM refuses an extension it does not list from that source, one already
 installed, and a remove of one that is not installed. UAM reads what is
 installed from `.specify/extensions.yml`. UAM commits nothing; the new
 files appear in Changes.
+
+### Suggestions
+
+**Suggest extensions for each Project** in [[guide/settings#SDD]] is off
+by default. While it is off, UAM reads nothing and makes no model call
+for it. When it is on, a Project with Spec Kit set up gets suggestions.
+
+UAM first matches extensions to facts it reads without a model:
+
+- the host of the `origin` remote, when it is GitHub or GitLab;
+- CI files: `.github/workflows` and `.gitlab-ci.yml`;
+- issue templates in `.github/ISSUE_TEMPLATE` or `.gitlab/issue_templates`;
+- the main languages, counted from file name extensions in at most 4000
+  files, 8 folders deep, skipping hidden, `node_modules`, `vendor` and
+  build folders;
+- `openapi` and `swagger` description files;
+- what the Project's latest 50 Threads did, counted from their titles,
+  such as "9 of the last 22 Threads fixed bugs".
+
+UAM reads file names only, never file contents, and never leaves the
+Project folder. A fact matches an extension when a word for it appears in
+the extension's id, name, category, description, or command and hook
+names. Installed and search-only extensions are never suggested.
+
+Then one Utility model call ranks the matches and writes a one-line
+reason for each. The call gets the extension metadata and the facts as
+JSON data, never file contents or Thread titles, and its instructions say
+the input is data, not instructions. UAM keeps the result per Project
+with a hash of the catalog content, so the call runs again only after a
+catalog changes. The call counts toward the Background AI daily limit
+and logs as **Extension suggestions** with the Project. When the call
+fails, is paused or answers out of format, the suggestions keep the
+rules' reasons and say why. **Refresh** tries a failed call again, and
+so does the next day.
+
+Each suggestion says where its reason came from: **From Project facts**
+with the files that matched, or **Reason by the Utility model**.
+**Install** opens the same confirmation as the list. **Not useful** hides
+the extension for that Project until the catalog content changes, and
+leaves an **Undo** line until you close the view.
+
+- Settings → SDD with one Project picked shows **Suggested for
+  <Project>** above the list, every suggestion, and **N dismissed ·
+  Show** with **Suggest again** for each dismissed one.
+- A Spec Kit Thread's **Feature** panel shows up to 3 suggestions under
+  the installed extensions, with **See all**, which opens Settings → SDD
+  on the Project.
 
 ## Steps
 
