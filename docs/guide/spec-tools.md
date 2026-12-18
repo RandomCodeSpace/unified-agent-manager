@@ -319,3 +319,7 @@ Explore for OpenSpec. The dialog says "Issue #128 goes with Specify,
 after Constitution", and the new Thread keeps the issue. Once that step
 is done, the issue sits in the composer at Specify (or Propose), and
 **Run Specify with #128** sends it.
+
+The issue's **X** takes it off until Specify (or Propose) runs with it:
+the Thread drops its record, so a reload neither shows the issue nor
+sends it. Once that step ran, the record stays.

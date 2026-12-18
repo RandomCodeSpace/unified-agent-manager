@@ -55,8 +55,9 @@ func (s SpecState) MarshalJSON() ([]byte, error) {
 }
 
 // SpecAction is a POST to a Thread's spec: accept or decline the workflow,
-// offer it again after a decline, skip one of its optional steps, or record
-// the GitLab issue its first step started from (issue, or with accept). A
+// offer it again after a decline, skip one of its optional steps, record
+// the GitLab issue its first step starts from (issue, or with accept), or
+// take that issue off before Specify (Propose) ran with it (clear_issue). A
 // Project's spec takes dismiss_setup and offer_setup.
 type SpecAction struct {
 	Action string              `json:"action"`
@@ -210,9 +211,9 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		return SpecState{}, newError(http.StatusBadRequest, "issue needs the issue")
 	case a.Issue != nil && a.Action != "accept" && a.Action != "issue":
 		return SpecState{}, newError(http.StatusBadRequest, "only accept and issue take an issue")
-	case a.Action == "accept", a.Action == "decline", a.Action == "reoffer", a.Action == "skip", a.Action == "issue":
+	case a.Action == "accept", a.Action == "decline", a.Action == "reoffer", a.Action == "skip", a.Action == "issue", a.Action == "clear_issue":
 	default:
-		return SpecState{}, newError(http.StatusBadRequest, "action must be accept, decline, reoffer, skip or issue")
+		return SpecState{}, newError(http.StatusBadRequest, "action must be accept, decline, reoffer, skip, issue or clear_issue")
 	}
 	m.mu.Lock()
 	s := m.sessions[id]
@@ -297,6 +298,13 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 			m.mu.Unlock()
 			return SpecState{}, newError(http.StatusConflict, "the Thread does not use a spec workflow")
 		}
+	case "clear_issue":
+		// Once Specify (Propose) ran, the issue is what the feature started from: the record stays.
+		if slices.Contains(next.Ran, "specify") || slices.Contains(next.Ran, "propose") {
+			m.mu.Unlock()
+			return SpecState{}, newError(http.StatusConflict, "the issue went with the first step already")
+		}
+		next.Issue = nil
 	}
 	if a.Issue != nil {
 		if !m.settings.SDDGitLabIssues {

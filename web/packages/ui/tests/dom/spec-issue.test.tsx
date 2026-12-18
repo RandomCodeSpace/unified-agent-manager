@@ -1,7 +1,8 @@
 // From issue (rsg f2 A): a first Spec Kit or OpenSpec step started from a GitLab issue. The row's button and field,
 // the issue in the composer, the sent turn and the Thread's record, the setup dialog's field and the Settings switch,
 // driven through the mock (src/mock/spec.ts; `issues=1` signs glab in).
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { UamApp } from '@uam/ui';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { composer, fill, log, renderApp } from './render';
@@ -186,6 +187,56 @@ describe('From issue in the setup dialog', () => {
     await waitFor(() => expect(prompts(mock)).toHaveLength(1));
     expect(prompts(mock)[0]).toMatch(/^\/speckit-specify Start from GitLab issue #128, quoted below\./);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'GitLab issue #128' })).toBeNull());
+  }, 30_000);
+});
+
+/** Thread t3 at Specify, waiting, with #128 recorded before Specify ran, as after a setup's Constitution; then a reload. */
+async function recordedAtSpecify() {
+  const spec = api.spec.bind(api);
+  vi.spyOn(api, 'spec').mockImplementation(async (id, signal) => {
+    const st = await spec(id, signal);
+    return st.feature ? { ...st, feature: { ...st.feature, running: false } } : st;
+  });
+  const rendered = await openSpec('#task=t3', 'specify');
+  await api.specAction('t3', { action: 'issue', issue: { iid: 128, url: URL_128 } });
+  const reload = async () => {
+    rendered.unmount();
+    render(<UamApp />);
+    await waitFor(() => expect(composer()?.disabled).toBe(false));
+    return row('Spec steps');
+  };
+  await reload();
+  await screen.findByRole('region', { name: 'GitLab issue #128' }, { timeout: 8000 });
+  return { ...rendered, reload };
+}
+
+describe('X on a recorded issue', () => {
+  test('takes the record off: a reload neither shows the issue nor sends it', async () => {
+    const action = vi.spyOn(api, 'specAction');
+    const { user, mock, reload } = await recordedAtSpecify();
+    await user.click(screen.getByRole('button', { name: 'Remove issue #128' }));
+    await waitFor(() => expect(action).toHaveBeenCalledWith('t3', { action: 'clear_issue' }));
+    expect(screen.queryByRole('region', { name: 'GitLab issue #128' })).toBeNull();
+
+    const steps = await reload();
+    expect(await steps.findByRole('button', { name: 'From issue' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'GitLab issue #128' })).toBeNull();
+    await user.click(steps.getByRole('button', { name: 'Run Specify' }));
+    await waitFor(() => expect(prompts(mock)).toHaveLength(1));
+    expect(prompts(mock)[0]).not.toContain('GitLab issue');
+  }, 30_000);
+
+  test('then Specify: the header and the step show no "From issue"', async () => {
+    const { user, mock } = await recordedAtSpecify();
+    expect(screen.getAllByRole('link', { name: 'From GitLab issue #128, opens on GitLab' }).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: 'Remove issue #128' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'From GitLab issue #128, opens on GitLab' })).toBeNull(),
+    );
+    await user.click((await row('Spec steps')).getByRole('button', { name: 'Run Specify' }));
+    await waitFor(() => expect(prompts(mock)).toHaveLength(1));
+    expect(prompts(mock)[0]).toBe('/speckit-specify');
+    expect(screen.queryByRole('link', { name: /From GitLab issue/ })).toBeNull();
   }, 30_000);
 });
 

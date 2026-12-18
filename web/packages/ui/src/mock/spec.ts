@@ -698,6 +698,13 @@ export function specMock({
           return json(400, { error: 'only accept and issue take an issue' });
         if (issue && (!settings().sdd_gitlab_issues || !glab))
           return json(409, { error: 'starting from GitLab issues is off in Settings' });
+        if (action === 'clear_issue') {
+          if (current.thread?.ran?.some((r) => r === 'specify' || r === 'propose'))
+            return json(409, { error: 'the issue went with the first step already' });
+          const { issue: _, ...rest } = current.thread ?? { mode: 'offered' as const };
+          threads.set(t.id, rest);
+          return json(200, stateOf(t, s));
+        }
         if (action === 'issue') {
           if (!issue) return json(400, { error: 'issue needs the issue' });
           if (current.thread?.mode !== 'accepted')
@@ -733,7 +740,7 @@ export function specMock({
             return json(400, { error: "only Spec Kit's clarify and analyze steps can be skipped" });
           const skipped = current.thread.skipped ?? [];
           threads.set(t.id, { ...current.thread, skipped: skipped.includes(step) ? skipped : [...skipped, step] });
-        } else return json(400, { error: 'action must be accept, decline, reoffer, skip or issue' });
+        } else return json(400, { error: 'action must be accept, decline, reoffer, skip, issue or clear_issue' });
         return json(200, stateOf(t, s));
       }
       m = /^\/api\/projects\/([^/]+)\/spec\/issue$/.exec(path);

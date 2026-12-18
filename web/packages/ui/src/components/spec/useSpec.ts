@@ -68,7 +68,10 @@ export interface SpecControl {
   issueBusy: boolean;
   /** Reads `ref` (`#128`, `128` or the issue's address) with one glab call; true once it is the step's issue. */
   readIssue: (ref: string) => Promise<boolean>;
-  /** Takes the issue off the step (and clears its error). */
+  /**
+   * Takes the issue off the step (and clears its error). A Thread that recorded it before its Specify (Propose) drops the
+   * record too, so a reload neither shows it nor sends it; its reason shows when the service refuses.
+   */
   dropIssue: () => void;
   /**
    * Records the issue on Thread `id`. After its step went (`keep` false) the issue leaves the composer; a setup whose
@@ -381,8 +384,16 @@ export function useSpec({
   const dropIssue = useCallback(() => {
     setIssue(null);
     setIssueError('');
-    if (recorded) setDoneWith(recorded.url);
-  }, [recorded]);
+    if (!recorded || !sessionId) return;
+    setDoneWith(recorded.url);
+    api.specAction(sessionId, { action: 'clear_issue' }).then(
+      (next) => put(++seq.current, next),
+      (e: unknown) => {
+        setDoneWith(null);
+        setIssueError(describeError(e));
+      },
+    );
+  }, [api, put, recorded, sessionId]);
   const recordIssue = useCallback(
     async (id: string, read: SpecIssue, keep = false) => {
       if (!keep) {

@@ -235,6 +235,26 @@ func TestThreadSpecIssueRecord(t *testing.T) {
 		t.Fatalf("loaded %+v", got.Issue)
 	}
 
+	// X before Specify takes the record off, so a reload brings nothing back; once Specify ran
+	// with it, the record stays.
+	st = specPost(t, ts, http.StatusOK, path, `{"action":"clear_issue"}`)
+	if st.Thread.Issue != nil {
+		t.Fatalf("cleared = %+v", st.Thread.Issue)
+	}
+	ts.m.mu.Lock()
+	kept := ts.m.sessions[sum.ID].spec.Issue
+	ts.m.mu.Unlock()
+	if kept != nil {
+		t.Fatalf("the Thread still keeps %+v", kept)
+	}
+	specPost(t, ts, http.StatusBadRequest, path, `{"action":"clear_issue",`+good+`}`)
+	specPost(t, ts, http.StatusOK, path, `{"action":"issue",`+good+`}`)
+	setSession(ts.m, sum.ID, func(s *webSession) { s.spec.Ran = append(s.spec.Ran, "specify") })
+	specPost(t, ts, http.StatusConflict, path, `{"action":"clear_issue"}`)
+	if st, _ = specGet(t, ts, path); st.Thread.Issue == nil || st.Thread.Issue.IID != 128 {
+		t.Fatalf("after Specify = %+v", st.Thread.Issue)
+	}
+
 	_, err = ts.m.UpdateSettings(SettingsPatch{SDDGitLabIssues: new(false)})
 	noErr(t, err)
 	specPost(t, ts, http.StatusConflict, path, `{"action":"issue",`+good+`}`)

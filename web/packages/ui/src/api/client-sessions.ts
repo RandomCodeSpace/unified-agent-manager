@@ -506,7 +506,7 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       id: string,
       body:
         | { action: 'accept'; issue?: SpecIssueRef }
-        | { action: 'decline' | 'reoffer' }
+        | { action: 'decline' | 'reoffer' | 'clear_issue' }
         | { action: 'skip'; step: string }
         | { action: 'issue'; issue: SpecIssueRef },
     ) => call<SpecState>('POST', `/api/sessions/${enc(id)}/spec`, body),
