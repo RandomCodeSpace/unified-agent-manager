@@ -243,3 +243,27 @@ func TestCancelWaitsForTheRestoreBeingArmed(t *testing.T) {
 	e.m.cliStatusLocked("copilot").State = cliIdle
 	e.m.cli.mu.Unlock()
 }
+
+// The backups view never shows a job at a phase it reached after the list
+// was read: a backup the job made by then is listed.
+func TestBackupsViewListsWhatTheRunningJobMade(t *testing.T) {
+	t.Parallel()
+	e := newBackupEnv(t, true, nil)
+	e.m.mu.Lock()
+	got := make(chan BackupsView, 1)
+	go func() {
+		v, err := e.m.BackupsView()
+		noErr(t, err)
+		got <- v
+	}()
+	// The view waits on the lock; meanwhile a restore makes its automatic
+	// backup and reaches its restart phase.
+	time.Sleep(100 * time.Millisecond)
+	id := e.putBackup(t, backup.KindAutomatic, backup.Manifest{}, map[string]string{"uam/sessions.json": "{}"})
+	e.m.backups.running = &BackupRunning{ID: "job", Kind: kindRestore, Phase: backupRestart}
+	e.m.mu.Unlock()
+	v := <-got
+	if v.Running != nil && v.Running.Phase == backupRestart && (len(v.Items) != 1 || v.Items[0].ID != id) {
+		t.Fatalf("view at the restart phase lists %+v", v.Items)
+	}
+}

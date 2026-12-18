@@ -489,16 +489,17 @@ func TestRestoreOfAnAutomaticBackupPutsTheEarlierDataBack(t *testing.T) {
 	_, data := other.export(t, `{}`)
 	id := e.upload(t, data)
 	e.ts.want(t, http.StatusAccepted, http.MethodPost, "/api/backups/"+id+"/restore", `{}`, e.auth)
-	v := e.waitPhase(t, backupRestart)
+	e.waitPhase(t, backupRestart)
+	// The restore made the automatic backup before its restart phase.
 	var automatic string
-	for _, it := range v.Items {
-		if it.Kind == backup.KindAutomatic {
-			automatic = it.ID
+	waitUntil(t, "the automatic backup listed", func() bool {
+		for _, it := range e.view(t).Items {
+			if it.Kind == backup.KindAutomatic {
+				automatic = it.ID
+			}
 		}
-	}
-	if automatic == "" {
-		t.Fatalf("no automatic backup: %+v", v.Items)
-	}
+		return automatic != ""
+	})
 	// The restart never happens in a test: forget the job.
 	e.m.mu.Lock()
 	e.m.backups.running = nil
