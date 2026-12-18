@@ -86,24 +86,22 @@ describe('More steps', () => {
   });
 });
 
+/** Waits for the running turn to end: the composer takes text during a turn, so only Stop turn going away tells. */
+const turnEnded = () =>
+  waitFor(() => expect(screen.queryByRole('button', { name: 'Stop turn' })).toBeNull(), { timeout: 10_000 });
+
 describe('hook blocks in a turn', () => {
   test('leave the reply and stand in the turn’s steps, an automatic one with its calls', async () => {
     const { user } = await open('implement');
     await user.click(await (await steps()).findByRole('button', { name: 'Run Implement' }));
     const reply = await log().findByText(/Implement is done\. All 14 tasks/, undefined, { timeout: 10_000 });
-    await waitFor(() => expect(composer()?.disabled).toBe(false), { timeout: 10_000 });
+    await turnEnded();
     expect(log().queryByText(/Extension Hooks/)).toBeNull();
     expect(reply.textContent).not.toMatch(/To execute/);
-    await waitFor(() =>
-      expect(log().getAllByRole('button', { name: /Show the activity of this turn/ }).length).toBeGreaterThan(0),
-    );
-    await user.click(
-      log()
-        .getAllByRole('button', { name: /Show the activity of this turn/ })
-        .at(-1)!,
-    );
-    // The turn line counts both hooks.
-    expect(log().getAllByRole('button', { name: /2 hooks/ }).length).toBeGreaterThan(0);
+    // This turn's line, which counts both hooks: the Thread's earlier turn has a line of its own.
+    const head = log().getByRole('button', { name: /2 hooks\. Show the activity of this turn$/ });
+    await user.click(head);
+    await waitFor(() => expect(head.getAttribute('aria-expanded')).toBe('true'));
     const before = await log().findByRole('button', { name: /Git commit · before Implement/ });
     expect(before.textContent).toMatch(/ran/);
     await user.click(before);
@@ -126,7 +124,7 @@ describe('hook blocks in a turn', () => {
     // The mock writes the scripted turn only with the setting on: write it, then turn the setting off.
     await user.click(await (await steps()).findByRole('button', { name: 'Run Implement' }));
     await log().findByText(/Implement is done/, undefined, { timeout: 10_000 });
-    await waitFor(() => expect(composer()?.disabled).toBe(false), { timeout: 10_000 });
+    await turnEnded();
     // With the spec tools switch off, the turns leave the replies whole too.
     await api.updateWebSettings({ spec_tools: false });
     await waitFor(() => expect(log().getAllByText(/Extension Hooks/).length).toBeGreaterThan(0));
