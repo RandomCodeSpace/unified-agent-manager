@@ -1,0 +1,1 @@
+import{Rr as e,lr as t}from"./common-DwGBKr4P.js";import{t as n}from"./vendor-react-Cbzd1Saq.js";var r=n();function i({className:n,rows:i=3,...a}){return(0,r.jsx)(`textarea`,{rows:i,className:e(t({size:null}),`block min-h-16 resize-y px-2.5 py-2 text-ui`,n),...a})}export{i as t};
