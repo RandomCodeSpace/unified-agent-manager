@@ -116,9 +116,12 @@ func specKitProgress(t *tree, th Thread, newest string) *Feature {
 			step("tasks").Summary = plural(all.Total, "task")
 			step("implement").Summary = fmt.Sprintf("%d of %d tasks", main.Done, main.Total)
 			done[6] = main.Total > 0 && main.Done == main.Total
-			done[7] = contains(th.Ran, "converge") && conv.Done == conv.Total
+			// Converge loops: Implement does the tasks it appends, and only a
+			// run that appends none after they are all ticked ends it.
+			done[7] = th.Converged && conv.Done == conv.Total
 			if conv.Total > 0 {
 				step("converge").Summary = fmt.Sprintf("%d of %d convergence tasks", conv.Done, conv.Total)
+				f.Convergence = &Tasks{Done: conv.Done, Total: conv.Total}
 			}
 		}
 	}
@@ -128,6 +131,10 @@ func specKitProgress(t *tree, th Thread, newest string) *Feature {
 		i := indexStep(f.Steps, f.Current)
 		s := f.Steps[i]
 		f.Next = &Next{Step: s.ID, Command: "/speckit-" + s.ID, Label: "Run " + s.Label}
+		if c := f.Convergence; s.ID == "converge" && c != nil && c.Done < c.Total {
+			// The convergence tasks are Implement's to do.
+			f.Next = &Next{Step: "implement", Command: "/speckit-implement", Label: "Run Implement"}
+		}
 		if s.Optional && i+1 < len(f.Steps) {
 			f.Next.SkipTo = f.Steps[i+1].ID
 		}

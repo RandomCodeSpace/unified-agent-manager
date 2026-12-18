@@ -223,7 +223,7 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 	}
 	var th spectools.Thread
 	if thread != nil {
-		th = spectools.Thread{Change: thread.Change, Ran: thread.Ran, Skipped: thread.Skipped}
+		th = spectools.Thread{Change: thread.Change, Ran: thread.Ran, Skipped: thread.Skipped, Converged: thread.Converged}
 	}
 	if tool != "" {
 		out.Feature = spectools.Progress(dir, st, tool, th, skill)
@@ -246,6 +246,9 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 		}
 		out.CommandSets = spectools.CommandSets(dir)
 	}
+	if f := out.Feature; f != nil && !f.Complete && thread != nil && thread.Critical != 0 {
+		f.Blockers = append(f.Blockers, criticalBlocker(thread.Critical))
+	}
 	return out
 }
 
@@ -260,9 +263,9 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		return SpecState{}, newError(http.StatusBadRequest, "issue needs the issue")
 	case a.Issue != nil && a.Action != "accept" && a.Action != "issue":
 		return SpecState{}, newError(http.StatusBadRequest, "only accept and issue take an issue")
-	case a.Action == "accept", a.Action == "decline", a.Action == "reoffer", a.Action == "skip", a.Action == "issue", a.Action == "clear_issue", a.Action == "hook":
+	case a.Action == "accept", a.Action == "decline", a.Action == "reoffer", a.Action == "skip", a.Action == "issue", a.Action == "clear_issue", a.Action == "hook", a.Action == "hold", a.Action == "resume":
 	default:
-		return SpecState{}, newError(http.StatusBadRequest, "action must be accept, decline, reoffer, skip, issue, clear_issue or hook")
+		return SpecState{}, newError(http.StatusBadRequest, "action must be accept, decline, reoffer, skip, issue, clear_issue, hook, hold or resume")
 	}
 	m.mu.Lock()
 	s := m.sessions[id]
@@ -306,6 +309,7 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	if next == nil {
 		next = &store.WebSpec{}
 	}
+	unchanged := false
 	switch a.Action {
 	case "accept", "decline":
 		if a.Action == "decline" {
@@ -323,7 +327,7 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		}
 		next.Mode = specAccepted
 		if a.Action == "decline" {
-			next.Mode = specDeclined
+			next.Mode, next.Pending = specDeclined, nil
 		}
 	case "reoffer":
 		// A record with no tool set up and no history has nothing to keep.
@@ -375,6 +379,23 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 			return SpecState{}, newError(http.StatusConflict, "the issue went with the first step already")
 		}
 		next.Issue = nil
+	case "hold", "resume":
+		// Hold keeps the next step for the owner until Resume (spec_auto.go).
+		if next.Mode != specAccepted {
+			m.mu.Unlock()
+			return SpecState{}, newError(http.StatusConflict, "the Thread does not use a spec workflow")
+		}
+		// Resume lifts only the owner's Hold, or a due step's hold (after a
+		// restart, or a guard): on a Thread not held it changes nothing,
+		// so a second tab's Resume sends nothing again.
+		pendingHeld := next.Pending != nil && next.Pending.Held != ""
+		if a.Action == "resume" && !next.Hold && !pendingHeld {
+			unchanged = true
+		}
+		if a.Action == "resume" && pendingHeld {
+			next.Pending.Held, next.Pending.Reason = "", ""
+		}
+		next.Hold = a.Action == "hold"
 	}
 	if a.Issue != nil {
 		if !m.settings.SDDGitLabIssues {
@@ -384,8 +405,17 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		issue := *a.Issue
 		next.Issue = &issue
 	}
-	s.spec = next
-	m.persistLocked(s)
+	if !unchanged {
+		before := m.summaryLocked(s)
+		s.spec = next
+		if a.Action == "hold" || a.Action == "resume" {
+			s.specRev++
+		}
+		m.persistLocked(s)
+		// Resume: the step Hold kept goes at once, under the mode's rules,
+		// as the change is published (specAutoEvaluateLocked).
+		m.changedLocked(s, before)
+	}
 	thread, skill, agents, ext := cloneSpec(s.spec), s.specSkillLocked(), m.stepAgentsStateLocked(s), m.specExtrasLocked(s)
 	m.mu.Unlock()
 	detected.PreviewOrgFiles(dir, sources)
@@ -487,6 +517,21 @@ func (m *Manager) noteSpecSkillLocked(s *webSession, load agentapi.SkillLoad) {
 	if s.spec == nil {
 		s.spec = &store.WebSpec{Mode: specAccepted, Tool: tool}
 	}
+	if s.spec.Tool == tool && (s.spec.Critical != 0 || s.spec.Wait != nil) {
+		// A step starts: what the last one left for the owner is answered
+		// or passed over, and an Analyze counts its issues again.
+		s.spec.Critical, s.spec.Wait = 0, nil
+		s.specRev++
+		m.persistLocked(s)
+	}
+	if s.spec.Tool == tool && s.turnOrigin == turnOwner {
+		// An Implement (Apply) the owner starts begins its own chain of
+		// runs again.
+		if (step == "implement" || step == "apply") && (s.spec.Reruns != 0 || s.spec.RerunLimit != 0) {
+			s.spec.Reruns, s.spec.RerunLimit = 0, 0
+			m.persistLocked(s)
+		}
+	}
 	if s.spec.Tool != tool || slices.Contains(s.spec.Ran, step) {
 		return
 	}
@@ -571,6 +616,19 @@ func cloneSpec(s *store.WebSpec) *store.WebSpec {
 	}
 	c := *s
 	c.Ran, c.Skipped, c.Hooks, c.Commands = slices.Clone(s.Ran), slices.Clone(s.Skipped), slices.Clone(s.Hooks), slices.Clone(s.Commands)
+	c.AutoSent = slices.Clone(s.AutoSent)
+	if s.Wait != nil {
+		w := *s.Wait
+		c.Wait = &w
+	}
+	if s.TasksDone != nil {
+		n := *s.TasksDone
+		c.TasksDone = &n
+	}
+	if s.ConvTotal != nil {
+		n := *s.ConvTotal
+		c.ConvTotal = &n
+	}
 	if s.Agents != nil {
 		a := *s.Agents
 		a.Agents = slices.Clone(s.Agents.Agents)
@@ -579,6 +637,11 @@ func cloneSpec(s *store.WebSpec) *store.WebSpec {
 	if s.Issue != nil {
 		issue := *s.Issue
 		c.Issue = &issue
+	}
+	if s.Pending != nil {
+		p := *s.Pending
+		p.TasksDone, p.ConvTotal = cloneInt(p.TasksDone), cloneInt(p.ConvTotal)
+		c.Pending = &p
 	}
 	return &c
 }
@@ -597,6 +660,17 @@ func loadSpec(s *store.WebSpec) *store.WebSpec {
 		}
 	}
 	c.Commands = c.Commands[:min(len(c.Commands), maxSpecSteps)]
+	c.AutoSent, c.Critical = c.AutoSent[:min(len(c.AutoSent), maxSpecSteps)], max(c.Critical, criticalUnclear)
+	c.Reruns, c.RerunLimit, c.ConvergeRounds = max(c.Reruns, 0), max(c.RerunLimit, 0), max(c.ConvergeRounds, 0)
+	if p := c.Pending; p != nil && p.Held == "" {
+		// A step due as UAM stopped never goes by itself after the start:
+		// the owner Resumes it. One UAM was sending may have gone.
+		p.Held = specHeldRestart
+		if p.State == specSending {
+			p.Held = specHeldSent
+		}
+		p.State = ""
+	}
 	return c
 }
 

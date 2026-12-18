@@ -11,6 +11,9 @@ type Thread struct {
 	Change  string
 	Ran     []string
 	Skipped []string
+	// Converged is set once a Spec Kit Converge run appended no task after
+	// every convergence task was ticked: the feature's last step is done.
+	Converged bool
 }
 
 // Feature is the progress of a Spec Kit feature or an OpenSpec change.
@@ -27,8 +30,11 @@ type Feature struct {
 	Next     *Next     `json:"next,omitempty"`
 	Blockers []Blocker `json:"blockers,omitempty"`
 	Tasks    *Tasks    `json:"tasks,omitempty"`
-	Deltas   []Delta   `json:"deltas,omitempty"`
-	Complete bool      `json:"complete"`
+	// Convergence counts the tasks Spec Kit's Converge appended, in all;
+	// absent when it appended none.
+	Convergence *Tasks  `json:"convergence,omitempty"`
+	Deltas      []Delta `json:"deltas,omitempty"`
+	Complete    bool    `json:"complete"`
 	// Archived marks an OpenSpec change under changes/archive.
 	Archived bool `json:"archived,omitempty"`
 	// Offered are the optional extension hooks at the current step

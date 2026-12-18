@@ -1,6 +1,10 @@
 package web
 
-import "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+import (
+	"net/http"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+)
 
 // An interruptedTurn belongs to a single startup. A fresh continuation goes
 // through the usual provider, permissions and submission checks. The previous
@@ -40,7 +44,28 @@ func (m *Manager) canResumeLocked(r *interruptedTurn) bool {
 	return m.settings.ResumeInterrupted && !m.closed && !s.removed && s.stage == StageActive &&
 		s.state() == StateInterrupted && s.turnSeq == r.seq && s.convID != "" &&
 		s.routineID == "" && s.ownerStop == 0 && !s.budget.Reached && s.wrap == nil &&
-		s.rewindHoldLocked() == nil && (s.last == nil || s.last.Status != SubmissionUncertain)
+		m.uamSendGuardLocked(s) == nil
+}
+
+// errUncertainSend refuses a turn uam would send by itself while the last
+// message's outcome is not confirmed.
+var errUncertainSend = newError(http.StatusConflict, "the last message's outcome is not confirmed")
+
+// uamSendGuardLocked is why uam must not send s a turn by itself now (a
+// continuation after a restart, a spec step): the Thread is read-only, a
+// rewind is not reconciled, or the last message's outcome is unknown. Its
+// sends also pass refuseSignedOut, as the owner's do. The caller holds mu.
+func (m *Manager) uamSendGuardLocked(s *webSession) error {
+	if err := s.readOnlyLocked(); err != nil {
+		return err
+	}
+	if err := s.rewindHoldLocked(); err != nil {
+		return err
+	}
+	if s.last != nil && s.last.Status == SubmissionUncertain {
+		return errUncertainSend
+	}
+	return nil
 }
 
 // Open conversations serially so a restart does not launch every runtime at once.

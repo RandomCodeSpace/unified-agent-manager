@@ -271,6 +271,11 @@ export const Task = memo(
     });
     // A prompt sent or queued from the composer brings the latest into view; a steer leaves the reader where they are.
     const { scrollToBottom } = history;
+    // The step row's Go to question brings the latest reply, which asks it, into view.
+    const spec = useMemo(
+      () => ({ ...panels.spec, goToQuestion: history.jumpToBottom }),
+      [panels.spec, history.jumpToBottom],
+    );
     const onSent = useCallback(
       (mode: PromptMode) => {
         setSinceMark(undefined);
@@ -442,7 +447,7 @@ export const Task = memo(
                     >
                       <GitLabItemsContext.Provider value={gitlabItems}>
                         <LiveTodosContext.Provider value={session.turn_activity?.todos}>
-                          <SpecProvider value={panels.spec} on={extensionStepsOn(settings)}>
+                          <SpecProvider value={spec} on={extensionStepsOn(settings)}>
                             <div className="flex min-h-0 flex-1">
                               <div className="flex min-w-0 flex-1 flex-col" inert={expanded && sidePanelInline}>
                                 {viewed ? (

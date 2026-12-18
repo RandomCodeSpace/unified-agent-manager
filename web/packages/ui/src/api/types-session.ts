@@ -128,6 +128,8 @@ export interface SessionSummary {
   routine_id?: string;
   /** Shown in the sidebar's Pinned section; only an active Thread is pinned, and settling or archiving unpins it. */
   pinned?: boolean;
+  /** Changes each time UAM changes the Thread's spec workflow on its own: the spec state is read again. */
+  spec_rev?: number;
   /** The owner turned the settle suggestion off for this Thread: the settle check skips it. */
   no_settle_suggestion?: boolean;
   /** This Task's own changes (the Changes "This task" scope) once known; absent while it has none. */

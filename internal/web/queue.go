@@ -28,7 +28,9 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 		queue = append(queue, *h)
 	}
 	for _, q := range append(queue, s.queue...) {
-		if q.From == nil {
+		// A spec step uam queued by itself is not kept: it was planned
+		// against a turn a restart ends.
+		if q.From == nil && q.spec == nil {
 			out = append(out, q)
 		}
 	}
@@ -162,6 +164,18 @@ func (m *Manager) drain(s *webSession) {
 		m.mu.Unlock()
 		return
 	}
+	if q := s.queue[0].spec; q != nil && (len(s.queue) > 1 || !m.specSendableLocked(s, q)) {
+		// A spec step uam queued by itself: a turn ran, the owner stopped
+		// or held the Thread, queued a message, or the mode or the switch
+		// changed since, so it is not sent and leaves no record. What the
+		// owner queued goes first.
+		s.queue = slices.Delete(s.queue, 0, 1)
+		s.queueChanged = true
+		m.changedLocked(s, before)
+		m.kickDrainLocked(s)
+		m.mu.Unlock()
+		return
+	}
 	head := s.queue[0]
 	if head.CompactFirst {
 		m.mu.Unlock()
@@ -178,7 +192,7 @@ func (m *Manager) drain(s *webSession) {
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	// Not held now. A Stop from here on holds it: send checks again.
-	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke, ci: head.ci, step: head.step}
+	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke, ci: head.ci, step: head.step, spec: head.spec}
 	for _, a := range head.Attachments {
 		in.attachments = append(in.attachments, a.ID)
 	}
@@ -199,10 +213,35 @@ func (m *Manager) drain(s *webSession) {
 			return
 		}
 	}
-	sub, err := m.send(s, in, head.RequestID)
+	var sub Submission
+	var err error
+	if head.spec != nil {
+		// What refuses the owner's send refuses uam's step too.
+		err = m.refuseSignedOut(s, &head.Settings)
+	}
+	if err == nil {
+		sub, err = m.send(s, in, head.RequestID)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s.queueSending = nil
+	// The Thread may be idle now, with a step due (spec_auto.go).
+	defer m.specAutoEvaluateLocked(s)
+	if head.spec != nil {
+		// A spec step uam queued is sent once or dropped, never queued
+		// again: a failure holds the next step and says why.
+		switch {
+		case err == nil && (sub.Status == SubmissionAccepted || sub.Status == SubmissionUncertain):
+			m.specSentLocked(s, head.spec)
+		case errors.Is(err, errSpecOvertaken):
+		case err != nil:
+			m.specNotSentLocked(s, head.spec, shortError(err))
+		default:
+			m.specNotSentLocked(s, head.spec, sub.Error)
+		}
+		m.kickDrainLocked(s)
+		return
+	}
 	if head.From != nil && err == nil && sub.Status != SubmissionAccepted && sub.Status != SubmissionUncertain {
 		m.peerEndLocked(head.From, peerFailure(head.From), sub.Error)
 	}

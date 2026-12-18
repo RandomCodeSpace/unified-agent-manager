@@ -1,6 +1,7 @@
 // Spec Kit and OpenSpec in a Thread: the words for a tool's steps, and which row the composer shows for a SpecState.
 // Everything here reads the state the service found on disk; nothing calls a model.
 import type {
+  PermissionMode,
   SddFirstField,
   Settings,
   SpecFeature,
@@ -13,6 +14,7 @@ import type {
   SpecStepAgents,
   SpecTool,
   SpecToolStatus,
+  SpecThread,
 } from '../api';
 
 export const SPEC_TOOL_LABEL: Record<SpecTool, string> = { speckit: 'Spec Kit', openspec: 'OpenSpec' };
@@ -310,6 +312,7 @@ export function stepTasks(feature: SpecFeature): { done: number; total: number }
 export function blockerWords({ kind, count }: { kind: string; count: number }): string {
   if (kind === 'clarifications') return `${count} ${count === 1 ? 'clarification' : 'clarifications'} open`;
   if (kind === 'findings') return `${count} high ${count === 1 ? 'finding' : 'findings'}`;
+  if (kind === 'critical_unclear') return 'Critical issues unclear';
   return `${count} ${kind.replaceAll('_', ' ')}`;
 }
 
@@ -431,4 +434,95 @@ export function commandWord(command: string): string {
  */
 export function offeredHooks(state: SpecState | null): SpecHook[] {
   return state?.feature?.offered ?? [];
+}
+
+/**
+ * How the Thread's next step starts once the running one ends: `yolo`, by itself (Allow all); `assisted`, when the
+ * Decision model finds no question left for the owner; null, by the owner's click (Safe, the switch off, an older
+ * service, or no spec workflow). Hold does not change it: the row says the step is held.
+ */
+export function autoRunMode(
+  settings: Settings,
+  permission: PermissionMode | undefined,
+  thread: SpecThread | undefined,
+): 'yolo' | 'assisted' | null {
+  if (settings.spec_auto_run !== true || thread?.mode !== 'accepted') return null;
+  return permission === 'yolo' || permission === 'assisted' ? permission : null;
+}
+
+/** Implement (Apply) runs again for open tasks and Converge loops with Implement: the once-only rule spares them. */
+const LOOPED = new Set(['implement', 'apply', 'converge']);
+
+/**
+ * The step that follows the running one, for the row's "Then …": Implement after Converge, which does the tasks it
+ * appends; undefined when none, or when it already started by itself once.
+ */
+export function stepAfterRunning(
+  feature: SpecFeature,
+  thread: SpecThread | undefined,
+): SpecFeature['steps'][number] | undefined {
+  const i = feature.steps.findIndex((s) => s.state === 'running');
+  if (i < 0) return undefined;
+  const then =
+    feature.steps[i].id === 'converge'
+      ? feature.steps.find((s) => s.id === 'implement')
+      : feature.steps.slice(i + 1).find((s) => s.state !== 'done' && s.state !== 'skipped');
+  return then && (LOOPED.has(then.id) || !thread?.auto_sent?.includes(then.id)) ? then : undefined;
+}
+
+/**
+ * The auto-run line, for the step row's note and the Feature panel: what holds the next step (Hold, a blocker, the
+ * Decision model's wait or failure) or, while a step runs, what starts after it. '' when there is nothing to say.
+ */
+export function autoRunWords(
+  mode: 'yolo' | 'assisted' | null,
+  feature: SpecFeature,
+  thread: SpecThread | undefined,
+): { lead: string; text: string; kind: 'held' | 'question' | 'error' | 'next' } | null {
+  if (!mode || feature.complete) return null;
+  const label = (id: string) => feature.steps.find((s) => s.id === id)?.label ?? stepWordGuess(id);
+  if (feature.running) {
+    const then = stepAfterRunning(feature, thread);
+    if (!then) return null;
+    if (thread?.hold) return { lead: 'Held for you.', text: `${then.label} waits until you resume.`, kind: 'held' };
+    return {
+      lead: `Then ${then.label}`,
+      text: mode === 'yolo' ? 'starts by itself.' : 'the Decision model decides whether it starts.',
+      kind: 'next',
+    };
+  }
+  if (thread?.hold) return { lead: 'Held for you.', text: 'No step starts by itself until you resume.', kind: 'held' };
+  const pending = thread?.pending;
+  if (pending?.held && feature.next) {
+    const due = label(pending.next ?? feature.next.step);
+    if (pending.held === 'sent')
+      return {
+        lead: `UAM may have sent ${due} before it restarted.`,
+        text: 'Check the conversation, then Resume.',
+        kind: 'held',
+      };
+    if (pending.held === 'restart') return { lead: 'Held after UAM restarted.', text: `${due} was due.`, kind: 'held' };
+    return {
+      lead: 'Held.',
+      text: `${(pending.reason ?? '').replace(/\.$/, '')}. ${due} waits until you resume.`,
+      kind: 'held',
+    };
+  }
+  const wait = thread?.wait;
+  if (!wait || wait.next !== feature.next?.step) return null;
+  const next = label(wait.next);
+  const reason = (wait.reason ?? '').replace(/\.$/, '');
+  if (wait.kind === 'question')
+    return {
+      lead: 'Decision model waited.',
+      text: `${reason}. Answer it; when that turn ends, ${next} starts by itself.`,
+      kind: 'question',
+    };
+  if (wait.kind === 'error')
+    return { lead: 'Decision model did not decide.', text: `${reason}. ${next} waits for you.`, kind: 'error' };
+  return {
+    lead: 'Held.',
+    text: `${reason}. ${next} waits for you; the steps after it start by themselves again.`,
+    kind: 'held',
+  };
 }

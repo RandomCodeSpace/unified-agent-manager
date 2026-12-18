@@ -1,4 +1,15 @@
-import { ArrowRight, Bot, Check, CircleDot, FileText, TriangleAlert } from 'lucide-react';
+import {
+  ArrowRight,
+  Bot,
+  Check,
+  CircleDot,
+  CircleHelp,
+  FastForward,
+  FileText,
+  Pause,
+  Sparkles,
+  TriangleAlert,
+} from 'lucide-react';
 import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
@@ -17,6 +28,8 @@ import { cn } from '../../lib/cn';
 import {
   FIRST_STEP,
   SPEC_TOOL_LABEL,
+  autoRunMode,
+  autoRunWords,
   blockerWords,
   currentStep,
   extensionStepsOn,
@@ -25,6 +38,7 @@ import {
   issueStep,
   issueTurn,
   skippable,
+  stepAfterRunning,
   stepTasks,
   stepTurn,
   stepWord,
@@ -729,11 +743,15 @@ function StepRow({
   const stepAgent = named?.agents.find((a) => a.kind === 'step')?.name;
   const label = named && !feature.running ? stepWord(tool, named.step) : current.label;
   const runningHook = extensionStepsOn(useApp().settings) && feature.running_hook;
+  // Converge's open tasks are Implement's to do: the row counts them, and its button runs Implement.
+  const conv = feature.current === 'converge' ? feature.convergence : undefined;
   const place = issue?.open
     ? 'from a GitLab issue'
     : tasks
       ? `${tasks.done} of ${tasks.total} tasks`
-      : `step ${index + 1} of ${count}`;
+      : conv && conv.done < conv.total
+        ? `${conv.done} of ${conv.total} convergence tasks`
+        : `step ${index + 1} of ${count}`;
   const lead = (
     <>
       <ToolBadge tool={tool} />
@@ -753,6 +771,15 @@ function StepRow({
     </>
   );
   const blocker = feature.blockers?.[0];
+  const { settings } = useApp();
+  const thread = control.state?.thread;
+  // Starting the next step by itself (mock D): what follows the running step and who starts it, or why it waits.
+  const auto = autoRunMode(settings, control.permission, thread);
+  const then = auto && feature.running ? stepAfterRunning(feature, thread) : undefined;
+  const note = feature.running ? null : autoRunWords(auto, feature, thread);
+  const question = note?.kind === 'question';
+  // The owner's Hold, or a due step UAM held after a restart or a refusal: Resume lets it go.
+  const holding = !!auto && (!!thread?.hold || !!thread?.pending?.held);
   return (
     <>
       {control.togglePanel ? (
@@ -775,6 +802,10 @@ function StepRow({
           <Pill tone="attention">Waiting for you</Pill>
         ) : feature.running ? (
           <Pill tone="activity">Running</Pill>
+        ) : question ? (
+          <Pill tone="attention">
+            <CircleHelp aria-hidden="true" className="mr-1 size-3.5" />1 question for you
+          </Pill>
         ) : (
           blocker && <Pill tone="attention">{blockerWords(blocker)}</Pill>
         )}
@@ -787,10 +818,33 @@ function StepRow({
             onOpenChange={control.setMoreOpen}
           />
         )}
+        {!issue?.open && !answering && then && (
+          <>
+            <span data-spec-then="" className="inline-flex min-w-0 items-center gap-1 px-1 text-ui text-body">
+              <FastForward aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
+              Then <strong className="font-semibold text-ink">{then.label}</strong>
+              <span className="text-muted">
+                · {thread?.hold ? 'held for you' : auto === 'yolo' ? 'starts by itself' : 'Decision model decides'}
+              </span>
+            </span>
+            {thread?.hold ? (
+              <Button size="sm" variant="secondary" disabled={control.busy} onClick={() => void control.hold(false)}>
+                <FastForward />
+                Resume
+              </Button>
+            ) : (
+              <Button size="sm" variant="secondary" disabled={control.busy} onClick={() => void control.hold(true)}>
+                <Pause />
+                Hold
+              </Button>
+            )}
+          </>
+        )}
         {issue?.open
           ? issue.field
           : !answering &&
             next &&
+            !then &&
             (feature.running ? (
               <Button size="sm" variant="secondary" disabled>
                 {next.step === feature.current ? 'Next' : stepWord(tool, next.step)}
@@ -798,6 +852,22 @@ function StepRow({
               </Button>
             ) : (
               <>
+                {question && control.goToQuestion && (
+                  <Button size="sm" variant="ghost" onClick={control.goToQuestion}>
+                    Go to question
+                  </Button>
+                )}
+                {holding && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={control.busy}
+                    onClick={() => void control.hold(false)}
+                  >
+                    <FastForward />
+                    Resume
+                  </Button>
+                )}
                 {skippable(tool, next) && (
                   <Button size="sm" disabled={off} onClick={() => void control.skip(next.step)}>
                     Skip to {stepWord(tool, next.skip_to)}
@@ -813,6 +883,18 @@ function StepRow({
             ))}
       </span>
       {named && named.agents.length > 0 && <StepAgentsLine agents={named} />}
+      {!answering && note && (
+        <p data-spec-auto={note.kind} className="flex basis-full items-start gap-1.5 text-caption text-body">
+          {note.kind === 'held' ? (
+            <Pause aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted" />
+          ) : (
+            <Sparkles aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted" />
+          )}
+          <span>
+            <strong className="font-semibold text-ink">{note.lead}</strong> {note.text}
+          </span>
+        </p>
+      )}
     </>
   );
 }

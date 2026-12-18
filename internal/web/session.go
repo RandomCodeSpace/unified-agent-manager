@@ -393,6 +393,9 @@ type webSession struct {
 	// that turn starts; ciLoop is what the loop remembers (ci_loop.go).
 	ciArm  *store.TurnCI
 	ciLoop *store.WebCILoop
+	// specArm is the spec step uam sends by itself (spec_auto.go), until
+	// its turn starts.
+	specArm *store.TurnSpecAuto
 	// promptArm names the prompt uam sends on its own (turnInput.uamPrompt)
 	// a send is starting a turn with, until that turn starts.
 	promptArm string
@@ -479,6 +482,20 @@ type webSession struct {
 	specHookAt time.Time
 	// specPending is the hook UAM sends from More steps (spec.go).
 	specPending *pendingHook
+	// specRev counts uam's own changes to spec (SessionSummary.SpecRev).
+	// For spec auto-run (spec_auto.go): specPendingSeq numbers the steps
+	// made due, specRec the looks at a step's counts and specRecApplied
+	// the newest look recorded; specEvaluating is set while a look may
+	// send the next step, and specEvalAgain asks for another after it.
+	specRev, specPendingSeq, specRec, specRecApplied uint64
+	specEvaluating, specEvalAgain                    bool
+	// originArm is the origin of the turn a send is starting, until it
+	// opens, and turnOrigin that of the last opened turn (turnOwner,
+	// turnSpec or turnOther).
+	originArm, turnOrigin int
+	// gateFailed is set while the check gate's last run failed, until a
+	// run passes or the owner sends.
+	gateFailed bool
 	// activity is what the turn evidence keeps of the main agent's items,
 	// by ID (turn_evidence.go). Closed and staged Tasks retain these bounded
 	// facts without item bodies; other evicted transcripts rebuild them.

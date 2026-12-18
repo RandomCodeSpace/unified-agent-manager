@@ -252,6 +252,43 @@ function IssuesSwitch({
   );
 }
 
+/** Start the next step by itself (mock D): on by default; off, every mode waits for the owner's click. */
+function AutoRunSwitch({
+  on,
+  onSave,
+}: Readonly<{ on: boolean; onSave: (patch: SettingsPatch) => Promise<string | null> }>) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const change = async (spec_auto_run: boolean) => {
+    setSaving(true);
+    setError(await onSave({ spec_auto_run }));
+    setSaving(false);
+  };
+  return (
+    <section aria-label="Start the next step by itself" className="flex flex-col gap-2 border-t border-hairline pt-4">
+      <Row
+        id="sdd-auto-run"
+        label="Start the next step by itself"
+        helpVisible
+        help="When a guided step ends, Allow all starts the next one. Assisted asks the Decision model whether the step left a question for you, and waits only then, saying why. Safe always waits. A blocker, a question from the agent, a queued message or Stop always pauses. Hold in the step row keeps a Thread waiting until you resume. On by default."
+      >
+        <Switch
+          aria-label="Start the next step by itself"
+          aria-describedby="sdd-auto-run-help"
+          checked={on}
+          disabled={saving}
+          onCheckedChange={(next) => void change(next)}
+        />
+      </Row>
+      {error && (
+        <Note tone="error" role="alert">
+          {error}
+        </Note>
+      )}
+    </section>
+  );
+}
+
 /**
  * Send steps to agents (rsa D): the switch, and with it on, the step agents table. Off, steps go as they always did.
  */
@@ -403,6 +440,8 @@ export function SddSettings({
   };
   return (
     <>
+      {/* A service older than the switch sends no value: the switch stays away. */}
+      {settings.spec_auto_run !== undefined && <AutoRunSwitch on={settings.spec_auto_run} onSave={onSave} />}
       <div className="flex flex-col gap-0.5 border-t border-hairline pt-4">
         <h3 className="text-ui font-semibold text-ink">Found on this machine</h3>
         <p className="text-ui text-muted">{names}</p>

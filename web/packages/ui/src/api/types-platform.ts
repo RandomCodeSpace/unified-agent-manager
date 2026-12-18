@@ -934,6 +934,8 @@ export interface Settings {
   sdd_openspec_first_existing?: string;
   /** As `sdd_openspec_first_existing`, for a Project with no code yet. */
   sdd_openspec_first_new?: string;
+  /** Whether UAM starts a Thread's next guided spec step by itself when one ends: in Allow all at once, in Assisted when the Decision model finds no question left for the owner (on by default; absent from an older service). */
+  spec_auto_run?: boolean;
 }
 
 /** A first-step text in SDD, as `sdd_first_reset` names it. */
