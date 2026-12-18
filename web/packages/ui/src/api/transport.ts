@@ -326,43 +326,62 @@ export function createTransport() {
   }
 
   /**
-   * Uploads one file as the raw body (`application/octet-stream`, the name in the query).
-   * XMLHttpRequest, not fetch: it is the only same-origin transport that reports upload
-   * progress over HTTP/1.1. `onProgress` gets 0…1.
+   * Sends `body` by POST to `url`. XMLHttpRequest, not fetch: it is the only same-origin transport that reports
+   * upload progress over HTTP/1.1. `onProgress` gets 0…1; a JSON answer resolves `done`.
    */
-  function uploadFile(id: string, file: File, onProgress: (fraction: number) => void, model?: string): Upload {
+  function xhrUpload<T>(
+    url: string,
+    body: XMLHttpRequestBodyInit,
+    contentType: string,
+    onProgress: (fraction: number) => void,
+  ): { done: Promise<T>; abort: () => void } {
     const xhr = new XMLHttpRequest();
-    const modelQuery = model ? `&model=${enc(model)}` : '';
-    const done = new Promise<Attachment & { id: string }>((resolve, reject) => {
-      xhr.open('POST', `/api/sessions/${enc(id)}/attachments?name=${enc(file.name)}${modelQuery}`);
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    const done = new Promise<T>((resolve, reject) => {
+      xhr.open('POST', url);
+      xhr.setRequestHeader('Content-Type', contentType);
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && e.total > 0) onProgress(Math.min(1, e.loaded / e.total));
       };
       xhr.onload = () => {
-        let body: Record<string, unknown> = {};
+        let parsed: Record<string, unknown> = {};
         try {
-          body = JSON.parse(xhr.responseText) as Record<string, unknown>;
+          parsed = JSON.parse(xhr.responseText) as Record<string, unknown>;
         } catch {
           // not JSON
         }
         if (xhr.status === 401) notifyUnauthorized();
         if (xhr.status < 200 || xhr.status >= 300) {
           const message =
-            typeof body.error === 'string' && body.error ? body.error : `${xhr.status} ${xhr.statusText}`.trim();
-          reject(new ApiError(xhr.status, message, body));
+            typeof parsed.error === 'string' && parsed.error ? parsed.error : `${xhr.status} ${xhr.statusText}`.trim();
+          reject(new ApiError(xhr.status, message, parsed));
           return;
         }
-        resolve(body as unknown as Attachment & { id: string });
+        resolve(parsed as T);
       };
       xhr.onerror = () => reject(new ApiError(0, 'Could not reach the server'));
       xhr.onabort = () => reject(new ApiError(0, 'Upload cancelled'));
-      xhr.send(file);
+      xhr.send(body);
     });
     return { done, abort: () => xhr.abort() };
   }
 
-  return { call, slow, runCommand, download, filePreview, uploadFile };
+  /** Uploads one file as the raw body (`application/octet-stream`, the name in the query). */
+  function uploadFile(id: string, file: File, onProgress: (fraction: number) => void, model?: string): Upload {
+    const modelQuery = model ? `&model=${enc(model)}` : '';
+    return xhrUpload<Attachment & { id: string }>(
+      `/api/sessions/${enc(id)}/attachments?name=${enc(file.name)}${modelQuery}`,
+      file,
+      'application/octet-stream',
+      onProgress,
+    );
+  }
+
+  /** Uploads a backup file as the raw body, as an attachment is; it is listed as an export, ready to preview. */
+  function uploadBackup(file: File, onProgress: (fraction: number) => void) {
+    return xhrUpload<{ id: string }>('/api/backups/upload', file, 'application/octet-stream', onProgress);
+  }
+
+  return { call, slow, runCommand, download, filePreview, uploadFile, uploadBackup };
 }
 
 export type Transport = ReturnType<typeof createTransport>;

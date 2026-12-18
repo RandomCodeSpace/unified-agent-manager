@@ -2,6 +2,9 @@ import { PAGE_ID, dirsQuery, enc, type Transport } from './transport.ts';
 import type { MessagePair, PreviousSession } from './types-interactions.ts';
 import type {
   AccountUsage,
+  BackupPreview,
+  BackupRestore,
+  Backups,
   Badge,
   CLIRestart,
   DeviceSignIn,
@@ -41,7 +44,7 @@ import type {
   SpecTool,
 } from './types-workspace.ts';
 
-export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
+export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Transport) {
   return {
     directoryAccess: (scope: 'projects' | 'sessions', id: string, signal?: AbortSignal) =>
       call<{ directories: string[] | null; project_id?: string; project_directories?: string[] }>(
@@ -159,6 +162,33 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
     /** Settings → Session stats: scans every Copilot session journal on the server and rewrites its key=value file. */
     sessionStats: (scan = false) =>
       call<SessionStats>('GET', scan ? '/api/session-stats?scan=1' : '/api/session-stats'),
+    /** Settings → Backups: the list, the run in progress and the size estimate. */
+    backups: () => call<Backups>('GET', '/api/backups'),
+    /** Starts a backup in the background; a passphrase includes keys and tokens, encrypted. */
+    makeBackup: (body: { usage_detail: boolean; passphrase?: string }) =>
+      call<{ id: string }>('POST', '/api/backups', body),
+    uploadBackup,
+    /** Cancels the running job, or dismisses a failed one; answers the page as GET does. */
+    cancelBackup: () => call<Backups>('DELETE', '/api/backups/running'),
+    deleteBackup: (id: string) => call<void>('DELETE', `/api/backups/${enc(id)}`),
+    backupDownloadUrl: (id: string) => `/api/backups/${enc(id)}/download`,
+    previewBackup: (id: string, passphrase?: string) =>
+      call<BackupPreview>(
+        'POST',
+        `/api/backups/${enc(id)}/preview`,
+        passphrase ? { passphrase } : {},
+        false,
+        undefined,
+        true,
+      ),
+    /** Replaces UAM's data with the backup's; UAM restarts when it is done. A wrong passphrase answers 422 with `tries_left`. */
+    restoreBackup: (id: string, body: BackupRestore) =>
+      call<{ id: string } | undefined>('POST', `/api/backups/${enc(id)}/restore`, body).catch(
+        (err: unknown): undefined => {
+          // A 202 with no body: the restore runs all the same.
+          if (!(err instanceof SyntaxError)) throw err;
+        },
+      ),
     /** Web Push: the service's public key, and this browser's subscription (lib/notify.ts). */
     pushKey: () => call<{ public_key: string }>('GET', '/api/push'),
     pushSubscribe: (subscription: PushSubscriptionJSON) => call<void>('POST', '/api/push/subscribe', subscription),

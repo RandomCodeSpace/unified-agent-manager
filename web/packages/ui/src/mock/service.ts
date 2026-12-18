@@ -53,7 +53,7 @@ export function serviceMock(meta: Meta) {
     meta.service = { ...status, ...(status.busy ? { busy: [...status.busy] } : {}) };
   }
   sync();
-  return (method: string, url: URL, body?: Record<string, unknown>): Response | null => {
+  const route = (method: string, url: URL, body?: Record<string, unknown>): Response | null => {
     const path = url.pathname;
     if (path === '/api/service' && method === 'GET') return json(200, status);
     if (path === '/api/service/restart' && method === 'POST') {
@@ -76,4 +76,10 @@ export function serviceMock(meta: Meta) {
     }
     return null;
   };
+  /** A restore's restart (mock/backups.ts): the service comes back as a new process. */
+  const restarted = () => {
+    status = { ...status, restart: 'none', started_at: new Date().toISOString() };
+    sync();
+  };
+  return Object.assign(route, { restarted });
 }
