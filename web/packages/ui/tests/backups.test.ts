@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ApiClient, BackupProject } from '../src/api.ts';
+import type { ApiClient, BackupItem, BackupProject, BackupRun, Backups } from '../src/api.ts';
 import {
   backupEventsFor,
   backupSize,
-  backupsFromEvent,
+  backupsEvent,
   backupWhen,
   countsText,
   initialRemap,
-  loadReceipt,
+  jobActive,
+  markImportSeen,
+  mergeBackups,
   passphraseProblem,
   remapBody,
-  saveReceipt,
+  runTitle,
+  seenImport,
   unmapped,
 } from '../src/lib/backups.ts';
 
@@ -59,17 +62,55 @@ test('missing Projects without a folder or Skip hold the import back; the remap 
   assert.deepEqual(remapBody(projects, remap), { remote: '/srv/b', name: '', none: 'skip' });
 });
 
-test('an SSE frame is used only when it carries the whole list', () => {
-  const whole = {
+const run = (kind: BackupRun['kind'], phase: BackupRun['phase']): BackupRun => ({
+  id: 'r',
+  kind,
+  phase,
+  done_bytes: 0,
+  total_bytes: 0,
+  note: '',
+});
+
+test('an SSE frame is {seq, running, items?}; anything else is not one', () => {
+  const frame = { seq: 4, running: null };
+  assert.equal(backupsEvent(frame), frame);
+  assert.equal(backupsEvent({ seq: 4 }), null);
+  assert.equal(backupsEvent({ running: null }), null);
+  assert.equal(backupsEvent({ seq: 4, running: null, items: 'x' }), null);
+  assert.equal(backupsEvent(null), null);
+  assert.equal(backupsEvent('x'), null);
+});
+
+test('a frame replaces the running job, and the list only when it carries one', () => {
+  const item = { id: 'a' } as BackupItem;
+  const page = {
     enabled: true,
-    running: null,
-    items: [],
+    running: run('export', 'write'),
+    items: [item],
     estimate: { projects: 0, threads: 0, routines: 0, bytes: 0, usage_detail_bytes: 0 },
-  };
-  assert.equal(backupsFromEvent(whole), whole);
-  assert.equal(backupsFromEvent({ seq: 4 }), null);
-  assert.equal(backupsFromEvent(null), null);
-  assert.equal(backupsFromEvent('x'), null);
+    last_import: null,
+  } as Backups;
+  const progress = mergeBackups(page, { seq: 1, running: run('export', 'compress') });
+  assert.equal(progress.running?.phase, 'compress');
+  assert.equal(progress.items, page.items);
+  assert.equal(progress.estimate, page.estimate);
+  const ended = mergeBackups(page, { seq: 2, running: null, items: [] });
+  assert.equal(ended.running, null);
+  assert.deepEqual(ended.items, []);
+});
+
+test('a failed job no longer runs; each phase has its title', () => {
+  assert.equal(jobActive(null), false);
+  assert.equal(jobActive(run('export', 'failed')), false);
+  assert.equal(jobActive(run('restore', 'stage')), true);
+  assert.equal(runTitle(run('export', 'compress')), 'Making backup…');
+  assert.equal(runTitle(run('export', 'failed')), 'Backup failed');
+  assert.equal(runTitle(run('restore', 'failed')), 'Restore failed');
+  assert.equal(runTitle(run('restore', 'backup_first')), "Backing up this machine's data first…");
+  assert.equal(runTitle(run('restore', 'verify')), 'Checking the backup…');
+  assert.equal(runTitle(run('restore', 'stage')), 'Preparing the restored data…');
+  assert.equal(runTitle(run('restore', 'restart')), 'Restarting UAM…');
+  assert.equal(runTitle(run('restore', 'collect')), 'Restoring…');
 });
 
 test('each service has its own event target', () => {
@@ -79,29 +120,20 @@ test('each service has its own event target', () => {
   assert.notEqual(backupEventsFor(a), backupEventsFor(b));
 });
 
-test('the receipt survives storage and drops a malformed one', () => {
+test('a dismissed import banner is remembered by its time', () => {
   const store = new Map<string, string>();
-  (globalThis as { sessionStorage?: unknown }).sessionStorage = {
+  (globalThis as { localStorage?: unknown }).localStorage = {
     getItem: (k: string) => store.get(k) ?? null,
     setItem: (k: string, v: string) => void store.set(k, v),
-    removeItem: (k: string) => void store.delete(k),
   };
   try {
-    assert.equal(loadReceipt(), null);
-    saveReceipt({ title: 'Imported', sign_in: true, from: { running: 'v1', started_at: 't0' }, asked_at: 5 });
-    assert.deepEqual(loadReceipt(), {
-      title: 'Imported',
-      sign_in: true,
-      from: { running: 'v1', started_at: 't0' },
-      asked_at: 5,
-    });
-    store.set('uam.backups.receipt', JSON.stringify({ title: 'x' }));
-    assert.equal(loadReceipt(), null);
-    store.set('uam.backups.receipt', '{');
-    assert.equal(loadReceipt(), null);
-    saveReceipt(null);
-    assert.equal(store.size, 0);
+    assert.equal(seenImport(), null);
+    markImportSeen('2026-12-18T11:02:00Z');
+    assert.equal(seenImport(), '2026-12-18T11:02:00Z');
   } finally {
-    delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
+    delete (globalThis as { localStorage?: unknown }).localStorage;
   }
+  // Without storage nothing is remembered and nothing throws.
+  assert.equal(seenImport(), null);
+  markImportSeen('x');
 });

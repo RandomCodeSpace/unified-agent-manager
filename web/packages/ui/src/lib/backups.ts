@@ -1,4 +1,4 @@
-import type { ApiClient, BackupProject, Backups } from '../api';
+import type { ApiClient, BackupProject, BackupRun, Backups, BackupsEvent } from '../api';
 
 const targets = new WeakMap<ApiClient, EventTarget>();
 
@@ -12,11 +12,35 @@ export function backupEventsFor(api: ApiClient): EventTarget {
   return target;
 }
 
-/** The event's data when it carries the whole list, as GET /api/backups does; otherwise the page reads the list again. */
-export function backupsFromEvent(data: unknown): Backups | null {
+/** The event's data when it is a `backups` frame (`{seq, running, items?}`), else null. */
+export function backupsEvent(data: unknown): BackupsEvent | null {
   if (!data || typeof data !== 'object') return null;
-  const d = data as Partial<Backups>;
-  return Array.isArray(d.items) && d.estimate ? (d as Backups) : null;
+  const d = data as Partial<BackupsEvent>;
+  if (typeof d.seq !== 'number' || !('running' in d)) return null;
+  if (d.items !== undefined && !Array.isArray(d.items)) return null;
+  return d as BackupsEvent;
+}
+
+/** The page with a frame applied: its running job, and its list when the frame carries one. */
+export function mergeBackups(page: Backups, frame: BackupsEvent): Backups {
+  return { ...page, running: frame.running, ...(frame.items ? { items: frame.items } : {}) };
+}
+
+/** A job that still runs: not the failed row kept for its note. */
+export const jobActive = (run: BackupRun | null | undefined): run is BackupRun => !!run && run.phase !== 'failed';
+
+/** A running job's title, by its kind and phase. */
+export function runTitle(run: BackupRun): string {
+  if (run.phase === 'failed') return run.kind === 'restore' ? 'Restore failed' : 'Backup failed';
+  if (run.kind === 'export') return 'Making backup…';
+  return (
+    {
+      backup_first: "Backing up this machine's data first…",
+      verify: 'Checking the backup…',
+      stage: 'Preparing the restored data…',
+      restart: 'Restarting UAM…',
+    }[run.phase as 'backup_first' | 'verify' | 'stage' | 'restart'] ?? 'Restoring…'
+  );
 }
 
 const KB = 1024;
@@ -76,48 +100,24 @@ export function initialRemap(projects: readonly BackupProject[]): Record<string,
   );
 }
 
-/** How long the page waits for UAM to come back after a restore before it offers to stop waiting. */
+/** How long the page waits for UAM to come back after a restore before it says so. */
 export const RESTART_WAIT_MS = 120_000;
 
-/** What a restore left for the page after UAM restarts: the banner's title, and whether Copilot sign-in comes next. */
-export interface ImportReceipt {
-  title: string;
-  sign_in: boolean;
-  /** The service before the restore (version and start time); a change in either means UAM restarted. */
-  from: { running: string; started_at?: string };
-  /** When the restore was asked for (ms since the epoch). */
-  asked_at: number;
-  done?: boolean;
-}
+const SEEN_KEY = 'uam.backups.seenImport';
 
-const RECEIPT_KEY = 'uam.backups.receipt';
-
-export function loadReceipt(): ImportReceipt | null {
+/** The `last_import.at` whose banner this browser dismissed. */
+export function seenImport(): string | null {
   try {
-    const raw = sessionStorage.getItem(RECEIPT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ImportReceipt>;
-    if (typeof parsed.title !== 'string' || typeof parsed.from?.running !== 'string') return null;
-    return {
-      title: parsed.title,
-      sign_in: parsed.sign_in === true,
-      from: {
-        running: parsed.from.running,
-        ...(typeof parsed.from.started_at === 'string' ? { started_at: parsed.from.started_at } : {}),
-      },
-      asked_at: typeof parsed.asked_at === 'number' ? parsed.asked_at : 0,
-      ...(parsed.done === true ? { done: true } : {}),
-    };
+    return localStorage.getItem(SEEN_KEY);
   } catch {
     return null;
   }
 }
 
-export function saveReceipt(receipt: ImportReceipt | null): void {
+export function markImportSeen(at: string): void {
   try {
-    if (receipt) sessionStorage.setItem(RECEIPT_KEY, JSON.stringify(receipt));
-    else sessionStorage.removeItem(RECEIPT_KEY);
+    localStorage.setItem(SEEN_KEY, at);
   } catch {
-    // Storage refused: the banner lasts while the page stays open.
+    // Storage refused: the banner comes back on the next visit.
   }
 }

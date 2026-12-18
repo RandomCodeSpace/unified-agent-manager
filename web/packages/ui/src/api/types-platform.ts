@@ -612,11 +612,15 @@ export interface BackupItem {
   usage_detail: boolean;
 }
 
-/** The backup being made in the background, with its progress. */
+/**
+ * The backup or restore running in the background, with its progress. Phases: export `collect`, `write`, `compress`;
+ * restore `backup_first`, `verify`, `stage`, `restart` (kept until UAM restarts). A failure stays as `failed`, with
+ * `note` saying why, until `DELETE /api/backups/running` dismisses it.
+ */
 export interface BackupRun {
   id: string;
-  kind: 'export' | 'automatic';
-  phase: string;
+  kind: 'export' | 'restore';
+  phase: 'collect' | 'write' | 'compress' | 'backup_first' | 'verify' | 'stage' | 'restart' | 'failed';
   done_bytes: number;
   total_bytes: number;
   note: string;
@@ -628,6 +632,15 @@ export interface Backups {
   running: BackupRun | null;
   items: BackupItem[];
   estimate: { projects: number; threads: number; routines: number; bytes: number; usage_detail_bytes: number };
+  /** The last restore applied, for the banner after UAM restarts. */
+  last_import?: { counts: { projects: number; threads: number; routines: number }; at: string } | null;
+}
+
+/** The SSE event `backups`: the job's state, and the whole list when a job ends or after an upload or a delete. */
+export interface BackupsEvent {
+  seq: number;
+  running: BackupRun | null;
+  items?: BackupItem[];
 }
 
 /** One Project of a backup, and where it goes on this machine. */
@@ -643,7 +656,17 @@ export interface BackupProject {
 
 /** POST /api/backups/{id}/preview: what an import of the backup would do. */
 export interface BackupPreview {
-  manifest?: { made_at?: string; uam_version?: string; copilot_cli_version?: string };
+  /** An `automatic` backup takes no remap; its `projects` is empty. */
+  kind: 'export' | 'automatic';
+  manifest: {
+    made_at: string;
+    uam_version: string;
+    copilot_cli_version: string;
+    machine: { home: string; config_dir: string };
+    secrets: 'none' | 'encrypted';
+    usage_detail: boolean;
+    size: number;
+  };
   counts: { projects: number; threads: number; routines: number };
   versions: {
     uam: { backup: string; here: string; ok: boolean };

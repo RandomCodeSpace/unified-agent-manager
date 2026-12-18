@@ -332,13 +332,13 @@ export function createTransport() {
   function xhrUpload<T>(
     url: string,
     body: XMLHttpRequestBodyInit,
-    contentType: string | null,
+    contentType: string,
     onProgress: (fraction: number) => void,
   ): { done: Promise<T>; abort: () => void } {
     const xhr = new XMLHttpRequest();
     const done = new Promise<T>((resolve, reject) => {
       xhr.open('POST', url);
-      if (contentType) xhr.setRequestHeader('Content-Type', contentType);
+      xhr.setRequestHeader('Content-Type', contentType);
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && e.total > 0) onProgress(Math.min(1, e.loaded / e.total));
       };
@@ -376,11 +376,9 @@ export function createTransport() {
     );
   }
 
-  /** Uploads a backup file as multipart form data (field `file`); it is listed as an export, ready to preview. */
+  /** Uploads a backup file as the raw body, as an attachment is; it is listed as an export, ready to preview. */
   function uploadBackup(file: File, onProgress: (fraction: number) => void) {
-    const form = new FormData();
-    form.append('file', file);
-    return xhrUpload<{ id: string }>('/api/backups/upload', form, null, onProgress);
+    return xhrUpload<{ id: string }>('/api/backups/upload', file, 'application/octet-stream', onProgress);
   }
 
   return { call, slow, runCommand, download, filePreview, uploadFile, uploadBackup };

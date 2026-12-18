@@ -13,29 +13,30 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, isStatus, type BackupItem, type BackupPreview, type BackupRun, type Backups } from '../api';
 import {
   backupEventsFor,
   backupSize,
-  backupsFromEvent,
+  backupsEvent,
   backupWhen,
   countsText,
   initialRemap,
-  loadReceipt,
+  jobActive,
+  markImportSeen,
+  mergeBackups,
   passphraseProblem,
   PASSPHRASE_MIN,
   remapBody,
   RESTART_WAIT_MS,
-  saveReceipt,
+  runTitle,
+  seenImport,
   unmapped,
-  type ImportReceipt,
 } from '../lib/backups';
 import { cn } from '../lib/cn';
-import { Note, Skeleton, Spinner, useApp } from './common';
+import { Note, Skeleton, useApp } from './common';
 import type { SettingsPage } from './SettingsNav';
-import { serviceRestarted } from './UamService';
 import { AlertDialog, useConfirm } from './ui/dialog';
 import { Button, buttonVariants, corner } from './ui/button';
 import { Checkbox } from './ui/checkbox';
@@ -54,11 +55,13 @@ const listClass = cn('flex flex-col divide-y divide-hairline overflow-hidden bor
 const rowBox = 'flex min-h-14 items-center gap-3 px-3 py-2';
 const LOCKED_REASON = 'UAM is replacing its data.';
 
-/** Runs a restore: reads the service first (to know when it has restarted), then asks for it. */
-type StartRestore = (run: () => Promise<void>, title: string, signIn: boolean) => Promise<void>;
-
-/** Focuses a row's actions button, else Upload backup: after a delete, or back from the preview. */
+/** Focuses a row's actions button, else the running row, else Upload backup: after a delete, a restore, or back from the preview. */
 function focusRow(id: string | null, index = -1) {
+  const running = document.querySelector<HTMLElement>('[data-backup-running]');
+  if (id === 'running' && running) {
+    running.focus();
+    return;
+  }
   const rows = [...document.querySelectorAll<HTMLElement>('[data-backup-id]')];
   const row = (id && rows.find((r) => r.dataset.backupId === id)) || rows[Math.min(index, rows.length - 1)];
   const target =
@@ -88,7 +91,8 @@ function Heading({ children }: Readonly<{ children: ReactNode }>) {
 /**
  * Settings → Server → Backups (mock D): Make backup, the backups kept on the server, Upload backup, and the import
  * preview as a page of its own. `page` wraps the list view in the page's Section with its switch; with the switch off
- * the page is only that.
+ * the page is only that. A restore is the server's running job (kind `restore`); once UAM has restarted,
+ * `last_import` says what came in until this browser dismisses it.
  */
 export function BackupsSettings({
   enabled,
@@ -100,43 +104,61 @@ export function BackupsSettings({
   onOpenPage: (id: SettingsPage) => void;
 }>) {
   const api = useApi();
-  const { refreshMeta } = useApp();
+  const { meta, refreshMeta } = useApp();
   const [data, setData] = useState<Backups | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ id: string; name: string } | null>(null);
-  const [receipt, setReceipt] = useState<ImportReceipt | null>(loadReceipt);
+  const [seen, setSeen] = useState(seenImport);
   const [stalled, setStalled] = useState(false);
+  const [gaveUp, setGaveUp] = useState(false);
   const [reload, setReload] = useState(0);
-  // Another service (a connected instance) starts afresh: nothing of the last one's list, preview or restore stays.
+  // Another service (a connected instance) starts afresh: nothing of the last one's list, preview or wait stays.
   const [forApi, setForApi] = useState(api);
   if (forApi !== api) {
     setForApi(api);
     setData(null);
     setLoadError(null);
     setPreview(null);
-    setReceipt(null);
     setStalled(false);
+    setGaveUp(false);
   }
-  // Every read and SSE frame takes a number; a read answered after a newer one is dropped.
+  // Every read and applied frame takes a number; a read answered after a newer one is dropped.
   const seq = useRef(0);
-  // Where focus goes when the preview closes: the row it was opened from, or the banner after a restore.
+  // The last SSE frame's own `seq`: an older frame is dropped. A read resets it (a restarted service counts anew).
+  const frameSeq = useRef(0);
+  // The page as last rendered, for the event listener: a frame merges into it, or a read fetches it first.
+  const current = useRef<Backups | null>(null);
+  useEffect(() => {
+    current.current = data;
+  });
+  // Where focus goes when the preview closes: the row it was opened from, or the running restore.
   const returnTo = useRef<string | null>(null);
-  const banner = useRef<HTMLDivElement>(null);
 
-  // A newer read or frame (a higher `seq`) wins; an answer to an older read is dropped.
-  const refresh = useCallback(() => {
-    const mine = ++seq.current;
-    return api.backups().then(
-      (next) => {
-        if (mine !== seq.current) return;
-        setData(next);
-        setLoadError(null);
-      },
-      (e: unknown) => {
-        if (mine === seq.current) setLoadError(describeError(e));
-      },
-    );
-  }, [api]);
+  const apply = useCallback((next: Backups) => {
+    seq.current++;
+    frameSeq.current = 0;
+    setData(next);
+    setLoadError(null);
+  }, []);
+
+  /** Reads the page; `quiet` leaves a failure unsaid (the service is restarting). */
+  const refresh = useCallback(
+    (quiet = false) => {
+      const mine = ++seq.current;
+      return api.backups().then(
+        (next) => {
+          if (mine !== seq.current) return;
+          frameSeq.current = 0;
+          setData(next);
+          setLoadError(null);
+        },
+        (e: unknown) => {
+          if (mine === seq.current && !quiet) setLoadError(describeError(e));
+        },
+      );
+    },
+    [api],
+  );
 
   useEffect(() => {
     if (!enabled) return;
@@ -144,70 +166,55 @@ export function BackupsSettings({
     void refresh();
     const target = backupEventsFor(api);
     const onEvent = (e: Event) => {
-      const next = backupsFromEvent((e as CustomEvent).detail);
-      if (!next) {
+      const frame = backupsEvent((e as CustomEvent).detail);
+      if (!frame || !current.current) {
         void refresh();
         return;
       }
+      if (frame.seq <= frameSeq.current) return;
+      frameSeq.current = frame.seq;
       seq.current++;
-      setData(next);
-      setLoadError(null);
+      setData((d) => d && mergeBackups(d, frame));
     };
     target.addEventListener('backups', onEvent);
     return () => target.removeEventListener('backups', onEvent);
   }, [api, enabled, refresh, reload]);
 
-  // A restore under way: the service is asked every 2 s until it runs as a new process, then the banner says so.
-  const waiting = receipt && !receipt.done ? receipt : null;
+  // A restore under way: the stream goes with the old process, so the page is read every 2 s until the job is gone.
+  const restoring = data?.running?.kind === 'restore' && jobActive(data.running);
   useEffect(() => {
-    if (!waiting) return;
-    let alive = true;
+    if (!restoring || gaveUp) return;
+    const started = Date.now();
     const timer = setInterval(() => {
-      if (Date.now() - waiting.asked_at > RESTART_WAIT_MS) setStalled(true);
-      api.service().then(
-        (status) => {
-          if (!alive || !serviceRestarted(waiting.from, status)) return;
-          const done = { ...waiting, done: true };
-          saveReceipt(done);
-          setReceipt(done);
-          setStalled(false);
-          refreshMeta();
-          setReload((n) => n + 1);
-        },
-        () => {
-          // Down while it restarts: asked again on the next turn.
-        },
-      );
+      if (Date.now() - started > RESTART_WAIT_MS) setStalled(true);
+      void refresh(true);
     }, 2000);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [api, waiting, refreshMeta]);
+    return () => clearInterval(timer);
+  }, [restoring, gaveUp, refresh]);
+  // Once it has gone, the catalogs (Copilot's sign-in) are read again.
+  const [wasRestoring, setWasRestoring] = useState(false);
+  if (restoring !== wasRestoring) {
+    setWasRestoring(restoring);
+    if (!restoring) {
+      setStalled(false);
+      setGaveUp(false);
+      refreshMeta();
+    }
+  }
 
   useEffect(() => {
     if (preview || !returnTo.current) return;
     const to = returnTo.current;
     returnTo.current = null;
-    if (to === 'banner') banner.current?.focus();
-    else focusRow(to);
+    focusRow(to);
   }, [preview]);
 
-  const startRestore: StartRestore = async (run, title, signIn) => {
-    const before = await api.service();
+  async function startRestore(run: () => Promise<unknown>) {
     await run();
-    const next: ImportReceipt = {
-      title,
-      sign_in: signIn,
-      from: { running: before.running, ...(before.started_at ? { started_at: before.started_at } : {}) },
-      asked_at: Date.now(),
-    };
-    saveReceipt(next);
-    setReceipt(next);
-    setStalled(false);
-    returnTo.current = 'banner';
+    returnTo.current = 'running';
     setPreview(null);
-  };
+    void refresh();
+  }
 
   function openPreview(item: { id: string; name: string }) {
     returnTo.current = item.id;
@@ -221,10 +228,12 @@ export function BackupsSettings({
         id={preview.id}
         name={preview.name}
         onBack={() => setPreview(null)}
-        onRestore={(run, counts) => startRestore(run, `Imported ${countsText(counts)}`, true)}
+        onRestore={startRestore}
       />
     );
 
+  const last = data?.last_import;
+  const signedOut = !!meta?.providers.some((p) => p.name === 'copilot' && p.signed_out);
   let body: ReactNode = null;
   if (enabled)
     body = (
@@ -239,13 +248,16 @@ export function BackupsSettings({
         )}
         {data && (
           <>
-            <MakeBackup data={data} locked={!!waiting} refresh={refresh} />
+            <MakeBackup data={data} refresh={refresh} />
             <BackupList
               data={data}
-              locked={!!waiting}
+              locked={restoring}
+              stalled={stalled && !gaveUp}
               refresh={refresh}
+              apply={apply}
+              onStopWaiting={() => setGaveUp(true)}
               onPreview={openPreview}
-              onRestore={(item, run) => startRestore(run, `Restored ${item.name}`, false)}
+              onRestore={(run) => startRestore(run)}
             />
           </>
         )}
@@ -254,16 +266,14 @@ export function BackupsSettings({
     );
   return (
     <>
-      {receipt && (
+      {enabled && last && last.at !== seen && !restoring && (
         <ImportBanner
-          ref={banner}
-          receipt={receipt}
-          stalled={stalled}
+          counts={last.counts}
+          signedOut={signedOut}
           onSignIn={() => onOpenPage('copilot')}
           onDismiss={() => {
-            saveReceipt(null);
-            setReceipt(null);
-            setStalled(false);
+            markImportSeen(last.at);
+            setSeen(last.at);
           }}
         />
       )}
@@ -272,75 +282,42 @@ export function BackupsSettings({
   );
 }
 
-/** The restore's outcome above the page: waiting for the restart, then what came in and the next step. */
+/** What the last restore brought in, after UAM restarted, and the next step while Copilot is signed out. */
 function ImportBanner({
-  ref,
-  receipt,
-  stalled,
+  counts,
+  signedOut,
   onSignIn,
   onDismiss,
 }: Readonly<{
-  ref: Ref<HTMLDivElement>;
-  receipt: ImportReceipt;
-  stalled: boolean;
+  counts: { projects: number; threads: number; routines: number };
+  signedOut: boolean;
   onSignIn: () => void;
   onDismiss: () => void;
 }>) {
-  const dismiss = (
-    <Button size="icon" aria-label="Dismiss" className="text-muted" onClick={onDismiss}>
-      <X />
-    </Button>
-  );
-  if (!receipt.done)
-    return (
-      <div
-        ref={ref}
-        tabIndex={-1}
-        role="status"
-        className={cn('flex items-center gap-3 bg-fill px-4 py-3 text-ui text-ink outline-hidden', corner.md)}
-      >
-        <Spinner />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p>Replacing UAM data. UAM restarts when it is done.</p>
-          {stalled && (
-            <p className="text-caption text-warning">
-              UAM has not come back after {RESTART_WAIT_MS / 60_000} minutes. Check the server, then dismiss this.
-            </p>
-          )}
-        </div>
-        {stalled && dismiss}
-      </div>
-    );
   return (
     <div
-      ref={ref}
-      tabIndex={-1}
       role="status"
-      className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 bg-success-wash px-4 py-3 outline-hidden', corner.md)}
+      className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 bg-success-wash px-4 py-3', corner.md)}
     >
       <Check aria-hidden="true" className="size-4 shrink-0 text-success" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="text-ui font-semibold text-ink">{receipt.title}</p>
-        {receipt.sign_in && (
-          <p className="text-caption text-body">Threads cannot run until you sign in to GitHub Copilot.</p>
-        )}
+        <p className="text-ui font-semibold text-ink">Imported {countsText(counts)}</p>
+        {signedOut && <p className="text-caption text-body">Threads cannot run until you sign in to GitHub Copilot.</p>}
       </div>
-      {receipt.sign_in && (
+      {signedOut && (
         <Button variant="primary" onClick={onSignIn}>
           Sign in to Copilot
         </Button>
       )}
-      {dismiss}
+      <Button size="icon" aria-label="Dismiss" className="text-muted" onClick={onDismiss}>
+        <X />
+      </Button>
     </div>
   );
 }
 
 /** Make a backup: what goes in, the two options, and the passphrase when keys and tokens go in too. */
-function MakeBackup({
-  data,
-  locked,
-  refresh,
-}: Readonly<{ data: Backups; locked: boolean; refresh: () => Promise<void> }>) {
+function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh: () => Promise<void> }>) {
   const api = useApi();
   const id = useId();
   const [usage, setUsage] = useState(false);
@@ -381,7 +358,7 @@ function MakeBackup({
         <Button
           variant="primary"
           loading={busy}
-          disabled={locked || !!data.running || !!problem}
+          disabled={jobActive(data.running) || !!problem}
           onClick={() => void make()}
         >
           Make backup
@@ -418,7 +395,7 @@ function MakeBackup({
         <span className="flex flex-col gap-0.5">
           <span className="text-ui text-ink">Include keys and tokens</span>
           <span id={`${id}-keys`} className="text-caption text-muted">
-            Custom provider keys and GitLab tokens, encrypted with a passphrase you choose.
+            Custom provider keys, GitLab tokens and MCP server settings, encrypted with a passphrase you choose.
           </span>
         </span>
       </label>
@@ -469,15 +446,23 @@ function MakeBackup({
 function BackupList({
   data,
   locked,
+  stalled,
   refresh,
+  apply,
+  onStopWaiting,
   onPreview,
   onRestore,
 }: Readonly<{
   data: Backups;
+  /** A restore runs: nothing else may start or go. */
   locked: boolean;
+  /** UAM has not come back from the restore in time. */
+  stalled: boolean;
   refresh: () => Promise<void>;
+  apply: (next: Backups) => void;
+  onStopWaiting: () => void;
   onPreview: (item: { id: string; name: string }) => void;
-  onRestore: (item: BackupItem, run: () => Promise<void>) => Promise<void>;
+  onRestore: (run: () => Promise<unknown>) => Promise<void>;
 }>) {
   const api = useApi();
   const file = useRef<HTMLInputElement>(null);
@@ -490,14 +475,18 @@ function BackupList({
   const inFlight = useRef(false);
   // The row to focus once the delete's confirmation has closed: the next one in the list.
   const deleted = useRef<number | null>(null);
-  // The run that just finished: its row stays marked, with Download as the main action.
-  const [runId, setRunId] = useState<string | null>(null);
+  // The file a backup just made: its row stays marked, with Download as the main action. It is the export the list
+  // gained when the run ended; a failed or cancelled run adds none.
+  const [run, setRun] = useState<{ id: string; ids: string[] } | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
-  const current = data.running?.id ?? null;
-  if (current !== runId) {
-    if (runId && !current) setFresh(runId);
-    setRunId(current);
+  const exporting = data.running?.kind === 'export' && jobActive(data.running) ? data.running.id : null;
+  if (exporting && run?.id !== exporting) setRun({ id: exporting, ids: data.items.map((i) => i.id) });
+  else if (!exporting && run) {
+    const added = data.items.find((i) => i.kind === 'export' && !run.ids.includes(i.id));
+    if (added) setFresh(added.id);
+    setRun(null);
   }
+  const active = jobActive(data.running);
 
   // Leaving the page drops an upload under way.
   useEffect(() => () => abortUpload.current?.(), []);
@@ -577,15 +566,16 @@ function BackupList({
               title={`Uploading ${upload.name}…`}
               share={upload.fraction}
               caption={`${Math.round(upload.fraction * 100)}% sent`}
-              cancelLabel={`Cancel the upload of ${upload.name}`}
-              onCancel={upload.abort}
+              action={{ text: 'Cancel', label: `Cancel the upload of ${upload.name}`, onClick: upload.abort }}
             />
           )}
           {data.running && (
             <RunRow
               run={data.running}
               busy={busy}
-              onCancel={() => void act(() => api.cancelBackup(), 'Could not cancel').then(() => refresh())}
+              stalled={stalled}
+              onStopWaiting={onStopWaiting}
+              onCancel={() => void act(() => api.cancelBackup().then(apply), 'Could not cancel')}
             />
           )}
           {data.items.map((item) => (
@@ -594,6 +584,7 @@ function BackupList({
               item={item}
               fresh={item.id === fresh}
               locked={locked}
+              jobRunning={active}
               href={api.backupDownloadUrl(item.id)}
               onPreview={() => onPreview(item)}
               onRestore={() => restore.ask(item)}
@@ -646,7 +637,7 @@ function BackupList({
         onConfirm={() => {
           const item = restore.target;
           if (!item) return;
-          void act(() => onRestore(item, () => api.restoreBackup(item.id, {})), 'Could not restore').then(() =>
+          void act(() => onRestore(() => api.restoreBackup(item.id, {})), 'Could not restore').then(() =>
             restore.close(),
           );
         }}
@@ -655,63 +646,122 @@ function BackupList({
   );
 }
 
+/** A row for a job: its progress bar (none for a failed one), a caption, and its one action. */
 function ProgressRow({
   title,
   share,
   caption,
-  cancelLabel,
-  cancelling = false,
-  onCancel,
+  tone = 'muted',
+  action,
+  running = false,
+  children,
 }: Readonly<{
   title: string;
-  share: number;
+  /** 0 to 1; null draws no bar. */
+  share: number | null;
   caption: string;
-  cancelLabel: string;
-  cancelling?: boolean;
-  onCancel: () => void;
+  tone?: 'muted' | 'error';
+  action?: { text: string; label: string; busy?: boolean; onClick: () => void };
+  /** The server's job: focusable, so a restore started from the preview lands here. */
+  running?: boolean;
+  children?: ReactNode;
 }>) {
-  const percent = Math.round(Math.min(1, Math.max(0, share)) * 100);
+  const percent = Math.round(Math.min(1, Math.max(0, share ?? 0)) * 100);
   return (
-    <li className={cn(rowBox, 'bg-fill')}>
+    <li
+      data-backup-running={running || undefined}
+      tabIndex={running ? -1 : undefined}
+      className={cn(rowBox, 'bg-fill outline-hidden')}
+    >
       <Archive aria-hidden="true" className="size-4 shrink-0 text-muted" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate text-ui text-ink">{title}</span>
-        <div
-          role="progressbar"
-          aria-label={title}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          className="max-w-72"
-        >
-          <Meter share={share} fill="bg-activity" />
-        </div>
-        <span className="text-caption text-muted">{caption}</span>
-        {/* Read out in steps of 10%, not at every frame. */}
-        <span role="status" className="sr-only">
-          {title} {Math.floor(percent / 10) * 10}%
-        </span>
+        {share !== null && (
+          <>
+            <div
+              role="progressbar"
+              aria-label={title}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+              className="max-w-72"
+            >
+              <Meter share={share} fill="bg-activity" />
+            </div>
+            {/* Read out in steps of 10%, not at every frame. */}
+            <span role="status" className="sr-only">
+              {title} {Math.floor(percent / 10) * 10}%
+            </span>
+          </>
+        )}
+        <span className={cn('text-caption', tone === 'error' ? 'text-error' : 'text-muted')}>{caption}</span>
+        {children}
       </div>
-      <Button variant="ghost" size="sm" aria-label={cancelLabel} loading={cancelling} onClick={onCancel}>
-        Cancel
-      </Button>
+      {action && (
+        <Button variant="ghost" size="sm" aria-label={action.label} loading={action.busy} onClick={action.onClick}>
+          {action.text}
+        </Button>
+      )}
     </li>
   );
 }
 
-function RunRow({ run, busy, onCancel }: Readonly<{ run: BackupRun; busy: boolean; onCancel: () => void }>) {
+function RunRow({
+  run,
+  busy,
+  stalled,
+  onCancel,
+  onStopWaiting,
+}: Readonly<{ run: BackupRun; busy: boolean; stalled: boolean; onCancel: () => void; onStopWaiting: () => void }>) {
+  const title = runTitle(run);
+  const what = run.kind === 'export' ? 'backup' : 'restore';
+  if (run.phase === 'failed')
+    return (
+      <ProgressRow
+        running
+        title={title}
+        share={null}
+        tone="error"
+        caption={run.note || `The ${what} stopped.`}
+        action={{ text: 'Dismiss', label: `Dismiss the failed ${what}`, busy, onClick: onCancel }}
+      />
+    );
   const share = run.total_bytes ? run.done_bytes / run.total_bytes : 0;
-  const sizes = `${backupSize(run.done_bytes)} so far, about ${backupSize(run.total_bytes)} in all`;
-  const title = run.kind === 'export' ? 'Making backup…' : 'Backing up before the import…';
+  const sizes = run.total_bytes
+    ? `${backupSize(run.done_bytes)} so far, about ${backupSize(run.total_bytes)} in all`
+    : '';
+  // A restore past staging cannot stop: UAM is restarting onto it.
+  const restarting = run.phase === 'restart';
   return (
     <ProgressRow
+      running
       title={title}
       share={share}
-      caption={[kindLabel(run.kind), sizes, run.note].filter(Boolean).join(' · ')}
-      cancelLabel={run.kind === 'export' ? 'Cancel making the backup' : 'Cancel the backup before the import'}
-      cancelling={busy}
-      onCancel={onCancel}
-    />
+      caption={
+        restarting
+          ? 'Restore · UAM restarts onto the restored data.'
+          : [run.kind === 'export' ? 'Export' : 'Restore', sizes].filter(Boolean).join(' · ')
+      }
+      action={
+        restarting
+          ? undefined
+          : {
+              text: 'Cancel',
+              label: run.kind === 'export' ? 'Cancel making the backup' : 'Cancel the restore',
+              busy,
+              onClick: onCancel,
+            }
+      }
+    >
+      {stalled && (
+        <p className="flex flex-wrap items-center gap-x-2 text-caption text-warning">
+          <span>UAM has not come back after {RESTART_WAIT_MS / 60_000} minutes. Check the server.</span>
+          <Button variant="link" onClick={onStopWaiting}>
+            Stop waiting
+          </Button>
+        </p>
+      )}
+    </ProgressRow>
   );
 }
 
@@ -719,6 +769,7 @@ function ItemRow({
   item,
   fresh,
   locked,
+  jobRunning,
   href,
   onPreview,
   onRestore,
@@ -727,6 +778,8 @@ function ItemRow({
   item: BackupItem;
   fresh: boolean;
   locked: boolean;
+  /** A backup or restore runs: no restore can start. */
+  jobRunning: boolean;
   href: string;
   onPreview: () => void;
   onRestore: () => void;
@@ -748,7 +801,13 @@ function ItemRow({
         <span className="text-caption text-muted">{details.join(' · ')}</span>
       </div>
       {automatic ? (
-        <Button variant="secondary" size="sm" aria-label={`Restore ${item.name}`} disabled={locked} onClick={onRestore}>
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`Restore ${item.name}`}
+          disabled={jobRunning}
+          onClick={onRestore}
+        >
           <Undo2 />
           Restore
         </Button>
@@ -827,7 +886,7 @@ function ImportPreview({
   id: string;
   name: string;
   onBack: () => void;
-  onRestore: (run: () => Promise<void>, counts: BackupPreview['counts']) => Promise<void>;
+  onRestore: (run: () => Promise<unknown>) => Promise<void>;
 }>) {
   const api = useApi();
   const [preview, setPreview] = useState<BackupPreview | null>(null);
@@ -884,14 +943,12 @@ function ImportPreview({
     setError(null);
     const secret = p.secrets === 'unlocked' && !without ? unlocked.current : '';
     try {
-      await onRestore(
-        () =>
-          api.restoreBackup(id, {
-            remap: remapBody(p.projects, remap),
-            ...(secret ? { passphrase: secret } : {}),
-            ...(without ? { without_secrets: true } : {}),
-          }),
-        p.counts,
+      await onRestore(() =>
+        api.restoreBackup(id, {
+          remap: remapBody(p.projects, remap),
+          ...(secret ? { passphrase: secret } : {}),
+          ...(without ? { without_secrets: true } : {}),
+        }),
       );
     } catch (e) {
       replace.close();
@@ -955,9 +1012,10 @@ function ImportPreview({
   const locked = preview.secrets === 'encrypted' || preview.secrets === 'wrong_passphrase';
   const noTries = locked && preview.tries_left <= 0;
   const madeAt = preview.manifest?.made_at;
-  const secretsLine = { none: 'Keys and tokens left out.', unlocked: 'Keys and tokens unlocked.' }[
-    preview.secrets as 'none' | 'unlocked'
-  ];
+  const secretsLine = {
+    none: 'Keys and tokens left out; custom providers and GitLab hosts ask for theirs again.',
+    unlocked: 'Keys and tokens unlocked.',
+  }[preview.secrets as 'none' | 'unlocked'];
   let blocked: string | null = null;
   if (missing.length)
     blocked = `Choose a folder or Skip for ${missing.length === 1 ? '1 Project' : `${missing.length} Projects`}.`;
@@ -989,7 +1047,13 @@ function ImportPreview({
           </div>
         ))}
       </dl>
-      <ProjectFolders preview={preview} remap={remap} onRemap={(pid, dir) => setRemap((r) => ({ ...r, [pid]: dir }))} />
+      {preview.projects.length > 0 && (
+        <ProjectFolders
+          preview={preview}
+          remap={remap}
+          onRemap={(pid, dir) => setRemap((r) => ({ ...r, [pid]: dir }))}
+        />
+      )}
       <div className="flex flex-col gap-2">
         <Heading>Versions</Heading>
         <Mark ok={preview.versions.uam.ok}>
@@ -1007,7 +1071,10 @@ function ImportPreview({
         <div className="flex flex-col gap-2">
           <Heading>Keys and tokens</Heading>
           {preview.secrets === 'unlocked' ? (
-            <Mark ok>Unlocked. Custom provider keys, GitLab tokens and MCP values come in too.</Mark>
+            <Mark ok>
+              Unlocked. Custom provider keys and GitLab tokens come in too, and the MCP server settings when this
+              machine has none.
+            </Mark>
           ) : (
             <>
               <p className="text-caption text-muted">

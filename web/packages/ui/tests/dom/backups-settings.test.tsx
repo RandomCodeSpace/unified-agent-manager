@@ -1,13 +1,17 @@
 // Settings → Server → Backups (mock D): the switch, Make backup, the list, the running row, Upload backup, the import
-// preview page and the banner after the restart, through the in-browser fake (src/mock/backups.ts).
-import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, test } from 'vitest';
+// preview page and the banner after the restart, through the in-browser fake (src/mock/backups.ts), which answers
+// in the backend's shapes (CONTRACT-backups.md "Changes from backend").
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, test, vi } from 'vitest';
+import { api } from '../../src/api';
+import { backupEventsFor } from '../../src/lib/backups';
 import { MOCK_PASSPHRASE } from '../../src/mock/backups';
 import { fill, renderApp, type User } from './render';
 
 const OLD = 'uam-backup-2026-12-11-0915.tar.gz';
 const KEYS = 'uam-backup-2026-12-04-1720.tar.gz';
 const AUTO = 'Before import, 2 Dec 2026';
+const IMPORTED = 'Imported 14 Projects, 398 Threads and 6 Routines';
 
 async function openBackups(scenario?: string) {
   const rendered = renderApp(scenario ? `?backups=${scenario}#settings` : '#settings');
@@ -19,6 +23,7 @@ async function openBackups(scenario?: string) {
 const list = () => within(screen.getByRole('list', { name: 'Backups' }));
 const row = (name: string) => list().getByText(name).closest('li')!;
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+const restoreBar = () => document.querySelector('[data-backup-running]');
 
 async function openPreview(user: User, name: string) {
   await user.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
@@ -62,6 +67,28 @@ async function replace(user: User, page: ReturnType<typeof within>) {
   await user.click(dialog.getByRole('button', { name: 'Replace UAM data' }));
 }
 
+/** An upload that never finishes; it records its headers and counts its aborts. */
+function stuckUploads() {
+  const seen = { aborts: 0, headers: {} as Record<string, string>, body: null as unknown };
+  class Stuck {
+    upload = { onprogress: null };
+    onabort: (() => void) | null = null;
+    open() {}
+    setRequestHeader(name: string, value: string) {
+      seen.headers[name] = value;
+    }
+    send(body: unknown) {
+      seen.body = body;
+    }
+    abort() {
+      seen.aborts++;
+      this.onabort?.();
+    }
+  }
+  window.XMLHttpRequest = Stuck as unknown as typeof XMLHttpRequest;
+  return seen;
+}
+
 describe('Settings → Backups', () => {
   test('with the switch off the page is its title and switch; turning it on lists the backups', async () => {
     const { user } = await openBackups();
@@ -76,6 +103,7 @@ describe('Settings → Backups', () => {
     expect(
       screen.getByText('14 Projects, 398 Threads, 6 Routines, settings, daily usage totals and SDD org files.'),
     ).toBeTruthy();
+    expect(screen.getByText(/Custom provider keys, GitLab tokens and MCP server settings, encrypted/)).toBeTruthy();
   });
 
   test('each export row has Download and the automatic row Restore; … deletes after a confirm, then focus moves on', async () => {
@@ -118,6 +146,7 @@ describe('Settings → Backups', () => {
     expect(requests.posts(/^\/api\/backups$/)[0].body).toEqual({ usage_detail: true });
     expect(screen.getByRole('button', { name: 'Cancel making the backup' })).toBeTruthy();
     expect(button('Make backup').disabled).toBe(true);
+    expect(button(`Restore ${AUTO}`).disabled).toBe(true);
     await waitFor(() => expect(screen.queryByText('Making backup…')).toBeNull(), { timeout: 3000 });
     const done = list().getAllByRole('listitem')[0];
     expect(done.className).toContain('bg-fill');
@@ -125,7 +154,7 @@ describe('Settings → Backups', () => {
     expect(within(done).getByRole('link', { name: /^Download uam-backup-/ }).className).toContain('bg-accent-fill');
   });
 
-  test('a running backup is a progress bar read out in steps; Cancel stops it', async () => {
+  test('a running backup is a progress bar read out in steps; Cancel applies the page the server answers', async () => {
     const { user } = await openBackups('running');
     const bar = await screen.findByRole('progressbar', { name: 'Making backup…' });
     expect(bar.getAttribute('aria-valuenow')).toBe('61');
@@ -134,11 +163,38 @@ describe('Settings → Backups', () => {
     const requests = capture();
     await user.click(button('Cancel making the backup'));
     await waitFor(() => expect(screen.queryByText('Making backup…')).toBeNull());
-    // Read again after the cancel, not only through the event stream.
-    await waitFor(() =>
-      expect(requests.sent.filter((s) => s.method === 'GET' && s.path === '/api/backups')).toHaveLength(1),
-    );
+    expect(requests.sent.map((s) => `${s.method} ${s.path}`)).toEqual(['DELETE /api/backups/running']);
     expect(button('Make backup').disabled).toBe(false);
+  });
+
+  test('a failed backup keeps its row with why until Dismiss; it does not hold Make backup back', async () => {
+    const { user } = await openBackups('failed');
+    expect(await screen.findByText('Backup failed')).toBeTruthy();
+    expect(screen.getByText('write backup: no space left on device')).toBeTruthy();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(button('Make backup').disabled).toBe(false);
+    await user.click(button('Dismiss the failed backup'));
+    await waitFor(() => expect(screen.queryByText('Backup failed')).toBeNull());
+  });
+
+  test('SSE frames {seq, running, items?} merge by seq: an older frame is dropped, items replace the list', async () => {
+    await openBackups('on');
+    await screen.findByText(OLD);
+    const send = (detail: unknown) =>
+      act(() => {
+        backupEventsFor(api).dispatchEvent(new CustomEvent('backups', { detail }));
+      });
+    const running = { id: 'x', kind: 'export', phase: 'write', done_bytes: 5, total_bytes: 10, note: '' };
+    await send({ seq: 1_000_000, running });
+    expect((await screen.findByRole('progressbar', { name: 'Making backup…' })).getAttribute('aria-valuenow')).toBe(
+      '50',
+    );
+    expect(screen.getByText(OLD)).toBeTruthy();
+    await send({ seq: 999_999, running: null });
+    expect(screen.getByRole('progressbar', { name: 'Making backup…' })).toBeTruthy();
+    await send({ seq: 1_000_001, running: null, items: [] });
+    expect(await screen.findByText('No backups yet.')).toBeTruthy();
+    expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
   test('busy Threads refuse a backup with the server message', async () => {
@@ -170,7 +226,7 @@ describe('Settings → Backups', () => {
     expect(make.disabled).toBe(false);
     const requests = capture();
     await user.click(make);
-    expect(await screen.findByText('Making backup…')).toBeTruthy();
+    expect(await screen.findByText('Making backup…', { selector: 'span.truncate' })).toBeTruthy();
     expect(requests.posts(/^\/api\/backups$/)[0].body).toEqual({
       usage_detail: false,
       passphrase: 'long enough phrase',
@@ -178,12 +234,14 @@ describe('Settings → Backups', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
   });
 
-  test('the import preview: counts, a same-remote folder prefilled, versions, then Replace and the banner', async () => {
+  test('the import preview, then Replace: the restore runs as the server job, and after the restart the banner says what came in', async () => {
     const { user } = await openBackups('on');
     const page = await openPreview(user, OLD);
     expect(document.activeElement?.id).toBe('import-preview-title');
     expect(page.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toContain('Import preview');
-    expect(page.getByText(/Keys and tokens left out\./)).toBeTruthy();
+    expect(
+      page.getByText(/Keys and tokens left out; custom providers and GitLab hosts ask for theirs again\./),
+    ).toBeTruthy();
     expect(page.getByText('398')).toBeTruthy();
     const ledger = within(page.getByRole('group', { name: 'ledger-app' }));
     expect(ledger.getByRole<HTMLInputElement>('textbox', { name: 'New folder for ledger-app' }).value).toBe(
@@ -199,23 +257,68 @@ describe('Settings → Backups', () => {
     expect(page.getByText('2 MCP servers with OAuth')).toBeTruthy();
 
     const requests = capture();
-    // The restore answers an empty 202: that is success, not an error.
     await replace(user, page);
-    const waiting = await screen.findByText('Replacing UAM data. UAM restarts when it is done.');
-    expect(document.activeElement).toBe(waiting.closest('[tabindex="-1"]'));
     expect(requests.posts(/\/restore$/)[0].body).toEqual({ remap: { 'p-ledger': '/srv/work/ledger-app' } });
+    expect(await screen.findByText(IMPORTED, undefined, { timeout: 5000 })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Copilot is signed in here: no sign-in step.
+    expect(screen.queryByRole('button', { name: 'Sign in to Copilot' })).toBeNull();
+    expect(list().getAllByRole('listitem')[0].textContent).toContain('Before import,');
+    await user.click(button('Dismiss'));
+    expect(screen.queryByText(IMPORTED)).toBeNull();
+    expect(localStorage.getItem('uam.backups.seenImport')).toMatch(/^\d{4}-/);
+  });
+
+  test('while a restore runs everything else waits, and the restart row has no Cancel; a stalled wait can stop', async () => {
+    const { user } = await openBackups('stuck');
+    await user.click(await screen.findByRole('button', { name: `Restore ${AUTO}` }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: `Restore ${AUTO}?` }));
+    await user.click(dialog.getByRole('button', { name: 'Restore' }));
+    expect(await screen.findByRole('progressbar', { name: 'Restarting UAM…' })).toBeTruthy();
+    expect(screen.getByText('Restore · UAM restarts onto the restored data.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel the restore' })).toBeNull();
     expect(button('Make backup').disabled).toBe(true);
     expect(button(`Restore ${AUTO}`).disabled).toBe(true);
     expect(button('Upload backup').disabled).toBe(true);
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(
-      await screen.findByText('Imported 14 Projects, 398 Threads and 6 Routines', undefined, { timeout: 5000 }),
-    ).toBeTruthy();
-    expect(button('Make backup').disabled).toBe(false);
+    await user.click(screen.getByRole('button', { name: `Actions for ${OLD}` }));
+    expect((await screen.findByRole('menuitem', { name: 'Delete…' })).getAttribute('aria-disabled')).toBe('true');
+    await user.keyboard('{Escape}');
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 3 * 60_000);
+      expect(
+        await screen.findByText(/UAM has not come back after 2 minutes/, undefined, { timeout: 5000 }),
+      ).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+    await user.click(button('Stop waiting'));
+    expect(screen.queryByText(/UAM has not come back/)).toBeNull();
+  });
+
+  test('a restore started from the preview lands focus on its row', async () => {
+    const { user } = await openBackups('stuck');
+    const page = await openPreview(user, OLD);
+    await replace(user, page);
+    await waitFor(() => expect(document.activeElement).toBe(restoreBar()));
+  });
+
+  test('after an import, with Copilot signed out, the banner leads to Copilot sign-in', async () => {
+    const { user } = await openBackups('imported&copilot=out');
+    expect(await screen.findByText(IMPORTED)).toBeTruthy();
+    expect(screen.getByText('Threads cannot run until you sign in to GitHub Copilot.')).toBeTruthy();
     await user.click(button('Sign in to Copilot'));
     await waitFor(() =>
       expect(document.querySelector('[data-settings-page="copilot"]')?.getAttribute('aria-current')).toBe('page'),
     );
+  });
+
+  test('a dismissed import banner stays dismissed', async () => {
+    localStorage.setItem('uam.backups.seenImport', '2026-12-18T11:02:00Z');
+    await openBackups('imported');
+    await screen.findByText(OLD);
+    expect(screen.queryByText(IMPORTED)).toBeNull();
   });
 
   test('a second press on Replace sends one restore, and the dialog stays while it runs', async () => {
@@ -232,18 +335,25 @@ describe('Settings → Backups', () => {
     expect(page.getByRole<HTMLButtonElement>('button', { name: 'Backups', hidden: true }).disabled).toBe(true);
     expect(page.getByRole<HTMLButtonElement>('button', { name: 'Cancel', hidden: true }).disabled).toBe(true);
     requests.release();
-    expect(await screen.findByText('Replacing UAM data. UAM restarts when it is done.')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Make backup' })).toBeTruthy();
     expect(requests.posts(/\/restore$/)).toHaveLength(1);
+  });
+
+  test('a restore answered 202 with no body still counts as started', async () => {
+    const { user } = await openBackups('on');
+    const page = await openPreview(user, OLD);
+    answer(/\/restore$/, () => new Response(null, { status: 202 }));
+    await replace(user, page);
+    expect(await screen.findByRole('button', { name: 'Make backup' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   test('a refused restore shows the server message; a 422 without tries is not a wrong passphrase', async () => {
     const { user } = await openBackups('on');
     const page = await openPreview(user, OLD);
-    answer(/\/restore$/, () => jsonResponse(422, { error: 'the remap names a folder that is a file' }));
+    answer(/\/restore$/, () => jsonResponse(422, { error: 'the archive fails its checks' }));
     await replace(user, page);
-    expect((await page.findByRole('alert')).textContent).toBe(
-      'Could not import: the remap names a folder that is a file',
-    );
+    expect((await page.findByRole('alert')).textContent).toBe('Could not import: the archive fails its checks');
     expect(page.queryByText(/Wrong passphrase/)).toBeNull();
   });
 
@@ -271,7 +381,7 @@ describe('Settings → Backups', () => {
     expect(ledger.queryByText(/Folder found/)).toBeNull();
     const requests = capture();
     await replace(user, page);
-    await screen.findByText('Replacing UAM data. UAM restarts when it is done.');
+    await screen.findByRole('button', { name: 'Make backup' });
     expect(requests.posts(/\/restore$/)[0].body).toEqual({ remap: { 'p-ledger': '/home/user' } });
   });
 
@@ -315,9 +425,11 @@ describe('Settings → Backups', () => {
     await fill(user, page.getByLabelText('Passphrase'), MOCK_PASSPHRASE);
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     expect(await page.findByText(/^Unlocked\./)).toBeTruthy();
+    // The whole MCP config comes only to a machine without one.
+    expect(page.getByText(/and the MCP server settings when this machine has none\./)).toBeTruthy();
     const requests = capture();
     await replace(user, page);
-    await screen.findByText('Replacing UAM data. UAM restarts when it is done.');
+    await screen.findByRole('button', { name: 'Make backup' });
     expect(requests.posts(/\/restore$/)[0].body).toEqual({
       remap: { 'p-ledger': '/srv/work/ledger-app', 'p-notes': 'skip', 'p-old': 'skip' },
       passphrase: MOCK_PASSPHRASE,
@@ -332,7 +444,7 @@ describe('Settings → Backups', () => {
     await user.click(page.getByRole('checkbox', { name: 'Import without keys and tokens' }));
     const requests = capture();
     await replace(user, page);
-    await screen.findByText('Replacing UAM data. UAM restarts when it is done.');
+    await screen.findByRole('button', { name: 'Make backup' });
     expect(requests.posts(/\/restore$/)[0].body).toEqual({
       remap: { 'p-ledger': '/srv/work/ledger-app', 'p-notes': 'skip', 'p-old': 'skip' },
       without_secrets: true,
@@ -356,6 +468,20 @@ describe('Settings → Backups', () => {
     expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(true);
   });
 
+  test('a refused restore after an unlock locks the keys again', async () => {
+    const { user } = await openBackups('on');
+    const page = await openPreview(user, KEYS);
+    await user.click(page.getByRole('button', { name: 'Skip notes-site' }));
+    await user.click(page.getByRole('button', { name: 'Skip old-tool' }));
+    await fill(user, page.getByLabelText('Passphrase'), MOCK_PASSPHRASE);
+    await user.click(page.getByRole('button', { name: 'Unlock' }));
+    await page.findByText(/^Unlocked\./);
+    answer(/\/restore$/, () => jsonResponse(409, { error: 'a newer UAM made this backup' }));
+    await replace(user, page);
+    expect((await page.findByRole('alert')).textContent).toBe('Could not import: a newer UAM made this backup');
+    expect(page.getByText('Unlock the keys and tokens, or import without them.')).toBeTruthy();
+  });
+
   test('a failed passphrase check is said inside Keys and tokens', async () => {
     const { user } = await openBackups('on');
     const page = await openPreview(user, KEYS);
@@ -368,7 +494,7 @@ describe('Settings → Backups', () => {
     expect(page.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
   });
 
-  test('Upload backup sends the file and opens its preview; Backups goes back to its row', async () => {
+  test('Upload backup sends the raw file and opens its preview; Backups goes back to its row', async () => {
     const { user } = await openBackups('empty');
     expect(await screen.findByText('No backups yet.')).toBeTruthy();
     const file = new File([new Uint8Array(2048)], 'from-laptop.tar.gz', { type: 'application/gzip' });
@@ -376,74 +502,26 @@ describe('Settings → Backups', () => {
     const page = within(await screen.findByRole('region', { name: 'from-laptop.tar.gz' }));
     await user.click(page.getByRole('button', { name: 'Backups' }));
     expect(await screen.findByText('Export · 2 KB', { exact: false })).toBeTruthy();
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Actions for from-laptop.tar.gz');
+    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Actions for uam-backup-upload-/);
   });
 
-  test('Cancel on an upload stops it without an error; leaving the page drops one under way', async () => {
+  test('an upload is application/octet-stream with the file as the body; Cancel and leaving the page abort it', async () => {
     const { user } = await openBackups('on');
     await screen.findByText(OLD);
-    let aborts = 0;
-    class Stuck {
-      upload = { onprogress: null };
-      onabort: (() => void) | null = null;
-      open() {}
-      setRequestHeader() {}
-      send() {}
-      abort() {
-        aborts++;
-        this.onabort?.();
-      }
-    }
-    window.XMLHttpRequest = Stuck as unknown as typeof XMLHttpRequest;
+    const seen = stuckUploads();
     const file = new File([new Uint8Array(4)], 'slow.tar.gz');
     await user.upload(screen.getByLabelText('Backup file'), file);
     expect(await screen.findByRole('progressbar', { name: 'Uploading slow.tar.gz…' })).toBeTruthy();
+    expect(seen.headers['Content-Type']).toBe('application/octet-stream');
+    expect(seen.body).toBe(file);
     await user.click(button('Cancel the upload of slow.tar.gz'));
     await waitFor(() => expect(screen.queryByText('Uploading slow.tar.gz…')).toBeNull());
-    expect(aborts).toBe(1);
+    expect(seen.aborts).toBe(1);
     expect(screen.queryByRole('alert')).toBeNull();
 
     await user.upload(screen.getByLabelText('Backup file'), file);
     await screen.findByText('Uploading slow.tar.gz…');
     await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
-    await waitFor(() => expect(aborts).toBe(2));
-  });
-
-  test('Restore on the automatic row puts the earlier data back after a confirm', async () => {
-    const { user } = await openBackups('on');
-    await screen.findByText(AUTO);
-    await user.click(button(`Restore ${AUTO}`));
-    const dialog = within(await screen.findByRole('alertdialog', { name: `Restore ${AUTO}?` }));
-    await user.click(dialog.getByRole('button', { name: 'Restore' }));
-    expect(await screen.findByText('Replacing UAM data. UAM restarts when it is done.')).toBeTruthy();
-    expect(await screen.findByText(`Restored ${AUTO}`, undefined, { timeout: 5000 })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Sign in to Copilot' })).toBeNull();
-    await user.click(button('Dismiss'));
-    expect(screen.queryByText(`Restored ${AUTO}`)).toBeNull();
-  });
-
-  test('without a start time to compare, the wait never ends early; a stalled one can be dismissed', async () => {
-    // A restore asked long ago, from a service that gave no start time: the same version running is no restart.
-    sessionStorage.setItem(
-      'uam.backups.receipt',
-      JSON.stringify({ title: 'Imported 1 Project', sign_in: true, from: { running: 'dev-mock' }, asked_at: 0 }),
-    );
-    const { user } = await openBackups('on');
-    expect(await screen.findByText('Replacing UAM data. UAM restarts when it is done.')).toBeTruthy();
-    expect(button('Make backup').disabled).toBe(true);
-    await user.click(screen.getByRole('button', { name: `Actions for ${OLD}` }));
-    expect((await screen.findByRole('menuitem', { name: 'Delete…' })).getAttribute('aria-disabled')).toBe('true');
-    await user.keyboard('{Escape}');
-    expect(await screen.findByText(/UAM has not come back after 2 minutes/, undefined, { timeout: 5000 })).toBeTruthy();
-    expect(screen.queryByText('Imported 1 Project')).toBeNull();
-    await user.click(button('Dismiss'));
-    expect(screen.queryByText(/Replacing UAM data/)).toBeNull();
-    expect(button('Make backup').disabled).toBe(false);
-  });
-
-  test('after an import the banner leads to Copilot sign-in', async () => {
-    await openBackups('imported');
-    expect(await screen.findByText('Imported 14 Projects, 398 Threads and 6 Routines')).toBeTruthy();
-    expect(screen.getByText('Threads cannot run until you sign in to GitHub Copilot.')).toBeTruthy();
+    await waitFor(() => expect(seen.aborts).toBe(2));
   });
 });

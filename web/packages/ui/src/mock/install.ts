@@ -998,12 +998,9 @@ export function install(): {
       this.url = url;
     }
     setRequestHeader() {}
-    async send(body?: Blob | FormData | null) {
+    async send(body?: Blob | null) {
       const url = new URL(this.url, window.location.origin);
-      // A multipart upload (a backup) is read as its file: name and bytes.
-      const file = body instanceof FormData ? body.get('file') : null;
-      const blob = body instanceof Blob ? body : file instanceof Blob ? file : null;
-      const bytes = blob ? new Uint8Array(await blob.arrayBuffer()) : new Uint8Array();
+      const bytes = body instanceof Blob ? new Uint8Array(await body.arrayBuffer()) : new Uint8Array();
       const total = Math.max(1, bytes.length);
       for (let step = 1; step <= 4; step++) {
         await wait(fastMs(110, 10));
@@ -1012,7 +1009,7 @@ export function install(): {
           new ProgressEvent('progress', { lengthComputable: true, loaded: Math.round((total * step) / 4), total }),
         );
       }
-      const res = route(this.method, url, file instanceof File ? { name: file.name } : {}, bytes);
+      const res = route(this.method, url, {}, bytes);
       this.status = res.status;
       this.responseText = await res.text();
       if (!this.aborted) this.onload?.();
