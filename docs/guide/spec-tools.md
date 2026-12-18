@@ -162,16 +162,32 @@ In a specs repo, the Project's folder holds what each tool keeps:
   `store: team-specs-ledger-app` in the Project, so OpenSpec finds the
   store. The Project's OpenSpec org file is not added.
 
-Each Thread of the Project can read and write the folder, and git
-commands may name it, as in `git -C ~/src/team-specs/ledger-app status`.
-Threads of other Projects cannot. Threads in worktrees share the one
-checkout. The **Feature** panel shows where the feature is, such as
+Each Thread of the Project can read and write the folder. Threads of
+other Projects cannot. Threads in worktrees share the one checkout. The
+**Feature** panel shows where the feature is, such as
 `specs repo · team-specs/ledger-app/`, and its files open in the viewer.
 
+Other Projects share the repository, so git there stays in the Project's
+folder. A command must name the folder with `-C`, as in
+`git -C ~/src/team-specs/ledger-app commit -m "Add CSV export spec" -- specs/`.
+It may run `status`, `diff`, `log`, `show`, `ls-files` and `blame`, and
+`add`, `commit`, `rm`, `mv` and `restore` with the paths they change
+inside the folder. UAM refuses `-a`, `--all`, `--update`, `--amend`, a
+commit that names no path, and a `cd` into the specs repo.
+
+A specs repo must be the top folder of a git repository, not a worktree
+or a submodule. It cannot be your home folder or hold it. It cannot be,
+be in or hold UAM's folder, the Copilot home, a Project folder or a
+Thread's worktree. Two Projects can share a specs repo but not a folder
+in it. UAM checks the choice again each time it uses it. When UAM starts
+or restores a backup, it removes a choice that fails these checks, and
+**Edit project** shows "Specs repo setting was invalid and was removed".
+
 When the specs repo is gone, the step row says so and the **Feature**
-panel shows nothing until it is back or the Project picks again. With
-the setting off, every Project keeps its specs in its own folder. A
-Thread's conversation keeps access to the folder until it reopens.
+panel shows nothing until it is back or the Project picks again. Turning
+the setting off takes the folder away from open Threads at once. While
+one of them works, UAM refuses the change until it is idle. Off, every
+Project keeps its specs in its own folder.
 
 ## Extensions
 
