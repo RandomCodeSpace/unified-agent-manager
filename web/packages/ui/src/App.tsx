@@ -641,8 +641,8 @@ export default function App() {
     [api, runTask, select],
   );
   const [tryModel, setTryModel] = useState<string | null>(null);
-  const titleToast = useTitleToast(state.sessions);
-  const watchTitle = titleToast.watch;
+  const titleToast = useTitleToast(api, state.sessions, state.snapshotSeq);
+  const watchTitle = titleToast.start;
 
   const taskActions: TaskActions = useMemo(
     () => ({
@@ -659,10 +659,17 @@ export default function App() {
       },
       regenerateTitle: (id) => {
         const before = latestSessions.current.find((s) => s.id === id);
-        // Accepted, the title is made in the background: the toast says how it ended.
-        void runTask(id, () => api.regenerateTitle(id), 'regenerate the title')
-          .then(() => before && watchTitle(id, before))
-          .catch(() => {});
+        if (!before) return;
+        // The title is made in the background and the toast says how it ended. The stream alone carries title_pending:
+        // the reply's could land after the frame that ended the job, with the same updated_at, and undo it.
+        const watch = watchTitle(id, before);
+        runTask(
+          id,
+          async () => {
+            await api.regenerateTitle(id);
+          },
+          'regenerate the title',
+        ).then(watch.accepted, watch.rejected);
       },
       checkSettle: (id) => void runTask(id, () => api.checkSettle(id), 'check the thread').catch(() => {}),
       settleSuggestions: (id, on) =>
@@ -1242,18 +1249,28 @@ export default function App() {
                               </Button>
                             </output>
                           )}
-                          {titleToast.toast && (
-                            <output
-                              data-title-toast=""
-                              className="flex min-w-0 items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-body shadow-float animate-fade-in"
-                            >
-                              <Dot tone={titleToast.toast.kept ? 'muted' : 'success'} />
-                              <span className="truncate">
-                                {titleToast.toast.kept ? 'Title kept' : 'Title updated'}
-                                {titleToast.toast.title && `: ${titleToast.toast.title}`}
-                              </span>
-                            </output>
-                          )}
+                          {/* One polite live region stays mounted; a Regenerate title toast changes its text in place. */}
+                          <p
+                            data-title-toast=""
+                            role="status"
+                            aria-live="polite"
+                            aria-atomic="true"
+                            className={cn(
+                              titleToast.toast
+                                ? 'flex min-w-0 items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-body shadow-float animate-fade-in'
+                                : 'sr-only',
+                            )}
+                          >
+                            {titleToast.toast && (
+                              <>
+                                <Dot tone={titleToast.toast.kept ? 'muted' : 'success'} />
+                                <span className="truncate">
+                                  {titleToast.toast.kept ? 'Title kept' : 'Title updated'}
+                                  {titleToast.toast.title && `: ${titleToast.toast.title}`}
+                                </span>
+                              </>
+                            )}
+                          </p>
                           {stale && state.previousCached && (
                             <output className="flex items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-muted shadow-float animate-fade-in">
                               <Dot tone="accent" /> Refreshing thread…
