@@ -17,6 +17,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -93,6 +94,9 @@ type Manager struct {
 	// specSetups holds a *sync.Mutex per Project ID that orders its spec
 	// tool setups (spec_setup.go).
 	specSetups sync.Map
+	// specExtensions keeps the Spec Kit extensions Settings lists
+	// (spec_extensions.go).
+	specExtensions spectools.ExtensionCache
 
 	// persistMu orders sessions.json writes: each write snapshots state after
 	// taking it, so a later write never carries older state. A write appends
@@ -487,6 +491,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,
 		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SpecTools: !cfg.WebSettings.SpecToolsOff,
 		SDDSpecKitConstitution: cfg.WebSettings.SDDSpecKitConstitution, SDDSpecKitCatalogs: cfg.WebSettings.SDDSpecKitCatalogs, SDDOpenSpecConfig: cfg.WebSettings.SDDOpenSpecConfig, SDDFound: lookSDD()}
+	m.settings.loadFirstSteps(&cfg.WebSettings)
 	if p := cfg.WebSettings.BranchPrefix; p != nil {
 		m.settings.BranchPrefix = storedBranchPrefix(loadedBranchPrefix(*p, store.DefaultBranchPrefix))
 	}

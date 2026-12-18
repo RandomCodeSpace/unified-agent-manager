@@ -345,6 +345,17 @@ type Settings struct {
 	SDDSpecKitConstitution string `json:"sdd_speckit_constitution,omitempty"`
 	SDDSpecKitCatalogs     string `json:"sdd_speckit_catalogs,omitempty"`
 	SDDOpenSpecConfig      string `json:"sdd_openspec_config,omitempty"`
+	// SDDSpecKitFirstExisting, SDDSpecKitFirstNew, SDDOpenSpecFirstExisting
+	// and SDDOpenSpecFirstNew are the text the UI sends after the first
+	// step's command once a setup ends, by tool and by the folder's kind:
+	// the owner's, or the default (sdd_first.go). "" sends the step alone.
+	SDDSpecKitFirstExisting  string `json:"sdd_speckit_first_existing"`
+	SDDSpecKitFirstNew       string `json:"sdd_speckit_first_new"`
+	SDDOpenSpecFirstExisting string `json:"sdd_openspec_first_existing"`
+	SDDOpenSpecFirstNew      string `json:"sdd_openspec_first_new"`
+	// sddFirstSet marks the first-step texts the owner set, in
+	// sddFirstSteps order; the others are defaults.
+	sddFirstSet [4]bool
 	// SDDFound says which spec-tool CLIs are on UAM's PATH, as last looked
 	// up: at start and on each GET /api/settings; omitted when neither is.
 	SDDFound SDDFound `json:"sdd_found,omitzero"`

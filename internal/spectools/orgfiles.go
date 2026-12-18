@@ -294,7 +294,7 @@ func fetchOrg(ctx context.Context, source string, rt http.RoundTripper) ([]byte,
 		return nil, "the source is not valid"
 	}
 	if isAddress(source) {
-		return download(ctx, source, rt)
+		return download(ctx, source, rt, maxFileBytes)
 	}
 	return readSource(source)
 }
@@ -368,8 +368,8 @@ func orgTransport() http.RoundTripper {
 
 // download GETs source over rt within OrgFetchTimeout, with no cookies or
 // credentials, following redirects to https only, and accepts status 200
-// with a body of at most maxFileBytes.
-func download(ctx context.Context, source string, rt http.RoundTripper) ([]byte, string) {
+// with a body of at most limit bytes, a whole number of MiB.
+func download(ctx context.Context, source string, rt http.RoundTripper, limit int64) ([]byte, string) {
 	if rt == nil {
 		rt = sharedOrgTransport()
 	}
@@ -402,15 +402,15 @@ func download(ctx context.Context, source string, rt http.RoundTripper) ([]byte,
 	switch {
 	case resp.StatusCode != http.StatusOK:
 		return nil, fmt.Sprintf("HTTP %d", resp.StatusCode)
-	case resp.ContentLength > maxFileBytes:
-		return nil, "larger than 1 MiB"
+	case resp.ContentLength > limit:
+		return nil, fmt.Sprintf("larger than %d MiB", limit>>20)
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxFileBytes+1))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	switch {
 	case err != nil:
 		return nil, netMessage(err, u)
-	case len(b) > maxFileBytes:
-		return nil, "larger than 1 MiB"
+	case int64(len(b)) > limit:
+		return nil, fmt.Sprintf("larger than %d MiB", limit>>20)
 	}
 	return b, ""
 }

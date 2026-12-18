@@ -26,3 +26,20 @@ func TestSDDSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("empty = %s, %v", b, err)
 	}
 }
+
+// A first-step text keeps the difference between unset (the default) and
+// an explicit empty value through a save and a load.
+func TestSDDFirstStepRoundTrip(t *testing.T) {
+	cfg := loadRaw(t, `{"web_settings":{"sdd_speckit_first_existing":"","sdd_openspec_first_new":"Describe the idea."}}`)
+	w := cfg.WebSettings
+	if w.SDDSpecKitFirstExisting == nil || *w.SDDSpecKitFirstExisting != "" || w.SDDSpecKitFirstNew != nil || w.SDDOpenSpecFirstExisting != nil || w.SDDOpenSpecFirstNew == nil || *w.SDDOpenSpecFirstNew != "Describe the idea." {
+		t.Fatalf("loaded %+v", w)
+	}
+	b, err := w.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(b); !strings.Contains(got, `"sdd_speckit_first_existing":""`) || !strings.Contains(got, `"sdd_openspec_first_new":"Describe the idea."`) || strings.Contains(got, "sdd_speckit_first_new") || strings.Contains(got, "sdd_openspec_first_existing") {
+		t.Fatalf("marshal = %s", got)
+	}
+}

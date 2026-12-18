@@ -118,6 +118,8 @@ func cloneWebSettings(s *WebSettings) {
 	s.OutputStyles = slices.Clone(s.OutputStyles)
 	s.WorktreeRoots = slices.Clone(s.WorktreeRoots)
 	s.BranchPrefix = clonePtr(s.BranchPrefix)
+	s.SDDSpecKitFirstExisting, s.SDDSpecKitFirstNew = clonePtr(s.SDDSpecKitFirstExisting), clonePtr(s.SDDSpecKitFirstNew)
+	s.SDDOpenSpecFirstExisting, s.SDDOpenSpecFirstNew = clonePtr(s.SDDOpenSpecFirstExisting), clonePtr(s.SDDOpenSpecFirstNew)
 	s.TrustedDomains = slices.Clone(s.TrustedDomains)
 }
 

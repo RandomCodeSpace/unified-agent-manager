@@ -86,10 +86,16 @@ func RunSetup(ctx context.Context, dir, tool, mode string, run ExecFunc) (SetupR
 	if !ok {
 		return SetupResult{}, fmt.Errorf("unsupported setup %q for %q", mode, tool)
 	}
+	return runTool(ctx, dir, toolEnv(), argv, run), nil
+}
+
+// runTool runs argv in dir with env, with no shell, within setupTimeout.
+// run nil uses the process runner. A command failure is reported in the
+// result.
+func runTool(ctx context.Context, dir string, env, argv []string, run ExecFunc) SetupResult {
 	if run == nil {
 		run = execSetup
 	}
-	env := toolEnv()
 	rctx, cancel := context.WithTimeout(ctx, setupTimeout)
 	defer cancel()
 	code, tail, err := run(rctx, dir, env, argv)
@@ -101,9 +107,9 @@ func RunSetup(ctx context.Context, dir, tool, mode string, run ExecFunc) (SetupR
 		if tail != "" {
 			msg = tail + "\n" + msg
 		}
-		return SetupResult{ExitCode: -1, StderrTail: lastBytes(msg, stderrTailMax)}, nil
+		return SetupResult{ExitCode: -1, StderrTail: lastBytes(msg, stderrTailMax)}
 	}
-	return SetupResult{OK: code == 0, ExitCode: code, StderrTail: tail}, nil
+	return SetupResult{OK: code == 0, ExitCode: code, StderrTail: tail}
 }
 
 // toolEnv is the environment spec-tool commands and the login-shell probe

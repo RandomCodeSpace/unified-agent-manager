@@ -8,6 +8,8 @@ covers:
   - web/packages/ui/src/components/spec/
   - web/packages/ui/src/lib/spec.ts
   - internal/spectools/orgfiles.go
+  - internal/spectools/extensions.go
+  - internal/web/spec_extensions.go
 ---
 
 # Spec Kit and OpenSpec
@@ -96,6 +98,56 @@ again** fetches every file again. If writing a file fails, UAM removes
 the files it wrote in that attempt. If the init command then fails, UAM
 removes the org files it added, and the folders it made that are still
 empty, so the setup can run again.
+
+### First step text
+
+The first step can carry text. **Set up and start** sends it after the
+step's command, as in `/speckit-constitution Review the repository
+structure`. The dialog fills the box under **First step after setup**
+from [[guide/settings#SDD]], using the text for existing code or for a
+new project to match the folder. **From Settings** marks the box while
+it holds that text. An edit applies to this setup only. An empty box
+sends the command alone.
+
+## Extensions
+
+Spec Kit extensions add commands and hooks to a Project. Install and
+remove them in [[guide/settings#SDD]]. A Thread's **Feature** panel and
+the Project's settings list the installed ones and link there.
+
+The list holds two sources only:
+
+- **Built-in**: the extensions that ship inside the installed `specify`
+  command. UAM finds them by asking the Python interpreter named on the
+  first line of `specify` for the folder of its `specify_cli` package.
+- Your org's catalogs: the catalogs that the **Extension catalogs** file
+  in Settings lists.
+
+UAM never lists Spec Kit's public catalogs or a catalogs file inside a
+Project. It reads the built-ins again when `specify` changes, and keeps
+the catalogs for 10 minutes. **Refresh** reads both again. A catalog that
+cannot be read shows an amber line with its name and the reason. The
+other catalogs still load.
+
+UAM downloads a catalog as it downloads an org file, with a 4 MiB limit.
+Entries of a catalog whose `install_allowed` is not `true` show as
+**Search only** and cannot be installed.
+
+Install and remove each run one command in the Project folder, with no
+shell, after you confirm:
+
+- a built-in: `specify extension add <id>`, which works offline;
+- an org entry: `specify extension add <id> --version <version>`, with
+  `SPECKIT_CATALOG_URL` set to that entry's catalog, so Spec Kit installs
+  from that catalog only and checks the download's sha256 when the
+  catalog gives one;
+- remove: `specify extension remove <id> --force --keep-config`, which
+  keeps the config files you edited.
+
+UAM refuses an extension it does not list from that source, one already
+installed, and a remove of one that is not installed. UAM reads what is
+installed from `.specify/extensions.yml`. UAM commits nothing; the new
+files appear in Changes.
 
 ## Steps
 

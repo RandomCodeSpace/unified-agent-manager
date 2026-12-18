@@ -325,6 +325,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/projects/{id}/spec", s.handleProjectSpecAction)
 	mux.HandleFunc("POST /api/sessions/{id}/spec/check", s.handleSpecCheck)
 	mux.HandleFunc("POST /api/projects/{id}/spec/setup", s.handleProjectSpecSetup)
+	mux.HandleFunc("GET /api/spec/extensions", s.handleSpecExtensions)
+	mux.HandleFunc("POST /api/projects/{id}/spec/extensions", s.handleProjectSpecExtension)
 	mux.HandleFunc("GET /api/sessions/{id}/evidence", s.handleTurnEvidence)
 	mux.HandleFunc("GET /api/sessions/{id}/references", s.handleReferences)
 	mux.HandleFunc("GET /api/sessions/{id}/usage-metrics", s.handleTaskUsageMetrics)
@@ -763,6 +765,27 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			patch.setSDD(key, value)
+		case "sdd_speckit_first_existing", "sdd_speckit_first_new", "sdd_openspec_first_existing", "sdd_openspec_first_new":
+			value := new(string)
+			if string(raw) == "null" || json.Unmarshal(raw, value) != nil {
+				writeError(w, http.StatusBadRequest, key+" must be a string")
+				return
+			}
+			patch.SDDFirst[sddFirstIndex(key)] = value
+		case "sdd_first_reset":
+			var names []string
+			if json.Unmarshal(raw, &names) != nil {
+				writeError(w, http.StatusBadRequest, "sdd_first_reset must be a list of first-step text names")
+				return
+			}
+			for _, name := range names {
+				i := sddResetIndex(name)
+				if i < 0 {
+					writeError(w, http.StatusBadRequest, "sdd_first_reset names unknown text "+name)
+					return
+				}
+				patch.SDDFirstReset[i] = true
+			}
 		case "trusted_domains":
 			var list []string
 			if json.Unmarshal(raw, &list) != nil || list == nil {
