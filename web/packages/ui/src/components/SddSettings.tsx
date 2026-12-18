@@ -64,7 +64,13 @@ function OrgFileField({
           }}
         />
         <OrgSourceChip value={shown} long />
-        <Button type="submit" variant="positive" loading={saving} disabled={saving || !changed}>
+        <Button
+          type="submit"
+          variant="positive"
+          aria-label={`Save ${label}`}
+          loading={saving}
+          disabled={saving || !changed}
+        >
           Save
         </Button>
       </div>

@@ -93,7 +93,7 @@ function reloadNote(reason?: string): string {
 
 /**
  * Reads the spec state of a Thread (`sessionId`) or of a draft's Project, again each time `refresh` changes (the
- * Changes badge's events, the workdir, the history) or the Settings switch does; with the switch off it reads nothing.
+ * Changes badge's events, the workdir, the history) or the Settings switch or org file defaults do; with the switch off it reads nothing.
  * A 404 means a service without the routes: nothing shows, and that Thread (Project) is not asked again.
  */
 export function useSpec({
@@ -110,6 +110,12 @@ export function useSpec({
   const api = useApi();
   const { settings } = useApp();
   const switchOn = settings.spec_tools !== false;
+  // The org files' Settings defaults are in a setup's preview: a change reads the state again.
+  const orgDefaults = [
+    settings.sdd_speckit_constitution,
+    settings.sdd_speckit_catalogs,
+    settings.sdd_openspec_config,
+  ].join('\n');
   const draft = !sessionId;
   const key = sessionId ? `thread:${sessionId}` : `project:${projectId}`;
   const [stored, setState] = useState<SpecState | null>(null);
@@ -185,7 +191,7 @@ export function useSpec({
       },
     );
     return () => controller.abort();
-  }, [read, key, refresh, switchOn, tick, put, unlock]);
+  }, [read, key, refresh, switchOn, orgDefaults, tick, put, unlock]);
 
   const act = useCallback(
     async (op: () => Promise<SpecState | void>) => {

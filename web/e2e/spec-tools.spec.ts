@@ -144,8 +144,8 @@ test('the SDD constitution from a local file is written into a Project that Set 
     await field.fill(org);
     const form = page.locator('form').filter({ has: field });
     await expect(form.getByText('Local file')).toBeVisible();
-    await form.getByRole('button', { name: 'Save' }).click();
-    await expect(form.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await form.getByRole('button', { name: 'Save Constitution' }).click();
+    await expect(form.getByRole('button', { name: 'Save Constitution' })).toBeDisabled();
     const saved = (await (await context.request.get(`${url}/api/settings`)).json()) as {
       sdd_speckit_constitution?: string;
     };
@@ -161,10 +161,13 @@ test('the SDD constitution from a local file is written into a Project that Set 
     await expect(row.getByText(org)).toBeVisible();
     await expect(row.getByText('Local file')).toBeVisible();
     await dialog.getByRole('button', { name: 'Set up and start' }).click();
-    // UAM wrote the org file before the init, which kept it.
-    const written = path.join(dir, '.specify', 'memory', 'constitution.md');
-    await expect.poll(() => (fs.existsSync(written) ? fs.readFileSync(written, 'utf8') : '')).toBe(constitution);
-    expect(fs.existsSync(path.join(dir, '.specify', 'integrations', 'copilot.manifest.json'))).toBe(true);
+    // The init ran, then the constitution is the org file UAM wrote before it, which the init kept.
+    await expect
+      .poll(() => fs.existsSync(path.join(dir, '.specify', 'integrations', 'copilot.manifest.json')))
+      .toBe(true);
+    await expect
+      .poll(() => fs.readFileSync(path.join(dir, '.specify', 'memory', 'constitution.md'), 'utf8'))
+      .toBe(constitution);
   } finally {
     await context.close();
     await stopService(proc);

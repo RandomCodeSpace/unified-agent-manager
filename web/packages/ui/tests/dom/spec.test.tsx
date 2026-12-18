@@ -367,15 +367,15 @@ describe('org files at setup', () => {
     expect(within(back.getByRole('listitem', { name: 'Extension catalogs' })).getByText('Local file')).toBeTruthy();
     expect(screen.getByText('Spec Kit is installed on this machine.', { ignore: '[role="dialog"] *' })).toBeTruthy();
     expect(prompts(mock)).toEqual([]);
-    // Another source for the file clears its reason; Reset brings it back.
-    await user.click(failed.getByRole('button', { name: 'Change Constitution' }));
-    await user.click(failed.getByRole('button', { name: 'Done' }));
+    // Skipping the file clears its reason, and Undo does not bring it back: the next try is a new one.
+    await user.click(failed.getByRole('button', { name: 'Skip Constitution' }));
     expect(failed.queryByRole('alert')).toBeNull();
     expect(back.getByRole('button', { name: 'Set up and start' })).toBeTruthy();
-    await user.click(failed.getByRole('button', { name: 'Reset Constitution' }));
-    expect(failed.getByText('Not reachable')).toBeTruthy();
+    await user.click(failed.getByRole('button', { name: 'Undo skipping Constitution' }));
+    expect(failed.queryByText('Not reachable')).toBeNull();
+    expect(failed.getByText('Downloads')).toBeTruthy();
 
-    await user.click(back.getByRole('button', { name: 'Try again' }));
+    await user.click(back.getByRole('button', { name: 'Set up and start' }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
     expect(setup).toHaveBeenCalledTimes(2);
     expect(prompts(mock)).toEqual(['/speckit-constitution']);
@@ -411,6 +411,81 @@ describe('org files at setup', () => {
     await user.click(again.getByRole('button', { name: 'Try again' }));
     const third = within(await screen.findByRole('dialog'));
     expect((await third.findByRole('alert')).textContent).toBe('not a Spec Kit file');
+  });
+
+  test('a failed override shows its reason in its own words, offers Change, Skip and Reset; Reset clears it', async () => {
+    const read = api.setupSpec.bind(api);
+    vi.spyOn(api, 'setupSpec').mockImplementationOnce(async (...args) => ({
+      ...(await read(...args)),
+      ok: false,
+      org_error: { kind: 'extension_catalogs', stage: 'fetch', message: 'HTTP 404' },
+    }));
+    const { user, dialog, file } = await openOrgSetup('setup-org');
+    const other = 'https://git.corp.example/team-b/extension-catalogs.yml';
+    await user.click(file('Extension catalogs').getByRole('button', { name: 'Change Extension catalogs' }));
+    const field = file('Extension catalogs').getByRole('textbox', { name: 'Extension catalogs for this Project' });
+    await user.clear(field);
+    await user.type(field, `${other}{Enter}`);
+    await user.click(dialog.getByRole('button', { name: 'Set up and start' }));
+    const back = within(await screen.findByRole('dialog'));
+    const failed = within(await back.findByRole('listitem', { name: 'Extension catalogs' }));
+    expect(await failed.findByText('Not reachable')).toBeTruthy();
+    // The override is an address, unlike the default's local file.
+    expect(failed.getByRole('alert').textContent).toBe(
+      "Couldn't download the extension catalogs: HTTP 404. Nothing was written.",
+    );
+    expect(back.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(failed.getAllByRole('button').map((b) => b.textContent)).toEqual(['Change', 'Skip', 'Reset']);
+    await user.click(failed.getByRole('button', { name: 'Change Extension catalogs' }));
+    expect(
+      (failed.getByRole('textbox', { name: 'Extension catalogs for this Project' }) as HTMLInputElement).value,
+    ).toBe(other);
+    await user.click(failed.getByRole('button', { name: 'Cancel' }));
+    await user.click(failed.getByRole('button', { name: 'Reset Extension catalogs' }));
+    expect(failed.queryByRole('alert')).toBeNull();
+    expect(failed.queryByText('Not reachable')).toBeNull();
+    expect(failed.getByText('Local file')).toBeTruthy();
+    expect(back.getByRole('button', { name: 'Set up and start' })).toBeTruthy();
+  });
+
+  test('Done with the default unchanged keeps the default', async () => {
+    const setup = vi.spyOn(api, 'setupSpec');
+    const { user, dialog, file } = await openOrgSetup('setup-org');
+    await user.click(file('Constitution').getByRole('button', { name: 'Change Constitution' }));
+    await user.click(file('Constitution').getByRole('button', { name: 'Done' }));
+    expect(file('Constitution').queryByText('Changed for this Project')).toBeNull();
+    expect(file('Constitution').getByText('Downloads')).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: 'Set up and start' }));
+    expect(setup).toHaveBeenCalledWith('p1', 'speckit', 'init');
+  });
+
+  test('an open Change waits for Done or Cancel before setup, and is gone when the dialog opens again', async () => {
+    const { user, dialog, file } = await openOrgSetup('setup-org');
+    const start = () => dialog.getByRole('button', { name: 'Set up and start' }) as HTMLButtonElement;
+    await user.click(file('Constitution').getByRole('button', { name: 'Change Constitution' }));
+    expect(start().disabled).toBe(true);
+    await user.click(file('Constitution').getByRole('button', { name: 'Cancel' }));
+    expect(start().disabled).toBe(false);
+    await user.click(file('Constitution').getByRole('button', { name: 'Change Constitution' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Set up Spec Kit…' }));
+    const reopened = within(await screen.findByRole('dialog'));
+    expect(reopened.queryByRole('textbox')).toBeNull();
+    expect((reopened.getByRole('button', { name: 'Set up and start' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test('a default changed in Settings shows in the next setup dialog', async () => {
+    const { user, file } = await openOrgSetup('setup-org');
+    expect(file('Constitution').getByText(URL_C)).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(() => api.updateWebSettings({ sdd_speckit_constitution: '/srv/org/constitution.md' }));
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Set up Spec Kit…' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(
+      await within(dialog.getByRole('listitem', { name: 'Constitution' })).findByText('/srv/org/constitution.md'),
+    ).toBeTruthy();
   });
 
   test('an open Thread lists the org files too, from its own spec state', async () => {
@@ -460,7 +535,7 @@ describe('Settings → SDD', () => {
     await user.clear(constitution);
     await user.type(constitution, 'http://git.corp.example/c.md');
     expect(form.queryByText('Downloads at setup')).toBeNull();
-    await user.click(form.getByRole('button', { name: 'Save' }));
+    await user.click(form.getByRole('button', { name: 'Save Constitution' }));
     const refusal = await form.findByRole('alert');
     expect(refusal.textContent).toMatch(/sdd_speckit_constitution must be/);
     expect(constitution.getAttribute('aria-invalid')).toBe('true');
@@ -468,13 +543,15 @@ describe('Settings → SDD', () => {
     expect(constitution.getAttribute('aria-invalid')).toBeNull();
     await user.type(constitution, '~/org/constitution.md');
     expect(form.getByText('Local file')).toBeTruthy();
-    await user.click(form.getByRole('button', { name: 'Save' }));
+    await user.click(form.getByRole('button', { name: 'Save Constitution' }));
     await waitFor(() => expect(save).toHaveBeenLastCalledWith({ sdd_speckit_constitution: '~/org/constitution.md' }));
-    await waitFor(() => expect((form.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true));
+    await waitFor(() =>
+      expect((form.getByRole('button', { name: 'Save Constitution' }) as HTMLButtonElement).disabled).toBe(true),
+    );
     expect(constitution.value).toBe('~/org/constitution.md');
     // An empty value clears the default.
     await user.clear(constitution);
-    await user.click(form.getByRole('button', { name: 'Save' }));
+    await user.click(form.getByRole('button', { name: 'Save Constitution' }));
     await waitFor(() => expect(save).toHaveBeenLastCalledWith({ sdd_speckit_constitution: '' }));
 
     const rail = within(screen.getByRole('navigation', { name: 'Settings sections' }));
@@ -491,6 +568,8 @@ describe('Settings → SDD', () => {
     expect(screen.getByRole('textbox', { name: 'Project config' })).toBeTruthy();
     act(() => mock.broadcast('settings', { settings: { ...current, sdd_found: { speckit: false, openspec: false } } }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'SDD', exact: true })).toBeNull());
+    // The open page went away: Settings shows another, not an empty pane.
+    expect(await screen.findByRole('heading', { name: 'New threads' })).toBeTruthy();
   });
 
   test('a service that finds neither CLI has no SDD page', async () => {
