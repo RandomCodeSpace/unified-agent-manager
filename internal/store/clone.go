@@ -97,6 +97,7 @@ func cloneWebProject(p *WebProject) {
 	p.BranchLink = clonePtr(p.BranchLink)
 	p.Skills = cloneDeep(p.Skills, cloneStrings)
 	p.SpecSuggest = cloneDeep(p.SpecSuggest, func(s *WebSpecSuggest) {
+		s.Sources = maps.Clone(s.Sources)
 		s.Ranked = slices.Clone(s.Ranked)
 		s.Dismissed = slices.Clone(s.Dismissed)
 	})

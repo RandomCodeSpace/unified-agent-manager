@@ -201,6 +201,9 @@ const SUGGESTED: Record<string, Suggested[]> = {
   ],
 };
 
+/** The mock catalog content's hash, which a suggestion change must name. */
+const MOCK_CATALOG = 'mock-catalog-1';
+
 /** The mock Projects without Spec Kit: listed, but not to be picked. */
 const NO_SPECKIT = new Set(['p2']);
 
@@ -252,6 +255,7 @@ export function extensionsMock({
   const suggestions = (projectId: string): SpecSuggestions => {
     const out: SpecSuggestions = {
       on: true,
+      catalog: MOCK_CATALOG,
       checked_at: new Date().toISOString(),
       note: '',
       catalogs: catalogs(),
@@ -333,12 +337,14 @@ export function extensionsMock({
         if (method === 'GET')
           return json(
             200,
-            off ? { on: false, note: '', catalogs: [], suggestions: [], dismissed: [] } : suggestions(id),
+            off ? { on: false, catalog: '', note: '', catalogs: [], suggestions: [], dismissed: [] } : suggestions(id),
           );
         if (method !== 'POST') return null;
         if (off) return json(409, { error: 'extension suggestions are off in Settings' });
         if (body.action !== 'dismiss' && body.action !== 'undo')
           return json(400, { error: 'action must be dismiss or undo' });
+        if (body.catalog !== MOCK_CATALOG)
+          return json(409, { error: 'the extension catalogs changed; read the suggestions again' });
         const key = `${String(body.source)}:${String(body.id)}`;
         const keys = (dismissed.get(id) ?? []).filter((k) => k !== key);
         dismissed.set(id, body.action === 'dismiss' ? [...keys, key] : keys);

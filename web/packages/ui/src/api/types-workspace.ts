@@ -736,6 +736,8 @@ export interface SpecSuggestion extends SpecExtension {
  */
 export interface SpecSuggestions {
   on: boolean;
+  /** The hash of the catalog content the list is for; a change names it. */
+  catalog: string;
   checked_at?: string;
   note: string;
   catalogs: SpecExtensionCatalog[];

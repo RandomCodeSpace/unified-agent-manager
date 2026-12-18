@@ -852,20 +852,23 @@ type WebProject struct {
 }
 
 // WebSpecSuggest is a Project's Spec Kit extension suggestions for the
-// catalog content whose hash is Catalog. Ranked are the suggestions of the
-// check at CheckedAt in their order, with the Utility model's reason ("" when
-// the rules' reason stands); Failed says why the model gave none. Dismissed
-// are the extensions the owner marked "Not useful", as source:id. A record
-// for other catalog content counts as none.
+// catalog content whose hash is Catalog, made of the hashes of each source
+// in Sources. Ranked are the suggestions of the check at CheckedAt in their
+// order, with the Utility model's reason ("" when the rules' reason
+// stands); Failed says why the model gave none. Dismissed are the
+// extensions the owner marked "Not useful". A record for other catalog
+// content counts as none.
 type WebSpecSuggest struct {
 	Catalog   string              `json:"catalog"`
+	Sources   map[string]string   `json:"sources,omitempty"`
 	CheckedAt time.Time           `json:"checked_at,omitzero"`
 	Ranked    []WebSpecSuggestion `json:"ranked,omitempty"`
 	Failed    string              `json:"failed,omitempty"`
-	Dismissed []string            `json:"dismissed,omitempty"`
+	Dismissed []WebSpecSuggestion `json:"dismissed,omitempty"`
 }
 
-// WebSpecSuggestion is one ranked suggestion: extension ID from Source.
+// WebSpecSuggestion is one suggestion: extension ID from Source, with the
+// Utility model's Reason when ranked.
 type WebSpecSuggestion struct {
 	ID     string `json:"id"`
 	Source string `json:"source"`

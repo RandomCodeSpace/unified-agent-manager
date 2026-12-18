@@ -251,9 +251,14 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
         false,
         signal,
       ),
-    /** "Not useful" (`dismiss`) hides a suggestion for the Project until the catalog changes; `undo` brings it back. */
-    changeSpecSuggestion: (projectId: string, body: { action: 'dismiss' | 'undo'; id: string; source: string }) =>
-      call<void>('POST', `/api/projects/${enc(projectId)}/spec/suggestions`, body),
+    /**
+     * "Not useful" (`dismiss`) hides a suggestion for the Project until the catalog changes; `undo` brings it back.
+     * `catalog` is the list's `catalog`: the service refuses (409) a change for catalogs that changed since.
+     */
+    changeSpecSuggestion: (
+      projectId: string,
+      body: { action: 'dismiss' | 'undo'; id: string; source: string; catalog: string },
+    ) => call<void>('POST', `/api/projects/${enc(projectId)}/spec/suggestions`, body),
     /** Installs or removes a Spec Kit extension in a Project with Spec Kit's own command. */
     changeSpecExtension: (
       projectId: string,

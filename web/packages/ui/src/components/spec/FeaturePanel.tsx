@@ -92,10 +92,15 @@ export function FeaturePanel({
             />
           ))}
         </ol>
+        {/* One scroll column: the steps at full height, then the Project's extensions and suggestions. */}
+        {tool === 'speckit' && control.state?.extensions && (
+          <Extensions
+            project={control.projectName}
+            projectId={control.projectId}
+            installed={control.state.extensions}
+          />
+        )}
       </div>
-      {tool === 'speckit' && control.state?.extensions && (
-        <Extensions project={control.projectName} projectId={control.projectId} installed={control.state.extensions} />
-      )}
       <PanelFoot className="h-auto min-h-12 flex-wrap justify-end py-2">
         <span className="mr-auto">
           {feature.complete
@@ -157,7 +162,7 @@ function Extensions({
   return (
     <section
       aria-label={`Extensions in ${project}`}
-      className="flex shrink-0 flex-col gap-1 border-t border-hairline px-4 py-2.5 text-ui"
+      className="flex shrink-0 flex-col gap-1 border-t border-hairline pt-2.5 text-ui"
     >
       <div className="flex items-center gap-2">
         <h3 className="min-w-0 truncate font-semibold text-ink">Extensions in {project}</h3>

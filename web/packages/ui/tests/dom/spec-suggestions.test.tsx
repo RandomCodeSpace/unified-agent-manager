@@ -48,6 +48,7 @@ const uamList = async () =>
 async function answer(over: Partial<SpecSuggestions>): Promise<SpecSuggestions> {
   return {
     on: true,
+    catalog: 'mock-catalog-1',
     checked_at: new Date().toISOString(),
     note: '',
     catalogs: [],
@@ -180,7 +181,12 @@ describe('Settings → SDD → Suggested for <Project>', () => {
     const { user } = await pickUam();
     let list = await uamList();
     await user.click(within(list).getByRole('button', { name: 'Bug Triage Workflow is not useful' }));
-    expect(change).toHaveBeenCalledWith('p1', { action: 'dismiss', id: 'bug', source: 'builtin' });
+    expect(change).toHaveBeenCalledWith('p1', {
+      action: 'dismiss',
+      id: 'bug',
+      source: 'builtin',
+      catalog: 'mock-catalog-1',
+    });
     const undo = within(list).getByRole('listitem', { name: 'Bug Triage Workflow, not useful' });
     expect(undo.textContent).toContain('Bug Triage Workflow won’t be suggested for unified-agent-manager again.');
     expect((await group()).getByText('1 dismissed')).toBeTruthy();
@@ -188,7 +194,12 @@ describe('Settings → SDD → Suggested for <Project>', () => {
     const shown = within((await group()).getByRole('list', { name: 'Dismissed for unified-agent-manager' }));
     expect(shown.getByRole('button', { name: 'Suggest Bug Triage Workflow again' })).toBeTruthy();
     await user.click(within(undo).getByRole('button', { name: 'Undo: suggest Bug Triage Workflow again' }));
-    expect(change).toHaveBeenLastCalledWith('p1', { action: 'undo', id: 'bug', source: 'builtin' });
+    expect(change).toHaveBeenLastCalledWith('p1', {
+      action: 'undo',
+      id: 'bug',
+      source: 'builtin',
+      catalog: 'mock-catalog-1',
+    });
     list = await uamList();
     await waitFor(() => expect(within(list).getByRole('listitem', { name: 'Bug Triage Workflow' })).toBeTruthy());
     expect((await group()).queryByText(/dismissed/)).toBeNull();
@@ -206,7 +217,12 @@ describe('Settings → SDD → Suggested for <Project>', () => {
     await user.click(g.getByRole('button', { name: 'Show' }));
     const dismissed = within(g.getByRole('list', { name: 'Dismissed for unified-agent-manager' }));
     await user.click(dismissed.getByRole('button', { name: 'Suggest Bug Triage Workflow again' }));
-    expect(change).toHaveBeenCalledWith('p1', { action: 'undo', id: 'bug', source: 'builtin' });
+    expect(change).toHaveBeenCalledWith('p1', {
+      action: 'undo',
+      id: 'bug',
+      source: 'builtin',
+      catalog: 'mock-catalog-1',
+    });
   });
 
   test('a failed or paused Utility call shows the rules’ reasons and says why', async () => {
@@ -233,7 +249,7 @@ describe('Settings → SDD → Suggested for <Project>', () => {
     expect(await screen.findByText('Checking suggestions for unified-agent-manager…')).toBeTruthy();
     slow.resolve(await answer({ suggestions: [sample] }));
     const list = await uamList();
-    vi.spyOn(api, 'changeSpecSuggestion').mockRejectedValueOnce(new ApiError(409, 'extension suggestions are off'));
+    vi.spyOn(api, 'changeSpecSuggestion').mockRejectedValueOnce(new ApiError(500, 'extension suggestions are off'));
     await user.click(within(list).getByRole('button', { name: 'Bug Triage Workflow is not useful' }));
     expect(
       await screen.findByText('Could not mark Bug Triage Workflow not useful: extension suggestions are off'),
@@ -248,6 +264,48 @@ describe('Settings → SDD → Suggested for <Project>', () => {
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Suggested for/ })).toBeNull());
     expect(read).toHaveBeenLastCalledWith('p1', true, expect.anything());
+  });
+
+  test('Refresh asks the service to read the catalogs again once; another Project then reads without it', async () => {
+    const read = vi.spyOn(api, 'specSuggestions');
+    const { user } = await pickUam();
+    await group();
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith('p1', true, expect.anything()));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' }).hasAttribute('disabled')).toBe(false));
+    const menu = await openMenu(user, /^Project: unified-agent-manager/);
+    await user.click(menu.getByRole('menuitemradio', { name: /notes-site/ }));
+    await screen.findByRole('region', { name: 'Suggested for notes-site' });
+    expect(read).toHaveBeenLastCalledWith('p3', false, expect.anything());
+  });
+
+  test('a dismissal the service dropped (the catalogs changed) is no undo line after the next read', async () => {
+    const read = vi.spyOn(api, 'specSuggestions');
+    const { user } = await pickUam();
+    await user.click(within(await uamList()).getByRole('button', { name: 'Bug Triage Workflow is not useful' }));
+    expect(within(await uamList()).getByRole('listitem', { name: 'Bug Triage Workflow, not useful' })).toBeTruthy();
+    // New catalog content: the service has nothing dismissed and suggests it again.
+    read.mockImplementation(() => answer({ catalog: 'mock-catalog-2', suggestions: [sample] }));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(async () =>
+      expect(within(await uamList()).getByRole('listitem', { name: 'Bug Triage Workflow' })).toBeTruthy(),
+    );
+    expect((await group()).queryByText(/dismissed/)).toBeNull();
+  });
+
+  test('a change refused because the catalogs changed reads the list again', async () => {
+    const read = vi.spyOn(api, 'specSuggestions');
+    vi.spyOn(api, 'changeSpecSuggestion').mockRejectedValueOnce(
+      new ApiError(409, 'the extension catalogs changed; read the suggestions again'),
+    );
+    const { user } = await pickUam();
+    const calls = read.mock.calls.length;
+    await user.click(within(await uamList()).getByRole('button', { name: 'Bug Triage Workflow is not useful' }));
+    expect(
+      await screen.findByText(/Could not mark Bug Triage Workflow not useful: the extension catalogs changed/),
+    ).toBeTruthy();
+    await waitFor(() => expect(read.mock.calls.length).toBe(calls + 1));
+    expect(read).toHaveBeenLastCalledWith('p1', false, expect.anything());
   });
 
   test('a first read that fails says why', async () => {
@@ -271,6 +329,9 @@ describe('Feature panel → Suggested', () => {
   test('at most three, with short source labels and See all into Settings', async () => {
     const { user } = await openPanel();
     const s = await short();
+    // One scroll column: the extensions and suggestions follow the steps inside the panel's scroll region.
+    const steps = screen.getByRole('region', { name: "The feature's steps" });
+    expect(within(steps).getByRole('region', { name: 'Extensions in unified-agent-manager' })).toBeTruthy();
     expect(s.getByText('4')).toBeTruthy();
     expect(rowNames(s.getByRole('list'))).toEqual(['GitHub Issues Sync', 'Bug Triage Workflow', 'Corp API Standards']);
     const gh = within(s.getByRole('listitem', { name: 'GitHub Issues Sync' }));

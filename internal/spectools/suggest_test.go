@@ -192,3 +192,37 @@ func TestCatalogProvidesNames(t *testing.T) {
 		t.Fatalf("clipped text = %d bytes", len(long))
 	}
 }
+
+// List says when the built-ins or the catalogs file could not be read.
+func TestListFailureFlags(t *testing.T) {
+	specify, _ := fakeSpecify(t, "exit 3\n")
+	var c ExtensionCache
+	if got := c.List(t.Context(), specify, "", false, nil); !got.BuiltinsFailed || got.CatalogsFailed {
+		t.Fatalf("builtins failed: %+v", got)
+	}
+	source, rt, _ := orgCatalogs(t)
+	if got := c.List(t.Context(), "", strings.Replace(source, "catalogs.yml", "missing.yml", 1), false, rt); got.BuiltinsFailed || !got.CatalogsFailed {
+		t.Fatalf("catalogs failed: %+v", got)
+	}
+	if got := c.List(t.Context(), "", source, true, rt); got.BuiltinsFailed || got.CatalogsFailed {
+		t.Fatalf("read well: %+v", got)
+	}
+}
+
+// Source hashes group entries by source; the combined hash does not depend
+// on map order and changes with any source's hash.
+func TestSourceHashes(t *testing.T) {
+	exts := []Extension{{ID: "a", Source: "builtin"}, {ID: "b", Source: "org:8443"}, {ID: "c", Source: "org:8443"}}
+	got := SourceHashes(exts)
+	if len(got) != 2 || got["org:8443"] != CatalogHash(exts[1:]) || got["builtin"] != CatalogHash(exts[:1]) {
+		t.Fatalf("sources = %v", got)
+	}
+	h := CombinedHash(got)
+	if CombinedHash(map[string]string{"org:8443": got["org:8443"], "builtin": got["builtin"]}) != h {
+		t.Fatal("the combined hash depends on order")
+	}
+	got["builtin"] = "x"
+	if CombinedHash(got) == h {
+		t.Fatal("a changed source kept the combined hash")
+	}
+}

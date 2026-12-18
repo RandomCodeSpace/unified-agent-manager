@@ -266,6 +266,30 @@ func RuleReason(kinds []string) string {
 	return "Matches this Project's " + strings.Join(kinds[:len(kinds)-1], ", ") + " and " + kinds[len(kinds)-1] + "."
 }
 
+// SourceHashes hashes the content of exts by source (CatalogHash of each
+// source's entries).
+func SourceHashes(exts []Extension) map[string]string {
+	by := map[string][]Extension{}
+	for _, e := range exts {
+		by[e.Source] = append(by[e.Source], e)
+	}
+	out := make(map[string]string, len(by))
+	for source, list := range by {
+		out[source] = CatalogHash(list)
+	}
+	return out
+}
+
+// CombinedHash is one hash of the hashes of every source.
+func CombinedHash(sources map[string]string) string {
+	h := sha256.New()
+	for _, source := range slices.Sorted(maps.Keys(sources)) {
+		b, _ := json.Marshal([2]string{source, sources[source]})
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16])
+}
+
 // CatalogHash is a hash of the content of exts, the extensions a Project
 // can install: a change to any entry's metadata, or an entry coming or
 // going, changes it.

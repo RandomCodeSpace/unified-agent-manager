@@ -100,6 +100,9 @@ type ExtensionList struct {
 	Catalogs   []Catalog
 	Extensions []Extension
 	Note       string
+	// BuiltinsFailed and CatalogsFailed say the built-ins or the catalogs
+	// file could not be read, so their entries are missing, not gone.
+	BuiltinsFailed, CatalogsFailed bool
 }
 
 // ExtensionCache finds Spec Kit extensions and keeps them: the built-ins
@@ -137,7 +140,7 @@ type orgList struct {
 func (c *ExtensionCache) List(ctx context.Context, specify, source string, refresh bool, rt http.RoundTripper) ExtensionList {
 	builtins, builtinNote := c.builtinList(ctx, specify, refresh)
 	org := c.orgCatalogs(ctx, source, refresh, rt)
-	out := ExtensionList{Catalogs: slices.Clone(org.catalogs), Extensions: append(slices.Clone(builtins), org.entries...)}
+	out := ExtensionList{Catalogs: slices.Clone(org.catalogs), Extensions: append(slices.Clone(builtins), org.entries...), BuiltinsFailed: builtinNote != "", CatalogsFailed: org.note != ""}
 	var notes []string
 	for _, n := range []string{builtinNote, org.note} {
 		if n != "" {

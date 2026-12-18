@@ -1,7 +1,7 @@
 import { FileText, Sparkles, Undo2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, routeMissing, type SpecSuggestion, type SpecSuggestions } from '../../api';
+import { ApiError, describeError, routeMissing, type SpecSuggestion, type SpecSuggestions } from '../../api';
 import { cn } from '../../lib/cn';
 import { Button } from '../ui/button';
 
@@ -18,8 +18,9 @@ export function checkedText(at?: string) {
 
 /**
  * The Spec Kit extensions suggested for Project `projectId`, read while `on`. "Not useful" hides a row at once and turns
- * it into an undo line until the view closes; Undo and `reload` read the list again (the service keeps the ranking, so
- * no Utility call runs).
+ * it into an undo line until the view closes, or until a read shows the service no longer has it dismissed (the
+ * catalogs changed). Undo and `reload` read the list again (the service keeps the ranking, so no Utility call runs);
+ * `reload(true)` asks the service to read the catalogs again, for that one read only.
  */
 export function useSuggestions(projectId: string | undefined, on: boolean) {
   const api = useApi();
@@ -33,11 +34,30 @@ export function useSuggestions(projectId: string | undefined, on: boolean) {
   } | null>(null);
   const [hidden, setHidden] = useState<{ project: string; keys: string[] }>({ project: '', keys: [] });
   const [actionError, setActionError] = useState('');
+  /** The reload whose refresh was sent: a later read for another Project or setting does not refresh again. */
+  const refreshed = useRef(0);
+  /** Dismissals not answered yet, which a read that started before them must not undo. */
+  const pending = useRef(new Set<string>());
   useEffect(() => {
     if (!projectId || !on) return;
     const controller = new AbortController();
-    api.specSuggestions(projectId, reload.refresh, controller.signal).then(
-      (data) => setGot({ project: projectId, n: reload.n, data, error: '', missing: false }),
+    const refresh = reload.refresh && refreshed.current !== reload.n;
+    refreshed.current = reload.n;
+    api.specSuggestions(projectId, refresh, controller.signal).then(
+      (data) => {
+        setGot({ project: projectId, n: reload.n, data, error: '', missing: false });
+        // What the service no longer has dismissed is no undo line any more.
+        setHidden((h) =>
+          h.project !== projectId
+            ? h
+            : {
+                ...h,
+                keys: h.keys.filter(
+                  (k) => pending.current.has(k) || data.dismissed.some((d) => suggestionKey(d) === k),
+                ),
+              },
+        );
+      },
       (e: unknown) => {
         if (controller.signal.aborted) return;
         setGot((cur) => ({
@@ -56,6 +76,12 @@ export function useSuggestions(projectId: string | undefined, on: boolean) {
   const keys = hidden.project === projectId ? hidden.keys : [];
   const setKeys = (change: (keys: string[]) => string[]) =>
     setHidden((h) => ({ project: projectId ?? '', keys: change(h.project === projectId ? h.keys : []) }));
+  const catalog = mine?.data?.catalog ?? '';
+  /** A change the service refused because the catalogs changed: the list is read again. */
+  const failed = (message: string, e: unknown) => {
+    setActionError(`${message}: ${describeError(e)}`);
+    if (e instanceof ApiError && e.status === 409) setReload((r) => ({ n: r.n + 1, refresh: false }));
+  };
   return {
     data: mine?.data && mine.data.on ? mine.data : null,
     loading: !!on && !!projectId && !mine?.missing && (!mine || mine.n !== reload.n),
@@ -69,21 +95,25 @@ export function useSuggestions(projectId: string | undefined, on: boolean) {
       const key = suggestionKey(row);
       setActionError('');
       setKeys((k) => [...k.filter((x) => x !== key), key]);
-      api.changeSpecSuggestion(projectId, { action: 'dismiss', id: row.id, source: row.source }).catch((e: unknown) => {
-        setKeys((k) => k.filter((x) => x !== key));
-        setActionError(`Could not mark ${row.name} not useful: ${describeError(e)}`);
-      });
+      pending.current.add(key);
+      api
+        .changeSpecSuggestion(projectId, { action: 'dismiss', id: row.id, source: row.source, catalog })
+        .catch((e: unknown) => {
+          setKeys((k) => k.filter((x) => x !== key));
+          failed(`Could not mark ${row.name} not useful`, e);
+        })
+        .finally(() => pending.current.delete(key));
     },
     undo(row: SpecSuggestion) {
       if (!projectId) return;
       const key = suggestionKey(row);
       setActionError('');
-      api.changeSpecSuggestion(projectId, { action: 'undo', id: row.id, source: row.source }).then(
+      api.changeSpecSuggestion(projectId, { action: 'undo', id: row.id, source: row.source, catalog }).then(
         () => {
           setKeys((k) => k.filter((x) => x !== key));
           setReload((r) => ({ n: r.n + 1, refresh: false }));
         },
-        (e: unknown) => setActionError(`Could not suggest ${row.name} again: ${describeError(e)}`),
+        (e: unknown) => failed(`Could not suggest ${row.name} again`, e),
       );
     },
   };

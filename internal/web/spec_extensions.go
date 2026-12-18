@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // SpecExtensions is the Spec Kit extensions Settings · SDD lists: the
@@ -120,15 +121,17 @@ func (m *Manager) SpecExtensions(ctx context.Context, project string, refresh bo
 		out.Extensions = append(out.Extensions, row)
 	}
 	if suggest {
-		hash := spectools.CatalogHash(list.Extensions)
 		for i, p := range projects {
 			rec := p.specSuggest
-			if !out.Projects[i].SpecKit || rec == nil || rec.Catalog != hash || rec.CheckedAt.IsZero() {
+			if !out.Projects[i].SpecKit || rec == nil || rec.CheckedAt.IsZero() {
+				continue
+			}
+			if hash, _ := catalogContent(list, rec.Sources); rec.Catalog != hash {
 				continue
 			}
 			n := 0
 			for _, r := range rec.Ranked {
-				if !slices.Contains(rec.Dismissed, suggestKey(r.Source, r.ID)) && !slices.ContainsFunc(installed[i], func(x spectools.InstalledExtension) bool { return x.ID == r.ID }) {
+				if !slices.ContainsFunc(rec.Dismissed, func(x store.WebSpecSuggestion) bool { return isExt(x, r.Source, r.ID) }) && !slices.ContainsFunc(installed[i], func(x spectools.InstalledExtension) bool { return x.ID == r.ID }) {
 					n++
 				}
 			}

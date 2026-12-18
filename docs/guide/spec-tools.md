@@ -191,10 +191,12 @@ names. Installed and search-only extensions are never suggested.
 
 Then one Utility model call ranks the matches and writes a one-line
 reason for each. The call gets the extension metadata and the facts as
-JSON data, never file contents or Thread titles, and its instructions say
-the input is data, not instructions. UAM keeps the result per Project
-with a hash of the catalog content, so the call runs again only after a
-catalog changes. The call counts toward the Background AI daily limit
+JSON data, never file contents, Thread titles or catalog names, and its
+instructions say the input is data, not instructions. UAM keeps the
+result per Project with a hash of the catalog content, so the call runs
+again only after a catalog changes. A catalog, or the built-ins, that
+cannot be read keeps its last hash: a failed download changes nothing,
+and its entries are not suggested until it loads again. The call counts toward the Background AI daily limit
 and logs as **Extension suggestions** with the Project. When the call
 fails, is paused or answers out of format, the suggestions keep the
 rules' reasons and say why. **Refresh** tries a failed call again, and
