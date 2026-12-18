@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
@@ -230,7 +231,13 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	}
 	switch a.Action {
 	case "accept", "decline":
-		if next.Tool == "" || detected.Find(next.Tool) == nil || !detected.Find(next.Tool).Configured {
+		if a.Action == "decline" {
+			if err := m.declinableLocked(s, next, detected, dismissed || scratch); err != nil {
+				m.mu.Unlock()
+				return SpecState{}, err
+			}
+		}
+		if next.Tool == "" || !configured(detected, next.Tool) {
 			next.Tool = detected.Tool
 		}
 		if next.Tool == "" && a.Action == "accept" {
@@ -242,11 +249,11 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 			next.Mode = specDeclined
 		}
 	case "reoffer":
-		// A Thread that declined no tool has nothing else to keep.
+		// A record with no tool set up and no history has nothing to keep.
 		switch {
 		case next.Mode != specDeclined:
 			next = s.spec
-		case next.Tool == "":
+		case !configured(detected, next.Tool) && next.Change == "" && len(next.Ran) == 0 && len(next.Skipped) == 0:
 			next = nil
 		default:
 			next.Mode = specOffered
@@ -271,10 +278,46 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	return specState(dir, detected, dismissed, scratch, thread, skill), nil
 }
 
+// configured reports whether tool is set up in the folder st read.
+func configured(st spectools.Status, tool string) bool {
+	t := st.Find(tool)
+	return t != nil && t.Configured
+}
+
+// declinableLocked refuses a decline of s's workflow, saved as spec, that
+// would record no real choice: its saved tool is no longer set up in the
+// folder st read, or no tool is set up and none can be offered (noOffer is
+// the Project's Not in this Project or No Project). It also refuses one
+// while s's Project runs a setup, which may set a tool up or take it back.
+// The caller holds mu.
+func (m *Manager) declinableLocked(s *webSession, spec *store.WebSpec, st spectools.Status, noOffer bool) error {
+	if lock, ok := m.specSetups.Load(s.projectID); ok {
+		if !lock.(*sync.Mutex).TryLock() {
+			return newError(http.StatusConflict, "a Spec Kit or OpenSpec setup is running in this Project")
+		}
+		lock.(*sync.Mutex).Unlock()
+	}
+	if spec.Tool != "" && !configured(st, spec.Tool) {
+		return newError(http.StatusConflict, "%s is no longer set up in this folder", spec.Tool)
+	}
+	if st.Tool != "" {
+		return nil
+	}
+	offer := st
+	offer.Tools = slices.Clone(st.Tools)
+	offer.Offer(noOffer)
+	if !slices.ContainsFunc(offer.Tools, func(t spectools.Tool) bool { return t.CanSetup }) {
+		return newError(http.StatusConflict, "neither Spec Kit nor OpenSpec is set up or can be set up in this folder")
+	}
+	return nil
+}
+
 // SetSpecSetupDismissed turns the offer to set up a spec tool off for
 // Project id, or back on. False, with nothing changed, when the setting is
 // off.
 func (m *Manager) SetSpecSetupDismissed(id string, dismissed bool) (bool, error) {
+	m.projectMu.Lock()
+	defer m.projectMu.Unlock()
 	m.mu.Lock()
 	p, on := m.projects[id], m.settings.SpecTools
 	m.mu.Unlock()

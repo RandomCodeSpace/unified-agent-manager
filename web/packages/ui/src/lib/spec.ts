@@ -169,13 +169,14 @@ export function specTurnedOff(
 ): { thread?: string; project: boolean } | null {
   if (!state?.enabled) return null;
   const declined = draft ? choice === 'decline' : state.thread?.mode === 'declined';
-  const project = !!state.setup_dismissed;
+  // A Project with a tool set up has no setup offer to bring back.
+  const project = !state.tool && !!state.setup_dismissed;
   if (!declined && !project) return null;
   if (!declined) return { project };
   const tool = state.thread?.tool || state.tool;
-  // A declined setup offer names the tools it offered.
-  const offered = (state.tools ?? []).filter((t) => t.can_setup).map((t) => SPEC_TOOL_LABEL[t.tool]);
-  return { thread: tool ? SPEC_TOOL_LABEL[tool] : offered.join(' and ') || SPEC_TOOL_LABEL.speckit, project };
+  // A declined setup offer names the tools installed and not set up.
+  const offered = (state.tools ?? []).filter((t) => !t.configured && t.cli.found).map((t) => SPEC_TOOL_LABEL[t.tool]);
+  return { thread: tool ? SPEC_TOOL_LABEL[tool] : offered.join(' and ') || 'Spec Kit or OpenSpec', project };
 }
 
 /** The CLI and its subcommand ("specify init"), for the setting-up row. */

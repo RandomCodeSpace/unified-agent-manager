@@ -1,14 +1,18 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
+	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // onSpecLookup runs f once, at the first CLI lookup, while the routes read
@@ -102,4 +106,129 @@ func TestDismissSetupMissingProjectSettingOff(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"spec_tools":false}`, withCookie(ts))
 	ts.want(t, http.StatusNotFound, http.MethodPost, "/api/projects/missing/spec", `{"action":"dismiss_setup"}`, withCookie(ts))
+}
+
+// A decline with no tool set up is refused when no setup can be offered:
+// no CLI, No Project, or a Project that turned the offer off.
+func TestDeclineNeedsAnOffer(t *testing.T) {
+	bin := noSpecCLIs(t)
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := specThread(t, ts, specFolder(t, ""))
+	path := "/api/sessions/" + sum.ID + "/spec"
+	specPost(t, ts, http.StatusConflict, path, `{"action":"decline"}`)
+
+	addCLI(t, bin, "specify")
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/projects/"+sum.ProjectID+"/spec", `{"action":"dismiss_setup"}`, withCookie(ts))
+	specPost(t, ts, http.StatusConflict, path, `{"action":"decline"}`)
+
+	scratch := scratchOf(t, ts.m)
+	noErr(t, os.MkdirAll(scratch.Dir, 0o700))
+	other, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: scratch.ID, Name: "scratch"})
+	noErr(t, err)
+	specPost(t, ts, http.StatusConflict, "/api/sessions/"+other.ID+"/spec", `{"action":"decline"}`)
+	for _, id := range []string{sum.ID, other.ID} {
+		ts.m.mu.Lock()
+		stored := ts.m.sessions[id].spec
+		ts.m.mu.Unlock()
+		if stored != nil {
+			t.Fatalf("refused decline stored %+v", stored)
+		}
+	}
+}
+
+// A decline is refused while the Thread's saved tool is no longer set up,
+// and while its Project's setup runs.
+func TestDeclineRefusedForAGoneToolOrDuringSetup(t *testing.T) {
+	bin := noSpecCLIs(t)
+	addCLI(t, bin, "specify")
+	ts := newTestServer(t, ServerConfig{})
+	dir := specFolder(t, "speckit-clarify")
+	sum, _ := specThread(t, ts, dir)
+	path := "/api/sessions/" + sum.ID + "/spec"
+	specPost(t, ts, http.StatusOK, path, `{"action":"accept"}`)
+	noErr(t, os.RemoveAll(filepath.Join(dir, ".specify")))
+	specPost(t, ts, http.StatusConflict, path, `{"action":"decline"}`)
+	ts.m.mu.Lock()
+	stored := cloneSpec(ts.m.sessions[sum.ID].spec)
+	ts.m.mu.Unlock()
+	if stored.Mode != specAccepted || stored.Tool != spectools.SpecKit {
+		t.Fatalf("stored = %+v", stored)
+	}
+
+	other, _ := specThread(t, ts, specFolder(t, ""))
+	lock, _ := ts.m.specSetups.LoadOrStore(other.ProjectID, new(sync.Mutex))
+	lock.(*sync.Mutex).Lock()
+	specPost(t, ts, http.StatusConflict, "/api/sessions/"+other.ID+"/spec", `{"action":"decline"}`)
+	lock.(*sync.Mutex).Unlock()
+	if st := specPost(t, ts, http.StatusOK, "/api/sessions/"+other.ID+"/spec", `{"action":"decline"}`); st.Thread.Mode != specDeclined {
+		t.Fatalf("after the setup = %+v", st.Thread)
+	}
+}
+
+// Reoffer drops a declined record whose tool is no longer set up when it
+// has no history, keeps one with history, and is refused on a read-only
+// Thread.
+func TestReofferGoneToolAndReadOnly(t *testing.T) {
+	noSpecCLIs(t)
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := specThread(t, ts, specFolder(t, ""))
+	path := "/api/sessions/" + sum.ID + "/spec"
+
+	setSession(ts.m, sum.ID, func(s *webSession) { s.spec = &store.WebSpec{Mode: specDeclined, Tool: spectools.SpecKit} })
+	if st := specPost(t, ts, http.StatusOK, path, `{"action":"reoffer"}`); st.Thread != nil {
+		t.Fatalf("no history = %+v", st.Thread)
+	}
+	setSession(ts.m, sum.ID, func(s *webSession) {
+		s.spec = &store.WebSpec{Mode: specDeclined, Tool: spectools.SpecKit, Ran: []string{"plan"}, Change: "c"}
+	})
+	if st := specPost(t, ts, http.StatusOK, path, `{"action":"reoffer"}`); st.Thread == nil || st.Thread.Mode != specOffered || !slices.Equal(st.Thread.Ran, []string{"plan"}) || st.Thread.Change != "c" {
+		t.Fatalf("with history = %+v", st.Thread)
+	}
+
+	for _, stage := range []string{StageSettled, StageArchived} {
+		setSession(ts.m, sum.ID, func(s *webSession) {
+			s.stage, s.spec = stage, &store.WebSpec{Mode: specDeclined, Tool: spectools.SpecKit}
+		})
+		specPost(t, ts, http.StatusConflict, path, `{"action":"reoffer"}`)
+		ts.m.mu.Lock()
+		mode := ts.m.sessions[sum.ID].spec.Mode
+		ts.m.mu.Unlock()
+		if mode != specDeclined {
+			t.Fatalf("%s Thread reoffered", stage)
+		}
+	}
+}
+
+// Dismiss, offer again and dismiss again leave memory and the store in
+// step; a successful init clears a dismissed offer.
+func TestSetupOfferRoundTrip(t *testing.T) {
+	bin := noSpecCLIs(t)
+	addCLI(t, bin, "specify")
+	ts := newTestServer(t, ServerConfig{})
+	id := addProject(t, ts.m, specFolder(t, ""))
+	path := "/api/projects/" + id + "/spec"
+	check := func(want bool) {
+		t.Helper()
+		cfg, err := ts.m.store.Load()
+		noErr(t, err)
+		st, _ := specGet(t, ts, path)
+		if cfg.WebProjects[id].SpecSetupDismissed != want || st.SetupDismissed != want {
+			t.Fatalf("dismissed = stored %v, read %v; want %v", cfg.WebProjects[id].SpecSetupDismissed, st.SetupDismissed, want)
+		}
+	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, path, `{"action":"dismiss_setup"}`, withCookie(ts))
+	check(true)
+	specPost(t, ts, http.StatusOK, path, `{"action":"offer_setup"}`)
+	check(false)
+	ts.want(t, http.StatusNoContent, http.MethodPost, path, `{"action":"dismiss_setup"}`, withCookie(ts))
+	check(true)
+
+	stubSpecExec(t, func(_ context.Context, dir string, _, _ []string) (int, string, error) {
+		noErr(t, os.MkdirAll(filepath.Join(dir, ".specify"), 0o750))
+		return 0, "", nil
+	})
+	if res, body := setupPost(t, ts, http.StatusOK, id, `{"tool":"speckit","mode":"init"}`); !res.OK || res.State.SetupDismissed {
+		t.Fatalf("init = %s", body)
+	}
+	check(false)
 }

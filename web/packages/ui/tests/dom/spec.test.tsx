@@ -683,7 +683,7 @@ describe('offering again from Tools', () => {
     expect(section.getByText('Spec Kit in this Thread')).toBeTruthy();
     expect(section.getByText('Declined: you chose Not now')).toBeTruthy();
     expect(section.queryByText(/^Setup offer/)).toBeNull();
-    await user.click(section.getByRole('button', { name: 'Offer again' }));
+    await user.click(section.getByRole('button', { name: 'Offer Spec Kit in this Thread again' }));
     expect(action).toHaveBeenLastCalledWith('t3', { action: 'reoffer' });
     expect(await screen.findByText('This Project uses Spec Kit.')).toBeTruthy();
     await waitFor(() => expect(offers(within(screen.getByRole('dialog', { name: 'Tools' })))).toBeNull());
@@ -696,7 +696,7 @@ describe('offering again from Tools', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
     const section = within(offers((await agentTab(user))!)!);
     expect(section.getByText('Spec Kit in this Thread')).toBeTruthy();
-    await user.click(section.getByRole('button', { name: 'Offer again' }));
+    await user.click(section.getByRole('button', { name: 'Offer Spec Kit in this Thread again' }));
     expect(await screen.findByText('Spec Kit is installed on this machine.')).toBeTruthy();
     expect(action).not.toHaveBeenCalled();
   });
@@ -710,10 +710,63 @@ describe('offering again from Tools', () => {
     expect(section.getByText('Setup offer · unified-agent-manager')).toBeTruthy();
     expect(section.getByText('Hidden: you chose Not in this Project')).toBeTruthy();
     expect(section.queryByText(/in this Thread$/)).toBeNull();
-    await user.click(section.getByRole('button', { name: 'Offer again' }));
+    await user.click(section.getByRole('button', { name: 'Offer Setup offer · unified-agent-manager again' }));
     expect(offer).toHaveBeenCalledWith('p1');
     expect(await screen.findByText('Spec Kit is installed on this machine.')).toBeTruthy();
     expect((await api.projectSpec('p1')).setup_dismissed).toBe(false);
+  });
+});
+
+describe('offering again: focus, both rows and read-only Threads', () => {
+  test('without custom agents the Agent tab goes with its last offer, and focus moves to the shown tab', async () => {
+    vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as unknown as Awaited<
+      ReturnType<typeof api.taskAgents>
+    >);
+    const { user } = await openSpec('#task=t3', 'offer');
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Not now' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
+    const panel = (await agentTab(user))!;
+    await user.click(panel.getByRole('button', { name: 'Offer Spec Kit in this Thread again' }));
+    expect(await screen.findByText('This Project uses Spec Kit.')).toBeTruthy();
+    await waitFor(() => expect(panel.queryByRole('tab', { name: 'Agent' })).toBeNull());
+    await waitFor(() => {
+      const focused = document.activeElement as HTMLElement;
+      expect(focused.getAttribute('role')).toBe('tab');
+      expect(focused.getAttribute('aria-selected')).toBe('true');
+    });
+  });
+
+  test('both rows: each Offer again leaves focus on what remains', async () => {
+    const { user } = await openSpec('#task=t3', 'setup');
+    await api.specAction('t3', { action: 'decline' });
+    await user.click((await row('Spec tools')).getByRole('button', { name: 'Not in this Project' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
+    const section = within(offers((await agentTab(user))!)!);
+    const project = 'Offer Setup offer · unified-agent-manager again';
+    await user.click(section.getByRole('button', { name: 'Offer Spec Kit in this Thread again' }));
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(project));
+    await user.click(section.getByRole('button', { name: project }));
+    expect(await screen.findByText('Spec Kit is installed on this machine.')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-selected')).toBe('true'));
+    expect(document.activeElement?.textContent).toBe('Agent');
+  });
+
+  test('a settled Thread shows no Offer again', async () => {
+    const { user } = await openSpec('#task=t11', 'setup', false);
+    await waitFor(() => expect(document.getElementById('composer-tools')).toBeTruthy());
+    await api.specAction('t11', { action: 'decline' });
+    await api.dismissSpecSetup('p1');
+    // Away and back, so the Thread reads its state again.
+    const read = vi.spyOn(api, 'spec');
+    window.location.hash = '#task=t3';
+    await waitFor(() => expect(read).toHaveBeenCalledWith('t3', expect.anything()));
+    window.location.hash = '#task=t11';
+    await waitFor(() => expect(read).toHaveBeenCalledWith('t11', expect.anything()));
+    expect((await api.spec('t11')).thread?.mode).toBe('declined');
+    await new Promise((r) => setTimeout(r, 50));
+    const panel = await agentTab(user);
+    if (panel) expect(offers(panel)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Offer .* again$/ })).toBeNull();
   });
 });
 

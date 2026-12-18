@@ -1,9 +1,9 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { ChevronDown, Copy, Lock, SlidersHorizontal } from 'lucide-react';
-import { useContext, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useContext, useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
-import type { Model, SessionDetail, Subagent } from '../api';
+import { readOnly, type Model, type SessionDetail, type Subagent } from '../api';
 import { cn } from '../lib/cn';
 import { useCopied } from '../lib/clipboard';
 import { specTurnedOff } from '../lib/spec';
@@ -103,7 +103,11 @@ export function ComposerTools({
   const skills = session.skills_loaded ?? [];
   const sandbox = sandboxLine(session.sandbox);
   const spec = useContext(SpecContext);
-  const specOff = subagent || !spec ? null : specTurnedOff(spec.state, { draft: spec.draft, choice: spec.choice });
+  // A read-only Thread cannot change its offers, as its composer row shows none.
+  const specOff =
+    subagent || !spec || readOnly(session)
+      ? null
+      : specTurnedOff(spec.state, { draft: spec.draft, choice: spec.choice });
   const { settings, meta } = useApp();
   const builtin = meta?.output_styles ?? [];
   // A new Thread picks from what is on offer; a started one only shows the style it pinned.
@@ -123,6 +127,26 @@ export function ComposerTools({
   const [chosen, setChosen] = useState<Tool>('context');
   if (reader && (reader.scope !== scope || reader.owner !== api)) setReader(null);
   const tab = tools.includes(chosen) ? chosen : tools[0];
+  // After an Offer again, once the offers change: the shown tab is the chosen one from now on (the Agent tab may
+  // have gone with its last offer), and focus goes to the next Offer again, else the tab, else the composer.
+  const offersKey = `${specOff?.thread ?? ''}\u0000${specOff?.project ?? ''}\u0000${tab ?? ''}`;
+  const [pressed, setPressed] = useState<string | null>(null);
+  const [refocus, setRefocus] = useState(0);
+  if (pressed !== null && pressed !== offersKey) {
+    setPressed(null);
+    if (tab) setChosen(tab);
+    setRefocus((n) => n + 1);
+  }
+  useEffect(() => {
+    if (!refocus) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    const next =
+      document.querySelector<HTMLElement>('[data-spec-offer-again]') ??
+      activeTab.current ??
+      document.getElementById('composer-text');
+    next?.focus();
+  }, [refocus]);
   const show = (tool?: Tool) => {
     if (tool) setChosen(tool);
     setReader({ open: true, phone: window.matchMedia(PHONE).matches, scope, owner: api });
@@ -216,7 +240,7 @@ export function ComposerTools({
                       <LoadedSkills skills={skills} />
                     </PanelSection>
                   )}
-                  {spec && specOff && <SpecOffers control={spec} off={specOff} />}
+                  {spec && specOff && <SpecOffers control={spec} off={specOff} onAgain={() => setPressed(offersKey)} />}
                 </>
               ) : (
                 <AgentChoices
@@ -318,7 +342,13 @@ export function ComposerTools({
 function SpecOffers({
   control,
   off,
-}: Readonly<{ control: SpecControl; off: NonNullable<ReturnType<typeof specTurnedOff>> }>) {
+  onAgain,
+}: Readonly<{
+  control: SpecControl;
+  off: NonNullable<ReturnType<typeof specTurnedOff>>;
+  /** Before an Offer again: the row it is on will go away. */
+  onAgain: () => void;
+}>) {
   const rows = [
     ...(off.thread
       ? [
@@ -347,7 +377,18 @@ function SpecOffers({
             <span className="truncate text-ui font-medium text-ink">{r.title}</span>
             <span className="text-caption text-muted">{r.reason}</span>
           </div>
-          <Button size="sm" variant="secondary" disabled={control.busy} onClick={() => void r.again()}>
+          {/* Not disabled while busy: a focused button that disables loses its focus. */}
+          <Button
+            size="sm"
+            variant="secondary"
+            data-spec-offer-again=""
+            aria-label={`Offer ${r.title} again`}
+            onClick={() => {
+              if (control.busy) return;
+              onAgain();
+              void r.again();
+            }}
+          >
             Offer again
           </Button>
         </div>

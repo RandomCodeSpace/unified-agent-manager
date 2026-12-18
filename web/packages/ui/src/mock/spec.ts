@@ -515,6 +515,8 @@ export function specMock({
         if (action === 'accept' || action === 'decline') {
           if (!current.tool && action === 'accept')
             return json(409, { error: 'neither Spec Kit nor OpenSpec is set up in this folder' });
+          if (!current.tool && !current.tools?.some((x) => x.can_setup))
+            return json(409, { error: 'neither Spec Kit nor OpenSpec is set up or can be set up in this folder' });
           const tool = current.thread?.tool ?? (current.tool || undefined);
           threads.set(t.id, {
             ...current.thread,
@@ -524,7 +526,9 @@ export function specMock({
         } else if (action === 'reoffer') {
           const record = threads.get(t.id);
           if (record?.mode === 'declined') {
-            if (record.tool) threads.set(t.id, { ...record, mode: 'offered' });
+            const history = !!(record.change || record.ran?.length || record.skipped?.length);
+            if ((record.tool && record.tool === current.tool) || history)
+              threads.set(t.id, { ...record, mode: 'offered' });
             else threads.delete(t.id);
           }
         } else if (action === 'skip') {
@@ -584,6 +588,8 @@ export function specMock({
           });
         }
         setUp.set(id, chosen);
+        // As the service: a tool set up clears the Project's Not in this Project.
+        if (body.mode === 'init') dismissed.delete(id);
         return json(200, { ok: true, exit_code: 0, stderr_tail: '', state: projectState() });
       }
       if (method === 'GET') {
