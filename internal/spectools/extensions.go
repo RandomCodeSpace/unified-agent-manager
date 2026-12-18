@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -36,6 +37,7 @@ const (
 	maxManifestBytes    = 256 << 10
 	maxCatalogBytes     = 4 << 20
 	maxCatalogDownloads = 4
+	maxProvidesBytes    = 1024
 )
 
 // builtinTimeout bounds the interpreter run that finds the built-ins;
@@ -75,6 +77,9 @@ type Extension struct {
 	Repository  string `json:"repository"`
 	// CatalogURL is the catalog an org entry installs from.
 	CatalogURL string `json:"-"`
+	// Provides is the names of its commands and hooks, space separated, for
+	// suggestions to match.
+	Provides string `json:"-"`
 }
 
 // Catalog is one catalog the org catalogs file lists. Error is why it
@@ -95,6 +100,9 @@ type ExtensionList struct {
 	Catalogs   []Catalog
 	Extensions []Extension
 	Note       string
+	// BuiltinsFailed and CatalogsFailed say the built-ins or the catalogs
+	// file could not be read, so their entries are missing, not gone.
+	BuiltinsFailed, CatalogsFailed bool
 }
 
 // ExtensionCache finds Spec Kit extensions and keeps them: the built-ins
@@ -132,7 +140,7 @@ type orgList struct {
 func (c *ExtensionCache) List(ctx context.Context, specify, source string, refresh bool, rt http.RoundTripper) ExtensionList {
 	builtins, builtinNote := c.builtinList(ctx, specify, refresh)
 	org := c.orgCatalogs(ctx, source, refresh, rt)
-	out := ExtensionList{Catalogs: slices.Clone(org.catalogs), Extensions: append(slices.Clone(builtins), org.entries...)}
+	out := ExtensionList{Catalogs: slices.Clone(org.catalogs), Extensions: append(slices.Clone(builtins), org.entries...), BuiltinsFailed: builtinNote != "", CatalogsFailed: org.note != ""}
 	var notes []string
 	for _, n := range []string{builtinNote, org.note} {
 		if n != "" {
@@ -290,7 +298,25 @@ type manifest struct {
 
 func (m manifest) extension() Extension {
 	x := m.Extension
-	return Extension{ID: x.ID, Name: cmp.Or(x.Name, x.ID), Version: x.Version, Description: x.Description, Author: x.Author, Category: x.Category, Effect: x.Effect, License: x.License, Repository: x.Repository, Commands: len(m.Provides.Commands), Hooks: len(m.Hooks)}
+	var names []string
+	for _, c := range m.Provides.Commands {
+		if c, ok := c.(map[string]any); ok {
+			if name, ok := c["name"].(string); ok {
+				names = append(names, name)
+			}
+		}
+	}
+	names = append(names, slices.Sorted(maps.Keys(m.Hooks))...)
+	return Extension{ID: x.ID, Name: cmp.Or(x.Name, x.ID), Version: x.Version, Description: x.Description, Author: x.Author, Category: x.Category, Effect: x.Effect, License: x.License, Repository: x.Repository, Commands: len(m.Provides.Commands), Hooks: len(m.Hooks), Provides: providesText(names)}
+}
+
+// providesText joins command and hook names, at most maxProvidesBytes.
+func providesText(names []string) string {
+	text := strings.Join(names, " ")
+	if len(text) > maxProvidesBytes {
+		text = strings.ToValidUTF8(text[:maxProvidesBytes], "")
+	}
+	return text
 }
 
 // readManifest reads the regular file name in root, at most limit bytes,
@@ -419,7 +445,8 @@ func readCatalog(ctx context.Context, cat Catalog, rt http.RoundTripper) ([]Exte
 			version = ""
 		}
 		out = append(out, Extension{ID: id, Name: cmp.Or(e.Name, id), Version: version, Description: e.Description, Author: e.Author, Category: e.Category, Effect: e.Effect, License: e.License, Repository: e.Repository,
-			Source: cat.Name, Installable: cat.InstallAllowed && version != "", Commands: count(e.Provides.Commands), Hooks: count(e.Provides.Hooks), CatalogURL: cat.URL})
+			Source: cat.Name, Installable: cat.InstallAllowed && version != "", Commands: count(e.Provides.Commands), Hooks: count(e.Provides.Hooks), CatalogURL: cat.URL,
+			Provides: providesText(append(listNames(e.Provides.Commands), listNames(e.Provides.Hooks)...))})
 	}
 	return out, ""
 }
@@ -439,6 +466,29 @@ func count(raw json.RawMessage) int {
 		return len(list)
 	}
 	return 0
+}
+
+// listNames reads the names in a provides list: strings, or objects with a
+// name; nil for a count.
+func listNames(raw json.RawMessage) []string {
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	var names []string
+	for _, item := range list {
+		var name string
+		var obj struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(item, &name) != nil && json.Unmarshal(item, &obj) == nil {
+			name = obj.Name
+		}
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // InstalledExtension is an extension installed in a Project.

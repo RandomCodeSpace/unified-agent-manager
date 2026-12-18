@@ -167,6 +167,9 @@ type Project struct {
 	// specSetupDismissed is the owner's "Not in this Project" for setting up
 	// Spec Kit or OpenSpec (spec.go).
 	specSetupDismissed bool
+	// specSuggest is the stored record of the Project's Spec Kit extension
+	// suggestions (spec_suggest.go); nil before the first check.
+	specSuggest *store.WebSpecSuggest
 	// linkTried is set once this run tried to detect a nil BranchLink.
 	linkTried bool
 	// originWeb is the web address Dir's origin remote gives (originWebURL),
@@ -346,6 +349,9 @@ type Settings struct {
 	// SpecTools reads Spec Kit and OpenSpec set-ups and progress for
 	// Threads (spec.go); on by default.
 	SpecTools bool `json:"spec_tools"`
+	// SDDSuggestExtensions suggests Spec Kit extensions for each Project
+	// with Spec Kit set up (spec_suggest.go); off by default.
+	SDDSuggestExtensions bool `json:"sdd_suggest_extensions,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a setup adds to a Project (spectools.CleanOrgSource);
 	// omitted when unset.

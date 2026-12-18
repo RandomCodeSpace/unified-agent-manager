@@ -101,8 +101,8 @@ func TestBuiltinExtensions(t *testing.T) {
 	var c ExtensionCache
 	got := c.List(t.Context(), specify, "", false, nil)
 	want := []Extension{
-		{ID: "git", Name: "Git Branching Workflow", Version: "1.0.11", Description: "Feature branches", Author: "spec-kit-core", Source: SourceBuiltin, Builtin: true, Installable: true, Commands: 2, Hooks: 3, License: "MIT", Repository: "https://github.com/github/spec-kit"},
-		{ID: "assess", Name: "Idea Assessment Pipeline", Version: "1.0.3", Category: "process", Effect: "read-write", Source: SourceBuiltin, Builtin: true, Installable: true, Commands: 1},
+		{ID: "git", Name: "Git Branching Workflow", Version: "1.0.11", Description: "Feature branches", Author: "spec-kit-core", Source: SourceBuiltin, Builtin: true, Installable: true, Commands: 2, Hooks: 3, License: "MIT", Repository: "https://github.com/github/spec-kit", Provides: "speckit.git.feature speckit.git.commit after_plan after_tasks before_specify"},
+		{ID: "assess", Name: "Idea Assessment Pipeline", Version: "1.0.3", Category: "process", Effect: "read-write", Source: SourceBuiltin, Builtin: true, Installable: true, Commands: 1, Provides: "speckit.assess.intake"},
 	}
 	if got.Note != "" || !reflect.DeepEqual(got.Extensions, want) || len(got.Catalogs) != 0 {
 		t.Fatalf("list = %+v", got)

@@ -98,6 +98,9 @@ other than newline and tab.
 When `specify` is found, **Spec Kit extensions** lists the built-in
 extensions and the entries of your org's catalogs. Pick a Project to
 install or remove them there. See [[guide/spec-tools#Extensions]].
+**Suggest extensions for each Project**, off by default, starts that list
+with the extensions suggested for the picked Project. See
+[[guide/spec-tools#Suggestions]].
 
 ## Models & AI
 

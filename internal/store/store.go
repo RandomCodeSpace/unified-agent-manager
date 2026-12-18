@@ -844,8 +844,35 @@ type WebProject struct {
 	// SpecSetupDismissed turns the offer to set up Spec Kit or OpenSpec off
 	// for the Project ("Not in this Project").
 	SpecSetupDismissed bool `json:"spec_setup_dismissed,omitempty"`
+	// SpecSuggest is the Project's Spec Kit extension suggestions for one
+	// catalog content; nil before the first check.
+	SpecSuggest *WebSpecSuggest `json:"spec_suggest,omitempty"`
 
 	unknown map[string]json.RawMessage
+}
+
+// WebSpecSuggest is a Project's Spec Kit extension suggestions for the
+// catalog content whose hash is Catalog, made of the hashes of each source
+// in Sources. Ranked are the suggestions of the check at CheckedAt in their
+// order, with the Utility model's reason ("" when the rules' reason
+// stands); Failed says why the model gave none. Dismissed are the
+// extensions the owner marked "Not useful". A record for other catalog
+// content counts as none.
+type WebSpecSuggest struct {
+	Catalog   string              `json:"catalog"`
+	Sources   map[string]string   `json:"sources,omitempty"`
+	CheckedAt time.Time           `json:"checked_at,omitzero"`
+	Ranked    []WebSpecSuggestion `json:"ranked,omitempty"`
+	Failed    string              `json:"failed,omitempty"`
+	Dismissed []WebSpecSuggestion `json:"dismissed,omitempty"`
+}
+
+// WebSpecSuggestion is one suggestion: extension ID from Source, with the
+// Utility model's Reason when ranked.
+type WebSpecSuggestion struct {
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // WebChart is a chart pinned to a Project. Command, when set on a pin the
@@ -1052,6 +1079,9 @@ type WebSettings struct {
 	// SpecToolsOff turns off reading Spec Kit and OpenSpec set-ups and
 	// progress. On when absent.
 	SpecToolsOff bool `json:"spec_tools_off,omitempty"`
+	// SDDSuggestExtensions suggests Spec Kit extensions for each Project
+	// with Spec Kit set up. Off when absent.
+	SDDSuggestExtensions bool `json:"sdd_suggest_extensions,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a Spec Kit or OpenSpec setup adds to a Project: an
 	// absolute path, a path starting with ~/ or an https address. None when

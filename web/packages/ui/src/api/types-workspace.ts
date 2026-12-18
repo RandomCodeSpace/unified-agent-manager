@@ -716,6 +716,33 @@ export interface SpecExtensionProject {
   name: string;
   speckit: boolean;
   installed: number;
+  /** Suggestions left from the last check for this catalog content; absent while suggestions are off or before a check. */
+  suggested?: number;
+}
+
+/**
+ * A suggested extension: `reason` is the Utility model's (`by` `utility`) or the rules' (`by` `facts`); `facts` are the
+ * Project facts that matched it, such as `.github/ISSUE_TEMPLATE`.
+ */
+export interface SpecSuggestion extends SpecExtension {
+  reason: string;
+  by: 'facts' | 'utility';
+  facts: string[];
+}
+
+/**
+ * `GET /api/projects/{id}/spec/suggestions`: `on` false, with empty lists, while the switch is off or the Project has no
+ * Spec Kit. `note` says why the Utility model gave no reasons; `dismissed` are the ones marked "Not useful".
+ */
+export interface SpecSuggestions {
+  on: boolean;
+  /** The hash of the catalog content the list is for; a change names it. */
+  catalog: string;
+  checked_at?: string;
+  note: string;
+  catalogs: SpecExtensionCatalog[];
+  suggestions: SpecSuggestion[];
+  dismissed: SpecSuggestion[];
 }
 
 /**
