@@ -292,11 +292,37 @@ func shellHasC(words []string, lits []bool) (int, bool) {
 	return -1, false
 }
 
-// nestedShellC finds sh/bash -c at any position in words and returns the index
-// of its script word (-1 when unreadable or missing) and whether one was found.
+// flockHasC reports whether a flock invocation passes -c/--command to run a
+// shell command string, and the index of the script word if literal (else -1).
+func flockHasC(words []string, lits []bool) (int, bool) {
+	if len(words) == 0 || !lits[0] || path.Base(words[0]) != "flock" {
+		return -1, false
+	}
+	next, script := wrapperCommandAt(words)
+	if script > 0 {
+		if !lits[script] {
+			return -1, true
+		}
+		return script, true
+	}
+	if next >= len(words) && slices.ContainsFunc(words[1:], func(w string) bool { return w == "-c" || w == "--command" }) {
+		return -1, true
+	}
+	return -1, false
+}
+
+// nestedShellC finds sh/bash -c or flock <file> -c at any position in words
+// and returns the index of its script word (-1 when unreadable or missing)
+// and whether one was found.
 func nestedShellC(words []string, lits []bool) (int, bool) {
 	for i := range words {
 		if idx, ok := shellHasC(words[i:], lits[i:]); ok {
+			if idx >= 0 {
+				return i + idx, true
+			}
+			return -1, true
+		}
+		if idx, ok := flockHasC(words[i:], lits[i:]); ok {
 			if idx >= 0 {
 				return i + idx, true
 			}

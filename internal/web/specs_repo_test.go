@@ -169,6 +169,44 @@ func TestSpecsRepoAccess(t *testing.T) {
 	if deny := edit(filepath.Join(specs, "specs", "004-csv-export", "spec.md")); deny != "" {
 		t.Fatalf("edit in the specs folder: %q", deny)
 	}
+	create := func(path string) string {
+		return m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "create", Workdir: s.workdir, Args: map[string]any{"path": path}}).Deny
+	}
+	if deny := create(filepath.Join(specs, "specs", "005-new", "spec.md")); deny != "" {
+		t.Fatalf("create in the specs folder: %q", deny)
+	}
+	billingDir, err := filepath.EvalSymlinks(t.TempDir())
+	noErr(t, err)
+	billingID := addProject(t, m, billingDir)
+	billingSpecs := mkdir(t, repo, "billing-api")
+	putSpecsRepo(t, ts, http.StatusOK, billingID, specsBody(repo, "billing-api"))
+	editAlias := filepath.Join(resolvedTemp(t), "edit-alias")
+	noErr(t, os.Symlink(repo, editAlias))
+	noErr(t, os.Symlink(billingSpecs, filepath.Join(specs, "other-link")))
+	for _, path := range []string{
+		filepath.Join(repo, ".git", "hooks", "pre-commit"),
+		filepath.Join(editAlias, ".git", "hooks", "pre-commit"),
+		filepath.Join(billingSpecs, "spec.md"),
+		filepath.Join(editAlias, "billing-api", "spec.md"),
+		filepath.Join(specs, "other-link", "spec.md"),
+		filepath.Join(repo, "unclaimed", "spec.md"),
+	} {
+		if deny := edit(path); deny == "" {
+			t.Errorf("edit %s was allowed", path)
+		}
+		if deny := create(path); deny == "" {
+			t.Errorf("create %s was allowed", path)
+		}
+	}
+	// Identity checks match a second name for the specs repo directly.
+	m.mu.Lock()
+	if got := m.editProjectLocked(filepath.Join(editAlias, "billing-api", "spec.md")); got == nil || got.ID != billingID {
+		t.Errorf("editProjectLocked(alias/billing-api) = %+v, want %s", got, billingID)
+	}
+	if deny := m.specsEditDenyLocked(s, filepath.Join(editAlias, ".git", "hooks", "pre-commit")); deny == "" {
+		t.Error("specsEditDenyLocked allowed alias/.git/hooks/pre-commit")
+	}
+	m.mu.Unlock()
 
 	// git in the shared specs repo stays in the Thread's own folder there,
 	// in its Project's folder or in a worktree alike.
@@ -199,6 +237,16 @@ func TestSpecsRepoAccess(t *testing.T) {
 		t.Fatalf("other request = %+v", otherConv.Request())
 	}
 	o := budgetSession(t, m, otherSum.ID)
+	for _, path := range []string{
+		filepath.Join(repo, ".git", "hooks", "pre-commit"),
+		filepath.Join(specs, "spec.md"),
+	} {
+		for _, tool := range []string{"edit", "create"} {
+			if deny := m.preToolUse(t.Context(), o, agentapi.ToolUse{Tool: tool, Workdir: o.workdir, Args: map[string]any{"path": path}}).Deny; deny == "" {
+				t.Errorf("other Project %s %s was allowed", tool, path)
+			}
+		}
+	}
 	aliasParent := resolvedTemp(t)
 	alias := filepath.Join(aliasParent, "link-specs")
 	noErr(t, os.Symlink(repo, alias))
@@ -253,6 +301,11 @@ func TestSpecsRepoAccess(t *testing.T) {
 		"git -c core.worktree=link-specs -C " + aliasParent + " rm -f ledger-app/a.md":       true,
 		"git --config-env=core.worktree=WT status":                                           true,
 		"flock /tmp/l bash -c 'git -C " + alias + " rm -f ledger-app/a.md'":                  true,
+		"flock /tmp/l -c 'git -C " + alias + " reset --hard'":                                true,
+		"flock /tmp/l -c 'echo ok'":                                                          false,
+		"flock /tmp/l -c \"$CMD\"":                                                           true,
+		"flock /tmp/l -c":                                                                    true,
+		"rbash -c 'git -C " + alias + " reset --hard'":                                       true,
 		"eval 'cd " + aliasParent + " && git -C link-specs rm -f ledger-app/a.md'":           true,
 		"exec git -C " + alias + " status":                                                   true,
 		"nohup git -C " + alias + " status":                                                  true,
@@ -414,6 +467,23 @@ func gitTable(t *testing.T, git func(string) string, specs, repo string, worktre
 		"timeout 60 npm test":                                                        false,
 		"time npm test":                                                              false,
 		"echo done":                                                                  false,
+		// Process wrappers and rbash around destructive git against the specs repo.
+		"flock /tmp/l git -C " + other + " reset --hard":           true,
+		"flock -w 5 /tmp/l git -C " + other + " rm -f a.md":        true,
+		"flock /tmp/l -c 'git -C " + other + " reset --hard'":      true,
+		"flock /tmp/l --command 'git -C " + other + " rm -f a.md'": true,
+		"taskset 0x1 git -C " + other + " reset --hard":            true,
+		"taskset -c 0-3 git -C " + other + " rm -f a.md":           true,
+		"prlimit --nofile=1024 git -C " + other + " reset --hard":  true,
+		"ionice -c 3 git -C " + other + " reset --hard":            true,
+		"nice -n 10 git -C " + other + " reset --hard":             true,
+		"chrt -o 0 git -C " + other + " reset --hard":              true,
+		"setsid -w git -C " + other + " reset --hard":              true,
+		"stdbuf -oL git -C " + other + " reset --hard":             true,
+		"timeout 5 git -C " + other + " reset --hard":              true,
+		"timeout -k 5 -s KILL 30s git -C " + other + " rm -f a.md": true,
+		"unbuffer -p git -C " + other + " reset --hard":            true,
+		"rbash -c 'git -C " + other + " reset --hard'":             true,
 	} {
 		if got := git(command); (got != "") != deny {
 			t.Errorf("%q: deny = %q", command, got)

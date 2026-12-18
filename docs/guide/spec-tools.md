@@ -162,10 +162,11 @@ In a specs repo, the Project's folder holds what each tool keeps:
   `store: team-specs-ledger-app` in the Project, so OpenSpec finds the
   store. The Project's OpenSpec org file is not added.
 
-Each Thread of the Project can read and write the folder. Threads of
-other Projects cannot. Threads in worktrees share the one checkout. The
-**Feature** panel shows where the feature is, such as
-`specs repo · team-specs/ledger-app/`, and its files open in the viewer.
+Each Thread of the Project can read and write its own folder there, not
+`.git` or another Project's folder. Threads of other Projects cannot.
+Threads in worktrees share the one checkout. The **Feature** panel shows
+where the feature is, such as `specs repo · team-specs/ledger-app/`, and
+its files open in the viewer.
 
 Other Projects share the repository, so git there stays in the Project's
 folder. A command must name the folder with `-C`, as in
@@ -189,10 +190,10 @@ Projects may not point `-C`, `--git-dir`, `--work-tree` or a `GIT_`
 variable into a specs repo. UAM compares folders by identity, so a
 second name for the repo, such as a link, counts as the repo.
 
-Like the [[guide/approvals-and-safety#Git guard|git guard]], this check
-reads the command's text. It cannot see commands inside a script that
-names no specs repo, or a folder or variable an earlier command left in
-the shell.
+Like the [[guide/approvals-and-safety#Git guard|git guard]], the specs
+repo git guard catches mistakes and is not a security boundary. It reads
+the command's text, so shell variables, scripts and earlier shell state
+can get past it.
 
 A specs repo must be the top folder of a git repository, not a worktree
 or a submodule. It cannot be your home folder or hold it. It cannot be,

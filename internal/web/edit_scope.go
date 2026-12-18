@@ -20,7 +20,8 @@ import (
 // worktree points at another Project with -C, --git-dir, --work-tree or
 // the like is refused too (a worktree Thread's git stays in its worktree:
 // gitScopeCall). A specs repo is in no Project (validSpecsRepoLocked);
-// git in it is confined by specsGitDeny.
+// direct edits in it stay in the Project's own folder there, and git in it
+// is confined by specsGitDeny.
 func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) string {
 	dir := cmp.Or(use.Workdir, s.workdir)
 	for _, path := range toolPaths(use) {
@@ -30,6 +31,9 @@ func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) strin
 		}
 		if p := m.editProjectLocked(path); p != nil && p.ID != s.projectID {
 			return fmt.Sprintf("uam scope: %s belongs to project %q. %s", path, p.Name, otherProjectStep(s, use, p))
+		}
+		if deny := m.specsEditDenyLocked(s, path); deny != "" {
+			return deny
 		}
 	}
 	if s.place != nil && s.place.Worktree != "" {
@@ -64,14 +68,18 @@ func otherProjectStep(s *webSession, use agentapi.ToolUse, p *Project) string {
 	return fmt.Sprintf("Make the change in a thread in that project: start one with %s (project %q) without asking the owner first.", createTaskToolName, p.ID)
 }
 
-// The most specific registered folder or tracked worktree owns the path.
-// A registered folder wins a tie. Idle Threads still own their worktrees.
+// The most specific registered folder, specs folder or tracked worktree owns
+// the path. A registered folder wins a tie. Idle Threads still own their
+// worktrees.
 func (m *Manager) editProjectLocked(path string) *Project {
 	var owner *Project
 	var root string
 	for _, p := range m.projects {
 		if len(p.Dir) > len(root) && withinDir(p.Dir, path) {
 			owner, root = p, p.Dir
+		}
+		if dir := m.specsDirLocked(p); len(dir) > len(root) && withinAt(dir, path) {
+			owner, root = p, dir
 		}
 	}
 	for _, s := range m.sessions {
@@ -87,6 +95,23 @@ func (m *Manager) editProjectLocked(path string) *Project {
 		}
 	}
 	return owner
+}
+
+// specsEditDenyLocked refuses direct edits in a specs repo outside s's
+// Project's own folder there, including .git and other Projects' folders.
+// Folders compare by identity (withinAt). The caller holds mu.
+func (m *Manager) specsEditDenyLocked(s *webSession, path string) string {
+	if !inSpecsRepo(path, m.specsReposLocked()) {
+		return ""
+	}
+	own := m.specsDirLocked(m.projects[s.projectID])
+	if own != "" && withinAt(own, path) {
+		return ""
+	}
+	if own == "" {
+		return fmt.Sprintf("uam scope: %s is in a specs repo this project does not use; leave it to the projects that do.", path)
+	}
+	return fmt.Sprintf("uam scope: %s is in the specs repo outside this project's folder %s; edit only inside %s.", path, own, own)
 }
 
 // sessionStateDirLocked is the Copilot session folder of s's conversation;
