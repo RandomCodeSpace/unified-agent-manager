@@ -174,3 +174,101 @@ test('the SDD constitution from a local file is written into a Project that Set 
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }
 });
+
+/**
+ * Stands in for the Python that runs Spec Kit 1.5.1's `specify`: asked for the folder of its bundled extensions
+ * (`-I -c …`) it names `core`; otherwise it runs the script it is given, as the kernel passes `specify` to it.
+ */
+const interpreterStub = (core: string) => `#!/bin/sh
+if [ "$1" = -I ]; then printf '%s\\n' '${core}'; exit 0; fi
+exec /bin/sh "$@"
+`;
+
+/** A `specify` whose `extension add` and `remove` write what Spec Kit 1.5.1 records for an installed extension. */
+const extensionSpecifyStub = (interpreter: string) => `#!${interpreter}
+[ "$1" = extension ] || exit 0
+case "$2" in
+add)
+  mkdir -p ".specify/extensions/$3"
+  printf 'installed:\\n  - %s\\n' "$3" > .specify/extensions.yml
+  printf 'extension:\\n  id: %s\\n  name: Git Branching Workflow\\n  version: "1.0.11"\\n' "$3" > ".specify/extensions/$3/extension.yml"
+  ;;
+remove)
+  rm -rf ".specify/extensions/$3"
+  printf 'installed: []\\n' > .specify/extensions.yml
+  ;;
+esac
+`;
+
+test('SDD lists the extensions built into specify, installs and removes one in a Project, and resets a first-step text', async ({
+  browser,
+  uam,
+}) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-sdd-ext-'));
+  const bin = path.join(root, 'bin');
+  const core = path.join(root, 'core-pack', 'extensions');
+  fs.mkdirSync(bin);
+  fs.mkdirSync(path.join(core, 'git'), { recursive: true });
+  fs.writeFileSync(
+    path.join(core, 'git', 'extension.yml'),
+    'extension:\n  id: git\n  name: Git Branching Workflow\n  version: "1.0.11"\n  description: Feature branch creation and Git remote detection.\n  author: spec-kit-core\n  category: core\n  effect: read-write\n',
+  );
+  const interpreter = path.join(bin, 'python-stub');
+  fs.writeFileSync(interpreter, interpreterStub(core), { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'specify'), extensionSpecifyStub(interpreter), { mode: 0o755 });
+  const { proc, url } = await startService(binary(), root, '127.0.0.1:0', {
+    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
+  });
+  const context = await browser.newContext({ baseURL: url, viewport: { width: 1600, height: 1000 } });
+  try {
+    const token = fs.readFileSync(path.join(root, 'config', 'web-token'), 'utf8').trim();
+    expect((await context.request.post(`${url}/api/login`, { data: { token } })).status()).toBe(204);
+    const dir = path.join(root, 'home', 'projects', 'ledger-app');
+    fs.cpSync(uam.templateRepo, dir, { recursive: true });
+    specKitFolder(dir);
+    expect((await context.request.post(`${url}/api/projects`, { data: { dir } })).ok()).toBe(true);
+    const page = await context.newPage();
+    const settings = async () =>
+      (await (await context.request.get(`${url}/api/settings`)).json()) as Record<string, unknown>;
+
+    await openSettings(page, 'SDD');
+    // The first-step text saves, and Reset to default puts the service's default back.
+    const speckit = page.getByRole('region', { name: /^Spec Kit setup defaults/ });
+    const first = speckit.getByRole('textbox', { name: 'First step for existing code' });
+    await expect(first).toHaveValue(/^Review the repository structure/);
+    await first.fill('Keep the public API.');
+    await speckit.getByRole('button', { name: 'Save Spec Kit first step for existing code' }).click();
+    await expect.poll(async () => (await settings()).sdd_speckit_first_existing).toBe('Keep the public API.');
+    await speckit.getByRole('button', { name: 'Reset Spec Kit first step for existing code to default' }).click();
+    await expect.poll(async () => (await settings()).sdd_speckit_first_existing).toMatch(/^Review the repository/);
+    await expect(first).toHaveValue(/^Review the repository structure/);
+
+    // The built-in extension, installed in the Project after the confirmation.
+    const list = page.getByRole('list', { name: 'Spec Kit extensions' });
+    const git = list.getByRole('listitem', { name: 'Git Branching Workflow' });
+    await expect(git.getByText('Built-in')).toBeVisible();
+    await git.getByRole('button', { name: 'Install Git Branching Workflow in…' }).click();
+    await page.getByRole('menuitem', { name: 'ledger-app' }).click();
+    const install = page.getByRole('dialog', { name: /Install Git Branching Workflow in ledger-app/ });
+    await expect(install.getByText('specify extension add git', { exact: true })).toBeVisible();
+    await install.getByRole('button', { name: 'Install' }).click();
+    await expect(install).toBeHidden();
+    await expect(git.getByText('Installed in ledger-app')).toBeVisible();
+    expect(fs.readFileSync(path.join(dir, '.specify', 'extensions.yml'), 'utf8')).toContain('- git');
+
+    // With the Project picked, Remove asks first and the row offers Install again.
+    await page.getByRole('button', { name: 'Project: All' }).click();
+    await page.getByRole('menuitemradio', { name: /ledger-app/ }).click();
+    await git.getByRole('button', { name: 'Remove Git Branching Workflow' }).click();
+    const remove = page.getByRole('dialog', { name: /Remove Git Branching Workflow from ledger-app/ });
+    await expect(remove.getByText('specify extension remove git --force --keep-config')).toBeVisible();
+    await remove.getByRole('button', { name: 'Remove' }).click();
+    await expect(remove).toBeHidden();
+    await expect(git.getByRole('button', { name: 'Install Git Branching Workflow' })).toBeVisible();
+    expect(fs.existsSync(path.join(dir, '.specify', 'extensions', 'git'))).toBe(false);
+  } finally {
+    await context.close();
+    await stopService(proc);
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});

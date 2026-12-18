@@ -2,6 +2,7 @@
 // Project has a spec tool unless `?mock&spec=<scenario>` gives every one the scenario, or a test sets one with
 // `set`. Every other request to these routes answers 404, as an older service does.
 
+import { DEFAULT_SDD_FIRST } from '../api';
 import type {
   Item,
   SessionDetail,
@@ -43,6 +44,8 @@ export const SPEC_SCENARIOS = [
   'implement',
   'done',
   'openspec-apply',
+  'extensions',
+  'extensions-blocked',
   'disabled',
 ] as const;
 export type SpecScenario = (typeof SPEC_SCENARIOS)[number];
@@ -271,17 +274,26 @@ function ranSteps(items: Item[]): string[] {
   });
 }
 
+/** The first-step texts as the service reads them while the owner never set them: the defaults. */
+export const FIRST_DEFAULTS = {
+  sdd_speckit_first_existing: DEFAULT_SDD_FIRST.speckit_existing,
+  sdd_speckit_first_new: DEFAULT_SDD_FIRST.speckit_new,
+  sdd_openspec_first_existing: DEFAULT_SDD_FIRST.openspec_existing,
+  sdd_openspec_first_new: DEFAULT_SDD_FIRST.openspec_new,
+} satisfies Partial<Settings>;
+
 /** The org files' Settings defaults the `setup-org` scenarios start with (`orgSettings`), as an owner behind a firewall sets them. */
 export const ORG_DEFAULTS = {
   sdd_found: { speckit: true, openspec: true },
   sdd_speckit_constitution: 'https://git.corp.example/eng/standards/raw/constitution.md',
   sdd_speckit_catalogs: '~/org/extension-catalogs.yml',
   sdd_openspec_config: 'https://git.corp.example/eng/standards/raw/openspec-config.yaml',
+  ...FIRST_DEFAULTS,
 } satisfies Partial<Settings>;
 
-/** The Settings that start a scenario: the org defaults for the `setup-org` ones, none for any other. */
+/** The Settings that start a scenario: the org defaults for the `setup-org` and `extensions` ones, none for any other. */
 export function orgSettings(scenario: string | null): Partial<Settings> {
-  return scenario?.startsWith('setup-org') ? ORG_DEFAULTS : {};
+  return scenario?.startsWith('setup-org') || scenario?.startsWith('extensions') ? ORG_DEFAULTS : {};
 }
 
 /** As the service's table: each org file, its tool, the Settings default it takes and where it goes. */
@@ -441,11 +453,20 @@ function scenarioState(scenario: SpecScenario, c: Context): SpecState {
         { ...accepted('openspec'), change: 'add-csv-export' },
         openspecApply(true),
       );
+    case 'extensions':
+    case 'extensions-blocked':
+      // A Spec Kit Project whose Thread is at Analyze; its extensions come with the state (`specMock`'s `extensions`).
+      return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature('analyze', c.live, skipped));
     case 'specify-running':
       return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature('specify', true, skipped));
     default:
       return threadState('speckit', both(sk()), c, accepted('speckit'), speckitFeature(scenario, c.live, skipped));
   }
+}
+
+/** A Project's state has neither a Thread's record nor progress. */
+function projectView({ thread: _, feature: __, ...st }: SpecState): SpecState {
+  return st;
 }
 
 const json = (status: number, body?: unknown) =>
@@ -460,6 +481,7 @@ export function specMock({
   enabled,
   settings,
   scenario,
+  extensions,
 }: {
   task: (id: string) => SessionDetail | undefined;
   live: (t: SessionDetail) => boolean;
@@ -467,8 +489,17 @@ export function specMock({
   settings: () => Settings;
   /** `?mock&spec=<scenario>`: every Thread and Project has it. */
   scenario: string | null;
+  /** The `extensions` scenarios: a Project's installed Spec Kit extensions, undefined for one without Spec Kit. */
+  extensions?: { on: boolean; of: (projectId: string) => { id: string; name: string }[] | undefined };
 }) {
-  const all = SPEC_SCENARIOS.find((s) => s === scenario);
+  const scenarioAll = SPEC_SCENARIOS.find((s) => s === scenario);
+  /** The scenario every Project has, but none for a Project the extensions scenarios give no Spec Kit. */
+  const allFor = (projectId: string) => (extensions?.on && !extensions.of(projectId) ? undefined : scenarioAll);
+  /** The state with the Project's installed extensions, where the extensions scenarios give it Spec Kit. */
+  const withExtensions = (st: SpecState, projectId: string): SpecState => {
+    const installed = st.enabled && st.tool === 'speckit' ? extensions?.of(projectId) : undefined;
+    return installed ? { ...st, extensions: installed } : st;
+  };
   const byThread = new Map<string, SpecScenario>();
   const byProject = new Map<string, SpecScenario>();
   const threads = new Map<string, SpecThread>();
@@ -476,18 +507,38 @@ export function specMock({
   const setUp = new Map<string, SpecTool>();
   /** The Projects whose setup an org file stopped once (`setup-org-error`): the next try goes through. */
   const orgFailed = new Set<string>();
-  const forThread = (t: SessionDetail) => byThread.get(t.id) ?? byProject.get(t.project_id) ?? all;
+  const forThread = (t: SessionDetail) => byThread.get(t.id) ?? byProject.get(t.project_id) ?? allFor(t.project_id);
   const state = (s: SpecScenario, c: Context): SpecState => (enabled() ? scenarioState(s, c) : { enabled: false });
   const stateOf = (t: SessionDetail, s: SpecScenario) =>
-    state(s, {
-      thread: threads.get(t.id) ?? null,
-      ran: ranSteps(t.items),
-      live: live(t),
-      setUp: setUp.get(t.project_id),
-      dismissed: dismissed.has(t.project_id),
-      settings: settings(),
-    });
+    withExtensions(
+      state(s, {
+        thread: threads.get(t.id) ?? null,
+        ran: ranSteps(t.items),
+        live: live(t),
+        setUp: setUp.get(t.project_id),
+        dismissed: dismissed.has(t.project_id),
+        settings: settings(),
+      }),
+      t.project_id,
+    );
+  const projectStateOf = (id: string, s: SpecScenario) =>
+    withExtensions(
+      state(s, {
+        thread: null,
+        ran: [],
+        live: false,
+        setUp: setUp.get(id),
+        dismissed: dismissed.has(id),
+        settings: settings(),
+      }),
+      id,
+    );
   return {
+    /** A Project's spec state as its GET answers it; undefined where it has none. */
+    projectState(id: string): SpecState | undefined {
+      const s = byProject.get(id) ?? allFor(id);
+      return s && projectView(projectStateOf(id, s));
+    },
     /** Gives one Thread (or, with `project`, every Thread of a Project and its drafts) a scenario. */
     set(id: string, s: SpecScenario, project = false) {
       (project ? byProject : byThread).set(id, s);
@@ -545,17 +596,9 @@ export function specMock({
       m = /^\/api\/projects\/([^/]+)\/spec(\/setup)?$/.exec(path);
       if (!m) return null;
       const id = decodeURIComponent(m[1]);
-      const s = byProject.get(id) ?? all;
+      const s = byProject.get(id) ?? allFor(id);
       if (!s) return json(404, { error: 'mock: no spec route' });
-      const projectState = () =>
-        state(s, {
-          thread: null,
-          ran: [],
-          live: false,
-          setUp: setUp.get(id),
-          dismissed: dismissed.has(id),
-          settings: settings(),
-        });
+      const projectState = () => projectStateOf(id, s);
       if (m[2]) {
         if (method !== 'POST') return null;
         const chosen = body.tool === 'openspec' ? 'openspec' : 'speckit';
@@ -592,11 +635,7 @@ export function specMock({
         if (body.mode === 'init') dismissed.delete(id);
         return json(200, { ok: true, exit_code: 0, stderr_tail: '', state: projectState() });
       }
-      if (method === 'GET') {
-        // A Project's state has neither a Thread's record nor progress.
-        const { thread: _, feature: __, ...st } = projectState();
-        return json(200, st);
-      }
+      if (method === 'GET') return json(200, projectView(projectState()));
       if (method === 'POST' && body.action === 'dismiss_setup') {
         if (!enabled()) return json(200, { enabled: false });
         dismissed.add(id);

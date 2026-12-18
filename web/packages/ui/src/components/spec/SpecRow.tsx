@@ -16,8 +16,10 @@ import {
   SPEC_TOOL_LABEL,
   blockerWords,
   currentStep,
+  firstStepText,
   skippable,
   stepTasks,
+  stepTurn,
   stepWord,
   type SpecCommand,
   type SpecRow as Row,
@@ -26,6 +28,7 @@ import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { Meter } from '../ui/meter';
 import { Spinner } from '../ui/spinner';
+import { Textarea } from '../ui/textarea';
 import { useApp } from '../common';
 import { RestartConfirm, clearRestartReceipt, restartBusyCount, saveRestartReceipt } from '../UamService';
 import { OrgFiles, type OrgEditing, type OrgError } from './OrgFiles';
@@ -243,13 +246,16 @@ export function SpecTopRow({
   answering: boolean;
   disabled: boolean;
 }>) {
-  // `org`: this Project's changes to the org files' defaults; `orgError`: the file that stopped the last try.
+  // `org`: this Project's changes to the org files' defaults; `orgError`: the file that stopped the last try; `first`:
+  // the text sent with the first step, from Settings until edited for this setup.
   const [dialog, setDialog] = useState<{
     tool: SpecToolStatus;
     mode: 'init' | 'add_copilot';
     org: SpecOrgChoices;
     orgError?: OrgError;
+    first: string;
   } | null>(null);
+  const { settings } = useApp();
   const [dialogOpen, setOpen] = useState(false);
   // A setup an org file stopped opens the dialog again, maybe before its closing finished: that must not unmount it.
   const openNow = useRef(false);
@@ -261,13 +267,14 @@ export function SpecTopRow({
   const off = disabled || control.busy;
   const error = control.error || restartError;
   const project = control.projectName;
+  const firstDefault = (tool: SpecToolStatus) => tool.setup && firstStepText(settings, tool.tool, tool.setup.kind);
   const openSetup = (tool: SpecToolStatus, mode: 'init' | 'add_copilot') => {
-    setDialog({ tool, mode, org: {} });
+    setDialog({ tool, mode, org: {}, first: firstDefault(tool) ?? '' });
     setDialogOpen(true);
   };
   const confirmSetup = async () => {
     if (!dialog) return;
-    const { tool, mode, org } = dialog;
+    const { tool, mode, org, first: text } = dialog;
     setDialogOpen(false);
     const ok = await control.runSetup(tool.tool, mode, Object.keys(org).length ? org : undefined);
     if (typeof ok === 'object') {
@@ -286,7 +293,7 @@ export function SpecTopRow({
     if (!control.draft) await control.check();
     await control.answer('accept');
     const first = tool.setup?.first_step;
-    if (first) control.run(`/${tool.tool}-${first}`);
+    if (first) control.run(stepTurn(`/${tool.tool}-${first}`, text));
   };
 
   let body: ReactNode;
@@ -519,6 +526,9 @@ export function SpecTopRow({
             setDialog({ ...dialog, org, ...(stale && { orgError: undefined }) });
           }}
           orgError={dialog.orgError}
+          firstText={dialog.first}
+          firstDefault={firstDefault(dialog.tool)}
+          onFirstText={(first) => setDialog({ ...dialog, first })}
         />
       )}
     </>
@@ -642,6 +652,9 @@ function SetupDialog({
   org,
   onOrg,
   orgError,
+  firstText,
+  firstDefault,
+  onFirstText,
 }: Readonly<{
   tool: SpecToolStatus;
   mode: 'init' | 'add_copilot';
@@ -654,6 +667,11 @@ function SetupDialog({
   onOrg: (org: SpecOrgChoices) => void;
   /** The org file that stopped the last try, until this Project chooses again for it. */
   orgError?: OrgError;
+  /** The text sent with the first step, and the Settings text it starts from. */
+  firstText: string;
+  /** Undefined from a service older than the first-step texts. */
+  firstDefault?: string;
+  onFirstText: (text: string) => void;
 }>) {
   const setup: SpecSetup | undefined = tool.setup;
   // The org file whose Change field is open: setup waits for its Done or Cancel, and each opening starts with none.
@@ -729,12 +747,32 @@ function SetupDialog({
         />
       )}
       {first && (
-        <div className="mt-4 flex flex-col gap-1 rounded-md bg-fill p-3 text-ui">
-          <span className="text-caption text-muted">First step after setup</span>
-          <strong className="font-semibold text-ink">
-            {name} · {stepWord(tool.tool, first)}
-          </strong>
-          {firstStepWords[first] && <span className="text-body">{firstStepWords[first]}</span>}
+        <div className="mt-4 flex flex-col gap-1.5 rounded-md bg-fill p-3 text-ui">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <label htmlFor="spec-first-text" className="text-caption text-muted">
+              First step after setup
+            </label>
+            <strong className="font-semibold text-ink">
+              {name} · {stepWord(tool.tool, first)}
+            </strong>
+            {firstText === firstDefault && (
+              <span className="ml-auto inline-flex h-5 items-center rounded-full bg-tint-well px-1.5 text-caption font-medium text-body">
+                From Settings
+              </span>
+            )}
+          </div>
+          <Textarea
+            id="spec-first-text"
+            rows={4}
+            className="bg-raised"
+            placeholder={firstStepWords[first]}
+            aria-describedby="spec-first-sends"
+            value={firstText}
+            onChange={(e) => onFirstText(e.target.value)}
+          />
+          <span id="spec-first-sends" className="font-mono text-code-sm text-muted">
+            Sends /{tool.tool}-{first} {firstText.trim() ? 'with this text' : 'alone'}
+          </span>
         </div>
       )}
     </Dialog>

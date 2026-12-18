@@ -1,8 +1,31 @@
 // Spec Kit and OpenSpec in a Thread: the words for a tool's steps, and which row the composer shows for a SpecState.
 // Everything here reads the state the service found on disk; nothing calls a model.
-import type { SpecFeature, SpecNext, SpecProblem, SpecSetup, SpecState, SpecTool, SpecToolStatus } from '../api';
+import type {
+  SddFirstField,
+  Settings,
+  SpecFeature,
+  SpecNext,
+  SpecProblem,
+  SpecSetup,
+  SpecState,
+  SpecTool,
+  SpecToolStatus,
+} from '../api';
 
 export const SPEC_TOOL_LABEL: Record<SpecTool, string> = { speckit: 'Spec Kit', openspec: 'OpenSpec' };
+
+/** The Settings key of each first-step text in SDD. */
+export const FIRST_KEY = {
+  speckit_existing: 'sdd_speckit_first_existing',
+  speckit_new: 'sdd_speckit_first_new',
+  openspec_existing: 'sdd_openspec_first_existing',
+  openspec_new: 'sdd_openspec_first_new',
+} as const satisfies Record<SddFirstField, keyof Settings>;
+
+/** The text Settings sends with a setup's first step for a Project with code or none; undefined from an older service. */
+export function firstStepText(settings: Settings, tool: SpecTool, kind: SpecSetup['kind']): string | undefined {
+  return settings[FIRST_KEY[`${tool}_${kind}`]];
+}
 
 /** The step a Thread that accepted the offer runs first, while the tool has no feature or change for it yet. */
 export const FIRST_STEP: Record<SpecTool, string> = { speckit: 'specify', openspec: 'propose' };

@@ -2,7 +2,7 @@
 // badge in the transcript and the Settings switch, driven through the mock's spec routes (src/mock/spec.ts).
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { api, ApiError, type Item, type SpecOrgKind, type SpecState } from '../../src/api';
+import { api, ApiError, DEFAULT_SDD_FIRST, type Item, type SpecOrgKind, type SpecState } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import * as mockData from '../../src/mock/data';
 import { composer, fill, log, renderApp } from './render';
@@ -378,7 +378,7 @@ describe('org files at setup', () => {
     await user.click(back.getByRole('button', { name: 'Set up and start' }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
     expect(setup).toHaveBeenCalledTimes(2);
-    expect(prompts(mock)).toEqual(['/speckit-constitution']);
+    expect(prompts(mock)).toEqual([`/speckit-constitution ${DEFAULT_SDD_FIRST.speckit_existing}`]);
   });
 
   test('a file that fails its check or its write reads Not valid; a reason for a file not listed shows on its own', async () => {
@@ -471,7 +471,7 @@ describe('org files at setup', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click((await row('Spec tools')).getByRole('button', { name: 'Set up Spec Kit…' }));
     const reopened = within(await screen.findByRole('dialog'));
-    expect(reopened.queryByRole('textbox')).toBeNull();
+    expect(reopened.queryByRole('textbox', { name: 'Constitution for this Project' })).toBeNull();
     expect((reopened.getByRole('button', { name: 'Set up and start' }) as HTMLButtonElement).disabled).toBe(false);
   });
 

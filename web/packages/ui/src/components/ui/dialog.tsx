@@ -49,6 +49,8 @@ export interface DialogProps {
   onClosed?: () => void;
   /** The control that takes focus when the dialog opens (default: the first field or the close button). */
   initialFocus?: RefObject<HTMLElement | null>;
+  /** Where focus goes when it closes (Base UI's; default: the control that opened it). */
+  finalFocus?: ComponentProps<typeof BaseDialog.Popup>['finalFocus'];
   title: ReactNode;
   description?: ReactNode;
   children?: ReactNode;
@@ -62,6 +64,7 @@ export function Dialog({
   onOpenChange,
   onClosed,
   initialFocus,
+  finalFocus,
   title,
   description,
   children,
@@ -79,6 +82,7 @@ export function Dialog({
             data-popup=""
             className={cn(popupClass, 'px-0 pb-0 max-sm:pb-0', className)}
             initialFocus={initialFocus}
+            finalFocus={finalFocus}
           >
             <PanelHead scrolled={scrolled} className="px-5 pb-4">
               <div className="flex items-start gap-3">

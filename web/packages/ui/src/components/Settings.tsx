@@ -1250,6 +1250,9 @@ function offeredPages(meta: Catalog, accounts: boolean, sdd: boolean): readonly 
   });
 }
 
+/** Search words for SDD's first-step texts. */
+const FIRST_STEP_WORDS = 'setup prompt text constitution explore';
+
 /** The pages mounted only while on screen. */
 const ON_SCREEN_ONLY: readonly SettingsPage[] = ['archived', 'gitlab', 'worktrees', 'session-stats'];
 
@@ -1305,6 +1308,7 @@ export function SettingsView({
   tokenPricesRequest = 0,
   focusAccount,
   focusModels = false,
+  focusSdd,
 }: Readonly<{
   onClose: () => void;
   onLogout?: () => void;
@@ -1312,6 +1316,8 @@ export function SettingsView({
   focusAccount?: string;
   /** Opened on Models (the model menu's Manage). */
   focusModels?: boolean;
+  /** Opened on SDD with its extensions list on this Project (Manage in the Feature panel and Project settings). */
+  focusSdd?: string;
 }>) {
   const api = useApi();
   const { settings, dispatch, meta, metaError, loaded, refreshMeta } = useApp();
@@ -1344,6 +1350,7 @@ export function SettingsView({
     if (tokenPricesRequest || focusModels) return 'models';
     // A custom provider's key is in Custom providers (lib/failure recovery `providers`).
     if (focusAccount) return focusAccount === 'providers' ? 'providers' : 'copilot';
+    if (focusSdd) return 'sdd';
     return null;
   });
   // SDD leaves the rail when a settings update says neither spec CLI is found; its open page goes with it.
@@ -1751,14 +1758,24 @@ export function SettingsView({
         'spec kit speckit org file yml',
         settings.sdd_speckit_catalogs,
       );
+      if (settings.sdd_speckit_first_existing !== undefined) {
+        add('sdd', 'sdd-speckit-first-existing', 'Spec Kit first step for existing code', FIRST_STEP_WORDS);
+        add('sdd', 'sdd-speckit-first-new', 'Spec Kit first step for a new project', FIRST_STEP_WORDS);
+      }
+      add('sdd', 'sdd-extensions-title', 'Spec Kit extensions', 'install remove catalog marketplace');
     }
-    if (sddFound?.openspec)
+    if (sddFound?.openspec) {
       sddField(
         'sdd-openspec-config',
         'OpenSpec project config',
         'org file yaml context rules',
         settings.sdd_openspec_config,
       );
+      if (settings.sdd_openspec_first_existing !== undefined) {
+        add('sdd', 'sdd-openspec-first-existing', 'OpenSpec first step for existing code', FIRST_STEP_WORDS);
+        add('sdd', 'sdd-openspec-first-new', 'OpenSpec first step for a new project', FIRST_STEP_WORDS);
+      }
+    }
     add('models', 'token-prices-title', 'Token costs', 'prices pricing usd dollars cache input output');
     for (const p of titled) {
       const choice = settings.title_model?.[p.name] ?? '';
@@ -2274,7 +2291,7 @@ export function SettingsView({
         title="SDD"
         subtitle="Spec-driven development with the Spec Kit and OpenSpec CLIs installed on this machine."
       >
-        <SddSettings settings={settings} onSave={saveChecked} />
+        <SddSettings settings={settings} onSave={saveChecked} project={focusSdd} />
       </Section>
     ),
     archived: loaded ? (

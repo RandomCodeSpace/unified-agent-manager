@@ -5,6 +5,7 @@ import { cn } from '../../lib/cn';
 import { useInlineEscape } from '../../lib/overlays';
 import { currentStep, skippable, stepTasks, stepWord } from '../../lib/spec';
 import { Button } from '../ui/button';
+import { useApp } from '../common';
 import { Meter } from '../ui/meter';
 import { PanelFoot } from '../ui/panel';
 import { PanelHeader, SidePanel } from '../ui/side-panel';
@@ -89,6 +90,13 @@ export function FeaturePanel({
           ))}
         </ol>
       </div>
+      {tool === 'speckit' && control.state?.extensions && (
+        <Extensions
+          project={control.projectName}
+          projectId={control.projectId}
+          names={control.state.extensions.map((e) => e.name)}
+        />
+      )}
       <PanelFoot className="h-auto min-h-12 flex-wrap justify-end py-2">
         <span className="mr-auto">
           {feature.complete
@@ -119,6 +127,33 @@ export function FeaturePanel({
           ))}
       </PanelFoot>
     </SidePanel>
+  );
+}
+
+/** The Project's Spec Kit extensions (r8 A), read-only: Manage opens Settings → SDD on this Project. */
+function Extensions({ project, projectId, names }: Readonly<{ project: string; projectId: string; names: string[] }>) {
+  const { openSdd, settings } = useApp();
+  return (
+    <section
+      aria-label={`Extensions in ${project}`}
+      className="flex shrink-0 flex-col gap-1 border-t border-hairline px-4 py-2.5 text-ui"
+    >
+      <div className="flex items-center gap-2">
+        <h3 className="min-w-0 truncate font-semibold text-ink">Extensions in {project}</h3>
+        {names.length > 0 && <span className="text-caption text-muted tabular-nums">{names.length}</span>}
+        {openSdd && settings.sdd_found?.speckit && (
+          <Button
+            variant="link"
+            className="ml-auto text-ui font-semibold"
+            aria-label={`Manage extensions in ${project}`}
+            onClick={() => openSdd(projectId)}
+          >
+            Manage
+          </Button>
+        )}
+      </div>
+      {names.length > 0 && <p className="text-body">{names.join(', ')}</p>}
+    </section>
   );
 }
 

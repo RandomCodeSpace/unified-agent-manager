@@ -256,6 +256,45 @@ const detectedFrom = (d: BranchLinkDetection | null) =>
       : ' Built from the origin remote.';
 
 /**
+ * Project settings' Spec Kit extensions (p1), for a Project with Spec Kit: what it has installed, and Manage, which
+ * opens Settings → SDD on it. Installing stays there.
+ */
+function SpecExtensionsRow({ project, onManage }: Readonly<{ project: Project; onManage?: () => void }>) {
+  const api = useApi();
+  const [installed, setInstalled] = useState<{ id: string; name: string }[] | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    api.projectSpec(project.id, controller.signal).then(
+      (s) => {
+        const speckit = s.tools?.find((t) => t.tool === 'speckit');
+        setInstalled(speckit?.configured && s.extensions ? s.extensions : null);
+      },
+      // A service without the spec routes, or one that could not read them: no row.
+      () => {},
+    );
+    return () => controller.abort();
+  }, [api, project.id]);
+  if (!installed) return null;
+  return (
+    <section aria-label="Spec Kit extensions" className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <h3 className="text-ui font-medium text-ink">Spec Kit extensions</h3>
+        <p className="text-caption text-muted">
+          {installed.length
+            ? `${installed.length} installed: ${installed.map((e) => e.name).join(', ')}`
+            : 'None installed'}
+        </p>
+      </div>
+      {onManage && (
+        <Button variant="secondary" size="sm" aria-label="Manage Spec Kit extensions" onClick={onManage}>
+          Manage
+        </Button>
+      )}
+    </section>
+  );
+}
+
+/**
  * The one place for a Project: its name, with Previous sessions (import) and Remove project
  * opening over it, so closing either lands back here. What new Tasks start with is in Settings.
  */
@@ -276,7 +315,7 @@ export function EditProjectDialog({
   onRoutines?: () => void;
 }) {
   const api = useApi();
-  const { meta, settings } = useApp();
+  const { meta, settings, openSdd } = useApp();
   const first = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(project.name);
   const [badge, setBadge] = useState(project.badge);
@@ -523,6 +562,19 @@ export function EditProjectDialog({
               onChange={(e) => setPrefix(e.target.value)}
             />
           </Field>
+        )}
+        {!project.scratch && (
+          <SpecExtensionsRow
+            project={project}
+            onManage={
+              openSdd && settings.sdd_found?.speckit
+                ? () => {
+                    onClose();
+                    openSdd(project.id);
+                  }
+                : undefined
+            }
+          />
         )}
         {!project.scratch && <DirectoryAccess key={project.id} id={project.id} project collapsed />}
         <section aria-labelledby="edit-skills" className="flex min-w-0 flex-col gap-1">

@@ -19,6 +19,7 @@ export interface SpecControl {
   /** null while unread, when the service has no spec routes, and with the switch off. */
   state: SpecState | null;
   draft: boolean;
+  projectId: string;
   projectName: string;
   /** The draft's answer to the offer, sent with its first message. */
   choice: DraftChoice;
@@ -97,7 +98,8 @@ function reloadNote(reason?: string): string {
 
 /**
  * Reads the spec state of a Thread (`sessionId`) or of a draft's Project, again each time `refresh` changes (the
- * Changes badge's events, the workdir, the history) or the Settings switch or org file defaults do; with the switch off it reads nothing.
+ * Changes badge's events, the workdir, the history), the Settings switch or org file defaults do, or an extension is
+ * installed or removed in Settings; with the switch off it reads nothing.
  * A 404 means a service without the routes: nothing shows, and that Thread (Project) is not asked again.
  */
 export function useSpec({
@@ -112,7 +114,7 @@ export function useSpec({
   refresh?: string;
 }): SpecControl {
   const api = useApi();
-  const { settings } = useApp();
+  const { settings, specChanges = 0 } = useApp();
   const switchOn = settings.spec_tools !== false;
   // The org files' Settings defaults are in a setup's preview: a change reads the state again.
   const orgDefaults = [
@@ -195,7 +197,7 @@ export function useSpec({
       },
     );
     return () => controller.abort();
-  }, [read, key, refresh, switchOn, orgDefaults, tick, put, unlock]);
+  }, [read, key, refresh, switchOn, orgDefaults, specChanges, tick, put, unlock]);
 
   const act = useCallback(
     async (op: () => Promise<SpecState | void>) => {
@@ -296,6 +298,7 @@ export function useSpec({
     () => ({
       state,
       draft,
+      projectId,
       projectName,
       choice,
       setup,
@@ -317,6 +320,7 @@ export function useSpec({
     [
       state,
       draft,
+      projectId,
       projectName,
       choice,
       setup,
