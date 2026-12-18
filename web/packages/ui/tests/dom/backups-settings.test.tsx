@@ -287,9 +287,11 @@ describe('Settings → Backups', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(Date.now() + 3 * 60_000);
-      expect(
-        await screen.findByText(/UAM has not come back after 2 minutes/, undefined, { timeout: 5000 }),
-      ).toBeTruthy();
+      const note = await screen.findByText(/UAM has not come back after 2 minutes/, undefined, { timeout: 5000 });
+      // A restore that cannot be applied stops UAM's start: the note says so and where to look.
+      expect(note.textContent).toBe(
+        'UAM has not come back after 2 minutes. It may not have started: a restore that cannot be applied stops UAM, which puts the earlier data back. Check the UAM service logs.',
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -480,6 +482,85 @@ describe('Settings → Backups', () => {
     await replace(user, page);
     expect((await page.findByRole('alert')).textContent).toBe('Could not import: a newer UAM made this backup');
     expect(page.getByText('Unlock the keys and tokens, or import without them.')).toBeTruthy();
+  });
+
+  test('a backup with a file outside the allowed paths cannot be previewed; the server says why', async () => {
+    const { user } = await openBackups('on');
+    answer(/\/preview$/, () => jsonResponse(422, { error: 'backup entry "uam/byom.key" is not allowed' }));
+    await user.click(await screen.findByRole('button', { name: `Actions for ${OLD}` }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Import…' }));
+    const page = within(await screen.findByRole('region', { name: OLD }));
+    expect((await page.findByRole('alert')).textContent).toBe(
+      'Could not read this backup: backup entry "uam/byom.key" is not allowed',
+    );
+    expect(page.queryByRole('button', { name: 'Replace UAM data' })).toBeNull();
+  });
+
+  test('a restore during a Copilot CLI update is refused, and the page says an update is running', async () => {
+    const { user } = await openBackups('on');
+    const page = await openPreview(user, OLD);
+    answer(/\/restore$/, () =>
+      jsonResponse(409, { error: 'a Copilot CLI update is installing; restore again once it ends' }),
+    );
+    await replace(user, page);
+    expect((await page.findByRole('alert')).textContent).toBe(
+      'Could not import: a Copilot CLI update is installing; restore again once it ends',
+    );
+  });
+
+  test('a restore whose restart was cancelled turns into a failed row with the reason, and the page stops waiting', async () => {
+    await openBackups('on');
+    await screen.findByText(OLD);
+    const send = (detail: unknown) =>
+      act(() => {
+        backupEventsFor(api).dispatchEvent(new CustomEvent('backups', { detail }));
+      });
+    const restore = { id: 'a-1202', kind: 'restore', phase: 'restart', done_bytes: 1, total_bytes: 1, note: '' };
+    await send({ seq: 2_000_000, running: restore });
+    expect(await screen.findByRole('progressbar', { name: 'Restarting UAM…' })).toBeTruthy();
+    expect(button('Make backup').disabled).toBe(true);
+    await send({
+      seq: 2_000_001,
+      running: { ...restore, phase: 'failed', note: 'The restart was cancelled, so the backup was not restored.' },
+    });
+    expect(await screen.findByText('Restore failed')).toBeTruthy();
+    expect(screen.getByText('The restart was cancelled, so the backup was not restored.')).toBeTruthy();
+    expect(button('Dismiss the failed restore')).toBeTruthy();
+    expect(button('Make backup').disabled).toBe(false);
+  });
+
+  test('a protected backup can leave a sixth of its kind: every listed backup shows', async () => {
+    await openBackups('on');
+    await screen.findByText(OLD);
+    const items = Array.from({ length: 6 }, (_, i) => ({
+      id: `e-${i}`,
+      kind: 'export',
+      name: `uam-backup-2026-12-0${i + 1}-1000.tar.gz`,
+      size: 1024 * 1024,
+      made_at: `2026-12-0${i + 1}T10:00:00`,
+      secrets: 'none',
+      usage_detail: false,
+    }));
+    await act(() => {
+      backupEventsFor(api).dispatchEvent(
+        new CustomEvent('backups', { detail: { seq: 3_000_000, running: null, items } }),
+      );
+    });
+    await waitFor(() => expect(list().getAllByRole('listitem')).toHaveLength(6));
+  });
+
+  test('passphrase tries belong to the sealed keys: a second upload of the same backup shares them', async () => {
+    const { user } = await openBackups('on');
+    let page = await openPreview(user, KEYS);
+    await fill(user, page.getByLabelText('Passphrase'), 'not the one');
+    await user.click(page.getByRole('button', { name: 'Unlock' }));
+    expect((await page.findByRole('alert')).textContent).toBe('Wrong passphrase. 4 tries left.');
+    await user.click(page.getByRole('button', { name: 'Backups' }));
+    // The same backup, uploaded again, keeps the count.
+    const file = new File(['keys and more'], KEYS, { type: 'application/gzip' });
+    await user.upload(await screen.findByLabelText('Backup file'), file);
+    page = within(await screen.findByRole('region', { name: KEYS }));
+    expect(await page.findByText('4 tries left.')).toBeTruthy();
   });
 
   test('a failed passphrase check is said inside Keys and tokens', async () => {

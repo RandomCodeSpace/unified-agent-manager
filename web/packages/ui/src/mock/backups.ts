@@ -7,7 +7,7 @@
 // A new backup finishes after eight progress steps; the 5 newest of each kind are kept. An uploaded file is listed
 // as an export of its size. The export of 11 Dec misses one Project folder (ledger-app, with a same-remote
 // suggestion) and has a newer Copilot CLI; the export of 4 Dec has keys and tokens (passphrase
-// `correct horse battery staple`, 5 tries), was made by another UAM version, and also misses notes-site (a folder of
+// `correct horse battery staple`, 5 tries shared by every copy; an upload starting "keys" is one), was made by another UAM version, and also misses notes-site (a folder of
 // the same name only) and old-tool (no suggestion). A restore is a job through backup_first, verify, stage and
 // restart; then UAM "restarts" (a new start time, `last_import` set) without a last event, as the real stream drops.
 
@@ -151,7 +151,9 @@ export function backupsMock({
   let lastImport: Backups['last_import'] =
     mode === 'imported' ? { counts: { projects: 14, threads: 398, routines: 6 }, at: '2026-12-18T11:02:00Z' } : null;
   let timer: ReturnType<typeof setInterval> | undefined;
+  // Passphrase tries belong to the sealed keys, not to a file: every copy of a backup shares them.
   const tries = new Map<string, number>();
+  const sealedKeys = new Map<string, string>([['b-1204', 'keys-1204']]);
 
   const state = (): Backups => ({
     enabled: true,
@@ -162,10 +164,10 @@ export function backupsMock({
   });
   /** A frame: the job, and the list when `list` (a job ended, an upload, a delete). */
   const send = (list = false) => broadcast({ running, ...(list ? { items } : {}) });
-  /** Newest first; the 5 newest of each kind stay. */
+  /** Newest first; the 5 newest of each kind stay, and the backup a job uses besides, so a sixth can stay listed. */
   const add = (item: BackupItem) => {
     const next = [item, ...items];
-    items = next.filter((i) => next.filter((j) => j.kind === i.kind).indexOf(i) < KEEP);
+    items = next.filter((i) => next.filter((j) => j.kind === i.kind).indexOf(i) < KEEP || i.id === running?.id);
   };
   const busy = () => mode === 'busy' && json(409, { error: '2 Threads are running; stop them first', running: 2 });
 
@@ -263,15 +265,18 @@ export function backupsMock({
       return json(200, state());
     }
     if (path === '/api/backups/upload' && method === 'POST') {
+      // A file starting "keys" is another copy of the 4 Dec backup: the same sealed keys.
+      const copy = !!raw && new TextDecoder().decode(raw.slice(0, 4)) === 'keys';
       const item: BackupItem = {
         id: `u-${Date.now()}`,
         kind: 'export',
         name: `uam-backup-upload-${stamp(new Date())}.tar.gz`,
         size: raw?.length ?? 0,
-        made_at: new Date().toISOString(),
-        secrets: 'none',
-        usage_detail: false,
+        made_at: copy ? '2026-12-04T17:20:00' : new Date().toISOString(),
+        secrets: copy ? 'encrypted' : 'none',
+        usage_detail: copy,
       };
+      if (copy) sealedKeys.set(item.id, 'keys-1204');
       add(item);
       send(true);
       return json(200, { id: item.id });
@@ -290,13 +295,14 @@ export function backupsMock({
         status: 200,
         headers: { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="${item.name}"` },
       });
-    const left = tries.get(item.id) ?? 5;
+    const keys = sealedKeys.get(item.id) ?? item.id;
+    const left = tries.get(keys) ?? 5;
     const passphrase = typeof body.passphrase === 'string' ? body.passphrase : '';
     const encrypted = item.secrets === 'encrypted';
     // A wrong passphrase costs a try; with none left every passphrase is refused.
     const wrong = encrypted && !!passphrase && (left <= 0 || passphrase !== MOCK_PASSPHRASE);
-    if (wrong) tries.set(item.id, Math.max(0, left - 1));
-    const triesLeft = tries.get(item.id) ?? 5;
+    if (wrong) tries.set(keys, Math.max(0, left - 1));
+    const triesLeft = tries.get(keys) ?? 5;
     if (action === 'preview' && method === 'POST') {
       const p = preview(item, triesLeft, encrypted && !wrong && passphrase === MOCK_PASSPHRASE);
       return json(200, wrong ? { ...p, secrets: 'wrong_passphrase' } : p);

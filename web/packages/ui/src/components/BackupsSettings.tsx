@@ -755,7 +755,10 @@ function RunRow({
     >
       {stalled && (
         <p className="flex flex-wrap items-center gap-x-2 text-caption text-warning">
-          <span>UAM has not come back after {RESTART_WAIT_MS / 60_000} minutes. Check the server.</span>
+          <span>
+            UAM has not come back after {RESTART_WAIT_MS / 60_000} minutes. It may not have started: a restore that
+            cannot be applied stops UAM, which puts the earlier data back. Check the UAM service logs.
+          </span>
           <Button variant="link" onClick={onStopWaiting}>
             Stop waiting
           </Button>
