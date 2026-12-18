@@ -219,10 +219,18 @@ func TestExtensionHooksLimits(t *testing.T) {
 	for i := 1; i < 9; i++ {
 		fmt.Fprintf(&b, "a%d: &a%d [*a%d, *a%d, *a%d, *a%d, *a%d, *a%d, *a%d, *a%d, *a%d, *a%d]\n", i, i, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1)
 	}
-	b.WriteString("hooks:\n  after_plan:\n    - {extension: git, command: speckit.git.commit, prompt: *a8}\n")
+	b.WriteString("installed: [git]\nhooks:\n  after_plan:\n    - {extension: git, command: speckit.git.commit, prompt: *a8}\n")
 	write(t, dir, ".specify/extensions.yml", b.String())
 	if got := ExtensionHooks(dir); got != nil {
 		t.Fatalf("alias bomb = %d hooks", len(got))
+	}
+	// Every read of the file refuses it: the installed list too.
+	if ok, list := InstalledExtensions(dir); !ok || len(list) != 0 {
+		t.Fatalf("installed from an alias bomb = %v", list)
+	}
+	var empty struct{ A string }
+	if err := decodeYAML(nil, &empty); err != nil || empty.A != "" {
+		t.Fatalf("empty document = %v", err)
 	}
 	long := strings.Repeat("é", 2*maxHookText)
 	write(t, dir, ".specify/extensions.yml", "hooks:\n  after_plan:\n    - {extension: git, command: speckit.git.commit, prompt: "+long+", description: "+long+"}\n")

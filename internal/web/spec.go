@@ -284,6 +284,10 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	// The folder is read without the lock; the Thread's record is changed
 	// with it, from its value then, after the checks above pass again.
 	detected := spectools.Detect(dir, specLookPath)
+	var registered []spectools.Hook
+	if a.Action == "hook" {
+		registered = spectools.ExtensionHooks(dir)
+	}
 	m.mu.Lock()
 	if m.sessions[id] != s {
 		m.mu.Unlock()
@@ -351,6 +355,11 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		case !known || (a.When != "before" && a.When != "after") || !spectools.ExtensionSkill(a.Skill):
 			m.mu.Unlock()
 			return SpecState{}, newError(http.StatusBadRequest, "a hook needs a Spec Kit step, before or after, and an extension's skill")
+		case !slices.ContainsFunc(registered, func(h spectools.Hook) bool {
+			return h.Step == a.Step && h.When == a.When && h.Skill == a.Skill
+		}):
+			m.mu.Unlock()
+			return SpecState{}, newError(http.StatusBadRequest, "no extension registers %s %s %s", a.Skill, a.When, a.Step)
 		}
 		// UAM knows the step and the phase as it sends the hook: its load counts for them.
 		s.specPending = &pendingHook{step: a.Step, when: a.When, skill: a.Skill, at: m.now()}
@@ -469,6 +478,8 @@ func (m *Manager) noteSpecSkillLocked(s *webSession, load agentapi.SkillLoad) {
 	if strings.HasPrefix(name, "speckit-") {
 		tool = spectools.SpecKit
 	}
+	// A core step's load ends any hook sent from More steps.
+	s.specPending = nil
 	s.specSkill, s.specSkillAt = name, load.At
 	if s.specSkillAt.IsZero() {
 		s.specSkillAt = m.now()
@@ -483,11 +494,36 @@ func (m *Manager) noteSpecSkillLocked(s *webSession, load agentapi.SkillLoad) {
 	m.persistLocked(s)
 }
 
-// pendingHook is a hook UAM is sending from More steps: the next load of
-// its skill counts for its step and phase.
+// pendingHook is a hook UAM is sending from More steps: a load of its
+// skill in the next turn counts for its step and phase. turn is when that
+// turn started, zero until it does.
 type pendingHook struct {
 	step, when, skill string
-	at                time.Time
+	at, turn          time.Time
+}
+
+// armPendingHook scopes s's pending hook to the first turn that starts at
+// or after it was sent; the start of any later turn drops it. The caller
+// holds mu.
+func (s *webSession) armPendingHook(start time.Time) {
+	p := s.specPending
+	switch {
+	case p == nil:
+	case p.turn.IsZero() && !start.Before(p.at):
+		p.turn = start
+	default:
+		s.specPending = nil
+	}
+}
+
+// pendingHookLocked is s's pending hook while its turn runs; nil, and
+// dropped, once that turn ended. The caller holds mu.
+func (s *webSession) pendingHookLocked() *pendingHook {
+	p := s.specPending
+	if p != nil && !p.turn.IsZero() && (!turnRunning(s.state()) || !p.turn.Equal(s.turnStart)) {
+		s.specPending, p = nil, nil
+	}
+	return p
 }
 
 // noteSpecHookLocked records a Spec Kit extension's skill load in a Thread
@@ -503,11 +539,13 @@ func (m *Manager) noteSpecHookLocked(s *webSession, name string, at time.Time) {
 		at = m.now()
 	}
 	s.specHook, s.specHookAt = name, at
+	// A step's turn wins: a hook loaded there is the step's. Else the hook
+	// UAM sent, in its own turn.
 	entry := ""
-	if p := s.specPending; p != nil && p.skill == name && !at.Before(p.at) {
-		entry, s.specPending = spectools.HookKey(p.step, p.when, name), nil
-	} else if step, ok := spectools.SkillStep(s.specSkillLocked()); ok && strings.HasPrefix(s.specSkillLocked(), "speckit-") {
+	if step, ok := spectools.SkillStep(s.specSkillLocked()); ok && strings.HasPrefix(s.specSkillLocked(), "speckit-") {
 		entry = spectools.HookKey(step, "", name)
+	} else if p := s.pendingHookLocked(); p != nil && !p.turn.IsZero() && p.skill == name {
+		entry, s.specPending = spectools.HookKey(p.step, p.when, name), nil
 	}
 	list := &s.spec.Hooks
 	if entry == "" {

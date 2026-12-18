@@ -109,8 +109,52 @@ hooks:
 	specPost(t, ts, http.StatusBadRequest, path, `{"action":"hook","step":"specify","when":"later","skill":"speckit-git-commit"}`)
 	specPost(t, ts, http.StatusBadRequest, path, `{"action":"hook","step":"specify","when":"after","skill":"speckit-plan"}`)
 	specPost(t, ts, http.StatusBadRequest, path, `{"action":"hook","step":"nope","when":"after","skill":"speckit-git-commit"}`)
+	// Only a hook an extension registers for that step and phase is sent.
+	specPost(t, ts, http.StatusBadRequest, path, `{"action":"hook","step":"specify","when":"before","skill":"speckit-git-commit"}`)
+	specPost(t, ts, http.StatusBadRequest, path, `{"action":"hook","step":"plan","when":"after","skill":"speckit-git-commit"}`)
+	specPost(t, ts, http.StatusBadRequest, path, `{"action":"hook","step":"specify","when":"after","skill":"speckit-git-push"}`)
+	// A hook sent but never loaded in its turn is dropped when the next turn starts.
 	specPost(t, ts, http.StatusOK, path, `{"action":"hook","step":"specify","when":"after","skill":"speckit-git-commit"}`)
-	setSession(ts.m, sum.ID, func(s *webSession) { s.base, s.turnStart = StateWorking, time.Now() })
+	startTurn := func() {
+		setSession(ts.m, sum.ID, func(s *webSession) {
+			now := time.Now()
+			s.base, s.turnStart = StateWorking, now
+			s.armPendingHook(now)
+		})
+	}
+	startTurn()
+	setSession(ts.m, sum.ID, func(s *webSession) { s.base = StateCompleted })
+	startTurn()
+	ts.m.mu.Lock()
+	dropped := ts.m.sessions[sum.ID].specPending == nil
+	ts.m.mu.Unlock()
+	if !dropped {
+		t.Fatal("the pending hook outlived the turn after its own")
+	}
+	// A hook sent and its turn ended without the load: inert, and dropped on the next read.
+	setSession(ts.m, sum.ID, func(s *webSession) { s.base = StateCompleted })
+	specPost(t, ts, http.StatusOK, path, `{"action":"hook","step":"specify","when":"after","skill":"speckit-git-commit"}`)
+	startTurn()
+	setSession(ts.m, sum.ID, func(s *webSession) { s.base = StateCompleted })
+	ts.m.mu.Lock()
+	ended := ts.m.sessions[sum.ID].pendingHookLocked() == nil
+	ts.m.mu.Unlock()
+	if !ended {
+		t.Fatal("the pending hook outlived its turn")
+	}
+	// A core step's load ends a pending hook, and a step's turn wins over it.
+	specPost(t, ts, http.StatusOK, path, `{"action":"hook","step":"specify","when":"after","skill":"speckit-git-commit"}`)
+	setSession(ts.m, sum.ID, func(s *webSession) {
+		ts.m.noteSpecSkillLocked(s, agentapi.SkillLoad{Name: "speckit-plan"})
+	})
+	ts.m.mu.Lock()
+	cleared := ts.m.sessions[sum.ID].specPending == nil
+	ts.m.mu.Unlock()
+	if !cleared {
+		t.Fatal("a step's load kept the pending hook")
+	}
+	specPost(t, ts, http.StatusOK, path, `{"action":"hook","step":"specify","when":"after","skill":"speckit-git-commit"}`)
+	startTurn()
 	emitSkill("g2", "speckit-git-commit", func(s *webSession) bool { return len(s.spec.Hooks) == 3 })
 	emitSkill("g3", "speckit-github-taskstoissues", func(s *webSession) bool { return len(s.spec.Commands) == 1 })
 	st, _ = specGet(t, ts, path)

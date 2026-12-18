@@ -129,6 +129,7 @@ func (s *webSession) note(n itemNote) bool {
 		if n.at.After(s.turnStart) {
 			s.turnStart = n.at
 		}
+		s.armPendingHook(n.at)
 		return false
 	}
 	projectEdit := false

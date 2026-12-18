@@ -63,11 +63,16 @@ const (
 )
 
 // decodeYAML decodes b into v, refusing a document whose aliases would
-// expand it past maxYAMLNodes.
+// expand it past maxYAMLNodes. Every YAML file UAM reads from a Project or
+// an org source goes through it.
 func decodeYAML(b []byte, v any) error {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(b, &doc); err != nil {
 		return err
+	}
+	// An empty document decodes to nothing, as yaml.Unmarshal leaves it.
+	if doc.Kind == 0 {
+		return nil
 	}
 	budget := maxYAMLNodes
 	if !withinBudget(&doc, &budget) {

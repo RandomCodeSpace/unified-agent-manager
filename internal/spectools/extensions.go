@@ -17,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // SourceBuiltin is the source of an extension that ships inside the
@@ -521,7 +519,7 @@ func InstalledExtensions(dir string) (bool, []InstalledExtension) {
 	var doc struct {
 		Installed []any `yaml:"installed"`
 	}
-	if yaml.Unmarshal([]byte(text), &doc) != nil {
+	if decodeYAML([]byte(text), &doc) != nil {
 		return true, out
 	}
 	for _, raw := range doc.Installed {

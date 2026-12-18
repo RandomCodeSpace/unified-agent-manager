@@ -22,8 +22,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // Org file kinds: files an organisation publishes that a setup adds to the
@@ -468,7 +466,7 @@ func checkConstitution(b []byte) string {
 // yamlMapping decodes b's first document as a mapping with text keys.
 func yamlMapping(b []byte) (map[string]any, string) {
 	var doc any
-	if err := yaml.Unmarshal(b, &doc); err != nil {
+	if err := decodeYAML(b, &doc); err != nil {
 		return nil, "not valid YAML"
 	}
 	m, ok := doc.(map[string]any)
