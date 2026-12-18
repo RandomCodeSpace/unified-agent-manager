@@ -518,9 +518,18 @@ export function FilePreview({
             <ArrowUp />
           </Button>
         )}
-        {dir !== undefined ? <FileIcon path={dir} folder /> : target.path && <FileIcon path={target.path} />}
+        {dir !== undefined ? (
+          <FileIcon path={dir} folder />
+        ) : (
+          (target.path || target.badge) && <FileIcon path={target.path ?? target.name} />
+        )}
         <h2 className="min-w-0 flex-1 truncate text-title text-ink" title={name}>
           {name}
+          {target.badge && (
+            <span className="ml-2 inline-flex h-5 items-center rounded-full bg-activity-wash px-1.5 align-middle text-caption font-medium text-activity">
+              {target.badge}
+            </span>
+          )}
         </h2>
         <Button ref={closeButton} size="icon" className="text-muted" aria-label="Close preview" onClick={onClose}>
           <X />

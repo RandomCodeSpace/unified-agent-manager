@@ -43,6 +43,7 @@ import {
   specMock,
 } from './spec';
 import { extensionsMock } from './spec-extensions';
+import { specsRepoMock } from './specs-repo';
 import { FIRST_KEY } from '../lib/spec';
 import { chartMock } from './charts';
 import { surfaceMock } from './surfaces';
@@ -362,6 +363,16 @@ export function install(): {
   if (agentsMessage)
     for (const t of st.tasks)
       t.items.push({ id: `u-agents-${t.id}`, kind: 'user', text: agentsMessage, time: new Date().toISOString() });
+  // `?mock&specsrepo=1` turns Allow a specs repo on and gives the first Project one (mock/specs-repo.ts).
+  const specsRepo = specsRepoMock({
+    projects: () => st.projects,
+    settings: () => st.settings,
+    changed: (p) => {
+      st.projects = st.projects.map((x) => (x.id === p.id ? p : x));
+      broadcast('project', { project: p });
+    },
+  });
+  specsRepo.seed(st);
   // `?mock&issues=1` starts with Start specs from GitLab issues on, glab signed in.
   if (new URLSearchParams(window.location.search).get('issues') === '1')
     st.settings = { ...st.settings, sdd_gitlab_issues: true };
@@ -568,6 +579,7 @@ export function install(): {
     settings: () => st.settings,
     scenario: new URLSearchParams(window.location.search).get('spec'),
     extensions,
+    decorate: (s, projectId) => specsRepo.decorate(s, projectId),
   });
   if (specAuto) {
     spec.set('t-spec-yolo', 'auto-run');
@@ -1338,6 +1350,8 @@ export function install(): {
       });
     const extended = extensions.route(method, url, body);
     if (extended) return extended;
+    const specsRepoed = specsRepo.route(method, url, body);
+    if (specsRepoed) return specsRepoed;
     const specced = spec.route(method, path, body);
     if (specced) return specced;
     const worktreed = worktrees.route(method, path, body);
@@ -2565,6 +2579,16 @@ export function install(): {
     if ((r = m(/^\/api\/sessions\/([^/]+)\/files\/view\/(.+)$/)) && (method === 'GET' || method === 'HEAD')) {
       const t = find(decodeURIComponent(r[1]));
       const path = r[2].split('/').map(decodeURIComponent).join('/');
+      // A file of the Project's specs repo folder (`?specs=1`): the feature's Markdown, as the specs repo holds it.
+      if (t && url.searchParams.get('specs') === '1') {
+        const md = new TextEncoder().encode(
+          `# Feature: CSV export\n\n**Branch**: 004-csv-export\n\n## User scenarios\n\nA finance user picks a month range and\nthe columns, then downloads one CSV file.\n`,
+        );
+        return new Response(method === 'HEAD' ? null : md, {
+          status: 200,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(md.length) },
+        });
+      }
       if (!t || !(st.files[t.project_id] ?? []).includes(path)) return fail(404, 'file not found');
       if (/\.png$/i.test(path))
         return new Response(method === 'HEAD' ? null : screenshotPng(path).slice(), {

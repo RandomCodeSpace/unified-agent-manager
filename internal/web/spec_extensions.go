@@ -96,7 +96,7 @@ func (m *Manager) SpecExtensions(ctx context.Context, project string, refresh bo
 	installed := make([][]spectools.InstalledExtension, len(projects))
 	for i, p := range projects {
 		var speckit bool
-		speckit, installed[i] = spectools.InstalledExtensions(p.Dir)
+		speckit, installed[i] = spectools.InstalledExtensions(m.specKitDirFor(p))
 		out.Projects = append(out.Projects, SpecExtensionProject{ID: p.ID, Name: p.Name, SpecKit: speckit, Installed: len(installed[i])})
 	}
 	specify := specifyPath()
@@ -165,6 +165,13 @@ func (m *Manager) ChangeSpecExtension(id string, in SpecExtensionAction) (SpecSe
 	if err != nil {
 		return SpecSetupResult{}, err
 	}
+	r, err := m.projectSpecs(id)
+	if err != nil {
+		return SpecSetupResult{}, err
+	}
+	if r != nil {
+		dir = specsOf(r).Dir
+	}
 	speckit, installed := spectools.InstalledExtensions(dir)
 	specify := specifyPath()
 	isInstalled := slices.ContainsFunc(installed, func(x spectools.InstalledExtension) bool { return x.ID == in.ID })
@@ -197,6 +204,19 @@ func (m *Manager) ChangeSpecExtension(id string, in SpecExtensionAction) (SpecSe
 	m.mu.Unlock()
 	if changed {
 		return SpecSetupResult{}, newError(http.StatusConflict, "the Extension catalogs setting changed; try again")
+	}
+	// The specs repo is checked again just before specify runs in it.
+	if r != nil {
+		again, err := m.projectSpecs(id)
+		if err != nil {
+			return SpecSetupResult{}, err
+		}
+		if again == nil || *again != *r {
+			return SpecSetupResult{}, newError(http.StatusConflict, "the specs repo changed; try again")
+		}
+		if err := sameSpecDir(dir); err != nil {
+			return SpecSetupResult{}, newError(http.StatusConflict, "the specs repo cannot be used: %s", err.Error())
+		}
 	}
 	// The service's context: a change the owner confirmed finishes even
 	// when the page closes.

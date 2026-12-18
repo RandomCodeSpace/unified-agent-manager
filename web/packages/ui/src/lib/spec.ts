@@ -201,7 +201,9 @@ export type SpecRow =
   | { kind: 'start'; tool: SpecTool; step: string; command: string }
   /** `agents`: the agents the last step UAM sent named (Send steps to agents). */
   | { kind: 'step'; tool: SpecTool; feature: SpecFeature; agents?: SpecStepAgents }
-  | { kind: 'done'; tool: SpecTool; feature: SpecFeature };
+  | { kind: 'done'; tool: SpecTool; feature: SpecFeature }
+  /** The Project's specs repo is gone or is no git checkout: nothing is read until it is back or the Project picks again. */
+  | { kind: 'specs-missing'; repo: string };
 
 /**
  * The row for `state`, or null for none: the service has no spec routes, the switch is off, or the Thread said Not now.
@@ -213,6 +215,7 @@ export function specRow(
   { draft, choice, setup }: { draft?: boolean; choice?: DraftChoice; setup?: { tool: SpecTool; error?: string } },
 ): SpecRow | null {
   if (!state?.enabled) return null;
+  if (state.specs_repo?.missing && !setup) return { kind: 'specs-missing', repo: state.specs_repo.repo };
   const tools = state.tools ?? [];
   if (setup) {
     const t = tools.find((x) => x.tool === setup.tool);

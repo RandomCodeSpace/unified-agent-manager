@@ -17,6 +17,8 @@ covers:
   - internal/web/spec_issue.go
   - web/packages/ui/src/lib/specHooks.ts
   - internal/web/spec_auto.go
+  - internal/spectools/specsrepo.go
+  - internal/web/specs_repo.go
 ---
 
 # Spec Kit and OpenSpec
@@ -126,6 +128,86 @@ from [[guide/settings#SDD]], using the text for existing code or for a
 new project to match the folder. **From Settings** marks the box while
 it holds that text. An edit applies to this setup only. An empty box
 sends the command alone.
+
+## Specs repo
+
+With **Allow a specs repo** on in [[guide/settings#SDD]], a Project can
+keep its specs in a separate git checkout on this machine instead of its
+own folder. Several Projects can share one specs repo. Each Project gets
+its own folder in it, named after the Project by default, such as
+`~/src/team-specs/ledger-app`.
+
+The setup dialog says where specs go: `specs/ in ledger-app · Change`.
+**Change** shows two choices, **In this repo**, the default, and **A
+specs repo**. **Edit project** has the same choices under **Specs**.
+**Choose…** lists the Project folders, the specs repos in use, recent
+folders and the folders next to them. Only a git repo that is not a UAM
+Project can be picked. **New specs repo** makes a folder and runs
+`git init` in it. UAM never pushes or commits in a specs repo.
+
+The choice warns when other Projects share the repo, that backups
+include the folder, and that agents write there, outside the Thread's
+folder. Changes and Rewind do not track edits there. Switching moves
+nothing. Features already in `specs/` stay in the Project's folder; new
+features go to the specs repo.
+
+In a specs repo, the Project's folder holds what each tool keeps:
+
+- Spec Kit: `.specify/` and `specs/`. UAM runs `specify` there, and sets
+  `SPECIFY_INIT_DIR` to the folder for every Spec Kit command, its own
+  and the ones Copilot runs in a Thread.
+- OpenSpec: an OpenSpec store in `openspec/`, named after the repo and
+  the folder, such as `team-specs-ledger-app`. The setup runs
+  `openspec store setup` there and writes `openspec/config.yaml` with
+  `store: team-specs-ledger-app` in the Project, so OpenSpec finds the
+  store. The Project's OpenSpec org file is not added.
+
+Each Thread of the Project can read and write its own folder there, not
+`.git` or another Project's folder. Threads of other Projects cannot.
+Threads in worktrees share the one checkout. The **Feature** panel shows
+where the feature is, such as `specs repo · team-specs/ledger-app/`, and
+its files open in the viewer.
+
+Other Projects share the repository, so git there stays in the Project's
+folder. A command must name the folder with `-C`, as in
+`git -C ~/src/team-specs/ledger-app commit -m "Add CSV export spec" -- specs/`.
+It may run `status`, `diff`, `log`, `show`, `ls-files` and `blame`, and
+`add`, `commit`, `rm`, `mv` and `restore` with the paths they change
+inside the folder. Each command takes only a short list of options,
+spelled out in full. UAM refuses any other option, including `-a`,
+`--all`, `--update` and `--amend`, a commit that names no path, and a
+`cd` into the specs repo. UAM follows `cd` through one command line.
+
+For a Thread of a Project with a specs repo, and for any command that
+names a specs repo, UAM allows only command shapes it can read in full:
+git, `cd`, `pushd` and `popd` called directly or after a plain
+`env NAME=value`, with plain words. It refuses git run through another
+command such as `command`, `builtin`, `xargs`, `sudo` or `find`, any
+nested shell such as `sh -c` or `bash script.sh`, `eval`, `source`, shell functions, `env` with
+options, a `GIT_` variable, git options before the command other than
+`-C`, and git after a `cd` to a folder it cannot read. Threads of other
+Projects may not point `-C`, `--git-dir`, `--work-tree` or a `GIT_`
+variable into a specs repo. UAM compares folders by identity, so a
+second name for the repo, such as a link, counts as the repo.
+
+Like the [[guide/approvals-and-safety#Git guard|git guard]], the specs
+repo git guard catches mistakes and is not a security boundary. It reads
+the command's text, so shell variables, scripts and earlier shell state
+can get past it.
+
+A specs repo must be the top folder of a git repository, not a worktree
+or a submodule. It cannot be your home folder or hold it. It cannot be,
+be in or hold UAM's folder, the Copilot home, a Project folder or a
+Thread's worktree. Two Projects can share a specs repo but not a folder
+in it. UAM checks the choice again each time it uses it. When UAM starts
+or restores a backup, it removes a choice that fails these checks, and
+**Edit project** shows "Specs repo setting was invalid and was removed".
+
+When the specs repo is gone, the step row says so and the **Feature**
+panel shows nothing until it is back or the Project picks again. Turning
+the setting off takes the folder away from open Threads at once. While
+one of them works, UAM refuses the change until it is idle. Off, every
+Project keeps its specs in its own folder.
 
 ## Extensions
 

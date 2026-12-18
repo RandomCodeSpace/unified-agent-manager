@@ -165,8 +165,14 @@ type Project struct {
 	Scratch bool `json:"scratch,omitempty"`
 	// StepAgents are the step agents the Project sets apart from Settings
 	// (spec_agents.go); "" is Copilot decides.
-	StepAgents  map[string]string `json:"step_agents,omitempty"`
-	directories []string          // Immutable owner grants, served by the directories endpoint.
+	StepAgents map[string]string `json:"step_agents,omitempty"`
+	// SpecsRepo is the specs repo the Project's new specs go to
+	// (specs_repo.go); nil keeps them in Dir. Sent whatever the setting.
+	SpecsRepo *store.WebSpecsRepo `json:"specs_repo,omitempty"`
+	// SpecsRepoNote says UAM removed the Project's specs repo choice as
+	// invalid, "" otherwise.
+	SpecsRepoNote string   `json:"specs_repo_note,omitempty"`
+	directories   []string // Immutable owner grants, served by the directories endpoint.
 	// specSetupDismissed is the owner's "Not in this Project" for setting up
 	// Spec Kit or OpenSpec (spec.go).
 	specSetupDismissed bool
@@ -369,6 +375,9 @@ type Settings struct {
 	// SDDExtensionSteps shows Spec Kit extension hooks and command sets in
 	// a Thread's spec state (spec.go); off by default.
 	SDDExtensionSteps bool `json:"sdd_extension_steps,omitempty"`
+	// SDDSpecsRepo lets a Project keep its specs in a specs repo
+	// (specs_repo.go); off by default.
+	SDDSpecsRepo bool `json:"sdd_specs_repo,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a setup adds to a Project (spectools.CleanOrgSource);
 	// omitted when unset.

@@ -705,6 +705,62 @@ func (m *Manager) ViewFile(id, rel string) (*ServedFile, error) {
 	return openView(workdir, rel)
 }
 
+// ViewSpecsFile is ViewFile for a file of the Thread's Project folder in
+// its specs repo. It opens the file through an os.Root on the repo, then
+// one on the folder, then the file in it, so nothing reached by a link
+// swapped in later can leave the folder; it also refuses any ".." and any
+// link on the way.
+func (m *Manager) ViewSpecsFile(id, rel string) (*ServedFile, error) {
+	s, err := m.lookup(id)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	specs := m.specsLocked(m.projects[s.projectID])
+	m.mu.Unlock()
+	notFound := newError(http.StatusNotFound, msgFileNotFound)
+	clean := filepath.FromSlash(strings.TrimSuffix(rel, "/"))
+	if specs == nil || !filepath.IsLocal(clean) || slices.Contains(strings.Split(filepath.ToSlash(clean), "/"), "..") {
+		return nil, notFound
+	}
+	root, err := openSpecsRoot(specs.Repo, specs.Dir)
+	if err != nil {
+		return nil, notFound
+	}
+	defer func() { _ = root.Close() }()
+	parts := strings.Split(filepath.ToSlash(clean), "/")
+	var info fs.FileInfo
+	for i := range parts {
+		if info, err = root.Lstat(filepath.Join(parts[:i+1]...)); err != nil || info.Mode()&fs.ModeSymlink != 0 {
+			return nil, notFound
+		}
+	}
+	name := clean
+	if info.IsDir() {
+		// A folder serves its index.html, which may not be a link either.
+		if !strings.HasSuffix(rel, "/") {
+			return nil, errViewFolder
+		}
+		name = filepath.Join(clean, indexDocument)
+		if info, err = root.Lstat(name); err != nil {
+			return nil, notFound
+		}
+	}
+	if !info.Mode().IsRegular() {
+		return nil, notFound
+	}
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, notFound
+	}
+	served, err := viewType(f, name)
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return served, nil
+}
+
 func openView(workdir, rel string) (*ServedFile, error) {
 	// Joined, never taken as absolute: the route names a path inside the
 	// directory.

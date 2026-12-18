@@ -80,15 +80,22 @@ func (m *Manager) AddProject(dir, name string) (Project, error) {
 	defer m.projectMu.Unlock()
 	m.mu.Lock()
 	closed := m.closed
-	var existing string
+	var existing, specsOf string
 	for _, p := range m.projects {
 		if p.Dir == canonical {
 			existing = p.ID
+		}
+		// A specs repo is in no Project (validSpecsRepoLocked).
+		if p.SpecsRepo != nil && overlapsAt(canonical, p.SpecsRepo.Dir) {
+			specsOf = p.Name
 		}
 	}
 	m.mu.Unlock()
 	if closed {
 		return Project{}, errShuttingDown
+	}
+	if specsOf != "" && existing == "" {
+		return Project{}, newError(http.StatusBadRequest, "this folder is, is in or holds the specs repo of Project %q", specsOf)
 	}
 	if existing != "" {
 		return Project{}, projectExists(existing)

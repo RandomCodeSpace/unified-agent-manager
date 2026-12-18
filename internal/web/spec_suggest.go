@@ -178,7 +178,7 @@ func (m *Manager) SpecSuggestions(ctx context.Context, id string, refresh bool) 
 	if err != nil || !on {
 		return out, err
 	}
-	speckit, installed := spectools.InstalledExtensions(p.Dir)
+	speckit, installed := spectools.InstalledExtensions(m.specKitDirFor(p))
 	specify := specifyPath()
 	if !speckit || specify == "" {
 		return out, nil
@@ -292,7 +292,7 @@ func (m *Manager) ChangeSpecSuggestion(id string, in SpecSuggestionAction) error
 	case !on:
 		return newError(http.StatusConflict, "extension suggestions are off in Settings")
 	}
-	speckit, _ := spectools.InstalledExtensions(p.Dir)
+	speckit, _ := spectools.InstalledExtensions(m.specKitDirFor(p))
 	specify := specifyPath()
 	if !speckit || specify == "" {
 		return newError(http.StatusConflict, "Spec Kit is not set up in this Project")

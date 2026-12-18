@@ -258,17 +258,21 @@ export function useTaskSidePanels({
     },
     [openChanges],
   );
-  // A changed file opens whole in the file viewer, its changes marked (Lens); it replaces Changes.
+  // A changed file opens whole in the file viewer, its changes marked (Lens); it replaces Changes. A file of the
+  // Project's specs repo (`specs`, its folder's label) opens from there, named as outside the Thread's folder, with no
+  // Lens: Changes does not track it.
   const openChangedFile = useCallback(
-    (path: string, opener: HTMLElement) => {
+    (path: string, opener: HTMLElement, specs?: string) => {
+      const name = path.slice(path.lastIndexOf('/') + 1);
       preview.open(
-        {
-          url: api.viewFileUrl(session.id, path),
-          name: path.slice(path.lastIndexOf('/') + 1),
-          description: path,
-          path,
-          frameable: true,
-        },
+        specs
+          ? {
+              url: api.viewFileUrl(session.id, path, true),
+              name,
+              description: `${specs}/${path}`,
+              badge: 'specs repo',
+            }
+          : { url: api.viewFileUrl(session.id, path), name, description: path, path, frameable: true },
         opener,
       );
     },

@@ -904,7 +904,7 @@ func lookJob(m *Manager, id string, pending store.WebSpecPending, eval bool) spe
 	}
 	s.specRec++
 	job := specAutoJob{s: s, pending: pending, mode: m.specAutoModeLocked(s), eval: eval, thread: cloneSpec(s.spec), seq: s.turnSeq, stop: s.stopSeq, rec: s.specRec}
-	job.dir, job.dismissed, job.closed = m.specFolderLocked(s)
+	job.dir, job.dismissed, job.closed, job.specs = m.specFolderLocked(s)
 	return job
 }
 

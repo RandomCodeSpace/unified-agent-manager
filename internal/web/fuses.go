@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -64,6 +65,8 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 	if s.place == nil || s.place.Worktree == "" {
 		folder = s.workdir
 	}
+	specs := m.specsDirLocked(m.projects[s.projectID])
+	specsRepos, shellDir := m.specsReposLocked(), cmp.Or(use.Workdir, s.workdir)
 	// A yolo Thread holds nothing for the owner (autoAllowLocked), so it
 	// neither refuses keys nor raises a request.
 	holds := s.mode != store.ModeYolo || s.modeUnknown
@@ -87,10 +90,15 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		}
 	}
 	if out.Deny == "" {
+		if out.Deny = specsGitDeny(use, shellDir, specs, specsRepos); out.Deny != "" {
+			m.count("git_guard")
+		}
+	}
+	if out.Deny == "" {
 		// Who else works in the folder is looked up only for a command that
 		// sharing it would refuse.
-		if out.Deny = gitGuardToolUse(use, scope, false); out.Deny == "" && folder != "" {
-			if deny := gitGuardToolUse(use, scope, true); deny != "" && m.sharesFolder(ctx, s, folder) {
+		if out.Deny = gitGuardToolUse(use, scope, specs, false); out.Deny == "" && folder != "" {
+			if deny := gitGuardToolUse(use, scope, specs, true); deny != "" && m.sharesFolder(ctx, s, folder) {
 				out.Deny = deny
 			}
 		}
@@ -103,6 +111,9 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 	}
 	if out.Deny == "" {
 		if args := m.stampGitLabCommit(ctx, s, use); args != nil {
+			out.Args = args
+		}
+		if args := m.specKitEnvArgs(s, use, out.Args); args != nil {
 			out.Args = args
 		}
 	}

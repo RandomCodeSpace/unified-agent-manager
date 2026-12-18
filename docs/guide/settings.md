@@ -122,6 +122,11 @@ table offers the agents Copilot lists outside a Project: User
 has the same rows, with the Project's own agents (`.github/agents`) too.
 See [[guide/spec-tools#Step agents]].
 
+**Allow a specs repo**, off by default, lets a Project keep its specs in
+a separate git checkout that several Projects can share. Off, every
+Project keeps its specs in its own folder. See
+[[guide/spec-tools#Specs repo]].
+
 **Start specs from GitLab issues**, off by default, offers **From issue**
 on a Thread's first Spec Kit or OpenSpec step when the Project's GitLab
 host has `glab` signed in. See [[guide/spec-tools#From a GitLab issue]].

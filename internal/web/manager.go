@@ -467,6 +467,21 @@ func (m *Manager) Start(ctx context.Context) error {
 			assignBadges(&cfg, nil)
 		}
 	}
+	// A specs repo choice that no longer passes validSpecsRepoLocked is
+	// removed, with a note on its Project; one that is gone stays.
+	if dropped := dropInvalidSpecsRepos(&cfg, m.specsBoundsFor(&cfg)); len(dropped) > 0 {
+		if err := m.store.Update(func(c *store.Config) error {
+			for _, id := range dropped {
+				if p, ok := c.WebProjects[id]; ok {
+					p.SpecsRepo, p.SpecsRepoNote = nil, specsRepoRemoved
+					c.WebProjects[id] = p
+				}
+			}
+			return nil
+		}); err != nil {
+			log.Warn("save the removed specs repos failed", "error", err)
+		}
+	}
 	removePlannerFiles(ctx, filepath.Dir(m.store.Path()))
 	// Tasks open without the built-in skills when they cannot be installed.
 	var skillDirs []string
@@ -488,7 +503,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	for id, p := range cfg.WebProjects {
-		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCheckCommand(p.CheckCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed, specSuggest: p.SpecSuggest, StepAgents: loadedStepAgents(p.StepAgents)}
+		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCheckCommand(p.CheckCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed, specSuggest: p.SpecSuggest, StepAgents: loadedStepAgents(p.StepAgents), SpecsRepo: clonedSpecsRepo(p.SpecsRepo), SpecsRepoNote: p.SpecsRepoNote}
 		if p.Scratch {
 			m.projects[id].Unavailable = scratchUnavailable
 		}
@@ -497,7 +512,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
 		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, GitHubMCP: cfg.WebSettings.GitHubMCP, ToolPrograms: cfg.WebSettings.ToolPrograms, RoutineEvents: cfg.WebSettings.RoutineEvents, Backups: cfg.WebSettings.Backups, CIFixLoop: cfg.WebSettings.CIFixLoop, MergeWhenGreen: cfg.WebSettings.MergeWhenGreen, ReviewFeedback: cfg.WebSettings.ReviewFeedback, UAMToolsOnDemand: cfg.WebSettings.UAMToolsOnDemand, CheckDigest: cfg.WebSettings.CheckDigest, RepoTool: cfg.WebSettings.RepoTool, CheckGate: cfg.WebSettings.CheckGate, FailureRetry: cfg.WebSettings.FailureRetry, RetitleThreads: cfg.WebSettings.RetitleThreads, AutoModeRecovery: cfg.WebSettings.AutoModeRecovery, ResumeInterrupted: cfg.WebSettings.ResumeInterrupted, ThreadMessages: cfg.WebSettings.ThreadMessages, HandoffEvidence: cfg.WebSettings.HandoffEvidence, ProviderIcons: cfg.WebSettings.ProviderIcons, Autopilot: cfg.WebSettings.Autopilot, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch, AllowAllDecide: cfg.WebSettings.AllowAllDecide, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,
-		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SpecTools: !cfg.WebSettings.SpecToolsOff, SDDSuggestExtensions: cfg.WebSettings.SDDSuggestExtensions, SDDExtensionSteps: cfg.WebSettings.SDDExtensionSteps, SDDGitLabIssues: cfg.WebSettings.SDDGitLabIssues, SDDStepAgents: cfg.WebSettings.SDDStepAgents, SDDStepAgentMap: loadedStepAgents(cfg.WebSettings.SDDStepAgentMap), SpecAutoRun: cfg.WebSettings.SpecAutoRun,
+		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SpecTools: !cfg.WebSettings.SpecToolsOff, SDDSuggestExtensions: cfg.WebSettings.SDDSuggestExtensions, SDDExtensionSteps: cfg.WebSettings.SDDExtensionSteps, SDDSpecsRepo: cfg.WebSettings.SDDSpecsRepo, SDDGitLabIssues: cfg.WebSettings.SDDGitLabIssues, SDDStepAgents: cfg.WebSettings.SDDStepAgents, SDDStepAgentMap: loadedStepAgents(cfg.WebSettings.SDDStepAgentMap), SpecAutoRun: cfg.WebSettings.SpecAutoRun,
 		SDDSpecKitConstitution: cfg.WebSettings.SDDSpecKitConstitution, SDDSpecKitCatalogs: cfg.WebSettings.SDDSpecKitCatalogs, SDDOpenSpecConfig: cfg.WebSettings.SDDOpenSpecConfig, SDDFound: lookSDD()}
 	m.settings.loadFirstSteps(&cfg.WebSettings)
 	if p := cfg.WebSettings.BranchPrefix; p != nil {

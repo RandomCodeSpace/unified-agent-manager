@@ -53,6 +53,19 @@ var (
 	archiveDate  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-`)
 )
 
+// storeID is the config's store id, from store: <id> or
+// store: {id: <id>}; "" for none or any other value.
+func (c openSpecConfig) storeID() string {
+	switch v := c.Store.(type) {
+	case string:
+		return v
+	case map[string]any:
+		id, _ := v["id"].(string)
+		return id
+	}
+	return ""
+}
+
 func readConfig(t *tree) (openSpecConfig, bool) {
 	var cfg openSpecConfig
 	for _, name := range []string{"openspec/config.yaml", "openspec/config.yml"} {

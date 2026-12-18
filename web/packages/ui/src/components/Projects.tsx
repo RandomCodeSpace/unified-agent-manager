@@ -19,6 +19,7 @@ import { cleanPath } from '../lib/folders';
 import { styleItems } from './OutputStyles';
 import { SkillChoices } from './SkillChoices';
 import { StepAgentsTable, stepAgentProvider, stepAgentsDiffer, useStepAgentChoices } from './spec/StepAgents';
+import { SpecsRepoField, sameSpecsRepo, specsFolderProblem } from './spec/SpecsRepo';
 import { PreviousSessionsDialog, canImport } from './PreviousSessions';
 import { Field } from './TaskDefaults';
 import { Button } from './ui/button';
@@ -413,6 +414,12 @@ export function EditProjectDialog({
   const builtin = meta?.output_styles ?? [];
   const styled = !!(settings.output_styles?.length || builtin.length);
   const [stepAgents, setStepAgents] = useState(project.step_agents ?? {});
+  // Specs go to: the Project's own folder (null) or a specs repo, with Settings → SDD → Allow a specs repo on.
+  const specsShown = !project.scratch && !!settings.sdd_specs_repo && settings.spec_tools !== false;
+  const [specs, setSpecs] = useState(project.specs_repo ?? null);
+  const specsChanged = specsShown && !sameSpecsRepo(specs, project.specs_repo);
+  const specsProblem =
+    specsChanged && specs ? (specs.dir ? specsFolderProblem(specs.folder) : 'Choose the specs repo.') : '';
   const stepAgentsChanged = JSON.stringify(stepAgents) !== JSON.stringify(project.step_agents ?? {});
   const [skills, setSkills] = useState(project.skills);
   const skillsChanged = JSON.stringify(skills) !== JSON.stringify(project.skills);
@@ -433,19 +440,19 @@ export function EditProjectDialog({
     try {
       // An untouched link is not sent, so a rename never turns off one still to be detected.
       const changed = link.trim() !== (project.branch_link ?? '');
-      onUpdated(
-        await api.updateProject(project.id, {
-          name: name.trim(),
-          ...((badge.icon !== project.badge.icon || badge.color !== project.badge.color) && {
-            badge: { icon, color: badge.color },
-          }),
-          ...(changed && { branch_link: link.trim() }),
-          ...(style !== (project.output_style ?? '') && { output_style: style }),
-          ...(skillsChanged && { skills: skills ?? null }),
-          ...(prefix.trim() !== (project.branch_prefix ?? '') && { branch_prefix: prefix.trim() }),
-          ...(stepAgentsChanged && { step_agents: stepAgents }),
+      let updated = await api.updateProject(project.id, {
+        name: name.trim(),
+        ...((badge.icon !== project.badge.icon || badge.color !== project.badge.color) && {
+          badge: { icon, color: badge.color },
         }),
-      );
+        ...(changed && { branch_link: link.trim() }),
+        ...(style !== (project.output_style ?? '') && { output_style: style }),
+        ...(skillsChanged && { skills: skills ?? null }),
+        ...(prefix.trim() !== (project.branch_prefix ?? '') && { branch_prefix: prefix.trim() }),
+        ...(stepAgentsChanged && { step_agents: stepAgents }),
+      });
+      if (specsChanged) updated = await api.setSpecsRepo(project.id, specs);
+      onUpdated(updated);
       onClose();
     } catch (err) {
       setError(describeError(err));
@@ -498,7 +505,7 @@ export function EditProjectDialog({
             form="edit-project"
             variant="positive"
             loading={busy}
-            disabled={!name.trim() || generating}
+            disabled={!name.trim() || generating || !!specsProblem}
           >
             Save
           </Button>
@@ -635,6 +642,24 @@ export function EditProjectDialog({
               onChange={(e) => setPrefix(e.target.value)}
             />
           </Field>
+        )}
+        {(specsShown || !!project.specs_repo_note) && (
+          <section aria-labelledby="edit-specs" className="flex min-w-0 flex-col gap-2">
+            <h3 id="edit-specs" className="text-ui font-medium text-ink">
+              Specs
+            </h3>
+            {project.specs_repo_note && <Note tone="warn">{project.specs_repo_note}.</Note>}
+            {specsShown && (
+              <SpecsRepoField
+                projectName={project.name}
+                value={specs}
+                onChange={setSpecs}
+                disabled={busy}
+                moved={!project.specs_repo}
+              />
+            )}
+            {specsProblem && <Note tone="error">{specsProblem}</Note>}
+          </section>
         )}
         {!project.scratch && (
           <SpecExtensionsRow

@@ -49,6 +49,35 @@ type SpecState struct {
 	// steps setting on and a Thread on Spec Kit.
 	Hooks       []spectools.Hook       `json:"hooks,omitempty"`
 	CommandSets []spectools.CommandSet `json:"command_sets,omitempty"`
+	// SpecsRepo is where the Project's new specs go when it has a specs
+	// repo (specs_repo.go); nil keeps them in its folder.
+	SpecsRepo *SpecsRepoState `json:"specs_repo,omitempty"`
+}
+
+// SpecsRepoState is a Project's folder in its specs repo: Label names it,
+// such as team-specs/ledger-app; Dir is its path. Missing says the repo is
+// gone or is no git checkout: nothing is read or offered until it is back
+// or the Project picks again.
+type SpecsRepoState struct {
+	Label   string `json:"label"`
+	Dir     string `json:"dir"`
+	Repo    string `json:"repo"`
+	Missing bool   `json:"missing,omitempty"`
+}
+
+// specsRepoState is specs's state, nil for none. A specs repo that cannot
+// be used now (specsViewLocked) is missing.
+func specsRepoState(specs *spectools.Specs) *SpecsRepoState {
+	if specs == nil {
+		return nil
+	}
+	return &SpecsRepoState{Label: specs.Label, Dir: specs.Dir, Repo: specs.Repo, Missing: specs.Dir == ""}
+}
+
+// detectSpecs is spectools.DetectIn; a specs repo that cannot be used now
+// reads as an empty folder that offers no set-up.
+func detectSpecs(dir string, specs *spectools.Specs) spectools.Status {
+	return spectools.DetectIn(dir, specs, specLookPath)
 }
 
 type specStateAlias SpecState
@@ -133,25 +162,27 @@ func (m *Manager) ThreadSpec(id string) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, nil
 	}
-	dir, dismissed, scratch := m.specFolderLocked(s)
+	dir, dismissed, scratch, specs := m.specFolderLocked(s)
 	thread, skill, sources, agents, ext := cloneSpec(s.spec), s.specSkillLocked(), m.settings.orgSources(), m.stepAgentsStateLocked(s), m.specExtrasLocked(s)
 	m.mu.Unlock()
-	detected := spectools.Detect(dir, specLookPath)
+	detected := detectSpecs(dir, specs)
 	detected.PreviewOrgFiles(dir, sources)
 	out := specState(dir, detected, dismissed, scratch, thread, skill, ext)
 	out.StepAgents = agents
+	out.SpecsRepo = specsRepoState(specs)
 	return out, nil
 }
 
 // specFolderLocked returns the folder s reads spec tools in, whether its
-// Project turned the set-up offer off, and whether it is No Project, which
-// never offers set-up. The caller holds mu.
-func (m *Manager) specFolderLocked(s *webSession) (dir string, dismissed, scratch bool) {
+// Project turned the set-up offer off, whether it is No Project, which
+// never offers set-up, and its Project's folder in a specs repo, nil for
+// none. The caller holds mu.
+func (m *Manager) specFolderLocked(s *webSession) (dir string, dismissed, scratch bool, specs *spectools.Specs) {
 	dir = s.workdir
 	if p := m.projects[s.projectID]; p != nil {
-		dir, dismissed, scratch = cmp.Or(dir, p.Dir), p.specSetupDismissed, p.Scratch
+		dir, dismissed, scratch, specs = cmp.Or(dir, p.Dir), p.specSetupDismissed, p.Scratch, m.specsViewLocked(p)
 	}
-	return dir, dismissed, scratch
+	return dir, dismissed, scratch, specs
 }
 
 // specSkillLocked is the tool skill s's running turn loaded last; "" when
@@ -192,16 +223,17 @@ func (m *Manager) ProjectSpec(id string) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, errProjectNotFound
 	}
-	on, dir, dismissed, scratch, sources := m.settings.SpecTools, p.Dir, p.specSetupDismissed, p.Scratch, m.settings.orgSources()
+	on, dir, dismissed, scratch, sources, specs := m.settings.SpecTools, p.Dir, p.specSetupDismissed, p.Scratch, m.settings.orgSources(), m.specsViewLocked(p)
 	m.mu.Unlock()
 	if !on {
 		return SpecState{}, nil
 	}
-	st := spectools.Detect(dir, specLookPath)
-	st.Offer(dismissed || scratch)
+	st := detectSpecs(dir, specs)
+	state := specsRepoState(specs)
+	st.Offer(dismissed || scratch || state != nil && state.Missing)
 	st.PreviewOrgFiles(dir, sources)
-	_, extensions := spectools.InstalledExtensions(dir)
-	return SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Extensions: extensions}, nil
+	_, extensions := spectools.InstalledExtensions(st.ToolDir(spectools.SpecKit, dir))
+	return SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Extensions: extensions, SpecsRepo: state}, nil
 }
 
 // specState reads dir, whose tools Detect found as st, for a Thread whose
@@ -209,9 +241,12 @@ func (m *Manager) ProjectSpec(id string) (SpecState, error) {
 // skill. No Project (scratch) offers no set-up. ext adds a Spec Kit
 // Thread's extension hooks and command sets; nil leaves them out.
 func specState(dir string, st spectools.Status, dismissed, scratch bool, thread *store.WebSpec, skill string, ext *specExtras) SpecState {
-	st.Offer(dismissed || scratch)
+	st.Offer(dismissed || scratch || st.ToolDir(spectools.SpecKit, dir) == "")
+	// Spec Kit's extensions are where Spec Kit is: the specs repo folder
+	// when the Project has one.
+	extDir := st.ToolDir(spectools.SpecKit, dir)
 	out := SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Thread: thread}
-	_, out.Extensions = spectools.InstalledExtensions(dir)
+	_, out.Extensions = spectools.InstalledExtensions(extDir)
 	tool := st.Tool
 	if thread != nil && thread.Tool != "" {
 		if t := st.Find(thread.Tool); t != nil && t.Configured {
@@ -226,7 +261,8 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 		th = spectools.Thread{Change: thread.Change, Ran: thread.Ran, Skipped: thread.Skipped, Converged: thread.Converged}
 	}
 	if tool != "" {
-		out.Feature = spectools.Progress(dir, st, tool, th, skill)
+		// Progress is read where the Thread's own tool keeps it.
+		out.Feature = spectools.Progress(st.ToolDir(tool, dir), st, tool, th, skill)
 	}
 	if ext != nil && tool == spectools.SpecKit {
 		if f := out.Feature; f != nil {
@@ -234,7 +270,7 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 			if thread != nil {
 				ran = thread.Hooks
 			}
-			out.Hooks = spectools.ExtensionHooks(dir)
+			out.Hooks = spectools.ExtensionHooks(extDir)
 			f.AddHooks(out.Hooks, ran)
 			// Only a hook registered on the running step names it.
 			running := slices.IndexFunc(f.Steps, func(s spectools.Step) bool { return s.State == spectools.StateRunning })
@@ -244,7 +280,7 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 				f.RunningHook = ext.hook
 			}
 		}
-		out.CommandSets = spectools.CommandSets(dir)
+		out.CommandSets = spectools.CommandSets(extDir)
 	}
 	if f := out.Feature; f != nil && !f.Complete && thread != nil && thread.Critical != 0 {
 		f.Blockers = append(f.Blockers, criticalBlocker(thread.Critical))
@@ -281,15 +317,15 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, err
 	}
-	dir, dismissed, scratch := m.specFolderLocked(s)
+	dir, dismissed, scratch, specs := m.specFolderLocked(s)
 	m.mu.Unlock()
 
 	// The folder is read without the lock; the Thread's record is changed
 	// with it, from its value then, after the checks above pass again.
-	detected := spectools.Detect(dir, specLookPath)
+	detected := detectSpecs(dir, specs)
 	var registered []spectools.Hook
 	if a.Action == "hook" {
-		registered = spectools.ExtensionHooks(dir)
+		registered = spectools.ExtensionHooks(detected.ToolDir(spectools.SpecKit, dir))
 	}
 	m.mu.Lock()
 	if m.sessions[id] != s {
@@ -429,6 +465,7 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	detected.PreviewOrgFiles(dir, sources)
 	out := specState(dir, detected, dismissed, scratch, thread, skill, ext)
 	out.StepAgents = agents
+	out.SpecsRepo = specsRepoState(specs)
 	return out, nil
 }
 
@@ -691,7 +728,7 @@ func (m *Manager) checkThreadSpecIssue(ctx context.Context, id string, a SpecAct
 		m.mu.Unlock()
 		return newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	dir, _, _ := m.specFolderLocked(s)
+	dir, _, _, _ := m.specFolderLocked(s)
 	m.mu.Unlock()
 	return m.checkSpecIssue(ctx, dir, a.Issue)
 }

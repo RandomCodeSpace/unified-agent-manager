@@ -77,7 +77,7 @@ func TestGitGuard(t *testing.T) {
 		"for b in a b; do git push -f origin $b; done",
 	}
 	for _, command := range denied {
-		if got := gitGuardToolUse(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}, "", false); !strings.HasPrefix(got, gitGuardLead) {
+		if got := gitGuardToolUse(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}, "", "", false); !strings.HasPrefix(got, gitGuardLead) {
 			t.Errorf("%q not refused", command)
 		}
 	}
@@ -121,11 +121,11 @@ func TestGitGuard(t *testing.T) {
 		"gh pr merge 12 --squash",
 	}
 	for _, command := range allowed {
-		if got := gitGuardToolUse(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}, "", false); got != "" {
+		if got := gitGuardToolUse(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}, "", "", false); got != "" {
 			t.Errorf("%q refused: %s", command, got)
 		}
 	}
-	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "edit", Args: map[string]any{"command": "git add -A"}}, "", false); got != "" {
+	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "edit", Args: map[string]any{"command": "git add -A"}}, "", "", false); got != "" {
 		t.Errorf("non-shell tool refused: %s", got)
 	}
 
@@ -160,7 +160,36 @@ func TestGitGuardReadsWrappedAndQuotedCommands(t *testing.T) {
 		{"ionice -c 3 git clean -f", true},
 		{"nohup git push -f &", true},
 		{"setsid git push -f", true},
+		{"setsid -w git reset --hard", true},
 		{"stdbuf -oL git clean -fdx", true},
+		{"stdbuf -o L git reset --hard", true},
+		{"flock /tmp/l git reset --hard", true},
+		{"flock -w 5 /tmp/sh git reset --hard", true},
+		{"flock --timeout 5 -- /tmp/git git push -f", true},
+		{"flock --wait 5 /tmp/l git reset --hard", true},
+		{"flock --wait=5 /tmp/l git reset --hard", true},
+		{"flock /tmp/l -c 'git reset --hard'", true},
+		{"flock -x /tmp/l --command 'git push -f'", true},
+		{"timeout 5 flock /tmp/l -c 'git reset --hard'", true},
+		{"timeout -k 5 --signal=KILL 30s git reset --hard", true},
+		{"timeout --signal KILL -- 5 git push -f", true},
+		{"taskset 0x1 git reset --hard", true},
+		{"taskset -c 0-3 git push -f", true},
+		{"prlimit --nofile=1024 git reset --hard", true},
+		{"prlimit -o RESOURCE git push -f", true},
+		{"chrt -o 0 git reset --hard", true},
+		{"chrt -T 10000 -d 0 git push -f", true},
+		{"unbuffer git reset --hard", true},
+		{"unbuffer -p git push -f", true},
+		{"rbash -c 'git reset --hard'", true},
+		{"flock /tmp/l rbash -c 'git push -f'", true},
+		{"sudo flock /tmp/l git reset --hard", true},
+		{"find . -exec flock /tmp/l -c 'git reset --hard' \\;", true},
+		{"flock /tmp/l", false},
+		{"flock /tmp/l -c", false},
+		{"flock /tmp/l -c 'echo ok'", false},
+		{"timeout 5", false},
+		{"sudo apt-get install -y flock", false},
 		{"sudo -u dev git reset --hard", true},
 		{"doas git reset --hard", true},
 		{"echo a b | xargs git add -A", true},
@@ -217,7 +246,7 @@ func TestGitGuardReadsWrappedAndQuotedCommands(t *testing.T) {
 		{`git log --grep="push -f"`, false},
 		{`git commit -m ""`, false},
 	} {
-		if got := gitGuardToolUse(shellUse(tc.command), "", false); (got != "") != tc.refused || tc.refused && !strings.HasPrefix(got, gitGuardLead) {
+		if got := gitGuardToolUse(shellUse(tc.command), "", "", false); (got != "") != tc.refused || tc.refused && !strings.HasPrefix(got, gitGuardLead) {
 			t.Errorf("%q: refused %q, want refused=%v", tc.command, got, tc.refused)
 		}
 	}
@@ -304,7 +333,7 @@ func TestGitGuardRefusesMoreDestructiveForms(t *testing.T) {
 		{"git commit -am x", false},
 		{"git add -u", false},
 	} {
-		if got := gitGuardToolUse(shellUse(tc.command), "", false); (got != "") != tc.refused || tc.refused && !strings.HasPrefix(got, gitGuardLead) {
+		if got := gitGuardToolUse(shellUse(tc.command), "", "", false); (got != "") != tc.refused || tc.refused && !strings.HasPrefix(got, gitGuardLead) {
 			t.Errorf("%q: refused %q, want refused=%v", tc.command, got, tc.refused)
 		}
 	}
@@ -329,14 +358,14 @@ func TestGitGuardReadsKeysSentToARunningShell(t *testing.T) {
 		"{up}{enter}":                        false,
 		"git commit -m 'git push -f'{enter}": false,
 	} {
-		if got := gitGuardToolUse(keys(input), "", false); (got != "") != refused {
+		if got := gitGuardToolUse(keys(input), "", "", false); (got != "") != refused {
 			t.Errorf("%q: refused %q, want refused=%v", input, got, refused)
 		}
 	}
 	if got := noPushToolUse(keys("git push origin HEAD\n"), "uam/x"); got == "" {
 		t.Error("keys running git push were not refused for a Thread whose branch is merged by its creator")
 	}
-	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "read_bash", Args: map[string]any{"input": "git push -f"}}, "", false); got != "" {
+	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "read_bash", Args: map[string]any{"input": "git push -f"}}, "", "", false); got != "" {
 		t.Errorf("read_bash refused: %s", got)
 	}
 }
@@ -417,11 +446,11 @@ func TestGitGuardInAFolderSharedWithAnotherThread(t *testing.T) {
 		"git log --all --oneline":          false,
 	}
 	for command, refused := range cases {
-		got := gitGuardToolUse(shellUse(command), "", true)
+		got := gitGuardToolUse(shellUse(command), "", "", true)
 		if (got != "") != refused || refused && !strings.HasPrefix(got, gitGuardLead+"another thread is working in this folder") {
 			t.Errorf("shared %q: refused %q, want refused=%v", command, got, refused)
 		}
-		if got := gitGuardToolUse(shellUse(command), "", false); got != "" {
+		if got := gitGuardToolUse(shellUse(command), "", "", false); got != "" {
 			t.Errorf("alone %q refused: %s", command, got)
 		}
 	}
@@ -440,7 +469,7 @@ func TestGitGuardInAFolderSharedWithAnotherThread(t *testing.T) {
 	} {
 		use := shellUse(command)
 		use.Workdir = scope
-		if got := gitGuardToolUse(use, scope, false); (got != "") != refused {
+		if got := gitGuardToolUse(use, scope, "", false); (got != "") != refused {
 			t.Errorf("worktree %q: refused %q, want refused=%v", command, got, refused)
 		}
 	}

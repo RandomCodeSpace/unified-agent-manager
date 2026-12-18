@@ -78,7 +78,8 @@ type SetupResult struct {
 type ExecFunc func(ctx context.Context, dir string, env, argv []string) (exitCode int, stderrTail string, err error)
 
 // RunSetup runs the setup command for tool and mode in dir, with no shell,
-// within SetupTimeout, in toolEnv. run nil uses the process runner. Only an
+// within SetupTimeout, in toolEnv; a Spec Kit command other than init also
+// gets SPECIFY_INIT_DIR=dir. run nil uses the process runner. Only an
 // unsupported tool or mode returns an error; a command failure is reported
 // in the result.
 func RunSetup(ctx context.Context, dir, tool, mode string, run ExecFunc) (SetupResult, error) {
@@ -86,7 +87,11 @@ func RunSetup(ctx context.Context, dir, tool, mode string, run ExecFunc) (SetupR
 	if !ok {
 		return SetupResult{}, fmt.Errorf("unsupported setup %q for %q", mode, tool)
 	}
-	return runTool(ctx, dir, toolEnv(), argv, run), nil
+	env := toolEnv()
+	if tool == SpecKit && mode != ModeInit {
+		env = SpecKitEnv(env, dir)
+	}
+	return runTool(ctx, dir, env, argv, run), nil
 }
 
 // runTool runs argv in dir with env, with no shell, within setupTimeout.

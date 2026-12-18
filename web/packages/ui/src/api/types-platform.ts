@@ -859,6 +859,8 @@ export interface Settings {
   sdd_gitlab_issues?: boolean;
   /** Whether a Spec Kit Thread shows its extensions' hooks in the turn timeline and their commands in More steps; absent while off, the default. */
   sdd_extension_steps?: boolean;
+  /** Whether a Project can keep its new specs in a separate git checkout, its specs repo (`Project.specs_repo`); absent while off, the default. */
+  sdd_specs_repo?: boolean;
   /** Whether a turn that failed on a rate limit is continued after 30 s, 2 min and 5 min, and one that filled the context compacted and continued once (`failure-retry-v1`); absent while off, the default. */
   failure_retry?: boolean;
   /** Whether the Decision model checks a Thread's title every third turn that ends with a reply, and the Utility model retitles it when the title is out of date; absent while off, the default. Renamed, pinned and settled Threads are skipped. */

@@ -66,6 +66,28 @@ export interface Project {
   scratch?: boolean;
   /** The step agents this Project sets apart from `Settings.sdd_step_agent_map`, by step key; '' is Copilot decides. A step not listed follows Settings. */
   step_agents?: Record<string, string>;
+  /** The specs repo its new specs go to (`Settings.sdd_specs_repo`): a git checkout's folder and this Project's folder in it; absent keeps them in `dir`. */
+  specs_repo?: SpecsRepoChoice;
+  /** UAM removed the specs repo choice as invalid: "Specs repo setting was invalid and was removed". */
+  specs_repo_note?: string;
+}
+
+/** A Project's place in a specs repo: the repo's absolute folder and the one folder name in it for this Project. */
+export interface SpecsRepoChoice {
+  dir: string;
+  folder: string;
+}
+
+/** A folder the specs repo chooser lists (`GET /api/specs-repos`): `project` names the UAM Project it is, is in or holds, which cannot be one; `used_by` the Projects whose specs repo it is. */
+export interface SpecsRepoFolder {
+  name: string;
+  path: string;
+  git: boolean;
+  branch?: string;
+  project?: string;
+  /** Why this git repo cannot be a specs repo, such as the Copilot home folder. */
+  problem?: string;
+  used_by: string[];
 }
 
 /** One component of a surface: its `id`, its catalog name and the catalog's props for it. */
@@ -545,6 +567,8 @@ export interface SpecSetup {
   first_step?: string;
   /** An init's org files: one per Settings default set for the tool, in the service's order. */
   org_files?: SpecOrgFile[];
+  /** The OpenSpec store an init makes of the Project's specs repo folder before it runs `command` in the Project. */
+  store?: string;
 }
 
 /** A file UAM writes into the Project before an init: an org's Spec Kit constitution, extension catalogs or OpenSpec config. */
@@ -579,6 +603,8 @@ export interface SpecToolStatus {
   supported: string;
   can_setup: boolean;
   setup?: SpecSetup;
+  /** The specs repo folder the tool's specs are in, such as `team-specs/ledger-app`; absent when they are in the Project's folder. */
+  specs?: string;
 }
 
 /** The Thread's own answer to the offer, and the steps it ran or skipped: the record the service keeps. */
@@ -745,6 +771,8 @@ export interface SpecFeature {
   offered?: SpecHook[];
   /** The hook skill the running turn loaded after its step's skill. */
   running_hook?: string;
+  /** The specs repo folder the feature is in, such as `team-specs/ledger-app`; its `dir` and files are relative to it. Absent when it is in the Thread's folder. */
+  specs?: string;
 }
 
 /**
@@ -768,6 +796,8 @@ export interface SpecState {
   command_sets?: SpecCommandSet[];
   /** The agents the last step UAM sent named (Send steps to agents); absent when it named none. */
   step_agents?: SpecStepAgents;
+  /** Where the Project's new specs go when it has a specs repo; `missing` when the repo is gone or no git checkout. */
+  specs_repo?: { label: string; dir: string; repo: string; missing?: boolean };
 }
 
 /** One agent a step's turn named: `none` marks a task kind tasks.md had no tasks of, whose line was left out; `started_at` is when Copilot started it, absent before. */

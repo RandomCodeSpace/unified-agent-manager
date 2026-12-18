@@ -179,7 +179,17 @@ func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, er
 		return SpecSetupResult{}, err
 	}
 
-	st := spectools.Detect(dir, specLookPath)
+	// A Project with a specs repo sets Spec Kit up in its folder there, and
+	// OpenSpec in its own folder with that folder as its store.
+	var specs *spectools.Specs
+	repo, err := m.projectSpecs(id)
+	if err != nil {
+		return SpecSetupResult{}, err
+	}
+	if repo != nil {
+		specs = specsOf(repo)
+	}
+	st := spectools.DetectIn(dir, specs, specLookPath)
 	t := st.Find(in.Tool)
 	switch {
 	case in.Mode == spectools.ModeInit && t.Configured:
@@ -191,26 +201,52 @@ func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, er
 	case !t.CLI.Found:
 		return SpecSetupResult{}, newError(http.StatusConflict, "%s is not on UAM's PATH", spectools.CLIName(in.Tool))
 	}
+	inStore := specs != nil && in.Tool == spectools.OpenSpec && in.Mode == spectools.ModeInit
+	if specs != nil && (in.Tool == spectools.SpecKit || inStore) {
+		if err := makeSpecsFolder(repo); err != nil {
+			return SpecSetupResult{}, err
+		}
+	}
+	toolDir := st.ToolDir(in.Tool, dir)
+	if inStore {
+		res, err := spectools.RunStoreSetup(m.ctx, specs.Dir, specs.StoreID, specExec)
+		if err != nil || !res.OK {
+			state, stateErr := m.ProjectSpec(id)
+			return SpecSetupResult{SetupResult: res, State: state}, errors.Join(err, stateErr)
+		}
+	}
 	// The service's context, not the request's: a setup the owner confirmed
 	// finishes even when the page closes, and so does its download.
 	var written spectools.OrgWritten
-	if in.Mode == spectools.ModeInit {
+	if inStore {
+		var orgErr *spectools.OrgError
+		if written, orgErr = spectools.WriteStorePointer(dir, specs.StoreID); orgErr != nil {
+			state, err := m.ProjectSpec(id)
+			return SpecSetupResult{SetupResult: spectools.SetupResult{OrgError: orgErr}, State: state}, err
+		}
+	} else if in.Mode == spectools.ModeInit {
 		m.mu.Lock()
 		defaults := m.settings.orgSources()
 		m.mu.Unlock()
 		sources, _ := spectools.OrgSources(in.Tool, defaults, in.OrgFiles)
 		var orgErr *spectools.OrgError
-		if written, orgErr = spectools.AddOrgFiles(m.ctx, dir, in.Tool, sources, specTransport, func() error { return sameSpecDir(dir) }); orgErr != nil {
+		if written, orgErr = spectools.AddOrgFiles(m.ctx, toolDir, in.Tool, sources, specTransport, func() error { return sameSpecDir(toolDir) }); orgErr != nil {
 			state, err := m.ProjectSpec(id)
 			return SpecSetupResult{SetupResult: spectools.SetupResult{OrgError: orgErr}, State: state}, err
 		}
 	}
-	res, err := spectools.RunSetup(m.ctx, dir, in.Tool, in.Mode, specExec)
+	// OpenSpec runs in the Project's folder, whose config points at the
+	// store; the pointer and org files are taken back where they were made.
+	runDir, madeIn := toolDir, toolDir
+	if inStore {
+		runDir, madeIn = dir, dir
+	}
+	res, err := spectools.RunSetup(m.ctx, runDir, in.Tool, in.Mode, specExec)
 	if err != nil || !res.OK {
-		if moved := sameSpecDir(dir); moved != nil {
+		if moved := sameSpecDir(madeIn); moved != nil {
 			log.Warn("org files left after a failed setup", "error", moved)
 		} else {
-			written.Remove(dir)
+			written.Remove(madeIn)
 		}
 	}
 	if err != nil {

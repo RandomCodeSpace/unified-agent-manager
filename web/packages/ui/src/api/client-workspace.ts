@@ -44,6 +44,8 @@ import type {
   SpecSetupResult,
   SpecState,
   SpecTool,
+  SpecsRepoChoice,
+  SpecsRepoFolder,
 } from './types-workspace.ts';
 
 export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Transport) {
@@ -262,6 +264,17 @@ export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Tra
       call<Routine>('PATCH', `/api/routines/${enc(id)}`, body),
     deleteRoutine: (id: string) => call<void>('DELETE', `/api/routines/${enc(id)}`),
     runRoutine: (id: string) => call<Routine>('POST', `/api/routines/${enc(id)}/run`),
+    /** The folders a specs repo can be: Project folders, recent folders and their neighbours, git checkouts first. */
+    specsRepos: async () => (await call<{ folders: SpecsRepoFolder[] }>('GET', '/api/specs-repos')).folders,
+    /** One folder as the chooser lists it. */
+    checkSpecsRepo: (dir: string, signal?: AbortSignal) =>
+      call<SpecsRepoFolder>('GET', `/api/specs-repos/check?dir=${enc(dir)}`, undefined, false, signal),
+    /** New specs repo: makes `name` in `parent` and runs git init there; nothing is pushed. */
+    createSpecsRepo: (parent: string, name: string) =>
+      call<SpecsRepoFolder>('POST', '/api/specs-repos', { parent, name }),
+    /** Where a Project's new specs go: a specs repo, or null for its own folder. Nothing moves. */
+    setSpecsRepo: (id: string, specsRepo: SpecsRepoChoice | null) =>
+      call<Project>('PUT', `/api/projects/${enc(id)}/specs-repo`, { specs_repo: specsRepo }),
     /** The spec tools in a Project's folder, for a new Thread's draft (no `thread` or `feature`). */
     projectSpec: (id: string, signal?: AbortSignal) =>
       call<SpecState>('GET', `/api/projects/${enc(id)}/spec`, undefined, false, signal),

@@ -23,6 +23,7 @@ import {
   type SpecStepAgents,
   type SpecTool,
   type SpecToolStatus,
+  type SpecsRepoChoice,
 } from '../../api';
 import { cn } from '../../lib/cn';
 import {
@@ -57,6 +58,7 @@ import { IssueCard, IssueField, IssueLink } from './FromIssue';
 import { hookLabel } from '../../lib/specHooks';
 import { MoreSteps } from './MoreSteps';
 import { OrgFiles, type OrgEditing, type OrgError } from './OrgFiles';
+import { SpecsRepoField, sameSpecsRepo, specsFolderProblem, specsLabel, storeId } from './SpecsRepo';
 import type { SpecControl } from './useSpec';
 
 const CLI: Record<SpecTool, string> = { speckit: 'specify', openspec: 'openspec' };
@@ -387,8 +389,19 @@ export function SpecTopRow({
     first: string;
     /** The owner's notes for a first step that starts from a GitLab issue. */
     notes: string;
+    /** Where this setup sends the specs, when the owner changed it here: saved just before the setup runs. */
+    specs?: SpecsRepoChoice | null;
+    specsError?: string;
   } | null>(null);
   const { settings } = useApp();
+  const api = useApi();
+  // The Project's specs repo as the service has it: the repo and this Project's folder there.
+  const savedSpecs: SpecsRepoChoice | null = control.state?.specs_repo
+    ? {
+        dir: control.state.specs_repo.repo,
+        folder: control.state.specs_repo.dir.slice(control.state.specs_repo.dir.lastIndexOf('/') + 1),
+      }
+    : null;
   const [dialogOpen, setOpen] = useState(false);
   // A setup an org file stopped opens the dialog again, maybe before its closing finished: that must not unmount it.
   const openNow = useRef(false);
@@ -407,8 +420,16 @@ export function SpecTopRow({
   };
   const confirmSetup = async () => {
     if (!dialog) return;
-    const { tool, mode, org, first: text, notes } = dialog;
+    const { tool, mode, org, first: text, notes, specs } = dialog;
     const issue = mode === 'init' ? control.issue : null;
+    if (specs !== undefined && !sameSpecsRepo(specs, savedSpecs)) {
+      try {
+        await api.setSpecsRepo(control.projectId, specs);
+      } catch (e) {
+        setDialog({ ...dialog, specsError: describeError(e) });
+        return;
+      }
+    }
     setDialogOpen(false);
     const ok = await control.runSetup(tool.tool, mode, Object.keys(org).length ? org : undefined);
     if (typeof ok === 'object') {
@@ -562,6 +583,18 @@ export function SpecTopRow({
       );
       break;
     }
+    case 'specs-missing':
+      tone = 'warning';
+      body = (
+        <p className="flex min-w-0 flex-1 items-start gap-2 text-ui text-ink">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+          <span>
+            Specs repo not found: <code className="font-mono text-code-sm">{row.repo}</code>. The Feature panel shows
+            nothing until it is back or the Project picks again.
+          </span>
+        </p>
+      );
+      break;
     case 'setting-up':
       body = (
         <>
@@ -709,6 +742,11 @@ export function SpecTopRow({
           control={control}
           notes={dialog.notes}
           onNotes={(notes) => setDialog({ ...dialog, notes })}
+          specsOn={!!settings.sdd_specs_repo}
+          savedSpecs={savedSpecs}
+          specs={dialog.specs}
+          specsError={dialog.specsError}
+          onSpecs={(specs) => setDialog({ ...dialog, specs, specsError: undefined })}
         />
       )}
     </>
@@ -918,6 +956,51 @@ function Added({ entry }: Readonly<{ entry: string }>) {
   );
 }
 
+/** OpenSpec's in-repo init adds, as the service previews them. */
+const OPENSPEC_ADDS = ['openspec/', '.github/skills/'];
+
+/**
+ * What an init runs where specs go to `chosen`: Spec Kit inits in the specs repo folder; OpenSpec makes that folder a
+ * store, then inits in the Project.
+ */
+function runs(
+  tool: SpecTool,
+  setup: SpecSetup,
+  chosen: SpecsRepoChoice | null,
+  project: string,
+  code: (s: string) => ReactNode,
+): ReactNode {
+  if (!chosen || setup.mode !== 'init') return code(setup.command);
+  const label = specsLabel(chosen);
+  if (tool === 'speckit')
+    return (
+      <>
+        {code(setup.command)} in {label}
+      </>
+    );
+  return (
+    <>
+      {code(`openspec store setup ${storeId(chosen)}`)} in {label}, then {code(setup.command)} in {project}
+    </>
+  );
+}
+
+/** What an init adds where specs go to `chosen`; the service's own preview until the owner changes where. */
+function addsFor(tool: SpecTool, setup: SpecSetup | undefined, chosen: SpecsRepoChoice | null, changed: boolean) {
+  if (!setup) return [];
+  if (!changed || setup.mode !== 'init') return setup.adds;
+  if (tool === 'openspec')
+    return chosen
+      ? [
+          `openspec/ in ${specsLabel(chosen)}/`,
+          `openspec/config.yaml with store: ${storeId(chosen)}`,
+          '.agents/skills/',
+        ]
+      : OPENSPEC_ADDS;
+  const plain = setup.adds.map((a) => a.replace(/ in \S+\/$/, ''));
+  return chosen ? plain.map((a) => `${a} in ${specsLabel(chosen)}/`) : plain;
+}
+
 /** The setup's confirmation (S2A): what UAM runs, what it adds and leaves alone, and the first step. Nothing is written before Set up. */
 function SetupDialog({
   tool,
@@ -936,6 +1019,11 @@ function SetupDialog({
   control,
   notes,
   onNotes,
+  specsOn,
+  savedSpecs,
+  specs,
+  specsError,
+  onSpecs,
 }: Readonly<{
   tool: SpecToolStatus;
   mode: 'init' | 'add_copilot';
@@ -960,8 +1048,19 @@ function SetupDialog({
   control: SpecControl;
   notes: string;
   onNotes: (notes: string) => void;
+  /** Settings → SDD → Allow a specs repo is on: the dialog says where specs go, and Change picks again. */
+  specsOn: boolean;
+  savedSpecs: SpecsRepoChoice | null;
+  /** The owner's choice here; undefined keeps the saved one. */
+  specs?: SpecsRepoChoice | null;
+  specsError?: string;
+  onSpecs: (specs: SpecsRepoChoice | null) => void;
 }>) {
   const setup: SpecSetup | undefined = tool.setup;
+  const [specsOpen, setSpecsOpen] = useState(false);
+  const chosen = specs === undefined ? savedSpecs : specs;
+  const changed = specs !== undefined && !sameSpecsRepo(specs, savedSpecs);
+  const specsProblem = chosen ? (chosen.dir ? specsFolderProblem(chosen.folder) : 'Choose the specs repo.') : '';
   // The org file whose Change field is open: setup waits for its Done or Cancel, and each opening starts with none.
   const [editing, setEditing] = useState<OrgEditing | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
@@ -1007,20 +1106,31 @@ function SetupDialog({
             {orgError ? 'Nothing is written until every file is ready' : 'Review the new files in Changes'}
           </span>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button variant="ink" disabled={!setup || !!editing} onClick={onConfirm}>
+          <Button variant="ink" disabled={!setup || !!editing || !!specsProblem} onClick={onConfirm}>
             {orgError ? 'Try again' : mode === 'init' ? 'Set up and start' : 'Set up'}
           </Button>
         </>
       }
     >
+      {specsOn && mode === 'init' && specsOpen && (
+        <section aria-label="Specs go to" className="mb-4 flex flex-col gap-2">
+          <h3 className="text-ui font-medium text-ink">Specs go to</h3>
+          <SpecsRepoField projectName={project} value={chosen} onChange={onSpecs} tool={SPEC_TOOL_LABEL[tool.tool]} />
+          {specsError && (
+            <p role="alert" className="text-caption text-error">
+              {specsError}
+            </p>
+          )}
+        </section>
+      )}
       <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-ui">
         <dt className="text-muted">UAM runs</dt>
-        <dd className="min-w-0 break-words">{setup ? code(setup.command) : '—'}</dd>
+        <dd className="min-w-0 break-words">{setup ? runs(tool.tool, setup, chosen, project, code) : '—'}</dd>
         <dt className="text-muted">Adds</dt>
         <dd className="min-w-0">
-          {setup?.adds.map((entry, i) => (
+          {addsFor(tool.tool, setup, chosen, changed).map((entry, i, all) => (
             <span key={entry}>
-              {i > 0 && (i === setup.adds.length - 1 ? ' and ' : ', ')}
+              {i > 0 && (i === all.length - 1 ? ' and ' : ', ')}
               <Added entry={entry} />
             </span>
           ))}
@@ -1029,6 +1139,24 @@ function SetupDialog({
         <dd className="min-w-0">
           Your code, {code('.gitignore')}, {code('AGENTS.md')}. No git commands; nothing is committed.
         </dd>
+        {specsOn && mode === 'init' && !specsOpen && (
+          <>
+            <dt className="text-muted">Specs go to</dt>
+            <dd className="min-w-0">
+              {chosen ? (
+                code(`${specsLabel(chosen)}/`)
+              ) : (
+                <>
+                  {code('specs/')} in {project}
+                </>
+              )}{' '}
+              ·{' '}
+              <Button variant="link" className="text-positive" onClick={() => setSpecsOpen(true)}>
+                Change
+              </Button>
+            </dd>
+          </>
+        )}
       </dl>
       {orgFiles.length > 0 && (
         <OrgFiles

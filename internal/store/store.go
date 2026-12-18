@@ -968,8 +968,24 @@ type WebProject struct {
 	// WebSettings.SDDStepAgentMap; "" is Copilot decides. A step not listed
 	// follows Settings.
 	StepAgents map[string]string `json:"step_agents,omitempty"`
+	// SpecsRepo is the separate git checkout the Project's new Spec Kit
+	// features and OpenSpec changes go to, in its own folder there; nil
+	// keeps them in the Project's folder. Used only with
+	// WebSettings.SDDSpecsRepo on.
+	SpecsRepo *WebSpecsRepo `json:"specs_repo,omitempty"`
+	// SpecsRepoNote says why UAM removed SpecsRepo, "Specs repo setting
+	// was invalid and was removed", until the owner chooses again.
+	SpecsRepoNote string `json:"specs_repo_note,omitempty"`
 
 	unknown map[string]json.RawMessage
+}
+
+// WebSpecsRepo is a Project's place in a specs repo: Dir, the repo's
+// absolute folder, and Folder, the one folder name in it that holds the
+// Project's specs.
+type WebSpecsRepo struct {
+	Dir    string `json:"dir"`
+	Folder string `json:"folder"`
 }
 
 // WebSpecSuggest is a Project's Spec Kit extension suggestions for the
@@ -1222,6 +1238,9 @@ type WebSettings struct {
 	// SpecAutoRun has uam start the next guided spec step by itself. Off
 	// when absent.
 	SpecAutoRun bool `json:"spec_auto_run,omitempty"`
+	// SDDSpecsRepo lets a Project keep its specs in a separate git checkout
+	// (WebProject.SpecsRepo). Off when absent.
+	SDDSpecsRepo bool `json:"sdd_specs_repo,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a Spec Kit or OpenSpec setup adds to a Project: an
 	// absolute path, a path starting with ~/ or an https address. None when

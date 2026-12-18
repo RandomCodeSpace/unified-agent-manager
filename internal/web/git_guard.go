@@ -21,10 +21,31 @@ const gitGuardLead = "uam git guard: "
 // after a findRuns option, and shellNames run the script after -c; the
 // guards read that command.
 var (
-	shellWrappers = []string{"env", "command", "builtin", "exec", "nice", "ionice", "nohup", "setsid", "stdbuf", "sudo", "doas", "time", "timeout", "xargs"}
-	shellNames    = []string{"sh", "bash", "dash", "zsh", "ksh"}
+	shellWrappers = []string{"env", "command", "builtin", "exec", "nice", "ionice", "nohup", "setsid", "stdbuf", "sudo", "doas", "time", "timeout", "xargs", "flock", "taskset", "prlimit", "chrt", "unbuffer"}
+	shellNames    = []string{"sh", "bash", "rbash", "dash", "zsh", "ksh"}
 	findRuns      = []string{"-exec", "-execdir", "-ok", "-okdir"}
 )
+
+type wrapperSpec struct {
+	shortVal string
+	longVal  []string
+	pos      int
+}
+
+// wrapperSpecs describes how wrappers whose positional arguments precede their
+// command consume options and positional words.
+var wrapperSpecs = map[string]wrapperSpec{
+	"flock":    {shortVal: "wE", longVal: []string{"--timeout", "--wait", "--conflict-exit-code"}, pos: 1},
+	"timeout":  {shortVal: "ks", longVal: []string{"--kill-after", "--signal"}, pos: 1},
+	"taskset":  {pos: 1},
+	"chrt":     {shortVal: "TPD", longVal: []string{"--sched-runtime", "--sched-period", "--sched-deadline"}, pos: 1},
+	"prlimit":  {shortVal: "po", longVal: []string{"--pid", "--output"}},
+	"ionice":   {shortVal: "cn", longVal: []string{"--class", "--classdata"}},
+	"nice":     {shortVal: "n", longVal: []string{"--adjustment"}},
+	"setsid":   {},
+	"stdbuf":   {shortVal: "ioe", longVal: []string{"--input", "--output", "--error"}},
+	"unbuffer": {},
+}
 
 // walkShellCalls gives fn each command of a shell call, and of the keys a
 // write_bash call sends to a running shell, until fn refuses one.
@@ -53,11 +74,14 @@ func walkShellScript(script string, depth int, fn func(words []string, assigns [
 			for i, w := range c.Args {
 				words[i] = glabLiteral(w.Parts)
 			}
-			words = unwrapShellCall(words)
-			if i := shellScriptAt(words); i > 0 && depth > 0 {
+			words, script := unwrapShellCall(words)
+			if script == 0 {
+				script = shellScriptAt(words)
+			}
+			if script > 0 && depth > 0 {
 				// Keep literal commands on either side of an expansion,
 				// just as the permission check reads the script.
-				arg := c.Args[len(c.Args)-len(words)+i]
+				arg := c.Args[len(c.Args)-len(words)+script]
 				for _, inner := range wordTexts(arg.Parts, nil, new(bool)) {
 					if deny = walkShellScript(inner, depth-1, fn); deny != "" {
 						break
@@ -72,13 +96,72 @@ func walkShellScript(script string, depth int, fn func(words []string, assigns [
 	return deny
 }
 
-// unwrapShellCall returns the command a wrapper such as timeout, env or
-// xargs runs, its words from the first git, gh, glab or shell on, and the
-// one find runs after -exec. A wrapped command that only names git in its
-// arguments is read as git too.
-func unwrapShellCall(words []string) []string {
+// wrapperCommandAt returns the index of the command a wrapper in wrapperSpecs
+// runs after skipping its options and leading positional arguments, or
+// len(words) when none follows. For flock <file> -c <script> (or --command),
+// script is the index of the shell script word.
+func wrapperCommandAt(words []string) (next, script int) {
+	base := path.Base(words[0])
+	spec, ok := wrapperSpecs[base]
+	if !ok {
+		return 0, 0
+	}
+	i := 1
+	for i < len(words) {
+		w := words[i]
+		if w == "--" {
+			i++
+			break
+		}
+		if len(w) < 2 || w[0] != '-' {
+			break
+		}
+		if w[1] == '-' {
+			name, _, inline := strings.Cut(w, "=")
+			i++
+			if !inline && slices.Contains(spec.longVal, name) && i < len(words) {
+				i++
+			}
+			continue
+		}
+		i++
+		if spec.shortVal != "" {
+			if j := strings.IndexAny(w[1:], spec.shortVal); j >= 0 && j == len(w)-2 && i < len(words) {
+				i++
+			}
+		}
+	}
+	i += spec.pos
+	if i >= len(words) {
+		return len(words), 0
+	}
+	if base == "flock" && (words[i] == "-c" || words[i] == "--command") {
+		if i+1 < len(words) {
+			return len(words), i + 1
+		}
+		return len(words), 0
+	}
+	return i, 0
+}
+
+// unwrapShellCall returns the command a wrapper such as timeout, flock, env
+// or xargs runs, and for flock <file> -c <script> the script index in the
+// returned slice.
+func unwrapShellCall(words []string) ([]string, int) {
+	for len(words) > 0 {
+		if next, script := wrapperCommandAt(words); script > 0 {
+			return words, script
+		} else if next > 0 {
+			if next >= len(words) {
+				return words, 0
+			}
+			words = words[next:]
+			continue
+		}
+		break
+	}
 	if len(words) == 0 {
-		return words
+		return words, 0
 	}
 	reads := func(w string) bool {
 		b := path.Base(w)
@@ -86,16 +169,17 @@ func unwrapShellCall(words []string) []string {
 	}
 	find, wrapper := path.Base(words[0]) == "find", slices.Contains(shellWrappers, path.Base(words[0]))
 	for i := 1; i < len(words) && (find || wrapper); i++ {
+		_, isSpec := wrapperSpecs[path.Base(words[i])]
 		switch {
 		case wrapper && reads(words[i]):
-			return words[i:]
-		case find && slices.Contains(findRuns, words[i-1]):
-			if inner := unwrapShellCall(words[i:]); reads(inner[0]) {
-				return inner
+			return words[i:], 0
+		case (wrapper && isSpec) || (find && slices.Contains(findRuns, words[i-1])):
+			if inner, script := unwrapShellCall(words[i:]); script > 0 || len(inner) > 0 && reads(inner[0]) {
+				return inner, script
 			}
 		}
 	}
-	return words
+	return words, 0
 }
 
 // shellScriptAt is where the script of a literal sh -c <script> call
@@ -133,15 +217,16 @@ func shellScriptAt(words []string) int {
 
 // gitGuardToolUse refuses a shell call whose git command loses work or skips
 // checks with no undo, and, with scope (a Thread's own worktree), one whose
-// -C, --git-dir or --work-tree points outside it. shared says another
+// -C, --git-dir or --work-tree points outside it and specs, the Thread's
+// Project folder in its specs repo ("" for none). shared says another
 // unfinished Thread works in the same repository: commands that take in
 // its edits or move its branch are refused too. It is a seatbelt against
 // common mistakes, not a sandbox: it cannot interpret every shell command.
-func gitGuardToolUse(use agentapi.ToolUse, scope string, shared bool) string {
+func gitGuardToolUse(use agentapi.ToolUse, scope, specs string, shared bool) string {
 	return walkShellCalls(use, func(words []string, assigns []*syntax.Assign) string {
 		sub, args := gitSubcommand(words)
 		if scope != "" {
-			if deny := gitScopeCall(words, assigns, use.Workdir, scope); deny != "" {
+			if deny := gitScopeCall(words, assigns, use.Workdir, scope, specs); deny != "" {
 				return deny
 			}
 			// A Thread's own worktree stays on the branch it was made on.
@@ -448,14 +533,15 @@ var gitScopeEnv = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_IN
 // -c core.worktree or GIT_DIR-like assignment names a folder outside scope,
 // the Thread's worktree; relative values are read from dir (scope when
 // unknown), after any earlier -C. A value starting with ~ is taken as
-// outside: the shell expands it to the home folder.
-func gitScopeCall(words []string, assigns []*syntax.Assign, dir, scope string) string {
+// outside: the shell expands it to the home folder. A folder in specs, the
+// Thread's Project folder in its specs repo ("" for none), is allowed.
+func gitScopeCall(words []string, assigns []*syntax.Assign, dir, scope, specs string) string {
 	if len(words) == 0 || path.Base(words[0]) != "git" {
 		return ""
 	}
 	scope = resolvedPath(scope)
 	return gitTargets(words, assigns, cmp.Or(dir, scope), func(flag, value, target string) string {
-		if target != "" && withinOwnDir(scope, target) {
+		if target != "" && (withinOwnDir(scope, target) || specs != "" && withinDir(specs, target)) {
 			return ""
 		}
 		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree; to change another folder, tell the owner (a subagent reports it to the main agent instead).", flag, value, scope)

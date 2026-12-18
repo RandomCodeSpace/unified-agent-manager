@@ -128,6 +128,8 @@ type SettingsPatch struct {
 	// SpecAutoRun turns starting the next guided spec step by itself on or
 	// off.
 	SpecAutoRun *bool
+	// SDDSpecsRepo turns a Project's choice of a specs repo on or off.
+	SDDSpecsRepo *bool
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig set
 	// an org file's default source (spectools.CleanOrgSource); "" clears it.
 	SDDSpecKitConstitution *string
@@ -462,6 +464,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.SpecAutoRun != nil {
 		next.SpecAutoRun = *p.SpecAutoRun
 	}
+	if p.SDDSpecsRepo != nil {
+		next.SDDSpecsRepo = *p.SDDSpecsRepo
+	}
 	if p.SDDSpecKitConstitution != nil {
 		next.SDDSpecKitConstitution = *p.SDDSpecKitConstitution
 	}
@@ -605,13 +610,42 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !slices.Equal(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.Backups == current.Backups && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.RetitleThreads == current.RetitleThreads && next.AutoModeRecovery == current.AutoModeRecovery && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.ProviderIcons == current.ProviderIcons && next.Autopilot == current.Autopilot && next.AllowAllLaunch == current.AllowAllLaunch && next.AllowAllDecide == current.AllowAllDecide && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecAutoRun == current.SpecAutoRun && next.SDDExtensionSteps == current.SDDExtensionSteps && next.SDDSuggestExtensions == current.SDDSuggestExtensions && next.SDDGitLabIssues == current.SDDGitLabIssues && next.SDDStepAgents == current.SDDStepAgents && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
+	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.Backups == current.Backups && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.RetitleThreads == current.RetitleThreads && next.AutoModeRecovery == current.AutoModeRecovery && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.ProviderIcons == current.ProviderIcons && next.Autopilot == current.Autopilot && next.AllowAllLaunch == current.AllowAllLaunch && next.AllowAllDecide == current.AllowAllDecide && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecAutoRun == current.SpecAutoRun && next.SDDExtensionSteps == current.SDDExtensionSteps && next.SDDSpecsRepo == current.SDDSpecsRepo && next.SDDSuggestExtensions == current.SDDSuggestExtensions && next.SDDGitLabIssues == current.SDDGitLabIssues && next.SDDStepAgents == current.SDDStepAgents && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
 			m.glab.clearNoAuth("")
 		}
 		return current, nil
+	}
+	if current.SDDSpecsRepo && !next.SDDSpecsRepo {
+		// The switch going off takes each Project's specs folder back from
+		// its live Threads now, as SetProjectSpecsRepo does; projectMu keeps
+		// a new choice out until the switch is off.
+		m.projectMu.Lock()
+		defer m.projectMu.Unlock()
+		m.mu.Lock()
+		dirs := map[string]string{}
+		for id, p := range m.projects {
+			if p.SpecsRepo != nil && !p.Scratch {
+				dirs[id] = specsOf(p.SpecsRepo).Dir
+			}
+		}
+		m.mu.Unlock()
+		locked, live, err := m.detachSpecsThreads(dirs)
+		defer func() {
+			for _, s := range locked {
+				s.op.Unlock()
+			}
+		}()
+		if err != nil {
+			return Settings{}, err
+		}
+		defer func() {
+			for _, conv := range live {
+				m.closeConversation(conv)
+			}
+		}()
 	}
 	var oldRoots []string
 	if err := m.store.Update(func(cfg *store.Config) error {
@@ -632,6 +666,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.SDDGitLabIssues = next.SDDGitLabIssues
 		cfg.WebSettings.SDDExtensionSteps = next.SDDExtensionSteps
 		cfg.WebSettings.SpecAutoRun = next.SpecAutoRun
+		cfg.WebSettings.SDDSpecsRepo = next.SDDSpecsRepo
 		cfg.WebSettings.SDDSpecKitConstitution = next.SDDSpecKitConstitution
 		cfg.WebSettings.SDDSpecKitCatalogs = next.SDDSpecKitCatalogs
 		cfg.WebSettings.SDDOpenSpecConfig = next.SDDOpenSpecConfig

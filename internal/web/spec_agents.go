@@ -222,8 +222,14 @@ func (m *Manager) specStepAgents(threadID, key, step string) *store.WebSpecAgent
 		}
 	}
 	provider, dir, spec := s.provider, s.workdir, cloneSpec(s.spec)
-	if d, _, _ := m.specFolderLocked(s); d != "" {
+	d, _, _, specs := m.specFolderLocked(s)
+	if d != "" {
 		dir = d
+	}
+	// Spec Kit's tasks are where Spec Kit is.
+	tasksDir := dir
+	if specs != nil {
+		tasksDir = specs.Dir
 	}
 	m.mu.Unlock()
 	if len(picks) == 0 {
@@ -236,7 +242,7 @@ func (m *Manager) specStepAgents(threadID, key, step string) *store.WebSpecAgent
 	}
 	test, parallel := true, true
 	if picks["test"].id != "" || picks["parallel"].id != "" {
-		test, parallel = specKitTaskKinds(dir, spec)
+		test, parallel = specKitTaskKinds(tasksDir, spec)
 	}
 	rec := &store.WebSpecAgents{Step: step}
 	for _, kind := range kinds {
