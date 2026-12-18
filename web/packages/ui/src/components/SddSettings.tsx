@@ -400,6 +400,49 @@ function ExtensionStepsSwitch({
 }
 
 /**
+ * Specs repos (mock C): a Project may keep its new specs in a separate git checkout, chosen in its setup and in Edit
+ * project. Off: every Project keeps its specs in its own folder. Off by default.
+ */
+function SpecsRepoSwitch({
+  on,
+  onSave,
+}: Readonly<{ on: boolean; onSave: (patch: SettingsPatch) => Promise<string | null> }>) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const change = (next: boolean) => {
+    setSaving(true);
+    setError(null);
+    void onSave({ sdd_specs_repo: next }).then((e) => {
+      setSaving(false);
+      setError(e);
+    });
+  };
+  return (
+    <section aria-label="Specs repos" className="flex flex-col gap-2 border-t border-hairline pt-4">
+      <Row
+        id="sdd-specs-repo"
+        label="Allow a specs repo"
+        helpVisible
+        help="Let a Project keep its specs in a separate git checkout, which several Projects can share. Off: every Project keeps its specs in its own repo, as today. Off by default."
+      >
+        <Switch
+          aria-label="Allow a specs repo"
+          aria-describedby="sdd-specs-repo-help"
+          checked={on}
+          disabled={saving}
+          onCheckedChange={change}
+        />
+      </Row>
+      {error && (
+        <Note tone="error" role="alert">
+          {error}
+        </Note>
+      )}
+    </section>
+  );
+}
+
+/**
  * Settings → SDD (E1A): the spec CLIs UAM found, then the org files an init writes into a Project that has none, each
  * a path on this machine or an https address downloaded at every setup. A tool's block shows only with its CLI found.
  */
@@ -504,6 +547,9 @@ export function SddSettings({
       )}
       {found?.speckit && settings.spec_tools !== undefined && (
         <ExtensionStepsSwitch on={settings.sdd_extension_steps === true} onSave={onSave} />
+      )}
+      {(found?.speckit || found?.openspec) && settings.spec_tools !== undefined && (
+        <SpecsRepoSwitch on={settings.sdd_specs_repo === true} onSave={onSave} />
       )}
       {found?.speckit && <SddExtensions initialProject={project} onSave={onSave} />}
     </>

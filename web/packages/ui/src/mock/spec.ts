@@ -756,7 +756,10 @@ export function specMock({
   settings,
   scenario,
   extensions,
+  decorate = (st) => st,
 }: {
+  /** A Project's specs repo, read into a state as the service does (mock/specs-repo.ts). */
+  decorate?: (st: SpecState, projectId: string) => SpecState;
   task: (id: string) => SessionDetail | undefined;
   live: (t: SessionDetail) => boolean;
   enabled: () => boolean;
@@ -797,18 +800,21 @@ export function specMock({
       }),
       t.project_id,
     );
-    return settings().sdd_extension_steps ? withExtensionSteps(st) : st;
+    return decorate(settings().sdd_extension_steps ? withExtensionSteps(st) : st, t.project_id);
   };
   const projectStateOf = (id: string, s: SpecScenario) =>
-    withExtensions(
-      state(s, {
-        thread: null,
-        ran: [],
-        live: false,
-        setUp: setUp.get(id),
-        dismissed: dismissed.has(id),
-        settings: settings(),
-      }),
+    decorate(
+      withExtensions(
+        state(s, {
+          thread: null,
+          ran: [],
+          live: false,
+          setUp: setUp.get(id),
+          dismissed: dismissed.has(id),
+          settings: settings(),
+        }),
+        id,
+      ),
       id,
     );
   return {

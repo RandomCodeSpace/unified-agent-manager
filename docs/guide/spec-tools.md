@@ -17,6 +17,8 @@ covers:
   - internal/web/spec_issue.go
   - web/packages/ui/src/lib/specHooks.ts
   - internal/web/spec_auto.go
+  - internal/spectools/specsrepo.go
+  - internal/web/specs_repo.go
 ---
 
 # Spec Kit and OpenSpec
@@ -126,6 +128,50 @@ from [[guide/settings#SDD]], using the text for existing code or for a
 new project to match the folder. **From Settings** marks the box while
 it holds that text. An edit applies to this setup only. An empty box
 sends the command alone.
+
+## Specs repo
+
+With **Allow a specs repo** on in [[guide/settings#SDD]], a Project can
+keep its specs in a separate git checkout on this machine instead of its
+own folder. Several Projects can share one specs repo. Each Project gets
+its own folder in it, named after the Project by default, such as
+`~/src/team-specs/ledger-app`.
+
+The setup dialog says where specs go: `specs/ in ledger-app · Change`.
+**Change** shows two choices, **In this repo**, the default, and **A
+specs repo**. **Edit project** has the same choices under **Specs**.
+**Choose…** lists the Project folders, the specs repos in use, recent
+folders and the folders next to them. Only a git repo that is not a UAM
+Project can be picked. **New specs repo** makes a folder and runs
+`git init` in it. UAM never pushes or commits in a specs repo.
+
+The choice warns when other Projects share the repo, that backups
+include the folder, and that agents write there, outside the Thread's
+folder. Changes and Rewind do not track edits there. Switching moves
+nothing. Features already in `specs/` stay in the Project's folder; new
+features go to the specs repo.
+
+In a specs repo, the Project's folder holds what each tool keeps:
+
+- Spec Kit: `.specify/` and `specs/`. UAM runs `specify` there, and sets
+  `SPECIFY_INIT_DIR` to the folder for every Spec Kit command, its own
+  and the ones Copilot runs in a Thread.
+- OpenSpec: an OpenSpec store in `openspec/`, named after the repo and
+  the folder, such as `team-specs-ledger-app`. The setup runs
+  `openspec store setup` there and writes `openspec/config.yaml` with
+  `store: team-specs-ledger-app` in the Project, so OpenSpec finds the
+  store. The Project's OpenSpec org file is not added.
+
+Each Thread of the Project can read and write the folder, and git
+commands may name it, as in `git -C ~/src/team-specs/ledger-app status`.
+Threads of other Projects cannot. Threads in worktrees share the one
+checkout. The **Feature** panel shows where the feature is, such as
+`specs repo · team-specs/ledger-app/`, and its files open in the viewer.
+
+When the specs repo is gone, the step row says so and the **Feature**
+panel shows nothing until it is back or the Project picks again. With
+the setting off, every Project keeps its specs in its own folder. A
+Thread's conversation keeps access to the folder until it reopens.
 
 ## Extensions
 

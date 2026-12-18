@@ -47,7 +47,8 @@ export function FeaturePanel({
   open: boolean;
   onClose: () => void;
   onClosed: () => void;
-  onOpenFile: (path: string, opener: HTMLElement) => void;
+  /** `specs`: the file is in the Project's specs repo folder of that label. */
+  onOpenFile: (path: string, opener: HTMLElement, specs?: string) => void;
 }>) {
   useInlineEscape(inline && open, onClose);
   const { settings } = useApp();
@@ -92,7 +93,8 @@ export function FeaturePanel({
         className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-1 pb-4"
       >
         <p className="flex min-w-0 items-center gap-2 text-caption text-muted">
-          <span className="min-w-0 truncate" title={feature.dir}>
+          <span className="min-w-0 truncate" title={feature.specs ? `${feature.specs}/${feature.dir}` : feature.dir}>
+            {feature.specs && (tool === 'speckit' ? `specs repo · ${feature.specs}/` : `store ${feature.specs} · `)}
             {feature.dir.slice(0, slash + 1)}
             <span className="font-mono text-code-sm text-ink">{feature.dir.slice(slash + 1)}</span>
           </span>
@@ -108,6 +110,7 @@ export function FeaturePanel({
               tasks={tasks?.total && step.id === taskStep ? tasks : undefined}
               deltas={step.id === 'specs' ? feature.deltas : undefined}
               hooks={hooksShown}
+              specs={feature.specs}
               onOpenFile={onOpenFile}
             />
           ))}
@@ -318,6 +321,7 @@ function StepItem({
   tasks,
   deltas,
   hooks,
+  specs,
   onOpenFile,
 }: Readonly<{
   tool: SpecTool;
@@ -327,7 +331,9 @@ function StepItem({
   deltas?: SpecDelta[] | null;
   /** Its extension hooks show (`extensionStepsOn`). */
   hooks: boolean;
-  onOpenFile: (path: string, opener: HTMLElement) => void;
+  /** The specs repo folder its files are in, absent for the Thread's folder. */
+  specs?: string;
+  onOpenFile: (path: string, opener: HTMLElement, specs?: string) => void;
 }>) {
   const lit = step.state === 'done' || step.state === 'current' || step.state === 'running';
   const files = step.files ?? [];
@@ -364,9 +370,9 @@ function StepItem({
               <button
                 key={path}
                 type="button"
-                title={`Open ${path}`}
+                title={`Open ${specs ? `${specs}/` : ''}${path}`}
                 className="rounded-xs bg-tint-well px-1 font-mono text-code-sm text-file-link hover:underline focus-visible:outline-2 focus-visible:outline-focus"
-                onClick={(e) => onOpenFile(path, e.currentTarget)}
+                onClick={(e) => onOpenFile(path, e.currentTarget, specs)}
               >
                 {path.slice(path.lastIndexOf('/') + 1)}
               </button>

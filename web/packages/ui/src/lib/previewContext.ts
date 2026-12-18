@@ -14,6 +14,8 @@ interface PreviewDetails {
   temporary?: boolean;
   /** The folder listing a file was opened from ("" is the top): the preview offers a way back to it. */
   from?: string;
+  /** A short tag after the name, such as "specs repo" for a file outside the Thread's folder. */
+  badge?: string;
 }
 
 export type PreviewTarget = PreviewDetails &

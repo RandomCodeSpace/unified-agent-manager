@@ -17,7 +17,9 @@ Part of [[guide/index]].
 
 A backup holds UAM's data: Projects, Threads, Routines, settings,
 uploads, pinned charts and the No Project folders. It also holds the
-Copilot session folders that UAM's Threads use. Use it to move UAM to
+Copilot session folders that UAM's Threads use. With **Allow a specs
+repo** on, it holds each Project's folder in its specs repo, without
+`.git`. Use it to move UAM to
 another machine or to go back to earlier data. Turn on **Backups** in
 Settings → Server → Backups first. While the switch is off, the page
 shows only its title and switch.
@@ -77,6 +79,11 @@ does not start, and it says what to do. See
 Threads that worked in a worktree on the other machine work in their
 Project's folder. They keep their branch names. Copilot's own session
 folders that already exist on this machine are kept as they are.
+
+A restore puts the copies of the specs repo folders under UAM's own
+folder, in `specs-repos/<Project ID>/`. It never writes into a specs
+repo. When a Project's specs repo is not on this machine but the same
+path under your home folder is, the Project uses that one.
 
 To go back, choose **Restore** on the automatic backup. It needs no
 folder choices and puts the earlier data back, with its keys.
