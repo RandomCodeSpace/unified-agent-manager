@@ -28,7 +28,7 @@ import { Meter } from '../ui/meter';
 import { Spinner } from '../ui/spinner';
 import { useApp } from '../common';
 import { RestartConfirm, clearRestartReceipt, restartBusyCount, saveRestartReceipt } from '../UamService';
-import { OrgFiles, type OrgError } from './OrgFiles';
+import { OrgFiles, type OrgEditing, type OrgError } from './OrgFiles';
 import type { SpecControl } from './useSpec';
 
 const CLI: Record<SpecTool, string> = { speckit: 'specify', openspec: 'openspec' };
@@ -509,8 +509,13 @@ export function SpecTopRow({
           onClosed={() => !openNow.current && setDialog(null)}
           onConfirm={() => void confirmSetup()}
           org={dialog.org}
-          onOrg={(org) => setDialog({ ...dialog, org })}
-          orgError={dialog.orgError && !dialog.org[dialog.orgError.kind] ? dialog.orgError : undefined}
+          onOrg={(org) => {
+            // A new choice for the file that stopped the last try makes its reason stale.
+            const failed = dialog.orgError?.kind;
+            const stale = failed && JSON.stringify(org[failed]) !== JSON.stringify(dialog.org[failed]);
+            setDialog({ ...dialog, org, ...(stale && { orgError: undefined }) });
+          }}
+          orgError={dialog.orgError}
         />
       )}
     </>
@@ -644,10 +649,17 @@ function SetupDialog({
   onConfirm: () => void;
   org: SpecOrgChoices;
   onOrg: (org: SpecOrgChoices) => void;
-  /** The org file that stopped the last try, while this Project still uses the source tried. */
+  /** The org file that stopped the last try, until this Project chooses again for it. */
   orgError?: OrgError;
 }>) {
   const setup: SpecSetup | undefined = tool.setup;
+  // The org file whose Change field is open: setup waits for its Done or Cancel, and each opening starts with none.
+  const [editing, setEditing] = useState<OrgEditing | null>(null);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (open) setEditing(null);
+  }
   const name = SPEC_TOOL_LABEL[tool.tool];
   const code = (s: string) => <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm">{s}</code>;
   const first = mode === 'init' ? setup?.first_step : undefined;
@@ -680,7 +692,7 @@ function SetupDialog({
             {orgError ? 'Nothing is written until every file is ready' : 'Review the new files in Changes'}
           </span>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button variant="ink" disabled={!setup} onClick={onConfirm}>
+          <Button variant="ink" disabled={!setup || !!editing} onClick={onConfirm}>
             {orgError ? 'Try again' : mode === 'init' ? 'Set up and start' : 'Set up'}
           </Button>
         </>
@@ -703,7 +715,16 @@ function SetupDialog({
           Your code, {code('.gitignore')}, {code('AGENTS.md')}. No git commands; nothing is committed.
         </dd>
       </dl>
-      {orgFiles.length > 0 && <OrgFiles files={orgFiles} choices={org} onChoices={onOrg} error={orgError} />}
+      {orgFiles.length > 0 && (
+        <OrgFiles
+          files={orgFiles}
+          choices={org}
+          onChoices={onOrg}
+          error={orgError}
+          editing={editing}
+          onEditing={setEditing}
+        />
+      )}
       {first && (
         <div className="mt-4 flex flex-col gap-1 rounded-md bg-fill p-3 text-ui">
           <span className="text-caption text-muted">First step after setup</span>

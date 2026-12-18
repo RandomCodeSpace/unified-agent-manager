@@ -4,8 +4,22 @@
 // step as its badge, and the Settings switch turns the offer off. No specify CLI
 // runs: the folder holds the files Spec Kit 1.5.1 writes.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { conversation, expect, lastUserText, newThread, openHome, send, test, threadState } from './harness';
+import {
+  binary,
+  conversation,
+  expect,
+  lastUserText,
+  newThread,
+  openHome,
+  send,
+  startService,
+  stopService,
+  test,
+  threadState,
+  type Project,
+} from './harness';
 import { openSettings, threadId } from './settings-helpers';
 
 /** The files of a Spec Kit 1.5.1 project set up for Copilot, with its constitution filled in. */
@@ -82,5 +96,81 @@ test('a Spec Kit Project offers its steps on a new Thread; the first step shows 
     await expect(page.getByRole('group', { name: /^Spec (tools|steps)$/ })).toHaveCount(0);
   } finally {
     await uam.api('PATCH', '/api/settings', { spec_tools: true });
+  }
+});
+
+/**
+ * A `specify` that stands in for Spec Kit 1.5.1's: its init writes what UAM's detection reads and, as the real one,
+ * keeps a constitution the folder already has.
+ */
+const SPECIFY_STUB = `#!/bin/sh
+[ "$1" = init ] || exit 0
+mkdir -p .specify/integrations .specify/memory .github/skills/speckit-constitution
+printf '{"integration":"copilot","version":"1.5.1","files":{}}' > .specify/integrations/copilot.manifest.json
+printf -- '---\\nname: speckit-constitution\\ndescription: Write the constitution.\\n---\\n' > .github/skills/speckit-constitution/SKILL.md
+[ -f .specify/memory/constitution.md ] || printf '# [PROJECT_NAME] Constitution\\n' > .specify/memory/constitution.md
+`;
+
+test('the SDD constitution from a local file is written into a Project that Set up and start sets up', async ({
+  browser,
+  uam,
+}) => {
+  // Its own service, whose PATH has the stub: UAM looks the CLI up when it starts.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-sdd-'));
+  const bin = path.join(root, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'specify'), SPECIFY_STUB, { mode: 0o755 });
+  const org = path.join(root, 'org-constitution.md');
+  const constitution =
+    '# Org Constitution\n\n## Core Principles\n\n### I. Reviewed changes\n\nEvery change is reviewed.\n';
+  fs.writeFileSync(org, constitution);
+  const { proc, url } = await startService(binary(), root, '127.0.0.1:0', {
+    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
+  });
+  const context = await browser.newContext({ baseURL: url, viewport: { width: 1600, height: 1000 } });
+  try {
+    const token = fs.readFileSync(path.join(root, 'config', 'web-token'), 'utf8').trim();
+    expect((await context.request.post(`${url}/api/login`, { data: { token } })).status()).toBe(204);
+    const dir = path.join(root, 'home', 'projects', 'ledger-app');
+    fs.cpSync(uam.templateRepo, dir, { recursive: true });
+    const res = await context.request.post(`${url}/api/projects`, { data: { dir } });
+    expect(res.ok()).toBe(true);
+    const project = (await res.json()) as Project;
+    const page = await context.newPage();
+
+    await openSettings(page, 'SDD');
+    await expect(page.getByText('Found on this machine')).toBeVisible();
+    const field = page.getByRole('textbox', { name: 'Constitution' });
+    await field.fill(org);
+    const form = page.locator('form').filter({ has: field });
+    await expect(form.getByText('Local file')).toBeVisible();
+    await form.getByRole('button', { name: 'Save Constitution' }).click();
+    await expect(form.getByRole('button', { name: 'Save Constitution' })).toBeDisabled();
+    const saved = (await (await context.request.get(`${url}/api/settings`)).json()) as {
+      sdd_speckit_constitution?: string;
+    };
+    expect(saved.sdd_speckit_constitution).toBe(org);
+
+    await openHome(page);
+    await newThread(page, project);
+    const offer = page.getByRole('group', { name: 'Spec tools' });
+    // The offer names OpenSpec too when this machine has its CLI.
+    await offer.getByRole('button', { name: 'Set up Spec Kit…' }).click();
+    const dialog = page.getByRole('dialog');
+    const row = dialog.getByRole('listitem', { name: 'Constitution' });
+    await expect(row.getByText(org)).toBeVisible();
+    await expect(row.getByText('Local file')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Set up and start' }).click();
+    // The init ran, then the constitution is the org file UAM wrote before it, which the init kept.
+    await expect
+      .poll(() => fs.existsSync(path.join(dir, '.specify', 'integrations', 'copilot.manifest.json')))
+      .toBe(true);
+    await expect
+      .poll(() => fs.readFileSync(path.join(dir, '.specify', 'memory', 'constitution.md'), 'utf8'))
+      .toBe(constitution);
+  } finally {
+    await context.close();
+    await stopService(proc);
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }
 });

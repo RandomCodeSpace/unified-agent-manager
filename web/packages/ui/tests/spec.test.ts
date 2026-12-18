@@ -5,7 +5,6 @@ import {
   blockerWords,
   currentStep,
   headerWords,
-  orgCheckFailed,
   orgErrorWords,
   orgSource,
   skippable,
@@ -351,22 +350,23 @@ test('an org file value is an https address, a local file, or neither yet', () =
     assert.equal(orgSource(v), '', v);
 });
 
-test("an org_error reads as the file's check or as reaching it, with nothing written", () => {
-  assert.equal(orgCheckFailed('catalogs: entry 2 url must use https'), true);
-  assert.equal(orgCheckFailed('not valid UTF-8'), true);
-  assert.equal(orgCheckFailed('connection refused (git.corp.example:443)'), false);
-  assert.equal(orgCheckFailed('HTTP 404'), false);
+test('an org_error reads by its stage, with nothing written', () => {
   const address = { label: 'Constitution', origin: 'address' } as const;
+  const file = { label: 'Extension catalogs', origin: 'file' } as const;
   assert.equal(
-    orgErrorWords(address, 'connection refused (git.corp.example:443)'),
+    orgErrorWords(address, { stage: 'fetch', message: 'connection refused (git.corp.example:443)' }),
     "Couldn't download the constitution: connection refused (git.corp.example:443). Nothing was written.",
   );
   assert.equal(
-    orgErrorWords({ label: 'Extension catalogs', origin: 'file' }, 'not a regular file.'),
+    orgErrorWords(file, { stage: 'fetch', message: 'not a regular file.' }),
     "Couldn't read the extension catalogs: not a regular file. Nothing was written.",
   );
   assert.equal(
-    orgErrorWords({ label: 'Extension catalogs', origin: 'file' }, 'catalogs: entry 2 url must use https'),
-    "Couldn't use the extension catalogs: catalogs: entry 2 url must use https. Nothing was written.",
+    orgErrorWords(file, { stage: 'check', message: 'catalogs: entry 2 url must use https' }),
+    "The extension catalogs isn't valid: catalogs: entry 2 url must use https. Nothing was written.",
+  );
+  assert.equal(
+    orgErrorWords(address, { stage: 'write', message: 'permission denied' }),
+    "Couldn't write the constitution: permission denied. Nothing was written.",
   );
 });

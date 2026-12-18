@@ -222,20 +222,17 @@ export function orgSource(value: string): 'address' | 'file' | '' {
   return v.startsWith('/') || v.startsWith('~/') ? 'file' : '';
 }
 
-/**
- * Whether a setup's org_error is the file's check (Not valid) rather than reaching it (Not reachable). The service sends
- * only the message: its checks name what they read (UTF-8, YAML, `catalogs`, `schema`, a `url`, `priority`), and
- * fetch errors name the connection, the HTTP status, the size or the file.
- */
-export function orgCheckFailed(message: string): boolean {
-  return /utf-8|blank|empty|yaml|mapping|catalogs|schema|priority|\burl\b|not valid/i.test(message);
-}
-
-/** The amber line under an org file that stopped a setup: what failed, the service's reason, and that nothing was written. */
-export function orgErrorWords(file: { label: string; origin: 'file' | 'address' }, message: string): string {
-  const what = file.label.toLowerCase();
-  const reason = message.trim().replace(/\.$/, '');
-  let lead = `Couldn't use the ${what}`;
-  if (!orgCheckFailed(message)) lead = `Couldn't ${file.origin === 'address' ? 'download' : 'read'} the ${what}`;
+/** The amber line under an org file that stopped a setup: what failed at which stage, the service's reason, and that nothing was written. */
+export function orgErrorWords(
+  file: { label: string; origin: 'file' | 'address' },
+  error: { stage: 'fetch' | 'check' | 'write'; message: string },
+): string {
+  const what = `the ${file.label.toLowerCase()}`;
+  const reason = error.message.trim().replace(/\.$/, '');
+  const lead = {
+    fetch: `Couldn't ${file.origin === 'address' ? 'download' : 'read'} ${what}`,
+    check: `${what.charAt(0).toUpperCase()}${what.slice(1)} isn't valid`,
+    write: `Couldn't write ${what}`,
+  }[error.stage];
   return `${lead}: ${reason}. Nothing was written.`;
 }

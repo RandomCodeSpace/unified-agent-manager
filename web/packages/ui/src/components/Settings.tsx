@@ -1340,12 +1340,16 @@ export function SettingsView({
   const wide = paneWidth > 0 ? paneWidth >= WIDE_PX : mediaWide;
   // Opened for Token costs, or on a provider's account (`focusAccount`, the blocked app's Open Settings); none is the
   // phone's list, or New tasks beside the rail.
-  const [page, setPage] = useState<SettingsPage | null>(() => {
+  const [chosen, setPage] = useState<SettingsPage | null>(() => {
     if (tokenPricesRequest || focusModels) return 'models';
     // A custom provider's key is in Custom providers (lib/failure recovery `providers`).
     if (focusAccount) return focusAccount === 'providers' ? 'providers' : 'copilot';
     return null;
   });
+  // SDD leaves the rail when a settings update says neither spec CLI is found; its open page goes with it.
+  const sddFound = settings.sdd_found;
+  const sddOn = !!(sddFound?.speckit || sddFound?.openspec);
+  const page = chosen === 'sdd' && !sddOn ? null : chosen;
   const shown = page ?? (wide ? 'new-tasks' : null);
   const [query, setQuery] = useState('');
   const searching = !!query.trim();
@@ -1597,8 +1601,7 @@ export function SettingsView({
     configured,
     theme,
   });
-  const sddFound = settings.sdd_found;
-  const pages = offeredPages(meta, accounts.length > 0, !!(sddFound?.speckit || sddFound?.openspec));
+  const pages = offeredPages(meta, accounts.length > 0, sddOn);
   // Use only public labels and options. Reading mounted fields would miss unvisited pages and index private drafts.
   const { results, add } = settingSearch(query, pages);
   if (searching) {

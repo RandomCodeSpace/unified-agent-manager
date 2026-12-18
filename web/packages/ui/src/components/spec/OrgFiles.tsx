@@ -1,11 +1,14 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { SpecOrgChoices, SpecOrgFile, SpecOrgKind, SpecSetupResult } from '../../api';
 import { cn } from '../../lib/cn';
-import { orgCheckFailed, orgErrorWords, orgSource } from '../../lib/spec';
+import { orgErrorWords, orgSource } from '../../lib/spec';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 
 export type OrgError = NonNullable<SpecSetupResult['org_error']>;
+
+/** The org file whose Change field is open, and what it holds. */
+export type OrgEditing = { kind: SpecOrgKind; draft: string };
 
 const chipTone = {
   plain: 'bg-fill text-body',
@@ -42,21 +45,24 @@ const code = (s: string) => <code className="rounded-xs bg-tint-well px-1 font-m
 
 /**
  * The setup dialog's org files (E2A): each file's Settings default with where it comes from, which this Project can
- * change or skip; a file the Project already has is kept. `error`: the file that stopped the last try, while this
- * Project still uses the source it tried.
+ * change or skip; a file the Project already has is kept. `error`: the file that stopped the last try. `editing`: the
+ * file whose Change field is open, held by the dialog.
  */
 export function OrgFiles({
   files,
   choices,
   onChoices,
   error,
+  editing,
+  onEditing: setEditing,
 }: Readonly<{
   files: SpecOrgFile[];
   choices: SpecOrgChoices;
   onChoices: (next: SpecOrgChoices) => void;
   error?: OrgError;
+  editing: OrgEditing | null;
+  onEditing: (editing: OrgEditing | null) => void;
 }>) {
-  const [editing, setEditing] = useState<{ kind: SpecOrgKind; draft: string } | null>(null);
   const choose = (kind: SpecOrgKind, choice?: { source?: string; skip?: boolean }) => {
     const { [kind]: _, ...rest } = choices;
     onChoices(choice ? { ...rest, [kind]: choice } : rest);
@@ -78,6 +84,20 @@ export function OrgFiles({
         {files.map((file) => {
           const choice = choices[file.kind];
           const failed = error?.kind === file.kind ? error : undefined;
+          const changeAndSkip = (from: string) => (
+            <>
+              <Button
+                size="sm"
+                aria-label={`Change ${file.label}`}
+                onClick={() => setEditing({ kind: file.kind, draft: from })}
+              >
+                Change
+              </Button>
+              <Button size="sm" aria-label={`Skip ${file.label}`} onClick={() => choose(file.kind, { skip: true })}>
+                Skip
+              </Button>
+            </>
+          );
           let source: ReactNode = (
             <span title={file.source} className="truncate font-mono text-code-sm text-muted">
               {file.source}
@@ -103,29 +123,19 @@ export function OrgFiles({
               </span>
             );
             chip = <OrgChip tone="plain">Changed for this Project</OrgChip>;
-            actions = (
-              <Button size="sm" aria-label={`Reset ${file.label}`} onClick={() => choose(file.kind)}>
-                Reset
-              </Button>
-            );
-          } else {
+            // A failed override can be changed again or skipped, as well as reset.
             actions = (
               <>
-                <Button
-                  size="sm"
-                  aria-label={`Change ${file.label}`}
-                  onClick={() => setEditing({ kind: file.kind, draft: file.source })}
-                >
-                  Change
-                </Button>
-                <Button size="sm" aria-label={`Skip ${file.label}`} onClick={() => choose(file.kind, { skip: true })}>
-                  Skip
+                {failed && changeAndSkip(choice.source)}
+                <Button size="sm" aria-label={`Reset ${file.label}`} onClick={() => choose(file.kind)}>
+                  Reset
                 </Button>
               </>
             );
+          } else {
+            actions = changeAndSkip(file.source);
           }
-          if (failed)
-            chip = <OrgChip tone="amber">{orgCheckFailed(failed.message) ? 'Not valid' : 'Not reachable'}</OrgChip>;
+          if (failed) chip = <OrgChip tone="amber">{failed.stage === 'fetch' ? 'Not reachable' : 'Not valid'}</OrgChip>;
           const edit = editing?.kind === file.kind ? editing : null;
           return (
             <li
@@ -150,8 +160,10 @@ export function OrgFiles({
                   className="flex flex-wrap items-center gap-2"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    if (!orgSource(edit.draft)) return;
-                    choose(file.kind, { source: edit.draft.trim() });
+                    const next = edit.draft.trim();
+                    if (!orgSource(next)) return;
+                    // The default again is no change for this Project.
+                    choose(file.kind, next === file.source ? undefined : { source: next });
                     setEditing(null);
                   }}
                 >
@@ -178,7 +190,7 @@ export function OrgFiles({
               )}
               {failed && (
                 <p role="alert" className="rounded-md bg-warning-wash px-2.5 py-2 text-caption text-warning">
-                  {orgErrorWords(file, failed.message)}
+                  {orgErrorWords({ label: file.label, origin: orgSource(choice?.source ?? '') || file.origin }, failed)}
                 </p>
               )}
             </li>
