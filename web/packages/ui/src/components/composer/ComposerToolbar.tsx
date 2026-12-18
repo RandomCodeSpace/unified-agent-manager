@@ -153,6 +153,8 @@ function ComposerToolbarView({
   steerBlocked,
   onSend,
   onSendPress,
+  compactOffered,
+  onSendWithoutCompacting,
 }: Readonly<{
   session: SessionDetail;
   meta: Meta | null;
@@ -225,6 +227,10 @@ function ComposerToolbarView({
   onSend: (mode: PromptMode) => void;
   /** Any press of Send, also while it cannot send: a command list a close held back loads again. */
   onSendPress: () => void;
+  /** Compact first is offered (docs/guide/usage-and-budgets.md "Compact first"): Send compacts, then sends, with a menu to send without. */
+  compactOffered: boolean;
+  /** The Send menu's one item while Compact first is offered: sends this message at once, without compacting. */
+  onSendWithoutCompacting: () => void;
 }>) {
   // The control row folds to fit its width (lib/toolbarFold) whenever that or its contents change. Folding writes one
   // attribute on the row, never state, so a resize does not render the composer. The row renders with no folds, so
@@ -480,7 +486,9 @@ function ComposerToolbarView({
             : 'Show this Thread’s asides (Enter)'
           : cmd
             ? `Run /${cmd.name} (Enter)`
-            : 'Send (Enter)'}
+            : compactOffered
+              ? 'Compact the conversation, then send (Enter)'
+              : 'Send (Enter)'}
         <span className="block text-on-primary/70">Shift+Enter adds a line</span>
       </>
     );
@@ -516,6 +524,14 @@ function ComposerToolbarView({
     if (choice === enter) return 'enter';
     return choice === modified ? 'modified' : '';
   }
+  // While Compact first is offered, Send's menu has the one action Send does not: it sends this message at once, uncompacted.
+  const skipCompact: ActionItem = {
+    key: 'plain',
+    label: 'Send without compacting',
+    detail: 'Sends the whole conversation again',
+    takesFocus: true,
+    onSelect: onSendWithoutCompacting,
+  };
   // A phone's one split Send takes the colour of what Enter does: green when it goes now, amber when it waits.
   const pillVariant = primary === 'steer' ? 'positive' : 'warning';
   // A question's Answer reads in words beside Decline on a desktop; a plain Send and a phone keep the round glyph.
@@ -962,7 +978,7 @@ function ComposerToolbarView({
                 size="md"
                 variant={phone ? 'secondary' : 'ghost'}
                 aria-label="Decline"
-                className="ml-1 rounded-full"
+                className="ml-1"
                 loading={busy === 'decline'}
                 disabled={!!busy || locked}
                 onClick={() => onDecline()}
@@ -987,7 +1003,7 @@ function ComposerToolbarView({
                       variant={choice === 'steer' ? 'positive' : 'warning'}
                       aria-label={reason ? `${PAIR_LABEL[choice]}. ${reason}` : PAIR_LABEL[choice]}
                       aria-keyshortcuts={key ? KEY_ARIA[key] : undefined}
-                      className="rounded-full px-3 in-data-[fold~=model]:px-2.5"
+                      className="px-3 in-data-[fold~=model]:px-2.5"
                       loading={busy === choice}
                       aria-disabled={off || undefined}
                       onClick={() => !off && onSend(choice)}
@@ -1056,6 +1072,42 @@ function ComposerToolbarView({
                 <ArrowUp aria-hidden="true" strokeWidth={2.25} />
               </Button>
             </Tip>
+          ) : compactOffered ? (
+            // Compact first is offered: Send compacts, then sends, as Enter does; the quiet arrow beside it can send without.
+            <span className="ml-1 flex items-center gap-[3px] max-sm:ml-0.5">
+              <Tip label={describeSendTip()}>
+                <Button
+                  type="submit"
+                  size={phone ? 'icon-md' : 'md'}
+                  variant="positive"
+                  aria-label={blocked ? `Compact and send. ${blocked}` : 'Compact and send'}
+                  className={cn(!phone && 'pr-2.5 pl-3 in-data-[fold~=model]:px-2.5')}
+                  loading={busy === 'send'}
+                  aria-disabled={sendOff || undefined}
+                  onClick={(e) => {
+                    onSendPress();
+                    if (sendOff) e.preventDefault();
+                  }}
+                >
+                  {!phone && <span className="in-data-[fold~=model]:hidden">Compact &amp; send</span>}
+                  <ArrowUp aria-hidden="true" strokeWidth={2.25} />
+                </Button>
+              </Tip>
+              <Menu.Root modal={false}>
+                <Tip label="More send options">
+                  <Menu.Trigger
+                    render={
+                      <Button size="icon-md" variant="secondary" aria-label="More send options" disabled={sendOff} />
+                    }
+                  >
+                    <ChevronDown aria-hidden="true" strokeWidth={2.25} />
+                  </Menu.Trigger>
+                </Tip>
+                <Menu.Content side="top" align="end">
+                  <Menu.Actions items={[skipCompact]} />
+                </Menu.Content>
+              </Menu.Root>
+            </span>
           ) : (
             !locked && (
               <Tip label={describeSendTip()}>
@@ -1064,7 +1116,7 @@ function ComposerToolbarView({
                   size={wordedSend ? 'md' : 'icon-md'}
                   variant="positive"
                   aria-label={blocked ? `${sendLabel}. ${blocked}` : sendLabel}
-                  className={cn('ml-1 rounded-full', wordedSend && 'px-3')}
+                  className={cn('ml-1', wordedSend ? 'px-3' : 'rounded-full')}
                   loading={busy === (answering ? 'answer' : enter)}
                   aria-disabled={sendOff || undefined}
                   onClick={(e) => {

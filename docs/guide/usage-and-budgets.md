@@ -52,10 +52,16 @@ failure reason before relying on the extra space.
 ## Compact first
 
 After the prompt cache expires, sending a long conversation again can be
-expensive. **Compact first** lets you trade a wait and some detail for a
-shorter prompt. It's offered for an idle Thread with an empty queue once
-context reaches half the model's window and the cache has expired. A custom
-model needs to report expiry. Choose it separately for each message.
+expensive. **Compact first** trades a wait and some detail for a shorter
+prompt. It's offered for an idle Thread with an empty queue once context
+reaches half the model's window and the cache has expired. A custom model
+needs to report expiry.
+
+It's on by default for every message: while it's offered, Send becomes
+**Compact & send**. Send and Enter compact the conversation, then send.
+To send the whole conversation without compacting, open **More send
+options**, the arrow beside Send, and choose **Send without compacting**.
+On a phone, Send shows only its arrow.
 
 The message waits in the queue, where you can edit or remove it. Closing
 the browser leaves it there. **Stop** pauses delivery but lets a compaction

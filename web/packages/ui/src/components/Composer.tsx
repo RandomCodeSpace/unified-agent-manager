@@ -59,7 +59,7 @@ import { ComposerPlan, ComposerQuestion } from './Interactions';
 import { useApp } from './common';
 import { SpecTopRow } from './spec/SpecRow';
 import { SpecContext } from './spec/useSpec';
-import { CompactFirst, usePassed } from './composer/CompactFirst';
+import { usePassed } from './composer/CompactFirst';
 import { ComposerNotices } from './composer/ComposerNotices';
 import { ComposerQueue } from './composer/ComposerQueue';
 import { ComposerToolbar } from './composer/ComposerToolbar';
@@ -224,8 +224,6 @@ function ComposerView({
       ? modelName(meta, session.provider, session.last_model)
       : null;
   const queue = session.queue ?? [];
-  // "Compact first" is off for every message: the owner chooses it each time.
-  const [compactFirst, setCompactFirst] = useState(false);
   const cacheExpired = usePassed(session.compact_first_at);
   const riskConfirm = useConfirm<{ run: () => void }>();
   const settingsLocked = !!busy || locked;
@@ -551,7 +549,6 @@ function ComposerView({
   // Offered once the prompt cache has expired, for a plain message to a quiet Thread (the service leaves the time out otherwise).
   const compactOffered =
     cacheExpired && !session.compacting && !live && !newTask && !answering && !cmd && !modes.editing && !locked;
-  const compacts = compactOffered && compactFirst;
   // Enter does the setting's action, Ctrl/Cmd+Enter the other (issue #183); when a steer is impossible both queue.
   const { enter, modified } = enterActions(live, appSettings.send_default, !!steerBlocked);
   // While a turn runs a message has one Send for Enter's action, named and drawn for it, and a menu beside it with the other.
@@ -626,9 +623,10 @@ function ComposerView({
 
   /**
    * `step`: a spec step's Run, whose turn is the step command and the typed text, never a command of the CLI's; it
-   * never answers a question or sends an edit. True once the message went.
+   * never answers a question or sends an edit. `compact`: while Compact first is offered, whether the conversation is
+   * compacted before the message goes; on unless the Send menu's Send without compacting sent it. True once the message went.
    */
-  async function send(promptMode: PromptMode, confirmed = false, step?: string) {
+  async function send(promptMode: PromptMode, confirmed = false, step?: string, compact = true) {
     if (step !== undefined && (answering || modes.editing)) return false;
     if (answering) return modes.sendAnswer(cannotSubmit);
     if (modes.editing) return modes.sendEdited(cannotSubmit);
@@ -646,6 +644,7 @@ function ComposerView({
       riskConfirm.ask({ run: () => void send(promptMode, true) });
       return;
     }
+    const compacts = compactOffered && compact;
     if (!asCommand && promptMode === 'steer' && steerBlocked) {
       setError(steerBlocked);
       return;
@@ -686,7 +685,6 @@ function ComposerView({
           pickers.setCommandVersion((v) => v + 1);
         }
         setPromptSettings(null);
-        setCompactFirst(false);
         // Gone at once, not after the debounce: a reload right after sending must not bring the prompt back.
         writeDraft(storageKey, { text: prefill, files: [], attachments: [] });
         if (!asCommand) onSent?.(promptMode);
@@ -987,6 +985,7 @@ function ComposerView({
       }),
     onDecline: (how?: 'decline' | 'cancel') => void modes.decline(how),
     onSend: (m: PromptMode) => void send(m),
+    onSendWithoutCompacting: () => void send('send', false, undefined, false),
     onSendPress: pickers.wakeCommands,
   });
 
@@ -1237,7 +1236,6 @@ function ComposerView({
         </>
       )}
 
-      {compactOffered && <CompactFirst on={compactFirst} onChange={setCompactFirst} disabled={!!busy} />}
       {/* One control row (DESIGN.md D3): Attach and the pickers at left, the actions at right. On a phone the effort,
           context, permissions and execution pickers fold into a More menu; a narrow row folds its labels in priority order
           (lib/toolbarFold), the model's last. The actions are glyphs, named for screen readers and in their tooltips;
@@ -1313,6 +1311,8 @@ function ComposerView({
         settingsSteerReason={settingsSteerReason}
         steerBlocked={steerBlocked}
         onSend={toolbarHandlers.onSend}
+        compactOffered={compactOffered}
+        onSendWithoutCompacting={toolbarHandlers.onSendWithoutCompacting}
         onSendPress={toolbarHandlers.onSendPress}
       />
       {busy && busy !== 'settings' && <output className="sr-only">Updating {busy}…</output>}

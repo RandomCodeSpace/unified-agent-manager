@@ -262,7 +262,7 @@ check the first waiting prompt. Fix any account, model or session conflict.
 Remove unwanted prompts or clear the queue. **Resume** can send the next
 prompt immediately if idle.
 
-If you chose [[guide/usage-and-budgets#Compact first]] and stopped during
+If you sent with [[guide/usage-and-budgets#Compact first]] and stopped during
 compaction, look for your message in the paused queue before retyping it.
 
 ## Check gate
