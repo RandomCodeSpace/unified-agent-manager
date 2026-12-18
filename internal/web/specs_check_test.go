@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -329,5 +331,66 @@ func TestOpenSpecsRoot(t *testing.T) {
 			_ = r.Close()
 			t.Errorf("opened %s", dir)
 		}
+	}
+}
+
+// A specs repo known by a second name, as through a bind mount or on a
+// case-insensitive filesystem, is the same repo to the shell guard.
+func TestSpecsGitDenyByIdentity(t *testing.T) {
+	repo := specsRepoDir(t)
+	own := mkdir(t, repo, "ledger-app")
+	other := mkdir(t, repo, "billing-api")
+	alias := filepath.Join(resolvedTemp(t), "alias")
+	noErr(t, os.Symlink(repo, alias))
+	subAlias := filepath.Join(resolvedTemp(t), "sub-alias")
+	noErr(t, os.Symlink(other, subAlias))
+	evilLink := filepath.Join(own, "escape")
+	noErr(t, os.Symlink(other, evilLink))
+	work := resolvedTemp(t)
+	for command, deny := range map[string]bool{
+		"git -C " + other + " rm -f a.md":                true,
+		"git -C " + subAlias + "/newsub status":          true,
+		"git -C " + alias + "/billing-api/newsub status": true,
+		"cd " + other:                true,
+		"cd " + subAlias:             true,
+		"git -C " + work + " status": false,
+		"git -C " + filepath.Join(alias, "new") + " diff": true,
+	} {
+		use := agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}
+		if got := specsGitDeny(use, work, "", []string{alias}); (got != "") != deny {
+			t.Errorf("%q: deny = %q", command, got)
+		}
+	}
+	// A symlink inside own that points at another Project's folder is refused.
+	if got := specsGitDeny(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": "git -C " + evilLink + " status"}}, work, own, []string{repo}); got == "" {
+		t.Fatal("git followed a symlink out of own")
+	}
+	if !withinAt(alias, other) || !withinAt(alias, filepath.Join(other, "not-yet", "sub")) || !withinAt(repo, subAlias) || withinAt(alias, work) || withinAt(own, evilLink) || withinAt("", other) || withinAt(alias, "") {
+		t.Fatal("withinAt")
+	}
+	missing := filepath.Join(resolvedTemp(t), "missing")
+	if !withinAt(missing, filepath.Join(missing, "sub")) || withinAt(missing, work) {
+		t.Fatal("withinAt missing dir")
+	}
+}
+
+// Each tool's progress is read where that tool keeps it: an OpenSpec
+// Thread in a Project whose Spec Kit is in a specs repo reads the Project's
+// own openspec/.
+func TestSpecStateReadsEachToolWhereItIs(t *testing.T) {
+	dir := specFolder(t, "openspec")
+	repo := specsRepoDir(t)
+	specs := filepath.Join(repo, "ledger-app")
+	noErr(t, os.CopyFS(specs, os.DirFS(filepath.Join("..", "spectools", "testdata", "speckit-clarify"))))
+	sp := &spectools.Specs{Repo: repo, Dir: specs, StoreID: spectools.StoreID("team-specs", "ledger-app"), Label: "team-specs/ledger-app"}
+	thread := &store.WebSpec{Tool: spectools.OpenSpec}
+	got := specState(dir, detectSpecs(dir, sp), false, false, thread, "", nil).Feature
+	want := specState(dir, detectSpecs(dir, nil), false, false, thread, "", nil).Feature
+	if got == nil || want == nil || !reflect.DeepEqual(got.Steps, want.Steps) {
+		t.Fatalf("openspec progress with a specs repo = %+v, want %+v", got, want)
+	}
+	sk := specState(dir, detectSpecs(dir, sp), false, false, &store.WebSpec{Tool: spectools.SpecKit}, "", nil).Feature
+	if sk == nil || sk.Specs != "team-specs/ledger-app" {
+		t.Fatalf("spec kit progress = %+v", sk)
 	}
 }

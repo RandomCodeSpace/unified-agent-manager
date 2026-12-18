@@ -177,14 +177,22 @@ spelled out in full. UAM refuses any other option, including `-a`,
 `--all`, `--update` and `--amend`, a commit that names no path, and a
 `cd` into the specs repo. UAM follows `cd` through one command line.
 
-Threads of a Project with a specs repo also run git without `-c`,
-`--git-dir`, `--work-tree` and `env -C`, and set no `GIT_` variable.
-Threads of other Projects may not point any of them into a specs repo.
+For a Thread of a Project with a specs repo, and for any command that
+names a specs repo, UAM allows only command shapes it can read in full:
+git, `cd`, `pushd` and `popd` called directly or after a plain
+`env NAME=value`, with plain words. It refuses git run through another
+command such as `command`, `builtin`, `xargs`, `sudo` or `find`, any
+nested shell such as `sh -c` or `bash script.sh`, `eval`, `source`, shell functions, `env` with
+options, a `GIT_` variable, git options before the command other than
+`-C`, and git after a `cd` to a folder it cannot read. Threads of other
+Projects may not point `-C`, `--git-dir`, `--work-tree` or a `GIT_`
+variable into a specs repo. UAM compares folders by identity, so a
+second name for the repo, such as a link, counts as the repo.
 
 Like the [[guide/approvals-and-safety#Git guard|git guard]], this check
-reads the command's text. It cannot see a folder built while the command
-runs, as with `$(...)` or a variable, commands inside a script, or a
-folder or variable an earlier command left in the shell.
+reads the command's text. It cannot see commands inside a script that
+names no specs repo, or a folder or variable an earlier command left in
+the shell.
 
 A specs repo must be the top folder of a git repository, not a worktree
 or a submodule. It cannot be your home folder or hold it. It cannot be,

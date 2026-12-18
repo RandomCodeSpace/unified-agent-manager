@@ -289,8 +289,31 @@ func (m *Manager) specsReposLocked() []string {
 }
 
 // inSpecsRepo reports whether path is in one of repos.
+// It compares by path and by identity: path's nearest existing folder and
+// those above it against each repo.
 func inSpecsRepo(path string, repos []string) bool {
-	return slices.ContainsFunc(repos, func(r string) bool { return withinDir(r, path) })
+	return slices.ContainsFunc(repos, func(r string) bool { return withinAt(r, path) })
+}
+
+// withinAt reports whether path is dir or below it, by identity when dir
+// exists (comparing dir against path's nearest existing ancestor and those
+// above it) and by path otherwise.
+func withinAt(dir, path string) bool {
+	if dir == "" || path == "" {
+		return false
+	}
+	info, err := os.Stat(dir) // #nosec G703 -- a specs repo or folder UAM checked; only its identity is read.
+	if err != nil {
+		return withinDir(dir, path)
+	}
+	for p := resolvedPath(path); ; p = filepath.Dir(p) {
+		if chain := chainOf(p); chain != nil {
+			return inChain(chain, info)
+		}
+		if filepath.Dir(p) == p {
+			return false
+		}
+	}
 }
 
 // openSpecsRoot opens dir, a Project folder in the specs repo repo, through

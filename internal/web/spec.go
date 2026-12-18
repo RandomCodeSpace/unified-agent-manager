@@ -244,9 +244,9 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 	st.Offer(dismissed || scratch || st.ToolDir(spectools.SpecKit, dir) == "")
 	// Spec Kit's extensions are where Spec Kit is: the specs repo folder
 	// when the Project has one.
-	dir = st.ToolDir(spectools.SpecKit, dir)
+	extDir := st.ToolDir(spectools.SpecKit, dir)
 	out := SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Thread: thread}
-	_, out.Extensions = spectools.InstalledExtensions(dir)
+	_, out.Extensions = spectools.InstalledExtensions(extDir)
 	tool := st.Tool
 	if thread != nil && thread.Tool != "" {
 		if t := st.Find(thread.Tool); t != nil && t.Configured {
@@ -261,7 +261,8 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 		th = spectools.Thread{Change: thread.Change, Ran: thread.Ran, Skipped: thread.Skipped, Converged: thread.Converged}
 	}
 	if tool != "" {
-		out.Feature = spectools.Progress(dir, st, tool, th, skill)
+		// Progress is read where the Thread's own tool keeps it.
+		out.Feature = spectools.Progress(st.ToolDir(tool, dir), st, tool, th, skill)
 	}
 	if ext != nil && tool == spectools.SpecKit {
 		if f := out.Feature; f != nil {
@@ -269,7 +270,7 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 			if thread != nil {
 				ran = thread.Hooks
 			}
-			out.Hooks = spectools.ExtensionHooks(dir)
+			out.Hooks = spectools.ExtensionHooks(extDir)
 			f.AddHooks(out.Hooks, ran)
 			// Only a hook registered on the running step names it.
 			running := slices.IndexFunc(f.Steps, func(s spectools.Step) bool { return s.State == spectools.StateRunning })
@@ -279,7 +280,7 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 				f.RunningHook = ext.hook
 			}
 		}
-		out.CommandSets = spectools.CommandSets(dir)
+		out.CommandSets = spectools.CommandSets(extDir)
 	}
 	if f := out.Feature; f != nil && !f.Complete && thread != nil && thread.Critical != 0 {
 		f.Blockers = append(f.Blockers, criticalBlocker(thread.Critical))
