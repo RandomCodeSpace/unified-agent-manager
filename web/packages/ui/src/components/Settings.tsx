@@ -27,6 +27,7 @@ import {
 } from '../api';
 import { ArchivedTasks } from './ArchivedTasks';
 import { BackgroundAI } from './BackgroundAI';
+import { BACKUPS_SUBTITLE, BackupsSettings } from './BackupsSettings';
 import { CopilotAccount } from './CopilotAccount';
 import { CopilotCli } from './CopilotCli';
 import { GitLabSettings } from './GitLabSettings';
@@ -1254,7 +1255,7 @@ function offeredPages(meta: Catalog, accounts: boolean, sdd: boolean): readonly 
 const FIRST_STEP_WORDS = 'setup prompt text constitution explore';
 
 /** The pages mounted only while on screen. */
-const ON_SCREEN_ONLY: readonly SettingsPage[] = ['archived', 'gitlab', 'worktrees', 'session-stats'];
+const ON_SCREEN_ONLY: readonly SettingsPage[] = ['archived', 'gitlab', 'worktrees', 'session-stats', 'backups'];
 
 /**
  * Whether a page's cards are in the tree: on screen, or shown once before and kept (hidden) with its forms and lists;
@@ -1844,6 +1845,7 @@ export function SettingsView({
       ["Copilot's own", ...[...(meta?.output_styles ?? []), ...(settings.output_styles ?? [])].map((s) => s.name)],
     );
     add('uam', 'terminal', 'Terminal', 'shell access', !!settings.terminal);
+    add('backups', 'backups-title', 'Backups', 'backup export import restore', !!settings.backups);
     add(
       'uam',
       'trusted-domains-title',
@@ -2668,6 +2670,31 @@ export function SettingsView({
           </>
         )}
       </>
+    ),
+    backups: loaded ? (
+      <BackupsSettings
+        enabled={!!settings.backups}
+        onOpenPage={(id) => open(id)}
+        page={(body) => (
+          <Section
+            id="backups"
+            title="Backups"
+            subtitle={BACKUPS_SUBTITLE}
+            control={
+              <Switch
+                aria-label="Backups"
+                checked={!!settings.backups}
+                disabled={saving}
+                onCheckedChange={(backups) => void save({ backups })}
+              />
+            }
+          >
+            {body}
+          </Section>
+        )}
+      />
+    ) : (
+      <PendingSection id="backups" title="Backups" label="Loading settings…" />
     ),
     'session-stats': (
       <Section

@@ -601,6 +601,68 @@ export interface RemovedWorktree {
   at: string;
 }
 
+/** A backup file kept on the server: made here (`export`, or uploaded) or made before an import (`automatic`). */
+export interface BackupItem {
+  id: string;
+  kind: 'export' | 'automatic';
+  name: string;
+  size: number;
+  made_at: string;
+  secrets: 'none' | 'encrypted';
+  usage_detail: boolean;
+}
+
+/** The backup being made in the background, with its progress. */
+export interface BackupRun {
+  id: string;
+  kind: 'export' | 'automatic';
+  phase: string;
+  done_bytes: number;
+  total_bytes: number;
+  note: string;
+}
+
+/** GET /api/backups, and the SSE event `backups`. */
+export interface Backups {
+  enabled: boolean;
+  running: BackupRun | null;
+  items: BackupItem[];
+  estimate: { projects: number; threads: number; routines: number; bytes: number; usage_detail_bytes: number };
+}
+
+/** One Project of a backup, and where it goes on this machine. */
+export interface BackupProject {
+  id: string;
+  name: string;
+  dir: string;
+  found: boolean;
+  suggestion?: { dir: string; same_remote: boolean };
+  /** The Project's remote, from the manifest; optional. */
+  git_remote?: string;
+}
+
+/** POST /api/backups/{id}/preview: what an import of the backup would do. */
+export interface BackupPreview {
+  manifest?: { made_at?: string; uam_version?: string; copilot_cli_version?: string };
+  counts: { projects: number; threads: number; routines: number };
+  versions: {
+    uam: { backup: string; here: string; ok: boolean };
+    copilot_cli: { backup: string; here: string; newer_in_backup: boolean };
+  };
+  projects: BackupProject[];
+  secrets: 'none' | 'encrypted' | 'unlocked' | 'wrong_passphrase';
+  tries_left: number;
+  backup_first: { projects: number; threads: number; path: string };
+  sign_in_after: { what: string; why: string }[];
+}
+
+/** POST /api/backups/{id}/restore: a Project folder per Project ID, or "skip". */
+export interface BackupRestore {
+  remap?: Record<string, string>;
+  passphrase?: string;
+  without_secrets?: boolean;
+}
+
 /**
  * GET /api/session-stats: the last scan of every Copilot session journal, as written to `path`. Keys are `<group>.<name>`.
  * The server scans again in the background when the last scan is over an hour old or `?scan=1` asks for one.
@@ -788,6 +850,8 @@ export interface Settings {
   merge_when_green?: boolean;
   /** Whether routines can fire on repository events (an issue gets a label, a pull or merge request opens, a pipeline fails on the default branch), checked every 5 minutes with gh or glab; absent while off, the default. Off hides the choices and stored event routines do not fire. */
   routine_events?: boolean;
+  /** Whether Settings → Backups makes, lists and imports backups; absent while off, the default. Off, every /api/backups route answers 404. */
+  backups?: boolean;
   /** Whether Threads can message each other with `uam_send`; absent while off, the default. A Thread gets the tool when its conversation next opens. */
   thread_messages?: boolean;
   /** Whether child Threads' end notes include outcome, failed or unverified checks, commits ahead, and a read-only merge check; absent while off, the default. */

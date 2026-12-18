@@ -131,6 +131,12 @@ export const SETTINGS_GROUPS = [
           'version restart update binary terminal shell access log out logout sign out session domain domains trusted allow list csp intranet',
       },
       {
+        id: 'backups',
+        label: 'Backups',
+        blurb: 'Back up Projects, Threads and settings, and import them on another machine.',
+        keywords: 'backup backups export import restore move machine migrate upload download archive passphrase',
+      },
+      {
         id: 'session-stats',
         label: 'Session stats',
         blurb: 'Counts from every Copilot session, to screenshot and share.',

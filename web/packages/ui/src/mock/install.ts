@@ -43,6 +43,7 @@ import { routinesMock } from './routines';
 import { accountMock } from './account';
 import { cliMock } from './cli';
 import { serviceMock } from './service';
+import { backupsMock } from './backups';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
 import { assistMock } from './assist';
@@ -499,6 +500,14 @@ export function install(): {
   const account = accountMock(st.meta);
   const cli = cliMock(st.meta);
   const service = serviceMock(st.meta);
+  // Backups: `?mock&backups=<scenario>` turns the switch on (mock/backups.ts); off by default.
+  if (new URLSearchParams(window.location.search).has('backups')) st.settings = { ...st.settings, backups: true };
+  const backups = backupsMock({
+    enabled: () => !!st.settings.backups,
+    broadcast: (payload) => broadcast('backups', { ...payload }),
+    restarted: service.restarted,
+    tick: fastMs(400, 20),
+  });
   // A worktree Thread's commands start in its folder, any other in the Project's.
   const terminal = terminalMock(
     () => !!st.settings.terminal,
@@ -989,8 +998,10 @@ export function install(): {
       this.url = url;
     }
     setRequestHeader() {}
-    async send(body?: Blob | null) {
+    async send(body?: Blob | FormData | null) {
       const url = new URL(this.url, window.location.origin);
+      // A multipart upload (a backup) is read as its file's name only.
+      const file = body instanceof FormData ? body.get('file') : null;
       const bytes = body instanceof Blob ? new Uint8Array(await body.arrayBuffer()) : new Uint8Array();
       const total = Math.max(1, bytes.length);
       for (let step = 1; step <= 4; step++) {
@@ -1000,7 +1011,7 @@ export function install(): {
           new ProgressEvent('progress', { lengthComputable: true, loaded: Math.round((total * step) / 4), total }),
         );
       }
-      const res = route(this.method, url, {}, bytes);
+      const res = route(this.method, url, file instanceof File ? { name: file.name } : {}, bytes);
       this.status = res.status;
       this.responseText = await res.text();
       if (!this.aborted) this.onload?.();
@@ -1292,6 +1303,8 @@ export function install(): {
     if (versioned) return versioned;
     const serviced = service(method, url, body);
     if (serviced) return serviced;
+    const backedUp = backups(method, url, body);
+    if (backedUp) return backedUp;
     const gitted = git.route(method, url, body);
     if (gitted) return gitted;
     const charted = charts(method, url, body);
@@ -1375,6 +1388,7 @@ export function install(): {
           key !== 'review_feedback' &&
           key !== 'merge_when_green' &&
           key !== 'routine_events' &&
+          key !== 'backups' &&
           key !== 'thread_messages' &&
           key !== 'handoff_evidence' &&
           key !== 'provider_icons' &&
@@ -1597,6 +1611,12 @@ export function install(): {
         if (typeof body.ci_fix_loop !== 'boolean') return fail(400, 'ci_fix_loop must be true or false');
         const { ci_fix_loop: _, ...rest } = st.settings;
         st.settings = body.ci_fix_loop ? { ...rest, ci_fix_loop: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.backups !== undefined) {
+        if (typeof body.backups !== 'boolean') return fail(400, 'backups must be true or false');
+        const { backups: _, ...rest } = st.settings;
+        st.settings = body.backups ? { ...rest, backups: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.routine_events !== undefined) {

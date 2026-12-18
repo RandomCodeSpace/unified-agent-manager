@@ -11,6 +11,7 @@ import {
 } from '../api';
 import { loggedIn, type Action, type Auth } from '../state';
 import { keepAside, rereadAsides } from '../components/AskAside';
+import { backupEvents } from './backups';
 import { draftKey, forgetDraft, staleDraftKeys, sweepsStale } from './drafts';
 import { openEventStream } from './eventStream';
 import { forgetArchive, retainArchive } from './historyArchive';
@@ -288,6 +289,11 @@ export function useEventStream({
       if (!alive) return;
       const data = JSON.parse((e as MessageEvent).data) as { session_id: string; aside: Aside };
       keepAside(api, data.session_id, data.aside);
+    });
+    // A backup's progress or the list changed: the open Backups page takes it (BackupsSettings).
+    es.addEventListener('backups', (e) => {
+      if (alive)
+        backupEvents.dispatchEvent(new CustomEvent('backups', { detail: JSON.parse((e as MessageEvent).data) }));
     });
     // A Task needs you or finished: a notification, when this browser asked for them (lib/notify.ts).
     es.addEventListener('notify', (e) => {
