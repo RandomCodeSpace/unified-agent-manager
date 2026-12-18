@@ -1,23 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { taskName, type SessionSummary } from '../api';
 
-type Named = Pick<SessionSummary, 'name' | 'title'>;
-
-/** What a finished Regenerate title did: `kept` when the Thread shows the name it had, `title` is the name it shows. */
+/** What a finished Regenerate title did: `kept` when the job kept the title, `title` is the name the Thread shows. */
 export interface TitleToast {
   id: string;
   kept: boolean;
   title: string;
 }
 
-/**
- * One Regenerate title in flight. `starting` until the request is accepted (`accepted`, with the snapshot seq of that
- * moment) or the stream says `title_pending` (`pending`). `token` ties the request's outcome to this watch.
- */
+/** One Regenerate title in flight: `job` is the title job its accepted request started; `token` ties the request to it. */
 interface Watch {
-  before: Named;
-  phase: 'starting' | 'accepted' | 'pending';
-  seq: number;
+  job?: number;
   token: object;
 }
 
@@ -25,38 +18,31 @@ interface Watch {
 const SHOWN_MS = 5000;
 
 /**
- * The toast after Regenerate title. `start` watches a Thread before its request; the request's outcome calls
- * `accepted` or `rejected`. The ordered stream decides when the job ends: once the Thread's summary said
- * `title_pending`, the next one without it ends the watch, and so does a snapshot that came after the request was
- * accepted. A frame from before the request, without `title_pending`, does not. The toast says whether the Thread
- * shows a new title: a name still set means the job kept it, or the owner renamed the Thread meanwhile, which the job
- * also keeps. A Thread removed meanwhile gets no toast. Toasts that come together show in turn. Another instance
- * (`api`) clears the watches and the toasts, and a late outcome of a request to the old one does nothing.
+ * The toast after Regenerate title. `start` watches a Thread before its request, and a second `start` for a Thread
+ * already watched changes nothing. The request's outcome calls `accepted` with the reply, or `rejected`. The watch ends
+ * on the first summary, a frame or a snapshot, that has no `title_pending` and a `title_job` at least the reply's; the
+ * toast then says what `title_kept` says. A Thread removed meanwhile gets no toast. Toasts that come together show in
+ * turn. Another instance (`api`) clears the watches and the toasts, and a late outcome of a request to the old one does
+ * nothing. `watched` holds the Threads watched, whose Regenerate title waits.
  */
-export function useTitleToast(api: unknown, sessions: readonly SessionSummary[], snapshotSeq: number) {
+export function useTitleToast(api: unknown, sessions: readonly SessionSummary[]) {
   const [instance, setInstance] = useState(api);
-  const [watched, setWatched] = useState<Record<string, Watch>>({});
+  const [watched, setWatched] = useState<Readonly<Record<string, Watch>>>({});
   const [queue, setQueue] = useState<readonly TitleToast[]>([]);
   if (api !== instance) {
     setInstance(api);
     setWatched({});
     setQueue([]);
   }
-  const latestSeq = useRef(snapshotSeq);
-  useEffect(() => {
-    latestSeq.current = snapshotSeq;
-  }, [snapshotSeq]);
 
   let next = watched;
   const done: TitleToast[] = [];
   for (const [id, w] of api === instance ? Object.entries(watched) : []) {
     const s = sessions.find((x) => x.id === id);
-    const pending = !!s?.title_pending;
-    if (s && pending && w.phase !== 'pending') next = { ...next, [id]: { ...w, phase: 'pending' } };
-    if (s && (pending || (w.phase !== 'pending' && !(w.phase === 'accepted' && w.seq !== snapshotSeq)))) continue;
+    if (s && (w.job === undefined || s.title_pending || (s.title_job ?? 0) < w.job)) continue;
     const { [id]: _, ...rest } = next;
     next = rest;
-    if (s) done.push({ id, kept: !!s.name || taskName(s) === taskName(w.before), title: taskName(s) });
+    if (s) done.push({ id, kept: !!s.title_kept, title: taskName(s) });
   }
   if (next !== watched) setWatched(next);
   if (done.length) setQueue([...queue, ...done]);
@@ -68,17 +54,13 @@ export function useTitleToast(api: unknown, sessions: readonly SessionSummary[],
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const start = useCallback((id: string, before: Named) => {
+  const start = useCallback((id: string) => {
     const token = {};
-    setWatched((w) => ({ ...w, [id]: { before, phase: 'starting', seq: latestSeq.current, token } }));
-    const own = (w: Record<string, Watch>) => w[id]?.token === token;
+    setWatched((w) => (w[id] ? w : { ...w, [id]: { token } }));
+    const own = (w: Readonly<Record<string, Watch>>) => w[id]?.token === token;
     return {
-      accepted: () =>
-        setWatched((w) =>
-          own(w) && w[id].phase === 'starting'
-            ? { ...w, [id]: { ...w[id], phase: 'accepted', seq: latestSeq.current } }
-            : w,
-        ),
+      accepted: (reply: Pick<SessionSummary, 'title_job'>) =>
+        setWatched((w) => (own(w) ? { ...w, [id]: { token, job: reply.title_job ?? 0 } } : w)),
       rejected: () =>
         setWatched((w) => {
           if (!own(w)) return w;
@@ -87,5 +69,5 @@ export function useTitleToast(api: unknown, sessions: readonly SessionSummary[],
         }),
     };
   }, []);
-  return { toast, start };
+  return { toast, start, watched };
 }

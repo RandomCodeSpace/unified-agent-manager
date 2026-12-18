@@ -493,6 +493,13 @@ type SessionSummary struct {
 	// TitlePending is set while a title job is queued or running, or waits
 	// for the first turn's reply.
 	TitlePending bool `json:"title_pending,omitempty"`
+	// TitleJob counts the title jobs started for the Thread since uam
+	// started. Regenerate title's reply carries the job it started, which
+	// has ended once TitlePending is clear and TitleJob is at least that.
+	TitleJob int `json:"title_job,omitempty"`
+	// TitleKept is set when the last title job that ended kept the title:
+	// no model gave one, or a rename made meanwhile won.
+	TitleKept bool `json:"title_kept,omitempty"`
 	// LastModel is the model the provider reported for the latest turn that
 	// reported one. It is not persisted.
 	LastModel string `json:"last_model"`

@@ -641,8 +641,8 @@ export default function App() {
     [api, runTask, select],
   );
   const [tryModel, setTryModel] = useState<string | null>(null);
-  const titleToast = useTitleToast(api, state.sessions, state.snapshotSeq);
-  const watchTitle = titleToast.start;
+  const titleToast = useTitleToast(api, state.sessions);
+  const { start: watchTitle, watched: titleWatched } = titleToast;
 
   const taskActions: TaskActions = useMemo(
     () => ({
@@ -658,19 +658,12 @@ export default function App() {
         await runTask(id, () => api.rename(id, name), 'rename the thread').catch(() => {});
       },
       regenerateTitle: (id) => {
-        const before = latestSessions.current.find((s) => s.id === id);
-        if (!before) return;
-        // The title is made in the background and the toast says how it ended. The stream alone carries title_pending:
-        // the reply's could land after the frame that ended the job, with the same updated_at, and undo it.
-        const watch = watchTitle(id, before);
-        runTask(
-          id,
-          async () => {
-            await api.regenerateTitle(id);
-          },
-          'regenerate the title',
-        ).then(watch.accepted, watch.rejected);
+        // The title is made in the background and the toast says how it ended. The reply is not upserted: the stream
+        // alone carries title_pending, as the reply's could land after the frame that ended the job and undo it.
+        const watch = watchTitle(id);
+        runTask(id, () => api.regenerateTitle(id).then(watch.accepted), 'regenerate the title').catch(watch.rejected);
       },
+      titling: titleWatched,
       checkSettle: (id) => void runTask(id, () => api.checkSettle(id), 'check the thread').catch(() => {}),
       settleSuggestions: (id, on) =>
         void runTask(
@@ -758,6 +751,7 @@ export default function App() {
       state.projects,
       openDialog,
       watchTitle,
+      titleWatched,
     ],
   );
 

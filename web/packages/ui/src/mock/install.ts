@@ -2120,9 +2120,19 @@ export function install(): {
       if (!t) return fail(404, 'session not found');
       if (t.stage === 'archived') return fail(409, 'the thread is archived');
       if (t.title_pending) return fail(409, 'a title is already being made for this thread');
-      const made = t.title === 'Regenerated title' ? {} : { name: '', title: 'Regenerated title' };
-      touch(t, { title_pending: true });
-      later(() => current() && st.tasks.includes(t) && touch(t, { title_pending: false, ...made }), fastMs(1500, 1200));
+      const kept = t.title === 'Regenerated title';
+      touch(t, { title_pending: true, title_job: (t.title_job ?? 0) + 1 });
+      later(
+        () =>
+          current() &&
+          st.tasks.includes(t) &&
+          touch(t, {
+            title_pending: false,
+            title_kept: kept,
+            ...(kept ? {} : { name: '', title: 'Regenerated title' }),
+          }),
+        fastMs(1500, 1200),
+      );
       return json(200, summary(t));
     }
 

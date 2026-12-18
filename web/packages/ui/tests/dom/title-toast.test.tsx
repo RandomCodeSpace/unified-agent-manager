@@ -3,14 +3,24 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SessionSummary } from '../../src/api';
 import { useTitleToast } from '../../src/lib/useTitleToast';
 
-type Row = Pick<SessionSummary, 'id' | 'name' | 'title' | 'title_pending'>;
-type Props = { api: object; sessions: Row[]; seq: number };
+type Row = Pick<SessionSummary, 'id' | 'name' | 'title' | 'title_pending' | 'title_job' | 'title_kept'>;
+type Props = { api: object; sessions: Row[] };
 
-const row = (id: string, patch: Partial<Row> = {}): Row => ({ id, name: '', title: `Old ${id}`, ...patch });
+const row = (id: string, patch: Partial<Row> = {}): Row => ({
+  id,
+  name: '',
+  title: `Old ${id}`,
+  title_job: 1,
+  ...patch,
+});
+/** The Thread while job `job` runs, and once it ended with a new title or kept the old one. */
+const running = (id: string, job: number) => row(id, { title_pending: true, title_job: job });
+const made = (id: string, job: number) => row(id, { title: `New ${id}`, title_job: job });
+const kept = (id: string, job: number) => row(id, { title_job: job, title_kept: true });
 
-function setup(initial: Partial<Props> = {}) {
-  const props: Props = { api: {}, sessions: [row('a'), row('b')], seq: 1, ...initial };
-  const hook = renderHook((p: Props) => useTitleToast(p.api, p.sessions as unknown as SessionSummary[], p.seq), {
+function setup() {
+  const props: Props = { api: {}, sessions: [row('a'), row('b')] };
+  const hook = renderHook((p: Props) => useTitleToast(p.api, p.sessions as unknown as SessionSummary[]), {
     initialProps: props,
   });
   const set = (patch: Partial<Props>) => {
@@ -18,15 +28,17 @@ function setup(initial: Partial<Props> = {}) {
     hook.rerender({ ...props });
   };
   const start = (id: string) => {
-    const s = props.sessions.find((x) => x.id === id)!;
     let watch!: ReturnType<typeof hook.result.current.start>;
     act(() => {
-      watch = hook.result.current.start(id, s);
+      watch = hook.result.current.start(id);
     });
-    return { accepted: () => act(() => watch.accepted()), rejected: () => act(() => watch.rejected()) };
+    return {
+      accepted: (job: number) => act(() => watch.accepted({ title_job: job })),
+      rejected: () => act(() => watch.rejected()),
+    };
   };
   const shown = () => hook.result.current.toast;
-  return { hook, props, set, start, shown };
+  return { hook, set, start, shown };
 }
 
 beforeEach(() => {
@@ -40,11 +52,13 @@ describe('useTitleToast', () => {
   test('a new title shows "updated" for 5 seconds, then the toast hides', () => {
     const t = setup();
     const w = t.start('a');
-    t.set({ sessions: [row('a', { title_pending: true }), row('b')] });
-    w.accepted();
+    expect(t.hook.result.current.watched.a).toBeTruthy();
+    t.set({ sessions: [running('a', 2), row('b')] });
+    w.accepted(2);
     expect(t.shown()).toBeNull();
-    t.set({ sessions: [row('a', { title: 'New a' }), row('b')] });
+    t.set({ sessions: [made('a', 2), row('b')] });
     expect(t.shown()).toEqual({ id: 'a', kept: false, title: 'New a' });
+    expect(t.hook.result.current.watched.a).toBeUndefined();
     act(() => vi.advanceTimersByTime(4999));
     expect(t.shown()).not.toBeNull();
     act(() => vi.advanceTimersByTime(1));
@@ -53,64 +67,67 @@ describe('useTitleToast', () => {
 
   test('the hide timer is cleared on unmount', () => {
     const t = setup();
-    t.start('a');
-    t.set({ sessions: [row('a', { title_pending: true }), row('b')] });
-    t.set({ sessions: [row('a'), row('b')] });
-    expect(t.shown()?.kept).toBe(true);
+    t.start('a').accepted(2);
+    t.set({ sessions: [kept('a', 2), row('b')] });
+    expect(t.shown()).toMatchObject({ kept: true, title: 'Old a' });
     expect(vi.getTimerCount()).toBe(1);
     t.hook.unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  test('the stream may clear title_pending before the request resolves', () => {
+  test('a job that ended before the reply shows once the reply lands', () => {
     const t = setup();
     const w = t.start('a');
-    t.set({ sessions: [row('a', { title_pending: true }), row('b')] });
-    t.set({ sessions: [row('a', { title: 'New a' }), row('b')] });
-    expect(t.shown()?.title).toBe('New a');
-    w.accepted();
-    expect(t.shown()?.title).toBe('New a');
-  });
-
-  test('a stale frame without title_pending right after the request does not end the watch', () => {
-    const t = setup();
-    const w = t.start('a');
-    w.accepted();
-    // A frame deferred from before the request: the old title, not pending.
-    t.set({ sessions: [row('a'), row('b')] });
+    t.set({ sessions: [made('a', 2), row('b')] });
     expect(t.shown()).toBeNull();
-    t.set({ sessions: [row('a', { title_pending: true }), row('b')] });
-    t.set({ sessions: [row('a', { title: 'New a' }), row('b')] });
+    w.accepted(2);
     expect(t.shown()).toMatchObject({ kept: false, title: 'New a' });
   });
 
-  test('a snapshot after the request was accepted ends the watch; one from before it does not', () => {
+  test('frames batched so that title_pending never showed still end the watch', () => {
     const t = setup();
     const w = t.start('a');
-    t.set({ seq: 2 });
+    w.accepted(2);
+    // The frame that started the job and the one that ended it commit together: only the second is seen.
+    t.set({ sessions: [kept('a', 2), row('b')] });
+    expect(t.shown()).toMatchObject({ kept: true });
+  });
+
+  test('a snapshot from before the job, before or after the reply, does not end the watch', () => {
+    const t = setup();
+    const w = t.start('a');
+    t.set({ sessions: [row('a', { title_job: 1 }), row('b')] });
+    w.accepted(2);
+    t.set({ sessions: [row('a', { title_job: 1, title_kept: true }), row('b')] });
     expect(t.shown()).toBeNull();
-    w.accepted();
-    t.set({ sessions: [row('a', { title: 'New a' }), row('b')] });
-    expect(t.shown()).toBeNull();
-    t.set({ seq: 3 });
+    t.set({ sessions: [made('a', 2), row('b')] });
     expect(t.shown()).toMatchObject({ kept: false, title: 'New a' });
+  });
+
+  test('a second click keeps the first watch, and its refusal does not end it', () => {
+    const t = setup();
+    const first = t.start('a');
+    const second = t.start('a');
+    first.accepted(2);
+    second.rejected();
+    second.accepted(3);
+    t.set({ sessions: [made('a', 2), row('b')] });
+    expect(t.shown()).toMatchObject({ id: 'a', kept: false });
   });
 
   test('a refused request ends the watch', () => {
     const t = setup();
-    const w = t.start('a');
-    w.rejected();
-    t.set({ sessions: [row('a', { title_pending: true }), row('b')] });
-    t.set({ sessions: [row('a', { title: 'New a' }), row('b')] });
+    t.start('a').rejected();
+    expect(t.hook.result.current.watched.a).toBeUndefined();
+    t.set({ sessions: [made('a', 2), row('b')] });
     expect(t.shown()).toBeNull();
   });
 
   test('two Threads done together each show for 5 seconds, in turn', () => {
     const t = setup();
-    t.start('a');
-    t.start('b');
-    t.set({ sessions: [row('a', { title_pending: true }), row('b', { title_pending: true })] });
-    t.set({ sessions: [row('a', { title: 'New a' }), row('b')] });
+    t.start('a').accepted(2);
+    t.start('b').accepted(4);
+    t.set({ sessions: [made('a', 2), kept('b', 4)] });
     expect(t.shown()).toMatchObject({ id: 'a', kept: false });
     act(() => vi.advanceTimersByTime(5000));
     expect(t.shown()).toMatchObject({ id: 'b', kept: true, title: 'Old b' });
@@ -118,35 +135,33 @@ describe('useTitleToast', () => {
     expect(t.shown()).toBeNull();
   });
 
-  test('a rename while the title is made is kept', () => {
+  test('a rename that won shows the name as kept', () => {
     const t = setup();
-    t.start('a');
-    t.set({ sessions: [row('a', { title_pending: true }), row('b')] });
-    t.set({ sessions: [row('a', { title_pending: true, name: 'Mine' }), row('b')] });
-    t.set({ sessions: [row('a', { name: 'Mine' }), row('b')] });
+    t.start('a').accepted(2);
+    t.set({ sessions: [row('a', { title_pending: true, title_job: 2, name: 'Mine' }), row('b')] });
+    t.set({ sessions: [row('a', { title_job: 2, title_kept: true, name: 'Mine' }), row('b')] });
     expect(t.shown()).toMatchObject({ kept: true, title: 'Mine' });
   });
 
   test('a Thread removed while its title is made gets no toast', () => {
     const t = setup();
-    t.start('a');
-    t.set({ sessions: [row('a', { title_pending: true }), row('b')] });
+    t.start('a').accepted(2);
     t.set({ sessions: [row('b')] });
-    t.set({ sessions: [row('a', { title: 'New a' }), row('b')] });
+    t.set({ sessions: [made('a', 2), row('b')] });
     expect(t.shown()).toBeNull();
   });
 
   test('another instance clears the watches and the toast, and a late reply from the old one is ignored', () => {
     const t = setup();
-    t.start('a');
-    t.set({ sessions: [row('a', { title_pending: true }), row('b')] });
-    t.set({ sessions: [row('a', { title: 'New a' }), row('b')] });
+    t.start('a').accepted(2);
+    t.set({ sessions: [made('a', 2), row('b')] });
     expect(t.shown()).not.toBeNull();
     const w = t.start('b');
-    t.set({ api: {}, sessions: [row('a'), row('b', { title_pending: true })] });
+    t.set({ api: {}, sessions: [row('a'), running('b', 4)] });
     expect(t.shown()).toBeNull();
-    w.accepted();
-    t.set({ sessions: [row('a'), row('b', { title: 'New b' })], seq: 9 });
+    expect(t.hook.result.current.watched).toEqual({});
+    w.accepted(4);
+    t.set({ sessions: [row('a'), made('b', 4)] });
     expect(t.shown()).toBeNull();
   });
 });

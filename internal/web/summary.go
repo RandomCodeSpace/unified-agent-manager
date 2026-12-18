@@ -47,6 +47,8 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 		ForkOf: forkOf, ForkUserItemID: forkUser, NotStarted: s.fork != nil && s.base == StateClosed && len(s.turnTimings) == 0, Rewind: s.rewindSummary(),
 		Branch:            s.branch,
 		TitlePending:      s.titling || s.titleWait != nil,
+		TitleJob:          s.titleJob,
+		TitleKept:         s.titleKept,
 		MessagesHeld:      m.heldMessagesLocked(s.id),
 		Artifacts:         s.artifacts,
 		ArtifactsRevision: s.artifactsRevision,

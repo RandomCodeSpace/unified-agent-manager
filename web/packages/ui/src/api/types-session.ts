@@ -40,6 +40,10 @@ export interface SessionSummary {
   title: string;
   /** Set while a title is being made or waits for the first reply; absent from older servers. */
   title_pending?: boolean;
+  /** Title jobs started for the Thread since the service started; Regenerate title's reply carries the one it started. */
+  title_job?: number;
+  /** The last title job that ended kept the title: no model gave one, or a rename made meanwhile won. */
+  title_kept?: boolean;
   workdir: string;
   /** `workdir` with symbolic links resolved, when that differs. */
   real_workdir?: string;

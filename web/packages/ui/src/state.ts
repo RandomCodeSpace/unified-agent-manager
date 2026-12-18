@@ -1006,6 +1006,8 @@ export const SUMMARY_KEYS = Object.keys({
   name: 1,
   title: 1,
   title_pending: 1,
+  title_job: 1,
+  title_kept: 1,
   workdir: 1,
   real_workdir: 1,
   branch: 1,
