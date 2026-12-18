@@ -44,8 +44,10 @@ type SpecState struct {
 	// StepAgents are the agents the last step UAM sent named
 	// (spec_agents.go); nil when it named none.
 	StepAgents *SpecStepAgents `json:"step_agents,omitempty"`
-	// CommandSets are the installed extensions' own commands, with the
-	// extension steps setting on and a Thread on Spec Kit.
+	// Hooks are the hooks the folder's extensions register, and
+	// CommandSets the installed extensions' own commands, with the extension
+	// steps setting on and a Thread on Spec Kit.
+	Hooks       []spectools.Hook       `json:"hooks,omitempty"`
 	CommandSets []spectools.CommandSet `json:"command_sets,omitempty"`
 }
 
@@ -67,6 +69,10 @@ type SpecAction struct {
 	Action string              `json:"action"`
 	Step   string              `json:"step,omitempty"`
 	Issue  *store.WebSpecIssue `json:"issue,omitempty"`
+	// When and Skill name the hook a "hook" action is about to send, with
+	// Step: the next load of Skill counts as that hook.
+	When  string `json:"when,omitempty"`
+	Skill string `json:"skill,omitempty"`
 }
 
 // specLookPath finds the tools' CLIs; tests replace it.
@@ -228,8 +234,13 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 			if thread != nil {
 				ran = thread.Hooks
 			}
-			f.AddHooks(spectools.ExtensionHooks(dir), ran)
-			if f.Running {
+			out.Hooks = spectools.ExtensionHooks(dir)
+			f.AddHooks(out.Hooks, ran)
+			// Only a hook registered on the running step names it.
+			running := slices.IndexFunc(f.Steps, func(s spectools.Step) bool { return s.State == spectools.StateRunning })
+			if f.Running && running >= 0 && slices.ContainsFunc(out.Hooks, func(h spectools.Hook) bool {
+				return h.Step == f.Steps[running].ID && h.Skill == ext.hook
+			}) {
 				f.RunningHook = ext.hook
 			}
 		}
@@ -249,9 +260,9 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		return SpecState{}, newError(http.StatusBadRequest, "issue needs the issue")
 	case a.Issue != nil && a.Action != "accept" && a.Action != "issue":
 		return SpecState{}, newError(http.StatusBadRequest, "only accept and issue take an issue")
-	case a.Action == "accept", a.Action == "decline", a.Action == "reoffer", a.Action == "skip", a.Action == "issue", a.Action == "clear_issue":
+	case a.Action == "accept", a.Action == "decline", a.Action == "reoffer", a.Action == "skip", a.Action == "issue", a.Action == "clear_issue", a.Action == "hook":
 	default:
-		return SpecState{}, newError(http.StatusBadRequest, "action must be accept, decline, reoffer, skip, issue or clear_issue")
+		return SpecState{}, newError(http.StatusBadRequest, "action must be accept, decline, reoffer, skip, issue, clear_issue or hook")
 	}
 	m.mu.Lock()
 	s := m.sessions[id]
@@ -331,6 +342,18 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 			return SpecState{}, newError(http.StatusBadRequest, "only Spec Kit's clarify and analyze steps can be skipped")
 		}
 		next.Skipped = appendStep(next.Skipped, a.Step)
+	case "hook":
+		_, known := spectools.SpecKitSteps()[a.Step]
+		switch {
+		case !m.settings.SDDExtensionSteps || next.Mode != specAccepted || next.Tool != spectools.SpecKit:
+			m.mu.Unlock()
+			return SpecState{}, newError(http.StatusConflict, "the Thread shows no Spec Kit extension steps")
+		case !known || (a.When != "before" && a.When != "after") || !spectools.ExtensionSkill(a.Skill):
+			m.mu.Unlock()
+			return SpecState{}, newError(http.StatusBadRequest, "a hook needs a Spec Kit step, before or after, and an extension's skill")
+		}
+		// UAM knows the step and the phase as it sends the hook: its load counts for them.
+		s.specPending = &pendingHook{step: a.Step, when: a.When, skill: a.Skill, at: m.now()}
 	case "issue":
 		if next.Mode != specAccepted {
 			m.mu.Unlock()
@@ -460,24 +483,38 @@ func (m *Manager) noteSpecSkillLocked(s *webSession, load agentapi.SkillLoad) {
 	m.persistLocked(s)
 }
 
+// pendingHook is a hook UAM is sending from More steps: the next load of
+// its skill counts for its step and phase.
+type pendingHook struct {
+	step, when, skill string
+	at                time.Time
+}
+
 // noteSpecHookLocked records a Spec Kit extension's skill load in a Thread
-// on Spec Kit, with the extension steps setting on: for the step it counts
-// for (spectools.HookStep), and as the running turn's hook. The caller
-// holds mu.
+// on Spec Kit, with the extension steps setting on: the hook UAM sent for
+// its step and phase; else, in a step's turn, a hook of that step with its
+// phase left for spectools to place; else a command of its own. The
+// caller holds mu.
 func (m *Manager) noteSpecHookLocked(s *webSession, name string, at time.Time) {
-	if !m.settings.SDDExtensionSteps || s.spec == nil || s.spec.Mode != specAccepted || s.spec.Tool != spectools.SpecKit {
+	if !m.settings.SDDExtensionSteps || s.spec == nil || s.spec.Mode != specAccepted || s.spec.Tool != spectools.SpecKit || !spectools.ExtensionSkill(name) {
 		return
 	}
-	step, ok := spectools.HookStep(name, s.specSkillLocked(), s.spec.Ran)
-	if !ok {
-		return
+	if at.IsZero() {
+		at = m.now()
 	}
 	s.specHook, s.specHookAt = name, at
-	if s.specHookAt.IsZero() {
-		s.specHookAt = m.now()
+	entry := ""
+	if p := s.specPending; p != nil && p.skill == name && !at.Before(p.at) {
+		entry, s.specPending = spectools.HookKey(p.step, p.when, name), nil
+	} else if step, ok := spectools.SkillStep(s.specSkillLocked()); ok && strings.HasPrefix(s.specSkillLocked(), "speckit-") {
+		entry = spectools.HookKey(step, "", name)
 	}
-	if entry := step + ":" + name; !slices.Contains(s.spec.Hooks, entry) {
-		s.spec.Hooks = appendStep(s.spec.Hooks, entry)
+	list := &s.spec.Hooks
+	if entry == "" {
+		list, entry = &s.spec.Commands, name
+	}
+	if !slices.Contains(*list, entry) {
+		*list = appendStep(*list, entry)
 		m.persistLocked(s)
 	}
 }
@@ -495,7 +532,7 @@ func cloneSpec(s *store.WebSpec) *store.WebSpec {
 		return nil
 	}
 	c := *s
-	c.Ran, c.Skipped, c.Hooks = slices.Clone(s.Ran), slices.Clone(s.Skipped), slices.Clone(s.Hooks)
+	c.Ran, c.Skipped, c.Hooks, c.Commands = slices.Clone(s.Ran), slices.Clone(s.Skipped), slices.Clone(s.Hooks), slices.Clone(s.Commands)
 	if s.Agents != nil {
 		a := *s.Agents
 		a.Agents = slices.Clone(s.Agents.Agents)
@@ -521,6 +558,7 @@ func loadSpec(s *store.WebSpec) *store.WebSpec {
 			c.Issue = nil
 		}
 	}
+	c.Commands = c.Commands[:min(len(c.Commands), maxSpecSteps)]
 	return c
 }
 

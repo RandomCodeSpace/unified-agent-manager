@@ -337,7 +337,7 @@ func readManifest(root *os.Root, name string, limit int64) (manifest, bool) {
 		return manifest{}, false
 	}
 	var m manifest
-	if yaml.Unmarshal(b, &m) != nil {
+	if decodeYAML(b, &m) != nil {
 		return manifest{}, false
 	}
 	return m, true

@@ -57,6 +57,8 @@ hooks:
 		t.Fatalf("recorded with the setting off: %+v", st.Thread)
 	}
 
+	// Off, no hook is sent from More steps.
+	specPost(t, ts, http.StatusConflict, path, `{"action":"hook","step":"specify","when":"after","skill":"speckit-git-commit"}`)
 	ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/settings", `{"sdd_extension_steps":null}`, withCookie(ts))
 	ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/settings", `{"sdd_extension_steps":"yes"}`, withCookie(ts))
 	w := ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"sdd_extension_steps":true}`, withCookie(ts))
@@ -69,53 +71,60 @@ hooks:
 		t.Fatal("the setting was not stored")
 	}
 
-	conv.Emit(agentapi.Event{Kind: agentapi.EventSkill, Skill: &agentapi.SkillLoad{ID: "g1", Name: "speckit-git-commit"}})
-	waitUntil(t, "the recorded hook", func() bool {
-		ts.m.mu.Lock()
-		defer ts.m.mu.Unlock()
-		return ts.m.sessions[sum.ID].specHook == "speckit-git-commit"
-	})
+	// In Clarify's turn: its commit, optional before and after it, counts as the one after it. An extension skill no
+	// hook of the step registers does not name the running hook.
+	emitSkill := func(id, name string, done func(s *webSession) bool) {
+		t.Helper()
+		conv.Emit(agentapi.Event{Kind: agentapi.EventSkill, Skill: &agentapi.SkillLoad{ID: id, Name: name}})
+		waitUntil(t, name, func() bool {
+			ts.m.mu.Lock()
+			defer ts.m.mu.Unlock()
+			return done(ts.m.sessions[sum.ID])
+		})
+	}
+	emitSkill("g1", "speckit-git-commit", func(s *webSession) bool { return len(s.spec.Hooks) == 1 })
 	st, _ := specGet(t, ts, path)
 	f := st.Feature
-	if !slices.Equal(st.Thread.Hooks, []string{"clarify:speckit-git-commit"}) || !f.Running || f.RunningHook != "speckit-git-commit" {
+	if !slices.Equal(st.Thread.Hooks, []string{"clarify::speckit-git-commit"}) || !f.Running || f.RunningHook != "speckit-git-commit" {
 		t.Fatalf("running hook: thread %+v, feature running %v hook %q", st.Thread, f.Running, f.RunningHook)
 	}
-	if f.Steps[1].Hooks != 1 || f.Steps[1].HooksRan != 0 || f.Steps[2].Hooks != 1 || f.Steps[2].HooksRan != 1 {
+	if f.Steps[1].Hooks != 1 || f.Steps[1].HooksRan != 0 || f.Steps[2].Hooks != 2 || f.Steps[2].HooksRan != 1 {
 		t.Fatalf("counts = %+v", f.Steps[:3])
 	}
-	// The boundary is after Specify, before Clarify: the commit ran for Clarify, so nothing is offered.
-	if len(f.Offered) != 0 {
-		t.Fatalf("offered = %+v", f.Offered)
+	if len(st.Hooks) != 3 || len(f.Offered) != 1 || f.Offered[0].Step != "specify" || f.Offered[0].Prompt != "Commit specification changes?" {
+		t.Fatalf("hooks %+v, offered = %+v", st.Hooks, f.Offered)
 	}
 	if len(st.CommandSets) != 1 || st.CommandSets[0].ID != "bug" || !st.CommandSets[0].NewThread || st.CommandSets[0].Commands[0].Skill != "speckit-bug-assess" {
 		t.Fatalf("sets = %+v", st.CommandSets)
 	}
+	emitSkill("b1", "speckit-bug-assess", func(s *webSession) bool { return s.specHook == "speckit-bug-assess" })
+	if st, _ = specGet(t, ts, path); st.Feature.RunningHook != "" {
+		t.Fatalf("an unregistered skill runs as a hook: %q", st.Feature.RunningHook)
+	}
 
-	// After the turn, a hook run on its own counts for the last step the Thread ran.
+	// After the turn, a hook sent from More steps counts for the step and phase UAM sent it for, on a Thread that ran
+	// no step in that turn; an extension skill loaded on its own is a command, not a hook.
 	setSession(ts.m, sum.ID, func(s *webSession) { s.base = StateCompleted })
 	specPost(t, ts, http.StatusOK, path, `{"action":"skip","step":"clarify"}`)
-	st, _ = specGet(t, ts, path)
-	if st.Feature.RunningHook != "" || len(st.Feature.Offered) != 1 || st.Feature.Offered[0].Step != "specify" || st.Feature.Offered[0].Prompt != "Commit specification changes?" {
-		t.Fatalf("after the turn = %+v", st.Feature)
-	}
+	specPost(t, ts, http.StatusBadRequest, path, `{"action":"hook","step":"specify","when":"later","skill":"speckit-git-commit"}`)
+	specPost(t, ts, http.StatusBadRequest, path, `{"action":"hook","step":"specify","when":"after","skill":"speckit-plan"}`)
+	specPost(t, ts, http.StatusBadRequest, path, `{"action":"hook","step":"nope","when":"after","skill":"speckit-git-commit"}`)
+	specPost(t, ts, http.StatusOK, path, `{"action":"hook","step":"specify","when":"after","skill":"speckit-git-commit"}`)
 	setSession(ts.m, sum.ID, func(s *webSession) { s.base, s.turnStart = StateWorking, time.Now() })
-	conv.Emit(agentapi.Event{Kind: agentapi.EventSkill, Skill: &agentapi.SkillLoad{ID: "g2", Name: "speckit-agent-context-update"}})
-	waitUntil(t, "the second hook", func() bool {
-		ts.m.mu.Lock()
-		defer ts.m.mu.Unlock()
-		return len(ts.m.sessions[sum.ID].spec.Hooks) == 2
-	})
+	emitSkill("g2", "speckit-git-commit", func(s *webSession) bool { return len(s.spec.Hooks) == 3 })
+	emitSkill("g3", "speckit-github-taskstoissues", func(s *webSession) bool { return len(s.spec.Commands) == 1 })
 	st, _ = specGet(t, ts, path)
-	if !slices.Equal(st.Thread.Hooks, []string{"clarify:speckit-git-commit", "clarify:speckit-agent-context-update"}) || st.Feature.Running {
-		t.Fatalf("hook on its own: %+v", st.Thread)
+	if !slices.Equal(st.Thread.Hooks, []string{"clarify::speckit-git-commit", "clarify::speckit-bug-assess", "specify:after:speckit-git-commit"}) ||
+		!slices.Equal(st.Thread.Commands, []string{"speckit-github-taskstoissues"}) || st.Feature.Running || len(st.Feature.Offered) != 0 || st.Feature.Steps[1].HooksRan != 1 {
+		t.Fatalf("sent from More steps: thread %+v, offered %+v", st.Thread, st.Feature.Offered)
 	}
 
 	noErr(t, ts.m.flush())
 	rec, _ := loadRecord(t, ts.m.store, "fake", sum.ID)
-	if rec.Web == nil || rec.Web.Spec == nil || len(rec.Web.Spec.Hooks) != 2 {
+	if rec.Web == nil || rec.Web.Spec == nil || len(rec.Web.Spec.Hooks) != 3 || len(rec.Web.Spec.Commands) != 1 {
 		t.Fatalf("stored = %+v", rec.Web)
 	}
-	if got := loadSpec(rec.Web.Spec); !slices.Equal(got.Hooks, rec.Web.Spec.Hooks) {
+	if got := loadSpec(rec.Web.Spec); !slices.Equal(got.Hooks, rec.Web.Spec.Hooks) || !slices.Equal(cloneSpec(got).Commands, rec.Web.Spec.Commands) {
 		t.Fatalf("loaded = %+v", got)
 	}
 }

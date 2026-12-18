@@ -1,8 +1,10 @@
 package spectools
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -134,9 +136,10 @@ func TestAddHooks(t *testing.T) {
 		}
 		return out
 	}
-	// Plan done, Tasks current: the hooks after Plan are offered, each skill once.
+	// Plan done, Tasks current: the hooks after Plan are offered, each skill once. A load in a step's turn takes the
+	// phase of the step's mandatory hook.
 	f := &Feature{Current: "tasks", Steps: steps("done", "done", "skipped", "done", "current", "pending", "pending", "pending")}
-	f.AddHooks(hooks, []string{"specify:speckit-git-feature", "plan:speckit-agent-context-update"})
+	f.AddHooks(hooks, []string{"specify::speckit-git-feature", "plan:after:speckit-agent-context-update", "bad"})
 	var offered []string
 	for _, h := range f.Offered {
 		offered = append(offered, h.When+"_"+h.Step+":"+h.Skill)
@@ -148,7 +151,7 @@ func TestAddHooks(t *testing.T) {
 	for _, s := range f.Steps {
 		counts[s.ID] = [2]int{s.Hooks, s.HooksRan}
 	}
-	if counts["specify"] != [2]int{1, 1} || counts["plan"] != [2]int{2, 1} || counts["implement"] != [2]int{1, 0} || counts["tasks"] != [2]int{} {
+	if counts["specify"] != [2]int{1, 1} || counts["plan"] != [2]int{2, 1} || counts["implement"] != [2]int{2, 0} || counts["tasks"] != [2]int{} {
 		t.Fatalf("counts = %v", counts)
 	}
 	// Implement current after Analyze was skipped: the boundary is after Tasks (none), then before Implement.
@@ -157,10 +160,21 @@ func TestAddHooks(t *testing.T) {
 	if len(f.Offered) != 1 || f.Offered[0].When != "before" || f.Offered[0].Step != "implement" {
 		t.Fatalf("before implement = %+v", f.Offered)
 	}
-	// A hook that ran at the boundary is offered no more; a complete feature's boundary is after its last step.
-	f.AddHooks(hooks, []string{"implement:speckit-git-commit"})
-	if len(f.Offered) != 0 {
+	// A hook that ran at the boundary is offered no more.
+	f.AddHooks(hooks, []string{"implement:before:speckit-git-commit"})
+	if len(f.Offered) != 0 || f.Steps[6].HooksRan != 1 {
 		t.Fatalf("after it ran = %+v", f.Offered)
+	}
+	// The commit before Implement does not stand for the one after it, at the next boundary.
+	f = &Feature{Current: "converge", Steps: steps("done", "done", "done", "done", "done", "done", "done", "current")}
+	f.AddHooks(hooks, []string{"implement:before:speckit-git-commit"})
+	if len(f.Offered) != 1 || f.Offered[0].When != "after" || f.Offered[0].Step != "implement" {
+		t.Fatalf("after implement = %+v", f.Offered)
+	}
+	// A commit in Implement's own turn, optional both before and after, counts as the one after it.
+	f.AddHooks(hooks, []string{"implement::speckit-git-commit"})
+	if len(f.Offered) != 0 {
+		t.Fatalf("after a load in the turn = %+v", f.Offered)
 	}
 	f = &Feature{Complete: true, Steps: steps("done", "done", "done", "done", "done", "done", "done", "done")}
 	f.AddHooks(hooks, nil)
@@ -171,24 +185,54 @@ func TestAddHooks(t *testing.T) {
 	none.AddHooks(hooks, nil)
 }
 
-func TestHookStep(t *testing.T) {
-	cases := []struct {
-		skill, stepSkill string
-		ran              []string
-		step             string
-		ok               bool
-	}{
-		{"speckit-git-commit", "speckit-implement", []string{"plan"}, "implement", true},
-		{"speckit-git-commit", "", []string{"specify", "plan"}, "plan", true},
-		{"speckit-git-commit", "openspec-apply-change", []string{"plan"}, "plan", true},
-		{"speckit-git-commit", "", nil, "", false},
-		{"speckit-plan", "speckit-plan", nil, "", false},
-		{"tdd", "speckit-plan", nil, "", false},
+func TestResolveRanPhases(t *testing.T) {
+	hooks := []Hook{
+		{Step: "plan", When: "after", Skill: "speckit-a-b", Optional: true},
+		{Step: "plan", When: "before", Skill: "speckit-c-d"},
+		{Step: "plan", When: "after", Skill: "speckit-c-d"},
+		{Step: "plan", When: "after", Skill: "speckit-e-f"},
 	}
-	for _, c := range cases {
-		step, ok := HookStep(c.skill, c.stepSkill, c.ran)
-		if step != c.step || ok != c.ok {
-			t.Errorf("HookStep(%q, %q, %v) = %q %v", c.skill, c.stepSkill, c.ran, step, ok)
+	got := resolveRan(hooks, []string{"plan::speckit-a-b", "plan::speckit-c-d", "plan::speckit-e-f", "plan::speckit-x-y"})
+	for _, k := range []string{"plan:after:speckit-a-b", "plan:before:speckit-c-d", "plan:after:speckit-e-f", "plan:after:speckit-x-y"} {
+		if !got[k] {
+			t.Errorf("missing %s in %v", k, got)
 		}
+	}
+}
+
+func TestExtensionSkill(t *testing.T) {
+	for skill, want := range map[string]bool{"speckit-git-commit": true, "speckit-plan": false, "tdd": false, "speckit-git-commit;rm": false, "speckit-": false} {
+		if ExtensionSkill(skill) != want {
+			t.Errorf("ExtensionSkill(%q) != %v", skill, want)
+		}
+	}
+	if HookKey("plan", "after", "speckit-git-commit") != "plan:after:speckit-git-commit" {
+		t.Fatal("HookKey")
+	}
+}
+
+// A document whose aliases expand past the cap is refused; long prompts and descriptions are cut.
+func TestExtensionHooksLimits(t *testing.T) {
+	dir := fixture(t, "")
+	var b strings.Builder
+	b.WriteString("a0: &a0 [x, x, x, x, x, x, x, x, x, x]\n")
+	for i := 1; i < 9; i++ {
+		fmt.Fprintf(&b, "a%d: &a%d [*a%d, *a%d, *a%d, *a%d, *a%d, *a%d, *a%d, *a%d, *a%d, *a%d]\n", i, i, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1)
+	}
+	b.WriteString("hooks:\n  after_plan:\n    - {extension: git, command: speckit.git.commit, prompt: *a8}\n")
+	write(t, dir, ".specify/extensions.yml", b.String())
+	if got := ExtensionHooks(dir); got != nil {
+		t.Fatalf("alias bomb = %d hooks", len(got))
+	}
+	long := strings.Repeat("é", 2*maxHookText)
+	write(t, dir, ".specify/extensions.yml", "hooks:\n  after_plan:\n    - {extension: git, command: speckit.git.commit, prompt: "+long+", description: "+long+"}\n")
+	got := ExtensionHooks(dir)
+	if len(got) != 1 || len([]rune(got[0].Prompt)) != maxHookText+1 || len([]rune(got[0].Description)) != maxHookText+1 {
+		t.Fatalf("long = %d", len(got))
+	}
+	// A few aliases within the cap still read.
+	write(t, dir, ".specify/extensions.yml", "x: &p Commit?\nhooks:\n  after_plan:\n    - {extension: git, command: speckit.git.commit, prompt: *p}\n")
+	if got := ExtensionHooks(dir); len(got) != 1 || got[0].Prompt != "Commit?" {
+		t.Fatalf("alias = %+v", got)
 	}
 }

@@ -701,8 +701,10 @@ type WebSpec struct {
 	Ran     []string `json:"ran,omitempty"`
 	Skipped []string `json:"skipped,omitempty"`
 	// Hooks are the Spec Kit extension hook skills the Thread loaded, each
-	// as "<step>:<skill>" for the step it counts for.
-	Hooks []string `json:"hooks,omitempty"`
+	// as "<step>:<when>:<skill>" (spectools.HookKey). Commands are the
+	// extension skills it loaded outside a step's turn and not as a hook.
+	Hooks    []string `json:"hooks,omitempty"`
+	Commands []string `json:"commands,omitempty"`
 	// Agents are the agents the last step UAM sent named; nil when it
 	// named none.
 	Agents *WebSpecAgents `json:"agents,omitempty"`
