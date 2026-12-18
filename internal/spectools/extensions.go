@@ -17,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // SourceBuiltin is the source of an extension that ships inside the
@@ -294,6 +292,7 @@ type manifest struct {
 		Commands []any `yaml:"commands"`
 	} `yaml:"provides"`
 	Hooks map[string]any `yaml:"hooks"`
+	Tags  []string       `yaml:"tags"`
 }
 
 func (m manifest) extension() Extension {
@@ -336,7 +335,7 @@ func readManifest(root *os.Root, name string, limit int64) (manifest, bool) {
 		return manifest{}, false
 	}
 	var m manifest
-	if yaml.Unmarshal(b, &m) != nil {
+	if decodeYAML(b, &m) != nil {
 		return manifest{}, false
 	}
 	return m, true
@@ -520,7 +519,7 @@ func InstalledExtensions(dir string) (bool, []InstalledExtension) {
 	var doc struct {
 		Installed []any `yaml:"installed"`
 	}
-	if yaml.Unmarshal([]byte(text), &doc) != nil {
+	if decodeYAML([]byte(text), &doc) != nil {
 		return true, out
 	}
 	for _, raw := range doc.Installed {

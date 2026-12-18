@@ -7,8 +7,8 @@ import { Note } from './common';
 import { SddExtensions } from './SddExtensions';
 import { Row } from './TaskDefaults';
 import { Button } from './ui/button';
-import { Switch } from './ui/switch';
 import { Input } from './ui/input';
+import { Switch } from './ui/switch';
 import { Textarea } from './ui/textarea';
 
 type SddKey = 'sdd_speckit_constitution' | 'sdd_speckit_catalogs' | 'sdd_openspec_config';
@@ -320,6 +320,49 @@ function StepAgentsSettings({
 }
 
 /**
+ * Spec Kit extensions' hooks and commands in Threads (owner pick C): their hook blocks leave the replies for the turn's
+ * timeline, and More steps on the step row lists the hooks offered and each command set. Off by default.
+ */
+function ExtensionStepsSwitch({
+  on,
+  onSave,
+}: Readonly<{ on: boolean; onSave: (patch: SettingsPatch) => Promise<string | null> }>) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const change = (next: boolean) => {
+    setSaving(true);
+    setError(null);
+    void onSave({ sdd_extension_steps: next }).then((e) => {
+      setSaving(false);
+      setError(e);
+    });
+  };
+  return (
+    <section aria-label="Spec Kit extension steps" className="flex flex-col gap-2 border-t border-hairline pt-4">
+      <Row
+        id="sdd-extension-steps"
+        label="Show extension hooks and commands"
+        helpVisible
+        help="A Spec Kit Thread lists the hooks its extensions add to a step in the turn's steps, not in the reply, and More steps next to the next step runs an offered hook or an extension's own commands. Off by default."
+      >
+        <Switch
+          aria-label="Show extension hooks and commands"
+          aria-describedby="sdd-extension-steps-help"
+          checked={on}
+          disabled={saving}
+          onCheckedChange={change}
+        />
+      </Row>
+      {error && (
+        <Note tone="error" role="alert">
+          {error}
+        </Note>
+      )}
+    </section>
+  );
+}
+
+/**
  * Settings → SDD (E1A): the spec CLIs UAM found, then the org files an init writes into a Project that has none, each
  * a path on this machine or an https address downloaded at every setup. A tool's block shows only with its CLI found.
  */
@@ -419,6 +462,9 @@ export function SddSettings({
           )}
           {first('openspec_new', 'First step for a new project', 'Empty: sends the Explore step alone')}
         </Defaults>
+      )}
+      {found?.speckit && settings.spec_tools !== undefined && (
+        <ExtensionStepsSwitch on={settings.sdd_extension_steps === true} onSave={onSave} />
       )}
       {found?.speckit && <SddExtensions initialProject={project} onSave={onSave} />}
     </>

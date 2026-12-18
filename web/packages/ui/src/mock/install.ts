@@ -789,6 +789,59 @@ export function install(): {
     drain(t);
   }
 
+  /**
+   * A Spec Kit step's turn with Settings → SDD's extension steps on: the step's skill, the automatic git commit hook
+   * before it (its block, its skill and its commands), the work, and a reply that ends with the optional hook after it.
+   */
+  async function specKitTurn(t: MockTask, step: string, model = 'mai-code-1.1-flash') {
+    const word = step.charAt(0).toUpperCase() + step.slice(1);
+    const call = async (name: string, input: object, title: string, output = '') => {
+      await wait(fastMs(300, 10));
+      if (!busy(t) || !current()) return false;
+      const started = now();
+      pushItem(t, {
+        id: nextId('c'),
+        kind: 'tool',
+        time: started,
+        ended_at: now(),
+        tool: { name, title, status: 'completed', input: JSON.stringify(input), output },
+      });
+      return true;
+    };
+    const say = async (text: string) => {
+      await wait(fastMs(300, 10));
+      if (!busy(t) || !current()) return false;
+      pushItem(t, { id: nextId('m'), kind: 'assistant', time: now(), text });
+      return true;
+    };
+    const steps = [
+      () => call('skill', { skill: `speckit-${step}` }, `skill speckit-${step}`),
+      () =>
+        say(
+          `## Extension Hooks\n\n**Automatic Pre-Hook**: git\nExecuting: \`/speckit.git.commit\`\nEXECUTE_COMMAND: speckit.git.commit\n\nWait for the result of the hook command before proceeding to the Outline.`,
+        ),
+      () => call('skill', { skill: 'speckit-git-commit' }, 'skill speckit-git-commit'),
+      () =>
+        call(
+          'bash',
+          { command: `git commit -am "Spec Kit: before ${step}"` },
+          'git commit',
+          '[004-csv-export 3f2a1c9] Spec Kit: before implement',
+        ),
+      () => call('view', { path: 'specs/004-csv-export/tasks.md' }, 'view tasks.md'),
+      () => call('view', { path: 'specs/004-csv-export/plan.md' }, 'view plan.md'),
+      () => call('edit', { path: 'src/export/csv.ts' }, 'edit csv.ts'),
+      () => call('bash', { command: 'npm test' }, 'npm test', '38 passed'),
+      () =>
+        say(
+          `${word} is done. All 14 tasks in \`tasks.md\` are ticked, and \`npm test\` passes: 38 tests.\n\n## Extension Hooks\n\n**Optional Hook**: git\nCommand: \`/speckit.git.commit\`\nDescription: Auto-commit after ${step === 'implement' ? 'implementation' : step}\n\nPrompt: Commit ${step === 'implement' ? 'implementation' : step} changes?\nTo execute: \`/speckit.git.commit\``,
+        ),
+    ];
+    for (const next of steps) if (!(await next())) return;
+    touch(t, { state: 'completed', last_model: model });
+    drain(t);
+  }
+
   /** Sends the oldest queued prompt when no turn is running and the queue is not paused. */
   function drain(t: MockTask) {
     if (busy(t) || t.queue_paused || !t.queue?.length) return;
@@ -1397,6 +1450,7 @@ export function install(): {
           key !== 'sdd_step_agents' &&
           key !== 'sdd_step_agent_map' &&
           key !== 'sdd_gitlab_issues' &&
+          key !== 'sdd_extension_steps' &&
           key !== 'failure_retry' &&
           key !== 'retitle_threads' &&
           key !== 'auto_mode_recovery' &&
@@ -1588,6 +1642,13 @@ export function install(): {
       if (body.spec_tools !== undefined) {
         if (typeof body.spec_tools !== 'boolean') return fail(400, 'spec_tools must be true or false');
         st.settings = { ...st.settings, spec_tools: body.spec_tools };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.sdd_extension_steps !== undefined) {
+        if (typeof body.sdd_extension_steps !== 'boolean')
+          return fail(400, 'sdd_extension_steps must be true or false');
+        const { sdd_extension_steps: _, ...rest } = st.settings;
+        st.settings = body.sdd_extension_steps ? { ...rest, sdd_extension_steps: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.resume_interrupted !== undefined) {
@@ -2760,6 +2821,11 @@ export function install(): {
           t.last_submission = sub;
           touch(t, { state: 'working', state_detail: undefined, open: true });
           broadcast('submission', { session_id: t.id, submission: sub }, t.id);
+          const specStep = st.settings.sdd_extension_steps ? /^\/speckit-([a-z]+)(?=\s|$)/.exec(text)?.[1] : undefined;
+          if (specStep) {
+            void specKitTurn(t, specStep);
+            return json(202, sub);
+          }
           void reply(
             t,
             t.id === 't-perf'

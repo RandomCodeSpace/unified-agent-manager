@@ -8,8 +8,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -59,7 +57,7 @@ func readConfig(t *tree) (openSpecConfig, bool) {
 	var cfg openSpecConfig
 	for _, name := range []string{"openspec/config.yaml", "openspec/config.yml"} {
 		if text, ok := t.read(name); ok {
-			_ = yaml.Unmarshal([]byte(text), &cfg)
+			_ = decodeYAML([]byte(text), &cfg)
 			return cfg, true
 		}
 	}
@@ -163,7 +161,7 @@ func openSpecSchema(t *tree, dir string, cfg openSpecConfig) ([]artifact, string
 	if dir != "" {
 		if text, ok := t.read(dir + "/.openspec.yaml"); ok {
 			var meta schemaFile
-			if yaml.Unmarshal([]byte(text), &meta) == nil && meta.Schema != "" {
+			if decodeYAML([]byte(text), &meta) == nil && meta.Schema != "" {
 				name = meta.Schema
 			}
 		}
@@ -174,7 +172,7 @@ func openSpecSchema(t *tree, dir string, cfg openSpecConfig) ([]artifact, string
 	if changeName.MatchString(name) {
 		if text, ok := t.read("openspec/schemas/" + name + "/schema.yaml"); ok {
 			var s schemaFile
-			if yaml.Unmarshal([]byte(text), &s) == nil && len(s.Artifacts) > 0 {
+			if decodeYAML([]byte(text), &s) == nil && len(s.Artifacts) > 0 {
 				var out []artifact
 				for _, a := range s.Artifacts[:min(len(s.Artifacts), maxArtifacts)] {
 					if a.ID != "" && a.Generates != "" && !path.IsAbs(a.Generates) && !strings.Contains(a.Generates, "..") {

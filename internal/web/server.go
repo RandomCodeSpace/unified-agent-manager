@@ -807,6 +807,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "sdd_gitlab_issues must be true or false")
 				return
 			}
+		case "sdd_extension_steps":
+			patch.SDDExtensionSteps = new(bool)
+			if json.Unmarshal(raw, patch.SDDExtensionSteps) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "sdd_extension_steps must be true or false")
+				return
+			}
 		case "sdd_speckit_constitution", "sdd_speckit_catalogs", "sdd_openspec_config":
 			value := new(string)
 			if string(raw) == "null" || json.Unmarshal(raw, value) != nil {

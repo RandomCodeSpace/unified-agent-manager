@@ -4,7 +4,7 @@ import { useApi } from '../../ApiContext';
 import type { SpecDelta, SpecFeature, SpecStep, SpecTool } from '../../api';
 import { cn } from '../../lib/cn';
 import { useInlineEscape } from '../../lib/overlays';
-import { currentStep, skippable, stepTasks, stepWord } from '../../lib/spec';
+import { currentStep, extensionStepsOn, skippable, stepTasks, stepWord } from '../../lib/spec';
 import { Button } from '../ui/button';
 import { useApp } from '../common';
 import { Meter } from '../ui/meter';
@@ -12,6 +12,7 @@ import { PanelFoot } from '../ui/panel';
 import { PanelHeader, SidePanel } from '../ui/side-panel';
 import { ChangeDialog, type Change } from './ExtensionChange';
 import { IssueLink } from './FromIssue';
+import { MoreSteps } from './MoreSteps';
 import { ToolBadge } from './SpecRow';
 import { shownRows, SuggestionRow, UndoLine, useSuggestions } from './Suggestions';
 import type { SpecControl } from './useSpec';
@@ -41,6 +42,7 @@ export function FeaturePanel({
   onOpenFile: (path: string, opener: HTMLElement) => void;
 }>) {
   useInlineEscape(inline && open, onClose);
+  const hooksShown = extensionStepsOn(useApp().settings);
   const noun = tool === 'speckit' ? 'Feature' : 'Change';
   const slash = feature.dir.lastIndexOf('/');
   const issue = control.state?.thread?.issue;
@@ -93,6 +95,7 @@ export function FeaturePanel({
               last={i === feature.steps.length - 1}
               tasks={tasks?.total && step.id === taskStep ? tasks : undefined}
               deltas={step.id === 'specs' ? feature.deltas : undefined}
+              hooks={hooksShown}
               onOpenFile={onOpenFile}
             />
           ))}
@@ -114,6 +117,7 @@ export function FeaturePanel({
               ? `${label} running`
               : `step ${index + 1} of ${count}`}
         </span>
+        <MoreSteps feature={feature} control={control} off={!control.canRun} />
         {next &&
           !feature.complete &&
           (feature.running ? (
@@ -296,6 +300,7 @@ function StepItem({
   last,
   tasks,
   deltas,
+  hooks,
   onOpenFile,
 }: Readonly<{
   tool: SpecTool;
@@ -303,6 +308,8 @@ function StepItem({
   last: boolean;
   tasks?: SpecFeature['tasks'];
   deltas?: SpecDelta[] | null;
+  /** Its extension hooks show (`extensionStepsOn`). */
+  hooks: boolean;
   onOpenFile: (path: string, opener: HTMLElement) => void;
 }>) {
   const lit = step.state === 'done' || step.state === 'current' || step.state === 'running';
@@ -329,6 +336,11 @@ function StepItem({
           {step.state === 'skipped' && <span className="font-normal"> · skipped</span>}
           {step.optional && step.state === 'pending' && <span className="font-normal"> · optional</span>}
         </p>
+        {hooks && !!step.hooks && (
+          <p className="text-caption text-muted">
+            {step.hooks === 1 ? '1 hook' : `${step.hooks} hooks`}, {step.hooks_ran ?? 0} ran
+          </p>
+        )}
         {(files.length > 0 || step.summary) && (
           <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-muted">
             {files.map((path) => (

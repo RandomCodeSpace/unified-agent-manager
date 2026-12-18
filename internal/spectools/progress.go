@@ -31,6 +31,11 @@ type Feature struct {
 	Complete bool      `json:"complete"`
 	// Archived marks an OpenSpec change under changes/archive.
 	Archived bool `json:"archived,omitempty"`
+	// Offered are the optional extension hooks at the current step
+	// boundary (AddHooks); RunningHook is the hook skill the running turn
+	// loaded after its step's skill. Both only with extension steps shown.
+	Offered     []Hook `json:"offered,omitempty"`
+	RunningHook string `json:"running_hook,omitempty"`
 }
 
 // The step states.
@@ -52,6 +57,10 @@ type Step struct {
 	Summary  string   `json:"summary,omitempty"`
 	Files    []string `json:"files,omitempty"`
 	Open     []string `json:"open,omitempty"`
+	// Hooks counts the extension hooks registered on the step, each skill
+	// once, and HooksRan those the Thread ran (AddHooks).
+	Hooks    int `json:"hooks,omitempty"`
+	HooksRan int `json:"hooks_ran,omitempty"`
 }
 
 // Next is the step to run next: Command is the tool's own skill command.

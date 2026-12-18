@@ -9,11 +9,13 @@ covers:
   - web/packages/ui/src/lib/spec.ts
   - internal/spectools/orgfiles.go
   - internal/spectools/extensions.go
+  - internal/spectools/hooks.go
   - internal/web/spec_extensions.go
   - internal/spectools/suggest.go
   - internal/web/spec_suggest.go
   - internal/web/spec_agents.go
   - internal/web/spec_issue.go
+  - web/packages/ui/src/lib/specHooks.ts
 ---
 
 # Spec Kit and OpenSpec
@@ -323,3 +325,44 @@ is done, the issue sits in the composer at Specify (or Propose), and
 The issue's **X** takes it off until Specify (or Propose) runs with it:
 the Thread drops its record, so a reload neither shows the issue nor
 sends it. Once that step ran, the record stays.
+
+## Extension steps
+
+**Show extension hooks and commands** in [[guide/settings#SDD]] is off by
+default. When you turn it on, a Thread on Spec Kit shows what its
+installed extensions add. With the switch off, UAM shows Spec Kit's
+replies as they are.
+
+Hooks are the commands an extension registers before or after a step in
+`.specify/extensions.yml`. Spec Kit's step commands tell Copilot to print
+a block for each one. Copilot runs a mandatory hook itself. An optional
+hook is only printed. With the switch on:
+
+- A block that matches Spec Kit's template in full leaves the reply and
+  becomes one line in the turn's steps, such as **Git commit · before
+  Implement · ran** or **Git commit · after Implement · offered**. Open
+  the line to see the prompt, the command and the description. A hook
+  that ran also lists its skill load and the shell commands right after
+  it; a mandatory hook whose skill never loaded shows as **not run**. The
+  turn line counts the hooks. A block stays in the reply as text when it
+  differs from the template in any way, sits inside another code block,
+  or names a hook the Project's extensions do not register. UAM leaves
+  the transcript on disk as it is.
+- **More steps**, next to the next step's button, counts the optional
+  hooks offered at the current step boundary: after the last step done,
+  then before the current one. A hook that already ran there is not
+  offered again. The menu lists these hooks first, then each installed
+  extension that registers no hooks, with its commands. A set with more
+  than 3 commands opens as a submenu. **Run it from More steps** on an
+  offered hook in the turn opens the menu.
+- A hook, or a command of an extension such as GitHub's Tasks to issues,
+  goes to the Thread as a turn, as the step buttons do, and waits while
+  the Thread works. An extension tagged `workflow`, such as Bug triage or
+  Idea assessment, opens a new Thread in the same Project instead, with
+  its command at the start of the composer, before any text the draft
+  holds. A hook run from **More steps** counts as run for the step and
+  phase it was offered for.
+- The **Feature** panel shows under each step how many hooks it has and
+  how many ran in this Thread, and has the same **More steps** menu.
+- While a step's turn runs a hook, the row names it after the step, such
+  as **Implement · Git commit**.

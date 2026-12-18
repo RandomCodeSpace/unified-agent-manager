@@ -1771,6 +1771,13 @@ export function SettingsView({
         add('sdd', 'sdd-speckit-first-existing', 'Spec Kit first step for existing code', FIRST_STEP_WORDS);
         add('sdd', 'sdd-speckit-first-new', 'Spec Kit first step for a new project', FIRST_STEP_WORDS);
       }
+      add(
+        'sdd',
+        'sdd-extension-steps',
+        'Show extension hooks and commands',
+        'spec kit speckit hooks more steps',
+        !!settings.sdd_extension_steps,
+      );
       add('sdd', 'sdd-extensions-title', 'Spec Kit extensions', 'install remove catalog marketplace');
     }
     if (sddFound?.openspec) {

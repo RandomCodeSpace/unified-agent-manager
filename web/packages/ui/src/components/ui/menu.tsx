@@ -50,7 +50,7 @@ export const labelClass = 'px-2 pt-2 pb-1 text-caption text-muted';
  * A menu taller than the room beside its trigger (a phone) scrolls within that room instead of leaving the screen;
  * one wider than the screen (a long branch name) wraps its labels inside the collision padding.
  */
-const menuClass = cn(
+export const menuClass = cn(
   popupClass,
   'max-h-(--available-height) max-w-[min(var(--available-width),calc(100vw-16px))] overflow-y-auto overflow-x-hidden',
 );

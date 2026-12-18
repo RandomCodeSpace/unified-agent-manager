@@ -417,6 +417,7 @@ export const TurnHead = memo(
       a.ctx.sessionId === b.ctx.sessionId &&
       a.ctx.replyActions === b.ctx.replyActions &&
       a.ctx.approvals === b.ctx.approvals &&
+      a.ctx.specHooks?.key === b.ctx.specHooks?.key &&
       streamingIn(a.entries, a.ctx.streamingId) === streamingIn(b.entries, b.ctx.streamingId) &&
       sameEntries(a.entries, b.entries) &&
       a.entries.every((e) => !e.item || a.ctx.subagentOf?.(e.item) === b.ctx.subagentOf?.(e.item)) &&

@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // ProblemUnsupportedVersion: the folder uses a major version of the tool, or
@@ -124,7 +122,7 @@ func openSpecVersion(t *tree) (string, bool) {
 		var s struct {
 			Version any `yaml:"version"`
 		}
-		if yaml.Unmarshal([]byte(text), &s) == nil && s.Version != nil && s.Version != 1 {
+		if decodeYAML([]byte(text), &s) == nil && s.Version != nil && s.Version != 1 {
 			return version, false
 		}
 	}

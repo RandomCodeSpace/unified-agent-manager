@@ -2,6 +2,7 @@ import type { Interaction, Item, Subagent, ToolCall } from '../../api';
 import { lineCountsText } from '../cost.ts';
 import { openCall } from '../turnState.ts';
 import { specSkillWords } from '../spec.ts';
+import type { HookStep, TurnHooks } from '../specHooks.ts';
 import { approvalMark, isWork, questionOf, type Entry } from './interactions.ts';
 import {
   ASK_TOOL,
@@ -38,7 +39,7 @@ export type StepIcon =
   | 'command'
   | 'question'
   | 'subagent';
-export type WordTone = 'muted' | 'error' | 'attention';
+export type WordTone = 'muted' | 'error' | 'attention' | 'positive';
 export interface StepWords {
   icon: StepIcon;
   /** The step in plain words: "Read redraw.go", "Ran go test ./...", "Searched “1004”". */
@@ -160,6 +161,7 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
 export type TimelineRow =
   | { type: 'entry'; key: string; entry: Entry; start: number; end: number }
   | { type: 'fold'; key: string; items: Item[]; fold: NonNullable<StepWords['fold']>; start: number; end: number }
+  | { type: 'hook'; key: string; hook: HookStep; start: number; end: number }
   | { type: 'gap'; key: string; ms: number; you: boolean }
   | { type: 'more'; key: string; hidden: number; calls: number };
 
@@ -191,17 +193,31 @@ export function timelineRows(
     approvals,
     skip,
     all = false,
-  }: { live: boolean; approvals?: Map<string, Interaction[]>; skip?: (item: Item) => boolean; all?: boolean },
+    hooks,
+  }: {
+    live: boolean;
+    approvals?: Map<string, Interaction[]>;
+    skip?: (item: Item) => boolean;
+    all?: boolean;
+    /** The turn's Spec Kit hooks: each a step after the reply that printed it, its calls nested in it. */
+    hooks?: TurnHooks;
+  },
 ): TimelineRow[] {
-  type Step = Extract<TimelineRow, { type: 'entry' | 'fold' }>;
+  type Step = Extract<TimelineRow, { type: 'entry' | 'fold' | 'hook' }>;
   const steps: Step[] = [];
   const foldOf = (step: Step | undefined) =>
     step?.type === 'fold'
       ? step.fold
-      : step?.entry.item?.kind === 'tool'
+      : step?.type === 'entry' && step.entry.item?.kind === 'tool'
         ? callWords(step.entry.item, live, approvals?.get(step.entry.item.id)).fold
         : undefined;
   for (const entry of entries) {
+    for (const hook of (entry.item && hooks?.byItem.get(entry.item.id)) || []) {
+      const start = Date.parse(hook.at);
+      const ends = hook.items.flatMap((x) => (x.ended_at ? [Date.parse(x.ended_at)] : []));
+      steps.push({ type: 'hook', key: hook.key, hook, start, end: Math.max(start, ...ends) });
+    }
+    if (entry.item && hooks?.nested.has(entry.item.id)) continue;
     if (!isWork(entry)) continue;
     if (entry.interaction) {
       const at = Date.parse(entry.interaction.time);
@@ -215,7 +231,7 @@ export function timelineRows(
     const end = item.ended_at ? Date.parse(item.ended_at) : Number.NaN;
     const words = item.kind === 'tool' ? callWords(item, live, approvals?.get(item.id)) : undefined;
     const prev = steps.at(-1);
-    if (words?.fold && prev && foldOf(prev) === words.fold) {
+    if (words?.fold && prev && prev.type !== 'hook' && foldOf(prev) === words.fold) {
       const items = prev.type === 'fold' ? [...prev.items, item] : [prev.entry.item!, item];
       steps[steps.length - 1] = {
         type: 'fold',
@@ -248,7 +264,10 @@ export function timelineRows(
       });
   });
   if (all || steps.length <= STEP_CAP) return rows;
-  const calls = steps.reduce((n, s) => n + (s.type === 'fold' ? s.items.length : 1), 0);
+  const calls = steps.reduce(
+    (n, s) => n + (s.type === 'fold' ? s.items.length : s.type === 'hook' ? s.hook.items.length : 1),
+    0,
+  );
   const tail = rows.slice(rows.indexOf(steps[steps.length - CAP_TAIL]));
   return [rows[0], { type: 'more', key: 'more', hidden: steps.length - 1 - CAP_TAIL, calls }, ...tail];
 }

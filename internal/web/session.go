@@ -473,6 +473,12 @@ type webSession struct {
 	spec        *store.WebSpec
 	specSkill   string
 	specSkillAt time.Time
+	// specHook is the last Spec Kit extension hook skill it loaded, at
+	// specHookAt, with the extension steps setting on.
+	specHook   string
+	specHookAt time.Time
+	// specPending is the hook UAM sends from More steps (spec.go).
+	specPending *pendingHook
 	// activity is what the turn evidence keeps of the main agent's items,
 	// by ID (turn_evidence.go). Closed and staged Tasks retain these bounded
 	// facts without item bodies; other evicted transcripts rebuild them.

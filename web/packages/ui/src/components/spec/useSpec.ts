@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, createElement, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
   describeError,
@@ -7,9 +7,11 @@ import {
   type SpecOrgChoices,
   type SpecSetupResult,
   type SpecState,
+  type SpecHook,
   type SpecTool,
 } from '../../api';
 import type { DraftChoice } from '../../lib/spec';
+import { hookCommands, type SpecHookCommands } from '../../lib/specHooks';
 import { useApp } from '../common';
 
 /**
@@ -54,6 +56,8 @@ export interface SpecControl {
   ) => Promise<boolean | NonNullable<SpecSetupResult['org_error']>>;
   /** Sends `command` and the composer's text as the turn, through the composer that registered with `onRun`. */
   run: (command: string) => void;
+  /** Sends an offered hook as the turn, once the service knows the step and phase it runs for. */
+  runHook: (hook: SpecHook) => Promise<void>;
   /** The composer gives the way it sends a step, which answers whether the step went; null as it leaves. */
   onRun: (send: ((command: string) => Promise<boolean>) | null) => void;
   /** The composer says when it cannot send a step now. */
@@ -80,6 +84,9 @@ export interface SpecControl {
   recordIssue: (id: string, issue: SpecIssue, keep?: boolean) => Promise<void>;
   /** Records the issue on this Thread and keeps it for Specify (Propose); a draft's goes with its first message. */
   keepIssue: () => Promise<void>;
+  /** The step row's More steps menu (Settings → SDD, extension hooks and commands): a hook's "Run it from More steps" opens it. */
+  moreOpen: boolean;
+  setMoreOpen: (open: boolean) => void;
   /** A Thread's Feature panel, its Changes and the next feature's draft; absent on a draft. */
   panelOpen?: boolean;
   togglePanel?: () => void;
@@ -97,6 +104,30 @@ const readIssues = new Map<string, SpecIssue>();
 
 /** Whether the Thread ran the step an issue goes with. */
 const ranFirst = (state: SpecState | null) => !!state?.thread?.ran?.some((s) => s === 'specify' || s === 'propose');
+
+/**
+ * The hooks the Thread's Project registers, while its turns take hook blocks out of their replies: a Thread on Spec Kit
+ * with the spec tools switch and Settings → SDD's extension steps on (`extensionStepsOn`); null otherwise.
+ */
+export const SpecHookCommandsContext = createContext<SpecHookCommands | null>(null);
+
+/** A Thread's spec control, and its registered hooks with `on`, for everything under it. */
+export function SpecProvider({
+  value,
+  on,
+  children,
+}: Readonly<{ value: SpecControl; on: boolean; children: ReactNode }>) {
+  const st = value.state;
+  // The Thread's own tool wins, as in the service: a folder with both tools may have a Spec Kit Thread.
+  const spec = on && st?.thread?.tool === 'speckit' && st.thread.mode === 'accepted';
+  const key = (spec && hookCommands(st.hooks)?.key) || '';
+  // One value while the commands stay the same: the turns compare it.
+  const hooks = useMemo<SpecHookCommands | null>(
+    () => (key ? { commands: new Set(key.split('|')), key } : null),
+    [key],
+  );
+  return createElement(SpecContext, { value }, createElement(SpecHookCommandsContext, { value: hooks }, children));
+}
 
 /** A draft opened by Start next feature has the offer accepted already. */
 const NEXT_KEY = (projectId: string) => `uam.spec.next:${projectId}`;
@@ -148,6 +179,8 @@ export function useSpec({
   const api = useApi();
   const { settings, specChanges = 0 } = useApp();
   const switchOn = settings.spec_tools !== false;
+  // Extension steps add hooks and command sets to the state: turning them on or off reads it again.
+  const extensionSteps = settings.sdd_extension_steps === true;
   // The org files' Settings defaults are in a setup's preview: a change reads the state again.
   const orgDefaults = [
     settings.sdd_speckit_constitution,
@@ -166,6 +199,7 @@ export function useSpec({
   const [tick, setTick] = useState(0);
   const [locked, setLocked] = useState(false);
   const [runBlocked, blockRun] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   /** The Threads and Projects the service answered 404 for. */
   const missing = useRef(new Set<string>());
   /** Each read takes the next number as it starts, and an action's answer one as it lands: an older read's answer is dropped. */
@@ -229,7 +263,7 @@ export function useSpec({
       },
     );
     return () => controller.abort();
-  }, [read, key, refresh, switchOn, orgDefaults, specChanges, tick, put, unlock]);
+  }, [read, key, refresh, switchOn, extensionSteps, orgDefaults, specChanges, tick, put, unlock]);
 
   const act = useCallback(
     async (op: () => Promise<SpecState | void>) => {
@@ -322,6 +356,21 @@ export function useSpec({
       }
     },
     [api, projectId, sessionId, put],
+  );
+  const runHook = useCallback(
+    async (h: SpecHook) => {
+      // As a step's Run: nothing while a step's send waits, the composer cannot send, or an action runs.
+      if (!sessionId || lockedAt.current !== null || runBlocked || busy) return;
+      setError('');
+      try {
+        await api.specAction(sessionId, { action: 'hook', step: h.step, when: h.when, skill: h.skill });
+      } catch (e) {
+        setError(describeError(e));
+        return;
+      }
+      run(`/${h.skill}`);
+    },
+    [api, sessionId, run, runBlocked, busy],
   );
   const canRun = !locked && !runBlocked && !busy;
 
@@ -434,6 +483,7 @@ export function useSpec({
       offerSetup,
       runSetup,
       run,
+      runHook,
       onRun,
       blockRun,
       issues,
@@ -444,6 +494,8 @@ export function useSpec({
       dropIssue,
       recordIssue,
       keepIssue,
+      moreOpen,
+      setMoreOpen,
     }),
     [
       state,
@@ -464,6 +516,7 @@ export function useSpec({
       offerSetup,
       runSetup,
       run,
+      runHook,
       onRun,
       issues,
       shownIssue,
@@ -473,6 +526,7 @@ export function useSpec({
       dropIssue,
       recordIssue,
       keepIssue,
+      moreOpen,
     ],
   );
 }

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
@@ -43,6 +44,11 @@ type SpecState struct {
 	// StepAgents are the agents the last step UAM sent named
 	// (spec_agents.go); nil when it named none.
 	StepAgents *SpecStepAgents `json:"step_agents,omitempty"`
+	// Hooks are the hooks the folder's extensions register, and
+	// CommandSets the installed extensions' own commands, with the extension
+	// steps setting on and a Thread on Spec Kit.
+	Hooks       []spectools.Hook       `json:"hooks,omitempty"`
+	CommandSets []spectools.CommandSet `json:"command_sets,omitempty"`
 }
 
 type specStateAlias SpecState
@@ -63,6 +69,10 @@ type SpecAction struct {
 	Action string              `json:"action"`
 	Step   string              `json:"step,omitempty"`
 	Issue  *store.WebSpecIssue `json:"issue,omitempty"`
+	// When and Skill name the hook a "hook" action is about to send, with
+	// Step: the next load of Skill counts as that hook.
+	When  string `json:"when,omitempty"`
+	Skill string `json:"skill,omitempty"`
 }
 
 // specLookPath finds the tools' CLIs; tests replace it.
@@ -124,11 +134,11 @@ func (m *Manager) ThreadSpec(id string) (SpecState, error) {
 		return SpecState{}, nil
 	}
 	dir, dismissed, scratch := m.specFolderLocked(s)
-	thread, skill, sources, agents := cloneSpec(s.spec), s.specSkillLocked(), m.settings.orgSources(), m.stepAgentsStateLocked(s)
+	thread, skill, sources, agents, ext := cloneSpec(s.spec), s.specSkillLocked(), m.settings.orgSources(), m.stepAgentsStateLocked(s), m.specExtrasLocked(s)
 	m.mu.Unlock()
 	detected := spectools.Detect(dir, specLookPath)
 	detected.PreviewOrgFiles(dir, sources)
-	out := specState(dir, detected, dismissed, scratch, thread, skill)
+	out := specState(dir, detected, dismissed, scratch, thread, skill, ext)
 	out.StepAgents = agents
 	return out, nil
 }
@@ -151,6 +161,26 @@ func (s *webSession) specSkillLocked() string {
 		return s.specSkill
 	}
 	return ""
+}
+
+// specExtras is what a Thread's spec state adds with the extension steps
+// setting on: hook is the hook skill the running turn loaded after its
+// step's skill, "" when none.
+type specExtras struct {
+	hook string
+}
+
+// specExtrasLocked is s's specExtras, nil with the setting off. The caller
+// holds mu.
+func (m *Manager) specExtrasLocked(s *webSession) *specExtras {
+	if !m.settings.SDDExtensionSteps {
+		return nil
+	}
+	ext := &specExtras{}
+	if step := s.specSkillLocked(); step != "" && s.specHook != "" && !s.specHookAt.Before(s.specSkillAt) {
+		ext.hook = s.specHook
+	}
+	return ext
 }
 
 // ProjectSpec reads the spec state for Project id's folder, for a new
@@ -176,8 +206,9 @@ func (m *Manager) ProjectSpec(id string) (SpecState, error) {
 
 // specState reads dir, whose tools Detect found as st, for a Thread whose
 // workflow is thread (nil before any) and whose running turn last loaded
-// skill. No Project (scratch) offers no set-up.
-func specState(dir string, st spectools.Status, dismissed, scratch bool, thread *store.WebSpec, skill string) SpecState {
+// skill. No Project (scratch) offers no set-up. ext adds a Spec Kit
+// Thread's extension hooks and command sets; nil leaves them out.
+func specState(dir string, st spectools.Status, dismissed, scratch bool, thread *store.WebSpec, skill string, ext *specExtras) SpecState {
 	st.Offer(dismissed || scratch)
 	out := SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Thread: thread}
 	_, out.Extensions = spectools.InstalledExtensions(dir)
@@ -197,6 +228,24 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 	if tool != "" {
 		out.Feature = spectools.Progress(dir, st, tool, th, skill)
 	}
+	if ext != nil && tool == spectools.SpecKit {
+		if f := out.Feature; f != nil {
+			var ran []string
+			if thread != nil {
+				ran = thread.Hooks
+			}
+			out.Hooks = spectools.ExtensionHooks(dir)
+			f.AddHooks(out.Hooks, ran)
+			// Only a hook registered on the running step names it.
+			running := slices.IndexFunc(f.Steps, func(s spectools.Step) bool { return s.State == spectools.StateRunning })
+			if f.Running && running >= 0 && slices.ContainsFunc(out.Hooks, func(h spectools.Hook) bool {
+				return h.Step == f.Steps[running].ID && h.Skill == ext.hook
+			}) {
+				f.RunningHook = ext.hook
+			}
+		}
+		out.CommandSets = spectools.CommandSets(dir)
+	}
 	return out
 }
 
@@ -211,9 +260,9 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		return SpecState{}, newError(http.StatusBadRequest, "issue needs the issue")
 	case a.Issue != nil && a.Action != "accept" && a.Action != "issue":
 		return SpecState{}, newError(http.StatusBadRequest, "only accept and issue take an issue")
-	case a.Action == "accept", a.Action == "decline", a.Action == "reoffer", a.Action == "skip", a.Action == "issue", a.Action == "clear_issue":
+	case a.Action == "accept", a.Action == "decline", a.Action == "reoffer", a.Action == "skip", a.Action == "issue", a.Action == "clear_issue", a.Action == "hook":
 	default:
-		return SpecState{}, newError(http.StatusBadRequest, "action must be accept, decline, reoffer, skip, issue or clear_issue")
+		return SpecState{}, newError(http.StatusBadRequest, "action must be accept, decline, reoffer, skip, issue, clear_issue or hook")
 	}
 	m.mu.Lock()
 	s := m.sessions[id]
@@ -235,6 +284,10 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	// The folder is read without the lock; the Thread's record is changed
 	// with it, from its value then, after the checks above pass again.
 	detected := spectools.Detect(dir, specLookPath)
+	var registered []spectools.Hook
+	if a.Action == "hook" {
+		registered = spectools.ExtensionHooks(dir)
+	}
 	m.mu.Lock()
 	if m.sessions[id] != s {
 		m.mu.Unlock()
@@ -293,6 +346,23 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 			return SpecState{}, newError(http.StatusBadRequest, "only Spec Kit's clarify and analyze steps can be skipped")
 		}
 		next.Skipped = appendStep(next.Skipped, a.Step)
+	case "hook":
+		_, known := spectools.SpecKitSteps()[a.Step]
+		switch {
+		case !m.settings.SDDExtensionSteps || next.Mode != specAccepted || next.Tool != spectools.SpecKit:
+			m.mu.Unlock()
+			return SpecState{}, newError(http.StatusConflict, "the Thread shows no Spec Kit extension steps")
+		case !known || (a.When != "before" && a.When != "after") || !spectools.ExtensionSkill(a.Skill):
+			m.mu.Unlock()
+			return SpecState{}, newError(http.StatusBadRequest, "a hook needs a Spec Kit step, before or after, and an extension's skill")
+		case !slices.ContainsFunc(registered, func(h spectools.Hook) bool {
+			return h.Step == a.Step && h.When == a.When && h.Skill == a.Skill
+		}):
+			m.mu.Unlock()
+			return SpecState{}, newError(http.StatusBadRequest, "no extension registers %s %s %s", a.Skill, a.When, a.Step)
+		}
+		// UAM knows the step and the phase as it sends the hook: its load counts for them.
+		s.specPending = &pendingHook{step: a.Step, when: a.When, skill: a.Skill, at: m.now()}
 	case "issue":
 		if next.Mode != specAccepted {
 			m.mu.Unlock()
@@ -316,10 +386,10 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	}
 	s.spec = next
 	m.persistLocked(s)
-	thread, skill, agents := cloneSpec(s.spec), s.specSkillLocked(), m.stepAgentsStateLocked(s)
+	thread, skill, agents, ext := cloneSpec(s.spec), s.specSkillLocked(), m.stepAgentsStateLocked(s), m.specExtrasLocked(s)
 	m.mu.Unlock()
 	detected.PreviewOrgFiles(dir, sources)
-	out := specState(dir, detected, dismissed, scratch, thread, skill)
+	out := specState(dir, detected, dismissed, scratch, thread, skill, ext)
 	out.StepAgents = agents
 	return out, nil
 }
@@ -401,12 +471,15 @@ func (m *Manager) noteSpecSkillLocked(s *webSession, load agentapi.SkillLoad) {
 	name := strings.TrimSpace(load.Name)
 	step, ok := spectools.SkillStep(name)
 	if !ok {
+		m.noteSpecHookLocked(s, name, load.At)
 		return
 	}
 	tool := spectools.OpenSpec
 	if strings.HasPrefix(name, "speckit-") {
 		tool = spectools.SpecKit
 	}
+	// A core step's load ends any hook sent from More steps.
+	s.specPending = nil
 	s.specSkill, s.specSkillAt = name, load.At
 	if s.specSkillAt.IsZero() {
 		s.specSkillAt = m.now()
@@ -419,6 +492,69 @@ func (m *Manager) noteSpecSkillLocked(s *webSession, load agentapi.SkillLoad) {
 	}
 	s.spec.Ran = appendStep(s.spec.Ran, step)
 	m.persistLocked(s)
+}
+
+// pendingHook is a hook UAM is sending from More steps: a load of its
+// skill in the next turn counts for its step and phase. turn is when that
+// turn started, zero until it does.
+type pendingHook struct {
+	step, when, skill string
+	at, turn          time.Time
+}
+
+// armPendingHook scopes s's pending hook to the first turn that starts at
+// or after it was sent; the start of any later turn drops it. The caller
+// holds mu.
+func (s *webSession) armPendingHook(start time.Time) {
+	p := s.specPending
+	switch {
+	case p == nil:
+	case p.turn.IsZero() && !start.Before(p.at):
+		p.turn = start
+	default:
+		s.specPending = nil
+	}
+}
+
+// pendingHookLocked is s's pending hook while its turn runs; nil, and
+// dropped, once that turn ended. The caller holds mu.
+func (s *webSession) pendingHookLocked() *pendingHook {
+	p := s.specPending
+	if p != nil && !p.turn.IsZero() && (!turnRunning(s.state()) || !p.turn.Equal(s.turnStart)) {
+		s.specPending, p = nil, nil
+	}
+	return p
+}
+
+// noteSpecHookLocked records a Spec Kit extension's skill load in a Thread
+// on Spec Kit, with the extension steps setting on: the hook UAM sent for
+// its step and phase; else, in a step's turn, a hook of that step with its
+// phase left for spectools to place; else a command of its own. The
+// caller holds mu.
+func (m *Manager) noteSpecHookLocked(s *webSession, name string, at time.Time) {
+	if !m.settings.SDDExtensionSteps || s.spec == nil || s.spec.Mode != specAccepted || s.spec.Tool != spectools.SpecKit || !spectools.ExtensionSkill(name) {
+		return
+	}
+	if at.IsZero() {
+		at = m.now()
+	}
+	s.specHook, s.specHookAt = name, at
+	// A step's turn wins: a hook loaded there is the step's. Else the hook
+	// UAM sent, in its own turn.
+	entry := ""
+	if step, ok := spectools.SkillStep(s.specSkillLocked()); ok && strings.HasPrefix(s.specSkillLocked(), "speckit-") {
+		entry = spectools.HookKey(step, "", name)
+	} else if p := s.pendingHookLocked(); p != nil && !p.turn.IsZero() && p.skill == name {
+		entry, s.specPending = spectools.HookKey(p.step, p.when, name), nil
+	}
+	list := &s.spec.Hooks
+	if entry == "" {
+		list, entry = &s.spec.Commands, name
+	}
+	if !slices.Contains(*list, entry) {
+		*list = appendStep(*list, entry)
+		m.persistLocked(s)
+	}
 }
 
 // appendStep adds step to list once, keeping at most maxSpecSteps.
@@ -434,7 +570,7 @@ func cloneSpec(s *store.WebSpec) *store.WebSpec {
 		return nil
 	}
 	c := *s
-	c.Ran, c.Skipped = slices.Clone(s.Ran), slices.Clone(s.Skipped)
+	c.Ran, c.Skipped, c.Hooks, c.Commands = slices.Clone(s.Ran), slices.Clone(s.Skipped), slices.Clone(s.Hooks), slices.Clone(s.Commands)
 	if s.Agents != nil {
 		a := *s.Agents
 		a.Agents = slices.Clone(s.Agents.Agents)
@@ -454,12 +590,13 @@ func loadSpec(s *store.WebSpec) *store.WebSpec {
 		return nil
 	}
 	c := cloneSpec(s)
-	c.Ran, c.Skipped = c.Ran[:min(len(c.Ran), maxSpecSteps)], c.Skipped[:min(len(c.Skipped), maxSpecSteps)]
+	c.Ran, c.Skipped, c.Hooks = c.Ran[:min(len(c.Ran), maxSpecSteps)], c.Skipped[:min(len(c.Skipped), maxSpecSteps)], c.Hooks[:min(len(c.Hooks), maxSpecSteps)]
 	if i := c.Issue; i != nil {
 		if u, err := url.Parse(i.URL); i.IID <= 0 || err != nil || u.Scheme != "https" || u.Host == "" {
 			c.Issue = nil
 		}
 	}
+	c.Commands = c.Commands[:min(len(c.Commands), maxSpecSteps)]
 	return c
 }
 

@@ -366,6 +366,9 @@ type Settings struct {
 	// SDDGitLabIssues starts a first spec step from a GitLab issue read
 	// with glab (spec_issue.go); off by default.
 	SDDGitLabIssues bool `json:"sdd_gitlab_issues,omitempty"`
+	// SDDExtensionSteps shows Spec Kit extension hooks and command sets in
+	// a Thread's spec state (spec.go); off by default.
+	SDDExtensionSteps bool `json:"sdd_extension_steps,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a setup adds to a Project (spectools.CleanOrgSource);
 	// omitted when unset.

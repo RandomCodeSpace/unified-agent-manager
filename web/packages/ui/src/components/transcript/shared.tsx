@@ -14,6 +14,7 @@ import { Contained } from '../VisualBoundary';
 import { Button } from '../ui/button';
 import { ContextMenu, useLazyContextMenu, type ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
+import type { TurnHooks } from '../../lib/specHooks';
 
 export type BranchReply = (userItemId: string, anchor: HTMLElement | null) => void;
 
@@ -62,6 +63,8 @@ export interface RenderContext {
   approvals: Map<string, Interaction[]>;
   /** The subagent a `task` call spawned, shown in the reply's list instead of its timeline. */
   subagentOf?: (item: Item) => Subagent | undefined;
+  /** The turn's Spec Kit extension hooks, taken out of its replies (Settings → SDD); absent while off or with none. */
+  specHooks?: TurnHooks;
 }
 
 export const NO_SUBAGENTS: Subagent[] = [];
