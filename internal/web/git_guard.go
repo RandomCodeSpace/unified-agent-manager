@@ -35,7 +35,7 @@ type wrapperSpec struct {
 // wrapperSpecs describes how wrappers whose positional arguments precede their
 // command consume options and positional words.
 var wrapperSpecs = map[string]wrapperSpec{
-	"flock":    {shortVal: "wE", longVal: []string{"--timeout", "--conflict-exit-code"}, pos: 1},
+	"flock":    {shortVal: "wE", longVal: []string{"--timeout", "--wait", "--conflict-exit-code"}, pos: 1},
 	"timeout":  {shortVal: "ks", longVal: []string{"--kill-after", "--signal"}, pos: 1},
 	"taskset":  {pos: 1},
 	"chrt":     {shortVal: "TPD", longVal: []string{"--sched-runtime", "--sched-period", "--sched-deadline"}, pos: 1},

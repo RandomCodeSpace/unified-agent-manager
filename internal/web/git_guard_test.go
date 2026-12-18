@@ -166,6 +166,8 @@ func TestGitGuardReadsWrappedAndQuotedCommands(t *testing.T) {
 		{"flock /tmp/l git reset --hard", true},
 		{"flock -w 5 /tmp/sh git reset --hard", true},
 		{"flock --timeout 5 -- /tmp/git git push -f", true},
+		{"flock --wait 5 /tmp/l git reset --hard", true},
+		{"flock --wait=5 /tmp/l git reset --hard", true},
 		{"flock /tmp/l -c 'git reset --hard'", true},
 		{"flock -x /tmp/l --command 'git push -f'", true},
 		{"timeout 5 flock /tmp/l -c 'git reset --hard'", true},

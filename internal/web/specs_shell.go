@@ -460,6 +460,18 @@ func (sh *specsShell) call(words []string, lits []bool) string {
 	case "git":
 		return sh.git(words, lits, sh.dir)
 	}
+	if next, _ := wrapperCommandAt(words); next > 0 {
+		if slices.Contains(lits[1:min(next, len(lits))], false) {
+			if sh.closed || sh.hasGit {
+				return refuse(name + " around git, a shell or cd")
+			}
+			return ""
+		}
+		if next >= len(words) {
+			return ""
+		}
+		return sh.call(words[next:], lits[next:])
+	}
 	switch {
 	case slices.Contains(specsCode, name):
 		if sh.closed {
