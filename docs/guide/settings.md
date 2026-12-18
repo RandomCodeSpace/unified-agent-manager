@@ -96,6 +96,10 @@ empty text sends the command alone. **Reset to default** puts the
 default back. A text holds at most 4000 bytes and no control characters
 other than newline and tab.
 
+When `specify` is found, **Show extension hooks and commands** shows the
+hooks and commands of a Project's Spec Kit extensions in its Threads. It
+is off by default. See [[guide/spec-tools#Extension steps]].
+
 When `specify` is found, **Spec Kit extensions** lists the built-in
 extensions and the entries of your org's catalogs. Pick a Project to
 install or remove them there. See [[guide/spec-tools#Extensions]].

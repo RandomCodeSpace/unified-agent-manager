@@ -5,6 +5,7 @@ import type {
   Settings,
   SpecFeature,
   SpecIssue,
+  SpecHook,
   SpecNext,
   SpecProblem,
   SpecSetup,
@@ -393,4 +394,31 @@ export function splitAgentLines(rest: string): { rest: string; lines: AgentLine[
     return { before: line.slice(0, at), name, after: line.slice(at + name.length + 2) };
   });
   return { rest: all.slice(0, end).join('\n').trimEnd(), lines };
+}
+
+/** An extension's name as a menu group: "Bug Triage Workflow" is "Bug triage", "GitHub Integration" is "GitHub". */
+export function setName(name: string): string {
+  const words = name
+    .replace(/\s+(?:workflow|pipeline|integration|extension)$/i, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  return words.map((w, i) => (i === 0 || /[A-Z]/.test(w.slice(1)) ? w : w.toLowerCase())).join(' ');
+}
+
+const COMMAND_WORDS: Record<string, string> = { taskstoissues: 'Tasks to issues' };
+
+/** An extension command's own name: "speckit.bug.assess" is "Assess". */
+export function commandWord(command: string): string {
+  const name = command.slice(command.lastIndexOf('.') + 1);
+  if (Object.hasOwn(COMMAND_WORDS, name)) return COMMAND_WORDS[name];
+  const words = name.replaceAll('-', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * The optional extension hooks offered at the Thread's current step boundary, which auto-run leaves for the owner to
+ * run from More steps; none with Settings → SDD's extension steps off or before the service reads them.
+ */
+export function offeredHooks(state: SpecState | null): SpecHook[] {
+  return state?.feature?.offered ?? [];
 }

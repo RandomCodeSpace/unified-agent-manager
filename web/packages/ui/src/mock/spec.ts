@@ -9,9 +9,11 @@ import type {
   Settings,
   SpecOrgFile,
   SpecOrgKind,
+  SpecCommandSet,
   SpecFeature,
   SpecIssue,
   SpecIssueRef,
+  SpecHook,
   SpecProblem,
   SpecSetup,
   SpecState,
@@ -42,6 +44,7 @@ export const SPEC_SCENARIOS = [
   'specify',
   'specify-running',
   'clarify',
+  'tasks',
   'analyze',
   'implement',
   'done',
@@ -560,6 +563,100 @@ function scenarioState(scenario: SpecScenario, c: Context): SpecState {
   }
 }
 
+const hook = (
+  when: SpecHook['when'],
+  step: string,
+  extension: string,
+  name: string,
+  optional: boolean,
+  prompt?: string,
+  description?: string,
+): SpecHook => ({
+  extension,
+  command: `speckit.${extension}.${name}`,
+  skill: `speckit-${extension}-${name}`,
+  optional,
+  when,
+  step,
+  ...(prompt && { prompt }),
+  ...(description && { description }),
+});
+
+/** The hooks the git and agent-context extensions register, as `.specify/extensions.yml` lists them in the mock. */
+const MOCK_HOOKS: SpecHook[] = [
+  hook('before', 'constitution', 'git', 'initialize', false, undefined, 'Initialize Git repository'),
+  hook('before', 'specify', 'git', 'feature', false, undefined, 'Create feature branch before specification'),
+  hook('after', 'specify', 'git', 'commit', true, 'Commit specification changes?', 'Auto-commit after specification'),
+  hook('after', 'specify', 'agent-context', 'update', true, undefined, 'Refresh agent context after specification'),
+  hook('after', 'clarify', 'git', 'commit', true, 'Commit clarification changes?', 'Auto-commit after clarification'),
+  hook('after', 'plan', 'git', 'commit', true, 'Commit plan changes?', 'Auto-commit after implementation planning'),
+  hook('after', 'plan', 'agent-context', 'update', true, undefined, 'Refresh agent context after planning'),
+  hook('after', 'tasks', 'git', 'commit', true, 'Commit task changes?', 'Auto-commit after task generation'),
+  hook('after', 'analyze', 'git', 'commit', true, 'Commit analysis results?', 'Auto-commit after analysis'),
+  hook('before', 'implement', 'git', 'commit', false, undefined, 'Auto-commit before implementation'),
+  hook(
+    'after',
+    'implement',
+    'git',
+    'commit',
+    true,
+    'Commit implementation changes?',
+    'Auto-commit after implementation',
+  ),
+];
+
+const set = (id: string, name: string, newThread: boolean, commands: [string, string][]): SpecCommandSet => ({
+  id,
+  name,
+  new_thread: newThread,
+  commands: commands.map(([cmd, description]) => ({
+    command: `speckit.${id}.${cmd}`,
+    skill: `speckit-${id}-${cmd}`,
+    description,
+  })),
+});
+
+/** The command sets of the bug, github and assess extensions. */
+const MOCK_SETS: SpecCommandSet[] = [
+  set('bug', 'Bug Triage Workflow', true, [
+    ['assess', 'Assess a bug report against the codebase'],
+    ['fix', 'Apply the remediation from a bug assessment'],
+    ['test', 'Validate that a fixed bug is resolved'],
+  ]),
+  set('github', 'GitHub Integration', false, [['taskstoissues', 'Convert tasks into GitHub issues']]),
+  set('assess', 'Idea Assessment Pipeline', true, [
+    ['intake', 'Capture a raw idea'],
+    ['research', 'Gather evidence'],
+    ['define', 'Define the problem'],
+    ['shape', 'Shape a concept'],
+    ['decide', 'Apply a go or kill gate'],
+  ]),
+];
+
+/**
+ * With Settings → SDD's extension steps on, a Spec Kit Thread's state as the service adds them: each step's hooks and
+ * those that ran (the automatic ones of the steps done), the optional hooks at the boundary after the last step done,
+ * and the command sets.
+ */
+export function withExtensionSteps(st: SpecState): SpecState {
+  const f = st.feature;
+  if (!st.enabled || st.tool !== 'speckit' || !f || !st.thread) return st;
+  const steps = f.steps.map((s) => {
+    const skills = [...new Set(MOCK_HOOKS.filter((h) => h.step === s.id).map((h) => h.skill))];
+    const ran = s.state === 'done' ? MOCK_HOOKS.filter((h) => h.step === s.id && !h.optional).length : 0;
+    return skills.length ? { ...s, hooks: skills.length, hooks_ran: ran } : s;
+  });
+  const end = f.current ? steps.findIndex((s) => s.id === f.current) : steps.length;
+  const prev = steps
+    .slice(0, end)
+    .reverse()
+    .find((s) => s.state === 'done')?.id;
+  const offered = MOCK_HOOKS.filter((h) => h.optional && h.when === 'after' && h.step === prev);
+  // A running Implement runs its git commit hook first.
+  const hook = f.running && f.current === 'implement' ? { running_hook: 'speckit-git-commit' } : {};
+  return { ...st, feature: { ...f, steps, ...(offered.length && { offered }), ...hook }, command_sets: MOCK_SETS };
+}
+
 /** A Project's state has neither a Thread's record nor progress. */
 function projectView({ thread: _, feature: __, ...st }: SpecState): SpecState {
   return st;
@@ -639,8 +736,8 @@ export function specMock({
   const orgFailed = new Set<string>();
   const forThread = (t: SessionDetail) => byThread.get(t.id) ?? byProject.get(t.project_id) ?? allFor(t.project_id);
   const state = (s: SpecScenario, c: Context): SpecState => (enabled() ? scenarioState(s, c) : { enabled: false });
-  const stateOf = (t: SessionDetail, s: SpecScenario) =>
-    withExtensions(
+  const stateOf = (t: SessionDetail, s: SpecScenario) => {
+    const st = withExtensions(
       state(s, {
         thread: threads.get(t.id) ?? null,
         ran: ranSteps(t.items),
@@ -651,6 +748,8 @@ export function specMock({
       }),
       t.project_id,
     );
+    return settings().sdd_extension_steps ? withExtensionSteps(st) : st;
+  };
   const projectStateOf = (id: string, s: SpecScenario) =>
     withExtensions(
       state(s, {

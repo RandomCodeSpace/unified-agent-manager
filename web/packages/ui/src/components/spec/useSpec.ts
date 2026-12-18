@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, createElement, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
   describeError,
@@ -80,6 +80,9 @@ export interface SpecControl {
   recordIssue: (id: string, issue: SpecIssue, keep?: boolean) => Promise<void>;
   /** Records the issue on this Thread and keeps it for Specify (Propose); a draft's goes with its first message. */
   keepIssue: () => Promise<void>;
+  /** The step row's More steps menu (Settings → SDD, extension hooks and commands): a hook's "Run it from More steps" opens it. */
+  moreOpen: boolean;
+  setMoreOpen: (open: boolean) => void;
   /** A Thread's Feature panel, its Changes and the next feature's draft; absent on a draft. */
   panelOpen?: boolean;
   togglePanel?: () => void;
@@ -97,6 +100,17 @@ const readIssues = new Map<string, SpecIssue>();
 
 /** Whether the Thread ran the step an issue goes with. */
 const ranFirst = (state: SpecState | null) => !!state?.thread?.ran?.some((s) => s === 'specify' || s === 'propose');
+/** Whether Settings → SDD shows Spec Kit extension hooks and commands: the turns take hook blocks out of replies. */
+export const SpecHooksShown = createContext(false);
+
+/** A Thread's spec control, and whether its turns show extension hooks, for everything under it. */
+export function SpecProvider({
+  value,
+  hooks,
+  children,
+}: Readonly<{ value: SpecControl; hooks: boolean; children: ReactNode }>) {
+  return createElement(SpecContext, { value }, createElement(SpecHooksShown, { value: hooks }, children));
+}
 
 /** A draft opened by Start next feature has the offer accepted already. */
 const NEXT_KEY = (projectId: string) => `uam.spec.next:${projectId}`;
@@ -148,6 +162,8 @@ export function useSpec({
   const api = useApi();
   const { settings, specChanges = 0 } = useApp();
   const switchOn = settings.spec_tools !== false;
+  // Extension steps add hooks and command sets to the state: turning them on or off reads it again.
+  const extensionSteps = settings.sdd_extension_steps === true;
   // The org files' Settings defaults are in a setup's preview: a change reads the state again.
   const orgDefaults = [
     settings.sdd_speckit_constitution,
@@ -166,6 +182,7 @@ export function useSpec({
   const [tick, setTick] = useState(0);
   const [locked, setLocked] = useState(false);
   const [runBlocked, blockRun] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   /** The Threads and Projects the service answered 404 for. */
   const missing = useRef(new Set<string>());
   /** Each read takes the next number as it starts, and an action's answer one as it lands: an older read's answer is dropped. */
@@ -229,7 +246,7 @@ export function useSpec({
       },
     );
     return () => controller.abort();
-  }, [read, key, refresh, switchOn, orgDefaults, specChanges, tick, put, unlock]);
+  }, [read, key, refresh, switchOn, extensionSteps, orgDefaults, specChanges, tick, put, unlock]);
 
   const act = useCallback(
     async (op: () => Promise<SpecState | void>) => {
@@ -444,6 +461,8 @@ export function useSpec({
       dropIssue,
       recordIssue,
       keepIssue,
+      moreOpen,
+      setMoreOpen,
     }),
     [
       state,
@@ -473,6 +492,7 @@ export function useSpec({
       dropIssue,
       recordIssue,
       keepIssue,
+      moreOpen,
     ],
   );
 }

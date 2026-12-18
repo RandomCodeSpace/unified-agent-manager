@@ -39,6 +39,8 @@ import { Textarea } from '../ui/textarea';
 import { clockTime, useApp } from '../common';
 import { RestartConfirm, clearRestartReceipt, restartBusyCount, saveRestartReceipt } from '../UamService';
 import { IssueCard, IssueField, IssueLink } from './FromIssue';
+import { hookLabel } from '../../lib/specHooks';
+import { MoreSteps } from './MoreSteps';
 import { OrgFiles, type OrgEditing, type OrgError } from './OrgFiles';
 import type { SpecControl } from './useSpec';
 
@@ -734,7 +736,8 @@ function StepRow({
     <>
       <ToolBadge tool={tool} />
       <span className="min-w-0 truncate text-ui text-body">
-        <strong className="font-semibold text-ink">{label}</strong> · {stepAgent ? agentCode(stepAgent) : place}
+        <strong className="font-semibold text-ink">{label}</strong>
+        {feature.running_hook && ` · ${hookLabel(feature.running_hook)}`} · {stepAgent ? agentCode(stepAgent) : place}
       </span>
       {tasks ? (
         <Meter
@@ -772,6 +775,15 @@ function StepRow({
           <Pill tone="activity">Running</Pill>
         ) : (
           blocker && <Pill tone="attention">{blockerWords(blocker)}</Pill>
+        )}
+        {!issue?.open && (
+          <MoreSteps
+            feature={feature}
+            control={control}
+            off={off}
+            open={control.moreOpen}
+            onOpenChange={control.setMoreOpen}
+          />
         )}
         {issue?.open
           ? issue.field

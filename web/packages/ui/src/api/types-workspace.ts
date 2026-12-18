@@ -589,6 +589,8 @@ export interface SpecThread {
   change?: string;
   ran?: string[];
   skipped?: string[];
+  /** The extension hook skills it loaded, each as "<step>:<skill>" for the step it counts for. */
+  hooks?: string[];
   /** The GitLab issue the first step started from. */
   issue?: SpecIssueRef;
 }
@@ -630,6 +632,32 @@ export interface SpecStep {
   files?: string[];
   /** Open questions (Spec Kit Clarify's `[NEEDS CLARIFICATION: …]` texts). */
   open?: string[];
+  /** The extension hooks registered on the step, each skill once, and those the Thread ran; with extension steps shown. */
+  hooks?: number;
+  hooks_ran?: number;
+}
+
+/**
+ * A Spec Kit extension hook registered on a step: `command` as Spec Kit names it ("speckit.git.commit"), `skill` the
+ * skill that runs it. An optional one is only offered; the others the agent runs itself.
+ */
+export interface SpecHook {
+  extension: string;
+  command: string;
+  skill: string;
+  optional: boolean;
+  prompt?: string;
+  description?: string;
+  when: 'before' | 'after';
+  step: string;
+}
+
+/** An installed extension's own commands; `new_thread`: a workflow of its own, started in a new Thread. */
+export interface SpecCommandSet {
+  id: string;
+  name: string;
+  new_thread: boolean;
+  commands: { command: string; skill: string; description?: string }[];
 }
 
 /**
@@ -672,6 +700,13 @@ export interface SpecFeature {
   complete: boolean;
   /** An OpenSpec change under changes/archive. */
   archived?: boolean;
+  /**
+   * The optional extension hooks at the current step boundary (after the last step done, then before the current one),
+   * each skill once, leaving out those that ran there; with extension steps shown. Auto-run skips them.
+   */
+  offered?: SpecHook[];
+  /** The hook skill the running turn loaded after its step's skill. */
+  running_hook?: string;
 }
 
 /**
@@ -690,6 +725,8 @@ export interface SpecState {
   feature?: SpecFeature;
   /** The Spec Kit extensions installed in the Project; absent from an older service. */
   extensions?: { id: string; name: string }[];
+  /** The installed extensions' own command sets, with extension steps shown and a Thread on Spec Kit. */
+  command_sets?: SpecCommandSet[];
   /** The agents the last step UAM sent named (Send steps to agents); absent when it named none. */
   step_agents?: SpecStepAgents;
 }

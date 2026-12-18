@@ -9,10 +9,12 @@ import {
   FileText,
   Files,
   FolderSearch,
+  GitBranch,
   Globe,
   Image as ImageIcon,
   MessageCircleQuestion,
   Plug,
+  Puzzle,
   Search,
   ShieldQuestionMark,
   Signpost,
@@ -20,7 +22,7 @@ import {
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Interaction, Item } from '../../api';
 import { cn } from '../../lib/cn';
 import {
@@ -41,11 +43,13 @@ import {
   type TimelineRow,
   type WordTone,
 } from '../../lib/transcript';
+import { hookLabel, hookSkillCommand, type HookStep } from '../../lib/specHooks';
 import { openCall } from '../../lib/turnState';
 import { Highlighted, Markdown } from '../common';
 import { BodyNotice, useDisclosure, useItemBody } from '../Details';
 import { APPROVAL_ICONS } from '../Interactions';
 import { LiveOutput } from '../LiveOutput';
+import { SpecContext } from '../spec/useSpec';
 import { SubagentTag, useScope } from '../Subagents';
 import { Button, rowClass } from '../ui/button';
 import { Collapse } from '../ui/collapse';
@@ -80,7 +84,12 @@ const FOLD_ICONS: Record<NonNullable<StepWords['fold']>, LucideIcon> = {
   edit: FilePen,
   command: Terminal,
 };
-const ICON_TONE: Record<WordTone, string> = { muted: 'text-muted', error: 'text-error', attention: 'text-attention' };
+const ICON_TONE: Record<WordTone, string> = {
+  muted: 'text-muted',
+  error: 'text-error',
+  attention: 'text-attention',
+  positive: 'text-positive',
+};
 
 /** A long text in a call's raw view: three lines, then "Show all N lines"; up to four lines show whole, as hiding one line is not worth a button. */
 function RawLines({ text: raw, className }: Readonly<{ text: string; className?: string }>) {
@@ -356,6 +365,104 @@ function StepFold({
   );
 }
 
+/**
+ * A Spec Kit extension hook the reply printed, as a step (owner pick C): "Git commit · before Implement · ran" for one
+ * the agent runs itself, its skill load and commands nested under it, "… · offered" for an optional one. It opens onto
+ * the prompt, the command and the description; an offered hook links to running it from More steps.
+ */
+function StepHook({
+  hook,
+  live,
+  sessionId,
+  approvals,
+  edge,
+  end,
+}: Readonly<{
+  hook: HookStep;
+  live: boolean;
+  sessionId?: string;
+  approvals: Map<string, Interaction[]>;
+  edge: Edge;
+  end: number;
+}>) {
+  const [open, setOpen] = useDisclosure(hook.key);
+  const [opened, setOpened] = useState(open);
+  const spec = useContext(SpecContext);
+  const { block } = hook;
+  const skill = hookSkillCommand(block.command).slice(1);
+  const runFromMore =
+    block.optional && spec?.state?.feature?.offered?.some((h) => h.skill === skill) ? spec.setMoreOpen : undefined;
+  const Icon = block.extension === 'git' ? GitBranch : Puzzle;
+  const kind = `${block.optional ? 'Optional' : 'Automatic'} ${block.when === 'before' ? 'pre-hook' : 'hook'}`;
+  const field = (label: string, value: ReactNode) => (
+    <>
+      <dt className="text-muted">{label}</dt>
+      <dd className="min-w-0 break-words">{value}</dd>
+    </>
+  );
+  const under = opened && (
+    <Collapse open={open} appear>
+      <div className="mt-0.5 mb-1.5 flex w-fit max-w-full min-w-0 flex-col gap-1 rounded-md bg-sunken px-3 py-2 text-caption">
+        <p>
+          <span className="font-semibold text-ink">{kind}</span>
+          <span className="text-muted"> · {block.extension}</span>
+        </p>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-body">
+          {block.prompt && field('Prompt', block.prompt)}
+          {field(
+            block.optional ? 'Command' : 'Executing',
+            <code className="font-mono text-code-sm">/{block.command}</code>,
+          )}
+          {block.description && field('Description', block.description)}
+        </dl>
+        {hook.items.length > 0 && (
+          <div role="list" className="-ml-3 flex flex-col">
+            {hook.items.map((item) => (
+              <div key={item.id} role="listitem">
+                <StepCall
+                  item={item}
+                  live={live}
+                  sessionId={sessionId}
+                  approvals={approvals.get(item.id)}
+                  edge={edge}
+                  nested
+                />
+              </div>
+            ))}
+          </div>
+        )}
+        {runFromMore && (
+          <Button variant="link" className="w-fit" onClick={() => runFromMore(true)}>
+            Run it from More steps
+          </Button>
+        )}
+      </div>
+    </Collapse>
+  );
+  const boundary = hook.step ? `${block.when} ${hook.step}` : `${block.when} the step`;
+  return (
+    <StepFrame
+      at={hook.at}
+      icon={<Icon aria-hidden="true" />}
+      iconClass={block.optional ? 'text-attention' : 'text-positive'}
+      edge={edge}
+      dur={hook.items.length ? formatMs(end - Date.parse(hook.at)) : null}
+      under={under}
+    >
+      <StepButton
+        label={`${hookLabel(block.command)} · ${boundary}`}
+        result={[block.optional ? { text: 'offered', tone: 'attention' } : { text: 'ran', tone: 'positive' }]}
+        open={open}
+        fold
+        onClick={() => {
+          setOpened(true);
+          setOpen((o) => !o);
+        }}
+      />
+    </StepFrame>
+  );
+}
+
 /** A thought as a step, "Thought · its first line", its duration; it opens onto its text (`muted`, behind a fading rule) with Copy thinking. */
 function StepThought({ item, streaming, edge }: Readonly<{ item: Item; streaming: boolean; edge: Edge }>) {
   // Remembered in this tab the way the Thinking row is: open stays open across a reload and a Thread switch.
@@ -466,6 +573,7 @@ export function Timeline({
       approvals: ctx.approvals,
       skip: (item) => !!ctx.subagentOf?.(item),
       all: true,
+      hooks: ctx.specHooks,
     }).findIndex((r, i) => i > 0 && r.type !== 'gap');
     setAll(true);
   };
@@ -474,6 +582,7 @@ export function Timeline({
     approvals: ctx.approvals,
     skip: (item) => !!ctx.subagentOf?.(item),
     all,
+    hooks: ctx.specHooks,
   });
   const out = rows.map((row, i) => {
     const edge = edgeOf(i === 0, i === rows.length - 1);
@@ -498,6 +607,18 @@ export function Timeline({
               {row.hidden} earlier steps · <span className="text-ink">Show all {row.calls} calls</span>
             </button>
           </StepGap>
+        );
+      case 'hook':
+        return (
+          <StepHook
+            key={row.key}
+            hook={row.hook}
+            live={ctx.live}
+            sessionId={ctx.sessionId}
+            approvals={ctx.approvals}
+            edge={edge}
+            end={row.end}
+          />
         );
       case 'fold':
         return (

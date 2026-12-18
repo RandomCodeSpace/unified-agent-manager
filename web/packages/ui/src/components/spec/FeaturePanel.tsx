@@ -12,6 +12,7 @@ import { PanelFoot } from '../ui/panel';
 import { PanelHeader, SidePanel } from '../ui/side-panel';
 import { ChangeDialog, type Change } from './ExtensionChange';
 import { IssueLink } from './FromIssue';
+import { MoreSteps } from './MoreSteps';
 import { ToolBadge } from './SpecRow';
 import { shownRows, SuggestionRow, UndoLine, useSuggestions } from './Suggestions';
 import type { SpecControl } from './useSpec';
@@ -114,6 +115,7 @@ export function FeaturePanel({
               ? `${label} running`
               : `step ${index + 1} of ${count}`}
         </span>
+        <MoreSteps feature={feature} control={control} off={!control.canRun} />
         {next &&
           !feature.complete &&
           (feature.running ? (
@@ -329,6 +331,11 @@ function StepItem({
           {step.state === 'skipped' && <span className="font-normal"> · skipped</span>}
           {step.optional && step.state === 'pending' && <span className="font-normal"> · optional</span>}
         </p>
+        {!!step.hooks && (
+          <p className="text-caption text-muted">
+            {step.hooks === 1 ? '1 hook' : `${step.hooks} hooks`}, {step.hooks_ran ?? 0} ran
+          </p>
+        )}
         {(files.length > 0 || step.summary) && (
           <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-muted">
             {files.map((path) => (

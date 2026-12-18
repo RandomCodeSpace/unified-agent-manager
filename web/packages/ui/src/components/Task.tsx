@@ -59,7 +59,7 @@ import { WaitingLine } from './WaitingLine';
 import { BAR_BOX, BAR_ROW, ProjectBadge, SessionContext, WorkdirContext, useApp } from './common';
 import { NewTaskIntro, TaskConversation } from './task/TaskConversation';
 import { TaskHeader } from './task/TaskHeader';
-import { SpecContext, useSpec } from './spec/useSpec';
+import { SpecContext, SpecProvider, useSpec } from './spec/useSpec';
 import { TaskSidePanels, useTaskSidePanels } from './task/TaskSidePanels';
 import { useTaskHistory } from './task/useTaskHistory';
 import { useTaskActions } from './taskActions';
@@ -441,7 +441,7 @@ export const Task = memo(
                     >
                       <GitLabItemsContext.Provider value={gitlabItems}>
                         <LiveTodosContext.Provider value={session.turn_activity?.todos}>
-                          <SpecContext.Provider value={panels.spec}>
+                          <SpecProvider value={panels.spec} hooks={settings.sdd_extension_steps === true}>
                             <div className="flex min-h-0 flex-1">
                               <div className="flex min-w-0 flex-1 flex-col" inert={expanded && sidePanelInline}>
                                 {viewed ? (
@@ -672,7 +672,7 @@ export const Task = memo(
                                 panels={panels}
                               />
                             </div>
-                          </SpecContext.Provider>
+                          </SpecProvider>
                         </LiveTodosContext.Provider>
                       </GitLabItemsContext.Provider>
                     </SubagentScope>
