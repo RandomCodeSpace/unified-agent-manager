@@ -410,9 +410,13 @@ export function SpecTopRow({
     if (!control.draft) await control.check();
     await control.answer('accept');
     const first = tool.setup?.first_step;
-    // An issue makes the tool's first step (Specify, Propose) the one that runs, with the issue and the notes.
-    if (issue) control.run(issueTurn(`/${tool.tool}-${FIRST_STEP[tool.tool]}`, issue, notes));
-    else if (first) control.run(stepTurn(`/${tool.tool}-${first}`, text));
+    // An issue goes with Specify (Propose). A setup that starts with Constitution (Explore) runs that step as set up,
+    // and the issue waits on the Thread for Specify (Propose); a draft's goes with its first message.
+    if (issue && first === FIRST_STEP[tool.tool]) control.run(issueTurn(`/${tool.tool}-${first}`, issue, notes));
+    else {
+      if (issue) await control.keepIssue();
+      if (first) control.run(stepTurn(`/${tool.tool}-${first}`, text));
+    }
   };
   // From issue on the row's first step (A): a button, then the field, then the issue in the composer as its input.
   const [issueOpen, setIssueOpen] = useState(false);
@@ -853,7 +857,10 @@ function SetupDialog({
   /** Undefined from a service older than the first-step texts. */
   firstDefault?: string;
   onFirstText: (text: string) => void;
-  /** From issue (A4): the same field as the row's, for the first step; an issue makes that step Specify (Propose). */
+  /**
+   * From issue (A4): the same field as the row's, for the first step. The issue goes with Specify (Propose): with that
+   * step it is the step's input, and after Constitution (Explore) it waits on the Thread for it.
+   */
   control: SpecControl;
   notes: string;
   onNotes: (notes: string) => void;
@@ -872,7 +879,9 @@ function SetupDialog({
   const [issueOpen, setIssueOpen] = useState(false);
   const fromIssue = !!setupFirst && control.issues;
   const issue = fromIssue ? control.issue : null;
-  const first = issue ? FIRST_STEP[tool.tool] : setupFirst;
+  const first = setupFirst;
+  // Whether the issue goes with this first step, or waits for Specify (Propose) after it.
+  const issueNow = !!issue && first === FIRST_STEP[tool.tool];
   const orgFiles = mode === 'init' ? (setup?.org_files ?? []) : [];
   return (
     <Dialog
@@ -944,7 +953,7 @@ function SetupDialog({
             <strong className="font-semibold text-ink">
               {name} · {stepWord(tool.tool, first)}
             </strong>
-            {!issue && firstText === firstDefault && (
+            {!issueNow && firstText === firstDefault && (
               <span className="inline-flex h-5 items-center rounded-full bg-tint-well px-1.5 text-caption font-medium text-body">
                 From Settings
               </span>
@@ -965,17 +974,23 @@ function SetupDialog({
             </p>
           )}
           {issue && <IssueCard issue={issue} onRemove={control.dropIssue} lines={0} />}
+          {issue && !issueNow && (
+            <p className="text-caption text-body">
+              Issue #{issue.iid} goes with {stepWord(tool.tool, FIRST_STEP[tool.tool])}, after{' '}
+              {stepWord(tool.tool, first)}
+            </p>
+          )}
           <Textarea
             id="spec-first-text"
-            rows={issue ? 2 : 4}
+            rows={issueNow ? 2 : 4}
             className="bg-raised"
-            placeholder={issue ? 'Add notes (optional)' : firstStepWords[first]}
+            placeholder={issueNow ? 'Add notes (optional)' : firstStepWords[first]}
             aria-describedby="spec-first-sends"
-            value={issue ? notes : firstText}
-            onChange={(e) => (issue ? onNotes(e.target.value) : onFirstText(e.target.value))}
+            value={issueNow ? notes : firstText}
+            onChange={(e) => (issueNow ? onNotes(e.target.value) : onFirstText(e.target.value))}
           />
           <span id="spec-first-sends" className="font-mono text-code-sm text-muted">
-            {issue
+            {issueNow
               ? `Sends /${tool.tool}-${first} with issue #${issue.iid}${notes.trim() ? ' and your notes' : ''}`
               : `Sends /${tool.tool}-${first} ${firstText.trim() ? 'with this text' : 'alone'}`}
           </span>

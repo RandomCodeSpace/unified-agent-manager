@@ -604,7 +604,8 @@ function ComposerView({
         ? issueTurn(shownSpec.command, firstIssue, typed)
         : stepTurn(shownSpec.command, typed)
       : typed;
-    const issue = turnIssue(t);
+    // The issue goes with the step it starts, or waits on the new Thread for Specify (Propose) after a setup's first step.
+    const issue = turnIssue(t) ?? (choice === 'accept' ? (spec?.issue ?? null) : null);
     const heldUploads = attachments.uploads.flatMap((u) => {
       const file = attachments.held.current.get(u.key);
       return u.status === 'done' && file ? [{ file, kind: u.kind }] : [];

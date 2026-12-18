@@ -314,5 +314,8 @@ glab account for host cannot see issue #77", or glab's own reason when it
 fails or gives no answer within 20 seconds.
 
 The setup dialog has the same field under **First step after setup**.
-With an issue, the first step after setup becomes Specify (or Propose)
-with the issue and your notes, in place of Constitution (or Explore).
+The setup's first step still runs first: Constitution for Spec Kit,
+Explore for OpenSpec. The dialog says "Issue #128 goes with Specify,
+after Constitution", and the new Thread keeps the issue. Once that step
+is done, the issue sits in the composer at Specify (or Propose), and
+**Run Specify with #128** sends it.

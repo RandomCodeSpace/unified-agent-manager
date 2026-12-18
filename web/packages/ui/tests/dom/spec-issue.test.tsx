@@ -141,25 +141,51 @@ describe('From issue on the first step', () => {
 });
 
 describe('From issue in the setup dialog', () => {
-  test('the first step becomes Specify with the issue and the notes', async () => {
+  test('Constitution still runs first; the issue waits on the new Thread and goes with Specify', async () => {
+    const record = vi.spyOn(api, 'specAction');
     const { user, mock } = await openSpec('#new=p1', 'setup');
     await user.click(await screen.findByRole('button', { name: 'Set up Spec Kit…' }));
     const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText('Spec Kit · Constitution')).toBeTruthy();
     await user.click(dialog.getByRole('button', { name: 'From a GitLab issue' }));
     await user.type(dialog.getByRole('textbox', { name: 'GitLab issue number or address' }), '#128');
     await user.click(dialog.getByRole('button', { name: 'Read issue' }));
     await dialog.findByRole('region', { name: 'GitLab issue #128' });
-    expect(dialog.getByText('Spec Kit · Specify')).toBeTruthy();
-    expect(dialog.getByText('Sends /speckit-specify with issue #128')).toBeTruthy();
-    const notes = dialog.getByRole('textbox', { name: 'First step after setup' });
-    expect((notes as HTMLTextAreaElement).placeholder).toBe('Add notes (optional)');
-    await user.type(notes, 'Keep it to one CSV file.');
-    expect(dialog.getByText('Sends /speckit-specify with issue #128 and your notes')).toBeTruthy();
+    // The step the owner set up stays first, with its own text; the issue is not its input.
+    expect(dialog.getByText('Spec Kit · Constitution')).toBeTruthy();
+    expect(dialog.queryByText('Spec Kit · Specify')).toBeNull();
+    expect(dialog.getByText('Issue #128 goes with Specify, after Constitution')).toBeTruthy();
+    expect(dialog.getByText(/^Sends \/speckit-constitution /)).toBeTruthy();
     await user.click(dialog.getByRole('button', { name: 'Set up and start' }));
+    await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
+    const id = window.location.hash.slice('#task='.length);
+    expect(prompts(mock)).toHaveLength(1);
+    expect(prompts(mock)[0]).toMatch(/^\/speckit-constitution(\s|$)/);
+    expect(prompts(mock)[0]).not.toContain('GitLab issue');
+    await waitFor(() =>
+      expect(record).toHaveBeenCalledWith(id, { action: 'issue', issue: { iid: 128, url: URL_128 } }),
+    );
+    // The new Thread keeps "From issue #128" before Specify ran.
+    expect(await screen.findByRole('link', { name: 'From GitLab issue #128, opens on GitLab' })).toBeTruthy();
+  }, 30_000);
+
+  test('a Thread whose record names an issue shows it at Specify, and Run Specify with #128 sends it', async () => {
+    // After Constitution: the record keeps #128 and the next step is Specify, waiting.
+    const spec = api.spec.bind(api);
+    vi.spyOn(api, 'spec').mockImplementation(async (id, signal) => {
+      const st = await spec(id, signal);
+      return {
+        ...st,
+        ...(st.thread && { thread: { ...st.thread, issue: { iid: 128, url: URL_128 } } }),
+        ...(st.feature && { feature: { ...st.feature, running: false } }),
+      };
+    });
+    const { user, mock } = await openSpec('#task=t3', 'specify');
+    const card = within(await screen.findByRole('region', { name: 'GitLab issue #128' }, { timeout: 8000 }));
+    expect(card.getByText('Export the monthly report as CSV')).toBeTruthy();
+    await user.click((await row('Spec steps')).getByRole('button', { name: /with #128$/ }));
     await waitFor(() => expect(prompts(mock)).toHaveLength(1));
-    expect(prompts(mock)[0]).toMatch(/^\/speckit-specify Start from GitLab issue #128/);
-    expect(prompts(mock)[0].endsWith('Notes from the owner:\nKeep it to one CSV file.')).toBe(true);
+    expect(prompts(mock)[0]).toMatch(/^\/speckit-specify Start from GitLab issue #128, quoted below\./);
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'GitLab issue #128' })).toBeNull());
   }, 30_000);
 });
 

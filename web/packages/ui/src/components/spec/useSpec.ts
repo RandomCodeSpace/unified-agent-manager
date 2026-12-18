@@ -70,8 +70,13 @@ export interface SpecControl {
   readIssue: (ref: string) => Promise<boolean>;
   /** Takes the issue off the step (and clears its error). */
   dropIssue: () => void;
-  /** Records the issue on Thread `id` once its step went; the draft's goes with its accept. */
-  recordIssue: (id: string, issue: SpecIssue) => Promise<void>;
+  /**
+   * Records the issue on Thread `id`. After its step went (`keep` false) the issue leaves the composer; a setup whose
+   * first step comes before Specify (Propose) keeps it there for that step. A draft's goes with its first message.
+   */
+  recordIssue: (id: string, issue: SpecIssue, keep?: boolean) => Promise<void>;
+  /** Records the issue on this Thread and keeps it for Specify (Propose); a draft's goes with its first message. */
+  keepIssue: () => Promise<void>;
   /** A Thread's Feature panel, its Changes and the next feature's draft; absent on a draft. */
   panelOpen?: boolean;
   togglePanel?: () => void;
@@ -80,6 +85,15 @@ export interface SpecControl {
 }
 
 export const SpecContext = createContext<SpecControl | null>(null);
+
+/**
+ * The issues read in this page, by address: a Thread whose record names an issue its Specify (Propose) has not taken
+ * yet shows it again from here, a new Thread included, with no second glab call.
+ */
+const readIssues = new Map<string, SpecIssue>();
+
+/** Whether the Thread ran the step an issue goes with. */
+const ranFirst = (state: SpecState | null) => !!state?.thread?.ran?.some((s) => s === 'specify' || s === 'propose');
 
 /** A draft opened by Start next feature has the offer accepted already. */
 const NEXT_KEY = (projectId: string) => `uam.spec.next:${projectId}`;
@@ -329,7 +343,9 @@ export function useSpec({
       setIssueBusy(true);
       setIssueError('');
       try {
-        setIssue(await api.readSpecIssue(projectId, ref.trim()));
+        const read = await api.readSpecIssue(projectId, ref.trim());
+        readIssues.set(read.url, read);
+        setIssue(read);
         return true;
       } catch (e) {
         setIssueError(describeError(e));
@@ -340,13 +356,39 @@ export function useSpec({
     },
     [api, projectId],
   );
+  // The Thread's recorded issue waits for its Specify (Propose) until that step went or the owner took it off here.
+  const recorded = state?.thread?.issue;
+  const [doneWith, setDoneWith] = useState<string | null>(null);
+  const waiting = issues && recorded && recorded.url !== doneWith && !ranFirst(state) ? recorded.url : null;
+  const [reread, setReread] = useState<SpecIssue | null>(null);
+  useEffect(() => {
+    // A page opened after the setup has not read it: one read, as the owner's own.
+    if (!waiting || readIssues.has(waiting)) return;
+    let live = true;
+    api.readSpecIssue(projectId, waiting).then(
+      (read) => {
+        readIssues.set(read.url, read);
+        if (live) setReread(read);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, projectId, waiting]);
+  const carried = waiting ? (readIssues.get(waiting) ?? (reread?.url === waiting ? reread : null)) : null;
+  const shownIssue = issue ?? carried;
   const dropIssue = useCallback(() => {
     setIssue(null);
     setIssueError('');
-  }, []);
+    if (recorded) setDoneWith(recorded.url);
+  }, [recorded]);
   const recordIssue = useCallback(
-    async (id: string, read: SpecIssue) => {
-      setIssue(null);
+    async (id: string, read: SpecIssue, keep = false) => {
+      if (!keep) {
+        setIssue(null);
+        setDoneWith(read.url);
+      }
       // The step went already: a refused record only leaves the Thread without its "From issue".
       const next = await api
         .specAction(id, { action: 'issue', issue: { iid: read.iid, url: read.url } })
@@ -355,6 +397,10 @@ export function useSpec({
     },
     [api, put, sessionId],
   );
+
+  const keepIssue = useCallback(async () => {
+    if (sessionId && issue) await recordIssue(sessionId, issue, true);
+  }, [issue, recordIssue, sessionId]);
 
   // One value per change: the composer reads it from context and is memoized against everything else.
   return useMemo(
@@ -380,12 +426,13 @@ export function useSpec({
       onRun,
       blockRun,
       issues,
-      issue: issues ? issue : null,
+      issue: issues ? shownIssue : null,
       issueError,
       issueBusy,
       readIssue,
       dropIssue,
       recordIssue,
+      keepIssue,
     }),
     [
       state,
@@ -408,12 +455,13 @@ export function useSpec({
       run,
       onRun,
       issues,
-      issue,
+      shownIssue,
       issueError,
       issueBusy,
       readIssue,
       dropIssue,
       recordIssue,
+      keepIssue,
     ],
   );
 }
