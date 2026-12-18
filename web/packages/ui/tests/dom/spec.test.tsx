@@ -968,23 +968,41 @@ describe('the steps', () => {
     await waitFor(() => expect(buttons().map((b) => b.disabled)).toEqual([false, false, false, false]));
     const t3 = { ...mockData.seed().tasks.find((t) => t.id === 't3')!, state: 'completed' as const };
     const session = (extra: object) => () => mock.broadcast('session', { session: { ...t3, ...extra } });
-    const queue = (queue: object[]) => () => mock.broadcast('queue', { session_id: 't3', queue, paused: false });
+    const queue =
+      (queue: object[], paused = false) =>
+      () =>
+        mock.broadcast('queue', { session_id: 't3', queue, paused });
+    const child = (extra: object) => () =>
+      mock.broadcast('session', { session: { ...t3, id: 'c1', title: 'Child', spawned_by: 't3', ...extra } });
     const queued = { request_id: 'q1', text: 'next', queued_at: new Date().toISOString() };
     const objective = { id: 1, objective: 'Ship it', status: 'active' as const, turn_count: 1 };
+    const autopilot = (known: boolean) => ({ execution: { known, mode: 'autopilot', objective } });
     const cases: [string, () => void, () => void][] = [
       ['a subagent', session({ subagents_running: 1 }), session({})],
       ['a background task', session({ background_tasks_running: 1 }), session({})],
       ['a compaction', session({ compacting: true }), session({})],
       ['a queued message', queue([queued]), queue([])],
-      ['an objective', session({ execution: { known: true, mode: 'autopilot', objective } }), session({})],
+      ['an objective', session({ open: true, ...autopilot(true) }), session({})],
+      ['a working child', child({ state: 'working' }), child({ open: false, ...autopilot(false) })],
     ];
+    const enabled = async (name: string) =>
+      waitFor(() => expect([name, ...buttons().map((b) => b.disabled)]).toEqual([name, false, false, false, false]));
     for (const [name, start, end] of cases) {
       act(start);
       await waitFor(() => expect([name, ...buttons().map((b) => b.disabled)]).toEqual([name, true, true, true, true]));
       act(end);
-      await waitFor(() =>
-        expect([name, ...buttons().map((b) => b.disabled)]).toEqual([name, false, false, false, false]),
-      );
+      await enabled(name);
+    }
+    // Nothing works in these, so the steps stay enabled.
+    const idle: [string, () => void][] = [
+      ['a finished child in Autopilot', child({ open: false, ...autopilot(false) })],
+      ['a closed Thread’s objective', session({ open: false, ...autopilot(false) })],
+      ['a paused queue', queue([queued], true)],
+    ];
+    for (const [name, start] of idle) {
+      act(start);
+      await new Promise((r) => setTimeout(r, 50));
+      await enabled(name);
     }
   });
 

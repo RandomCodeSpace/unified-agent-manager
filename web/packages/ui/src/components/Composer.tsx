@@ -116,6 +116,18 @@ function useStableHandlers<T extends Record<string, Handler>>(handlers: T): T {
   return stable;
 }
 
+/** Whether a Thread works now: its turn, a subagent or background task, or its open conversation's active objective. */
+function working(
+  s: Pick<SessionSummary, 'state' | 'open' | 'subagents_running' | 'background_tasks_running' | 'execution'>,
+): boolean {
+  return (
+    LIVE.includes(s.state) ||
+    s.subagents_running > 0 ||
+    (s.background_tasks_running ?? 0) > 0 ||
+    (s.open && !!s.execution?.known && s.execution.objective?.status === 'active')
+  );
+}
+
 function ComposerView({
   session,
   onRename,
@@ -536,16 +548,15 @@ function ComposerView({
     !!blocked ||
     (!!modes.editing && !modes.shownPreview.preview);
   // A spec step's Run needs no typed text: its command alone is a turn. It waits for the turn, an upload, the budget and a card.
-  // The Thread still works after its turn while a subagent, a background task, a compaction, a queued message or an
-  // objective's next turn is left.
+  // The Thread still works after its turn while a subagent, a background task, a compaction, a queue that is not paused,
+  // an open conversation's active objective or a working child Thread is left.
   const stepBlocked =
     !!busy ||
     locked ||
-    live ||
-    backgroundRunning ||
+    working(session) ||
     !!session.compacting ||
-    queue.length > 0 ||
-    session.execution?.objective?.status === 'active' ||
+    (queue.length > 0 && !session.queue_paused) ||
+    sessions.some((s) => s.spawned_by === session.id && working(s)) ||
     session.state === 'starting' ||
     attachments.uploading ||
     !!attachments.refused ||
