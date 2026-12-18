@@ -96,7 +96,13 @@ func detail(t *testing.T, m *Manager, id string) SessionDetail {
 
 func waitUntil(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	waitUntilFor(t, 5*time.Second, what, cond)
+}
+
+// waitUntilFor is waitUntil with its own bound.
+func waitUntilFor(t *testing.T, bound time.Duration, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(bound)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return

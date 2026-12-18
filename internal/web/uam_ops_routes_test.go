@@ -44,6 +44,13 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/service/restart":   "restarts uam and every Thread",
 	"DELETE /api/service/restart": "cancels a pending uam restart",
 
+	"POST /api/backups":              "copies all of UAM's data and, with a passphrase, its keys; only the owner makes backups",
+	"DELETE /api/backups/running":    "the owner's backup or restore",
+	"POST /api/backups/upload":       "brings an outside archive in for a restore; only the owner restores",
+	"DELETE /api/backups/{id}":       "destroys one of the owner's backups",
+	"POST /api/backups/{id}/preview": "tries the owner's passphrase against a backup's keys and tokens",
+	"POST /api/backups/{id}/restore": "replaces all of UAM's data and restarts uam; only the owner restores",
+
 	"POST /api/projects":                                                "adding a project is the owner's confirmation (uam_create_task asks for it)",
 	"PATCH /api/projects/{id}":                                          "project settings",
 	"DELETE /api/projects/{id}":                                         "destroys a project and its Threads",

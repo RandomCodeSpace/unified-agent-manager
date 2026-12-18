@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -142,6 +143,8 @@ type Server struct {
 	frameSecurity, frameETag string
 	// publicOrigins are the normalised public origins.
 	publicOrigins []string
+	// backupUploadLimit caps a backup upload's body; tests lower it.
+	backupUploadLimit int64
 }
 
 // NewServer validates cfg and builds the handler.
@@ -155,7 +158,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	s := &Server{
 		m: cfg.Manager, token: cfg.Token, headerLog: cfg.LogHeaders,
 		csrf: http.NewCrossOriginProtection(), assets: cfg.Assets, version: cfg.Version, heartbeat: heartbeatInterval,
-		signIns: newSignInLimiter(), started: time.Now().UTC(),
+		signIns: newSignInLimiter(), started: time.Now().UTC(), backupUploadLimit: backup.MaxTotalBytes,
 	}
 	for _, origin := range cfg.PublicOrigins {
 		normalized, err := NormalizePublicOrigin(origin)
@@ -249,6 +252,14 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/service", s.handleService)
 	mux.HandleFunc("POST /api/service/restart", s.handleRestartService)
 	mux.HandleFunc("DELETE /api/service/restart", s.handleCancelRestartService)
+	mux.HandleFunc("GET /api/backups", s.handleBackups)
+	mux.HandleFunc("POST /api/backups", s.handleStartBackup)
+	mux.HandleFunc("DELETE /api/backups/running", s.handleCancelBackup)
+	mux.HandleFunc("POST "+backupUploadPath, s.handleUploadBackup)
+	mux.HandleFunc("GET /api/backups/{id}/download", s.handleDownloadBackup)
+	mux.HandleFunc("DELETE /api/backups/{id}", s.handleDeleteBackup)
+	mux.HandleFunc("POST /api/backups/{id}/preview", s.handlePreviewBackup)
+	mux.HandleFunc("POST /api/backups/{id}/restore", s.handleRestoreBackup)
 	mux.HandleFunc("GET /api/utility", s.handleUtility)
 	mux.HandleFunc("GET /api/push", s.handlePushKey)
 	mux.HandleFunc("POST /api/push/subscribe", s.handlePushSubscribe)
@@ -427,6 +438,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			limit = maxUploadBytes
+		case r.Method == http.MethodPost && r.URL.Path == backupUploadPath:
+			if !hasMediaType(r.Header.Get(headerContentType), "application/octet-stream") {
+				s.refuse(w, r, http.StatusUnsupportedMediaType, "backup uploads must use Content-Type: application/octet-stream")
+				return
+			}
+			limit = s.backupUploadLimit
 		case !bodyless && !jsonContentType(r.Header.Get(headerContentType)):
 			s.refuse(w, r, http.StatusUnsupportedMediaType, "requests must use Content-Type: application/json")
 			return
@@ -980,6 +997,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			patch.RoutineEvents = new(bool)
 			if json.Unmarshal(raw, patch.RoutineEvents) != nil || string(raw) == "null" {
 				writeError(w, http.StatusBadRequest, "routine_events must be true or false")
+				return
+			}
+		case "backups":
+			patch.Backups = new(bool)
+			if json.Unmarshal(raw, patch.Backups) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "backups must be true or false")
 				return
 			}
 		case "tool_programs":

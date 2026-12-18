@@ -25,6 +25,16 @@ func (m *Manager) configurationScope(projectID string) (configurationScope, erro
 		}
 		return configurationScope{base: p.Dir, projectID: projectID}, nil
 	}
+	home, _ := m.userHomeDir()
+	base, err := m.copilotHomeDir()
+	if err != nil {
+		return configurationScope{}, err
+	}
+	return configurationScope{base: base, home: home, global: true}, nil
+}
+
+// copilotHomeDir is the Copilot CLI's home: COPILOT_HOME, else ~/.copilot.
+func (m *Manager) copilotHomeDir() (string, error) {
 	home, homeErr := m.userHomeDir()
 	base := m.copilotHome
 	if base == "" {
@@ -32,13 +42,13 @@ func (m *Manager) configurationScope(projectID string) (configurationScope, erro
 			base = filepath.Join(m.homeDir, ".copilot")
 		} else if base = os.Getenv("COPILOT_HOME"); base == "" {
 			if homeErr != nil {
-				return configurationScope{}, newError(http.StatusInternalServerError, "service home is unavailable")
+				return "", newError(http.StatusInternalServerError, "service home is unavailable")
 			}
 			base = filepath.Join(home, ".copilot")
 		}
 	}
 	if !filepath.IsAbs(base) {
-		return configurationScope{}, newError(http.StatusConflict, "COPILOT_HOME must be an absolute directory")
+		return "", newError(http.StatusConflict, "COPILOT_HOME must be an absolute directory")
 	}
-	return configurationScope{base: filepath.Clean(base), home: home, global: true}, nil
+	return filepath.Clean(base), nil
 }

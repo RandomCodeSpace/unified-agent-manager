@@ -283,12 +283,14 @@ func (w *binaryWatch) request(now bool) error {
 	return nil
 }
 
-// cancel clears a pending restart that has not begun.
-func (w *binaryWatch) cancel() {
+// cancel clears a pending restart that has not begun. It reports whether
+// one has begun, which it cannot stop.
+func (w *binaryWatch) cancel() (restarting bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.wanted.Store(false)
 	w.force = false
+	return w.restarting
 }
 
 // forced reports whether the requested or active restart ignores busy Threads.
@@ -518,12 +520,19 @@ func (m *Manager) RequestRestart(ctx context.Context, now bool) (ServiceStatus, 
 	return m.serviceStatus(), nil
 }
 
-// CancelRestart clears a pending restart that has not begun.
+// CancelRestart clears a pending restart that has not begun, and the
+// restore armed for it.
 func (m *Manager) CancelRestart() (ServiceStatus, error) {
 	if m.binary == nil {
 		return ServiceStatus{}, newError(http.StatusNotFound, "this service cannot restart itself")
 	}
-	m.binary.cancel()
+	// A restore being armed finishes first, so its restart request cannot
+	// follow this cancel.
+	m.backups.arm.Lock()
+	defer m.backups.arm.Unlock()
+	if !m.binary.cancel() {
+		m.disarmRestore()
+	}
 	return m.serviceStatus(), nil
 }
 
