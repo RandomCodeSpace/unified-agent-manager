@@ -1024,6 +1024,9 @@ type WebSettings struct {
 	// RoutineEvents lets routines fire on repository events
 	// (routine_events.go). Off when absent.
 	RoutineEvents bool `json:"routine_events,omitempty"`
+	// Backups turns on making and restoring backups of UAM's data
+	// (internal/backup). Off when absent.
+	Backups bool `json:"backups,omitempty"`
 	// ThreadMessages lets Threads message each other (uam_send). Off when
 	// absent.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

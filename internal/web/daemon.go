@@ -411,6 +411,7 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	if err != nil {
 		return err
 	}
+	applyStagedRestore(store.DefaultPath())
 	st, err := store.Open(store.DefaultPath())
 	if err != nil {
 		return err

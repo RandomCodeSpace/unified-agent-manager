@@ -217,6 +217,9 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 		p.disconnectBounded(ctx, sess)
 		return nil, fmt.Errorf("record copilot usage ownership: %w", err)
 	}
+	if req.ConversationID != "" {
+		moveWorkdir(ctx, sess, req.Workdir)
+	}
 	// Under mu: a subagent event may already start a task-list read.
 	c.mu.Lock()
 	c.sess, c.id = sess, sess.ID()

@@ -296,6 +296,9 @@ type Settings struct {
 	// RoutineEvents lets routines fire on repository events
 	// (routine_events.go); omitted while off, the default.
 	RoutineEvents bool `json:"routine_events,omitempty"`
+	// Backups turns on Settings → Backups and its routes (backups.go);
+	// omitted while off, the default.
+	Backups bool `json:"backups,omitempty"`
 	// ThreadMessages lets Threads message each other with uam_send
 	// (messages.go); omitted while off, the default.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

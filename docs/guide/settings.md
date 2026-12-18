@@ -135,6 +135,9 @@ change after you reopen it. A wildcard over a public suffix, such as `*.com` or
 `*.github.io`, is refused because it would trust every site registered under
 it. See [[guide/usage-and-budgets#Session stats]] for activity across sessions.
 
+Use **Backups** to make, download and restore backups of UAM's data; see
+[[guide/backups]].
+
 ## This browser
 
 Use **Appearance & alerts** to set notifications, theme and motion separately
