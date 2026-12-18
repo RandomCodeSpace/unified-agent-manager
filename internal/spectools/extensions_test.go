@@ -288,7 +288,7 @@ func TestOrgCatalogsErrors(t *testing.T) {
 	srv := orgServer(t, map[string]http.HandlerFunc{
 		"/bad.yml": body("catalogs:\n  - url: http://git.corp.example/c.json\n"),
 		"/two.yml": func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte("catalogs:\n  - url: " + base + "/big.json\n  - url: " + base + "/text.json\n  - url: " + base + "/list.json\n"))
+			_, _ = w.Write([]byte("catalogs:\n  - url: " + base + "/big.json\n  - name: text\n    url: " + base + "/text.json\n  - name: list\n    url: " + base + "/list.json\n"))
 		},
 		"/big.json": func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(`{"extensions":{"x":{"name":"` + strings.Repeat("x", maxCatalogBytes) + `"}}}`))
@@ -482,16 +482,14 @@ func TestCatalogNamesAndOrder(t *testing.T) {
 		"/catalogs.yml": func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte("catalogs:\n" +
 				"  - url: " + base + "/a.json\n" +
-				"  - url: " + base + "/b.json\n" +
+				"  - name: tools\n    url: " + base + "/b.json\n" +
 				"  - name: corp\n    url: " + base + "/c.json\n" +
-				"  - name: corp\n    url: " + base + "/d.json\n" +
-				"  - name: builtin\n    url: " + base + "/e.json\n    priority: 0\n"))
+				"  - name: first\n    url: " + base + "/e.json\n    priority: 0\n"))
 		},
 		"/a.json": body(`{"extensions":{"zeta":{"name":"Zeta","version":"1.0.0"}}}`),
 		"/b.json": body(`{"extensions":{"alpha":{"name":"Alpha","version":"1.0.0"}}}`),
 		"/c.json": body(`{"extensions":{"same":{"name":"Same","version":"1.0.0"}}}`),
-		"/d.json": body(`{"extensions":{"same":{"name":"Same","version":"2.0.0"}}}`),
-		"/e.json": body(`{"extensions":{"first":{"name":"First","version":"1.0.0"}}}`),
+		"/e.json": body(`{"extensions":{"top":{"name":"Top","version":"1.0.0"}}}`),
 	})
 	base = srv.URL
 	host := strings.TrimPrefix(srv.URL, "https://")
@@ -502,14 +500,28 @@ func TestCatalogNamesAndOrder(t *testing.T) {
 		names = append(names, cat.Name)
 	}
 	for _, e := range got.Extensions {
-		ids = append(ids, e.Source+"/"+e.ID+"@"+e.Version)
+		ids = append(ids, e.Source+"/"+e.ID)
 	}
-	if want := []string{host, host + " (2)", "corp", "corp (2)", "builtin (2)"}; !reflect.DeepEqual(names, want) {
+	if want := []string{host, "tools", "corp", "first"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("names = %q", names)
 	}
-	if want := "builtin (2)/first@1.0.0 " + host + "/zeta@1.0.0 " + host + " (2)/alpha@1.0.0 corp/same@1.0.0 corp (2)/same@2.0.0"; strings.Join(ids, " ") != want {
+	if want := "first/top " + host + "/zeta tools/alpha corp/same"; strings.Join(ids, " ") != want {
 		t.Fatalf("order = %q", ids)
 	}
+
+	// A name used twice, or builtin, is refused so the owner names them.
+	const u = "https://git.corp.example/"
+	for yaml, want := range map[string]string{
+		"catalogs:\n  - name: corp\n    url: " + u + "a.json\n  - name: tools\n    url: " + u + "b.json\n  - name: corp\n    url: " + u + "c.json\n": `catalogs: entry 3 name "corp" is also the name of entry 1`,
+		"catalogs:\n  - url: " + u + "a.json\n  - url: " + u + "b.json\n":                                                                            "catalogs: entry 2 has no name and the same host as entry 1 (git.corp.example); give each catalog a name",
+		"catalogs:\n  - name: git.corp.example\n    url: " + u + "a.json\n  - url: " + u + "b.json\n":                                                "catalogs: entry 2 has no name and the same host as entry 1 (git.corp.example); give each catalog a name",
+		"catalogs:\n  - name: builtin\n    url: " + u + "a.json\n":                                                                                   `catalogs: entry 1 cannot be named "builtin"`,
+	} {
+		if msg := checkCatalogs([]byte(yaml)); msg != want {
+			t.Errorf("%q = %q, want %q", yaml, msg, want)
+		}
+	}
+
 	many := "catalogs:\n" + strings.Repeat("  - url: https://git.corp.example/c.json\n", maxCatalogs+1)
 	if msg := checkCatalogs([]byte(many)); msg != "catalogs: at most 16 entries" {
 		t.Fatalf("too many = %q", msg)
@@ -541,7 +553,7 @@ func TestCatalogDownloadsLimited(t *testing.T) {
 	srv := orgServer(t, routes)
 	base = srv.URL
 	for i := range maxCatalogs {
-		list.WriteString("  - url: " + base + "/" + string(rune('a'+i)) + ".json\n")
+		list.WriteString("  - name: c" + string(rune('a'+i)) + "\n    url: " + base + "/" + string(rune('a'+i)) + ".json\n")
 	}
 	var c ExtensionCache
 	got := c.List(t.Context(), "", srv.URL+"/catalogs.yml", false, srv.Client().Transport)

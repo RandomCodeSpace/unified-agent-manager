@@ -88,7 +88,7 @@ func TestSDDFirstStepValidation(t *testing.T) {
 		`{"sdd_speckit_first_existing":null}`:                             "sdd_speckit_first_existing must be a string",
 		`{"sdd_first_reset":["speckit_old"]}`:                             "sdd_first_reset names unknown text speckit_old",
 		`{"sdd_first_reset":null}`:                                        "sdd_first_reset must be a list",
-		`{"sdd_speckit_first_new":"a\xffb"}`:                              "invalid JSON body",
+		"{\"sdd_speckit_first_new\":\"a\xffb\"}":                          "sdd_speckit_first_new must be valid UTF-8",
 		`{"sdd_first_reset":"speckit_new"}`:                               "sdd_first_reset must be a list",
 		`{"sdd_first_reset":["speckit_new"],"sdd_speckit_first_new":"x"}`: "sdd_speckit_first_new cannot be set and reset",
 	} {

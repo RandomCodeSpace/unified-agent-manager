@@ -132,8 +132,9 @@ other catalogs still load.
 UAM downloads a catalog as it downloads an org file, with a 4 MiB limit,
 at most 4 at a time. The catalogs file lists at most 16 catalogs, and
 their addresses hold no user name or password. A catalog without a name
-takes its address's host. A name used twice, or the name `builtin`, gets
-a number, such as `platform (2)`.
+takes its address's host. Each name must be unique and must not be
+`builtin`; UAM refuses a file that breaks this and names the entry, so
+give each catalog its own name.
 Entries of a catalog whose `install_allowed` is not `true` show as
 **Search only** and cannot be installed.
 

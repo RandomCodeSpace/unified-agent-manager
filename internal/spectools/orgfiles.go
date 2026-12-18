@@ -492,9 +492,9 @@ const maxCatalogs = 16
 // file cannot be used: a non-empty catalogs list of at most maxCatalogs
 // mappings, at least one with a url, every url an https address with a
 // host and no user name, password or control character, and every
-// priority an integer. An entry without a name is named by its url's
-// host; one without a priority takes its position. A name already taken,
-// or SourceBuiltin, gets " (2)", " (3)" and so on, so names are unique.
+// priority an integer, and names unique and not SourceBuiltin, so each
+// names one catalog for installs. An entry without a name is named by its
+// url's host; one without a priority takes its position.
 func parseCatalogs(b []byte) ([]Catalog, string) {
 	m, msg := yamlMapping(b)
 	if msg != "" {
@@ -508,7 +508,8 @@ func parseCatalogs(b []byte) ([]Catalog, string) {
 		return nil, fmt.Sprintf("catalogs: at most %d entries", maxCatalogs)
 	}
 	var out []Catalog
-	taken := map[string]bool{SourceBuiltin: true}
+	// taken maps each name used to the entry that uses it.
+	taken := map[string]int{}
 	for i, e := range list {
 		n := i + 1
 		entry, ok := e.(map[string]any)
@@ -537,11 +538,17 @@ func parseCatalogs(b []byte) ([]Catalog, string) {
 		}
 		u, _ := url.Parse(s)
 		label, _ := entry["name"].(string)
-		name := cmp.Or(strings.TrimSpace(label), u.Host)
-		for k := 2; taken[name]; k++ {
-			name = fmt.Sprintf("%s (%d)", cmp.Or(strings.TrimSpace(label), u.Host), k)
+		label = strings.TrimSpace(label)
+		name := cmp.Or(label, u.Host)
+		switch first, used := taken[name]; {
+		case name == SourceBuiltin:
+			return nil, fmt.Sprintf("catalogs: entry %d cannot be named %q", n, SourceBuiltin)
+		case used && label == "":
+			return nil, fmt.Sprintf("catalogs: entry %d has no name and the same host as entry %d (%s); give each catalog a name", n, first, name)
+		case used:
+			return nil, fmt.Sprintf("catalogs: entry %d name %q is also the name of entry %d", n, name, first)
 		}
-		taken[name] = true
+		taken[name] = n
 		allowed, _ := entry["install_allowed"].(bool)
 		out = append(out, Catalog{Name: name, URL: s, InstallAllowed: allowed, priority: priority})
 	}

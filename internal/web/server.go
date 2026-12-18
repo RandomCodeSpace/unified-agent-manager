@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -766,6 +767,11 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			patch.setSDD(key, value)
 		case "sdd_speckit_first_existing", "sdd_speckit_first_new", "sdd_openspec_first_existing", "sdd_openspec_first_new":
+			// Decoding would turn invalid UTF-8 into U+FFFD and save it.
+			if !utf8.Valid(raw) {
+				writeError(w, http.StatusBadRequest, key+" must be valid UTF-8")
+				return
+			}
 			value := new(string)
 			if string(raw) == "null" || json.Unmarshal(raw, value) != nil {
 				writeError(w, http.StatusBadRequest, key+" must be a string")
