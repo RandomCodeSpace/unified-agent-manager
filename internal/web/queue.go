@@ -401,6 +401,8 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	before = m.summaryLocked(s)
 	s.queueSending = nil
 	defer m.changedLocked(s, before)
+	// The Thread may be idle now, with a step due (spec_auto.go).
+	defer m.specAutoEvaluateLocked(s)
 	if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		if !s.removed && m.peerExchangeCurrentLocked(q.From) {
 			s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)

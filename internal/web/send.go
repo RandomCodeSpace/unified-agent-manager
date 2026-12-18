@@ -536,6 +536,14 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if s.turnSeq == mark {
 		s.base, s.detail, s.failKind = prevBase, prevDetail, prevKind
 	}
+	if in.spec != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		// The step never went: a stop meanwhile leaves no turn to continue.
+		s.resumeTurn = ""
+		if s.base == StateInterrupted {
+			s.base, s.detail, s.failKind = prevBase, prevDetail, prevKind
+		}
+		m.dirty[s.id] = struct{}{}
+	}
 	if !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		// Nothing was sent, so the owner's Stop stands: the one this prompt
 		// lifted, or a newer one.

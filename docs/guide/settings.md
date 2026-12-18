@@ -69,7 +69,7 @@ Settings apply across browsers unless marked **This browser**.
 
 This section appears when the Spec Kit (`specify`) or OpenSpec
 (`openspec`) command is on UAM's `PATH`. Its first switch, **Start the
-next step by itself**, is on by default: when a guided step ends, an Allow
+next step by itself**, is off by default. With it on, when a guided step ends, an Allow
 all Thread starts the next one, and an Assisted Thread starts it when the
 Decision model finds no question left for you. See
 [[guide/spec-tools#Steps that start by themselves]]. The section then

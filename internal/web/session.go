@@ -493,6 +493,9 @@ type webSession struct {
 	// opens, and turnOrigin that of the last opened turn (turnOwner,
 	// turnSpec or turnOther).
 	originArm, turnOrigin int
+	// resuming is set from the start until resumeInterrupted looked at
+	// this Thread's interrupted turn.
+	resuming bool
 	// gateFailed is set while the check gate's last run failed, until a
 	// run passes or the owner sends.
 	gateFailed bool

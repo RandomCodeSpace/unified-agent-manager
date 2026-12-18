@@ -393,7 +393,15 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 			unchanged = true
 		}
 		if a.Action == "resume" && pendingHeld {
-			next.Pending.Held, next.Pending.Reason = "", ""
+			p := next.Pending
+			if s.state() == StateInterrupted && p.Held != specHeldSent {
+				// A step due as UAM stopped during another turn does not go
+				// into that turn: the owner continues it or starts the step.
+				p.Held, p.Reason = specHeldGuard, "UAM stopped during a turn; continue it or start the step yourself"
+			} else {
+				p.Resumed = p.Held == specHeldSent
+				p.Held, p.Reason = "", ""
+			}
 		}
 		next.Hold = a.Action == "hold"
 	}

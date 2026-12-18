@@ -384,7 +384,7 @@ type Settings struct {
 	SDDOpenSpecFirstExisting string `json:"sdd_openspec_first_existing"`
 	SDDOpenSpecFirstNew      string `json:"sdd_openspec_first_new"`
 	// SpecAutoRun has uam start a Thread's next guided spec step by itself
-	// when one ends (spec_auto.go); on by default.
+	// when one ends (spec_auto.go); off by default.
 	SpecAutoRun bool `json:"spec_auto_run"`
 	// sddFirstSet marks the first-step texts the owner set, in
 	// sddFirstSteps order; the others are defaults.

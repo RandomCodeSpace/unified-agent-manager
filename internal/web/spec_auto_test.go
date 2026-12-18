@@ -33,6 +33,9 @@ func autoThreadIn(t *testing.T, mode store.Mode, fixture string) (*Manager, *age
 	t.Helper()
 	noSpecCLIs(t)
 	m, prov, _ := newTestManager(t)
+	// The switch is off by default: these Threads exercise the chain.
+	_, err := m.UpdateSettings(SettingsPatch{SpecAutoRun: new(true)})
+	noErr(t, err)
 	dir := specFolder(t, fixture)
 	// The fake provider has no Assisted: the Thread takes it after its start.
 	create := mode
@@ -74,7 +77,7 @@ func ownerStep(t *testing.T, m *Manager, sum SessionSummary, conv *agenttest.Con
 // that.
 func sent(t *testing.T, m *Manager, id string) {
 	t.Helper()
-	waitUntil(t, "the queued send", func() bool {
+	waitLong(t, "the queued send", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		return m.sessions[id].queueSending == nil
@@ -89,7 +92,7 @@ func threadSpec(m *Manager, id string) *store.WebSpec {
 
 func waitSpec(t *testing.T, m *Manager, id, what string, ok func(*store.WebSpec) bool) *store.WebSpec {
 	t.Helper()
-	waitUntil(t, what, func() bool { return ok(threadSpec(m, id)) })
+	waitLong(t, what, func() bool { return ok(threadSpec(m, id)) })
 	return threadSpec(m, id)
 }
 
@@ -98,7 +101,7 @@ func waitSpec(t *testing.T, m *Manager, id, what string, ok func(*store.WebSpec)
 // started none, has nothing left running.
 func settle(t *testing.T, m *Manager, id string) {
 	t.Helper()
-	waitUntil(t, "the turn's end", func() bool { return !busy(mustSummary(t, m, id).State) })
+	waitLong(t, "the turn's end", func() bool { return !busy(mustSummary(t, m, id).State) })
 }
 
 // In Allow all, the end of a step sends the next one as uam's turn; that
@@ -106,7 +109,7 @@ func settle(t *testing.T, m *Manager, id string) {
 func TestSpecAutoRunAllowAll(t *testing.T) {
 	m, _, sum, conv, _ := autoThread(t, store.ModeYolo)
 	ownerStep(t, m, sum, conv, "/speckit-specify", "speckit-specify", "Spec written.")
-	sends := waitSends(t, conv, 2)
+	sends := waitLongSends(t, conv, 2)
 	if sends[1] != "/speckit-clarify" {
 		t.Fatalf("sent = %q", sends)
 	}
@@ -239,14 +242,14 @@ func TestSpecAutoRunAssisted(t *testing.T) {
 
 	decideWith(prov, agentapi.DecisionAnswer{Choice: "continue"}, nil)
 	ownerStep(t, m, sum, conv, "Leave them out.", "", "Noted: archived reports are left out.")
-	sends := waitSends(t, conv, 3)
+	sends := waitLongSends(t, conv, 3)
 	if sends[2] != "/speckit-clarify" {
 		t.Fatalf("sends = %q", sends)
 	}
 	sent(t, m, sum.ID)
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	var auto *store.TurnSpecAuto
-	waitUntil(t, "the step's timing", func() bool {
+	waitLong(t, "the step's timing", func() bool {
 		for _, tt := range detail(t, m, sum.ID).TurnTimings {
 			if tt.SpecAuto != nil {
 				auto = tt.SpecAuto
@@ -309,7 +312,7 @@ func TestSpecAutoRunOnceAndQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	stepTurn(conv2, "/speckit-specify", "speckit-specify", "Spec written.")
-	sends := waitSends(t, conv2, 2)
+	sends := waitLongSends(t, conv2, 2)
 	if sends[1] != "and then this" {
 		t.Fatalf("sends = %q", sends)
 	}
@@ -331,7 +334,7 @@ func TestSpecAutoRunAfterTheCheckGate(t *testing.T) {
 	noErr(t, err)
 	_ = dir
 	ownerStep(t, m, sum, conv, "/speckit-specify", "speckit-specify", "Spec written.", editItem("e1"))
-	sends := waitSends(t, conv, 2)
+	sends := waitLongSends(t, conv, 2)
 	if sends[1] != "/speckit-clarify" {
 		t.Fatalf("sends = %q", sends)
 	}
@@ -387,24 +390,24 @@ func TestAnalyzeCritical(t *testing.T) {
 	}
 }
 
-// The switch is on by default, saved as off when turned off.
+// The switch is off by default, saved when turned on.
 func TestSpecAutoRunSetting(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	var settings map[string]any
 	noErr(t, json.Unmarshal(ts.want(t, http.StatusOK, http.MethodGet, "/api/settings", "", withCookie(ts)).Body.Bytes(), &settings))
-	if settings["spec_auto_run"] != true {
+	if settings["spec_auto_run"] != false {
 		t.Fatalf("default = %v", settings["spec_auto_run"])
 	}
 	ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/settings", `{"spec_auto_run":null}`, withCookie(ts))
 	ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/settings", `{"spec_auto_run":"no"}`, withCookie(ts))
-	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"spec_auto_run":false}`, withCookie(ts))
-	if cfg, _ := ts.m.store.Load(); !cfg.WebSettings.SpecAutoRunOff {
-		t.Fatal("spec_auto_run_off not saved")
-	}
 	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"spec_auto_run":true}`, withCookie(ts))
-	if cfg, _ := ts.m.store.Load(); cfg.WebSettings.SpecAutoRunOff {
-		t.Fatal("spec_auto_run_off kept")
+	if cfg, _ := ts.m.store.Load(); !cfg.WebSettings.SpecAutoRun {
+		t.Fatal("spec_auto_run not saved")
+	}
+	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"spec_auto_run":false}`, withCookie(ts))
+	if cfg, _ := ts.m.store.Load(); cfg.WebSettings.SpecAutoRun {
+		t.Fatal("spec_auto_run kept")
 	}
 }
 
@@ -445,7 +448,7 @@ func tickTask(t *testing.T, dir, id string) {
 func TestSpecAutoRunImplementOpenTasks(t *testing.T) {
 	m, sum, conv, dir := implementThread(t)
 	ownerStep(t, m, sum, conv, "/speckit-implement", "speckit-implement", "Did T004.")
-	if sends := waitSends(t, conv, 2); sends[1] != "/speckit-implement" {
+	if sends := waitLongSends(t, conv, 2); sends[1] != "/speckit-implement" {
 		t.Fatalf("sends = %q", sends)
 	}
 	spec := waitSpec(t, m, sum.ID, "the re-run", func(s *store.WebSpec) bool { return s.Reruns == 1 })
@@ -454,7 +457,7 @@ func TestSpecAutoRunImplementOpenTasks(t *testing.T) {
 
 	tickTask(t, dir, "T005")
 	stepTurn(conv, "/speckit-implement", "speckit-implement", "Did T005.")
-	if sends := waitSends(t, conv, 3); sends[2] != "/speckit-implement" {
+	if sends := waitLongSends(t, conv, 3); sends[2] != "/speckit-implement" {
 		t.Fatalf("sends = %q", sends)
 	}
 	spec = waitSpec(t, m, sum.ID, "the second re-run", func(s *store.WebSpec) bool { return s.Reruns == 2 })
@@ -465,7 +468,7 @@ func TestSpecAutoRunImplementOpenTasks(t *testing.T) {
 
 	// No task ticked: one ask turn, labelled as uam's.
 	stepTurn(conv, "/speckit-implement2", "speckit-implement", "T006 needs the SMTP settings.")
-	sends := waitSends(t, conv, 4)
+	sends := waitLongSends(t, conv, 4)
 	if !strings.HasPrefix(sends[3], "[uam] The Implement step ended with ") || !strings.Contains(sends[3], "Use ask_user") {
 		t.Fatalf("ask = %q", sends[3])
 	}
@@ -475,7 +478,7 @@ func TestSpecAutoRunImplementOpenTasks(t *testing.T) {
 	}
 	sent(t, m, sum.ID)
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	waitUntil(t, "the ask's timing", func() bool {
+	waitLong(t, "the ask's timing", func() bool {
 		for _, tt := range detail(t, m, sum.ID).TurnTimings {
 			if tt.SpecAuto != nil && tt.SpecAuto.Ask && strings.HasPrefix(tt.SpecAuto.Reason, "Implement ticked no task") {
 				return true
@@ -519,7 +522,7 @@ func TestSpecAutoRunImplementBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	stepTurn(conv2, "/speckit-implement", "speckit-implement", "Did some.")
-	if sends := waitSends(t, conv2, 2); sends[1] != "then stop" {
+	if sends := waitLongSends(t, conv2, 2); sends[1] != "then stop" {
 		t.Fatalf("sends = %q", sends)
 	}
 	if s := threadSpec(m2, sum2.ID); s.Reruns != 0 {
@@ -560,7 +563,7 @@ func TestSpecAutoRunConvergeLoop(t *testing.T) {
 	}
 	writeTasks(t, dir, "## Phase 1: Setup\n\n- [x] T001 Setup\n- [x] T002 Export\n\n## Phase 2: Convergence\n\n- [ ] T003 Quote fields\n")
 	stepTurn(conv, "/speckit-converge", "speckit-converge", "Appended 1 task.")
-	if sends := waitSends(t, conv, 2); sends[1] != "/speckit-implement" {
+	if sends := waitLongSends(t, conv, 2); sends[1] != "/speckit-implement" {
 		t.Fatalf("sends = %q", sends)
 	}
 	spec := waitSpec(t, m, sum.ID, "the round", func(s *store.WebSpec) bool { return s.ConvergeRounds == 1 })
@@ -571,7 +574,7 @@ func TestSpecAutoRunConvergeLoop(t *testing.T) {
 
 	writeTasks(t, dir, "## Phase 1: Setup\n\n- [x] T001 Setup\n- [x] T002 Export\n\n## Phase 2: Convergence\n\n- [x] T003 Quote fields\n")
 	stepTurn(conv, "/speckit-implement", "speckit-implement", "Did T003.")
-	if sends := waitSends(t, conv, 3); sends[2] != "/speckit-converge" {
+	if sends := waitLongSends(t, conv, 3); sends[2] != "/speckit-converge" {
 		t.Fatalf("sends = %q", sends)
 	}
 	sent(t, m, sum.ID)
@@ -633,7 +636,7 @@ func TestSpecAutoRunResumeSends(t *testing.T) {
 	if err != nil || st.Thread.Hold {
 		t.Fatalf("resume = %+v, %v", st.Thread, err)
 	}
-	if sends := waitSends(t, conv, 2); sends[1] != "/speckit-clarify" {
+	if sends := waitLongSends(t, conv, 2); sends[1] != "/speckit-clarify" {
 		t.Fatalf("sends = %q", sends)
 	}
 }
@@ -644,7 +647,7 @@ func TestSpecAutoRunImplementSentItself(t *testing.T) {
 	m, sum, conv, _ := implementThread(t)
 	setSession(m, sum.ID, func(s *webSession) { s.spec.AutoSent = []string{"implement"} })
 	ownerStep(t, m, sum, conv, "/speckit-implement", "speckit-implement", "Did some.")
-	if sends := waitSends(t, conv, 2); sends[1] != "/speckit-implement" {
+	if sends := waitLongSends(t, conv, 2); sends[1] != "/speckit-implement" {
 		t.Fatalf("sends = %q", sends)
 	}
 }
@@ -660,7 +663,7 @@ func TestSpecAutoRunOpenSpec(t *testing.T) {
 	}
 	want := st.Feature.Next.Command
 	ownerStep(t, m, sum, conv, "/openspec-continue-change add-export", "openspec-continue-change", "Wrote the next artifact.")
-	if sends := waitSends(t, conv, 2); sends[1] != want {
+	if sends := waitLongSends(t, conv, 2); sends[1] != want {
 		t.Fatalf("sends = %q, want %q", sends, want)
 	}
 	if specCoreStep(spectools.OpenSpec, "explore", st.Feature) {
@@ -677,14 +680,14 @@ func TestSpecAutoRunImplementLimit(t *testing.T) {
 	tickTask(t, dir, "T001")
 	ownerStep(t, m, sum, conv, "/speckit-implement", "speckit-implement", "Did T001.")
 	for i, task := range []string{"T002", "T003"} {
-		if sends := waitSends(t, conv, i+2); sends[i+1] != "/speckit-implement" {
+		if sends := waitLongSends(t, conv, i+2); sends[i+1] != "/speckit-implement" {
 			t.Fatalf("sends = %q", sends)
 		}
 		sent(t, m, sum.ID)
 		tickTask(t, dir, task)
 		stepTurn(conv, "/speckit-implement-"+task, "speckit-implement", "Did "+task+".")
 	}
-	if sends := waitSends(t, conv, 4); sends[3] != "/speckit-converge" {
+	if sends := waitLongSends(t, conv, 4); sends[3] != "/speckit-converge" {
 		t.Fatalf("sends = %q", sends)
 	}
 }
@@ -702,7 +705,7 @@ func TestSpecAutoRunAssistedImplementAnswer(t *testing.T) {
 	settle(t, m, sum.ID)
 	decideWith(prov, agentapi.DecisionAnswer{Choice: "continue"}, nil)
 	ownerStep(t, m, sum, conv, "Use localhost.", "", "Noted.")
-	if sends := waitSends(t, conv, 3); sends[2] != "/speckit-implement" {
+	if sends := waitLongSends(t, conv, 3); sends[2] != "/speckit-implement" {
 		t.Fatalf("sends = %q", sends)
 	}
 }
@@ -719,7 +722,7 @@ func TestSpecAutoRunDrainRechecks(t *testing.T) {
 	m.mu.Lock()
 	m.kickDrainLocked(m.sessions[sum.ID])
 	m.mu.Unlock()
-	waitUntil(t, "the drop", func() bool {
+	waitLong(t, "the drop", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		return len(m.sessions[sum.ID].queue) == 0
@@ -803,7 +806,7 @@ func loadStep(t *testing.T, m *Manager, sum SessionSummary, conv *agenttest.Conv
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.EmitItem(agentapi.Item{ID: "u-" + text, Kind: agentapi.ItemUser, Text: text})
 	conv.Emit(agentapi.Event{Kind: agentapi.EventSkill, Skill: &agentapi.SkillLoad{ID: "s-" + text, Name: skill}})
-	waitUntil(t, "the load", func() bool {
+	waitLong(t, "the load", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		return m.sessions[sum.ID].specSkill == skill && slices.Contains(m.sessions[sum.ID].spec.Ran, step)
@@ -947,7 +950,7 @@ func TestSpecAutoRunQueuesUnderTheSendLock(t *testing.T) {
 			spec: &specQueued{auto: store.TurnSpecAuto{After: "specify", Mode: "yolo"}, seq: s.turnSeq - 1, stop: s.stopSeq, next: "clarify"}})
 	})
 	kickDrain(m, sum.ID)
-	waitUntil(t, "the drop", func() bool { return queueLen(m, sum.ID) == 0 })
+	waitLong(t, "the drop", func() bool { return queueLen(m, sum.ID) == 0 })
 	if spec := threadSpec(m, sum.ID); len(conv.Sends()) != 0 || len(spec.AutoSent) != 0 || countOf(m, "spec_auto_steps") != 0 {
 		t.Fatalf("sends %q, spec %+v", conv.Sends(), spec)
 	}
@@ -966,13 +969,13 @@ func TestSpecAutoRunDroppedStepResumes(t *testing.T) {
 			spec: &specQueued{auto: store.TurnSpecAuto{After: "specify", Mode: "yolo"}, seq: s.turnSeq, stop: s.stopSeq, next: "clarify"}})
 	})
 	kickDrain(m, sum.ID)
-	waitUntil(t, "the drop", func() bool { return queueLen(m, sum.ID) == 0 })
+	waitLong(t, "the drop", func() bool { return queueLen(m, sum.ID) == 0 })
 	if spec := threadSpec(m, sum.ID); len(spec.AutoSent) != 0 || len(conv.Sends()) != 0 {
 		t.Fatalf("dropped step recorded %+v", spec)
 	}
 	_, err := m.UpdateThreadSpec(sum.ID, SpecAction{Action: "resume"})
 	noErr(t, err)
-	if sends := waitSends(t, conv, 1); sends[0] != "/speckit-clarify" {
+	if sends := waitLongSends(t, conv, 1); sends[0] != "/speckit-clarify" {
 		t.Fatalf("sends = %q", sends)
 	}
 	waitSpec(t, m, sum.ID, "the record", func(s *store.WebSpec) bool { return slices.Equal(s.AutoSent, []string{"clarify"}) })
@@ -989,7 +992,7 @@ func TestSpecAutoRunConvergeReplacedIsARound(t *testing.T) {
 	}
 	writeTasks(t, dir, replaced)
 	stepTurn(conv, "/speckit-converge", "speckit-converge", "Replaced a task.")
-	if sends := waitSends(t, conv, 2); sends[1] != "/speckit-implement" {
+	if sends := waitLongSends(t, conv, 2); sends[1] != "/speckit-implement" {
 		t.Fatalf("sends = %q", sends)
 	}
 	waitSpec(t, m, sum.ID, "the round", func(s *store.WebSpec) bool { return s.ConvergeRounds == 1 })
@@ -1035,7 +1038,7 @@ func TestSpecAutoRunGateRounds(t *testing.T) {
 	m, sum, conv, dir := gated("test -f ok")
 	ownerStep(t, m, sum, conv, "/speckit-specify", "speckit-specify", "Spec written.", editItem("e1"))
 	for i := range checkGateRounds {
-		sends := waitSends(t, conv, i+2)
+		sends := waitLongSends(t, conv, i+2)
 		if !strings.Contains(sends[i+1], "uam ran `test -f ok`") {
 			t.Fatalf("sends = %q", sends)
 		}
@@ -1045,13 +1048,13 @@ func TestSpecAutoRunGateRounds(t *testing.T) {
 		}
 		stepTurn(conv, fmt.Sprintf("fix %d", i), "", "Fixed.", editItem(fmt.Sprintf("e-fix-%d", i)))
 	}
-	if sends := waitSends(t, conv, checkGateRounds+2); sends[checkGateRounds+1] != "/speckit-clarify" {
+	if sends := waitLongSends(t, conv, checkGateRounds+2); sends[checkGateRounds+1] != "/speckit-clarify" {
 		t.Fatalf("sends = %q", sends)
 	}
 
 	m2, sum2, conv2, _ := gated("false")
 	ownerStep(t, m2, sum2, conv2, "/speckit-specify", "speckit-specify", "Spec written.", editItem("e1"))
-	waitSends(t, conv2, 2)
+	waitLongSends(t, conv2, 2)
 	sent(t, m2, sum2.ID)
 	stepTurn(conv2, "fix", "", "Nothing to change.")
 	spec := waitSpec(t, m2, sum2.ID, "the hold", func(s *store.WebSpec) bool { return s.Wait != nil })
@@ -1078,8 +1081,8 @@ func TestSpecAutoRunResumeOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	waitSends(t, conv, 2)
-	waitUntil(t, "the resume's end", func() bool {
+	waitLongSends(t, conv, 2)
+	waitLong(t, "the resume's end", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		s := m.sessions[sum.ID]
@@ -1114,7 +1117,7 @@ func TestSpecAutoRunManualImplement(t *testing.T) {
 	setSession(m, sum.ID, func(s *webSession) { s.spec.Reruns, s.spec.RerunLimit = 10, 10 })
 	tickTask(t, dir, "T005")
 	ownerStep(t, m, sum, conv, "/speckit-implement", "speckit-implement", "Did some.")
-	if sends := waitSends(t, conv, 2); sends[1] != "/speckit-implement" {
+	if sends := waitLongSends(t, conv, 2); sends[1] != "/speckit-implement" {
 		t.Fatalf("sends = %q", sends)
 	}
 	spec := waitSpec(t, m, sum.ID, "the run's record", func(s *store.WebSpec) bool { return s.Reruns == 1 })
@@ -1213,15 +1216,15 @@ func TestSpecAutoRunCommitPoint(t *testing.T) {
 			m.mu.Unlock()
 			queueSpecStep(m, sum.ID, nil)
 			kickDrain(m, sum.ID)
-			waitUntil(t, "the step is taken for sending", sendingSpec(m, sum.ID, true))
+			waitLong(t, "the step is taken for sending", sendingSpec(m, sum.ID, true))
 			overtake(t, m, sum.ID)
 			m.mu.Lock()
 			delete(m.gitWrites, dir)
 			close(hold)
 			m.mu.Unlock()
-			waitUntil(t, "the send returns", sendingSpec(m, sum.ID, false))
+			waitLong(t, "the send returns", sendingSpec(m, sum.ID, false))
 			if name == "queued" {
-				if sends := waitSends(t, conv, 1); sends[0] != "mine" {
+				if sends := waitLongSends(t, conv, 1); sends[0] != "mine" {
 					t.Fatalf("sends = %q", sends)
 				}
 			} else {
@@ -1243,7 +1246,7 @@ func TestSpecAutoRunOwnerQueuedFirst(t *testing.T) {
 		s.queue = append(s.queue, QueuedPrompt{RequestID: mustUUID(t), Text: "mine", Settings: s.queue[0].Settings})
 	})
 	kickDrain(m, sum.ID)
-	if sends := waitSends(t, conv, 1); !slices.Equal(sends, []string{"mine"}) {
+	if sends := waitLongSends(t, conv, 1); !slices.Equal(sends, []string{"mine"}) {
 		t.Fatalf("sends = %q", sends)
 	}
 	if spec := threadSpec(m, sum.ID); len(spec.AutoSent) != 0 {
@@ -1329,7 +1332,7 @@ func TestSpecAutoRunCountsBeforeTheGate(t *testing.T) {
 		t.Fatalf("gate running %v, sends %q, spec %+v", gating, conv.Sends(), spec)
 	}
 	noErr(t, os.WriteFile(filepath.Join(dir, "gate-go"), nil, 0o600))
-	if sends := waitSends(t, conv, 2); sends[1] != "/speckit-implement" {
+	if sends := waitLongSends(t, conv, 2); sends[1] != "/speckit-implement" {
 		t.Fatalf("sends = %q", sends)
 	}
 }
@@ -1351,7 +1354,7 @@ func TestSpecAutoRunWaitsForBackgroundWork(t *testing.T) {
 	}
 	done := agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "server", Status: "completed"}}}
 	conv.Emit(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &done})
-	if sends := waitSends(t, conv, 2); sends[1] != "/speckit-clarify" {
+	if sends := waitLongSends(t, conv, 2); sends[1] != "/speckit-clarify" {
 		t.Fatalf("sends = %q", sends)
 	}
 }
@@ -1436,7 +1439,7 @@ func TestSpecAutoRunDueAfterWork(t *testing.T) {
 	}
 	emitTasks(conv, "running")
 	stepTurn(conv, "/speckit-specify", "speckit-specify", "Spec written.", editItem("e1"))
-	waitUntil(t, "the gate's end", func() bool {
+	waitLong(t, "the gate's end", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		return m.sessions[sum.ID].gate == nil && !busy(m.sessions[sum.ID].state())
@@ -1447,7 +1450,7 @@ func TestSpecAutoRunDueAfterWork(t *testing.T) {
 		t.Fatalf("sends %q", conv.Sends())
 	}
 	emitTasks(conv, "completed")
-	if sends := waitSends(t, conv, 2); sends[1] != "/speckit-clarify" {
+	if sends := waitLongSends(t, conv, 2); sends[1] != "/speckit-clarify" {
 		t.Fatalf("sends = %q", sends)
 	}
 
@@ -1457,12 +1460,12 @@ func TestSpecAutoRunDueAfterWork(t *testing.T) {
 		s.backgroundTasks = &agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "server", Status: "running"}}}
 	})
 	kickDrain(m2, sum2.ID)
-	waitUntil(t, "the drop", func() bool { return queueLen(m2, sum2.ID) == 0 })
+	waitLong(t, "the drop", func() bool { return queueLen(m2, sum2.ID) == 0 })
 	if len(conv2.Sends()) != 0 || threadSpec(m2, sum2.ID).Pending == nil {
 		t.Fatalf("sends %q", conv2.Sends())
 	}
 	emitTasks(conv2, "completed")
-	if sends := waitSends(t, conv2, 1); sends[0] != "/speckit-clarify" {
+	if sends := waitLongSends(t, conv2, 1); sends[0] != "/speckit-clarify" {
 		t.Fatalf("sends = %q", sends)
 	}
 }
@@ -1483,7 +1486,7 @@ func TestSpecAutoRunResumedTurnOrigin(t *testing.T) {
 			r := interruptedTurn{s, StateInterrupted, s.turnSeq}
 			m.mu.Unlock()
 			m.resumeTurn(r)
-			waitSends(t, conv, 1)
+			waitLongSends(t, conv, 1)
 			stepTurn(conv, "resume", "speckit-specify", "Spec written.")
 			settle(t, m, sum.ID)
 			if got := threadSpec(m, sum.ID).Last == "specify"; got != due {
@@ -1571,7 +1574,7 @@ func TestSpecAutoRunRestart(t *testing.T) {
 			}
 			_, err := m2.UpdateThreadSpec(sum.ID, SpecAction{Action: "resume"})
 			noErr(t, err)
-			waitUntil(t, "the resumed step", func() bool { return len(sent()) == 1 })
+			waitLong(t, "the resumed step", func() bool { return len(sent()) == 1 })
 			if sends := sent(); sends[0] != "/speckit-clarify" {
 				t.Fatalf("sends = %q", sends)
 			}
@@ -1614,13 +1617,13 @@ func TestSpecAutoRunOvertakenLooksAgain(t *testing.T) {
 	m.mu.Lock()
 	m.specAutoEvaluateLocked(m.sessions[sum.ID])
 	m.mu.Unlock()
-	waitUntil(t, "the step is taken for sending", sendingSpec(m, sum.ID, true))
+	waitLong(t, "the step is taken for sending", sendingSpec(m, sum.ID, true))
 	m.mu.Lock()
 	m.sessions[sum.ID].turnSeq++ // a state change no one published
 	delete(m.gitWrites, dir)
 	close(hold)
 	m.mu.Unlock()
-	if sends := waitSends(t, conv, 1); sends[0] != "/speckit-clarify" {
+	if sends := waitLongSends(t, conv, 1); sends[0] != "/speckit-clarify" {
 		t.Fatalf("sends = %q", sends)
 	}
 }
@@ -1733,7 +1736,7 @@ func TestSpecAutoRunMaybeSentRestart(t *testing.T) {
 	}
 	_, err = m2.UpdateThreadSpec(sum2.ID, SpecAction{Action: "resume"})
 	noErr(t, err)
-	waitUntil(t, "the resumed step", func() bool { return len(allSends(prov2)) == 1 })
+	waitLong(t, "the resumed step", func() bool { return len(allSends(prov2)) == 1 })
 	if sends := allSends(prov2); sends[0] != "/speckit-clarify" {
 		t.Fatalf("sends = %q", sends)
 	}
@@ -1830,6 +1833,8 @@ func TestSpecIdleChanged(t *testing.T) {
 		"subagents":  func(s *SessionSummary) { s.SubagentsRunning = 1 },
 		"background": func(s *SessionSummary) { s.BackgroundTasksRunning = 1 },
 		"spec":       func(s *SessionSummary) { s.SpecRev = 1 },
+		"budget":     func(s *SessionSummary) { s.Budget = &BudgetView{Reached: true} },
+		"mode lost":  func(s *SessionSummary) { s.ModeUnknown = true },
 		"objective": func(s *SessionSummary) {
 			s.Execution = &agentapi.ExecutionState{Known: true, Objective: &agentapi.AutopilotObjective{Status: "active"}}
 		},
@@ -1840,4 +1845,116 @@ func TestSpecIdleChanged(t *testing.T) {
 			t.Errorf("%s does not look", name)
 		}
 	}
+}
+
+// waitLong and waitLongSends wait as waitUntil and waitSends do, with a
+// bound a loaded machine does not reach; a passing wait returns as soon.
+func waitLong(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	waitUntilFor(t, 30*time.Second, what, cond)
+}
+
+func waitLongSends(t *testing.T, conv *agenttest.Conversation, n int) []string {
+	t.Helper()
+	waitLong(t, fmt.Sprintf("%d sends", n), func() bool { return len(conv.Sends()) >= n })
+	return conv.Sends()
+}
+
+// Seventh review regressions.
+
+// An interrupted turn counts as idle only for a step UAM may have sent
+// that the owner Resumed, with no continuation on its way; a step due as
+// UAM stopped during another turn stays held (finding 1).
+func TestSpecAutoRunInterruptedResume(t *testing.T) {
+	m, _, sum, conv, _ := autoThread(t, store.ModeYolo)
+	setSession(m, sum.ID, func(s *webSession) {
+		s.base = StateInterrupted
+		s.spec.Ran, s.spec.Last = []string{"specify"}, "specify"
+		s.spec.Pending = &store.WebSpecPending{After: "specify", Ran: true, Held: specHeldRestart}
+	})
+	st, err := m.UpdateThreadSpec(sum.ID, SpecAction{Action: "resume"})
+	noErr(t, err)
+	if p := st.Thread.Pending; p == nil || p.Held != specHeldGuard || !strings.HasPrefix(p.Reason, "UAM stopped during a turn") {
+		t.Fatalf("pending = %+v", p)
+	}
+	settle(t, m, sum.ID)
+	if len(conv.Sends()) != 0 {
+		t.Fatalf("sends = %q", conv.Sends())
+	}
+
+	m.mu.Lock()
+	s := m.sessions[sum.ID]
+	s.spec.Pending = &store.WebSpecPending{After: "specify", Ran: true, Resumed: true}
+	s.resuming = true
+	waiting := m.specIdleLocked(s)
+	s.resuming = false
+	ready := m.specIdleLocked(s)
+	m.mu.Unlock()
+	if waiting || !ready {
+		t.Fatalf("idle with a continuation on its way = %v, without = %v", waiting, ready)
+	}
+}
+
+// A spec step that never went, its Thread stopped meanwhile, leaves no
+// turn for the next start to continue (finding 2).
+func TestSpecAutoRunUnsentLeavesNoContinuation(t *testing.T) {
+	m, _, sum, conv, _ := autoThread(t, store.ModeYolo)
+	conv.SetSendHook(func(context.Context, string) error {
+		m.mu.Lock()
+		s := m.sessions[sum.ID]
+		s.setBase(StateInterrupted, interruptedDetail) // a stop in the send's window
+		s.resumeTurn = StateWorking
+		m.mu.Unlock()
+		return errors.New("refused")
+	})
+	setDue(m, sum.ID)
+	m.mu.Lock()
+	m.specAutoEvaluateLocked(m.sessions[sum.ID])
+	m.mu.Unlock()
+	waitSpec(t, m, sum.ID, "the refusal", func(s *store.WebSpec) bool { return s.Wait != nil })
+	m.mu.Lock()
+	s := m.sessions[sum.ID]
+	turn, base := s.resumeTurn, s.base
+	m.mu.Unlock()
+	if turn != "" || base == StateInterrupted {
+		t.Fatalf("resume turn %q, state %s", turn, base)
+	}
+}
+
+// A reached budget holds the due step and says so (finding 3).
+func TestSpecAutoRunBudgetHold(t *testing.T) {
+	m, _, sum, conv, _ := autoThread(t, store.ModeYolo)
+	setDue(m, sum.ID)
+	setSession(m, sum.ID, func(s *webSession) {
+		s.budget.Reached = true
+		m.specAutoEvaluateLocked(s)
+	})
+	p := threadSpec(m, sum.ID).Pending
+	if p == nil || p.Held != specHeldGuard || p.Reason != "Thread budget reached" || len(conv.Sends()) != 0 {
+		t.Fatalf("pending = %+v", p)
+	}
+}
+
+// A peer message steered into a turn that ended meanwhile looks at the due
+// step as the steer clears its slot (finding 4).
+func TestSpecAutoRunAfterSteerQueued(t *testing.T) {
+	m, _, _, _, ca, b, cb := twoThreads(t)
+	allowedQueued(t, m, ca, b)
+	_, err := m.UpdateSettings(SettingsPatch{SpecAutoRun: new(true)})
+	noErr(t, err)
+	setSession(m, b.ID, func(s *webSession) {
+		s.spec = &store.WebSpec{Mode: specAccepted, Tool: spectools.SpecKit, Pending: &store.WebSpecPending{After: "specify", Ran: true}}
+	})
+	cb.EmitTurn(agentapi.TurnWorking, "")
+	waitLong(t, "the turn", func() bool { return mustSummary(t, m, b.ID).State == StateWorking })
+	cb.SetSteerHook(func(context.Context, string) error {
+		// Allow all from now: the pair's check passed before the steer.
+		setSession(m, b.ID, func(s *webSession) { s.mode = store.ModeYolo })
+		cb.EmitTurn(agentapi.TurnCompleted, "")
+		waitLong(t, "the turn's end", func() bool { return mustSummary(t, m, b.ID).State == StateCompleted })
+		return nil
+	})
+	noErr(t, m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[0].ID))
+	// The look finds no feature in the folder: nothing is due any more.
+	waitLong(t, "the look", func() bool { return threadSpec(m, b.ID).Pending == nil })
 }

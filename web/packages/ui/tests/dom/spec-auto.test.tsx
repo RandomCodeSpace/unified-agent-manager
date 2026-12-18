@@ -153,7 +153,7 @@ describe('the words', () => {
 });
 
 describe('Settings → SDD', () => {
-  test('the switch is on and turns off', async () => {
+  test('the switch turns off and on (on under ?specauto, off by default on the service)', async () => {
     const save = vi.spyOn(api, 'updateWebSettings');
     history.replaceState(null, '', '/?specauto#settings');
     onTestFinished(() => history.replaceState(null, '', '/'));
@@ -161,9 +161,11 @@ describe('Settings → SDD', () => {
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
     await user.click(await screen.findByRole('button', { name: 'SDD', exact: true }));
     const sw = await screen.findByRole('switch', { name: 'Start the next step by itself' });
-    expect(sw.getAttribute('aria-checked')).toBe('true');
     await user.click(sw);
     expect(save).toHaveBeenCalledWith({ spec_auto_run: false });
     await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'));
+    await user.click(sw);
+    expect(save).toHaveBeenCalledWith({ spec_auto_run: true });
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
   });
 });

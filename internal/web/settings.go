@@ -631,7 +631,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.SDDStepAgentMap = maps.Clone(next.SDDStepAgentMap)
 		cfg.WebSettings.SDDGitLabIssues = next.SDDGitLabIssues
 		cfg.WebSettings.SDDExtensionSteps = next.SDDExtensionSteps
-		cfg.WebSettings.SpecAutoRunOff = !next.SpecAutoRun
+		cfg.WebSettings.SpecAutoRun = next.SpecAutoRun
 		cfg.WebSettings.SDDSpecKitConstitution = next.SDDSpecKitConstitution
 		cfg.WebSettings.SDDSpecKitCatalogs = next.SDDSpecKitCatalogs
 		cfg.WebSettings.SDDOpenSpecConfig = next.SDDOpenSpecConfig

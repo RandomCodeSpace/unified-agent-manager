@@ -71,8 +71,11 @@ func specIdleChanged(before, after SessionSummary) bool {
 	return before.State != after.State || before.SubagentsRunning != after.SubagentsRunning ||
 		before.BackgroundTasksRunning != after.BackgroundTasksRunning || before.Compacting != after.Compacting ||
 		before.Mode != after.Mode || before.Stage != after.Stage || before.SpecRev != after.SpecRev ||
-		before.QueuePaused != after.QueuePaused || objectiveActive(before.Execution) != objectiveActive(after.Execution)
+		before.QueuePaused != after.QueuePaused || objectiveActive(before.Execution) != objectiveActive(after.Execution) ||
+		before.ModeUnknown != after.ModeUnknown || budgetReached(before.Budget) != budgetReached(after.Budget)
 }
+
+func budgetReached(b *BudgetView) bool { return b != nil && b.Reached }
 
 func objectiveActive(e *agentapi.ExecutionState) bool {
 	return e != nil && e.Known && e.Objective != nil && e.Objective.Status == "active"
@@ -249,9 +252,14 @@ func (m *Manager) specAutoOpenLocked(s *webSession) bool {
 func (m *Manager) specIdleLocked(s *webSession) bool {
 	// A question or permission waiting is in the state; what Allow all
 	// answers by itself does not hold the step.
+	// An interrupted turn counts only for a step UAM may have sent that the
+	// owner Resumed, with no continuation of that turn on its way. A
+	// reached budget holds the step visibly (uamSendGuardLocked).
 	st := s.state()
-	return !m.closed && !s.removed && s.stage == StageActive && (st == StateCompleted || st == StateIdle || st == StateClosed || st == StateInterrupted) && s.ownerStop == 0 &&
-		!s.budget.Reached && s.wrap == nil && s.gate == nil && !m.specWorkingLocked(s)
+	p := specPending(s.spec)
+	interrupted := st == StateInterrupted && p != nil && p.Resumed && !s.resuming
+	return !m.closed && !s.removed && s.stage == StageActive && (st == StateCompleted || st == StateIdle || st == StateClosed || interrupted) && s.ownerStop == 0 &&
+		s.wrap == nil && s.gate == nil && !m.specWorkingLocked(s)
 }
 
 // specWorkingLocked reports whether s still works after its turn, as the

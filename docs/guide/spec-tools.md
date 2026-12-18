@@ -379,7 +379,7 @@ left convergence tasks open, appended or replaced, UAM stops and the row reads "
 times." The open-task rules for Implement apply inside the loop too.
 
 The **Start the next step by itself** switch in [[guide/settings#SDD|Settings
-→ SDD]] turns this off. It is on by default. With it off, every mode waits
+→ SDD]] turns this on. It is off by default. With it off, every mode waits
 for your click.
 
 The [[guide/settings|Spec Kit and OpenSpec]] switch in **Projects &

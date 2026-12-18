@@ -252,7 +252,7 @@ function IssuesSwitch({
   );
 }
 
-/** Start the next step by itself (mock D): on by default; off, every mode waits for the owner's click. */
+/** Start the next step by itself (mock D): off by default; off, every mode waits for the owner's click. */
 function AutoRunSwitch({
   on,
   onSave,
@@ -270,7 +270,7 @@ function AutoRunSwitch({
         id="sdd-auto-run"
         label="Start the next step by itself"
         helpVisible
-        help="When a guided step ends, Allow all starts the next one. Assisted asks the Decision model whether the step left a question for you, and waits only then, saying why. Safe always waits. A blocker, a question from the agent, a queued message or Stop always pauses. Hold in the step row keeps a Thread waiting until you resume. On by default."
+        help="When a guided step ends, Allow all starts the next one. Assisted asks the Decision model whether the step left a question for you, and waits only then, saying why. Safe always waits. A blocker, a question from the agent, a queued message or Stop always pauses. Hold in the step row keeps a Thread waiting until you resume. Off by default."
       >
         <Switch
           aria-label="Start the next step by itself"

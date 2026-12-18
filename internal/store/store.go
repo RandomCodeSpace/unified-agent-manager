@@ -802,6 +802,9 @@ type WebSpecPending struct {
 	Held      string `json:"held,omitempty"`
 	Reason    string `json:"reason,omitempty"`
 	ID        uint64 `json:"-"`
+	// Resumed is set, in memory, once the owner Resumed a step UAM may
+	// have sent: it goes even from an interrupted turn.
+	Resumed bool `json:"-"`
 }
 
 // WebSpecWait is why uam left the step Next, after the step After ended,
@@ -1216,9 +1219,9 @@ type WebSettings struct {
 	// SDDExtensionSteps shows Spec Kit extension hooks and command sets in
 	// Threads. Off when absent.
 	SDDExtensionSteps bool `json:"sdd_extension_steps,omitempty"`
-	// SpecAutoRunOff keeps uam from starting the next guided spec step by
-	// itself. On when absent.
-	SpecAutoRunOff bool `json:"spec_auto_run_off,omitempty"`
+	// SpecAutoRun has uam start the next guided spec step by itself. Off
+	// when absent.
+	SpecAutoRun bool `json:"spec_auto_run,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a Spec Kit or OpenSpec setup adds to a Project: an
 	// absolute path, a path starting with ~/ or an https address. None when

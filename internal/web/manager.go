@@ -497,7 +497,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
 		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, GitHubMCP: cfg.WebSettings.GitHubMCP, ToolPrograms: cfg.WebSettings.ToolPrograms, RoutineEvents: cfg.WebSettings.RoutineEvents, Backups: cfg.WebSettings.Backups, CIFixLoop: cfg.WebSettings.CIFixLoop, MergeWhenGreen: cfg.WebSettings.MergeWhenGreen, ReviewFeedback: cfg.WebSettings.ReviewFeedback, UAMToolsOnDemand: cfg.WebSettings.UAMToolsOnDemand, CheckDigest: cfg.WebSettings.CheckDigest, RepoTool: cfg.WebSettings.RepoTool, CheckGate: cfg.WebSettings.CheckGate, FailureRetry: cfg.WebSettings.FailureRetry, RetitleThreads: cfg.WebSettings.RetitleThreads, AutoModeRecovery: cfg.WebSettings.AutoModeRecovery, ResumeInterrupted: cfg.WebSettings.ResumeInterrupted, ThreadMessages: cfg.WebSettings.ThreadMessages, HandoffEvidence: cfg.WebSettings.HandoffEvidence, ProviderIcons: cfg.WebSettings.ProviderIcons, Autopilot: cfg.WebSettings.Autopilot, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch, AllowAllDecide: cfg.WebSettings.AllowAllDecide, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,
-		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SpecTools: !cfg.WebSettings.SpecToolsOff, SDDSuggestExtensions: cfg.WebSettings.SDDSuggestExtensions, SDDExtensionSteps: cfg.WebSettings.SDDExtensionSteps, SDDGitLabIssues: cfg.WebSettings.SDDGitLabIssues, SDDStepAgents: cfg.WebSettings.SDDStepAgents, SDDStepAgentMap: loadedStepAgents(cfg.WebSettings.SDDStepAgentMap), SpecAutoRun: !cfg.WebSettings.SpecAutoRunOff,
+		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SpecTools: !cfg.WebSettings.SpecToolsOff, SDDSuggestExtensions: cfg.WebSettings.SDDSuggestExtensions, SDDExtensionSteps: cfg.WebSettings.SDDExtensionSteps, SDDGitLabIssues: cfg.WebSettings.SDDGitLabIssues, SDDStepAgents: cfg.WebSettings.SDDStepAgents, SDDStepAgentMap: loadedStepAgents(cfg.WebSettings.SDDStepAgentMap), SpecAutoRun: cfg.WebSettings.SpecAutoRun,
 		SDDSpecKitConstitution: cfg.WebSettings.SDDSpecKitConstitution, SDDSpecKitCatalogs: cfg.WebSettings.SDDSpecKitCatalogs, SDDOpenSpecConfig: cfg.WebSettings.SDDOpenSpecConfig, SDDFound: lookSDD()}
 	m.settings.loadFirstSteps(&cfg.WebSettings)
 	if p := cfg.WebSettings.BranchPrefix; p != nil {
@@ -542,6 +542,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		// continued by itself: it shows that hold (loadSpec).
 		if m.settings.ResumeInterrupted && turnRunning(prior) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
 			resume = append(resume, interruptedTurn{s, prior, s.turnSeq})
+			s.resuming = true
 		}
 		s.persisted = s.key()
 		m.sessions[s.id] = s
@@ -617,6 +618,11 @@ func (m *Manager) Start(ctx context.Context) error {
 	go m.supervise("image loop", m.imageLoop)
 	if err := m.flush(); err != nil {
 		log.Warn("persist interrupted web sessions failed", "error", err)
+		m.mu.Lock()
+		for _, r := range resume {
+			r.s.resuming = false // no continuation goes
+		}
+		m.mu.Unlock()
 	} else if len(resume) != 0 {
 		// Consume the markers durably before contacting any provider.
 		m.wg.Add(1)

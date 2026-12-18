@@ -51,6 +51,10 @@ func (m *Manager) canResumeLocked(r *interruptedTurn) bool {
 // message's outcome is not confirmed.
 var errUncertainSend = newError(http.StatusConflict, "the last message's outcome is not confirmed")
 
+// errBudgetHold refuses a turn uam would send by itself past the Thread's
+// budget.
+var errBudgetHold = newError(http.StatusConflict, "Thread budget reached")
+
 // uamSendGuardLocked is why uam must not send s a turn by itself now (a
 // continuation after a restart, a spec step): the Thread is read-only, a
 // rewind is not reconciled, or the last message's outcome is unknown. Its
@@ -64,6 +68,9 @@ func (m *Manager) uamSendGuardLocked(s *webSession) error {
 	}
 	if s.last != nil && s.last.Status == SubmissionUncertain || specMaybeSent(s.spec) {
 		return errUncertainSend
+	}
+	if s.budget.Reached {
+		return errBudgetHold
 	}
 	return nil
 }
@@ -81,6 +88,11 @@ func (m *Manager) resumeTurn(r interruptedTurn) {
 	s := r.s
 	s.op.Lock()
 	defer s.op.Unlock()
+	defer func() {
+		m.mu.Lock()
+		s.resuming = false
+		m.mu.Unlock()
+	}()
 	m.mu.Lock()
 	ok := m.canResumeLocked(&r)
 	m.mu.Unlock()

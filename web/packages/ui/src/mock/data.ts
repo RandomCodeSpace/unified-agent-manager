@@ -3288,6 +3288,8 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       autopilot: true,
       // On by default, as on the service; the routes answer only under `?mock&spec=<scenario>` (mock/spec.ts).
       spec_tools: true,
+      // Off by default, as on the service; `?mock&specauto` turns it on.
+      spec_auto_run: false,
       // The setting names a model with effort and a long context, so the Settings section and a draft show them resolved.
       task_defaults: {
         provider: 'copilot',
