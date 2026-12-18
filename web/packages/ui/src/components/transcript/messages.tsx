@@ -3,7 +3,7 @@ import { memo, useContext, useState, type ReactNode } from 'react';
 import type { Item, TurnPeer } from '../../api';
 import { cn } from '../../lib/cn';
 import type { Stamp } from '../../lib/receipts';
-import { specCommand } from '../../lib/spec';
+import { specCommand, splitAgentLines } from '../../lib/spec';
 import { parseActionLine } from '../../lib/surface';
 import { duration, peerText, rerunShown } from '../../lib/transcript';
 import { ItemAttachments } from '../Attachments';
@@ -12,7 +12,7 @@ import { BodyNotice, HELD_PREVIEW, useItemBody, useWholeText, type WholeText } f
 import { PlanNotice } from '../Plan';
 import { Receipts } from '../Receipts';
 import { ReferenceProse } from '../ReferenceCite';
-import { SpecMessageBadge } from '../spec/SpecRow';
+import { SpecAgentLines, SpecMessageBadge } from '../spec/SpecRow';
 import { SurfaceActionChip } from '../SurfaceActionChip';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
@@ -149,6 +149,8 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, 
   // A spec step's command shows as its badge, the owner's words after it, also in a shortened message; Copy and the
   // hover keep the command.
   const spec = peer ? null : specCommand(text);
+  // The agent lines UAM added to a step (Send steps to agents) show under it with an agent glyph.
+  const agentParts = spec ? splitAgentLines(spec.rest) : null;
   const bubble = action ? (
     <SurfaceActionChip action={action} sessionId={sessionId} />
   ) : (
@@ -170,18 +172,19 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, 
       {spec ? (
         <div className="min-w-0">
           <SpecMessageBadge spec={spec} />
-          {spec.rest.trim() &&
+          {agentParts?.rest.trim() &&
             (whole?.status === 'whole' ? (
-              plainText(spec.rest)
+              plainText(agentParts.rest)
             ) : (
               <Markdown
-                text={spec.rest}
+                text={agentParts.rest}
                 className="md-own inline [&>p:first-child]:inline"
                 breaks
                 tally={false}
                 rich={false}
               />
             ))}
+          {!!agentParts?.lines.length && <SpecAgentLines lines={agentParts.lines} />}
         </div>
       ) : (
         text &&

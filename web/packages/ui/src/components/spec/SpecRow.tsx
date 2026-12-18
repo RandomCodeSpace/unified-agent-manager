@@ -1,5 +1,5 @@
-import { ArrowRight, Check, FileText, TriangleAlert } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, Bot, Check, FileText, TriangleAlert } from 'lucide-react';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
   describeError,
@@ -8,6 +8,8 @@ import {
   type SpecOrgChoices,
   type SpecProblem,
   type SpecSetup,
+  type SpecStepAgent,
+  type SpecStepAgents,
   type SpecTool,
   type SpecToolStatus,
 } from '../../api';
@@ -21,6 +23,7 @@ import {
   stepTasks,
   stepTurn,
   stepWord,
+  type AgentLine,
   type SpecCommand,
   type SpecRow as Row,
 } from '../../lib/spec';
@@ -29,7 +32,7 @@ import { Dialog } from '../ui/dialog';
 import { Meter } from '../ui/meter';
 import { Spinner } from '../ui/spinner';
 import { Textarea } from '../ui/textarea';
-import { useApp } from '../common';
+import { clockTime, useApp } from '../common';
 import { RestartConfirm, clearRestartReceipt, restartBusyCount, saveRestartReceipt } from '../UamService';
 import { OrgFiles, type OrgEditing, type OrgError } from './OrgFiles';
 import type { SpecControl } from './useSpec';
@@ -74,6 +77,87 @@ export function SpecMessageBadge({ spec }: Readonly<{ spec: SpecCommand }>) {
         </>
       )}
     </span>
+  );
+}
+
+/** The agent lines UAM added to a step's message, each with an agent glyph and the agent's name as code. */
+export function SpecAgentLines({ lines }: Readonly<{ lines: AgentLine[] }>) {
+  return (
+    <span className="mt-1 flex flex-col gap-0.5 text-ui text-body">
+      {lines.map((l) => (
+        <span key={`${l.before}${l.name}`} className="flex min-w-0 items-center gap-1.5">
+          <Bot aria-hidden="true" className="size-3.5 shrink-0 text-activity" />
+          <span className="min-w-0">
+            {l.before}
+            {agentCode(l.name)}
+            {l.after}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+const agentCode = (name: string) => (
+  <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm text-ink">{name}</code>
+);
+
+/** Names in a sentence: "a", "a and b", "a, b and c". */
+function andList(items: ReactNode[]): ReactNode {
+  return items.map((it, i) => (
+    <Fragment key={i}>
+      {i > 0 && (i === items.length - 1 ? ' and ' : ', ')}
+      {it}
+    </Fragment>
+  ));
+}
+
+const KIND_WORDS = { test: 'test tasks', parallel: 'parallel [P] tasks' } as const;
+
+/**
+ * The step row's sub-line while Send steps to agents named agents for the step that runs or just ran: whom Copilot
+ * started and when, a task kind tasks.md had none of, and, once the turn ended, the agents Copilot never started.
+ */
+function StepAgentsLine({ agents }: Readonly<{ agents: SpecStepAgents }>) {
+  const named = agents.agents.filter((a) => !a.none);
+  const started = named.filter((a) => a.started_at);
+  const waiting = named.filter((a) => !a.started_at);
+  const none = agents.agents.filter((a) => a.none && a.kind !== 'step');
+  const names = (list: SpecStepAgent[]) => andList([...new Set(list.map((a) => a.name))].map((n) => agentCode(n)));
+  const noneWords = none.map((a) => ` · ${KIND_WORDS[a.kind as 'test' | 'parallel']}: none in this feature`).join('');
+  if (agents.ended && !started.length && waiting.length) {
+    return (
+      <p data-step-agents="skipped" className="flex basis-full items-center gap-1.5 text-caption text-warning">
+        <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="min-w-0">Copilot did the step itself: the turn ended without starting {names(waiting)}.</span>
+      </p>
+    );
+  }
+  const first = started.map((a) => a.started_at!).sort()[0];
+  return (
+    <p
+      data-step-agents={started.length ? 'started' : 'waiting'}
+      className={cn('flex basis-full items-center gap-1.5 text-caption', started.length ? 'text-body' : 'text-muted')}
+    >
+      {started.length > 0 && <Check aria-hidden="true" className="size-3.5 shrink-0 text-positive" strokeWidth={2.5} />}
+      <span className="min-w-0">
+        {started.length ? (
+          <>
+            Copilot started {names(started)}
+            {started.length === 1 && first && ` at ${clockTime(first, true)}`}
+          </>
+        ) : (
+          <>Copilot has not started {names(waiting)} yet</>
+        )}
+        {started.length > 0 && waiting.length > 0 && (
+          <span className={agents.ended ? 'text-warning' : 'text-muted'}>
+            {' '}
+            · {agents.ended ? 'the turn ended without starting' : 'not started yet:'} {names(waiting)}
+          </span>
+        )}
+        {noneWords}
+      </span>
+    </p>
   );
 }
 
@@ -448,6 +532,7 @@ export function SpecTopRow({
         <StepRow
           tool={row.tool}
           feature={row.feature}
+          agents={row.agents}
           control={control}
           answering={answering}
           off={off || !control.canRun}
@@ -539,25 +624,32 @@ export function SpecTopRow({
 function StepRow({
   tool,
   feature,
+  agents,
   control,
   answering,
   off,
 }: Readonly<{
   tool: SpecTool;
   feature: SpecFeature;
+  agents?: SpecStepAgents;
   control: SpecControl;
   answering: boolean;
   off: boolean;
 }>) {
-  const { label, index, count } = currentStep(feature);
+  const current = currentStep(feature);
+  const { index, count } = current;
   const tasks = stepTasks(feature);
   const next = feature.next;
+  // The step that runs, or the one that just ran, with the agents its message named.
+  const named = agents && (feature.running || agents.ended) ? agents : undefined;
+  const stepAgent = named?.agents.find((a) => a.kind === 'step')?.name;
+  const label = named && !feature.running ? stepWord(tool, named.step) : current.label;
   const place = tasks ? `${tasks.done} of ${tasks.total} tasks` : `step ${index + 1} of ${count}`;
   const lead = (
     <>
       <ToolBadge tool={tool} />
       <span className="min-w-0 truncate text-ui text-body">
-        <strong className="font-semibold text-ink">{label}</strong> · {place}
+        <strong className="font-semibold text-ink">{label}</strong> · {stepAgent ? agentCode(stepAgent) : place}
       </span>
       {tasks ? (
         <Meter
@@ -617,6 +709,7 @@ function StepRow({
             </>
           ))}
       </span>
+      {named && named.agents.length > 0 && <StepAgentsLine agents={named} />}
     </>
   );
 }

@@ -664,3 +664,30 @@ func TestGlob(t *testing.T) {
 		t.Errorf("bad pattern = %v", got)
 	}
 }
+
+// Test tasks are named by their line or their heading; parallel ones are
+// marked [P]. A feature without tasks.md has neither.
+func TestTaskKinds(t *testing.T) {
+	dir := t.TempDir()
+	feature := "specs/001-a"
+	if err := os.MkdirAll(filepath.Join(dir, feature), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if test, parallel := TaskKinds(dir, feature); test || parallel {
+		t.Fatalf("no tasks.md = %v %v", test, parallel)
+	}
+	for text, want := range map[string][2]bool{
+		"## Phase 1\n- [ ] T001 Build it\n":                                {false, false},
+		"## Phase 1\n- [ ] T001 [P] Build it\n":                            {false, true},
+		"### Tests for User Story 1\n\n- [x] T010 Contract for the API\n":  {true, false},
+		"## Phase 1\n- [ ] T011 [P] Integration test in tests/a_test.go\n": {true, true},
+		"Notes about tests and [P]\n- not a task [P] test\n":               {false, false},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, feature, "tasks.md"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if test, parallel := TaskKinds(dir, feature); test != want[0] || parallel != want[1] {
+			t.Errorf("%q = %v %v", text, test, parallel)
+		}
+	}
+}

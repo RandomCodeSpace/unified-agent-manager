@@ -241,6 +241,7 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.failure_retry", onOff(st.FailureRetry)},
 		{"config.retitle_threads", onOff(st.RetitleThreads)},
 		{"config.sdd_suggest_extensions", onOff(st.SDDSuggestExtensions)},
+		{"config.sdd_step_agents", onOff(st.SDDStepAgents)},
 		{"config.auto_mode_recovery", onOff(st.AutoModeRecovery)},
 		{"config.repo_tool", onOff(st.RepoTool)},
 		{"config.check_digest", onOff(st.CheckDigest)},

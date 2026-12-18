@@ -109,6 +109,7 @@ export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Tra
         skills?: string[] | null;
         branch_prefix?: string;
         check_command?: string;
+        step_agents?: Record<string, string>;
       },
     ) => call<Project>('PATCH', `/api/projects/${enc(id)}`, body),
     /** The check command found in each Project's folder, by Project ID; a Project with none is absent. */
@@ -201,6 +202,12 @@ export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Tra
       call<{ agents: ConfigurationDefinition[] }>(
         'GET',
         `/api/projects/${enc(projectId)}/agents?provider=${encodeURIComponent(provider)}`,
+      ),
+    /** The agents a step can be mapped to: the ones the model may start, without built-in and Spec Kit's own agents. Without a Project, Copilot's user, plugin and remote agents; with one, also the Project's own. */
+    stepAgents: (projectId: string | null, provider: string) =>
+      call<{ agents: ConfigurationDefinition[] }>(
+        'GET',
+        `${projectId ? `/api/projects/${enc(projectId)}` : '/api'}/step-agents?provider=${encodeURIComponent(provider)}`,
       ),
     /** The skills a Thread of the Project can be offered, without uam's own, and the Project's own list, absent for every skill (`thread-skills-v1`). */
     projectSkills: (projectId: string) =>

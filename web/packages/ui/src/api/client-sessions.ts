@@ -230,7 +230,7 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       text: string,
       request_id: string,
       mode: PromptMode = 'send',
-      extras: PromptExtras & { settings?: PromptSettings; compact_first?: boolean } = {},
+      extras: PromptExtras & { settings?: PromptSettings; compact_first?: boolean; spec_step?: boolean } = {},
     ) => {
       const late = new AbortController();
       const timer = setTimeout(() => late.abort(), PROMPT_TIMEOUT_MS);

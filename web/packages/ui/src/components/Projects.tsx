@@ -1,6 +1,6 @@
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
-import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History, RefreshCw } from 'lucide-react';
+import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History, RefreshCw, RotateCcw } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState, type SubmitEvent } from 'react';
 import {
   PICKED_BADGE_COLORS,
@@ -11,12 +11,14 @@ import {
   type BranchLinkDetection,
   type Project,
   type SessionSummary,
+  type SpecTool,
 } from '../api';
 import { Loading, Note, ProjectBadge, useApp } from './common';
 import { cn } from '../lib/cn';
 import { cleanPath } from '../lib/folders';
 import { styleItems } from './OutputStyles';
 import { SkillChoices } from './SkillChoices';
+import { StepAgentsTable, stepAgentProvider, stepAgentsDiffer, useStepAgentChoices } from './spec/StepAgents';
 import { PreviousSessionsDialog, canImport } from './PreviousSessions';
 import { Field } from './TaskDefaults';
 import { Button } from './ui/button';
@@ -295,6 +297,74 @@ function SpecExtensionsRow({ project, onManage }: Readonly<{ project: Project; o
 }
 
 /**
+ * Project settings' step agents (rsa D), while Settings → SDD sends steps to agents: Settings' table for the tools set
+ * up in the Project, with its own agents offered too. A row that follows Settings shows the Settings value in grey;
+ * a changed row is plain with a dot. Saved with the dialog.
+ */
+function ProjectStepAgents({
+  project,
+  value,
+  onChange,
+}: Readonly<{ project: Project; value: Record<string, string>; onChange: (next: Record<string, string>) => void }>) {
+  const api = useApi();
+  const { settings } = useApp();
+  const base = settings.sdd_step_agent_map ?? {};
+  const { agents, error } = useStepAgentChoices(true, project.id, stepAgentProvider(settings));
+  const [tools, setTools] = useState<SpecTool[] | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    api.projectSpec(project.id, controller.signal).then(
+      (s) => setTools((s.tools ?? []).filter((t) => t.configured).map((t) => t.tool)),
+      () => setTools([]),
+    );
+    return () => controller.abort();
+  }, [api, project.id]);
+  if (!tools) return null;
+  const found = settings.sdd_found;
+  const shown: SpecTool[] = tools.length ? tools : (['speckit', 'openspec'] as const).filter((t) => !found || found[t]);
+  const differ = stepAgentsDiffer(value, base);
+  return (
+    <section aria-labelledby="edit-step-agents" className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 id="edit-step-agents" className="text-ui font-semibold text-ink">
+          Step agents
+        </h3>
+        {differ > 0 && (
+          <span className="flex items-center gap-1.5 text-ui text-muted">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-activity" />
+            {differ} differ{differ === 1 ? 's' : ''} from Settings
+          </span>
+        )}
+        <span className="flex-1" />
+        {Object.keys(value).length > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => onChange({})}>
+            <RotateCcw />
+            Use Settings for all
+          </Button>
+        )}
+      </div>
+      {error && (
+        <Note tone="error" role="alert">
+          {error}
+        </Note>
+      )}
+      <StepAgentsTable
+        id="edit-step-agent"
+        tools={shown}
+        agents={agents}
+        value={value}
+        base={base}
+        onChange={onChange}
+      />
+      <p className="text-caption text-muted">
+        A row that follows Settings shows the Settings value in grey. Picking the same agent as Settings makes the row
+        follow Settings again.
+      </p>
+    </section>
+  );
+}
+
+/**
  * The one place for a Project: its name, with Previous sessions (import) and Remove project
  * opening over it, so closing either lands back here. What new Tasks start with is in Settings.
  */
@@ -342,6 +412,8 @@ export function EditProjectDialog({
   const globalPrefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
   const builtin = meta?.output_styles ?? [];
   const styled = !!(settings.output_styles?.length || builtin.length);
+  const [stepAgents, setStepAgents] = useState(project.step_agents ?? {});
+  const stepAgentsChanged = JSON.stringify(stepAgents) !== JSON.stringify(project.step_agents ?? {});
   const [skills, setSkills] = useState(project.skills);
   const skillsChanged = JSON.stringify(skills) !== JSON.stringify(project.skills);
   const [detecting, setDetecting] = useState(false);
@@ -371,6 +443,7 @@ export function EditProjectDialog({
           ...(style !== (project.output_style ?? '') && { output_style: style }),
           ...(skillsChanged && { skills: skills ?? null }),
           ...(prefix.trim() !== (project.branch_prefix ?? '') && { branch_prefix: prefix.trim() }),
+          ...(stepAgentsChanged && { step_agents: stepAgents }),
         }),
       );
       onClose();
@@ -575,6 +648,9 @@ export function EditProjectDialog({
                 : undefined
             }
           />
+        )}
+        {!project.scratch && settings.sdd_step_agents && settings.spec_tools !== false && (
+          <ProjectStepAgents project={project} value={stepAgents} onChange={setStepAgents} />
         )}
         {!project.scratch && <DirectoryAccess key={project.id} id={project.id} project collapsed />}
         <section aria-labelledby="edit-skills" className="flex min-w-0 flex-col gap-1">

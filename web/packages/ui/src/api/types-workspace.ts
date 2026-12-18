@@ -9,6 +9,8 @@ export interface ConfigurationDefinition {
   path?: string;
   enabled?: boolean;
   user_invocable?: boolean;
+  /** Set on an agent the model may not start as a subagent; such an agent is no step agent. */
+  disable_model_invocation?: boolean;
 }
 
 /** A suggested branch link: `source` says whether it was built from the GitLab project's web address glab read (`gitlab_url`) or from the origin remote; an older server sends neither. */
@@ -62,6 +64,8 @@ export interface Project {
   check_command?: string;
   /** No Project: each Thread runs in a new folder of its own under `dir` and is deleted with it. It cannot be renamed or removed; absent elsewhere. */
   scratch?: boolean;
+  /** The step agents this Project sets apart from `Settings.sdd_step_agent_map`, by step key; '' is Copilot decides. A step not listed follows Settings. */
+  step_agents?: Record<string, string>;
 }
 
 /** One component of a surface: its `id`, its catalog name and the catalog's props for it. */
@@ -660,6 +664,23 @@ export interface SpecState {
   feature?: SpecFeature;
   /** The Spec Kit extensions installed in the Project; absent from an older service. */
   extensions?: { id: string; name: string }[];
+  /** The agents the last step UAM sent named (Send steps to agents); absent when it named none. */
+  step_agents?: SpecStepAgents;
+}
+
+/** One agent a step's turn named: `none` marks a task kind tasks.md had no tasks of, whose line was left out; `started_at` is when Copilot started it, absent before. */
+export interface SpecStepAgent {
+  kind: 'step' | 'test' | 'parallel';
+  name: string;
+  none?: boolean;
+  started_at?: string;
+}
+
+/** The agents of the last step UAM sent, and whether the turn that ran it ended. */
+export interface SpecStepAgents {
+  step: string;
+  agents: SpecStepAgent[];
+  ended: boolean;
 }
 
 /** `POST /api/sessions/{id}/spec/check`'s answer: the state, and why the Thread's skills were not reloaded, if not. */

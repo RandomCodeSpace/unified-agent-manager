@@ -195,6 +195,8 @@ export interface FirstMessage {
   place?: ThreadPlace;
   /** The draft's answer to its spec tool's offer, recorded on the Thread before the message goes. */
   spec?: 'accept' | 'decline';
+  /** The text is a spec step's turn (a Run, or the accepted draft's first step): the service adds its agent lines. */
+  spec_step?: boolean;
 }
 
 /** A composer for a Task that does not exist yet: `send` creates it and delivers the message, and throws while nothing was created. */

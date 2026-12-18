@@ -38,6 +38,9 @@ type SpecState struct {
 	Feature        *spectools.Feature `json:"feature,omitempty"`
 	// Extensions are the Spec Kit extensions installed in the folder.
 	Extensions []spectools.InstalledExtension `json:"extensions"`
+	// StepAgents are the agents the last step UAM sent named
+	// (spec_agents.go); nil when it named none.
+	StepAgents *SpecStepAgents `json:"step_agents,omitempty"`
 }
 
 type specStateAlias SpecState
@@ -110,11 +113,13 @@ func (m *Manager) ThreadSpec(id string) (SpecState, error) {
 		return SpecState{}, nil
 	}
 	dir, dismissed, scratch := m.specFolderLocked(s)
-	thread, skill, sources := cloneSpec(s.spec), s.specSkillLocked(), m.settings.orgSources()
+	thread, skill, sources, agents := cloneSpec(s.spec), s.specSkillLocked(), m.settings.orgSources(), m.stepAgentsStateLocked(s)
 	m.mu.Unlock()
 	detected := spectools.Detect(dir, specLookPath)
 	detected.PreviewOrgFiles(dir, sources)
-	return specState(dir, detected, dismissed, scratch, thread, skill), nil
+	out := specState(dir, detected, dismissed, scratch, thread, skill)
+	out.StepAgents = agents
+	return out, nil
 }
 
 // specFolderLocked returns the folder s reads spec tools in, whether its
@@ -276,10 +281,12 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	}
 	s.spec = next
 	m.persistLocked(s)
-	thread, skill := cloneSpec(s.spec), s.specSkillLocked()
+	thread, skill, agents := cloneSpec(s.spec), s.specSkillLocked(), m.stepAgentsStateLocked(s)
 	m.mu.Unlock()
 	detected.PreviewOrgFiles(dir, sources)
-	return specState(dir, detected, dismissed, scratch, thread, skill), nil
+	out := specState(dir, detected, dismissed, scratch, thread, skill)
+	out.StepAgents = agents
+	return out, nil
 }
 
 // configured reports whether tool is set up in the folder st read.
@@ -393,6 +400,11 @@ func cloneSpec(s *store.WebSpec) *store.WebSpec {
 	}
 	c := *s
 	c.Ran, c.Skipped = slices.Clone(s.Ran), slices.Clone(s.Skipped)
+	if s.Agents != nil {
+		a := *s.Agents
+		a.Agents = slices.Clone(s.Agents.Agents)
+		c.Agents = &a
+	}
 	return &c
 }
 

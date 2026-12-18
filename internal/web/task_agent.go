@@ -31,6 +31,29 @@ func (m *Manager) TaskAgents(projectID, provider string) ([]agentapi.Configurati
 }
 
 func (m *Manager) offeredAgents(provider, workdir string) ([]agentapi.ConfigurationDefinition, error) {
+	// A folder that is gone offers nothing; native discovery would only fail on it.
+	if info, err := os.Stat(workdir); err != nil || !info.IsDir() {
+		if _, err := m.agentDiscoverer(provider); err != nil {
+			return nil, err
+		}
+		return []agentapi.ConfigurationDefinition{}, nil
+	}
+	all, err := m.discoverAgents(provider, []string{workdir})
+	if err != nil {
+		return nil, err
+	}
+	out := []agentapi.ConfigurationDefinition{}
+	for _, agent := range all {
+		if agent.UserInvocable == nil || *agent.UserInvocable {
+			out = append(out, agent)
+		}
+	}
+	return out, nil
+}
+
+// agentDiscoverer is provider's native agent discovery; an error when the
+// provider is unknown or cannot select custom agents.
+func (m *Manager) agentDiscoverer(provider string) (agentapi.ConfigurationDiscoverer, error) {
 	m.mu.Lock()
 	prov := m.providers[provider]
 	supported := m.infos[provider].Capabilities.CustomAgents
@@ -42,23 +65,23 @@ func (m *Manager) offeredAgents(provider, workdir string) ([]agentapi.Configurat
 	if !supported || !ok {
 		return nil, newError(http.StatusConflict, "this provider cannot select custom agents")
 	}
-	// A folder that is gone offers nothing; native discovery would only fail on it.
-	if info, err := os.Stat(workdir); err != nil || !info.IsDir() {
-		return []agentapi.ConfigurationDefinition{}, nil
+	return discoverer, nil
+}
+
+// discoverAgents lists provider's agents for projectPaths, none for global
+// sources only.
+func (m *Manager) discoverAgents(provider string, projectPaths []string) ([]agentapi.ConfigurationDefinition, error) {
+	discoverer, err := m.agentDiscoverer(provider)
+	if err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, 15*time.Second)
 	defer cancel()
-	catalog, err := discoverer.DiscoverAgents(ctx, []string{workdir})
+	catalog, err := discoverer.DiscoverAgents(ctx, projectPaths)
 	if err != nil {
 		return nil, newError(http.StatusBadGateway, "could not list custom agents: %s", shortError(err))
 	}
-	out := []agentapi.ConfigurationDefinition{}
-	for _, agent := range catalog.Definitions[:min(len(catalog.Definitions), maxConfigurationFiles)] {
-		if agent.UserInvocable == nil || *agent.UserInvocable {
-			out = append(out, agent)
-		}
-	}
-	return out, nil
+	return catalog.Definitions[:min(len(catalog.Definitions), maxConfigurationFiles)], nil
 }
 
 // checkAgent refuses an agent the provider does not offer for workdir; ""

@@ -1,10 +1,13 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_SDD_FIRST, type SddFirstField, type Settings, type SettingsPatch } from '../api';
+import { DEFAULT_SDD_FIRST, type SddFirstField, type Settings, type SettingsPatch, type SpecTool } from '../api';
 import { FIRST_KEY } from '../lib/spec';
 import { OrgSourceChip } from './spec/OrgFiles';
+import { StepAgentsTable, stepAgentProvider, useStepAgentChoices } from './spec/StepAgents';
 import { Note } from './common';
 import { SddExtensions } from './SddExtensions';
+import { Row } from './TaskDefaults';
 import { Button } from './ui/button';
+import { Switch } from './ui/switch';
 import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 
@@ -211,6 +214,73 @@ function Defaults({
 }
 
 /**
+ * Send steps to agents (rsa D): the switch, and with it on, the step agents table. Off, steps go as they always did.
+ */
+function StepAgentsSettings({
+  settings,
+  onSave,
+}: Readonly<{ settings: Settings; onSave: (patch: SettingsPatch) => Promise<string | null> }>) {
+  const on = !!settings.sdd_step_agents;
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { agents, error: listError } = useStepAgentChoices(on, null, stepAgentProvider(settings));
+  const found = settings.sdd_found;
+  const tools: SpecTool[] =
+    found?.speckit || found?.openspec
+      ? (['speckit', 'openspec'] as const).filter((t) => found[t])
+      : ['speckit', 'openspec'];
+  const save = (patch: SettingsPatch) => {
+    setSaving(true);
+    void onSave(patch).then((refused) => {
+      setSaving(false);
+      setError(refused);
+    });
+  };
+  const label = 'Send steps to agents';
+  return (
+    <section aria-labelledby="sdd-step-agents-label" className="flex flex-col gap-3 border-t border-hairline pt-4">
+      <Row
+        id="sdd-step-agents"
+        label={label}
+        helpVisible
+        help="When on, UAM adds one line to a step it sends, naming the agent below. Copilot decides sends the step alone."
+      >
+        <Switch
+          aria-label={label}
+          aria-describedby="sdd-step-agents-help"
+          checked={on}
+          disabled={saving}
+          onCheckedChange={(sdd_step_agents) => save({ sdd_step_agents })}
+        />
+      </Row>
+      {(error || listError) && (
+        <Note tone="error" role="alert">
+          {error || listError}
+        </Note>
+      )}
+      {on && (
+        <div className="flex min-w-0 flex-col gap-2">
+          <h4 className="text-ui font-semibold text-ink">Step agents</h4>
+          <p className="text-caption text-muted">
+            Offers agents Copilot lists outside a Project: User ({code('~/.copilot/agents')}), Plugin and Remote.
+            Project agents ({code('.github/agents')}) are picked in each Project&apos;s settings. Spec Kit&apos;s own{' '}
+            {code('speckit.*')} agents and agents only you can start are left out.
+          </p>
+          <StepAgentsTable
+            id="sdd-step-agent"
+            tools={tools}
+            agents={agents}
+            value={settings.sdd_step_agent_map ?? {}}
+            disabled={saving}
+            onChange={(sdd_step_agent_map) => save({ sdd_step_agent_map })}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
  * Settings → SDD (E1A): the spec CLIs UAM found, then the org files an init writes into a Project that has none, each
  * a path on this machine or an https address downloaded at every setup. A tool's block shows only with its CLI found.
  */
@@ -255,6 +325,7 @@ export function SddSettings({
         <h3 className="text-ui font-semibold text-ink">Found on this machine</h3>
         <p className="text-ui text-muted">{names}</p>
       </div>
+      {settings.spec_tools !== false && <StepAgentsSettings settings={settings} onSave={onSave} />}
       {found?.speckit && (
         <Defaults id="sdd-speckit" title="Spec Kit setup defaults" lead="Used when UAM sets up Spec Kit in a Project">
           <OrgFileField

@@ -78,7 +78,10 @@ func cloneWebState(w *WebState) {
 	w.Place = clonePtr(w.Place)
 	w.Context = clonePtr(w.Context)
 	w.NativePaths = cloneDeep(w.NativePaths, func(p *WebNativePaths) { p.Paths = slices.Clone(p.Paths) })
-	w.Spec = cloneDeep(w.Spec, func(s *WebSpec) { s.Ran, s.Skipped = slices.Clone(s.Ran), slices.Clone(s.Skipped) })
+	w.Spec = cloneDeep(w.Spec, func(s *WebSpec) {
+		s.Ran, s.Skipped = slices.Clone(s.Ran), slices.Clone(s.Skipped)
+		s.Agents = cloneDeep(s.Agents, func(a *WebSpecAgents) { a.Agents = slices.Clone(a.Agents) })
+	})
 	w.MessageOutcomes = slices.Clone(w.MessageOutcomes)
 	w.Queue = slices.Clone(w.Queue)
 }
@@ -96,6 +99,7 @@ func cloneWebProject(p *WebProject) {
 	p.Charts = cloneSlice(p.Charts, func(c *WebChart) { c.Y = slices.Clone(c.Y) })
 	p.BranchLink = clonePtr(p.BranchLink)
 	p.Skills = cloneDeep(p.Skills, cloneStrings)
+	p.StepAgents = maps.Clone(p.StepAgents)
 	p.SpecSuggest = cloneDeep(p.SpecSuggest, func(s *WebSpecSuggest) {
 		s.Sources = maps.Clone(s.Sources)
 		s.Ranked = slices.Clone(s.Ranked)
@@ -128,6 +132,7 @@ func cloneWebSettings(s *WebSettings) {
 	s.SDDSpecKitFirstExisting, s.SDDSpecKitFirstNew = clonePtr(s.SDDSpecKitFirstExisting), clonePtr(s.SDDSpecKitFirstNew)
 	s.SDDOpenSpecFirstExisting, s.SDDOpenSpecFirstNew = clonePtr(s.SDDOpenSpecFirstExisting), clonePtr(s.SDDOpenSpecFirstNew)
 	s.TrustedDomains = slices.Clone(s.TrustedDomains)
+	s.SDDStepAgentMap = maps.Clone(s.SDDStepAgentMap)
 }
 
 func cloneWebRoutine(r *WebRoutine) {

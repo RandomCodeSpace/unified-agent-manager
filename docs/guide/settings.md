@@ -10,6 +10,7 @@ covers:
   - internal/web/spec.go
   - internal/web/spec_setup.go
   - internal/web/spec_extensions.go
+  - internal/web/spec_agents.go
   - internal/web/sdd_first.go
   - internal/web/trusted_domains.go
   - internal/web/output_style.go
@@ -101,6 +102,17 @@ install or remove them there. See [[guide/spec-tools#Extensions]].
 **Suggest extensions for each Project**, off by default, starts that list
 with the extensions suggested for the picked Project. See
 [[guide/spec-tools#Suggestions]].
+
+**Send steps to agents**, off by default, adds a line to each step UAM
+sends that names the custom agent to use. Its **Step agents** table has a
+row for each Spec Kit step, with **Test tasks** and **Parallel [P] tasks**
+under Implement, and a row for each OpenSpec step: Propose, Apply and
+Archive. Each row picks an agent or **Copilot decides**, the default. The
+table offers the agents Copilot lists outside a Project: User
+(`~/.copilot/agents`), Plugin and Remote. It leaves out Spec Kit's own
+`speckit.*` agents and agents the model may not start. **Edit project**
+has the same rows, with the Project's own agents (`.github/agents`) too.
+See [[guide/spec-tools#Step agents]].
 
 ## Models & AI
 

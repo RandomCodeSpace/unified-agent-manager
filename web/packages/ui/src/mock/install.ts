@@ -34,7 +34,14 @@ import {
 import { itemCursor } from '../lib/historyWindow';
 import { gitMock } from './git';
 import { worktreesMock } from './worktrees';
-import { orgSettings, specMock } from './spec';
+import {
+  MOCK_PROJECT_STEP_AGENTS,
+  MOCK_STEP_AGENTS,
+  agentsScenarioMessage,
+  mockStepTurn,
+  orgSettings,
+  specMock,
+} from './spec';
 import { extensionsMock } from './spec-extensions';
 import { FIRST_KEY } from '../lib/spec';
 import { chartMock } from './charts';
@@ -346,6 +353,15 @@ export function install(): {
   // `?mock&spec=extensions-suggestions` starts with extension suggestions on.
   if (new URLSearchParams(window.location.search).get('spec') === 'extensions-suggestions')
     st.settings = { ...st.settings, sdd_suggest_extensions: true };
+  // `?mock&spec=agents-…`: the first Project sets two step agents apart from Settings, and each Thread's last message
+  // ran the scenario's step with its agent lines.
+  const agentsScenario = new URLSearchParams(window.location.search).get('spec')?.startsWith('agents');
+  if (agentsScenario && st.projects[0])
+    st.projects[0].step_agents = { 'speckit.analyze': 'reviewer', 'speckit.implement.parallel': 'implementer' };
+  const agentsMessage = agentsScenarioMessage(new URLSearchParams(window.location.search).get('spec'));
+  if (agentsMessage)
+    for (const t of st.tasks)
+      t.items.push({ id: `u-agents-${t.id}`, kind: 'user', text: agentsMessage, time: new Date().toISOString() });
   const received: Received[] = [];
   // Each Task's kept asides, oldest first; a new one is kept and sent as the service does.
   const asides = seedAsides();
@@ -1375,6 +1391,8 @@ export function install(): {
           key !== 'check_gate' &&
           key !== 'spec_tools' &&
           key !== 'sdd_suggest_extensions' &&
+          key !== 'sdd_step_agents' &&
+          key !== 'sdd_step_agent_map' &&
           key !== 'failure_retry' &&
           key !== 'retitle_threads' &&
           key !== 'auto_mode_recovery' &&
@@ -1572,6 +1590,19 @@ export function install(): {
         if (typeof body.resume_interrupted !== 'boolean') return fail(400, 'resume_interrupted must be true or false');
         const { resume_interrupted: _, ...rest } = st.settings;
         st.settings = body.resume_interrupted ? { ...rest, resume_interrupted: true } : rest;
+      }
+      if (body.sdd_step_agents !== undefined) {
+        if (typeof body.sdd_step_agents !== 'boolean') return fail(400, 'sdd_step_agents must be true or false');
+        const { sdd_step_agents: _, ...rest } = st.settings;
+        st.settings = body.sdd_step_agents ? { ...rest, sdd_step_agents: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.sdd_step_agent_map !== undefined) {
+        const map = Object.fromEntries(
+          Object.entries((body.sdd_step_agent_map ?? {}) as Record<string, string>).filter(([, v]) => v),
+        );
+        st.settings = { ...st.settings, sdd_step_agent_map: map };
+        broadcast('settings', { settings: st.settings });
       }
       if (body.sdd_suggest_extensions !== undefined) {
         if (typeof body.sdd_suggest_extensions !== 'boolean')
@@ -1901,12 +1932,21 @@ export function install(): {
           body.skills === undefined &&
           body.branch_prefix === undefined &&
           body.badge === undefined &&
-          body.check_command === undefined
+          body.check_command === undefined &&
+          body.step_agents === undefined
         )
           return fail(
             400,
-            'name, branch_link, output_style, skills, branch_prefix, check_command or badge is required',
+            'name, branch_link, output_style, skills, branch_prefix, check_command, step_agents or badge is required',
           );
+        if (body.step_agents !== undefined) {
+          // As the service: a row that picks what Settings picks follows Settings again.
+          const base = st.settings.sdd_step_agent_map ?? {};
+          const rows = Object.entries((body.step_agents ?? {}) as Record<string, string>).filter(
+            ([k, v]) => v !== (base[k] ?? ''),
+          );
+          p.step_agents = rows.length ? Object.fromEntries(rows) : undefined;
+        }
         if (body.check_command !== undefined) {
           const command = String(body.check_command).trim();
           if (command.includes('`') || command.includes('\n'))
@@ -2002,6 +2042,12 @@ export function install(): {
       return json(201, summary(t));
     }
 
+    // The agents a step can go to: outside a Project, Copilot's user, plugin and remote ones; a Project adds its own.
+    if (path === '/api/step-agents' && method === 'GET') return json(200, { agents: MOCK_STEP_AGENTS });
+    if ((r = m(/^\/api\/projects\/([^/]+)\/step-agents$/)) && method === 'GET') {
+      if (!st.projects.some((x) => x.id === decodeURIComponent(r![1]))) return fail(404, 'project not found');
+      return json(200, { agents: MOCK_PROJECT_STEP_AGENTS });
+    }
     // The custom agents a Task can run as: native discovery's user-invocable ones.
     if ((r = m(/^\/api\/projects\/([^/]+)\/agents$/)) && method === 'GET') {
       if (!st.projects.some((x) => x.id === decodeURIComponent(r![1]))) return fail(404, 'project not found');
@@ -2655,8 +2701,11 @@ export function install(): {
         case 'prompt': {
           received.push({ route: 'prompt', session: t.id, body });
           if (t.stage && t.stage !== 'active') return fail(409, `a ${t.stage} thread takes no messages`);
-          // As the service: blank text beside files or uploads goes as none.
-          const text = String(body.text ?? '').trim() ? String(body.text) : '';
+          // As the service: blank text beside files or uploads goes as none; a step's Run gets its agent lines.
+          const typed = String(body.text ?? '').trim() ? String(body.text) : '';
+          const text = body.spec_step
+            ? mockStepTurn(typed, st.settings, st.projects.find((p) => p.id === t.project_id)?.step_agents)
+            : typed;
           const extras = checkExtras(t, body);
           if (extras instanceof Response) return extras;
           if (!text && !extras.files.length && !extras.attachments.length)

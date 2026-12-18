@@ -50,6 +50,11 @@ type turnInput struct {
 	// compactFirst has the conversation compacted before the prompt is
 	// sent (compact_first.go).
 	compactFirst bool
+	// specStep marks a guided step's turn: submit adds the step's agent
+	// lines (SpecStepTurn) into step, which the send records when the turn
+	// goes. A queued step keeps step until it is sent.
+	specStep bool
+	step     *specStep
 }
 
 // uamPrompt names the prompt uam sends on its own, for its turn's timing
@@ -105,7 +110,7 @@ func (m *Manager) Submit(id string, req PromptRequest) (Submission, error) {
 	if err := m.refuseSignedOut(s, req.Settings); err != nil {
 		return Submission{}, err
 	}
-	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true, compactFirst: req.CompactFirst}, req.RequestID, mode)
+	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true, compactFirst: req.CompactFirst, specStep: req.SpecStep}, req.RequestID, mode)
 }
 
 var errTurnRunning = newError(http.StatusConflict, "a turn is already running in this session")
@@ -154,6 +159,14 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	// checked again when it is sent.
 	if _, err := checkFiles(workdir, in.files); err != nil {
 		return Submission{}, err
+	}
+	if in.specStep && in.step == nil {
+		// Under s.op, after the request was found new: a retry finds the
+		// first request and keeps its text. Recorded only once it is sent.
+		if key, _ := stepKey(in.text); key != "" {
+			text, agents := m.SpecStepTurn(s.id, in.text)
+			in.text, in.step = text, &specStep{key: key, agents: agents}
+		}
 	}
 	m.mu.Lock()
 	state, conv := s.state(), s.conv
@@ -390,6 +403,8 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.cancelRetryLocked(s, reqID)
 	s.ciArm = in.ci
 	s.promptArm = in.uamPrompt()
+	// The step's agents, from now: the turn that starts next is the step's.
+	m.recordSpecAgentsLocked(s, in.step)
 	if reask := in.resume != nil && in.resume.state == StateAwaitingAnswer; reask != s.reasked {
 		s.reasked = reask
 		m.dirty[s.id] = struct{}{}

@@ -162,9 +162,10 @@ export function useNewTask({
             ...(first.files.length ? { files: first.files } : {}),
             ...(sent.length ? { attachments: sent.map((a) => a.id) } : {}),
           };
+          const stepExtras = first.spec_step ? { ...extras, spec_step: true } : extras;
           const sub = first.command
             ? await api.command(s.id, first.command.name, first.command.args, newRequestId(), extras)
-            : await api.prompt(s.id, first.text, newRequestId(), 'send', extras);
+            : await api.prompt(s.id, first.text, newRequestId(), 'send', stepExtras);
           if (sub.status !== 'accepted' && sub.status !== 'queued')
             failed = sub.error || `the message was ${sub.status}`;
         } catch (e) {

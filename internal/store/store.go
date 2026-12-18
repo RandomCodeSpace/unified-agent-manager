@@ -699,6 +699,25 @@ type WebSpec struct {
 	Change  string   `json:"change,omitempty"`
 	Ran     []string `json:"ran,omitempty"`
 	Skipped []string `json:"skipped,omitempty"`
+	// Agents are the agents the last step UAM sent named; nil when it
+	// named none.
+	Agents *WebSpecAgents `json:"agents,omitempty"`
+}
+
+// WebSpecAgents are the agents a step's turn named, sent at At.
+type WebSpecAgents struct {
+	Step   string         `json:"step"`
+	Agents []WebSpecAgent `json:"agents"`
+	At     time.Time      `json:"at"`
+}
+
+// WebSpecAgent is one agent a step's turn named: Kind is "step", "test" or
+// "parallel". None marks a task kind tasks.md has no tasks of, whose line
+// was left out.
+type WebSpecAgent struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	None bool   `json:"none,omitempty"`
 }
 
 // WebNativePaths is a native session diff read: the files it listed, with a
@@ -847,6 +866,10 @@ type WebProject struct {
 	// SpecSuggest is the Project's Spec Kit extension suggestions for one
 	// catalog content; nil before the first check.
 	SpecSuggest *WebSpecSuggest `json:"spec_suggest,omitempty"`
+	// StepAgents are the Project's own step agents, by step key as in
+	// WebSettings.SDDStepAgentMap; "" is Copilot decides. A step not listed
+	// follows Settings.
+	StepAgents map[string]string `json:"step_agents,omitempty"`
 
 	unknown map[string]json.RawMessage
 }
@@ -1085,6 +1108,12 @@ type WebSettings struct {
 	// SDDSuggestExtensions suggests Spec Kit extensions for each Project
 	// with Spec Kit set up. Off when absent.
 	SDDSuggestExtensions bool `json:"sdd_suggest_extensions,omitempty"`
+	// SDDStepAgents sends guided steps to the agents SDDStepAgentMap names,
+	// by step key ("speckit.analyze", "speckit.implement.test",
+	// "openspec.apply"). Off when absent; a step not listed is Copilot
+	// decides.
+	SDDStepAgents   bool              `json:"sdd_step_agents,omitempty"`
+	SDDStepAgentMap map[string]string `json:"sdd_step_agent_map,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a Spec Kit or OpenSpec setup adds to a Project: an
 	// absolute path, a path starting with ~/ or an https address. None when

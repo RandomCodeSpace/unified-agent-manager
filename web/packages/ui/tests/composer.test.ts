@@ -90,7 +90,7 @@ test('the active composer permits draft settings and retains settings in prompt 
   for (const change of [{ model: 'b' }, { effort: 'high' }, { context_size: 'long_context' }])
     assert.notEqual(init('key', { ...input, selection: { ...current, ...change } }), key);
   let sent;
-  const call = (compacts) =>
+  const call = (compacts, step) =>
     evaluate(promptCall, {
       api: {
         prompt: (...args) => {
@@ -104,12 +104,16 @@ test('the active composer permits draft settings and retains settings in prompt 
       extras: { files: input.files, attachments: input.attachmentIds },
       selection: current,
       compacts,
+      step,
     });
   const payload = { files: ['notes.md'], attachments: ['image-id'], settings: current };
   call(false);
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), ['task', 'follow up', 'same-request', 'queue', payload]);
   call(true);
   assert.deepEqual(JSON.parse(JSON.stringify(sent)).at(-1), { ...payload, compact_first: true });
+  // A spec step's Run asks the service for the step's agent lines.
+  call(false, '/speckit-plan');
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)).at(-1), { ...payload, spec_step: true });
 });
 
 const commands = [
