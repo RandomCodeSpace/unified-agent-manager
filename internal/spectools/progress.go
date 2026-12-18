@@ -133,9 +133,14 @@ func skillPrefix(tool string) string {
 
 // SkillStep returns the step a tool skill runs, for a Thread's ran list:
 // "speckit-clarify" runs "clarify", "openspec-apply-change" runs "apply".
-// False for any other skill.
+// False for any other skill, and for a Spec Kit extension's skill, named
+// "speckit-<extension>-<command>" (Spec Kit's own commands have no hyphen),
+// which an extension's hook runs inside a step's turn.
 func SkillStep(skill string) (string, bool) {
-	if step, ok := strings.CutPrefix(skill, "speckit-"); ok && step != "" {
+	if step, ok := strings.CutPrefix(skill, "speckit-"); ok {
+		if step == "" || strings.Contains(step, "-") {
+			return "", false
+		}
 		return step, true
 	}
 	step, ok := strings.CutPrefix(skill, "openspec-")

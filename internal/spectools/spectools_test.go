@@ -322,6 +322,9 @@ func TestSpecKitProgress(t *testing.T) {
 		{name: "another skill marks the current step running", fixture: "speckit-implement", prepare: filled, thread: Thread{Skipped: []string{"analyze"}}, skill: "speckit-checklist",
 			states: "constitution:done specify:done clarify:done plan:done tasks:done analyze:skipped implement:running converge:pending",
 			next:   Next{Step: "implement", Command: "/speckit-implement", Label: "Run Implement"}},
+		{name: "an extension's skill marks no step running", fixture: "speckit-implement", prepare: filled, thread: Thread{Skipped: []string{"analyze"}}, skill: "speckit-git-commit",
+			states: "constitution:done specify:done clarify:done plan:done tasks:done analyze:skipped implement:current converge:pending",
+			next:   Next{Step: "implement", Command: "/speckit-implement", Label: "Run Implement"}},
 		{name: "another tool's skill is not running", fixture: "speckit-implement", prepare: filled, thread: Thread{Skipped: []string{"analyze"}}, skill: "openspec-apply-change",
 			states: "constitution:done specify:done clarify:done plan:done tasks:done analyze:skipped implement:current converge:pending",
 			next:   Next{Step: "implement", Command: "/speckit-implement", Label: "Run Implement"}},
@@ -618,6 +621,8 @@ func TestSkillStep(t *testing.T) {
 		"openspec-sync-specs":          "sync",
 		"openspec":                     "",
 		"speckit-":                     "",
+		"speckit-git-commit":           "",
+		"speckit-agent-context-update": "",
 		"tdd":                          "",
 	}
 	for skill, want := range cases {

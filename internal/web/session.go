@@ -468,8 +468,8 @@ type webSession struct {
 	created   map[string]bool
 	turnStart time.Time
 	// spec is the Thread's Spec Kit or OpenSpec workflow (spec.go); nil
-	// before any. specSkill is the last of those tools' skills it loaded,
-	// at specSkillAt.
+	// before any. specSkill is the last of those tools' step skills it
+	// loaded, at specSkillAt; an extension's skill is not one.
 	spec        *store.WebSpec
 	specSkill   string
 	specSkillAt time.Time
