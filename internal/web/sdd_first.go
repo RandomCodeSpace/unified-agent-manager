@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -87,8 +88,8 @@ func sameFirstSteps(a, b Settings) bool {
 }
 
 // checkFirstSteps refuses a first-step text that is too long or holds
-// control characters other than newline and tab, or a text both set and
-// reset. JSON decoding already made the text valid UTF-8.
+// control characters other than newline and tab, is not valid UTF-8, or
+// is both set and reset.
 func (p *SettingsPatch) checkFirstSteps() error {
 	for i, f := range sddFirstSteps {
 		v := p.SDDFirst[i]
@@ -96,6 +97,8 @@ func (p *SettingsPatch) checkFirstSteps() error {
 		case v == nil:
 		case p.SDDFirstReset[i]:
 			return newError(http.StatusBadRequest, "%s cannot be set and reset at once", f.key)
+		case !utf8.ValidString(*v):
+			return newError(http.StatusBadRequest, "%s must be valid UTF-8", f.key)
 		case len(*v) > maxFirstStepBytes:
 			return newError(http.StatusBadRequest, "%s must be at most %d bytes", f.key, maxFirstStepBytes)
 		case strings.ContainsFunc(*v, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }):

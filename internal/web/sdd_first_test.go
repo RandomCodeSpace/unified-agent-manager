@@ -87,12 +87,18 @@ func TestSDDFirstStepValidation(t *testing.T) {
 		`{"sdd_speckit_first_new":"a\rb"}`:                                "sdd_speckit_first_new must not contain control characters",
 		`{"sdd_speckit_first_existing":null}`:                             "sdd_speckit_first_existing must be a string",
 		`{"sdd_first_reset":["speckit_old"]}`:                             "sdd_first_reset names unknown text speckit_old",
+		`{"sdd_first_reset":null}`:                                        "sdd_first_reset must be a list",
+		`{"sdd_speckit_first_new":"a\xffb"}`:                              "invalid JSON body",
 		`{"sdd_first_reset":"speckit_new"}`:                               "sdd_first_reset must be a list",
 		`{"sdd_first_reset":["speckit_new"],"sdd_speckit_first_new":"x"}`: "sdd_speckit_first_new cannot be set and reset",
 	} {
 		if w := ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/settings", body, auth); !strings.Contains(w.Body.String(), want) {
 			t.Errorf("PATCH %s = %s, want %q", body[:min(len(body), 60)], w.Body, want)
 		}
+	}
+	bad := "a\xffb"
+	if _, err := ts.m.UpdateSettings(SettingsPatch{SDDFirst: [4]*string{nil, &bad}}); err == nil || !strings.Contains(err.Error(), "sdd_speckit_first_new must be valid UTF-8") {
+		t.Fatalf("invalid UTF-8 = %v", err)
 	}
 	if got := ts.m.Settings().SDDOpenSpecFirstExisting; got != ok {
 		t.Fatal("a refused PATCH changed the text")

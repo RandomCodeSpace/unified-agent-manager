@@ -774,7 +774,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			patch.SDDFirst[sddFirstIndex(key)] = value
 		case "sdd_first_reset":
 			var names []string
-			if json.Unmarshal(raw, &names) != nil {
+			if json.Unmarshal(raw, &names) != nil || names == nil {
 				writeError(w, http.StatusBadRequest, "sdd_first_reset must be a list of first-step text names")
 				return
 			}

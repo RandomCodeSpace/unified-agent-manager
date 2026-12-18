@@ -156,15 +156,25 @@ func (m *Manager) ChangeSpecExtension(id string, in SpecExtensionAction) (SpecSe
 	case in.Action == "install" && isInstalled:
 		return SpecSetupResult{}, newError(http.StatusConflict, "%s is already installed in this Project", in.ID)
 	}
+	m.mu.Lock()
+	catalogs := m.settings.SDDSpecKitCatalogs
+	m.mu.Unlock()
 	var ext spectools.Extension
 	if in.Action == "install" {
-		if ext, err = m.listedExtension(specify, in); err != nil {
+		if ext, err = m.listedExtension(specify, catalogs, in); err != nil {
 			return SpecSetupResult{}, err
 		}
 	}
-	// The folder may have moved while the catalogs loaded.
-	if err := sameSpecDir(dir); err != nil {
-		return SpecSetupResult{}, newError(http.StatusConflict, "%s", err.Error())
+	// The Project, the switch, the service, the folder and the catalogs
+	// setting may have changed while the catalogs loaded.
+	if _, err := m.specSetupDir(id); err != nil {
+		return SpecSetupResult{}, err
+	}
+	m.mu.Lock()
+	changed := m.settings.SDDSpecKitCatalogs != catalogs
+	m.mu.Unlock()
+	if changed {
+		return SpecSetupResult{}, newError(http.StatusConflict, "the Extension catalogs setting changed; try again")
 	}
 	// The service's context: a change the owner confirmed finishes even
 	// when the page closes.
@@ -181,13 +191,10 @@ func (m *Manager) ChangeSpecExtension(id string, in SpecExtensionAction) (SpecSe
 	return SpecSetupResult{SetupResult: res, State: state}, err
 }
 
-// listedExtension is extension in.ID from in.Source as the current list
-// has it, refused when it is missing, cannot be installed or the list now
-// has another version than in.Version.
-func (m *Manager) listedExtension(specify string, in SpecExtensionAction) (spectools.Extension, error) {
-	m.mu.Lock()
-	source := m.settings.SDDSpecKitCatalogs
-	m.mu.Unlock()
+// listedExtension is extension in.ID from in.Source as the list of the
+// catalogs file at source has it, refused when it is missing, cannot be
+// installed or the list now has another version than in.Version.
+func (m *Manager) listedExtension(specify, source string, in SpecExtensionAction) (spectools.Extension, error) {
 	list := m.specExtensions.List(m.ctx, specify, source, false, specTransport)
 	i := slices.IndexFunc(list.Extensions, func(e spectools.Extension) bool { return e.ID == in.ID && e.Source == in.Source })
 	if i < 0 {

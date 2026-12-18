@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -31,10 +30,12 @@ const CatalogTTL = 10 * time.Minute
 
 // maxBuiltins caps the built-in extension folders read, maxManifestBytes
 // one extension.yml, and maxCatalogBytes one catalog download.
+// maxCatalogDownloads caps the catalogs downloaded at once.
 const (
-	maxBuiltins      = 64
-	maxManifestBytes = 256 << 10
-	maxCatalogBytes  = 4 << 20
+	maxBuiltins         = 64
+	maxManifestBytes    = 256 << 10
+	maxCatalogBytes     = 4 << 20
+	maxCatalogDownloads = 4
 )
 
 // builtinTimeout bounds the interpreter run that finds the built-ins;
@@ -111,6 +112,9 @@ type ExtensionCache struct {
 	orgSource string
 	orgAt     time.Time
 	org       orgList
+	// builtinGen and orgGen count the reads started, so a read that ends
+	// after a later one started keeps nothing.
+	builtinGen, orgGen uint64
 
 	now func() time.Time
 }
@@ -160,17 +164,19 @@ func (c *ExtensionCache) builtinList(ctx context.Context, specify string, refres
 		c.mu.Unlock()
 		return list, note
 	}
+	c.builtinGen++
+	gen := c.builtinGen
 	c.mu.Unlock()
 	list, note := builtinExtensions(ctx, specify)
 	if note != "" {
 		note = "Built-in extensions: " + note
 	}
-	// A list the caller canceled is not kept.
-	if ctx.Err() != nil {
-		return list, note
-	}
+	// A list the caller canceled, or older than a read started since, is
+	// not kept.
 	c.mu.Lock()
-	c.builtinKey, c.builtins, c.builtinNote = key, list, note
+	if ctx.Err() == nil && gen == c.builtinGen {
+		c.builtinKey, c.builtins, c.builtinNote = key, list, note
+	}
 	c.mu.Unlock()
 	return list, note
 }
@@ -229,8 +235,9 @@ func fsReadDir(root *os.Root) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+	// An empty folder answers io.EOF.
 	entries, err := f.ReadDir(maxEntries)
-	if err != nil && len(entries) == 0 {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
 	var names []string
@@ -323,13 +330,14 @@ func (c *ExtensionCache) orgCatalogs(ctx context.Context, source string, refresh
 		c.mu.Unlock()
 		return org
 	}
+	c.orgGen++
+	gen := c.orgGen
 	c.mu.Unlock()
 	org := readOrgCatalogs(ctx, source, rt)
-	if ctx.Err() != nil {
-		return org
-	}
 	c.mu.Lock()
-	c.orgSource, c.orgAt, c.org = source, c.clock(), org
+	if ctx.Err() == nil && gen == c.orgGen {
+		c.orgSource, c.orgAt, c.org = source, c.clock(), org
+	}
 	c.mu.Unlock()
 	return org
 }
@@ -338,60 +346,36 @@ func (c *ExtensionCache) orgCatalogs(ctx context.Context, source string, refresh
 // does, then downloads each catalog it lists at the same time.
 func readOrgCatalogs(ctx context.Context, source string, rt http.RoundTripper) orgList {
 	data, msg := fetchOrg(ctx, source, rt)
+	var catalogs []Catalog
 	if msg == "" {
-		msg = checkCatalogs(data)
+		catalogs, msg = parseCatalogs(data)
 	}
 	if msg != "" {
 		return orgList{note: "Extension catalogs file: " + msg}
 	}
-	catalogs := parseCatalogs(data)
 	entries := make([][]Extension, len(catalogs))
 	var wg sync.WaitGroup
+	slots := make(chan struct{}, maxCatalogDownloads)
 	for i := range catalogs {
 		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
 			entries[i], catalogs[i].Error = readCatalog(ctx, catalogs[i], rt)
 		})
 	}
 	wg.Wait()
+	// Catalogs by priority, then file order; each one's entries by name.
+	order := make([]int, len(catalogs))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(catalogs[a].priority, catalogs[b].priority) })
 	var out []Extension
-	for _, list := range entries {
-		out = append(out, list...)
+	for _, i := range order {
+		slices.SortStableFunc(entries[i], byName)
+		out = append(out, entries[i]...)
 	}
-	order := make(map[string]int, len(catalogs))
-	for i, cat := range catalogs {
-		order[cat.Name] = i
-	}
-	slices.SortStableFunc(out, func(a, b Extension) int {
-		ca, cb := catalogs[order[a.Source]], catalogs[order[b.Source]]
-		return cmp.Or(cmp.Compare(ca.priority, cb.priority), cmp.Compare(order[a.Source], order[b.Source]), byName(a, b))
-	})
 	return orgList{catalogs: catalogs, entries: out}
-}
-
-// parseCatalogs lists the entries with a url of a checked catalogs file,
-// in its order. An entry without a name is named by its url's host; one
-// without a priority takes its position.
-func parseCatalogs(data []byte) []Catalog {
-	var doc struct {
-		Catalogs []map[string]any `yaml:"catalogs"`
-	}
-	_ = yaml.Unmarshal(data, &doc)
-	var out []Catalog
-	for i, e := range doc.Catalogs {
-		raw, _ := e["url"].(string)
-		u, err := url.Parse(raw)
-		if raw == "" || err != nil {
-			continue
-		}
-		name, _ := e["name"].(string)
-		priority, ok := e["priority"].(int)
-		if !ok {
-			priority = i + 1
-		}
-		allowed, _ := e["install_allowed"].(bool)
-		out = append(out, Catalog{Name: cmp.Or(strings.TrimSpace(name), u.Host), URL: raw, InstallAllowed: allowed, priority: priority})
-	}
-	return out
 }
 
 // catalogEntry is the part of a catalog entry UAM reads.
@@ -529,7 +513,7 @@ func InstallExtension(ctx context.Context, dir string, e Extension, run ExecFunc
 	argv := []string{"specify", "extension", "add", e.ID}
 	catalog := ""
 	if !e.Builtin {
-		if !extensionVersion.MatchString(e.Version) || !isAddress(e.CatalogURL) {
+		if !extensionVersion.MatchString(e.Version) || catalogURLProblem(e.CatalogURL) != "" {
 			return SetupResult{}, errors.New("an org extension needs a version and its catalog")
 		}
 		argv, catalog = append(argv, "--version", e.Version), e.CatalogURL

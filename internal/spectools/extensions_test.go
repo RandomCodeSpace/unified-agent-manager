@@ -448,3 +448,179 @@ exit 0
 		t.Fatal("no deadline")
 	}
 }
+
+// A catalog address with a user name, password or control character is
+// refused by the catalogs check, by a download before it sends anything,
+// and by an install.
+func TestCatalogURLCredentials(t *testing.T) {
+	for yaml, want := range map[string]string{
+		"catalogs:\n  - url: https://user:secret@git.corp.example/c.json\n": "catalogs: entry 1 url must not contain a user name or password",
+		"catalogs:\n  - url: \"https://git.corp.example/a\\tb.json\"\n":     "catalogs: entry 1 url must not contain control characters",
+		"catalogs:\n  - url: https:///c.json\n":                             "catalogs: entry 1 url has no host",
+	} {
+		if got := checkCatalogs([]byte(yaml)); got != want {
+			t.Errorf("%q = %q, want %q", yaml, got, want)
+		}
+	}
+	var requests atomic.Int32
+	srv := orgServer(t, map[string]http.HandlerFunc{"/c.json": func(w http.ResponseWriter, _ *http.Request) { requests.Add(1) }})
+	withUser := strings.Replace(srv.URL, "https://", "https://user:secret@", 1) + "/c.json"
+	if _, msg := download(t.Context(), withUser, srv.Client().Transport, maxCatalogBytes); msg != "the address must not contain a user name or password" || requests.Load() != 0 {
+		t.Fatalf("download = %q after %d requests", msg, requests.Load())
+	}
+	if _, err := InstallExtension(t.Context(), t.TempDir(), Extension{ID: "x", Source: "corp", Version: "1.0.0", CatalogURL: "https://user:secret@git.corp.example/c.json"}, nil); err == nil {
+		t.Fatal("installed from a catalog address with a password")
+	}
+}
+
+// Catalog names are unique, builtin is never a catalog's name, entries
+// sort by catalog priority then file order, and a file with too many
+// catalogs is refused.
+func TestCatalogNamesAndOrder(t *testing.T) {
+	var base string
+	srv := orgServer(t, map[string]http.HandlerFunc{
+		"/catalogs.yml": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("catalogs:\n" +
+				"  - url: " + base + "/a.json\n" +
+				"  - url: " + base + "/b.json\n" +
+				"  - name: corp\n    url: " + base + "/c.json\n" +
+				"  - name: corp\n    url: " + base + "/d.json\n" +
+				"  - name: builtin\n    url: " + base + "/e.json\n    priority: 0\n"))
+		},
+		"/a.json": body(`{"extensions":{"zeta":{"name":"Zeta","version":"1.0.0"}}}`),
+		"/b.json": body(`{"extensions":{"alpha":{"name":"Alpha","version":"1.0.0"}}}`),
+		"/c.json": body(`{"extensions":{"same":{"name":"Same","version":"1.0.0"}}}`),
+		"/d.json": body(`{"extensions":{"same":{"name":"Same","version":"2.0.0"}}}`),
+		"/e.json": body(`{"extensions":{"first":{"name":"First","version":"1.0.0"}}}`),
+	})
+	base = srv.URL
+	host := strings.TrimPrefix(srv.URL, "https://")
+	var c ExtensionCache
+	got := c.List(t.Context(), "", srv.URL+"/catalogs.yml", false, srv.Client().Transport)
+	var names, ids []string
+	for _, cat := range got.Catalogs {
+		names = append(names, cat.Name)
+	}
+	for _, e := range got.Extensions {
+		ids = append(ids, e.Source+"/"+e.ID+"@"+e.Version)
+	}
+	if want := []string{host, host + " (2)", "corp", "corp (2)", "builtin (2)"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("names = %q", names)
+	}
+	if want := "builtin (2)/first@1.0.0 " + host + "/zeta@1.0.0 " + host + " (2)/alpha@1.0.0 corp/same@1.0.0 corp (2)/same@2.0.0"; strings.Join(ids, " ") != want {
+		t.Fatalf("order = %q", ids)
+	}
+	many := "catalogs:\n" + strings.Repeat("  - url: https://git.corp.example/c.json\n", maxCatalogs+1)
+	if msg := checkCatalogs([]byte(many)); msg != "catalogs: at most 16 entries" {
+		t.Fatalf("too many = %q", msg)
+	}
+	if msg := checkCatalogs([]byte("catalogs:\n  - url: https://git.corp.example/c.json\n    priority: 18446744073709551615\n")); msg != "" {
+		t.Fatalf("a huge priority = %q", msg)
+	}
+}
+
+// At most maxCatalogDownloads catalogs download at once.
+func TestCatalogDownloadsLimited(t *testing.T) {
+	var inFlight, most atomic.Int32
+	routes := map[string]http.HandlerFunc{}
+	var base string
+	var list strings.Builder
+	list.WriteString("catalogs:\n")
+	for i := range maxCatalogs {
+		p := "/" + string(rune('a'+i)) + ".json"
+		routes[p] = func(w http.ResponseWriter, _ *http.Request) {
+			n := inFlight.Add(1)
+			for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+			}
+			time.Sleep(30 * time.Millisecond)
+			inFlight.Add(-1)
+			_, _ = w.Write([]byte(`{"extensions":{}}`))
+		}
+	}
+	routes["/catalogs.yml"] = func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(list.String())) }
+	srv := orgServer(t, routes)
+	base = srv.URL
+	for i := range maxCatalogs {
+		list.WriteString("  - url: " + base + "/" + string(rune('a'+i)) + ".json\n")
+	}
+	var c ExtensionCache
+	got := c.List(t.Context(), "", srv.URL+"/catalogs.yml", false, srv.Client().Transport)
+	if len(got.Catalogs) != maxCatalogs || most.Load() > maxCatalogDownloads || most.Load() < 2 {
+		t.Fatalf("%d catalogs, at most %d at once", len(got.Catalogs), most.Load())
+	}
+}
+
+// An empty folder of built-ins lists none and is no error.
+func TestBuiltinExtensionsEmptyFolder(t *testing.T) {
+	specify, _ := fakeSpecify(t, "echo '"+t.TempDir()+"'\n")
+	var c ExtensionCache
+	if got := c.List(t.Context(), specify, "", false, nil); len(got.Extensions) != 0 || got.Note != "" {
+		t.Fatalf("empty = %+v", got)
+	}
+}
+
+// A slow read that started before a refresh does not replace the
+// refresh's answer in the cache.
+func TestOrgCatalogsSlowReadKeepsNothing(t *testing.T) {
+	var reads atomic.Int32
+	release := make(chan struct{})
+	var base string
+	srv := orgServer(t, map[string]http.HandlerFunc{
+		"/catalogs.yml": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("catalogs:\n  - name: corp\n    url: " + base + "/c.json\n"))
+		},
+		"/c.json": func(w http.ResponseWriter, _ *http.Request) {
+			version := "2.0.0"
+			if reads.Add(1) == 1 {
+				<-release
+				version = "1.0.0"
+			}
+			_, _ = w.Write([]byte(`{"extensions":{"x":{"name":"X","version":"` + version + `"}}}`))
+		},
+	})
+	base = srv.URL
+	source, rt := srv.URL+"/catalogs.yml", srv.Client().Transport
+	var c ExtensionCache
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.List(t.Context(), "", source, false, rt)
+	}()
+	for reads.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	if got := c.List(t.Context(), "", source, true, rt); got.Extensions[0].Version != "2.0.0" {
+		t.Fatalf("refresh = %+v", got.Extensions)
+	}
+	close(release)
+	<-done
+	if got := c.List(t.Context(), "", source, false, rt); got.Extensions[0].Version != "2.0.0" || reads.Load() != 2 {
+		t.Fatalf("cached after the slow read = %+v (%d reads)", got.Extensions, reads.Load())
+	}
+}
+
+// The same holds for the built-ins.
+func TestBuiltinExtensionsSlowReadKeepsNothing(t *testing.T) {
+	slow, fast := t.TempDir(), builtinsDir(t)
+	marker := filepath.Join(t.TempDir(), "started")
+	specify, bin := fakeSpecify(t, "if [ ! -e "+marker+" ]; then touch "+marker+"; sleep 1; echo '"+slow+"'; else echo '"+fast+"'; fi\n")
+	var c ExtensionCache
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.List(t.Context(), specify, "", false, nil)
+	}()
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if got := c.List(t.Context(), specify, "", true, nil); len(got.Extensions) != 2 {
+		t.Fatalf("refresh = %+v", got)
+	}
+	<-done
+	if got := c.List(t.Context(), specify, "", false, nil); len(got.Extensions) != 2 || runs(t, bin) != 2 {
+		t.Fatalf("cached after the slow read = %+v (%d runs)", got, runs(t, bin))
+	}
+}

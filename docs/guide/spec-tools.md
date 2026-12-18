@@ -129,7 +129,11 @@ the catalogs for 10 minutes. **Refresh** reads both again. A catalog that
 cannot be read shows an amber line with its name and the reason. The
 other catalogs still load.
 
-UAM downloads a catalog as it downloads an org file, with a 4 MiB limit.
+UAM downloads a catalog as it downloads an org file, with a 4 MiB limit,
+at most 4 at a time. The catalogs file lists at most 16 catalogs, and
+their addresses hold no user name or password. A catalog without a name
+takes its address's host. A name used twice, or the name `builtin`, gets
+a number, such as `platform (2)`.
 Entries of a catalog whose `install_allowed` is not `true` show as
 **Search only** and cannot be installed.
 

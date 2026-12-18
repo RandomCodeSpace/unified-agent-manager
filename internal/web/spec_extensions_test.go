@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const testGitManifest = "extension:\n  id: git\n  name: Git Branching Workflow\n  version: 1.0.11\nprovides:\n  commands:\n    - name: speckit.git.feature\nhooks:\n  before_specify:\n    command: speckit.git.feature\n"
@@ -393,5 +394,77 @@ func TestSpecExtensionRechecksFolder(t *testing.T) {
 	}
 	if len(*runs) != 0 {
 		t.Fatalf("ran %+v", *runs)
+	}
+}
+
+// A Project removed, the switch turned off or the catalogs setting changed
+// while an install reads the catalogs stops the install before it runs.
+func TestSpecExtensionRechecksAfterCatalogs(t *testing.T) {
+	bin := noSpecCLIs(t)
+	fakeSpecifyCLI(t, bin)
+	for name, c := range map[string]struct {
+		code   int
+		change func(ts *testServer, id, base string)
+		want   string
+	}{
+		"removed": {http.StatusNotFound, func(ts *testServer, id, _ string) { _ = ts.m.RemoveProject(id) }, "not found"},
+		"off": {http.StatusConflict, func(ts *testServer, _, _ string) {
+			ts.do(http.MethodPatch, "/api/settings", `{"spec_tools":false}`, withCookie(ts))
+		}, "off in Settings"},
+		"catalogs changed": {http.StatusConflict, func(ts *testServer, _, base string) {
+			ts.do(http.MethodPatch, "/api/settings", `{"sdd_speckit_catalogs":"`+base+`/catalogs.yml?v=2"}`, withCookie(ts))
+		}, "Extension catalogs setting changed"},
+	} {
+		ts := newTestServer(t, ServerConfig{})
+		var id, base string
+		var once sync.Once
+		base, _ = extensionCatalogs(t, ts, func() { once.Do(func() { c.change(ts, id, base) }) })
+		runs := stubExtensionExec(t)
+		id = addProject(t, ts.m, specFolder(t, "speckit-clarify"))
+		if _, raw := extensionPost(t, ts, c.code, id, `{"action":"install","id":"corp-secreview","source":"platform"}`); !strings.Contains(raw, c.want) {
+			t.Errorf("%s = %s, want %q", name, raw, c.want)
+		}
+		if len(*runs) != 0 {
+			t.Errorf("%s ran %+v", name, *runs)
+		}
+	}
+}
+
+// Installs and removes on one Project run one at a time.
+func TestSpecExtensionChangesSerialized(t *testing.T) {
+	bin := noSpecCLIs(t)
+	fakeSpecifyCLI(t, bin)
+	ts := newTestServer(t, ServerConfig{})
+	dir := specFolder(t, "speckit-clarify")
+	installed(t, dir, "assess")
+	id := addProject(t, ts.m, dir)
+	var inFlight, most, count atomic.Int32
+	stubSpecExec(t, func(context.Context, string, []string, []string) (int, string, error) {
+		n := inFlight.Add(1)
+		for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+		}
+		time.Sleep(50 * time.Millisecond)
+		inFlight.Add(-1)
+		count.Add(1)
+		return 0, "", nil
+	})
+	held := new(sync.Mutex)
+	held.Lock()
+	ts.m.specSetups.Store(id, held)
+	var wg sync.WaitGroup
+	codes := make([]int, 2)
+	for i, body := range []string{`{"action":"install","id":"git","source":"builtin"}`, `{"action":"remove","id":"assess"}`} {
+		wg.Go(func() {
+			codes[i] = ts.do(http.MethodPost, "/api/projects/"+id+"/spec/extensions", body, withCookie(ts)).Code
+		})
+	}
+	time.Sleep(100 * time.Millisecond)
+	if count.Load() != 0 {
+		t.Fatal("ran while another change held the Project")
+	}
+	held.Unlock()
+	wg.Wait()
+	if codes[0] != http.StatusOK || codes[1] != http.StatusOK || count.Load() != 2 || most.Load() != 1 {
+		t.Fatalf("codes %v, %d runs, at most %d at once", codes, count.Load(), most.Load())
 	}
 }
