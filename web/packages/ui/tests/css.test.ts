@@ -562,7 +562,7 @@ const LOOKS = [
   ],
   [
     'components/SettingsNav.tsx',
-    /className="pointer-events-none sticky -bottom-6 -mt-3 -mb-6 flex h-6 shrink-0 items-end justify-end bg-linear-to-t from-canvas text-caption text-muted"/,
+    /className="pointer-events-none sticky -bottom-6 -mt-2 -mb-6 flex h-6 shrink-0 items-end justify-end bg-linear-to-t from-canvas text-caption text-muted"/,
     'the Settings rail fades at its foot while pages are below, and the fade rests in the bottom padding at the end',
   ],
   [
