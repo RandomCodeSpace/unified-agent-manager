@@ -240,6 +240,9 @@ func (m *Manager) StartRestore(ctx context.Context, id string, req RestoreReques
 	if busy != nil {
 		return busy
 	}
+	if m.updatingCLI() {
+		return errCLIUpdating()
+	}
 	a, err := readBackup(ctx, path)
 	if err != nil {
 		return err
@@ -358,6 +361,9 @@ func (m *Manager) restore(ctx context.Context, id, path, kind string, a *backup.
 	if err := m.makeBackup(ctx, id, automatic, backupOptions{kind: backup.KindAutomatic, usageDetail: a.Manifest.UsageDetail, version: version}); err != nil {
 		return fmt.Errorf("make the automatic backup first: %w", err)
 	}
+	// Prune once the restore is done with the backup it reads, whatever
+	// the outcome.
+	defer m.pruneBackups(dir, backup.KindAutomatic, id, automatic)
 	var total int64
 	for _, e := range a.Manifest.Entries {
 		total += e.Size
@@ -368,8 +374,6 @@ func (m *Manager) restore(ctx context.Context, id, path, kind string, a *backup.
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	// The backup is read: pruning can no longer take it away.
-	m.pruneBackups(dir, backup.KindAutomatic)
 	m.setBackupPhase(id, backupStage, 0)
 	plan := backup.Plan{Replace: slices.Clone(restoredData), Counts: a.Manifest.Counts}
 	if a.Manifest.UsageDetail {
@@ -400,8 +404,12 @@ func (m *Manager) restore(ctx context.Context, id, path, kind string, a *backup.
 
 // armRestore moves job id to its restart phase, so it can no longer be
 // cancelled, and only then marks the staging ready and asks for the
-// restart. A cancelled job or a CLI update leaves it unarmed.
+// restart. A cancelled job or a CLI update leaves it unarmed. It holds
+// the arm lock throughout, so a restart cancelled meanwhile waits and
+// then disarms it.
 func (m *Manager) armRestore(ctx context.Context, id string, plan backup.Plan) error {
+	m.backups.arm.Lock()
+	defer m.backups.arm.Unlock()
 	m.mu.Lock()
 	r := m.backups.running
 	switch {
@@ -413,7 +421,7 @@ func (m *Manager) armRestore(ctx context.Context, id string, plan backup.Plan) e
 		return ctx.Err()
 	case m.updatingCLI():
 		m.mu.Unlock()
-		return newError(http.StatusConflict, "a Copilot CLI update is installing; restore again once it ends")
+		return errCLIUpdating()
 	}
 	r.Phase, r.DoneBytes, r.TotalBytes = backupRestart, 0, 0
 	m.noteBackupLocked(true, nil)
@@ -427,8 +435,12 @@ func (m *Manager) armRestore(ctx context.Context, id string, plan backup.Plan) e
 	return nil
 }
 
+func errCLIUpdating() error {
+	return newError(http.StatusConflict, "a Copilot CLI update is installing; restore again once it ends")
+}
+
 // disarmRestore drops a restore armed for a restart that was cancelled
-// before it began; the job then shows why.
+// before it began; the job then shows why. The caller holds the arm lock.
 func (m *Manager) disarmRestore() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -702,6 +714,9 @@ func applyStagedRestore(storePath, copilotHome string) error {
 	applied, err := backup.ApplyStaged(configDir, copilotHome)
 	if err != nil {
 		staging := filepath.Join(configDir, backup.DirName, backup.StagingName)
+		if aside, held := backup.Held(configDir); held {
+			return fmt.Errorf("UAM did not start: the restore staged in %s could not be applied: %w. Some of the earlier data is still in %s. Do not remove %s. Start UAM again to retry the restore. To keep the earlier data instead, with UAM stopped: move each item in %s into %s, replacing the item of the same name there, then remove %s; the automatic backup made before the restore is in %s", staging, err, aside, staging, aside, configDir, staging, filepath.Dir(staging))
+		}
 		return fmt.Errorf("UAM did not start: the restore staged in %s could not be applied: %w. Start UAM again to retry, or remove that folder to keep the data UAM has now; the automatic backup made before the restore is in %s", staging, err, filepath.Dir(staging))
 	}
 	if applied {

@@ -526,6 +526,10 @@ func (m *Manager) CancelRestart() (ServiceStatus, error) {
 	if m.binary == nil {
 		return ServiceStatus{}, newError(http.StatusNotFound, "this service cannot restart itself")
 	}
+	// A restore being armed finishes first, so its restart request cannot
+	// follow this cancel.
+	m.backups.arm.Lock()
+	defer m.backups.arm.Unlock()
 	if !m.binary.cancel() {
 		m.disarmRestore()
 	}

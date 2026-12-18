@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -112,6 +113,10 @@ type backupState struct {
 	// tries is how many wrong passphrases each backup has left.
 	tries  map[string]int
 	sentAt time.Time
+	// arm serializes arming a restore with cancelling its restart: it
+	// covers the ready mark, the restart request and the disarm. Taken
+	// before Manager.mu, never after.
+	arm sync.Mutex
 }
 
 // backupSecrets is what secrets.enc holds.
@@ -448,8 +453,8 @@ func (m *Manager) makeBackup(ctx context.Context, id, fileID string, opts backup
 
 // pruneBackups keeps the newest backup.Keep backups of kind, and always
 // the one a running backup or restore uses.
-func (m *Manager) pruneBackups(dir, kind string) {
-	var protect []string
+func (m *Manager) pruneBackups(dir, kind string, keep ...string) {
+	protect := slices.Clone(keep)
 	m.mu.Lock()
 	if r := m.backups.running; r != nil {
 		protect = append(protect, r.ID)

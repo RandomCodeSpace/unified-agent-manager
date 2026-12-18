@@ -71,9 +71,8 @@ and lists it on the page. UAM keeps the five newest automatic backups.
 Then UAM restarts and applies the backup as it starts. A banner names
 what it imported. Sign in to Copilot next. Cancelling the restart before
 it begins also cancels the restore. If UAM cannot apply the backup, it
-puts the earlier data back, does not start and says which folder holds
-the staged restore: start UAM again to retry, or remove that folder to
-keep the earlier data.
+does not start, and it says what to do. See
+[If UAM does not start after a restore](#if-uam-does-not-start-after-a-restore).
 
 Threads that worked in a worktree on the other machine work in their
 Project's folder. They keep their branch names. Copilot's own session
@@ -81,3 +80,33 @@ folders that already exist on this machine are kept as they are.
 
 To go back, choose **Restore** on the automatic backup. It needs no
 folder choices and puts the earlier data back, with its keys.
+
+## If UAM does not start after a restore
+
+UAM applies a restore from the staging folder `backups/restore` in its
+config folder. Three marks in that folder record how far an apply got:
+the `ready` file, the `swapped` file and the `old` folder. The `old`
+folder holds the earlier data that UAM moved aside. Each start acts on
+the marks it finds:
+
+| `ready` | `swapped` | `old` | What the start does |
+|---|---|---|---|
+| no | any | any | Removes the staging folder. The restore was never armed, or it was applied and only the clean-up stopped. |
+| yes | no | no | Applies the restore from the start. |
+| yes | no | yes | Moves the rest of the earlier data into `old`, then applies the restore. |
+| yes | yes | yes | All earlier data is in `old`. Moves the rest of the restored data in, then removes `ready`. |
+| yes | yes | no | As above, with no earlier data to keep. |
+
+When a start fails, UAM moves the restored data back into the staging
+folder, removes `swapped`, then moves the earlier data back out of
+`old`. If it cannot move the restored data back, it stops with
+`swapped` in place and the earlier data still in `old`.
+
+The error UAM prints names the folders. When it says that some earlier
+data is still in `old`, do not remove the staging folder. Start UAM
+again to retry the restore. To keep the earlier data instead, stop UAM,
+move each item in `old` into the config folder, replacing the item of
+the same name there, then remove the staging folder. When nothing is
+held in `old`, removing the staging folder keeps the data UAM has now.
+The automatic backup made before the restore is in the `backups` folder
+either way.
