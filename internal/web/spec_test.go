@@ -326,3 +326,104 @@ func TestSpecSkillsReachTheOpen(t *testing.T) {
 		t.Fatal("open request without SpecSkills")
 	}
 }
+
+// Not now on the set-up offer declines it for the Thread only, with no tool
+// set up; the decline is saved, and reoffer clears it, more than once.
+func TestThreadSpecDeclineSetupAndReoffer(t *testing.T) {
+	bin := noSpecCLIs(t)
+	addCLI(t, bin, "specify")
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := specThread(t, ts, specFolder(t, ""))
+	path := "/api/sessions/" + sum.ID + "/spec"
+
+	st := specPost(t, ts, http.StatusOK, path, `{"action":"decline"}`)
+	if st.Thread == nil || st.Thread.Mode != specDeclined || st.Thread.Tool != "" || !st.Tools[0].CanSetup {
+		t.Fatalf("declined = %+v", st)
+	}
+	// Another Thread of the Project is still offered the set-up.
+	other, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: sum.ProjectID, Name: "other"})
+	noErr(t, err)
+	if st, _ = specGet(t, ts, "/api/sessions/"+other.ID+"/spec"); st.Thread != nil || !st.Tools[0].CanSetup {
+		t.Fatalf("other Thread = %+v", st)
+	}
+
+	noErr(t, ts.m.flush())
+	rec, _ := loadRecord(t, ts.m.store, "fake", sum.ID)
+	if rec.Web == nil || rec.Web.Spec == nil || rec.Web.Spec.Mode != specDeclined || rec.Web.Spec.Tool != "" {
+		t.Fatalf("stored = %+v", rec.Web)
+	}
+	noErr(t, ts.m.Shutdown(context.Background()))
+	m := startManager(t, ts.m.store, agenttest.NewProvider("fake", allCaps))
+	if got, err := m.ThreadSpec(sum.ID); err != nil || got.Thread == nil || got.Thread.Mode != specDeclined {
+		t.Fatalf("after a restart = %+v, %v", got.Thread, err)
+	}
+	for range 2 {
+		if st, err = m.UpdateThreadSpec(sum.ID, SpecAction{Action: "reoffer"}); err != nil || st.Thread != nil || !st.Tools[0].CanSetup {
+			t.Fatalf("reoffered = %+v, %v", st, err)
+		}
+	}
+	noErr(t, m.flush())
+	if rec, _ = loadRecord(t, m.store, "fake", sum.ID); rec.Web == nil || rec.Web.Spec != nil {
+		t.Fatalf("stored after reoffer = %+v", rec.Web)
+	}
+}
+
+// Reoffer brings a declined Thread's tool offer back and keeps its record;
+// on a Thread that did not decline it changes nothing.
+func TestThreadSpecReofferTool(t *testing.T) {
+	noSpecCLIs(t)
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := specThread(t, ts, specFolder(t, "speckit-clarify"))
+	path := "/api/sessions/" + sum.ID + "/spec"
+
+	st := specPost(t, ts, http.StatusOK, path, `{"action":"reoffer"}`)
+	if st.Thread == nil || st.Thread.Mode != specOffered {
+		t.Fatalf("reoffer before any choice = %+v", st.Thread)
+	}
+	ts.m.mu.Lock()
+	stored := ts.m.sessions[sum.ID].spec
+	ts.m.mu.Unlock()
+	if stored != nil {
+		t.Fatalf("reoffer before any choice stored %+v", stored)
+	}
+	specPost(t, ts, http.StatusOK, path, `{"action":"decline"}`)
+	for range 2 {
+		st = specPost(t, ts, http.StatusOK, path, `{"action":"reoffer"}`)
+		if st.Thread == nil || st.Thread.Mode != specOffered || st.Thread.Tool != spectools.SpecKit || st.Feature == nil {
+			t.Fatalf("reoffered = %+v", st.Thread)
+		}
+	}
+	specPost(t, ts, http.StatusOK, path, `{"action":"accept"}`)
+	if st = specPost(t, ts, http.StatusOK, path, `{"action":"reoffer"}`); st.Thread.Mode != specAccepted {
+		t.Fatalf("reoffer on an accepted Thread = %+v", st.Thread)
+	}
+	specPost(t, ts, http.StatusNotFound, "/api/sessions/missing/spec", `{"action":"reoffer"}`)
+}
+
+// offer_setup turns the Project's set-up offer back on and answers the
+// Project's state; it is saved, and a missing Project is a 404.
+func TestProjectSpecOfferSetupAgain(t *testing.T) {
+	bin := noSpecCLIs(t)
+	addCLI(t, bin, "specify")
+	ts := newTestServer(t, ServerConfig{})
+	id := addProject(t, ts.m, specFolder(t, ""))
+	path := "/api/projects/" + id + "/spec"
+
+	ts.want(t, http.StatusNoContent, http.MethodPost, path, `{"action":"dismiss_setup"}`, withCookie(ts))
+	for range 2 {
+		st := specPost(t, ts, http.StatusOK, path, `{"action":"offer_setup"}`)
+		if !st.Enabled || st.SetupDismissed || !st.Tools[0].CanSetup || st.Tools[0].Setup == nil || st.Thread != nil {
+			t.Fatalf("offered again = %+v", st)
+		}
+	}
+	specPost(t, ts, http.StatusNotFound, "/api/projects/missing/spec", `{"action":"offer_setup"}`)
+	cfg, err := ts.m.store.Load()
+	noErr(t, err)
+	if cfg.WebProjects[id].SpecSetupDismissed {
+		t.Fatal("dismissed still saved")
+	}
+	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"spec_tools":false}`, withCookie(ts))
+	if w := ts.want(t, http.StatusOK, http.MethodPost, path, `{"action":"offer_setup"}`, withCookie(ts)); w.Body.String() != "{\"enabled\":false}\n" {
+		t.Fatalf("switched off = %s", w.Body)
+	}
+}

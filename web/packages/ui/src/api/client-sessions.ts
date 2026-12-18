@@ -500,8 +500,8 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
     /** Where the Thread is in its spec tool's workflow, read from the files on disk. */
     spec: (id: string, signal?: AbortSignal) =>
       call<SpecState>('GET', `/api/sessions/${enc(id)}/spec`, undefined, false, signal),
-    /** Answers the offer (accept, decline) or skips an optional step; the answer is the new state. */
-    specAction: (id: string, body: { action: 'accept' | 'decline' } | { action: 'skip'; step: string }) =>
+    /** Answers the offer (accept, decline), offers it again after a decline, or skips an optional step; the answer is the new state. */
+    specAction: (id: string, body: { action: 'accept' | 'decline' | 'reoffer' } | { action: 'skip'; step: string }) =>
       call<SpecState>('POST', `/api/sessions/${enc(id)}/spec`, body),
     /** Finds the tools again and reloads the Thread's skills (Check again). */
     specCheck: (id: string) => call<SpecCheckResult>('POST', `/api/sessions/${enc(id)}/spec/check`),

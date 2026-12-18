@@ -216,6 +216,18 @@ func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, er
 	if err != nil {
 		return SpecSetupResult{}, err
 	}
+	// A tool set up makes the Project's Not in this Project moot: a later
+	// removal of the tool offers its setup again.
+	if res.OK && in.Mode == spectools.ModeInit {
+		m.mu.Lock()
+		dismissed := m.projects[id] != nil && m.projects[id].specSetupDismissed
+		m.mu.Unlock()
+		if dismissed {
+			if _, err := m.SetSpecSetupDismissed(id, false); err != nil {
+				log.Warn("could not offer spec tool setup again after a setup", "error", err)
+			}
+		}
+	}
 	state, err := m.ProjectSpec(id)
 	return SpecSetupResult{SetupResult: res, State: state}, err
 }

@@ -225,6 +225,8 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
       call<SpecState>('GET', `/api/projects/${enc(id)}/spec`, undefined, false, signal),
     /** "Not in this Project": stops offering to set a spec tool up there. */
     dismissSpecSetup: (id: string) => call<void>('POST', `/api/projects/${enc(id)}/spec`, { action: 'dismiss_setup' }),
+    /** Offer again: offers to set a spec tool up in the Project again; the answer is the Project's state. */
+    offerSpecSetup: (id: string) => call<SpecState>('POST', `/api/projects/${enc(id)}/spec`, { action: 'offer_setup' }),
     /**
      * Runs the tool's own init (or adds Copilot to it) in the Project's folder; it may take up to a minute. An init first
      * writes the org files, with `org_files` changing or skipping their defaults for this Project.
