@@ -711,8 +711,10 @@ type WebNativePaths struct {
 // Budget limits what a Thread may spend: Credits more AI units from the
 // conversation total From it had when the budget was set, and the account
 // quota used up to QuotaPercent. QuotaFrom is the quota used, in percent,
-// when the quota limit was set or first read after; nil in a budget kept
-// before uam recorded it. A zero limit is no limit. Reached is set
+// when the quota limit was set or first read after, lowered by a lower
+// reading; nil in a budget kept before uam recorded it, and while
+// QuotaFromPending waits for the first reading. A zero limit is no limit.
+// Reached is set
 // once either is met, and holds until the owner changes the budget.
 // WrapUp is set while the Thread, at its limit, writes its handoff; a
 // Thread loaded with it set was interrupted in its wrap-up.
@@ -721,8 +723,10 @@ type Budget struct {
 	From         float64  `json:"from,omitempty"`
 	QuotaPercent float64  `json:"quota_percent,omitempty"`
 	QuotaFrom    *float64 `json:"quota_from,omitempty"`
-	Reached      bool     `json:"reached,omitempty"`
-	WrapUp       bool     `json:"wrap_up,omitempty"`
+	// QuotaFromPending is set until QuotaFrom is read.
+	QuotaFromPending bool `json:"quota_from_pending,omitempty"`
+	Reached          bool `json:"reached,omitempty"`
+	WrapUp           bool `json:"wrap_up,omitempty"`
 }
 
 // WebMemoryNote is one memory note: Kind is "constraint", "decision" or

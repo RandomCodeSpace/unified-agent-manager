@@ -308,19 +308,38 @@ func toolWrapNote(t *testing.T, m *Manager, id string) bool {
 	return strings.Contains(v.Context, "Wrap up")
 }
 
+func storedBudget(t *testing.T, m *Manager, provider, id string) *store.Budget {
+	t.Helper()
+	noErr(t, m.flush())
+	cfg, err := m.store.Load()
+	noErr(t, err)
+	if rec := cfg.Sessions[store.Key(provider, id)]; rec.Web != nil {
+		return rec.Web.Budget
+	}
+	return nil
+}
+
+func quotaFromIs(b *store.Budget, want float64) bool {
+	return b != nil && !b.QuotaFromPending && b.QuotaFrom != nil && *b.QuotaFrom == want
+}
+
 // The owner's case: 60% of 100,000 AI credits used and a budget of 62%
 // leaves 2,000 credits. The agent is told the room in credits, and to wrap
-// up only at 80% of that room (61.6%), not from its first tool.
+// up only at 80% of that room (61.6%), not from its first tool. The
+// sign-off keeps the share of the limit used then.
 func TestBudgetQuotaWarnsAtItsShareOfTheHeadroom(t *testing.T) {
 	t.Parallel()
 	m, prov := startUsageManager(t, []agentapi.Quota{aiCredits(60_000)}, nil)
-	sum, _ := createSession(t, m, prov)
+	sum, conv := createSession(t, m, prov)
+	if _, err := m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
+		t.Fatal(err)
+	}
+	conv.EmitTurn(agentapi.TurnWorking, "")
 	if _, err := m.SetBudget(sum.ID, 0, 62); err != nil {
 		t.Fatal(err)
 	}
-	s := budgetSession(t, m, sum.ID)
 	want := "uam budget: account quota 60% used, limit 62%, about 2000 AI credits left before the limit. At the limit uam denies tools and asks for a handoff."
-	if got := m.budgetTurnNote(s); got != want {
+	if got := m.budgetTurnNote(budgetSession(t, m, sum.ID)); got != want {
 		t.Fatalf("note = %q", got)
 	}
 	if toolWrapNote(t, m, sum.ID) {
@@ -336,41 +355,162 @@ func TestBudgetQuotaWarnsAtItsShareOfTheHeadroom(t *testing.T) {
 	if !toolWrapNote(t, m, sum.ID) {
 		t.Fatal("not told to wrap up at 61.6%")
 	}
-	noErr(t, m.flush())
-	cfg, err := m.store.Load()
-	noErr(t, err)
-	if rec := cfg.Sessions[store.Key(prov.Name(), sum.ID)]; rec.Web == nil || rec.Web.Budget == nil || rec.Web.Budget.QuotaFrom == nil || *rec.Web.Budget.QuotaFrom != 60 {
-		t.Fatalf("stored budget = %+v", rec.Web)
+	if tt := detail(t, m, sum.ID).TurnTimings; len(tt) == 0 || tt[len(tt)-1].BudgetWrapAt != 99 {
+		t.Fatalf("turn timings after the note = %+v", tt)
+	}
+	if b := storedBudget(t, m, prov.Name(), sum.ID); !quotaFromIs(b, 60) {
+		t.Fatalf("stored budget = %+v", b)
 	}
 }
 
-// A quota budget set before any quota reading starts at the first one.
-func TestBudgetQuotaStartsAtTheFirstReading(t *testing.T) {
+// A quota counted in requests gives the room in percent only.
+func TestBudgetQuotaNoteInRequestsHasNoCredits(t *testing.T) {
 	t.Parallel()
-	m, prov := startUsageManager(t, nil, errors.New("offline"))
+	q := aiCredits(60_000)
+	q.Unit = agentapi.QuotaUnitRequests
+	m, prov := startUsageManager(t, []agentapi.Quota{q}, nil)
 	sum, _ := createSession(t, m, prov)
 	if _, err := m.SetBudget(sum.ID, 0, 62); err != nil {
 		t.Fatal(err)
 	}
-	s := budgetSession(t, m, sum.ID)
-	m.mu.Lock()
-	from := s.budget.QuotaFrom
-	m.mu.Unlock()
-	if from != nil {
-		t.Fatalf("start before a reading = %v", *from)
+	want := "uam budget: account quota 60% used, limit 62%. At the limit uam denies tools and asks for a handoff."
+	if got := m.budgetTurnNote(budgetSession(t, m, sum.ID)); got != want {
+		t.Fatalf("note = %q", got)
 	}
-	prov.SetQuota([]agentapi.Quota{aiCredits(60_000)}, nil)
+}
+
+// A quota budget set before any quota reading, or while the last read
+// failed, starts at the next current reading.
+func TestBudgetQuotaStartsAtTheFirstCurrentReading(t *testing.T) {
+	t.Parallel()
+	for name, first := range map[string][]agentapi.Quota{"no reading": nil, "stale reading": {aiCredits(40_000)}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, prov := startUsageManager(t, first, nil)
+			prov.SetQuota(nil, errors.New("offline"))
+			m.refreshQuota()
+			sum, _ := createSession(t, m, prov)
+			if _, err := m.SetBudget(sum.ID, 0, 62); err != nil {
+				t.Fatal(err)
+			}
+			if b := budgetOf(m, sum.ID); b.QuotaFrom != nil || !b.QuotaFromPending {
+				t.Fatalf("start before a current reading = %+v", b)
+			}
+			prov.SetQuota([]agentapi.Quota{aiCredits(60_000)}, nil)
+			m.refreshQuota()
+			prov.SetQuota([]agentapi.Quota{aiCredits(61_000)}, nil)
+			m.refreshQuota()
+			if b := budgetOf(m, sum.ID); !quotaFromIs(&b, 60) {
+				t.Fatalf("start = %+v", b)
+			}
+			if toolWrapNote(t, m, sum.ID) {
+				t.Fatal("told to wrap up at 61%")
+			}
+		})
+	}
+}
+
+// A start still waiting for its reading, and a start of 0%, are kept
+// across a restart.
+func TestBudgetQuotaStartSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	caps := allCaps
+	caps.Usage = true
+	start := func(st *store.Store, quotas []agentapi.Quota, err error) *Manager {
+		prov := agenttest.NewProvider("fake", caps)
+		prov.SetQuota(quotas, err)
+		m := NewManager(st, []agentapi.Provider{prov})
+		m.now = func() time.Time { return usageT0 }
+		m.quotaTick = time.Hour
+		noErr(t, m.Start(context.Background()))
+		t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
+		waitUntil(t, "the start-up quota read", func() bool {
+			u := m.AccountUsage()
+			return !u.UpdatedAt.IsZero() || u.Stale
+		})
+		return m
+	}
+	setOn := func(m *Manager) string {
+		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Name: "task"})
+		noErr(t, err)
+		_, err = m.SetBudget(sum.ID, 0, 62)
+		noErr(t, err)
+		noErr(t, m.Shutdown(context.Background()))
+		return sum.ID
+	}
+
+	st := openTestStore(t)
+	id := setOn(start(st, nil, errors.New("offline")))
+	if rec, _ := loadRecord(t, st, "fake", id); rec.Web == nil || rec.Web.Budget == nil || !rec.Web.Budget.QuotaFromPending || rec.Web.Budget.QuotaFrom != nil {
+		t.Fatalf("stored pending start = %+v", rec.Web)
+	}
+	m := start(st, []agentapi.Quota{aiCredits(60_000)}, nil)
+	if b := budgetOf(m, id); !quotaFromIs(&b, 60) {
+		t.Fatalf("start after the restart = %+v", b)
+	}
+
+	st = openTestStore(t)
+	id = setOn(start(st, []agentapi.Quota{aiCredits(0)}, nil))
+	m = start(st, []agentapi.Quota{aiCredits(10_000)}, nil)
+	if b := budgetOf(m, id); !quotaFromIs(&b, 0) {
+		t.Fatalf("zero start after the restart = %+v", b)
+	}
+}
+
+// A reading below the start, as after the quota's period reset, lowers it.
+func TestBudgetQuotaStartFollowsAReset(t *testing.T) {
+	t.Parallel()
+	m, prov := startUsageManager(t, []agentapi.Quota{aiCredits(60_000)}, nil)
+	sum, _ := createSession(t, m, prov)
+	if _, err := m.SetBudget(sum.ID, 0, 62); err != nil {
+		t.Fatal(err)
+	}
+	before := budgetOf(m, sum.ID).QuotaFrom
+	prov.SetQuota([]agentapi.Quota{aiCredits(10_000)}, nil)
 	m.refreshQuota()
-	prov.SetQuota([]agentapi.Quota{aiCredits(61_000)}, nil)
+	prov.SetQuota([]agentapi.Quota{aiCredits(30_000)}, nil)
 	m.refreshQuota()
-	m.mu.Lock()
-	from = s.budget.QuotaFrom
-	m.mu.Unlock()
-	if from == nil || *from != 60 {
-		t.Fatalf("start = %v", from)
+	if b := budgetOf(m, sum.ID); !quotaFromIs(&b, 10) || *before != 60 {
+		t.Fatalf("start after the reset = %+v, earlier start %v", b, *before)
+	}
+	if b := storedBudget(t, m, prov.Name(), sum.ID); !quotaFromIs(b, 10) {
+		t.Fatalf("stored budget = %+v", b)
 	}
 	if toolWrapNote(t, m, sum.ID) {
-		t.Fatal("told to wrap up at 61%")
+		t.Fatal("told to wrap up at 30%")
+	}
+}
+
+// Changing the budget during the wrap-up starts the quota room afresh, and
+// clearing it drops the start.
+func TestBudgetQuotaChangedDuringTheWrapUpStartsAfresh(t *testing.T) {
+	t.Parallel()
+	m, prov := startUsageManager(t, []agentapi.Quota{aiCredits(60_000)}, nil)
+	sum, conv := createSession(t, m, prov)
+	if _, err := m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
+		t.Fatal(err)
+	}
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	if _, err := m.SetBudget(sum.ID, 0, 62); err != nil {
+		t.Fatal(err)
+	}
+	prov.SetQuota([]agentapi.Quota{aiCredits(63_000)}, nil)
+	m.refreshQuota()
+	wrapping(t, m, conv, sum.ID)
+	if got, err := m.SetBudget(sum.ID, 0, 80); err != nil || got.Budget == nil || got.Budget.Reached || got.Budget.WrappingUp {
+		t.Fatalf("raised budget = %+v, %v", got.Budget, err)
+	}
+	if b := budgetOf(m, sum.ID); !quotaFromIs(&b, 63) {
+		t.Fatalf("start after raising = %+v", b)
+	}
+	if _, err := m.SetBudget(sum.ID, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if b := budgetOf(m, sum.ID); b != (store.Budget{}) {
+		t.Fatalf("cleared budget = %+v", b)
+	}
+	if b := storedBudget(t, m, prov.Name(), sum.ID); b != nil {
+		t.Fatalf("stored cleared budget = %+v", b)
 	}
 }
 
@@ -392,11 +532,8 @@ func TestBudgetQuotaWithoutAStartKeepsTheOldRule(t *testing.T) {
 	if !toolWrapNote(t, m, sum.ID) {
 		t.Fatal("not told to wrap up at 57%")
 	}
-	m.mu.Lock()
-	from := s.budget.QuotaFrom
-	m.mu.Unlock()
-	if from != nil {
-		t.Fatalf("an old budget took a start = %v", *from)
+	if b := budgetOf(m, sum.ID); b.QuotaFrom != nil || b.QuotaFromPending {
+		t.Fatalf("an old budget took a start = %+v", b)
 	}
 	from60, from70 := 60.0, 70.0
 	for _, c := range []struct {
@@ -411,13 +548,6 @@ func TestBudgetQuotaWithoutAStartKeepsTheOldRule(t *testing.T) {
 		if got := quotaWarnAt(c.b); math.Abs(got-c.want) > 1e-9 {
 			t.Fatalf("quotaWarnAt(%v) = %v, want %v", c.b.QuotaPercent, got, c.want)
 		}
-	}
-	// The sign-off's wrap-up share is of the room; a budget with none is spent.
-	if got := quotaShare(store.Budget{QuotaPercent: 62, QuotaFrom: &from60}, 61.6); math.Abs(got-0.8) > 1e-9 {
-		t.Fatalf("share of the room = %v", got)
-	}
-	if got := quotaShare(store.Budget{QuotaPercent: 62, QuotaFrom: &from70}, 65); got != 1 {
-		t.Fatalf("share past the limit = %v", got)
 	}
 }
 

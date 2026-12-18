@@ -410,11 +410,10 @@ type webSession struct {
 
 	// budget is the owner's spending limit (budget.go). budgetWarned is set
 	// once the agent was told to wrap up, budgetStopping while uam's stop
-	// for it is on its way, and budgetQuotaFrom while its quota limit waits
-	// for the reading it starts from. wrap is the wrap-up at the limit, and
-	// handoff what it left.
-	budget                                        store.Budget
-	budgetWarned, budgetStopping, budgetQuotaFrom bool
+	// for it is on its way. wrap is the wrap-up at the limit, and handoff
+	// what it left.
+	budget                       store.Budget
+	budgetWarned, budgetStopping bool
 	// accountTold is the account state (accountFact) the agent was last
 	// told, so each is said once.
 	accountTold string

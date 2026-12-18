@@ -109,26 +109,21 @@ func quotaWarnAt(b store.Budget) float64 {
 	return from + budgetWarnShare*(b.QuotaPercent-from)
 }
 
-// quotaShare is the share of budget b's quota room that used is.
-func quotaShare(b store.Budget, used float64) float64 {
-	from := 0.0
-	if b.QuotaFrom != nil {
-		from = *b.QuotaFrom
-	}
-	if b.QuotaPercent <= from {
-		return 1
-	}
-	return (used - from) / (b.QuotaPercent - from)
-}
-
 // budgetQuotaFromLocked records the quota reading s's quota limit starts
-// from, once one is known after the limit was set.
+// from: the first current reading after the limit was set, or a lower one
+// later, as after the quota's period reset. A stale reading is no start.
 func (m *Manager) budgetQuotaFromLocked(s *webSession) {
-	if !s.budgetQuotaFrom {
+	b := &s.budget
+	if !b.QuotaFromPending && b.QuotaFrom == nil {
 		return
 	}
-	if used, ok := m.quotaUsedLocked(s.provider); ok {
-		s.budget.QuotaFrom, s.budgetQuotaFrom = &used, false
+	c := m.quota[s.provider]
+	used, ok := m.quotaUsedLocked(s.provider)
+	if c == nil || c.stale || !ok {
+		return
+	}
+	if b.QuotaFromPending || used < *b.QuotaFrom {
+		b.QuotaFrom, b.QuotaFromPending = &used, false
 	}
 }
 
@@ -246,7 +241,7 @@ func (m *Manager) budgetToolLocked(s *webSession) (deny, note string) {
 	}
 	if used, ok := m.quotaUsedLocked(s.provider); ok && b.QuotaPercent > 0 && used >= quotaWarnAt(b)-1e-9 {
 		near = true
-		share = max(share, quotaShare(b, used))
+		share = max(share, used/b.QuotaPercent)
 	}
 	if !near {
 		return "", ""
@@ -360,9 +355,8 @@ func (m *Manager) setBudget(id string, credits, quotaPercent float64, allow func
 	before := m.summaryLocked(s)
 	m.dropWrapLocked(s)
 	s.budget, s.budgetWarned = store.Budget{}, false
-	s.budgetQuotaFrom = quotaPercent > 0
 	if credits > 0 || quotaPercent > 0 {
-		s.budget = store.Budget{Credits: credits, From: s.usedUnits(), QuotaPercent: quotaPercent}
+		s.budget = store.Budget{Credits: credits, From: s.usedUnits(), QuotaPercent: quotaPercent, QuotaFromPending: quotaPercent > 0}
 		m.count("budget_set")
 		m.checkBudgetLocked(s)
 	}
