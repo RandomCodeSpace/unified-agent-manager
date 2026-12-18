@@ -8,8 +8,12 @@ export interface TitleToast {
   title: string;
 }
 
-/** One Regenerate title in flight: `job` is the title job its accepted request started; `token` ties the request to it. */
+/**
+ * One Regenerate title in flight: `prev` is the Thread's `title_job` when it was clicked, `job` the title job its
+ * accepted request started; `token` ties the request to it.
+ */
 interface Watch {
+  prev: number;
   job?: number;
   token: object;
 }
@@ -21,7 +25,9 @@ const SHOWN_MS = 5000;
  * The toast after Regenerate title. `start` watches a Thread before its request, and a second `start` for a Thread
  * already watched changes nothing. The request's outcome calls `accepted` with the reply, or `rejected`. The watch ends
  * on the first summary, a frame or a snapshot, that has no `title_pending` and a `title_job` at least the reply's; the
- * toast then says what `title_kept` says. A Thread removed meanwhile gets no toast. Toasts that come together show in
+ * toast then says what `title_kept` says. `title_job` is not persisted, so a lower one that is not the Thread's value
+ * from before the click means the service restarted: the watch ends without a toast. The value from before the click
+ * is a frame that has not caught up yet and is waited out. A Thread removed meanwhile gets no toast. Toasts that come together show in
  * turn. Another instance (`api`) clears the watches and the toasts, and a late outcome of a request to the old one does
  * nothing. `watched` holds the Threads watched, whose Regenerate title waits.
  */
@@ -39,10 +45,11 @@ export function useTitleToast(api: unknown, sessions: readonly SessionSummary[])
   const done: TitleToast[] = [];
   for (const [id, w] of api === instance ? Object.entries(watched) : []) {
     const s = sessions.find((x) => x.id === id);
-    if (s && (w.job === undefined || s.title_pending || (s.title_job ?? 0) < w.job)) continue;
+    const job = s?.title_job ?? 0;
+    if (s && (w.job === undefined || s.title_pending || (job < w.job && job === w.prev))) continue;
     const { [id]: _, ...rest } = next;
     next = rest;
-    if (s) done.push({ id, kept: !!s.title_kept, title: taskName(s) });
+    if (s && w.job !== undefined && job >= w.job) done.push({ id, kept: !!s.title_kept, title: taskName(s) });
   }
   if (next !== watched) setWatched(next);
   if (done.length) setQueue([...queue, ...done]);
@@ -54,13 +61,14 @@ export function useTitleToast(api: unknown, sessions: readonly SessionSummary[])
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const start = useCallback((id: string) => {
+  const start = useCallback((id: string, before: Pick<SessionSummary, 'title_job'>) => {
     const token = {};
-    setWatched((w) => (w[id] ? w : { ...w, [id]: { token } }));
+    const prev = before.title_job ?? 0;
+    setWatched((w) => (w[id] ? w : { ...w, [id]: { prev, token } }));
     const own = (w: Readonly<Record<string, Watch>>) => w[id]?.token === token;
     return {
       accepted: (reply: Pick<SessionSummary, 'title_job'>) =>
-        setWatched((w) => (own(w) ? { ...w, [id]: { token, job: reply.title_job ?? 0 } } : w)),
+        setWatched((w) => (own(w) ? { ...w, [id]: { ...w[id], job: reply.title_job ?? 0 } } : w)),
       rejected: () =>
         setWatched((w) => {
           if (!own(w)) return w;

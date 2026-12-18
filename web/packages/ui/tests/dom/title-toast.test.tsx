@@ -30,7 +30,10 @@ function setup() {
   const start = (id: string) => {
     let watch!: ReturnType<typeof hook.result.current.start>;
     act(() => {
-      watch = hook.result.current.start(id);
+      watch = hook.result.current.start(
+        id,
+        props.sessions.find((s) => s.id === id)!,
+      );
     });
     return {
       accepted: (job: number) => act(() => watch.accepted({ title_job: job })),
@@ -141,6 +144,18 @@ describe('useTitleToast', () => {
     t.set({ sessions: [row('a', { title_pending: true, title_job: 2, name: 'Mine' }), row('b')] });
     t.set({ sessions: [row('a', { title_job: 2, title_kept: true, name: 'Mine' }), row('b')] });
     expect(t.shown()).toMatchObject({ kept: true, title: 'Mine' });
+  });
+
+  test('a lower title_job than the click saw means the service restarted: the watch ends without a toast', () => {
+    const t = setup();
+    t.set({ sessions: [row('a', { title_job: 3 }), row('b')] });
+    t.start('a').accepted(4);
+    t.set({ sessions: [running('a', 4), row('b')] });
+    // After a restart the counter starts again at 0.
+    t.set({ sessions: [row('a', { title_job: 0 }), row('b')] });
+    expect(t.hook.result.current.watched.a).toBeUndefined();
+    t.set({ sessions: [made('a', 4), row('b')] });
+    expect(t.shown()).toBeNull();
   });
 
   test('a Thread removed while its title is made gets no toast', () => {

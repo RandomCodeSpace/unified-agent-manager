@@ -660,7 +660,7 @@ export default function App() {
       regenerateTitle: (id) => {
         // The title is made in the background and the toast says how it ended. The reply is not upserted: the stream
         // alone carries title_pending, as the reply's could land after the frame that ended the job and undo it.
-        const watch = watchTitle(id);
+        const watch = watchTitle(id, latestSessions.current.find((s) => s.id === id) ?? {});
         runTask(id, () => api.regenerateTitle(id).then(watch.accepted), 'regenerate the title').catch(watch.rejected);
       },
       titling: titleWatched,
