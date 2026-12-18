@@ -718,7 +718,7 @@ func applyStagedRestore(storePath, copilotHome string) error {
 		var hint string
 		switch aside, held, swapped := backup.Held(configDir); {
 		case swapped:
-			hint = fmt.Sprintf("Do not remove %[1]s: restored data may be in %[2]s. Start UAM again to retry: it first puts the earlier data back, then applies the restore again. To keep the earlier data instead, with UAM stopped: remove from %[2]s each item that the \"included\" list of %[1]s/plan.json names and %[1]s/uam does not hold, then move each item in %[3]s into %[2]s, then remove %[1]s; %[4]s", staging, configDir, aside, kept)
+			hint = fmt.Sprintf("Do not remove %[1]s: restored data may be in %[2]s. Start UAM again to retry: it first puts the earlier data back, then applies the restore again. To keep the earlier data instead, with UAM stopped: remove from %[2]s each item that %[1]s/swapped lists and %[1]s/uam does not hold, then move each item in %[3]s into %[2]s, then remove %[1]s; %[4]s", staging, configDir, aside, kept)
 		case held:
 			hint = fmt.Sprintf("Some of the earlier data is still in %[3]s. Do not remove %[1]s. Start UAM again to retry the restore. To keep the earlier data instead, with UAM stopped: move each item in %[3]s into %[2]s, then remove %[1]s; %[4]s", staging, configDir, aside, kept)
 		default:

@@ -110,7 +110,8 @@ type backupsEvent struct {
 type backupState struct {
 	running *BackupRunning
 	cancel  context.CancelFunc
-	// tries is how many wrong passphrases each backup has left.
+	// tries is how many wrong passphrases each backup has left, by
+	// triesKey, as read from triesFileName; nil until read.
 	tries  map[string]int
 	sentAt time.Time
 	// arm serializes arming a restore with cancelling its restart: it
@@ -903,6 +904,10 @@ func (m *Manager) UploadBackup(body io.Reader) (string, error) {
 	return id, nil
 }
 
+// triesFileName is the file in the backups folder that keeps the tries
+// left, so a restart does not reset them.
+const triesFileName = "tries.json"
+
 // triesKey names the keys and tokens an archive seals, whatever upload of
 // it holds them: the SHA-256 of its secrets.enc.
 func triesKey(a *backup.Archive) string {
@@ -910,16 +915,47 @@ func triesKey(a *backup.Archive) string {
 	return hex.EncodeToString(h[:])
 }
 
+// triesLocked is the tries left by key, read from the backups folder the
+// first time. The caller holds mu.
+func (m *Manager) triesLocked() map[string]int {
+	if m.backups.tries == nil {
+		m.backups.tries = map[string]int{}
+		data, err := os.ReadFile(filepath.Join(m.configDir(), backup.DirName, triesFileName)) // #nosec G304 -- the service's own backups folder.
+		if err == nil {
+			err = json.Unmarshal(data, &m.backups.tries)
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Warn("read the passphrase tries failed", "error", err)
+		}
+	}
+	return m.backups.tries
+}
+
+// saveTriesLocked keeps the tries left in the backups folder. The caller
+// holds mu.
+func (m *Manager) saveTriesLocked() error {
+	dir, err := m.backupsDir()
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(m.backups.tries)
+	if err != nil {
+		return err
+	}
+	return backup.WriteSynced(filepath.Join(dir, triesFileName), data)
+}
+
 // triesLeftLocked is how many wrong passphrases the keys of key still
 // take. The caller holds mu.
 func (m *Manager) triesLeftLocked(key string) int {
-	if left, ok := m.backups.tries[key]; ok {
+	if left, ok := m.triesLocked()[key]; ok {
 		return left
 	}
 	return backupTries
 }
 
-// takeTry takes one try at key's passphrase, refused when none is left.
+// takeTry takes one try at key's passphrase, refused when none is left or
+// the try cannot be kept.
 func (m *Manager) takeTry(key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -927,19 +963,21 @@ func (m *Manager) takeTry(key string) error {
 	if left == 0 {
 		return &triesError{0}
 	}
-	if m.backups.tries == nil {
-		m.backups.tries = map[string]int{}
-	}
 	m.backups.tries[key] = left - 1
-	return nil
+	return m.saveTriesLocked()
 }
 
 // giveTry gives back a try that did not meet a wrong passphrase.
 func (m *Manager) giveTry(key string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if left, ok := m.backups.tries[key]; ok && left < backupTries {
+	if left := m.triesLeftLocked(key); left+1 >= backupTries {
+		delete(m.backups.tries, key)
+	} else {
 		m.backups.tries[key] = left + 1
+	}
+	if err := m.saveTriesLocked(); err != nil {
+		log.Warn("save the passphrase tries failed", "error", err)
 	}
 }
 

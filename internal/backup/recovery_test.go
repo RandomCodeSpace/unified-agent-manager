@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func failAt(step string) func(string) error {
@@ -169,7 +170,7 @@ func TestStartUpActionForEachMarkerState(t *testing.T) {
 	}{
 		{name: "not ready, swapped, aside", notRdy: true, setup: func(t *testing.T, config, staging string) {
 			noErr(t, os.Remove(filepath.Join(staging, readyName)))
-			noErr(t, os.WriteFile(filepath.Join(staging, swappedName), nil, 0o600))
+			markSwapped(t, staging)
 			noErr(t, os.MkdirAll(filepath.Join(staging, asideDir), 0o700))
 		}},
 		{name: "ready", setup: func(*testing.T, string, string) {}},
@@ -179,14 +180,14 @@ func TestStartUpActionForEachMarkerState(t *testing.T) {
 		}},
 		{name: "ready, swapped, aside", setup: func(t *testing.T, config, staging string) {
 			allAside(t, config, staging)
-			noErr(t, os.WriteFile(filepath.Join(staging, swappedName), nil, 0o600))
+			markSwapped(t, staging)
 			move(t, filepath.Join(staging, "uam", "sessions.json"), filepath.Join(config, "sessions.json"))
 		}},
 		{name: "ready, swapped", noOld: true, setup: func(t *testing.T, config, staging string) {
 			for _, f := range []string{"sessions.json", "scratch", "charts", "web-token-usage.db", "web-token-usage.db-wal"} {
 				noErr(t, os.RemoveAll(filepath.Join(config, f)))
 			}
-			noErr(t, os.WriteFile(filepath.Join(staging, swappedName), nil, 0o600))
+			markSwapped(t, staging)
 			move(t, filepath.Join(staging, "uam", "sessions.json"), filepath.Join(config, "sessions.json"))
 		}},
 	}
@@ -275,7 +276,7 @@ func TestHeldIgnoresAnAppliedRestore(t *testing.T) {
 	}
 	noErr(t, os.MkdirAll(filepath.Join(staging, asideDir), 0o700))
 	noErr(t, os.WriteFile(filepath.Join(staging, asideDir, "sessions.json"), []byte("old"), 0o600))
-	noErr(t, os.WriteFile(filepath.Join(staging, swappedName), nil, 0o600))
+	markSwapped(t, staging)
 	if _, held, swapped := Held(config); !held || !swapped {
 		t.Fatalf("a half-applied staging: held %v, swapped %v", held, swapped)
 	}
@@ -306,4 +307,112 @@ func TestStartRollsBackASwappedStagingFirst(t *testing.T) {
 		t.Fatalf("steps = %v", steps)
 	}
 	checkNew(t, config)
+}
+
+// markSwapped writes the swapped mark as swapIn does, listing the staged
+// copies stagedRestore moves in.
+func markSwapped(t *testing.T, staging string) {
+	t.Helper()
+	noErr(t, os.WriteFile(filepath.Join(staging, swappedName), []byte(`["sessions.json","scratch","web-token-usage.db"]`), 0o600))
+}
+
+// A start cut short during the swap, followed by a start that cannot read
+// the plan, still puts the earlier data back: the swap records what it
+// moved, so the rollback never needs the plan.
+func TestUnreadablePlanAfterACrashedSwapPutsTheEarlierDataBack(t *testing.T) {
+	t.Parallel()
+	for _, step := range []string{"aside:scratch", "swapped", "in:scratch", "disarm"} {
+		t.Run(step, func(t *testing.T) {
+			t.Parallel()
+			config, copilotHome, staging := stagedRestore(t)
+			runCrashing(func() { _, _ = applyStaged(config, copilotHome, crashAt(step)) })
+			noErr(t, os.WriteFile(filepath.Join(staging, planName), []byte("{"), 0o600))
+			if _, err := ApplyStaged(config, copilotHome); err == nil {
+				t.Fatal("a start with a truncated plan succeeded")
+			}
+			checkOld(t, config)
+			if _, held, swapped := Held(config); held || swapped {
+				t.Fatalf("after the rollback: held %v, swapped %v", held, swapped)
+			}
+		})
+	}
+}
+
+// The record of the import lands before the ready mark goes, so a start
+// killed right after the restore is applied still shows it; a failure
+// removing the ready mark keeps the earlier record.
+func TestImportRecordLandsBeforeTheReadyMarkGoes(t *testing.T) {
+	t.Parallel()
+	config, copilotHome, _ := stagedRestore(t)
+	runCrashing(func() { _, _ = applyStaged(config, copilotHome, crashAt("tidy")) })
+	if rec, err := LastImport(config); err != nil || rec == nil {
+		t.Fatalf("import record after a kill past the ready mark = %v %v", rec, err)
+	}
+	if applied, err := ApplyStaged(config, copilotHome); applied || err != nil {
+		t.Fatalf("next start = %v %v", applied, err)
+	}
+
+	config, copilotHome, _ = stagedRestore(t)
+	if _, err := applyStaged(config, copilotHome, failAt("ready")); err == nil {
+		t.Fatal("the failed apply reported no error")
+	}
+	if rec, err := LastImport(config); err != nil || rec != nil {
+		t.Fatalf("import record after a failed apply = %v %v", rec, err)
+	}
+	checkOld(t, config)
+}
+
+// The rollback's own refusals: a swapped mark naming data a restore never
+// replaces, a failed move back, and a failed apply that keeps the earlier
+// import record. WritePlan needs its staging folder.
+func TestRollbackRefusals(t *testing.T) {
+	t.Parallel()
+	if err := WritePlan(filepath.Join(t.TempDir(), "missing"), Plan{}); err == nil {
+		t.Error("WritePlan wrote into a missing folder")
+	}
+
+	config, copilotHome, staging := stagedRestore(t)
+	noErr(t, os.WriteFile(filepath.Join(staging, swappedName), []byte(`["../web-token"]`), 0o600))
+	if _, err := ApplyStaged(config, copilotHome); err == nil || !strings.Contains(err.Error(), "never replaces") {
+		t.Errorf("a swapped mark naming ../web-token = %v", err)
+	}
+
+	config, copilotHome, staging = stagedRestore(t)
+	runCrashing(func() { _, _ = applyStaged(config, copilotHome, crashAt("swapped")) })
+	if _, err := applyStaged(config, copilotHome, failAt("resume:back:charts")); err == nil {
+		t.Error("a failed move back reported no error")
+	}
+	if got := readOr(filepath.Join(staging, asideDir, "charts", "old.json")); got != "old" {
+		t.Errorf("aside charts after a failed move back = %q", got)
+	}
+
+	config, copilotHome, _ = stagedRestore(t)
+	prev := []byte(`{"counts":{"projects":1,"threads":2,"routines":3},"at":"2026-12-01T00:00:00Z"}`)
+	noErr(t, os.WriteFile(filepath.Join(config, DirName, importedName), prev, 0o600))
+	if _, err := applyStaged(config, copilotHome, failAt("ready")); err == nil {
+		t.Fatal("the failed apply reported no error")
+	}
+	if rec, err := LastImport(config); err != nil || rec == nil || rec.Counts.Threads != 2 {
+		t.Errorf("import record after a failed apply = %+v %v", rec, err)
+	}
+}
+
+// A protected backup counts toward those kept, so pruning never leaves
+// more than keep unless more than keep are protected.
+func TestPruneCountsProtectedBackups(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	var ids []string
+	for i := range 6 {
+		id := NewID(KindExport, at.Add(time.Duration(i)*time.Hour))
+		ids = append(ids, id)
+		noErr(t, os.WriteFile(filepath.Join(dir, id+Ext), nil, 0o600))
+	}
+	noErr(t, Prune(dir, KindExport, 5, ids[0]))
+	entries, err := os.ReadDir(dir)
+	noErr(t, err)
+	if len(entries) != 5 || !exists(filepath.Join(dir, ids[0]+Ext)) || exists(filepath.Join(dir, ids[1]+Ext)) {
+		t.Fatalf("after pruning with the oldest protected: %d left", len(entries))
+	}
 }

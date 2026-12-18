@@ -577,7 +577,7 @@ func TestApplyStagedRefusesABadPlanAndResumes(t *testing.T) {
 	noErr(t, os.MkdirAll(filepath.Join(staging, "uam"), 0o700))
 	noErr(t, os.WriteFile(filepath.Join(staging, "uam", "web-token-usage.db"), []byte("new"), 0o600))
 	noErr(t, WritePlan(staging, Plan{Replace: []string{"sessions.json", "web-token-usage.db"}, Included: []string{"sessions.json", "web-token-usage.db"}}))
-	noErr(t, os.WriteFile(filepath.Join(staging, swappedName), nil, 0o600))
+	noErr(t, os.WriteFile(filepath.Join(staging, swappedName), []byte(`["sessions.json","web-token-usage.db"]`), 0o600))
 	applied, err := ApplyStaged(config, "")
 	if !applied || err != nil {
 		t.Fatalf("apply = %v %v", applied, err)

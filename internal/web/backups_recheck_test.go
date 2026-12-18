@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,31 +14,46 @@ import (
 )
 
 // A failed start gives the steps that fit what it left: with staged
-// copies possibly in, remove them by the plan's included list before the
-// originals go back; with only originals held, move them back; with
-// nothing held, removing the staging keeps the data UAM has now.
+// copies possibly in, remove those the swapped mark lists before the
+// originals go back; with originals held, move them back; with nothing
+// held, removing the staging keeps the data UAM has now. A crashed swap
+// followed by an unreadable plan puts the earlier data back by itself.
 func TestFailedStartSaysWhereTheEarlierDataIs(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name          string
-		held, swapped bool
-		want, never   []string
+		name                      string
+		held, swapped, unreadable bool
+		crashed                   bool
+		want, never               []string
 	}{
-		{name: "swapped, nothing aside", swapped: true, want: []string{"Do not remove", `"included" list`, "puts the earlier data back"}, never: []string{"remove that folder to keep"}},
-		{name: "swapped, originals aside", held: true, swapped: true, want: []string{"Do not remove", `"included" list`, "/old into"}, never: []string{"remove that folder to keep"}},
-		{name: "originals aside", held: true, want: []string{"Do not remove", "/old into"}, never: []string{"remove that folder to keep", `"included" list`}},
+		{name: "swapped mark unreadable", swapped: true, want: []string{"Do not remove", "swapped lists", "puts the earlier data back"}, never: []string{"remove that folder to keep"}},
+		{name: "swapped mark unreadable, originals aside", held: true, swapped: true, want: []string{"Do not remove", "swapped lists", "/old into"}, never: []string{"remove that folder to keep"}},
+		{name: "aside folder unreadable", held: true, unreadable: true, want: []string{"Do not remove", "/old into"}, never: []string{"remove that folder to keep", "swapped lists"}},
 		{name: "nothing held", want: []string{"remove that folder to keep"}, never: []string{"Do not remove"}},
+		{name: "crashed swap, truncated plan", crashed: true, want: []string{"remove that folder to keep"}, never: []string{"Do not remove"}},
 	} {
 		config := filepath.Join(t.TempDir(), "config")
 		staging := filepath.Join(config, backup.DirName, backup.StagingName)
-		noErr(t, os.MkdirAll(filepath.Join(staging, "old"), 0o700))
-		// A plan no start accepts, so the state stays as laid out.
+		old := filepath.Join(staging, "old")
+		noErr(t, os.MkdirAll(old, 0o700))
+		// A plan no start accepts, so the apply never runs.
 		noErr(t, backup.WritePlan(staging, backup.Plan{Replace: []string{"web-token"}}))
 		if tc.held {
-			writeBackupFile(t, filepath.Join(staging, "old", "sessions.json"), "old")
+			writeBackupFile(t, filepath.Join(old, "sessions.json"), "old")
 		}
 		if tc.swapped {
 			writeBackupFile(t, filepath.Join(staging, "swapped"), "")
+		}
+		if tc.unreadable {
+			noErr(t, os.Chmod(old, 0o300))
+			t.Cleanup(func() { _ = os.Chmod(old, 0o700) })
+		}
+		if tc.crashed {
+			noErr(t, os.MkdirAll(filepath.Join(staging, "uam"), 0o700))
+			writeBackupFile(t, filepath.Join(old, "sessions.json"), "old")
+			writeBackupFile(t, filepath.Join(config, "sessions.json"), "new")
+			writeBackupFile(t, filepath.Join(staging, "swapped"), `["sessions.json"]`)
+			writeBackupFile(t, filepath.Join(staging, "plan.json"), "{")
 		}
 		err := applyStagedRestore(filepath.Join(config, "sessions.json"), "")
 		if err == nil {
@@ -53,6 +69,51 @@ func TestFailedStartSaysWhereTheEarlierDataIs(t *testing.T) {
 				t.Errorf("%s: %q in: %s", tc.name, n, err)
 			}
 		}
+		if tc.crashed {
+			if got, _ := os.ReadFile(filepath.Join(config, "sessions.json")); string(got) != "old" {
+				t.Errorf("sessions.json after the failed start = %q", got)
+			}
+			if got, _ := os.ReadFile(filepath.Join(staging, "uam", "sessions.json")); string(got) != "new" {
+				t.Errorf("staged sessions.json after the failed start = %q", got)
+			}
+		}
+	}
+}
+
+// Passphrase tries outlive a restart: they are kept, owner-only, in the
+// backups folder.
+func TestPassphraseTriesSurviveARestart(t *testing.T) {
+	t.Parallel()
+	src := newBackupEnv(t, true, withSecrets)
+	_, data := src.export(t, `{"passphrase":"`+testPassphrase+`"}`)
+	e := newBackupEnv(t, true, nil)
+	id := e.upload(t, data)
+	for range 2 {
+		e.ts.want(t, http.StatusUnprocessableEntity, http.MethodPost, "/api/backups/"+id+"/restore", `{"passphrase":"wrong"}`, e.auth)
+	}
+	// A restart starts with nothing in memory.
+	e.m.mu.Lock()
+	e.m.backups.tries = nil
+	e.m.mu.Unlock()
+	var p BackupPreview
+	noErr(t, json.Unmarshal(e.ts.want(t, http.StatusOK, http.MethodPost, "/api/backups/"+id+"/preview", `{"passphrase":"wrong"}`, e.auth).Body.Bytes(), &p))
+	if p.TriesLeft != backupTries-3 {
+		t.Fatalf("tries left after a restart = %d", p.TriesLeft)
+	}
+	path := filepath.Join(e.config, backup.DirName, triesFileName)
+	fi, err := os.Stat(path)
+	noErr(t, err)
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("tries file mode = %v", fi.Mode().Perm())
+	}
+	// A file that cannot be read counts as no wrong tries yet.
+	noErr(t, os.WriteFile(path, []byte("{"), 0o600))
+	e.m.mu.Lock()
+	e.m.backups.tries = nil
+	left := e.m.triesLeftLocked("unknown")
+	e.m.mu.Unlock()
+	if left != backupTries {
+		t.Fatalf("tries left from a broken file = %d", left)
 	}
 }
 

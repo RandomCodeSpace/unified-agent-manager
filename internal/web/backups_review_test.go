@@ -40,8 +40,13 @@ func TestPruningKeepsTheBackupBeingRestored(t *testing.T) {
 	e.ts.want(t, http.StatusAccepted, http.MethodPost, "/api/backups/"+automatic[0]+"/restore", `{}`, e.auth)
 	e.waitPhase(t, backupRestart)
 	// The new automatic backup is in, and the one being restored stays
-	// beside the five newest until the restore is done with it.
-	if got := e.items(t, backup.KindAutomatic); len(got) != backup.Keep+1 || got[len(got)-1] != automatic[0] {
+	// among the five kept until the restore is done with it.
+	var got []string
+	waitUntil(t, "the restore's prune", func() bool {
+		got = e.items(t, backup.KindAutomatic)
+		return len(got) == backup.Keep
+	})
+	if got[len(got)-1] != automatic[0] {
 		t.Fatalf("automatic backups after the restore = %v", got)
 	}
 
@@ -55,7 +60,7 @@ func TestPruningKeepsTheBackupBeingRestored(t *testing.T) {
 	other.m.backups.running = &BackupRunning{ID: exports[0], Kind: kindRestore, Phase: backupVerify}
 	other.m.mu.Unlock()
 	other.upload(t, data)
-	if got := other.items(t, backup.KindExport); len(got) != backup.Keep+1 || got[len(got)-1] != exports[0] {
+	if got := other.items(t, backup.KindExport); len(got) != backup.Keep || got[len(got)-1] != exports[0] {
 		t.Fatalf("exports after the upload = %v", got)
 	}
 	// Once nothing uses it, the next upload prunes it.

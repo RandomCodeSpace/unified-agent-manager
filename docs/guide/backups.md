@@ -61,7 +61,7 @@ Choose **Upload backup** for a file from another machine, then
   when it can tell, the same git remote.
 - the keys and tokens. Enter the passphrase to unlock them. After five
   wrong passphrases, only **Import without keys and tokens** remains,
-  for every copy of the same backup.
+  for every copy of the same backup, also after UAM restarts.
   Custom models imported without keys ask for their keys again.
 - the sign-ins to repeat afterwards.
 
@@ -94,8 +94,10 @@ the marks it finds:
 | no | any | any | Removes the staging folder. The restore was never armed, or it was applied and only the clean-up stopped. |
 | yes | no | no | Applies the restore from the start. |
 | yes | no | yes | Moves the earlier data in `old` back, then applies the restore from the start. |
-| yes | yes | any | Moves the restored data back into the staging folder, removes `swapped`, moves the earlier data in `old` back, then applies the restore from the start. |
+| yes | yes | any | Moves the restored data that `swapped` lists back into the staging folder, removes `swapped`, moves the earlier data in `old` back, then applies the restore from the start. |
 
+The rollback reads only `swapped` and `old`, never `plan.json`, so a
+`plan.json` that cannot be read still leaves the earlier data in place.
 When a start fails, UAM rolls back in the same order. It stops at the
 first move that fails and leaves the marks as they are. The next start
 rolls back again before it retries the restore, so start UAM again
@@ -107,9 +109,8 @@ the steps for your case:
 
 - `swapped` is in the staging folder: restored data may be in the
   config folder. Do not remove the staging folder yet. First remove
-  from the config folder each item that the `included` list in the
-  staging folder's `plan.json` names and the staging folder's `uam`
-  folder does not hold. Then move each item in `old` into the config
+  from the config folder each item that `swapped`, a JSON list of
+  names, lists and the staging folder's `uam` folder does not hold. Then move each item in `old` into the config
   folder. Then remove the staging folder.
 - no `swapped`, and `old` holds items: some earlier data is in `old`.
   Do not remove the staging folder yet. Move each item in `old` into

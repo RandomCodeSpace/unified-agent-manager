@@ -123,7 +123,8 @@ func idOrder(id string) string {
 }
 
 // Prune removes the oldest backups of kind in dir past the newest keep,
-// never one of the IDs in protect, such as a backup being restored.
+// never one of the IDs in protect, such as a backup being restored; those
+// count toward keep.
 func Prune(dir, kind string, keep int, protect ...string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -137,9 +138,18 @@ func Prune(dir, kind string, keep int, protect ...string) error {
 		}
 	}
 	slices.SortFunc(ids, func(a, b string) int { return cmp.Compare(idOrder(b), idOrder(a)) })
+	for _, id := range ids {
+		if slices.Contains(protect, id) {
+			keep--
+		}
+	}
 	var errs []error
-	for _, id := range ids[min(keep, len(ids)):] {
-		if !slices.Contains(protect, id) {
+	for _, id := range ids {
+		switch {
+		case slices.Contains(protect, id):
+		case keep > 0:
+			keep--
+		default:
 			errs = append(errs, os.Remove(filepath.Join(dir, id+Ext)))
 		}
 	}
@@ -198,15 +208,16 @@ type Imported struct {
 }
 
 // Apply bookkeeping in the staging folder: the originals moved aside, and
-// the mark that every original is aside.
+// the mark that every original is aside, which lists the staged copies the
+// swap moves in.
 const (
 	asideDir    = "old"
 	swappedName = "swapped"
 )
 
-// writeSynced writes data to path whole: through a synced temporary file
+// WriteSynced writes data to path whole, owner-only: through a synced temporary file
 // in the same folder, renamed into place, and the folder synced.
-func writeSynced(path string, data []byte) error {
+func WriteSynced(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -234,15 +245,38 @@ func syncDir(dir string) error {
 	return errors.Join(d.Sync(), d.Close())
 }
 
-// WritePlan writes plan in staging, then marks the staging ready to apply;
-// each lands whole.
+// syncTree syncs every file and folder under name in root, so what was
+// written there survives a power loss.
+func syncTree(root *os.Root, name string) error {
+	return fs.WalkDir(root.FS(), name, func(rel string, d fs.DirEntry, err error) error {
+		if err != nil || (!d.IsDir() && !d.Type().IsRegular()) {
+			return err
+		}
+		f, err := root.Open(rel)
+		if err != nil {
+			return err
+		}
+		return errors.Join(f.Sync(), f.Close())
+	})
+}
+
+// WritePlan syncs everything staged, writes plan in staging, then marks
+// the staging ready to apply; each lands whole.
 func WritePlan(staging string, plan Plan) error {
-	data, err := json.Marshal(plan)
+	root, err := os.OpenRoot(staging)
+	if err != nil {
+		return err
+	}
+	err = errors.Join(syncTree(root, "."), root.Close())
+	var data []byte
 	if err == nil {
-		err = writeSynced(filepath.Join(staging, planName), data)
+		data, err = json.Marshal(plan)
 	}
 	if err == nil {
-		err = writeSynced(filepath.Join(staging, readyName), nil)
+		err = WriteSynced(filepath.Join(staging, planName), data)
+	}
+	if err == nil {
+		err = WriteSynced(filepath.Join(staging, readyName), nil)
 	}
 	return err
 }
@@ -278,12 +312,16 @@ func Disarm(configDir string) error {
 //	                       from the start; without swapped, old/ holds
 //	                       originals only, never a name that is also in
 //	                       the config folder
-//	yes    yes      any    move the staged copies moved in back to the
-//	                       staging, remove swapped, move the originals in
-//	                       old/ back, then apply from the start
+//	yes    yes      any    move the staged copies swapped lists back to
+//	                       the staging, remove swapped, move the
+//	                       originals in old/ back, then apply from the
+//	                       start
 //
-// So a start cut short while applying or rolling back, and a rollback
-// that failed, are rolled back again by the next start. A failed rollback
+// The rollback reads swapped and old/, never plan.json, so a plan that
+// cannot be read still leaves the earlier data in place. A start cut short
+// while applying or rolling back, and a rollback that failed, are rolled
+// back again by the next start. The import record is written before ready
+// goes. A failed rollback
 // stops at its first failure: while swapped stays, no original comes back
 // over a staged copy, and no staged copy goes in over an original.
 func ApplyStaged(configDir, copilotHome string) (bool, error) {
@@ -303,14 +341,15 @@ func applyStaged(configDir, copilotHome string, step func(string) error) (bool, 
 		}
 		return false, nil
 	}
+	// Whatever an earlier start moved goes back first, so every apply
+	// starts from the earlier data. The swap records what it moved, so
+	// this needs no plan.
+	if err := putBack(staging, configDir, func(s string) error { return step("resume:" + s) }); err != nil {
+		return false, fmt.Errorf("put back the data an earlier start moved: %w", err)
+	}
 	plan, err := readPlan(staging)
 	if err != nil {
 		return false, err
-	}
-	// Whatever an earlier start moved goes back first, so every apply
-	// starts from the earlier data.
-	if err := putBack(staging, configDir, plan, func(s string) error { return step("resume:" + s) }); err != nil {
-		return false, fmt.Errorf("put back the data an earlier start moved: %w", err)
 	}
 	// Copilot first: it only adds folders, so a failure there leaves UAM's
 	// data as it was.
@@ -326,26 +365,50 @@ func applyStaged(configDir, copilotHome string, step func(string) error) (bool, 
 	if err == nil {
 		err = step("disarm")
 	}
+	var undo func() error
 	if err == nil {
-		// The ready mark goes first: from here no start applies this again.
+		// The record lands before the ready mark goes, so a start that
+		// finds no ready mark also finds the record.
+		undo, err = recordImport(configDir, plan.Counts)
+	}
+	if err == nil {
+		err = step("ready")
+	}
+	if err == nil {
+		// From here no start applies this again.
 		err = os.Remove(filepath.Join(staging, readyName))
 	}
 	if err != nil {
-		if backErr := putBack(staging, configDir, plan, step); backErr != nil {
+		if undo != nil {
+			err = errors.Join(err, undo())
+		}
+		if backErr := putBack(staging, configDir, step); backErr != nil {
 			return false, fmt.Errorf("%w; putting the earlier data back also failed: %w", err, backErr)
 		}
 		return false, err
 	}
 	// Applied: what is left only tidies up, so a failure is logged.
-	tidy := errors.Join(step("tidy"), syncDir(staging))
-	rec, err := json.Marshal(Imported{Counts: plan.Counts, At: time.Now().UTC()})
-	if err == nil {
-		err = writeSynced(filepath.Join(configDir, DirName, importedName), rec)
-	}
-	if err = errors.Join(tidy, err, os.RemoveAll(staging)); err != nil {
+	if err := errors.Join(step("tidy"), syncDir(staging), os.RemoveAll(staging)); err != nil {
 		log.Warn("finish the applied restore failed", "error", err)
 	}
 	return true, nil
+}
+
+// recordImport writes the record of a restore applied with counts, and
+// returns what puts the earlier record back.
+func recordImport(configDir string, counts Counts) (func() error, error) {
+	path := filepath.Join(configDir, DirName, importedName)
+	prev, prevErr := os.ReadFile(path) // #nosec G304 -- the service's own backups folder.
+	rec, err := json.Marshal(Imported{Counts: counts, At: time.Now().UTC()})
+	if err == nil {
+		err = WriteSynced(path, rec)
+	}
+	return func() error {
+		if errors.Is(prevErr, fs.ErrNotExist) {
+			return os.Remove(path)
+		}
+		return WriteSynced(path, prev)
+	}, err
 }
 
 func readPlan(staging string) (Plan, error) {
@@ -404,7 +467,11 @@ func swapIn(staging, configDir string, plan Plan, step func(string) error) error
 	if err := errors.Join(syncDir(aside), syncDir(configDir)); err != nil {
 		return err
 	}
-	if err := writeSynced(filepath.Join(staging, swappedName), nil); err != nil {
+	moved, err := json.Marshal(plan.Included)
+	if err == nil {
+		err = WriteSynced(filepath.Join(staging, swappedName), moved)
+	}
+	if err != nil {
 		return err
 	}
 	for _, name := range plan.Included {
@@ -430,18 +497,25 @@ func moveAside(dst, aside string) error {
 	return os.Rename(dst, aside)
 }
 
-// putBack undoes swapIn: each staged copy moved in goes back to the
-// staging, the swapped mark goes, then each original comes back. It stops
-// at the first failure, which leaves a state the next start rolls back
-// again.
-func putBack(staging, configDir string, plan Plan, step func(string) error) error {
+// putBack undoes swapIn: each staged copy the swapped mark lists as moved
+// in goes back to the staging, the mark goes, then everything in the aside
+// folder comes back. It needs no plan. It stops at the first failure,
+// which leaves a state the next start rolls back again.
+func putBack(staging, configDir string, step func(string) error) error {
 	swapped := filepath.Join(staging, swappedName)
-	_, err := os.Lstat(swapped)
+	data, err := os.ReadFile(swapped) // #nosec G304 -- the service's own staging folder.
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	if err == nil {
-		for _, name := range plan.Included {
+		var included []string
+		if err := json.Unmarshal(data, &included); err != nil {
+			return fmt.Errorf("read the swapped mark: %w", err)
+		}
+		for _, name := range included {
+			if !replaceable(name) {
+				return fmt.Errorf("the swapped mark names %q, which a restore never replaces", name)
+			}
 			src := filepath.Join(staging, "uam", name)
 			_, err := os.Lstat(src)
 			if errors.Is(err, fs.ErrNotExist) {
@@ -451,7 +525,7 @@ func putBack(staging, configDir string, plan Plan, step func(string) error) erro
 				return err
 			}
 		}
-		if len(plan.Included) > 0 {
+		if len(included) > 0 {
 			err = errors.Join(syncDir(filepath.Join(staging, "uam")), syncDir(configDir))
 		}
 		if err = errors.Join(err, step("unswap")); err != nil {
@@ -463,22 +537,19 @@ func putBack(staging, configDir string, plan Plan, step func(string) error) erro
 		}
 	}
 	aside := filepath.Join(staging, asideDir)
-	for _, name := range plan.Replace {
-		if err := step("back:" + name); err != nil {
+	entries, err := os.ReadDir(aside)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := step("back:" + e.Name()); err != nil {
 			return err
 		}
-		for _, f := range dataFiles(name) {
-			from := filepath.Join(aside, f)
-			_, err := os.Lstat(from)
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err == nil {
-				err = os.Rename(from, filepath.Join(configDir, f))
-			}
-			if err != nil {
-				return err
-			}
+		if err := os.Rename(filepath.Join(aside, e.Name()), filepath.Join(configDir, e.Name())); err != nil {
+			return err
 		}
 	}
 	return syncDir(configDir)
@@ -571,12 +642,20 @@ func copyNew(src, dst *os.Root, name string) error {
 		return nil // only files and folders: the staging holds nothing else
 	})
 	if err == nil {
+		// The copy lands on disk before the restore can go on without it.
+		err = syncTree(dst, tmp)
+	}
+	if err == nil {
 		err = dst.Rename(tmp, name)
 	}
 	if err != nil {
 		return errors.Join(err, dst.RemoveAll(tmp))
 	}
-	return nil
+	parent, err := dst.Open(path.Dir(name))
+	if err != nil {
+		return err
+	}
+	return errors.Join(parent.Sync(), parent.Close())
 }
 
 // LastImport is the record of the last restore applied under configDir,
