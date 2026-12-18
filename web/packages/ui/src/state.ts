@@ -1027,6 +1027,7 @@ export const SUMMARY_KEYS = Object.keys({
   skills: 1,
   context: 1,
   usage: 1,
+  models_used: 1,
   budget: 1,
   handoff: 1,
   mode: 1,

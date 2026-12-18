@@ -185,6 +185,10 @@ type conversation struct {
 	// session total the CLI last recorded plus each model call reported
 	// since. usageSent is what was last emitted.
 	nanoAIU, usageSent float64
+	// models is the conversation's use by model, a subagent's included;
+	// modelsChanged is set while a change is not yet emitted.
+	models        map[string]modelUse
+	modelsChanged bool
 	// steers includes sends in flight so idle can record their outcome before
 	// the CLI returns the message ID. Accepted, unused steers remain here.
 	steers []*steer

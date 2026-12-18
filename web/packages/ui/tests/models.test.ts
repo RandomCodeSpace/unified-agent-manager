@@ -83,3 +83,46 @@ test('modelBrand reads the brand from the model ID, provider prefixes included',
   };
   for (const [id, brand] of Object.entries(cases)) assert.equal(modelBrand(id), brand, id);
 });
+
+test('brandUses groups models by brand, ranks by AI units, then requests, then brand, and keeps unknown models in more', async () => {
+  const { brandUses } = await import('../src/lib/models.ts');
+  const rank = (models: Parameters<typeof brandUses>[0]) => {
+    const use = brandUses(models)!;
+    return { shown: use.shown.map((b) => b.brand ?? b.model), more: use.more.map((b) => b.brand ?? b.model) };
+  };
+  assert.equal(brandUses(undefined), null);
+  assert.equal(brandUses([]), null);
+  // Two Claude models together outrank one larger OpenAI model.
+  assert.deepEqual(
+    rank([
+      { model: 'gpt-5.5', ai_units: 3 },
+      { model: 'claude-opus-5.5', ai_units: 2 },
+      { model: 'claude-haiku-4.5', ai_units: 1.5 },
+      { model: 'gemini-3-pro', ai_units: 0.5 },
+    ]),
+    { shown: ['claude', 'openai'], more: ['gemini'] },
+  );
+  const claude = brandUses([
+    { model: 'claude-opus-5.5', ai_units: 2, requests: 1 },
+    { model: 'claude-haiku-4.5', ai_units: 1.5, requests: 2 },
+  ])!.shown[0];
+  assert.deepEqual(claude, { brand: 'claude', model: 'claude-opus-5.5', ai_units: 3.5, requests: 3 });
+  // Equal AI units: more requests first; equal requests too: by brand.
+  assert.deepEqual(
+    rank([
+      { model: 'gpt-5.5', ai_units: 1, requests: 2 },
+      { model: 'gemini-3-pro', ai_units: 1, requests: 5 },
+      { model: 'grok-5', ai_units: 1, requests: 2 },
+      { model: 'deepseek-v3.2', ai_units: 1, requests: 2 },
+    ]),
+    { shown: ['gemini', 'deepseek'], more: ['grok', 'openai'] },
+  );
+  // Only unknown models: no mark, all in more.
+  assert.deepEqual(
+    rank([
+      { model: 'ollama/local-b', requests: 1 },
+      { model: 'ollama/local-a', requests: 1 },
+    ]),
+    { shown: [], more: ['ollama/local-a', 'ollama/local-b'] },
+  );
+});

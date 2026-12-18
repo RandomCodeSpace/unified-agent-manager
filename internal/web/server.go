@@ -992,6 +992,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "uam_tools_on_demand must be true or false")
 				return
 			}
+		case "provider_icons":
+			patch.ProviderIcons = new(bool)
+			if json.Unmarshal(raw, patch.ProviderIcons) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "provider_icons must be true or false")
+				return
+			}
 		case "handoff_evidence":
 			patch.HandoffEvidence = new(bool)
 			if json.Unmarshal(raw, patch.HandoffEvidence) != nil || string(raw) == "null" {

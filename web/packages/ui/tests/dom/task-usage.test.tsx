@@ -320,7 +320,8 @@ test('native optional counters remain unknown and failures never become zero tot
     agents: [],
     truncated: true,
   });
-  draw({ ...session, usage: undefined });
+  // Models that report no AI units leave the Thread's AI units not reported.
+  draw({ ...session, usage: undefined, models_used: [{ model: 'ollama/qwen3', requests: 3 }] });
   await openUsage();
   await screen.findByText(/^Native AI credits Not reported · Premium request cost 0\.000001 · /);
   expect(tile('AI credits')).toBe('AI creditsNot reported yet1 request');

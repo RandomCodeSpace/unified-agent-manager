@@ -30,6 +30,13 @@ export interface Handoff {
   facts: string;
 }
 
+/** What a Thread used of one model, main agent and subagents together; `ai_units` absent while it reports none. */
+export interface ModelUsage {
+  model: string;
+  ai_units?: number;
+  requests?: number;
+}
+
 export interface SessionSummary {
   id: string;
   project_id: string;
@@ -81,6 +88,12 @@ export interface SessionSummary {
   context?: ContextUsage;
   /** AI units the conversation used so far, once the provider reports them; never zero. */
   usage?: { ai_units: number };
+  /**
+   * What the conversation used by model brand, one row per brand named by its model with the most use: most AI units
+   * first, then most requests, at most 8. Models that report no AI units count too, while `usage` stays absent. Absent
+   * while none is reported.
+   */
+  models_used?: ModelUsage[];
   /**
    * The owner's spending limit (Tools → Usage): `credits` more AI units from when it was set, `spent` of them so far,
    * and the account quota used up to `quota_percent` (`quota_used` now, while known). Once `reached`, a running turn

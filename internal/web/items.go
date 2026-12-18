@@ -659,6 +659,7 @@ func (m *Manager) applyDeltaLocked(s *webSession, d agentapi.Delta) {
 func (m *Manager) applyHistoryLocked(s *webSession, history agentapi.History, publish bool) {
 	s.subagentsArchived, s.subagentTails = false, nil
 	m.applyUsageLocked(s, history.Usage)
+	m.applyModelsLocked(s, history.Models)
 	m.noteSkillsLocked(s, history.Skills)
 	for _, sa := range history.Subagents {
 		if sa.ID != "" {

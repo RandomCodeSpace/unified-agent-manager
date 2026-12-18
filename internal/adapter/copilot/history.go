@@ -594,12 +594,19 @@ func (c *conversation) History(ctx context.Context) (agentapi.History, error) {
 	recorded := history(evs)
 	// Model-call reports are not recorded; the CLI's session total is. Live
 	// calls after the last recorded total keep the higher live figure.
-	if total, ok := recordedTotal(evs); ok {
-		c.mu.Lock()
+	total, ok := recordedTotal(evs)
+	c.mu.Lock()
+	// The record's models replace live ones only when its total is ahead:
+	// live calls after the last record keep theirs.
+	if models := recordedModelUse(evs); models != nil && (len(c.models) == 0 || ok && total > c.nanoAIU) {
+		c.models = models
+	}
+	recorded.Models = modelUsage(c.models)
+	if ok {
 		c.nanoAIU = max(c.nanoAIU, total)
 		recorded.Usage = &agentapi.Usage{AIUnits: c.nanoAIU / nanoPerUnit}
-		c.mu.Unlock()
 	}
+	c.mu.Unlock()
 	c.restoreIdle(ctx, recorded.Subagents)
 	return recorded, nil
 }
@@ -642,6 +649,7 @@ func history(evs []copilot.SessionEvent) agentapi.History {
 	if total, ok := recordedTotal(evs); ok {
 		h.Usage = &agentapi.Usage{AIUnits: total / nanoPerUnit}
 	}
+	h.Models = modelUsage(recordedModelUse(evs))
 	return h
 }
 
@@ -661,6 +669,28 @@ func recordedTotal(evs []copilot.SessionEvent) (total float64, ok bool) {
 		}
 	}
 	return total, ok
+}
+
+// recordedModelUse is the use by model of the latest recorded usage
+// checkpoint or shutdown that has any, nil when none has.
+func recordedModelUse(evs []copilot.SessionEvent) map[string]modelUse {
+	var models map[string]modelUse
+	for _, ev := range evs {
+		if ev.Ephemeral != nil && *ev.Ephemeral {
+			continue
+		}
+		var m map[string]modelUse
+		switch d := ev.Data.(type) {
+		case *rpc.SessionUsageCheckpointData:
+			m = providerModels(d.ProviderModelMetrics)
+		case *rpc.SessionShutdownData:
+			m = shutdownModels(d)
+		}
+		if m != nil {
+			models = m
+		}
+	}
+	return models
 }
 
 // recordedModel is the model an event records as selected, or "".

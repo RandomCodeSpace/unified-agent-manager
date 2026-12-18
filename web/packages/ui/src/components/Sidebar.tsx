@@ -78,7 +78,10 @@ import {
   useMinuteTick,
   useOffScreen,
 } from './common';
-import { lineCountsText } from '../lib/cost';
+import { formatCredits, lineCountsText } from '../lib/cost';
+import { brandUses, type BrandUse } from '../lib/models';
+import { MARKS } from '../lib/modelMarks';
+import { ModelIcon } from './ModelIcon';
 import { KeyHints, SearchProjects } from './ProjectPicker';
 import { canRename, TaskList, taskMenuItems, useTaskActions } from './taskActions';
 import { Button, iconBadgeClass, rowClass as baseRowClass } from './ui/button';
@@ -1047,6 +1050,10 @@ export function onListKeyDown(e: KeyboardEvent<HTMLElement>) {
     rows[Math.max(0, Math.min(rows.length - 1, n))]?.focus();
     e.preventDefault();
   };
+  // Right and Left step through the row's own actions: Settle, then the +N of the models it used.
+  const rowActions = [
+    ...(target.closest('[data-task-row]')?.querySelectorAll<HTMLElement>('[data-settle], [data-more]') ?? []),
+  ];
   switch (e.key) {
     case 'ArrowDown':
       return focus(i + 1);
@@ -1057,13 +1064,18 @@ export function onListKeyDown(e: KeyboardEvent<HTMLElement>) {
     case 'End':
       return focus(rows.length - 1);
     case 'ArrowRight': {
-      const settle = target.closest('[data-task-row]')?.querySelector<HTMLElement>('[data-settle]');
-      if (!settle || settle === target) return;
-      settle.focus();
+      const next = rowActions[rowActions.indexOf(target) + 1];
+      if (!next) return;
+      next.focus();
       return e.preventDefault();
     }
-    case 'ArrowLeft':
-      if (target.matches('[data-settle]')) focus(i);
+    case 'ArrowLeft': {
+      const at = rowActions.indexOf(target);
+      if (at > 0) {
+        rowActions[at - 1].focus();
+        e.preventDefault();
+      } else if (at === 0) focus(i);
+    }
   }
 }
 
@@ -1144,6 +1156,69 @@ function rowTip(s: SessionSummary, project: Project, status: string, diff?: Diff
   );
 }
 
+/** The +N pill after the marks; the main list lays a button of the same look over it for its tip. */
+const MORE_PILL =
+  'ml-[3px] inline-flex h-[15px] shrink-0 items-center rounded-full px-1 text-stamp font-semibold tabular-nums';
+
+function brandName(use: BrandUse) {
+  return use.brand ? MARKS[use.brand].name : use.model;
+}
+
+/**
+ * The brands of the models a Thread used most, as 11px marks in overlapping 15px discs, then +N for the rest. A
+ * model no brand matches has no mark and counts in +N under its ID.
+ */
+function ProviderStack({
+  use,
+  selected,
+}: Readonly<{ use: NonNullable<ReturnType<typeof brandUses>>; selected: boolean }>) {
+  const names = [...use.shown, ...use.more].map(brandName);
+  return (
+    <span data-providers="" className="flex shrink-0 items-center">
+      {use.shown.map((b) => (
+        <span
+          key={b.brand}
+          data-brand={b.brand}
+          className={cn(
+            'flex size-[15px] shrink-0 items-center justify-center rounded-full bg-canvas text-ink ring-[1.5px] not-first:-ml-1 dark:bg-surface',
+            selected ? 'ring-tint-selected' : 'ring-rail',
+          )}
+        >
+          <ModelIcon model={b.model} className="size-[11px]" />
+        </span>
+      ))}
+      {use.more.length > 0 && (
+        <span aria-hidden="true" className={cn(MORE_PILL, 'bg-fill text-muted')}>
+          +{use.more.length}
+        </span>
+      )}
+      <span className="sr-only">, used {names.join(', ')}</span>
+    </span>
+  );
+}
+
+/** What a brand used, for the +N tip: AI units, or requests while it reports none. */
+function brandUseText(use: BrandUse) {
+  if (use.ai_units > 0) return `${formatCredits(use.ai_units)} AI units`;
+  return `${use.requests} ${use.requests === 1 ? 'request' : 'requests'}`;
+}
+
+/** The +N tip: the brands the stack leaves out, each with what it used; "Models used" when the stack shows none. */
+function AlsoUsed({ more, alone }: Readonly<{ more: readonly BrandUse[]; alone: boolean }>) {
+  return (
+    <>
+      <span className="block font-medium">{alone ? 'Models used' : 'Also used'}</span>
+      {more.map((b) => (
+        <span key={b.brand ?? `model:${b.model}`} className="mt-1 flex items-center gap-1.5">
+          <ModelIcon model={b.model} className="size-3 shrink-0" fallback={<span className="size-3 shrink-0" />} />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{brandName(b)}</span>
+          <span className="shrink-0 text-on-primary/70 tabular-nums">{brandUseText(b)}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+
 /** The states that wait on the owner: the row's slot shows them as a solid tag, with no time. */
 const NEEDS_OWNER = new Set(['Needs answer', 'Needs permission', 'Error']);
 /** The states with nothing left to do: a read row with one is quiet (muted title and glyph). */
@@ -1175,14 +1250,18 @@ export function TaskRowContent({
   selected,
   unread,
   settleable = false,
+  providerIcons = false,
 }: Readonly<{
   session: SessionSummary;
   project?: Project;
   selected: boolean;
   unread: boolean;
   settleable?: boolean;
+  /** Settings' Show provider icons on Threads: the brands of the models the Thread used end its title line. */
+  providerIcons?: boolean;
 }>) {
   const status = taskStatus(session, unread);
+  const providers = providerIcons ? brandUses(session.models_used) : null;
   const live = status.label === 'Working' || status.label === 'Starting';
   const owner = NEEDS_OWNER.has(status.label);
   // A queue that waits for the owner's Resume says so in place of the resting state, with no time.
@@ -1247,6 +1326,7 @@ export function TaskRowContent({
           session={session}
           className={cn('min-w-0 flex-1 truncate text-ui', selected && 'font-semibold', quiet && 'text-muted')}
         />
+        {providers && <ProviderStack use={providers} selected={selected} />}
         <span className="sr-only"> {when}</span>
       </span>
     </>
@@ -1353,6 +1433,7 @@ const TaskRow = memo(function TaskRow({
   compact = false,
   tabStop,
   customModels,
+  providerIcons,
 }: Readonly<{
   session: SessionSummary;
   project: Project;
@@ -1364,6 +1445,8 @@ const TaskRow = memo(function TaskRow({
   tabStop: boolean;
   /** Settings' custom models: a failed turn on one names its cause in that provider's words. */
   customModels: readonly CustomModel[];
+  /** Settings' Show provider icons on Threads. */
+  providerIcons: boolean;
 }>) {
   const a = useTaskActions();
   // A touch release after opening the context menu must not select the Task and close the drawer.
@@ -1400,14 +1483,15 @@ const TaskRow = memo(function TaskRow({
       });
     };
   }, []);
-  // Settle leaving under keyboard focus (its row went busy settling) hands focus to the row first.
-  const settleRef = useCallback(
+  // Settle or +N leaving under keyboard focus (the row went busy settling, the switch went off) hands focus to the row.
+  const actionRef = useCallback(
     (el: HTMLButtonElement) => () => {
       if (el.matches(':focus-visible')) queueMicrotask(() => rowRef.current?.querySelector<HTMLElement>(NAV)?.focus());
     },
     [],
   );
   const status = taskStatus(s, unread, undefined, customModels);
+  const providers = providerIcons ? brandUses(s.models_used) : null;
   const SettleIcon = status.label === 'Finished' && s.settle_suggestion ? CheckCheck : Check;
   const diff = (s as SessionSummary & { diff?: DiffStat }).diff;
   // One class string for the button and for the plain container that replaces it while renaming, so the swap never shifts layout.
@@ -1499,7 +1583,14 @@ const TaskRow = memo(function TaskRow({
                 <TaskTitle session={s} className={cn('min-w-0 flex-1 truncate', selected && 'font-semibold')} />
               </>
             ) : (
-              <TaskRowContent session={s} project={project} selected={selected} unread={unread} settleable={!!settle} />
+              <TaskRowContent
+                session={s}
+                project={project}
+                selected={selected}
+                unread={unread}
+                settleable={!!settle}
+                providerIcons={providerIcons}
+              />
             )}
           </button>
         </Tip>
@@ -1510,7 +1601,7 @@ const TaskRow = memo(function TaskRow({
         // Not a tab stop of its own: Right from the row reaches it (onListKeyDown), and the row's menu has it too.
         <Tip label={settle.label}>
           <Button
-            ref={settleRef}
+            ref={actionRef}
             size="xs"
             tabIndex={-1}
             data-settle=""
@@ -1523,6 +1614,30 @@ const TaskRow = memo(function TaskRow({
             {settle.label}
           </Button>
         </Tip>
+      )}
+      {providers && providers.more.length > 0 && !compact && !renaming && (
+        // A sibling of the row button, laid over the row's own +N in the same column of lines, so its tip opens on
+        // hover, a tap, or focus from Right, without opening the Thread.
+        <div className="pointer-events-none absolute inset-y-0 right-2.5 flex flex-col items-end justify-center gap-0.5">
+          <span aria-hidden="true" className="h-lh text-caption" />
+          <span className="flex h-lh items-center text-ui">
+            <Tip label={<AlsoUsed more={providers.more} alone={!providers.shown.length} />} side="right" openOnClick>
+              <button
+                ref={actionRef}
+                type="button"
+                tabIndex={-1}
+                data-more=""
+                aria-label={`${providers.shown.length ? 'Also used' : 'Models used'}: ${providers.more.map(brandName).join(', ')}`}
+                className={cn(
+                  MORE_PILL,
+                  'pointer-events-auto relative text-transparent pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-3',
+                )}
+              >
+                +{providers.more.length}
+              </button>
+            </Tip>
+          </span>
+        </div>
       )}
     </div>
   );
@@ -1786,6 +1901,7 @@ export const Sidebar = memo(function Sidebar({
   count = 0,
   progressive = false,
   customModels,
+  providerIcons = false,
 }: {
   activity: ThreadActivity;
   /** False until the first snapshot: the list is a skeleton, never "No projects yet". */
@@ -1803,6 +1919,8 @@ export const Sidebar = memo(function Sidebar({
   progressive?: boolean;
   /** Settings' custom models, one array while they are unchanged so the memoized rows keep their props. */
   customModels: readonly CustomModel[];
+  /** Settings' Show provider icons on Threads: each row ends its title line with the brands of the models it used. */
+  providerIcons?: boolean;
 }) {
   const minute = useMinuteTick();
   // The search lives in its dialog: closed, it starts empty.
@@ -1881,6 +1999,7 @@ export const Sidebar = memo(function Sidebar({
       compact={compact}
       tabStop={r.key === tabStop}
       customModels={customModels}
+      providerIcons={providerIcons}
     />
   );
   const toggleSettled = () =>

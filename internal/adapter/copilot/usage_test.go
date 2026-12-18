@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -273,6 +274,151 @@ func TestWebHistoryUsageFromRecordedTotal(t *testing.T) {
 	h.fs.onEvent(ev("e9", &rpc.AssistantUsageData{Model: "m", CopilotUsage: &rpc.AssistantUsageCopilotUsage{TotalNanoAiu: 1e9}}))
 	if got := usages(h.sink.all()); len(got) != 1 || got[0] != 5.5134 {
 		t.Fatalf("usage after reopen = %v", got)
+	}
+}
+
+// lastModels is the use by model of the latest model usage event, by model.
+func lastModels(t *testing.T, evs []agentapi.Event) []agentapi.ModelUsage {
+	t.Helper()
+	for i := len(evs) - 1; i >= 0; i-- {
+		if evs[i].Kind == agentapi.EventModelUsage {
+			return sortedModels(evs[i].Models)
+		}
+	}
+	t.Fatal("no model usage event")
+	return nil
+}
+
+func sortedModels(models []agentapi.ModelUsage) []agentapi.ModelUsage {
+	out := slices.Clone(models)
+	slices.SortFunc(out, func(a, b agentapi.ModelUsage) int { return strings.Compare(a.Model, b.Model) })
+	return out
+}
+
+func modelEvents(evs []agentapi.Event) int {
+	n := 0
+	for _, e := range evs {
+		if e.Kind == agentapi.EventModelUsage {
+			n++
+		}
+	}
+	return n
+}
+
+func TestWebUsageCountsEachModel(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	for _, e := range decodeEvents(t, recordedTurns) {
+		h.fs.onEvent(e)
+	}
+	// The main agent's and the subagent's calls on one model add up.
+	if got := lastModels(t, h.sink.all()); !slices.Equal(got, []agentapi.ModelUsage{{Model: "claude-haiku-4.5", AIUnits: 1.849635, Requests: 2}}) {
+		t.Fatalf("models = %+v", got)
+	}
+	// A call without a cost sends no usage, but its model's calls change.
+	n := len(usages(h.sink.all()))
+	h.fs.onEvent(ev("e6", &rpc.AssistantUsageData{Model: "claude-haiku-4.5"}))
+	h.fs.onEvent(ev("e7", &rpc.AssistantUsageData{Model: "ollama/qwen3"}))
+	h.fs.onEvent(ev("e7b", &rpc.AssistantUsageData{Model: "ollama/qwen3"}))
+	if got := len(usages(h.sink.all())); got != n {
+		t.Fatalf("calls without a cost sent usage: %d events", got)
+	}
+	if got := lastModels(t, h.sink.all()); !slices.Equal(got, []agentapi.ModelUsage{{Model: "claude-haiku-4.5", AIUnits: 1.849635, Requests: 3}, {Model: "ollama/qwen3", Requests: 2}}) {
+		t.Fatalf("models = %+v", got)
+	}
+	// A checkpoint's per-model accounting replaces the calls counted.
+	id, other := "gpt-5.5", "claude-haiku-4.5"
+	units, calls := 3e9, int64(4)
+	h.fs.onEvent(ev("e8", &rpc.SessionUsageCheckpointData{TotalNanoAiu: 4e9, ProviderModelMetrics: []rpc.UsageMetricsProviderModelMetric{
+		{ModelID: &id, Metrics: rpc.UsageMetricsModelMetric{TotalNanoAiu: &units, Requests: rpc.UsageMetricsModelMetricRequests{Count: calls}}},
+		{ModelID: &other, Metrics: rpc.UsageMetricsModelMetric{Requests: rpc.UsageMetricsModelMetricRequests{Count: 1}}},
+		{Metrics: rpc.UsageMetricsModelMetric{TotalNanoAiu: &units}},
+	}}))
+	if got := lastModels(t, h.sink.all()); !slices.Equal(got, []agentapi.ModelUsage{{Model: "claude-haiku-4.5", Requests: 1}, {Model: "gpt-5.5", AIUnits: 3, Requests: 4}}) {
+		t.Fatalf("models after a checkpoint = %+v", got)
+	}
+	// A checkpoint without models keeps them and sends nothing new.
+	n = modelEvents(h.sink.all())
+	h.fs.onEvent(ev("e8b", &rpc.SessionUsageCheckpointData{TotalNanoAiu: 4e9}))
+	if got := modelEvents(h.sink.all()); got != n {
+		t.Fatalf("a checkpoint without models sent %d model events", got-n)
+	}
+	// So does a shutdown's, also without a total.
+	h.fs.onEvent(ev("e9", &rpc.SessionShutdownData{ModelMetrics: map[string]rpc.ShutdownModelMetric{
+		"gpt-5.5": {TotalNanoAiu: &units, Requests: rpc.ShutdownModelMetricRequests{Count: &calls}},
+	}}))
+	if got := lastModels(t, h.sink.all()); !slices.Equal(got, []agentapi.ModelUsage{{Model: "gpt-5.5", AIUnits: 3, Requests: 4}}) {
+		t.Fatalf("models after the shutdown = %+v", got)
+	}
+	// A call that names no model counts in the total only.
+	n = modelEvents(h.sink.all())
+	h.fs.onEvent(ev("e10", &rpc.AssistantUsageData{CopilotUsage: &rpc.AssistantUsageCopilotUsage{TotalNanoAiu: 1e9}}))
+	if got := modelEvents(h.sink.all()); got != n {
+		t.Fatalf("a call without a model sent %d model events", got-n)
+	}
+	// A shutdown's provider accounting wins over its model metrics.
+	total := 5e9
+	h.fs.onEvent(ev("e11", &rpc.SessionShutdownData{TotalNanoAiu: &total,
+		ProviderModelMetrics: []rpc.UsageMetricsProviderModelMetric{{ModelID: &other, Metrics: rpc.UsageMetricsModelMetric{TotalNanoAiu: &total, Requests: rpc.UsageMetricsModelMetricRequests{Count: 2}}}},
+		ModelMetrics:         map[string]rpc.ShutdownModelMetric{"gpt-5.5": {TotalNanoAiu: &units}},
+	}))
+	if got := lastModels(t, h.sink.all()); !slices.Equal(got, []agentapi.ModelUsage{{Model: "claude-haiku-4.5", AIUnits: 5, Requests: 2}}) {
+		t.Fatalf("models after a shutdown with provider accounting = %+v", got)
+	}
+}
+
+// recordedModelLog is an events.jsonl whose checkpoint has per-model
+// accounting, followed by one without and a shutdown with no total.
+const recordedModelLog = `
+{"type":"user.message","data":{"content":"Hi","messageId":"u1","delivery":"idle"},"id":"e1","timestamp":"2026-09-24T17:20:25.000Z","parentId":null}
+{"type":"session.usage_checkpoint","data":{"totalNanoAiu":3000000000,"providerModelMetrics":[{"modelId":"claude-opus-5.5","provider":null,"metrics":{"requests":{"count":2,"cost":0},"totalNanoAiu":2500000000,"usage":{"inputTokens":1,"outputTokens":1,"cacheReadTokens":0,"cacheWriteTokens":0}}},{"modelId":"gpt-5.5","provider":null,"metrics":{"requests":{"count":1,"cost":0},"totalNanoAiu":500000000,"usage":{"inputTokens":1,"outputTokens":1,"cacheReadTokens":0,"cacheWriteTokens":0}}}]},"id":"e2","timestamp":"2026-09-24T17:20:26.100Z","parentId":"e1"}
+{"type":"session.usage_checkpoint","data":{"totalNanoAiu":3000000000},"id":"e3","timestamp":"2026-09-24T17:20:26.200Z","parentId":"e2"}`
+
+func TestWebHistoryUsageModelsFromRecordedCheckpoint(t *testing.T) {
+	t.Parallel()
+	want := []agentapi.ModelUsage{{Model: "claude-opus-5.5", AIUnits: 2.5, Requests: 2}, {Model: "gpt-5.5", AIUnits: 0.5, Requests: 1}}
+	// A later checkpoint without models keeps the earlier ones.
+	if got := sortedModels(history(decodeEvents(t, recordedModelLog)).Models); !slices.Equal(got, want) {
+		t.Fatalf("recorded models = %+v", got)
+	}
+	// A log without per-model accounting records none.
+	if got := history(decodeEvents(t, recordedLog)).Models; got != nil {
+		t.Fatalf("recorded models = %+v", got)
+	}
+	// A shutdown without a total still records its models.
+	noTotal := decodeEvents(t, `{"type":"session.shutdown","data":{"shutdownType":"routine","totalApiDurationMs":1,"sessionStartTime":1,"codeChanges":{"linesAdded":0,"linesRemoved":0,"filesModified":[]},"modelMetrics":{"gpt-5.5":{"requests":{"count":3},"usage":{"inputTokens":1,"outputTokens":1,"cacheReadTokens":0,"cacheWriteTokens":0}}}},"id":"e1","timestamp":"2026-09-24T17:20:27.000Z"}`)
+	if h := history(noTotal); h.Usage != nil || !slices.Equal(h.Models, []agentapi.ModelUsage{{Model: "gpt-5.5", Requests: 3}}) {
+		t.Fatalf("shutdown without a total = %+v %+v", h.Usage, h.Models)
+	}
+
+	h := openWeb(t)
+	h.fs.events = decodeEvents(t, recordedModelLog)
+	recorded, err := h.conv.History(context.Background())
+	mustOK(t, err)
+	if got := sortedModels(recorded.Models); !slices.Equal(got, want) {
+		t.Fatalf("History models = %+v", got)
+	}
+	// The next call adds to the recorded models.
+	h.fs.onEvent(ev("e9", &rpc.AssistantUsageData{Model: "gpt-5.5", CopilotUsage: &rpc.AssistantUsageCopilotUsage{TotalNanoAiu: 1e9}}))
+	if got := lastModels(t, h.sink.all()); !slices.Equal(got, []agentapi.ModelUsage{{Model: "claude-opus-5.5", AIUnits: 2.5, Requests: 2}, {Model: "gpt-5.5", AIUnits: 1.5, Requests: 2}}) {
+		t.Fatalf("models after reopen = %+v", got)
+	}
+}
+
+// Live calls on models without AI units are kept when a record with the
+// same zero total is read.
+func TestWebHistoryKeepsLiveModelsAtTheSameTotal(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	h.fs.onEvent(ev("e1", &rpc.AssistantUsageData{Model: "ollama/qwen3"}))
+	h.fs.events = decodeEvents(t, `{"type":"session.usage_checkpoint","data":{"totalNanoAiu":0,"providerModelMetrics":[{"modelId":"other","provider":null,"metrics":{"requests":{"count":1,"cost":0},"usage":{"inputTokens":1,"outputTokens":1,"cacheReadTokens":0,"cacheWriteTokens":0}}}]},"id":"e2","timestamp":"2026-09-24T17:20:26.100Z"}`)
+	recorded, err := h.conv.History(context.Background())
+	mustOK(t, err)
+	if !slices.Equal(recorded.Models, []agentapi.ModelUsage{{Model: "ollama/qwen3", Requests: 1}}) || recorded.Usage == nil || recorded.Usage.AIUnits != 0 {
+		t.Fatalf("History = %+v %+v", recorded.Models, recorded.Usage)
+	}
+	if got := usages(h.sink.all()); len(got) != 0 {
+		t.Fatalf("a call without a cost sent usage %v", got)
 	}
 }
 

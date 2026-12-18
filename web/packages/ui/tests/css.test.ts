@@ -225,6 +225,11 @@ test('the parent Thread crumb shrinks in a narrow header instead of spilling ove
 // pattern guarantees, false when the pattern must be absent]. A restyle that changes one of these updates this table.
 const LOOKS = [
   [
+    'components/Sidebar.tsx',
+    /'flex size-\[15px\] shrink-0 items-center justify-center rounded-full bg-canvas text-ink ring-\[1\.5px\] not-first:-ml-1 dark:bg-surface',[^<]*<ModelIcon model=\{b\.model\} className="size-\[11px\]" \/>/,
+    "a Thread row's provider marks are 11px in 15px discs that overlap, on the surface tone in dark, and the OpenAI mark takes the text colour",
+  ],
+  [
     'components/Todos.tsx',
     /const RAIL: Record<TodoLink\['kind'\], string> = \{ loop: 'text-link'/,
     "a loop's rail beside the todo list is teal",

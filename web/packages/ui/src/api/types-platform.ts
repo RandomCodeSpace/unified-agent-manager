@@ -788,6 +788,8 @@ export interface Settings {
   thread_messages?: boolean;
   /** Whether child Threads' end notes include outcome, failed or unverified checks, commits ahead, and a read-only merge check; absent while off, the default. */
   handoff_evidence?: boolean;
+  /** Whether each Thread's sidebar row shows the brands of the models it used (`usage.models`); absent while off, the default. */
+  provider_icons?: boolean;
   /** Whether a Thread can be put in Autopilot (`autopilot-setting-v1`); absent while off, the default. A routine's own Autopilot choice does not depend on it. */
   autopilot?: boolean;
   /** Whether an Allow all Thread starts a Thread in another existing Project without the launch card; absent while off, the default. A Thread with a budget, or a folder not yet a Project, still asks. */

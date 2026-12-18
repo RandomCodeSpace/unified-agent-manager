@@ -191,6 +191,8 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 		}
 	case agentapi.EventUsage:
 		m.applyUsageLocked(s, ev.Usage)
+	case agentapi.EventModelUsage:
+		m.applyModelsLocked(s, ev.Models)
 	case agentapi.EventTokens:
 		if ev.Tokens != nil {
 			m.recordTokensLocked(s.provider, *ev.Tokens)

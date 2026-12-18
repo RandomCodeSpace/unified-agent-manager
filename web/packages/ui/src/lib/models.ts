@@ -1,6 +1,6 @@
 // Hidden models (issue #191): a display preference kept in Settings. Pure, so the unit tests run in node.
 
-import type { Model, ProviderInfo } from '../api';
+import type { Model, ModelUsage, ProviderInfo } from '../api';
 import type { Brand } from './modelMarks';
 
 /** The models a provider offers for choosing: its catalog without the IDs hidden in Settings. */
@@ -92,4 +92,43 @@ export function modelBrand(id: string): Brand | null {
   const name = id.toLowerCase().split('/').pop() ?? '';
   if (name === 'auto') return 'copilot';
   return BRANDS.find(([, re]) => re.test(name))?.[0] ?? null;
+}
+
+/** One brand's share of a Thread's use: its models together, or one model no brand matches. */
+export interface BrandUse {
+  /** null for a model `modelBrand` does not know, which counts on its own under its ID. */
+  brand: Brand | null;
+  /** The brand's model with the most use: its mark is the brand's, its ID names an unknown model. */
+  model: string;
+  ai_units: number;
+  requests: number;
+}
+
+/**
+ * The brands of the models a Thread used, most AI units first, then most requests, then by brand: `shown` holds the first `max`
+ * brands, `more` the rest with every model no brand matches. Every model of one brand is one brand. null while no
+ * model is reported.
+ */
+export function brandUses(
+  models: readonly ModelUsage[] | undefined,
+  max = 2,
+): { shown: BrandUse[]; more: BrandUse[] } | null {
+  if (!models?.length) return null;
+  const byBrand = new Map<string, BrandUse>();
+  for (const m of models) {
+    const brand = modelBrand(m.model);
+    const key = brand ?? `model:${m.model}`;
+    const use = byBrand.get(key);
+    if (use) {
+      use.ai_units += m.ai_units ?? 0;
+      use.requests += m.requests ?? 0;
+    } else byBrand.set(key, { brand, model: m.model, ai_units: m.ai_units ?? 0, requests: m.requests ?? 0 });
+  }
+  const all = [...byBrand.values()].sort(
+    (a, b) =>
+      b.ai_units - a.ai_units || b.requests - a.requests || NAMES.compare(a.brand ?? a.model, b.brand ?? b.model),
+  );
+  // A model with no brand has no mark: it always counts in `more`.
+  const shown = all.filter((b) => b.brand).slice(0, max);
+  return { shown, more: all.filter((b) => !shown.includes(b)) };
 }
