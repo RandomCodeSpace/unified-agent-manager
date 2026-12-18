@@ -1039,6 +1039,13 @@ type WebSettings struct {
 	// SpecToolsOff turns off reading Spec Kit and OpenSpec set-ups and
 	// progress. On when absent.
 	SpecToolsOff bool `json:"spec_tools_off,omitempty"`
+	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
+	// the org files a Spec Kit or OpenSpec setup adds to a Project: an
+	// absolute path, a path starting with ~/ or an https address. None when
+	// absent.
+	SDDSpecKitConstitution string `json:"sdd_speckit_constitution,omitempty"`
+	SDDSpecKitCatalogs     string `json:"sdd_speckit_catalogs,omitempty"`
+	SDDOpenSpecConfig      string `json:"sdd_openspec_config,omitempty"`
 
 	unknown map[string]json.RawMessage
 }

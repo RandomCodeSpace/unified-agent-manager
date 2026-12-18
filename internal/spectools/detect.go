@@ -87,6 +87,8 @@ type Setup struct {
 	Command   string   `json:"command"`
 	Adds      []string `json:"adds"`
 	FirstStep string   `json:"first_step,omitempty"`
+	// OrgFiles are the org files an init adds first (PreviewOrgFiles).
+	OrgFiles []OrgFile `json:"org_files,omitempty"`
 }
 
 // The set-up commands, as the CLIs of Spec Kit v1.5.1 and OpenSpec v2.4.1

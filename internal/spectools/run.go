@@ -68,6 +68,8 @@ type SetupResult struct {
 	OK         bool   `json:"ok"`
 	ExitCode   int    `json:"exit_code"`
 	StderrTail string `json:"stderr_tail"`
+	// OrgError is why an org file stopped the setup before it ran.
+	OrgError *OrgError `json:"org_error,omitempty"`
 }
 
 // ExecFunc runs argv in dir with env and returns its exit code and the end
