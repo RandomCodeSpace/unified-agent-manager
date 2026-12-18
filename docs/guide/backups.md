@@ -93,20 +93,29 @@ the marks it finds:
 |---|---|---|---|
 | no | any | any | Removes the staging folder. The restore was never armed, or it was applied and only the clean-up stopped. |
 | yes | no | no | Applies the restore from the start. |
-| yes | no | yes | Moves the rest of the earlier data into `old`, then applies the restore. |
-| yes | yes | yes | All earlier data is in `old`. Moves the rest of the restored data in, then removes `ready`. |
-| yes | yes | no | As above, with no earlier data to keep. |
+| yes | no | yes | Moves the earlier data in `old` back, then applies the restore from the start. |
+| yes | yes | any | Moves the restored data back into the staging folder, removes `swapped`, moves the earlier data in `old` back, then applies the restore from the start. |
 
-When a start fails, UAM moves the restored data back into the staging
-folder, removes `swapped`, then moves the earlier data back out of
-`old`. If it cannot move the restored data back, it stops with
-`swapped` in place and the earlier data still in `old`.
+When a start fails, UAM rolls back in the same order. It stops at the
+first move that fails and leaves the marks as they are. The next start
+rolls back again before it retries the restore, so start UAM again
+first.
 
-The error UAM prints names the folders. When it says that some earlier
-data is still in `old`, do not remove the staging folder. Start UAM
-again to retry the restore. To keep the earlier data instead, stop UAM,
-move each item in `old` into the config folder, replacing the item of
-the same name there, then remove the staging folder. When nothing is
-held in `old`, removing the staging folder keeps the data UAM has now.
+The error UAM prints names the folders and gives the steps for what it
+left. To keep the earlier data instead of retrying, stop UAM and follow
+the steps for your case:
+
+- `swapped` is in the staging folder: restored data may be in the
+  config folder. Do not remove the staging folder yet. First remove
+  from the config folder each item that the `included` list in the
+  staging folder's `plan.json` names and the staging folder's `uam`
+  folder does not hold. Then move each item in `old` into the config
+  folder. Then remove the staging folder.
+- no `swapped`, and `old` holds items: some earlier data is in `old`.
+  Do not remove the staging folder yet. Move each item in `old` into
+  the config folder, then remove the staging folder.
+- no `swapped`, and `old` is empty or missing: removing the staging
+  folder keeps the data UAM has now.
+
 The automatic backup made before the restore is in the `backups` folder
-either way.
+in every case.

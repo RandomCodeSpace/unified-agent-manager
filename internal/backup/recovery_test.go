@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -67,6 +69,14 @@ func TestRollbackStopsWhenAStagedCopyCannotGoBack(t *testing.T) {
 		if got := readOr(filepath.Join(staging, asideDir, f)); got != "old" {
 			t.Errorf("aside %s = %q", f, got)
 		}
+	}
+	// The next start rolls back again first; while the copy still cannot
+	// go back it fails the same way, keeping every original aside.
+	if _, err := ApplyStaged(config, copilotHome); err == nil {
+		t.Fatal("a start with the staging still locked succeeded")
+	}
+	if got := readOr(filepath.Join(staging, asideDir, "sessions.json")); got != "old" || !exists(filepath.Join(staging, swappedName)) {
+		t.Fatalf("after the retried rollback: aside sessions.json %q", got)
 	}
 	noErr(t, os.Chmod(uam, 0o700))
 	applied, err := ApplyStaged(config, copilotHome)
@@ -221,4 +231,79 @@ func TestStartUpActionForEachMarkerState(t *testing.T) {
 			checkOld(t, config)
 		})
 	}
+}
+
+// An aside folder the rollback cannot read fails the rollback instead of
+// counting its originals as absent; every later start fails the same way
+// until it can be read, then applies the restore.
+func TestRollbackReportsAnUnreadableAsideFolder(t *testing.T) {
+	t.Parallel()
+	config, copilotHome, staging := stagedRestore(t)
+	aside := filepath.Join(staging, asideDir)
+	t.Cleanup(func() { _ = os.Chmod(aside, 0o700) })
+	_, err := applyStaged(config, copilotHome, func(s string) error {
+		if s == "in:scratch" {
+			noErr(t, os.Chmod(aside, 0o600))
+			return errors.New("injected")
+		}
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "putting the earlier data back also failed") {
+		t.Fatalf("rollback with an unreadable aside folder = %v", err)
+	}
+	if _, err := ApplyStaged(config, copilotHome); err == nil {
+		t.Fatal("a start with an unreadable aside folder succeeded")
+	}
+	if _, held, swapped := Held(config); !held || swapped {
+		t.Fatalf("held %v, swapped %v", held, swapped)
+	}
+	noErr(t, os.Chmod(aside, 0o700))
+	applied, err := ApplyStaged(config, copilotHome)
+	if err != nil || !applied {
+		t.Fatalf("start after the folder is readable = %v %v", applied, err)
+	}
+	checkNew(t, config)
+}
+
+// Held reports earlier data only for a restore still ready to apply: a
+// stale aside folder left by an applied restore holds nothing.
+func TestHeldIgnoresAnAppliedRestore(t *testing.T) {
+	t.Parallel()
+	config, _, staging := stagedRestore(t)
+	if _, held, swapped := Held(config); held || swapped {
+		t.Fatalf("a fresh staging: held %v, swapped %v", held, swapped)
+	}
+	noErr(t, os.MkdirAll(filepath.Join(staging, asideDir), 0o700))
+	noErr(t, os.WriteFile(filepath.Join(staging, asideDir, "sessions.json"), []byte("old"), 0o600))
+	noErr(t, os.WriteFile(filepath.Join(staging, swappedName), nil, 0o600))
+	if _, held, swapped := Held(config); !held || !swapped {
+		t.Fatalf("a half-applied staging: held %v, swapped %v", held, swapped)
+	}
+	noErr(t, os.Remove(filepath.Join(staging, readyName)))
+	if _, held, swapped := Held(config); held || swapped {
+		t.Fatalf("an applied staging: held %v, swapped %v", held, swapped)
+	}
+}
+
+// A start that finds swapped rolls the earlier start back before it moves
+// anything aside again.
+func TestStartRollsBackASwappedStagingFirst(t *testing.T) {
+	t.Parallel()
+	config, copilotHome, staging := stagedRestore(t)
+	runCrashing(func() { _, _ = applyStaged(config, copilotHome, crashAt("in:scratch")) })
+	if !exists(filepath.Join(staging, swappedName)) {
+		t.Fatal("the crashed start left no swapped mark")
+	}
+	var steps []string
+	applied, err := applyStaged(config, copilotHome, func(s string) error {
+		steps = append(steps, s)
+		return nil
+	})
+	if err != nil || !applied {
+		t.Fatalf("next start = %v %v", applied, err)
+	}
+	if i, j := slices.Index(steps, "resume:unswap"), slices.Index(steps, "aside:sessions.json"); i < 0 || j < i {
+		t.Fatalf("steps = %v", steps)
+	}
+	checkNew(t, config)
 }

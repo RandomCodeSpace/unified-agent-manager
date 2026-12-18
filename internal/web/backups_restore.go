@@ -714,10 +714,17 @@ func applyStagedRestore(storePath, copilotHome string) error {
 	applied, err := backup.ApplyStaged(configDir, copilotHome)
 	if err != nil {
 		staging := filepath.Join(configDir, backup.DirName, backup.StagingName)
-		if aside, held := backup.Held(configDir); held {
-			return fmt.Errorf("UAM did not start: the restore staged in %s could not be applied: %w. Some of the earlier data is still in %s. Do not remove %s. Start UAM again to retry the restore. To keep the earlier data instead, with UAM stopped: move each item in %s into %s, replacing the item of the same name there, then remove %s; the automatic backup made before the restore is in %s", staging, err, aside, staging, aside, configDir, staging, filepath.Dir(staging))
+		kept := fmt.Sprintf("the automatic backup made before the restore is in %s", filepath.Dir(staging))
+		var hint string
+		switch aside, held, swapped := backup.Held(configDir); {
+		case swapped:
+			hint = fmt.Sprintf("Do not remove %[1]s: restored data may be in %[2]s. Start UAM again to retry: it first puts the earlier data back, then applies the restore again. To keep the earlier data instead, with UAM stopped: remove from %[2]s each item that the \"included\" list of %[1]s/plan.json names and %[1]s/uam does not hold, then move each item in %[3]s into %[2]s, then remove %[1]s; %[4]s", staging, configDir, aside, kept)
+		case held:
+			hint = fmt.Sprintf("Some of the earlier data is still in %[3]s. Do not remove %[1]s. Start UAM again to retry the restore. To keep the earlier data instead, with UAM stopped: move each item in %[3]s into %[2]s, then remove %[1]s; %[4]s", staging, configDir, aside, kept)
+		default:
+			hint = "Start UAM again to retry, or remove that folder to keep the data UAM has now; " + kept
 		}
-		return fmt.Errorf("UAM did not start: the restore staged in %s could not be applied: %w. Start UAM again to retry, or remove that folder to keep the data UAM has now; the automatic backup made before the restore is in %s", staging, err, filepath.Dir(staging))
+		return fmt.Errorf("UAM did not start: the restore staged in %s could not be applied: %w. %s", staging, err, hint)
 	}
 	if applied {
 		log.Info("applied the staged restore")

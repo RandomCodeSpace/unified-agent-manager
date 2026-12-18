@@ -12,30 +12,46 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 )
 
-// A failed start names the folder that still holds the earlier data and
-// never tells the user to remove it; with nothing held, removing the
-// staging keeps the data UAM has now.
+// A failed start gives the steps that fit what it left: with staged
+// copies possibly in, remove them by the plan's included list before the
+// originals go back; with only originals held, move them back; with
+// nothing held, removing the staging keeps the data UAM has now.
 func TestFailedStartSaysWhereTheEarlierDataIs(t *testing.T) {
 	t.Parallel()
-	for _, held := range []bool{true, false} {
+	for _, tc := range []struct {
+		name          string
+		held, swapped bool
+		want, never   []string
+	}{
+		{name: "swapped, nothing aside", swapped: true, want: []string{"Do not remove", `"included" list`, "puts the earlier data back"}, never: []string{"remove that folder to keep"}},
+		{name: "swapped, originals aside", held: true, swapped: true, want: []string{"Do not remove", `"included" list`, "/old into"}, never: []string{"remove that folder to keep"}},
+		{name: "originals aside", held: true, want: []string{"Do not remove", "/old into"}, never: []string{"remove that folder to keep", `"included" list`}},
+		{name: "nothing held", want: []string{"remove that folder to keep"}, never: []string{"Do not remove"}},
+	} {
 		config := filepath.Join(t.TempDir(), "config")
 		staging := filepath.Join(config, backup.DirName, backup.StagingName)
-		noErr(t, os.MkdirAll(staging, 0o700))
+		noErr(t, os.MkdirAll(filepath.Join(staging, "old"), 0o700))
+		// A plan no start accepts, so the state stays as laid out.
 		noErr(t, backup.WritePlan(staging, backup.Plan{Replace: []string{"web-token"}}))
-		if held {
+		if tc.held {
 			writeBackupFile(t, filepath.Join(staging, "old", "sessions.json"), "old")
+		}
+		if tc.swapped {
+			writeBackupFile(t, filepath.Join(staging, "swapped"), "")
 		}
 		err := applyStagedRestore(filepath.Join(config, "sessions.json"), "")
 		if err == nil {
-			t.Fatal("a bad plan was applied")
+			t.Fatalf("%s: a bad plan was applied", tc.name)
 		}
-		msg := err.Error()
-		aside := filepath.Join(staging, "old")
-		switch {
-		case held && (strings.Contains(msg, "remove that folder to keep") || !strings.Contains(msg, aside) || !strings.Contains(msg, "Do not remove")):
-			t.Errorf("with earlier data held: %s", msg)
-		case !held && !strings.Contains(msg, "remove that folder to keep"):
-			t.Errorf("with nothing held: %s", msg)
+		for _, w := range tc.want {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: no %q in: %s", tc.name, w, err)
+			}
+		}
+		for _, n := range tc.never {
+			if strings.Contains(err.Error(), n) {
+				t.Errorf("%s: %q in: %s", tc.name, n, err)
+			}
 		}
 	}
 }

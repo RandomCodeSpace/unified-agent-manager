@@ -274,17 +274,18 @@ func Disarm(configDir string) error {
 //	no     any      any    remove the staging: never armed, or applied
 //	                       and only the clean-up was cut short
 //	yes    no       no     apply from the start
-//	yes    no       yes    move the remaining originals into old/, then
-//	                       apply; old/ holds originals only, never a
-//	                       name that is also in the config folder
-//	yes    yes      yes    every original is in old/: move the remaining
-//	                       staged copies in, then remove ready
-//	yes    yes      no     as above, with no originals to keep
+//	yes    no       yes    move the originals in old/ back, then apply
+//	                       from the start; without swapped, old/ holds
+//	                       originals only, never a name that is also in
+//	                       the config folder
+//	yes    yes      any    move the staged copies moved in back to the
+//	                       staging, remove swapped, move the originals in
+//	                       old/ back, then apply from the start
 //
-// A failed start rolls back in the reverse order: staged copies back to
-// the staging, then swapped removed, then the originals out of old/. A
-// failure moving a staged copy back stops the rollback with swapped kept,
-// so no start moves a staged copy over an original.
+// So a start cut short while applying or rolling back, and a rollback
+// that failed, are rolled back again by the next start. A failed rollback
+// stops at its first failure: while swapped stays, no original comes back
+// over a staged copy, and no staged copy goes in over an original.
 func ApplyStaged(configDir, copilotHome string) (bool, error) {
 	return applyStaged(configDir, copilotHome, nil)
 }
@@ -305,6 +306,11 @@ func applyStaged(configDir, copilotHome string, step func(string) error) (bool, 
 	plan, err := readPlan(staging)
 	if err != nil {
 		return false, err
+	}
+	// Whatever an earlier start moved goes back first, so every apply
+	// starts from the earlier data.
+	if err := putBack(staging, configDir, plan, func(s string) error { return step("resume:" + s) }); err != nil {
+		return false, fmt.Errorf("put back the data an earlier start moved: %w", err)
 	}
 	// Copilot first: it only adds folders, so a failure there leaves UAM's
 	// data as it was.
@@ -375,43 +381,37 @@ func dataFiles(name string) []string {
 
 // swapIn moves the original of every name the plan replaces into the
 // staging's aside folder, marks that done, then moves each staged copy in.
-// Nothing is removed; each move is a rename, skipped when already made.
+// Nothing is removed; each move is a rename.
 func swapIn(staging, configDir string, plan Plan, step func(string) error) error {
 	aside := filepath.Join(staging, asideDir)
-	if _, err := os.Stat(filepath.Join(staging, swappedName)); err != nil {
-		if err := os.MkdirAll(aside, 0o700); err != nil {
+	if err := os.MkdirAll(aside, 0o700); err != nil {
+		return err
+	}
+	for _, name := range plan.Replace {
+		if err := step("aside:" + name); err != nil {
 			return err
 		}
-		for _, name := range plan.Replace {
-			if err := step("aside:" + name); err != nil {
+		for _, f := range dataFiles(name) {
+			if err := moveAside(filepath.Join(configDir, f), filepath.Join(aside, f)); err != nil {
 				return err
 			}
-			for _, f := range dataFiles(name) {
-				if err := moveAside(filepath.Join(configDir, f), filepath.Join(aside, f)); err != nil {
-					return err
-				}
-			}
 		}
-		if err := step("swapped"); err != nil {
-			return err
-		}
-		// Every move aside lands on disk before the mark says so.
-		if err := errors.Join(syncDir(aside), syncDir(configDir)); err != nil {
-			return err
-		}
-		if err := writeSynced(filepath.Join(staging, swappedName), nil); err != nil {
-			return err
-		}
+	}
+	if err := step("swapped"); err != nil {
+		return err
+	}
+	// Every move aside lands on disk before the mark says so.
+	if err := errors.Join(syncDir(aside), syncDir(configDir)); err != nil {
+		return err
+	}
+	if err := writeSynced(filepath.Join(staging, swappedName), nil); err != nil {
+		return err
 	}
 	for _, name := range plan.Included {
 		if err := step("in:" + name); err != nil {
 			return err
 		}
-		src := filepath.Join(staging, "uam", name)
-		if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
-			continue // moved in by an earlier, interrupted apply
-		}
-		if err := os.Rename(src, filepath.Join(configDir, name)); err != nil {
+		if err := os.Rename(filepath.Join(staging, "uam", name), filepath.Join(configDir, name)); err != nil {
 			return err
 		}
 	}
@@ -432,19 +432,29 @@ func moveAside(dst, aside string) error {
 
 // putBack undoes swapIn: each staged copy moved in goes back to the
 // staging, the swapped mark goes, then each original comes back. It stops
-// at the first failure, which leaves a state the next start handles.
+// at the first failure, which leaves a state the next start rolls back
+// again.
 func putBack(staging, configDir string, plan Plan, step func(string) error) error {
 	swapped := filepath.Join(staging, swappedName)
-	if _, err := os.Stat(swapped); err == nil {
+	_, err := os.Lstat(swapped)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err == nil {
 		for _, name := range plan.Included {
-			src, dst := filepath.Join(staging, "uam", name), filepath.Join(configDir, name)
-			if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
-				if err := os.Rename(dst, src); err != nil {
-					return err
-				}
+			src := filepath.Join(staging, "uam", name)
+			_, err := os.Lstat(src)
+			if errors.Is(err, fs.ErrNotExist) {
+				err = os.Rename(filepath.Join(configDir, name), src)
+			}
+			if err != nil {
+				return err
 			}
 		}
-		if err := errors.Join(syncDir(filepath.Join(staging, "uam")), step("unswap")); err != nil {
+		if len(plan.Included) > 0 {
+			err = errors.Join(syncDir(filepath.Join(staging, "uam")), syncDir(configDir))
+		}
+		if err = errors.Join(err, step("unswap")); err != nil {
 			return err
 		}
 		// No staged copy is in, so the originals can come back.
@@ -458,27 +468,40 @@ func putBack(staging, configDir string, plan Plan, step func(string) error) erro
 			return err
 		}
 		for _, f := range dataFiles(name) {
-			from, to := filepath.Join(aside, f), filepath.Join(configDir, f)
-			if _, err := os.Lstat(from); err == nil {
-				if err := os.Rename(from, to); err != nil {
-					return err
-				}
+			from := filepath.Join(aside, f)
+			_, err := os.Lstat(from)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err == nil {
+				err = os.Rename(from, filepath.Join(configDir, f))
+			}
+			if err != nil {
+				return err
 			}
 		}
 	}
 	return syncDir(configDir)
 }
 
-// Held reports whether the restore staged under configDir still holds
-// earlier data moved aside, and the folder that holds it. A folder it
-// cannot read counts as holding some.
-func Held(configDir string) (string, bool) {
-	aside := filepath.Join(configDir, DirName, StagingName, asideDir)
-	entries, err := os.ReadDir(aside)
-	if errors.Is(err, fs.ErrNotExist) {
-		return aside, false
+// Held describes a restore staged under configDir that a start could not
+// apply: the folder that holds earlier data moved aside, whether it holds
+// any, and whether staged copies may be in the config folder. Without the
+// ready mark the restore was applied, or never armed, and nothing is held.
+// A mark or folder it cannot read counts as present.
+func Held(configDir string) (aside string, held, swapped bool) {
+	staging := filepath.Join(configDir, DirName, StagingName)
+	aside = filepath.Join(staging, asideDir)
+	present := func(path string) bool {
+		_, err := os.Lstat(path)
+		return !errors.Is(err, fs.ErrNotExist)
 	}
-	return aside, err != nil || len(entries) > 0
+	if !present(filepath.Join(staging, readyName)) {
+		return aside, false, false
+	}
+	entries, err := os.ReadDir(aside)
+	held = len(entries) > 0 || (err != nil && !errors.Is(err, fs.ErrNotExist))
+	return aside, held, present(filepath.Join(staging, swappedName))
 }
 
 // addCopilot copies the staged session folders, and the staged
