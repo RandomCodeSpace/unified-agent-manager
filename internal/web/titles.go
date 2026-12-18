@@ -330,12 +330,7 @@ func (m *Manager) startTitleLocked(s *webSession, plan *titlePlan, blobs []agent
 		}
 		return text
 	}
-	req := agentapi.TitleRequest{Workdir: s.workdir, Text: clip(plan.text), Reply: clip(reply)}
-	// A Thread's worktree may be removed once it settles, and the title
-	// session needs a folder that exists: the Project's serves.
-	if p := m.projects[s.projectID]; p != nil && s.place != nil && s.place.Worktree != "" {
-		req.Workdir = p.Dir
-	}
+	req := agentapi.TitleRequest{Workdir: m.titleWorkdirLocked(s), Text: clip(plan.text), Reply: clip(reply)}
 	if req.Text == "" && req.Reply == "" && !slices.ContainsFunc(plan.models, func(c titleCandidate) bool { return c.images }) {
 		log.Info("task title not generated; the first message and reply had no text", "session", s.id)
 		return
@@ -344,7 +339,7 @@ func (m *Manager) startTitleLocked(s *webSession, plan *titlePlan, blobs []agent
 	s.titling = true
 	s.titleJob++
 	m.titles.Add(1)
-	go m.title(s, titler, plan.models, blobs, req, call, plan.renames)
+	go m.title(s, titler, plan.models, blobs, req, call, plan.renames, nil)
 }
 
 // titleAfterReplyLocked starts the title s waits for once a turn ended
@@ -366,12 +361,15 @@ func (m *Manager) titleAfterReplyLocked(s *webSession) {
 	}
 }
 
-// RegenerateTitle asks the Thread's Utility model for a new title from its
-// first message and the agent's last reply, in the background. The title
-// it makes replaces the one s has and its typed name; a rename made
-// meanwhile wins. It refuses while a title is made or waited for. A Thread
-// whose transcript is not in memory, such as one not viewed since uam
-// started, is titled from its provider record, read without opening it.
+// RegenerateTitle runs a title check of the Thread in the background
+// (retitle.go): the Decision model says whether its title still describes
+// it, from a summary of the Thread, and on change, or when no Decision
+// model answers, the Utility model writes a new title from the summary.
+// The title it makes replaces the one s has and its typed name; a rename
+// made meanwhile wins. It refuses while a title is made or waited for. A
+// Thread whose transcript is not in memory, such as one not viewed since
+// uam started, is summarized from its provider record, read without
+// opening it.
 func (m *Manager) RegenerateTitle(id string) (SessionSummary, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -384,9 +382,10 @@ func (m *Manager) RegenerateTitle(id string) (SessionSummary, error) {
 	if reason := m.utility.blocked(m.now(), purposeTitle, limit, m.settings.UtilityUnlimited); reason != "" {
 		return SessionSummary{}, pausedError(reason, limit)
 	}
-	// A rename made while the record is read wins too.
+	// A rename made while the record is read ends the request.
 	renames := s.renames
-	text, reply := titleTexts(s.items)
+	items := s.items
+	text, reply := titleTexts(items)
 	if reader, _ := m.providers[s.provider].(agentapi.HistoryReader); text == "" && reply == "" && reader != nil && s.convID != "" {
 		convID, workdir := s.convID, s.workdir
 		m.mu.Unlock()
@@ -400,14 +399,17 @@ func (m *Manager) RegenerateTitle(id string) (SessionSummary, error) {
 		if s, model, err = m.titleableLocked(id); err != nil {
 			return SessionSummary{}, err
 		}
-		text, reply = titleTexts(h.Items)
+		if s.renames != renames {
+			return SessionSummary{}, newError(http.StatusConflict, "the thread was renamed while its record was read")
+		}
+		items = h.Items
 	}
-	plan := &titlePlan{models: []titleCandidate{{model: model}}, renames: renames, text: text}
 	before := m.summaryLocked(s)
-	m.startTitleLocked(s, plan, nil, reply)
+	m.startRetitleLocked(s, model, threadSummary(m.threadPartsLocked(s, items)), renames, true)
 	if !s.titling {
 		return SessionSummary{}, newError(http.StatusUnprocessableEntity, "the thread has no text to title it from")
 	}
+	s.retitleReplies = 0
 	m.changedLocked(s, before)
 	return m.summaryLocked(s), nil
 }
@@ -447,8 +449,9 @@ func titleTexts(items []agentapi.Item) (text, reply string) {
 }
 
 // title runs one title job and gives s the title it makes, over the one s
-// has. A rename made meanwhile wins; without a title the one s has stays.
-func (m *Manager) title(s *webSession, titler agentapi.Titler, models []titleCandidate, blobs []agentapi.Blob, req agentapi.TitleRequest, call UtilityCall, renames uint64) {
+// has. A rename made meanwhile wins, as does a stillOK that is set and
+// reports false under mu; without a title the one s has stays.
+func (m *Manager) title(s *webSession, titler agentapi.Titler, models []titleCandidate, blobs []agentapi.Blob, req agentapi.TitleRequest, call UtilityCall, renames uint64, stillOK func() bool) {
 	defer log.Recover("title", &m.mu)
 	defer m.titles.Done()
 	title, model := m.generateTitle(s.id, s.provider, titler, models, blobs, req, call)
@@ -465,6 +468,9 @@ func (m *Manager) title(s *webSession, titler agentapi.Titler, models []titleCan
 		log.Info("the thread keeps its title", "session", s.id)
 	case s.renames != renames:
 		log.Info("task renamed while its title was generated; the name stays", "session", s.id)
+		title = ""
+	case stillOK != nil && !stillOK():
+		log.Info("the thread changed while its title was generated; the title stays", "session", s.id)
 		title = ""
 	default:
 		// A first message is titled only without a name, and Rename counts
@@ -541,7 +547,7 @@ func (m *Manager) generateTitle(id, provider string, titler agentapi.Titler, mod
 func (m *Manager) askTitle(ctx context.Context, titler agentapi.Titler, call UtilityCall, req agentapi.TitleRequest) (string, error) {
 	var title string
 	var invalid error
-	_, err := m.runUtilityChecked(ctx, call, req.Text+req.Reply+req.Rejected, func(ctx context.Context, onUsage func(agentapi.UtilityUsage)) (string, error) {
+	_, err := m.runUtilityChecked(ctx, call, req.Text+req.Reply+req.Current+req.Summary+req.Rejected, func(ctx context.Context, onUsage func(agentapi.UtilityUsage)) (string, error) {
 		req.OnUsage = onUsage
 		return titler.Title(ctx, req)
 	}, func(call *UtilityCall, reply string, err error) {

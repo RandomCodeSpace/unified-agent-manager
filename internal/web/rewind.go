@@ -581,6 +581,7 @@ func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 	s.edits, s.created, s.editsKnown, s.turnStart, s.activity, s.diff = nil, nil, false, time.Time{}, nil, nil
 	s.invalidateNativeDiff()
 	s.context = nil
+	s.compactionSummary, s.retitleReplies, s.retitleReply = "", 0, ""
 	m.publishHistoryLocked(s)
 	return conv
 }

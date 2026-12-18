@@ -94,9 +94,21 @@ While the Thread's conversation is open, Copilot takes the name the
 Thread shows, as it takes a generated title, so the terminal CLI lists
 the same name. Renaming leaves Git branch names alone.
 
-**Regenerate title** uses the first message and latest reply. It can
-replace even a name you typed. Wait for any title already in progress.
+**Regenerate title** builds a summary of the Thread without a model
+call. The summary holds your first and last three messages, the agent's
+latest reply, the todo titles, the changed file names and the latest
+compaction summary. The Decision model reads it and says whether the title
+still fits. If it does, the title stays. If not, the Utility model writes a
+new title from the summary. Without a Decision model, or when it fails,
+the Utility model writes the title directly. A new title can replace even a name you typed,
+and a rename made meanwhile wins. Wait for any title already in progress.
 While Background AI is off or paused, UAM refuses and says why.
+
+Turn on **Settings → Models & AI → Background AI → Retitle Threads as they
+change** to run the same check after every third turn that ends with a
+reply. It is off by default. The check skips Threads you renamed, pinned
+or settled, and it pauses with Background AI or the Thread's budget. When a
+check fails, the title stays.
 
 ## Sidebar
 

@@ -144,7 +144,8 @@ commands and paths. Model IDs and tool names can appear.
 **Settings → Models & AI → Background AI** lets you choose a Utility model
 and limit automatic calls across Threads. **Cheapest** is the default.
 Choose **None** to disable Utility model calls. Titles, suggested replies, memory
-notes and decisions such as classifying a CI failure can spend credits.
+notes and decisions such as classifying a CI failure or checking a title
+can spend credits.
 **Show log** lists purposes, outcomes and reported usage for the last 30
 days. Token counts can be estimates.
 

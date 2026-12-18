@@ -65,6 +65,13 @@ type webSession struct {
 	// from the first message or reply, which a model's title replaces; not
 	// persisted.
 	titleFallback bool
+	// retitleReplies counts the turns that ended with a new reply since the
+	// last automatic title check, and retitleReply is the last one counted
+	// (retitle.go); compactionSummary is the summary of the latest
+	// compaction. None is persisted.
+	retitleReplies    int
+	retitleReply      string
+	compactionSummary string
 	// compacting is set while the open conversation compacts, and
 	// compactingBackground while it compacts beside the running turn; not
 	// persisted.

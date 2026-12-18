@@ -844,7 +844,7 @@ func TestRegenerateTitleRoute(t *testing.T) {
 	ts := &testServer{srv: srv, m: m, prov: prov}
 	started, release := make(chan struct{}, 1), make(chan struct{})
 	prov.SetTitleHook(func(_ context.Context, req agentapi.TitleRequest) (string, error) {
-		if req.Reply == "" {
+		if req.Summary == "" {
 			return "First title", nil
 		}
 		started <- struct{}{}
@@ -886,7 +886,8 @@ func TestRegenerateTitleRoute(t *testing.T) {
 	if s := summaryOf(t, m, sum.ID); s.TitleJob != 2 || s.TitleKept {
 		t.Fatalf("after Regenerate title: title job %d, kept %v", s.TitleJob, s.TitleKept)
 	}
-	if reqs := prov.TitleRequests(); len(reqs) != 2 || reqs[1].Model != "a" || reqs[1].Text != "make the widget spin" || reqs[1].Reply != "The widget now spins." {
+	if reqs := prov.TitleRequests(); len(reqs) != 2 || reqs[1].Model != "a" || reqs[1].Current != "Hand name" ||
+		reqs[1].Summary != "<first_message>\nmake the widget spin\n</first_message>\n<last_reply>\nThe widget now spins.\n</last_reply>" {
 		t.Fatalf("title requests = %+v", reqs)
 	}
 	noErr(t, m.Shutdown(context.Background()))
@@ -907,7 +908,7 @@ func TestRegenerateTitleRefusedWhileBackgroundAIIsOff(t *testing.T) {
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov}
 	prov.SetTitleHook(func(_ context.Context, req agentapi.TitleRequest) (string, error) {
-		if req.Reply == "" {
+		if req.Summary == "" {
 			return "First title", nil
 		}
 		return "Regenerated title", nil
@@ -968,7 +969,8 @@ func TestRegenerateTitleReadsTheRecordOfAThreadNotViewed(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the title from the record", func() bool { return summaryOf(t, m, sum.ID).Title == "From the record" })
-	if reqs := prov.TitleRequests(); len(reqs) != 1 || reqs[0].Text != "make the widget spin" || reqs[0].Reply != "The widget now spins." || reqs[0].Workdir != projectDir {
+	if reqs := prov.TitleRequests(); len(reqs) != 1 || reqs[0].Workdir != projectDir ||
+		reqs[0].Summary != "<first_message>\nmake the widget spin\n</first_message>\n<last_reply>\nThe widget now spins.\n</last_reply>" {
 		t.Fatalf("title requests = %+v", reqs)
 	}
 	if len(prov.Opens()) != opens {

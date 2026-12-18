@@ -157,6 +157,21 @@ func startDecisionLocked[R any](m *Manager, override string) (R, string, string,
 	return none, "", "", errDecisionUnavailable
 }
 
+// decisionAvailableLocked reports whether Decide would find a decision
+// model now, as startDecisionLocked picks one. The caller holds mu.
+func (m *Manager) decisionAvailableLocked() bool {
+	if _, ok := customDecisionModel(m.settings.CustomModels, m.settings.DecisionModel); ok {
+		return true
+	}
+	owner, _, _ := strings.Cut(m.settings.DecisionModel, "/")
+	for _, name := range m.order {
+		if _, ok := m.providers[name].(agentapi.DecisionRunner); ok && m.infos[name].Available && (owner == "" || name == owner) {
+			return true
+		}
+	}
+	return false
+}
+
 // Decide makes one call to a provider's decision model, with no retry and no
 // fallback to a Utility model: without a decision model it fails. It shares
 // Utility slots, the daily limit and logging, and bounds queueing plus

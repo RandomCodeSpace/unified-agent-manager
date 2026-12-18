@@ -21,6 +21,7 @@ const PURPOSES: Record<string, string> = {
   'decision-ci-failure-kind': 'CI failure kind',
   'decision-settle': 'Settle suggestion',
   'decision-held-request': 'Held request review',
+  'decision-title-check': 'Title check',
   // Made only by older versions; their calls stay in the 30-day log.
   'done-check': 'Thread done check',
 };

@@ -453,6 +453,11 @@ type TitleRequest struct {
 	// Reply is the agent's reply to the first message, sanitized and
 	// clipped, set when the title waited for the first turn.
 	Reply string
+	// Summary is a bounded, sanitized summary of the whole Thread, set
+	// instead of Text and Reply when a Thread with a title is retitled.
+	Summary string
+	// Current is the title the Thread has, set with Summary.
+	Current string
 	// Rejected says which reply of the model's to this request was not used
 	// as a title and why, set when the request is asked again.
 	Rejected string

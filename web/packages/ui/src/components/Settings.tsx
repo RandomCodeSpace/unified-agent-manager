@@ -1797,6 +1797,13 @@ export function SettingsView({
     add('background-ai', 'utility-limit-input', 'Daily limit (calls)', 'budget credits');
     add('background-ai', 'utility-unlimited', 'No daily limit', 'unlimited budget', !!settings.utility_unlimited);
     add(
+      'background-ai',
+      'retitle-threads',
+      'Retitle Threads as they change',
+      'title rename decision',
+      !!settings.retitle_threads,
+    );
+    add(
       'copilot',
       'ci-fix-loop',
       'Send failed pipelines back to the Thread',
@@ -2488,6 +2495,19 @@ export function SettingsView({
           title="Background AI"
           help="UAM's own AI calls on the Utility model: thread titles, suggested replies, and agent, skill and hook drafts. Each one costs AI credits. Every call is kept here for 30 days."
         >
+          <Row
+            id="retitle-threads"
+            label="Retitle Threads as they change"
+            help="Every third reply, the Decision model checks the title and the Utility model rewrites it when it no longer fits."
+          >
+            <Switch
+              aria-label="Retitle Threads as they change"
+              aria-describedby="retitle-threads-help"
+              checked={!!settings.retitle_threads}
+              disabled={saving}
+              onCheckedChange={(retitle_threads) => void save({ retitle_threads })}
+            />
+          </Row>
           <BackgroundAI
             limitSetting={settings.utility_daily_limit}
             unlimited={!!settings.utility_unlimited}
