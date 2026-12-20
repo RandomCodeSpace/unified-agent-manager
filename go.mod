@@ -11,7 +11,7 @@ require (
 	github.com/dustin/go-humanize v1.1.0
 	github.com/evanw/esbuild v0.28.2
 	github.com/google/uuid v1.6.0
-	github.com/microsoft/copilot-sdk/go/v2 v2.0.14
+	github.com/microsoft/copilot-sdk/go/v2 v2.0.15
 	github.com/sourcegraph/go-diff v0.11.0
 	github.com/yuin/goldmark v1.8.7
 	go.yaml.in/yaml/v3 v3.0.6
