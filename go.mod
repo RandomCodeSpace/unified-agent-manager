@@ -13,7 +13,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/microsoft/copilot-sdk/go/v2 v2.0.14
 	github.com/sourcegraph/go-diff v0.11.0
-	github.com/yuin/goldmark v1.8.7
+	github.com/yuin/goldmark v1.8.8
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.60.0
 	golang.org/x/mod v0.43.0
