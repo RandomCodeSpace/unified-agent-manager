@@ -2632,7 +2632,7 @@ describe('turn card', () => {
     const noteOf = (view: ReturnType<typeof render>, text: string | RegExp) =>
       view.getByText(text).closest('[data-note]');
 
-    test("an ended turn's earlier replies of prose alone read as notes on a rail; one with a list and the last reply stay whole", () => {
+    test("an ended turn folds progress updates and keeps lists and the owner's answer visible", () => {
       const view = render(draw(ended, false));
       // Each run of notes shares one rail: the reply with a list between them stands whole and splits the runs.
       const runs = [...view.container.querySelectorAll('[data-notes]')];
@@ -2643,7 +2643,13 @@ describe('turn card', () => {
       ).toEqual([['n1', 'n2'], ['n4']]);
       // 13px and `muted`, never `faint`, under the words (css.test.ts).
       const note = noteOf(view, /Confirmed the bug/)!;
-      // Nothing of a note is folded away: both paragraphs, its code span and its link are there to read and use.
+      const updates = view.getByText('2 progress updates').closest('details')!;
+      expect(updates.open).toBe(false);
+      updates.querySelector('summary')!.click();
+      expect(updates.open).toBe(true);
+      expect(view.getByText('Progress update').closest('details')!.open).toBe(false);
+      expect(view.getByText('Fixed both.').closest('details')).toBeNull();
+      // Opening the group preserves both paragraphs, the code span and the link.
       expect(within(note as HTMLElement).getByText('Fixing it now:')).toBeTruthy();
       expect(within(noteOf(view, /I will start with/) as HTMLElement).getByText('secret-a.go').tagName).toBe('CODE');
       expect(

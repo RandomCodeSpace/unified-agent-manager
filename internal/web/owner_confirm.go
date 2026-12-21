@@ -33,6 +33,12 @@ func (m *Manager) askOwner(ctx context.Context, taskID, callID, title, text, yes
 // rewind, closing the Thread and ctx's end withdraw it; then ask returns an
 // error.
 func (m *Manager) ask(ctx context.Context, taskID, prefix string, ix agentapi.Interaction) (agentapi.Answer, error) {
+	return m.askIf(ctx, taskID, prefix, ix, nil)
+}
+
+// Check under the same lock that publishes the question. A Stop during a
+// preview must not leave a new question behind after Stop withdrew the rest.
+func (m *Manager) askIf(ctx context.Context, taskID, prefix string, ix agentapi.Interaction, check func(*webSession) error) (agentapi.Answer, error) {
 	m.mu.Lock()
 	s := m.sessions[taskID]
 	switch {
@@ -42,6 +48,12 @@ func (m *Manager) ask(ctx context.Context, taskID, prefix string, ix agentapi.In
 	case !m.infos[s.provider].Capabilities.Questions:
 		m.mu.Unlock()
 		return agentapi.Answer{}, errors.New("this thread's provider cannot show the owner a question, so uam cannot ask")
+	}
+	if check != nil {
+		if err := check(s); err != nil {
+			m.mu.Unlock()
+			return agentapi.Answer{}, err
+		}
 	}
 	id := prefix + rand.Text()
 	ix.ID, ix.Kind, ix.State, ix.Time = id, agentapi.InteractionQuestion, "", time.Time{}

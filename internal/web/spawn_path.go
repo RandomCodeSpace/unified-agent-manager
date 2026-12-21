@@ -48,67 +48,81 @@ func (m *Manager) addAgentProject(ctx context.Context, taskID string, call agent
 		return "", err
 	}
 	defer end()
-	id, _, _, err := m.agentProjectPath(ctx, call, in.Path, in.Name, false)
-	return id, err
+	dest, err := m.agentProjectPath(ctx, call, in.Path, in.Name, false)
+	return dest.id, err
+}
+
+// An Allow all launch registers a new Project only after validation and
+// any required launch confirmation. Safe and Assisted ask separately.
+type agentDestination struct {
+	id, folder string
+	asked      bool
+	pending    *Project
+	leftYolo   int
 }
 
 // A launch uses the deepest existing Project containing the path. An
 // explicit Add project registers the exact folder, even for a nested Project.
 // asked means the owner approved only the addition, so a launch still asks.
-func (m *Manager) agentProjectPath(ctx context.Context, call agentapi.HostToolCall, raw, name string, launch bool) (projectID, folder string, asked bool, err error) {
+func (m *Manager) agentProjectPath(ctx context.Context, call agentapi.HostToolCall, raw, name string, launch bool) (dest agentDestination, err error) {
 	m.mu.Lock()
-	caller, budgeted, err := m.projectToolCallerLocked(ctx, call, launch)
+	caller, _, err := m.projectToolCallerLocked(ctx, call, launch)
 	if err != nil {
 		m.mu.Unlock()
-		return "", "", false, err
+		return dest, err
 	}
 	workdir := caller.workdir
 	across := caller.allowAllOwnerAgent(call.AgentID)
-	leftYolo := caller.leftYolo
-	ask := !across || launch && (!m.settings.AllowAllLaunch || budgeted)
+	dest.leftYolo = caller.leftYolo
 	repos := m.specsReposLocked()
 	m.mu.Unlock()
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", "", false, errors.New("the service home folder is unavailable")
+		return dest, errors.New("the service home folder is unavailable")
 	}
 	home = resolvedPath(home)
 	path, err := spawnFolder(raw, home, workdir)
 	if err != nil {
-		return "", "", false, err
+		return dest, err
 	}
 	if launch {
 		if id, dir := m.projectOf(path); id != "" {
 			if path != dir {
-				folder = path
+				dest.folder = path
 			}
-			return id, folder, false, nil
+			dest.id = id
+			return dest, nil
 		}
 	}
 	if err := checkPathText("path", path); err != nil {
-		return "", "", false, err
+		return dest, err
 	}
 	if name, err = cleanName(name, filepath.Base(path)); err != nil {
-		return "", "", false, err
+		return dest, err
 	}
 	if !across && (!withinDir(home, path) || path == home) {
-		return "", "", false, fmt.Errorf("uam adds new projects only inside the home folder %s unless this thread is in Allow all", home)
+		return dest, fmt.Errorf("uam adds new projects only inside the home folder %s unless this thread is in Allow all", home)
 	}
 	if root, err := m.scratchRoot(); err != nil || withinDir(resolvedPath(root), path) {
-		return "", "", false, errors.New("this folder belongs to No Project")
+		return dest, errors.New("this folder belongs to No Project")
 	}
 	if inSpecsRepo(path, repos) {
-		return "", "", false, errors.New("this folder belongs to a shared specs repository")
+		return dest, errors.New("this folder belongs to a shared specs repository")
 	}
 	info, err := os.Stat(path)
 	missing := errors.Is(err, fs.ErrNotExist)
 	switch {
 	case err != nil && !missing:
-		return "", "", false, fmt.Errorf("cannot read %s: %w", path, err)
+		return dest, fmt.Errorf("cannot read %s: %w", path, err)
 	case err == nil && !info.IsDir():
-		return "", "", false, fmt.Errorf("%s is a file, not a folder", path)
+		return dest, fmt.Errorf("%s is a file, not a folder", path)
 	}
-	if ask {
+	if launch && across {
+		dest.pending = &Project{Name: name, Dir: path}
+		return dest, nil
+	}
+	if !across {
+		dest.asked = true
 		question := fmt.Sprintf("Add %s as project %q?", path, name)
 		if launch {
 			question = fmt.Sprintf("Add %s as a new project? This adds the project only; uam asks next whether to start the new thread there.", path)
@@ -118,38 +132,39 @@ func (m *Manager) agentProjectPath(ctx context.Context, call agentapi.HostToolCa
 		}
 		ok, err := m.askOwner(ctx, call.TaskID, call.CallID, "Add a project", question, "Add project")
 		if err != nil {
-			return "", "", false, err
+			return dest, err
 		}
 		if !ok {
-			return "", "", false, fmt.Errorf("the owner declined adding %s as a project. Do not retry or ask again", path)
+			return dest, fmt.Errorf("the owner declined adding %s as a project. Do not retry or ask again", path)
 		}
 	}
 	m.mu.Lock()
 	caller, _, err = m.projectToolCallerLocked(ctx, call, launch)
-	if err == nil && across && (!caller.allowAllOwnerAgent(call.AgentID) || caller.leftYolo != leftYolo) {
+	if err == nil && across && (!caller.allowAllOwnerAgent(call.AgentID) || caller.leftYolo != dest.leftYolo) {
 		err = errors.New("the thread left Allow all before the project was added")
 	}
 	m.mu.Unlock()
 	if err != nil {
-		return "", "", false, err
+		return dest, err
 	}
-	if ask {
-		// A link could have changed while the card was open.
-		if current, ok := resolveEditPath(path); !ok || current != path {
-			return "", "", false, errors.New("the approved project path changed")
-		}
+	dest.id, err = m.registerAgentProject(path, name)
+	return dest, err
+}
+
+func (m *Manager) registerAgentProject(path, name string) (string, error) {
+	// A link could have changed while the card was open.
+	if current, ok := resolveEditPath(path); !ok || current != path {
+		return "", errors.New("the approved project path changed")
 	}
-	if missing {
-		if err := os.MkdirAll(path, 0o750); err != nil {
-			return "", "", false, fmt.Errorf("make %s: %w", path, err)
-		}
+	if err := os.MkdirAll(path, 0o750); err != nil {
+		return "", fmt.Errorf("make %s: %w", path, err)
 	}
 	p, err := m.AddProject(path, name)
 	var exists *Error
 	if errors.As(err, &exists) && exists.ProjectID != "" {
-		return exists.ProjectID, "", ask, nil
+		return exists.ProjectID, nil
 	}
-	return p.ID, "", ask, err
+	return p.ID, err
 }
 
 // spawnFolder is raw as an absolute, clean path with its links resolved:

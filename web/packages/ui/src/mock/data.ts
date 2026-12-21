@@ -3170,7 +3170,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
     },
     {
       name: 'allow-all',
-      description: 'Allow every permission request without asking',
+      description: 'Allow eligible permission requests without asking',
       kind: 'command',
       input_hint: '[on|off]',
       aliases: ['yolo'],

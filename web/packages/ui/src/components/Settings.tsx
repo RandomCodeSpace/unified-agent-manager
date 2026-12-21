@@ -1722,16 +1722,9 @@ export function SettingsView({
     add(
       'composer',
       'allow-all-launch',
-      'Allow all starts threads without asking',
+      'Skip confirmation for direct Thread requests in Allow all',
       'launch card create thread other projects high risk mode',
       !!settings.allow_all_launch,
-    );
-    add(
-      'composer',
-      'allow-all-decide',
-      'Allow all takes recommended choices',
-      'questions ask decide high risk mode',
-      !!settings.allow_all_decide,
     );
     add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
     add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
@@ -2258,7 +2251,7 @@ export function SettingsView({
             id="autopilot"
             label="Autopilot"
             helpVisible
-            help="Lets you put a thread in Autopilot: the agent keeps working, turn after turn, without waiting for you, and in Allow all nothing it does waits for you. While off, Autopilot is not offered in a thread and every way to turn it on is refused; a thread already in Autopilot finishes its run. A routine keeps its own Autopilot choice."
+            help="Autopilot lets the agent continue across turns. It keeps your approval rules and spending limits. Turning this off lets a current run finish. Routines have their own Autopilot setting."
           >
             <Switch
               aria-label="Autopilot"
@@ -2270,30 +2263,16 @@ export function SettingsView({
           </Row>
           <Row
             id="allow-all-launch"
-            label="Allow all starts threads without asking"
+            label="Skip confirmation for direct Thread requests in Allow all"
             helpVisible
-            help="On by default. In Allow all, the main agent in a thread you started can launch threads in any project, including a new folder outside your home directory. Turn this off to review each launch. A thread with a budget always asks."
+            help="A direct command like “Start thread” can start one Thread without a card. Delegation and agent messages never count as your request. Turn this off to review every launch. A thread with a budget always asks."
           >
             <Switch
-              aria-label="Allow all starts threads without asking"
+              aria-label="Skip confirmation for direct Thread requests in Allow all"
               aria-describedby="allow-all-launch-help"
               checked={!!settings.allow_all_launch}
               disabled={saving}
               onCheckedChange={(allow_all_launch) => void save({ allow_all_launch })}
-            />
-          </Row>
-          <Row
-            id="allow-all-decide"
-            label="Allow all takes recommended choices"
-            helpVisible
-            help="In Allow all, the agent takes the choice it recommends instead of asking you, for work it can undo in its own project, and says in its reply which choice it took. It still needs your authorization to delete data, push, merge or spend outside the thread’s budget. A thread picks up a change at its next turn."
-          >
-            <Switch
-              aria-label="Allow all takes recommended choices"
-              aria-describedby="allow-all-decide-help"
-              checked={!!settings.allow_all_decide}
-              disabled={saving}
-              onCheckedChange={(allow_all_decide) => void save({ allow_all_decide })}
             />
           </Row>
         </Section>

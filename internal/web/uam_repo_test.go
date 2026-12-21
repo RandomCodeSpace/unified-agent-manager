@@ -115,6 +115,10 @@ func TestRepoState(t *testing.T) {
 	edited := time.Now().Add(-time.Minute).UTC().Truncate(time.Second)
 	setSession(m, sibling.ID, func(s *webSession) { s.edits = map[string]time.Time{"tracked.txt": edited} })
 
+	other, _ := createSession(t, m, prov)
+	setSession(m, other.ID, func(s *webSession) {
+		s.edits = map[string]time.Time{filepath.Join(repo, "tracked.txt"): edited}
+	})
 	out := repoJSONCall(t, conv, `{"op":"state"}`)
 	if out["branch"] != "feature" || out["default_branch"] != "main" || out["merge_base"] != out["since"] || out["commits_since"] != float64(1) {
 		t.Fatalf("state head: %v", out)
@@ -134,6 +138,13 @@ func TestRepoState(t *testing.T) {
 	}
 	if row := edits[0].(map[string]any); row["path"] != "tracked.txt" || row["thread"] != sibling.ID || row["name"] != "sibling" || row["last_edit"] != edited.Format(time.RFC3339) {
 		t.Fatalf("sibling edit = %v", row)
+	}
+	_, err = m.SetMode(caller.ID, "yolo")
+	noErr(t, err)
+	res, err := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: repoToolName, AgentID: "sub", Arguments: json.RawMessage(`{"op":"state"}`)})
+	noErr(t, err)
+	if res.Failed || !strings.Contains(res.Text, other.ID) {
+		t.Fatalf("missing cross-project edit in Allow all: %+v", res)
 	}
 	// since moves the commit the changes are read from.
 	if out := repoJSONCall(t, conv, `{"op":"state","args":{"since":"HEAD"}}`); out["commits_since"] != float64(0) || out["since"] == out["merge_base"] {

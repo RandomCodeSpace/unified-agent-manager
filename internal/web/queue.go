@@ -371,6 +371,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	}
 	conv, before := s.conv, m.summaryLocked(s)
 	noAutopilot := !m.settings.Autopilot
+	s.launchRequest = nil // A peer steer cannot act on an earlier launch command.
 	s.queueSending = &q
 	s.queue = slices.Delete(s.queue, i, i+1)
 	s.queueChanged = true

@@ -63,7 +63,7 @@ func TestEditScopeProtectsOtherProjects(t *testing.T) {
 				t.Fatalf("deny = %q", v.Deny)
 			}
 			other := strings.Contains(v.Deny, "belongs to project")
-			if tc.deny && (!strings.Contains(v.Deny, "uam scope:") || other && (strings.Contains(v.Deny, "Tell the owner") || !strings.Contains(v.Deny, "start one with "+createTaskToolName) || !strings.Contains(v.Deny, "without asking the owner first"))) {
+			if tc.deny && (!strings.Contains(v.Deny, "uam scope:") || other && (!strings.Contains(v.Deny, "if the owner explicitly requested") || strings.Contains(v.Deny, "without asking the owner first"))) {
 				t.Fatalf("deny = %q", v.Deny)
 			}
 		})
@@ -83,7 +83,7 @@ func TestEditScopeProtectsOtherProjects(t *testing.T) {
 
 // A Safe Thread in its Project's folder may run git anywhere but in another
 // Project: -C, --git-dir, --work-tree and GIT_DIR into one are refused, in
-// Safe, and the refusal says to start a Thread there.
+// Safe. A refusal must not direct an unsolicited launch.
 func TestGitScopeKeepsAProjectFolderThreadOutOfOtherProjects(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -119,7 +119,7 @@ func TestGitScopeKeepsAProjectFolderThreadOutOfOtherProjects(t *testing.T) {
 		"git -C ~ status":                             false,
 	} {
 		got := run(command)
-		if (got != "") != deny || deny && (!strings.Contains(got, `is in project "lib"`) || !strings.Contains(got, "start one with "+createTaskToolName)) {
+		if (got != "") != deny || deny && (!strings.Contains(got, `is in project "lib"`) || !strings.Contains(got, "if the owner explicitly requested")) {
 			t.Errorf("%q: deny = %q", command, got)
 		}
 	}
@@ -299,6 +299,8 @@ func TestCreateTaskPathAsksBeforeAddingAProject(t *testing.T) {
 		t.Fatalf("stopped = %+v", res)
 	}
 
+	// Only a new owner action lifts Stop.
+	mustSubmit(t, m, caller.ID, "Set up the app", mustUUID(t), ModeSend, SubmissionAccepted)
 	added := filepath.Join(home, "code", "app")
 	done, ix = ask("call-yes", "~/code/app")
 	if want := added + " as a new project? This adds the project only; uam asks next whether to start the new thread there."; !strings.Contains(ix.Questions[0].Text, want) {
@@ -409,7 +411,7 @@ func TestGitScopeKeepsAWorktreeThreadInItsWorktree(t *testing.T) {
 }
 
 // A child can inherit Allow all, and a subagent shares the session. Neither
-// gets the main agent's additional access. Dropping Allow all is immediate.
+// gets the main agent's write access. Dropping Allow all is immediate.
 func TestAllowAllProjectAccessRequiresOwnerAgent(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, _ := createTask(t, m, prov, "yolo")
@@ -438,21 +440,34 @@ func TestAllowAllProjectAccessRequiresOwnerAgent(t *testing.T) {
 				{Tool: "edit", Args: map[string]any{"path": filepath.Join(other, "file")}},
 				{Tool: "create", Args: map[string]any{"path": "linked/new"}},
 				{Tool: "apply_patch", Args: map[string]any{"patch": "*** Begin Patch\n*** Update File: a\n*** Move to: linked/b\n*** End Patch"}},
-				shellUse("git -C " + other + " status"),
-				shellUse("GIT_DIR=" + other + "/.git git log"),
+				shellUse("git -C " + other + " add file"),
 			} {
 				use.AgentID, use.Workdir = tc.agent, s.workdir
 				if v := m.preToolUse(t.Context(), s, use); (v.Deny == "") != tc.allow {
 					t.Errorf("%+v: denial %q", use, v.Deny)
 				}
 			}
-			setSession(m, sum.ID, func(s *webSession) {
-				s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
-			})
-			use := shellUse("git -C " + other + " status")
-			use.AgentID = tc.agent
-			if v := m.preToolUse(t.Context(), s, use); (v.Deny == "") != tc.allow {
-				t.Errorf("worktree: denial %q", v.Deny)
+			for _, worktree := range []bool{false, true} {
+				if worktree {
+					setSession(m, sum.ID, func(s *webSession) {
+						s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
+					})
+				}
+				git := "git -C " + other + " "
+				for _, cmd := range []string{git + "status", git + "log --oneline -5", git + "diff --stat HEAD", git + "show HEAD:main.go", "GIT_DIR=" + other + "/.git git log"} {
+					use := shellUse(cmd)
+					use.AgentID = tc.agent
+					if v := m.preToolUse(t.Context(), s, use); (v.Deny == "") != (tc.allow || tc.name == "subagent") {
+						t.Errorf("%s worktree=%v: denial %q", cmd, worktree, v.Deny)
+					}
+				}
+				for _, cmd := range []string{git + "diff --output=result", git + "log --out=result", git + "show --ext-diff", git + "-c core.pager=cmd log", git + "status && " + git + "add a", git + "log $options"} {
+					use := shellUse(cmd)
+					use.AgentID = tc.agent
+					if v := m.preToolUse(t.Context(), s, use); (v.Deny == "") != tc.allow {
+						t.Errorf("write or unknown %s worktree=%v: denial %q", cmd, worktree, v.Deny)
+					}
+				}
 			}
 			for _, cmd := range []string{"git switch other", "git -C " + other + " reset --hard"} {
 				if v := m.preToolUse(t.Context(), s, shellUse(cmd)); v.Deny == "" {
@@ -506,6 +521,7 @@ func TestAllowAllProjectAndThreadTools(t *testing.T) {
 		t.Fatalf("name %q", name)
 	}
 	another := filepath.Join(t.TempDir(), "new")
+	mustSubmit(t, m, sum.ID, "Start a thread in "+another, mustUUID(t), ModeSend, SubmissionAccepted)
 	child, childConv := spawnOK(t, m, prov, conv, "outside", fmt.Sprintf(`{"path":%q,"prompt":"go"}`, another))
 	if child.Mode != "yolo" || child.Workdir != another || child.SpawnedBy != sum.ID {
 		t.Fatalf("child: %+v", child)
@@ -564,5 +580,56 @@ func TestAddProjectSafeAndAssisted(t *testing.T) {
 		if !res.Failed || !strings.Contains(res.Text, "only inside the home folder") {
 			t.Fatalf("outside: %+v", res)
 		}
+	}
+}
+
+func TestAllowAllNewProjectUsesOnlyLaunchCard(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createTask(t, m, prov, "yolo")
+	path := filepath.Join(t.TempDir(), "new")
+	call := agentapi.HostToolCall{CallID: "declined", Arguments: json.RawMessage(fmt.Sprintf(`{"path":%q,"prompt":"set up"}`, path))}
+	_, err := m.SetBudget(caller.ID, 10, 0)
+	noErr(t, err)
+	res, card := launchAnswered(t, m, conv, call, launchDecline)
+	if !res.Failed || len(card.Questions) != 1 || !strings.Contains(card.Questions[0].Text, "adding the project") || !strings.Contains(card.Questions[0].Text, "outside it") {
+		t.Fatalf("missing combined confirmation: %+v, %+v", card, res)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("declined launch created folder: %v", err)
+	}
+	_, err = m.SetBudget(caller.ID, 0, 0)
+	noErr(t, err)
+	_, err = m.UpdateSettings(SettingsPatch{AllowAllLaunch: new(false)})
+	noErr(t, err)
+	call.CallID = "accepted"
+	res, card = launchAnswered(t, m, conv, call, launchStart)
+	if res.Failed || len(card.Questions) != 1 || !strings.Contains(card.Questions[0].Text, path) || len(detail(t, m, caller.ID).Interactions) != 2 {
+		t.Fatalf("unexpected launch: %+v, %+v", card, res)
+	}
+	if id, _ := m.projectOf(path); id == "" {
+		t.Fatal("no project after approval")
+	}
+}
+
+func TestAllowAllStoppedCallerCannotCreate(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	sum, conv := createTask(t, m, prov, "yolo")
+	setSession(m, sum.ID, func(s *webSession) { s.ownerStop = 1 })
+	path := filepath.Join(t.TempDir(), "stopped")
+	for _, name := range []string{addProjectToolName, createTaskToolName} {
+		args := map[string]string{"path": path}
+		if name == createTaskToolName {
+			args["prompt"] = "set up"
+		}
+		raw, err := json.Marshal(args)
+		noErr(t, err)
+		res, err := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: name, CallID: name, Arguments: raw})
+		noErr(t, err)
+		if !res.Failed || !strings.Contains(res.Text, "stopped") {
+			t.Fatalf("%s: %+v", name, res)
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("stopped caller created folder: %v", err)
 	}
 }

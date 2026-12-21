@@ -19,7 +19,7 @@ func editPath(workdir, path string) string {
 	return filepath.Clean(path)
 }
 
-// siblingEditsLocked returns same-Project edits of an absolute path, newest
+// siblingEditsLocked returns in-scope edits of an absolute path, newest
 // first. The caller holds m.mu; returned sessions must stay under that lock.
 func (m *Manager) siblingEditsLocked(caller *webSession, path string) []siblingEdit {
 	var out []siblingEdit
@@ -27,7 +27,7 @@ func (m *Manager) siblingEditsLocked(caller *webSession, path string) []siblingE
 		return out
 	}
 	for _, s := range m.sessions {
-		if s == caller || s.removed || s.projectID != caller.projectID {
+		if s == caller || s.removed || !uamProjectAllowed(caller, s.projectID) {
 			continue
 		}
 		var last time.Time

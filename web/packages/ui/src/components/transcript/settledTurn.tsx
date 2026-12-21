@@ -14,7 +14,7 @@ import {
   summarizeTurn,
   type Entry,
 } from '../../lib/transcript';
-import { SubagentLinkContext } from '../common';
+import { SubagentLinkContext, Summary } from '../common';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { SubagentTag } from '../Subagents';
 import { TurnTodoCard } from '../Todos';
@@ -104,6 +104,7 @@ function renderCompact(
   special: (item: Item) => ReactNode | null,
   own: (item: Item) => boolean,
   /** The reply that ends the turn, once it has ended. */ final?: string,
+  replyTo?: string,
 ): ReactNode[] {
   const out: ReactNode[] = [];
   // Process notes (DESIGN.md process notes): an ended turn's replies before the one that ends it, when they are prose alone,
@@ -113,9 +114,10 @@ function renderCompact(
   const push = (node: ReactNode) => {
     if (notes.length)
       out.push(
-        <div key={`notes-${firstNote}`} data-notes="" className={NOTES}>
-          {notes}
-        </div>,
+        <details key={`notes-${firstNote}`} data-notes="" className="text-caption text-muted">
+          <Summary>{notes.length === 1 ? 'Progress update' : notes.length + ' progress updates'}</Summary>
+          <div className={NOTES}>{notes}</div>
+        </details>,
       );
     notes = [];
     if (node) out.push(node);
@@ -159,6 +161,18 @@ function renderCompact(
         if (notes.length === 0) firstNote = item.id;
         // No arrival class: the reply was on screen whole a moment ago, so it must not rise in again as a note.
         notes.push(contained(item, <Turn item={item} sessionId={ctx.sessionId} streaming={false} note />));
+        continue;
+      }
+      if (replyTo && item.id === final && item.kind === 'assistant') {
+        push(
+          contained(
+            item,
+            <details className="text-caption text-muted">
+              <Summary>Reply to {replyTo}</Summary>
+              <Turn item={item} sessionId={ctx.sessionId} streaming={false} stamps={ctx.receipts?.get(item.id)} ends />
+            </details>,
+          ),
+        );
         continue;
       }
       push(
@@ -363,7 +377,17 @@ export const SettledTurn = memo(
       lastReply.id === final &&
       (!timing || timing.state === 'completed') &&
       visualCaption(entries, lastReply);
-    const body = renderCompact(caption ? shown.slice(0, -1) : shown, ctx, product, ownsProduct, final);
+    // Only a successful turn started by a peer sends its final reply back.
+    // A steer into the owner's turn must never hide the owner's answer.
+    const replyTo =
+      !agentId &&
+      timing?.state === 'completed' &&
+      timing.peer &&
+      !timing.peer.reply &&
+      !entries.some(({ item }) => item?.kind === 'user' && !peers?.has(item.id))
+        ? timing.peer.from_name || 'another thread'
+        : undefined;
+    const body = renderCompact(caption ? shown.slice(0, -1) : shown, ctx, product, ownsProduct, final, replyTo);
     // The turn's todo card stands under the message that started it: live while it works, one line once it ended.
     if (!agentId && timing)
       body.splice(

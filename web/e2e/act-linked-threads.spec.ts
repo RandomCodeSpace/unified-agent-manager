@@ -83,7 +83,7 @@ async function fixtureThread(
   return (thread as { id: string }).id;
 }
 
-test('in Allow all the parent launches a sibling and keeps the child request folded', async ({
+test('a child request stays folded and cannot launch a sibling without owner confirmation in Allow all', async ({
   page,
   project,
   model,
@@ -97,7 +97,7 @@ test('in Allow all the parent launches a sibling and keeps the child request fol
     await page.goto(uam.url + '/#task=' + parent);
     await expect(threadState(page, 'Finished')).toBeVisible();
     const message = 'Please start a separate review of the draft.';
-    script(model, { userMessage: 'coordinate drafting and review' }, [
+    script(model, { userMessage: 'Start thread' }, [
       spawn('call_draft', project.id, 'write the draft', 'Writer'),
       'Drafting started.',
     ]);
@@ -112,8 +112,18 @@ test('in Allow all the parent launches a sibling and keeps the child request fol
     ]);
     model.reply('review the draft', 'Reviewed.');
     model.reply('Review started.', 'Acknowledged.');
-    await send(page, 'coordinate drafting and review');
+    await send(page, 'Start thread');
     const log = page.getByRole('log');
+    const card = page.getByRole('group', { name: /^Start a new thread in project / });
+    await expect(card).toHaveAccessibleName(/review the draft/);
+    const before = (await uam.api('GET', '/api/sessions')) as { name: string; spawned_by?: string }[];
+    expect(before.filter((s) => s.spawned_by === parent).map((s) => s.name)).toEqual(['Writer']);
+    await card.getByRole('radio', { name: 'Start thread' }).check();
+    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    const reply = log.getByText('Reply to Writer', { exact: true });
+    await expect(reply).toBeVisible();
+    await expect(log.getByText('Review started.', { exact: true })).toBeHidden();
+    await reply.click();
     await expect(log.getByText('Review started.', { exact: true })).toBeVisible();
     const sessions = (await uam.api('GET', '/api/sessions')) as { name: string; spawned_by?: string }[];
     expect(

@@ -23,7 +23,7 @@ func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) strin
 	for _, path := range toolPaths(use) {
 		path, ok := resolveEditPath(rawJoin(dir, path))
 		if !ok {
-			return fmt.Sprintf("uam scope: cannot resolve %s. Tell the owner before retrying.", path)
+			return fmt.Sprintf("uam scope: cannot resolve %s. Check the path and its links. Retry only with a verified target.", path)
 		}
 		if !across {
 			if p := m.editProjectLocked(path); p != nil && p.ID != s.projectID {
@@ -38,6 +38,9 @@ func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) strin
 		return ""
 	}
 	return walkShellCalls(use, func(words []string, assigns []*syntax.Assign) string {
+		if s.allowAllOwnerThread() && gitInspection(words, assigns) {
+			return ""
+		}
 		return gitTargets(words, assigns, dir, func(flag, value, target string) string {
 			target = gitTargetDir(value, target)
 			if p := m.editProjectLocked(target); target != "" && p != nil && p.ID != s.projectID {
@@ -65,11 +68,11 @@ func otherProjectStep(s *webSession, use agentapi.ToolUse, p *Project) string {
 	case use.AgentID != "":
 		return "Do not change it from here. Report it to the main agent in your result."
 	case s.spawnedBy != "":
-		return fmt.Sprintf("Ask your parent thread %s to handle this change in project %q. It decides whether to start a thread there.", s.spawnedBy, p.ID)
-	case s.routineID != "":
-		return "Tell the owner and make the change in a thread in that project."
+		return fmt.Sprintf("Ask your parent thread %s to handle this change in project %q. It can handle the work directly within its authority.", s.spawnedBy, p.ID)
+	case s.routineID != "" || s.autoInvestigation:
+		return "Stay in your assigned project and report the limitation."
 	}
-	return fmt.Sprintf("Make the change in a thread in that project: start one with %s (project %q) without asking the owner first.", createTaskToolName, p.ID)
+	return fmt.Sprintf("Only use %s for project %q if the owner explicitly requested a thread in that project. Otherwise report the remaining change briefly.", createTaskToolName, p.ID)
 }
 
 // The most specific registered folder, specs folder or tracked worktree owns

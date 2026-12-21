@@ -112,7 +112,9 @@ describe('settings in the toolbar', () => {
   test('Yolo with Autopilot is confirmed before it applies', async () => {
     const { user } = await openTask('t1');
     const safe = await openMenu(user, 'Permissions and execution: Safe · Interactive');
-    await user.click(await safe.findByRole('menuitemradio', { name: /^Allow all/ }));
+    const allowAll = await safe.findByRole('menuitemradio', { name: /^Allow all/ });
+    expect(allowAll.textContent).toContain('It starts a new thread only at your request. Spending limits still apply.');
+    await user.click(allowAll);
     expect(
       await screen.findByRole('button', { name: 'Permissions and execution: Allow all · Interactive' }),
     ).toBeTruthy();

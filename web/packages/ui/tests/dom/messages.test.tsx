@@ -353,6 +353,45 @@ test.each([false, true])('peer activity folds the message and preserves the send
   expect(screen.queryByText('what is your folder?')).toBeNull();
 });
 
+test.each([false, true])('only a peer-initiated turn folds the outgoing response, peer reply %s', async (reply) => {
+  const time = '2026-11-06T00:00:00Z';
+  const peer = { pair: 'p', message: 'm', from: 'a', from_name: 'Sender', reply };
+  const items: Item[] = [
+    { id: 'prompt', kind: 'user', time, text: '[uam] Message.\n\n> status?' },
+    { id: 'result', kind: 'assistant', time: '2026-11-06T00:00:01Z', text: 'Finished the review.' },
+  ];
+  render(
+    <Transcript
+      sessionId="b"
+      items={items}
+      turnTimings={[
+        {
+          id: 't',
+          user_item_id: 'prompt',
+          started_at: time,
+          ended_at: '2026-11-06T00:00:02Z',
+          state: 'completed',
+          peer,
+        },
+      ]}
+      interactions={[]}
+      subagents={[]}
+      live={false}
+      working={false}
+      provider="copilot"
+      workdir="/w"
+    />,
+  );
+  const details = screen.getByText('Finished the review.').closest('details');
+  if (reply) {
+    expect(details).toBeNull();
+  } else {
+    expect(details?.open).toBe(false);
+    await userEvent.click(screen.getByText('Reply to Sender'));
+    expect(details?.open).toBe(true);
+  }
+});
+
 test('two threads of the same name in the same project are told apart by a short ID', async () => {
   renderStrip(
     [{ ...held, a: 'aaaaaaaa-1', b: 'bbbbbbbb-2', held: { ...held.held!, from: 'aaaaaaaa-1', to: 'bbbbbbbb-2' } }],

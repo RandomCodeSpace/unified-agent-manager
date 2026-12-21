@@ -52,8 +52,9 @@ opens the next question you have not answered. Double-clicking opens the
 next question you have not opened, or sends the answers once you have
 opened them all. Enter or **Answer** sends every answer at once.
 
-Ordinary questions wait for you even in Allow all, unless
-[[#Allow all switches|Allow all takes recommended choices]] is on. An unanswered
+UAM asks the agent to check available context and resolve routine choices.
+When a question does appear, it waits for you even in Allow all. UAM
+does not select a recommended answer on your behalf. An unanswered
 **Fusion fallback** in an unattended Thread or routine declines after
 ten minutes, sooner if the provider resets earlier, with a minimum
 wait of two minutes.
@@ -80,8 +81,9 @@ change files, read outside the Project and fetch URLs without asking.
 In a Thread you started, the main agent can also edit files and run Git
 across Projects, register a Project anywhere the service can work, and
 create missing folders. This includes paths outside the service user's
-home folder. A subagent, child Thread or routine run keeps its existing
-Project restrictions, even when it inherits Allow all.
+home folder. In that Thread, subagents share the read scope and the
+budget. They keep their write restrictions. Child Threads and routine
+runs keep their own Project restrictions, even in Allow all.
 
 Switching to **Allow all** (`/yolo`) can immediately approve a waiting
 request. UAM chooses **Allow once** for each eligible request, including
@@ -89,25 +91,31 @@ those in [[#Never automatic]]. The conversation marks automatic approvals.
 Switching back to Safe affects future requests and cannot undo approvals.
 
 Requests requiring human approval under organisation policy and requests
-the integration cannot interpret still wait for you. Allow all does
-not override outright refusals such as the [[#Git guard]].
+the integration cannot interpret still wait for you. The [[#Git guard]]
+checks destructive commands even in Allow all.
 
-### Allow all switches
+### Launch confirmations
 
-Settings → Conversation → High risk has two switches for Allow all.
+In Allow all the main agent in a Thread you started decides how to carry
+out your request. It checks files, prior decisions and available tools
+before asking. It should verify the result and report important decisions.
+This replaces the separate **Allow all takes recommended choices** setting.
+A request to plan or review still limits the work. The agent must respect
+refusals and get authorization for destructive actions, pushes, merges
+and extra spending. These are instructions to the agent. UAM cannot
+infer the scope of your consent from a shell command.
 
-- **Allow all starts threads without asking** is on by default. The main
-  agent can launch a Thread in its own Project, another Project, or a new
-  folder. Turn this off to review each launch. A Thread with a budget
-  always asks before spending outside it. Older versions omitted the
-  setting when off, so check this switch after upgrading if you want
-  launch confirmations.
-- **Allow all takes recommended choices** is off by default. When on,
-  the agent takes its recommended choice for reversible work in its own
-  Project and tells you which choice it took. Deleting data, pushing,
-  merging and spending outside a budget still need your authorization.
-  A Thread picks up a change at its next turn. Questions it does ask
-  still wait for you.
+**Skip confirmation for direct Thread requests in Allow all** is on by
+default under Settings → Conversation → High risk. Turn it off to review
+every launch. A standalone command such as "Start thread" can authorize
+one launch in that turn. If you name a Project, UAM checks its name, ID
+or folder against the destination. Longer instructions and requests
+relayed by agents keep the launch card. A steer, Stop or leaving Allow
+all clears the shortcut. Asking to delegate never authorizes a Thread.
+
+A Thread with a budget always asks before spending outside it. When a
+launch also registers a Project in Allow all, one card covers both
+actions. Declining leaves the folder and Project list unchanged.
 
 ## Assisted
 
@@ -201,6 +209,31 @@ Follow the alternative in the refusal. Stage specific paths instead of
 stash with explicit paths. Unprotected force pushes, remote branch
 deletion and `--no-verify` can also be refused.
 
+In an Allow all Thread you started, the main agent checks for a safe
+alternative first. When your request still requires one of these actions,
+the agent can use `uam_request_approval` to ask once.
+
+- Discard staged and unstaged changes in the current checkout. UAM
+  prepares a restore to the current commit. It leaves the branch in place.
+- Delete a local branch with commits outside the current branch. The
+  card lists the commits. Checked out and UAM-managed branches stay protected.
+- Remove a dirty linked worktree in this repository. The branch stays.
+  The worktree must be unused, attached to a branch and outside UAM's
+  Thread management.
+
+Read the consequence and the agent's reason. Expand **View command and
+affected work** to check the target and the files or commits. **Decline**
+leaves the work alone. **Allow once** covers only the displayed command
+in this turn. UAM checks the target again when the agent submits it. A
+change to the affected work, Stop or leaving Allow all invalidates the
+approval. Provider policy still applies. Other processes can still change
+the files between the check and Git running.
+
+UAM refuses an incomplete preview, including unreadable files, unsupported
+index entries and changes too large to verify. A subagent or child Thread
+reports the need to its parent. A routine stays within its configured
+permissions. These approvals do not change Safe or Assisted.
+
 Threads sharing a checkout share its index and branch even from
 different subfolders. While another unfinished Thread shares them,
 avoid branch changes, `git commit -a`, unscoped `git add -u` and
@@ -214,9 +247,15 @@ or merge request from the child is refused.
 
 In Allow all, the main agent of a Thread you started can use Git options
 such as `-C` to target other folders, including other Projects.
-The Git safeguards above still apply. Other agents stay in their
-worktree or, when working in the Project folder, can target other
-folders outside registered Projects.
+A direct `git -C /absolute/path switch branch` can change branches
+in a separate checkout without moving the calling Thread's branch.
+UAM still protects a busy shared checkout and another Thread's tracked
+worktree. The Git safeguards above still apply. Subagents in an Allow all
+Thread you started can inspect other Projects with plain Git commands
+such as `git -C /path log --oneline` and `git -C /path diff --stat`.
+UAM also recognizes common options for `status`, `show`, `ls-files` and
+`blame`. Commands with unknown options or options that can write files
+keep the existing Project and worktree checks.
 
 ## Additional folders
 
@@ -240,8 +279,8 @@ still provide access. Revoking a grant does not undo earlier work.
 
 In Safe and Assisted, UAM refuses direct edits, file creation and patches
 in a different registered Project, including its tracked worktrees.
-Folder grants do not change that rule. The agent can request a Thread in
-the other Project. In Allow all, the main agent in a Thread you started
+Folder grants do not change that rule. You can request a Thread in the
+other Project. In Allow all, the main agent in a Thread you started
 can work there directly. Shared specs repositories keep their separate
 Project folders in every mode.
 

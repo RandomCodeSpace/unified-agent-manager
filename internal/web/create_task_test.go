@@ -96,7 +96,11 @@ func launchAnswered(t *testing.T, m *Manager, conv *agenttest.Conversation, call
 		}
 		m.mu.Unlock()
 		if card.ID != "" {
-			if _, err := m.Answer(id, card.ID, agentapi.Answer{Answers: [][]string{{choice}}}); err != nil {
+			answer := agentapi.Answer{Answers: [][]string{{choice}}}
+			if choice == "" {
+				answer = agentapi.Answer{Reject: true}
+			}
+			if _, err := m.Answer(id, card.ID, answer); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -112,7 +116,7 @@ func toolNames(tools []agentapi.HostTool) []string {
 }
 
 // plainTaskTools are the tools of a Task that may create Tasks.
-var plainTaskTools = []string{createTaskToolName, addProjectToolName, chartToolName, publishToolName, surfaceToolName, uamToolName}
+var plainTaskTools = []string{createTaskToolName, addProjectToolName, approvalTool.Name, chartToolName, publishToolName, surfaceToolName, uamToolName}
 
 // startedTask is the Task ID a uam_create_task result names.
 var startedTask = regexp.MustCompile(`^Started thread ([0-9a-f-]{36})\b`)
@@ -184,14 +188,14 @@ func namedProject(t *testing.T, m *Manager, name string) string {
 func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
 	t.Parallel()
 	// Only the main agent may start or message Threads (the adapter refuses subagents).
-	if !createTaskTool.MainAgentOnly || !addProjectTool.MainAgentOnly || !sendTool.MainAgentOnly {
+	if !approvalTool.MainAgentOnly || !createTaskTool.MainAgentOnly || !addProjectTool.MainAgentOnly || !sendTool.MainAgentOnly {
 		t.Fatal("project, launch and messaging tools must be main-agent-only")
 	}
 	d := createTaskTool.Description
 	for _, want := range []string{
 		"UAM handles required confirmations. Do not ask again with ask_user.",
 		"You can start a new thread only while fewer than 5 threads you started are active; settling or archiving one frees its place.",
-		"Use this for a new thread the owner requested",
+		"Use this only when the owner explicitly requests a new thread.",
 		"To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread.",
 		"Delegate, parallel and agents never mean a new thread.",
 		"In Allow all, work directly across projects for ordinary edits. Use uam_add_project to register a folder without starting a thread.",
@@ -201,7 +205,7 @@ func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
 			t.Errorf("description lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"Use it for any change outside", "stay apart", "its own git worktree", "tell the owner or ask whether"} {
+	for _, gone := range []string{"a change that requires a thread", "Use it for any change outside", "stay apart", "its own git worktree", "tell the owner or ask whether"} {
 		if strings.Contains(d, gone) {
 			t.Errorf("description still says %q", gone)
 		}
@@ -606,6 +610,69 @@ func TestCreateTaskLaunchCardInEveryModeWithAutoLaunchOff(t *testing.T) {
 	}
 }
 
+func TestCreateTaskRejectIsNotARequestForSubagents(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createTask(t, m, prov, "yolo")
+	_, err := m.UpdateSettings(SettingsPatch{AllowAllLaunch: new(false)})
+	noErr(t, err)
+	res, _ := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "reject", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, caller.ProjectID))}, "")
+	if !res.Failed || !strings.Contains(res.Text, "Do not retry or delegate") || len(m.List()) != 1 {
+		t.Fatalf("rejection: %+v", res)
+	}
+}
+
+func TestThreadCommandRequiresDirectOwnerInput(t *testing.T) {
+	s := &webSession{mode: store.ModeYolo}
+	for _, text := range []string{"Delegate to agents", "Do not start a thread", "Should I start a thread?", "Explain 'Start thread'", "Start thread if needed", "Start thread\nActually wait."} {
+		s.recordThreadRequest(turnInput{owner: true, text: text}, "owner")
+		if s.launchRequest != nil {
+			t.Errorf("accepted %q", text)
+		}
+	}
+	for _, in := range []turnInput{{}, {owner: true, peer: &store.TurnPeer{}}, {owner: true, resume: &interruptedTurn{}}, {owner: true, spec: &specQueued{}}, {owner: true, woke: []store.TurnWoke{{}}}} {
+		in.text = "Start thread"
+		s.recordThreadRequest(in, "not-owner")
+		if s.launchRequest != nil {
+			t.Errorf("accepted automated input %+v", in)
+		}
+	}
+	for _, prefix := range []string{peerRequestPrefix, replyRequestPrefix, wakeRequestPrefix, gateRequestPrefix, retryRequestPrefix, ciRequestPrefix, specRequestPrefix} {
+		s.recordThreadRequest(turnInput{owner: true, text: "Start thread"}, prefix+"one")
+		if s.launchRequest != nil {
+			t.Errorf("accepted %s", prefix)
+		}
+	}
+}
+
+func TestCreateTaskDirectCommandIsSingleUse(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createTask(t, m, prov, "yolo")
+	other := namedProject(t, m, "Elsewhere")
+	call := func(id, project string, wantCard, wantFailure bool) {
+		t.Helper()
+		args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, project))
+		result, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: id, Arguments: args}, "")
+		if (card.ID != "") != wantCard || result.Failed != wantFailure {
+			t.Fatalf("%s: card=%s, result=%+v", id, card.ID, result)
+		}
+	}
+	mustSubmit(t, m, caller.ID, "Please start a new thread in Elsewhere.", mustUUID(t), ModeSend, SubmissionAccepted)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	call("first", other, false, false)
+	call("duplicate", other, false, true)
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	mustSubmit(t, m, caller.ID, "Start thread in Elsewhere", mustUUID(t), ModeSend, SubmissionAccepted)
+	call("wrong", caller.ProjectID, true, true)
+	call("after-refusal", other, false, true)
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	mustSubmit(t, m, caller.ID, "Start thread", mustUUID(t), ModeSend, SubmissionAccepted)
+	mustSubmit(t, m, caller.ID, "Don't start it", mustUUID(t), ModeSteer, SubmissionAccepted)
+	call("after-steer", other, true, true)
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	mustSubmit(t, m, caller.ID, "Run the tests in Elsewhere with subagents", mustUUID(t), ModeSend, SubmissionAccepted)
+	call("unsolicited", other, true, true)
+}
+
 // Automatic launches cover both own and other Projects. Another mode,
 // a budget or the switch off still shows the card.
 func TestCreateTaskAllowAllLaunchSkipsTheCard(t *testing.T) {
@@ -634,6 +701,7 @@ func TestCreateTaskAllowAllLaunchSkipsTheCard(t *testing.T) {
 			setSession(m, caller.ID, func(s *webSession) {
 				s.mode, s.modeUnknown, s.budget = store.ModeSafe, false, store.Budget{}
 				tc.set(s)
+				s.recordThreadRequest(turnInput{owner: true, text: "Start thread"}, "owner")
 			})
 			start := launchStart
 			if tc.name == "budget" {
@@ -816,7 +884,7 @@ func TestChildEndNoteGoesToCreator(t *testing.T) {
 			}}
 			m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent, child.id: child}}
 			m.childEndLocked(child, tc.before, tc.after)
-			want := `uam thread: Thread "Fix login" (child), which you started, ` + tc.want + " Its last reply:\nFixed it."
+			want := `uam thread: Thread "Fix login" (child), which you started, ` + tc.want + " Its last reply:\n> Fixed it."
 			if got := m.preToolUse(t.Context(), parent, agentapi.ToolUse{Tool: "view", AgentID: "sub"}).Context; got != "" {
 				t.Fatalf("subagent got %q", got)
 			}
@@ -848,7 +916,7 @@ func TestChildEndNoteWaitsForRunningSubagents(t *testing.T) {
 	m.childEndLocked(child, waiting, working)
 	child.items = append(child.items, agentapi.Item{ID: "r", Kind: agentapi.ItemAssistant, Text: "Fixed it."})
 	m.childEndLocked(child, working, SessionSummary{State: StateCompleted})
-	want := `uam thread: Thread "Fix login" (child), which you started, ended its turn: completed. Its last reply:` + "\nFixed it."
+	want := `uam thread: Thread "Fix login" (child), which you started, ended its turn: completed. Its last reply:` + "\n> Fixed it."
 	if got := m.takeChildNotes(parent); got != want {
 		t.Fatalf("note = %q\nwant %q", got, want)
 	}

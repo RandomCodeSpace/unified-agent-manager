@@ -21,7 +21,7 @@ var uamRouteOps = map[string][]string{
 	"POST /api/message-pairs/{id}/{action}":       {"uam unlink"}, // all other pair actions belong to the owner
 	"POST /api/sessions":                          {createTaskToolName},
 	"POST /api/projects":                          {addProjectToolName, createTaskToolName},
-	"PATCH /api/sessions/{id}":                    {"uam rename", "uam set_budget"}, // model, effort, mode and agent stay the owner's
+	"PATCH /api/sessions/{id}":                    {"uam rename", "uam set_budget", approvalTool.Name}, // model, effort, mode and agent stay the owner's
 	"POST /api/sessions/{id}/settle":              {"uam settle"},
 	"POST /api/sessions/{id}/archive":             {"uam archive"},
 	"POST /api/sessions/{id}/chart/pin":           {"uam pin_chart"},
@@ -236,7 +236,7 @@ func TestEveryOwnerWriteRouteHasAnAgentOpOrAReason(t *testing.T) {
 		t.Fatalf("route scan missed known routes: %q", routes)
 	}
 	tools := map[string]bool{}
-	for _, tool := range []agentapi.HostTool{createTaskTool, addProjectTool, sendTool, chartTool, publishTool, surfaceTool, uamTool} {
+	for _, tool := range []agentapi.HostTool{createTaskTool, addProjectTool, approvalTool, sendTool, chartTool, publishTool, surfaceTool, uamTool} {
 		tools[tool.Name] = true
 	}
 	seen := map[string]bool{}

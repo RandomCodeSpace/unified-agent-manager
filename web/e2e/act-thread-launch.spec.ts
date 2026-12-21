@@ -194,14 +194,19 @@ test('setting a Thread to Safe takes the Thread it started in Allow all along; o
   await startThread(page, project, 'get set');
   await expect(conversation(page).getByText('Set.')).toBeVisible();
   await pickMode(page, 'Allow all');
-  script(model, { userMessage: 'start two helpers' }, [
+  script(model, { userMessage: 'Start thread' }, [
     spawn('call_follow', project.id, 'following helper task', 'Following helper'),
+    'First started.',
+  ]);
+  script(model, { userMessage: 'Create a new thread' }, [
     spawn('call_own', project.id, 'owned helper task', 'Owned helper'),
     'Both started.',
   ]);
   model.reply('following helper task', 'Following reply.');
   model.reply('owned helper task', 'Owned reply.');
-  await send(page, 'start two helpers');
+  await send(page, 'Start thread');
+  await expect(conversation(page).getByText('First started.')).toBeVisible();
+  await send(page, 'Create a new thread');
   for (const helper of ['Following helper', 'Owned helper']) {
     await expect(row(page, project.name, helper)).toBeVisible();
   }

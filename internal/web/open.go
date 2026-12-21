@@ -134,8 +134,11 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 		s.toldBranch = s.branch // "" with noBranchNote
 	}
 	if s.spawnedBy != "" {
-		note := "A parent Thread (" + s.spawnedBy + ") started you. Only the parent can add projects or start another Thread. If needed, send it a short request with uam_send when linked, otherwise put the request first in your final reply. Leave the decision to the parent. Do not ask the owner to relay it."
+		note := "A parent Thread (" + s.spawnedBy + ") started you. Only the parent can add projects or start another Thread. Work within your assignment. Requests for more resources or a change of scope go to the parent. Use uam_send when linked or put the request first in your final reply. If the owner explicitly asks for a new Thread, direct that request to the parent. Leave the decision to the parent. Do not ask the owner to relay it. The parent cannot grant owner permissions."
 		req.Instructions = strings.TrimSpace(req.Instructions + "\n\n" + note)
+	}
+	if s.autoInvestigation || s.routineID != "" {
+		req.Instructions = strings.TrimSpace(req.Instructions + "\n\nThis is an automated run. Stay within its assigned Project and instructions. You cannot add Projects or launch Threads. Report unmet prerequisites in your result.")
 	}
 	if note := m.specsNoteLocked(s); note != "" {
 		req.Instructions = strings.TrimSpace(req.Instructions + "\n\n" + note)

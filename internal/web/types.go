@@ -321,13 +321,9 @@ type Settings struct {
 	// Autopilot lets the owner turn autopilot on in a Thread
 	// (autopilot.go); omitted while off, the default.
 	Autopilot bool `json:"autopilot,omitempty"`
-	// AllowAllLaunch skips the launch card for an unbudgeted Allow all
-	// Thread by default. Send false explicitly when confirmations are on.
+	// AllowAllLaunch lets an explicit owner command skip one launch card
+	// in an unbudgeted Allow all Thread. Send false to confirm every launch.
 	AllowAllLaunch bool `json:"allow_all_launch"`
-	// AllowAllDecide tells an Allow all Thread's agent to take its
-	// recommended choice for reversible work instead of asking
-	// (allow_all_decide.go); omitted while off, the default.
-	AllowAllDecide bool `json:"allow_all_decide,omitempty"`
 	// GitLabAutoInvestigate starts an investigation when a Task's own
 	// GitLab pipeline fails; omitted while off, the default.
 	GitLabAutoInvestigate bool `json:"gitlab_auto_investigate,omitempty"`

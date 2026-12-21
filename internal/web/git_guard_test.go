@@ -559,3 +559,29 @@ func TestGitGuardSeesThreadsElsewhereInTheRepository(t *testing.T) {
 		}
 	}
 }
+
+func TestGitGuardAllowAllOtherCheckout(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	mine, other := plainRepo(t), plainRepo(t)
+	sum, err := m.Create(CreateRequest{ProjectID: addProject(t, m, mine), Provider: prov.Name(), Mode: "yolo"})
+	noErr(t, err)
+	s := budgetSession(t, m, sum.ID)
+	setSession(m, sum.ID, func(s *webSession) { s.place = &store.WebPlace{Mode: placeWorktree, Worktree: mine} })
+	check := func(dir, command string, wantDeny bool) {
+		t.Helper()
+		got := m.preToolUse(t.Context(), s, shellUse("git -C "+dir+" "+command)).Deny
+		if (got != "") != wantDeny {
+			t.Errorf("%s %s: %q", dir, command, got)
+		}
+	}
+	check(mine, "switch main", true)
+	check(other, "switch main", false)
+	check(other, "switch -f main", true)
+	check(other, "reset --hard", true)
+	check(other, "--work-tree="+mine+" switch main", true)
+	otherSession, err := m.Create(CreateRequest{ProjectID: addProject(t, m, other), Provider: prov.Name()})
+	noErr(t, err)
+	setSession(m, otherSession.ID, func(s *webSession) { s.place = &store.WebPlace{Mode: placeWorktree, Worktree: other} })
+	check(other, "switch main", true)
+	check(other, "commit -am all", true)
+}

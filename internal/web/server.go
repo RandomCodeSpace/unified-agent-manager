@@ -945,12 +945,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "allow_all_launch must be true or false")
 				return
 			}
-		case "allow_all_decide":
-			patch.AllowAllDecide = new(bool)
-			if json.Unmarshal(raw, patch.AllowAllDecide) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "allow_all_decide must be true or false")
-				return
-			}
 		case "commit_prompt":
 			patch.CommitPrompt = new(string)
 			if json.Unmarshal(raw, patch.CommitPrompt) != nil || string(raw) == "null" {

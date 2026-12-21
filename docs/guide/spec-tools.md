@@ -444,8 +444,8 @@ When Implement (Apply in OpenSpec) ends with tasks still open in
   that turn once per stall.
 - In Safe the row shows the open count, and you select Implement.
 
-Copilot also gets this rule in every mode: never end an Implement or Apply
-step with open tasks without asking you through `ask_user`.
+Copilot should keep working through open Implement or Apply tasks. If a
+stall needs your decision, it should explain the blocker and ask once.
 
 ### The Converge loop
 

@@ -29,11 +29,16 @@ const assistedApprovalModel = "gpt-6-luna"
 // Only the main agent in an owner-started Thread can manage Projects or
 // start Threads. A child can inherit Allow all, but never this authority.
 func (s *webSession) ownerAgent(agentID string) bool {
-	return agentID == "" && s.spawnedBy == "" && s.routineID == ""
+	return agentID == "" && s.spawnedBy == "" && s.routineID == "" && !s.autoInvestigation
+}
+
+// Subagents in an owner-started Allow all Thread share its read scope.
+func (s *webSession) allowAllOwnerThread() bool {
+	return s.ownerAgent("") && s.mode == store.ModeYolo && !s.modeUnknown
 }
 
 func (s *webSession) allowAllOwnerAgent(agentID string) bool {
-	return s.ownerAgent(agentID) && s.mode == store.ModeYolo && !s.modeUnknown
+	return agentID == "" && s.allowAllOwnerThread()
 }
 
 func autoResolution(ix *interaction) string {
@@ -280,6 +285,8 @@ func (m *Manager) safeChildrenLocked(s *webSession, was string) {
 		return
 	}
 	s.leftYolo++
+	s.launchRequest = nil
+	s.withdrawApprovalLocked()
 	for _, c := range m.sessions {
 		if c.spawnedBy != s.id || !c.modeInherited || c.removed || c.mode != store.ModeYolo {
 			continue

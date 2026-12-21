@@ -197,28 +197,34 @@ func rewindDiskState(p agentapi.RewindPreview) []string {
 }
 
 func fileState(path string) string {
+	state, _ := verifiedFileState(path)
+	return state
+}
+
+// Only absence or a full content digest can support approval of a deletion.
+func verifiedFileState(path string) (string, bool) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return "absent"
+		return "absent", true
 	}
 	if err != nil {
-		return "unreadable"
+		return "unreadable", false
 	}
 	state := fmt.Sprintf("%s %d %d", info.Mode(), info.Size(), info.ModTime().UnixNano())
 	if !info.Mode().IsRegular() || info.Size() > maxRewindDigestBytes {
-		return state
+		return state, false
 	}
 	// O_NONBLOCK keeps a FIFO swapped in after the check from blocking.
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) // #nosec G304 -- a path the provider previewed; only its digest is kept.
 	if err != nil {
-		return state + " unreadable"
+		return state + " unreadable", false
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
-	if _, err := io.Copy(h, io.LimitReader(f, maxRewindDigestBytes+1)); err != nil {
-		return state + " unreadable"
+	if n, err := io.Copy(h, io.LimitReader(f, maxRewindDigestBytes+1)); err != nil || n != info.Size() {
+		return state + " unreadable", false
 	}
-	return state + " " + hex.EncodeToString(h.Sum(nil))
+	return state + " " + hex.EncodeToString(h.Sum(nil)), true
 }
 
 // rewindFolder returns the folder or git checkout root that a file rewind of

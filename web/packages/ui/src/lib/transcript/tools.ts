@@ -126,6 +126,7 @@ export const UAM_TOOL_WORDS: Readonly<Record<string, string>> = {
   uam_send: 'Message thread',
   uam_create_task: 'New thread',
   uam_add_project: 'Add project',
+  uam_request_approval: 'Request approval',
 };
 
 /** The word a call of UAM's own tool shows after the u mark ("Publish" for `uam_publish`, "UAM guide" for a load of the `uam` skill), else ''. `arg`: the row's argument (`toolLabel`). */

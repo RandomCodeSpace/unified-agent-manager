@@ -173,6 +173,9 @@ func (m *Manager) checkBudgetLocked(s *webSession) {
 		}
 		s.budget.Reached = true
 	}
+	if s.budget.Reached {
+		s.withdrawApprovalLocked()
+	}
 	if m.closed || !s.budget.Reached || s.budgetStopping || s.wrap != nil || s.budget.WrapUp || s.conv == nil {
 		return
 	}
@@ -353,6 +356,9 @@ func (m *Manager) setBudget(id string, credits, quotaPercent float64, allow func
 		}
 	}
 	before := m.summaryLocked(s)
+	if a := s.approval; a != nil && a.Action == "increase_budget" {
+		s.withdrawApprovalLocked()
+	}
 	m.dropWrapLocked(s)
 	s.budget, s.budgetWarned = store.Budget{}, false
 	if credits > 0 || quotaPercent > 0 {

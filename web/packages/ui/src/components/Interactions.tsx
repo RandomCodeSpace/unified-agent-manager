@@ -252,7 +252,9 @@ export function InteractionCard({
         </span>
       </h3>
       {!permission && interaction.agent_id && <AskedBy agentId={interaction.agent_id} className="mt-1" />}
-      {write ? (
+      {interaction.kind === 'question' && interaction.id.startsWith('uam-approval-') ? (
+        <ApprovalDetails detail={interaction.detail} />
+      ) : write ? (
         <div role="region" aria-label="Proposed change" className="mt-2 overflow-x-auto rounded-sm bg-sunken">
           {/^@@ /m.test(write.patch) ? (
             <Suspense
@@ -649,7 +651,14 @@ export function ComposerQuestion({
           )}
           <div id={labelId} className="text-ui text-ink">
             {question.header && <span className="mb-0.5 block text-caption text-muted">{question.header}</span>}
-            <Markdown text={text} />
+            {interactionId.startsWith('uam-approval-') ? (
+              <>
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
+                <ApprovalDetails detail={interaction.detail} />
+              </>
+            ) : (
+              <Markdown text={text} />
+            )}
           </div>
           {(question.choices?.length ?? 0) > 0 && (
             <ChoiceSet
@@ -1016,6 +1025,19 @@ function ActionForm({
         </div>
       )}
     </form>
+  );
+}
+
+// Branch names, paths and commit subjects are data, never Markdown.
+function ApprovalDetails({ detail }: Readonly<{ detail?: string }>) {
+  if (!detail) return null;
+  return (
+    <details className="my-1 text-ui">
+      <summary className="cursor-pointer text-muted">View command and affected work</summary>
+      <pre translate="no" className="mt-1 whitespace-pre-wrap font-mono text-code-sm [overflow-wrap:anywhere]">
+        {detail}
+      </pre>
+    </details>
   );
 }
 

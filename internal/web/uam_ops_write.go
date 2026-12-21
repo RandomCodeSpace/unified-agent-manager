@@ -69,7 +69,11 @@ func (m *Manager) uamWrite(ctx context.Context, id string, in uamRequest) (strin
 			return "", err
 		}
 		if _, err := m.setBudget(id, args.Credits, args.QuotaPercent, func(s *webSession) error {
-			return budgetTightens(s.budget, s.budgetSpent(), args.Credits, args.QuotaPercent)
+			err := budgetTightens(s.budget, s.budgetSpent(), args.Credits, args.QuotaPercent)
+			if err != nil && s.allowAllOwnerAgent("") && !s.budget.Reached {
+				return fmt.Errorf("%w. If the owner's goal requires more, use uam_request_approval for a specific increase before the limit", err)
+			}
+			return err
 		}); err != nil {
 			return "", err
 		}
@@ -164,7 +168,7 @@ func (m *Manager) uamPutAway(ctx context.Context, id, op, target string) (string
 			if len(refused.Refs) > 0 {
 				files = " Files: " + strings.Join(refused.Refs, ", ") + "."
 			}
-			return "", fmt.Errorf("%s%s Have it commit and push first; only the owner can put it away with unsaved work", refused.Message, files)
+			return "", fmt.Errorf("%s%s Preserve the changes. Only the owner can put it away with unsaved work.", refused.Message, files)
 		}
 		return "", err
 	}

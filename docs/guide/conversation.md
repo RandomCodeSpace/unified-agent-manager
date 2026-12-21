@@ -22,6 +22,11 @@ the agent tried, which permissions you granted or denied, and what
 failed. Open a tool call for its input, output and result. Expand a
 question to review the options and your answer, even after a restart.
 
+After a turn ends, expand **Progress update** to read earlier prose
+updates. The final answer stays visible. Open Activity for tool results,
+launch decisions and any reasoning the provider shared. Linked Threads
+have separate expandable [[guide/agents-and-automation#Messages between Threads|message entries]].
+
 Scroll up without interrupting the agent. **Jump to bottom** resumes
 following the reply. **Show full message** opens long messages and
 **Copy message** copies the original text. A reply still arriving
