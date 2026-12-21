@@ -44,7 +44,7 @@ import { hintPath } from '../lib/fileReferences';
 import { useArrivalGuard } from '../lib/arrivalGuard';
 import { shellRisk } from '../lib/shellRisk';
 import { approvalMark, rememberFormAnswers } from '../lib/transcript';
-import { Markdown, Note, useApp, useScrolled } from './common';
+import { Markdown, Note, Summary, useApp, useScrolled } from './common';
 import { Button, rowClass } from './ui/button';
 import { Checkbox, Radio, RadioGroup } from './ui/checkbox';
 import { Chip } from './ui/chip';
@@ -1033,7 +1033,7 @@ function ApprovalDetails({ detail }: Readonly<{ detail?: string }>) {
   if (!detail) return null;
   return (
     <details className="my-1 text-ui">
-      <summary className="cursor-pointer text-muted">View command and affected work</summary>
+      <Summary className="text-muted">View command and affected work</Summary>
       <pre translate="no" className="mt-1 whitespace-pre-wrap font-mono text-code-sm [overflow-wrap:anywhere]">
         {detail}
       </pre>

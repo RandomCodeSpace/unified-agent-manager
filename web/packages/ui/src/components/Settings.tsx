@@ -2251,7 +2251,7 @@ export function SettingsView({
             id="autopilot"
             label="Autopilot"
             helpVisible
-            help="Autopilot lets the agent continue across turns. It keeps your approval rules and spending limits. Turning this off lets a current run finish. Routines have their own Autopilot setting."
+            help="With Autopilot, the agent keeps working, turn after turn, without waiting for you. Your approval rules and spending limits still apply. Turning this off lets a current run finish. Routines have their own Autopilot setting."
           >
             <Switch
               aria-label="Autopilot"

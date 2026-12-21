@@ -233,7 +233,7 @@ func gitGuardToolUse(use agentapi.ToolUse, g gitGuard) string {
 		other := g.across && g.otherCheckout != nil && len(assigns) == 0 && len(words)-len(args) == 4 &&
 			words[1] == "-C" && path.IsAbs(words[2]) && gitSharedCall(sub, args) != "" && g.otherCheckout(words[2])
 		if g.worktree != "" && !other {
-			if !g.across && !(g.readAcross && gitInspection(words, assigns)) {
+			if !g.across && (!g.readAcross || !gitInspection(words, assigns)) {
 				if deny := gitScopeCall(words, assigns, use.Workdir, g.worktree, g.specs); deny != "" {
 					return deny
 				}

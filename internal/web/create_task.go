@@ -80,7 +80,8 @@ type threadRequest struct {
 func (s *webSession) recordThreadRequest(in turnInput, reqID string) {
 	s.launchRequest = nil
 	queued := s.queueSending != nil && s.queueSending.RequestID == reqID && s.queueSending.From == nil
-	if !(in.owner || in.launch || queued) || !s.allowAllOwnerThread() || isPeerRequest(reqID) || in.peer != nil || in.resume != nil || in.wrap ||
+	ownerInput := in.owner || in.launch || queued
+	if !ownerInput || !s.allowAllOwnerThread() || isPeerRequest(reqID) || in.peer != nil || in.resume != nil || in.wrap ||
 		in.ci != nil || in.woke != nil || in.spec != nil || in.step != nil || in.command != "" {
 		return
 	}

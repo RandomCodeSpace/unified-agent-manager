@@ -34,7 +34,7 @@ func (m *Manager) previewGit(ctx context.Context, s *webSession, a *ownerApprova
 	// Include the repository, checkout, HEAD and the exact index entries.
 	// A truncated read can never prove the list of affected files complete.
 	h := sha256.New()
-	fmt.Fprintf(h, "%q %q", repo.top, repo.common)
+	_, _ = fmt.Fprintf(h, "%q %q", repo.top, repo.common)
 	read := func(args ...string) string {
 		if err != nil {
 			return ""
@@ -44,7 +44,7 @@ func (m *Manager) previewGit(ctx context.Context, s *webSession, a *ownerApprova
 			err = errGitPreview
 			return ""
 		}
-		fmt.Fprintf(h, "%d:", len(raw))
+		_, _ = fmt.Fprintf(h, "%d:", len(raw))
 		h.Write(raw)
 		return strings.TrimSuffix(string(raw), "\n")
 	}
@@ -138,7 +138,7 @@ func (m *Manager) previewGit(ctx context.Context, s *webSession, a *ownerApprova
 			if !verified || realPath(path) != path {
 				return p, errGitPreview
 			}
-			fmt.Fprintf(h, "%q", state)
+			_, _ = fmt.Fprintf(h, "%q", state)
 			fmt.Fprintf(&files, "%s %q\n", line[:2], line[3:])
 			n++
 		}

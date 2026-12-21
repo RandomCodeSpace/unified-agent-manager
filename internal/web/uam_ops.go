@@ -216,7 +216,8 @@ func (m *Manager) uamTargetLocked(caller *webSession, agentID string, id string)
 	}
 	target := m.sessions[id]
 	// A Thread the caller started stays readable wherever it runs: its end notes point here.
-	if target == nil || target.removed || !uamProjectAllowed(caller, target.projectID) && !(caller.ownerAgent(agentID) && target.spawnedBy == caller.id) {
+	ownChild := target != nil && target.spawnedBy == caller.id && caller.ownerAgent(agentID)
+	if target == nil || target.removed || !ownChild && !uamProjectAllowed(caller, target.projectID) {
 		return nil, errors.New("thread is unavailable in your project; reading another project requires Allow all in an owner-started thread")
 	}
 	return target, nil

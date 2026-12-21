@@ -168,7 +168,7 @@ func (m *Manager) uamPutAway(ctx context.Context, id, op, target string) (string
 			if len(refused.Refs) > 0 {
 				files = " Files: " + strings.Join(refused.Refs, ", ") + "."
 			}
-			return "", fmt.Errorf("%s%s Preserve the changes. Only the owner can put it away with unsaved work.", refused.Message, files)
+			return "", fmt.Errorf("%s%s Preserve the changes. Only the owner can put it away with unsaved work", refused.Message, files)
 		}
 		return "", err
 	}
