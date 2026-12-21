@@ -215,45 +215,75 @@ func shellScriptAt(words []string) int {
 	return 0
 }
 
-// gitGuardToolUse refuses a shell call whose git command loses work or skips
-// checks with no undo, and, with scope (a Thread's own worktree), one whose
-// -C, --git-dir or --work-tree points outside it and specs, the Thread's
-// Project folder in its specs repo ("" for none). shared says another
-// unfinished Thread works in the same repository: commands that take in
-// its edits or move its branch are refused too. It is a seatbelt against
-// common mistakes, not a sandbox: it cannot interpret every shell command.
-func gitGuardToolUse(use agentapi.ToolUse, scope, specs string, shared bool) string {
+// The main agent in Allow all can target other folders. It still follows
+// the branch, shared checkout and destructive command rules.
+type gitGuard struct {
+	worktree, specs, folder string
+	across, readAcross      bool
+	shared                  func(dir string) bool
+	otherCheckout           func(dir string) bool
+}
+
+// gitGuardToolUse checks direct Git calls. It cannot interpret every shell command.
+func gitGuardToolUse(use agentapi.ToolUse, g gitGuard) string {
 	return walkShellCalls(use, func(words []string, assigns []*syntax.Assign) string {
 		sub, args := gitSubcommand(words)
-		if scope != "" {
-			if deny := gitScopeCall(words, assigns, use.Workdir, scope, specs); deny != "" {
-				return deny
+		// A literal git -C /path command can act on an independent checkout.
+		// Keep the caller's protections for relative paths, overrides and unknown targets.
+		other := g.across && g.otherCheckout != nil && len(assigns) == 0 && len(words)-len(args) == 4 &&
+			words[1] == "-C" && path.IsAbs(words[2]) && gitSharedCall(sub, args) != "" && g.otherCheckout(words[2])
+		if g.worktree != "" && !other {
+			if !g.across && (!g.readAcross || !gitInspection(words, assigns)) {
+				if deny := gitScopeCall(words, assigns, use.Workdir, g.worktree, g.specs); deny != "" {
+					return deny
+				}
 			}
-			// A Thread's own worktree stays on the branch it was made on.
 			if gitChangesBranch(sub, args) {
-				return gitGuardLead + "this thread's worktree stays on its own branch; commit there. For work on another branch, tell the owner. To bring a file back, use git restore <file>."
+				return gitGuardLead + "this thread's worktree stays on its own branch. Use a separate checkout for another branch. To bring a file back, use git restore <file>."
 			}
 		}
-		if shared {
-			if deny := gitSharedCall(sub, args); deny != "" {
+		if deny := gitGuardCall(words); deny != "" {
+			if g.across {
+				switch sub {
+				case "reset", "restore", "branch", "worktree":
+					return deny + " Inspect what would be lost. If the owner's goal requires it, use uam_request_approval for a supported action. Respect a refusal."
+				}
+			}
+			return deny
+		}
+		// Look up other Threads only for commands that could take their work.
+		if deny := gitSharedCall(sub, args); deny != "" && g.shared != nil {
+			if !other && g.worktree == "" && g.shared(g.folder) {
 				return deny
 			}
+			if g.across {
+				return gitTargets(words, assigns, cmp.Or(use.Workdir, g.folder), func(_, value, target string) string {
+					if target = gitTargetDir(value, target); target != "" && g.shared(target) {
+						return deny
+					}
+					return ""
+				})
+			}
 		}
-		return gitGuardCall(words)
+		return ""
 	})
 }
 
-// sharesFolder reports whether another Thread that has not finished works,
-// with no worktree of its own, in the repository that holds folder: they
-// share its index and its branch wherever in it each one runs. Without a
-// repository it is folder itself. A Thread in a repository nested in that
-// one counts as sharing too.
-func (m *Manager) sharesFolder(ctx context.Context, s *webSession, folder string) bool {
-	top := folder
+// gitCheckout returns the canonical top of the checkout, or "" when unknown.
+func gitCheckout(ctx context.Context, folder string) string {
 	if git, err := execpath.Resolve("git"); err == nil {
-		top = cmp.Or(repoTop(ctx, git, folder), folder)
+		return repoTop(ctx, git, folder)
 	}
-	return len(m.tasksIn(top, func(o *webSession) bool { return o != s && o.holdsFolderLocked() })) > 0
+	return ""
+}
+
+// An unfinished Thread holds its shared folder. Even an idle Thread's own
+// worktree must stay on the branch UAM tracks for it.
+func (m *Manager) sharesFolder(ctx context.Context, s *webSession, folder string) bool {
+	top := cmp.Or(gitCheckout(ctx, folder), realPath(folder))
+	return len(m.tasksIn(top, func(o *webSession) bool {
+		return o != s && (o.holdsFolderLocked() || o.place != nil && o.place.Worktree == top)
+	})) > 0
 }
 
 // gitChangesBranch reports a switch, or a checkout that git reads as one:
@@ -292,7 +322,7 @@ func gitSharedCall(sub string, args []string) string {
 	case sub == "stash" && (len(args) == 0 || strings.HasPrefix(args[0], "-") || args[0] == "push" || args[0] == "save") && len(opts)+1 >= len(args):
 		return lead + "A stash without paths takes its edits too: use git stash push -m <unique tag> -- <file>..., or commit your own files."
 	case gitChangesBranch(sub, args):
-		return lead + "Changing the branch here moves it too: stay on this branch, or start a thread in its own worktree for another branch. To bring a file back, use git restore <file>."
+		return lead + "Changing the branch here moves it too: stay on this branch or use a separate checkout. To bring a file back, use git restore <file>."
 	}
 	return ""
 }
@@ -525,6 +555,33 @@ func gitGlobalTakesValue(word string) bool {
 	return false
 }
 
+// Share the specs repository's read-only argument rules. A command name
+// alone is insufficient: even git diff can write a file with --output.
+func gitInspection(words []string, assigns []*syntax.Assign) bool {
+	if len(words) == 0 || !isGitWord(words[0]) || slices.Contains(words, "") {
+		return false
+	}
+	for _, a := range assigns {
+		if a.Name == nil || !slices.Contains(gitScopeEnv, a.Name.Value) {
+			return false
+		}
+	}
+	for i := 1; i < len(words); i++ {
+		switch words[i] {
+		case "-C", "--git-dir", "--work-tree":
+			i++
+		case "--no-pager", "--no-optional-locks":
+		case "status", "diff", "log", "show", "ls-files", "blame":
+			return specsGitArgs(words[i], words[i+1:], "") == ""
+		default:
+			if !strings.HasPrefix(words[i], "--git-dir=") && !strings.HasPrefix(words[i], "--work-tree=") {
+				return false
+			}
+		}
+	}
+	return false
+}
+
 // gitScopeEnv are the environment variables that point git at another
 // repository or working tree.
 var gitScopeEnv = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"}
@@ -544,7 +601,7 @@ func gitScopeCall(words []string, assigns []*syntax.Assign, dir, scope, specs st
 		if target != "" && (withinOwnDir(scope, target) || specs != "" && withinDir(specs, target)) {
 			return ""
 		}
-		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree; to change another folder, tell the owner (a subagent reports it to the main agent instead).", flag, value, scope)
+		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree. Report additional work to your parent or main agent if delegated.", flag, value, scope)
 	})
 }
 

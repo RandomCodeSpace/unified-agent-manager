@@ -106,7 +106,7 @@ func (m *Manager) finishOpeningLocked(s *webSession) {
 // on they load through the provider's tool search (HostTool.OnDemand)
 // instead of adding their definitions to every request.
 // See docs/guide/copilot.md "MCP servers".
-var onDemandTools = map[string]bool{createTaskToolName: true, publishToolName: true, surfaceToolName: true}
+var onDemandTools = map[string]bool{createTaskToolName: true, addProjectToolName: true, publishToolName: true, surfaceToolName: true}
 
 // withHostToolsLocked adds the host tools of s, req's Task, when there are
 // any, the built-in skills and the compaction threshold to req. The caller
@@ -133,6 +133,13 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	if req.Instructions != "" {
 		s.toldBranch = s.branch // "" with noBranchNote
 	}
+	if s.spawnedBy != "" {
+		note := "A parent Thread (" + s.spawnedBy + ") started you. Only the parent can add projects or start another Thread. Work within your assignment. Requests for more resources or a change of scope go to the parent. Use uam_send when linked or put the request first in your final reply. If the owner explicitly asks for a new Thread, direct that request to the parent. Leave the decision to the parent. Do not ask the owner to relay it. The parent cannot grant owner permissions."
+		req.Instructions = strings.TrimSpace(req.Instructions + "\n\n" + note)
+	}
+	if s.autoInvestigation || s.routineID != "" {
+		req.Instructions = strings.TrimSpace(req.Instructions + "\n\nThis is an automated run. Stay within its assigned Project and instructions. You cannot add Projects or launch Threads. Report unmet prerequisites in your result.")
+	}
 	if note := m.specsNoteLocked(s); note != "" {
 		req.Instructions = strings.TrimSpace(req.Instructions + "\n\n" + note)
 	}
@@ -146,7 +153,7 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	}
 	s.compactAt = m.settings.compactionThreshold()
 	if m.hostTools != nil {
-		req.Tools, req.CallTool = m.hostTools(req.SessionID, s.spawnedBy != "" || s.routineID != "")
+		req.Tools, req.CallTool = m.hostTools(req.SessionID, !s.ownerAgent(""))
 		if m.settings.UAMToolsOnDemand {
 			for i := range req.Tools {
 				req.Tools[i].OnDemand = onDemandTools[req.Tools[i].Name]

@@ -317,6 +317,10 @@ func TestHostToolRepeatedCallReturnsTheFirstResult(t *testing.T) {
 	if _, err := callTool(tools[1], "session", "same", map[string]any{"ref": "#1"}); err == nil {
 		t.Fatal("another tool reused the call ID")
 	}
+	sub, err := tools[0].Handler(copilot.ToolInvocation{SessionID: "session", ToolCallID: "same", AgentID: "child", Arguments: map[string]any{"ref": "#1"}})
+	if err != nil || sub.TextResultForLLM == first.TextResultForLLM || len(calls.recorded()) != 2 {
+		t.Fatalf("subagent received cached main result: %+v, %v", sub, err)
+	}
 	// A repeat waiting for the first stops waiting when cancelled.
 	entered, release := make(chan struct{}), make(chan struct{})
 	calls.reply = func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult {

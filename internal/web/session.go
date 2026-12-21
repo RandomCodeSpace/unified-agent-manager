@@ -171,6 +171,10 @@ type webSession struct {
 	// askedCalls are the tool calls preToolUse made ask; their requests
 	// wait for the owner until answered; not persisted.
 	askedCalls []string
+	// Owner decisions are local to this turn, never persisted or inherited.
+	launchRequest     *threadRequest
+	approval          *ownerApproval
+	declinedApprovals map[string]bool
 	// ask is the summary's Ask, kept while unchanged (pendingAsk).
 	ask *Ask
 	// budgetView is the summary's Budget, kept while unchanged
@@ -342,7 +346,8 @@ type webSession struct {
 	imported   bool
 	// spawnedBy is the Task whose uam_create_task call created this one. It
 	// never changes, and such a Task does not get the tool itself.
-	spawnedBy string
+	spawnedBy         string
+	autoInvestigation bool
 	// modeInherited is set while such a Task still has the yolo mode it took
 	// from its creator: a creator that leaves yolo takes it to safe
 	// (safeChildrenLocked). The owner setting this Task's mode clears it.
@@ -436,8 +441,7 @@ type webSession struct {
 	accountTold string
 	wrap        *budgetWrap
 	handoff     *store.WebHandoff
-	// decideTold is whether the agent was last told to take its
-	// recommended choices (allowAllDecideNote).
+	// decideTold records the last Allow all prompt note.
 	decideTold bool
 
 	// memoryNotes are the notes uam re-pins after a compaction (memory.go);
@@ -622,6 +626,11 @@ func (s *webSession) setBase(state, detail string) {
 	s.failKind = "" // it describes the detail just replaced
 	s.interruptedAt = time.Time{}
 	s.turnSeq++
+	if state != StateWorking {
+		s.launchRequest = nil
+	}
+	s.withdrawApprovalLocked()
+	s.declinedApprovals = nil
 }
 
 // openCompactAt is the open conversation's compaction threshold in

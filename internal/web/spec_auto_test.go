@@ -1488,7 +1488,14 @@ func TestSpecAutoRunResumedTurnOrigin(t *testing.T) {
 			m.resumeTurn(r)
 			waitLongSends(t, conv, 1)
 			stepTurn(conv, "resume", "speckit-specify", "Spec written.")
-			settle(t, m, sum.ID)
+			if due {
+				// The next step can already be running before we observe idle.
+				if sends := waitLongSends(t, conv, 2); sends[1] != "/speckit-clarify" {
+					t.Fatalf("sent = %q", sends)
+				}
+			} else {
+				settle(t, m, sum.ID)
+			}
 			if got := threadSpec(m, sum.ID).Last == "specify"; got != due {
 				t.Fatalf("step ran = %v, want %v", got, due)
 			}

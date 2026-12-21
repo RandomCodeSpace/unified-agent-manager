@@ -1,5 +1,6 @@
-// The launch card every uam_create_task call shows the owner, and the refusal a subagent gets from it.
-import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
+// The launch card uam_create_task shows in Safe, and the refusal a subagent gets from it.
+import { conversation, expect, send, startThread, test, threadState, toolResult, type Project } from './harness';
+import fs from 'node:fs';
 import path from 'node:path';
 import { delegate, pickMode, row, script, spawn, subagentAsked } from './activity-helpers';
 
@@ -92,7 +93,7 @@ test('a subagent calling uam_create_task is refused before it runs, with no laun
   await startThread(page, project, 'delegate the helper');
   await expect(conversation(page).getByText('Subagent reported back.')).toBeVisible();
   expect(toolResult(model, 'call_sub_spawn')).toContain(
-    'uam: a subagent cannot start or message threads; do the work yourself',
+    'uam: a subagent cannot add projects or start or message threads',
   );
   await expect(page.getByRole('group', { name: /^Start a new thread in project / })).toHaveCount(0);
   await expect(row(page, project.name, 'Subagent helper')).toHaveCount(0);
@@ -151,6 +152,34 @@ test("a Thread with a budget starts a Thread only as the owner's exception: the 
   expect(threads.find((s) => s.id === id)!.budget).toMatchObject({ credits: 50 });
 });
 
+test('Allow all registers and edits a project outside home without starting a thread', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  model.reply('ready for a project', 'Ready.');
+  await startThread(page, project, 'ready for a project');
+  await expect(conversation(page).getByText('Ready.')).toBeVisible();
+  await pickMode(page, 'Allow all');
+  const dir = path.join(path.dirname(uam.home), 'external', project.name);
+  const file = path.join(dir, 'README.md');
+  const before = (await uam.api('GET', '/api/sessions')) as unknown[];
+  script(model, { userMessage: 'add a project and write its readme' }, [
+    [{ id: 'call_add', name: 'uam_add_project', arguments: { path: dir, name: 'External' } }],
+    [{ id: 'call_write', name: 'create', arguments: { path: file, file_text: 'Project notes\n' } }],
+    'Project ready.',
+  ]);
+  await send(page, 'add a project and write its readme');
+  await expect(conversation(page).getByText('Project ready.')).toBeVisible();
+  const { projects } = (await uam.api('GET', '/api/projects')) as { projects: Project[] };
+  const added = projects.find((p) => p.dir === dir);
+  expect(added?.name).toBe('External');
+  expect(toolResult(model, 'call_add')).toContain(added!.id);
+  expect(fs.readFileSync(file, 'utf8')).toContain('Project notes');
+  expect(await uam.api('GET', '/api/sessions')).toHaveLength(before.length);
+});
+
 test('setting a Thread to Safe takes the Thread it started in Allow all along; one the owner set keeps its mode', async ({
   page,
   uam,
@@ -165,22 +194,24 @@ test('setting a Thread to Safe takes the Thread it started in Allow all along; o
   await startThread(page, project, 'get set');
   await expect(conversation(page).getByText('Set.')).toBeVisible();
   await pickMode(page, 'Allow all');
-  script(model, { userMessage: 'start two helpers' }, [
+  script(model, { userMessage: 'Start thread' }, [
     spawn('call_follow', project.id, 'following helper task', 'Following helper'),
+    'First started.',
+  ]);
+  script(model, { userMessage: 'Create a new thread' }, [
     spawn('call_own', project.id, 'owned helper task', 'Owned helper'),
     'Both started.',
   ]);
   model.reply('following helper task', 'Following reply.');
   model.reply('owned helper task', 'Owned reply.');
-  await send(page, 'start two helpers');
+  await send(page, 'Start thread');
+  await expect(conversation(page).getByText('First started.')).toBeVisible();
+  await send(page, 'Create a new thread');
   for (const helper of ['Following helper', 'Owned helper']) {
-    const card = page.getByRole('group', { name: /^Start a new thread in project / });
-    await expect(card).toHaveAccessibleName(/in Allow all mode, taken from this thread/);
-    await card.getByRole('radio', { name: 'Start thread' }).check();
-    await page.getByRole('button', { name: 'Answer', exact: true }).click();
     await expect(row(page, project.name, helper)).toBeVisible();
   }
   await expect(conversation(page).getByText('Both started.')).toBeVisible();
+  await expect(page.getByRole('group', { name: /^Start a new thread in project / })).toHaveCount(0);
   expect(await modeOf('Following helper')).toBe('yolo');
   // The owner sets one helper's mode themselves: Safe, then Allow all again.
   const owned = ((await uam.api('GET', '/api/sessions')) as { id: string; name: string; project_id: string }[]).find(

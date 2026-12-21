@@ -1496,7 +1496,6 @@ export function install(): {
           key !== 'provider_icons' &&
           key !== 'autopilot' &&
           key !== 'allow_all_launch' &&
-          key !== 'allow_all_decide' &&
           key !== 'gitlab_auto_investigate' &&
           key !== 'gitlab_hosts' &&
           key !== 'gitlab_mr_prompt' &&
@@ -1612,11 +1611,9 @@ export function install(): {
         if (typeof body.autopilot !== 'boolean') return fail(400, 'autopilot must be true or false');
         st.settings = { ...st.settings, autopilot: body.autopilot };
       }
-      for (const key of ['allow_all_launch', 'allow_all_decide'] as const) {
-        if (body[key] === undefined) continue;
-        if (typeof body[key] !== 'boolean') return fail(400, `${key} must be true or false`);
-        const { [key]: _, ...rest } = st.settings;
-        st.settings = body[key] ? { ...rest, [key]: true } : rest;
+      if (body.allow_all_launch !== undefined) {
+        if (typeof body.allow_all_launch !== 'boolean') return fail(400, 'allow_all_launch must be true or false');
+        st.settings = { ...st.settings, allow_all_launch: body.allow_all_launch };
       }
       if (body.github_mcp !== undefined) {
         if (typeof body.github_mcp !== 'boolean') return fail(400, 'github_mcp must be true or false');

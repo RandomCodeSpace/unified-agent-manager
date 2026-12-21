@@ -84,6 +84,18 @@ func TestCompactProjectionPreservesDisplayAndSemanticContent(t *testing.T) {
 	if ask.Tool.Input == "" || ask.Tool.Output != "A" {
 		t.Fatal("recorded question/answer lost")
 	}
+	// A launch or a message stays expandable without putting the brief
+	// on the activity row or in the live phase.
+	for _, tc := range []struct{ tool, input, want string }{
+		{sendToolName, `{"message":"private exchange","id":"abc"}`, "abc"},
+		{createTaskToolName, `{"prompt":"private brief","project":"Docs"}`, "Docs"},
+		{createTaskToolName, `{"prompt":"private brief","name":"Review","project":"Docs"}`, "Review"},
+	} {
+		row := projectItem(agentapi.Item{Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: tc.tool, Input: tc.input}})
+		if row.Tool.DisplayArg != tc.want || !row.Tool.HasInput || row.Tool.Input != "" {
+			t.Fatalf("%s activity = %+v", tc.tool, row.Tool)
+		}
+	}
 	// A form's answered row shows the submitted values, so its row keeps them too.
 	form := projectItem(agentapi.Item{Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "uam_form", Input: `{"fields":[{"name":"env","label":"Environment"}]}`, Output: `{"status":"submitted","action":"go","values":{"env":"dev"}}`, Status: agentapi.ToolCompleted}})
 	if form.Tool.Input == "" || !strings.Contains(form.Tool.Output, `"env":"dev"`) {

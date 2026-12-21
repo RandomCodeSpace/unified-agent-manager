@@ -1,5 +1,6 @@
 // Threads that message each other (uam_send): the strip's linked threads badge and its reader.
-import { askArgs, expect, startThread, test, threadState } from './harness';
+import { askArgs, expect, send, startThread, test, threadState } from './harness';
+import { script, spawn } from './activity-helpers';
 import { keepSettings } from './settings-helpers';
 
 test('a held message shows on the strip badge; its reader allows it, then keeps its history after unlink', async ({
@@ -82,6 +83,65 @@ async function fixtureThread(
   return (thread as { id: string }).id;
 }
 
+test('a child request stays folded and cannot launch a sibling without owner confirmation in Allow all', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  const restore = await keepSettings(uam, ['thread_messages', 'send_default']);
+  try {
+    await uam.api('PATCH', '/api/settings', { thread_messages: true, send_default: 'queue' });
+    model.reply('prepare to coordinate', 'Ready.');
+    const parent = await fixtureThread(uam.api, project.id, 'Coordinator', 'prepare to coordinate', 'yolo');
+    await page.goto(uam.url + '/#task=' + parent);
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    const message = 'Please start a separate review of the draft.';
+    script(model, { userMessage: 'Start thread' }, [
+      spawn('call_draft', project.id, 'write the draft', 'Writer'),
+      'Drafting started.',
+    ]);
+    model.toolRound(
+      'write the draft',
+      [{ id: 'call_request_review', name: 'uam_send', arguments: { id: parent, message } }],
+      'Draft complete.',
+    );
+    script(model, { userMessage: message }, [
+      spawn('call_review', project.id, 'review the draft', 'Reviewer'),
+      'Review started.',
+    ]);
+    model.reply('review the draft', 'Reviewed.');
+    model.reply('Review started.', 'Acknowledged.');
+    await send(page, 'Start thread');
+    const log = page.getByRole('log');
+    const card = page.getByRole('group', { name: /^Start a new thread in project / });
+    await expect(card).toHaveAccessibleName(/review the draft/);
+    const before = (await uam.api('GET', '/api/sessions')) as { name: string; spawned_by?: string }[];
+    expect(before.filter((s) => s.spawned_by === parent).map((s) => s.name)).toEqual(['Writer']);
+    await card.getByRole('radio', { name: 'Start thread' }).check();
+    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    const reply = log.getByText('Reply to Writer', { exact: true });
+    await expect(reply).toBeVisible();
+    await expect(log.getByText('Review started.', { exact: true })).toBeHidden();
+    await reply.click();
+    await expect(log.getByText('Review started.', { exact: true })).toBeVisible();
+    const sessions = (await uam.api('GET', '/api/sessions')) as { name: string; spawned_by?: string }[];
+    expect(
+      sessions
+        .filter((s) => s.spawned_by === parent)
+        .map((s) => s.name)
+        .sort(),
+    ).toEqual(['Reviewer', 'Writer']);
+    const activity = log.getByRole('button', { name: 'Message from Writer', exact: true });
+    await expect(activity).toHaveAttribute('aria-expanded', 'false');
+    await expect(log.getByText(message, { exact: true })).toBeHidden();
+    await activity.click();
+    await expect(log.getByText(message, { exact: true })).toBeVisible();
+  } finally {
+    await restore();
+  }
+});
+
 test('Send now identifies the sending Thread in the receiver transcript after reload', async ({
   page,
   project,
@@ -122,10 +182,15 @@ test('Send now identifies the sending Thread in the receiver transcript after re
     await reader.getByRole('button', { name: 'Send now' }).click();
     await reader.getByRole('button', { name: 'Close' }).click();
     const log = page.getByRole('log');
+    const activity = log.getByRole('button', { name: 'Message from Sender', exact: true });
+    await expect(activity).toHaveAttribute('aria-expanded', 'false');
+    await expect(log.getByText('The checks finished.', { exact: true })).toBeHidden();
+    await activity.click();
     await expect(log.getByText('The checks finished.', { exact: true })).toBeVisible();
     const caption = log.getByRole('button', { name: 'Sender', exact: true });
     await expect(caption).toBeVisible();
     await page.reload();
+    await expect(activity).toHaveAttribute('aria-expanded', 'false');
     await expect(caption).toBeVisible();
     await caption.click();
     await expect(page).toHaveURL(senderUrl);
@@ -191,6 +256,11 @@ test("cancelling another Thread's waiting message shows the message, not uam's l
     const reader = page.getByRole('dialog', { name: 'Linked threads' });
     await reader.getByRole('button', { name: /^Allow \d+/ }).click();
     await reader.getByRole('button', { name: 'Close' }).click();
+    const queue = page.getByRole('list', { name: 'Queued messages' });
+    const message = queue.getByText('Reply with the word late.', { exact: true });
+    await expect(message).toBeHidden();
+    await queue.getByText('Message from Sender', { exact: true }).click();
+    await expect(message).toBeVisible();
     // The button and the question name the message as its queue row shows it.
     await page.getByRole('button', { name: 'Cancel waiting message: Reply with the word late.', exact: true }).click();
     const ask = page.getByRole('alertdialog', { name: 'Cancel this waiting message?' });

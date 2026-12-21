@@ -113,6 +113,12 @@ without a limit. Choose **Use subagents instead** to keep work within the
 current budget. For [[guide/agents-and-automation#Routines]], set **Budget
 for each run**.
 
+In an Allow all Thread you started, the main agent can request a higher
+limit before it runs out. The card shows the current limit, the proposed
+total and the reason. **Allow once** changes only that limit. Credits
+already spent still count. **Decline** keeps the existing limit. Agents
+cannot remove limits or approve increases themselves.
+
 At the limit, drafts and queued messages wait. New prompts, model commands,
 asides and subagent follow-ups are blocked. Choose **Change budget** to
 raise or remove the limit. Raising it during wrap-up lets the turn continue

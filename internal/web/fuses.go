@@ -53,7 +53,7 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 	m.mu.Lock()
 	if m.closed || s.removed || s.base == StateClosed || m.sessions[s.id] != s {
 		m.mu.Unlock()
-		return agentapi.ToolVerdict{}
+		return agentapi.ToolVerdict{Deny: "uam: the thread has closed"}
 	}
 	out := m.localPreToolUseLocked(s, use)
 	scope := ""
@@ -61,10 +61,8 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		scope = s.place.Worktree
 	}
 	mergeBranch, _ := m.mergesIntoCreatorLocked(s)
-	folder := ""
-	if s.place == nil || s.place.Worktree == "" {
-		folder = s.workdir
-	}
+	across, readAcross := s.allowAllOwnerAgent(use.AgentID), s.allowAllOwnerThread()
+	folder := s.workdir
 	specs := m.specsDirLocked(m.projects[s.projectID])
 	specsRepos, shellDir := m.specsReposLocked(), cmp.Or(use.Workdir, s.workdir)
 	// A yolo Thread holds nothing for the owner (autoAllowLocked), so it
@@ -95,11 +93,17 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		}
 	}
 	if out.Deny == "" {
-		// Who else works in the folder is looked up only for a command that
-		// sharing it would refuse.
-		if out.Deny = gitGuardToolUse(use, scope, specs, false); out.Deny == "" && folder != "" {
-			if deny := gitGuardToolUse(use, scope, specs, true); deny != "" && m.sharesFolder(ctx, s, folder) {
-				out.Deny = deny
+		out.Deny = gitGuardToolUse(use, gitGuard{
+			worktree: scope, specs: specs, across: across, readAcross: readAcross, folder: folder,
+			shared: func(dir string) bool { return m.sharesFolder(ctx, s, dir) },
+			otherCheckout: func(dir string) bool {
+				target := gitCheckout(ctx, dir)
+				return target != "" && target != cmp.Or(gitCheckout(ctx, folder), realPath(folder))
+			},
+		})
+		if out.Deny != "" && across {
+			if out.Deny = m.consumeGitApproval(ctx, s, use, out.Deny); out.Deny == "" {
+				return out // Never rewrite an approved command after matching it.
 			}
 		}
 		if out.Deny != "" {
@@ -151,6 +155,17 @@ func (m *Manager) localPreToolUseLocked(s *webSession, use agentapi.ToolUse) age
 	if deny != "" {
 		out.Deny = deny
 		return out
+	}
+	if use.Tool == "task" {
+		switch {
+		case use.AgentID != "":
+			out.Deny = "Report any need for more agents to your main agent in your result."
+		case s.spawnedBy != "":
+			out.Deny = "Ask your parent thread for assistance with uam_send when linked, otherwise in your result. The parent decides whether to delegate."
+		}
+		if out.Deny != "" {
+			return out
+		}
 	}
 	if deny := m.editScopeDenyLocked(s, use); deny != "" {
 		out.Deny = deny

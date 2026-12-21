@@ -847,3 +847,29 @@ func TestGitLabStateWithoutAGitLabOrigin(t *testing.T) {
 		t.Fatalf("state = %+v, %v", state, err)
 	}
 }
+
+func TestGitLabAutoInvestigationIsNotOwnerStarted(t *testing.T) {
+	f := newGitLabWorkflowFixture(t)
+	f.record(t)
+	_, err := f.m.UpdateSettings(SettingsPatch{GitLabAutoInvestigate: new(true)})
+	noErr(t, err)
+	state, err := f.m.gitLabState(t.Context(), f.source.ID, true)
+	noErr(t, err)
+	id := state.InvestigationTaskID
+	if id == "" {
+		t.Fatal("no automatic investigation")
+	}
+	for _, tool := range f.prov.Last().Request().Tools {
+		if tool.Name == createTaskToolName || tool.Name == addProjectToolName {
+			t.Fatalf("automated investigation received %s", tool.Name)
+		}
+	}
+	noErr(t, f.m.Shutdown(context.Background()))
+	again := startManager(t, f.st, f.prov)
+	setSession(again, id, func(s *webSession) {
+		s.mode = store.ModeYolo
+		if s.allowAllOwnerAgent("") {
+			t.Error("investigation gained owner authority after restart")
+		}
+	})
+}

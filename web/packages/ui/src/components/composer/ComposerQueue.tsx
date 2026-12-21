@@ -6,6 +6,7 @@ import { cn } from '../../lib/cn';
 import { effortLabel } from '../../lib/composer';
 import { peerText } from '../../lib/transcript';
 import { QueuedExtras } from '../Attachments';
+import { Summary } from '../common';
 import { Button } from '../ui/button';
 import { Collapse, usePresence } from '../ui/collapse';
 import { AlertDialog, useConfirm } from '../ui/dialog';
@@ -117,15 +118,21 @@ export function ComposerQueue({
               {shownQueue.map((q, i) => (
                 <li key={q.request_id} className="flex items-start gap-2 text-ui text-body">
                   <span className="mt-0.5 w-4 shrink-0 text-right text-caption tabular-nums text-muted">{i + 1}</span>
-                  <span className="flex min-w-0 flex-1 flex-col gap-1">
-                    {q.from && (
-                      <span className="text-caption text-accent">
-                        {q.from.reply ? 'Reply from ' : 'From '}
-                        {q.from.from_name || 'another thread'}
-                      </span>
-                    )}
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
                     {/* Edited where it waits: its place, files and settings stay; only the words change. */}
-                    {queueEdit?.id === q.request_id ? (
+                    {q.from ? (
+                      <details>
+                        <Summary className="text-caption text-muted">
+                          <span className="truncate">
+                            {q.from.reply ? 'Reply from ' : 'Message from '}
+                            {q.from.from_name || 'another thread'}
+                          </span>
+                        </Summary>
+                        <div className="max-h-40 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
+                          {peerText(q.text)}
+                        </div>
+                      </details>
+                    ) : queueEdit?.id === q.request_id ? (
                       <>
                         <Textarea
                           // eslint-disable-next-line jsx-a11y/no-autofocus -- The owner just pressed Edit on this row.
@@ -166,7 +173,7 @@ export function ComposerQueue({
                           }
                           title={q.text}
                         >
-                          {q.from ? peerText(q.text) : q.text}
+                          {q.text}
                         </span>
                       )
                     )}
@@ -177,7 +184,7 @@ export function ComposerQueue({
                       </span>
                     )}
                     <QueuedExtras files={q.files} attachments={q.attachments} />
-                  </span>
+                  </div>
                   {ownQueued(q) && queueEdit?.id !== q.request_id && (
                     <Button
                       size="icon-sm"

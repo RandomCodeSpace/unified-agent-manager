@@ -94,7 +94,7 @@ func TestHandoffEvidenceSwitchOffMatchesLegacyNote(t *testing.T) {
 
 	note := waitChildNoteFor(t, ts.m, caller.ID, child.ID)
 	want := fmt.Sprintf(
-		`uam thread: Thread "Legacy child" (%s), which you started, ended its turn: completed. Its branch %s starts from yours (%s) and is not pushed: when its work is done, run `+"`git merge %s`"+` in your folder. Its last reply:`+"\nDone.",
+		`uam thread: Thread "Legacy child" (%s), which you started, ended its turn: completed. Its branch %s starts from yours (%s) and is not pushed: only if integration is authorized and you verified its work, run `+"`git merge %s`"+` in your folder. Its last reply:`+"\n> Done.",
 		child.ID, child.Worktree.Branch, caller.Worktree.Branch, child.Worktree.Branch,
 	)
 	if note != want {

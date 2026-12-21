@@ -62,7 +62,7 @@ func TestAutopilotSetting(t *testing.T) {
 			t.Fatalf("PATCH %s = %s", body, got)
 		}
 	}
-	on := `{"send_default":"steer","terminal":true,"autopilot":true,"spec_tools":true` + sddFirstDefaults + `}`
+	on := `{"send_default":"steer","terminal":true,"autopilot":true,"allow_all_launch":true,"spec_tools":true` + sddFirstDefaults + `}`
 	if got := patch(`{"autopilot":true}`, http.StatusOK); got != on {
 		t.Fatalf("PATCH autopilot = %s", got)
 	}

@@ -260,6 +260,11 @@ func TestUAMReadWhoTouched(t *testing.T) {
 	if len(page.Rows) != 0 || page.Note["partial"] != false {
 		t.Fatalf("empty result: %+v", page)
 	}
+	setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeYolo })
+	uamReadJSON(t, conv, `{"op":"who_touched","args":{"path":"README.md"}}`, &page)
+	if len(page.Rows) != 3 {
+		t.Fatalf("missed another project's edit: %+v", page)
+	}
 }
 
 func TestUAMWhoTouchedOrder(t *testing.T) {
@@ -406,7 +411,7 @@ func TestUAMSearchRechecksScope(t *testing.T) {
 	}}
 	for _, arg := range []string{fmt.Sprintf(`"project":%q`, other.ProjectID), fmt.Sprintf(`"id":%q`, other.ID)} {
 		setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeYolo })
-		got, err := m.uamSearch(ctx, caller.ID, json.RawMessage(`{"query":"redraw",`+arg+`}`))
+		got, err := m.uamSearch(ctx, caller.ID, "", json.RawMessage(`{"query":"redraw",`+arg+`}`))
 		if err == nil || !strings.Contains(err.Error(), "Allow all") || got != "" {
 			t.Errorf("%s: returned %d bytes, err=%v", arg, len(got), err)
 		}
@@ -542,5 +547,52 @@ func TestUAMReadModels(t *testing.T) {
 	}
 	if got.Provider != "fake" || got.DefaultModel != "auto" || !slices.Equal(ids, []string{"auto", "big"}) || got.Models[1]["cost_tier"] != agentapi.CostHigh || fmt.Sprint(got.Models[1]["efforts"]) != "[low high]" {
 		t.Fatalf("models = %+v", got)
+	}
+}
+
+func TestUAMDelegatedAccess(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createTask(t, m, prov, "yolo")
+	other, _ := createSession(t, m, prov)
+	s := budgetSession(t, m, caller.ID)
+	for _, tc := range []struct{ agent, parent, routine string }{
+		{"sub", "", ""}, {"", "parent", ""}, {"", "", "schedule"}, {"sub", "parent", ""}, {"sub", "", "schedule"},
+	} {
+		setSession(m, caller.ID, func(s *webSession) { s.spawnedBy, s.routineID = tc.parent, tc.routine })
+		call := func(raw string) agentapi.HostToolResult {
+			t.Helper()
+			r, err := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: uamToolName, AgentID: tc.agent, Arguments: json.RawMessage(raw)})
+			noErr(t, err)
+			return r
+		}
+		across := tc.parent == "" && tc.routine == ""
+		if r := call(`{"op":"projects"}`); r.Failed || strings.Contains(r.Text, other.ProjectID) != across || !strings.Contains(r.Text, caller.ProjectID) {
+			t.Fatalf("%+v: %+v", tc, r)
+		}
+		for _, raw := range []string{
+			fmt.Sprintf(`{"op":"tasks","args":{"project":%q}}`, other.ProjectID),
+			fmt.Sprintf(`{"op":"task","args":{"id":%q}}`, other.ID),
+			fmt.Sprintf(`{"op":"history","args":{"id":%q}}`, other.ID),
+			fmt.Sprintf(`{"op":"changes","args":{"id":%q}}`, other.ID),
+			fmt.Sprintf(`{"op":"search","args":{"query":"q","id":%q}}`, other.ID),
+		} {
+			if r := call(raw); r.Failed == across || !across && !strings.Contains(r.Text, "requires Allow all") {
+				t.Errorf("%+v %s: %+v", tc, raw, r)
+			}
+		}
+		if tc.agent != "" {
+			for _, raw := range []string{`{"op":"rename","args":{"name":"taken"}}`, `{"op":"set_budget","args":{"credits":10}}`, `{"op":"archive"}`} {
+				if r := call(raw); !r.Failed || !strings.Contains(r.Text, "a subagent cannot") {
+					t.Fatalf("subagent management: %+v", r)
+				}
+			}
+		}
+		if tc.routine == "" && m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "task", AgentID: tc.agent}).Deny == "" {
+			t.Fatalf("nested delegation: %+v", tc)
+		}
+	}
+	setSession(m, caller.ID, func(s *webSession) { s.routineID = "" })
+	if deny := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "task"}).Deny; deny != "" {
+		t.Fatalf("parent: %s", deny)
 	}
 }

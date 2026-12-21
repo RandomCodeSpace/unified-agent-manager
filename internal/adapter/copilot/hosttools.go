@@ -111,7 +111,8 @@ func (h *hostTools) invoke(name string, inv copilot.ToolInvocation) (copilot.Too
 	if inv.ToolCallID == "" || len(inv.ToolCallID) > 256 || inv.SessionID == "" {
 		return copilot.ToolResult{}, fmt.Errorf("%s call identity is unavailable", name)
 	}
-	key := inv.SessionID + "\x00" + inv.ToolCallID
+	// A shared tool can return different data to the main agent and a subagent.
+	key := inv.SessionID + "\x00" + inv.AgentID + "\x00" + inv.ToolCallID
 	h.mu.Lock()
 	if !h.ready || h.closed || inv.SessionID != h.session {
 		h.mu.Unlock()
@@ -158,8 +159,8 @@ func (h *hostTools) invoke(name string, inv copilot.ToolInvocation) (copilot.Too
 // The refusals of a main-agent-only tool's call: a subagent made it, or
 // nothing said the main agent did (a runtime that attributes no calls).
 const (
-	subagentRefusal     = "uam: a subagent cannot start or message threads; do the work yourself, or say in your result what the main agent should do"
-	unattributedRefusal = "uam: refused, because uam could not tell that the main agent made this call; only the main agent may start or message threads"
+	subagentRefusal     = "uam: a subagent cannot add projects or start or message threads or request owner approval. Do the work yourself or report what the main agent should do"
+	unattributedRefusal = "uam: refused, because uam could not tell that the main agent made this call; only the main agent may add projects or start or message threads or request owner approval"
 )
 
 // mainAgentRefusal is the preToolUse refusal of a main-agent-only tool's

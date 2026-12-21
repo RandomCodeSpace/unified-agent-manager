@@ -620,7 +620,7 @@ func (m *Manager) createGitLabInvestigation(ctx context.Context, key string, rec
 	if state.AutoInvestigate && !m.Settings().GitLabAutoInvestigate {
 		return "", newError(http.StatusConflict, "automatic investigation was disabled")
 	}
-	_, err = m.Create(CreateRequest{ProjectID: rec.ProjectID, Provider: model.Provider, Model: model.Model, Mode: "safe", Name: fmt.Sprintf("Investigate pipeline #%d", state.Pipeline.ID), Prompt: prompt, id: id,
+	_, err = m.Create(CreateRequest{ProjectID: rec.ProjectID, Provider: model.Provider, Model: model.Model, Mode: "safe", Name: fmt.Sprintf("Investigate pipeline #%d", state.Pipeline.ID), Prompt: prompt, id: id, autoInvestigation: state.AutoInvestigate,
 		gitlabRegister: func(cfg *store.Config) error {
 			if err := m.gitLabRegistrationScope(ctx, cfg, key, rec, gate.Dir, state.AutoInvestigate); err != nil {
 				return err

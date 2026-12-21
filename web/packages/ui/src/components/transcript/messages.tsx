@@ -45,7 +45,7 @@ export const UserBubble = memo(function UserBubble({
   // The CLI's autopilot nudge shows no text of its own: a note (as uam now records it), not an empty message of the owner.
   if (item.delivery === 'autopilot' && !item.text && !item.clipped && !item.attachments?.length)
     return noticeRow({ item, text: 'Autopilot continued.', className });
-  if (peer) return userBubble({ item, text: peerText(item.text ?? ''), sessionId, className, asideTurn, peer });
+  if (peer) return <PeerActivity peer={peer} item={item} className={className} asideTurn={asideTurn} />;
   // An interrupted card's Run again: the card again, marked as run, in place of the request it sent.
   const rerun = item.clipped ? null : rerunShown(item.text ?? '');
   if (rerun !== null) return <RanAgain id={item.id} at={item.time} call={rerun} className={className} />;
@@ -128,22 +128,57 @@ function EditMessage({ id, blocked, onEdit }: Readonly<{ id: string; blocked: st
   );
 }
 
-/** Who sent a peer message: a button that opens that Thread. */
-function PeerCaption({ peer }: Readonly<{ peer: TurnPeer }>) {
+/** Thread coordination is activity. Keep the sender accessible even while the message is folded. */
+function PeerActivity({
+  peer,
+  item,
+  className,
+  asideTurn,
+}: Readonly<{ peer: TurnPeer; item: Item; className?: string; asideTurn?: string }>) {
   const actions = useTaskActions();
+  const [open, setOpen] = useState(false);
   const name = peer.from_name || 'another thread';
+  const label = peer.reply ? 'Reply from' : 'Message from';
+  const text = peerText(item.text ?? '');
   return (
-    <span className="block text-caption text-accent">
-      {peer.reply ? 'Reply from ' : 'From '}
-      <button
-        type="button"
-        className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-        onClick={() => actions.select(peer.from)}
-      >
-        {name}
-      </button>
-      {peer.from_project && !peer.reply ? <span className="text-muted"> · {peer.from_project}</span> : null}
-    </span>
+    <div data-history-anchor={item.id} className={cn('min-w-0 text-caption text-muted', className)}>
+      <div className="flex min-h-8 min-w-0 items-center gap-1.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={`${label} ${name}`}
+          className="inline-flex shrink-0 items-center gap-1 hover:text-ink pointer-coarse:min-h-11"
+          onClick={() => setOpen(!open)}
+        >
+          <ChevronRight aria-hidden="true" className={cn('size-3.5', open && 'rotate-90')} />
+          {label}
+        </button>
+        <button
+          type="button"
+          className="min-w-0 truncate text-accent underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+          onClick={() => actions.select(peer.from)}
+        >
+          {name}
+        </button>
+        {peer.from_project && !peer.reply && <span className="truncate">· {peer.from_project}</span>}
+        {item.steer_status === 'not_delivered' && <span className="shrink-0 text-error">Not delivered</span>}
+        {item.steer_status === 'accepted' && <span className="shrink-0">Accepted</span>}
+        <time dateTime={item.time} className="shrink-0 text-stamp tabular-nums">
+          {clockTime(item.time)}
+        </time>
+      </div>
+      {open && (
+        <Copyable text={text} label="Copy message" asideTurn={asideTurn} className="ml-4 mb-4">
+          <Markdown
+            text={text}
+            className="border-l border-hairline-strong pl-3 text-ui text-body"
+            breaks
+            tally={false}
+            rich={false}
+          />
+        </Copyable>
+      )}
+    </div>
   );
 }
 
@@ -161,22 +196,21 @@ interface MessageParts {
     slot: HTMLElement | null,
   ) => void;
   asideTurn?: string;
-  peer?: TurnPeer;
   /** The owner's Edit, in the message's foot. */ edit?: ReactNode;
   /** A receipt whose summary is the reply above it (an older uam sends both): no fold repeats it. */ replied?: boolean;
   specAuto?: TurnTiming['spec_auto'];
 }
 
-function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, edit, specAuto }: MessageParts) {
+function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, specAuto }: MessageParts) {
   const attachments = item.attachments ?? [];
   const chips = attachments.length > 0 && !!sessionId;
   const accepted = item.steer_status === 'accepted';
   const width = 'min-w-0 max-w-[min(88%,720px)] max-sm:max-w-[88%]';
   // A card's Button press is stored and copied as the line the model reads, and shown as a chip.
-  const action = peer ? null : parseActionLine(text);
+  const action = parseActionLine(text);
   // A spec step's command shows as its badge, the owner's words after it, also in a shortened message; Copy and the
   // hover keep the command.
-  const spec = peer ? null : specCommand(text);
+  const spec = specCommand(text);
   // The agent lines UAM added to a step (Send steps to agents) show under it with an agent glyph.
   const agentParts = spec ? splitAgentLines(spec.rest) : null;
   const bubble = action ? (
@@ -190,11 +224,7 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, 
       )}
       title={accepted ? 'Accepted: sent to the agent, delivery not confirmed yet' : undefined}
     >
-      {peer ? (
-        <PeerCaption peer={peer} />
-      ) : (
-        <span className="sr-only">{accepted ? 'You (accepted, not delivered yet): ' : 'You: '}</span>
-      )}
+      <span className="sr-only">{accepted ? 'You (accepted, not delivered yet): ' : 'You: '}</span>
       {item.delivery === 'autopilot' && <span className="block text-caption text-accent">Autopilot</span>}
       {item.steer_status === 'not_delivered' && <span className="block text-caption text-error">Not delivered</span>}
       {spec && agentParts && issueStart(agentParts.rest) ? (

@@ -1234,7 +1234,7 @@ function ComposerView({
         <AlertDialog
           {...riskConfirm.props}
           title="Switch to Allow all with Autopilot?"
-          description="The agent will allow every permission request itself and keep working between turns without waiting for you."
+          description="The agent will approve eligible permission requests and continue across turns. Spending limits and required confirmations still apply."
           confirmLabel="Switch"
           onConfirm={() => {
             const run = riskConfirm.target?.run;

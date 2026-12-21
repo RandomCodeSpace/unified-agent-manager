@@ -325,14 +325,36 @@ func TestOnlyAnApprovalLiftsTheOwnersStop(t *testing.T) {
 			t.Fatal("an answer given before a newer Stop lifted that Stop")
 		}
 	})
-	t.Run("a request uam itself raised", func(t *testing.T) {
+	t.Run("a stopped thread cannot solicit a launch", func(t *testing.T) {
 		m, prov, _ := newTestManager(t)
 		sum, conv := stoppedThread(t, m, prov)
 		target := namedProject(t, m, "Target")
 		res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "call-1", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"go"}`, target))}, launchStart)
-		if res.Failed || card.ID == "" {
+		if !res.Failed || !strings.Contains(res.Text, "stopped") || card.ID != "" || !turnIsStopped(m, sum.ID, conv) {
 			t.Fatalf("launch = %+v, card %q", res, card.ID)
 		}
+	})
+	t.Run("a request uam itself raised", func(t *testing.T) {
+		m, prov, _ := newTestManager(t)
+		sum, conv := stoppedThread(t, m, prov)
+		// Exercise UAM's answer path independently of the stopped agent's tools.
+		done := make(chan error, 1)
+		go func() {
+			done <- m.confirmLaunch(t.Context(), sum.ID, "call-1", launchStart, "Start a new thread?", false)
+		}()
+		var card string
+		waitUntil(t, "the launch card", func() bool {
+			for _, ix := range detail(t, m, sum.ID).Interactions {
+				if ix.ToolCallID == "call-1" && ix.State == agentapi.InteractionPending {
+					card = ix.ID
+					return true
+				}
+			}
+			return false
+		})
+		_, err := m.Answer(sum.ID, card, agentapi.Answer{Answers: [][]string{{launchStart}}})
+		noErr(t, err)
+		noErr(t, <-done)
 		if turnIsStopped(m, sum.ID, conv) {
 			t.Fatal("the owner's Start thread did not lift the Stop")
 		}

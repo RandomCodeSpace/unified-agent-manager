@@ -67,8 +67,9 @@ type CreateRequest struct {
 	// samePlace and sameWorkdir are the worktree place and folder of that
 	// Task when it has one; the new Task runs there, not in a new place.
 	// sameWorkdir alone is a No Project Thread's folder, shared the same way.
-	samePlace   *store.WebPlace
-	sameWorkdir string
+	samePlace         *store.WebPlace
+	sameWorkdir       string
+	autoInvestigation bool
 	// gitlabRegister binds the reserved investigation atomically with its Task.
 	gitlabRegister func(*store.Config) error
 }
@@ -95,12 +96,18 @@ func (m *Manager) Create(req CreateRequest) (SessionSummary, error) {
 // It cleans req's name, fills in its context size, and returns its provider,
 // its Project's directory and its mode.
 func (m *Manager) checkCreate(req *CreateRequest) (agentapi.Provider, string, store.Mode, error) {
+	return m.checkCreateIn(req, nil)
+}
+
+// pending describes a proposed Project whose folder may not exist until
+// the owner confirms the launch. Registration still validates its path.
+func (m *Manager) checkCreateIn(req *CreateRequest, pending *Project) (agentapi.Provider, string, store.Mode, error) {
 	prov, err := m.availableProvider(req.Provider, req.Model)
 	if err != nil {
 		return nil, "", "", err
 	}
 	m.mu.Lock()
-	project := m.projects[req.ProjectID]
+	project := cmp.Or(pending, m.projects[req.ProjectID])
 	var workdir string
 	scratch := false
 	if project != nil {
@@ -137,7 +144,7 @@ func (m *Manager) checkCreate(req *CreateRequest) (agentapi.Provider, string, st
 		}
 	}
 	// No Project's root is made with a Thread's folder (scratchFolder).
-	if info, err := os.Stat(workdir); !scratch && (err != nil || !info.IsDir()) {
+	if info, err := os.Stat(workdir); pending == nil && !scratch && (err != nil || !info.IsDir()) {
 		return nil, "", "", newError(http.StatusConflict, "the project directory %s no longer exists", workdir)
 	}
 	if strings.TrimSpace(req.Prompt) != "" && len(req.Prompt) > maxPromptBytes {
@@ -258,6 +265,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	s.spawnedBy, s.wakeCreator = req.spawnedBy, req.wakeCreator
 	s.modeInherited, s.creatorLeftYolo = req.spawnedBy != "" && mode == store.ModeYolo, req.creatorLeftYolo
 	s.routineID = req.routineID
+	s.autoInvestigation = req.autoInvestigation
 	s.budget = store.Budget{Credits: req.budget.Credits, QuotaPercent: req.budget.QuotaPercent, QuotaFromPending: req.budget.QuotaPercent > 0}
 	s.rerunOf = req.rerunOf
 	s.nativeChanges = prov.Capabilities().SessionDiffNeedsTracking
@@ -315,7 +323,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	rec := store.SessionRecord{
 		ID: id, Agent: prov.Name(), Name: name, Mode: mode, Workdir: workdir,
 		CreatedAt: now, LastSeenAt: now, Status: store.StatusActive, Surface: store.SurfaceWeb,
-		ProviderSessionID: convID, Web: &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: req.ProjectID, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skillChoice, SpawnedBy: req.spawnedBy, ModeInherited: s.modeInherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, RerunOf: req.rerunOf, NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(s.budget)},
+		ProviderSessionID: convID, Web: &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: req.ProjectID, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skillChoice, SpawnedBy: req.spawnedBy, ModeInherited: s.modeInherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, AutoInvestigation: req.autoInvestigation, RerunOf: req.rerunOf, NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(s.budget)},
 	}
 	check := req.gitlabRegister
 	if req.spawnedBy != "" {

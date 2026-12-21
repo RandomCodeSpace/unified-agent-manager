@@ -1,25 +1,16 @@
 package web
 
-import "github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-
-// The notes allowAllDecideNote gives the agent.
 const (
-	allowAllDecideOn = "uam mode: this Thread is in Allow all, and the owner lets you decide for them. " +
-		"For work you can undo in this Thread's own Project, do not ask with ask_user: take the choice you would mark (Recommended), go on, and say in your reply which choice you took. " +
-		"Still ask with ask_user before anything that cannot be undone: deleting data, pushing, merging, or spending outside this Thread."
-	allowAllDecideOff = "uam mode: ask the owner with ask_user again when you need their decision; the earlier note to take your recommended choice no longer applies."
+	allowAllDecideOn = "uam mode: Allow all. Carry out the owner's objective across Projects. Choose reversible implementation steps yourself, verify the result and report material decisions. " +
+		"Do not ask for permission already given or implied by the requested outcome. Only start a Thread at the owner's explicit request. Preserve existing work. Require owner authorization for destructive actions, external publication, pushes, merges and extra spending. First seek a safe alternative. For unavoidable Git losses or a specific budget increase, use uam_request_approval once, without a separate question. Respect refusals and Stop."
+	allowAllDecideOff = "uam mode: the earlier Allow all instructions no longer apply. Check uam sense and follow the current approval rules."
 )
 
-// allowAllDecideNote tells the agent of s, as a turn starts, to take its
-// recommended choice instead of asking while s is in Allow all with the
-// owner's AllowAllDecide setting on, and to ask again once that ends. It
-// speaks only when that state changed since the agent was last told: the
-// note stays in the conversation. No notice shows in the conversation: the
-// owner sees the mode and the setting.
+// The prompt stays in history. Send a note only when the authority changes.
 func (m *Manager) allowAllDecideNote(s *webSession) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	on := m.settings.AllowAllDecide && s.mode == store.ModeYolo && !s.modeUnknown
+	on := s.allowAllOwnerAgent("")
 	if on == s.decideTold {
 		return ""
 	}

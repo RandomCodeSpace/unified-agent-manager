@@ -1722,16 +1722,9 @@ export function SettingsView({
     add(
       'composer',
       'allow-all-launch',
-      'Allow all starts threads in other projects',
-      'launch card create thread high risk mode',
+      'Skip confirmation for direct Thread requests in Allow all',
+      'launch card create thread other projects high risk mode',
       !!settings.allow_all_launch,
-    );
-    add(
-      'composer',
-      'allow-all-decide',
-      'Allow all takes recommended choices',
-      'questions ask decide high risk mode',
-      !!settings.allow_all_decide,
     );
     add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
     add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
@@ -2185,7 +2178,7 @@ export function SettingsView({
           <Row
             id="thread-messages"
             label="Threads can message each other"
-            help="Approving a new thread links it to its creator, even when unattended. Other pairs need your approval. Each pair gets 6 deliveries by default. You can deny messages in Linked threads. Reopen existing conversations to get the tool."
+            help="Starting a new thread links it to its creator, even when unattended. Other pairs need your approval. Each pair gets 6 deliveries by default. You can deny messages in Linked threads. Reopen existing conversations to get the tool."
           >
             <Switch
               aria-label="Threads can message each other"
@@ -2258,7 +2251,7 @@ export function SettingsView({
             id="autopilot"
             label="Autopilot"
             helpVisible
-            help="Lets you put a thread in Autopilot: the agent keeps working, turn after turn, without waiting for you, and in Allow all nothing it does waits for you. While off, Autopilot is not offered in a thread and every way to turn it on is refused; a thread already in Autopilot finishes its run. A routine keeps its own Autopilot choice."
+            help="With Autopilot, the agent keeps working, turn after turn, without waiting for you. Your approval rules and spending limits still apply. Turning this off lets a current run finish. Routines have their own Autopilot setting."
           >
             <Switch
               aria-label="Autopilot"
@@ -2270,30 +2263,16 @@ export function SettingsView({
           </Row>
           <Row
             id="allow-all-launch"
-            label="Allow all starts threads in other projects"
+            label="Skip confirmation for direct Thread requests in Allow all"
             helpVisible
-            help="In Allow all, a thread the agent starts in another project you already added starts without asking you on the Start a new thread card. A thread with a budget, or a folder that is not a project yet, still asks."
+            help="A direct command like “Start thread” can start one Thread without a card. Delegation and agent messages never count as your request. Turn this off to review every launch. A thread with a budget always asks."
           >
             <Switch
-              aria-label="Allow all starts threads in other projects"
+              aria-label="Skip confirmation for direct Thread requests in Allow all"
               aria-describedby="allow-all-launch-help"
               checked={!!settings.allow_all_launch}
               disabled={saving}
               onCheckedChange={(allow_all_launch) => void save({ allow_all_launch })}
-            />
-          </Row>
-          <Row
-            id="allow-all-decide"
-            label="Allow all takes recommended choices"
-            helpVisible
-            help="In Allow all, the agent takes the choice it recommends instead of asking you, for work it can undo in its own project, and says in its reply which choice it took. It still asks before deleting data, pushing, merging or spending outside the thread. A thread picks up a change at its next turn."
-          >
-            <Switch
-              aria-label="Allow all takes recommended choices"
-              aria-describedby="allow-all-decide-help"
-              checked={!!settings.allow_all_decide}
-              disabled={saving}
-              onCheckedChange={(allow_all_decide) => void save({ allow_all_decide })}
             />
           </Row>
         </Section>

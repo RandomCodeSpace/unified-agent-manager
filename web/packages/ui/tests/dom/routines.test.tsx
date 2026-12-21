@@ -92,20 +92,20 @@ describe('routines', () => {
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
     expect((dialog.getByRole('radio', { name: 'Allow all' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
-    expect(dialog.getByText(/acts without asking while nobody is watching/)).toBeTruthy();
+    expect(dialog.getByText(/edit files while unattended.*spending limits still apply/)).toBeTruthy();
     const autopilot = dialog.getByRole('switch', { name: 'Autopilot' });
     expect(autopilot.getAttribute('aria-checked')).toBe('false');
     expect(dialog.getByText(/one turn: it ends when the agent first stops/)).toBeTruthy();
     expect(dialog.queryByText(/High risk/)).toBeNull();
     await user.click(dialog.getByRole('radio', { name: 'Safe' }));
     expect(dialog.getByText(/waits for you/)).toBeTruthy();
-    expect(dialog.queryByText(/acts without asking/)).toBeNull();
+    expect(dialog.queryByText(/edit files while unattended/)).toBeNull();
     await user.click(dialog.getByRole('radio', { name: 'Allow all' }));
     await user.click(autopilot);
     expect(autopilot.getAttribute('aria-checked')).toBe('true');
     expect(
       dialog.getByText(
-        /High risk\. The run keeps working, turn after turn, until the thread is done or the time limit stops it\. Nobody is there to stop it sooner, and in Allow all nothing it does waits for you\./,
+        /High risk\. The run keeps working, turn after turn, until the thread is done or the time limit stops it\. Nobody is there to stop it sooner\. Allow all approves eligible permission requests automatically\./,
       ),
     ).toBeTruthy();
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Nightly smoke');

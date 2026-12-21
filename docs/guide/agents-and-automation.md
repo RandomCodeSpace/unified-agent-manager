@@ -38,21 +38,36 @@ its budget and queue, available models, the Project's routines and a
 cached GitLab pipeline.
 
 **An agent can search conversations and read user prompts and replies**
-within its Project. Allow all extends access to other Projects. An agent
-can also read a Thread it started elsewhere. Consider that scope when
+within its Project. In an Allow all Thread you started, both the main
+agent and its subagents can read other Projects through UAM. Subagents
+can inspect Thread history, changes and search results. They cannot use
+the tool to change a Thread, its settings or its budget. The main agent
+can read its children in any mode. Consider that scope when
 choosing where to discuss sensitive work.
 
 History can be incomplete and long messages can be shortened. For a
 detail lost in compaction, ask the agent to search this Thread for a
 specific phrase. For file changes, UAM uses edit records and session
-tracking, including settled and archived Threads. A match helps locate
-related work but doesn't prove who wrote a change.
+tracking, including settled and archived Threads. In a Thread you started,
+the main agent and its subagents in Allow all get warnings about edits by active
+Threads in other Projects. A match helps locate related work but doesn't
+prove who wrote a change.
 
 ## Acting through uam
 
-An agent can rename its own Thread, add or tighten its budget, pin or
+Ask the main agent to add a Project by folder, with an optional name.
+UAM creates a missing folder and registers the Project without starting
+another Thread. In Safe and Assisted, **Add a project** asks you first
+and the folder must be under the service user's home folder. In Allow all
+the main agent in a Thread you started can also register folders outside
+home and skips this confirmation.
+
+Subagents have read-only access through the UAM tool. A Thread's main
+agent can rename its own Thread, add or tighten its budget, pin or
 unpin its own charts and end a message link. Only you can raise or remove
-the budget or start a routine manually.
+the budget or start a routine manually. In Allow all, the main agent of a
+Thread you started can request a specific increase before it reaches the
+limit. You decide on the card.
 
 An agent can settle or archive Threads it started. If unsaved Git work
 blocks that action, inspect the changes yourself before deciding what to
@@ -86,31 +101,32 @@ Name the Project or folder, the task, and any required base branch. For
 example, “Start a new Thread in the docs Project to check links on the
 release branch. Report back here when it finishes.”
 
-**Review every launch**, even in Allow all or Autopilot. Check the Project
-path, where the Thread works, model, permission mode and opening message on
-**Start a new thread**. It names a new worktree, the shared Project folder,
-the creator's No Project folder or a new folder of its own.
-Choose **Use subagents instead** to keep the work here, or **Start thread**
-to run it independently. A launch into another Project offers **Decline**
-in place of subagents: the agent then leaves that change undone and says so.
-Stop, rewind or close the conversation to withdraw a pending request.
+Only ask for a Thread when you want a separate conversation. Delegating,
+working in parallel and changing another Project do not imply a new Thread.
+Subagents work inside the current Thread and count against its budget.
+They report missing resources to the main agent. A child Thread can ask
+its parent for help, but it cannot start a Thread or delegate further.
 
-With **Allow all starts threads in other projects** on, an Allow all
-Thread starts a Thread in another Project you already added without the
-card. See [[guide/approvals-and-safety#Allow all switches]].
+In **Allow all**, the main agent in a Thread you started can make changes
+across Projects directly. A standalone command such as "Start thread" or
+"Start a new thread in docs" can skip one launch card. A longer request,
+a different destination or a request relayed by another agent still needs
+your confirmation. A budget always requires your approval to start a
+Thread outside it. See [[guide/approvals-and-safety#Launch confirmations]].
 
-If a folder belongs to no Project, **Add a project** asks separately to
-register it and create it if missing. It must be under the service user's
-home folder. Declining the subsequent Thread launch leaves the Project
-in place.
+In **Safe** and **Assisted**, you review every requested launch. When a
+folder belongs to no Project, **Add a project** asks separately to register
+it under the service user's home folder. Declining the subsequent launch
+leaves that Project in place.
 
-When a change belongs to another existing Project, the agent starts a
-Thread in that Project without asking you first, and the launch card
-still shows it. Work inside the creator's own Project stays with
-subagents. An edit or a `git -C` command into another Project is refused
-and sends the agent to start that Thread.
+On **Start a new thread**, check the Project path, working folder, model,
+permission mode and opening message. Choose **Use subagents instead** to
+keep the work here, or **Start thread** to run it independently. A launch
+into another Project offers **Decline** in place of subagents. Rejecting
+the card does not request subagents. Stop,
+rewind or close the conversation to withdraw a pending request.
 
-Before approving, check three things.
+Keep these details in mind even when launches are automatic.
 
 - **Files.** A child in the creator's Git Project normally gets a new
   worktree and branch. A child in another Project works in that Project's
@@ -118,7 +134,8 @@ Before approving, check three things.
   asks for a worktree. When
   the creator has its own UAM branch in that Project and you give no base,
   the child's branch starts there. The child commits on its own branch
-  for the creator to merge back. It doesn't push or open a separate request.
+  for the creator to merge back when you authorize integration. The child
+  does not push or open a separate request.
   Asking for the Project folder, or working outside Git, can put both
   Threads in the same files. A Thread started from **No Project** in the
   same workspace shares its creator's folder.
@@ -133,9 +150,9 @@ Before approving, check three things.
 
 A child runs on its creator's model and effort unless the agent names
 others. A child the agent puts on the creator's own model with no effort
-keeps the creator's effort too. When you hide the creator's model in Settings, the child uses the
-**New threads** default and the launch card says so. Threads you start
-yourself keep the **New threads** default.
+keeps the creator's effort too. When you hide the creator's model in
+Settings, the child uses the **New threads** default and the tool reports
+the change. Threads you start yourself keep the **New threads** default.
 
 Open the child's entry in the creator's conversation to follow progress
 or answer a question. The child runs independently. The creator gets
@@ -153,15 +170,29 @@ whether the branches will merge cleanly.
 
 One creator can have five active children, including launches in progress.
 A finished child still occupies a slot until settled, archived or deleted.
-Subagents, children and routine runs can't launch another Thread.
+Subagents, children, routine runs and automatic GitLab investigations
+cannot add Projects or launch Threads. A subagent reports missing resources
+to the main agent. A child Thread cannot start subagents or request a new
+message allowance. It can reply to other Threads but can initiate a
+message only to its linked parent. Without a link, it reports missing
+resources in its final reply. The parent checks the request against
+your objective and decides whether to do the work, delegate or decline.
+A message or child report never changes permissions or spending limits.
 
 ## Messages between Threads
 
 Turn on **Settings → Conversation → Threads can message each other** and
-reopen the sending conversation. When you confirm a new Thread, UAM links
-it to its creator. Either can send the first message without another
-approval, even in Assisted, Allow all or Autopilot. Choose **Linked threads**
-and **Deny** in either Thread to block messages until you reset the pair.
+reopen the sending conversation. Starting a Thread links it to its
+creator, including when the launch is automatic. Either can send the first
+message without another approval, even in Assisted, Allow all or Autopilot. Choose **Linked
+threads** and **Deny** in either Thread to block messages until you reset
+the pair.
+
+In the conversation, **Message from** and **Reply from** show the sending
+Thread. Expand the entry to read the full text or select the sender's name
+to open that Thread. **Reply to** expands the response to a message that
+started a turn. When another Thread joins your turn, your answer stays
+visible.
 
 For other pairs, review the first message in either Thread. If either
 Thread runs unattended, choose **Link and allow**. Switching into an
@@ -316,7 +347,7 @@ flaky tests every weekday and report any new failures. Daily, weekday and
 weekly schedules use the **server's local time**. Hourly intervals range
 from 1 to 24 hours.
 
-**New routines default to Allow all.** Permission requests are approved
+**New routines default to Allow all.** UAM approves eligible requests
 without you. Choose **Safe** if you want to review them. Waiting for your
 answer still uses the run's time allowance.
 

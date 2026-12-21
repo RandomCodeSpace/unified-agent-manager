@@ -43,11 +43,15 @@ export const RISKS = [
     tone: 'text-warning',
     text: 'Keeps working between turns by itself, but still asks before risky actions.',
   },
-  { Icon: ShieldOff, tone: 'text-attention', text: 'Unsafe: allows permission requests without asking.' },
+  {
+    Icon: ShieldOff,
+    tone: 'text-attention',
+    text: 'High risk. UAM approves eligible permission requests automatically.',
+  },
   {
     Icon: ShieldAlert,
     tone: 'text-error',
-    text: 'Highly risky: allows every permission request and keeps working without you.',
+    text: 'High risk. The agent automatically approves eligible requests and continues across turns.',
   },
 ] as const;
 
@@ -80,7 +84,7 @@ export const UNKNOWN_RISK = {
 
 export const MODE_TEXT = {
   safe: 'Asks first.',
-  yolo: 'Allows requests without asking; questions still ask.',
+  yolo: 'Approves eligible requests automatically. In threads you start, the main agent can work across projects, create folders and register projects. It starts a new thread only at your request. Spending limits still apply.',
   assisted:
     'gpt-6-luna reviews each permission request: the ones it approves are allowed, the rest ask you. Each review is a model call.',
 } as const;

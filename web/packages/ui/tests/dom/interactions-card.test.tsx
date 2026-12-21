@@ -136,6 +136,39 @@ function OneQuestion({
   );
 }
 
+test('owner approvals show literal consequences with collapsed Git details and no default grant', () => {
+  const question = {
+    text: 'Delete [branch](https://example.test)?',
+    choices: ['Allow once'],
+    custom: false,
+  };
+  const asked: Interaction = {
+    id: 'uam-approval-1',
+    kind: 'question',
+    title: 'Owner approval',
+    state: 'pending',
+    time: '2026-11-04T00:00:00Z',
+    detail: 'git branch -D -- topic\n[commit](https://example.test)',
+    questions: [question],
+  };
+  const { container, unmount } = render(
+    <OneQuestion interaction={asked} question={question} chosen={[]} disabled={false} />,
+  );
+  expect(screen.getByText(question.text)).toBeTruthy();
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.getByRole('radio', { name: 'Allow once', checked: false })).toBeTruthy();
+  const summary = screen.getByText('View command and affected work');
+  expect(summary.closest('details')!.open).toBe(false);
+  fireEvent.click(summary);
+  expect(summary.closest('details')!.open).toBe(true);
+  expect(container.querySelector('pre')!.textContent).toBe(asked.detail);
+  unmount();
+  render(<InteractionCard session={session} interaction={asked} onUpdate={() => {}} />);
+  expect(screen.getByText('View command and affected work').closest('details')!.open).toBe(false);
+  expect(screen.getByRole('button', { name: 'Answer' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getAllByText('Decline')).toHaveLength(1);
+});
+
 test('a choice row is named by its choice alone and never offers a second click to answer', () => {
   const question = { text: 'Which one?', choices: ['Red', 'Blue'], custom: false };
   const asked: Interaction = {

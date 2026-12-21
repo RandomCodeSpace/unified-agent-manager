@@ -608,6 +608,8 @@ type WebState struct {
 	// SpawnedBy is the ID of the Task whose uam_create_task call created
 	// this one; empty for a Task the owner created or imported.
 	SpawnedBy string `json:"spawned_by,omitempty"`
+	// AutoInvestigation marks a Thread started by the GitLab monitor without the owner.
+	AutoInvestigation bool `json:"auto_investigation,omitempty"`
 	// ModeInherited is set while such a Task still has the yolo mode it
 	// took from its creator; the owner setting its mode clears it.
 	ModeInherited bool `json:"mode_inherited,omitempty"`
@@ -1177,13 +1179,9 @@ type WebSettings struct {
 	// Autopilot lets the owner turn autopilot on in a Thread. Off when
 	// absent; a routine's own choice does not depend on it.
 	Autopilot bool `json:"autopilot,omitempty"`
-	// AllowAllLaunch lets an Allow all Thread start a Thread in another
-	// existing Project without the launch card. Off when absent.
-	AllowAllLaunch bool `json:"allow_all_launch,omitempty"`
-	// AllowAllDecide tells an Allow all Thread's agent to take its
-	// recommended choice for reversible work instead of asking. Off when
-	// absent.
-	AllowAllDecide bool `json:"allow_all_decide,omitempty"`
+	// AllowAllLaunch lets a direct owner request skip one launch card in
+	// an unbudgeted Allow all Thread. An explicit false keeps confirmations.
+	AllowAllLaunch *bool `json:"allow_all_launch,omitempty"`
 	// GitLabAutoInvestigate starts an investigation when a Task's own
 	// GitLab pipeline fails. Off when absent.
 	GitLabAutoInvestigate bool `json:"gitlab_auto_investigate,omitempty"`

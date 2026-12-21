@@ -43,6 +43,14 @@ func TestTrailSiblingAndTurnScope(t *testing.T) {
 		t.Fatalf("automatic title=%q", got)
 	}
 	sibling.name = "Fix login"
+	caller.mode, caller.trailPaths, sibling.projectID = store.ModeYolo, nil, "other"
+	if got := m.preToolUse(t.Context(), caller, use).Context; got != want {
+		t.Fatalf("cross-project overlap: %q", got)
+	}
+	if got := m.preToolUse(t.Context(), caller, sub).Context; got != want {
+		t.Fatalf("subagent cross-project overlap: %q", got)
+	}
+	caller.mode = store.ModeSafe
 	for _, tc := range []struct {
 		name   string
 		change func()

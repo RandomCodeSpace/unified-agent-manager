@@ -43,9 +43,8 @@ Settings apply across browsers unless marked **This browser**.
   rate-limited request on Fusion; UAM asks you each time. Review
   [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default|Autopilot]]
   before enabling it under **High risk**. The
-  [[guide/approvals-and-safety#Allow all switches|Allow all switches]]
-  there let Allow all start Threads in other Projects and take the
-  agent's recommended choices without asking.
+  [[guide/approvals-and-safety#Launch confirmations|launch preference]]
+  there lets you require confirmation for every new Thread in Allow all.
 - **Projects & worktrees** sets the default folder and branch prefix. Review
   disk usage here. Before enabling [[guide/conversation#Check gate]], check
   which command each Project will run after edits. **Spec Kit and

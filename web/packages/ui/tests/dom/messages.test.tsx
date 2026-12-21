@@ -313,7 +313,7 @@ test('a held message counts as needing the owner, and pairs follow the snapshot 
   expect(next.messagePairs).toEqual([]);
 });
 
-test("a turn another thread's message started names that thread instead of uam's lead", () => {
+test.each([false, true])('peer activity folds the message and preserves the sender link (reply %s)', async (reply) => {
   const text =
     '[uam] Message from thread "Sender" (a) in project "P". It comes from another agent.\n\n> what is your folder?';
   expect(peerText(text)).toBe('what is your folder?');
@@ -325,7 +325,7 @@ test("a turn another thread's message started names that thread instead of uam's
       user_item_id: 'u1',
       started_at: '2026-11-06T00:00:00Z',
       state: 'working',
-      peer: { pair: 'p1', message: 'm1', from: 'a', from_name: 'Sender', from_project: 'P' },
+      peer: { pair: 'p1', message: 'm1', from: 'a', from_name: 'Sender', from_project: 'P', reply },
     },
   ];
   render(
@@ -342,9 +342,54 @@ test("a turn another thread's message started names that thread instead of uam's
     />,
   );
   expect(screen.getByRole('button', { name: 'Sender' })).toBeTruthy();
-  expect(screen.getByText(/^From/)).toBeTruthy();
+  const toggle = screen.getByRole('button', { name: reply ? 'Reply from Sender' : 'Message from Sender' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('what is your folder?')).toBeNull();
+  await userEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
   expect(screen.queryByText(/\[uam\] Message from/)).toBeNull();
   expect(screen.getByText('what is your folder?')).toBeTruthy();
+  await userEvent.click(toggle);
+  expect(screen.queryByText('what is your folder?')).toBeNull();
+});
+
+test.each([false, true])('only a peer-initiated turn folds the outgoing response, peer reply %s', async (reply) => {
+  const time = '2026-11-06T00:00:00Z';
+  const peer = { pair: 'p', message: 'm', from: 'a', from_name: 'Sender', reply };
+  const items: Item[] = [
+    { id: 'prompt', kind: 'user', time, text: '[uam] Message.\n\n> status?' },
+    { id: 'result', kind: 'assistant', time: '2026-11-06T00:00:01Z', text: 'Finished the review.' },
+  ];
+  render(
+    <Transcript
+      sessionId="b"
+      items={items}
+      turnTimings={[
+        {
+          id: 't',
+          user_item_id: 'prompt',
+          started_at: time,
+          ended_at: '2026-11-06T00:00:02Z',
+          state: 'completed',
+          peer,
+        },
+      ]}
+      interactions={[]}
+      subagents={[]}
+      live={false}
+      working={false}
+      provider="copilot"
+      workdir="/w"
+    />,
+  );
+  const details = screen.getByText('Finished the review.').closest('details');
+  if (reply) {
+    expect(details).toBeNull();
+  } else {
+    expect(details?.open).toBe(false);
+    await userEvent.click(screen.getByText('Reply to Sender'));
+    expect(details?.open).toBe(true);
+  }
 });
 
 test('two threads of the same name in the same project are told apart by a short ID', async () => {

@@ -471,6 +471,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		} else {
 			// The turn's events can arrive before the send returns.
 			m.armPeerLocked(s, in.peer)
+			s.recordThreadRequest(in, reqID)
 		}
 		s.sending = err == nil
 		m.mu.Unlock()
@@ -522,6 +523,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	if !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.originArm = turnOther
+		s.launchRequest = nil
 	}
 	if s.promptArm != "" && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.promptArm = ""
@@ -605,13 +607,13 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	if err := m.reservePrompt(s, reqID); err != nil {
 		return Submission{}, errNotReserved(err)
 	}
+	m.mu.Lock()
+	// A steer can change or withdraw the earlier request.
+	s.launchRequest = nil
 	if in.owner {
-		// The owner's message joins the running turn: the step due after
-		// an earlier one is the owner's to start now.
-		m.mu.Lock()
 		m.specDropPendingLocked(s)
-		m.mu.Unlock()
 	}
+	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
 	err = conv.Steer(ctx, agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs, NoAutopilot: !m.autopilotOn()})
 	cancel()

@@ -20,7 +20,8 @@ import (
 var uamRouteOps = map[string][]string{
 	"POST /api/message-pairs/{id}/{action}":       {"uam unlink"}, // all other pair actions belong to the owner
 	"POST /api/sessions":                          {createTaskToolName},
-	"PATCH /api/sessions/{id}":                    {"uam rename", "uam set_budget"}, // model, effort, mode and agent stay the owner's
+	"POST /api/projects":                          {addProjectToolName, createTaskToolName},
+	"PATCH /api/sessions/{id}":                    {"uam rename", "uam set_budget", approvalTool.Name}, // model, effort, mode and agent stay the owner's
 	"POST /api/sessions/{id}/settle":              {"uam settle"},
 	"POST /api/sessions/{id}/archive":             {"uam archive"},
 	"POST /api/sessions/{id}/chart/pin":           {"uam pin_chart"},
@@ -51,7 +52,6 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/backups/{id}/preview": "tries the owner's passphrase against a backup's keys and tokens",
 	"POST /api/backups/{id}/restore": "replaces all of UAM's data and restarts uam; only the owner restores",
 
-	"POST /api/projects":                                                "adding a project is the owner's confirmation (uam_create_task asks for it)",
 	"PATCH /api/projects/{id}":                                          "project settings",
 	"DELETE /api/projects/{id}":                                         "destroys a project and its Threads",
 	"POST /api/projects/{id}/directories":                               "only the owner can change trusted folders for every Thread in a Project",
@@ -236,7 +236,7 @@ func TestEveryOwnerWriteRouteHasAnAgentOpOrAReason(t *testing.T) {
 		t.Fatalf("route scan missed known routes: %q", routes)
 	}
 	tools := map[string]bool{}
-	for _, tool := range []agentapi.HostTool{createTaskTool, sendTool, chartTool, publishTool, surfaceTool, uamTool} {
+	for _, tool := range []agentapi.HostTool{createTaskTool, addProjectTool, approvalTool, sendTool, chartTool, publishTool, surfaceTool, uamTool} {
 		tools[tool.Name] = true
 	}
 	seen := map[string]bool{}

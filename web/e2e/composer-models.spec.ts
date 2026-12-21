@@ -195,7 +195,7 @@ test('Permissions and execution: Yolo runs a tool without asking, Safe asks agai
   await open();
   await item('Autopilot').click();
   await expect(confirm).toContainText(
-    'The agent will allow every permission request itself and keep working between turns without waiting for you.',
+    'The agent will approve eligible permission requests and continue across turns. Spending limits and required confirmations still apply.',
   );
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await expect(confirm).toHaveCount(0);

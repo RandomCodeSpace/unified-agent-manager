@@ -14,38 +14,35 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
-// Copilot handles ordinary folder access. Keep direct edits in the owning
-// Project even when a grant covers several Projects. Shell commands do not
-// report all their targets; of them, a git command a Thread outside a
-// worktree points at another Project with -C, --git-dir, --work-tree or
-// the like is refused too (a worktree Thread's git stays in its worktree:
-// gitScopeCall). A specs repo is in no Project (validSpecsRepoLocked);
-// direct edits in it stay in the Project's own folder there, and git in it
-// is confined by specsGitDeny.
+// Copilot handles ordinary folder access. Only an owner-controlled agent
+// in Allow all can cross Project boundaries. Shared specs repositories
+// retain their own checks in all modes (specsEditDenyLocked, specsGitDeny).
 func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) string {
 	dir := cmp.Or(use.Workdir, s.workdir)
+	across := s.allowAllOwnerAgent(use.AgentID)
 	for _, path := range toolPaths(use) {
 		path, ok := resolveEditPath(rawJoin(dir, path))
 		if !ok {
-			return fmt.Sprintf("uam scope: cannot resolve %s. Tell the owner before retrying.", path)
+			return fmt.Sprintf("uam scope: cannot resolve %s. Check the path and its links. Retry only with a verified target.", path)
 		}
-		if p := m.editProjectLocked(path); p != nil && p.ID != s.projectID {
-			return fmt.Sprintf("uam scope: %s belongs to project %q. %s", path, p.Name, otherProjectStep(s, use, p))
+		if !across {
+			if p := m.editProjectLocked(path); p != nil && p.ID != s.projectID {
+				return fmt.Sprintf("uam scope: %s belongs to project %q. %s", path, p.Name, otherProjectStep(s, use, p))
+			}
 		}
 		if deny := m.specsEditDenyLocked(s, path); deny != "" {
 			return deny
 		}
 	}
-	if s.place != nil && s.place.Worktree != "" {
+	if across || s.place != nil && s.place.Worktree != "" {
 		return ""
 	}
 	return walkShellCalls(use, func(words []string, assigns []*syntax.Assign) string {
+		if s.allowAllOwnerThread() && gitInspection(words, assigns) {
+			return ""
+		}
 		return gitTargets(words, assigns, dir, func(flag, value, target string) string {
-			if rest, ok := strings.CutPrefix(value, "~"); ok && (rest == "" || rest[0] == '/') {
-				if home, err := os.UserHomeDir(); err == nil {
-					target = resolvedPath(home + rest)
-				}
-			}
+			target = gitTargetDir(value, target)
 			if p := m.editProjectLocked(target); target != "" && p != nil && p.ID != s.projectID {
 				return fmt.Sprintf("uam scope: git %s %s is in project %q. %s", flag, value, p.Name, otherProjectStep(s, use, p))
 			}
@@ -54,18 +51,28 @@ func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) strin
 	})
 }
 
+// gitTargetDir expands a home-relative value left unresolved by gitTargets.
+func gitTargetDir(value, target string) string {
+	if rest, ok := strings.CutPrefix(value, "~"); ok && (rest == "" || rest[0] == '/') {
+		if home, err := os.UserHomeDir(); err == nil {
+			return resolvedPath(home + rest)
+		}
+	}
+	return target
+}
+
 // otherProjectStep is what a refused change in project p asks of the agent
-// of use: the main agent of a Thread that has uam_create_task starts a
-// Thread in p without asking the owner; a subagent reports to its main
-// agent; a Thread without the tool tells the owner.
+// of use. Only an owner-started Thread can start a Thread in p.
 func otherProjectStep(s *webSession, use agentapi.ToolUse, p *Project) string {
 	switch {
 	case use.AgentID != "":
-		return "Do not change it from here: report it to the main agent, which starts a thread in that project."
-	case s.spawnedBy != "" || s.routineID != "":
-		return "Tell the owner and make the change in a thread in that project."
+		return "Do not change it from here. Report it to the main agent in your result."
+	case s.spawnedBy != "":
+		return fmt.Sprintf("Ask your parent thread %s to handle this change in project %q. It can handle the work directly within its authority.", s.spawnedBy, p.ID)
+	case s.routineID != "" || s.autoInvestigation:
+		return "Stay in your assigned project and report the limitation."
 	}
-	return fmt.Sprintf("Make the change in a thread in that project: start one with %s (project %q) without asking the owner first.", createTaskToolName, p.ID)
+	return fmt.Sprintf("Only use %s for project %q if the owner explicitly requested a thread in that project. Otherwise report the remaining change briefly.", createTaskToolName, p.ID)
 }
 
 // The most specific registered folder, specs folder or tracked worktree owns

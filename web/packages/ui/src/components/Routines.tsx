@@ -779,8 +779,8 @@ function RoutineDialog({
             <Note id="routine-mode-hint">{modeHint}</Note>
           ) : (
             <Note id="routine-mode-hint" tone="warn" role="status">
-              {modeHint} It acts without asking while nobody is watching: the agent can run any command and change any
-              file it can reach. Use it only for work you would let run unattended.
+              {modeHint} The agent can run commands and edit files while unattended. Git safeguards and spending limits
+              still apply.
             </Note>
           )}
         </div>
@@ -797,7 +797,7 @@ function RoutineDialog({
           {autopilot ? (
             <Note id="routine-autopilot-hint" tone="warn" role="status">
               High risk. {autopilotHint(true)} Nobody is there to stop it sooner
-              {mode === 'yolo' ? ', and in Allow all nothing it does waits for you' : ''}.
+              {mode === 'yolo' ? '. Allow all approves eligible permission requests automatically' : ''}.
             </Note>
           ) : (
             <Note id="routine-autopilot-hint">{autopilotHint(false)}</Note>

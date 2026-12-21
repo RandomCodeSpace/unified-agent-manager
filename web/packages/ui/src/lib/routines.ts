@@ -72,7 +72,7 @@ export type RoutineMode = Routine['mode'];
 
 /** The modes the form offers, Allow all first (a new routine's), each with a line on how a run then goes. */
 export const ROUTINE_MODES: { value: RoutineMode; label: string; hint: string }[] = [
-  { value: 'yolo', label: 'Allow all', hint: 'Allows every permission request.' },
+  { value: 'yolo', label: 'Allow all', hint: 'Approves eligible permission requests automatically.' },
   {
     value: 'safe',
     label: 'Safe',
