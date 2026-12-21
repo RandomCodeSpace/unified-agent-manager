@@ -22,7 +22,7 @@ Read the relevant files relative to this skill with the file viewer.
 - `references/uam-tool.md` covers state, history and actions with `uam`.
 - `references/repo.md` covers checks and changes with `uam_repo`.
 - `references/git.md` covers shared folders, branches and pushes.
-- `references/threads.md` covers `uam_create_task` when the owner explicitly asks for a new Thread or a change belongs to another UAM Project.
+- `references/threads.md` covers `uam_add_project` to register a folder and `uam_create_task` to start a Thread.
 - `references/messages.md` covers `uam_send` and answering a steered message before your turn ends.
 - `references/notes.md` covers concurrent edits, compaction, denials and budgets.
 - `references/commands.md` covers commands and autopilot.

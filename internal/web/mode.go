@@ -26,6 +26,16 @@ const (
 // configuration without it is refused, never left to the runtime default.
 const assistedApprovalModel = "gpt-6-luna"
 
+// Only the main agent in an owner-started Thread can manage Projects or
+// start Threads. A child can inherit Allow all, but never this authority.
+func (s *webSession) ownerAgent(agentID string) bool {
+	return agentID == "" && s.spawnedBy == "" && s.routineID == ""
+}
+
+func (s *webSession) allowAllOwnerAgent(agentID string) bool {
+	return s.ownerAgent(agentID) && s.mode == store.ModeYolo && !s.modeUnknown
+}
+
 func autoResolution(ix *interaction) string {
 	if ix.assisted {
 		return assistedResolution

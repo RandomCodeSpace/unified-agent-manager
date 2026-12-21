@@ -215,31 +215,46 @@ func shellScriptAt(words []string) int {
 	return 0
 }
 
-// gitGuardToolUse refuses a shell call whose git command loses work or skips
-// checks with no undo, and, with scope (a Thread's own worktree), one whose
-// -C, --git-dir or --work-tree points outside it and specs, the Thread's
-// Project folder in its specs repo ("" for none). shared says another
-// unfinished Thread works in the same repository: commands that take in
-// its edits or move its branch are refused too. It is a seatbelt against
-// common mistakes, not a sandbox: it cannot interpret every shell command.
-func gitGuardToolUse(use agentapi.ToolUse, scope, specs string, shared bool) string {
+// The main agent in Allow all can target other folders. It still follows
+// the branch, shared checkout and destructive command rules.
+type gitGuard struct {
+	worktree, specs, folder string
+	across                  bool
+	shared                  func(dir string) bool
+}
+
+// gitGuardToolUse checks direct Git calls. It cannot interpret every shell command.
+func gitGuardToolUse(use agentapi.ToolUse, g gitGuard) string {
 	return walkShellCalls(use, func(words []string, assigns []*syntax.Assign) string {
 		sub, args := gitSubcommand(words)
-		if scope != "" {
-			if deny := gitScopeCall(words, assigns, use.Workdir, scope, specs); deny != "" {
-				return deny
+		if g.worktree != "" {
+			if !g.across {
+				if deny := gitScopeCall(words, assigns, use.Workdir, g.worktree, g.specs); deny != "" {
+					return deny
+				}
 			}
-			// A Thread's own worktree stays on the branch it was made on.
 			if gitChangesBranch(sub, args) {
 				return gitGuardLead + "this thread's worktree stays on its own branch; commit there. For work on another branch, tell the owner. To bring a file back, use git restore <file>."
 			}
 		}
-		if shared {
-			if deny := gitSharedCall(sub, args); deny != "" {
+		if deny := gitGuardCall(words); deny != "" {
+			return deny
+		}
+		// Look up other Threads only for commands that could take their work.
+		if deny := gitSharedCall(sub, args); deny != "" && g.shared != nil {
+			if g.worktree == "" && g.shared(g.folder) {
 				return deny
 			}
+			if g.across {
+				return gitTargets(words, assigns, cmp.Or(use.Workdir, g.folder), func(_, value, target string) string {
+					if target = gitTargetDir(value, target); target != "" && g.shared(target) {
+						return deny
+					}
+					return ""
+				})
+			}
 		}
-		return gitGuardCall(words)
+		return ""
 	})
 }
 

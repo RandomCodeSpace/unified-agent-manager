@@ -61,10 +61,8 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		scope = s.place.Worktree
 	}
 	mergeBranch, _ := m.mergesIntoCreatorLocked(s)
-	folder := ""
-	if s.place == nil || s.place.Worktree == "" {
-		folder = s.workdir
-	}
+	across := s.allowAllOwnerAgent(use.AgentID)
+	folder := s.workdir
 	specs := m.specsDirLocked(m.projects[s.projectID])
 	specsRepos, shellDir := m.specsReposLocked(), cmp.Or(use.Workdir, s.workdir)
 	// A yolo Thread holds nothing for the owner (autoAllowLocked), so it
@@ -95,13 +93,10 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		}
 	}
 	if out.Deny == "" {
-		// Who else works in the folder is looked up only for a command that
-		// sharing it would refuse.
-		if out.Deny = gitGuardToolUse(use, scope, specs, false); out.Deny == "" && folder != "" {
-			if deny := gitGuardToolUse(use, scope, specs, true); deny != "" && m.sharesFolder(ctx, s, folder) {
-				out.Deny = deny
-			}
-		}
+		out.Deny = gitGuardToolUse(use, gitGuard{
+			worktree: scope, specs: specs, across: across, folder: folder,
+			shared: func(dir string) bool { return m.sharesFolder(ctx, s, dir) },
+		})
 		if out.Deny != "" {
 			m.count("git_guard")
 		}

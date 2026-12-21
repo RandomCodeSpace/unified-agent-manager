@@ -691,7 +691,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.HandoffEvidence = next.HandoffEvidence
 		cfg.WebSettings.ProviderIcons = next.ProviderIcons
 		cfg.WebSettings.Autopilot = next.Autopilot
-		cfg.WebSettings.AllowAllLaunch = next.AllowAllLaunch
+		cfg.WebSettings.AllowAllLaunch = suggestSetting(next.AllowAllLaunch)
 		cfg.WebSettings.AllowAllDecide = next.AllowAllDecide
 		cfg.WebSettings.GitLabAutoInvestigate = next.GitLabAutoInvestigate
 		cfg.WebSettings.GitLabMRPrompt = next.GitLabMRPrompt

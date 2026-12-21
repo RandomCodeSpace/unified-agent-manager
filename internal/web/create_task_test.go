@@ -112,7 +112,7 @@ func toolNames(tools []agentapi.HostTool) []string {
 }
 
 // plainTaskTools are the tools of a Task that may create Tasks.
-var plainTaskTools = []string{createTaskToolName, chartToolName, publishToolName, surfaceToolName, uamToolName}
+var plainTaskTools = []string{createTaskToolName, addProjectToolName, chartToolName, publishToolName, surfaceToolName, uamToolName}
 
 // startedTask is the Task ID a uam_create_task result names.
 var startedTask = regexp.MustCompile(`^Started thread ([0-9a-f-]{36})\b`)
@@ -184,17 +184,17 @@ func namedProject(t *testing.T, m *Manager, name string) string {
 func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
 	t.Parallel()
 	// Only the main agent may start or message Threads (the adapter refuses subagents).
-	if !createTaskTool.MainAgentOnly || !sendTool.MainAgentOnly {
-		t.Fatal("uam_create_task and uam_send must be main-agent-only")
+	if !createTaskTool.MainAgentOnly || !addProjectTool.MainAgentOnly || !sendTool.MainAgentOnly {
+		t.Fatal("project, launch and messaging tools must be main-agent-only")
 	}
 	d := createTaskTool.Description
 	for _, want := range []string{
-		"The owner confirms every new thread in uam",
+		"UAM handles required confirmations. Do not ask again with ask_user.",
 		"You can start a new thread only while fewer than 5 threads you started are active; settling or archiving one frees its place.",
-		"Use it only when the owner explicitly asks for a new thread.",
+		"Use this for a new thread the owner requested",
 		"To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread.",
 		"Delegate, parallel and agents never mean a new thread.",
-		"One exception: for a change in another existing UAM project, start a thread in that project with this tool without asking the owner first; work in this project stays with subagents.",
+		"In Allow all, work directly across projects for ordinary edits. Use uam_add_project to register a folder without starting a thread.",
 		"In another project it runs by default in that project's own folder; pass worktree true for a worktree.",
 	} {
 		if !strings.Contains(d, want) {
@@ -527,19 +527,28 @@ func TestCreateTaskCap(t *testing.T) {
 		t.Fatalf("reopened caller = %+v", conv.Request())
 	}
 	spawnRefused(t, m, prov, conv, `{"project":"Target","prompt":"p"}`, full)
+	// In Allow all, a refused launch must not create its missing Project.
+	setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeYolo })
+	dir := filepath.Join(t.TempDir(), "past-cap")
+	spawnRefused(t, m, prov, conv, fmt.Sprintf(`{"path":%q,"prompt":"p"}`, dir), full)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("launch past the cap created a folder: %v", err)
+	}
 }
 
-// Every uam_create_task call shows the owner a launch card, whatever the
+// With automatic launch off, every call shows a launch card, whatever the
 // caller's mode: it names the Project by name and folder (and that it is
 // another one), the new Thread's mode, model and first message. Use subagents
 // instead, the first choice, refuses it and starts nothing, sending the agent
 // to the task tool; Start thread starts it.
-func TestCreateTaskLaunchCardInEveryMode(t *testing.T) {
+func TestCreateTaskLaunchCardInEveryModeWithAutoLaunchOff(t *testing.T) {
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels([]agentapi.Model{{ID: "auto", Name: "Auto"}, {ID: "good", Name: "Good"}}, nil)
 	m := startManager(t, openTestStore(t), prov)
 	caller, conv := createSession(t, m, prov)
 	namedProject(t, m, "Elsewhere")
+	_, err := m.UpdateSettings(SettingsPatch{AllowAllLaunch: new(false)})
+	noErr(t, err)
 	for _, tc := range []struct {
 		name, mode, shows string
 		set               func(*webSession)
@@ -597,9 +606,8 @@ func TestCreateTaskLaunchCardInEveryMode(t *testing.T) {
 	}
 }
 
-// With the owner's switch on, an Allow all Thread starts a Thread in another
-// existing Project without the launch card. Its own Project, another mode,
-// a budget or the switch off still show the card.
+// Automatic launches cover both own and other Projects. Another mode,
+// a budget or the switch off still shows the card.
 func TestCreateTaskAllowAllLaunchSkipsTheCard(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
@@ -614,7 +622,8 @@ func TestCreateTaskAllowAllLaunchSkipsTheCard(t *testing.T) {
 	}{
 		{"switch-off", cross, false, func(s *webSession) { s.mode = store.ModeYolo }, true},
 		{"safe", cross, true, func(s *webSession) {}, true},
-		{"own-project", own, true, func(s *webSession) { s.mode = store.ModeYolo }, true},
+		{"own-project", own, true, func(s *webSession) { s.mode = store.ModeYolo }, false},
+		{"unknown", cross, true, func(s *webSession) { s.mode, s.modeUnknown = store.ModeYolo, true }, true},
 		{"budget", cross, true, func(s *webSession) { s.mode, s.budget.Credits = store.ModeYolo, 50 }, true},
 		{"skips", cross, true, func(s *webSession) { s.mode = store.ModeYolo }, false},
 	} {
@@ -622,7 +631,10 @@ func TestCreateTaskAllowAllLaunchSkipsTheCard(t *testing.T) {
 			m.mu.Lock()
 			m.settings.AllowAllLaunch = tc.on
 			m.mu.Unlock()
-			setSession(m, caller.ID, func(s *webSession) { s.mode, s.budget = store.ModeSafe, store.Budget{}; tc.set(s) })
+			setSession(m, caller.ID, func(s *webSession) {
+				s.mode, s.modeUnknown, s.budget = store.ModeSafe, false, store.Budget{}
+				tc.set(s)
+			})
 			start := launchStart
 			if tc.name == "budget" {
 				start = launchOutside
@@ -632,6 +644,10 @@ func TestCreateTaskAllowAllLaunchSkipsTheCard(t *testing.T) {
 				t.Fatalf("card shown %v, want %v; result %+v", card.ID != "", tc.card, res)
 			}
 			waitSpawns(t, m)
+			id := startedTask.FindStringSubmatch(res.Text)[1]
+			taskConv(t, prov, id).EmitTurn(agentapi.TurnCompleted, "")
+			_, err := m.Settle(id)
+			noErr(t, err)
 		})
 	}
 }

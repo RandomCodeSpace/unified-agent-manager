@@ -19,7 +19,7 @@ import (
 
 // uam_send lets a Thread message another Thread (docs/guide/agents-and-automation.md "Messages
 // between Threads"). Messages and replies follow the owner's send default.
-// A turn a reply starts is never answered in turn. Confirming a launch links
+// A turn a reply starts is never answered in turn. Launching a Thread links
 // the creator and child when messaging is on. For other pairs the owner
 // allows the first message and links the pair when either Thread runs
 // unattended. The owner allows more once the pair used pairLimit deliveries
@@ -70,7 +70,7 @@ const (
 var sendTool = agentapi.HostTool{
 	Name: sendToolName,
 	Description: fmt.Sprintf("Send a message to another uam thread. It returns at once: messages and replies can join a running turn or start a new one. Do not wait, poll or send again for a reply. "+
-		"The uam tool's tasks op lists thread IDs. When messaging is on, approving a new thread links it to its creator. For other pairs the owner allows the first message and links unattended threads. One allowance covers %d deliveries unless the owner sets another limit, each message and each reply counting one. "+
+		"The uam tool's tasks op lists thread IDs. When messaging is on, starting a new thread links it to its creator. For other pairs the owner allows the first message and links unattended threads. One allowance covers %d deliveries unless the owner sets another limit, each message and each reply counting one. "+
 		"When a message from another thread starts your turn, answer it in your final reply: uam sends that back. Use reply_to only when uam tells you a message was steered into your turn.", pairLimit),
 	Parameters: toolSchema([]string{"id", "message"}, map[string]any{
 		"id":       stringProp("The ID of the thread to message."),

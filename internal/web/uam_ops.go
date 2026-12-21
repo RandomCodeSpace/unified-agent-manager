@@ -250,6 +250,12 @@ func (m *Manager) uamSnapshot(ctx context.Context, id string, in uamRequest) (st
 			}
 		}
 		out := map[string]any{"id": id, "project": v.ProjectID, "workdir": v.Workdir, "mode": v.Mode, "mode_unknown": v.ModeUnknown, "model": v.Model, "context": v.Context, "usage": v.Usage, "budget": v.Budget, "queued": v.Queued, "pending": v.Pending, "siblings": siblings, "siblings_working": working}
+		if caller.spawnedBy != "" {
+			out["spawned_by"] = caller.spawnedBy
+		}
+		if caller.routineID != "" {
+			out["routine_id"] = caller.routineID
+		}
 		if v.Branch != "" {
 			out["branch"] = v.Branch
 		}

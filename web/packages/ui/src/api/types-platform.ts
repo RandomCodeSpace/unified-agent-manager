@@ -873,7 +873,7 @@ export interface Settings {
   repo_tool?: boolean;
   /** Whether a test, build or lint command's output that was saved to a file for being over 8 KB gets a short digest (exit code, counts, first failing lines); absent while off, the default. It applies at once, to open Threads too. */
   check_digest?: boolean;
-  /** Whether the rarely used uam tools (`uam_create_task`, `uam_publish`, `uam_surface`) load through tool search instead of being sent with every request; absent while off, the default. It needs `tools_on_demand` and changes for Tasks opened or reopened afterwards. */
+  /** Whether the rarely used uam tools (`uam_create_task`, `uam_add_project`, `uam_publish`, `uam_surface`) load through tool search instead of being sent with every request; absent while off, the default. It needs `tools_on_demand` and changes for Tasks opened or reopened afterwards. */
   uam_tools_on_demand?: boolean;
   /** Whether a Thread's failed pipeline (GitHub Actions through gh, GitLab through the GitLab monitor) is sent back to it as a uam turn, at most twice before the owner's next message; absent while off, the default. */
   ci_fix_loop?: boolean;
@@ -893,7 +893,7 @@ export interface Settings {
   provider_icons?: boolean;
   /** Whether a Thread can be put in Autopilot (`autopilot-setting-v1`); absent while off, the default. A routine's own Autopilot choice does not depend on it. */
   autopilot?: boolean;
-  /** Whether an Allow all Thread starts a Thread in another existing Project without the launch card; absent while off, the default. A Thread with a budget, or a folder not yet a Project, still asks. */
+  /** Skip launch confirmations in owner-started Allow all Threads without a budget. On by default since automatic launches expanded to all Projects. */
   allow_all_launch?: boolean;
   /** Whether an Allow all Thread's agent takes its recommended choice for reversible work in its own Project instead of asking, and says which it took; absent while off, the default. */
   allow_all_decide?: boolean;
