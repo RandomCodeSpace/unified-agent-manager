@@ -1200,7 +1200,7 @@ function DecisionSelect({
     <Field
       id="decision-model"
       label="Decision model"
-      hint="Project icons, CI failure classification and settle checks send the project name, CI details or thread excerpts to the selected model."
+      hint="Icon suggestions send the project name only when no local icon is found. CI failure classification and settle checks send CI details or thread excerpts."
     >
       <Select
         id="decision-model"

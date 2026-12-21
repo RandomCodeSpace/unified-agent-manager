@@ -242,6 +242,8 @@ func (m *Manager) setProjectLocked(p *Project, next Project) {
 			before[s] = m.summaryLocked(s)
 		}
 	}
+	// A file can change while a settings update is being saved.
+	next.image = p.image
 	*p = next
 	m.publishProjectLocked(*p)
 	for s, summary := range before {

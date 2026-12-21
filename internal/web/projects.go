@@ -76,6 +76,7 @@ func (m *Manager) AddProject(dir, name string) (Project, error) {
 			link = &detected
 		}
 	}
+	image := findProjectImage(id, canonical)
 	m.projectMu.Lock()
 	defer m.projectMu.Unlock()
 	m.mu.Lock()
@@ -101,6 +102,7 @@ func (m *Manager) AddProject(dir, name string) (Project, error) {
 		return Project{}, projectExists(existing)
 	}
 	p := Project{ID: id, Name: clean, Dir: canonical, CreatedAt: m.now(), Branch: branch, NoGit: noGit, DefaultBranch: defaultBranch, WorktreeFromDefault: fromDefault, Unavailable: projectUnavailable(m.ctx, canonical, branch), BranchLink: link, linkTried: true}
+	p.image = image
 	if err := m.store.Update(func(cfg *store.Config) error {
 		for _, other := range cfg.WebProjects {
 			if other.Dir == canonical {
@@ -172,14 +174,16 @@ func (m *Manager) patchProject(id string, patch projectPatch) (Project, error) {
 	if p == nil {
 		return Project{}, errProjectNotFound
 	}
-	if orig := patch.initial; orig != nil && (orig.Name != next.Name || orig.Badge != next.Badge) {
+	if orig := patch.initial; orig != nil && (orig.Name != next.Name || orig.Badge != next.Badge || next.image != nil) {
 		return next, nil
 	}
 	if b := patch.Badge; b != nil {
-		if !validProjectIcon(b.Icon) || !slices.Contains(badgeColors, b.Color) {
+		pinned := patch.initial == nil && (b.Pinned == nil || *b.Pinned)
+		if ((pinned || b.Icon != "") && !validProjectIcon(b.Icon)) || !slices.Contains(badgeColors, b.Color) {
 			return Project{}, newError(http.StatusBadRequest, "invalid project icon or colour")
 		}
 		next.Badge.Icon, next.Badge.Color = b.Icon, b.Color
+		next.Badge.Pinned = pinned
 	}
 	if patch.Name != nil && next.Scratch && *patch.Name != next.Name {
 		return Project{}, newError(http.StatusBadRequest, "No Project cannot be renamed")

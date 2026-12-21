@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -269,6 +269,44 @@ describe('add project', () => {
 });
 
 describe('edit project', () => {
+  test('a discovered icon follows the project, leaves the picker usable and can be overridden or restored', async () => {
+    const { user, mock } = renderApp();
+    const dialog = await editProjectDialog(user, 'notes-site');
+    const project = (await api.projects()).find((p) => p.name === 'notes-site')!;
+    const group = dialog.getByRole('group', { name: 'Project icon' });
+    const preview = () => group.querySelector('[data-project-icon]')!;
+    const fallback = preview().getAttribute('data-project-icon');
+    const update = (version: string) => {
+      const image = { path: 'public/icon.svg', url: `/api/projects/p3/icon?v=${version}` };
+      act(() => mock.broadcast('project', { project: { ...project, badge: { ...project.badge, image } } }));
+      return image.url;
+    };
+
+    const first = update('1');
+    await dialog.findByText('Using public/icon.svg');
+    const img = preview().querySelector('img')!;
+    expect(img.getAttribute('src')).toBe(first);
+    expect(img.getAttribute('alt')).toBe('');
+    fireEvent.error(img);
+    expect(preview().getAttribute('data-project-icon')).toBe(fallback);
+    const replacement = update('2');
+    await waitFor(() => expect(preview().querySelector('img')?.getAttribute('src')).toBe(replacement));
+    await user.click(dialog.getByRole('button', { name: 'Choose icon' }));
+    const book = dialog.getByRole('button', { name: 'Book' });
+    expect(book.querySelector('img')).toBeNull();
+    await user.click(book);
+    expect(preview().getAttribute('data-project-icon')).toBe('book');
+    await user.click(dialog.getByRole('button', { name: 'Use public/icon.svg' }));
+    expect(preview().querySelector('img')?.getAttribute('src')).toBe(replacement);
+    await user.click(dialog.getByRole('button', { name: 'Use teal' }));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => {
+      const badge = (await api.projects()).find((p) => p.id === project.id)!.badge;
+      expect(badge).toMatchObject({ pinned: false, color: 'teal', icon: 'book' });
+      expect(badge.image).toBeUndefined();
+    });
+  });
+
   test('project icons preview without saving, cancel cleanly and save a manual icon and colour', async () => {
     const { user } = renderApp();
     const suggest = vi.spyOn(api, 'suggestProjectIcon');
@@ -297,7 +335,7 @@ describe('edit project', () => {
     await user.click(dialog.getByRole('button', { name: 'Rocket' }));
     await user.click(dialog.getByRole('button', { name: 'Use teal' }));
     await user.click(dialog.getByRole('button', { name: 'Save' }));
-    await waitFor(async () => expect(await saved()).toEqual({ ...original, icon: '🚀', color: 'teal' }));
+    await waitFor(async () => expect(await saved()).toEqual({ ...original, icon: '🚀', color: 'teal', pinned: true }));
     expect(suggest).toHaveBeenCalledTimes(1);
   });
 

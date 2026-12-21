@@ -494,6 +494,14 @@ func (m *Manager) Start(ctx context.Context) error {
 	} else {
 		skillDirs = []string{skills}
 	}
+	// Read files before taking the manager lock. Subsequent title checks
+	// refresh only the Project that owns the Thread.
+	images := make(map[string]*projectImage)
+	for id, p := range cfg.WebProjects {
+		if !p.Scratch {
+			images[id] = findProjectImage(id, p.Dir)
+		}
+	}
 	m.mu.Lock()
 	m.infos = infos
 	m.skillDirs = skillDirs
@@ -504,6 +512,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	for id, p := range cfg.WebProjects {
 		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCheckCommand(p.CheckCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed, specSuggest: p.SpecSuggest, StepAgents: loadedStepAgents(p.StepAgents), SpecsRepo: clonedSpecsRepo(p.SpecsRepo), SpecsRepoNote: p.SpecsRepoNote}
+		m.projects[id].image = images[id]
 		if p.Scratch {
 			m.projects[id].Unavailable = scratchUnavailable
 		}

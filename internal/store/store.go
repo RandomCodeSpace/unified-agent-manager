@@ -1043,6 +1043,8 @@ type WebBadge struct {
 	Text  string `json:"text"`
 	Color string `json:"color"`
 	Icon  string `json:"icon,omitempty"`
+	// Pinned keeps an owner's choice ahead of an icon found in the Project.
+	Pinned bool `json:"pinned,omitempty"`
 }
 
 // WebTaskDefaults are the settings a new Task starts with, shared by every

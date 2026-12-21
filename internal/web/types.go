@@ -185,6 +185,8 @@ type Project struct {
 	// read with Branch and never stored. MarshalJSON sends it as web_url
 	// when BranchLink gives none.
 	originWeb string
+	// The latest local image is immutable and never stored in the config.
+	image *projectImage
 }
 
 // TaskDefaults are the settings a new Task starts with (Settings). The
@@ -200,12 +202,13 @@ type TaskDefaults struct {
 }
 
 // Badge is a Project's badge: Text is two uppercase ASCII letters or digits,
-// unique among Projects. Color is one of badgeColors. The browser derives
-// an icon from Text when Icon is empty.
+// unique among Projects. Icon falls back to a symbol derived from Text.
+// A Project image takes precedence unless the owner pinned the badge.
 type Badge struct {
-	Text  string `json:"text"`
-	Color string `json:"color"`
-	Icon  string `json:"icon,omitempty"`
+	Text   string `json:"text"`
+	Color  string `json:"color"`
+	Icon   string `json:"icon,omitempty"`
+	Pinned bool   `json:"pinned,omitempty"`
 }
 
 // Settings are the web interface's settings, shared by every browser.

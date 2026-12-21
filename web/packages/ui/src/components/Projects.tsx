@@ -8,6 +8,7 @@ import {
   describeError,
   offers,
   isStatus,
+  type Badge,
   type BranchLinkDetection,
   type Project,
   type SessionSummary,
@@ -103,8 +104,7 @@ export function AddProjectDialog({
     try {
       const added = await api.createProject({ dir: dir.trim(), name: name.trim() || undefined });
       onAdded(added);
-      // The project already has a local icon. A failed suggestion needs no retry.
-      if (suggestIcon) void api.suggestProjectIcon(added.id, { assign: true }).catch(() => {});
+      if (suggestIcon && !added.badge.image) void api.suggestProjectIcon(added.id, { assign: true }).catch(() => {});
       onClose();
     } catch (err) {
       const existing = isStatus(err, 409) ? err.body.project_id : undefined;
@@ -239,7 +239,7 @@ export function AddProjectDialog({
           </Field>
           <label htmlFor="add-suggest-icon" className="flex items-center gap-2 text-ui text-body">
             <Checkbox id="add-suggest-icon" checked={suggestIcon} disabled={busy} onCheckedChange={setSuggestIcon} />
-            Let AI choose an icon using only the project name
+            Let AI choose an icon from the project name if the folder has none
           </label>
           {error && (
             <Note tone="error" role="alert">
@@ -379,12 +379,14 @@ export function EditProjectDialog({
   onClose,
   onClosed,
   project,
+  liveBadge = project.badge,
   tasks,
   onUpdated,
   onRemoved,
   onRoutines,
 }: DialogLifecycle & {
   project: Project;
+  liveBadge?: Badge;
   tasks: SessionSummary[];
   onUpdated: (p: Project) => void;
   onRemoved: (id: string) => void;
@@ -394,7 +396,10 @@ export function EditProjectDialog({
   const { meta, settings, openSdd } = useApp();
   const first = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(project.name);
-  const [badge, setBadge] = useState(project.badge);
+  const [draftBadge, setBadge] = useState<Badge>();
+  // Track the file while editing without replacing the owner's draft or the other fields' saved values.
+  const badge = draftBadge ? { ...draftBadge, image: liveBadge.image } : liveBadge;
+  const image = badge.pinned ? undefined : badge.image;
   const [choosing, setChoosing] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [localChoice, setLocalChoice] = useState(false);
@@ -404,8 +409,8 @@ export function EditProjectDialog({
     setError(null);
     try {
       const choice = await api.suggestProjectIcon(project.id, { exclude: icon });
-      setBadge({ ...badge, icon: choice.icon });
-      setLocalChoice(choice.local);
+      setBadge({ ...badge, icon: choice.icon || undefined, pinned: false });
+      setLocalChoice(choice.local && !choice.image);
     } catch (err) {
       setError(describeError(err));
     } finally {
@@ -448,8 +453,8 @@ export function EditProjectDialog({
       const changed = link.trim() !== (project.branch_link ?? '');
       let updated = await api.updateProject(project.id, {
         name: name.trim(),
-        ...((badge.icon !== project.badge.icon || badge.color !== project.badge.color) && {
-          badge: { icon, color: badge.color },
+        ...(draftBadge && {
+          badge: { icon: badge.icon ?? '', color: badge.color, pinned: !!badge.pinned },
         }),
         ...(changed && { branch_link: link.trim() }),
         ...(style !== (project.output_style ?? '') && { output_style: style }),
@@ -540,33 +545,47 @@ export function EditProjectDialog({
               variant="ghost"
               loading={generating}
               onClick={regenerate}
-              title="Use AI to suggest an icon based on the saved project name"
+              title="Check the project folder first. If it has no icon, ask AI using only the saved project name."
             >
               <RefreshCw aria-hidden="true" />
               Regenerate
             </Button>
           </div>
-          <span role="status" className={localChoice ? 'text-caption text-muted' : 'sr-only'}>
-            {localChoice ? 'Picked locally. ' : ''}
-            {iconName}, {badge.color}
+          <span role="status" className={image || localChoice ? 'text-caption text-muted' : 'sr-only'}>
+            {image ? `Using ${image.path}` : `${localChoice ? 'Picked locally. ' : ''}${iconName}, ${badge.color}`}
           </span>
+          {badge.pinned && !project.scratch && (
+            <Button
+              variant="secondary"
+              className="self-start"
+              onClick={() => {
+                setBadge({ ...badge, pinned: false });
+                setLocalChoice(false);
+              }}
+            >
+              {badge.image ? `Use ${badge.image.path}` : 'Use project icon when available'}
+            </Button>
+          )}
           {choosing && (
             <div className="grid grid-cols-5 justify-items-center gap-1 @min-[356px]:grid-cols-10 pointer-coarse:@max-[480px]:grid-cols-5">
               {[...PROJECT_ICONS, ...PROJECT_EMOJI].map(([value, label]) => (
                 <Button
                   key={value}
-                  variant={value === icon ? 'secondary' : 'ghost'}
+                  variant={!image && value === icon ? 'secondary' : 'ghost'}
                   size="icon-md"
                   aria-label={label}
                   title={label}
-                  aria-pressed={value === icon}
+                  aria-pressed={!image && value === icon}
                   className="aria-pressed:ring-2 aria-pressed:ring-primary"
                   onClick={() => {
-                    setBadge({ ...badge, icon: value });
+                    setBadge({ ...badge, icon: value, pinned: true });
                     setLocalChoice(false);
                   }}
                 >
-                  <ProjectBadge badge={{ ...badge, icon: value }} className="size-6 bg-transparent text-chat-lg" />
+                  <ProjectBadge
+                    badge={{ ...badge, icon: value, pinned: true }}
+                    className="size-6 bg-transparent text-chat-lg"
+                  />
                 </Button>
               ))}
               {PICKED_BADGE_COLORS.map((color) => (

@@ -454,6 +454,9 @@ func titleTexts(items []agentapi.Item) (text, reply string) {
 func (m *Manager) title(s *webSession, titler agentapi.Titler, models []titleCandidate, blobs []agentapi.Blob, req agentapi.TitleRequest, call UtilityCall, renames uint64, stillOK func() bool) {
 	defer log.Recover("title", &m.mu)
 	defer m.titles.Done()
+	if req.Summary == "" { // First title. Regeneration already checked in retitle.
+		m.refreshProjectImage(call.ProjectID)
+	}
 	title, model := m.generateTitle(s.id, s.provider, titler, models, blobs, req, call)
 	req.Model = model
 	m.mu.Lock()
