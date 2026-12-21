@@ -10,6 +10,7 @@ import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
 import { PanelFoot, PanelHead } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
 import { Tip } from './ui/tooltip';
+import { Uam, uamText } from './ui/uam';
 
 /**
  * The Task's background shells in the composer toolbar (DESIGN.md Background tasks): the
@@ -136,7 +137,7 @@ export function BackgroundTasks({
                   {close}
                 </div>
                 <p className="pl-6 text-caption tabular-nums text-muted">
-                  {shown.known ? status : 'Last reported tasks. Their current status is unavailable.'}
+                  {shown.known ? uamText(status) : 'Last reported tasks. Their current status is unavailable.'}
                 </p>
               </PanelHead>
               <ul className="max-h-64 min-h-0 space-y-2 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-1 pb-3 text-caption text-muted">
@@ -193,7 +194,7 @@ export function BackgroundTasks({
                     </code>
                     {task.stop_refused ? (
                       <p className="pt-1">
-                        UAM cannot stop this shell: Copilot refused the stop. It runs until it ends by itself.
+                        <Uam /> cannot stop this shell: Copilot refused the stop. It runs until it ends by itself.
                       </p>
                     ) : (
                       // A stop that failed no longer matters once the shell has ended.

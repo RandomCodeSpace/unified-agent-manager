@@ -30,19 +30,13 @@ import { initialState, loggedIn, reducer, type Auth } from './state';
 import { AppContext, Dot, useMedia } from './components/common';
 import { ModelCallsContext } from './components/ModelPhase';
 import { MessageOutcomesContext, MessagePairsContext } from './components/Messages';
+import { Uam, UamMark, uamText } from './components/ui/uam';
 import { Login } from './components/Login';
 import { Home } from './components/Home';
 import { NewTaskPalette } from './components/ProjectPicker';
 const AddProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.AddProjectDialog })));
 const EditProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.EditProjectDialog })));
-import {
-  Brand,
-  CONNECTION_TEXT,
-  Sidebar,
-  SidebarRail,
-  SidebarToggle,
-  type WorkspaceActions,
-} from './components/Sidebar';
+import { CONNECTION_TEXT, Sidebar, SidebarRail, SidebarToggle, type WorkspaceActions } from './components/Sidebar';
 import { cn } from './lib/cn';
 import { newTaskKey, parseDraft, serializeDraft } from './lib/drafts';
 import {
@@ -883,7 +877,9 @@ export default function App() {
   if (auth === 'checking') {
     return (
       <main className="grid h-dvh place-items-center text-caption text-muted" aria-busy="true">
-        <Brand />
+        <span role="img" aria-label="UAM" title="UAM">
+          <UamMark className="size-9 text-ink" />
+        </span>
       </main>
     );
   }
@@ -1238,7 +1234,9 @@ export default function App() {
                           {/* shortcut: matches the store's ErrSetAside text, whose message says what to do instead; a typed field if more kinds need their own advice */}
                           <span className="flex-1">
                             Threads could not be saved: {state.saveError}.
-                            {state.saveError.includes('was set aside') ? '' : ' UAM tries again with the next change.'}
+                            {state.saveError.includes('was set aside')
+                              ? ''
+                              : uamText(' UAM tries again with the next change.')}
                           </span>
                         </output>
                       )}
@@ -1270,7 +1268,7 @@ export default function App() {
                               )}
                             >
                               <Dot tone="accent" />
-                              UAM was updated.
+                              <Uam /> was updated.
                               <Button size="sm" variant="primary" onClick={() => window.location.reload()}>
                                 Reload
                               </Button>

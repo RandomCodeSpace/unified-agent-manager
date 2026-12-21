@@ -5,13 +5,21 @@ import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { checkReceipt } from '../../lib/receipts';
 import type { IdentityTone } from '../../lib/subagents';
-import { completedDuration, formatMs, localToolMs, type Entry, type TurnSummary } from '../../lib/transcript';
+import {
+  completedDuration,
+  formatMs,
+  isUamCall,
+  localToolMs,
+  type Entry,
+  type TurnSummary,
+} from '../../lib/transcript';
 import { clockTime, dateTime } from '../common';
 import { DetailVisibility, useDisclosure } from '../Details';
 import { NoRecordSlot } from '../Receipts';
 import { useReferenceLedger } from '../References';
 import { SubagentChip, useFusionRoute, useLocateItem, useScope } from '../Subagents';
 import { Button } from '../ui/button';
+import { UamMark } from '../ui/uam';
 import { Collapse } from '../ui/collapse';
 import { PHONE } from '../ui/dialog';
 import {
@@ -31,6 +39,7 @@ import {
 } from './shared';
 import { Timeline } from './timeline';
 import { useTurnOutcome } from './turnOutcome';
+import { openCall } from '../../lib/turnState';
 
 const TurnWaybill = lazy(() => import('../TurnWaybill').then((m) => ({ default: m.TurnWaybill })));
 
@@ -292,6 +301,9 @@ export const TurnHead = memo(
             )}
             onClick={toggle}
           >
+            {!open && entries.some(({ item }) => item?.tool && !openCall(item.tool.status) && isUamCall(item.tool)) && (
+              <UamMark mono className="size-3.5" />
+            )}
             {activityOnly && 'Activity'}
             {counts.length > 0 && (
               <span className="min-w-0 truncate">

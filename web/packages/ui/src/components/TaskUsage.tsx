@@ -20,6 +20,7 @@ import { Input } from './ui/input';
 import { Meter } from './ui/meter';
 import { PanelSection } from './ui/panel';
 import { HelpTip } from './ui/tooltip';
+import { Uam } from './ui/uam';
 
 const number = new Intl.NumberFormat('en-US');
 const requestCost = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 15 });
@@ -297,8 +298,8 @@ function Budget({
             <span className="min-w-0">% account quota used</span>
           </div>
           <p className="text-caption text-muted">
-            Near the limit the agent is told to wrap up. At it, uam denies new tools and has the agent write a handoff,
-            then holds the Thread. Changing the budget counts AI credits from then.
+            Near the limit the agent is told to wrap up. At it, <Uam>uam</Uam> denies new tools and has the agent write
+            a handoff, then holds the Thread. Changing the budget counts AI credits from then.
           </p>
           <div className="flex gap-2">
             <Button

@@ -165,7 +165,7 @@ func (m *Manager) suggestProject(id string) (Project, bool, string, error) {
 	if p == nil || p.Scratch {
 		return Project{}, false, "", errProjectNotFound
 	}
-	return *p, m.settings.SpecTools && m.settings.SDDSuggestExtensions, m.settings.SDDSpecKitCatalogs, nil
+	return *p, m.settings.specEnabled(spectools.SpecKit) && m.settings.SDDSuggestExtensions, m.settings.SDDSpecKitCatalogs, nil
 }
 
 // SpecSuggestions lists the Spec Kit extensions suggested for Project id.

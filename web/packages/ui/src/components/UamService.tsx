@@ -10,6 +10,7 @@ import { TaskList } from './taskActions';
 import { Button, corner } from './ui/button';
 import { PHONE } from './ui/dialog';
 import { floatClass, popupClass as floatingClass } from './ui/menu';
+import { Uam, uamText } from './ui/uam';
 
 const RESTART_KEY = 'uam.restart';
 
@@ -306,7 +307,7 @@ export function RestartConfirm({
               initialFocus={forceRef}
               className={cn(floatingClass, 'flex w-80 max-w-[calc(100vw-16px)] flex-col gap-1 p-3 text-ui text-body')}
             >
-              <BasePopover.Title className="text-ui font-medium text-ink">{title}</BasePopover.Title>
+              <BasePopover.Title className="text-ui font-medium text-ink">{uamText(title)}</BasePopover.Title>
               <BasePopover.Description className="text-caption text-muted">{description}</BasePopover.Description>
               {list}
               {buttons}
@@ -323,7 +324,7 @@ export function RestartConfirm({
         <BaseAlertDialog.Backdrop forceRender className={alertBackdropClass} />
         <BaseAlertDialog.Viewport className={alertViewportClass}>
           <BaseAlertDialog.Popup data-popup="" className={alertPopupClass} initialFocus={forceRef}>
-            <BaseAlertDialog.Title className="text-display-sm text-ink">{title}</BaseAlertDialog.Title>
+            <BaseAlertDialog.Title className="text-display-sm text-ink">{uamText(title)}</BaseAlertDialog.Title>
             <BaseAlertDialog.Description className="mt-2 text-ui text-body">{description}</BaseAlertDialog.Description>
             {list}
             {buttons}
@@ -481,7 +482,9 @@ export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
   if (!status) {
     return error ? (
       <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1">Could not read the UAM version: {error}</span>
+        <span className="min-w-0 flex-1">
+          Could not read the <Uam /> version: {error}
+        </span>
         <Button size="sm" variant="secondary" onClick={() => setReads((n) => n + 1)}>
           Retry
         </Button>
@@ -500,7 +503,7 @@ export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
 
   const doneText = done && (
     <>
-      UAM restarted on {done.version}.
+      <Uam /> restarted on {done.version}.
       {done.interrupted && done.interrupted.length > 0 && (
         <>
           {' '}
@@ -533,7 +536,7 @@ export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
               <>
                 {newer && (
                   <Note className="[overflow-wrap:anywhere]">
-                    UAM {newer} is installed (running {status.running}).
+                    <Uam /> {newer} is installed (running {status.running}).
                   </Note>
                 )}
                 {status.restart === 'pending' && (
@@ -590,7 +593,7 @@ export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
             onClick={onPressRestart}
           >
             <RotateCw aria-hidden="true" />
-            {newer ? `Restart onto ${newer}` : 'Restart UAM'}
+            {newer ? `Restart onto ${newer}` : uamText('Restart UAM')}
           </Button>
         )}
       </div>

@@ -20,7 +20,7 @@ import {
   threadState,
   type Project,
 } from './harness';
-import { openSettings, threadId } from './settings-helpers';
+import { keepSettings, openSettings, threadId } from './settings-helpers';
 
 /** The files of a Spec Kit 1.5.1 project set up for Copilot, with its constitution filled in. */
 function specKitFolder(dir: string) {
@@ -41,6 +41,40 @@ function specKitFolder(dir: string) {
     '# Fixture Constitution\n\n## Core Principles\n\n### I. Small changes\n\nEvery change is small and tested.\n\n**Version**: 1.0.0 | **Ratified**: 2026-12-17\n',
   );
 }
+
+test('Features keeps the workflow choice across reloads and only offers the selected workflow', async ({
+  page,
+  uam,
+  workdir,
+  project,
+}) => {
+  specKitFolder(workdir);
+  const restore = await keepSettings(uam, ['spec_tools', 'speckit_enabled', 'openspec_enabled']);
+  try {
+    const spec = () => uam.api('GET', `/api/projects/${project.id}/spec`);
+    expect(await spec()).toMatchObject({ tool: 'speckit' });
+    await openSettings(page, 'Features');
+    const toggle = page.getByRole('switch', { name: 'Spec-driven development' });
+    const picker = page.getByRole('radiogroup', { name: 'SDD workflows' });
+    const openSpec = picker.getByRole('radio', { name: 'OpenSpec' });
+    await expect(picker.getByRole('radio', { name: 'Both' })).toBeChecked();
+    await openSpec.click();
+    await expect(openSpec).toBeChecked();
+    await toggle.click();
+    await expect(picker).toBeHidden();
+    await page.reload();
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(openSpec).toBeChecked();
+    await openHome(page);
+    await newThread(page, project);
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+    expect(await spec()).not.toMatchObject({ tool: 'speckit' });
+    await expect(page.getByRole('button', { name: 'Use Spec Kit', exact: true })).toHaveCount(0);
+  } finally {
+    await restore();
+  }
+});
 
 test('a Spec Kit Project offers its steps on a new Thread; the first step shows as its badge; the switch turns it off', async ({
   page,
@@ -80,8 +114,8 @@ test('a Spec Kit Project offers its steps on a new Thread; the first step shows 
     };
     expect(state.thread).toMatchObject({ mode: 'accepted', tool: 'speckit' });
 
-    await openSettings(page, 'Projects & worktrees');
-    const toggle = page.getByRole('switch', { name: 'Spec Kit and OpenSpec' });
+    await openSettings(page, 'Features');
+    const toggle = page.getByRole('switch', { name: 'Spec-driven development' });
     await expect(toggle).toBeChecked();
     await toggle.click();
     await expect(toggle).not.toBeChecked();

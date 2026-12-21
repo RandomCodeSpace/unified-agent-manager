@@ -81,7 +81,7 @@ func specifyPath() string {
 // org catalogs again.
 func (m *Manager) SpecExtensions(ctx context.Context, project string, refresh bool) (SpecExtensions, error) {
 	m.mu.Lock()
-	on, source, suggest := m.settings.SpecTools, m.settings.SDDSpecKitCatalogs, m.settings.SDDSuggestExtensions
+	settings, source, suggest := m.settings, m.settings.SDDSpecKitCatalogs, m.settings.SDDSuggestExtensions
 	all := m.projectsLocked()
 	m.mu.Unlock()
 	projects := slices.DeleteFunc(all, func(p Project) bool { return p.Scratch })
@@ -89,8 +89,11 @@ func (m *Manager) SpecExtensions(ctx context.Context, project string, refresh bo
 		return SpecExtensions{}, errProjectNotFound
 	}
 	out := SpecExtensions{Catalogs: []spectools.Catalog{}, Extensions: []SpecExtension{}, Projects: []SpecExtensionProject{}}
-	if !on {
+	if !settings.specEnabled(spectools.SpecKit) {
 		out.Note = "Spec Kit and OpenSpec are off in Settings"
+		if settings.SpecTools {
+			out.Note = "Spec Kit is off in Settings"
+		}
 		return out, nil
 	}
 	installed := make([][]spectools.InstalledExtension, len(projects))
@@ -155,13 +158,13 @@ func (m *Manager) ChangeSpecExtension(id string, in SpecExtensionAction) (SpecSe
 	case !spectools.ValidExtensionID(in.ID):
 		return SpecSetupResult{}, newError(http.StatusBadRequest, "not a valid extension id")
 	}
-	if _, err := m.specSetupDir(id); err != nil {
+	if _, err := m.specSetupDir(id, spectools.SpecKit); err != nil {
 		return SpecSetupResult{}, err
 	}
 	lock, _ := m.specSetups.LoadOrStore(id, new(sync.Mutex))
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
-	dir, err := m.specSetupDir(id)
+	dir, err := m.specSetupDir(id, spectools.SpecKit)
 	if err != nil {
 		return SpecSetupResult{}, err
 	}
@@ -196,7 +199,7 @@ func (m *Manager) ChangeSpecExtension(id string, in SpecExtensionAction) (SpecSe
 	}
 	// The Project, the switch, the service, the folder and the catalogs
 	// setting may have changed while the catalogs loaded.
-	if _, err := m.specSetupDir(id); err != nil {
+	if _, err := m.specSetupDir(id, spectools.SpecKit); err != nil {
 		return SpecSetupResult{}, err
 	}
 	m.mu.Lock()

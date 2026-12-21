@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="title desc">
-  <title id="title">Unified Agent Manager dashboard preview</title>
+  <title id="title">UAM dashboard preview</title>
   <desc id="desc">A terminal dashboard showing Codex, Claude Code, Copilot, and Oh My Pi sessions with running, stopped, and failed states.</desc>
 
   <defs>

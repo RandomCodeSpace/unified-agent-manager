@@ -32,7 +32,15 @@ in the Thread's folder and sends each step as the tool's own command. Only
 an Assisted Thread's check before the next step calls a model, the
 Decision model, described in "Steps that start by themselves" below.
 
-UAM guides Spec Kit 1.x and OpenSpec 2.x.
+UAM guides Spec Kit 1.x and OpenSpec 2.x. In [[guide/settings#Features]],
+choose either workflow or both. Both start enabled. Turning a workflow
+off hides its setup and stops its guided steps. A Thread using that
+workflow keeps its history. It does not switch tools or run a queued
+step when you turn the workflow back on.
+
+Turning off **Spec-driven development** hides the SDD settings page and
+keeps your workflow choice. These switches control UAM's guidance and
+automation. You can still use installed commands and skills directly.
 
 OpenSpec sends usage telemetry and checks for updates unless told not
 to. UAM turns both off for every OpenSpec command it starts, the setup
@@ -204,10 +212,13 @@ or restores a backup, it removes a choice that fails these checks, and
 **Edit project** shows "Specs repo setting was invalid and was removed".
 
 When the specs repo is gone, the step row says so and the **Feature**
-panel shows nothing until it is back or the Project picks again. Turning
-the setting off takes the folder away from open Threads at once. While
-one of them works, UAM refuses the change until it is idle. Off, every
-Project keeps its specs in its own folder.
+panel shows nothing until it is back or the Project picks again.
+
+Turning off **Allow a specs repo** or **Spec-driven development** removes
+the folder access that UAM granted for the workflow. If an affected Thread
+is running or waiting, UAM asks you to wait until it is idle. UAM keeps
+the folder choice for when you turn the setting back on. While SDD is on
+and **Allow a specs repo** is off, Projects keep new specs in their own folders.
 
 ## Extensions
 
@@ -464,8 +475,8 @@ The **Start the next step by itself** switch in [[guide/settings#SDD|Settings
 → SDD]] turns this on. It is off by default. With it off, every mode waits
 for your click.
 
-The [[guide/settings|Spec Kit and OpenSpec]] switch in **Projects &
-worktrees** turns the feature off.
+Turn off **Spec-driven development** in [[guide/settings#Features]] to
+stop both workflows.
 
 ### From a GitLab issue
 

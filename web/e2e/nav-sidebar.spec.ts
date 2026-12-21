@@ -342,6 +342,12 @@ test('Settled: settling while it is closed flashes its header; open, it lists th
   const shelfRow = (name: string) =>
     threads(page).getByRole('button', { name: `${project.name}, ${name}`, exact: true });
   await expect(header).toHaveAccessibleName('Settled 10');
+  await expect(header.locator('.fade-rule')).toHaveCount(0);
+  const [label, count, arrow] = await header
+    .locator(':scope > *')
+    .evaluateAll((elements) => elements.map((el) => el.getBoundingClientRect().toJSON()));
+  expect(count.left - label.right).toBeGreaterThan(arrow.left - count.right);
+  expect(arrow.left - count.right).toBeLessThan(16);
   await expect(header).toHaveAttribute('aria-expanded', 'false');
   await expect(shelfRow(names[9])).toBeHidden();
 

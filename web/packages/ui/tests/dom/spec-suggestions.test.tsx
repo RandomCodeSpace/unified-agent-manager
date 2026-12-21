@@ -4,7 +4,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, type SpecSuggestions } from '../../src/api';
-import { openMenu, renderApp } from './render';
+import { openMenu, renderApp, withUam } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -87,7 +87,7 @@ describe('Settings → SDD switch', () => {
     const { user } = await openSdd('extensions');
     const toggle = screen.getByRole('switch', { name: 'Suggest extensions for each Project' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(screen.getByText(/UAM matches extensions to the git host, CI files, issue templates/)).toBeTruthy();
+    expect(screen.getByText(withUam(/UAM matches extensions to the git host, CI files, issue templates/))).toBeTruthy();
     const menu = await openMenu(user, /^Project: All/);
     await user.click(menu.getByRole('menuitemradio', { name: /unified-agent-manager/ }));
     await screen.findByRole('button', { name: 'Project: unified-agent-manager' });

@@ -8,15 +8,12 @@ import { Appear } from './ui/appear';
 import { EXIT_MS, usePresence } from './ui/collapse';
 import { CommandRunner, type TerminalHandle } from './CommandRunner';
 
-/** The header of the non-Task views while the sidebar is a drawer (narrow): its toggle, the brand, the connection. */
+/** On narrow screens the sidebar toggle already shows the brand. */
 /** A lost connection is the main pane's banner right above this header, so the header does not repeat it. */
 export function PaneHeader({ leading }: Readonly<{ leading: React.ReactNode }>) {
   return (
     <header className={VIEW_BAR}>
-      <div className={BAR_BOX}>
-        {leading}
-        <span className="text-title font-semibold text-ink">UAM</span>
-      </div>
+      <div className={BAR_BOX}>{leading}</div>
     </header>
   );
 }

@@ -23,15 +23,17 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     const limit = page
       .getByRole('form', { name: 'Daily limit' })
       .getByRole('spinbutton', { name: 'Daily limit (calls)' });
-    const terminal = page.getByRole('region', { name: 'Access' }).getByRole('switch', { name: 'Terminal' });
+    const terminal = page.getByRole('switch', { name: 'Terminal' });
+    const messaging = page.getByRole('switch', { name: 'Thread messaging' });
 
     await openSettings(page, 'Conversation');
     await composer.getByRole('radio', { name: 'After this turn' }).click();
     await expect(composer.getByRole('radio', { name: 'After this turn' })).toBeChecked();
     await composer.getByRole('switch', { name: 'Suggest replies' }).click();
     await expect(composer.getByRole('switch', { name: 'Suggest replies' })).not.toBeChecked();
-    await composer.getByRole('switch', { name: 'Threads can message each other' }).click();
-    await expect(composer.getByRole('switch', { name: 'Threads can message each other' })).toBeChecked();
+    await openSettings(page, 'Features');
+    await messaging.click();
+    await expect(messaging).toBeChecked();
 
     await openSettings(page, 'New threads');
     await threshold.click();
@@ -43,7 +45,7 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     await page.getByRole('form', { name: 'Daily limit' }).getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('meter', { name: 'Background AI calls today' })).toHaveAttribute('aria-valuemax', '50');
 
-    await openSettings(page, 'UAM and access');
+    await openSettings(page, 'Features');
     await terminal.click();
     await expect(terminal).toBeChecked();
 
@@ -62,12 +64,13 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     await openSettings(page, 'Conversation');
     await expect(composer.getByRole('radio', { name: 'After this turn' })).toBeChecked();
     await expect(composer.getByRole('switch', { name: 'Suggest replies' })).not.toBeChecked();
-    await expect(composer.getByRole('switch', { name: 'Threads can message each other' })).toBeChecked();
+    await openSettings(page, 'Features');
+    await expect(messaging).toBeChecked();
     await openSettings(page, 'New threads');
     await expect(threshold).toHaveText('60%');
     await openSettings(page, 'Background AI');
     await expect(limit).toHaveValue('50');
-    await openSettings(page, 'UAM and access');
+    await openSettings(page, 'Features');
     await expect(terminal).toBeChecked();
 
     // 80% is the default: choosing it again stores nothing.

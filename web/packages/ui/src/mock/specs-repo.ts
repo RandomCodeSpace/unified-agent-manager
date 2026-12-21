@@ -114,7 +114,8 @@ export function specsRepoMock({
     route(method: string, url: URL, body: Record<string, unknown>): Response | null {
       const path = url.pathname;
       if (!path.startsWith('/api/specs-repos') && !/^\/api\/projects\/[^/]+\/specs-repo$/.test(path)) return null;
-      if (!settings().sdd_specs_repo) return json(404, { error: 'specs repos are off in Settings' });
+      if (!settings().spec_tools || !settings().sdd_specs_repo)
+        return json(404, { error: 'specs repos are off in Settings' });
       if (path === '/api/specs-repos' && method === 'GET') return json(200, { folders: list() });
       if (path === '/api/specs-repos/check' && method === 'GET') {
         const dir = url.searchParams.get('dir') ?? '';

@@ -6,7 +6,7 @@ import { CopilotAccount } from '../../src/components/CopilotAccount';
 import { AppContext } from '../../src/components/common';
 import { DEFAULT_SETTINGS } from '../../src/state';
 import { install } from '../../src/mock/install';
-import { fill, renderApp, sidebar } from './render';
+import { fill, renderApp, sidebar, withUam } from './render';
 
 async function account() {
   (await screen.findByRole('button', { name: 'GitHub Copilot', exact: true })).click();
@@ -398,13 +398,17 @@ describe('one linked Copilot account', () => {
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(
       dialog.getByText(
-        'Copilot stays signed in as octocat in a way UAM cannot sign out, so this server links that account right away. Every thread on this server uses it.',
+        withUam(
+          'Copilot stays signed in as octocat in a way UAM cannot sign out, so this server links that account right away. Every thread on this server uses it.',
+        ),
       ),
     ).toBeTruthy();
     await user.click(dialog.getByRole('button', { name: 'Unlink' }));
     expect(
       await card.findByText(
-        'Unlinked octocat. Copilot is still signed in as octocat in a way UAM cannot sign out, so this server is linked to that account now.',
+        withUam(
+          'Unlinked octocat. Copilot is still signed in as octocat in a way UAM cannot sign out, so this server is linked to that account now.',
+        ),
       ),
     ).toBeTruthy();
   });

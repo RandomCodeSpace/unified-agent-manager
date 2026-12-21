@@ -1,7 +1,7 @@
 ---
 id: guide/settings
 kind: guide
-summary: Settings view navigation rail and options across Threads, Models & AI, Accounts, Replies (Output styles), Server, and This browser.
+summary: Find a setting, turn features on or off, and configure Threads, models, accounts and the server.
 status: current
 topics: [settings, preferences, output-styles, task-defaults, configuration]
 covers:
@@ -26,6 +26,27 @@ Open **Settings** and type a control or option into **Find a setting**.
 Press Enter to go there without changing it. Esc returns to your Thread.
 Settings apply across browsers unless marked **This browser**.
 
+## Features
+
+Use **Settings → Features** to turn a feature on or off for the server.
+Turning a feature off hides its controls and keeps its saved configuration.
+Search for the feature in **Find a setting** to turn it back on.
+
+- **Spec-driven development** controls [[#SDD]]. Choose Spec Kit, OpenSpec
+  or both. Turning the main switch off keeps that choice.
+- [[guide/conversation#Check gate]] runs project checks after edits in
+  Allow all. Review each project's command before using it.
+- [[guide/agents-and-automation|Thread messaging]] lets linked Threads
+  exchange messages. Grouping a parent and its children does not grant
+  permission to exchange messages.
+- [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default|Autopilot]]
+  lets a Thread keep working across turns. Routines have a separate setting.
+- [[guide/agents-and-automation#Event routines|Event triggers for routines]]
+  lets repository events start routines. Turning this off pauses those routines.
+- [[guide/approvals-and-safety#Terminal|Terminal]] gives everyone signed
+  in a shell as the service user.
+- [[guide/backups|Backups]] makes **Server → Backups** available.
+
 ## Threads
 
 - **New threads** sets the starting model, effort, context size and permissions
@@ -33,22 +54,21 @@ Settings apply across browsers unless marked **This browser**.
   The [[guide/usage-and-budgets#Compacting|compaction threshold]] also
   applies to existing Threads when reopened.
 - **Conversation** controls whether Enter adds to a running turn (**Send now**)
-  or queues the message (**After this turn**). Look here for suggestions,
-  messages between Threads and child Thread reports. **Show provider icons
+  or queues the message (**After this turn**). Look here for suggestions
+  and child Thread reports. **Show provider icons
   on Threads** adds the [[guide/threads#Sidebar|model providers]] a Thread
   used to its sidebar row. **Retry failed turns**
   continues after rate limits or compacts a full context and continues once.
   Your next message, Stop or settling cancels a pending retry. **Offer
   Fusion when a model is rate-limited** lets Copilot offer to finish a
-  rate-limited request on Fusion; UAM asks you each time. Review
-  [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default|Autopilot]]
-  before enabling it under **High risk**. The
+  rate-limited request on Fusion. UAM asks you each time. The
   [[guide/approvals-and-safety#Launch confirmations|launch preference]]
-  there lets you require confirmation for every new Thread in Allow all.
+  under **High risk** lets you require confirmation for every new Thread in Allow all.
 - **Projects & worktrees** sets the default folder and branch prefix. Review
-  disk usage here. Before enabling [[guide/conversation#Check gate]], check
-  which command each Project will run after edits. **Spec Kit and
-  OpenSpec**, on by default, reads a Project's Spec Kit (`.specify/`) or
+  disk usage here. With [[guide/conversation#Check gate]] on, this page
+  also shows the command each Project runs after edits.
+- **SDD** configures [[guide/spec-tools|Spec Kit and OpenSpec]]. By
+  default UAM reads a Project's Spec Kit (`.specify/`) or
   OpenSpec (`openspec/`) files to offer the tool's workflow in a Thread and
   show its steps. UAM does not install either tool. With the switch off,
   UAM does not read those files and does not show the workflow. When a
@@ -66,15 +86,17 @@ Settings apply across browsers unless marked **This browser**.
 
 ## SDD
 
-This section appears when the Spec Kit (`specify`) or OpenSpec
-(`openspec`) command is on UAM's `PATH`. Its first switch, **Start the
-next step by itself**, is off by default. With it on, when a guided step ends, an Allow
-all Thread starts the next one, and an Assisted Thread starts it when the
-Decision model finds no question left for you. See
-[[guide/spec-tools#Steps that start by themselves]]. The section then
-names the commands it found and shows only their fields. Each field sets an org file that a
-[[guide/spec-tools#Setup|setup]] adds to a Project before it runs the
-tool's init command:
+This section appears when a workflow selected in **Features** has its
+command on UAM's `PATH`. Spec Kit uses `specify` and OpenSpec uses `openspec`.
+UAM lists the commands it found and shows settings for the selected tools.
+
+**Start the next step by itself** is off by default. With it on, an
+Allow all Thread starts the next step when a guided step ends. An Assisted
+Thread starts it when the Decision model finds no question left for you.
+See [[guide/spec-tools#Steps that start by themselves]].
+
+The setup defaults specify which org files UAM adds to a Project before
+it runs the tool's [[guide/spec-tools#Setup|setup command]].
 
 - **Constitution** becomes `.specify/memory/constitution.md` (Spec Kit).
 - **Extension catalogs** becomes `.specify/extension-catalogs.yml` (Spec
@@ -153,8 +175,7 @@ chosen style. Choose **Copilot** to use the provider's own style.
 
 ## Server
 
-Use **UAM and access** to restart UAM (the running version or an installed
-update), enable the [[guide/approvals-and-safety#Terminal|host Terminal]],
+Use **UAM and access** to restart UAM with the current version or an installed update,
 revoke this browser's session with **Log out** or manage **Trusted domains**.
 Adding a host name, wildcard subdomain (`*.example.com`) or IPv4 address (with
 an optional port) lets published pages, opened HTML files and Mermaid diagrams

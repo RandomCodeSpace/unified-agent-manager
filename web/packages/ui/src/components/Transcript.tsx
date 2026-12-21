@@ -4,6 +4,7 @@ import { groupIdentities } from '../lib/historyState';
 import { parentMap, replyIndex } from '../lib/subagents';
 import {
   currentStep,
+  isUamCall,
   duration,
   foregroundItems,
   linkInteractions,
@@ -436,7 +437,7 @@ export const Transcript = memo(function Transcript({
       ? currentStep(
           items,
           { live: footLive, streamingId: footLive ? streamingId : undefined, approvals: linked },
-          ownsProduct,
+          (item) => isUamCall(item.tool) || ownsProduct(item),
         )
       : null;
   // Keep a distinct call or its progress here. The strip's current tool already opens in Activity.

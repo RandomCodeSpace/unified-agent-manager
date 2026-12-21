@@ -144,7 +144,7 @@ function StepRaw({ item, onCopy }: Readonly<{ item: Item; onCopy?: () => void }>
           </button>
         )}
       </div>
-      {item.text && <Markdown text={item.text} className="text-caption" />}
+      {item.text && <Markdown uam text={item.text} className="text-caption" />}
       {input && !command && <RawLines text={input.text} className="text-muted" />}
       {t?.output && <RawLines text={t.output} />}
       {!item.text && !t?.input && !t?.output && <p className="text-caption text-muted">No details yet.</p>}
@@ -225,7 +225,12 @@ const StepCall = memo(function StepCall({
           </>
         ) : words.uam ? (
           <>
-            <UamTool name={words.uam.name} word={words.uam.word} className="align-bottom" />
+            <UamTool
+              name={words.uam.name}
+              word={words.uam.word}
+              running={running && t?.status === 'running'}
+              className="align-bottom"
+            />
             {words.uam.arg && ` · ${words.uam.arg}`}
           </>
         ) : (
@@ -486,7 +491,7 @@ function StepThought({ item, streaming, edge }: Readonly<{ item: Item; streaming
           label="Copy thinking"
           className="mt-0.5 mb-1.5 pl-3 text-caption text-muted before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-hairline-strong before:content-['']"
         >
-          <Markdown text={text} className="md-quiet" streaming={streaming} />
+          <Markdown uam text={text} className="md-quiet" streaming={streaming} />
         </Copyable>
       )}
     </Collapse>

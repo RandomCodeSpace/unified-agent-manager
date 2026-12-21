@@ -294,7 +294,9 @@ test('in the app, an unloaded step on the cached copy shown during a Thread swit
   const { user, openStep } = appWithStep();
   await waitFor(() => expect(shownThread()).toBe('Doctor: add terminal line'));
   await screen.findByRole('button', { name: '1 command. Show the activity of this turn' });
-  await user.click((await sidebar()).getByRole('button', { name: /^(?!Settle ).*Fix re-attach redraw regression/ }));
+  await user.click(
+    (await sidebar()).getByRole('button', { name: /unified-agent-manager.*Fix re-attach redraw regression/ }),
+  );
   await waitFor(() => expect(shownThread()).toBe('Fix re-attach redraw regression'));
   // The move back to t3 is never confirmed: its cached copy stays on screen while the page connects.
   const served = window.fetch;
@@ -302,7 +304,7 @@ test('in the app, an unloaded step on the cached copy shown during a Thread swit
     String(input instanceof Request ? input.url : input).includes('/api/events/watch')
       ? new Promise<Response>(() => {})
       : served(input, init);
-  await user.click((await sidebar()).getByRole('button', { name: /^(?!Settle ).*Doctor: add terminal line/ }));
+  await user.click((await sidebar()).getByRole('button', { name: /unified-agent-manager.*Doctor: add terminal line/ }));
   await waitFor(() => expect(shownThread()).toBe('Doctor: add terminal line'));
   openStep();
   expect(await screen.findByText(SCROLL_TEXT)).toBeTruthy();

@@ -777,11 +777,19 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "branch_prefix must be a string")
 				return
 			}
-		case "spec_tools":
-			patch.SpecTools = new(bool)
-			if json.Unmarshal(raw, patch.SpecTools) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "spec_tools must be true or false")
+		case "spec_tools", "speckit_enabled", "openspec_enabled":
+			var enabled bool
+			if json.Unmarshal(raw, &enabled) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, key+" must be true or false")
 				return
+			}
+			switch key {
+			case "spec_tools":
+				patch.SpecTools = &enabled
+			case "speckit_enabled":
+				patch.SpecKitEnabled = &enabled
+			case "openspec_enabled":
+				patch.OpenSpecEnabled = &enabled
 			}
 		case "sdd_suggest_extensions":
 			patch.SDDSuggestExtensions = new(bool)

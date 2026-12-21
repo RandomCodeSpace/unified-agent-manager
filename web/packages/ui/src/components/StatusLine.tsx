@@ -94,6 +94,7 @@ import {
   toolKind,
   turnElapsed,
   uamCallText,
+  uamToolWord,
 } from '../lib/transcript';
 import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
 import { BreathingDot, Markdown, STATE_LABELS, WorkingMark, clockTime, useOffScreen } from './common';
@@ -186,6 +187,7 @@ export type LiveMark = 'dot' | 'ring' | 'wait' | 'you' | 'subagents';
 /** What the turn does now, as the strip's one live line: [mark] phase · detail · elapsed (since `since`); `item` is the running command or the streaming thought the peek shows. */
 export interface Live {
   mark: LiveMark;
+  uam?: boolean;
   phase: string;
   detail?: string;
   since?: string;
@@ -287,7 +289,13 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
     const started = shell
       ? backgroundCommands(session.background_tasks).find((c) => c.id === shell && commandRunning(c))?.started_at
       : undefined;
-    return { mark: 'ring', phase: words, since: started ?? phase.since, ...(item ? { item } : {}) };
+    return {
+      mark: 'ring',
+      phase: words,
+      since: started ?? phase.since,
+      ...(uamToolWord(tool, phase.detail) && { uam: true }),
+      ...(item ? { item } : {}),
+    };
   }
   // The model: what its newest item since the call began is says whether it thinks or writes; nothing yet is a wait.
   const last = items.at(-1);
@@ -1023,7 +1031,10 @@ function retrySentence(retry: Retry): string {
 /** The working line's one slot in words, as the progress line's name starts. */
 function slotWords(line: Extract<Line, { kind: 'working' }>): string {
   const now = line.todo?.kind === 'list' ? line.todo.now : undefined;
-  if (line.live) return [uamCallText(line.live.phase), line.live.detail].filter(Boolean).join(', ');
+  if (line.live)
+    return [line.live.uam ? uamCallText(line.live.phase) : line.live.phase, line.live.detail]
+      .filter(Boolean)
+      .join(', ');
   if (line.compacting) return line.lead;
   if (line.todo?.kind !== 'carried' && now) return `Now: ${now}`;
   return line.lead || 'Working';
@@ -1149,7 +1160,7 @@ function Peek({ live, timing }: Readonly<{ live?: Live | null; timing?: TurnTimi
           )}
           {live?.mark === 'ring' && (
             <p className="px-3 pb-1 text-ui break-words text-ink">
-              <ToolText text={live.phase} />
+              {live.uam ? <ToolText text={live.phase} running /> : live.phase}
             </p>
           )}
           {item && (thought ? <Thought item={item} /> : <LiveOutput lines={lines} className="mx-2" />)}
@@ -1163,7 +1174,7 @@ function Thought({ item }: Readonly<{ item: Item }>) {
   const { item: full, attach } = useItemBody(item, true);
   return (
     <div ref={attach} className="flex max-h-40 flex-col justify-end overflow-hidden px-3">
-      <Markdown text={full?.text ?? ''} className="md-quiet shrink-0 text-ui text-muted" streaming />
+      <Markdown uam text={full?.text ?? ''} className="md-quiet shrink-0 text-ui text-muted" streaming />
     </div>
   );
 }
@@ -1441,7 +1452,7 @@ function LiveSlot({ live }: Readonly<{ live: Live }>) {
           you ? 'font-semibold' : waited ? 'text-muted' : 'text-activity',
         )}
       >
-        <ToolText text={live.phase} />
+        {live.uam ? <ToolText text={live.phase} running /> : live.phase}
       </span>
       {live.detail && (
         <>

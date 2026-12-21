@@ -181,9 +181,10 @@ func SkillStep(skill string) (string, bool) {
 	return strings.TrimSuffix(step, "-change"), true
 }
 
-// IsSkill reports whether skill is one of Spec Kit's or OpenSpec's.
-func IsSkill(skill string) bool {
-	return strings.HasPrefix(skill, "speckit-") || strings.HasPrefix(skill, "openspec")
+// IsSkill reports whether skill is one of Spec Kit's (speckit-*) with
+// specKit set, or one of OpenSpec's (openspec*) with openSpec set.
+func IsSkill(skill string, specKit, openSpec bool) bool {
+	return specKit && strings.HasPrefix(skill, "speckit-") || openSpec && strings.HasPrefix(skill, "openspec")
 }
 
 func indexStep(steps []Step, id string) int {

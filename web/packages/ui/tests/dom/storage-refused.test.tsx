@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import type { Item } from '../../src/api';
 import { Thinking } from '../../src/components/Transcript';
-import { openTask, sidebar } from './render';
+import { openTask, sidebar, withUam } from './render';
 
 test('a thought renders closed when session storage refuses reads', () => {
   const refused = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
@@ -45,6 +45,6 @@ test('a refused write leaves the first render, an open Thread and the shelves wo
   await user.click(settled);
   await waitFor(() => expect(settled.getAttribute('aria-expanded')).not.toBe(open));
   expect(refused).toHaveBeenCalled();
-  expect(screen.queryByText('UAM could not show this page')).toBeNull();
+  expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
   refused.mockRestore();
 });

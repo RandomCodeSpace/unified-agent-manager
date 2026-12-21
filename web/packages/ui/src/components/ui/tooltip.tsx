@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { cn } from '../../lib/cn';
 import { Button, corner } from './button';
+import { uamText } from './uam';
 
 export const TooltipProvider = BaseTooltip.Provider;
 
@@ -399,7 +400,7 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
                   corner.sm,
                 )}
               >
-                {label}
+                {uamText(label)}
               </BaseTooltip.Popup>
             </BaseTooltip.Positioner>
           </BaseTooltip.Portal>

@@ -21,7 +21,7 @@ import {
   type SpecHook,
   type SpecTool,
 } from '../../api';
-import type { DraftChoice } from '../../lib/spec';
+import { enabledSpecState, type DraftChoice } from '../../lib/spec';
 import { hookCommands, type SpecHookCommands } from '../../lib/specHooks';
 import { useApp } from '../common';
 
@@ -207,7 +207,9 @@ export function useSpec({
   const draft = !sessionId;
   const key = sessionId ? `thread:${sessionId}` : `project:${projectId}`;
   const [stored, setState] = useState<SpecState | null>(null);
-  const state = switchOn ? stored : null;
+  const policy = `${switchOn}:${settings.speckit_enabled !== false}:${settings.openspec_enabled !== false}`;
+  const [previousPolicy, setPreviousPolicy] = useState(policy);
+  const state = useMemo(() => enabledSpecState(stored, settings), [stored, settings]);
   const [choice, setChoice] = useState<DraftChoice>(() => (draft ? takeNextFeature(projectId) : undefined));
   const [setup, setSetup] = useState<{ tool: SpecTool; error?: string }>();
   const [busy, setBusy] = useState(false);
@@ -266,6 +268,7 @@ export function useSpec({
     };
     read(controller.signal).then(
       (s) => {
+        if (controller.signal.aborted) return;
         put(n, s);
         setError('');
         done();
@@ -280,7 +283,7 @@ export function useSpec({
       },
     );
     return () => controller.abort();
-  }, [read, key, refresh, switchOn, extensionSteps, orgDefaults, specChanges, tick, put, unlock]);
+  }, [read, key, refresh, switchOn, policy, extensionSteps, orgDefaults, specChanges, tick, put, unlock]);
 
   const act = useCallback(
     async (op: () => Promise<SpecState | void>) => {
@@ -403,6 +406,16 @@ export function useSpec({
   const [issue, setIssue] = useState<SpecIssue | null>(null);
   const [issueError, setIssueError] = useState('');
   const [issueBusy, setIssueBusy] = useState(false);
+  // An accepted draft or an issue for one workflow must never carry over to a different one.
+  if (policy !== previousPolicy) {
+    setPreviousPolicy(policy);
+    setState(null);
+    setChoice(undefined);
+    setSetup(undefined);
+    setIssue(null);
+    setIssueError('');
+    setMoreOpen(false);
+  }
   useEffect(() => {
     if (!issuesOn) return;
     const controller = new AbortController();

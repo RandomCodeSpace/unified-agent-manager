@@ -82,7 +82,8 @@ func (r SpecCheckResult) MarshalJSON() ([]byte, error) {
 // that path.
 func (m *Manager) CheckThreadSpec(ctx context.Context, id string) (SpecCheckResult, error) {
 	m.mu.Lock()
-	s, on := m.sessions[id], m.settings.SpecTools
+	s := m.sessions[id]
+	on := s != nil && m.settings.threadSpecEnabled(s.spec)
 	m.mu.Unlock()
 	switch {
 	case s == nil:
@@ -166,7 +167,7 @@ func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, er
 	if _, err := spectools.OrgSources(in.Tool, nil, in.OrgFiles); err != nil {
 		return SpecSetupResult{}, newError(http.StatusBadRequest, "%s", err.Error())
 	}
-	if _, err := m.specSetupDir(id); err != nil {
+	if _, err := m.specSetupDir(id, in.Tool); err != nil {
 		return SpecSetupResult{}, err
 	}
 	lock, _ := m.specSetups.LoadOrStore(id, new(sync.Mutex))
@@ -174,7 +175,7 @@ func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, er
 	defer lock.(*sync.Mutex).Unlock()
 	// The Project, the switch or the service may have changed while this
 	// setup waited for another.
-	dir, err := m.specSetupDir(id)
+	dir, err := m.specSetupDir(id, in.Tool)
 	if err != nil {
 		return SpecSetupResult{}, err
 	}
@@ -189,7 +190,7 @@ func (m *Manager) SetupProjectSpec(id string, in SpecSetup) (SpecSetupResult, er
 	if repo != nil {
 		specs = specsOf(repo)
 	}
-	st := spectools.DetectIn(dir, specs, specLookPath)
+	st := spectools.DetectEnabled(dir, specs, specLookPath, func(tool string) bool { return tool == in.Tool })
 	t := st.Find(in.Tool)
 	switch {
 	case in.Mode == spectools.ModeInit && t.Configured:
@@ -281,9 +282,9 @@ func sameSpecDir(dir string) error {
 // missing Project, No Project (its folder holds every scratch Thread's),
 // the switch off, the service closing, and a folder that is gone or now
 // resolves elsewhere, such as through a link put in its place.
-func (m *Manager) specSetupDir(id string) (string, error) {
+func (m *Manager) specSetupDir(id, tool string) (string, error) {
 	m.mu.Lock()
-	p, on, closed := m.projects[id], m.settings.SpecTools, m.closed
+	p, settings, closed := m.projects[id], m.settings, m.closed
 	var dir string
 	if p != nil {
 		dir = p.Dir
@@ -298,8 +299,10 @@ func (m *Manager) specSetupDir(id string) (string, error) {
 		return "", errProjectNotFound
 	case p.Scratch:
 		return "", newError(http.StatusConflict, "Spec Kit and OpenSpec cannot be set up in No Project")
-	case !on:
+	case !settings.SpecTools:
 		return "", newError(http.StatusConflict, "Spec Kit and OpenSpec are off in Settings")
+	case !settings.specEnabled(tool):
+		return "", newError(http.StatusConflict, "%s is off in Settings", specLabel(tool))
 	case dir == "":
 		return "", newError(http.StatusConflict, "this Project has no folder")
 	}

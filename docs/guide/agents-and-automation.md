@@ -181,7 +181,7 @@ A message or child report never changes permissions or spending limits.
 
 ## Messages between Threads
 
-Turn on **Settings → Conversation → Threads can message each other** and
+Turn on **Settings → Features → Thread messaging** and
 reopen the sending conversation. Starting a Thread links it to its
 creator, including when the launch is automatic. Either can send the first
 message without another approval, even in Assisted, Allow all or Autopilot. Choose **Linked
@@ -387,7 +387,7 @@ history but leaves its Threads. Removing a Project removes its routines.
 
 ### Event routines
 
-Enable **Settings → GitHub Copilot → Pipelines and reviews → Event triggers
+Enable **Settings → Features → Event triggers
 for routines**. Under **When**, choose an issue label, an opened pull or
 merge request, or a failed default-branch pipeline. Check that the Project's
 `origin` points at the intended repository and that the host can read it

@@ -233,7 +233,7 @@ func (m *Manager) specAutoModeLocked(s *webSession) string {
 // counts for nothing: whether a step that ends is due to be followed
 // once the owner resumes. The caller holds mu.
 func (m *Manager) specAutoModeHeldLocked(s *webSession) string {
-	if !m.settings.SpecTools || !m.settings.SpecAutoRun || s.modeUnknown || s.spec == nil || s.spec.Mode != specAccepted {
+	if !m.settings.threadSpecEnabled(s.spec) || !m.settings.SpecAutoRun || s.modeUnknown || s.spec == nil || s.spec.Mode != specAccepted {
 		return ""
 	}
 	if s.mode == store.ModeYolo || s.mode == store.ModeAssisted {
@@ -467,7 +467,7 @@ func cloneInt(p *int) *int {
 // after. An Analyze turn first records the critical issues it reported.
 // The caller holds mu and publishes the change.
 func (m *Manager) specAutoAfterTurnLocked(s *webSession) {
-	if !m.settings.SpecTools || s.spec == nil || s.spec.Mode != specAccepted {
+	if !m.settings.threadSpecEnabled(s.spec) || s.spec == nil || s.spec.Mode != specAccepted {
 		return
 	}
 	var p *store.WebSpecPending
@@ -559,6 +559,8 @@ type specAutoJob struct {
 	specs             *spectools.Specs
 	thread            *store.WebSpec
 	seq, stop, rec    uint64
+	// enabled is the workflows that were on as the look started.
+	enabled func(tool string) bool
 }
 
 // startSpecLookLocked reads s's progress after pending's step without the
@@ -568,6 +570,7 @@ func (m *Manager) startSpecLookLocked(s *webSession, pending store.WebSpecPendin
 	s.specRec++
 	job := specAutoJob{s: s, pending: pending, mode: m.specAutoModeLocked(s), eval: eval, thread: cloneSpec(s.spec), seq: s.turnSeq, stop: s.stopSeq, rec: s.specRec}
 	job.dir, job.dismissed, job.closed, job.specs = m.specFolderLocked(s)
+	job.enabled = m.settings.specEnabled
 	if eval {
 		s.specEvaluating = true
 		if s.gateFailed {
@@ -623,7 +626,7 @@ func specCoreStep(tool, step string, f *spectools.Feature) bool {
 // or taken over: the change that ends that looks again.
 func (m *Manager) specAuto(job specAutoJob) {
 	read := func() *spectools.Feature {
-		return specState(job.dir, detectSpecs(job.dir, job.specs), job.dismissed, job.closed, job.thread, "", nil).Feature
+		return specState(job.dir, spectools.DetectEnabled(job.dir, job.specs, specLookPath, job.enabled), job.dismissed, job.closed, job.thread, "", nil).Feature
 	}
 	f := read()
 	core := f != nil && (!job.pending.Ran || specCoreStep(job.thread.Tool, job.pending.After, f))

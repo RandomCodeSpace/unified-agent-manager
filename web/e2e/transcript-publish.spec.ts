@@ -45,10 +45,12 @@ test('a published site opens from its card, republishing adds a version, and the
   const receipt = conv.getByText('Published the site.');
   await expect(receipt).toHaveCount(0);
   const activity = conv.getByRole('button', { name: /Show the activity of this turn/ });
+  await expect(conv.locator('[data-uam-tool="uam_publish"]')).toHaveCount(0);
   await activity.click();
   await expect(receipt).toBeVisible();
-  // UAM's own tool steps as the u mark and a plain word, keeping the tool's name as the tooltip.
+  // The call is in Activity. Its published page stays in the conversation.
   const step = conv.locator('[data-uam-tool="uam_publish"]').first();
+  await expect(step.locator('svg .fill-direction')).toHaveCount(1);
   await expect(step).toHaveText('UAM Publish');
   await expect(step).toHaveAttribute('title', 'uam_publish');
   await activity.click();

@@ -54,16 +54,19 @@ func TestSkillListDisablesTheRest(t *testing.T) {
 	}
 }
 
-// With SpecSkills, a skill list leaves Spec Kit's and OpenSpec's skills on;
-// without it, they are off like any skill the list does not name.
+// Only selected workflows get an exception to the skill list.
 func TestSkillListKeepsSpecSkills(t *testing.T) {
 	t.Parallel()
 	skills := []rpc.ServerSkill{{Name: "keep"}, {Name: "drop"}, {Name: "speckit-clarify"}, {Name: "openspec-apply-change"}, {Name: "openspec"}}
-	req := agentapi.OpenRequest{Skills: &[]string{"keep"}, SpecSkills: true}
+	req := agentapi.OpenRequest{Skills: &[]string{"keep"}, SpecKitSkills: true, OpenSpecSkills: true}
 	if got := disabledSkills(skills, req); !slices.Equal(got, []string{"drop"}) {
 		t.Fatalf("with spec skills disabled %v", got)
 	}
-	req.SpecSkills = false
+	req.SpecKitSkills = false
+	if got := disabledSkills(skills, req); !slices.Equal(got, []string{"drop", "speckit-clarify"}) {
+		t.Fatalf("with OpenSpec only disabled %v", got)
+	}
+	req.OpenSpecSkills = false
 	if got := disabledSkills(skills, req); !slices.Equal(got, []string{"drop", "speckit-clarify", "openspec-apply-change", "openspec"}) {
 		t.Fatalf("without spec skills disabled %v", got)
 	}

@@ -1,7 +1,7 @@
 // How a reply's Markdown renders: structure, code highlighting and copy, unsafe HTML, wide and long tables, data fences as tables.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, startThread, test, threadState } from './harness';
+import { conversation, expect, newThread, openHome, startThread, test, threadState } from './harness';
 import { pageErrors } from './transcript-helpers';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
@@ -111,18 +111,56 @@ test('unsafe HTML in a reply stays inert text', async ({ page, project, model })
   expect(errors).toEqual([]);
 });
 
-test('a reply draws the UAM mark for UAM and for uam, which reads UAM, not inside a command, path or code', async ({
-  page,
-  project,
-  model,
-}) => {
-  model.reply('name it', 'UAM keeps the Thread. Ask uam again, run uam-deploy-web, read ~/.config/uam, or type `uam`.');
-  await startThread(page, project, 'name it');
+test('user messages and replies show the mark and keep the original spelling', async ({ page, project, model }) => {
+  const prompt = 'Ask UAM and uam about UAM.md and uam version.';
+  model.reply(prompt, 'UAM keeps the Thread. Ask uam again, run uam-deploy-web, read ~/.config/uam, or type `uam`.');
+  await openHome(page);
+  await newThread(page, project);
+  const box = page.getByRole('textbox', { name: 'Message' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mirror = page.locator('[data-uam-mentions]');
+  // A long narrow draft scrolls. The same words must wrap onto the same lines in both layers.
+  await box.fill(Array(16).fill(prompt).join('\n'));
+  await box.press('Control+End');
+  const height = await box.evaluate((el) => el.scrollHeight);
+  expect(height).toBeGreaterThan(await box.evaluate((el) => el.clientHeight));
+  await expect
+    .poll(() =>
+      mirror.evaluate(
+        (el) =>
+          el.firstElementChild!.scrollHeight +
+          parseFloat(getComputedStyle(el).paddingTop) +
+          parseFloat(getComputedStyle(el).paddingBottom),
+      ),
+    )
+    .toBeCloseTo(height, 0);
+  await expect(mirror.locator('[data-uam-mention]').last()).toBeInViewport();
+  await box.fill(prompt);
+  await expect(mirror.locator('[data-uam-mention] svg')).toHaveCount(2);
+  await expect(box).toHaveValue(prompt);
+  await expect(box).toHaveCSS('color', 'rgba(0, 0, 0, 0)');
+  await box.selectText();
+  await expect(mirror).toHaveCount(0);
+  await box.press('ArrowRight');
+  await expect(mirror).toBeVisible();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
+  const user = conversation(page).locator('.md-own').first();
+  await expect(user.locator('[data-uam-name]')).toHaveCount(2);
+  expect(
+    await user.evaluate((el) => {
+      const selection = window.getSelection()!;
+      selection.selectAllChildren(el);
+      const text = selection.toString();
+      selection.removeAllRanges();
+      return text;
+    }),
+  ).toBe(prompt);
   await expect(threadState(page, 'Finished')).toBeVisible();
   const reply = conversation(page).locator('[data-reply]');
-  await expect(reply).toContainText('UAM keeps the Thread. Ask UAM again, run uam-deploy-web, read ~/.config/uam');
-  // The mark stands for the first letter, which stays in the text for copying and screen readers.
-  await expect(reply.locator('span.whitespace-nowrap > svg[aria-hidden="true"]')).toHaveCount(2);
+  await expect(reply).toContainText('UAM keeps the Thread. Ask uam again, run uam-deploy-web, read ~/.config/uam');
+  // Only prose gets the monochrome mark. Code, paths and executable names stay literal.
+  await expect(reply.locator('[data-uam-name] > svg[aria-hidden="true"]')).toHaveCount(2);
 });
 
 test('a wide table scrolls in its own box, and a long table sorts, pages and filters', async ({

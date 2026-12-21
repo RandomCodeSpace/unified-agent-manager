@@ -12,6 +12,7 @@ import {
   READ_TOOLS,
   SEARCH_TOOLS,
   firstErrorLine,
+  isUamCall,
   noun,
   stepResult,
   toolLabel,
@@ -53,7 +54,7 @@ export interface StepWords {
   fold?: 'read' | 'search' | 'edit' | 'command';
   /** The subagent an agent tool's call acts on, named after `label`: "Read result · ‹name›". */
   agent?: Subagent;
-  /** A call of UAM's own tool: its name, the word drawn after the u mark (`uamToolWord`) and the argument after it; `label` reads the same in plain text. */
+  /** A call of UAM's own tool: its name, the word drawn after the Direction mark (`uamToolWord`) and the argument after it; `label` reads the same in plain text. */
   uam?: { name: string; word: string; arg: string };
 }
 
@@ -79,7 +80,7 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
   const running = live && openCall(t?.status);
   const words = (icon: StepIcon, label: string, fold?: StepWords['fold']) => ({ icon, label, fold });
   let w: ReturnType<typeof words> & Pick<StepWords, 'agent' | 'uam'>;
-  const uam = uamToolWord(name, arg);
+  const uam = uamToolWord(t?.name?.trim() ?? '', arg);
   if (uam) {
     // A load of the uam skill says so in its word: its argument would repeat it.
     const rest = n === 'skill' ? '' : arg;
@@ -226,6 +227,8 @@ export function timelineRows(
     }
     const item = entry.item;
     if ((item.kind === 'reasoning' && !item.text?.trim() && !item.compact?.has_reasoning) || skip?.(item)) continue;
+    // Live UAM calls already have a conversation row or approval card.
+    if (live && openCall(item.tool?.status) && isUamCall(item.tool)) continue;
     const start = Date.parse(item.time);
     // No recorded end, no gap after it: nothing is inferred from what followed.
     const end = item.ended_at ? Date.parse(item.ended_at) : Number.NaN;

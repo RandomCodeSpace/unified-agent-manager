@@ -111,10 +111,10 @@ export function toolProgress(tool: Item['tool'], named = false) {
   );
 }
 
-/** A call's tool by name: UAM's own tools as the u mark and their word (`UamTool`), any other by its name as is. */
+/** A call's tool by name: UAM's own tools as the Direction mark and their word (`UamTool`), any other by its name as is. */
 export function ToolName({ tool }: Readonly<{ tool: Item['tool'] }>) {
   const { name, arg } = toolLabel(tool);
-  const word = uamToolWord(name, arg);
+  const word = uamToolWord(tool?.name?.trim() ?? '', arg);
   return word ? <UamTool name={name} word={word} /> : name;
 }
 
@@ -151,7 +151,7 @@ export function ToolDetails({ item, className }: Readonly<{ item: Item; classNam
   );
   return (
     <div className={cn('my-1 flex flex-col gap-1 text-ui', className)}>
-      {item.text && <Markdown text={item.text} />}
+      {item.text && <Markdown uam text={item.text} />}
       {t?.input && input && (
         <CodeBlock language={raw ? 'input' : input.kind} head={rawToggle || undefined}>
           {raw ? t.input : input.text}
@@ -316,7 +316,7 @@ export const ToolRow = memo(function ToolRow({
   const ended = !live && openCall(status);
   const tone = ended || t?.budget_stopped ? 'ended' : status;
   const { name, arg: raw } = toolLabel(t);
-  const uam = uamToolWord(name, raw);
+  const uam = uamToolWord(t?.name?.trim() ?? '', raw);
   // A load of the uam skill says so in its word: its argument would repeat it.
   const arg = uam && name === 'skill' ? '' : raw;
   const word = statusWord(status, ended);
@@ -344,7 +344,7 @@ export const ToolRow = memo(function ToolRow({
               <ToolMark tone={tone} />
             </span>
             {uam ? (
-              <UamTool name={name} word={uam} className="font-medium" />
+              <UamTool name={name} word={uam} running={live && tone === 'running'} className="font-medium" />
             ) : (
               <span className={cn('shrink-0 font-medium', tone !== 'failed' && 'text-body')}>{name}</span>
             )}

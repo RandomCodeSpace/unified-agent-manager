@@ -50,8 +50,8 @@ export function HandoffCard({
       className="flex w-fit min-w-0 max-w-full flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised"
     >
       <h3 className="text-eyebrow uppercase text-muted">Handoff</h3>
-      <p className="text-ui text-body">{lead}</p>
-      <Markdown text={h.facts.replace(FACTS_HEAD, '')} className="text-ui" />
+      <p className="text-ui text-body">{uamText(lead)}</p>
+      <Markdown uam text={h.facts.replace(FACTS_HEAD, '')} className="text-ui" />
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
         {onContinue && (
           <Button size="sm" variant="positive" onClick={() => onContinue(handoffPrompt(session, items))}>

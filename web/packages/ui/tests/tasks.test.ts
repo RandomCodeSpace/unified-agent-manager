@@ -591,3 +591,39 @@ test('"Input" is no Thread state label: waiting states read Needs answer or Need
     assert.doesNotMatch(rows, /'Needs you'/, file);
   }
 });
+
+test('thread tree follows creators across projects, keeping the first activity and every row exactly once', async () => {
+  const { threadTree } = await import('../src/lib/tasks.ts');
+  const parent = s('parent', 'p1', '1');
+  const first = s('first', 'p2', '4', { spawned_by: 'parent' });
+  const second = s('second', 'p1', '2', { spawned_by: 'parent' });
+  const other = s('other', 'p1', '3');
+  const all = [first, other, second, parent];
+  assert.deepEqual(threadTree(all).others, [
+    { thread: parent, children: [first, second] },
+    { thread: other, children: [] },
+  ]);
+  assert.deepEqual(threadTree([first], all).others, [{ thread: parent, children: [first] }]);
+  const pinned = { ...first, pinned: true };
+  assert.deepEqual(threadTree([pinned, other, second, parent]).pinned, [
+    { thread: parent, children: [pinned, second] },
+  ]);
+});
+
+test('a missing, inactive or child parent cannot hide active threads or create another level', async () => {
+  const { threadTree } = await import('../src/lib/tasks.ts');
+  const child = s('child', 'p1', '1', { spawned_by: 'parent' });
+  for (const stage of ['settled', 'archived']) {
+    const parent = s('parent', 'p1', '1', { stage });
+    assert.deepEqual(
+      threadTree([child, parent]).others.map((b) => b.thread),
+      [child, parent],
+    );
+  }
+  const cycle = s('parent', 'p2', '2', { spawned_by: 'child' });
+  assert.deepEqual(
+    threadTree([child, cycle]).others.map((b) => b.thread),
+    [child, cycle],
+  );
+  assert.deepEqual(threadTree([child]).others, [{ thread: child, children: [] }]);
+});

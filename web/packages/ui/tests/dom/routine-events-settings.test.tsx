@@ -3,11 +3,11 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { renderApp } from './render';
 
-/** Opens Settings › GitHub Copilot and returns its Event triggers for routines switch. */
+/** Opens Settings › Features and returns its Event triggers for routines switch. */
 async function opened() {
   const view = renderApp('#settings');
-  await view.user.click(await screen.findByRole('button', { name: 'GitHub Copilot', exact: true }));
-  const section = within(await screen.findByRole('region', { name: 'Pipelines and reviews' }));
+  await view.user.click(await screen.findByRole('button', { name: 'Features', exact: true }));
+  const section = within(await screen.findByRole('region', { name: 'Features' }));
   return { ...view, toggle: section.getByRole('switch', { name: 'Event triggers for routines' }) };
 }
 

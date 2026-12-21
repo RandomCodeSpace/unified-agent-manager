@@ -61,7 +61,7 @@ describe('the Autopilot setting, off', () => {
     // The service's reason ends its own sentence: one period, then what happens next.
     expect(
       await screen.findByText(
-        /^Autopilot is off\. Turn it on in Settings → Conversation → Autopilot\. Nothing will be retried automatically\./,
+        /^Autopilot is off\. Turn it on in Settings → Features → Autopilot\. Nothing will be retried automatically\./,
       ),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Permissions and execution: Safe · Interactive' })).toBeTruthy();
@@ -122,8 +122,8 @@ describe('the Autopilot setting, off', () => {
   test('Settings turns it on, with the risk said beside the switch', async () => {
     const state = fixture(false);
     const { user } = renderApp('#settings');
-    await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
-    const card = within(await screen.findByRole('region', { name: 'High risk' }));
+    await user.click(await screen.findByRole('button', { name: 'Features', exact: true }));
+    const card = within(await screen.findByRole('region', { name: 'Features' }));
     const toggle = card.getByRole('switch', { name: 'Autopilot' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(

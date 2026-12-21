@@ -335,8 +335,8 @@ func TestSpecSkillsReachTheOpen(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	createSession(t, m, prov)
-	if req := prov.Last().Request(); !req.SpecSkills {
-		t.Fatal("open request without SpecSkills")
+	if req := prov.Last().Request(); !req.SpecKitSkills || !req.OpenSpecSkills {
+		t.Fatal("open request without both workflows")
 	}
 }
 

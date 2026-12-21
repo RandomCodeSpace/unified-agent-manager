@@ -68,6 +68,42 @@ func TestSpecsRepoRoutesFollowTheSetting(t *testing.T) {
 	if p.SpecsRepo == nil || p.SpecsRepo.Dir != repo || p.SpecsRepo.Folder != "ledger-app" {
 		t.Fatalf("project = %+v", p)
 	}
+	open := func() agentapi.OpenRequest {
+		t.Helper()
+		_, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: id, Name: "workflow choice"})
+		noErr(t, err)
+		return ts.prov.Last().Request()
+	}
+	folder := mkdir(t, repo, "ledger-app")
+	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"speckit_enabled":false}`, withCookie(ts))
+	req := open()
+	if !slices.Contains(req.AdditionalDirectories, folder) || !strings.Contains(req.Instructions, "OpenSpec") || strings.Contains(req.Instructions, "SPECIFY_INIT_DIR") {
+		t.Fatal("OpenSpec alone should give the folder and only its own instructions")
+	}
+	s := budgetSession(t, ts.m, req.SessionID)
+	use := agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": "specify --version"}}
+	if ts.m.specKitEnvArgs(s, use, nil) != nil {
+		t.Fatal("a disabled Spec Kit changed the shell environment")
+	}
+	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"spec_tools":false}`, withCookie(ts))
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/specs-repos", "", withCookie(ts))
+	if _, err := ts.m.SetProjectSpecsRepo(id, nil); statusOf(err) != http.StatusNotFound {
+		t.Fatalf("a late change to the disabled specs repo returned %v", err)
+	}
+	ts.m.mu.Lock()
+	stillOpen := s.conv != nil
+	ts.m.mu.Unlock()
+	if stillOpen {
+		t.Fatal("the open conversation kept its specs folder after disabling SDD")
+	}
+	req = open()
+	if slices.Contains(req.AdditionalDirectories, folder) || strings.Contains(req.Instructions, "uam specs:") {
+		t.Fatal("the disabled workflow still gave the agent the specs folder")
+	}
+	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"spec_tools":true}`, withCookie(ts))
+	if !slices.Contains(open().AdditionalDirectories, folder) {
+		t.Fatal("turning SDD off lost the specs repo choice")
+	}
 	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"sdd_specs_repo":false}`, withCookie(ts))
 	ts.m.mu.Lock()
 	specs := ts.m.specsLocked(ts.m.projects[id])

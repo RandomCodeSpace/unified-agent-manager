@@ -158,14 +158,15 @@ func (m *Manager) ThreadSpec(id string) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	if !m.settings.SpecTools {
+	if !m.settings.threadSpecEnabled(s.spec) {
 		m.mu.Unlock()
 		return SpecState{}, nil
 	}
+	settings := m.settings
 	dir, dismissed, scratch, specs := m.specFolderLocked(s)
 	thread, skill, sources, agents, ext := cloneSpec(s.spec), s.specSkillLocked(), m.settings.orgSources(), m.stepAgentsStateLocked(s), m.specExtrasLocked(s)
 	m.mu.Unlock()
-	detected := detectSpecs(dir, specs)
+	detected := spectools.DetectEnabled(dir, specs, specLookPath, settings.specEnabled)
 	detected.PreviewOrgFiles(dir, sources)
 	out := specState(dir, detected, dismissed, scratch, thread, skill, ext)
 	out.StepAgents = agents
@@ -223,16 +224,19 @@ func (m *Manager) ProjectSpec(id string) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, errProjectNotFound
 	}
-	on, dir, dismissed, scratch, sources, specs := m.settings.SpecTools, p.Dir, p.specSetupDismissed, p.Scratch, m.settings.orgSources(), m.specsViewLocked(p)
+	settings, dir, dismissed, scratch, sources, specs := m.settings, p.Dir, p.specSetupDismissed, p.Scratch, m.settings.orgSources(), m.specsViewLocked(p)
 	m.mu.Unlock()
-	if !on {
+	if !settings.SpecTools {
 		return SpecState{}, nil
 	}
-	st := detectSpecs(dir, specs)
+	st := spectools.DetectEnabled(dir, specs, specLookPath, settings.specEnabled)
 	state := specsRepoState(specs)
 	st.Offer(dismissed || scratch || state != nil && state.Missing)
 	st.PreviewOrgFiles(dir, sources)
-	_, extensions := spectools.InstalledExtensions(st.ToolDir(spectools.SpecKit, dir))
+	var extensions []spectools.InstalledExtension
+	if settings.specEnabled(spectools.SpecKit) {
+		_, extensions = spectools.InstalledExtensions(st.ToolDir(spectools.SpecKit, dir))
+	}
 	return SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Extensions: extensions, SpecsRepo: state}, nil
 }
 
@@ -246,7 +250,9 @@ func specState(dir string, st spectools.Status, dismissed, scratch bool, thread 
 	// when the Project has one.
 	extDir := st.ToolDir(spectools.SpecKit, dir)
 	out := SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Thread: thread}
-	_, out.Extensions = spectools.InstalledExtensions(extDir)
+	if st.Find(spectools.SpecKit) != nil {
+		_, out.Extensions = spectools.InstalledExtensions(extDir)
+	}
 	tool := st.Tool
 	if thread != nil && thread.Tool != "" {
 		if t := st.Find(thread.Tool); t != nil && t.Configured {
@@ -309,7 +315,7 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	if !m.settings.SpecTools {
+	if !m.settings.threadSpecEnabled(s.spec) {
 		m.mu.Unlock()
 		return SpecState{}, nil
 	}
@@ -317,14 +323,15 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, err
 	}
+	settings := m.settings
 	dir, dismissed, scratch, specs := m.specFolderLocked(s)
 	m.mu.Unlock()
 
 	// The folder is read without the lock; the Thread's record is changed
 	// with it, from its value then, after the checks above pass again.
-	detected := detectSpecs(dir, specs)
+	detected := spectools.DetectEnabled(dir, specs, specLookPath, settings.specEnabled)
 	var registered []spectools.Hook
-	if a.Action == "hook" {
+	if a.Action == "hook" && settings.specEnabled(spectools.SpecKit) {
 		registered = spectools.ExtensionHooks(detected.ToolDir(spectools.SpecKit, dir))
 	}
 	m.mu.Lock()
@@ -332,13 +339,18 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		m.mu.Unlock()
 		return SpecState{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	if !m.settings.SpecTools {
+	if !m.settings.threadSpecEnabled(s.spec) {
 		m.mu.Unlock()
 		return SpecState{}, nil
 	}
 	if err := s.readOnlyLocked(); err != nil {
 		m.mu.Unlock()
 		return SpecState{}, err
+	}
+	// The folder was read for the workflows that were on then.
+	if settings.specEnabled(spectools.SpecKit) != m.settings.specEnabled(spectools.SpecKit) || settings.specEnabled(spectools.OpenSpec) != m.settings.specEnabled(spectools.OpenSpec) {
+		m.mu.Unlock()
+		return SpecState{}, newError(http.StatusConflict, "the Spec Kit and OpenSpec settings changed; try again")
 	}
 	sources := m.settings.orgSources()
 	next := cloneSpec(s.spec)
@@ -549,9 +561,9 @@ func (m *Manager) noteSpecSkillLocked(s *webSession, load agentapi.SkillLoad) {
 		m.noteSpecHookLocked(s, name, load.At)
 		return
 	}
-	tool := spectools.OpenSpec
-	if strings.HasPrefix(name, "speckit-") {
-		tool = spectools.SpecKit
+	tool := specSkillTool(name)
+	if !m.settings.specEnabled(tool) {
+		return
 	}
 	// A core step's load ends any hook sent from More steps.
 	s.specPending = nil
@@ -622,7 +634,7 @@ func (s *webSession) pendingHookLocked() *pendingHook {
 // phase left for spectools to place; else a command of its own. The
 // caller holds mu.
 func (m *Manager) noteSpecHookLocked(s *webSession, name string, at time.Time) {
-	if !m.settings.SDDExtensionSteps || s.spec == nil || s.spec.Mode != specAccepted || s.spec.Tool != spectools.SpecKit || !spectools.ExtensionSkill(name) {
+	if !m.settings.specEnabled(spectools.SpecKit) || !m.settings.SDDExtensionSteps || s.spec == nil || s.spec.Mode != specAccepted || s.spec.Tool != spectools.SpecKit || !spectools.ExtensionSkill(name) {
 		return
 	}
 	if at.IsZero() {

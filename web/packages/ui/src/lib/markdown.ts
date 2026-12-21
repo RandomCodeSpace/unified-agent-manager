@@ -1,3 +1,42 @@
+import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+
+// Text shown as typed (user messages and the draft) keeps dollar signs literal.
+export const plainParser = unified().use(remarkParse).use(remarkGfm).freeze();
+
+// Do not turn a path, identifier, hostname, email or CLI invocation into a logo.
+export const UAM_NAME =
+  /(?<![\p{L}\p{M}\p{N}_./~@#$=\\-])(UAM|uam(?![ \t]+(?:--?\w|(?:web|version|help|source)\b)))(?![\p{L}\p{M}\p{N}_/@=\\-]|\.[\p{L}\p{N}_]|:[\w/])/u;
+const names = new RegExp(UAM_NAME.source, 'gu');
+
+/** Ranges refer to the original UTF-16 string, never the decoded Markdown or rendered text. */
+export function uamMentions(text: string): { index: number; text: string }[] {
+  if (!UAM_NAME.test(text)) return [];
+  const found: { index: number; text: string }[] = [];
+  const collect = (start: number, end: number) => {
+    for (const match of text.slice(start, end).matchAll(names)) {
+      found.push({ index: start + match.index, text: match[0] });
+    }
+  };
+  // Most keystrokes need no Markdown parse. Consult the same parser as sent messages for code and links.
+  if (!/[`~[<]|:\/\/|www\.|^ {4}|^\t/m.test(text)) {
+    collect(0, text.length);
+    return found;
+  }
+  const root = plainParser.parse(text);
+  type DraftNode = { type: string; children?: DraftNode[]; position?: typeof root.position };
+  function visit(node: DraftNode) {
+    if (node.type === 'link' || node.type === 'linkReference') return;
+    if (node.type === 'text' && node.position) {
+      const { start, end } = node.position;
+      if (start.offset != null && end.offset != null) collect(start.offset, end.offset);
+    } else node.children?.forEach(visit);
+  }
+  visit(root);
+  return found;
+}
+
 // Streaming markdown in blocks (ADR 0004 renders provider text as markdown while it streams).
 // A block that a blank line and an unindented line have closed cannot change as more text
 // arrives, so it is parsed once; only the tail block is parsed again per delta. No DOM.

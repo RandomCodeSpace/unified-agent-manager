@@ -57,7 +57,7 @@ func (s *Server) specsRepoRoutes(mux *http.ServeMux) {
 // specsRepoOff answers 404 while the setting is off and reports whether it did.
 func (s *Server) specsRepoOff(w http.ResponseWriter) bool {
 	s.m.mu.Lock()
-	on := s.m.settings.SDDSpecsRepo
+	on := s.m.settings.specsRepoEnabled()
 	s.m.mu.Unlock()
 	if !on {
 		writeError(w, http.StatusNotFound, "specs repos are off in Settings")
@@ -139,7 +139,7 @@ func checkSpecsFolder(name string) error {
 // with Dir "" while validSpecsRepoLocked refuses it, as for a repo that is
 // gone. The caller holds mu.
 func (m *Manager) specsViewLocked(p *Project) *spectools.Specs {
-	if p == nil || p.Scratch || p.SpecsRepo == nil || !m.settings.SDDSpecsRepo {
+	if p == nil || p.Scratch || p.SpecsRepo == nil || !m.settings.specsRepoEnabled() {
 		return nil
 	}
 	specs := specsOf(p.SpecsRepo)
@@ -387,6 +387,9 @@ func (m *Manager) SetProjectSpecsRepo(id string, in *store.WebSpecsRepo) (Projec
 	switch {
 	case m.closed:
 		err = errShuttingDown
+	case !m.settings.specsRepoEnabled():
+		// The feature may have been disabled while the request waited for projectMu.
+		err = newError(http.StatusNotFound, "specs repos are off in Settings")
 	case p == nil:
 		err = errProjectNotFound
 	case p.Scratch:
@@ -550,11 +553,16 @@ func (m *Manager) specsNoteLocked(s *webSession) string {
 	if specs == nil {
 		return ""
 	}
-	return "uam specs: this Project keeps its Spec Kit features and OpenSpec changes in " + specs.Dir +
-		", its folder in a separate git checkout (the specs repo), not in your folder. Spec Kit's .specify/ and specs/ are there: run its scripts from " +
-		specs.Dir + "/.specify/scripts/ with SPECIFY_INIT_DIR=" + specs.Dir + ", which uam sets for shell commands that name specify, and create new features in " +
-		specs.Dir + "/specs/. OpenSpec's changes are in that folder's openspec/, the store " + specs.StoreID +
-		"; run openspec from your folder. Commit spec edits in the specs repo with git -C " + specs.Dir +
+	note := "uam specs: this Project keeps its specs in " + specs.Dir + ", its folder in a separate git checkout."
+	if m.settings.specEnabled(spectools.SpecKit) {
+		note += " Run Spec Kit scripts from " + specs.Dir + "/.specify/scripts/ with SPECIFY_INIT_DIR=" + specs.Dir +
+			". UAM sets it for shell commands that name specify. Create new features in " + specs.Dir + "/specs/."
+	}
+	if m.settings.specEnabled(spectools.OpenSpec) {
+		note += " OpenSpec changes are in that folder's openspec/ directory, in store " + specs.StoreID +
+			". Run openspec from your project folder."
+	}
+	return note + " Commit spec edits in the specs repo with git -C " + specs.Dir +
 		". Changes and Rewind in this Thread do not show edits there."
 }
 
@@ -573,7 +581,10 @@ func (m *Manager) specKitEnvArgs(s *webSession, use agentapi.ToolUse, args map[s
 		return nil
 	}
 	m.mu.Lock()
-	dir := m.specsDirLocked(m.projects[s.projectID])
+	var dir string
+	if m.settings.specEnabled(spectools.SpecKit) {
+		dir = m.specsDirLocked(m.projects[s.projectID])
+	}
 	m.mu.Unlock()
 	if dir == "" {
 		return nil

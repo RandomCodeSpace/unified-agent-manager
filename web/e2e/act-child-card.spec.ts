@@ -48,6 +48,20 @@ test('a started Thread is one live card in its parent: its question with Answer,
   await expect(events.getByText('Which port? · waiting for you')).toBeVisible();
   const answer = card.getByRole('button', { name: 'Answer in Port helper' });
 
+  const branch = page
+    .getByRole('navigation', { name: 'Threads', exact: true })
+    .locator('[data-branch]')
+    .filter({
+      has: page.getByRole('button', { name: /Needs answer.*Port helper/ }),
+    });
+  const parentRow = branch.locator('[data-nav]').first();
+  const childRow = branch.getByRole('list').getByRole('button', { name: /Needs answer.*Port helper/ });
+  await expect(childRow).toBeVisible();
+  expect((await childRow.boundingBox())!.x).toBeGreaterThan((await parentRow.boundingBox())!.x);
+  await branch.getByRole('button', { name: /^Collapse child threads/ }).click();
+  await expect(page.getByRole('navigation', { name: 'Threads', exact: true }).getByText('1 needs you')).toBeVisible();
+  await expect(childRow).toHaveCount(0);
+
   // On a phone the card fits the conversation and Answer is in reach.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(card).toBeVisible();
@@ -64,6 +78,7 @@ test('a started Thread is one live card in its parent: its question with Answer,
 
   // Answer opens the child, where the question is answered.
   await answer.click();
+  await expect(childRow).toBeVisible();
   const question = page.getByRole('group', { name: 'Which port?' });
   // The recommended option arrives staged: Answer sends it.
   const recommended = question.getByRole('radio', { name: '8080 (Recommended)' });

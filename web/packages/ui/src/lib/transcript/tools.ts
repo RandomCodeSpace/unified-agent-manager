@@ -114,7 +114,7 @@ export function toolLabel(tool: ToolCall | undefined): { name: string; arg: stri
   return { name: 'Tool', arg };
 }
 
-/** UAM's own tools and the plain word their call rows show after the u mark; every other tool keeps its name. */
+/** UAM's own tools and the plain word their call rows show after the Direction mark; every other tool keeps its name. */
 export const UAM_TOOL_WORDS: Readonly<Record<string, string>> = {
   uam: 'UAM',
   uam_publish: 'Publish',
@@ -129,10 +129,16 @@ export const UAM_TOOL_WORDS: Readonly<Record<string, string>> = {
   uam_request_approval: 'Request approval',
 };
 
-/** The word a call of UAM's own tool shows after the u mark ("Publish" for `uam_publish`, "UAM guide" for a load of the `uam` skill), else ''. `arg`: the row's argument (`toolLabel`). */
+/** The word a call of UAM's own tool shows after the Direction mark ("Publish" for `uam_publish`, "UAM guide" for a load of the `uam` skill), else ''. `arg`: the row's argument (`toolLabel`). */
 export function uamToolWord(name: string, arg = ''): string {
   if (name === 'skill') return arg.trim() === 'uam' ? 'UAM guide' : '';
   return Object.hasOwn(UAM_TOOL_WORDS, name) ? UAM_TOOL_WORDS[name] : '';
+}
+
+/** Only a call's recorded tool identity can claim the brand, never its title or output. */
+export function isUamCall(tool: ToolCall | undefined): boolean {
+  const name = tool?.name?.trim();
+  return !!name && Object.hasOwn(UAM_TOOL_WORDS, name);
 }
 
 /** A line that names a UAM tool's call after its lead ("Running: uam_publish x", "Needs permission: uam_send", "Run tool uam_form"), split for drawing it with the mark; null for any other line. */

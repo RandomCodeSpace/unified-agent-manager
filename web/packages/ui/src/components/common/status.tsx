@@ -30,6 +30,7 @@ import type { BlockTone } from '../ui/blocks';
 import { chipVariants } from '../ui/chip';
 import { Spinner } from '../ui/spinner';
 import { useApp } from './primitives';
+import { uamText } from '../ui/uam';
 
 export const STATE_LABELS: Record<SessionState, string> = {
   idle: 'Idle',
@@ -325,7 +326,7 @@ export function SubagentIdleIcon({ className }: Readonly<{ className?: string }>
 /** Display name: name, else title, else a placeholder that says whether the server is making a title. */
 export function TaskTitle({ session, className }: Readonly<{ session: SessionSummary; className?: string }>) {
   const name = taskName(session);
-  if (name) return <span className={className}>{name}</span>;
+  if (name) return <span className={className}>{uamText(name)}</span>;
   return (
     <span className={cn('text-muted', className)}>{session.title_pending ? 'Waiting for a title…' : 'New thread'}</span>
   );

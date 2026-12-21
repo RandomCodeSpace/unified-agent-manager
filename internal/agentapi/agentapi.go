@@ -878,9 +878,10 @@ type OpenRequest struct {
 	// on create and on every reopen; skills in SkillDirectories are always
 	// offered. Nil offers every skill.
 	Skills *[]string
-	// SpecSkills keeps the skills of Spec Kit (speckit-*) and OpenSpec
-	// (openspec*) offered when Skills leaves them out.
-	SpecSkills bool
+	// SpecKitSkills keeps the skills of Spec Kit (speckit-*) offered when
+	// Skills leaves them out; OpenSpecSkills those of OpenSpec (openspec*).
+	SpecKitSkills  bool
+	OpenSpecSkills bool
 	// CompactionThreshold is the share of the context window (0 to 1) at
 	// which the conversation starts compacting; 0 keeps the provider default.
 	// It applies on create and on every reopen.

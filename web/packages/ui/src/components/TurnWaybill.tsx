@@ -9,6 +9,7 @@ import { Key } from './InlinePicker';
 import { plural } from './TimeSplit';
 import { PanelFoot, PanelHead } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
+import { uamText } from './ui/uam';
 
 /** One line per section from the timing alone; a section without a figure is left out. `nano_aiu` is in billionths of an AI credit. */
 function lines(timing: TurnTiming, meta: Meta | null): { label: string; value: ReactNode }[] {
@@ -113,7 +114,7 @@ export function TurnWaybill({
       </dl>
       {sheet ? (
         <p className="flex min-h-11 shrink-0 items-center px-4 pb-2 text-caption text-muted">
-          Counted by uam from the provider’s usage
+          {uamText('Counted by uam from the provider’s usage')}
         </p>
       ) : (
         <PanelFoot>
@@ -121,7 +122,7 @@ export function TurnWaybill({
             <Key>Esc</Key>close
           </span>
           <span className="flex-1" />
-          <span>Counted by uam from the provider’s usage</span>
+          <span>{uamText('Counted by uam from the provider’s usage')}</span>
         </PanelFoot>
       )}
     </div>

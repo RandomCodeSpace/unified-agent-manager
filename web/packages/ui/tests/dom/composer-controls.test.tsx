@@ -6,7 +6,7 @@ import { api, newRequestId } from '../../src/api';
 import { Picker } from '../../src/components/composer/Picker';
 import * as mockData from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { choose, composer, fill, log, openMenu, openTask, renderApp } from './render';
+import { choose, composer, fill, log, openMenu, openTask, renderApp, withUam } from './render';
 
 const box = () => within(composer().form!);
 const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
@@ -516,7 +516,9 @@ describe('stopping', () => {
     await user.click(await screen.findByRole('button', { name: 'Background tasks: 0 running · 1 UAM cannot stop' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
     expect(
-      dialog.getByText('UAM cannot stop this shell: Copilot refused the stop. It runs until it ends by itself.'),
+      dialog.getByText(
+        withUam('UAM cannot stop this shell: Copilot refused the stop. It runs until it ends by itself.'),
+      ),
     ).toBeTruthy();
     expect(dialog.queryByRole('button', { name: /Stop background task/ })).toBeNull();
   });

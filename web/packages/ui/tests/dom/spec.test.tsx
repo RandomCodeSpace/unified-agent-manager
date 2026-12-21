@@ -5,7 +5,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, DEFAULT_SDD_FIRST, type Item, type SpecOrgKind, type SpecState } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import * as mockData from '../../src/mock/data';
-import { composer, fill, log, renderApp } from './render';
+import { withUam, composer, fill, log, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -66,7 +66,7 @@ describe('the offer on a Thread', () => {
     const decline = vi.spyOn(api, 'specAction');
     const { user } = await openSpec('#task=t3', 'offer-openspec');
     const offer = await row('Spec tools');
-    expect(offer.getByText(/UAM takes it through Propose, Apply and Archive/)).toBeTruthy();
+    expect(offer.getByText(withUam(/UAM takes it through Propose, Apply and Archive/))).toBeTruthy();
     await user.click(offer.getByRole('button', { name: 'Not now' }));
     expect(decline).toHaveBeenCalledWith('t3', { action: 'decline' });
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
@@ -102,8 +102,12 @@ describe('warnings', () => {
     const { user } = await openSpec('#task=t3', 'unsupported_version');
     const warning = await row('Spec tools');
     expect(document.querySelector('[data-spec-row]')!.getAttribute('data-spec-row')).toBe('warning');
-    expect(warning.getByText("This Project uses Spec Kit 2.0.0, which this UAM doesn't support yet.")).toBeTruthy();
-    expect(warning.getByText("UAM guides Spec Kit 1.x. You can still open this feature's files.")).toBeTruthy();
+    expect(
+      warning.getByText(withUam("This Project uses Spec Kit 2.0.0, which this UAM doesn't support yet.")),
+    ).toBeTruthy();
+    expect(
+      warning.getByText(withUam("UAM guides Spec Kit 1.x. You can still open this feature's files.")),
+    ).toBeTruthy();
     const words = document.querySelector('[data-spec-row]')!.textContent!;
     expect(words).not.toMatch(/npm |pnpm |brew |pip |uv tool|install|upgrade/i);
     expect(screen.queryByRole('group', { name: 'Spec steps' })).toBeNull();
@@ -126,8 +130,8 @@ describe('warnings', () => {
   test('an unknown unsupported version names the setup; a draft has no files to show', async () => {
     await openSpec('#new=p1', 'unsupported_version-unknown');
     const warning = await row('Spec tools');
-    expect(warning.getByText("This Project uses a Spec Kit setup this UAM doesn't support yet.")).toBeTruthy();
-    expect(warning.getByText('UAM guides Spec Kit 1.x.')).toBeTruthy();
+    expect(warning.getByText(withUam("This Project uses a Spec Kit setup this UAM doesn't support yet."))).toBeTruthy();
+    expect(warning.getByText(withUam('UAM guides Spec Kit 1.x.'))).toBeTruthy();
     expect(warning.queryByRole('button', { name: 'Show files' })).toBeNull();
     expect(warning.queryByRole('button', { name: /^Use / })).toBeNull();
   });
@@ -157,7 +161,7 @@ describe('warnings', () => {
     const { user } = await openSpec('#task=t3', 'cli_outside_path', true, '&uam=busy');
     await user.click((await row('Spec tools')).getByRole('button', { name: 'Restart UAM' }));
     const dialog = within(await screen.findByRole('alertdialog'));
-    expect(dialog.getByText('Restart UAM? 2 threads are busy')).toBeTruthy();
+    expect(dialog.getByText(withUam('Restart UAM? 2 threads are busy'))).toBeTruthy();
     expect(dialog.getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Restart now (stops 2 threads)',
       'Restart when idle',
@@ -568,8 +572,8 @@ describe('Settings → SDD', () => {
     expect(screen.getByRole('textbox', { name: 'Project config' })).toBeTruthy();
     act(() => mock.broadcast('settings', { settings: { ...current, sdd_found: { speckit: false, openspec: false } } }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'SDD', exact: true })).toBeNull());
-    // The open page went away: Settings shows another, not an empty pane.
-    expect(await screen.findByRole('heading', { name: 'New threads' })).toBeTruthy();
+    // The open page went away: Settings shows Features, not an empty pane.
+    expect(await screen.findByRole('heading', { name: 'Features' })).toBeTruthy();
   });
 
   test('a service that finds neither CLI has no SDD page', async () => {
@@ -1131,25 +1135,50 @@ describe('the transcript', () => {
 });
 
 describe('Settings', () => {
-  test('Spec Kit and OpenSpec is on by default in Projects & worktrees, found by search, and saves off', async () => {
-    const { user } = renderApp('#settings');
+  const patched = (fetch: { mock: { calls: Parameters<typeof window.fetch>[] } }, body: string) =>
+    fetch.mock.calls.some(([u, init]) => u === '/api/settings' && init?.method === 'PATCH' && init.body === body);
+
+  test('Spec-driven development is on by default in Features, picks its workflows, and off hides SDD but stays found', async () => {
+    history.replaceState(null, '', '/?spec=setup-org#settings');
+    onTestFinished(() => history.replaceState(null, '', '/'));
+    const { user } = renderApp();
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    await user.click(screen.getByRole('button', { name: 'Projects & worktrees', exact: true }));
-    const card = within(await screen.findByRole('region', { name: 'Spec Kit and OpenSpec' }));
-    const toggle = card.getByRole('switch', { name: 'Spec Kit and OpenSpec' });
+    await user.click(await screen.findByRole('button', { name: 'SDD', exact: true }));
+    expect(await screen.findByRole('textbox', { name: 'Constitution' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Project config' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Features', exact: true }));
+    const features = within(await screen.findByRole('region', { name: 'Features' }));
+    const toggle = features.getByRole('switch', { name: 'Spec-driven development' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
+    const workflows = within(features.getByRole('radiogroup', { name: 'SDD workflows' }));
+    expect(workflows.getByRole('radio', { name: 'Both' }).getAttribute('aria-checked')).toBe('true');
     const fetch = vi.spyOn(window, 'fetch');
+    await user.click(workflows.getByRole('radio', { name: 'OpenSpec' }));
+    await waitFor(() => expect(patched(fetch, '{"speckit_enabled":false,"openspec_enabled":true}')).toBe(true));
+    // Only the chosen workflow's settings show; the CLIs found stay listed.
+    await user.click(features.getByRole('button', { name: 'SDD settings' }));
+    expect(await screen.findByRole('textbox', { name: 'Project config' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Constitution' })).toBeNull();
+    expect(screen.getByText('Spec Kit · OpenSpec')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Features', exact: true }));
     await user.click(toggle);
-    await waitFor(() =>
-      expect(
-        fetch.mock.calls.some(
-          ([u, init]) => u === '/api/settings' && init?.method === 'PATCH' && init.body === '{"spec_tools":false}',
-        ),
-      ).toBe(true),
-    );
+    await waitFor(() => expect(patched(fetch, '{"spec_tools":false}')).toBe(true));
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+    expect(features.queryByRole('radiogroup', { name: 'SDD workflows' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'SDD', exact: true })).toBeNull();
     const rail = within(screen.getByRole('navigation', { name: 'Settings sections' }));
     await user.type(rail.getByRole('searchbox', { name: 'Find a setting' }), 'openspec');
-    expect(await screen.findByRole('option', { name: /Spec Kit and OpenSpec/ })).toBeTruthy();
+    expect(await screen.findByRole('option', { name: /Features.*Spec-driven development/ })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /OpenSpec project config/ })).toBeNull();
+    await user.clear(rail.getByRole('searchbox', { name: 'Find a setting' }));
+    // Turned on again, the workflow chosen before is kept.
+    await user.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    expect(
+      within(features.getByRole('radiogroup', { name: 'SDD workflows' }))
+        .getByRole('radio', { name: 'OpenSpec' })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
   });
 });

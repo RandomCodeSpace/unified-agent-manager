@@ -1,10 +1,11 @@
-import { ChevronDown, ChevronRight, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import { Fragment, useId, useState, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn';
 import { Dot, Note, useScrolled } from './common';
 import { onListKeyDown } from './Sidebar';
 import { rowClass } from './ui/button';
 import { Input } from './ui/input';
+import { uamText } from './ui/uam';
 
 /** Where a group's settings are kept: the server's after its rail heading, the others' under each of its pages. */
 export type SettingsScope = 'service' | 'browser';
@@ -14,6 +15,20 @@ export type SettingsScope = 'service' | 'browser';
  * say, for Find a setting.
  */
 export const SETTINGS_GROUPS = [
+  {
+    // One page of its own, first in the rail without a heading: the switch of each major feature.
+    label: 'Features',
+    scope: 'service',
+    pages: [
+      {
+        id: 'features',
+        label: 'Features',
+        blurb: 'Turn major features on or off. Off hides their settings and keeps your choices.',
+        keywords:
+          'feature features switch on off enable disable spec-driven development sdd spec kit speckit openspec workflow workflows check gate command messaging message messages threads each other uam_send autopilot unattended event events trigger triggers routines issue label pipeline terminal shell access backup backups export import restore',
+      },
+    ],
+  },
   {
     label: 'Threads',
     scope: 'service',
@@ -27,9 +42,9 @@ export const SETTINGS_GROUPS = [
       {
         id: 'composer',
         label: 'Conversation',
-        blurb: 'What Enter does while a thread runs, suggested replies, messages between threads, and Autopilot.',
+        blurb: 'What Enter does while a thread runs, suggested replies, retries, and direct Thread requests.',
         keywords:
-          'composer enter send now after this turn queue steer suggest suggested replies provider icons brand sidebar message messages messaging uam_send threads each other peer link allow deny keyboard autopilot high risk unattended execution mode goal retry failed turns rate limit context full child children handoff hand-off evidence checks merge conflict conflicts',
+          'composer enter send now after this turn queue steer suggest suggested replies provider icons brand sidebar keyboard high risk launch goal retry failed turns rate limit context full child children handoff hand-off evidence checks merge conflict conflicts',
       },
       {
         id: 'worktrees',
@@ -95,7 +110,7 @@ export const SETTINGS_GROUPS = [
         label: 'GitHub Copilot',
         blurb: 'Sign-in and the Copilot CLI on the server.',
         keywords:
-          'sign in sign out login token account link unlink cli update version pipeline pipelines ci actions failed fix loop gh review reviews comments merge green squash routine routines event events trigger triggers issue label pull request',
+          'sign in sign out login token account link unlink cli update version pipeline pipelines ci actions failed fix loop gh review reviews comments merge green squash pull request',
       },
       {
         id: 'gitlab',
@@ -126,9 +141,9 @@ export const SETTINGS_GROUPS = [
       {
         id: 'uam',
         label: 'UAM and access',
-        blurb: 'The version, restarting UAM, terminal access, trusted domains, and signing out.',
+        blurb: 'The version, restarting UAM, trusted domains, and signing out.',
         keywords:
-          'version restart update binary terminal shell access log out logout sign out session domain domains trusted allow list csp intranet',
+          'version restart update binary access log out logout sign out session domain domains trusted allow list csp intranet',
       },
       {
         id: 'backups',
@@ -175,6 +190,11 @@ export function isSettingsPage(id: unknown): id is SettingsPage {
   return SETTINGS_PAGES.some((page) => page.id === id);
 }
 
+/** Where a page is: its group and label, or its label alone for a page that is its own group (Features). */
+export function pagePath(page: Page & { group: Group }): string {
+  return page.group.label === page.label ? page.label : `${page.group.label} › ${page.label}`;
+}
+
 /** Every word of the query is in the page's group, label, blurb, keywords or current values. */
 export function pageMatches(page: Page & { group: Group }, query: string, summary = ''): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -209,7 +229,7 @@ export function settingSearch(query: string, pages: typeof SETTINGS_PAGES) {
     const owner = pages.find((p) => p.id === page);
     if (!owner) return;
     const value = typeof current === 'boolean' ? (current ? 'On' : 'Off') : current;
-    const path = `${owner.group.label} › ${owner.label}`;
+    const path = pagePath(owner);
     const text = [label, aliases, value, ...options].join(' ').toLowerCase();
     if (!words.some((w) => text.includes(w)) || !words.every((w) => text.includes(w) || path.toLowerCase().includes(w)))
       return;
@@ -341,8 +361,8 @@ export function SettingsRail({
                 className={cn(rowClass, 'scroll-mt-20 flex-col items-start gap-0.5 py-2')}
                 onClick={() => onOpen(result.page, result.id)}
               >
-                <span className="text-caption text-muted">{result.path}</span>
-                <span className="font-medium text-ink">{result.label}</span>
+                <span className="text-caption text-muted">{uamText(result.path)}</span>
+                <span className="font-medium text-ink">{uamText(result.label)}</span>
                 {result.option && result.option !== result.current && (
                   <span className="text-caption text-muted">
                     <span className="text-ink underline underline-offset-2">{result.option}</span> is an option
@@ -359,61 +379,73 @@ export function SettingsRail({
           No setting matches “{query.trim()}”.
         </Note>
       )}
-      {groups.map(({ group, pages: items }, index) => (
-        // The index, not the label, in the id: a label with spaces would split `aria-labelledby` into ids that do not exist.
-        <div key={group.label} role="group" aria-labelledby={`${id}-group-${index}`} className="flex flex-col gap-0.5">
-          <div id={`${id}-group-${index}`} className="truncate px-2 pb-0.5 text-eyebrow uppercase text-muted">
-            {group.label}
-          </div>
-          {items.map((page) => {
-            const mark = attention[page.id];
-            const on = page.id === shownPage;
-            // The current values describe the row on a phone; the button's name stays the page's.
-            const describedBy =
-              [list && `${id}-${page.id}-values`, mark && `${id}-${page.id}-mark`].filter(Boolean).join(' ') ||
-              undefined;
-            return (
-              <Fragment key={page.id}>
-                <button
-                  type="button"
-                  data-settings-page={page.id}
-                  data-nav=""
-                  tabIndex={page.id === tabStop ? 0 : -1}
-                  aria-current={on ? 'page' : undefined}
-                  aria-describedby={describedBy}
-                  onFocus={() => setFocused(page.id)}
-                  onClick={() => onOpen(page.id)}
-                  className={cn(
-                    rowClass,
-                    'min-h-8 rounded-xs py-0 pointer-coarse:min-h-11',
-                    on && 'bg-tint-selected font-semibold text-ink hover:bg-tint-selected',
-                  )}
-                >
-                  <span className="flex min-w-0 flex-1 flex-col py-1">
-                    <span className="truncate">{page.label}</span>
-                    {list && (
-                      <span
-                        id={`${id}-${page.id}-values`}
-                        aria-hidden="true"
-                        className="line-clamp-2 text-caption text-muted"
-                      >
-                        {summary[page.id] ?? page.blurb}
-                      </span>
+      {groups.map(({ group, pages: items }, index) => {
+        // A page that is its own group (Features) stands first with its icon and no heading.
+        const lead = items.length === 1 && items[0].label === group.label;
+        return (
+          // The index, not the label, in the id: a label with spaces would split `aria-labelledby` into ids that do not exist.
+          <div
+            key={group.label}
+            role={lead ? undefined : 'group'}
+            aria-labelledby={lead ? undefined : `${id}-group-${index}`}
+            className={cn('flex flex-col gap-0.5', lead && 'border-b border-hairline pb-2')}
+          >
+            {!lead && (
+              <div id={`${id}-group-${index}`} className="truncate px-2 pb-0.5 text-eyebrow uppercase text-muted">
+                {group.label}
+              </div>
+            )}
+            {items.map((page) => {
+              const mark = attention[page.id];
+              const on = page.id === shownPage;
+              // The current values describe the row on a phone; the button's name stays the page's.
+              const describedBy =
+                [list && `${id}-${page.id}-values`, mark && `${id}-${page.id}-mark`].filter(Boolean).join(' ') ||
+                undefined;
+              return (
+                <Fragment key={page.id}>
+                  <button
+                    type="button"
+                    data-settings-page={page.id}
+                    data-nav=""
+                    tabIndex={page.id === tabStop ? 0 : -1}
+                    aria-current={on ? 'page' : undefined}
+                    aria-describedby={describedBy}
+                    onFocus={() => setFocused(page.id)}
+                    onClick={() => onOpen(page.id)}
+                    className={cn(
+                      rowClass,
+                      'min-h-8 rounded-xs py-0 pointer-coarse:min-h-11',
+                      on && 'bg-tint-selected font-semibold text-ink hover:bg-tint-selected',
                     )}
-                  </span>
-                  {mark && <Dot tone={mark.tone} />}
-                  {list && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-faint" />}
-                </button>
-                {mark && (
-                  <span id={`${id}-${page.id}-mark`} className="sr-only">
-                    {mark.text}
-                  </span>
-                )}
-              </Fragment>
-            );
-          })}
-        </div>
-      ))}
+                  >
+                    {lead && <SlidersHorizontal aria-hidden="true" className="size-4 shrink-0" />}
+                    <span className={cn('flex min-w-0 flex-1 flex-col py-1', lead && 'font-medium text-ink')}>
+                      <span className="truncate">{uamText(page.label)}</span>
+                      {list && (
+                        <span
+                          id={`${id}-${page.id}-values`}
+                          aria-hidden="true"
+                          className="line-clamp-2 text-caption text-muted"
+                        >
+                          {uamText(summary[page.id] ?? page.blurb)}
+                        </span>
+                      )}
+                    </span>
+                    {mark && <Dot tone={mark.tone} />}
+                    {list && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-faint" />}
+                  </button>
+                  {mark && (
+                    <span id={`${id}-${page.id}-mark`} className="sr-only">
+                      {mark.text}
+                    </span>
+                  )}
+                </Fragment>
+              );
+            })}
+          </div>
+        );
+      })}
       {/* The rail's end: `more` while it is below the foot. */}
       <div ref={end} aria-hidden="true" className="-mt-2 -mb-px h-px shrink-0" />
       {/* A scroll cue: while pages are below, this fade stays on the rail's foot over them (past the bottom padding, where sticky stops) and says so; at the end it rests in that padding, over nothing. */}

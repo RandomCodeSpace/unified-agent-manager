@@ -12,14 +12,14 @@ import { unified } from 'unified';
 import { cn } from '../../lib/cn';
 import { TABLE_FENCES } from '../../lib/fence-table';
 import { remarkGitLabRefs, type GitLabOrigin } from '../../lib/gitlabRefs';
-import { parseSimpleParagraph, sameNameTails, splitBlocks } from '../../lib/markdown';
+import { parseSimpleParagraph, plainParser, sameNameTails, splitBlocks, UAM_NAME } from '../../lib/markdown';
 import { displayMath, MATH_OPTIONS, texDelimiters } from '../../lib/math';
 import { remarkReferences } from '../../lib/references';
 import { commandsOf, outlineOf, remarkRich } from '../../lib/richMarkdown';
 import { useFileDemand } from '../FileReferences';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { MdCite, useCites } from '../ReferenceCite';
-import { remarkUam, UAM_NAME } from '../ui/uam';
+import { remarkUam, Uam } from '../ui/uam';
 import {
   CodeBlock,
   CommandRows,
@@ -75,11 +75,8 @@ function remarkDropComments() {
 // Frozen unified pipelines reused across every MarkdownBlock render: avoids rebuilding remarkParse,
 // remarkGfm, and remarkRehype per block or streaming delta without retaining any rendered VNodes.
 const mdParser = unified().use(remarkParse).use(remarkGfm).use(remarkMath, MATH_OPTIONS).freeze();
-// Text shown as written (`rich` false) keeps its dollar signs: no formulas.
-const plainParser = unified().use(remarkParse).use(remarkGfm).freeze();
 const dropCommentsTransform = remarkDropComments();
 const breaksTransform = remarkBreaks();
-const uamTransform = remarkUam();
 const richTransforms = {
   ff: remarkRich({ first: false, tally: false }),
   ft: remarkRich({ first: false, tally: true }),
@@ -166,7 +163,8 @@ function sanitizeHast(node: HastLike) {
 
 const TALLY_WORD = /\b(?:passed|failed|skipped|errors?)\b/i;
 
-const mdComponents: Components = {
+const mdComponents: Components & { 'uam-name': typeof Uam } = {
+  'uam-name': Uam,
   a: MdLink,
   img: MdImage,
   // GitLab HTML may carry `<picture><source srcset>`: drop the sources so every image goes through MdImage.
@@ -260,7 +258,7 @@ function renderUnifiedMarkdown(
     richTransforms[key](mdast);
   }
   if (opts.origin) gitlabTransformOf(opts.origin)(mdast);
-  if (opts.uam) uamTransform(mdast);
+  if (opts.uam) remarkUam(mdast);
   if (opts.cited && !opts.streaming) referenceTransformOf(opts.cited)(mdast);
   const proc = rehypeFor(opts.rehypePlugins);
   const hast = (opts.rehypePlugins?.length

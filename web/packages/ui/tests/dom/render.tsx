@@ -7,6 +7,18 @@ import { expect } from 'vitest';
 import { UamApp } from '@uam/ui';
 import { install } from '../../src/mock/install';
 
+/** Like ByText, including the original spelling inside an inline UAM mark. */
+export const withUam = (expected: string | RegExp) => (_: string, el: Element | null) => {
+  if (!el) return false;
+  const text = Array.from(el.childNodes, (n) =>
+    n.nodeType === Node.TEXT_NODE || (n instanceof Element && n.hasAttribute('data-uam-name')) ? n.textContent : '',
+  )
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return typeof expected === 'string' ? text === expected : expected.test(text);
+};
+
 export function renderApp(hash = '', strict = false) {
   if (hash) history.replaceState(null, '', `/${hash}`);
   const mock = install();

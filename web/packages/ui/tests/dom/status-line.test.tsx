@@ -1,3 +1,4 @@
+import { withUam } from './render';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -847,7 +848,7 @@ test('a closed Thread shows the last list uam kept; the history button opens the
   await user.click(within(reader).getByRole('button', { name: /^Plan the pages/ }));
   expect(index.getAttribute('aria-expanded')).toBe('false');
   expect(within(reader).getByText('· removed from the list since')).toBeTruthy();
-  expect(within(reader).getByText('Kept by uam when each turn ended')).toBeTruthy();
+  expect(within(reader).getByText(withUam('Kept by uam when each turn ended'))).toBeTruthy();
   expect(within(reader).getByText('Esc')).toBeTruthy();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -921,4 +922,21 @@ test('the live mark pauses while Settings or Routines cover the Thread', () => {
   expect(mark()).toBe('visible');
   view.rerender(<CoveredContext.Provider value>{draw(compacting)}</CoveredContext.Provider>);
   expect(mark()).toBe('offscreen');
+});
+
+test('the live strip distinguishes UAM tool calls from shell commands with the same text', () => {
+  const local = (tool: string, detail: string) =>
+    task({
+      turn_activity: {
+        intent: 'Investigate',
+        todos: { known: false },
+        phase: { kind: 'local', since: timing.started_at, tool, detail },
+      },
+    });
+  const view = render(draw(local('bash', 'uam version')));
+  expect(view.container.textContent).toContain('Running uam version');
+  expect(view.container.querySelector('[data-uam-tool]')).toBeNull();
+  view.rerender(draw(local('uam_publish', 'report.html')));
+  expect(view.container.querySelector('[data-uam-tool="uam_publish"] .animate-breathe')).toBeTruthy();
+  expect(view.container.textContent).toContain('Running UAM Publish report.html');
 });

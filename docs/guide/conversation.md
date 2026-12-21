@@ -22,6 +22,15 @@ the agent tried, which permissions you granted or denied, and what
 failed. Open a tool call for its input, output and result. Expand a
 question to review the options and your answer, even after a restart.
 
+The composer and conversation show the UAM logo for `UAM` and `uam` in
+prose. Move the caret inside the name or select text to see what you typed.
+Sending, copying and searching keep the original spelling. Code, links and
+file paths stay literal.
+
+UAM tools show the logo and their action while they run. Open Activity
+to inspect a finished call. Its result, such as a published page, stays
+in the conversation.
+
 After a turn ends, expand **Progress update** to read earlier prose
 updates. The final answer stays visible. Open Activity for tool results,
 launch decisions and any reasoning the provider shared. Linked Threads
@@ -272,7 +281,7 @@ compaction, look for your message in the paused queue before retyping it.
 
 ## Check gate
 
-Enable **Settings → Projects & worktrees → Check gate** only for trusted
+Enable **Settings → Features → Check gate** only for trusted
 projects. It is off by default. In **Allow all**, UAM can run the Project's
 check as your shell user without approval, including scripts the agent
 just changed. Safe and Assisted skip it.

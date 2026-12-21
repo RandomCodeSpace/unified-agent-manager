@@ -1,5 +1,19 @@
 import { useApi } from '../ApiContext';
-import { ChevronLeft, ChevronRight, FolderOpen, LogOut, X } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  DatabaseBackup,
+  FileStack,
+  FolderOpen,
+  ListChecks,
+  LogOut,
+  MessagesSquare,
+  Repeat2,
+  SquareTerminal,
+  X,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
 import {
   Fragment,
   lazy,
@@ -51,12 +65,14 @@ import {
   SETTINGS_PAGES,
   SettingsRail,
   pageMatches,
+  pagePath,
   settingSearch,
   type PageAttention,
   type SettingsPage,
   type SettingsScope,
 } from './SettingsNav';
 import { cn } from '../lib/cn';
+import { specToolAvailable } from '../lib/spec';
 import { byCodeUnit } from '../lib/order';
 
 import {
@@ -100,6 +116,7 @@ import { Collapse, usePresence } from './ui/collapse';
 import { Input } from './ui/input';
 import { Segmented } from './ui/segmented';
 import { HelpTip, Tip } from './ui/tooltip';
+import { uamText } from './ui/uam';
 
 const FolderPicker = lazy(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
@@ -145,7 +162,7 @@ function Section({
           tabIndex={id === 'token-prices' || id === 'trusted-domains' || id.startsWith('account-') ? -1 : undefined}
           className="text-display-sm text-ink"
         >
-          {title}
+          {uamText(title)}
         </h2>
         {help && (
           <HelpTip label={title} id={`${id}-help`}>
@@ -191,7 +208,7 @@ function PendingSection({
   return (
     <section hidden={hidden} aria-labelledby={`${id}-title`} aria-busy="true" className="flex flex-col gap-4 px-1">
       <h2 id={`${id}-title`} className="text-display-sm text-ink">
-        {title}
+        {uamText(title)}
       </h2>
       <Skeleton label={label} rows={3} />
     </section>
@@ -1255,7 +1272,7 @@ function pageSummary({
   const customNoun = customCount === 1 ? 'model' : 'models';
   return {
     'new-tasks': newThreadsSummary(taskDefaults, defaultModel),
-    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'} · Child hand-offs ${settings.handoff_evidence ? 'on' : 'off'} · Autopilot ${settings.autopilot ? 'on' : 'off'} · Retry failed turns ${settings.failure_retry ? 'on' : 'off'}`,
+    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'} · Child hand-offs ${settings.handoff_evidence ? 'on' : 'off'} · Retry failed turns ${settings.failure_retry ? 'on' : 'off'}`,
     models: meta
       ? `${menuModels.filter((m) => !settings.hidden_models?.[m.owner]?.includes(m.id)).length} of ${menuModels.length} in the menus`
       : undefined,
@@ -1265,34 +1282,85 @@ function pageSummary({
       `Failed pipelines sent back ${settings.ci_fix_loop ? 'on' : 'off'}`,
       `Review comments sent back ${settings.review_feedback ? 'on' : 'off'}`,
       `Merge when green ${settings.merge_when_green ? 'on' : 'off'}`,
-      `Event triggers for routines ${settings.routine_events ? 'on' : 'off'}`,
     ]
       .filter(Boolean)
       .join(' · '),
     providers: configured.length
       ? `${configured.map((p) => p.name).join(', ')} · ${customCount} ${customNoun}`
       : 'None added',
-    uam: [meta?.service && `Running ${meta.service.running}`, `Terminal ${settings.terminal ? 'on' : 'off'}`]
-      .filter(Boolean)
-      .join(' · '),
+    uam: meta?.service && `Running ${meta.service.running}`,
+    features: featuresSummary(settings),
     browser: `Theme: ${{ light: 'Light', dark: 'Dark', system: 'Match system' }[theme]}`,
-    worktrees: [
-      meta?.disk && `${sizeText(meta.disk.free_bytes)} free · ${percentFree(meta.disk)}%`,
-      `Check gate ${settings.check_gate ? 'on' : 'off'}`,
-    ]
-      .filter(Boolean)
-      .join(' · '),
+    worktrees: meta?.disk && `${sizeText(meta.disk.free_bytes)} free · ${percentFree(meta.disk)}%`,
   };
 }
 
+/** The major features' switches, in the order Features lists them. */
+const FEATURE_KEYS = [
+  'spec_tools',
+  'check_gate',
+  'thread_messages',
+  'autopilot',
+  'routine_events',
+  'terminal',
+  'backups',
+] as const;
+
+function featuresSummary(settings: Settings): string {
+  return `${FEATURE_KEYS.filter((k) => settings[k]).length} of ${FEATURE_KEYS.length} on`;
+}
+
+/** The SDD workflows chosen in Features: Spec Kit, OpenSpec or both (each is on while absent). */
+type SddWorkflows = 'speckit' | 'openspec' | 'both' | '';
+
+function sddWorkflows(settings: Settings): SddWorkflows {
+  const speckit = settings.speckit_enabled !== false;
+  const openspec = settings.openspec_enabled !== false;
+  if (speckit && openspec) return 'both';
+  if (speckit) return 'speckit';
+  return openspec ? 'openspec' : '';
+}
+
+const SDD_WORKFLOW_ITEMS = [
+  { value: 'speckit', label: 'Spec Kit' },
+  { value: 'openspec', label: 'OpenSpec' },
+  { value: 'both', label: 'Both' },
+];
+
+// Deep links to disabled pages open the feature switches instead.
+function featureHidden(id: SettingsPage, settings: Settings): boolean {
+  if (id === 'sdd') return !specToolAvailable(settings, 'speckit') && !specToolAvailable(settings, 'openspec');
+  if (id === 'backups') return !settings.backups;
+  return false;
+}
+
 /** The pages this server can fill; the others are left out of the rail. */
-function offeredPages(meta: Catalog, accounts: boolean, sdd: boolean): readonly (typeof SETTINGS_PAGES)[number][] {
+function offeredPages(
+  meta: Catalog,
+  accounts: boolean,
+  settings: Settings,
+): readonly (typeof SETTINGS_PAGES)[number][] {
   return SETTINGS_PAGES.filter((p) => {
     if (p.id === 'copilot') return !meta || accounts;
-    // SDD's defaults are for an init, which needs the tool's CLI on UAM's PATH.
-    if (p.id === 'sdd') return sdd;
-    return true;
+    return !featureHidden(p.id, settings);
   });
+}
+
+/** One row of Features: the feature's icon, then its switch row, then its choices and a link to its settings while on. */
+function FeatureRow({
+  icon: Icon,
+  children,
+  more,
+}: Readonly<{ icon: LucideIcon; children: ReactNode; more?: ReactNode }>) {
+  return (
+    <div className="flex items-start gap-3 border-t border-hairline pt-3 first:border-t-0 first:pt-0">
+      <Icon aria-hidden="true" className="mt-2 size-4 shrink-0 text-muted" />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        {children}
+        {more && <div className="flex flex-wrap items-center gap-2">{more}</div>}
+      </div>
+    </div>
+  );
 }
 
 /** Search words for SDD's first-step texts. */
@@ -1331,9 +1399,13 @@ function PageSlot({
   if (searching) {
     head = (
       <Button size="xs" className="h-auto gap-1 self-start px-1 font-normal text-muted" onClick={() => onOpen(page.id)}>
-        {page.group.label}
-        <ChevronRight aria-hidden="true" className="size-3.5" />
-        <span className="font-medium text-ink">{page.label}</span>
+        {pagePath(page) !== page.label && (
+          <>
+            {page.group.label}
+            <ChevronRight aria-hidden="true" className="size-3.5" />
+          </>
+        )}
+        <span className="font-medium text-ink">{uamText(page.label)}</span>
       </Button>
     );
   } else if (line) {
@@ -1390,7 +1462,7 @@ export function SettingsView({
   }, []);
   const wide = paneWidth > 0 ? paneWidth >= WIDE_PX : mediaWide;
   // Opened for Token costs, or on a provider's account (`focusAccount`, the blocked app's Open Settings); none is the
-  // phone's list, or New tasks beside the rail.
+  // phone's list, or Features beside the rail.
   const [chosen, setPage] = useState<SettingsPage | null>(() => {
     if (tokenPricesRequest || focusModels) return 'models';
     // A custom provider's key is in Custom providers (lib/failure recovery `providers`).
@@ -1398,11 +1470,11 @@ export function SettingsView({
     if (focusSdd) return 'sdd';
     return null;
   });
-  // SDD leaves the rail when a settings update says neither spec CLI is found; its open page goes with it.
+  // A page its feature hides (SDD, Backups) leaves the rail; a link to it, or its open page, shows Features instead.
   const sddFound = settings.sdd_found;
-  const sddOn = !!(sddFound?.speckit || sddFound?.openspec);
-  const page = chosen === 'sdd' && !sddOn ? null : chosen;
-  const shown = page ?? (wide ? 'new-tasks' : null);
+  const canChooseWorkflows = settings.speckit_enabled !== undefined && settings.openspec_enabled !== undefined;
+  const page = chosen && featureHidden(chosen, settings) ? 'features' : chosen;
+  const shown = page ?? (wide ? 'features' : null);
   const [query, setQuery] = useState('');
   const searching = !!query.trim();
   // Pages shown once stay mounted (hidden), so their forms and lists survive moving between pages.
@@ -1653,7 +1725,9 @@ export function SettingsView({
     configured,
     theme,
   });
-  const pages = offeredPages(meta, accounts.length > 0, sddOn);
+  const pages = offeredPages(meta, accounts.length > 0, settings);
+  const speckitShown = specToolAvailable(settings, 'speckit');
+  const openspecShown = specToolAvailable(settings, 'openspec');
   // Use only public labels and options. Reading mounted fields would miss unvisited pages and index private drafts.
   const { results, add } = settingSearch(query, pages);
   if (searching) {
@@ -1733,13 +1807,6 @@ export function SettingsView({
       'sidebar row model brand claude openai gemini',
       !!settings.provider_icons,
     );
-    add(
-      'composer',
-      'thread-messages',
-      'Threads can message each other',
-      'messaging peer link uam_send',
-      !!settings.thread_messages,
-    );
     add('composer', 'failure-retry', 'Retry failed turns', 'rate limit context full', !!settings.failure_retry);
     add(
       'composer',
@@ -1762,7 +1829,6 @@ export function SettingsView({
       'handoff hand-off evidence children',
       !!settings.handoff_evidence,
     );
-    add('composer', 'autopilot', 'Autopilot', 'unattended execution high risk mode', !!settings.autopilot);
     add(
       'composer',
       'allow-all-launch',
@@ -1772,18 +1838,10 @@ export function SettingsView({
     );
     add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
     add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
-    add('worktrees', 'check-gate', 'Check gate', 'check command tests', !!settings.check_gate);
-    if (settings.spec_tools !== undefined)
-      add(
-        'worktrees',
-        'spec-tools',
-        'Spec Kit and OpenSpec',
-        'speckit openspec specification feature steps workflow',
-        settings.spec_tools,
-      );
+    if (settings.check_gate) add('worktrees', 'check-commands', 'Check commands', 'check gate command tests');
     const sddField = (id: string, label: string, aliases: string, value?: string) =>
       add('sdd', id, label, aliases, value || 'None');
-    if (settings.spec_tools !== false)
+    if (settings.spec_tools !== false && pages.some((p) => p.id === 'sdd'))
       add(
         'sdd',
         'sdd-step-agents',
@@ -1791,7 +1849,7 @@ export function SettingsView({
         'step agents custom agent subagent reviewer implementer',
         !!settings.sdd_step_agents,
       );
-    if ((sddFound?.speckit || sddFound?.openspec) && settings.spec_auto_run !== undefined)
+    if ((speckitShown || openspecShown) && settings.spec_auto_run !== undefined)
       add(
         'sdd',
         'sdd-auto-run',
@@ -1799,7 +1857,7 @@ export function SettingsView({
         'spec kit openspec auto run next step hold resume decision model',
         settings.spec_auto_run,
       );
-    if (sddFound?.speckit) {
+    if (speckitShown) {
       sddField(
         'sdd-speckit-constitution',
         'Constitution',
@@ -1825,7 +1883,7 @@ export function SettingsView({
       );
       add('sdd', 'sdd-extensions-title', 'Spec Kit extensions', 'install remove catalog marketplace');
     }
-    if (sddFound?.openspec) {
+    if (openspecShown) {
       sddField(
         'sdd-openspec-config',
         'OpenSpec project config',
@@ -1837,6 +1895,43 @@ export function SettingsView({
         add('sdd', 'sdd-openspec-first-new', 'OpenSpec first step for a new project', FIRST_STEP_WORDS);
       }
     }
+    // Every feature's switch is found in Features, on or off.
+    if (settings.spec_tools !== undefined) {
+      add(
+        'features',
+        'spec-tools',
+        'Spec-driven development',
+        'sdd spec kit speckit openspec specification feature steps workflow',
+        settings.spec_tools,
+      );
+      if (settings.spec_tools && canChooseWorkflows)
+        add(
+          'features',
+          'sdd-workflows',
+          'SDD workflows',
+          'spec kit speckit openspec both',
+          SDD_WORKFLOW_ITEMS.find((i) => i.value === sddWorkflows(settings))?.label,
+          SDD_WORKFLOW_ITEMS.map((i) => i.label),
+        );
+    }
+    add('features', 'check-gate', 'Check gate', 'check command tests', !!settings.check_gate);
+    add(
+      'features',
+      'thread-messages',
+      'Thread messaging',
+      'threads can message each other messaging peer link uam_send',
+      !!settings.thread_messages,
+    );
+    add('features', 'autopilot', 'Autopilot', 'unattended execution high risk mode', !!settings.autopilot);
+    add(
+      'features',
+      'routine-events',
+      'Event triggers for routines',
+      'issue label pipeline pull merge request',
+      !!settings.routine_events,
+    );
+    add('features', 'terminal', 'Terminal', 'shell access high risk', !!settings.terminal);
+    add('features', 'backups', 'Backups', 'backup export import restore', !!settings.backups);
     add('models', 'token-prices-title', 'Token costs', 'prices pricing usd dollars cache input output');
     for (const p of titled) {
       const choice = settings.title_model?.[p.name] ?? '';
@@ -1885,7 +1980,6 @@ export function SettingsView({
       'auto merge automerge squash pull request checks ci',
       !!settings.merge_when_green,
     );
-    add('copilot', 'routine-events', 'Event triggers for routines', 'issue label', !!settings.routine_events);
     add('gitlab', 'gitlab-auto', 'Automatic investigation', 'failed pipelines', !!settings.gitlab_auto_investigate);
     add('git', 'git-commit-prompt', 'Commit messages', 'git conventional prompt');
     add('git', 'git-mr-prompt', 'Pull and merge requests', 'git pr mr description prompt');
@@ -1904,8 +1998,6 @@ export function SettingsView({
       settings.output_style || "Copilot's own",
       ["Copilot's own", ...[...(meta?.output_styles ?? []), ...(settings.output_styles ?? [])].map((s) => s.name)],
     );
-    add('uam', 'terminal', 'Terminal', 'shell access', !!settings.terminal);
-    add('backups', 'backups-title', 'Backups', 'backup export import restore', !!settings.backups);
     add(
       'uam',
       'trusted-domains-title',
@@ -2025,6 +2117,187 @@ export function SettingsView({
   // Token costs on Models; Background AI from the start (the rail's dot reads it); the rest from their first showing,
   // then stay mounted, hidden.
   const cards: Record<SettingsPage, ReactNode> = {
+    features: loaded ? (
+      <Section
+        id="features"
+        title="Features"
+        subtitle="Turning a feature off hides its settings and keeps your choices."
+      >
+        <div className="flex flex-col gap-3">
+          {settings.spec_tools !== undefined && (
+            <FeatureRow
+              icon={FileStack}
+              more={
+                settings.spec_tools && (
+                  <>
+                    {canChooseWorkflows && (
+                      <div data-setting="sdd-workflows">
+                        <Segmented
+                          aria-label="SDD workflows"
+                          className={SETTINGS_SEGMENTS}
+                          value={sddWorkflows(settings)}
+                          disabled={saving}
+                          items={SDD_WORKFLOW_ITEMS}
+                          onValueChange={(v) =>
+                            void save({ speckit_enabled: v !== 'openspec', openspec_enabled: v !== 'speckit' })
+                          }
+                        />
+                      </div>
+                    )}
+                    {pages.some((p) => p.id === 'sdd') ? (
+                      <Button size="sm" variant="link" onClick={() => open('sdd')}>
+                        SDD settings
+                        <ChevronRight aria-hidden="true" />
+                      </Button>
+                    ) : (
+                      sddFound && (
+                        <span className="text-caption text-muted">
+                          SDD settings appear when a selected workflow's CLI is installed.
+                        </span>
+                      )
+                    )}
+                  </>
+                )
+              }
+            >
+              <Row
+                id="spec-tools"
+                label="Spec-driven development"
+                helpVisible
+                help="Offer Spec Kit or OpenSpec in new Threads and show the steps above the composer. UAM reads local files and sends the tool's commands. On by default."
+              >
+                <Switch
+                  aria-label="Spec-driven development"
+                  aria-describedby="spec-tools-help"
+                  checked={settings.spec_tools}
+                  disabled={saving}
+                  onCheckedChange={(spec_tools) =>
+                    void save(
+                      spec_tools && !sddWorkflows(settings)
+                        ? { spec_tools, speckit_enabled: true, openspec_enabled: true }
+                        : { spec_tools },
+                    )
+                  }
+                />
+              </Row>
+            </FeatureRow>
+          )}
+          <FeatureRow
+            icon={ListChecks}
+            more={
+              settings.check_gate && (
+                <Button size="sm" variant="link" onClick={() => open('worktrees', 'check-commands')}>
+                  Check commands
+                  <ChevronRight aria-hidden="true" />
+                </Button>
+              )
+            }
+          >
+            <Row
+              id="check-gate"
+              label="Check gate"
+              helpVisible
+              help="After a turn that edited files, UAM runs the Project's check command in the Thread's folder and sends the failures back to the agent, at most twice per message. It runs without asking, so only in Allow all Threads. Off by default."
+            >
+              <Switch
+                aria-label="Check gate"
+                aria-describedby="check-gate-help"
+                checked={!!settings.check_gate}
+                disabled={saving}
+                onCheckedChange={(check_gate) => void save({ check_gate })}
+              />
+            </Row>
+          </FeatureRow>
+          <FeatureRow icon={MessagesSquare}>
+            <Row
+              id="thread-messages"
+              label="Thread messaging"
+              helpVisible
+              help="Threads can message each other. Starting a new thread links it to its creator, even when unattended. Other pairs need your approval. Each pair gets 6 deliveries by default. You can deny messages in Linked threads. Reopen existing conversations to get the tool."
+            >
+              <Switch
+                aria-label="Thread messaging"
+                aria-describedby="thread-messages-help"
+                checked={!!settings.thread_messages}
+                disabled={saving}
+                onCheckedChange={(thread_messages) => void save({ thread_messages })}
+              />
+            </Row>
+          </FeatureRow>
+          <FeatureRow icon={Repeat2}>
+            <Row
+              id="autopilot"
+              label="Autopilot"
+              helpVisible
+              help="With Autopilot, the agent keeps working, turn after turn, without waiting for you. Your approval rules and spending limits still apply. Turning this off lets a current run finish. Routines have their own Autopilot setting."
+            >
+              <Switch
+                aria-label="Autopilot"
+                aria-describedby="autopilot-help"
+                checked={!!settings.autopilot}
+                disabled={saving}
+                onCheckedChange={(autopilot) => void save({ autopilot })}
+              />
+            </Row>
+          </FeatureRow>
+          <FeatureRow icon={Zap}>
+            <Row
+              id="routine-events"
+              label="Event triggers for routines"
+              helpVisible
+              help="Routines can also start when an issue gets a label, a pull request or merge request opens, or a pipeline fails on the default branch. Each such routine is checked every 5 minutes with gh or glab for its Project's repository, and runs once for each new event. Off, the choices are hidden and stored event routines do not run."
+            >
+              <Switch
+                aria-label="Event triggers for routines"
+                aria-describedby="routine-events-help"
+                checked={!!settings.routine_events}
+                disabled={saving}
+                onCheckedChange={(routine_events) => void save({ routine_events })}
+              />
+            </Row>
+          </FeatureRow>
+          <FeatureRow icon={SquareTerminal}>
+            <Row
+              id="terminal"
+              label="Terminal"
+              helpVisible
+              help="High risk. Run shell commands in the project folder from a Thread's header. Anyone signed in can then run them on this machine as the uam user, without the agent's permission prompts. Turning this off ends every open shell."
+            >
+              <Switch
+                aria-label="Terminal"
+                aria-describedby="terminal-help"
+                checked={!!settings.terminal}
+                disabled={saving}
+                onCheckedChange={(terminal) => void save({ terminal })}
+              />
+            </Row>
+          </FeatureRow>
+          <FeatureRow
+            icon={DatabaseBackup}
+            more={
+              settings.backups && (
+                <Button size="sm" variant="link" onClick={() => open('backups')}>
+                  Manage backups
+                  <ChevronRight aria-hidden="true" />
+                </Button>
+              )
+            }
+          >
+            <Row id="backups" label="Backups" helpVisible help={BACKUPS_SUBTITLE}>
+              <Switch
+                aria-label="Backups"
+                aria-describedby="backups-help"
+                checked={!!settings.backups}
+                disabled={saving}
+                onCheckedChange={(backups) => void save({ backups })}
+              />
+            </Row>
+          </FeatureRow>
+        </div>
+      </Section>
+    ) : (
+      <PendingSection id="features" title="Features" label="Loading settings…" />
+    ),
     gitlab: (
       <Section id="gitlab" title="GitLab">
         <GitLabSettings
@@ -2220,19 +2493,6 @@ export function SettingsView({
             />
           </Row>
           <Row
-            id="thread-messages"
-            label="Threads can message each other"
-            help="Starting a new thread links it to its creator, even when unattended. Other pairs need your approval. Each pair gets 6 deliveries by default. You can deny messages in Linked threads. Reopen existing conversations to get the tool."
-          >
-            <Switch
-              aria-label="Threads can message each other"
-              aria-describedby="thread-messages-help"
-              checked={!!settings.thread_messages}
-              disabled={saving}
-              onCheckedChange={(thread_messages) => void save({ thread_messages })}
-            />
-          </Row>
-          <Row
             id="failure-retry"
             label="Retry failed turns"
             help="When a turn fails on a rate limit, UAM tells the agent to continue after 30 seconds, then 2 and 5 minutes, at most 3 times in a row; when the context is full, it compacts and continues once. It never sends your message again. Your next message, Stop or settling cancels a retry that waits."
@@ -2292,20 +2552,6 @@ export function SettingsView({
         </Section>
         <Section id="high-risk" title="High risk">
           <Row
-            id="autopilot"
-            label="Autopilot"
-            helpVisible
-            help="With Autopilot, the agent keeps working, turn after turn, without waiting for you. Your approval rules and spending limits still apply. Turning this off lets a current run finish. Routines have their own Autopilot setting."
-          >
-            <Switch
-              aria-label="Autopilot"
-              aria-describedby="autopilot-help"
-              checked={!!settings.autopilot}
-              disabled={saving}
-              onCheckedChange={(autopilot) => void save({ autopilot })}
-            />
-          </Row>
-          <Row
             id="allow-all-launch"
             label="Skip confirmation for direct Thread requests in Allow all"
             helpVisible
@@ -2328,16 +2574,7 @@ export function SettingsView({
       <WorktreesSettings
         projectFolder={projectFolder}
         branchPrefix={branchPrefix}
-        checkGate={
-          loaded
-            ? { on: !!settings.check_gate, saving, onChange: (check_gate) => void save({ check_gate }) }
-            : undefined
-        }
-        specTools={
-          loaded && settings.spec_tools !== undefined
-            ? { on: settings.spec_tools, saving, onChange: (spec_tools) => void save({ spec_tools }) }
-            : undefined
-        }
+        checkGate={loaded && !!settings.check_gate}
       />
     ),
     sdd: (
@@ -2617,19 +2854,6 @@ export function SettingsView({
                 onCheckedChange={(merge_when_green) => void save({ merge_when_green })}
               />
             </Row>
-            <Row
-              id="routine-events"
-              label="Event triggers for routines"
-              help="Routines can also start when an issue gets a label, a pull request or merge request opens, or a pipeline fails on the default branch. Each such routine is checked every 5 minutes with gh or glab for its Project's repository, and runs once for each new event. Off, the choices are hidden and stored event routines do not run."
-            >
-              <Switch
-                aria-label="Event triggers for routines"
-                aria-describedby="routine-events-help"
-                checked={!!settings.routine_events}
-                disabled={saving}
-                onCheckedChange={(routine_events) => void save({ routine_events })}
-              />
-            </Row>
           </Section>
         )}
       </>
@@ -2680,19 +2904,6 @@ export function SettingsView({
         {loaded && (
           <>
             <Section id="access" title="Access">
-              <Row
-                id="terminal"
-                label="Terminal"
-                help="Run shell commands in the project folder from a Thread's header. Anyone signed in can then run them on this machine as the uam user, without the agent's permission prompts."
-              >
-                <Switch
-                  aria-label="Terminal"
-                  aria-describedby="terminal-help"
-                  checked={!!settings.terminal}
-                  disabled={saving}
-                  onCheckedChange={(terminal) => void save({ terminal })}
-                />
-              </Row>
               {onLogout && (
                 <Row id="logout" label="This browser" help="Log out ends this browser's sign-in to UAM.">
                   <Button variant="secondary" onClick={onLogout}>
@@ -2722,19 +2933,7 @@ export function SettingsView({
         enabled={!!settings.backups}
         onOpenPage={(id) => open(id)}
         page={(body) => (
-          <Section
-            id="backups"
-            title="Backups"
-            subtitle={BACKUPS_SUBTITLE}
-            control={
-              <Switch
-                aria-label="Backups"
-                checked={!!settings.backups}
-                disabled={saving}
-                onCheckedChange={(backups) => void save({ backups })}
-              />
-            }
-          >
+          <Section id="backups" title="Backups" subtitle={BACKUPS_SUBTITLE}>
             {body}
           </Section>
         )}
@@ -2814,7 +3013,7 @@ export function SettingsView({
                     </Button>
                   </Tip>
                   <h1 className="min-w-0 truncate text-title text-ink">
-                    {current.label}
+                    {uamText(current.label)}
                     <span className="sr-only"> · Settings</span>
                   </h1>
                 </>
