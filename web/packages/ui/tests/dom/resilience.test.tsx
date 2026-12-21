@@ -4,7 +4,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import { AppFailed } from '../../src/UamApp';
 import { VisualBoundary } from '../../src/components/VisualBoundary';
-import { renderApp, sidebar } from './render';
+import { renderApp, sidebar, withUam } from './render';
 
 describe('a render error', () => {
   test.each([
@@ -35,8 +35,9 @@ describe('a failed save', () => {
   test('shows a strip over the pane until a save succeeds', async () => {
     const { mock } = renderApp();
     await sidebar();
-    const strip =
-      'Threads could not be saved: read sessions.json: no space left on device. UAM tries again with the next change.';
+    const strip = withUam(
+      'Threads could not be saved: read sessions.json: no space left on device. UAM tries again with the next change.',
+    );
     mock.broadcast('save_status', { save_error: 'read sessions.json: no space left on device' });
     expect(await screen.findByText(strip)).toBeTruthy();
     mock.broadcast('save_status', {});

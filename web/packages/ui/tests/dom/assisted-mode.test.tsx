@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { Interaction, SessionDetail } from '../../src/api';
 import { DecidedRow, InteractionCard } from '../../src/components/Interactions';
-import { choose, openMenu, openTask } from './render';
+import { choose, openMenu, openTask, withUam } from './render';
 
 test('Assisted is an opt-in, clearly labelled mode where the provider supports it', async () => {
   const { user } = await openTask('t1');
@@ -80,7 +80,7 @@ test('a request UAM holds after an approving review says why it still waits', ()
     />,
   );
   expect(screen.getByText('Assisted review (gpt-6-luna) approved it: reads public metadata')).toBeTruthy();
-  expect(screen.getByText(why)).toBeTruthy();
+  expect(screen.getByText(withUam(why))).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Allow once' })).toBeTruthy();
   view.unmount();
   // Without a hold the card shows the review alone.
