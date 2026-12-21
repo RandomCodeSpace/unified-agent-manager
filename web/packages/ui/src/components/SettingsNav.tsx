@@ -388,7 +388,7 @@ export function SettingsRail({
             key={group.label}
             role={lead ? undefined : 'group'}
             aria-labelledby={lead ? undefined : `${id}-group-${index}`}
-            className={cn('flex flex-col gap-0.5', lead && 'border-b border-hairline pb-2')}
+            className="flex flex-col gap-0.5"
           >
             {!lead && (
               <div id={`${id}-group-${index}`} className="truncate px-2 pb-0.5 text-eyebrow uppercase text-muted">

@@ -26,9 +26,9 @@ test('a model request with no answer is cancelled and retried once, and the tran
 
     await send(page, 'hang the model');
     const conv = conversation(page);
-    await expect(conv.getByText(/^No answer from the model for 20 s; UAM retried the request\.$/)).toBeVisible({
-      timeout: 60_000,
-    });
+    const notice = conv.getByText('No answer from the model for 20 s; uam retried the request.', { exact: true });
+    await expect(notice).toBeVisible({ timeout: 60_000 });
+    await expect(notice.locator('[data-uam-name] > svg[aria-hidden="true"]')).toBeVisible();
     await expect(conv.getByText('Recovered after the stall.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     await expect(conv.getByText('Too late.')).toHaveCount(0);
