@@ -30,9 +30,14 @@ test('todo dependencies draw as rails beside the list: a row to do with a rail w
     'aria-expanded',
     'true',
   );
+  // A title can also occur in another row's dependency text.
+  const kept = (title: string) => card.getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) });
   for (const title of ['Read code', 'Write fix', 'Test fix', 'Ship fix', 'Write notes']) {
-    await expect(card.getByRole('listitem').filter({ hasText: title })).toBeVisible();
+    await expect(kept(title)).toBeVisible();
   }
+  await expect(kept('Test fix')).toContainText('Depends on Write fix');
+  await expect(kept('Ship fix')).toContainText('Depends on Test fix');
+  await expect(kept('Write notes')).not.toContainText('Depends on');
   await page.getByRole('button', { name: 'Todo history: 1 turn changed the list. Show the history' }).click();
   const reader = page.getByRole('dialog', { name: 'Todo history' });
   const item = (title: string) =>

@@ -1,6 +1,7 @@
 // Permission requests: what the card shows, session approval, yolo.
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Page } from '@playwright/test';
 import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
 import { pickMode, script } from './activity-helpers';
 
@@ -163,6 +164,19 @@ test('a destructive shell request says why and has no main button; a harmless on
   await expect(threadState(page, 'Finished')).toBeVisible();
 });
 
+async function watchPermissionCards(page: Page) {
+  // A closing card is already absent from the accessibility tree. Wait for its
+  // button to leave the DOM before observing every mutation during the next turn.
+  await expect(page.locator('button').filter({ hasText: /^Allow once$/ })).toHaveCount(0);
+  await page.evaluate(() => {
+    const w = window as unknown as { cardsSeen: number };
+    w.cardsSeen = 0;
+    new MutationObserver(() => {
+      if ([...document.querySelectorAll('button')].some((b) => b.textContent === 'Allow once')) w.cardsSeen++;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+}
+
 test('switching to yolo allows the waiting request; later requests run with no card and read auto-approved', async ({
   page,
   project,
@@ -188,14 +202,7 @@ test('switching to yolo allows the waiting request; later requests run with no c
   await expect(cards).toHaveCount(0);
   expect(fs.readFileSync(path.join(workdir, 'one.txt'), 'utf8')).toBe('one');
 
-  // Counts every change of the page that leaves a permission card's button in it, from here on.
-  await page.evaluate(() => {
-    const w = window as unknown as { cardsSeen: number };
-    w.cardsSeen = 0;
-    new MutationObserver(() => {
-      if ([...document.querySelectorAll('button')].some((b) => b.textContent === 'Allow once')) w.cardsSeen++;
-    }).observe(document.body, { childList: true, subtree: true });
-  });
+  await watchPermissionCards(page);
   await send(page, 'run in yolo');
   await expect(conversation(page).getByText('Two written.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -310,14 +317,7 @@ test('a held shell request waits on a card that says why; Allow all holds none',
   // Allow all holds nothing for the owner: both requests run with no card.
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Allow all');
-  // Counts every change of the page that leaves a permission card's button in it, from here on.
-  await page.evaluate(() => {
-    const w = window as unknown as { cardsSeen: number };
-    w.cardsSeen = 0;
-    new MutationObserver(() => {
-      if ([...document.querySelectorAll('button')].some((b) => b.textContent === 'Allow once')) w.cardsSeen++;
-    }).observe(document.body, { childList: true, subtree: true });
-  });
+  await watchPermissionCards(page);
   await send(page, 'read it in allow all');
   await expect(conversation(page).getByText('Env read in Allow all.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
