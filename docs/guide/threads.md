@@ -112,7 +112,17 @@ check fails, the title stays.
 
 ## Sidebar
 
-The sidebar lists active Threads across Projects, newest activity first.
+The sidebar groups active Threads under the Thread that started them,
+even across Projects. The most recent activity in a group sets its position.
+Select a parent's title to open it or its chevron to hide or show its
+children. A collapsed group reports how many children are working or need
+you. Open a child to reveal it in the list. Left on a child focuses its
+parent. Left on an expanded parent collapses it and Right expands it.
+
+A child stays visible on its own if its parent is settled, archived or
+gone. A settled child moves to **Settled**. Linking two Threads for
+messages does not group them. Subagents stay in the conversation.
+
 Each row shows the Project and one state above the Thread's title. A Thread
 that waits on you shows **Needs answer**, **Needs permission** or **Error**,
 a running one shows **Working**, and any other shows its state mark and the
@@ -124,7 +134,8 @@ you filter by Project. The collapsed sidebar's **All threads** picker
 shows running Threads first below the pins.
 
 Open **Search** and choose a Project to filter the list and search results.
-Type in the same box to search within that Project. The
+A matching child keeps its parent visible for context. Type in the same
+box to search within that Project. The
 browser remembers the filter and preselects the Project for a new Thread.
 Choose **All projects** to clear the filter. Home follows the filter and
 says how many Threads in other Projects need you. Use Ctrl+B (Cmd+B on Mac)
@@ -138,8 +149,8 @@ open one with Enter.
   searches Copilot's index. Use a short query of up to eight words.
   All words must match, and the last can be a prefix. Results are
   limited to 30 Threads.
-- Right-click or long-press a Thread for actions. **Pin** keeps it with
-  the other pinned Threads and prevents automatic settlement. Settling
+- Right-click or long-press a Thread for actions. **Pin** moves the group
+  to **Pinned** and prevents automatic settlement of the pinned Thread. Settling
   or archiving clears the pin. Reopening leaves it unpinned.
 - Open **Settled** for the ten most recently settled Threads, then
   **Show all** for the rest. See [[#Archived]] for archived work.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -145,7 +146,8 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	}
 	req.OutputStyle = m.outputStyleLocked(s)
 	req.Skills = s.skillChoice
-	req.SpecSkills = m.settings.SpecTools
+	req.SpecKitSkills = m.settings.specEnabled(spectools.SpecKit)
+	req.OpenSpecSkills = m.settings.specEnabled(spectools.OpenSpec)
 	req.AdditionalDirectories = m.directoriesLocked(s)
 	s.openStyle = req.OutputStyle
 	if t := m.settings.CompactionThreshold; t != nil {

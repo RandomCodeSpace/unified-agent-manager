@@ -73,6 +73,7 @@ import { usePassed } from './composer/CompactFirst';
 import { ComposerNotices } from './composer/ComposerNotices';
 import { ComposerQueue } from './composer/ComposerQueue';
 import { ComposerToolbar } from './composer/ComposerToolbar';
+import { UamMentions } from './composer/UamMentions';
 import {
   ANSWER_FIRST,
   CARD_FIRST,
@@ -1265,6 +1266,12 @@ function ComposerView({
             {answering ? 'Your answer' : 'Message'}
           </label>
           <div className="relative">
+            <UamMentions
+              textarea={textarea}
+              text={subagent ? '' : text}
+              enabled={!busy && !locked}
+              className="px-3.5 pt-3 pb-1 text-chat text-ink max-sm:text-chat-lg"
+            />
             <textarea
               ref={textarea}
               id="composer-text"
@@ -1284,7 +1291,7 @@ function ComposerView({
               disabled={!!busy || locked}
               {...pickers.combo}
               className={cn(
-                'max-h-[40dvh] min-h-14 in-data-keyboard:max-h-[calc(var(--app-height)*0.3)] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-chat text-ink outline-hidden [field-sizing:content] disabled:text-muted max-sm:text-chat-lg',
+                'relative max-h-[40dvh] min-h-14 in-data-keyboard:max-h-[calc(var(--app-height)*0.3)] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-chat text-ink caret-ink outline-hidden [field-sizing:content] disabled:text-muted data-uam-marks:text-transparent forced-colors:data-uam-marks:text-[CanvasText] max-sm:text-chat-lg',
                 locked && 'min-h-0 h-2 pt-0',
               )}
             />

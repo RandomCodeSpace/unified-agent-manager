@@ -10,7 +10,7 @@ import { GitLabItemsContext, useGitLabOrigin } from '../../src/components/GitLab
 import { BranchGitLab } from '../../src/components/Task';
 import { gitLabChipsRoom, headerRoom } from '../../src/components/task/TaskHeader';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
-import { openMenu, openTask } from './render';
+import { withUam, openMenu, openTask } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -136,7 +136,7 @@ test('the pipeline opens its jobs: each links to GitLab, a failed one shows its 
   expect(pipelineLink.getAttribute('href')).toBe(`${P}/pipelines/91`);
   expect(pipelineLink.getAttribute('target')).toBe('_blank');
   expect(panel.getByText(/^Latest commit on/)).toBeTruthy();
-  expect(panel.queryByText(/UAM commit/)).toBeNull();
+  expect(panel.queryByText(withUam(/UAM commit/))).toBeNull();
   const unit = panel.getByRole('link', { name: 'unit' });
   expect(unit.getAttribute('href')).toBe(`${P}/jobs/7`);
   expect(unit.getAttribute('rel')).toBe('noopener noreferrer');
@@ -219,7 +219,7 @@ test("the service's error and message show in the pipeline", async () => {
 test('a failed pipeline with no Investigate says why: UAM investigates by itself, or no commit is tracked', async () => {
   show(failedPipeline({ can_investigate: true, auto_investigate: true }));
   const { panel } = await openPipeline();
-  expect(panel.getByText(/^UAM investigates this failure by itself/)).toBeTruthy();
+  expect(panel.getByText(withUam(/^UAM investigates this failure by itself/))).toBeTruthy();
   expect(panel.queryByRole('button', { name: 'Investigate' })).toBeNull();
 });
 

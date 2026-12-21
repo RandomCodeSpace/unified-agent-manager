@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import type * as ChangesModule from '../../src/components/Changes';
 import type * as Common from '../../src/components/common';
-import { composer, log, openTask, sidebar } from './render';
+import { composer, log, openTask, sidebar, withUam } from './render';
 
 // One reply's markdown throws while it renders; every other reply renders as usual.
 vi.mock('../../src/components/common', async (original) => {
@@ -46,7 +46,7 @@ test('a transcript row that throws is one muted line; the rest of the transcript
   for (const text of kept)
     expect(log().getAllByText((_, node) => node?.textContent === text).length).toBeGreaterThan(0);
   expect(log().getAllByRole('button', { name: /activity of this turn/ }).length).toBeGreaterThan(0);
-  expect(screen.queryByText('UAM could not show this page')).toBeNull();
+  expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
   expect(composer().disabled).toBe(false);
   await sidebar();
   // The row draws again once the reply changes.
@@ -67,7 +67,7 @@ test('a side panel that throws is one muted line in its place; the conversation 
   const { user } = await openTask('t1');
   await user.click(await screen.findByRole('button', { name: /^Open changes, 3 files$/ }));
   expect(await screen.findByText('This panel could not be shown.')).toBeTruthy();
-  expect(screen.queryByText('UAM could not show this page')).toBeNull();
+  expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
   expect(log().getAllByText(/./).length).toBeGreaterThan(0);
   expect(composer().disabled).toBe(false);
   await sidebar();

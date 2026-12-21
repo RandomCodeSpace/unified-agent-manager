@@ -1,17 +1,18 @@
-// The UAM wordmark and title reflect work across projects and the current view.
+// The UAM logo and title reflect work across projects and the current view.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { Markdown } from '../../src/components/common';
 import { Login } from '../../src/components/Login';
 import { renderApp, sidebar } from './render';
 
-describe('the UAM wordmark', () => {
-  test('the sidebar toggle shows the mark with UAM; Home, without a hero, repeats neither; the collapsed rail shows the mark alone', async () => {
+describe('the UAM logo', () => {
+  test('the same standalone mark opens and closes the sidebar', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     const hide = side.getByRole('button', { name: /^Hide sidebar/ });
     expect(hide.querySelector('svg')).toBeTruthy();
-    expect(hide.textContent).toContain('UAM');
+    expect(hide.textContent).not.toContain('UAM');
+    expect(hide.querySelectorAll('svg .fill-direction')).toHaveLength(1);
     const home = within(await screen.findByRole('region', { name: 'Home' }));
     expect(home.getByRole('heading', { level: 1, name: /^Needs you/ })).toBeTruthy();
     expect(home.queryByText('UAM')).toBeNull();
@@ -22,12 +23,12 @@ describe('the UAM wordmark', () => {
     expect(show.textContent).not.toContain('UAM');
   });
 
-  test('the sign-in page shows the mark with UAM', () => {
+  test('sign in names UAM accessibly and shows the standalone mark', () => {
     render(<Login onLoggedIn={() => {}} />);
     const heading = screen.getByRole('heading', { level: 1, name: 'Sign in to UAM' });
-    const brand = heading.previousElementSibling!;
-    expect(brand.querySelector('svg')).toBeTruthy();
-    expect(brand.textContent).toBe('UAM');
+    expect(heading.querySelector('svg .fill-direction')).toBeTruthy();
+    expect(heading.querySelector('[title]')?.getAttribute('title')).toBe('UAM');
+    expect(heading.textContent).toBe('Sign in');
   });
 });
 
@@ -64,7 +65,7 @@ describe('the tab title', () => {
 });
 
 describe('UAM named in the conversation', () => {
-  test('prose puts the mark before each UAM; code, links, tool names and other Markdown do not', () => {
+  test('prose shows only the mark for each UAM; code, links, tool names and other Markdown do not', () => {
     const text = 'UAM cannot read this, so **ask UAM** again. `UAM` [UAM](https://example.dev) uam_send UAMX';
     const { container, rerender } = render(<Markdown text={text} uam />);
     expect(container.querySelectorAll('svg')).toHaveLength(2);
@@ -73,13 +74,16 @@ describe('UAM named in the conversation', () => {
     expect(container.querySelectorAll('svg')).toHaveLength(0);
   });
 
-  test('lower-case uam reads as the mark and AM, except inside a command, path, file or tool name', () => {
+  test('lower-case uam keeps its spelling behind the mark, except inside a command, path, file or tool name', () => {
     const text =
       'Ask uam, then **uam** again. Run uam-deploy-web, read ~/.config/uam and uam.log, call uam_send, `uam` [uam](https://example.dev) uamx.';
     const { container } = render(<Markdown text={text} uam />);
     expect(container.querySelectorAll('svg')).toHaveLength(2);
+    expect(container.querySelectorAll('.fill-direction')).toHaveLength(0);
+    expect(container.querySelector('.sr-only')?.textContent).toBe('uam');
+    expect(container.querySelector('[data-uam-name]')?.getAttribute('title')).toBe('UAM');
     expect(container.textContent).toBe(
-      'Ask UAM, then UAM again. Run uam-deploy-web, read ~/.config/uam and uam.log, call uam_send, uam uam uamx.',
+      'Ask uam, then uam again. Run uam-deploy-web, read ~/.config/uam and uam.log, call uam_send, uam uam uamx.',
     );
     // A one-line reply takes the fast path; the name ends its sentence.
     expect(render(<Markdown text="This is uam." uam />).container.querySelectorAll('svg')).toHaveLength(1);

@@ -164,6 +164,7 @@ test('owner approvals show literal consequences with collapsed Git details and n
   expect(container.querySelector('pre')!.textContent).toBe(asked.detail);
   unmount();
   render(<InteractionCard session={session} interaction={asked} onUpdate={() => {}} />);
+  expect(screen.getByRole('heading', { name: 'Owner approval' }).querySelector('.fill-direction')).toBeTruthy();
   expect(screen.getByText('View command and affected work').closest('details')!.open).toBe(false);
   expect(screen.getByRole('button', { name: 'Answer' }).hasAttribute('disabled')).toBe(true);
   expect(screen.getAllByText('Decline')).toHaveLength(1);

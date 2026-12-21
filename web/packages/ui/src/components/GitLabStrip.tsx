@@ -47,6 +47,7 @@ import { Button, buttonVariants } from './ui/button';
 import { Chip } from './ui/chip';
 import { PanelSection } from './ui/panel';
 import { Popover } from './ui/popover';
+import { uamText } from './ui/uam';
 
 // GitLab from the conversation (DESIGN.md outcome bar): each reply that ended a turn which touched
 // GitLab items carries them in its outcome bar, one chip per item that opens it in GitLab. The Thread
@@ -457,7 +458,7 @@ function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
       </div>
       {commit && (
         <p className="text-caption text-muted [overflow-wrap:anywhere]">
-          {commit.source === 'head' ? 'Latest commit on ' : `UAM commit by ${commit.task_name} on `}
+          {commit.source === 'head' ? 'Latest commit on ' : uamText(`UAM commit by ${commit.task_name} on `)}
           <a href={gitLabTreeUrl(origin, commit.branch)} {...external} className={cn(LINK, 'font-mono')}>
             {commit.branch}
           </a>

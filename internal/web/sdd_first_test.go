@@ -105,7 +105,5 @@ func TestSDDFirstStepValidation(t *testing.T) {
 	}
 }
 
-// sddFirstDefaults is the JSON of the first-step texts in Settings at
-// their defaults, and the spec auto-run switch on, as the settings routes
-// and frames end.
-const sddFirstDefaults = `,"sdd_speckit_first_existing":"` + defaultSpecKitFirstExisting + `","sdd_speckit_first_new":"","sdd_openspec_first_existing":"` + defaultOpenSpecFirstExisting + `","sdd_openspec_first_new":"","spec_auto_run":false`
+// sddFirstDefaults is the default workflow settings suffix in routes and frames.
+const sddFirstDefaults = `,"speckit_enabled":true,"openspec_enabled":true,"sdd_speckit_first_existing":"` + defaultSpecKitFirstExisting + `","sdd_speckit_first_new":"","sdd_openspec_first_existing":"` + defaultOpenSpecFirstExisting + `","sdd_openspec_first_new":"","spec_auto_run":false`

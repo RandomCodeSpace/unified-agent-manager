@@ -24,10 +24,10 @@ import { ToolDetails, ToolRow, Transcript, Turn, replyEnds } from '../../src/com
 import { SubagentScope } from '../../src/components/Subagents';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { VisualBoundary } from '../../src/components/VisualBoundary';
-import { composer, fill, log, openMenu, openSubagentIndex, openTask, renderApp } from './render';
+import { withUam, composer, fill, log, openMenu, openSubagentIndex, openTask, renderApp } from './render';
 
 /** Opens a <details> as a click on its summary does (jsdom fires no toggle of its own). */
-/** A uam note's line: it opens with the mark and reads UAM, so its text spans elements. */
+/** A uam note's line: it opens with the mark and keeps its original spelling, so its text spans elements. */
 const noteLine = (text: RegExp) => (_: string, node: Element | null) =>
   node?.tagName === 'P' && text.test(node.textContent ?? '');
 
@@ -86,7 +86,7 @@ describe('messages', () => {
     expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe(
       'Thread Docs edited a.go 3 min ago and is still running.',
     );
-    expect(view.getByText(noteLine(/^UAM budget: this Thread is close/)).querySelector('svg')).toBeTruthy();
+    expect(view.getByText(noteLine(/^uam budget: this Thread is close/)).querySelector('svg')).toBeTruthy();
     expect(view.getByText('You edited', { exact: false }).textContent).toBe('You edited docs/b.drawio (v1 → v2).');
     expect(view.getByText('You selected', { exact: false }).textContent).toBe(
       'You selected "Gateway", edge "Gateway" → "DB" (id e1) in docs/b.drawio.',
@@ -128,7 +128,7 @@ describe('messages', () => {
     );
     expect(summary.tagName).toBe('SUMMARY');
     expect(summary.closest('details')!.textContent).toContain('constraint: "Never touch the vendored folder"');
-    expect(view.getByText(noteLine(/^UAM budget: this Thread is close/))).toBeTruthy();
+    expect(view.getByText(noteLine(/^uam budget: this Thread is close/))).toBeTruthy();
   });
 
   test("the CLI's resume warning folds to one line that opens to its whole text", () => {
@@ -1263,7 +1263,7 @@ describe('started threads', () => {
   test("a carded thread's notes are no lines; other notes of the notice stay", () => {
     const { view } = show();
     expect(view.queryByText(/got the owner's answer|ended its turn|Raw child reply/)).toBeNull();
-    expect(view.getByText(noteLine(/^UAM place: this folder is now on branch main\.$/))).toBeTruthy();
+    expect(view.getByText(noteLine(/^uam place: this folder is now on branch main\.$/))).toBeTruthy();
     expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe(
       'Thread Other edited a.go 3 min ago and is still running.',
     );
@@ -1274,7 +1274,7 @@ describe('started threads', () => {
     expect(view.queryByRole('region', { name: /^Started thread / })).toBeNull();
     expect(view.getByText('got the owner\'s answer to "Question 1?": Answer 1.', { exact: false })).toBeTruthy();
     expect(view.getByText('ended its turn: completed. Files changed: 4.', { exact: false })).toBeTruthy();
-    expect(view.getByText(/^\[uam\] A thread you started with wake/)).toBeTruthy();
+    expect(view.getByText(withUam(/^\[uam\] A thread you started with wake/))).toBeTruthy();
     expect(view.queryByRole('note')).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(2);
   });
@@ -1543,7 +1543,7 @@ describe('started threads', () => {
       ],
     });
     expect(view.getByRole('note').textContent).toMatch(/^UAM woke this Thread: Tokens finished · \d{1,2}:36/);
-    expect(view.queryByText(/^\[uam\] A thread you started/)).toBeNull();
+    expect(view.queryByText(withUam(/^\[uam\] A thread you started/))).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
   });
 
@@ -1590,7 +1590,7 @@ describe('started threads', () => {
     const { view, select } = show();
     const caption = view.getByRole('note');
     expect(caption.textContent).toMatch(/^UAM woke this Thread: Tokens finished · \d{1,2}:36/);
-    expect(view.queryByText(/^\[uam\] A thread you started/)).toBeNull();
+    expect(view.queryByText(withUam(/^\[uam\] A thread you started/))).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
     expect(view.getAllByText('You:', { exact: false })).toHaveLength(1);
     fireEvent.click(within(caption).getByRole('button', { name: 'Tokens' }));

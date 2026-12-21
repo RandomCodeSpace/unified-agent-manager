@@ -7,6 +7,7 @@ import { cn } from '../../lib/cn';
 import { Button, corner } from './button';
 import { floatClass, popupClass as floatingClass } from './menu';
 import { PanelHead } from './panel';
+import { uamText } from './uam';
 
 /**
  * Modal surfaces on Base UI (Level 3 in DESIGN.md, Tactile: the `float` fill, 20px continuous corners, modal
@@ -87,9 +88,11 @@ export function Dialog({
             <PanelHead scrolled={scrolled} className="px-5 pb-4">
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
-                  <BaseDialog.Title className="text-display-sm text-ink">{title}</BaseDialog.Title>
+                  <BaseDialog.Title className="text-display-sm text-ink">{uamText(title)}</BaseDialog.Title>
                   {description && (
-                    <BaseDialog.Description className="mt-1 text-ui text-muted">{description}</BaseDialog.Description>
+                    <BaseDialog.Description className="mt-1 text-ui text-muted">
+                      {uamText(description)}
+                    </BaseDialog.Description>
                   )}
                 </div>
                 <BaseDialog.Close render={<Button size="icon" aria-label="Close" className="-mt-1 -mr-1 text-muted" />}>
@@ -147,10 +150,10 @@ export function ViewerDialog({
           >
             <div className="flex min-w-0 items-start gap-3">
               <div className="min-w-0 flex-1">
-                <BaseDialog.Title className="truncate text-title text-ink">{title}</BaseDialog.Title>
+                <BaseDialog.Title className="truncate text-title text-ink">{uamText(title)}</BaseDialog.Title>
                 {description && (
                   <BaseDialog.Description className="truncate text-caption text-muted">
-                    {description}
+                    {uamText(description)}
                   </BaseDialog.Description>
                 )}
               </div>
@@ -349,9 +352,11 @@ function AnchoredAlert({
             initialFocus={cancel}
             className={cn(floatingClass, 'flex w-max max-w-80 flex-col gap-1 p-3 text-ui text-body', className)}
           >
-            <BasePopover.Title className="text-ui font-medium text-ink">{title}</BasePopover.Title>
+            <BasePopover.Title className="text-ui font-medium text-ink">{uamText(title)}</BasePopover.Title>
             {description && (
-              <BasePopover.Description className="text-caption text-muted">{description}</BasePopover.Description>
+              <BasePopover.Description className="text-caption text-muted">
+                {uamText(description)}
+              </BasePopover.Description>
             )}
             {children}
             <div className="fade-rule mt-2" aria-hidden="true" />
@@ -367,7 +372,7 @@ function AnchoredAlert({
                 disabled={disabled}
                 onClick={onConfirm}
               >
-                {confirmLabel}
+                {uamText(confirmLabel)}
               </Button>
             </div>
           </BasePopover.Popup>
@@ -400,10 +405,10 @@ function CentredAlert({
         <BaseAlertDialog.Backdrop forceRender className={alertBackdropClass} />
         <BaseAlertDialog.Viewport className={cn(viewportClass, 'z-55')}>
           <BaseAlertDialog.Popup data-popup="" className={cn(popupClass, className)} initialFocus={cancel}>
-            <BaseAlertDialog.Title className="text-display-sm text-ink">{title}</BaseAlertDialog.Title>
+            <BaseAlertDialog.Title className="text-display-sm text-ink">{uamText(title)}</BaseAlertDialog.Title>
             {description && (
               <BaseAlertDialog.Description className="mt-2 text-ui text-body">
-                {description}
+                {uamText(description)}
               </BaseAlertDialog.Description>
             )}
             {children}
@@ -419,7 +424,7 @@ function CentredAlert({
                 disabled={disabled}
                 onClick={onConfirm}
               >
-                {confirmLabel}
+                {uamText(confirmLabel)}
               </Button>
             </div>
           </BaseAlertDialog.Popup>

@@ -10,7 +10,7 @@ import {
   streamOpened,
   type Notice,
 } from '../../src/lib/notify';
-import { renderApp, sidebar } from './render';
+import { withUam, renderApp, sidebar } from './render';
 
 /** A browser's Notification API: permission granted (or not) on request, and every notification shown. */
 function fakeNotifications(answer: NotificationPermission) {
@@ -71,7 +71,7 @@ describe('notifications', () => {
     expect(FakeNotification.requestPermission).toHaveBeenCalledTimes(1);
     // happy-dom has no service worker: the open page shows them.
     expect(localStorage.getItem(NOTIFY_KEY)).toBe('page');
-    expect(card.getByText(/only while UAM is open in a tab/)).toBeTruthy();
+    expect(card.getByText(withUam(/only while UAM is open in a tab/))).toBeTruthy();
     toggle.click();
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
     expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();

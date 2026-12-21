@@ -188,10 +188,10 @@ describe('settings', () => {
     await user.keyboard('{End}');
     expect(document.activeElement).toBe(page_('Appearance & alerts'));
     await user.keyboard('{Home}');
-    expect(document.activeElement).toBe(page_('New threads'));
+    expect(document.activeElement).toBe(page_('Features'));
     // Moving does not open a page; the page last focused keeps the tab stop.
     expect(page_('Conversation').getAttribute('aria-current')).toBe('page');
-    expect(pages.filter((b) => b.tabIndex === 0).map((b) => b.textContent)).toEqual(['New threads']);
+    expect(pages.filter((b) => b.tabIndex === 0).map((b) => b.textContent)).toEqual(['Features']);
   });
 
   test('each rail blurb says what its page holds: UAM and access covers the version and restarting UAM', () => {
@@ -859,6 +859,7 @@ describe('settings', () => {
         <SettingsView onClose={() => {}} />
       </AppContext.Provider>,
     );
+    await userEvent.setup().click(page_('New threads'));
     const tasks = await section('New threads');
     expect(tasks.getByRole('alert').textContent).toContain('Could not load the model catalog: Catalog unavailable');
     await userEvent.setup().click(tasks.getByRole('button', { name: 'Retry' }));
@@ -1155,11 +1156,14 @@ describe('settings', () => {
   });
 
   test("the terminal switch and this browser's theme and motion without an activity selector", async () => {
-    const { user, card: shell } = await openSettings('UAM and access', 'Access');
-    await user.click(shell.getByRole('switch', { name: 'Terminal' }));
-    await waitFor(() =>
-      expect(shell.getByRole('switch', { name: 'Terminal' }).getAttribute('aria-checked')).toBe('false'),
+    const { user, card: features } = await openSettings('Features');
+    const terminal = features.getByRole('switch', { name: 'Terminal' });
+    expect(document.getElementById(terminal.getAttribute('aria-describedby')!)?.textContent).toMatch(
+      /^High risk\. .*Anyone signed in can then run them on this machine/,
     );
+    await user.click(terminal);
+    await waitFor(() => expect(terminal.getAttribute('aria-checked')).toBe('false'));
+    expect(screen.queryByRole('switch', { name: 'Terminal', hidden: true })).toBe(terminal);
     await user.click(page_('Appearance & alerts'));
     const browser = await section('Appearance & alerts');
     const theme = within(browser.getByRole('radiogroup', { name: 'Theme' }));

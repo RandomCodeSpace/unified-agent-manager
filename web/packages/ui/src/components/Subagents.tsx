@@ -74,7 +74,7 @@ import { Button, rowClass } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
 import type { CommandOutput } from './CommandOutput';
 import { SidePanel, PanelHeader } from './ui/side-panel';
-import { ToolText } from './ui/uam';
+import { ToolText, uamText } from './ui/uam';
 export { SidePanel, PanelHeader };
 
 /** A stop request for one subagent; the provider's SSE still owns its terminal status. */
@@ -748,7 +748,7 @@ export const SubagentRow = memo(function SubagentRow({
         type="button"
         data-subagent-toggle=""
         data-index-row=""
-        aria-label={`${name}${own ? ` (${own})` : ''}${s.background ? ' in the background' : ''}, ${STATUS_WORD[s.status]}${runs ? `, ${runs}` : ''}${text ? `: ${uamCallText(text)}` : ''}`}
+        aria-label={`${name}${own ? ` (${own})` : ''}${s.background ? ' in the background' : ''}, ${STATUS_WORD[s.status]}${runs ? `, ${runs}` : ''}${text ? `: ${s.status === 'running' ? uamCallText(text) : text}` : ''}`}
         aria-haspopup={onOpen ? 'dialog' : undefined}
         aria-expanded={onOpen ? open : undefined}
         className={cn(
@@ -790,7 +790,7 @@ export const SubagentRow = memo(function SubagentRow({
             )}
             title={onOpen ? undefined : text}
           >
-            <ToolText text={text} />
+            {s.status === 'running' ? <ToolText text={text} running={text.startsWith('Running:')} /> : uamText(text)}
           </span>
         )}
         {runs && <Blocks items={[{ key: 'runs', tone: 'none', label: runs, title: runs }]} />}

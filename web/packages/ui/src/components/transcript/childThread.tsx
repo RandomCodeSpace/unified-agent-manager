@@ -130,7 +130,9 @@ export function CheckGateNote({ text, className }: Readonly<{ text: string; clas
           passed ? 'border-success' : 'border-error',
         )}
       >
-        <span>UAM ran</span>
+        <span>
+          <Uam /> ran
+        </span>
         <code className="font-mono text-code-sm text-body">{command}</code>
         {dot}
         <span className={cn('font-medium', passed ? 'text-success' : 'text-error')}>{result}</span>

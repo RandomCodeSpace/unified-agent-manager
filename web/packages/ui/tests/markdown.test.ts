@@ -12,6 +12,7 @@ import {
   registerRealWorkdir,
   sameNameTails,
   splitBlocks,
+  uamMentions,
   tailOf,
   taskFile,
 } from '../src/lib/markdown.ts';
@@ -333,4 +334,14 @@ test('files a reply names under one base name get the shortest tail that tells t
   assert.equal(tailOf(tails, 'docs/a/x.md'), 'a/x.md');
   assert.equal(tailOf(tails, 'inventory.py'), undefined);
   assert.equal(tailOf(null, 'README.md'), undefined);
+});
+
+test('draft marks have the original spelling and UTF-16 offsets, including after Markdown syntax', () => {
+  const text = '🧭 **uam** and [UAM](https://uam.test) or `UAM`.\n\n~~~\nuam\n~~~\n\nAsk UAM.';
+  assert.deepEqual(uamMentions(text), [
+    { index: text.indexOf('uam'), text: 'uam' },
+    { index: text.lastIndexOf('UAM'), text: 'UAM' },
+  ]);
+  assert.deepEqual(uamMentions('~/uam UAM.md uam/dir env=uam uam:main uam-2 a@uam.dev _uam uam_send 不UAM $UAM'), []);
+  assert.deepEqual(uamMentions('uam web, uam version, uam --help, and Uam'), []);
 });

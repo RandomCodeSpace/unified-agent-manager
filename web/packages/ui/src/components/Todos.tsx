@@ -71,6 +71,7 @@ import { plural } from './TimeSplit';
 import { Button, rowClass } from './ui/button';
 import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
+import { uamText } from './ui/uam';
 
 /** Each stage's colour, the same on every surface: its words, numbers and glyph (`text`) and its meter segments (`fill`). */
 const TONE: Record<TodoStatus, { text: string; fill: string }> = {
@@ -732,14 +733,14 @@ function TodoBody({
         )}
       </div>
       {sheet ? (
-        <p className="flex min-h-11 shrink-0 items-center px-4 pb-2 text-caption text-muted">{parts.foot}</p>
+        <p className="flex min-h-11 shrink-0 items-center px-4 pb-2 text-caption text-muted">{uamText(parts.foot)}</p>
       ) : (
         <PanelFoot>
           <span className="flex items-center gap-1.5">
             <Key>Esc</Key>close
           </span>
           <span className="flex-1" />
-          <span>{parts.foot}</span>
+          <span>{uamText(parts.foot)}</span>
         </PanelFoot>
       )}
     </div>

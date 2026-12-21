@@ -20,6 +20,7 @@ export {
   isFileDeclaration,
   isPublishCall,
   isSubagentCall,
+  isUamCall,
   mainArgument,
   patchPaths,
   peerText,

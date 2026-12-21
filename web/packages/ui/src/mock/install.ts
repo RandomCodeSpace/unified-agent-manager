@@ -44,7 +44,7 @@ import {
 } from './spec';
 import { extensionsMock } from './spec-extensions';
 import { specsRepoMock } from './specs-repo';
-import { FIRST_KEY } from '../lib/spec';
+import { FIRST_KEY, specToolEnabled } from '../lib/spec';
 import { chartMock } from './charts';
 import { surfaceMock } from './surfaces';
 import { routinesMock } from './routines';
@@ -567,7 +567,7 @@ export function install(): {
   // `?mock&spec=extensions` adds the Spec Kit extensions list (mock/spec-extensions.ts).
   const extensions = extensionsMock({
     projects: () => st.projects,
-    enabled: () => st.settings.spec_tools !== false,
+    enabled: () => specToolEnabled(st.settings, 'speckit'),
     suggest: () => !!st.settings.sdd_suggest_extensions,
     state: (id) => spec.projectState(id),
     scenario: new URLSearchParams(window.location.search).get('spec'),
@@ -1473,6 +1473,8 @@ export function install(): {
           key !== 'tool_programs' &&
           key !== 'check_gate' &&
           key !== 'spec_tools' &&
+          key !== 'speckit_enabled' &&
+          key !== 'openspec_enabled' &&
           key !== 'sdd_suggest_extensions' &&
           key !== 'sdd_step_agents' &&
           key !== 'sdd_step_agent_map' &&
@@ -1664,9 +1666,16 @@ export function install(): {
           st.settings = { ...st.settings, [FIRST_KEY[n]]: DEFAULT_SDD_FIRST[n] };
         broadcast('settings', { settings: st.settings });
       }
-      if (body.spec_tools !== undefined) {
-        if (typeof body.spec_tools !== 'boolean') return fail(400, 'spec_tools must be true or false');
-        st.settings = { ...st.settings, spec_tools: body.spec_tools };
+      if (body.spec_tools !== undefined || body.speckit_enabled !== undefined || body.openspec_enabled !== undefined) {
+        const next = { ...st.settings };
+        for (const key of ['spec_tools', 'speckit_enabled', 'openspec_enabled'] as const) {
+          if (body[key] === undefined) continue;
+          if (typeof body[key] !== 'boolean') return fail(400, `${key} must be true or false`);
+          next[key] = body[key];
+        }
+        if (next.spec_tools && next.speckit_enabled === false && next.openspec_enabled === false)
+          return fail(400, 'Choose at least one workflow.');
+        st.settings = next;
         broadcast('settings', { settings: st.settings });
       }
       if (body.sdd_extension_steps !== undefined) {
@@ -2681,7 +2690,7 @@ export function install(): {
           .toLowerCase();
         // As the service: while the setting is off, only leaving autopilot runs; any other word is an objective.
         if (name === 'autopilot' && !st.settings.autopilot && arg !== 'off')
-          return fail(403, 'Autopilot is off. Turn it on in Settings → Conversation → Autopilot.');
+          return fail(403, 'Autopilot is off. Turn it on in Settings → Features → Autopilot.');
         if (name === 'autopilot')
           touch(t, { execution: { known: true, mode: arg === 'off' ? 'interactive' : 'autopilot' } });
         else touch(t, { mode: arg === 'on' || (!arg && t.mode !== 'yolo') ? 'yolo' : 'safe' });

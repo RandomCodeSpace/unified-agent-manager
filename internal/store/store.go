@@ -1217,6 +1217,11 @@ type WebSettings struct {
 	// SpecToolsOff turns off reading Spec Kit and OpenSpec set-ups and
 	// progress. On when absent.
 	SpecToolsOff bool `json:"spec_tools_off,omitempty"`
+	// SpecKitOff and OpenSpecOff leave one workflow out while SpecToolsOff
+	// is unset, and keep that choice while it is set. Both chosen when
+	// absent, as in a store from before them.
+	SpecKitOff  bool `json:"speckit_off,omitempty"`
+	OpenSpecOff bool `json:"openspec_off,omitempty"`
 	// SDDSuggestExtensions suggests Spec Kit extensions for each Project
 	// with Spec Kit set up. Off when absent.
 	SDDSuggestExtensions bool `json:"sdd_suggest_extensions,omitempty"`

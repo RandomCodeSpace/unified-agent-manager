@@ -5,7 +5,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { MOCK_SPECS_REPO } from '../../src/mock/specs-repo';
-import { composer, renderApp, sidebar, type User } from './render';
+import { withUam, composer, renderApp, sidebar, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -38,7 +38,7 @@ async function choose(user: User, path: string) {
   const folders = within(await chooser.findByRole('radiogroup', { name: 'Folders' }));
   const item = (name: string) => folders.getByRole('radio', { name: new RegExp(`^${name}(?!-)`) });
   expect(item('notes').getAttribute('aria-disabled')).toBe('true');
-  expect(folders.getAllByText(/A UAM Project, not a specs repo/).length).toBeGreaterThan(0);
+  expect(folders.getAllByText(withUam(/A UAM Project, not a specs repo/)).length).toBeGreaterThan(0);
   expect(item('design-docs').getAttribute('aria-disabled')).toBeNull();
   expect(item('ledger-app-wt').getAttribute('aria-disabled')).toBe('true');
   expect(folders.getByText(/not a worktree or submodule/)).toBeTruthy();
@@ -150,7 +150,7 @@ describe('Specs in Edit project', () => {
     const dialog = await editProject(user, 'notes-site');
     const where = within(dialog.getByRole('radiogroup', { name: 'Specs go to' }));
     await user.click(where.getByRole('radio', { name: /^A specs repo/ }));
-    expect(dialog.getByText(/UAM moves nothing; new features go to the specs repo\./)).toBeTruthy();
+    expect(dialog.getByText(withUam(/UAM moves nothing; new features go to the specs repo\./))).toBeTruthy();
     expect(dialog.getByText('Choose the specs repo.')).toBeTruthy();
     expect(dialog.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
     await user.click(where.getByRole('button', { name: 'Choose…' }));

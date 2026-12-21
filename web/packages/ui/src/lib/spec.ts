@@ -118,9 +118,28 @@ export function leadsWithSpecCommand(text: string): boolean {
   return COMMAND.test(text);
 }
 
-/** Whether Spec Kit extension steps show: the spec tools switch and Settings → SDD's extension steps are both on. */
-export function extensionStepsOn(settings: Pick<Settings, 'spec_tools' | 'sdd_extension_steps'>): boolean {
-  return settings.spec_tools !== false && settings.sdd_extension_steps === true;
+type WorkflowSettings = Pick<Settings, 'spec_tools' | 'speckit_enabled' | 'openspec_enabled'>;
+
+/** Older servers have only the combined switch. */
+export function specToolEnabled(settings: WorkflowSettings, tool: SpecTool): boolean {
+  return settings.spec_tools !== false && settings[`${tool}_enabled`] !== false;
+}
+
+export function specToolAvailable(settings: Settings, tool: SpecTool): boolean {
+  return !!settings.sdd_found?.[tool] && specToolEnabled(settings, tool);
+}
+
+/** A settings change can arrive before the service's updated view of this project. */
+export function enabledSpecState(state: SpecState | null, settings: WorkflowSettings): SpecState | null {
+  if (!state || settings.spec_tools === false) return null;
+  const tool = state.thread?.tool || state.tool;
+  if (tool && !specToolEnabled(settings, tool)) return null;
+  const tools = state.tools?.filter((t) => specToolEnabled(settings, t.tool));
+  return tools?.length === state.tools?.length ? state : { ...state, tools };
+}
+
+export function extensionStepsOn(settings: WorkflowSettings & Pick<Settings, 'sdd_extension_steps'>): boolean {
+  return specToolEnabled(settings, 'speckit') && settings.sdd_extension_steps === true;
 }
 
 /** Whether `next` can be skipped: only Spec Kit's optional Clarify and Analyze, as the service allows. */

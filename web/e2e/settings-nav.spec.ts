@@ -22,11 +22,12 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
   await expect(pagesOf('Models & AI')).toHaveText(['Models', 'Background AI', 'Custom providers']);
   await expect(pagesOf('Accounts')).toHaveText(['GitHub Copilot', 'GitLab']);
   await expect(pagesOf('Replies')).toHaveText(['Output styles']);
-  await expect(pagesOf('Server')).toHaveText(['UAM and access', 'Backups', 'Session stats']);
+  await expect(railPage(page, 'Features')).toBeVisible();
+  await expect(pagesOf('Server')).toHaveText(['UAM and access', 'Session stats']);
   await expect(pagesOf('This browser')).toHaveText(['Appearance & alerts']);
-  // A wide screen opens on New threads; a page not shown yet is not in the document.
-  await expect(railPage(page, 'New threads')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('region', { name: 'New threads' })).toBeVisible();
+  // A wide screen opens on Features; a page not shown yet is not in the document.
+  await expect(railPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('region', { name: 'Features' })).toBeVisible();
   const providers = page.getByRole('region', { name: 'Custom providers', includeHidden: true });
   await expect(providers).toHaveCount(0);
 
@@ -36,7 +37,7 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
   await find(page).fill('byom key');
   await expect(rail(page).getByRole('button')).toHaveText(['Custom providers']);
   await expect(page.getByRole('button', { name: 'Models & AI Custom providers' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'New threads' })).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Features' })).toBeHidden();
   await find(page).press('Enter');
   await expect(find(page)).toHaveValue('');
   await expect(railPage(page, 'Custom providers')).toHaveAttribute('aria-current', 'page');
@@ -68,18 +69,18 @@ test('the rail is one tab stop on the open page: arrow keys, Home and End move b
   page,
 }) => {
   await page.goto('/#settings');
-  await expect(railPage(page, 'New threads')).toHaveAttribute('aria-current', 'page');
+  await expect(railPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
   await find(page).focus();
   await page.keyboard.press('Tab');
-  await expect(railPage(page, 'New threads')).toBeFocused();
+  await expect(railPage(page, 'Features')).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(railPage(page, 'Conversation')).toBeFocused();
+  await expect(railPage(page, 'New threads')).toBeFocused();
   await page.keyboard.press('End');
   await expect(railPage(page, 'Appearance & alerts')).toBeFocused();
   await page.keyboard.press('Home');
-  await expect(railPage(page, 'New threads')).toBeFocused();
+  await expect(railPage(page, 'Features')).toBeFocused();
   // Moving opens nothing; one Tab leaves the rail.
-  await expect(railPage(page, 'New threads')).toHaveAttribute('aria-current', 'page');
+  await expect(railPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('Tab');
   await expect(rail(page).locator(':focus')).toHaveCount(0);
 });
@@ -94,11 +95,12 @@ test.describe('at phone width', () => {
     const restore = await keepSettings(uam, ['suggest_replies']);
     try {
       await page.goto('/#settings');
+      await expect(railPage(page, 'Features')).toHaveAccessibleDescription('1 of 7 on');
       const conversation = railPage(page, 'Conversation');
       await expect(conversation).toHaveAccessibleDescription(
-        'Enter while running: Send now · Suggested replies on · Child hand-offs off · Autopilot off · Retry failed turns off',
+        'Enter while running: Send now · Suggested replies on · Child hand-offs off · Retry failed turns off',
       );
-      await expect(railPage(page, 'UAM and access')).toHaveAccessibleDescription(/^Running \S+ · Terminal off$/);
+      await expect(railPage(page, 'UAM and access')).toHaveAccessibleDescription(/^Running \S+$/);
       await expect(railPage(page, 'Appearance & alerts')).toHaveAccessibleDescription('Theme: Match system');
       await expect(railPage(page, 'Custom providers')).toHaveAccessibleDescription(/^mock · \d+ models?$/);
       await expect(railPage(page, 'GitHub Copilot')).toHaveAccessibleDescription(/^Signed out/);
@@ -116,7 +118,7 @@ test.describe('at phone width', () => {
       await back.click();
       await expect(conversation).toBeFocused();
       await expect(conversation).toHaveAccessibleDescription(
-        'Enter while running: Send now · Suggested replies off · Child hand-offs off · Autopilot off · Retry failed turns off',
+        'Enter while running: Send now · Suggested replies off · Child hand-offs off · Retry failed turns off',
       );
       await expect(page.getByRole('region', { name: 'Conversation' })).toBeHidden();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');

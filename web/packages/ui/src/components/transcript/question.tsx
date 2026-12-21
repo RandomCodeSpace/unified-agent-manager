@@ -207,7 +207,7 @@ function QuestionDetail({ asked }: Readonly<{ asked: AskedQuestion }>) {
       {asked.questions.map((q, k) => (
         <div key={k} className="flex flex-col gap-1">
           {q.header && <span className="text-caption text-muted">{q.header}</span>}
-          <Markdown text={q.text} className="text-body" />
+          <Markdown uam text={q.text} className="text-body" />
           {q.choices.length > 0 && (
             <ul className="flex flex-col gap-0.5">
               {q.choices.map((c) => {

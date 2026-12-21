@@ -1,5 +1,5 @@
 import type { Interaction, Item, TurnTiming } from '../../api';
-import { isRealUserTurn } from '../turnState.ts';
+import { isRealUserTurn, openCall } from '../turnState.ts';
 import { askedOn, awaitsUser, isWork, questionOf, type AskedQuestion, type Entry } from './interactions.ts';
 import {
   BUDGET_STOPPED,
@@ -7,6 +7,7 @@ import {
   changePaths,
   firstErrorLine,
   isSubagentCall,
+  isUamCall,
   mainArgument,
   noun,
   stepResult,
@@ -432,7 +433,7 @@ export function currentStep(items: readonly Item[], ctx: ActivityContext, own?: 
  * into the turn line: prose, notices and steer bubbles always; a question that no longer waits;
  * a call whose result returned images (the images do, while the call folds, see `callProduct`);
  * a call `own` takes over (a chart); a question request.
- * Thoughts, calls (failed ones too: the turn line counts them) and decided permissions never do.
+ * Live UAM actions stay in the conversation until they finish or an approval card takes over.
  */
 export function promoted(entry: Entry, ctx: ActivityContext, own?: (item: Item) => boolean): boolean {
   if (entry.interaction) return entry.interaction.kind === 'question';
@@ -440,6 +441,8 @@ export function promoted(entry: Entry, ctx: ActivityContext, own?: (item: Item) 
   if (item.kind === 'reasoning') return false;
   if (item.kind !== 'tool') return true;
   if (own?.(item)) return true;
+  if (ctx.live && openCall(item.tool?.status) && isUamCall(item.tool))
+    return !ctx.approvals?.get(item.id)?.some(awaitsUser);
   if ((item.images?.length ?? 0) > 0 || !!item.images_note) return true;
   const asked = askedOn(item, ctx.approvals, ctx.live);
   return !!asked && asked.outcome !== 'pending';

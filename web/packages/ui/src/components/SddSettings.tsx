@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_SDD_FIRST, type SddFirstField, type Settings, type SettingsPatch, type SpecTool } from '../api';
-import { FIRST_KEY } from '../lib/spec';
+import { FIRST_KEY, specToolAvailable } from '../lib/spec';
 import { OrgSourceChip } from './spec/OrgFiles';
 import { StepAgentsTable, stepAgentProvider, useStepAgentChoices } from './spec/StepAgents';
 import { Note } from './common';
@@ -10,6 +10,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Switch } from './ui/switch';
 import { Textarea } from './ui/textarea';
+import { uamText } from './ui/uam';
 
 type SddKey = 'sdd_speckit_constitution' | 'sdd_speckit_catalogs' | 'sdd_openspec_config';
 
@@ -86,7 +87,7 @@ function OrgFileField({
         </Note>
       )}
       <p id={`${id}-hint`} className="text-caption text-muted">
-        {hint}
+        {uamText(hint)}
       </p>
     </form>
   );
@@ -169,7 +170,7 @@ function FirstStepField({
       )}
       <div className="flex flex-wrap items-start gap-2">
         <p id={hint ? `${id}-hint` : undefined} className="min-w-48 flex-1 text-caption text-muted">
-          {hint}
+          {uamText(hint)}
         </p>
         {value !== fallback && !changed && (
           <Button
@@ -206,7 +207,7 @@ function Defaults({
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-4 border-t border-hairline pt-4">
       <h3 id={`${id}-title`} className="text-ui">
-        <span className="font-semibold text-ink">{title}</span> <span className="text-muted">{lead}</span>
+        <span className="font-semibold text-ink">{title}</span> <span className="text-muted">{uamText(lead)}</span>
       </h3>
       {children}
     </section>
@@ -300,11 +301,7 @@ function StepAgentsSettings({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { agents, error: listError } = useStepAgentChoices(on, null, stepAgentProvider(settings));
-  const found = settings.sdd_found;
-  const tools: SpecTool[] =
-    found?.speckit || found?.openspec
-      ? (['speckit', 'openspec'] as const).filter((t) => found[t])
-      : ['speckit', 'openspec'];
+  const tools: SpecTool[] = (['speckit', 'openspec'] as const).filter((t) => specToolAvailable(settings, t));
   const save = (patch: SettingsPatch) => {
     setSaving(true);
     void onSave(patch).then((refused) => {
@@ -458,6 +455,9 @@ export function SddSettings({
 }>) {
   const found = settings.sdd_found;
   const names = [found?.speckit && 'Spec Kit', found?.openspec && 'OpenSpec'].filter(Boolean).join(' · ');
+  // A tool's settings show while its CLI is found and it is one of the workflows chosen in Features.
+  const speckit = specToolAvailable(settings, 'speckit');
+  const openspec = specToolAvailable(settings, 'openspec');
   const field = (key: SddKey) => ({
     value: settings[key] ?? '',
     onSave: (value: string) => onSave({ [key]: value }),
@@ -491,7 +491,7 @@ export function SddSettings({
       </div>
       <IssuesSwitch on={!!settings.sdd_gitlab_issues} onSave={onSave} />
       {settings.spec_tools !== false && <StepAgentsSettings settings={settings} onSave={onSave} />}
-      {found?.speckit && (
+      {speckit && (
         <Defaults id="sdd-speckit" title="Spec Kit setup defaults" lead="Used when UAM sets up Spec Kit in a Project">
           <OrgFileField
             id="sdd-speckit-constitution"
@@ -523,7 +523,7 @@ export function SddSettings({
           {first('speckit_new', 'First step for a new project', "Empty: Copilot asks for the project's principles")}
         </Defaults>
       )}
-      {found?.openspec && (
+      {openspec && (
         <Defaults id="sdd-openspec" title="OpenSpec setup defaults" lead="Used when UAM sets up OpenSpec in a Project">
           <OrgFileField
             id="sdd-openspec-config"
@@ -545,13 +545,13 @@ export function SddSettings({
           {first('openspec_new', 'First step for a new project', 'Empty: sends the Explore step alone')}
         </Defaults>
       )}
-      {found?.speckit && settings.spec_tools !== undefined && (
+      {speckit && settings.spec_tools !== undefined && (
         <ExtensionStepsSwitch on={settings.sdd_extension_steps === true} onSave={onSave} />
       )}
-      {(found?.speckit || found?.openspec) && settings.spec_tools !== undefined && (
+      {(speckit || openspec) && settings.spec_tools !== undefined && (
         <SpecsRepoSwitch on={settings.sdd_specs_repo === true} onSave={onSave} />
       )}
-      {found?.speckit && <SddExtensions initialProject={project} onSave={onSave} />}
+      {speckit && <SddExtensions initialProject={project} onSave={onSave} />}
     </>
   );
 }

@@ -21,6 +21,7 @@ import { PHONE } from './ui/dialog';
 import { Clamp, PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
 import { HelpTip } from './ui/tooltip';
+import { uamText } from './ui/uam';
 
 /** `/btw <question>`: a question to the open conversation, answered by its current model, kept with the Task and never sent to the agent. A bare `/btw` shows the Task's asides. */
 export const ASIDE_COMMAND = 'btw';
@@ -225,7 +226,7 @@ function Question({ text }: Readonly<{ text: string }>) {
             {part}
           </code>
         ) : (
-          <Fragment key={n}>{part}</Fragment>
+          <Fragment key={n}>{uamText(part)}</Fragment>
         ),
       )}
     </>
@@ -252,7 +253,7 @@ function Entry({ row }: Readonly<{ row: Row }>) {
           </p>
         ) : row.answer !== undefined ? (
           <>
-            <Markdown text={row.answer} className="text-ui" />
+            <Markdown uam text={row.answer} className="text-ui" />
             {row.truncated && (
               <p className="text-caption text-muted">The answer was longer; only its start is shown.</p>
             )}

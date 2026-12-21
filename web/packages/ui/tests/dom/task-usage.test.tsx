@@ -1,3 +1,4 @@
+import { withUam } from './render';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -443,7 +444,9 @@ test('a running Thread takes a budget in AI credits and quota percent, shows wha
   } as SessionDetail);
   expect(
     screen.getByText(
-      /Budget reached: the Thread is wrapping up\. A tool already running finishes; uam denies new ones and has the agent write a handoff\./,
+      withUam(
+        /Budget reached: the Thread is wrapping up\. A tool already running finishes; uam denies new ones and has the agent write a handoff\./,
+      ),
     ),
   ).toBeTruthy();
   view.select({
@@ -467,7 +470,7 @@ test('a running Thread takes a budget in AI credits and quota percent, shows wha
     '2.6 of 2.5 AI credits since set · 104%stops at 2.5',
   );
   expect(screen.getByText('stops at 80%').parentElement!.textContent).toBe('Account quota not read yetstops at 80%');
-  expect(screen.getByText(/Budget reached: uam stopped this Thread/)).toBeTruthy();
+  expect(screen.getByText(withUam(/Budget reached: uam stopped this Thread/))).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Change' }));
   await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
   expect(settings).toHaveBeenLastCalledWith('task-1', { budget: { credits: 0, quota_percent: 0 } });

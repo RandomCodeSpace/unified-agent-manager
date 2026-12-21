@@ -6,7 +6,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { backupEventsFor } from '../../src/lib/backups';
 import { MOCK_PASSPHRASE } from '../../src/mock/backups';
-import { fill, renderApp, type User } from './render';
+import { withUam, fill, renderApp, type User } from './render';
 
 const OLD = 'uam-backup-2026-12-11-0915.tar.gz';
 const KEYS = 'uam-backup-2026-12-04-1720.tar.gz';
@@ -16,7 +16,8 @@ const IMPORTED = 'Imported 14 Projects, 398 Threads and 6 Routines';
 async function openBackups(scenario?: string) {
   const rendered = renderApp(scenario ? `?backups=${scenario}#settings` : '#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await rendered.user.click(screen.getByRole('button', { name: 'Backups', exact: true }));
+  // The page is in the rail once the settings say Backups is on.
+  await rendered.user.click(await screen.findByRole('button', { name: 'Backups', exact: true }));
   return rendered;
 }
 
@@ -90,14 +91,18 @@ function stuckUploads() {
 }
 
 describe('Settings → Backups', () => {
-  test('with the switch off the page is its title and switch; turning it on lists the backups', async () => {
-    const { user } = await openBackups();
-    const toggle = await screen.findByRole('switch', { name: 'Backups' });
+  test('with the switch off the page is not in the rail; turning it on in Features lists the backups', async () => {
+    const { user } = renderApp('#settings');
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await user.click(screen.getByRole('button', { name: 'Features', exact: true }));
+    const features = within(await screen.findByRole('region', { name: 'Features' }));
+    const toggle = features.getByRole('switch', { name: 'Backups' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(screen.getByText(/Copilot sign-in never leaves this machine/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Make backup' })).toBeNull();
-    expect(screen.queryByRole('list', { name: 'Backups' })).toBeNull();
+    expect(features.getByText(/Copilot sign-in never leaves this machine/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Backups', exact: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Manage backups' })).toBeNull();
     await user.click(toggle);
+    await user.click(await features.findByRole('button', { name: 'Manage backups' }));
     expect(await screen.findByRole('button', { name: 'Make backup' })).toBeTruthy();
     expect(await screen.findByText(OLD)).toBeTruthy();
     expect(
@@ -210,7 +215,7 @@ describe('Settings → Backups', () => {
     const make = await screen.findByRole<HTMLButtonElement>('button', { name: 'Make backup' });
     const keys = screen.getByRole('checkbox', { name: /Include keys and tokens/ });
     await user.click(keys);
-    expect(screen.getByText('UAM cannot recover this passphrase.')).toBeTruthy();
+    expect(screen.getByText(withUam('UAM cannot recover this passphrase.'))).toBeTruthy();
     expect(screen.getByLabelText('Passphrase').getAttribute('autocomplete')).toBe('new-password');
     expect(make.disabled).toBe(true);
     await fill(user, screen.getByLabelText('Passphrase'), 'long enough phrase');
@@ -275,7 +280,7 @@ describe('Settings → Backups', () => {
     const dialog = within(await screen.findByRole('alertdialog', { name: `Restore ${AUTO}?` }));
     await user.click(dialog.getByRole('button', { name: 'Restore' }));
     expect(await screen.findByRole('progressbar', { name: 'Restarting UAM…' })).toBeTruthy();
-    expect(screen.getByText('Restore · UAM restarts onto the restored data.')).toBeTruthy();
+    expect(screen.getByText(withUam('Restore · UAM restarts onto the restored data.'))).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cancel the restore' })).toBeNull();
     expect(button('Make backup').disabled).toBe(true);
     expect(button(`Restore ${AUTO}`).disabled).toBe(true);
@@ -287,7 +292,9 @@ describe('Settings → Backups', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(Date.now() + 3 * 60_000);
-      const note = await screen.findByText(/UAM has not come back after 2 minutes/, undefined, { timeout: 5000 });
+      const note = await screen.findByText(withUam(/UAM has not come back after 2 minutes/), undefined, {
+        timeout: 5000,
+      });
       // A restore that cannot be applied stops UAM's start: the note says so and where to look.
       expect(note.textContent).toBe(
         'UAM has not come back after 2 minutes. It may not have started: a restore that cannot be applied stops UAM, which puts the earlier data back. Check the UAM service logs.',
@@ -296,7 +303,7 @@ describe('Settings → Backups', () => {
       vi.useRealTimers();
     }
     await user.click(button('Stop waiting'));
-    expect(screen.queryByText(/UAM has not come back/)).toBeNull();
+    expect(screen.queryByText(withUam(/UAM has not come back/))).toBeNull();
   });
 
   test('a restore started from the preview lands focus on its row', async () => {
@@ -390,7 +397,9 @@ describe('Settings → Backups', () => {
   test('a name-only match or no match is left for the owner; an older UAM here is a warning', async () => {
     const { user } = await openBackups('on');
     const page = await openPreview(user, KEYS);
-    expect(page.getByText(/UAM v0\.24\.41 made it; this machine runs v0\.24\.40-beta\.18\. Update UAM/)).toBeTruthy();
+    expect(
+      page.getByText(withUam(/UAM v0\.24\.41 made it; this machine runs v0\.24\.40-beta\.18\. Update UAM/)),
+    ).toBeTruthy();
     const notes = within(page.getByRole('group', { name: 'notes-site' }));
     const field = notes.getByRole<HTMLInputElement>('textbox', { name: 'New folder for notes-site' });
     expect(field.value).toBe('');

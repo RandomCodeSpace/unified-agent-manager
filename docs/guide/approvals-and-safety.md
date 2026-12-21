@@ -186,7 +186,7 @@ when you enter it through a command or plan review.
 
 ## Autopilot is a high-risk setting, off by default
 
-Enable it in Settings → Conversation → High risk → **Autopilot**.
+Enable it in Settings → Features → **Autopilot**.
 While disabled, UAM refuses commands such as `/autopilot` or `/goal`
 that would start it and withholds the corresponding plan actions.
 [[guide/agents-and-automation#Routines]] have their own Autopilot choice.
@@ -303,7 +303,7 @@ as the service user, with that user's credentials and without agent
 approval checks.** Enable it only if you would grant every token holder
 that access.
 
-In Settings → Server → UAM and access, enable **Terminal**, then open
+In Settings → Features, enable **Terminal**, then open
 it from the Thread header. Check the displayed directory before running
 anything, especially after switching Threads. The panel stays open.
 Use the new Thread's Terminal button to move to its Project or worktree.

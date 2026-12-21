@@ -43,6 +43,7 @@ import { Checkbox } from './ui/checkbox';
 import { Input } from './ui/input';
 import { Menu } from './ui/menu';
 import { Meter } from './ui/meter';
+import { Uam, uamText } from './ui/uam';
 
 const FolderPicker = lazy(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
@@ -90,8 +91,8 @@ function Heading({ children }: Readonly<{ children: ReactNode }>) {
 
 /**
  * Settings → Server → Backups (mock D): Make backup, the backups kept on the server, Upload backup, and the import
- * preview as a page of its own. `page` wraps the list view in the page's Section with its switch; with the switch off
- * the page is only that. A restore is the server's running job (kind `restore`); once UAM has restarted,
+ * preview as a page of its own. The Features switch controls whether the page is available.
+ * A restore is the server's running job (kind `restore`); once UAM has restarted,
  * `last_import` says what came in until this browser dismisses it.
  */
 export function BackupsSettings({
@@ -534,7 +535,7 @@ function BackupList({
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <Heading>Backups on this server</Heading>
           <p className="text-caption text-muted">
-            UAM keeps the 5 newest. Import replaces this machine&apos;s data and keeps a backup first.
+            <Uam /> keeps the 5 newest. Import replaces this machine&apos;s data and keeps a backup first.
           </p>
         </div>
         <Button
@@ -694,7 +695,7 @@ function ProgressRow({
             </span>
           </>
         )}
-        <span className={cn('text-caption', tone === 'error' ? 'text-error' : 'text-muted')}>{caption}</span>
+        <span className={cn('text-caption', tone === 'error' ? 'text-error' : 'text-muted')}>{uamText(caption)}</span>
         {children}
       </div>
       {action && (
@@ -756,8 +757,8 @@ function RunRow({
       {stalled && (
         <p className="flex flex-wrap items-center gap-x-2 text-caption text-warning">
           <span>
-            UAM has not come back after {RESTART_WAIT_MS / 60_000} minutes. It may not have started: a restore that
-            cannot be applied stops UAM, which puts the earlier data back. Check the UAM service logs.
+            <Uam /> has not come back after {RESTART_WAIT_MS / 60_000} minutes. It may not have started: a restore that
+            cannot be applied stops <Uam />, which puts the earlier data back. Check the <Uam /> service logs.
           </span>
           <Button variant="link" onClick={onStopWaiting}>
             Stop waiting
@@ -1060,10 +1061,12 @@ function ImportPreview({
       <div className="flex flex-col gap-2">
         <Heading>Versions</Heading>
         <Mark ok={preview.versions.uam.ok}>
-          {preview.versions.uam.backup === preview.versions.uam.here
-            ? `UAM ${preview.versions.uam.backup} made it; this machine runs the same version.`
-            : `UAM ${preview.versions.uam.backup} made it; this machine runs ${preview.versions.uam.here}.`}
-          {!preview.versions.uam.ok && ' Update UAM on this machine before you import.'}
+          {uamText(
+            preview.versions.uam.backup === preview.versions.uam.here
+              ? `UAM ${preview.versions.uam.backup} made it; this machine runs the same version.`
+              : `UAM ${preview.versions.uam.backup} made it; this machine runs ${preview.versions.uam.here}.`,
+          )}
+          {!preview.versions.uam.ok && uamText(' Update UAM on this machine before you import.')}
         </Mark>
         <Mark ok={!preview.versions.copilot_cli.newer_in_backup}>
           {`Copilot CLI ${preview.versions.copilot_cli.backup} made it; this machine has ${preview.versions.copilot_cli.here}.`}
@@ -1147,7 +1150,7 @@ function ImportPreview({
       <div className="flex flex-col gap-2">
         <Heading>Backed up first</Heading>
         <p className="text-caption text-muted">
-          This machine&apos;s UAM data ({preview.backup_first.projects}{' '}
+          This machine&apos;s <Uam /> data ({preview.backup_first.projects}{' '}
           {preview.backup_first.projects === 1 ? 'Project' : 'Projects'}, {preview.backup_first.threads}{' '}
           {preview.backup_first.threads === 1 ? 'Thread' : 'Threads'}) and their Copilot sessions go to{' '}
           <span className="font-mono text-body">{preview.backup_first.path}</span>.
@@ -1167,12 +1170,12 @@ function ImportPreview({
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-4">
-        <p className="min-w-0 flex-1 text-caption text-muted">{blocked ?? 'UAM restarts when it is done.'}</p>
+        <p className="min-w-0 flex-1 text-caption text-muted">{blocked ?? uamText('UAM restarts when it is done.')}</p>
         <Button disabled={busy} onClick={onBack}>
           Cancel
         </Button>
         <Button variant="destructive" disabled={!!blocked || busy} onClick={() => replace.ask(true)}>
-          Replace UAM data
+          Replace <Uam /> data
         </Button>
       </div>
       {error && (

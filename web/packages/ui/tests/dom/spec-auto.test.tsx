@@ -5,7 +5,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type SpecFeature, type SpecThread } from '../../src/api';
 import { autoRunMode, autoRunWords, blockerWords, stepAfterRunning } from '../../src/lib/spec';
-import { log, renderApp } from './render';
+import { withUam, log, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -30,7 +30,7 @@ describe('the step row', () => {
     expect(action).toHaveBeenCalledWith('t-spec-yolo', { action: 'resume' });
     expect(await steps.findByRole('button', { name: 'Hold' })).toBeTruthy();
     // The step UAM sent says so under its message.
-    expect(log().getByText('Sent by UAM when Clarify ended · Allow all')).toBeTruthy();
+    expect(log().getByText(withUam('Sent by UAM when Clarify ended · Allow all'))).toBeTruthy();
   });
 
   test('Assisted leaves it to the Decision model, whose reason is under the step it sent', async () => {
@@ -38,7 +38,9 @@ describe('the step row', () => {
     expect(await steps.findByText('Decision model decides', { exact: false })).toBeTruthy();
     expect(steps.getByRole('button', { name: 'Hold' })).toBeTruthy();
     expect(
-      log().getByText('Sent by UAM · Decision model: Clarify answered both points and spec.md has no open markers.'),
+      log().getByText(
+        withUam('Sent by UAM · Decision model: Clarify answered both points and spec.md has no open markers.'),
+      ),
     ).toBeTruthy();
   });
 

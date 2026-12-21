@@ -4,7 +4,7 @@ import { api, type Meta } from '../../src/api';
 import { useMeta } from '../../src/lib/useMeta';
 import { useReadMarks } from '../../src/lib/useReadMarks';
 import * as mockData from '../../src/mock/data';
-import { composer, fill, openTask } from './render';
+import { composer, fill, openTask, withUam } from './render';
 
 const { seed } = mockData;
 
@@ -66,7 +66,7 @@ test('a new version with a draft open offers Reload in a toast with the popover 
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 120_000);
   fireEvent(document, new Event('visibilitychange'));
   clock.mockRestore();
-  const toast = (await screen.findByText('UAM was updated.')).closest('output')!;
+  const toast = (await screen.findByText(withUam('UAM was updated.'))).closest('output')!;
   expect(toast.classList.contains('rounded-full')).toBe(false);
   const button = screen.getByRole('button', { name: 'Reload' });
   expect(button.classList.contains('rounded-full')).toBe(false);

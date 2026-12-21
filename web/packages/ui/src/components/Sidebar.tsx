@@ -57,7 +57,9 @@ import {
   needsYouNow,
   putAwayWork,
   sidebarTasks,
-  splitPinned,
+  isWorkingThread,
+  threadTree,
+  type ThreadBranch,
   taskStatus,
   type ThreadActivity,
   type Unread,
@@ -91,7 +93,7 @@ import { Input } from './ui/input';
 import { ContextMenu, useLazyContextMenu, type ActionItem } from './ui/menu';
 import { Popover } from './ui/popover';
 import { Tip } from './ui/tooltip';
-import { Uam } from './ui/uam';
+import { Uam, UamMark, uamText } from './ui/uam';
 import { UsageButton } from './UsageButton';
 import {
   RestartConfirm,
@@ -146,7 +148,7 @@ export function SidebarToggle({
   open,
   onToggle,
   size = 'icon',
-  wordmark = false,
+  inHeader = false,
   count = 0,
   side,
   className,
@@ -157,8 +159,8 @@ export function SidebarToggle({
   open: boolean;
   onToggle: () => void;
   size?: 'icon' | 'icon-md';
-  wordmark?: boolean;
-  /** Tasks that need you, shown on the button (beside the wordmark in the sidebar header); hidden at zero. */ count?: number;
+  inHeader?: boolean;
+  /** Tasks that need you, shown on the button (beside the logo in the sidebar header); hidden at zero. */ count?: number;
   side?: TipSide;
   className?: string;
   /** Gives the logo a right-click (long-press) menu, with no visible hint: Suggest auto settle, then a short line on what it started. */
@@ -168,7 +170,7 @@ export function SidebarToggle({
   const { meta, refreshMeta } = useApp();
   const label = (open ? 'Hide sidebar' : 'Show sidebar') + (count > 0 ? `, ${count} need you` : '');
   const working = activity?.working.length ?? 0;
-  const canPreview = working > 0 && (wordmark ? open : !open);
+  const canPreview = working > 0 && (inHeader ? open : !open);
   const [preview, setPreview] = useState<'hover' | 'keyboard' | null>(null);
   const popup = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLSpanElement>(null);
@@ -302,6 +304,7 @@ export function SidebarToggle({
         disabled={canPreview}
         label={
           <>
+            <span className="block">UAM</span>
             {label}
             <span className="block text-on-primary/70">Ctrl+B</span>
           </>
@@ -326,22 +329,10 @@ export function SidebarToggle({
             }
           }}
           render={
-            <Button
-              size={wordmark ? 'md' : size}
-              className={cn('[&_svg]:size-4', wordmark && 'px-2 @max-[19rem]:w-7 @max-[19rem]:px-0', className)}
-            />
+            <Button size={inHeader ? 'md' : size} className={cn('[&_svg]:size-5', inHeader && 'px-2', className)} />
           }
         >
-          {wordmark ? (
-            <>
-              <span className="text-title font-semibold text-ink @max-[19rem]:hidden [&_svg]:size-[1em]!">
-                <Uam />
-              </span>
-              <Brand markOnly className={cn('@min-[19rem]:hidden', working > 0 && 'translate-y-1')} />
-            </>
-          ) : (
-            <Brand markOnly className={working && side !== 'right' ? 'translate-y-1' : undefined} />
-          )}
+          <UamMark className={cn('text-ink', working > 0 && !inHeader && side !== 'right' && 'translate-y-1')} />
           {/* The three rail counts differ in shape as well as colour: Working is a ring, Needs you a filled circle, Can settle a square. */}
           {working > 0 && (
             <span
@@ -351,7 +342,7 @@ export function SidebarToggle({
                 iconBadgeClass,
                 'border border-activity bg-rail text-activity',
                 side === 'right' && '-top-2.5',
-                wordmark && '-top-1 right-auto left-full -ml-2',
+                inHeader && '-top-1 right-auto left-full -ml-2',
               )}
             >
               {working}
@@ -470,10 +461,12 @@ export function SidebarToggle({
     restarting && service ? (
       <>
         <WorkingMark />
-        <span>Restarting UAM {restartTarget}…</span>
+        <span>
+          Restarting <Uam /> {restartTarget}…
+        </span>
       </>
     ) : (
-      started || null
+      uamText(started) || null
     );
   const status = statusContent && (
     <span
@@ -537,7 +530,7 @@ function WorkingThreads({ activity, onClose }: Readonly<{ activity: ThreadActivi
               openTask(thread.id);
             }}
           >
-            <span className="truncate">{taskName(thread) || 'New thread'}</span>
+            <span className="truncate">{uamText(taskName(thread) || 'New thread')}</span>
             <span className="flex items-center gap-1.5 text-caption text-muted">
               <ProjectBadge badge={project.badge} />
               <span className="truncate">{project.name}</span>
@@ -589,7 +582,7 @@ function CanSettleButton({ sessions, rail }: Readonly<{ sessions: SessionSummary
                   className="min-w-0 flex-1 truncate text-left text-ui text-ink hover:underline"
                   onClick={() => a.select(s.id)}
                 >
-                  {name}
+                  {uamText(name)}
                 </button>
                 <Button
                   size="xs"
@@ -822,18 +815,79 @@ function NeedsYouButton({
 
 type RailSelection = Readonly<{ selectedId: string | null; hasNews: Unread; activity: ThreadActivity }>;
 
+type ThreadSections = ReturnType<typeof threadTree>;
+
 function ThreadLists({
   sections: { pinned, others },
   label,
-  limit = Infinity,
+  mounted,
   render,
+  fold,
+  hasNews,
+  selectedId,
 }: Readonly<{
-  sections: ReturnType<typeof splitPinned>;
+  sections: ThreadSections;
   label: string;
-  limit?: number;
-  render: (thread: SessionSummary) => ReactNode;
+  mounted?: ReadonlySet<string>;
+  render: (thread: SessionSummary, count: number) => ReactNode;
+  fold?: { closed: (id: string) => boolean; toggle: (id: string) => void; roving: boolean };
+  hasNews: Unread;
+  selectedId: string | null;
 }>) {
-  const remaining = Math.max(0, limit - pinned.length);
+  const branch = ({ thread, children }: ThreadBranch) => {
+    if (mounted && !mounted.has(thread.id)) return null;
+    if (!children.length) return <li key={thread.id}>{render(thread, 0)}</li>;
+    const closed = fold?.closed(thread.id);
+    const selected = closed && children.some((child) => child.id === selectedId);
+    const waiting = closed ? children.filter((child) => needsYouNow(child, hasNews)).length : 0;
+    const running = closed ? children.filter(isWorkingThread).length : 0;
+    const shown = closed ? [] : mounted ? children.filter((child) => mounted.has(child.id)) : children;
+    const title = taskName(thread) || 'Untitled thread';
+    return (
+      <li key={thread.id} data-branch={thread.id}>
+        <div className={cn('flex items-stretch rounded-xs', selected && 'bg-tint-selected')}>
+          {fold && (
+            <button
+              type="button"
+              data-fold=""
+              tabIndex={fold.roving ? -1 : 0}
+              aria-label={`${closed ? 'Expand' : 'Collapse'} child threads of ${title}`}
+              aria-expanded={!closed}
+              className="flex w-6 shrink-0 items-center justify-center rounded-sm text-muted hover:bg-fill-hover pointer-coarse:w-8"
+              onClick={() => fold.toggle(thread.id)}
+            >
+              <ChevronRight aria-hidden="true" className={cn('size-4', !closed && 'rotate-z-90')} />
+            </button>
+          )}
+          <div className="min-w-0 flex-1">
+            {render(thread, children.length)}
+            {(waiting > 0 || running > 0) && (
+              <div className="flex flex-wrap gap-x-3 px-2.5 pb-1 text-meta">
+                {waiting > 0 && (
+                  <span className="font-semibold text-attention">
+                    {waiting} {waiting === 1 ? 'needs' : 'need'} you
+                  </span>
+                )}
+                {running > 0 && <span className="text-activity">{running} working</span>}
+              </div>
+            )}
+          </div>
+        </div>
+        {shown.length > 0 && (
+          <ul aria-label={`Child threads of ${title}`} className="ml-3 flex flex-col pointer-coarse:ml-4">
+            {shown.map((child) => (
+              <li
+                key={child.id}
+                className="relative pt-0.5 pl-5 before:absolute before:inset-y-0 before:left-0 before:border-l before:border-hairline-strong after:absolute after:top-1/2 after:left-0 after:w-4 after:border-b after:border-hairline-strong last:before:bottom-1/2"
+              >
+                {render(child, 0)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </li>
+    );
+  };
   return (
     <>
       {pinned.length > 0 && (
@@ -845,12 +899,12 @@ function ThreadLists({
             </span>
           </p>
           <ul aria-label="Pinned threads" className="mb-2 flex flex-col gap-0.5">
-            {pinned.slice(0, limit).map(render)}
+            {pinned.map(branch)}
           </ul>
         </>
       )}
       <ul aria-label={label} className="flex flex-col gap-0.5">
-        {others.slice(0, remaining).map(render)}
+        {others.map(branch)}
       </ul>
     </>
   );
@@ -862,13 +916,17 @@ function RailThreads({ selectedId, hasNews, activity }: RailSelection) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const { working } = activity;
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
   const sections = useMemo(() => {
     if (!open) return { pinned: [], others: [] };
     const { active, settled, archived } = groupTasks(sidebarTasks(projects, sessions, null, query));
     const running = new Set(working);
     active.sort((a, b) => Number(running.has(b)) - Number(running.has(a)));
-    return splitPinned([...active, ...settled, ...archived]);
-  }, [open, projects, sessions, query, working]);
+    return threadTree(
+      [...active, ...settled, ...archived],
+      query ? sessions.filter((s) => activity.projectOf.has(s.project_id)) : undefined,
+    );
+  }, [open, projects, sessions, query, working, activity.projectOf]);
   return (
     <Popover.Root
       open={open}
@@ -905,29 +963,39 @@ function RailThreads({ selectedId, hasNews, activity }: RailSelection) {
           <ThreadLists
             sections={sections}
             label="All threads"
-            render={(s) => (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  aria-current={s.id === selectedId || undefined}
-                  className={cn(
-                    baseRowClass,
-                    'h-11 flex-col items-stretch justify-center gap-0.5 text-ink aria-[current=true]:bg-tint-selected aria-[current=true]:shadow-none focus-visible:-outline-offset-2',
-                  )}
-                  onClick={() => {
-                    setOpen(false);
-                    setQuery('');
-                    openTask(s.id);
-                  }}
-                >
-                  <TaskRowContent
-                    session={s}
-                    project={activity.projectOf.get(s.project_id)}
-                    selected={s.id === selectedId}
-                    unread={hasNews(s)}
-                  />
-                </button>
-              </li>
+            selectedId={selectedId}
+            hasNews={hasNews}
+            fold={
+              query
+                ? undefined
+                : {
+                    closed: (id) => !!closed[id],
+                    toggle: (id) => setClosed((old) => ({ ...old, [id]: !old[id] })),
+                    roving: false,
+                  }
+            }
+            render={(s, count) => (
+              <button
+                type="button"
+                aria-current={s.id === selectedId || undefined}
+                className={cn(
+                  baseRowClass,
+                  'h-11 flex-col items-stretch justify-center gap-0.5 text-ink aria-[current=true]:bg-tint-selected aria-[current=true]:shadow-none focus-visible:-outline-offset-2',
+                )}
+                onClick={() => {
+                  setOpen(false);
+                  setQuery('');
+                  openTask(s.id);
+                }}
+              >
+                <TaskRowContent
+                  session={s}
+                  project={activity.projectOf.get(s.project_id)}
+                  selected={s.id === selectedId}
+                  unread={hasNews(s)}
+                  childCount={count}
+                />
+              </button>
             )}
           />
           {!sections.others.length && !sections.pinned.length && (
@@ -1005,25 +1073,6 @@ function readShelves(): Record<string, boolean> {
   }
 }
 
-/** The u mark: a lowercase u in ink whose right stem ends in an accent dot, the agent. The app icons draw it on a graphite tile. */
-export function Brand({ className, markOnly = false }: Readonly<{ className?: string; markOnly?: boolean }>) {
-  return (
-    <span className={cn('inline-flex items-center gap-2', className)}>
-      <svg aria-hidden="true" viewBox="3 3 14 14" className="size-4 shrink-0">
-        <path
-          d="M6 5.4V10.4A4 4 0 0 0 14 10.4V9.4"
-          fill="none"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-          className="stroke-ink"
-        />
-        <circle cx="14" cy="5.4" r="1.9" className="fill-accent" />
-      </svg>
-      {!markOnly && <span className="text-title font-semibold text-ink">UAM</span>}
-    </span>
-  );
-}
-
 /* ---------- Keyboard navigation ---------- */
 
 const NAV = '[data-nav]:not([disabled])';
@@ -1044,12 +1093,32 @@ export function onListKeyDown(e: KeyboardEvent<HTMLElement>) {
   // From a row's hover action (Settle), move relative to that row.
   const current =
     target.closest('[data-task-row]')?.querySelector<HTMLElement>('[data-nav]') ??
-    target.closest<HTMLElement>('[data-nav]');
+    target.closest<HTMLElement>('[data-nav]') ??
+    target.closest('[data-branch]')?.querySelector<HTMLElement>('[data-nav]');
   const i = rows.indexOf(current as HTMLElement);
   const focus = (n: number) => {
     rows[Math.max(0, Math.min(rows.length - 1, n))]?.focus();
     e.preventDefault();
   };
+  // A disclosure is a sibling of its row. Keep the row's existing horizontal actions.
+  const branch = current?.closest('[data-branch]');
+  const parentRow = branch?.querySelector<HTMLElement>(NAV);
+  const fold = branch?.querySelector<HTMLButtonElement>('[data-fold]');
+  if (fold && (target === current || target === fold)) {
+    if (e.key === 'ArrowLeft' && current !== parentRow) {
+      parentRow?.focus();
+      return e.preventDefault();
+    }
+    if (
+      current === parentRow &&
+      (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+      fold.getAttribute('aria-expanded') === String(e.key === 'ArrowLeft')
+    ) {
+      fold.click();
+      current?.focus();
+      return e.preventDefault();
+    }
+  }
   // Right and Left step through the row's own actions: Settle, then the +N of the models it used.
   const rowActions = [
     ...(target.closest('[data-task-row]')?.querySelectorAll<HTMLElement>('[data-settle], [data-more]') ?? []),
@@ -1091,7 +1160,7 @@ function shelfTip(s: SessionSummary, project: Project) {
     );
   return (
     <>
-      <span className="block font-medium">{taskName(s) || 'New thread'}</span>
+      <span className="block font-medium">{uamText(taskName(s) || 'New thread')}</span>
       <span className="mt-1 flex items-center gap-1.5">
         <ProjectBadge badge={project.badge} />
         {project.name}
@@ -1127,7 +1196,7 @@ function rowTip(s: SessionSummary, project: Project, status: string, diff?: Diff
   const quietDays = Math.floor((Date.now() - Date.parse(s.updated_at)) / 86_400_000);
   return (
     <>
-      <span className="block font-medium">{taskName(s) || 'New thread'}</span>
+      <span className="block font-medium">{uamText(taskName(s) || 'New thread')}</span>
       <span className="mt-1 flex items-center gap-1.5">
         <ProjectBadge badge={project.badge} />
         {project.name}
@@ -1249,6 +1318,7 @@ export function TaskRowContent({
   project,
   selected,
   unread,
+  childCount = 0,
   settleable = false,
   providerIcons = false,
 }: Readonly<{
@@ -1256,6 +1326,7 @@ export function TaskRowContent({
   project?: Project;
   selected: boolean;
   unread: boolean;
+  childCount?: number;
   settleable?: boolean;
   /** Settings' Show provider icons on Threads: the brands of the models the Thread used end its title line. */
   providerIcons?: boolean;
@@ -1326,6 +1397,12 @@ export function TaskRowContent({
           session={session}
           className={cn('min-w-0 flex-1 truncate text-ui', selected && 'font-semibold', quiet && 'text-muted')}
         />
+        {childCount > 0 && (
+          <span className="rounded-xs bg-fill px-1 text-meta text-muted tabular-nums">
+            {childCount}
+            <span className="sr-only"> child {childCount === 1 ? 'thread' : 'threads'}</span>
+          </span>
+        )}
         {providers && <ProviderStack use={providers} selected={selected} />}
         <span className="sr-only"> {when}</span>
       </span>
@@ -1402,7 +1479,7 @@ function ConversationHits({ query, sessions }: Readonly<{ query: string; session
                     'flex-col items-stretch gap-0.5 px-2.5 py-2 text-caption focus-visible:-outline-offset-2',
                   )}
                 >
-                  <span className="truncate text-ui text-ink">{taskName(s)}</span>
+                  <span className="truncate text-ui text-ink">{uamText(taskName(s))}</span>
                   <span className="line-clamp-2 text-muted">
                     {h.snippet.map((p, i) =>
                       p.match ? (
@@ -1431,6 +1508,7 @@ const TaskRow = memo(function TaskRow({
   unread,
   attention,
   compact = false,
+  childCount,
   tabStop,
   customModels,
   providerIcons,
@@ -1442,6 +1520,7 @@ const TaskRow = memo(function TaskRow({
   attention: boolean;
   /** The list's shared clock refreshes relative times even when the Task has not changed. */ minute: number;
   compact?: boolean;
+  childCount: number;
   tabStop: boolean;
   /** Settings' custom models: a failed turn on one names its cause in that provider's words. */
   customModels: readonly CustomModel[];
@@ -1588,6 +1667,7 @@ const TaskRow = memo(function TaskRow({
                 project={project}
                 selected={selected}
                 unread={unread}
+                childCount={childCount}
                 settleable={!!settle}
                 providerIcons={providerIcons}
               />
@@ -1643,12 +1723,10 @@ const TaskRow = memo(function TaskRow({
   );
 
   return (
-    <li>
-      <div {...context.shell}>
-        {row}
-        {context.menu(<ContextMenu.Actions items={items} />)}
-      </div>
-    </li>
+    <div {...context.shell}>
+      {row}
+      {context.menu(<ContextMenu.Actions items={items} />)}
+    </div>
   );
 });
 
@@ -1730,10 +1808,8 @@ function Shelf({
         )}
         onClick={onToggle}
       >
-        <span className="whitespace-nowrap">
-          {label} <span className="tabular-nums text-muted">{rows.length}</span>
-        </span>
-        <span className="fade-rule flex-1" aria-hidden="true" />
+        <span>{label}</span>
+        <span className="ml-auto tabular-nums">{rows.length}</span>
         <ChevronRight
           aria-hidden="true"
           className={cn('size-3.5 text-faint transition-transform duration-120 ease-app', open && 'rotate-z-90')}
@@ -1913,7 +1989,7 @@ export const Sidebar = memo(function Sidebar({
   actions: WorkspaceActions;
   connection: Connection;
   version?: string;
-  /** Tasks that need you (the collapsed rail's count), shown beside the header's wordmark. */
+  /** Tasks that need you (the collapsed rail's count), shown beside the header's logo. */
   count?: number;
   /** Mount the list a batch of rows per frame, so no one commit sets up every row. */
   progressive?: boolean;
@@ -1953,11 +2029,25 @@ export const Sidebar = memo(function Sidebar({
   const searching = !!query.trim();
   const matches = useMemo(() => (spotlight && searching ? rowsFor(query) : []), [spotlight, searching, rowsFor, query]);
   const { active, settled } = useSidebarGroups(rows, list);
-  const sections = splitPinned(active.map((row) => row.task));
-  const listed = [...sections.pinned, ...sections.others].map((s) => s.id);
+  const context = useMemo(
+    () => sessions.filter((s) => activity.projectOf.has(s.project_id)),
+    [sessions, activity.projectOf],
+  );
+  const sections = threadTree(
+    active.map((row) => row.task),
+    chosen ? context : undefined,
+  );
   // The selected Thread stays in place behind the Settings dialog.
   const selectedKey = selectedId;
   const shelfScope = chosen ? chosen.id : 'all';
+  const closedKey = (id: string) => `${shelfScope}:closed:${id}`;
+  const closed = (id: string) => !!shelves[closedKey(id)];
+  const branches = [...sections.pinned, ...sections.others];
+  const listed = branches.flatMap(({ thread, children }) =>
+    closed(thread.id) ? [thread.id] : [thread.id, ...children.map((c) => c.id)],
+  );
+  const parentId = branches.find(({ children }) => children.some((c) => c.id === selectedKey))?.thread.id;
+  const selectedRow = parentId && closed(parentId) ? parentId : selectedKey;
   const settledOpen = !!shelves[`${shelfScope}:settled`];
   const [settledAll, setSettledAll] = useState(false);
   // A row settling out of the list flashes the closed shelf's header: where it went.
@@ -1985,9 +2075,9 @@ export const Sidebar = memo(function Sidebar({
   // The row holding the list's one tab stop: the last focused while it is on screen, else the open Task's, else the first.
   const [focused, setFocused] = useState<string | null>(null);
   const keys = [...listed, ...shelfKeys('Settled', settled, settledOpen, selectedKey, settledAll)];
-  const tabStop = [focused, selectedKey].find((key) => key && keys.includes(key)) ?? keys[0];
+  const tabStop = [focused, selectedRow].find((key) => key && keys.includes(key)) ?? keys[0];
   const anyProject = projects.length > 0;
-  const renderRow = (r: ListRow, compact = false) => (
+  const renderRow = (r: ListRow, compact = false, count = 0) => (
     <TaskRow
       project={r.project}
       key={r.key}
@@ -1997,37 +2087,52 @@ export const Sidebar = memo(function Sidebar({
       attention={needsYouNow(r.task, hasNews)}
       minute={minute}
       compact={compact}
+      childCount={count}
       tabStop={r.key === tabStop}
       customModels={customModels}
       providerIcons={providerIcons}
     />
   );
-  const toggleSettled = () =>
+  const renderThread = (task: SessionSummary, count: number) =>
+    renderRow({ key: task.id, task, project: activity.projectOf.get(task.project_id)! }, false, count);
+  const toggleShelf = (key: string) =>
     setShelves((s) => {
-      const next = { ...s, [`${shelfScope}:settled`]: !settledOpen };
-      try {
-        localStorage.setItem(SHELVES_KEY, JSON.stringify(next));
-      } catch {
-        /* Kept for this page only. */
-      }
+      const next = { ...s };
+      if (s[key]) delete next[key];
+      else next[key] = true;
       return next;
     });
+
+  // Reveal an external selection once, without undoing a manual collapse while reading it.
+  const reveal = parentId && selectedKey ? closedKey(parentId) + ':' + selectedKey : null;
+  const [revealed, setRevealed] = useState<string | null>(null);
+  if (reveal !== revealed) {
+    setRevealed(reveal);
+    if (parentId && closed(parentId)) toggleShelf(closedKey(parentId));
+  }
+  useEffect(() => {
+    try {
+      localStorage.setItem(SHELVES_KEY, JSON.stringify(shelves));
+    } catch {
+      /* Kept for this page only. */
+    }
+  }, [shelves]);
 
   // Keep the selected row in view when the selection changes from outside the list, the list comes back on screen
   // (the phone's drawer stays mounted while closed, where measuring a row would lay out the whole skipped list), or
   // a progressive list mounts it.
   // The held order lands only once the list is quiet; the open Thread's row moving then is scrolled back into view too.
-  const selectedAt = selectedKey ? listed.indexOf(selectedKey) : -1;
+  const selectedAt = selectedRow ? listed.indexOf(selectedRow) : -1;
   const selectedMounted = !selectedKey || selectedAt < mountedRows;
   useEffect(() => {
-    if (!selectedKey || !listShown || !selectedMounted) return;
+    if (!selectedRow || !listShown || !selectedMounted) return;
     const frame = requestAnimationFrame(() => {
       list.current
-        ?.querySelector<HTMLElement>(`[data-task-row="${CSS.escape(selectedKey)}"]`)
+        ?.querySelector<HTMLElement>(`[data-task-row="${CSS.escape(selectedRow)}"]`)
         ?.scrollIntoView({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [selectedKey, listShown, selectedMounted, selectedAt]);
+  }, [selectedRow, listShown, selectedMounted, selectedAt]);
 
   const conn = CONNECTION_TONE[connection];
 
@@ -2052,8 +2157,11 @@ export const Sidebar = memo(function Sidebar({
         <ThreadLists
           sections={sections}
           label="Unsettled threads"
-          limit={mountedRows}
-          render={(task) => renderRow({ key: task.id, task, project: activity.projectOf.get(task.project_id)! })}
+          mounted={moreRows ? new Set(listed.slice(0, mountedRows)) : undefined}
+          selectedId={selectedId}
+          hasNews={hasNews}
+          fold={{ closed, toggle: (id) => toggleShelf(closedKey(id)), roving: true }}
+          render={renderThread}
         />
         {active.length === 0 && <p className="px-2 py-3 text-caption text-muted">No active threads.</p>}
       </>
@@ -2066,9 +2174,9 @@ export const Sidebar = memo(function Sidebar({
           rows={settled}
           selectedKey={selectedKey}
           open={settledOpen}
-          onToggle={toggleSettled}
+          onToggle={() => toggleShelf(`${shelfScope}:settled`)}
           tabStop={tabStop}
-          render={renderRow}
+          render={(row, compact) => <li key={row.key}>{renderRow(row, compact)}</li>}
           all={settledAll}
           onAll={() => setSettledAll((v) => !v)}
         />
@@ -2082,9 +2190,16 @@ export const Sidebar = memo(function Sidebar({
       <h2 className="px-2 py-2 text-caption font-medium text-muted" aria-live="polite">
         {matches.length ? 'Threads' : 'No thread names match'}
       </h2>
-      <ul aria-label="Matching threads" className="flex flex-col gap-0.5">
-        {matches.slice(0, SPOTLIGHT_CAP).map((r) => renderRow(r))}
-      </ul>
+      <ThreadLists
+        label="Matching threads"
+        sections={threadTree(
+          matches.slice(0, SPOTLIGHT_CAP).map((r) => r.task),
+          context,
+        )}
+        render={renderThread}
+        selectedId={selectedId}
+        hasNews={hasNews}
+      />
       <ConversationHits
         query={query}
         sessions={chosen ? sessions.filter((s) => s.project_id === chosen.id) : sessions}
@@ -2129,7 +2244,7 @@ export const Sidebar = memo(function Sidebar({
           <SidebarToggle
             id="sidebar-hide"
             activity={activity}
-            wordmark
+            inHeader
             open={actions.sidebarOpen}
             onToggle={actions.onToggleSidebar}
             onSuggestSettle={actions.onSuggestSettle}

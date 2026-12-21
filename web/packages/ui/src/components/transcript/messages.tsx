@@ -21,6 +21,7 @@ import { Tip } from '../ui/tooltip';
 import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UAM_NOTES, UamNotes } from './childThread';
 import { Copyable, SignOffSlotRef, type BranchReply } from './shared';
 import { ToolRow } from './tools';
+import { uamText } from '../ui/uam';
 
 /** The user's turn: a bubble with the text as typed, then its uploads. The item carries no list of its `@path` references, so those stay plain text. */
 export const UserBubble = memo(function UserBubble({
@@ -76,11 +77,13 @@ function SpecAutoLine({ auto, text }: Readonly<{ auto: NonNullable<TurnTiming['s
         <Sparkles aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-activity" />
       )}
       <span>
-        {auto.ask
-          ? `Sent by UAM · ${auto.reason ?? `${after} left tasks open`}`
-          : auto.mode === 'yolo'
-            ? `Sent by UAM when ${after} ended · Allow all`
-            : `Sent by UAM · Decision model: ${(auto.reason || 'nothing was left for you').replace(/\.$/, '')}.`}
+        {uamText(
+          auto.ask
+            ? `Sent by UAM · ${auto.reason ?? `${after} left tasks open`}`
+            : auto.mode === 'yolo'
+              ? `Sent by UAM when ${after} ended · Allow all`
+              : `Sent by UAM · Decision model: ${(auto.reason || 'nothing was left for you').replace(/\.$/, '')}.`,
+        )}
       </span>
     </p>
   );
@@ -175,6 +178,7 @@ function PeerActivity({
             breaks
             tally={false}
             rich={false}
+            uam
           />
         </Copyable>
       )}
@@ -245,6 +249,7 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, 
                 breaks
                 tally={false}
                 rich={false}
+                uam
               />
             ))}
           {!!agentParts?.lines.length && <SpecAgentLines lines={agentParts.lines} />}
@@ -254,7 +259,7 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, 
         (whole?.status === 'whole' ? (
           plainText(text)
         ) : (
-          <Markdown text={text} className="md-own" breaks tally={false} rich={false} />
+          <Markdown text={text} className="md-own" breaks tally={false} rich={false} uam />
         ))
       )}
       {whole && <WholeNote whole={whole} />}
@@ -590,7 +595,7 @@ export function Thinking({
             label="Copy thinking"
             className="mt-1 pl-3 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:fade-rule-y before:content-['']"
           >
-            <Markdown text={text} className="md-quiet" streaming={streaming} />
+            <Markdown text={text} className="md-quiet" streaming={streaming} uam />
           </Copyable>
         )}
       </Collapse>

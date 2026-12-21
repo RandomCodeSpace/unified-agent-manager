@@ -190,7 +190,8 @@ func ownAgent(d agentapi.ConfigurationDefinition) bool {
 func (m *Manager) specStepAgents(threadID, key, step string) *store.WebSpecAgents {
 	m.mu.Lock()
 	s := m.sessions[threadID]
-	if s == nil || !m.settings.SpecTools || !m.settings.SDDStepAgents {
+	tool, _, _ := strings.Cut(key, ".")
+	if s == nil || !m.settings.specEnabled(tool) || !m.settings.SDDStepAgents {
 		m.mu.Unlock()
 		return nil
 	}

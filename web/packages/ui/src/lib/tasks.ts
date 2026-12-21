@@ -72,6 +72,11 @@ export function needsYouCount(sessions: readonly SessionSummary[], unread: Unrea
   return sessions.filter((s) => needsYouNow(s, unread)).length;
 }
 
+export function isWorkingThread(s: SessionSummary): boolean {
+  const state = shownState(s);
+  return (state === 'starting' || state === 'working') && !taskNeed(s);
+}
+
 /** One entry per working thread across projects, even if several of its subagents are running. */
 export function threadActivity(projects: readonly Project[], sessions: readonly SessionSummary[]) {
   const projectOf = new Map(projects.map((p) => [p.id, p]));
@@ -80,8 +85,7 @@ export function threadActivity(projects: readonly Project[], sessions: readonly 
   for (const s of sessions) {
     if (readOnly(s) || !projectOf.has(s.project_id)) continue;
     activeCount++;
-    const state = shownState(s);
-    if ((state === 'starting' || state === 'working') && !taskNeed(s)) working.push(s);
+    if (isWorkingThread(s)) working.push(s);
   }
   return { projectOf, activeCount, working };
 }
@@ -397,13 +401,38 @@ export function sidebarTasks(
     .sort(byActivity);
 }
 
-/** Keep active pins above the list without changing the order of either section. */
-export function splitPinned(threads: SessionSummary[]) {
-  const pinned: SessionSummary[] = [];
-  const others: SessionSummary[] = [];
-  for (const thread of threads) {
-    if (thread.pinned && !readOnly(thread)) pinned.push(thread);
-    else others.push(thread);
+export interface ThreadBranch {
+  thread: SessionSummary;
+  children: SessionSummary[];
+}
+
+/**
+ * First activity in the existing order places the whole branch. A filter can
+ * include a parent for context, but never adds siblings that didn't match.
+ * Only the original creator counts. Message links and subagents are unrelated.
+ */
+export function threadTree(threads: SessionSummary[], context: readonly SessionSummary[] = threads) {
+  const parents = new Map<string, SessionSummary>();
+  for (const t of context) {
+    if (!t.spawned_by && !readOnly(t)) parents.set(t.id, t);
+  }
+  const branches = new Map<string, ThreadBranch>();
+  for (const t of threads) {
+    const parent = t.spawned_by && !readOnly(t) ? parents.get(t.spawned_by) : undefined;
+    const thread = parent ?? t;
+    let branch = branches.get(thread.id);
+    if (!branch) {
+      branch = { thread, children: [] };
+      branches.set(thread.id, branch);
+    }
+    if (parent) branch.children.push(t);
+  }
+  const pinned: ThreadBranch[] = [];
+  const others: ThreadBranch[] = [];
+  for (const branch of branches.values()) {
+    const pin = branch.thread.pinned && !readOnly(branch.thread);
+    if (pin || branch.children.some((c) => c.pinned)) pinned.push(branch);
+    else others.push(branch);
   }
   return { pinned, others };
 }

@@ -354,8 +354,14 @@ type Settings struct {
 	// empty.
 	TrustedDomains []string `json:"trusted_domains,omitempty"`
 	// SpecTools reads Spec Kit and OpenSpec set-ups and progress for
-	// Threads (spec.go); on by default.
+	// Threads (spec.go); on by default. Off, nothing of either workflow is
+	// read or run, and SpecKitEnabled and OpenSpecEnabled keep their values.
 	SpecTools bool `json:"spec_tools"`
+	// SpecKitEnabled and OpenSpecEnabled choose the workflows SpecTools
+	// reads, each on by default and whether or not its CLI is installed.
+	// SpecTools is never on with both off.
+	SpecKitEnabled  bool `json:"speckit_enabled"`
+	OpenSpecEnabled bool `json:"openspec_enabled"`
 	// SDDSuggestExtensions suggests Spec Kit extensions for each Project
 	// with Spec Kit set up (spec_suggest.go); off by default.
 	SDDSuggestExtensions bool `json:"sdd_suggest_extensions,omitempty"`

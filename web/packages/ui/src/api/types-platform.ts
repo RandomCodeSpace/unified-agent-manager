@@ -851,6 +851,10 @@ export interface Settings {
   check_gate?: boolean;
   /** Whether UAM finds Spec Kit and OpenSpec in a Thread's folder and guides the Thread through their steps (on by default). */
   spec_tools: boolean;
+  /** Whether Spec Kit is selected while `spec_tools` is on. Older servers omit both choices. */
+  speckit_enabled?: boolean;
+  /** As `speckit_enabled`, for OpenSpec. */
+  openspec_enabled?: boolean;
   /** Whether UAM suggests Spec Kit extensions for each Project with Spec Kit set up, from its facts and one Utility call per catalog change; absent while off, the default. */
   sdd_suggest_extensions?: boolean;
   /** Whether a step UAM sends names the agent `sdd_step_agent_map` maps it to (Send steps to agents); absent while off, the default. */

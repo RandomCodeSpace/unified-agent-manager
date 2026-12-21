@@ -236,14 +236,13 @@ describe('Settings → SDD → Spec Kit extensions', () => {
     await waitFor(() => expect(read).toHaveBeenLastCalledWith(true, expect.anything()));
   });
 
-  test('with the spec tools switched off the service’s note shows and nothing is listed', async () => {
-    const { user } = await openSdd();
+  test('with the spec tools switched off the SDD page gives way to Features', async () => {
+    await openSdd();
     await list();
     await api.updateWebSettings({ spec_tools: false });
-    await user.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await screen.findByText('Spec Kit and OpenSpec are off in Settings')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'SDD', exact: true })).toBeNull());
+    expect(await screen.findByRole('region', { name: 'Features' })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Spec Kit extensions' })).toBeNull();
-    expect(screen.queryByRole('searchbox', { name: 'Search extensions' })).toBeNull();
   });
 
   test('a service without the route has no extensions part; a failed read says why', async () => {
@@ -349,23 +348,15 @@ describe('changes, reads and focus', () => {
     expect(screen.getByText('Installed Idea Assessment Pipeline in unified-agent-manager.')).toBeTruthy();
   });
 
-  test('a Refresh that fails keeps the list and says why; so does one with the switch off', async () => {
+  test('a Refresh that fails keeps the list and says why', async () => {
     const { user } = await openSdd();
     await list();
-    const read = vi.spyOn(api, 'specExtensions').mockRejectedValueOnce(new ApiError(502, 'catalog proxy down'));
+    vi.spyOn(api, 'specExtensions').mockRejectedValueOnce(new ApiError(502, 'catalog proxy down'));
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(
       /Could not read the extensions again: .*catalog proxy down/,
     );
     expect(await names()).toContain('Corp Jira Sync');
-    read.mockRestore();
-
-    await api.updateWebSettings({ spec_tools: false });
-    expect(await screen.findByText('Spec Kit and OpenSpec are off in Settings')).toBeTruthy();
-    vi.spyOn(api, 'specExtensions').mockRejectedValueOnce(new ApiError(502, 'still down'));
-    await user.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/still down/);
-    expect(screen.getByText('Spec Kit and OpenSpec are off in Settings')).toBeTruthy();
   });
 
   test('a filter whose catalog left the list shows all again', async () => {

@@ -151,7 +151,7 @@ function FusionPhaseReader({
     outcome = (
       <div className="flex flex-col gap-2 text-ui text-body">
         <p className="font-medium text-ink">{phaseCaption({ ...p, note: undefined })}</p>
-        {p.note && <Markdown text={p.note} />}
+        {p.note && <Markdown uam text={p.note} />}
         {p.defect && (
           <p>
             <span className="font-medium text-ink">Defect: </span>
@@ -736,13 +736,13 @@ function SubagentReader({
   else if (s.status === 'running')
     outcome = (
       <p className={cn('text-ui', needsYou(caption) ? 'text-warning' : 'text-body')}>
-        <ToolText text={caption || 'Working…'} />
+        <ToolText text={caption || 'Working…'} running={caption.startsWith('Running:')} />
       </p>
     );
   else if (result)
     outcome = (
       <div className="text-ui text-body">
-        <Markdown text={result} />
+        <Markdown uam text={result} />
       </div>
     );
   else outcome = <Note>No result recorded.</Note>;
@@ -1304,7 +1304,7 @@ export function AgentTranscriptView({
   else if (result)
     outcome = (
       <div className="text-ui text-body">
-        <Markdown text={result} />
+        <Markdown uam text={result} />
       </div>
     );
   // The notice belongs to a body on its way: a call never read (a background launch, a run not finished) has none.

@@ -76,7 +76,7 @@ test('the Terminal setting gates the header button, and turning it off ends the 
       await page.goto('/#settings');
       await page
         .getByRole('navigation', { name: 'Settings sections' })
-        .getByRole('button', { name: 'UAM and access' })
+        .getByRole('button', { name: 'Features' })
         .click();
       const terminal = page.getByRole('switch', { name: 'Terminal' });
       await terminal.setChecked(on);

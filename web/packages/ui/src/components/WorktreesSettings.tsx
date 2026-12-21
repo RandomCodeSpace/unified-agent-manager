@@ -14,14 +14,14 @@ import {
 import { cn } from '../lib/cn';
 import { percentFree, sizeText } from '../lib/worktrees';
 import { Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick } from './common';
-import { Field, Row } from './TaskDefaults';
+import { Field } from './TaskDefaults';
 import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { Chip } from './ui/chip';
 import { AlertDialog, useConfirm } from './ui/dialog';
 import { Input } from './ui/input';
-import { Switch } from './ui/switch';
 import { HelpTip } from './ui/tooltip';
+import { uamText } from './ui/uam';
 
 const RULE =
   'Settling, archiving or deleting a Thread removes its worktree. The branch UAM made for it stays until it is merged: then deleting the Thread removes it, and so does the hourly check once the work is on the default branch, which settles the Thread too. A worktree with changes not committed is kept until you remove it here. Using the Thread again brings it back.';
@@ -47,19 +47,17 @@ function worktreeSizeText(bytes: number): string {
  * Settings → Projects & worktrees (mock C, "storage first"): the folders new projects and worktrees go in, the disk
  * with its 10% line, the Thread worktrees biggest first with what removing each would lose, and the ones settling
  * removed on its own. `projectFolder` is the default project location's field, shown first in Folders; `branchPrefix` is
- * the branch prefix field (BranchPrefixField), shown in Branches; `checkGate` is the Check gate switch (CheckGateCard).
+ * the branch prefix field (BranchPrefixField), shown in Branches; `checkGate` says the Check gate is on in Features,
+ * which shows each Project's check command (CheckGateCard).
  */
 export function WorktreesSettings({
   projectFolder,
   branchPrefix,
-  checkGate,
-  specTools,
+  checkGate = false,
 }: Readonly<{
   projectFolder?: ReactNode;
   branchPrefix?: ReactNode;
-  checkGate?: CheckGateSwitch;
-  /** The Spec Kit and OpenSpec switch; absent from a service without the feature. */
-  specTools?: CheckGateSwitch;
+  checkGate?: boolean;
 }>) {
   const api = useApi();
   const [list, setList] = useState<Worktrees | null>(null);
@@ -126,8 +124,7 @@ export function WorktreesSettings({
           {branchPrefix}
         </section>
       )}
-      {checkGate && <CheckGateCard {...checkGate} />}
-      {specTools && <SpecToolsCard {...specTools} />}
+      {checkGate && <CheckGateCard />}
       {list.disk && <DiskCard disk={list.disk} worktrees={total} />}
       <WorktreeList list={list} total={total} measuring={measuring} onChanged={load} />
       {list.removed.length > 0 && <RemovedCard list={list} />}
@@ -140,42 +137,17 @@ export function WorktreesSettings({
   );
 }
 
-type CheckGateSwitch = Readonly<{ on: boolean; saving: boolean; onChange: (on: boolean) => void }>;
-
-/** The Spec Kit and OpenSpec switch: on, a Thread in a Project that uses one is offered its steps. */
-function SpecToolsCard({ on, saving, onChange }: CheckGateSwitch) {
-  return (
-    <section aria-label="Spec Kit and OpenSpec" className={card}>
-      <Row
-        id="spec-tools"
-        label="Spec Kit and OpenSpec"
-        helpVisible
-        help="When a Project has Spec Kit or OpenSpec set up, a new Thread's composer offers to build it as a feature, and the steps show above the composer. UAM reads the tools' files on disk and sends their own step commands; it makes no model call of its own. On by default."
-      >
-        <Switch
-          aria-label="Spec Kit and OpenSpec"
-          aria-describedby="spec-tools-help"
-          checked={on}
-          disabled={saving}
-          onCheckedChange={onChange}
-        />
-      </Row>
-    </section>
-  );
-}
-
 /**
- * The Check gate card (mock 1B): its switch, then, while on, each Project's check command, found in its files or set
- * here with Change or Set (empty goes back to the one found).
+ * The Check gate's commands (mock 1B), shown while the gate is on in Features: each Project's check command, found in
+ * its files or set here with Change or Set (empty goes back to the one found). Read each time the card mounts: a
+ * Project's files may have changed.
  */
-export function CheckGateCard({ on, saving, onChange }: CheckGateSwitch) {
+export function CheckGateCard() {
   const api = useApi();
   const { projects } = useContext(TaskList);
   const [found, setFound] = useState<Record<string, CheckCommandFound> | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Read again each time it is turned on: a Project's files may have changed.
   useEffect(() => {
-    if (!on) return;
     let live = true;
     api.checkCommands().then(
       (f) => live && (setFound(f), setError(null)),
@@ -184,29 +156,21 @@ export function CheckGateCard({ on, saving, onChange }: CheckGateSwitch) {
     return () => {
       live = false;
     };
-  }, [api, on]);
+  }, [api]);
   return (
-    <section aria-label="Check gate" className={card}>
-      <Row
-        id="check-gate"
-        label="Check gate"
-        helpVisible
-        help="After a turn that edited files, UAM runs the Project's check command in the Thread's folder and sends the failures back to the agent, at most twice per message. It runs without asking, so only in Allow all Threads. Off by default."
-      >
-        <Switch
-          aria-label="Check gate"
-          aria-describedby="check-gate-help"
-          checked={on}
-          disabled={saving}
-          onCheckedChange={onChange}
-        />
-      </Row>
-      {on && error && (
+    <section aria-labelledby="check-commands" className={card}>
+      <h2 id="check-commands" tabIndex={-1} className="text-title text-ink outline-hidden">
+        Check commands
+      </h2>
+      <p className="text-caption text-muted">
+        The Check gate runs a Project&apos;s command after a turn that edited files, in Allow all Threads only.
+      </p>
+      {error && (
         <Note tone="error" role="alert">
           Could not look for the check commands: {error}
         </Note>
       )}
-      {on && !error && (
+      {!error && (
         <ul aria-label="Check commands">
           {projects
             .filter((p) => !p.scratch)
@@ -376,7 +340,7 @@ function DiskCard({ disk, worktrees }: Readonly<{ disk: DiskInfo; worktrees: num
   const legend = (swatch: string, label: string, value: number) => (
     <span className="flex items-center gap-1.5">
       <span aria-hidden="true" className={cn('size-2.5 rounded-xs', swatch)} />
-      {label}
+      {uamText(label)}
       <span className="text-ink tabular-nums">{sizeText(value)}</span>
     </span>
   );

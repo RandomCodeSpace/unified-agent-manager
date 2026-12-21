@@ -19,10 +19,10 @@ A backup holds UAM's data: Projects, Threads, Routines, settings,
 uploads, pinned charts and the No Project folders. It also holds the
 Copilot session folders that UAM's Threads use. With **Allow a specs
 repo** on, it holds each Project's folder in its specs repo, without
-`.git`. Use it to move UAM to
+`.git`. Turning off SDD keeps this backup choice. Use a backup to move UAM to
 another machine or to go back to earlier data. Turn on **Backups** in
-Settings → Server → Backups first. While the switch is off, the page
-shows only its title and switch.
+**Settings → Features**, then open **Settings → Server → Backups**.
+Turning the switch off hides the page and keeps existing backups.
 
 Wait until no Thread runs. UAM refuses to make or restore a backup
 while a Thread works or waits.

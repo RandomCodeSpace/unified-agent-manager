@@ -35,7 +35,11 @@ describe('the Task list', () => {
     const list = side.getByRole('list', { name: 'Unsettled threads' });
     const you = within(list);
     expect(you.queryByRole('heading')).toBeNull();
-    expect(you.queryByRole('list')).toBeNull();
+    expect(
+      you
+        .getByRole('list', { name: 'Child threads of Doctor: add terminal line' })
+        .querySelector('[data-task-row="t4"]'),
+    ).not.toBeNull();
     expect(list.querySelectorAll('[data-task-row]')).toHaveLength(21);
     // Working and needs-owner rows show no time (the tip has it); the times shown still run newest first.
     const times = Array.from(list.querySelectorAll('time'), (time) => time.dateTime);
@@ -56,6 +60,35 @@ describe('the Task list', () => {
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
   });
 
+  test('a collapsed parent keeps attention visible and opens on a search selection across projects', async () => {
+    const state = data.seed();
+    const child = state.tasks.find((t) => t.id === 't4')!;
+    child.project_id = 'p2';
+    child.state = 'awaiting_answer';
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    const { user } = renderApp();
+    const side = await sidebar();
+    const fold = () => side.getByRole('button', { name: /child threads of Doctor/ });
+    await user.click(fold());
+    expect(fold().getAttribute('aria-expanded')).toBe('false');
+    expect(side.getByText('1 needs you')).toBeTruthy();
+    expect(side.queryByRole('button', { name: /Bump GitHub Actions pins/ })).toBeNull();
+    const { box, dialog } = await openSearch(user);
+    await user.type(box, 'Bump GitHub');
+    const matches = dialog.getByRole('list', { name: 'Child threads of Doctor: add terminal line' });
+    await user.click(within(matches).getByRole('button', { name: /Bump GitHub Actions pins/ }));
+    await waitFor(() => expect(window.location.hash).toBe('#task=t4'));
+    await waitFor(() => expect(fold().getAttribute('aria-expanded')).toBe('true'));
+    const parent = document.querySelector('[data-task-row="t3"] [data-nav]');
+    document.querySelector<HTMLElement>('[data-task-row="t4"] [data-nav]')!.focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(parent);
+    await user.keyboard('{ArrowLeft}');
+    expect(fold().getAttribute('aria-expanded')).toBe('false');
+    await user.keyboard('{ArrowRight}');
+    expect(fold().getAttribute('aria-expanded')).toBe('true');
+  });
+
   test('both sidebar widths list pins once and ignore previously folded projects', async () => {
     const state = data.seed();
     localStorage.setItem(
@@ -67,11 +100,12 @@ describe('the Task list', () => {
     const { user } = renderApp();
     const side = await sidebar();
     const pins = side.getByRole('list', { name: 'Pinned threads' });
-    expect(pins.querySelectorAll('[data-task-row]')).toHaveLength(2);
+    expect(pins.querySelectorAll('[data-task-row]')).toHaveLength(3);
+    expect(pins.querySelector('[data-branch="t3"] [data-task-row="t4"]')).not.toBeNull();
     const icon = pins.querySelector('[data-task-row="t6"] [data-project-icon]')?.getAttribute('data-project-icon');
     expect(icon).toBeTruthy();
     const list = side.getByRole('list', { name: 'Unsettled threads' });
-    expect(list.querySelectorAll('[data-task-row]')).toHaveLength(19);
+    expect(list.querySelectorAll('[data-task-row]')).toHaveLength(18);
     for (const id of ['t3', 't6']) {
       expect(list.querySelector(`[data-task-row="${id}"]`)).toBeNull();
       expect(pins.querySelector(`[data-task-row="${id}"]`)).toBeTruthy();
@@ -135,7 +169,8 @@ describe('the Task list', () => {
     expect(document.title).toBe('UAM · 1 working');
     mock.broadcast('session', { session: { ...state.tasks[0], state: 'completed' } });
     await waitFor(() => expect(document.title).toBe('UAM'));
-    expect(logo.textContent).toBe('UAM');
+    expect(logo.querySelector('svg')).toBeTruthy();
+    expect(logo.querySelector('[data-badge="working"]')).toBeNull();
     expect(screen.queryByRole('dialog', { name: '1 working' })).toBeNull();
   });
 

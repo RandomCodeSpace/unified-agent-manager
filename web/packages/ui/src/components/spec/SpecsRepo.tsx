@@ -9,6 +9,7 @@ import { Loading, Note } from '../common';
 import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { Input } from '../ui/input';
+import { Uam, uamText } from '../ui/uam';
 
 /** The last element of a path. */
 const base = (path: string) => path.slice(path.replace(/\/+$/, '').lastIndexOf('/') + 1).replace(/\/+$/, '');
@@ -201,7 +202,7 @@ export function SpecsRepoField({
                 ) : (
                   <Note tone="error">
                     {check.folder.project
-                      ? `${dir} is a UAM Project (${check.folder.project}), not a specs repo.`
+                      ? uamText(`${dir} is a UAM Project (${check.folder.project}), not a specs repo.`)
                       : (check.folder.problem ?? `${dir} is not a git repo.`)}
                   </Note>
                 ))}
@@ -214,8 +215,8 @@ export function SpecsRepoField({
         <p className="flex items-start gap-2 rounded-sm bg-warning-wash px-3 py-2 text-ui text-warning">
           <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span>
-            Features already in {code('specs/')} in {projectName} stay there. UAM moves nothing; new features go to the
-            specs repo.
+            Features already in {code('specs/')} in {projectName} stay there. <Uam /> moves nothing; new features go to
+            the specs repo.
           </span>
         </p>
       )}
@@ -308,7 +309,7 @@ export function SpecsRepoChooser({
       }
     >
       <p className="mb-3 text-ui text-muted">
-        Folders UAM can see: Project folders, recent folders and their neighbours. Only git repos can be picked.
+        Folders <Uam /> can see: Project folders, recent folders and their neighbours. Only git repos can be picked.
       </p>
       {!folders && !error && <Loading label="Listing folders" />}
       {folders && (
@@ -339,7 +340,7 @@ export function SpecsRepoChooser({
                 <span className="flex min-w-0 flex-col">
                   <span className="text-ui text-ink">{f.name}</span>
                   <span className="truncate text-caption text-muted">
-                    <span className="font-mono text-code-sm">{f.path}</span> · {why}
+                    <span className="font-mono text-code-sm">{f.path}</span> · {uamText(why)}
                   </span>
                 </span>
               </Radio.Root>
@@ -370,7 +371,7 @@ export function SpecsRepoChooser({
           />
         </div>
         <p className="text-caption text-muted">
-          UAM makes the folder and runs {code('git init')} in it. Nothing is pushed.
+          <Uam /> makes the folder and runs {code('git init')} in it. Nothing is pushed.
         </p>
       </fieldset>
     </Dialog>

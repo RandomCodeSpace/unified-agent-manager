@@ -13,6 +13,7 @@ import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Popover } from '../ui/popover';
 import { Textarea } from '../ui/textarea';
 import { ownQueued, queuedLabel, sizeWords } from './shared';
+import { QueuedText } from './UamMentions';
 
 /** Removing a waiting message loses it: red text that warms to the error tint on hover, confirmed first. */
 const REMOVE =
@@ -173,7 +174,7 @@ export function ComposerQueue({
                           }
                           title={q.text}
                         >
-                          {q.text}
+                          <QueuedText text={q.text} />
                         </span>
                       )
                     )}

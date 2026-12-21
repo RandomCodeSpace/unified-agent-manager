@@ -135,37 +135,56 @@ func Detect(dir string, look LookPathFunc) Status { return DetectIn(dir, nil, lo
 // its changes are read in specs.Dir when the config's store is
 // specs.StoreID. Every read stays in one of the two folders.
 func DetectIn(dir string, specs *Specs, look LookPathFunc) Status {
+	return DetectEnabled(dir, specs, look, nil)
+}
+
+// DetectEnabled is DetectIn for the tools enabled reports; nil reads both.
+// A tool left out is not read and is not in Tools, so it is never the
+// Thread's tool, however recent its files.
+func DetectEnabled(dir string, specs *Specs, look LookPathFunc, enabled func(tool string) bool) Status {
+	if enabled == nil {
+		enabled = func(string) bool { return true }
+	}
 	t := openTree(dir)
 	defer t.close()
-	sk, store := t, false
-	cfg, hasConfig := readConfig(t)
+	sk := t
 	if specs != nil {
 		sk = openSpecsTree(specs)
 		defer sk.close()
-		store = specs.StoreID != "" && cfg.storeID() == specs.StoreID
 	}
-	changes := t
-	if store {
-		changes = sk
+	st := Status{Tools: []Tool{}, noFolder: t == nil, specs: specs, inSpecs: map[string]bool{}}
+	var speckit, openspec Tool
+	if enabled(SpecKit) {
+		speckit = detectSpecKit(sk, look)
+		checkVersion(sk, &speckit)
+		if specs != nil {
+			st.inSpecs[SpecKit] = true
+			speckit.Specs = specs.Label
+			if setup := speckit.Setup; setup != nil {
+				setup.Adds = inFolder(setup.Adds, specs.Label)
+			}
+		}
+		st.Tools = append(st.Tools, speckit)
 	}
-	speckit, openspec := detectSpecKit(sk, look), detectOpenSpec(t, changes, look, cfg, hasConfig, store)
-	checkVersion(sk, &speckit)
-	checkVersion(t, &openspec)
-	st := Status{Tools: []Tool{speckit, openspec}, noFolder: t == nil, config: cfg, specs: specs, inSpecs: map[string]bool{}}
-	if specs != nil {
-		st.inSpecs[SpecKit], st.inSpecs[OpenSpec] = true, store
-		st.Tools[0].Specs = specs.Label
-		if s := st.Tools[0].Setup; s != nil {
-			s.Adds = inFolder(s.Adds, specs.Label)
+	if enabled(OpenSpec) {
+		cfg, hasConfig := readConfig(t)
+		st.config = cfg
+		store := specs != nil && specs.StoreID != "" && cfg.storeID() == specs.StoreID
+		changes := t
+		if store {
+			changes = sk
 		}
-		switch {
-		case store:
-			st.Tools[1].Specs = specs.Label
-		case !openspec.Configured && st.Tools[1].Setup != nil:
-			st.Tools[1].Specs = specs.Label
-			st.Tools[1].Setup.Store = specs.StoreID
-			st.Tools[1].Setup.Adds = []string{"openspec/ in " + specs.Label + "/", "openspec/config.yaml with store: " + specs.StoreID, ".agents/skills/"}
+		openspec = detectOpenSpec(t, changes, look, cfg, hasConfig, store)
+		checkVersion(t, &openspec)
+		if store {
+			st.inSpecs[OpenSpec] = true
+			openspec.Specs = specs.Label
+		} else if specs != nil && !openspec.Configured && openspec.Setup != nil {
+			openspec.Specs = specs.Label
+			openspec.Setup.Store = specs.StoreID
+			openspec.Setup.Adds = []string{"openspec/ in " + specs.Label + "/", "openspec/config.yaml with store: " + specs.StoreID, ".agents/skills/"}
 		}
+		st.Tools = append(st.Tools, openspec)
 	}
 	if t == nil {
 		for i := range st.Tools {

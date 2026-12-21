@@ -15,6 +15,7 @@ import {
 } from '../api';
 import { Loading, Note, ProjectBadge, useApp } from './common';
 import { cn } from '../lib/cn';
+import { specToolEnabled } from '../lib/spec';
 import { cleanPath } from '../lib/folders';
 import { styleItems } from './OutputStyles';
 import { SkillChoices } from './SkillChoices';
@@ -29,6 +30,7 @@ import { usePresence } from './ui/collapse';
 import { AlertDialog, Dialog } from './ui/dialog';
 import { Input } from './ui/input';
 import { Select } from './ui/select';
+import { Uam } from './ui/uam';
 
 /** The folder picker loads when Add project opens, never with the app. */
 const FolderPicker = lazy(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
@@ -322,7 +324,10 @@ function ProjectStepAgents({
   }, [api, project.id]);
   if (!tools) return null;
   const found = settings.sdd_found;
-  const shown: SpecTool[] = tools.length ? tools : (['speckit', 'openspec'] as const).filter((t) => !found || found[t]);
+  const shown = (tools.length ? tools : (['speckit', 'openspec'] as const).filter((t) => !found || found[t])).filter(
+    (tool) => specToolEnabled(settings, tool),
+  );
+  if (!shown.length) return null;
   const differ = stepAgentsDiffer(value, base);
   return (
     <section aria-labelledby="edit-step-agents" className="flex min-w-0 flex-col gap-1.5">
@@ -420,7 +425,8 @@ export function EditProjectDialog({
   const specsChanged = specsShown && !sameSpecsRepo(specs, project.specs_repo);
   const specsProblem =
     specsChanged && specs ? (specs.dir ? specsFolderProblem(specs.folder) : 'Choose the specs repo.') : '';
-  const stepAgentsChanged = JSON.stringify(stepAgents) !== JSON.stringify(project.step_agents ?? {});
+  const stepAgentsShown = !project.scratch && settings.sdd_step_agents && settings.spec_tools !== false;
+  const stepAgentsChanged = stepAgentsShown && JSON.stringify(stepAgents) !== JSON.stringify(project.step_agents ?? {});
   const [skills, setSkills] = useState(project.skills);
   const skillsChanged = JSON.stringify(skills) !== JSON.stringify(project.skills);
   const [detecting, setDetecting] = useState(false);
@@ -643,7 +649,7 @@ export function EditProjectDialog({
             />
           </Field>
         )}
-        {(specsShown || !!project.specs_repo_note) && (
+        {settings.spec_tools !== false && (specsShown || !!project.specs_repo_note) && (
           <section aria-labelledby="edit-specs" className="flex min-w-0 flex-col gap-2">
             <h3 id="edit-specs" className="text-ui font-medium text-ink">
               Specs
@@ -661,7 +667,7 @@ export function EditProjectDialog({
             {specsProblem && <Note tone="error">{specsProblem}</Note>}
           </section>
         )}
-        {!project.scratch && (
+        {!project.scratch && specToolEnabled(settings, 'speckit') && (
           <SpecExtensionsRow
             project={project}
             onManage={
@@ -674,9 +680,7 @@ export function EditProjectDialog({
             }
           />
         )}
-        {!project.scratch && settings.sdd_step_agents && settings.spec_tools !== false && (
-          <ProjectStepAgents project={project} value={stepAgents} onChange={setStepAgents} />
-        )}
+        {stepAgentsShown && <ProjectStepAgents project={project} value={stepAgents} onChange={setStepAgents} />}
         {!project.scratch && <DirectoryAccess key={project.id} id={project.id} project collapsed />}
         <section aria-labelledby="edit-skills" className="flex min-w-0 flex-col gap-1">
           <h3 id="edit-skills" className="text-caption text-muted">
@@ -782,8 +786,8 @@ export function RemoveProjectDialog({
       title={`Remove ${project.name}?`}
       description={
         <>
-          This removes the project and its {tasks.length === 1 ? 'one thread' : `${tasks.length} threads`} from UAM. The
-          directory <code className="rounded-xs bg-sunken px-1 font-sans text-caption">{project.dir}</code> and the
+          This removes the project and its {tasks.length === 1 ? 'one thread' : `${tasks.length} threads`} from <Uam />.
+          The directory <code className="rounded-xs bg-sunken px-1 font-sans text-caption">{project.dir}</code> and the
           provider conversations in it are untouched.
         </>
       }

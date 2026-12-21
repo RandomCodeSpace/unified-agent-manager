@@ -8,6 +8,7 @@ import { rowClass } from './ui/button';
 import { cn } from '../lib/cn';
 import { Spinner } from './ui/spinner';
 import { Switch } from './ui/switch';
+import { uamText } from './ui/uam';
 
 interface Options {
   key: string;
@@ -134,7 +135,7 @@ export function SkillChoices({
       )}
       <p id={`${id}-note`} className="text-caption text-muted">
         {skills && !every && `${effective.filter((n) => names.includes(n)).length} of ${names.length} offered. `}
-        uam&apos;s own skills are always offered. A skill costs a request only its name.
+        {uamText("uam's own skills are always offered.")} A skill costs a request only its name.
         {thread && (reason ? ` ${reason}` : ' Fixed when the Thread starts. The Project default is in Edit project.')}
       </p>
     </div>

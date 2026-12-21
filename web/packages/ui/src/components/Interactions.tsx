@@ -52,7 +52,7 @@ import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import { Tip } from './ui/tooltip';
 import { PLAN_ACTION_LABEL, ReadPlan } from './Plan';
-import { ToolText, Uam } from './ui/uam';
+import { ToolText, Uam, UamMark, uamText } from './ui/uam';
 import { CodeText } from './transcript/question';
 import { SubagentTag, useScope } from './Subagents';
 
@@ -138,7 +138,7 @@ export function DecidedRow({ interaction, className }: Readonly<{ interaction: I
         <Icon aria-hidden="true" className="size-3.5 text-faint" strokeWidth={2} />
       </span>
       <span className="shrink-0 text-ui text-body">
-        <ToolText text={interaction.title} />
+        {interaction.kind === 'permission' ? <ToolText text={interaction.title} /> : uamText(interaction.title)}
       </span>
       {detail && (
         <span className="min-w-0 truncate font-mono" title={detail}>
@@ -246,9 +246,14 @@ export function InteractionCard({
       onKeyUpCapture={guard}
     >
       <h3 id={titleId} className="flex items-start gap-2 text-title text-ink">
-        <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-attention" />
+        {interaction.kind === 'question' &&
+        (interaction.id.startsWith('uam-confirm-') || interaction.id.startsWith('uam-approval-')) ? (
+          <UamMark className="mt-0.5 size-4" />
+        ) : (
+          <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-attention" />
+        )}
         <span>
-          <ToolText text={interaction.title} />
+          {interaction.kind === 'permission' ? <ToolText text={interaction.title} /> : uamText(interaction.title)}
         </span>
       </h3>
       {!permission && interaction.agent_id && <AskedBy agentId={interaction.agent_id} className="mt-1" />}
@@ -657,7 +662,7 @@ export function ComposerQuestion({
                 <ApprovalDetails detail={interaction.detail} />
               </>
             ) : (
-              <Markdown text={text} />
+              <Markdown uam text={text} />
             )}
           </div>
           {(question.choices?.length ?? 0) > 0 && (
@@ -722,7 +727,7 @@ export function ComposerQuestion({
           {fromLine && <span className="block text-caption text-muted">{interaction.title}</span>}
           {reason &&
             (agentForm ? (
-              <Markdown text={reason} />
+              <Markdown uam text={reason} />
             ) : (
               <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{interaction.detail}</p>
             ))}

@@ -1,7 +1,7 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { expect, test } from 'vitest';
-import type { Item } from '../../src/api';
-import { ToolRow } from '../../src/components/Transcript';
+import type { Interaction, Item } from '../../src/api';
+import { ToolRow, Transcript } from '../../src/components/Transcript';
 import { ToolText } from '../../src/components/ui/uam';
 
 const call = (id: string, name: string, input: string): Item => ({
@@ -11,13 +11,14 @@ const call = (id: string, name: string, input: string): Item => ({
   tool: { name, status: 'completed', input },
 });
 
-test("a UAM tool's row shows the u mark and its word in the accent, with its own name as the tooltip", () => {
+test("a UAM tool's row shows the Direction mark and its action, with its own name as the tooltip", () => {
   const view = render(<ToolRow item={call('c1', 'uam_publish', '{"path":"report.html"}')} live={false} />);
   const label = view.container.querySelector('[data-uam-tool]')!;
   expect(label.getAttribute('data-uam-tool')).toBe('uam_publish');
   expect(label.getAttribute('title')).toBe('uam_publish');
   expect(label.classList.contains('text-accent')).toBe(true);
-  expect(label.querySelector('svg circle')?.getAttribute('class')).toContain('fill-accent');
+  expect(label.querySelector('svg path.fill-direction')).toBeTruthy();
+  expect(label.querySelector('.animate-breathe')).toBeNull();
   expect(label.textContent).toBe('UAM Publish');
   const row = view.container.querySelector('button')!;
   expect(row.textContent).toContain('report.html');
@@ -30,6 +31,7 @@ test('a load of the uam skill reads UAM guide without repeating its argument; an
   const guide = render(<ToolRow item={call('c2', 'skill', '{"skill":"uam"}')} live={false} />);
   const label = guide.container.querySelector('[data-uam-tool]')!;
   expect(label.getAttribute('title')).toBe('skill');
+  expect(label.querySelector('.fill-direction')).toBeNull();
   expect(label.textContent).toBe('UAM guide');
   expect(guide.container.querySelector('button')!.textContent).not.toMatch(/guide.*uam/);
   guide.unmount();
@@ -60,4 +62,59 @@ test('a caption naming a UAM tool draws it with the mark; any other caption stay
   );
   expect(view.container.textContent).toBe('Running: bash uam_send');
   expect(view.container.querySelector('[data-uam-tool]')).toBeNull();
+});
+
+test('a title without a matching tool identity never claims a UAM call', () => {
+  const item = call('shell', '', '{}');
+  item.tool!.title = 'uam_publish report.html';
+  const view = render(<ToolRow item={item} live={false} />);
+  expect(view.container.querySelector('[data-uam-tool]')).toBeNull();
+});
+
+test('parallel UAM calls move independently into Activity, with a pending approval shown only on its card', () => {
+  const prompt: Item = { id: 'u', kind: 'user', text: 'Check the project', time: '2026-12-13T09:59:59Z' };
+  const project = call('project', 'uam_add_project', '{"path":"/work"}');
+  const repo = call('repo', 'uam_repo', '{"op":"status"}');
+  const running = (item: Item): Item => ({ ...item, tool: { ...item.tool!, status: 'running' } });
+  const show = (items: Item[], live: boolean, interactions: Interaction[] = []) => (
+    <Transcript
+      sessionId="s"
+      items={[prompt, ...items]}
+      interactions={interactions}
+      subagents={[]}
+      live={live}
+      working={live}
+      provider="copilot"
+      workdir="/work"
+    />
+  );
+  const view = render(show([running(project), running(repo)], true));
+  const tools = () =>
+    Array.from(view.container.querySelectorAll('[data-uam-tool]'), (node) => node.getAttribute('data-uam-tool'));
+  expect(tools()).toEqual(['uam_add_project', 'uam_repo']);
+  expect(view.container.querySelectorAll('[data-uam-tool] .animate-breathe')).toHaveLength(2);
+
+  view.rerender(
+    show([running(project), running(repo)], true, [
+      {
+        id: 'approval',
+        tool_call_id: 'project',
+        state: 'pending',
+        title: 'Run tool uam_add_project',
+        kind: 'permission',
+        time: project.time,
+      },
+    ]),
+  );
+  expect(tools()).toEqual(['uam_repo']);
+  view.rerender(show([project, running(repo)], true));
+  expect(tools()).toEqual(['uam_repo']);
+  const activity = view.getByRole('button', { name: /Show the activity of this turn/ });
+  expect(activity.querySelector('svg[fill="currentColor"]')).toBeTruthy();
+  fireEvent.click(activity);
+  // An open timeline should not draw the still-running call a second time.
+  expect(tools().sort()).toEqual(['uam_add_project', 'uam_repo']);
+  view.rerender(show([project, repo], false));
+  expect(tools()).toEqual(['uam_add_project', 'uam_repo']);
+  expect(view.container.querySelector('[data-uam-tool] .animate-breathe')).toBeNull();
 });

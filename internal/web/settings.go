@@ -113,8 +113,11 @@ type SettingsPatch struct {
 	// TrustedDomains replaces the trusted domains list for agent-made pages
 	// (store.CleanTrustedDomains); an empty list clears it.
 	TrustedDomains *[]string
-	// SpecTools turns reading Spec Kit and OpenSpec on or off.
-	SpecTools *bool
+	// SpecTools turns reading Spec Kit and OpenSpec on or off;
+	// SpecKitEnabled and OpenSpecEnabled choose the workflows it reads.
+	SpecTools       *bool
+	SpecKitEnabled  *bool
+	OpenSpecEnabled *bool
 	// SDDSuggestExtensions turns Spec Kit extension suggestions on or off.
 	SDDSuggestExtensions *bool
 	// SDDStepAgents turns sending steps to agents on or off;
@@ -447,6 +450,16 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.SpecTools != nil {
 		next.SpecTools = *p.SpecTools
 	}
+	if p.SpecKitEnabled != nil {
+		next.SpecKitEnabled = *p.SpecKitEnabled
+	}
+	if p.OpenSpecEnabled != nil {
+		next.OpenSpecEnabled = *p.OpenSpecEnabled
+	}
+	// The switch on reads at least one workflow. Off, it keeps the choices.
+	if next.SpecTools && !next.SpecKitEnabled && !next.OpenSpecEnabled {
+		return Settings{}, newError(http.StatusBadRequest, "spec_tools needs speckit_enabled or openspec_enabled on")
+	}
 	if p.SDDSuggestExtensions != nil {
 		next.SDDSuggestExtensions = *p.SDDSuggestExtensions
 	}
@@ -608,7 +621,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !reflect.DeepEqual(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.Backups == current.Backups && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.RetitleThreads == current.RetitleThreads && next.AutoModeRecovery == current.AutoModeRecovery && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.ProviderIcons == current.ProviderIcons && next.Autopilot == current.Autopilot && next.AllowAllLaunch == current.AllowAllLaunch && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecAutoRun == current.SpecAutoRun && next.SDDExtensionSteps == current.SDDExtensionSteps && next.SDDSpecsRepo == current.SDDSpecsRepo && next.SDDSuggestExtensions == current.SDDSuggestExtensions && next.SDDGitLabIssues == current.SDDGitLabIssues && next.SDDStepAgents == current.SDDStepAgents && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
+	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.Backups == current.Backups && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.RetitleThreads == current.RetitleThreads && next.AutoModeRecovery == current.AutoModeRecovery && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.ProviderIcons == current.ProviderIcons && next.Autopilot == current.Autopilot && next.AllowAllLaunch == current.AllowAllLaunch && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecKitEnabled == current.SpecKitEnabled && next.OpenSpecEnabled == current.OpenSpecEnabled && next.SpecAutoRun == current.SpecAutoRun && next.SDDExtensionSteps == current.SDDExtensionSteps && next.SDDSpecsRepo == current.SDDSpecsRepo && next.SDDSuggestExtensions == current.SDDSuggestExtensions && next.SDDGitLabIssues == current.SDDGitLabIssues && next.SDDStepAgents == current.SDDStepAgents && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -616,7 +629,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		}
 		return current, nil
 	}
-	if current.SDDSpecsRepo && !next.SDDSpecsRepo {
+	if current.specsRepoEnabled() && !next.specsRepoEnabled() {
 		// The switch going off takes each Project's specs folder back from
 		// its live Threads now, as SetProjectSpecsRepo does; projectMu keeps
 		// a new choice out until the switch is off.
@@ -658,6 +671,8 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.BranchPrefix = next.BranchPrefix
 		cfg.WebSettings.TrustedDomains = slices.Clone(next.TrustedDomains)
 		cfg.WebSettings.SpecToolsOff = !next.SpecTools
+		cfg.WebSettings.SpecKitOff = !next.SpecKitEnabled
+		cfg.WebSettings.OpenSpecOff = !next.OpenSpecEnabled
 		cfg.WebSettings.SDDSuggestExtensions = next.SDDSuggestExtensions
 		cfg.WebSettings.SDDStepAgents = next.SDDStepAgents
 		cfg.WebSettings.SDDStepAgentMap = maps.Clone(next.SDDStepAgentMap)
@@ -764,4 +779,44 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	// Spec auto-run turned on: the steps due go (spec_auto.go).
 	m.specEvaluateAllLocked()
 	return next, nil
+}
+
+// Old stores only set SpecToolsOff. Keep both workflows selected in that
+// case. With neither selected, the master stays off until a tool is chosen.
+func (s *Settings) loadSpecTools(cfg store.WebSettings) {
+	s.SpecKitEnabled, s.OpenSpecEnabled = !cfg.SpecKitOff, !cfg.OpenSpecOff
+	s.SpecTools = !cfg.SpecToolsOff && (s.SpecKitEnabled || s.OpenSpecEnabled)
+	s.SDDSpecsRepo = cfg.SDDSpecsRepo
+}
+
+func (s Settings) specsRepoEnabled() bool {
+	return s.SpecTools && s.SDDSpecsRepo
+}
+
+// specEnabled reports whether UAM reads tool's workflow: the switch is on
+// and the workflow is chosen.
+func (s Settings) specEnabled(tool string) bool {
+	switch tool {
+	case spectools.SpecKit:
+		return s.SpecTools && s.SpecKitEnabled
+	case spectools.OpenSpec:
+		return s.SpecTools && s.OpenSpecEnabled
+	default:
+		return false
+	}
+}
+
+// specLabel is tool's name for the owner.
+func specLabel(tool string) string {
+	if tool == spectools.SpecKit {
+		return "Spec Kit"
+	}
+	return "OpenSpec"
+}
+
+// threadSpecEnabled reports whether UAM reads a Thread's workflow, saved
+// as spec. A Thread on a workflow that is off keeps its record and reads
+// nothing: it does not move to the other tool in the same folder.
+func (s Settings) threadSpecEnabled(spec *store.WebSpec) bool {
+	return s.SpecTools && (spec == nil || spec.Tool == "" || s.specEnabled(spec.Tool))
 }

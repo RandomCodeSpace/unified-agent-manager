@@ -9,6 +9,7 @@ import {
   autoRunWords,
   currentStep,
   extensionStepsOn,
+  specToolEnabled,
   skippable,
   stepTasks,
   stepWord,
@@ -178,7 +179,7 @@ function Extensions({
   const { openSdd, settings, specChanged } = useApp();
   const api = useApi();
   const names = installed.map((e) => e.name);
-  const suggest = useSuggestions(projectId, !!settings.sdd_suggest_extensions && settings.spec_tools !== false);
+  const suggest = useSuggestions(projectId, !!settings.sdd_suggest_extensions && specToolEnabled(settings, 'speckit'));
   const [change, setChange] = useState<Change | null>(null);
   const [changeOpen, setChangeOpen] = useState(false);
   const [opened, setOpened] = useState(0);

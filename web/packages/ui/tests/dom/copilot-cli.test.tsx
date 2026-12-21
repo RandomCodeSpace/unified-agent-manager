@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type SessionSummary } from '../../src/api';
-import { renderApp, type User } from './render';
+import { withUam, renderApp, type User } from './render';
 
 const NOTICE = 'Copilot CLI update available';
 const REQUIRED = 'Copilot CLI update required';
@@ -55,7 +55,7 @@ describe('Copilot CLI version and update', () => {
     expect(tab.querySelector('[data-tone="error"][aria-hidden="true"]')).toBeTruthy();
     const group = await cli(user);
     expect(
-      await group.findByText('Copilot CLI 1.0.89 is too old for this UAM. Update to 1.0.90 or newer.'),
+      await group.findByText(withUam('Copilot CLI 1.0.89 is too old for this UAM. Update to 1.0.90 or newer.')),
     ).toBeTruthy();
     await user.click(group.getByRole('button', { name: 'Update to 1.0.92' }));
     expect(await group.findByText('Copilot CLI updated to 1.0.92.', {}, POLLED)).toBeTruthy();
@@ -139,7 +139,7 @@ describe('Copilot CLI version and update', () => {
     const group = await cli(user);
     expect(
       await group.findByText(
-        /^UAM cannot update it here: copilot at \/usr\/local\/bin\/copilot is not an npm global install/,
+        withUam(/^UAM cannot update it here: copilot at \/usr\/local\/bin\/copilot is not an npm global install/),
       ),
     ).toBeTruthy();
     expect(group.queryByRole('button', { name: /^Update to/ })).toBeNull();
@@ -149,7 +149,7 @@ describe('Copilot CLI version and update', () => {
   test('a release the SDK refused is named, not offered', async () => {
     const { user } = renderApp('?cli=incompatible#settings');
     const group = await cli(user);
-    expect(await group.findByText(/^1\.0\.95 needs a newer UAM · Checked/)).toBeTruthy();
+    expect(await group.findByText(withUam(/^1\.0\.95 needs a newer UAM · Checked/))).toBeTruthy();
     expect(group.queryByRole('button', { name: /^Update to/ })).toBeNull();
   });
 });

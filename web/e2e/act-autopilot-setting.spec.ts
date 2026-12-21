@@ -1,4 +1,4 @@
-// Autopilot behind its setting (Settings → Conversation → High risk): off, a Thread neither offers nor accepts it;
+// Autopilot behind its setting (Settings → Features): off, a Thread neither offers nor accepts it;
 // on, every way into Allow all with Autopilot is confirmed first. A routine keeps its own Autopilot choice.
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -87,9 +87,9 @@ test('with the setting off a Thread offers no Autopilot and refuses it; Settings
     });
     await box.fill('');
 
-    // Settings → Conversation → High risk turns it on, with the risk said beside the switch.
-    await openSettings(page, 'Conversation');
-    const risk = page.getByRole('region', { name: 'High risk' });
+    // Settings → Features turns it on, with the risk said beside the switch.
+    await openSettings(page, 'Features');
+    const risk = page.getByRole('region', { name: 'Features', exact: true });
     const toggle = risk.getByRole('switch', { name: 'Autopilot' });
     await expect(toggle).not.toBeChecked();
     await expect(risk).toContainText('keeps working, turn after turn, without waiting for you');

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -223,6 +224,79 @@ func TestDetectBothNewestWins(t *testing.T) {
 	set(change, old.Add(-time.Hour))
 	if got := Detect(dir, nil).Tool; got != SpecKit {
 		t.Errorf("tool = %q, want speckit", got)
+	}
+}
+
+// A tool left out of DetectEnabled is not read: it is not listed and is
+// never the Thread's tool, though its files are the newest.
+func TestDetectEnabled(t *testing.T) {
+	dir := fixture(t, "openspec")
+	if err := os.CopyFS(dir, os.DirFS("testdata/speckit-clarify")); err != nil {
+		t.Fatal(err)
+	}
+	// OpenSpec's change is the newest.
+	for _, n := range []string{"specs/004-csv-export/spec.md", "specs/004-csv-export", "specs/001-login/spec.md", "specs/001-login"} {
+		touch(t, dir, n, time.Now().Add(-48*time.Hour))
+	}
+	for _, n := range []string{"openspec/changes/add-export/proposal.md", "openspec/changes/add-export/tasks.md", "openspec/changes/add-export/.openspec.yaml", "openspec/changes/add-export/specs", "openspec/changes/add-export"} {
+		touch(t, dir, n, time.Now().Add(-time.Hour))
+	}
+	look := found("specify", "openspec")
+	names := func(st Status) string {
+		var out []string
+		for _, tool := range st.Tools {
+			out = append(out, tool.Tool)
+		}
+		return strings.Join(out, ",")
+	}
+	only := func(tools ...string) func(string) bool {
+		return func(tool string) bool { return slices.Contains(tools, tool) }
+	}
+	for _, tc := range []struct {
+		name        string
+		enabled     func(string) bool
+		tool, tools string
+	}{
+		{"nil reads both", nil, OpenSpec, "speckit,openspec"},
+		{"both", only(SpecKit, OpenSpec), OpenSpec, "speckit,openspec"},
+		{"Spec Kit only", only(SpecKit), SpecKit, "speckit"},
+		{"OpenSpec only", only(OpenSpec), OpenSpec, "openspec"},
+		{"neither", only(), "", ""},
+	} {
+		st := DetectEnabled(dir, nil, look, tc.enabled)
+		if st.Tool != tc.tool || names(st) != tc.tools || st.Tools == nil {
+			t.Errorf("%s: tool %q, tools %q (nil %v)", tc.name, st.Tool, names(st), st.Tools == nil)
+		}
+		for _, tool := range []string{SpecKit, OpenSpec} {
+			listed := strings.Contains(tc.tools, tool)
+			if got := Progress(dir, st, tool, Thread{}, "") != nil; got != listed {
+				t.Errorf("%s: progress of %s = %v", tc.name, tool, got)
+			}
+		}
+	}
+	if got, want := DetectIn(dir, nil, look), Detect(dir, look); names(got) != "speckit,openspec" || got.Tool != want.Tool {
+		t.Errorf("DetectIn = %q, %q", names(got), got.Tool)
+	}
+}
+
+func TestIsSkill(t *testing.T) {
+	for _, tc := range []struct {
+		skill             string
+		specKit, openSpec bool
+		want              bool
+	}{
+		{"speckit-plan", true, false, true},
+		{"speckit-plan", false, true, false},
+		{"speckit-git-commit", true, false, true},
+		{"openspec-apply-change", false, true, true},
+		{"openspec-apply-change", true, false, false},
+		{"openspec", true, true, true},
+		{"openspec", false, false, false},
+		{"tdd", true, true, false},
+	} {
+		if got := IsSkill(tc.skill, tc.specKit, tc.openSpec); got != tc.want {
+			t.Errorf("IsSkill(%q, %v, %v) = %v", tc.skill, tc.specKit, tc.openSpec, got)
+		}
 	}
 }
 

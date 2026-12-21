@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useMemo } from 'react';
 import { readOnly, type Project, type SessionSummary } from '../api';
 import type { Auth } from '../state';
 import { keysTaken } from './overlays';
-import { cycleTask, needsYouNow, sidebarTasks, splitPinned, type newsReader } from './tasks';
+import { cycleTask, needsYouNow, sidebarTasks, threadTree, type newsReader } from './tasks';
 
 /** The Thread shortcuts that work from anywhere: Alt+N for a new Thread, Alt+J and Alt+K through the Threads that need the owner. */
 export function useThreadKeys({
@@ -42,10 +42,13 @@ export function useThreadKeys({
   // Alt+J / Alt+K open the next / previous Task among the sidebar's Tasks that need the user, in list order, wrapping.
   // Not in the terminal (its keys are the shell's), a menu or a dialog, nor in a text field where the key types a character (macOS Option+J is "∆").
   const needsYouIds = useMemo(() => {
-    const { pinned, others } = splitPinned(
-      sidebarTasks(projects, sessions, filter).filter((s) => !readOnly(s) && needsYouNow(s, hasNews)),
-    );
-    return [...pinned, ...others].map((s) => s.id);
+    const active = sidebarTasks(projects, sessions, filter).filter((s) => !readOnly(s));
+    const { pinned, others } = threadTree(active, filter ? sessions : active);
+    const visible = new Set(active);
+    return [...pinned, ...others]
+      .flatMap(({ thread, children }) => [thread, ...children])
+      .filter((s) => visible.has(s) && needsYouNow(s, hasNews))
+      .map((s) => s.id);
   }, [projects, sessions, filter, hasNews]);
   // Read at the key press, so a press right after the rows commit (before passive effects run) sees them.
   const cycleNeedsYou = useEffectEvent((e: KeyboardEvent) => {
