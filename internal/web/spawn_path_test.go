@@ -540,6 +540,43 @@ func TestAllowAllProjectAndThreadTools(t *testing.T) {
 	}
 }
 
+func TestAllowAllRejectsInvalidProjectsWithoutPrompting(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := createTask(t, m, prov, "yolo")
+	scratch, err := m.scratchRoot()
+	noErr(t, err)
+	dir := t.TempDir()
+	file, loop := filepath.Join(dir, "file"), filepath.Join(dir, "loop")
+	noErr(t, os.WriteFile(file, []byte("keep"), 0o600))
+	noErr(t, os.Symlink(loop, loop))
+	before := len(m.Projects())
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for _, tc := range []struct{ path, name, want string }{
+		{"", "", "path is empty"},
+		{filepath.Join(dir, "a\u0085b"), "", "control characters"},
+		{filepath.Join(dir, "new"), strings.Repeat("x", maxNameRunes+1), "name is longer"},
+		{filepath.Join(scratch, "private"), "", "belongs to No Project"},
+		{file, "", "is a file"},
+		{loop, "", "cannot resolve folder"},
+	} {
+		raw, err := json.Marshal(map[string]string{"path": tc.path, "name": tc.name})
+		noErr(t, err)
+		res, err := conv.CallTool(ctx, agentapi.HostToolCall{Name: addProjectToolName, CallID: mustUUID(t), Arguments: raw})
+		noErr(t, err)
+		if !res.Failed || !strings.Contains(res.Text, tc.want) {
+			t.Fatalf("path %q: got %+v, want refusal containing %q", tc.path, res, tc.want)
+		}
+	}
+	if len(m.Projects()) != before || len(detail(t, m, sum.ID).Interactions) != 0 {
+		t.Fatal("invalid request registered a project or asked the owner")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "new")); !os.IsNotExist(err) {
+		t.Fatalf("invalid name created a directory: %v", err)
+	}
+}
+
 func TestAddProjectSafeAndAssisted(t *testing.T) {
 	home := resolvedPath(t.TempDir())
 	t.Setenv("HOME", home)

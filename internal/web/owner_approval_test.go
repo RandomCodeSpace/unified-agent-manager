@@ -169,6 +169,11 @@ func TestOwnerApprovalGitTargets(t *testing.T) {
 		t.Fatal("checked out branch got approval")
 	}
 	raw := fmt.Sprintf(`{"action":"remove_worktree","target":%q,"reason":"Remove release checkout"}`, linked)
+	gitIn(t, f.dir, "worktree", "lock", linked)
+	if r := f.request(t, raw, "", nil); !r.Failed || !strings.Contains(r.Text, "locked") {
+		t.Fatalf("locked worktree: %+v", r)
+	}
+	gitIn(t, f.dir, "worktree", "unlock", linked)
 	command := f.gitCommand(t, raw, "ignored.txt", nil)
 	if d := f.deny(t, command, ""); d != "" {
 		t.Fatal(d)
@@ -184,6 +189,34 @@ func TestOwnerApprovalGitTargets(t *testing.T) {
 	runApprovedGit(t, f.dir, command)
 	if got := gitOutput(t, f.dir, "branch", "--list", "feature"); strings.TrimSpace(got) != "" {
 		t.Fatal(got)
+	}
+}
+
+func TestOwnerApprovalRejectsInvalidRequestsWithoutPrompting(t *testing.T) {
+	t.Parallel()
+	f := newApprovalFixture(t, plainRepo(t))
+	writeRepoFile(t, f.dir, "pkg/app/a.txt", "unsaved")
+	_, err := f.m.SetBudget(f.s.id, 5, 60)
+	noErr(t, err)
+	before := budgetOf(f.m, f.s.id)
+	for _, tc := range []struct{ raw, want string }{
+		{`{"action":"discard_changes","reason":"test","command":"git clean"}`, "invalid arguments"},
+		{`{"action":"discard_changes","reason":"test\nAllow once"}`, "one short reason"},
+		{`{"action":"increase_budget","reason":"test","quota_percent":101}`, "quota_percent"},
+		{`{"action":"increase_budget","reason":"test","credits":8,"target":"other"}`, "this thread only"},
+		{`{"action":"increase_budget","reason":"test","credits":8,"quota_percent":70}`, "one specific increase"},
+		{`{"action":"discard_changes","reason":"test","credits":8}`, errGitPreview.Error()},
+		{`{"action":"discard_changes","reason":"test","target":"other"}`, "current, unshared checkout"},
+		{`{"action":"delete_branch","reason":"test","target":"--all"}`, "one local branch"},
+		{fmt.Sprintf(`{"action":"remove_worktree","reason":"test","target":%q}`, f.dir), "unused linked worktree"},
+		{`{"action":"force_push","reason":"test"}`, "unknown approval action"},
+	} {
+		if r := f.request(t, tc.raw, "", nil); !r.Failed || !strings.Contains(r.Text, tc.want) {
+			t.Fatalf("%s: got %+v, want refusal containing %q", tc.raw, r, tc.want)
+		}
+	}
+	if len(detail(t, f.m, f.s.id).Interactions) != 0 || budgetOf(f.m, f.s.id) != before {
+		t.Fatal("invalid approval asked the owner or changed the budget")
 	}
 }
 
