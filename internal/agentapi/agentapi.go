@@ -422,6 +422,7 @@ type CustomModel struct {
 	BaseURL     string
 	ModelID     string
 	Vision      bool
+	Efforts     []string
 	// WireAPI is "completions" (also for "") or "responses".
 	WireAPI   string
 	APIKeyEnv string

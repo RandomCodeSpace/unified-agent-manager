@@ -904,6 +904,7 @@ describe('settings', () => {
     await user.click(await form.findByRole('checkbox', { name: 'gemma3:27b' }));
     await user.click(form.getByRole('combobox', { name: 'Role for gemma3:27b' }));
     await user.click(await screen.findByRole('option', { name: 'Decision only' }));
+    expect(form.queryByText('Reasoning effort')).toBeNull();
     const probe = vi.spyOn(api, 'testDecisionModel').mockRejectedValueOnce(new Error('Wrong decision'));
     const button = form.getByRole('button', { name: 'Test decision for gemma3:27b' });
     const decisionAPI = form.getByRole('combobox', { name: 'Decision API for gemma3:27b' });
@@ -934,6 +935,38 @@ describe('settings', () => {
     await user.click(models.getByRole('combobox', { name: 'Decision model' }));
     await user.click(await screen.findByRole('option', { name: 'local · gemma3:27b' }));
     await waitFor(async () => expect((await api.webSettings()).decision_model).toBe('custom:local/gemma3:27b'));
+  });
+
+  test('a custom Responses model offers only its selected reasoning levels and can return to Default', async () => {
+    const { user, card } = await openSettings('Custom providers');
+    await user.click(card.getByRole('button', { name: 'Add provider' }));
+    const form = within(card.getByRole('form', { name: 'Add a provider' }));
+    await fill(user, form.getByRole('textbox', { name: 'Provider name' }), 'direct');
+    await fill(user, form.getByRole('textbox', { name: 'Base URL' }), 'https://test.example/v1');
+    await fill(user, form.getByLabelText('API key'), 'fixture-key');
+    await user.click(form.getByRole('combobox', { name: 'Chat API' }));
+    await user.click(await screen.findByRole('option', { name: 'Responses' }));
+    await fill(user, form.getByRole('textbox', { name: 'Add a model ID the endpoint does not list' }), 'think');
+    await user.click(form.getByRole('button', { name: 'Add ID' }));
+    await user.click(form.getByText('Reasoning effort'));
+    const levels = within(form.getByRole('group', { name: 'Reasoning effort for think' }));
+    await user.click(levels.getByRole('checkbox', { name: 'Extra high' }));
+    await user.click(levels.getByRole('checkbox', { name: 'Low' }));
+    await user.click(form.getByRole('button', { name: 'Save provider' }));
+    const saved = within(await card.findByRole('region', { name: 'direct models' }));
+    const model = async () => (await api.meta()).providers[0].models.find((m) => m.id === 'direct/think');
+    expect((await model())?.efforts).toEqual(['low', 'xhigh']);
+    await user.click(saved.getByRole('button', { name: 'Edit', exact: true }));
+    const edit = within(card.getByRole('form', { name: 'Edit provider direct' }));
+    expect(edit.getByRole('combobox', { name: 'Chat API' }).textContent).toContain('Responses');
+    await user.click(edit.getByText('Reasoning effort'));
+    for (const name of ['Low', 'Extra high']) {
+      const checkbox = edit.getByRole('checkbox', { name });
+      expect(checkbox.getAttribute('aria-checked')).toBe('true');
+      await user.click(checkbox);
+    }
+    await user.click(edit.getByRole('button', { name: 'Save provider' }));
+    await waitFor(async () => expect((await model())?.efforts).toEqual([]));
   });
 
   test('custom providers load their model list and save the chosen ones', async () => {

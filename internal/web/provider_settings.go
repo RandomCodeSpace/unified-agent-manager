@@ -70,7 +70,7 @@ func customModelsView(list []store.WebCustomModel) []CustomModel {
 	}
 	out := make([]CustomModel, 0, len(list))
 	for _, c := range list {
-		out = append(out, CustomModel{Name: c.Name, DisplayName: c.DisplayName, BaseURL: c.BaseURL, ModelID: c.ModelID, Vision: c.Vision, Role: c.Role, SystemOne: c.SystemOne, WireAPI: c.WireAPI, APIKeyEnv: c.APIKeyEnv, KeyPresent: c.APIKey != "" || os.Getenv(c.APIKeyEnv) != "", KeyError: c.KeyError})
+		out = append(out, CustomModel{Name: c.Name, DisplayName: c.DisplayName, BaseURL: c.BaseURL, ModelID: c.ModelID, Vision: c.Vision, Efforts: slices.Clone(c.Efforts), Role: c.Role, SystemOne: c.SystemOne, WireAPI: c.WireAPI, APIKeyEnv: c.APIKeyEnv, KeyPresent: c.APIKey != "" || os.Getenv(c.APIKeyEnv) != "", KeyError: c.KeyError})
 	}
 	return out
 }
@@ -82,7 +82,7 @@ func (m *Manager) setCustomModels(list []store.WebCustomModel) {
 		if !customChat(c.Role) {
 			continue
 		}
-		models = append(models, agentapi.CustomModel{Name: c.Name, DisplayName: c.DisplayName, BaseURL: c.BaseURL, ModelID: c.ModelID, Vision: c.Vision, WireAPI: c.WireAPI, APIKeyEnv: c.APIKeyEnv, APIKey: c.APIKey, KeyError: c.KeyError})
+		models = append(models, agentapi.CustomModel{Name: c.Name, DisplayName: c.DisplayName, BaseURL: c.BaseURL, ModelID: c.ModelID, Vision: c.Vision, Efforts: slices.Clone(c.Efforts), WireAPI: c.WireAPI, APIKeyEnv: c.APIKeyEnv, APIKey: c.APIKey, KeyError: c.KeyError})
 	}
 	for _, name := range m.order {
 		if u, ok := m.providers[name].(agentapi.CustomModelUser); ok {

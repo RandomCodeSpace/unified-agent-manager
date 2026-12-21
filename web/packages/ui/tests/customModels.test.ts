@@ -72,6 +72,21 @@ test('the checklist search matches IDs case-insensitively', () => {
   assert.deepEqual(matchingIds(['a', 'b'], ''), ['a', 'b']);
 });
 
+test('efforts stay with one chat model and follow the selected API', () => {
+  const provider = { name: 'ollama', ...conn, wire_api: 'responses' as const };
+  const ids = ['one', 'two'];
+  const efforts = new Map([['one', ['high', 'none']]]);
+  const enabled = withProvider([], undefined, provider, ids, [], new Map(), efforts);
+  assert.deepEqual(
+    enabled.map((m) => m.efforts),
+    [['none', 'high'], undefined],
+  );
+  assert.deepEqual(withProvider(enabled, 'ollama', provider, ['one'])[0].efforts, ['none', 'high']);
+  assert.deepEqual(withProvider(enabled, 'ollama', { ...provider, wire_api: 'completions' }, ids)[0].efforts, ['high']);
+  const roles = new Map([['one', { role: 'decision' as const, system_one: true }]]);
+  assert.equal(withProvider(enabled, 'ollama', provider, ids, [], roles)[0].efforts, undefined);
+});
+
 test('vision is opt-in per model and survives edits and removal of other models', () => {
   const provider = { name: 'ollama', ...conn };
   const ids = ['gpt-oss:20b', 'qwen3.5:397b'];

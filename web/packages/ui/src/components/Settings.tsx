@@ -35,7 +35,18 @@ import { GitSettings } from './GitSettings';
 import { OutputStyleSettings } from './OutputStyles';
 import { restartOffered, UamService } from './UamService';
 import { SddSettings } from './SddSettings';
-import { BAR_BOX, Note, Skeleton, Spinner, VIEW_BAR, useApp, useMedia, useScrolled, ScrollSentinel } from './common';
+import {
+  BAR_BOX,
+  Note,
+  Skeleton,
+  Spinner,
+  Summary,
+  VIEW_BAR,
+  useApp,
+  useMedia,
+  useScrolled,
+  ScrollSentinel,
+} from './common';
 import {
   SETTINGS_PAGES,
   SettingsRail,
@@ -62,6 +73,7 @@ import {
   useInlineForm,
 } from './TaskDefaults';
 import {
+  customEfforts,
   customProviders,
   matchingIds,
   withProvider,
@@ -271,6 +283,7 @@ interface ProviderDraft {
   ids: string[];
   selected: string[];
   vision: string[];
+  efforts: Map<string, string[]>;
   roles: Map<string, DecisionRole>;
   query: string;
   manual: string;
@@ -285,6 +298,7 @@ const newProvider: ProviderDraft = {
   ids: [],
   selected: [],
   vision: [],
+  efforts: new Map(),
   roles: new Map(),
   query: '',
   manual: '',
@@ -379,6 +393,7 @@ function CustomModels({
               ),
             ),
             vision: p.models.filter((m) => m.vision).map((m) => m.model_id),
+            efforts: new Map(p.models.map((m) => [m.model_id, m.efforts ?? []])),
           }
         : newProvider,
     );
@@ -418,7 +433,7 @@ function CustomModels({
   async function save(e: SubmitEvent, d: ProviderDraft) {
     e.preventDefault();
     const provider = connection(d);
-    const next = withProvider(models, d.original, provider, d.selected, d.vision, d.roles);
+    const next = withProvider(models, d.original, provider, d.selected, d.vision, d.roles, d.efforts);
     const removed = models
       .filter((model) => !next.some((entry) => entry.name === model.name && entry.model_id === model.model_id))
       .map((model) => `${model.name}/${model.model_id}`);
@@ -728,6 +743,35 @@ function CustomModels({
                         Vision
                       </label>
                     </Tip>
+                  )}
+                  {draft.selected.includes(id) && draft.roles.get(id)?.role !== 'decision' && (
+                    <details className="w-full pl-5 text-muted">
+                      <Summary>
+                        Reasoning effort
+                        <span className="sr-only"> for {id}</span>
+                      </Summary>
+                      <fieldset aria-label={`Reasoning effort for ${id}`} className="flex flex-wrap gap-x-3 pl-6">
+                        <legend className="text-caption">
+                          Choose the levels this model accepts. Default stays available.
+                        </legend>
+                        {customEfforts(draft.wire_api).map((level) => (
+                          <label key={level} className="flex min-h-6 items-center gap-1.5 pointer-coarse:min-h-11">
+                            <Checkbox
+                              aria-label={effortLabel(level)}
+                              disabled={busy}
+                              checked={draft.efforts.get(id)?.includes(level) ?? false}
+                              onCheckedChange={(checked) => {
+                                const efforts = new Map(draft.efforts);
+                                const current = efforts.get(id) ?? [];
+                                efforts.set(id, checked ? [...current, level] : current.filter((v) => v !== level));
+                                setDraft({ ...draft, efforts });
+                              }}
+                            />
+                            {effortLabel(level)}
+                          </label>
+                        ))}
+                      </fieldset>
+                    </details>
                   )}
                   {draft.selected.includes(id) && draft.roles.has(id) && (
                     <div className="flex w-full flex-wrap items-center gap-2 pl-6">

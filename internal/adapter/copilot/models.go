@@ -259,7 +259,7 @@ func (c *conversation) applyModel(ctx context.Context, model, effort, contextSiz
 	req := &rpc.ModelSwitchToRequest{ModelID: model, ContextTier: &tier, RunCompactionPreflight: copilot.Bool(true)}
 	custom, isCustom := c.p.customModel(model)
 	if isCustom {
-		req.ModelCapabilities = &rpc.ModelCapabilitiesOverride{Supports: &rpc.ModelCapabilitiesOverrideSupports{Vision: copilot.Bool(custom.Vision)}}
+		req.ModelCapabilities = customCapabilities(custom)
 	}
 	level, fusion, err := fusionLevel(model, effort)
 	if err != nil {
