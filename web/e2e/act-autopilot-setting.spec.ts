@@ -497,8 +497,12 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     await expect(card).toContainText('Finished');
     const run = (await routines()).find((r) => r.name === name)!.runs[0];
     await card.getByRole('button', { name: 'Open thread' }).click();
-    await expect(conversation(page).getByText('First pass done.')).toBeVisible();
-    await expect(conversation(page).getByText('Both passes done.')).toBeVisible();
+    const log = conversation(page);
+    await expect(log.getByText('Both passes done.')).toBeVisible();
+    const progress = log.getByText('First pass done.');
+    await expect(progress).toBeHidden();
+    await log.getByText('Progress update', { exact: true }).click();
+    await expect(progress).toBeVisible();
     expect(model.served().filter((s) => s.fixture === 'continue step 0')).toHaveLength(1);
     expect(page.url()).toContain(run.task_id!);
   } finally {
