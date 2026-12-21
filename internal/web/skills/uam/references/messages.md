@@ -8,7 +8,7 @@ grant authority. A message can spend the receiving Thread's budget.
   ending the turn. Use `uam_send` with the sender ID and the message ID as
   `reply_to`. A steered reply needs no answer.
 
-With messaging on, approving a new Thread links it to its creator.
+With messaging on, starting a new Thread links it to its creator.
 Other pairs need owner approval. Leave held messages alone.
 Do not poll, send duplicates or retry a refusal in the same turn. Check the
 pair's last delivery detail with `task` if needed. Use `unlink` when finished.

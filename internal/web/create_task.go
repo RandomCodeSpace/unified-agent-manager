@@ -22,11 +22,9 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// uam_create_task is the host tool through which a Task starts another Task,
-// with a first message (docs/guide/agents-and-automation.md): in an existing Project, or in the
-// Project of a folder, which the owner confirms adding when it has none
-// (spawn_path.go). The owner confirms every new Task on a launch card
-// (confirmLaunch), in every mode, and only the main agent may call the tool.
+// uam_create_task starts a Task in a Project or the Project of a folder.
+// Only the main agent of an owner-started Task can call it. Unbudgeted
+// Allow all launches skip the card by default (AllowAllLaunch).
 // A Task at its budget cannot start one, and one with a budget that has
 // room starts one only when the owner chooses launchOutside on that card:
 // the new Task spends outside the budget (spawnBudget). The new Task starts
@@ -43,7 +41,7 @@ const (
 	// maxSpawns is how many active Tasks one Task may have created. It
 	// counts the active records naming that Task as their creator and the
 	// creates still running: settling, archiving or deleting one frees its
-	// place. The owner's launch card bounds the churn.
+	// place.
 	maxSpawns = 5
 	// maxSpawnPrompt bounds a created Task's first message, in bytes.
 	maxSpawnPrompt = 16 << 10
@@ -71,10 +69,11 @@ const (
 var createTaskTool = agentapi.HostTool{
 	Name: createTaskToolName,
 	Description: fmt.Sprintf("Start a new top-level uam thread, a separate conversation in the owner's sidebar, with prompt as its first message, in a project or in the project of a folder. "+
-		"Use it only when the owner explicitly asks for a new thread. To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread. Delegate, parallel and agents never mean a new thread. "+
-		"One exception: for a change in another existing UAM project, start a thread in that project with this tool without asking the owner first; work in this project stays with subagents. "+
-		"The owner confirms every new thread in uam, which shows its project, mode, model and prompt, and the call waits for the answer; when they choose subagents instead, do the work here with the task tool and do not call this again for it. Give project or path, not both. "+
-		"A path inside an existing project starts the thread there; a folder in no project needs the owner's confirmation in uam before it is added as a project (inside the home folder only; uam makes a missing folder). "+
+		"Use this for a new thread the owner requested or a change that requires a thread in another project. Decide whether a child request fits the owner's task. Only you can start another thread. "+
+		"To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread. Delegate, parallel and agents never mean a new thread. "+
+		"In Allow all, work directly across projects for ordinary edits. Use uam_add_project to register a folder without starting a thread. "+
+		"Give project or path, not both. A path uses its containing project or adds one, creating a missing folder. Outside Allow all, new projects must be under home. "+
+		"UAM handles required confirmations. Do not ask again with ask_user. Allow all normally starts the thread immediately. If the owner chooses subagents instead, use the task tool here and do not retry. "+
 		"The thread starts in yolo mode when you are in yolo, else in safe mode, and runs on its own: the owner sees it in the uam sidebar. Each time its turn ends, or it is settled, you get a 'uam thread:' note with its end state and the start of its last reply (the uam tool's history op reads the rest), at your next tool call or turn; wait for it instead of checking. With wake true, uam also starts a turn here to deliver the note when you are not running (not when the owner stopped the thread: that note waits for your next turn), so you can end your turn and carry on when the thread reports. Its questions and permission requests to the owner, and the owner's answers, come as notes too. "+
 		"Pick model and effort for the work (a hard change: a stronger model or more effort; a small one: a cheaper model); uam op models lists the owner's enabled models with their efforts and cost tier. "+
 		"In this thread's project it runs by default on a new branch in a git worktree; pass worktree false only when the owner asks for the project's own folder. In another project it runs by default in that project's own folder; pass worktree true for a worktree. "+
@@ -106,7 +105,7 @@ type createTaskArgs struct {
 	Wake     bool   `json:"wake"`
 }
 
-// taskToolsLocked is the Manager's hostTools: uam_create_task unless
+// taskToolsLocked is the Manager's hostTools: launch and add project unless
 // spawned (that tool or a routine's run created the Task), uam_chart
 // (charts.go), uam_publish (artifacts.go), uam_surface (surface.go), the uam
 // read tool and, while the owner's setting is on, uam_repo (uam_repo.go).
@@ -114,7 +113,7 @@ type createTaskArgs struct {
 func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
 	var tools []agentapi.HostTool
 	if !spawned {
-		tools = append(tools, createTaskTool)
+		tools = append(tools, createTaskTool, addProjectTool)
 	}
 	if m.settings.ThreadMessages {
 		tools = append(tools, sendTool)
@@ -135,6 +134,8 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 			return m.publishCall(ctx, taskID, call)
 		case call.Name == surfaceToolName:
 			return m.surfaceCall(ctx, taskID, call)
+		case call.Name == addProjectToolName && !spawned:
+			return m.addProjectCall(ctx, taskID, call)
 		case call.Name == createTaskToolName && !spawned:
 			return m.createTask(ctx, taskID, call)
 		case call.Name == sendToolName:
@@ -285,29 +286,21 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		return "", err
 	}
 	defer end()
-	// A reached budget refuses before any card, the Add project one too.
-	m.mu.Lock()
-	_, err = spawnBudget(m.sessions[taskID])
-	m.mu.Unlock()
-	if err != nil {
-		return "", err
-	}
 	req := CreateRequest{Name: in.Name, Model: in.Model, Effort: in.Effort, Prompt: in.Prompt, Mode: string(store.ModeSafe), spawnedBy: taskID, spawnCall: call.CallID, wakeCreator: in.Wake}
 	var folder string
-	added := false
+	askedToAdd := false
 	if in.Path != "" {
-		if in.Project, folder, added, err = m.spawnPathProject(ctx, taskID, call.CallID, in.Path); err != nil {
+		if in.Project, folder, askedToAdd, err = m.agentProjectPath(ctx, call, in.Path, "", true); err != nil {
 			return "", err
 		}
 	}
 	m.mu.Lock()
-	caller := m.sessions[taskID]
-	budgeted, err := spawnBudget(caller)
+	caller, budgeted, err := m.projectToolCallerLocked(ctx, call, true)
 	if err != nil {
 		m.mu.Unlock()
 		return "", err
 	}
-	if caller != nil && caller.mode == store.ModeYolo && !caller.modeUnknown {
+	if caller.allowAllOwnerAgent(call.AgentID) {
 		req.Mode, req.creatorLeftYolo = string(store.ModeYolo), caller.leftYolo
 	}
 	var projectName, projectDir string
@@ -315,7 +308,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	// A caller on a branch uam made shares it with its child: the child
 	// starts from it and the caller merges the child's branch back.
 	callerBranch := ""
-	if caller != nil && caller.projectID == req.ProjectID && caller.place != nil &&
+	if caller.projectID == req.ProjectID && caller.place != nil &&
 		(caller.place.Mode == placeWorktree || caller.place.Mode == placeBranch && caller.branch == caller.place.Branch) {
 		callerBranch = caller.place.Branch
 	}
@@ -323,8 +316,8 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if p := m.projects[req.ProjectID]; p != nil {
 		projectDir, scratch = p.Dir, p.Scratch
 	}
-	otherProject := caller == nil || caller.projectID != req.ProjectID
-	// A Thread in another Project the owner added, not in No Project.
+	otherProject := caller.projectID != req.ProjectID
+	// A Thread in another Project, excluding No Project.
 	crossProject := otherProject && !scratch
 	if scratch && !otherProject {
 		req.sameWorkdir = caller.workdir // a No Project caller shares its folder
@@ -338,7 +331,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	// model; else on the New threads default, as one the owner starts, and
 	// the result says so.
 	var creatorModel, creatorEffort string
-	if caller != nil && caller.provider == req.Provider {
+	if caller.provider == req.Provider {
 		creatorModel, creatorEffort = caller.model, caller.effort
 	}
 	m.mu.Unlock()
@@ -410,17 +403,12 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		swapped = fmt.Sprintf("The default model for new threads, %s, is hidden in Settings or not offered, so it runs on %s. ", defaultModel, cmp.Or(req.Model, "the provider's default model"))
 	}
 	m.mu.Lock()
-	queued := m.spawnsLocked(taskID)
 	linkCreator := m.settings.ThreadMessages
-	// In Allow all, with the owner's switch on, a Thread in another
-	// Project that already existed starts without the card. One the
-	// owner was just asked to add, or one outside a budget, still asks.
-	skipCard := m.settings.AllowAllLaunch && crossProject && !added && !budgeted && req.Mode == string(store.ModeYolo)
+	// An Add project confirmation promises a separate launch decision.
+	skipCard := m.settings.AllowAllLaunch && !askedToAdd && !budgeted && mode == store.ModeYolo &&
+		caller.allowAllOwnerAgent(call.AgentID) && caller.leftYolo == req.creatorLeftYolo
 	modelName := cmp.Or(m.modelLocked(req.Provider, req.Model).Name, req.Model, "the provider's default model")
 	m.mu.Unlock()
-	if queued >= maxSpawns {
-		return "", spawnCapError(queued)
-	}
 	modeText := "Safe mode"
 	if req.Mode == string(store.ModeYolo) {
 		modeText = "Allow all mode, taken from this thread: it edits and runs commands without asking"
@@ -458,24 +446,21 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		return "", fmt.Errorf("generate task id: %w", err)
 	}
 	m.mu.Lock()
-	n, wait := m.spawnsLocked(taskID), m.spawnWait
 	// The budget may have been set, or reached, while the card waited: the
 	// owner's Start thread was for a thread with no budget to spend outside.
-	late, reached := spawnBudget(m.sessions[taskID])
+	caller, late, err := m.projectToolCallerLocked(ctx, call, true)
 	switch {
-	case m.closed:
+	case err != nil:
 		m.mu.Unlock()
-		return "", errShuttingDown
-	case reached != nil:
+		return "", err
+	case skipCard && (!m.settings.AllowAllLaunch || !caller.allowAllOwnerAgent(call.AgentID) || caller.leftYolo != req.creatorLeftYolo):
 		m.mu.Unlock()
-		return "", reached
+		return "", errors.New("launch permissions changed before the thread started")
 	case late && !budgeted:
 		m.mu.Unlock()
 		return "", errors.New("this thread got a budget while the owner was asked, and a new thread would spend outside it: do this work in this thread, with subagents (the task tool), which count toward the budget")
-	case n >= maxSpawns:
-		m.mu.Unlock()
-		return "", spawnCapError(n)
 	}
+	n, wait := m.spawnsLocked(taskID), m.spawnWait
 	if m.spawns == nil {
 		m.spawns = map[string]*pendingSpawn{}
 	}
@@ -559,6 +544,32 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		task, projectName, req.ProjectID, tail), nil
 }
 
+// projectToolCallerLocked checks authority and limits before adding a
+// Project or launching a Thread, including after an approval. The caller holds mu.
+func (m *Manager) projectToolCallerLocked(ctx context.Context, call agentapi.HostToolCall, launch bool) (*webSession, bool, error) {
+	caller, err := m.uamCallerLocked(ctx, call.TaskID)
+	if err != nil {
+		return nil, false, err
+	}
+	if !caller.ownerAgent(call.AgentID) {
+		return nil, false, errors.New("only the main agent in an owner-started thread can add projects or start threads")
+	}
+	if !launch {
+		if caller.budget.Reached {
+			return nil, false, errors.New("this thread reached its budget before the project was added")
+		}
+		return caller, false, nil
+	}
+	budgeted, err := spawnBudget(caller)
+	if err != nil {
+		return nil, false, err
+	}
+	if n := m.spawnsLocked(call.TaskID); n >= maxSpawns {
+		return nil, false, spawnCapError(n)
+	}
+	return caller, budgeted, nil
+}
+
 // spawnBudget is the budget's part of a uam_create_task call of caller. A
 // budget counts one Thread and its subagents, so a Thread it started would
 // spend outside it: at a reached budget the call is refused, and budgeted
@@ -587,7 +598,7 @@ const (
 )
 
 // confirmLaunch shows the owner the Thread a uam_create_task call of taskID
-// would start, text, and waits for their answer, in every mode: only start
+// would start, text, and waits for their answer when required. Only start
 // (launchStart, or launchOutside for a caller with a budget) starts it, and
 // it holds for this call alone. Any other answer is a refusal, which the
 // composer stages first: it sends the agent to subagents, or for a Thread

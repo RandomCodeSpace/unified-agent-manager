@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -10,9 +11,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// Both Allow all switches are off until Settings turns them on; only on is
-// stored and returned, non-bool PATCH values are rejected, and on is kept
-// across a restart.
+// The launch switch defaults on, the decision switch off. Both choices
+// survive a restart and reject non-bool PATCH values.
 func TestAllowAllSettings(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"allow_all_launch", "allow_all_decide"} {
@@ -26,8 +26,9 @@ func TestAllowAllSettings(t *testing.T) {
 				}
 				return s.AllowAllDecide
 			}
-			if get(m.Settings()) {
-				t.Fatal("on by default")
+			defaultOn := key == "allow_all_launch"
+			if get(m.Settings()) != defaultOn {
+				t.Fatalf("default should be %t", defaultOn)
 			}
 			srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
 			noErr(t, err)
@@ -46,14 +47,15 @@ func TestAllowAllSettings(t *testing.T) {
 					t.Fatalf("PATCH %s = %s", body, got)
 				}
 			}
-			if got := patch(`{"`+key+`":false}`, http.StatusOK); strings.Contains(got, key) {
-				t.Fatalf("PATCH false = %s", got)
-			}
-			if got := patch(`{"`+key+`":true}`, http.StatusOK); !strings.Contains(got, `"`+key+`":true`) {
-				t.Fatalf("PATCH true = %s", got)
+			for _, on := range []bool{defaultOn, !defaultOn} {
+				value := fmt.Sprintf(`"%s":%t`, key, on)
+				got := patch("{"+value+"}", http.StatusOK)
+				if (on || defaultOn) && !strings.Contains(got, value) || get(m.Settings()) != on {
+					t.Fatalf("PATCH %s = %s", value, got)
+				}
 			}
 			noErr(t, m.Shutdown(context.Background()))
-			if !get(startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings()) {
+			if get(startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings()) == defaultOn {
 				t.Fatal("lost across a restart")
 			}
 		})

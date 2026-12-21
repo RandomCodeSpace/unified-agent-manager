@@ -96,7 +96,7 @@ func TestLaunchLinksOnlyCreatorAndChild(t *testing.T) {
 	call := agentapi.HostToolCall{CallID: "launch", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, other.ProjectID))}
 	res, card := launchAnswered(t, m, ca, call, launchStart)
 	match := startedTask.FindStringSubmatch(res.Text)
-	if res.Failed || match == nil || len(card.Questions) != 1 || !strings.Contains(card.Questions[0].Text, "link") {
+	if res.Failed || match == nil || card.ID != "" {
 		t.Fatalf("launch = %+v, card = %+v", res, card)
 	}
 	child := match[1]

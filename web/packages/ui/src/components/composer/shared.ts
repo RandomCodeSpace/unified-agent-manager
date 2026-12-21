@@ -80,7 +80,7 @@ export const UNKNOWN_RISK = {
 
 export const MODE_TEXT = {
   safe: 'Asks first.',
-  yolo: 'Allows requests without asking; questions still ask.',
+  yolo: 'Allows requests without asking. In threads you start, the main agent can work across projects, create folders, register projects and start threads. Questions still wait for you.',
   assisted:
     'gpt-6-luna reviews each permission request: the ones it approves are allowed, the rest ask you. Each review is a model call.',
 } as const;

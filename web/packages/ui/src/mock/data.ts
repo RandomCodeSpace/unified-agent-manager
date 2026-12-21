@@ -3282,6 +3282,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
     previous,
     settings: {
       send_default: 'steer',
+      allow_all_launch: true,
       // On here, unlike the service, so the Task header shows Terminal.
       terminal: true,
       // On here, unlike the service, so a Thread's menu shows its execution modes.

@@ -5,20 +5,22 @@ import { renderApp } from './render';
 
 const rows = [
   {
-    name: 'Allow all starts threads in other projects',
+    name: 'Allow all starts threads without asking',
+    defaultOn: true,
     key: 'allow_all_launch',
-    help: /another project you already added starts without asking you/,
+    help: /A thread with a budget always asks/,
   },
   {
     name: 'Allow all takes recommended choices',
     key: 'allow_all_decide',
-    help: /It still asks before deleting data, pushing, merging or spending outside the thread\./,
+    defaultOn: false,
+    help: /It still needs your authorization to delete data, push, merge or spend outside the thread’s budget\./,
   },
 ] as const;
 
 describe('the Allow all switches in High risk', () => {
   for (const row of rows) {
-    test(`${row.name} is off by default, says what it does, saves on, and shows a stored on`, async () => {
+    test(`${row.name} shows its default and scope, saves a change and reloads it`, async () => {
       const opened = async () => {
         const view = renderApp('#settings');
         await view.user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
@@ -27,7 +29,7 @@ describe('the Allow all switches in High risk', () => {
       };
 
       const { user, toggle, unmount } = await opened();
-      expect(toggle.getAttribute('aria-checked')).toBe('false');
+      expect(toggle.getAttribute('aria-checked')).toBe(String(row.defaultOn));
       expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(row.help);
 
       const fetch = vi.spyOn(window, 'fetch');
@@ -36,20 +38,23 @@ describe('the Allow all switches in High risk', () => {
       await waitFor(() =>
         expect(
           fetch.mock.calls.some(
-            ([url, init]) => url === '/api/settings' && init?.method === 'PATCH' && init.body === `{"${row.key}":true}`,
+            ([url, init]) =>
+              url === '/api/settings' &&
+              init?.method === 'PATCH' &&
+              init.body === JSON.stringify({ [row.key]: !row.defaultOn }),
           ),
         ).toBe(true),
       );
-      await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+      await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe(String(!row.defaultOn)));
       fetch.mockRestore();
       unmount();
 
-      // A service that stored the setting on shows it on from the start.
+      // A reload uses the saved choice.
       const state = data.seed();
-      state.settings[row.key] = true;
+      state.settings[row.key] = !row.defaultOn;
       const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
       onTestFinished(() => seed.mockRestore());
-      expect((await opened()).toggle.getAttribute('aria-checked')).toBe('true');
+      expect((await opened()).toggle.getAttribute('aria-checked')).toBe(String(!row.defaultOn));
     });
   }
 });

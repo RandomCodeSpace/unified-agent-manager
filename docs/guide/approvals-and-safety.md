@@ -77,6 +77,12 @@ into Autopilot.
 Linux account, files and credentials.** They can run shell commands,
 change files, read outside the Project and fetch URLs without asking.
 
+In a Thread you started, the main agent can also edit files and run Git
+across Projects, register a Project anywhere the service can work, and
+create missing folders. This includes paths outside the service user's
+home folder. A subagent, child Thread or routine run keeps its existing
+Project restrictions, even when it inherits Allow all.
+
 Switching to **Allow all** (`/yolo`) can immediately approve a waiting
 request. UAM chooses **Allow once** for each eligible request, including
 those in [[#Never automatic]]. The conversation marks automatic approvals.
@@ -88,17 +94,18 @@ not override outright refusals such as the [[#Git guard]].
 
 ### Allow all switches
 
-Two switches in Settings → Conversation → High risk loosen Allow all
-further. Both are off by default.
+Settings → Conversation → High risk has two switches for Allow all.
 
-- **Allow all starts threads in other projects** starts a Thread the
-  agent launches in another Project you already added without the
-  **Start a new thread** card. A Thread with a budget, a launch in its
-  own Project, and a folder that is not a Project yet still show a card.
-- **Allow all takes recommended choices** tells the agent to take the
-  choice it marks (Recommended) instead of asking, for work it can undo
-  in its own Project. Its reply says which choice it took. It still asks
-  before deleting data, pushing, merging or spending outside the Thread.
+- **Allow all starts threads without asking** is on by default. The main
+  agent can launch a Thread in its own Project, another Project, or a new
+  folder. Turn this off to review each launch. A Thread with a budget
+  always asks before spending outside it. Older versions omitted the
+  setting when off, so check this switch after upgrading if you want
+  launch confirmations.
+- **Allow all takes recommended choices** is off by default. When on,
+  the agent takes its recommended choice for reversible work in its own
+  Project and tells you which choice it took. Deleting data, pushing,
+  merging and spending outside a budget still need your authorization.
   A Thread picks up a change at its next turn. Questions it does ask
   still wait for you.
 
@@ -205,10 +212,11 @@ directory change inside a shell. If the creating Thread will merge
 the branch, commit there and report back. Pushing or opening a pull
 or merge request from the child is refused.
 
-A Thread in its Project's folder can run Git in other folders, but not in
-another Project. UAM refuses `git -C`, `--git-dir`, `--work-tree` and
-`GIT_DIR` pointing into another Project and tells the agent to start a
-Thread there.
+In Allow all, the main agent of a Thread you started can use Git options
+such as `-C` to target other folders, including other Projects.
+The Git safeguards above still apply. Other agents stay in their
+worktree or, when working in the Project folder, can target other
+folders outside registered Projects.
 
 ## Additional folders
 
@@ -230,15 +238,16 @@ UAM disconnects affected idle conversations and uses the remaining grants
 when they reopen. A grant in another scope or to a parent folder can
 still provide access. Revoking a grant does not undo earlier work.
 
-UAM refuses direct edits, file creation and patches in a different
-registered Project, including its tracked worktrees. This applies even
-with a folder grant or **Allow all**. Use a Thread in that Project to
-keep the work tracked there. UAM does not start or message one automatically.
+In Safe and Assisted, UAM refuses direct edits, file creation and patches
+in a different registered Project, including its tracked worktrees.
+Folder grants do not change that rule. The agent can request a Thread in
+the other Project. In Allow all, the main agent in a Thread you started
+can work there directly. Shared specs repositories keep their separate
+Project folders in every mode.
 
-Copilot handles folder access for the same Project's original checkout,
-its other worktrees and unregistered folders. Changes outside the Thread's
-folder may be missing from **Changes**. **Shell commands can write across
-Project boundaries.** Separate Git safeguards still apply.
+Changes outside the Thread's folder may be missing from **Changes**.
+**Shell commands can write across Project boundaries.** The Git guard
+checks common commands and cannot isolate a shell.
 
 ## Blocked web hosts
 

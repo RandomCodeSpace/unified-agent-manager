@@ -6,7 +6,7 @@ import "github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 const (
 	allowAllDecideOn = "uam mode: this Thread is in Allow all, and the owner lets you decide for them. " +
 		"For work you can undo in this Thread's own Project, do not ask with ask_user: take the choice you would mark (Recommended), go on, and say in your reply which choice you took. " +
-		"Still ask with ask_user before anything that cannot be undone: deleting data, pushing, merging, or spending outside this Thread."
+		"For irreversible actions such as deleting data, pushing, merging or spending outside this Thread, ask only if the owner has not authorized them. UAM handles launch and budget confirmations."
 	allowAllDecideOff = "uam mode: ask the owner with ask_user again when you need their decision; the earlier note to take your recommended choice no longer applies."
 )
 

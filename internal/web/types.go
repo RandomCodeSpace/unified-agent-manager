@@ -321,10 +321,9 @@ type Settings struct {
 	// Autopilot lets the owner turn autopilot on in a Thread
 	// (autopilot.go); omitted while off, the default.
 	Autopilot bool `json:"autopilot,omitempty"`
-	// AllowAllLaunch lets an Allow all Thread start a Thread in another
-	// existing Project without the launch card (create_task.go); omitted
-	// while off, the default.
-	AllowAllLaunch bool `json:"allow_all_launch,omitempty"`
+	// AllowAllLaunch skips the launch card for an unbudgeted Allow all
+	// Thread by default. Send false explicitly when confirmations are on.
+	AllowAllLaunch bool `json:"allow_all_launch"`
 	// AllowAllDecide tells an Allow all Thread's agent to take its
 	// recommended choice for reversible work instead of asking
 	// (allow_all_decide.go); omitted while off, the default.

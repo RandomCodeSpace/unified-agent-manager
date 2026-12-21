@@ -1165,7 +1165,10 @@ test("UAM's own tools have a plain word after the u mark; every other tool and s
     uam_repo: 'Repo check',
     uam_send: 'Message thread',
     uam_create_task: 'New thread',
+    uam_add_project: 'Add project',
   });
+  assert.equal(toolLabel(tool('uam_send', '{"message":"private exchange","id":"abc"}')).arg, 'abc');
+  assert.equal(toolLabel(tool('uam_create_task', '{"prompt":"private brief","project":"Docs"}')).arg, 'Docs');
   assert.equal(uamToolWord('uam_publish'), 'Publish');
   assert.equal(uamToolWord('skill', 'uam'), 'UAM guide');
   for (const [name, arg] of [

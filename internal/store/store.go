@@ -1177,9 +1177,9 @@ type WebSettings struct {
 	// Autopilot lets the owner turn autopilot on in a Thread. Off when
 	// absent; a routine's own choice does not depend on it.
 	Autopilot bool `json:"autopilot,omitempty"`
-	// AllowAllLaunch lets an Allow all Thread start a Thread in another
-	// existing Project without the launch card. Off when absent.
-	AllowAllLaunch bool `json:"allow_all_launch,omitempty"`
+	// AllowAllLaunch skips the launch card for an unbudgeted Allow all
+	// Thread. On when absent. An explicit false keeps confirmations.
+	AllowAllLaunch *bool `json:"allow_all_launch,omitempty"`
 	// AllowAllDecide tells an Allow all Thread's agent to take its
 	// recommended choice for reversible work instead of asking. Off when
 	// absent.

@@ -158,8 +158,8 @@ func (h *hostTools) invoke(name string, inv copilot.ToolInvocation) (copilot.Too
 // The refusals of a main-agent-only tool's call: a subagent made it, or
 // nothing said the main agent did (a runtime that attributes no calls).
 const (
-	subagentRefusal     = "uam: a subagent cannot start or message threads; do the work yourself, or say in your result what the main agent should do"
-	unattributedRefusal = "uam: refused, because uam could not tell that the main agent made this call; only the main agent may start or message threads"
+	subagentRefusal     = "uam: a subagent cannot add projects or start or message threads. Do the work yourself or report what the main agent should do"
+	unattributedRefusal = "uam: refused, because uam could not tell that the main agent made this call; only the main agent may add projects or start or message threads"
 )
 
 // mainAgentRefusal is the preToolUse refusal of a main-agent-only tool's

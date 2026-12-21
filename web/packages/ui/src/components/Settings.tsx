@@ -1722,8 +1722,8 @@ export function SettingsView({
     add(
       'composer',
       'allow-all-launch',
-      'Allow all starts threads in other projects',
-      'launch card create thread high risk mode',
+      'Allow all starts threads without asking',
+      'launch card create thread other projects high risk mode',
       !!settings.allow_all_launch,
     );
     add(
@@ -2185,7 +2185,7 @@ export function SettingsView({
           <Row
             id="thread-messages"
             label="Threads can message each other"
-            help="Approving a new thread links it to its creator, even when unattended. Other pairs need your approval. Each pair gets 6 deliveries by default. You can deny messages in Linked threads. Reopen existing conversations to get the tool."
+            help="Starting a new thread links it to its creator, even when unattended. Other pairs need your approval. Each pair gets 6 deliveries by default. You can deny messages in Linked threads. Reopen existing conversations to get the tool."
           >
             <Switch
               aria-label="Threads can message each other"
@@ -2270,12 +2270,12 @@ export function SettingsView({
           </Row>
           <Row
             id="allow-all-launch"
-            label="Allow all starts threads in other projects"
+            label="Allow all starts threads without asking"
             helpVisible
-            help="In Allow all, a thread the agent starts in another project you already added starts without asking you on the Start a new thread card. A thread with a budget, or a folder that is not a project yet, still asks."
+            help="On by default. In Allow all, the main agent in a thread you started can launch threads in any project, including a new folder outside your home directory. Turn this off to review each launch. A thread with a budget always asks."
           >
             <Switch
-              aria-label="Allow all starts threads in other projects"
+              aria-label="Allow all starts threads without asking"
               aria-describedby="allow-all-launch-help"
               checked={!!settings.allow_all_launch}
               disabled={saving}
@@ -2286,7 +2286,7 @@ export function SettingsView({
             id="allow-all-decide"
             label="Allow all takes recommended choices"
             helpVisible
-            help="In Allow all, the agent takes the choice it recommends instead of asking you, for work it can undo in its own project, and says in its reply which choice it took. It still asks before deleting data, pushing, merging or spending outside the thread. A thread picks up a change at its next turn."
+            help="In Allow all, the agent takes the choice it recommends instead of asking you, for work it can undo in its own project, and says in its reply which choice it took. It still needs your authorization to delete data, push, merge or spend outside the thread’s budget. A thread picks up a change at its next turn."
           >
             <Switch
               aria-label="Allow all takes recommended choices"

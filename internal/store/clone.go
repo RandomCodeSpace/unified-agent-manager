@@ -130,6 +130,7 @@ func cloneWebSettings(s *WebSettings) {
 	s.SuggestSettle = clonePtr(s.SuggestSettle)
 	s.SettleCheckMinutes = clonePtr(s.SettleCheckMinutes)
 	s.ToolsOnDemand = clonePtr(s.ToolsOnDemand)
+	s.AllowAllLaunch = clonePtr(s.AllowAllLaunch)
 	s.CompactionThreshold = clonePtr(s.CompactionThreshold)
 	s.OutputStyles = slices.Clone(s.OutputStyles)
 	s.WorktreeRoots = slices.Clone(s.WorktreeRoots)
