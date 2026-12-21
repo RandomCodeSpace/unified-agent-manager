@@ -21,10 +21,16 @@ import {
   isSurfaceCall,
   parseActionLine,
   rememberSurface,
+  rebasePath,
   set,
+  stableKey,
+  keyPath,
+  SurfaceRefresh,
+  SurfaceScope,
   SurfaceVersions,
 } from '../../src/lib/surface';
 import board from '../../src/mock/surfaces/board.json';
+import ciPipeline from '../../src/mock/surfaces/ci-pipeline.json';
 import liveRelease from '../../src/mock/surfaces/live-release.json';
 import liveReview from '../../src/mock/surfaces/live-review.json';
 import params_ from '../../src/mock/surfaces/params.json';
@@ -263,7 +269,7 @@ describe('the transcript', () => {
 
   test('the Cards Thread: cards for creating calls only, a deleted card says so, and the action line copies as sent', async () => {
     const { user } = await openTask('t-cards');
-    await waitFor(() => expect(document.querySelectorAll('[data-surface]')).toHaveLength(9), { timeout: 5000 });
+    await waitFor(() => expect(document.querySelectorAll('[data-surface]')).toHaveLength(10), { timeout: 5000 });
     expect(screen.getAllByText('Removed by the agent')).toHaveLength(1);
     expect(screen.queryByText(/no longer kept/)).toBeNull();
     const chip = await screen.findByRole(
@@ -1157,5 +1163,287 @@ describe('the card in the transcript', () => {
       ),
     );
     expect(await screen.findByText('Removed by the agent')).toBeTruthy();
+  });
+});
+
+describe("rows keep their identity through the agent's changes", () => {
+  const jobs = (list: object[], version: number) =>
+    surfaceOf(
+      [
+        { id: 'root', component: 'List', children: { componentId: 'row', path: '/jobs' } },
+        { id: 'row', component: 'Row', children: ['name', 'note', 'retry'] },
+        { id: 'name', component: 'Text', text: { '@path': 'name' } },
+        { id: 'note', component: 'TextField', label: 'Note', value: { '@path': 'note' } },
+        {
+          id: 'retry',
+          component: 'Button',
+          child: 'retry-label',
+          action: { event: { name: 'retry', context: { job: { '@path': 'id' }, note: { '@path': 'note' } } } },
+        },
+        text('retry-label', 'Retry'),
+      ],
+      { jobs: list },
+      version,
+    );
+  const job = (id: string, note = '') => ({ id, name: id, note });
+  const row = (name: string) => screen.getByText(name).closest<HTMLElement>('[role="listitem"]')!;
+  const note = (name: string) => within(row(name)).getByRole<HTMLInputElement>('textbox');
+
+  test('the helpers follow an item by its unique id and fall back to its index', () => {
+    const before = { jobs: [job('build'), job('test')] };
+    const after = { jobs: [job('lint'), job('build'), job('test')] };
+    expect(rebasePath(before, after, '/jobs/1/note')).toBe('/jobs/2/note');
+    expect(rebasePath(before, { jobs: [job('build')] }, '/jobs/1/note')).toBeNull();
+    expect(keyPath(after, stableKey(before, '/jobs/1'))).toBe('/jobs/2');
+    // Without ids, or with an id two items share, the index stays the identity.
+    const plain = { jobs: [{ name: 'a' }, { name: 'b' }] };
+    expect(rebasePath(plain, { jobs: [{ name: 'x' }, ...plain.jobs] }, '/jobs/1/name')).toBe('/jobs/1/name');
+    const twice = { jobs: [job('a'), job('a')] };
+    expect(rebasePath(twice, { jobs: [job('b'), ...twice.jobs] }, '/jobs/1/note')).toBe('/jobs/1/note');
+    expect(rebasePath(before, after, '/')).toBe('/');
+  });
+
+  test('an inserted row leaves the typing, focus and value with the job they belong to, and a press names its new place', async () => {
+    const onAction = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = draw(jobs([job('build'), job('test')], 1), onAction);
+    const input = note('test');
+    input.focus();
+    fireEvent.change(input, { target: { value: 'flaky' } });
+    rerender(
+      <SurfaceView surface={jobs([job('lint'), job('build'), job('test')], 2)} onAction={onAction} media={media} />,
+    );
+    // The same element, still focused, still in the test row: React moved it with its item.
+    expect(note('test')).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('flaky');
+    expect(note('lint').value).toBe('');
+    expect(note('build').value).toBe('');
+    fireEvent.click(within(row('test')).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+    expect(onAction.mock.calls[0][0]).toMatchObject({
+      base_path: '/jobs/2',
+      version: 2,
+      context: { job: 'test', note: 'flaky' },
+    });
+  });
+
+  test("an edit in a row the agent removed goes with it; the agent's change to an edited value still wins and says so", () => {
+    const { rerender } = draw(jobs([job('build'), job('test')], 1));
+    fireEvent.change(note('test'), { target: { value: 'flaky' } });
+    fireEvent.change(note('build'), { target: { value: 'mine' } });
+    rerender(<SurfaceView surface={jobs([job('build', 'agent')], 2)} onAction={vi.fn()} media={media} />);
+    expect(screen.queryByText('test')).toBeNull();
+    expect(screen.queryByDisplayValue('flaky')).toBeNull();
+    expect(note('build').value).toBe('agent');
+    expect(within(row('build')).getByText('Updated by the agent')).toBeTruthy();
+  });
+
+  test('a press in flight and its Sent line stay with their row when the agent inserts one before it', async () => {
+    let finish: (s: Submission) => void = () => {};
+    const onAction = vi.fn(
+      () =>
+        new Promise<Submission>((r) => {
+          finish = r;
+        }),
+    );
+    const { rerender } = draw(jobs([job('build'), job('test')], 1), onAction);
+    fireEvent.click(within(row('test')).getByRole('button', { name: 'Retry' }));
+    rerender(
+      <SurfaceView surface={jobs([job('lint'), job('build'), job('test')], 2)} onAction={onAction} media={media} />,
+    );
+    const busy = within(row('test')).getByRole('button', { name: 'Retry' });
+    await waitFor(() => expect(busy.getAttribute('aria-busy')).toBe('true'));
+    expect(within(row('lint')).getByRole<HTMLButtonElement>('button', { name: 'Retry' }).disabled).toBe(true);
+    await act(async () => finish({ request_id: 'r', status: 'queued', time: '' }));
+    expect(within(row('test')).getByText('Sent to the agent')).toBeTruthy();
+    expect(within(row('lint')).queryByText('Sent to the agent')).toBeNull();
+  });
+
+  test('pressed again after a lost answer, a moved row resends the same request, so the server can answer it once', async () => {
+    const onAction = vi
+      .fn<(body: SurfaceAction) => Promise<void>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(undefined);
+    const { rerender } = draw(jobs([job('build'), job('test')], 1), onAction);
+    fireEvent.click(within(row('test')).getByRole('button', { name: 'Retry' }));
+    await screen.findByText(/Could not send/);
+    rerender(
+      <SurfaceView surface={jobs([job('lint'), job('build'), job('test')], 2)} onAction={onAction} media={media} />,
+    );
+    fireEvent.click(within(row('test')).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+    expect(onAction.mock.calls[1][0]).toEqual(onAction.mock.calls[0][0]);
+    expect(onAction.mock.calls[1][0]).toMatchObject({ base_path: '/jobs/1', version: 1 });
+  });
+
+  test('a Progress with no value shows a dash and no number; zero is 0%', () => {
+    draw(
+      surfaceOf(
+        [
+          { id: 'root', component: 'Column', children: ['skipped', 'zero'] },
+          { id: 'skipped', component: 'Progress', value: { '@path': '/none' } },
+          { id: 'zero', component: 'Progress', value: { '@path': '/zero' } },
+        ],
+        { zero: 0 },
+      ),
+    );
+    const [skipped, zero] = screen.getAllByRole('progressbar');
+    expect(skipped.textContent).toBe('—');
+    expect(skipped.hasAttribute('aria-valuenow')).toBe(false);
+    expect(skipped.getAttribute('aria-valuetext')).toBe('No value');
+    expect(zero.textContent).toBe('0%');
+    expect(zero.getAttribute('aria-valuenow')).toBe('0');
+  });
+
+  test('the CI card: the run fails Test and skips Publish in place, an inserted stage keeps the note, and Retry sends it', async () => {
+    const onAction = vi.fn().mockResolvedValue(undefined);
+    let surface = build(ciPipeline.create);
+    const { rerender } = draw(surface, onAction);
+    expect(screen.getByRole('region', { name: 'CI on main · run 185' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Test, Running' })).toBeTruthy();
+    expect(screen.queryByText(/Total \d+ s/)).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note for the retry' }), {
+      target: { value: 'flaky runner' },
+    });
+    for (const patch of ciPipeline.patches) {
+      surface = build(patch, surface);
+      rerender(<SurfaceView surface={surface} onAction={onAction} media={media} />);
+    }
+    expect(await screen.findByText('Total 101 s')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Test, Failed/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Publish, Skipped' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'View' })).getByText('List'));
+    const authored = within(screen.getByText('Install').closest<HTMLElement>('[role="list"]')!);
+    expect(authored.getAllByRole('listitem').map((r) => r.textContent)).toEqual([
+      'Installpassed',
+      'Lintpassed',
+      'Buildpassed',
+      'Testfailed',
+      'Publishskipped',
+    ]);
+    // Failed is the circled cross UAM's pipeline marks use; skipped is a word, never a zero.
+    expect(row('Test').querySelector('.lucide-circle-x')).toBeTruthy();
+    expect(within(row('Publish')).getByText('skipped')).toBeTruthy();
+    expect(screen.getByText(/Test failed after 64 s, so Publish was skipped/)).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Note for the retry' }).value).toBe('flaky runner');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry failed jobs' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+    expect(onAction.mock.calls[0][0]).toMatchObject({
+      name: 'retry_failed',
+      version: surface.version,
+      context: { note: 'flaky runner' },
+    });
+  });
+});
+
+describe('late reads of a card', () => {
+  /** A client whose reads finish only when the test says, and never on their abort signal: a late answer arrives anyway. */
+  const held = () => {
+    const pending: { call: string; done: (s: Surface) => void }[] = [];
+    const api = {
+      surface: vi.fn((_: string, call: string) => new Promise<Surface>((done) => pending.push({ call, done }))),
+      surfaceAction: vi.fn(),
+      rawFileUrl: (_: string, p: string) => p,
+    } as unknown as ApiClient;
+    return { api, pending };
+  };
+  const at = (api: ApiClient, callId: string, versions: Record<string, number>, refresh = 'a') => (
+    <ApiContext.Provider value={api}>
+      <SurfaceScope versions={versions} refresh={refresh}>
+        <SurfaceCard sessionId="t" callId={callId} />
+      </SurfaceScope>
+    </ApiContext.Provider>
+  );
+  const titled = (title: string, version: number, deleted = false) => ({
+    ...surfaceOf([{ id: 'root', component: 'Text', text: title, variant: 'title' }], {}, version),
+    deleted,
+  });
+
+  test('a v1 read that answers after the v2 tombstone leaves the card removed', async () => {
+    const { api, pending } = held();
+    const { rerender } = render(at(api, 'c', { c: 1 }));
+    rerender(at(api, 'c', { c: 2 }));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    await act(async () => pending[1].done(titled('CI on main', 2, true)));
+    await screen.findByText('Removed by the agent');
+    await act(async () => pending[0].done(titled('CI on main', 1)));
+    expect(screen.getByText('Removed by the agent')).toBeTruthy();
+    expect(screen.queryByText('CI on main')).toBeNull();
+  });
+
+  test('a lower version after a higher one keeps the higher, and a tombstone is never undone', async () => {
+    const { api, pending } = held();
+    const { rerender } = render(at(api, 'c', {}, 'a'));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await act(async () => pending[0].done(titled('Version two', 2)));
+    rerender(at(api, 'c', {}, 'b'));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    await act(async () => pending[1].done(titled('Version one', 1)));
+    expect(screen.getByText('Version two')).toBeTruthy();
+    rerender(at(api, 'c', {}, 'c'));
+    await waitFor(() => expect(pending).toHaveLength(3));
+    await act(async () => pending[2].done(titled('Version two', 2, true)));
+    await screen.findByText('Removed by the agent');
+    rerender(at(api, 'c', {}, 'd'));
+    await waitFor(() => expect(pending).toHaveLength(4));
+    await act(async () => pending[3].done(titled('Version three', 3)));
+    expect(screen.getByText('Removed by the agent')).toBeTruthy();
+  });
+
+  test('the card of another call starts empty: nothing of the first card shows while it loads', async () => {
+    const { api, pending } = held();
+    const { rerender } = render(at(api, 'first', {}));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await act(async () => pending[0].done(titled('First card', 1)));
+    rerender(at(api, 'second', {}));
+    expect(screen.queryByText('First card')).toBeNull();
+    expect(screen.getByText('Loading the card…')).toBeTruthy();
+    await waitFor(() => expect(pending).toHaveLength(2));
+    expect(pending[1].call).toBe('second');
+    await act(async () => pending[1].done(titled('Second card', 1)));
+    expect(screen.getByText('Second card')).toBeTruthy();
+  });
+});
+
+describe('a reconnect checks each open card once', () => {
+  const mount = (api: ApiClient, refresh: string) => (
+    <ApiContext.Provider value={api}>
+      <SurfaceVersions value={{}}>
+        <SurfaceRefresh value={refresh}>
+          <SurfaceCard sessionId="t" callId="c" />
+        </SurfaceRefresh>
+      </SurfaceVersions>
+    </ApiContext.Provider>
+  );
+  const card = (version: number, summary: string) =>
+    surfaceOf(
+      [
+        { id: 'root', component: 'Column', children: ['title', 'summary', 'note'] },
+        { id: 'title', component: 'Text', text: 'CI on main', variant: 'title' },
+        { id: 'summary', component: 'Text', text: { '@path': '/summary' } },
+        { id: 'note', component: 'TextField', label: 'Note', value: { '@path': '/note' } },
+      ],
+      { summary, note: '' },
+      version,
+    );
+
+  test('the same version keeps the card as drawn with its unsent edit; a version missed while away shows', async () => {
+    const answers = [card(1, 'Running'), card(1, 'Running'), card(2, 'Failed')];
+    const surface = vi.fn(() => Promise.resolve(answers.shift()!));
+    const api = { surface, surfaceAction: vi.fn(), rawFileUrl: (_: string, p: string) => p } as unknown as ApiClient;
+    const { rerender } = render(mount(api, 'a'));
+    const region = await screen.findByRole('region', { name: 'CI on main' });
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Note' });
+    fireEvent.change(input, { target: { value: 'mine' } });
+    rerender(mount(api, 'b'));
+    await waitFor(() => expect(surface).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('region', { name: 'CI on main' })).toBe(region);
+    expect(input.value).toBe('mine');
+    // Nothing else refetches: the same refresh key again is no reconnect.
+    rerender(mount(api, 'b'));
+    rerender(mount(api, 'c'));
+    await screen.findByText('Failed');
+    expect(surface).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Note' }).value).toBe('mine');
   });
 });

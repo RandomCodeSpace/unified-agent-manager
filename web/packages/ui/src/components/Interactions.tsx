@@ -161,7 +161,13 @@ export function InteractionCard({
   session,
   interaction,
   onUpdate,
-}: Readonly<{ session: SessionDetail; interaction: Interaction; onUpdate: (i: Interaction) => void }>) {
+  active = true,
+}: Readonly<{
+  session: SessionDetail;
+  interaction: Interaction;
+  onUpdate: (i: Interaction) => void;
+  active?: boolean;
+}>) {
   const { meta } = useApp();
   const api = useApi();
   /** The action in flight: a permission option's id, `answer`, `decline` or `cancel`. */
@@ -189,6 +195,8 @@ export function InteractionCard({
       : interaction.detail;
 
   async function respond(answer: Answer, action: string) {
+    // The closing animation keeps a copy of the pending card. A key already in flight must not answer it.
+    if (!active) return;
     // One decision per request: a second press that lands before the first one's render (a double click) is dropped.
     if (inFlight.current) return;
     inFlight.current = true;

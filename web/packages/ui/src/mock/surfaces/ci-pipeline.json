@@ -1,0 +1,389 @@
+{
+  "create": {
+    "messages": [
+      {
+        "version": "1.0",
+        "createSurface": {
+          "surfaceId": "ci-main",
+          "catalogId": "urn:uam:catalog:v1",
+          "components": [
+            {
+              "id": "root",
+              "component": "Card",
+              "child": "col"
+            },
+            {
+              "id": "col",
+              "component": "Column",
+              "children": [
+                "title",
+                "summary",
+                "stage_list",
+                "note",
+                "actions"
+              ]
+            },
+            {
+              "id": "title",
+              "component": "Text",
+              "text": "CI on main \u00b7 run 185",
+              "variant": "title"
+            },
+            {
+              "id": "summary",
+              "component": "Text",
+              "text": {
+                "@path": "/summary"
+              },
+              "variant": "caption"
+            },
+            {
+              "id": "stage_list",
+              "component": "List",
+              "children": {
+                "componentId": "stage",
+                "path": "/stages"
+              }
+            },
+            {
+              "id": "stage",
+              "component": "Row",
+              "children": [
+                "stage_status",
+                "stage_word"
+              ],
+              "align": "center"
+            },
+            {
+              "id": "stage_status",
+              "component": "Status",
+              "label": {
+                "@path": "label"
+              },
+              "tone": {
+                "@path": "tone"
+              }
+            },
+            {
+              "id": "stage_word",
+              "component": "Text",
+              "text": {
+                "@path": "status"
+              },
+              "variant": "caption"
+            },
+            {
+              "id": "note",
+              "component": "TextField",
+              "label": "Note for the retry",
+              "value": {
+                "@path": "/note"
+              },
+              "placeholder": "Optional"
+            },
+            {
+              "id": "actions",
+              "component": "Row",
+              "children": [
+                "retry"
+              ]
+            },
+            {
+              "id": "retry",
+              "component": "Button",
+              "child": "retry_label",
+              "variant": "primary",
+              "action": {
+                "event": {
+                  "name": "retry_failed",
+                  "context": {
+                    "note": {
+                      "@path": "/note"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "retry_label",
+              "component": "Text",
+              "text": "Retry failed jobs"
+            }
+          ],
+          "dataModel": {
+            "run": {
+              "id": 185
+            },
+            "summary": "Running for 1:05. Test started at 0:37.",
+            "note": "",
+            "stages": [
+              {
+                "id": "install",
+                "label": "Install",
+                "status": "passed",
+                "tone": "ok",
+                "start": 0,
+                "duration": 8
+              },
+              {
+                "id": "build",
+                "label": "Build",
+                "status": "passed",
+                "tone": "ok",
+                "start": 8,
+                "duration": 29,
+                "needs": [
+                  {
+                    "id": "install",
+                    "route": "taken"
+                  }
+                ]
+              },
+              {
+                "id": "test",
+                "label": "Test",
+                "status": "running",
+                "tone": "running",
+                "start": 37,
+                "needs": [
+                  {
+                    "id": "build",
+                    "route": "taken"
+                  }
+                ]
+              },
+              {
+                "id": "publish",
+                "label": "Publish",
+                "status": "pending",
+                "tone": "neutral",
+                "needs": [
+                  {
+                    "id": "test",
+                    "label": "Pass"
+                  }
+                ]
+              }
+            ],
+            "uam_view": {
+              "list": "stage_list",
+              "total": {
+                "@path": "/run/total_s"
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "patches": [
+    {
+      "messages": [
+        {
+          "version": "1.0",
+          "updateDataModel": {
+            "surfaceId": "ci-main",
+            "path": "/stages/2",
+            "value": {
+              "id": "test",
+              "label": "Test",
+              "status": "failed",
+              "tone": "fail",
+              "start": 37,
+              "duration": 64,
+              "needs": [
+                {
+                  "id": "build",
+                  "route": "taken"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "version": "1.0",
+          "updateDataModel": {
+            "surfaceId": "ci-main",
+            "path": "/stages/3",
+            "value": {
+              "id": "publish",
+              "label": "Publish",
+              "status": "skipped",
+              "tone": "neutral",
+              "needs": [
+                {
+                  "id": "test",
+                  "label": "Pass",
+                  "route": "inactive"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "version": "1.0",
+          "updateDataModel": {
+            "surfaceId": "ci-main",
+            "path": "/run/total_s",
+            "value": 101
+          }
+        },
+        {
+          "version": "1.0",
+          "updateDataModel": {
+            "surfaceId": "ci-main",
+            "path": "/summary",
+            "value": "Failed after 1:41. Test failed after 64 s, so Publish was skipped."
+          }
+        }
+      ]
+    },
+    {
+      "messages": [
+        {
+          "version": "1.0",
+          "updateDataModel": {
+            "surfaceId": "ci-main",
+            "path": "/stages",
+            "value": [
+              {
+                "id": "install",
+                "label": "Install",
+                "status": "passed",
+                "tone": "ok",
+                "start": 0,
+                "duration": 8
+              },
+              {
+                "id": "lint",
+                "label": "Lint",
+                "status": "passed",
+                "tone": "ok",
+                "start": 8,
+                "duration": 6,
+                "needs": [
+                  {
+                    "id": "install",
+                    "route": "taken"
+                  }
+                ]
+              },
+              {
+                "id": "build",
+                "label": "Build",
+                "status": "passed",
+                "tone": "ok",
+                "start": 8,
+                "duration": 29,
+                "needs": [
+                  {
+                    "id": "install",
+                    "route": "taken"
+                  }
+                ]
+              },
+              {
+                "id": "test",
+                "label": "Test",
+                "status": "failed",
+                "tone": "fail",
+                "start": 37,
+                "duration": 64,
+                "needs": [
+                  {
+                    "id": "build",
+                    "route": "taken"
+                  }
+                ]
+              },
+              {
+                "id": "publish",
+                "label": "Publish",
+                "status": "skipped",
+                "tone": "neutral",
+                "needs": [
+                  {
+                    "id": "test",
+                    "label": "Pass",
+                    "route": "inactive"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "version": "1.0",
+          "updateDataModel": {
+            "surfaceId": "ci-main",
+            "path": "/summary",
+            "value": "Failed after 1:41. Lint passed in 6 s next to Build. Test failed after 64 s, so Publish was skipped."
+          }
+        }
+      ]
+    }
+  ],
+  "passed": {
+    "messages": [
+      {
+        "version": "1.0",
+        "updateDataModel": {
+          "surfaceId": "ci-main",
+          "path": "/stages/2",
+          "value": {
+            "id": "test",
+            "label": "Test",
+            "status": "passed",
+            "tone": "ok",
+            "start": 37,
+            "duration": 64,
+            "needs": [
+              {
+                "id": "build",
+                "route": "taken"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "version": "1.0",
+        "updateDataModel": {
+          "surfaceId": "ci-main",
+          "path": "/stages/3",
+          "value": {
+            "id": "publish",
+            "label": "Publish",
+            "status": "passed",
+            "tone": "ok",
+            "start": 101,
+            "duration": 12,
+            "needs": [
+              {
+                "id": "test",
+                "label": "Pass",
+                "route": "taken"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "version": "1.0",
+        "updateDataModel": {
+          "surfaceId": "ci-main",
+          "path": "/run/total_s",
+          "value": 113
+        }
+      },
+      {
+        "version": "1.0",
+        "updateDataModel": {
+          "surfaceId": "ci-main",
+          "path": "/summary",
+          "value": "Passed in 1:53. Test took 64 s of the run."
+        }
+      }
+    ]
+  }
+}

@@ -606,6 +606,8 @@ export function reducer(state: State, action: Action): State {
         // An open surface card refetches when its version moves; no seq is needed.
         case 'surface':
           if (state.detail?.id !== d.session_id) return state;
+          // A version the page already has (a repeated or late frame) changes nothing, so no card refetches or redraws.
+          if ((state.detail.surface_versions?.[d.call_id] ?? 0) >= d.version) return state;
           return {
             ...state,
             detail: { ...state.detail, surface_versions: { ...state.detail.surface_versions, [d.call_id]: d.version } },
@@ -756,8 +758,16 @@ export function reducer(state: State, action: Action): State {
           }
           return state;
         }
-        case 'interaction':
-          return { ...state, detail: { ...detail, interactions: upsert(detail.interactions, d.interaction) } };
+        case 'interaction': {
+          // Match upsertInteractionLocked. Replaying a request after its answer cannot make it actionable again.
+          const request = d.interaction;
+          if (
+            request.state === 'pending' &&
+            detail.interactions.some((ix) => ix.id === request.id && ix.time === request.time && ix.state !== 'pending')
+          )
+            return state;
+          return { ...state, detail: { ...detail, interactions: upsert(detail.interactions, request) } };
+        }
         case 'queue':
           return { ...state, detail: { ...detail, queue: d.queue, queue_paused: d.paused } };
         case 'submission':

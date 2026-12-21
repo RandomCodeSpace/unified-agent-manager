@@ -35,6 +35,7 @@ import {
   foldLabel,
   formatMs,
   itemTook,
+  itemLive,
   readableInput,
   timelineRows,
   type Entry,
@@ -55,8 +56,8 @@ import { Button, rowClass } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import { ContextMenu, Menu, useLazyContextMenu } from '../ui/menu';
 import { UamTool } from '../ui/uam';
-import { useThinkingOpen } from './messages';
-import { Copyable, isDiff, type RenderContext } from './shared';
+import { Turn, useThinkingOpen } from './messages';
+import { Copyable, contained, isDiff, type RenderContext } from './shared';
 import { STEP_LINE, StepButton, StepFrame, StepGap, edgeOf, type Edge } from './stepFrame';
 import { NativeEdits, ToolImages, ToolMark, toolProgress, useToolActions } from './tools';
 
@@ -581,19 +582,23 @@ export function Timeline({
     // The first step the cap hid: the row after the first step and any gap after it.
     reveal.current = timelineRows(entries, {
       live: ctx.live,
+      liveSince: ctx.liveSince,
       approvals: ctx.approvals,
       skip: (item) => !!ctx.subagentOf?.(item),
       all: true,
       hooks: ctx.specHooks,
+      notes: ctx.notes,
     }).findIndex((r, i) => i > 0 && r.type !== 'gap');
     setAll(true);
   };
   const rows = timelineRows(entries, {
     live: ctx.live,
+    liveSince: ctx.liveSince,
     approvals: ctx.approvals,
     skip: (item) => !!ctx.subagentOf?.(item),
     all,
     hooks: ctx.specHooks,
+    notes: ctx.notes,
   });
   const out = rows.map((row, i) => {
     const edge = edgeOf(i === 0, i === rows.length - 1);
@@ -647,10 +652,23 @@ export function Timeline({
     const { entry } = row;
     if (entry.interaction) return <StepDecided key={row.key} interaction={entry.interaction} edge={edge} />;
     const item = entry.item;
+    if (item.kind === 'assistant')
+      return (
+        <StepFrame
+          key={row.key}
+          at={item.time}
+          icon={<Signpost aria-hidden="true" />}
+          iconClass="text-muted"
+          edge={edge}
+        >
+          {contained(item, <Turn item={item} sessionId={ctx.sessionId} streaming={false} note />)}
+        </StepFrame>
+      );
     if (item.kind === 'reasoning')
       return <StepThought key={row.key} item={item} streaming={item.id === ctx.streamingId} edge={edge} />;
     // A settled question stands in the answer as its card; the step marks its place.
-    const asked = askedOn(item, ctx.approvals, ctx.live);
+    const live = itemLive(item, ctx);
+    const asked = askedOn(item, ctx.approvals, live);
     const question =
       asked && asked.outcome !== 'pending'
         ? ctx.approvals.get(item.id)?.find((ix) => ix.kind === 'question')
@@ -661,7 +679,7 @@ export function Timeline({
       <StepCall
         key={row.key}
         item={item}
-        live={ctx.live}
+        live={live}
         sessionId={ctx.sessionId}
         approvals={ctx.approvals.get(item.id)}
         edge={edge}

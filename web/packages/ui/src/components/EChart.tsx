@@ -2,8 +2,9 @@ import { Slider } from '@base-ui/react/slider';
 import type { EChartsOption } from 'echarts';
 import type { EChartsType } from 'echarts/core';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import type { RowSelection } from '../lib/chart-selection';
 import { cn } from '../lib/cn';
 import { useScheme } from '../lib/theme';
 import { Note } from './common';
@@ -79,17 +80,22 @@ export function EChart({
   zoomControls = false,
   controlsContainer,
   legend,
-}: Readonly<{
-  option: EChartsOption;
-  width: number;
-  height: number;
-  className?: string;
-  label?: string;
-  zoomControls?: boolean;
-  /** null hides controls until the owner's tools popover mounts its container. */
-  controlsContainer?: HTMLElement | null;
-  legend?: ReactNode;
-}>) {
+  rowIds,
+  selectedId,
+  onSelect,
+}: Readonly<
+  RowSelection & {
+    option: EChartsOption;
+    width: number;
+    height: number;
+    className?: string;
+    label?: string;
+    zoomControls?: boolean;
+    /** null hides controls until the owner's tools popover mounts its container. */
+    controlsContainer?: HTMLElement | null;
+    legend?: ReactNode;
+  }
+>) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<EChartsType | null>(null);
   // The registered theme the drawing has; a scheme change swaps it without redrawing the option.
@@ -98,7 +104,8 @@ export function EChart({
   // The drawing library's reason when it rejected the option; null while the drawing stands.
   const [failure, setFailure] = useState<string | null>(null);
   const error = failure !== null;
-  const [ready, setReady] = useState(false);
+  const [drawn, setDrawn] = useState<EChartsOption | null>(null);
+  const ready = drawn !== null;
   const [hasControls, setHasControls] = useState(false);
   const [menuRanges, setMenuRanges] = useState<MenuRange[]>([]);
   const [entries, setEntries] = useState<{ name: string; shown: boolean }[]>([]);
@@ -107,6 +114,14 @@ export function EChart({
   const externalControls = controlsContainer !== undefined;
   const narrowControls = controls && width < 480 && !externalControls;
   const footer = legend !== undefined || narrowControls;
+
+  // The first visible mark can receive a click before React commits the ready state.
+  // Bind once at chart creation and read the current source mapping on every click.
+  const pick = useEffectEvent((event: { componentType?: string; dataIndex?: number }) => {
+    if (event.componentType !== 'series' || event.dataIndex === undefined) return;
+    const id = rowIds?.[event.dataIndex];
+    if (id) onSelect?.(id);
+  });
 
   useEffect(() => {
     const element = host.current;
@@ -123,7 +138,7 @@ export function EChart({
         /* already broken */
       }
       chart.current = null;
-      setReady(false);
+      setDrawn(null);
       setFailure(
         cause instanceof Error && cause.message
           ? cause.message.split('\n')[0]
@@ -141,6 +156,7 @@ export function EChart({
               width: element.clientWidth || width,
               height: element.clientHeight || height,
             });
+            chart.current.on('click', pick);
           }
           const drawing = chart.current;
           const syncControls = () =>
@@ -163,7 +179,7 @@ export function EChart({
           });
           observer.observe(element);
           setFailure(null);
-          setReady(true);
+          setDrawn(option);
         } catch (cause) {
           fail(cause);
         }
@@ -203,6 +219,30 @@ export function EChart({
     },
     [],
   );
+
+  // Highlight by original dataIndex. Selection does not rebuild options or reset zoom.
+  useEffect(() => {
+    const drawing = chart.current;
+    if (!drawing || !rowIds || drawn !== option) return;
+    const dataIndex = selectedId ? rowIds.indexOf(selectedId) : -1;
+    // A line symbol shares emphasis with the pointer. Restore the controlled mark
+    // when the pointer leaves it or zoom creates a fresh set of symbols.
+    const mark = { dataIndex, highlightKey: 'uam-row' };
+    const highlight = () => drawing.dispatchAction({ type: 'highlight', ...mark });
+    if (dataIndex >= 0) {
+      highlight();
+      drawing.on('mouseout', highlight);
+      drawing.on('datazoom', highlight);
+    }
+    return () => {
+      if (drawing.isDisposed()) return;
+      if (dataIndex >= 0) {
+        drawing.off('mouseout', highlight);
+        drawing.off('datazoom', highlight);
+        drawing.dispatchAction({ type: 'downplay', ...mark });
+      }
+    };
+  }, [rowIds, selectedId, drawn, option]);
 
   useEffect(() => {
     const drawing = chart.current;
@@ -429,7 +469,7 @@ export function EChart({
         role={label ? 'img' : undefined}
         aria-label={label}
         aria-hidden={label ? undefined : true}
-        className={cn('min-h-0 w-full', !footer && 'flex-1')}
+        className={cn('min-h-0 w-full tabular-nums', !footer && 'flex-1')}
         style={footer ? { height } : undefined}
       />
       {externalControls

@@ -9,7 +9,7 @@ import { Lightbox } from './Attachments';
 import { CodeBlock, Note, SessionContext, Spinner } from './common';
 import { Button } from './ui/button';
 import type { ReactNode } from 'react';
-import type { FlowGraph } from '../lib/flowGraph';
+import type { FlowEdgeState, FlowGraph, FlowNodeState, FlowVariant } from '../lib/flowGraph';
 
 const FlowDiagram = lazy(() => import('./FlowDiagram'));
 
@@ -57,7 +57,21 @@ export function DiagramCard({
   source,
   ready,
   children,
-}: Readonly<{ source: string; ready: boolean; children: ReactNode }>) {
+  selectedId,
+  onSelect,
+  variant = 'flow',
+  nodeStates,
+  edgeStates,
+}: Readonly<{
+  source: string;
+  ready: boolean;
+  children: ReactNode;
+  selectedId?: string | null;
+  onSelect?: (id: string) => void;
+  variant?: FlowVariant;
+  nodeStates?: Readonly<Record<string, FlowNodeState>>;
+  edgeStates?: Readonly<Record<string, FlowEdgeState>>;
+}>) {
   const preview = usePreview();
   const api = useApi();
   const sessionId = useContext(SessionContext);
@@ -170,11 +184,21 @@ export function DiagramCard({
     view === 'flow' &&
     (near ? (
       <Suspense fallback={<div className="h-[120px]" />}>
-        <FlowDiagram source={source} onUnavailable={unavailable} convert={convert} />
+        <FlowDiagram
+          source={source}
+          onUnavailable={unavailable}
+          convert={convert}
+          variant={variant}
+          selectedId={selectedId}
+          onSelect={onSelect}
+          nodeStates={nodeStates}
+          edgeStates={edgeStates}
+        />
       </Suspense>
     ) : (
       <div ref={flowSlot} className="h-[120px]" />
     ));
+  const renderedDiagram = Boolean(flow || image);
   const views: View[] = flowable ? ['flow', 'mermaid', 'code'] : ['mermaid', 'code'];
   const toggle = ready && (
     <div role="group" aria-label="View" className="flex items-center gap-0.5">
@@ -190,6 +214,7 @@ export function DiagramCard({
       <CodeBlock
         language="mermaid"
         text={source}
+        className={renderedDiagram ? 'rounded-none border-y border-hairline bg-transparent shadow-none' : undefined}
         head={
           <>
             {pending && <Spinner className="border-muted" />}

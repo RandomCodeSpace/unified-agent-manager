@@ -1,5 +1,6 @@
 import { memo, useContext, type ReactNode } from 'react';
 import type { Interaction, Item, Subagent, TurnPeer, TurnTiming } from '../../api';
+import { PresentationAskContext } from '../../lib/presentationAsk';
 import type { Stamp } from '../../lib/receipts';
 import { proseOnly } from '../../lib/richMarkdown';
 import { namedSubagent, type IdentityTone } from '../../lib/subagents';
@@ -9,6 +10,7 @@ import {
   callProduct,
   changedFiles,
   editCounts,
+  itemLive,
   promoted,
   questionOf,
   summarizeTurn,
@@ -16,7 +18,7 @@ import {
 } from '../../lib/transcript';
 import { SubagentLinkContext, Summary } from '../common';
 import { GitLabItemsContext } from '../GitLabStrip';
-import { SubagentTag } from '../Subagents';
+import { LiveSubagents, SubagentTag } from '../Subagents';
 import { TurnTodoCard } from '../Todos';
 import { Turn, UserBubble } from './messages';
 import { QuestionBlock } from './question';
@@ -87,9 +89,50 @@ function visualCaption(entries: Entry[], reply: Item): boolean {
   return readings.length > 1 && readings.every((part) => reading.test(part));
 }
 
-/** A run of process notes: 4px apart on a fading rail, 10px from the head above and the reply below. */
-const NOTES =
-  "relative mt-0.5 -mb-0.5 flex flex-col gap-1 pl-3 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:fade-rule-y before:content-['']";
+// Unlabelled assistant messages may be findings, decisions or files. Match only whole,
+// routine sentences. A second sentence, a link or any qualification stays in the answer.
+const busy =
+  /^(?:I['’]m )?(?:looking further|working on it|testing|building|verifying|running (?:the )?(?:tests|checks|build)|checking (?:the )?(?:files|logs|build|tests))(?: now)?$/i;
+const checkpoint =
+  /^(?:(?:step|pass) (?:one|two|three|four|five|\d+)|(?:first|second|third|fourth|fifth) (?:step|pass)) (?:done|complete)$/i;
+function routine(text: string) {
+  const words = text.replace(/(?:\.\.\.|\.|…)$/, '');
+  return busy.test(words) || checkpoint.test(words);
+}
+
+/** Keep a final reply, a partial stream and any uncertain text in place. Exact repeated
+ * prose can share one visible copy only within the same uninterrupted exchange.
+ * Activity keeps each original, at its own time, even when the text repeats. */
+function progressNotes(entries: Entry[], final?: string): Set<Item> {
+  const notes = new Set<Item>();
+  const later = new Set<string>();
+  let followed = false;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const { item } = entries[i];
+    if (!item || item.kind === 'user' || item.kind === 'notice') {
+      later.clear();
+      followed = false;
+    } else if (item.kind === 'tool' || item.kind === 'reasoning') {
+      followed = true;
+    } else if (
+      item.kind === 'assistant' &&
+      !item.agent_id &&
+      !item.partial &&
+      !item.clipped &&
+      item.text &&
+      item.text.length <= 512 &&
+      !item.plan &&
+      !item.completion
+    ) {
+      const text = item.text.trim();
+      if (item.id !== final && (later.has(text) || ((followed || final) && routine(text))) && isNote(item))
+        notes.add(item);
+      later.add(text);
+      followed = true;
+    }
+  }
+  return notes;
+}
 
 /**
  * Compact (DESIGN.md turn line): the entries that stand in the answer, in order. Prose,
@@ -107,28 +150,12 @@ function renderCompact(
   replyTo?: string,
 ): ReactNode[] {
   const out: ReactNode[] = [];
-  // Process notes (DESIGN.md process notes): an ended turn's replies before the one that ends it, when they are prose alone,
-  // read quieter on one rail, each run of them together. Only an ended turn has any, so nothing changes size while it streams.
-  let notes: ReactNode[] = [];
-  let firstNote = '';
-  const push = (node: ReactNode) => {
-    if (notes.length)
-      out.push(
-        <details key={`notes-${firstNote}`} data-notes="" className="text-caption text-muted">
-          <Summary>{notes.length === 1 ? 'Progress update' : notes.length + ' progress updates'}</Summary>
-          <div className={NOTES}>{notes}</div>
-        </details>,
-      );
-    notes = [];
-    if (node) out.push(node);
-  };
   for (const entry of entries) {
     // A pending request is the action card under the transcript; it is not drawn twice.
-    if (entry.interaction?.state === 'pending' || !promoted(entry, { live: ctx.live, approvals: ctx.approvals }, own))
-      continue;
+    if (entry.interaction?.state === 'pending' || !promoted(entry, ctx, own)) continue;
     if (entry.interaction) {
       const ix = entry.interaction;
-      push(
+      out.push(
         contained(
           ix,
           <QuestionBlock
@@ -143,7 +170,7 @@ function renderCompact(
     }
     const item = entry.item;
     if (item.kind === 'user') {
-      push(
+      out.push(
         contained(
           item,
           <UserBubble
@@ -157,14 +184,9 @@ function renderCompact(
       continue;
     }
     if (item.kind !== 'tool') {
-      if (final && item.id !== final && isNote(item)) {
-        if (notes.length === 0) firstNote = item.id;
-        // No arrival class: the reply was on screen whole a moment ago, so it must not rise in again as a note.
-        notes.push(contained(item, <Turn item={item} sessionId={ctx.sessionId} streaming={false} note />));
-        continue;
-      }
+      if (ctx.notes?.has(item)) continue;
       if (replyTo && item.id === final && item.kind === 'assistant') {
-        push(
+        out.push(
           contained(
             item,
             <details className="text-caption text-muted">
@@ -175,7 +197,7 @@ function renderCompact(
         );
         continue;
       }
-      push(
+      out.push(
         contained(
           item,
           <Turn
@@ -194,11 +216,12 @@ function renderCompact(
       );
       continue;
     }
+    const live = itemLive(item, ctx);
     const node = special(item);
     if (node) {
       // A question answered with images alone keeps its question row above them.
-      const question = item.tool?.name === ASK_TOOL ? askedOn(item, ctx.approvals, ctx.live) : null;
-      push(
+      const question = item.tool?.name === ASK_TOOL ? askedOn(item, ctx.approvals, live) : null;
+      out.push(
         contained(
           item,
           question && question.outcome !== 'pending' ? (
@@ -213,16 +236,16 @@ function renderCompact(
       );
       continue;
     }
-    const asked = askedOn(item, ctx.approvals, ctx.live);
+    const asked = askedOn(item, ctx.approvals, live);
     if (asked && asked.outcome !== 'pending')
-      push(contained(item, <QuestionBlock id={item.id} asked={asked} className={ctx.arrival(item.id)} />));
+      out.push(contained(item, <QuestionBlock id={item.id} asked={asked} className={ctx.arrival(item.id)} />));
     else
-      push(
+      out.push(
         contained(
           item,
           <ToolRow
             item={item}
-            live={ctx.live}
+            live={live}
             sessionId={ctx.sessionId}
             approvals={ctx.approvals.get(item.id)}
             className={ctx.arrival(item.id)}
@@ -230,13 +253,13 @@ function renderCompact(
         ),
       );
   }
-  push(null);
   return out;
 }
 
 export interface SettledTurnProps {
   id: string;
   entries: Entry[];
+  ownerQuestion?: string;
   agentId?: string;
   sessionId: string;
   planVersion?: number;
@@ -250,6 +273,9 @@ export interface SettledTurnProps {
   runs: boolean;
   showEnd: boolean;
   live: boolean;
+  liveSince: number;
+  compacting: boolean;
+  showAgents: boolean;
   streamingId?: string;
   replyKey: string;
   /** The main agent's last reply in the turn. */
@@ -284,6 +310,7 @@ export const SettledTurn = memo(
   function SettledTurn({
     id,
     entries,
+    ownerQuestion,
     agentId,
     sessionId,
     planVersion,
@@ -294,6 +321,9 @@ export const SettledTurn = memo(
     runs,
     showEnd,
     live,
+    liveSince,
+    compacting,
+    showAgents,
     streamingId,
     replyKey,
     lastReply,
@@ -328,13 +358,16 @@ export const SettledTurn = memo(
       if (lastReply.text) receipts.set(lastReply.id, stampsFor(lastReply, items, delivered));
       if (gitlab) refs = gitLabCallsFor(lastReply, items, gitlab.origin);
     }
+    const notes = progressNotes(shown, final);
     const ctx: RenderContext = {
+      notes,
       peers,
       replyActions,
       sessionId,
       planVersion,
       planAvailable,
       live,
+      liveSince,
       streamingId,
       thoughtEnd: thoughtEnds(items),
       receipts,
@@ -343,15 +376,15 @@ export const SettledTurn = memo(
       subagentOf,
       ...(hooks && { specHooks: hooks.hooks }),
     };
-    // One status row heads the turn and keeps its slot while it runs, so "Took 12s" lands there
-    // at the end and streamed content lands below it: nothing on screen moves at either moment.
-    // Compact: the head row carries the turn's counts and opens its timeline; only promoted
-    // entries stand in the answer, and a steer bubble sits in the turn at its place.
+    // One Activity control opens the original steps and progress updates for the turn.
     const summary = summarizeTurn(entries, {
       live,
+      liveSince,
       streamingId,
       approvals,
       scratch,
+      notes,
+      subagentOf,
       ...(hooks && { hooks: [...hooks.hooks.byItem.values()].flat().length }),
     });
     const changed = changedFiles(entries, scratch);
@@ -388,23 +421,25 @@ export const SettledTurn = memo(
         ? timing.peer.from_name || 'another thread'
         : undefined;
     const body = renderCompact(caption ? shown.slice(0, -1) : shown, ctx, product, ownsProduct, final, replyTo);
-    // The turn's todo card stands under the message that started it: live while it works, one line once it ended.
-    if (!agentId && timing)
-      body.splice(
-        entries[0]?.item?.kind === 'user' ? 1 : 0,
-        0,
-        // Keyed by the timing it reads, so a list opened from an earlier part of the turn is never shown under the later counts.
-        <TurnTodoCard key={`turn-todo-${todoTiming?.id ?? ''}`} timing={timing} last={todoTiming} working={runs} />,
-      );
+    // The live rows share one place after the answer. Keep the controls mounted when
+    // the turn settles, including an Activity timeline the owner already opened.
     return (
       <TurnShell
         replyKey={replyKey}
+        live={live || runs}
+        progress={
+          <>
+            {!agentId && timing && <TurnTodoCard key={timing.id} timing={timing} last={todoTiming} working={runs} />}
+            {showAgents && <LiveSubagents />}
+          </>
+        }
         head={
           runs || showEnd || summary.count > 0 || spawned.length > 0 || end || edits ? (
             <TurnHead
               id={id}
               agentId={agentId}
               working={runs}
+              compacting={compacting}
               timing={timing}
               at={timing?.ended_at ?? end?.at}
               summary={summary}
@@ -424,7 +459,9 @@ export const SettledTurn = memo(
           ) : null
         }
       >
-        <SubagentLinkContext.Provider value={subagentLinker(spawned)}>{body}</SubagentLinkContext.Provider>
+        <PresentationAskContext value={ownerQuestion}>
+          <SubagentLinkContext.Provider value={subagentLinker(spawned)}>{body}</SubagentLinkContext.Provider>
+        </PresentationAskContext>
       </TurnShell>
     );
   },

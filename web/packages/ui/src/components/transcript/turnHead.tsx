@@ -1,5 +1,5 @@
 import { ChevronRight, ChevronUp } from 'lucide-react';
-import { Fragment, Suspense, lazy, memo, useContext, useRef, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, lazy, memo, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
@@ -7,9 +7,11 @@ import { checkReceipt } from '../../lib/receipts';
 import type { IdentityTone } from '../../lib/subagents';
 import {
   completedDuration,
+  activeCalls,
   formatMs,
   isUamCall,
   localToolMs,
+  todoSql,
   type Entry,
   type TurnSummary,
 } from '../../lib/transcript';
@@ -37,6 +39,7 @@ import {
   type ReplyEnd,
   type TurnChange,
 } from './shared';
+import { LiveStep, WorkingTail, ownsProduct, toolProgress } from './tools';
 import { Timeline } from './timeline';
 import { useTurnOutcome } from './turnOutcome';
 import { openCall } from '../../lib/turnState';
@@ -49,9 +52,11 @@ const TurnWaybill = lazy(() => import('../TurnWaybill').then((m) => ({ default: 
  */
 export function TurnShell({
   replyKey,
+  live,
+  progress,
   head,
   children,
-}: Readonly<{ replyKey: string; head: ReactNode; children: ReactNode }>) {
+}: Readonly<{ replyKey: string; live: boolean; progress: ReactNode; head: ReactNode; children: ReactNode }>) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [sign, setSign] = useState<HTMLElement | null>(null);
   return (
@@ -59,9 +64,15 @@ export function TurnShell({
       <SignOffSlotRef.Provider value={setSign}>
         <NoRecordSlot.Provider value={slot}>{children}</NoRecordSlot.Provider>
       </SignOffSlotRef.Provider>
-      <NoRecordSlotRef.Provider value={setSlot}>
-        <SignOffSlot.Provider value={sign}>{head}</SignOffSlot.Provider>
-      </NoRecordSlotRef.Provider>
+      <div
+        data-turn-progress={live ? replyKey : undefined}
+        className={live ? 'flex min-w-0 flex-col gap-2 empty:hidden' : 'contents'}
+      >
+        {progress}
+        <NoRecordSlotRef.Provider value={setSlot}>
+          <SignOffSlot.Provider value={sign}>{head}</SignOffSlot.Provider>
+        </NoRecordSlotRef.Provider>
+      </div>
     </div>
   );
 }
@@ -168,6 +179,7 @@ export const TurnHead = memo(
     id,
     agentId,
     working,
+    compacting,
     timing,
     at,
     summary,
@@ -192,6 +204,7 @@ export const TurnHead = memo(
     id: string;
     agentId?: string;
     working: boolean;
+    compacting: boolean;
     timing?: TurnTiming;
     /** When the turn ended: its recorded end, else its last reply's time. */ at?: string;
     summary: TurnSummary;
@@ -217,7 +230,16 @@ export const TurnHead = memo(
     });
     const outcome = useTurnOutcome({ reply, end, edits, gitlab, replyActions: ctx.replyActions, anchorRef: cardRef });
     const locate = useLocateItem();
-    const check = !working && !agentId && end && checkReceipt(entries.flatMap((e) => (e.item ? [e.item] : [])));
+    const lastCheck = !agentId && checkReceipt(entries.flatMap((e) => (e.item ? [e.item] : [])));
+    // A structured failing test tally belongs here even before the final reply.
+    // A new pending test run supersedes it. Other live failures already have a line.
+    const liveFailure =
+      lastCheck &&
+      lastCheck.tone === 'error' &&
+      entries.some(
+        ({ item }) => item?.id === lastCheck.id && item.tool?.status === 'completed' && item.tool.tests?.failed,
+      );
+    const check = (!working && end) || liveFailure ? lastCheck : null;
     const noRecord = useContext(NoRecordSlotRef);
     const slot = useContext(SignOffSlot);
     const failures = summary.parts.filter((p) => p.tone === 'error');
@@ -235,6 +257,19 @@ export const TurnHead = memo(
       setOpen((o) => !o);
     };
     const headButton = useRef<HTMLButtonElement>(null);
+    // Moving into the sign-off portal replaces the button. Keep keyboard focus
+    // with it only when the reader was using it, without moving the viewport.
+    const restoreFocus = useRef(false);
+    const attachButton = useCallback((button: HTMLButtonElement | null) => {
+      const previous = headButton.current;
+      headButton.current = button;
+      if (!button) {
+        restoreFocus.current = !!previous && previous.ownerDocument.activeElement === previous;
+      } else if (restoreFocus.current) {
+        restoreFocus.current = false;
+        if (button.ownerDocument.activeElement === button.ownerDocument.body) button.focus({ preventScroll: true });
+      }
+    }, []);
     // The foot of open steps folds them too: the sign-off comes back into view, so a long list
     // never has to be scrolled back up to close, and focus returns to the counts.
     const collapse = () => {
@@ -244,11 +279,42 @@ export const TurnHead = memo(
     };
     const route = useFusionRoute();
     const stripTool = useScope((d) => (working && !agentId ? d.stripTool : undefined));
+    // The strip already names its command. A background shell or an agent also has
+    // its own row. Keep the latest other open call in the same slot across frames.
+    const commands = useScope((d) => (working && !agentId ? d.commands : undefined));
+    const { current, count } =
+      working && !compacting
+        ? activeCalls(
+            entries,
+            ctx,
+            stripTool,
+            (item) => ownsProduct(item) || !!commands?.some((c) => c.id === item.tool?.shell_id),
+          )
+        : { current: undefined, count: 0 };
     const activityOnly =
-      stripTool && !summary.parts.length && entries.some((e) => e.item?.id === stripTool && !e.item.tool?.progress);
+      !summary.parts.length &&
+      (count > 1 ||
+        (!!current && current.id === stripTool) ||
+        open ||
+        entries.some(({ item }) => item && todoSql(item)));
+    const step =
+      !open &&
+      current &&
+      (current.id === stripTool ? (
+        toolProgress(current.tool)
+      ) : (
+        <LiveStep
+          key={current.id}
+          item={current}
+          live
+          sessionId={ctx.sessionId!}
+          approvals={ctx.approvals.get(current.id)}
+        />
+      ));
     const took = !working && !!(completedDuration(timing) || at);
     const facts = [
       working && agentId && agentWorking,
+      count > 1 && <span>{count} open calls</span>,
       working && !agentId && route && <span title={route.hint}>{route.text}</span>,
       took && <TurnTook timing={timing} at={at} entries={entries} />,
       // The agent was told to wrap up near the budget: the reply's early stop has its reason in the turn.
@@ -266,7 +332,11 @@ export const TurnHead = memo(
         </span>
       )),
     ].filter(Boolean);
-    if (working && !facts.length && !counts.length && !activityOnly && !subagents.length && !edits) return null;
+    const tail = <WorkingTail working={working} turnId={replyKey ?? id} current={step} />;
+    const showLine =
+      !working || facts.length > 0 || counts.length > 0 || activityOnly || (subagents.length > 0 && chip) || !!edits;
+    // A live call is either a timeline step or the foot row. Never mount both DOM targets.
+    const mountSteps = opened && (open || !current);
     const line = (
       <span
         ref={cardRef}
@@ -283,12 +353,12 @@ export const TurnHead = memo(
         )}
         {(activityOnly || counts.length + failures.length > 0) && (
           <Button
-            ref={headButton}
+            ref={attachButton}
             data-turn-steps=""
             variant="ghost"
             size="xs"
             aria-expanded={open}
-            aria-controls={opened ? timelineId : undefined}
+            aria-controls={mountSteps ? timelineId : undefined}
             title={text}
             aria-label={
               activityOnly
@@ -314,7 +384,7 @@ export const TurnHead = memo(
                         ·
                       </span>
                     )}
-                    {p.text}
+                    <span>{p.text}</span>
                   </Fragment>
                 ))}
               </span>
@@ -383,9 +453,14 @@ export const TurnHead = memo(
     );
     return (
       <>
-        {slot ? createPortal(line, slot) : <div className="not-first:-mt-1 [[aria-label=Question]+&]:mt-0">{line}</div>}
+        {showLine &&
+          (slot ? (
+            createPortal(line, slot)
+          ) : (
+            <div className="not-first:-mt-1 [[aria-label=Question]+&]:mt-0">{line}</div>
+          ))}
         {outcome.reader}
-        {opened && (
+        {mountSteps && (
           <Collapse open={open} appear className="-mt-3" inner="pt-2">
             <div aria-hidden="true" className="fade-rule" />
             <DetailVisibility open={open}>
@@ -409,6 +484,7 @@ export const TurnHead = memo(
           </Collapse>
         )}
         {ledger.list}
+        {tail}
       </>
     );
   },
@@ -418,6 +494,8 @@ export const TurnHead = memo(
       a.id === b.id &&
       a.agentId === b.agentId &&
       a.working === b.working &&
+      a.compacting === b.compacting &&
+      Object.is(a.ctx.liveSince, b.ctx.liveSince) &&
       a.timing === b.timing &&
       a.at === b.at &&
       sameList(a.subagents ?? NO_SUBAGENTS, b.subagents ?? NO_SUBAGENTS) &&
@@ -466,7 +544,7 @@ export function TurnStatus({
           agentWorking
         ) : (
           <span className="animate-fade-in">
-            Took {elapsed}
+            {timing?.state === 'cancelled' ? 'Stopped after' : 'Took'} {elapsed}
             {empty && ' · No reply'}
           </span>
         )}

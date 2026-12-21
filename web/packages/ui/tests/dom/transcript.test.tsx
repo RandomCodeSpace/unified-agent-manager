@@ -888,8 +888,14 @@ describe('messages', () => {
     // Ended: the turn's one card states the later counts and opens the later rows.
     view.rerender(draw([prompt, ended]));
     expect(screen.getAllByRole('region', { name: /^Todo / })).toHaveLength(1);
-    expect(within(card()).getByRole('button', { name: 'Todo: 4 of 4 done' })).toBeTruthy();
+    const completed = within(card()).getByRole('button', { name: 'Todo: 4 of 4 done' });
+    expect(completed.getAttribute('aria-expanded')).toBe('false');
+    expect(turnTodos).not.toHaveBeenCalledWith('follow-task', 't2', expect.any(AbortSignal));
+    fireEvent.click(completed);
     expect(await within(card()).findByText('Verify')).toBeTruthy();
+    view.rerender(draw([prompt, { ...ended }]));
+    expect(completed.getAttribute('aria-expanded')).toBe('true');
+    expect(within(card()).getByText('Verify')).toBeTruthy();
     expect(turnTodos).toHaveBeenCalledWith('follow-task', 't2', expect.any(AbortSignal));
     // The next prompt's turn ends the group: a part after it is not this turn's.
     const next: TurnTiming = { id: 't3', user_item_id: 'u2', started_at: at(30), ended_at: at(31), state: 'completed' };
@@ -2528,21 +2534,33 @@ describe('turn card', () => {
       text: 'I ran `make build` and `npm test`. Fixed both.',
     };
     const draw = (timing: TurnTiming, working: boolean) => (
-      <Transcript
-        sessionId="s"
-        items={[items[0], failed, reply]}
-        turnTimings={[timing]}
-        interactions={[]}
-        subagents={[]}
-        live={working}
-        working={working}
-        provider="copilot"
-        workdir="/w"
-      />
+      <ApiContext.Provider
+        value={{
+          ...api,
+          turnTodos: async () => ({
+            timing_id: timing.id,
+            ended_at: timing.ended_at!,
+            counts: timing.todo!,
+            todos: [],
+          }),
+        }}
+      >
+        <Transcript
+          sessionId="s"
+          items={[items[0], failed, reply]}
+          turnTimings={[timing]}
+          interactions={[]}
+          subagents={[]}
+          live={working}
+          working={working}
+          provider="copilot"
+          workdir="/w"
+        />
+      </ApiContext.Provider>
     );
     const view = render(draw({ ...ended, todo: { done: 1, total: 2, pending: 1, open: 1 } }, false));
     const head = headOf(view.getByText(/Fixed both/));
-    // Its todo count is the card at the turn's top, not on its head.
+    // Its todo count stays separate from the sign-off.
     expect(within(head).queryByRole('button', { name: /^Todo/ })).toBeNull();
     expect(view.getByRole('region', { name: 'Todo at the end of this turn' })).toBeTruthy();
     // `npm test` did not run this turn: the neutral line, a disclosure on the head whose claims take a line of their own in it.
@@ -2613,7 +2631,8 @@ describe('turn card', () => {
       edit('e1', 2, '/w/internal/secret-a.go'),
       say('n2', 4, 'Confirmed the bug.\n\nFixing it now:'),
       say('n3', 5, 'Two things are left:\n\n- the test\n- the docs'),
-      say('n4', 6, 'Checked the other file too.'),
+      say('n4', 6, 'Running tests.'),
+      say('n4b', 7, 'Running tests.'),
       say('n5', 8, 'Fixed both.'),
     ];
     const draw = (timing: TurnTiming, working: boolean) => (
@@ -2629,49 +2648,36 @@ describe('turn card', () => {
         workdir="/w"
       />
     );
-    const noteOf = (view: ReturnType<typeof render>, text: string | RegExp) =>
-      view.getByText(text).closest('[data-note]');
-
-    test("an ended turn folds progress updates and keeps lists and the owner's answer visible", () => {
+    test('one Activity control opens the original updates while findings, files and links stay visible', () => {
       const view = render(draw(ended, false));
-      // Each run of notes shares one rail: the reply with a list between them stands whole and splits the runs.
-      const runs = [...view.container.querySelectorAll('[data-notes]')];
-      expect(
-        runs.map((run) =>
-          [...run.querySelectorAll('[data-note]')].map((note) => note.getAttribute('data-history-anchor')),
-        ),
-      ).toEqual([['n1', 'n2'], ['n4']]);
-      // 13px and `muted`, never `faint`, under the words (css.test.ts).
-      const note = noteOf(view, /Confirmed the bug/)!;
-      const updates = view.getByText('2 progress updates').closest('details')!;
-      expect(updates.open).toBe(false);
-      updates.querySelector('summary')!.click();
-      expect(updates.open).toBe(true);
-      expect(view.getByText('Progress update').closest('details')!.open).toBe(false);
+      expect(view.queryByText('Running tests.')).toBeNull();
+      expect(view.getByText(/Confirmed the bug/)).toBeTruthy();
+      expect(view.getByText('Fixing it now:')).toBeTruthy();
+      expect(view.getByText('secret-a.go').tagName).toBe('CODE');
+      expect(view.getByRole('link', { name: 'the guide' }).getAttribute('href')).toBe('https://example.com/guide');
+      expect(view.getByText('Two things are left:')).toBeTruthy();
       expect(view.getByText('Fixed both.').closest('details')).toBeNull();
-      // Opening the group preserves both paragraphs, the code span and the link.
-      expect(within(note as HTMLElement).getByText('Fixing it now:')).toBeTruthy();
-      expect(within(noteOf(view, /I will start with/) as HTMLElement).getByText('secret-a.go').tagName).toBe('CODE');
+      const activity = view.getByRole('button', { name: /activity of this turn/ });
+      expect(activity.getAttribute('aria-expanded')).toBe('false');
+      expect(activity.textContent).toContain('2 progress updates');
+      fireEvent.click(activity);
       expect(
-        within(noteOf(view, /I will start with/) as HTMLElement)
-          .getByRole('link', { name: 'the guide' })
-          .getAttribute('href'),
-      ).toBe('https://example.com/guide');
-      const list = view.getByText('Two things are left:').closest('[data-history-anchor="n3"]')!;
-      expect(list.hasAttribute('data-note')).toBe(false);
-      expect(list.closest('[data-notes]')).toBeNull();
-      const last = view.getByText('Fixed both.').closest('[data-history-anchor="n5"]')!;
-      expect(last.hasAttribute('data-note')).toBe(false);
+        view.getAllByText('Running tests.').map((el) => el.closest('[data-note]')?.getAttribute('data-history-anchor')),
+      ).toEqual(['n4', 'n4b']);
     });
 
-    test('while the turn runs every reply keeps its size; the notes come only once it has ended', () => {
+    test('a manually opened timeline stays open when live work settles', () => {
       const view = render(draw({ id: 't1', user_item_id: 'u1', started_at: at(0), state: 'working' }, true));
-      expect(view.container.querySelector('[data-note], [data-notes]')).toBeNull();
-      expect(
-        view.getByText('Checked the other file too.').closest('[data-history-anchor="n4"]')!.hasAttribute('data-note'),
-      ).toBe(false);
+      expect(view.queryByText('Running tests.')).toBeNull();
+      const activity = view.getByRole('button', { name: /activity of this turn/ });
+      activity.focus();
+      fireEvent.click(activity);
+      const timeline = view.getByRole('list', { name: 'Steps' });
       view.rerender(draw(ended, false));
-      expect(view.container.querySelectorAll('[data-note]')).toHaveLength(3);
+      expect(document.activeElement).toBe(view.getByRole('button', { name: /activity of this turn/ }));
+      expect(view.getByRole('list', { name: 'Steps' })).toBe(timeline);
+      expect(within(timeline).getAllByText('Running tests.')).toHaveLength(2);
+      expect(view.getByText('Fixed both.').closest('[data-note]')).toBeNull();
     });
 
     test.each([
@@ -2697,6 +2703,8 @@ describe('turn card', () => {
           workdir="/w"
         />,
       );
+      expect(view.queryByText('Looking further.')).toBeNull();
+      fireEvent.click(view.getByRole('button', { name: /activity of this turn/ }));
       expect(
         [...view.container.querySelectorAll('[data-note]')].map((note) => note.getAttribute('data-history-anchor')),
       ).toEqual(['n2']);

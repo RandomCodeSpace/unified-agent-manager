@@ -3,8 +3,6 @@ import type { ChildThread, ForkWake, Interaction, Item, Subagent, TurnPeer, Turn
 import { groupIdentities } from '../lib/historyState';
 import { parentMap, replyIndex } from '../lib/subagents';
 import {
-  currentStep,
-  isUamCall,
   duration,
   foregroundItems,
   linkInteractions,
@@ -16,6 +14,7 @@ import {
   turnWithFollowUps,
   type Entry,
 } from '../lib/transcript';
+import { ACTION_PREFIX } from '../lib/surface';
 import { isRealUserTurn, turnState } from '../lib/turnState';
 import { SessionContext, WorkdirContext } from './common';
 import { LiveSubagents, useLiveSubagentIds, useScope, useSubagentReplies } from './Subagents';
@@ -50,7 +49,7 @@ import {
   type BranchReply,
   type Wake,
 } from './transcript/shared';
-import { LiveStep, ToolDetails, ToolMark, ToolRow, WorkingTail, ownsProduct } from './transcript/tools';
+import { ToolDetails, ToolMark, ToolRow } from './transcript/tools';
 import { TurnStatus } from './transcript/turnHead';
 
 export { duration, thoughtEnds, replyEnds, ToolMark, ToolDetails, ToolRow, QuestionBlock, Turn, Thinking };
@@ -180,7 +179,8 @@ export const Transcript = memo(function Transcript({
   const replies = scoped ?? unscoped;
   const tones = replies?.tones ?? NO_TONES;
   const liveIds = useLiveSubagentIds();
-  const stripTool = useScope((d) => d.stripTool);
+  const showAgents = !agentId && liveCard && (inline || liveWork);
+  let agentsInTurn = false;
   const { linked, loose, questions } = linkInteractions(items, interactions, agentId);
   const groupItems = useIdentityEntries(identityItems, loose, questions);
   const turnIds = useGroupIdentities(groupItems);
@@ -258,7 +258,7 @@ export const Transcript = memo(function Transcript({
     .find(isRealUserTurn)?.id;
   // The turn's message is in this window, so all of its reply would be too (the last one only when the window reaches the live tail).
   let ownMessage = false;
-  let footLive = live;
+  let ownerQuestion: string | undefined;
   const flush = (last = false, boundary = true) => {
     const own = timingForTurn(turnTimings, userItemId);
     // The turn with the ones the provider began on its own after it: its end is the last of theirs, and their rows are its own.
@@ -279,7 +279,7 @@ export const Transcript = memo(function Transcript({
       return;
     }
     const groupLive = live && group.some((entry) => entry.item && foreground.has(entry.item.id) && begunSince(entry));
-    if (last) footLive = groupLive;
+    if (last) agentsInTurn = showAgents;
     const runs = last && working && open;
     if (runs) showedWorking = true;
     // What the turn left sits in its card's head: the reply that ends it brings copy, the turn's
@@ -306,6 +306,7 @@ export const Transcript = memo(function Transcript({
         key={`turn-${id}`}
         id={id}
         entries={group}
+        ownerQuestion={ownerQuestion}
         agentId={agentId}
         sessionId={sessionId}
         planVersion={planVersion}
@@ -316,13 +317,16 @@ export const Transcript = memo(function Transcript({
         runs={runs}
         showEnd={showEnd}
         live={groupLive}
+        liveSince={ended}
+        compacting={compacting}
+        showAgents={last && showAgents}
         streamingId={groupLive ? streamingId : undefined}
         replyKey={userItemId ?? 'start'}
         lastReply={lastReply}
         delivered={delivered}
-        end={lastReply && replyEnd?.get(lastReply.id)}
+        end={groupLive ? undefined : lastReply && replyEnd?.get(lastReply.id)}
         latest={last && liveCard}
-        final={userItemId && replied.get(userItemId)}
+        final={groupLive ? undefined : userItemId && replied.get(userItemId)}
         approvals={linked}
         peers={agentId ? undefined : peers}
         arrival={arrival}
@@ -380,6 +384,7 @@ export const Transcript = memo(function Transcript({
     delivered = notices.length ? notices : undefined;
     notices = [];
     userItemId = entry.item.id;
+    ownerQuestion = undefined;
     ownMessage = true;
     if (uam) {
       const turn = { timing: uam, text: entry.item.text };
@@ -414,6 +419,17 @@ export const Transcript = memo(function Transcript({
     }
     // The check gate's prompt: its note in the turn before says it was sent.
     if (entry.item.text?.startsWith(CHECK_GATE_PROMPT)) return;
+    // Only the owner's complete question in this turn can request a presentation.
+    if (
+      !agentId &&
+      !entry.item.agent_id &&
+      !entry.item.clipped &&
+      entry.item.delivery !== 'autopilot' &&
+      !peers.has(entry.item.id) &&
+      !specTurns.has(entry.item.id) &&
+      !entry.item.text?.startsWith(ACTION_PREFIX)
+    )
+      ownerQuestion = entry.item.text;
     out.push(
       contained(
         entry.item,
@@ -431,26 +447,6 @@ export const Transcript = memo(function Transcript({
     );
   });
   flush(true);
-  // Compact draws no live activity row, so the foot shows the current step itself, unfolded.
-  const step =
-    working && !compacting
-      ? currentStep(
-          items,
-          { live: footLive, streamingId: footLive ? streamingId : undefined, approvals: linked },
-          (item) => isUamCall(item.tool) || ownsProduct(item),
-        )
-      : null;
-  // Keep a distinct call or its progress here. The strip's current tool already opens in Activity.
-  const onStrip = !agentId && stripTool && stripTool === step?.item?.id && !step.item.tool?.progress;
-  const current = !onStrip && step?.item?.kind === 'tool' && (
-    <LiveStep
-      key={step.item.id}
-      item={step.item}
-      live={live}
-      sessionId={sessionId}
-      approvals={linked.get(step.item.id)}
-    />
-  );
   return (
     <SessionContext.Provider value={sessionId}>
       <WorkdirContext.Provider value={workdir}>
@@ -458,8 +454,8 @@ export const Transcript = memo(function Transcript({
         {agentId && working && !showedWorking && (
           <TurnStatus working timing={turnTimings.at(-1)?.state === 'working' ? turnTimings.at(-1) : undefined} />
         )}
-        {!agentId && liveCard && (inline || liveWork) && <LiveSubagents />}
-        <WorkingTail working={working} turnId={userItemId ?? 'start'} current={current} />
+        {/* A background command may outlive the turn, even before the next reply has any entries. */}
+        {showAgents && !agentsInTurn && <LiveSubagents />}
       </WorkdirContext.Provider>
     </SessionContext.Provider>
   );

@@ -113,7 +113,7 @@ func TestSurfaceAccepts(t *testing.T) {
 		t.Fatalf("update: %q, %v", lines, err)
 	}
 	b, _ := json.Marshal(state.byID("ci"))
-	if want := `"data_model":{"jobs":[{"name":"lint","pct":40,"tone":"ok"},{"name":"e2e","tone":"neutral"}]}`; !strings.Contains(string(b), want) || !strings.Contains(string(b), `"call_id":"c1","catalog_id":"urn:uam:catalog:v1","version":4`) {
+	if want := `"data_model":{"jobs":[{"id":"lint","name":"lint","pct":40,"tone":"ok"},{"name":"e2e","tone":"neutral"}]}`; !strings.Contains(string(b), want) || !strings.Contains(string(b), `"call_id":"c1","catalog_id":"urn:uam:catalog:v1","version":4`) {
 		t.Errorf("surface JSON = %s", b)
 	}
 }
@@ -808,5 +808,42 @@ func TestSurfacesFileTrailingData(t *testing.T) {
 	}
 	if _, err := loadSurfaces([]byte(`{"surfaces":[]}`+"\n"), t.TempDir()); err != nil {
 		t.Fatalf("a trailing newline was refused: %v", err)
+	}
+}
+
+// The web CI fixture (mock Cards Thread) is a real call sequence: the server
+// takes every call, keeps the data model's uam_view as plain data, and counts
+// one version per message.
+func TestCIPipelineFixtureApplies(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "web", "packages", "ui", "src", "mock", "surfaces", "ci-pipeline.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Create  json.RawMessage   `json:"create"`
+		Patches []json.RawMessage `json:"patches"`
+		Passed  json.RawMessage   `json:"passed"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	for _, ending := range [][]json.RawMessage{append([]json.RawMessage{fixture.Create}, fixture.Patches...), {fixture.Create, fixture.Passed}} {
+		ts := &threadSurfaces{Version: surfacesFileVersion}
+		messages := 0
+		for i, call := range ending {
+			if _, _, err := applySurfaceArgs(ts, fmt.Sprintf("call-%d", i), call); err != nil {
+				t.Fatalf("call %d: %v", i, err)
+			}
+			msgs, _ := surfaceMessages(call)
+			messages += len(msgs)
+		}
+		s := ts.byID("ci-main")
+		if s == nil || s.Version != messages {
+			t.Fatalf("surface = %+v, want version %d", s, messages)
+		}
+		view, _ := s.DataModel["uam_view"].(map[string]any)
+		if view["list"] != "stage_list" {
+			t.Fatalf("uam_view = %v", s.DataModel["uam_view"])
+		}
 	}
 }

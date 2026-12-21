@@ -1,12 +1,14 @@
 // Development-only: the surface routes of the in-browser mock service (see install.ts). The
 // Cards Thread (t-cards) holds the drawn surfaces, five a model drew in real runs (real-*.json and
-// live-*.json, verbatim) and one the agent deleted. The first read of the board starts its patches, a few
+// live-*.json, verbatim) and one the agent deleted. The CI card (ci-pipeline.json, synthetic) starts
+// running; its first read fails Test and skips Publish, then inserts Lint by replacing the list. The first read of the board starts its patches, a few
 // seconds apart; the first read of the load test starts the agent's one change to it (the
 // duration), 6 seconds later, over whatever the owner has edited by then. The media are in surfaces/media, served by the dev server (vite.config.ts).
 
 import type { Surface } from '../api';
 import { applyMessage } from '../lib/surface';
 import board from './surfaces/board.json';
+import ciPipeline from './surfaces/ci-pipeline.json';
 import liveRelease from './surfaces/live-release.json';
 import liveReview from './surfaces/live-review.json';
 import params from './surfaces/params.json';
@@ -37,6 +39,7 @@ export function surfaceMock(broadcast: (name: string, payload: Record<string, un
     'call-live-review': build('call-live-review', liveReview.create),
     // Its own id here: a Thread holds one surface per id, and real-release.json took this one.
     'call-live-release': { ...build('call-live-release', liveRelease.create), surface_id: 'release-signoff-live' },
+    'call-ci-pipeline': build('call-ci-pipeline', ciPipeline.create),
   };
   const patching = new Set<string>();
   const patch = (callId: string, patches: Payload[], every: number) => {
@@ -69,6 +72,7 @@ export function surfaceMock(broadcast: (name: string, payload: Record<string, un
       if (!s) return reply(404, { error: 'no surface' });
       if (callId === 'call-surface-board') patch(callId, board.patches, 2500);
       if (callId === 'call-surface-params') patch(callId, params.patches, 6000);
+      if (callId === 'call-ci-pipeline') patch(callId, ciPipeline.patches, 5000);
       return reply(200, s);
     }
     if (url.pathname === '/api/sessions/t-cards/surface/action' && method === 'POST') {

@@ -338,9 +338,9 @@ const LOOKS = [
     'the wrap fold wraps the toolbar',
   ],
   [
-    'components/DataTable.tsx',
-    /className=\{cn\('relative whitespace-nowrap', [^>]*>\s*\{row\.cells\[index\]\}\s*<svg aria-hidden="true" className=\{cn\('[^']*\btop-\[calc\(1lh\+2px\)\] h-0\.75 [^']*\bbg-accent-wash'[^>]*><rect [^>]*className="fill-accent\/50"/,
-    'a data bar runs on a slim track below its figure, never behind its digits, and the figure stays on one line',
+    'index.css',
+    /\.data-table \.table-track \{[^}]*top: calc\(1lh \+ 2px\);[^}]*height: 3px;[^}]*--color-viz-track[\s\S]*?padding-inline-start: calc\(var\(--lane\) \+ 20px\);[\s\S]*?\[data-compare\] \.table-track \{[^}]*width: var\(--lane\);/,
+    'dense tracks sit below figures and short comparisons reserve a separate lane beside them',
   ],
   [
     'components/common/status.tsx',
@@ -657,9 +657,14 @@ const LOOKS = [
     "a phone keeps a step's failures alone",
   ],
   [
-    'components/transcript/settledTurn.tsx',
-    /^const NOTES =\s*"[^"]*\bbefore:fade-rule-y\b/m,
-    'a run of notes shares one fading rail',
+    'components/transcript/timeline.tsx',
+    /item.kind === 'assistant'\)\s+return \(\s+<StepFrame[^]*?icon=\{<Signpost[^]*?edge=\{edge\}[^]*?<Turn item=\{item\}[^>]* note \/>/,
+    'progress notes sit on the Activity rail with their signpost and note style',
+  ],
+  [
+    'components/transcript/stepFrame.tsx',
+    /'w-px bg-hairline-strong'[^]*?!edge.first && line[^]*?!edge.last && line/,
+    'the Activity rail links the first step to the last with a hairline',
   ],
   [
     'components/transcript/messages.tsx',

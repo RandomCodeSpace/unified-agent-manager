@@ -196,7 +196,7 @@ export const svgDataUrl = (svg: string): string => 'data:image/svg+xml;charset=u
 
 /** Mermaid `base` theme variables, each a DESIGN.md colour token. */
 const THEME_TOKENS: Record<string, string> = {
-  background: 'code-bg',
+  background: 'canvas',
   primaryColor: 'raised',
   primaryTextColor: 'ink',
   primaryBorderColor: 'hairline-strong',
@@ -209,7 +209,7 @@ const THEME_TOKENS: Record<string, string> = {
   lineColor: 'muted',
   textColor: 'body',
   titleColor: 'ink',
-  edgeLabelBackground: 'code-bg',
+  edgeLabelBackground: 'canvas',
   clusterBkg: 'surface',
   clusterBorder: 'hairline',
   noteBkgColor: 'warning-wash',
@@ -235,9 +235,9 @@ const THEME_TOKENS: Record<string, string> = {
   gridColor: 'hairline',
   sectionBkgColor: 'surface',
   sectionBkgColor2: 'surface',
-  altSectionBkgColor: 'code-bg',
-  // A pie's slices are parted by the card's own colour, and its text sits on the series tones.
-  pieStrokeColor: 'code-bg',
+  altSectionBkgColor: 'canvas',
+  // A pie's slices are parted by the conversation canvas, and its text sits on the series tones.
+  pieStrokeColor: 'canvas',
   pieSectionTextColor: 'raised',
 };
 

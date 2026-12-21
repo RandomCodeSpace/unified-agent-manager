@@ -22,7 +22,7 @@ import {
   type SessionSummary,
 } from '../../api';
 import { UNKNOWN_FAILURE_SENTENCE, retryText, type FailureWords } from '../../lib/failure';
-import { SurfaceVersions } from '../../lib/surface';
+import { SurfaceScope } from '../../lib/surface';
 import { rerunRequest, type InterruptedCall } from '../../lib/transcript';
 import { type HistoryRequest } from '../../state';
 import { HandoffCard, InterruptedCard } from '../Handoff';
@@ -320,7 +320,10 @@ export function TaskConversation({
           className="flex flex-col gap-4"
         >
           <Contained what="This conversation" of={session.id}>
-            <SurfaceVersions value={session.surface_versions ?? NO_SURFACES}>
+            <SurfaceScope
+              versions={session.surface_versions ?? NO_SURFACES}
+              refresh={`${session.epoch}:${historyGeneration}`}
+            >
               <Transcript
                 sessionId={session.id}
                 planVersion={session.plan_version}
@@ -382,7 +385,7 @@ export function TaskConversation({
                   connected: active && connected,
                 })}
               />
-            </SurfaceVersions>
+            </SurfaceScope>
           </Contained>
         </HistoryAnchor>
         {rewindAt && active && connected && (
@@ -427,21 +430,19 @@ export function TaskConversation({
               ))}
           </output>
         )}
-        {cards.map((i) => (
-          <Collapse
-            key={i.id}
-            open={session.interactions.some((x) => x.id === i.id && carded(x))}
-            className="-mt-4"
-            inner="pt-4"
-            onClosed={() => onRemoveLingering(i.id)}
-          >
-            <InteractionCard
-              session={session}
-              interaction={i}
-              onUpdate={(next) => onInteractionUpdate(session.id, next)}
-            />
-          </Collapse>
-        ))}
+        {cards.map((i) => {
+          const active = session.interactions.some((x) => x.id === i.id && carded(x));
+          return (
+            <Collapse key={i.id} open={active} className="-mt-4" inner="pt-4" onClosed={() => onRemoveLingering(i.id)}>
+              <InteractionCard
+                active={active}
+                session={session}
+                interaction={i}
+                onUpdate={(next) => onInteractionUpdate(session.id, next)}
+              />
+            </Collapse>
+          );
+        })}
         {session.denied && session.state === 'completed' && !session.history_after && !viewed && (
           <DeniedLine denied={session.denied} onExplain={onExplain} />
         )}

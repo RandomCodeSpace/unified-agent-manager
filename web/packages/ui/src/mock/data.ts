@@ -2,6 +2,7 @@
 // Shapes are the wire shapes from src/api.ts. Paths and names are fictional.
 
 import surfaceBoard from './surfaces/board.json';
+import surfaceCiPipeline from './surfaces/ci-pipeline.json';
 import surfaceLiveRelease from './surfaces/live-release.json';
 import surfaceLiveReview from './surfaces/live-review.json';
 import surfaceParams from './surfaces/params.json';
@@ -2006,6 +2007,21 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
           input: JSON.stringify(surfaceLiveRelease.create),
           output: 'created surface release-signoff-live',
         }),
+        { id: 's15', kind: 'user', time: ago(1), text: 'Watch CI on main and let me retry what fails.' },
+        tool('call-ci-pipeline', 1, {
+          name: 'uam_surface',
+          title: 'Surface: ci-main',
+          status: 'completed',
+          surface_id: 'ci-main',
+          input: JSON.stringify(surfaceCiPipeline.create),
+          output: 'created surface ci-main',
+        }),
+        {
+          id: 's16',
+          kind: 'assistant',
+          time: ago(1),
+          text: 'The card follows run 185. Retry sends your note with the failed jobs.',
+        },
       ],
     }),
     task({

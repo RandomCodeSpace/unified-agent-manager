@@ -8,7 +8,9 @@ import { THEME_KEY, parseTheme, resolveTheme } from '../src/lib/theme.ts';
 const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
 const colors = (block) =>
   Object.fromEntries([...block.matchAll(/--color-([a-z-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
-const light = colors(css.match(/@theme \{([\s\S]*?)--font-sans/)[1]);
+// The light scheme: the main theme block and the static block of data-view tokens (always emitted).
+const staticLight = colors(css.match(/@theme static \{([\s\S]*?)\n\}/)[1]);
+const light = { ...colors(css.match(/@theme \{([\s\S]*?)--font-sans/)[1]), ...staticLight };
 const dark = colors(css.match(/:root\[data-theme='dark'\] \{([\s\S]*?)\n {2}\}/)[1]);
 
 test('the theme matches the system unless the browser stored Light or Dark', () => {
@@ -407,4 +409,72 @@ test('a control that hides the outline and styles its focus draws the ring itsel
     }
   }
   assert.deepEqual(bad, []);
+});
+
+for (const [scheme, tokens] of [
+  ['light', light],
+  ['dark', dark],
+]) {
+  test(`${scheme} data views: one teal emphasis, a legible selected wash and neutral marks that show`, () => {
+    // Charts read these with getPropertyValue alone, so Tailwind sees no use: only the static block keeps light values.
+    const viz = Object.keys(tokens).filter((k) => k.startsWith('viz-'));
+    assert.deepEqual(viz.sort(), Object.keys(staticLight).sort());
+    // The emphasis is the shared teal (Project badge tone), so selection matches the rest of UAM.
+    assert.equal(tokens['viz-accent'], tokens['badge-teal']);
+    // Every data-view colour is a literal: charts read it with getPropertyValue and cannot resolve color-mix() or var().
+    for (const name of Object.keys(tokens).filter((k) => k.startsWith('viz-')))
+      assert.match(tokens[name], /^(#[0-9a-f]{6}|rgba\([\d.,\s]+\))$/, name);
+    const low = [];
+    const check = (fg, bg, min, label) => {
+      const ratio = contrast(fg, bg);
+      if (ratio < min) low.push(`${label}: ${ratio.toFixed(2)} < ${min}`);
+    };
+    for (const ground of ['canvas', 'surface', 'raised']) {
+      // A selected row or node: its words on the wash, blended over the surface the view sits on.
+      // A selected row can also hold a state's word or mark.
+      for (const text of ['ink', 'body', 'muted', 'viz-accent', 'success', 'error', 'warning', 'attention', 'activity'])
+        check(
+          tokens[text],
+          over(tokens['viz-selected'], tokens[ground]),
+          4.5,
+          `${text} on viz-selected over ${ground}`,
+        );
+      // Marks are shapes: 3:1 against the surface and against the track behind a bar.
+      for (const mark of ['viz-accent', 'viz-neutral', 'viz-neutral-alt']) {
+        check(tokens[mark], tokens[ground], 3, `${mark} on ${ground}`);
+        check(tokens[mark], tokens['viz-track'], 3, `${mark} on viz-track`);
+      }
+    }
+    assert.deepEqual(low, []);
+    // The track and the wash stay quiet, never a boundary or a mark, yet still show against the canvas.
+    for (const quiet of [tokens['viz-track'], over(tokens['viz-selected'], tokens.canvas)]) {
+      assert.ok(contrast(quiet, tokens.canvas) < 1.6);
+      assert.ok(contrast(quiet, tokens.canvas) > 1.08);
+    }
+  });
+
+  test(`${scheme} selection stays apart from state colours on a dimmed screen`, () => {
+    // A selected row can hold a passed, failed or running mark: teal must not read as one of them. Data views mark
+    // passed with `success`, as the transcript does: `positive` (the confirm button's green) is too near teal dimmed.
+    // In a stacked strip any segment can be selected, so teal sits beside either neutral, and the neutrals sit side by side.
+    const pairs = [
+      ...['success', 'error', 'activity', 'attention', 'warning', 'viz-neutral', 'viz-neutral-alt'].map((k) => [
+        'viz-accent',
+        k,
+      ]),
+      ['viz-neutral', 'viz-neutral-alt'],
+    ];
+    const close = pairs
+      .map(([a, b]) => [a, b, Math.hypot(...dimmed(tokens[a]).map((v, i) => v - dimmed(tokens[b])[i]))])
+      .filter(([, , d]) => d < 0.028)
+      .map(([a, b, d]) => `${a} / ${b}: ${d.toFixed(3)}`);
+    assert.deepEqual(close, []);
+  });
+}
+
+test('data-view line styles are shared variables on the root, in both schemes', () => {
+  const root = css.match(/\n {2}:root \{([\s\S]*?)\n {2}\}/)[1];
+  assert.match(root, /--viz-stroke: 1\.5px;/);
+  assert.match(root, /--viz-stroke-dash: 4 4;/);
+  assert.match(root, /--viz-selected-edge: 3px;/);
 });

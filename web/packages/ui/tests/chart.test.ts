@@ -755,3 +755,18 @@ test('on a phone a pie leaves a band for its title, a radar cuts long names and 
     undefined,
   );
 });
+
+test('tiny readings keep their scale and precision, long labels stay intact in the source', () => {
+  const labels = ['a'.repeat(140), 'b', 'c'];
+  const option = chartOption(
+    { ...chart, labels, series: [{ name: 'Duration', values: [0.000123, 0.002, 0] }] },
+    { width: 270, height: 180 },
+  );
+  assert.equal(option.yAxis.max, 0.002);
+  assert.equal(
+    option.tooltip.valueFormatter(0.000123),
+    new Intl.NumberFormat(undefined, { maximumSignificantDigits: 17 }).format(0.000123),
+  );
+  assert.equal(option.xAxis.axisLabel.overflow, 'truncate');
+  assert.deepEqual(option.xAxis.data, labels);
+});

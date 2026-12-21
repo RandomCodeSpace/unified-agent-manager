@@ -1,5 +1,60 @@
 // uam's own tool the agent calls: uam_surface (internal/web/surface.go).
 import { conversation, expect, lastUserText, send, startThread, test, threadState } from './harness';
+import passed from '../packages/ui/tests/dom/fixtures/connected/pipeline-passed.json' with { type: 'json' };
+import failed from '../packages/ui/tests/dom/fixtures/connected/pipeline-failed.json' with { type: 'json' };
+import reordered from '../packages/ui/tests/dom/fixtures/connected/pipeline-reordered.json' with { type: 'json' };
+
+test('one saved surface connects a timeline, a flow and the updated rows without another model request', async ({
+  page,
+  project,
+  model,
+}) => {
+  const prompt = 'Show this run as a timeline';
+  model.toolRound(prompt, [{ id: 'create_run', name: 'uam_surface', arguments: passed }], 'The build passed.');
+  model.toolRound('Apply the failure', [{ id: 'fail_run', name: 'uam_surface', arguments: failed }], 'Test failed.');
+  model.toolRound(
+    'Rename the stage',
+    [{ id: 'rename_run', name: 'uam_surface', arguments: reordered }],
+    'Build is now Compile.',
+  );
+  await startThread(page, project, prompt);
+  const log = conversation(page);
+  const result = log.locator('[data-connected-view]');
+  await expect(result).toHaveAttribute('data-connected-view', 'timeline');
+  await expect(result.getByText('Total 113 s')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const before = model.served().length;
+  await result.getByRole('button', { name: /^Build,/ }).click();
+  await result.getByRole('radio', { name: 'Flow' }).click();
+  await expect(result.locator('.react-flow__node[data-id="build"] .is-selected')).toBeVisible();
+  await result.locator('.react-flow__node[data-id="test"]').click();
+  await expect(result.getByRole('button', { name: /^Test, Passed,/, pressed: true })).toBeVisible();
+  await result.getByRole('radio', { name: 'Inline' }).click();
+  await result.getByRole('button', { name: 'Duration' }).click();
+  await result.getByRole('button', { name: /^Build,/ }).click();
+  expect(model.served()).toHaveLength(before);
+
+  await send(page, 'Apply the failure');
+  await expect(result.getByText('Total 101 s')).toBeVisible();
+  await expect(result.getByRole('button', { name: 'Publish, Skipped' })).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await send(page, 'Rename the stage');
+  await expect(result.getByRole('button', { name: /^Compile,/, pressed: true })).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await page.reload();
+  await expect(result).toHaveCount(1);
+  await expect(result.getByText('Total 101 s')).toBeVisible();
+  await expect(result.getByRole('button', { name: /^Compile,/ })).toBeVisible();
+  await expect(result.getByRole('button', { name: 'Publish, Skipped' })).toBeVisible();
+  expect(model.served().map(({ fixture }) => fixture)).toEqual([
+    `tools for ${prompt}`,
+    'result of create_run',
+    'tools for Apply the failure',
+    'result of fail_run',
+    'tools for Rename the stage',
+    'result of rename_run',
+  ]);
+});
 
 test('uam_surface draws a card; pressing its button reaches the model, which updates the card', async ({
   page,

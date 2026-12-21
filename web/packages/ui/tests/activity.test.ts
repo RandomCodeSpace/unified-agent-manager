@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  activeCalls,
   agentIdOf,
   callTook,
   callWords,
@@ -13,6 +14,7 @@ import {
   scratchPlan,
   summarizeTurn,
   timelineRows,
+  todoTimingForTurn,
   toolKind,
 } from '../src/lib/transcript.ts';
 import { DECLINED_OUTPUT } from '../src/lib/transcript.ts';
@@ -142,7 +144,7 @@ test('the turn line counts thoughts, and what the tools did by kind and distinct
   );
 });
 
-test("the agent's sql on its todo list is neither a row nor a count: the todo card reports it", () => {
+test('the todo card counts successful updates while Activity keeps their original SQL results', () => {
   const turn = entries(
     call('s1', tool('sql', JSON.stringify({ query: "INSERT INTO todos (id, title) VALUES ('a', 'A')" })), at(1)),
     bash('c1', 'git status', at(2)),
@@ -157,7 +159,7 @@ test("the agent's sql on its todo list is neither a row nor a count: the todo ca
   );
   assert.deepEqual(
     timelineRows(turn, { live: false }).map((r) => (r.type === 'entry' ? r.entry.item.id : r.type)),
-    ['c1', 's4'],
+    ['s1', 'c1', 's2', 's3', 's4'],
   );
 });
 
@@ -665,4 +667,45 @@ test("a UAM tool's step carries its word for the mark; the uam skill drops its r
   const mcp = callWords(call('u4', tool('github-list_issues', '{"query":"uam"}')), false);
   assert.equal(mcp.label, 'github-list_issues · uam');
   assert.equal(mcp.uam, undefined);
+});
+
+test('active calls use identities, never command text or the newest message alone', () => {
+  const old = bash('old', 'same command', at(1), { status: 'running' });
+  const current = bash('new', 'same command', at(5), { status: 'running' });
+  const onStrip = bash('strip', 'same command', at(6), { status: 'running' });
+  const waiting = bash('pending', 'ask me', at(7), { status: 'pending' });
+  const shell = bash('shell', 'watch', at(8), { status: 'running' });
+  const turn = entries(old, current, onStrip, waiting, shell, prose('m', at(9)));
+  const ctx = {
+    live: true,
+    liveSince: Date.parse(at(4)),
+    approvals: new Map([['pending', [perm('p', { state: 'pending' })]]]),
+  };
+  assert.deepEqual(
+    activeCalls(turn, ctx, 'strip', (i) => i === shell),
+    { current, count: 2 },
+  );
+  assert.deepEqual(activeCalls(turn, { ...ctx, live: false }), { current: undefined, count: 0 });
+  assert.equal(summarizeTurn(turn, ctx).label, '1 without a result');
+});
+
+test('a failed launch without a subagent and a failed todo update keep their evidence', () => {
+  const task = call('task', tool('task', '{}', { status: 'failed', output: 'Invalid launch' }));
+  const sql = call('todo', tool('sql', 'UPDATE todos SET status = 1', { status: 'failed', output: 'Invalid status' }));
+  const turn = entries(task, sql);
+  assert.equal(summarizeTurn(turn, { live: false, subagentOf: () => undefined }).label, '2 failed');
+  assert.equal(summarizeTurn(turn, { live: false, subagentOf: () => ({ id: 'agent' }) }).label, '1 failed');
+  assert.deepEqual(
+    timelineRows(turn, { live: false }).map((r) => r.key),
+    ['task', 'todo'],
+  );
+});
+
+test('a separately delivered message is not a todo continuation before its owner item arrives', () => {
+  const first = { id: 'first', user_item_id: 'u', state: 'completed', todo: { total: 4, done: 4 } };
+  const follow = { id: 'follow', state: 'working' };
+  assert.equal(todoTimingForTurn([first, follow], first), follow);
+  for (const boundary of [{ peer: {} }, { woke: [] }, { uam_prompt: 'resume' }, { ci: {} }]) {
+    assert.equal(todoTimingForTurn([first, { ...follow, ...boundary }], first), first);
+  }
 });
