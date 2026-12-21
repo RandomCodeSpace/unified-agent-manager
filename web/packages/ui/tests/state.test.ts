@@ -77,6 +77,25 @@ test('a gitlab event has the selected Thread read its pipeline again; older fram
   assert.equal(update(state, event), state);
 });
 
+test('a replayed request cannot reopen a decision or hide another pending request', () => {
+  const request = { id: 'first', kind: 'permission', state: 'pending', time: '2026-10-12T03:28:00Z' };
+  const next = { ...request, id: 'second' };
+  const frame = (seq, interaction) => ({ name: 'interaction', seq, session_id: 'task', interaction });
+  for (const state of ['answered', 'rejected', 'expired']) {
+    const decision = { ...request, state, resolution: 'Recorded' };
+    const before = {
+      ...initialState,
+      selectedId: 'task',
+      detail: { id: 'task', items: [], interactions: [decision, next] },
+    };
+    const replay = update(before, frame(11, request));
+    assert.equal(replay.detailSeq, 11);
+    assert.deepEqual(replay.detail.interactions, [decision, next]);
+    const held = { ...next, hold: 'Needs confirmation' };
+    assert.deepEqual(update(replay, frame(12, held)).detail.interactions, [decision, held]);
+  }
+});
+
 test('leaving a subagent releases its buffer and ignores late output and fetch replies', () => {
   let state = update(loading(), delta(11, 'buffered'));
   state = reducer(state, { type: 'agent_unloaded', sessionId: 'task', agentId: 'helper' });
@@ -917,4 +936,24 @@ test("a started thread's card follows its events and leaves when uam drops it", 
     state.detail.child_threads.map((t) => t.id),
     ['b', 'c'],
   );
+});
+
+test('a surface frame moves a card only forward: a repeated or older version leaves the state as it was', () => {
+  const frame = (seq, version, call_id = 'call') => ({
+    type: 'update',
+    data: { name: 'surface', seq, session_id: 'task', call_id, surface_id: 'ci', version },
+  });
+  let state = { ...initialState, selectedId: 'task', snapshotSeq: 1, detail: { id: 'task' } };
+  state = reducer(state, frame(2, 2));
+  assert.deepEqual(state.detail.surface_versions, { call: 2 });
+  const shown = state;
+  assert.equal(reducer(shown, frame(3, 2)), shown);
+  assert.equal(reducer(shown, frame(4, 1)), shown);
+  state = reducer(shown, frame(5, 3));
+  assert.deepEqual(state.detail.surface_versions, { call: 3 });
+  // Another card of the Thread has its own version; a frame of another Thread changes nothing here.
+  state = reducer(state, frame(6, 1, 'other'));
+  assert.deepEqual(state.detail.surface_versions, { call: 3, other: 1 });
+  const elsewhere = { type: 'update', data: { ...frame(7, 9).data, session_id: 'another' } };
+  assert.equal(reducer(state, elsewhere), state);
 });

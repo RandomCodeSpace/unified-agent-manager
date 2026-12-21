@@ -1,0 +1,129 @@
+{
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "run",
+        "catalogId": "urn:uam:catalog:v1",
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["title", "stage_list"]
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": "Pipeline",
+            "variant": "title"
+          },
+          {
+            "id": "stage_list",
+            "component": "List",
+            "children": {
+              "componentId": "row",
+              "path": "/stages"
+            }
+          },
+          {
+            "id": "row",
+            "component": "Row",
+            "children": ["label", "state", "time"]
+          },
+          {
+            "id": "label",
+            "component": "Text",
+            "text": {
+              "@path": "label"
+            }
+          },
+          {
+            "id": "state",
+            "component": "Text",
+            "text": {
+              "@path": "status"
+            }
+          },
+          {
+            "id": "time",
+            "component": "Text",
+            "text": {
+              "@path": "duration"
+            }
+          }
+        ],
+        "dataModel": {
+          "run": {
+            "total_s": 113
+          },
+          "stages": [
+            {
+              "id": "install",
+              "label": "Install",
+              "status": "passed",
+              "start": 0,
+              "duration": 8
+            },
+            {
+              "id": "build",
+              "label": "Build",
+              "status": "passed",
+              "start": 8,
+              "duration": 29,
+              "needs": [
+                {
+                  "id": "install",
+                  "route": "taken"
+                }
+              ]
+            },
+            {
+              "id": "test",
+              "label": "Test",
+              "status": "passed",
+              "start": 37,
+              "duration": 64,
+              "needs": [
+                {
+                  "id": "build",
+                  "route": "taken"
+                }
+              ]
+            },
+            {
+              "id": "publish",
+              "label": "Publish",
+              "status": "passed",
+              "needs": [
+                {
+                  "id": "test",
+                  "label": "Pass",
+                  "route": "taken"
+                }
+              ],
+              "start": 101,
+              "duration": 12
+            },
+            {
+              "id": "stop",
+              "label": "Stop",
+              "needs": [
+                {
+                  "id": "test",
+                  "label": "Fail",
+                  "route": "inactive"
+                }
+              ]
+            }
+          ],
+          "uam_view": {
+            "list": "stage_list",
+            "total": {
+              "@path": "/run/total_s"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -20,13 +20,16 @@ vi.mock('../../src/mock/data', async (importOriginal) => {
 });
 
 test('only the native Todo shows saved progress, even when a reply repeats the same titles', async () => {
-  await openTask('t3');
+  const { user } = await openTask('t3');
   const card = await screen.findByRole('region', { name: 'Todo at the end of this turn' });
   expect(
     within(card)
       .getByRole('button', { name: /^Todo: 3 of 6 done/ })
       .getAttribute('aria-expanded'),
   ).toBe('true');
+  const completed = await within(card).findByRole('button', { name: 'Show 3 completed' });
+  expect(within(card).queryByText('Test the new doctor line')).toBeNull();
+  await user.click(completed);
   expect(await within(card).findByText('Test the new doctor line')).toBeTruthy();
   const checklist = document.querySelectorAll<HTMLElement>('.md .task-list-item');
   expect([...checklist].map((li) => li.dataset.state)).toEqual(['pending', 'pending', 'pending']);

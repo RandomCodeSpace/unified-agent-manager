@@ -59,6 +59,7 @@ export {
   questionOf,
   rememberFormAnswers,
   sessionGrants,
+  todoSql,
   transcriptWindowStart,
   windowInteractions,
   type AskedQuestion,
@@ -68,6 +69,7 @@ export {
 } from './transcript/interactions.ts';
 
 export {
+  activeCalls,
   callTook,
   changedFiles,
   completedDuration,
@@ -78,6 +80,7 @@ export {
   foregroundItems,
   formatMs,
   itemTook,
+  itemLive,
   localToolMs,
   promoted,
   scratchPlan,

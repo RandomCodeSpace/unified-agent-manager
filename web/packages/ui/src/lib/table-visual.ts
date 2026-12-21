@@ -37,7 +37,9 @@ const withUnit = /^((?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?:\.\d+)?|0?\.\d+)\s?
 function unitFigure(v: Value): { n: number; family: string } | null {
   const match = typeof v === 'string' ? withUnit.exec(v.trim()) : null;
   const u = match && UNITS[match[2]];
-  return u ? { n: Number(match[1].replaceAll(',', '')) * u.scale, family: u.family } : null;
+  if (!u) return null;
+  const n = Number(match[1].replaceAll(',', '')) * u.scale;
+  return Number.isFinite(n) ? { n, family: u.family } : null;
 }
 
 /** A cell's size for bars and sorting: its number, or its unit figure scaled within its family. */
@@ -52,7 +54,15 @@ function unit(v: Value): string {
 }
 
 /** Headers that name a label rather than a quantity. */
-const LABEL_HEADER = /(?:^|[^a-z])(?:id|ids|port|pid|line|year|version)(?:$|[^a-z])|#/i;
+const LABEL_HEADER =
+  /(?:^|[^a-z])(?:ids?|uuid|code|zip|postal|port|pid|line|year|version|date|timestamp|serial|sku|ticket|rank|index)(?:$|[^a-z])|#/i;
+export function isIdentifier(name: string): boolean {
+  return LABEL_HEADER.test(name.replace(/([a-z])([A-Z])/g, '$1 $2'));
+}
+
+export function missing(v: Value): boolean {
+  return v == null || v === '' || v === '—' || v === '–' || v === '-' || v === 'N/A';
+}
 const MAX_ROWS = 500;
 const MAX_COLUMNS = 12;
 const MIN_ROWS = 4;
@@ -62,17 +72,18 @@ const MIN_ROWS = 4;
  * numeric and ≥ 0, at least 4 of them, one unit (the same currency symbol and percent sign, or
  * none), not a label header, not all years (1900–2100 integers), not the row numbers 1..n, not all
  * plain whole numbers of one or two digits (small counts read as text), and a largest value above 0.
- * Tables past 500 rows or 12 columns get no bars.
+ * Known chart measures only need two finite nonnegative numbers. Tables past 500 rows or 12 columns get no bars.
  */
 export function barColumns(
-  columns: readonly { name: string }[],
+  columns: readonly { name: string; category?: boolean; measure?: boolean }[],
   rows: readonly { values: readonly Value[] }[],
 ): (number | null)[] | null {
   if (rows.length > MAX_ROWS || columns.length > MAX_COLUMNS) return null;
   return columns.map((column, index) => {
-    if (LABEL_HEADER.test(column.name)) return null;
-    const cells = rows.map((row) => row.values[index]).filter((v) => v != null && v !== '');
-    if (cells.length < MIN_ROWS) return null;
+    if (column.category || isIdentifier(column.name)) return null;
+    const cells = rows.map((row) => row.values[index]).filter((v) => !missing(v));
+    const measure = column.measure && cells.every((value) => typeof value === 'number');
+    if (cells.length < (measure ? 2 : MIN_ROWS)) return null;
     // Every cell a figure of one unit family ("41 s", "812 ms"), or every cell a plain number in one unit.
     const figures = cells.map(unitFigure);
     if (figures.every((f) => f && f.family === figures[0]!.family)) {
@@ -86,9 +97,11 @@ export function barColumns(
       if (n === null || n < 0) return null;
       values.push(n);
     }
+    if (!unit(cells[0]) && values.every((n) => /^(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(String(n))))
+      return null;
     if (values.every((n) => Number.isInteger(n) && n >= 1900 && n <= 2100)) return null;
-    if (values.every((n, i) => n === i + 1)) return null;
-    if (!unit(cells[0]) && values.every((n) => Number.isInteger(n) && n < 100)) return null;
+    if (!measure && values.every((n, i) => n === i + 1)) return null;
+    if (!measure && !unit(cells[0]) && values.every((n) => Number.isInteger(n) && n < 100)) return null;
     const max = Math.max(...values);
     return max > 0 ? max : null;
   });
@@ -121,7 +134,9 @@ const STATUS_WORDS: Record<string, CellStatus> = {
 
 /** A cell's status when its whole text is a status word or mark ("pass", "Failed", "✓", "⚠️"), else null. */
 export function cellStatus(v: Value): CellStatus | null {
-  return typeof v === 'string' ? (STATUS_WORDS[v.trim().toLowerCase().replaceAll('\uFE0F', '')] ?? null) : null;
+  if (typeof v !== 'string') return null;
+  const word = v.trim().toLowerCase().replaceAll('\uFE0F', '');
+  return Object.hasOwn(STATUS_WORDS, word) ? STATUS_WORDS[word] : null;
 }
 
 /** Each column whose every non-empty cell, two or more, is a status (`cellStatus`): drawn as toned labels. */

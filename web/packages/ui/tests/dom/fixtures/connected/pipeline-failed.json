@@ -1,0 +1,80 @@
+{
+  "messages": [
+    {
+      "version": "1.0",
+      "updateDataModel": {
+        "surfaceId": "run",
+        "path": "/",
+        "value": {
+          "run": {
+            "total_s": 101
+          },
+          "stages": [
+            {
+              "id": "install",
+              "label": "Install",
+              "status": "passed",
+              "start": 0,
+              "duration": 8
+            },
+            {
+              "id": "build",
+              "label": "Build",
+              "status": "passed",
+              "start": 8,
+              "duration": 29,
+              "needs": [
+                {
+                  "id": "install",
+                  "route": "taken"
+                }
+              ]
+            },
+            {
+              "id": "test",
+              "label": "Test",
+              "status": "failed",
+              "start": 37,
+              "duration": 64,
+              "needs": [
+                {
+                  "id": "build",
+                  "route": "taken"
+                }
+              ]
+            },
+            {
+              "id": "publish",
+              "label": "Publish",
+              "status": "skipped",
+              "needs": [
+                {
+                  "id": "test",
+                  "label": "Pass",
+                  "route": "inactive"
+                }
+              ]
+            },
+            {
+              "id": "stop",
+              "label": "Stop",
+              "needs": [
+                {
+                  "id": "test",
+                  "label": "Fail",
+                  "route": "failed"
+                }
+              ]
+            }
+          ],
+          "uam_view": {
+            "list": "stage_list",
+            "total": {
+              "@path": "/run/total_s"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -3,7 +3,7 @@
  * bindings (relative inside a list template), template children and the `required` check; the
  * card's title, and the action line a Button sends as the user's message.
  */
-import { createContext, useSyncExternalStore } from 'react';
+import { createContext, createElement, useSyncExternalStore, type ReactNode } from 'react';
 import type { Item, Surface, SurfaceComponent } from '../api';
 
 type Model = Record<string, unknown>;
@@ -116,23 +116,119 @@ export function failedChecks(
   });
 }
 
-/** The children of a container: an id list (same base), or a template, one child per item of the list at `path`. */
-export function children(spec: unknown, model: unknown, base = '', limit = Infinity): { id: string; base: string }[] {
-  if (Array.isArray(spec)) return spec.filter((id): id is string => typeof id === 'string').map((id) => ({ id, base }));
+const escapeToken = (t: string) => t.replaceAll('~', '~0').replaceAll('/', '~1');
+
+/** A list item's own `id` (a non-empty string or a finite number), as a string; null for none. */
+function itemId(item: unknown): string | null {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+  const id = (item as Model).id;
+  return (typeof id === 'string' && id !== '') || (typeof id === 'number' && Number.isFinite(id)) ? String(id) : null;
+}
+
+/** How often each item id occurs in a list; models are copied on write, never changed in place, so a list's counts stay true. */
+const idCounts = new WeakMap<readonly unknown[], ReadonlyMap<string, number>>();
+
+/** The id that follows `list[i]` wherever the agent moves it: its own `id` when no other item of the list shares it, else null. */
+export function uniqueItemId(list: readonly unknown[], i: number): string | null {
+  const id = itemId(list[i]);
+  if (id === null) return null;
+  let counts = idCounts.get(list);
+  if (!counts) {
+    const n = new Map<string, number>();
+    for (const x of list) {
+      const k = itemId(x);
+      if (k !== null) n.set(k, (n.get(k) ?? 0) + 1);
+    }
+    idCounts.set(list, (counts = n));
+  }
+  return counts.get(id) === 1 ? id : null;
+}
+
+/** A pointer's steps, each list index of an item with a unique `id` replaced by that id. */
+type Step = string | { item: string };
+function steps(model: unknown, path: string): Step[] {
+  let at = model;
+  return tokens(path).map((t) => {
+    const here = at;
+    at = here !== null && typeof here === 'object' && Object.hasOwn(here, t) ? (here as Model)[t] : undefined;
+    const id = Array.isArray(here) && /^\d+$/.test(t) ? uniqueItemId(here, Number(t)) : null;
+    return id === null ? t : { item: id };
+  });
+}
+
+/** The pointer of `walk` in `model`: an id step finds its item's index now; null once the item has left the list. */
+function place(model: unknown, walk: readonly Step[]): string | null {
+  let at = model;
+  const out: string[] = [];
+  for (const s of walk) {
+    let t = s as string;
+    if (typeof s !== 'string') {
+      const list = at;
+      if (!Array.isArray(list)) return null;
+      const i = list.findIndex((_, k) => uniqueItemId(list, k) === s.item);
+      if (i < 0) return null;
+      t = String(i);
+    }
+    out.push(t);
+    at = at !== null && typeof at === 'object' && Object.hasOwn(at, t) ? (at as Model)[t] : undefined;
+  }
+  return `/${out.map(escapeToken).join('/')}`;
+}
+
+/**
+ * A key for a place in the model that stays the same when the agent inserts, removes or reorders
+ * list items with unique ids: the press state of a Button in a template row follows its item.
+ */
+export function stableKey(model: unknown, path: string): string {
+  return JSON.stringify(steps(model, path));
+}
+
+/** The pointer `stableKey` named in `model` now, or null once its item has left the list. */
+export function keyPath(model: unknown, key: string): string | null {
+  let walk: unknown;
+  try {
+    walk = JSON.parse(key);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(walk)) return null;
+  return walk.length ? place(model, walk as Step[]) : '';
+}
+
+/**
+ * Where the value at `path` of `from` sits in `to`: list items with a unique `id` are followed to
+ * their new index, others keep theirs; null when the item left the list. "" and "/" stay as they are.
+ */
+export function rebasePath(from: unknown, to: unknown, path: string): string | null {
+  return tokens(path).length ? place(to, steps(from, path)) : path;
+}
+
+/**
+ * The children of a container: an id list (same base), or a template, one child per item of the
+ * list at `path`. `key` names a template child for React: an item with a unique `id` keeps its
+ * key wherever it moves, so its row keeps its focus, typing and local state; others go by index.
+ */
+export function children(
+  spec: unknown,
+  model: unknown,
+  base = '',
+  limit = Infinity,
+): { id: string; base: string; key: string }[] {
+  if (Array.isArray(spec))
+    return spec.filter((id): id is string => typeof id === 'string').map((id) => ({ id, base, key: id }));
   if (!spec || typeof spec !== 'object') return [];
   const { componentId, path } = spec as { componentId?: unknown; path?: unknown };
   if (typeof componentId !== 'string' || typeof path !== 'string') return [];
   const at = absolute(path, base);
   const list = get(model, at);
-  const keys = Array.isArray(list)
-    ? Array.from({ length: Math.min(list.length, limit) }, (_, i) => String(i))
-    : list && typeof list === 'object'
-      ? Object.keys(list).slice(0, limit)
-      : [];
-  return keys.map((k) => ({
-    id: componentId,
-    base: `${at === '/' ? '' : at}/${k.replaceAll('~', '~0').replaceAll('/', '~1')}`,
-  }));
+  const prefix = at === '/' ? '' : at;
+  if (Array.isArray(list))
+    return Array.from({ length: Math.min(list.length, limit) }, (_, i) => {
+      const id = uniqueItemId(list, i);
+      return { id: componentId, base: `${prefix}/${i}`, key: id === null ? `at:${i}` : `id:${id}` };
+    });
+  const keys = list && typeof list === 'object' ? Object.keys(list).slice(0, limit) : [];
+  return keys.map((k) => ({ id: componentId, base: `${prefix}/${escapeToken(k)}`, key: `key:${k}` }));
 }
 
 /**
@@ -222,6 +318,21 @@ export function applyMessage(surface: Surface | null, message: Message, callId =
 
 /** The latest `surface` event's version by creating call id, for the open cards (provided by the Thread view). */
 export const SurfaceVersions = createContext<Readonly<Record<string, number>>>({});
+
+/**
+ * Changes when the Thread's view was rebuilt from a new snapshot (a reconnect, a reopened stream): a `surface` event
+ * sent while the page was away is not replayed, so each open card fetches once and shows any version it missed.
+ */
+export const SurfaceRefresh = createContext<string | number>(0);
+
+/** The Thread view's cards: each one's latest version, and the key of the view's last rebuild (`SurfaceRefresh`). */
+export function SurfaceScope({
+  versions,
+  refresh,
+  children: body,
+}: Readonly<{ versions: Readonly<Record<string, number>>; refresh: string | number; children?: ReactNode }>) {
+  return createElement(SurfaceVersions, { value: versions }, createElement(SurfaceRefresh, { value: refresh }, body));
+}
 
 /** A `uam_surface` call that created a surface shows its card; update-only and failed calls carry no `surface_id` and stay activity rows. */
 export function isSurfaceCall(item: Item): boolean {

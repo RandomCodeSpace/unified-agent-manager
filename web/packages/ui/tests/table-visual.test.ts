@@ -137,3 +137,27 @@ test('rowsBelow counts rows starting at or past the visible bottom, and none at 
   );
   assert.equal(rowsBelow({ scrollTop: 0, scrollHeight: 90, clientHeight: 90 }, 90, tops), 0);
 });
+
+test('compact dates, label headers and overflowing quantities remain unmarked', () => {
+  for (const name of ['orderId', 'ZIP code', 'SKU', 'Event date', 'Timestamp']) {
+    assert.deepEqual(bars([name], [1234], [1236], [1237], [1238]), [null]);
+  }
+  assert.deepEqual(bars(['Opened'], [20261201], [20261215], [20261217], [20261221]), [null]);
+  assert.deepEqual(bars(['Time'], ['2 s'], ['5 s'], ['1 s'], ['9'.repeat(400) + ' h']), [null]);
+  assert.equal(cellStatus('constructor'), null);
+});
+
+test('known series can compare small values without turning category codes or negative numbers into bars', () => {
+  const columns = [
+    { name: 'Stage', category: true },
+    { name: 'Duration', measure: true },
+    { name: 'Delta', measure: true },
+  ];
+  const rows = [
+    [824, 8, 2],
+    [856, 29, 1],
+    [812, 64, -3],
+    [830, null, 2],
+  ].map((values) => ({ values }));
+  assert.deepEqual(barColumns(columns, rows), [null, 64, null]);
+});

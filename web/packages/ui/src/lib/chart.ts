@@ -65,26 +65,28 @@ export function chartTheme(): Record<string, unknown> {
   const hairline = token('hairline', '#e6e7ec');
   const line = token('hairline-strong', '#c9ccd5');
   const raised = token('raised', '#ffffff');
+  const label = { color: muted, fontSize: 12, fontWeight: 500 };
   const axis = {
     axisLine: { lineStyle: { color: line } },
     axisTick: { lineStyle: { color: line } },
-    axisLabel: { color: muted },
+    axisLabel: { ...label, margin: 9 },
     splitLine: { lineStyle: { color: hairline } },
-    nameTextStyle: { color: muted },
+    nameTextStyle: label,
   };
   return {
     color: seriesColors(),
     backgroundColor: 'transparent',
     // A two-stop ramp for visual maps and heatmaps, low to high.
     gradientColor: [token('selection', '#cfdaf3'), token('badge-blue', SERIES_FALLBACK[0])],
-    textStyle: { fontFamily: 'Figtree Variable, system-ui, sans-serif', color: body },
+    textStyle: { fontFamily: 'Figtree Variable, system-ui, sans-serif', fontSize: 13, color: body },
     title: { textStyle: { color: ink, fontSize: 14, fontWeight: 600 }, subtextStyle: { color: muted, fontSize: 12 } },
     // Every series' legend mark is the 10px swatch a row chart's bar toggle has.
     legend: {
       icon: 'roundRect',
       itemWidth: LEGEND_MARK,
       itemHeight: LEGEND_MARK,
-      textStyle: { color: body },
+      itemGap: 16,
+      textStyle: { color: body, fontSize: 13, fontWeight: 500 },
       inactiveColor: line,
       pageTextStyle: { color: muted },
       pageIconColor: body,
@@ -100,8 +102,14 @@ export function chartTheme(): Record<string, unknown> {
       borderColor: line,
       borderRadius: 6,
       padding: [6, 10],
-      textStyle: { color: ink },
-      axisPointer: { lineStyle: { color: line }, crossStyle: { color: line } },
+      borderWidth: 1,
+      shadowBlur: 0,
+      textStyle: { color: ink, fontSize: 13, fontWeight: 500 },
+      axisPointer: {
+        lineStyle: { color: line, type: 'dashed' },
+        crossStyle: { color: line },
+        shadowStyle: { color: token('viz-track', hairline), opacity: 0.4 },
+      },
     },
     visualMap: { textStyle: { color: body } },
     // The marks: a 2px line with solid points, bars with eased corners, and slices and cells parted by the card's own colour.
@@ -145,6 +153,8 @@ export interface ChartLook {
   spark?: boolean;
   /** Compact axis padding for full conversation charts. */
   compact?: boolean;
+  /** Ordinary series with an explicit point-to-record mapping. */
+  linked?: boolean;
 }
 
 /** Keep every category intact; ECharts skips crowded axis labels without changing the data. */
@@ -161,22 +171,37 @@ export function chartOption(
   hidden?: ReadonlySet<string>,
 ): EChartsOption {
   if (chart.kind === 'echarts') return specOption(chart.options ?? {}, look);
+  const accent = token('viz-accent', token('badge-teal', SERIES_FALLBACK[2]));
+  const emphasis = look.linked
+    ? { itemStyle: { borderColor: accent, borderWidth: 2, ...(chart.series.length === 1 && { color: accent }) } }
+    : { disabled: true };
+  const band = Math.max(24, Math.floor((look.width - 80) / Math.max(1, chart.labels.length)));
   const values = chart.series.flatMap((s) => s.values);
   const lo = Math.min(0, ...values);
-  const hi = Math.max(lo + 1, niceCeil(Math.max(0, ...values)));
+  const hi = niceCeil(Math.max(0, ...values)) || (lo < 0 ? 0 : 1);
   return {
     animation: false,
-    color: seriesColorIndexes(chart.series).map((i) => seriesColors()[i]),
+    color:
+      look.linked && chart.series.length === 1
+        ? [token('viz-neutral', token('muted', '#686b77'))]
+        : seriesColorIndexes(chart.series).map((i) => seriesColors()[i]),
     legend: { show: false, selected: Object.fromEntries(chart.series.map((s) => [s.name, !hidden?.has(s.name)])) },
     grid: {
       left: look.spark ? 0 : 8,
       right: look.spark ? 0 : 16,
-      top: look.spark ? 4 : look.compact ? 8 : 28,
+      top: look.spark ? 4 : look.compact || !chart.y_label ? 8 : 24,
       bottom: 4,
       outerBoundsMode: look.spark ? 'none' : 'same',
       outerBoundsContain: 'all',
     },
-    tooltip: { show: !look.spark, trigger: 'axis', renderMode: 'richText', confine: true },
+    tooltip: {
+      show: !look.spark,
+      trigger: 'axis',
+      renderMode: 'richText',
+      confine: true,
+      axisPointer: { type: chart.kind === 'bar' ? 'shadow' : 'line' },
+      valueFormatter: (value) => (typeof value === 'number' ? formatCell(value) : String(value ?? '—')),
+    },
     dataZoom: look.spark
       ? []
       : [
@@ -192,21 +217,28 @@ export function chartOption(
     xAxis: {
       type: 'category',
       data: chart.labels,
+      // The crosshair still follows the pointer. Only controlled selection owns emphasis.
+      axisPointer: { triggerEmphasis: !look.linked },
       show: !look.spark,
       name: look.spark ? '' : chart.x_label,
       nameLocation: 'middle',
       nameGap: 28,
+      nameTruncate: { maxWidth: Math.max(32, look.width - 88) },
       boundaryGap: chart.kind === 'bar',
-      // Eight or fewer categories each keep their label, wrapped to its band when the card is narrow (a phone).
+      // Wrap short labels within a band. Limit long ones to keep room for the plot.
       axisLabel:
         chart.labels.length <= 8
           ? {
               interval: 0,
-              hideOverlap: false,
-              width: Math.max(32, Math.floor((look.width - 80) / Math.max(1, chart.labels.length))),
-              overflow: 'break',
+              hideOverlap: band < 32,
+              width: band,
+              overflow: chart.labels.some((name) => name.length * 7 > band * 2) ? 'truncate' : 'break',
             }
-          : { interval: labelInterval(chart.labels, look.width) },
+          : {
+              interval: labelInterval(chart.labels, look.width),
+              width: Math.max(48, look.width / 3),
+              overflow: 'truncate',
+            },
       axisTick: { alignWithLabel: true },
     },
     yAxis: {
@@ -215,20 +247,23 @@ export function chartOption(
       max: hi,
       show: !look.spark,
       name: look.spark ? '' : chart.y_label,
+      nameTextStyle: { align: 'left' },
+      nameTruncate: { maxWidth: Math.max(32, look.width - 88) },
+      splitNumber: look.height < 240 ? 4 : 5,
     },
     series: chart.series.map((s, i) =>
       chart.kind === 'bar' && i === 0
-        ? { type: 'bar', name: s.name, data: s.values, barMaxWidth: 48, emphasis: { disabled: true } }
+        ? { type: 'bar', name: s.name, data: s.values, barMaxWidth: 36, emphasis }
         : // A lone line stands on a faint wash of its own colour; several would only muddy each other.
           {
             type: 'line',
             name: s.name,
             data: s.values,
-            showSymbol: s.values.length === 1,
+            showSymbol: s.values.length === 1 || (!!look.linked && s.values.length * 12 < look.width),
             symbol: 'circle',
             symbolSize: 5,
             lineStyle: { width: 2 },
-            emphasis: { disabled: true },
+            emphasis,
             ...(chart.series.length === 1 && { areaStyle: { opacity: 0.1 } }),
           },
     ),
@@ -345,7 +380,7 @@ function specOption(options: EChartsOption, look: ChartLook): EChartsOption {
       const template = object.valueFormatter;
       if (typeof template === 'string' && template.includes('{value}')) {
         object.valueFormatter = (v: unknown) =>
-          template.replaceAll('{value}', typeof v === 'number' ? formatNumber(v) : String(v ?? '-'));
+          template.replaceAll('{value}', typeof v === 'number' ? formatCell(v) : String(v ?? '-'));
       } else delete object.valueFormatter;
     }
     // Some saved model-authored templates escaped the JSON newline twice.
@@ -418,9 +453,9 @@ function specOption(options: EChartsOption, look: ChartLook): EChartsOption {
           ...axis,
           axisLabel: {
             ...(Array.isArray(axis.data) && look.height >= categoryHeight(axis.data.length) ? { interval: 0 } : {}),
-            ...axis.axisLabel,
             width: labelWidth,
             overflow: 'truncate',
+            ...axis.axisLabel,
           },
         };
   // A legend placed along the top (ECharts puts it at the bottom by default) keeps to one row,
@@ -714,6 +749,11 @@ export function chartCsv(chart: Pick<Chart, 'x' | 'labels' | 'series'>): string 
   const rows = chart.labels.map((label, i) => [cell(label), ...chart.series.map((s) => String(s.values[i]))].join(','));
   return [head, ...rows].join('\n') + '\n';
 }
+
+// Keep the saved precision in the table and tooltip. Tiny values must never read as zero.
+const exact = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 17 });
+export const formatCell = (v: number) =>
+  (Math.abs(v) > 0 && Math.abs(v) < 1e-6) || Math.abs(v) >= 1e21 ? String(v) : exact.format(v);
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 export const formatNumber = (v: number) => number.format(v);

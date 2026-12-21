@@ -29,7 +29,17 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from '../lib/cn';
-import { barColumns, cellStatus, magnitude, rowsBelow, statusColumns, type CellStatus } from '../lib/table-visual';
+import { sourceIds, type RowSelection } from '../lib/chart-selection';
+import {
+  barColumns,
+  cellStatus,
+  isIdentifier,
+  missing,
+  magnitude,
+  rowsBelow,
+  statusColumns,
+  type CellStatus,
+} from '../lib/table-visual';
 import { VisualBoundary } from './VisualBoundary';
 import { Button, corner } from './ui/button';
 import { Input } from './ui/input';
@@ -40,6 +50,10 @@ export interface TableColumn {
   name: string;
   heading?: ReactNode;
   align?: CSSProperties['textAlign'];
+  /** Categorical dimensions, even if their labels look numeric. */
+  category?: boolean;
+  /** A numeric series, including small values that look like row numbers in Markdown. */
+  measure?: boolean;
 }
 export interface TableRow {
   id: number;
@@ -53,7 +67,7 @@ interface RowGroup {
 }
 /** Every filled cell of the column is a figure. */
 const figureColumn = (rows: readonly { values: readonly Value[] }[], index: number) => {
-  const values = rows.map((row) => row.values[index] ?? '').filter(Boolean);
+  const values = rows.map((row) => row.values[index]).filter((value) => !missing(value));
   return values.length > 0 && values.every((value) => magnitude(value) !== null);
 };
 /** A path as plain text: one word with a folder separator and a letter, such as `src/review-1201/README.md`. */
@@ -79,6 +93,7 @@ const breakPaths = (cell: ReactNode): ReactNode =>
   );
 const groupKey = (row: TableRow, column: number) => String(row.values[column] ?? '').trim();
 const PAGE_SIZE = 100;
+const SHORT_TABLE = 12;
 // Text sorts naturally: "item 9" before "item 10".
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 const alignment = (align: CSSProperties['textAlign']) =>
@@ -153,15 +168,28 @@ export const DataTable = memo(function DataTable({
   label,
   rowHeaders = false,
   visual = false,
-}: Readonly<{
-  columns: readonly TableColumn[];
-  rows: readonly TableRow[];
-  label?: string;
-  rowHeaders?: boolean;
-  /** Draw a bar under each number of a column that reads as one quantity (a reply's table). */
-  visual?: boolean;
-}>) {
+  streaming = false,
+  rowIds,
+  selectedId,
+  onSelect,
+}: Readonly<
+  RowSelection & {
+    columns: readonly TableColumn[];
+    rows: readonly TableRow[];
+    label?: string;
+    rowHeaders?: boolean;
+    /** Mark comparable values and status words. */
+    visual?: boolean;
+    streaming?: boolean;
+  }
+>) {
+  const ids = useMemo(() => sourceIds(rowIds, rows.length), [rowIds, rows.length]);
   const bars = useMemo(() => (visual ? barColumns(columns, rows) : null), [visual, columns, rows]);
+  // Reserve a single comparison lane on short tables. Dense tables keep compact tracks.
+  const comparison =
+    rows.length <= SHORT_TABLE && columns.length <= 4
+      ? (bars?.findIndex((max, i) => !!max && columns[i].align === 'right') ?? -1)
+      : -1;
   const statuses = useMemo(() => (visual ? statusColumns(columns, rows) : null), [visual, columns, rows]);
   // Columns of sentences (a value of four words or more): on a phone they keep a readable width and the table scrolls.
   const prose = useMemo(
@@ -206,20 +234,18 @@ export const DataTable = memo(function DataTable({
       : rows;
     if (!sort) return filtered;
     const { column, descending } = sort;
-    const numbers = rows.every(
-      (row) => row.values[column] == null || row.values[column] === '' || magnitude(row.values[column]) !== null,
-    );
+    const numbers = figures[column];
     return [...filtered].sort((a, b) => {
       const av = a.values[column],
         bv = b.values[column];
       // Missing values stay last in either direction.
-      if (av == null || av === '') return bv == null || bv === '' ? 0 : 1;
-      if (bv == null || bv === '') return -1;
+      if (missing(av)) return missing(bv) ? 0 : 1;
+      if (missing(bv)) return -1;
       return (
         (numbers ? magnitude(av)! - magnitude(bv)! : collator.compare(String(av), String(bv))) * (descending ? -1 : 1)
       );
     });
-  }, [rows, sort, active]);
+  }, [rows, sort, active, figures]);
   // Grouped, the rows gather under each value of the column in the order the value first appears, so a sort orders the groups too.
   const groups = useMemo(() => {
     if (group === null) return null;
@@ -361,7 +387,8 @@ export const DataTable = memo(function DataTable({
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The labelled scroll region accepts keyboard scrolling.
           tabIndex={0}
           // Only a table of more than 12 rows folds to a scrolling box; a shorter one shows every row.
-          data-fold={rows.length > 12 || undefined}
+          data-fold={rows.length > SHORT_TABLE || undefined}
+          data-comparison={comparison >= 0 || undefined}
           className="max-w-full overflow-auto [overflow-wrap:normal] data-fold:max-h-[32rem] pointer-coarse:data-fold:max-h-none"
         >
           <table className="data-table w-full">
@@ -385,119 +412,126 @@ export const DataTable = memo(function DataTable({
                       scope="col"
                       aria-sort={selected ? (sort.descending ? 'descending' : 'ascending') : 'none'}
                       data-figures={figures[index] || undefined}
+                      data-compare={index === comparison || undefined}
                       className={alignment(column.align)}
+                      style={streaming ? { textAlign: column.align } : undefined}
                     >
                       <div
                         className={cn(
                           'group/head flex items-center gap-1.5',
-                          column.align === 'right' && 'justify-end',
+                          column.align === 'right' && 'flex-row-reverse',
+                          column.align === 'center' && 'justify-center',
                         )}
                       >
                         <span className="min-w-0">{column.heading ?? column.name}</span>
                         {/* One small control per column: 20px so the head row stays 28px, with the `icon-sm` hit area (32px, 44px on a coarse pointer) without taking width.
                             It keeps its place but shows only on the head's hover or its focus, while it holds a sort, filter or group or its menu is open, and on a touch screen. */}
-                        <Popover.Root open={menu === index} onOpenChange={(open) => setMenu(open ? index : null)}>
-                          <Popover.Trigger
-                            render={
-                              <Button
-                                size="icon-sm"
-                                {...roving.item(index)}
-                                aria-label={`Sort or filter ${column.name}`}
-                                title={state || 'Sort or filter'}
-                                className={cn(
-                                  'size-5 after:-inset-1.5 pointer-coarse:after:-inset-3',
-                                  corner.xs,
-                                  selected || filter || grouped ? 'text-accent' : 'text-faint',
-                                  filter && 'bg-accent-wash',
-                                  !(selected || filter || grouped || menu === index) &&
-                                    'opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
-                                )}
-                              />
-                            }
-                          >
-                            <Icon className="size-3.5" />
-                          </Popover.Trigger>
-                          <Popover.Content side="bottom" align="end" className="max-w-72">
-                            <Popover.Title>{column.name}</Popover.Title>
-                            <div className="flex flex-col">
-                              <Button
-                                size="md"
-                                aria-pressed={selected && !sort.descending}
-                                className="justify-start px-2"
-                                onClick={() => order({ column: index, descending: false })}
-                              >
-                                <ArrowUp />
-                                Sort ascending
-                              </Button>
-                              <Button
-                                size="md"
-                                aria-pressed={selected && sort.descending}
-                                className="justify-start px-2"
-                                onClick={() => order({ column: index, descending: true })}
-                              >
-                                <ArrowDown />
-                                Sort descending
-                              </Button>
-                              <Button
-                                size="md"
-                                disabled={!selected}
-                                className="justify-start px-2"
-                                onClick={() => order(null)}
-                              >
-                                <ArrowUpDown />
-                                Original order
-                              </Button>
-                              {grouped ? (
+                        {streaming ? (
+                          <span aria-hidden="true" className="size-5 shrink-0" />
+                        ) : (
+                          <Popover.Root open={menu === index} onOpenChange={(open) => setMenu(open ? index : null)}>
+                            <Popover.Trigger
+                              render={
                                 <Button
-                                  size="md"
-                                  aria-pressed
-                                  className="justify-start px-2"
-                                  onClick={() => groupBy(null)}
-                                >
-                                  <ListTree />
-                                  Ungroup rows
-                                </Button>
-                              ) : (
-                                <Button
-                                  size="md"
-                                  disabled={distinct < 2 || distinct >= rows.length}
-                                  title={
-                                    distinct < 2
-                                      ? 'Every row has the same value here'
-                                      : distinct >= rows.length
-                                        ? 'No two rows share a value here'
-                                        : undefined
-                                  }
-                                  className="justify-start px-2"
-                                  onClick={() => groupBy(index)}
-                                >
-                                  <ListTree />
-                                  Group rows by this column
-                                </Button>
-                              )}
-                            </div>
-                            <Input
-                              size="md"
-                              aria-label={`${column.name} contains`}
-                              placeholder="Contains…"
-                              value={filters[index] ?? ''}
-                              onChange={(event) => {
-                                setFilters({ ...filters, [index]: event.target.value });
-                                setPage(0);
-                              }}
-                            />
-                            <Button
-                              size="sm"
-                              disabled={!filters[index]}
-                              onClick={() => {
-                                setFilters({ ...filters, [index]: '' });
-                                setPage(0);
-                              }}
+                                  size="icon-sm"
+                                  {...roving.item(index)}
+                                  aria-label={`Sort or filter ${column.name}`}
+                                  title={state || 'Sort or filter'}
+                                  className={cn(
+                                    'size-5 after:-inset-1.5 pointer-coarse:after:-inset-3',
+                                    corner.xs,
+                                    selected || filter || grouped ? 'text-accent' : 'text-faint',
+                                    filter && 'bg-accent-wash',
+                                    !(selected || filter || grouped || menu === index) &&
+                                      'opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
+                                  )}
+                                />
+                              }
                             >
-                              Clear this filter
-                            </Button>
-                          </Popover.Content>
-                        </Popover.Root>
+                              <Icon className="size-3.5" />
+                            </Popover.Trigger>
+                            <Popover.Content side="bottom" align="end" className="max-w-72">
+                              <Popover.Title>{column.name}</Popover.Title>
+                              <div className="flex flex-col">
+                                <Button
+                                  size="md"
+                                  aria-pressed={selected && !sort.descending}
+                                  className="justify-start px-2"
+                                  onClick={() => order({ column: index, descending: false })}
+                                >
+                                  <ArrowUp />
+                                  Sort ascending
+                                </Button>
+                                <Button
+                                  size="md"
+                                  aria-pressed={selected && sort.descending}
+                                  className="justify-start px-2"
+                                  onClick={() => order({ column: index, descending: true })}
+                                >
+                                  <ArrowDown />
+                                  Sort descending
+                                </Button>
+                                <Button
+                                  size="md"
+                                  disabled={!selected}
+                                  className="justify-start px-2"
+                                  onClick={() => order(null)}
+                                >
+                                  <ArrowUpDown />
+                                  Original order
+                                </Button>
+                                {grouped ? (
+                                  <Button
+                                    size="md"
+                                    aria-pressed
+                                    className="justify-start px-2"
+                                    onClick={() => groupBy(null)}
+                                  >
+                                    <ListTree />
+                                    Ungroup rows
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    size="md"
+                                    disabled={distinct < 2 || distinct >= rows.length}
+                                    title={
+                                      distinct < 2
+                                        ? 'Every row has the same value here'
+                                        : distinct >= rows.length
+                                          ? 'No two rows share a value here'
+                                          : undefined
+                                    }
+                                    className="justify-start px-2"
+                                    onClick={() => groupBy(index)}
+                                  >
+                                    <ListTree />
+                                    Group rows by this column
+                                  </Button>
+                                )}
+                              </div>
+                              <Input
+                                size="md"
+                                aria-label={`${column.name} contains`}
+                                placeholder="Contains…"
+                                value={filters[index] ?? ''}
+                                onChange={(event) => {
+                                  setFilters({ ...filters, [index]: event.target.value });
+                                  setPage(0);
+                                }}
+                              />
+                              <Button
+                                size="sm"
+                                disabled={!filters[index]}
+                                onClick={() => {
+                                  setFilters({ ...filters, [index]: '' });
+                                  setPage(0);
+                                }}
+                              >
+                                Clear this filter
+                              </Button>
+                            </Popover.Content>
+                          </Popover.Root>
+                        )}
                       </div>
                     </th>
                   );
@@ -528,71 +562,81 @@ export const DataTable = memo(function DataTable({
                       </th>
                     </tr>
                   )}
-                  {section.rows.map((row) => (
-                    <tr key={row.id}>
-                      {columns.map((column, index) => {
-                        const Cell = rowHeaders && index === 0 ? 'th' : 'td';
-                        const status = statuses?.[index] ? cellStatus(row.values[index]) : null;
-                        if (status)
-                          return (
-                            <Cell
-                              key={index}
-                              scope={Cell === 'th' ? 'row' : undefined}
-                              className={alignment(column.align)}
-                            >
-                              <StatusLabel status={status} text={String(row.values[index])} />
-                            </Cell>
+                  {section.rows.map((row) => {
+                    const id = ids?.[row.id];
+                    const chosen = !!id && selectedId === id;
+                    return (
+                      <tr key={id ?? row.id} data-selected={chosen || undefined}>
+                        {columns.map((column, index) => {
+                          const Cell = rowHeaders && index === 0 ? 'th' : 'td';
+                          const value = row.values[index];
+                          // The settled Markdown pass wraps outcome words in a tone span.
+                          // Only replace plain words. Preserve links, code and other structured content.
+                          const cell = row.cells[index];
+                          const status =
+                            !column.category &&
+                            statuses?.[index] &&
+                            (typeof cell === 'string' ||
+                              (isValidElement<ElementProps>(cell) &&
+                                cell.type === 'span' &&
+                                typeof cell.props.children === 'string'))
+                              ? cellStatus(value)
+                              : null;
+                          const max = comparison >= 0 && comparison !== index ? null : bars?.[index];
+                          const n = max ? magnitude(value) : null;
+                          const content = status ? (
+                            <StatusLabel status={status} text={String(value)} />
+                          ) : paths[index] ? (
+                            breakPaths(cell)
+                          ) : (
+                            cell
                           );
-                        const max = bars?.[index];
-                        const n = max ? magnitude(row.values[index]) : null;
-                        if (!max || !n)
                           return (
                             <Cell
                               key={index}
                               scope={Cell === 'th' ? 'row' : undefined}
                               data-prose={prose[index] || undefined}
                               data-figures={figures[index] || undefined}
-                              className={cn(alignment(column.align), column.align === 'right' && 'tabular-nums')}
-                            >
-                              {paths[index] ? breakPaths(row.cells[index]) : row.cells[index]}
-                            </Cell>
-                          );
-                        // The bar runs on a slim track just under the number, never behind it (so it cannot read as a selection): below its line
-                        // (the cell's top padding is 3px, and it ends a pixel above the row's rule), at most 9rem wide, from the side the column is aligned to. The figure stays on one line.
-                        const pct = (n / max) * 100;
-                        const end = column.align === 'right';
-                        return (
-                          <Cell
-                            key={index}
-                            scope={Cell === 'th' ? 'row' : undefined}
-                            className={cn('relative whitespace-nowrap', alignment(column.align), 'tabular-nums')}
-                          >
-                            {row.cells[index]}
-                            <svg
-                              aria-hidden="true"
+                              data-compare={index === comparison || undefined}
                               className={cn(
-                                'pointer-events-none absolute top-[calc(1lh+2px)] h-0.75 w-[min(calc(100%-1.25rem),9rem)] rounded-full bg-accent-wash',
-                                end ? 'right-2.5' : 'left-2.5',
+                                alignment(column.align),
+                                column.align === 'right' && 'tabular-nums',
+                                max && 'relative whitespace-nowrap',
                               )}
                             >
-                              <rect
-                                x={end ? `${100 - pct}%` : 0}
-                                y="0"
-                                width={`${pct}%`}
-                                height="100%"
-                                className="fill-accent/50"
-                              />
-                            </svg>
-                          </Cell>
-                        );
-                      })}
-                    </tr>
-                  ))}
+                              {index === 0 && id && onSelect ? (
+                                <button
+                                  type="button"
+                                  className="table-select"
+                                  aria-label={value == null || value === '' ? `Select row ${row.id + 1}` : undefined}
+                                  aria-pressed={chosen}
+                                  onClick={() => onSelect(id)}
+                                >
+                                  {content}
+                                </button>
+                              ) : (
+                                content
+                              )}
+                              {max && n !== null && n > 0 ? (
+                                <svg aria-hidden="true" className="table-track">
+                                  <rect x="0%" y="0" width={`${(n / max) * 100}%`} height="100%" />
+                                </svg>
+                              ) : null}
+                            </Cell>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               );
             })}
           </table>
-          {visible.length === 0 && <p className="px-2 py-4 text-center text-caption text-muted">No matching rows</p>}
+          {!streaming && visible.length === 0 && (
+            <p className="px-2 py-4 text-center text-caption text-muted">
+              {rows.length ? 'No matching rows' : 'No rows'}
+            </p>
+          )}
           {/* Pinned over the last visible row (its negative margin adds no scroll height); it stays put when a wide table scrolls sideways. */}
           {more > 0 && (
             <button
@@ -698,22 +742,35 @@ export const InTableContext = createContext(false);
 /** Use the parser's React cells unchanged; only row order and visibility change. */
 export function MarkdownTable({ children, streaming }: Readonly<{ children?: ReactNode; streaming: boolean }>) {
   const data = useMemo(() => {
-    if (streaming) return null;
     const sections = elements(children);
     const head = sections.find((section) => section.type === 'thead');
     const body = sections.find((section) => section.type === 'tbody');
     const headers = elements(elements(head?.props.children)[0]?.props.children);
     if (!headers.length) return null;
-    const rows = elements(body?.props.children).map((row, id) => {
+    // Bound per-delta work. Large streams keep the raw parser rows until complete.
+    const childrenInBody = body?.props.children;
+    // The parser can include a newline before and after each row.
+    if (
+      streaming &&
+      (headers.length > 6 || (Array.isArray(childrenInBody) && childrenInBody.length > 2 * SHORT_TABLE + 1))
+    )
+      return null;
+    const bodyRows = elements(childrenInBody);
+    if (streaming && bodyRows.length > SHORT_TABLE) return null;
+    const rows = bodyRows.map((row, id) => {
       const cells = elements(row.props.children).map((cell) => cell.props.children);
       return { id, cells, values: cells.map((cell) => cellText(cell).trim()) };
     });
     return {
+      streaming,
+      label: streaming ? 'Table' : undefined,
       columns: headers.map((cell, index) => ({
         name: cellText(cell.props.children).trim() || `Column ${index + 1}`,
         heading: cell.props.children,
         // A column of figures the author left unaligned is right-aligned, as a chart's table is: the digits line up.
-        align: cell.props.style?.textAlign ?? (figureColumn(rows, index) ? ('right' as const) : undefined),
+        align:
+          cell.props.style?.textAlign ??
+          (!isIdentifier(cellText(cell.props.children)) && figureColumn(rows, index) ? ('right' as const) : undefined),
       })),
       rows,
     };
@@ -727,12 +784,12 @@ export function MarkdownTable({ children, streaming }: Readonly<{ children?: Rea
         </VisualBoundary>
       </InTableContext.Provider>
     );
-  // While streaming, skip indexing, controls and sorting entirely.
+  // Large streams and tables without a header keep the parser markup.
   return (
     <InTableContext.Provider value>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard-accessible overflow, as for completed tables. */}
       <section aria-label="Table" tabIndex={0} className="my-2.5 max-w-full overflow-auto in-[.transcript]:w-fit">
-        <table className="!my-0 w-full">{children}</table>
+        <table className="data-table table-stream w-full">{children}</table>
       </section>
     </InTableContext.Provider>
   );

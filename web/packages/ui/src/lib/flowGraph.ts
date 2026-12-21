@@ -10,13 +10,44 @@ register(flowchart);
 /** How a node is drawn: Mermaid's many shapes fold into the few the view tells apart. */
 export type FlowKind = 'step' | 'store' | 'decision' | 'terminal';
 export type FlowHead = 'end' | 'both' | 'none';
+/** Explicit node status when known from structured data; never inferred from shape or label. */
+export type FlowNodeState = 'passed' | 'failed' | 'skipped' | 'running' | 'pending';
+/** Explicit edge route state when known from structured data; never inferred from shape or label. */
+export type FlowEdgeState = 'taken' | 'inactive' | 'failed';
+export type FlowVariant = 'flow' | 'inline';
+
+export interface FlowGroup {
+  id: string;
+  label: string;
+  group?: string;
+}
+
+export interface FlowNode {
+  id: string;
+  label: string;
+  kind: FlowKind;
+  group?: string;
+  state?: FlowNodeState;
+  selectable?: boolean;
+}
+
+export interface FlowEdge {
+  id?: string;
+  from: string;
+  to: string;
+  label?: string;
+  dashed: boolean;
+  thick: boolean;
+  head: FlowHead;
+  state?: FlowEdgeState;
+}
 
 export interface FlowGraph {
   direction: 'LR' | 'TB';
   /** Subgraphs; `group` is the subgraph a nested one sits in. */
-  groups: { id: string; label: string; group?: string }[];
-  nodes: { id: string; label: string; kind: FlowKind; group?: string }[];
-  edges: { from: string; to: string; label?: string; dashed: boolean; thick: boolean; head: FlowHead }[];
+  groups: FlowGroup[];
+  nodes: FlowNode[];
+  edges: FlowEdge[];
 }
 
 /** Past this many nodes a fitted diagram is too small to read; the Mermaid view draws it instead. */

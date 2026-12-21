@@ -121,7 +121,13 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
     expect(el?.textContent).toContain('are running.');
     return el!;
   });
-  const links = within(turn).getAllByRole('button', { name: /^Open subagent / });
+  // Live progress also has buttons for the individual agents, including both with the shared name.
+  const live = turn.querySelector<HTMLElement>('[data-turn-progress]')!;
+  expect(
+    within(live).getAllByRole('button', { name: 'Open subagent Check contrast of the theme tokens' }),
+  ).toHaveLength(2);
+  const prose = turn.querySelector<HTMLElement>('[data-history-anchor="i2"]')!;
+  const links = within(prose).getAllByRole('button', { name: /^Open subagent / });
   expect(links.map((b) => b.getAttribute('aria-label'))).toEqual([
     'Open subagent Run the accessibility linter',
     'Open subagent Check the heading order',

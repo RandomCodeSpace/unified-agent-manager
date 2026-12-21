@@ -406,7 +406,10 @@ test('autopilot keeps working without a new message until the agent marks the ta
   // A fast continuation can finish before the browser sees the first step on its own.
   const progress = log.getByText('Step one done.', { exact: true });
   await expect(progress).toBeHidden();
-  await log.getByText('Progress update', { exact: true }).click();
+  await log
+    .getByRole('button', { name: /Show the activity of this turn/ })
+    .last()
+    .click();
   await expect(progress).toBeVisible();
   // One continuation ran without a message from the user, and completing the task ended the run.
   expect(model.served().filter((s) => s.fixture === 'continue step 0')).toHaveLength(1);

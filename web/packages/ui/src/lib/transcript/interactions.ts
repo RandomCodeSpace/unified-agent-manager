@@ -509,9 +509,9 @@ export const todoSql = (item: Item) =>
 
 /**
  * Work between two messages: thinking, tool calls, decided requests and questions that no longer wait. Prose, the user's
- * bubbles and notices bound it. A call on the todo list is not work here: the todo card already reports it.
+ * bubbles and notices bound it. Even a routine todo update keeps its original result in Activity.
  */
 export function isWork(entry: Entry): boolean {
   if (entry.interaction) return entry.interaction.state !== 'pending';
-  return entry.item.kind === 'reasoning' || (entry.item.kind === 'tool' && !todoSql(entry.item));
+  return entry.item.kind === 'reasoning' || entry.item.kind === 'tool';
 }

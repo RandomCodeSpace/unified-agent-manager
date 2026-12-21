@@ -21,6 +21,7 @@ import {
   CircleDashed,
   CircleQuestionMark,
   CircleUserRound,
+  CircleX,
   CreditCard,
   Download,
   Ellipsis,
@@ -97,6 +98,7 @@ import {
   type SurfaceComponent,
 } from '../api';
 import { cn } from '../lib/cn';
+import type { ConnectedData } from '../lib/connected';
 import {
   actionContext,
   boundPath,
@@ -106,16 +108,21 @@ import {
   failedChecks,
   get,
   isHeading,
+  keyPath,
   leadTitle,
   MAX_DEPTH,
+  rebasePath,
   rememberSurface,
   resolve,
   rowName,
   set,
+  stableKey,
+  SurfaceRefresh,
   SurfaceVersions,
   text,
 } from '../lib/surface';
 import { Note, Skeleton } from './common';
+import { ConnectedSurfaceList, useConnectedLists } from './ConnectedSurfaceList';
 import { Button, rowClass } from './ui/button';
 import { Checkbox, Radio, RadioGroup } from './ui/checkbox';
 import { Chip } from './ui/chip';
@@ -152,6 +159,10 @@ interface Shared {
 interface Ctx extends Shared {
   model: Model;
   shared: Shared;
+  /** The opted-in connected lists by List id, and the source they are remembered under. */
+  connected: ReadonlyMap<string, ConnectedData>;
+  sessionId: string;
+  callId: string;
 }
 
 /** A card the renderer stops drawing past this many components (a shared child counts per reference, a template per item). */
@@ -176,18 +187,28 @@ interface Local {
 }
 const CLEAN: ReadonlyMap<string, number> = new Map();
 
-/** A newer server version, keeping each unsent edit whose value the agent left alone; where the agent changed it too, the agent wins and the field says so. */
+/**
+ * A newer server version, keeping each unsent edit whose value the agent left alone; where the agent changed it too, the agent
+ * wins and the field says so. An edit in a list item with a unique `id` follows the item to its new index; one whose item the
+ * agent removed has no place left and goes with it.
+ */
 function merge(local: Local, surface: Surface): Local {
   let model = surface.data_model;
   const dirty = new Map<string, number>();
-  const updated = new Set(local.updated);
+  const updated = new Set<string>();
+  for (const p of local.updated) {
+    const q = rebasePath(local.server, model, p);
+    if (q !== null) updated.add(q);
+  }
   for (const [p, at] of local.dirty) {
+    const q = rebasePath(local.server, model, p);
+    if (q === null) continue;
     const mine = get(local.model, p);
-    if (same(get(model, p), mine)) continue;
-    if (same(get(local.server, p), get(model, p))) {
-      model = set(model, p, mine ?? null);
-      dirty.set(p, at);
-    } else updated.add(p);
+    if (same(get(model, q), mine)) continue;
+    if (same(get(local.server, p), get(model, q))) {
+      model = set(model, q, mine ?? null);
+      dirty.set(q, at);
+    } else updated.add(q);
   }
   return { model, dirty, edits: local.edits, updated, server: surface.data_model, seen: surface.version };
 }
@@ -223,12 +244,19 @@ const labelHidden = (place: Place) => place === 'beside' || place === 'cell';
 const ariaName = (label: string, place: Place, name: string | undefined) =>
   label ? (place === 'cell' && name && name !== label ? `${label}: ${name}` : undefined) : name || undefined;
 
-export const SurfaceCard = memo(function SurfaceCard({
-  sessionId,
-  callId,
-}: Readonly<{ sessionId: string; callId: string }>) {
+/** A card per Thread and creating call: another call or Thread is another card, so nothing of this one's state carries over. */
+export const SurfaceCard = memo(function SurfaceCard(props: Readonly<{ sessionId: string; callId: string }>) {
+  return <LoadedCard key={`${props.sessionId}\n${props.callId}`} {...props} />;
+});
+
+/** The newer of two reads of one card: a lower version, or a card again after its tombstone, is a late answer and loses. */
+const newer = (old: Surface | null, s: Surface) =>
+  !old || (!old.deleted && (s.version > old.version || (s.version === old.version && s.deleted))) ? s : old;
+
+function LoadedCard({ sessionId, callId }: Readonly<{ sessionId: string; callId: string }>) {
   const api = useApi();
   const version = useContext(SurfaceVersions)[callId];
+  const refresh = useContext(SurfaceRefresh);
   const [surface, setSurface] = useState<Surface | null>(null);
   const [error, setError] = useState('');
   const [missing, setMissing] = useState(false);
@@ -237,9 +265,11 @@ export const SurfaceCard = memo(function SurfaceCard({
     const controller = new AbortController();
     api.surface(sessionId, callId, controller.signal).then(
       (s) => {
-        setSurface(s);
+        // A read the next one replaced answers nothing, even when it arrives after it.
+        if (controller.signal.aborted) return;
+        // The same version again (a reconnect's check) keeps the card as drawn: nothing redraws, nothing moves.
+        setSurface((old) => newer(old, s));
         setError('');
-        rememberSurface(sessionId, s);
       },
       (err: unknown) => {
         if (controller.signal.aborted) return;
@@ -248,7 +278,11 @@ export const SurfaceCard = memo(function SurfaceCard({
       },
     );
     return () => controller.abort();
-  }, [sessionId, callId, api, version, attempt]);
+  }, [sessionId, callId, api, version, refresh, attempt]);
+  // Action captions must see the same accepted version as the card, including a deletion.
+  useEffect(() => {
+    if (surface) rememberSurface(sessionId, surface);
+  }, [sessionId, surface]);
   const onAction = useCallback(
     (body: SurfaceAction) =>
       api.surfaceAction(sessionId, body).catch((err: unknown) => {
@@ -285,7 +319,7 @@ export const SurfaceCard = memo(function SurfaceCard({
   // One shape with or without the note, so a failed refresh never remounts the card and loses its unsent edits.
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <SurfaceView surface={surface} onAction={onAction} media={media} />
+      <SurfaceView surface={surface} onAction={onAction} media={media} sessionId={sessionId} />
       {/* A failed refresh keeps the card it has and says it may be behind. */}
       {error && (
         <Note role="status" className="flex flex-wrap items-center gap-x-2 px-1">
@@ -294,7 +328,7 @@ export const SurfaceCard = memo(function SurfaceCard({
       )}
     </div>
   );
-});
+}
 
 /** uam's own line at the top of every card and in every card dialog: the agent draws below it and cannot move or restyle it. */
 function FromAgent() {
@@ -306,10 +340,13 @@ export function SurfaceView({
   surface,
   onAction,
   media,
+  sessionId = '',
 }: Readonly<{
   surface: Surface;
   onAction: (body: SurfaceAction) => Promise<Submission | undefined | void>;
   media: (path: string) => string;
+  /** The Thread, so a connected list's view and selection are remembered per Thread. */
+  sessionId?: string;
 }>) {
   const [local, setLocal] = useState<Local>(() => ({
     model: surface.data_model,
@@ -324,8 +361,8 @@ export function SurfaceView({
   const [failed, setFailed] = useState('');
   // The server's word on a press of a card that had changed since it was drawn.
   const [changed, setChanged] = useState('');
-  // The Button instances whose press a check blocked; their failures mark fields until they pass.
-  const [pressed, setPressed] = useState<ReadonlyMap<string, { id: string; base: string }>>(new Map());
+  // The Button instances whose press a check blocked, each with its item's stable key; their failures mark fields until they pass.
+  const [pressed, setPressed] = useState<ReadonlyMap<string, { id: string; at: string }>>(new Map());
   if (local.seen !== surface.version) setLocal(merge(local, surface));
   const { model } = local;
   // Read by the action at press time, after the render that showed it.
@@ -400,11 +437,13 @@ export function SurfaceView({
     (component: SurfaceComponent, base: string) => {
       const event = (component.action as { event?: { name?: string; context?: unknown } } | undefined)?.event;
       if (!event?.name || busy.current) return;
-      const key = instance(component.id, base);
       const now = latest.current;
       const components = shown.current;
+      // The pressed row by its item's id where it has one, so the press state stays with it when the agent reorders the list.
+      const at = stableKey(now.model, base);
+      const key = instance(component.id, at);
       if (failedChecks(component, now.model, base).length) {
-        setPressed((m) => new Map(m).set(key, { id: component.id, base }));
+        setPressed((m) => new Map(m).set(key, { id: component.id, at }));
         return;
       }
       busy.current = true;
@@ -420,7 +459,8 @@ export function SurfaceView({
       };
       // The same press again after a lost answer is sent as it was, id and version included, so the server
       // answers it once even if the card moved on since; different words or values make it a new press.
-      const sent = JSON.stringify(press);
+      // The same row is the same item, wherever the agent moved it.
+      const sent = JSON.stringify({ ...press, base_path: at });
       const body =
         retry.current?.key === key && retry.current.sent === sent
           ? retry.current.body
@@ -457,7 +497,9 @@ export function SurfaceView({
                   const first = components.find((c) => boundPath(c.value, base) === p);
                   if (first && KEPT.has(first.component)) server = set(server, p, v);
                 }
-              return { ...s, dirty: new Map([...s.dirty].filter(([p, at]) => now.dirty.get(p) !== at)), server };
+              // An edit is known by its count, which stays the same when a newer version moved it to another index.
+              const sentEdits = new Set(now.dirty.values());
+              return { ...s, dirty: new Map([...s.dirty].filter(([, n]) => !sentEdits.has(n))), server };
             });
           },
           (err: unknown) => {
@@ -479,9 +521,11 @@ export function SurfaceView({
 
   // The failures of the blocked presses, as a key, so the sets below change only when the failures do.
   const failures = JSON.stringify(
-    [...pressed].map(([key, { id, base }]) => {
+    [...pressed].map(([key, { id, at }]) => {
       const c = byId.get(id);
-      const failed = c ? failedChecks(c, model, base) : [];
+      // A row the agent removed has nothing left to mark.
+      const base = keyPath(model, at);
+      const failed = c && base !== null ? failedChecks(c, model, base) : [];
       return [
         key,
         failed.flatMap((f) => (f.path ? [f.path] : [])),
@@ -501,7 +545,8 @@ export function SurfaceView({
     () => ({ byId, title: titleId, write, act, media, sending, sent, invalid, blocked, updated: local.updated, reads }),
     [byId, titleId, write, act, media, sending, sent, invalid, blocked, local.updated, reads],
   );
-  const ctx: Ctx = { ...shared, shared, model };
+  const connected = useConnectedLists(surface.components, model);
+  const ctx: Ctx = { ...shared, shared, model, connected, sessionId, callId: surface.call_id };
   return (
     // An untitled card is no landmark: two of them in a Thread would share one name.
     <section
@@ -572,7 +617,8 @@ const TONE = {
   running: { chip: 'accent', Icon: null },
   ok: { chip: 'success', Icon: CircleCheck },
   warn: { chip: 'warning', Icon: CircleAlert },
-  fail: { chip: 'error', Icon: TriangleAlert },
+  // A failed job reads as UAM's pipeline marks do (GitLabStrip, Finish); `warning` keeps the triangle.
+  fail: { chip: 'error', Icon: CircleX },
 } as const;
 
 // The basic catalog's icon names on lucide; where lucide has no exact match the nearest stands in (noted).
@@ -795,7 +841,7 @@ const Node = memo(
           >
             {list.map((k) => (
               <Node
-                key={`${k.id}:${k.base}`}
+                key={k.key}
                 ctx={ctx}
                 id={k.id}
                 base={k.base}
@@ -840,7 +886,7 @@ const Node = memo(
                   : name;
               return (
                 <Node
-                  key={`${k.id}:${k.base}`}
+                  key={k.key}
                   ctx={ctx}
                   id={k.id}
                   base={k.base}
@@ -855,9 +901,9 @@ const Node = memo(
       }
       case 'List': {
         const cells = c.direction === 'horizontal' ? null : tableCells(ctx, c.children);
-        if (cells)
-          return <TableRows ctx={ctx} spec={c.children} cells={cells} base={base} depth={depth} weight={weight} />;
-        return (
+        const authored = cells ? (
+          <TableRows ctx={ctx} spec={c.children} cells={cells} base={base} depth={depth} weight={weight} />
+        ) : (
           <div
             style={weight}
             role="list"
@@ -868,7 +914,7 @@ const Node = memo(
             )}
           >
             {children(c.children, model, base).map((k) => (
-              <div key={`${k.id}:${k.base}`} role="listitem" className="min-w-0">
+              <div key={k.key} role="listitem" className="min-w-0">
                 <Node
                   ctx={ctx}
                   id={k.id}
@@ -879,6 +925,13 @@ const Node = memo(
               </div>
             ))}
           </div>
+        );
+        // A list the agent opted in with `uam_view` outside a template uses an absolute path.
+        const connected = base ? undefined : ctx.connected.get(c.id);
+        return connected ? (
+          <ConnectedSurfaceList data={connected} sessionId={ctx.sessionId} callId={ctx.callId} authored={authored} />
+        ) : (
+          authored
         );
       }
       case 'Card':
@@ -893,7 +946,7 @@ const Node = memo(
         return <SurfaceTabs ctx={ctx} c={c} base={base} depth={depth} />;
       case 'Button': {
         const { variant, label } = buttonLook(ctx, c, base, depth);
-        const key = instance(c.id, base);
+        const key = instance(c.id, stableKey(model, base));
         const blocked = ctx.blocked.get(key);
         return (
           <span style={weight} className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -943,22 +996,25 @@ const Node = memo(
         );
       }
       case 'Progress': {
-        const value = Number(resolve(c.value, model, base)) || 0;
+        const raw = resolve(c.value, model, base);
+        // No value is not zero: a skipped or not yet reported job shows an empty track and a dash, never 0%.
+        const value = typeof raw === 'number' || (typeof raw === 'string' && raw.trim()) ? Number(raw) : NaN;
+        const known = Number.isFinite(value);
         const top = Number(resolve(c.max, model, base));
         const max = top > 0 ? top : 100;
         const own = text(c.label, model, base).trim();
         // The component's own name is no label: the bar shows its share instead of repeating "Progress" on every row.
         const label = own.toLowerCase() === 'progress' ? '' : own;
-        const share = Math.min(1, Math.max(0, value / max));
-        const shown = label || `${Math.round(share * 100)}%`;
+        const share = known ? Math.min(1, Math.max(0, value / max)) : 0;
+        const shown = label || (known ? `${Math.round(share * 100)}%` : '—');
         return (
           <div
             style={weight}
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={max}
-            aria-valuenow={share * max}
-            aria-valuetext={shown}
+            aria-valuenow={known ? share * max : undefined}
+            aria-valuetext={known ? shown : label ? `${label}, no value` : 'No value'}
             aria-label={label || 'Progress'}
             className="flex min-w-24 flex-1 items-center gap-2.5"
           >
@@ -1077,7 +1133,8 @@ const InCard = createContext(false);
  * each cell is a shared column (a Progress takes the room left, else the first text-like cell
  * does; the rest keep their own width, weights dropped), and a missing value keeps its cell.
  * On a narrow card (under 32rem) each row wraps instead: the name takes a line of its own, so
- * a severity chip before it sits above it rather than squeezing it.
+ * a severity chip before it sits above it rather than squeezing it. A caption (a status word, a time) is
+ * no name: it stays beside the cells before it.
  */
 function TableRows({
   ctx,
@@ -1095,8 +1152,9 @@ function TableRows({
     if (i === first) return bar ? 'fit-content(24rem)' : 'minmax(0,1fr)';
     return k === 'Text' || k === 'Column' || k === 'Row' ? 'fit-content(16rem)' : 'auto';
   });
+  const caption = cells[first]?.length === 1 && ctx.byId.get(cells[first][0])?.variant === 'caption';
   const narrow = (k: string | undefined, i: number) =>
-    k === 'Progress' ? 'min-w-24 flex-1' : i === first ? 'basis-full' : undefined;
+    k === 'Progress' ? 'min-w-24 flex-1' : i === first && !caption ? 'basis-full' : undefined;
   return (
     // The container hides its contents from the card's width calculation. Reserve the grid breakpoint.
     <div style={weight} className="@container min-w-0 [contain-intrinsic-inline-size:32rem]">
@@ -1109,7 +1167,7 @@ function TableRows({
           const name = rowName(ctx.byId, ctx.model, cells.flat(), row.base);
           return (
             <div
-              key={row.base}
+              key={row.key}
               role="listitem"
               className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @lg:col-span-full @lg:grid @lg:min-h-8 @lg:grid-cols-subgrid @lg:py-1"
             >

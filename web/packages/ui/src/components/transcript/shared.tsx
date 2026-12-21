@@ -52,6 +52,8 @@ export interface RenderContext {
   sessionId?: string;
   replyActions?: ReplyActions;
   live: boolean;
+  /** End of earlier work sharing this turn, or NaN when no such boundary exists. */
+  liveSince: number;
   /** The item still receiving deltas, if any. */
   streamingId: string | undefined;
   /** For each reasoning item with a recorded end: when it ended. */
@@ -65,6 +67,8 @@ export interface RenderContext {
   subagentOf?: (item: Item) => Subagent | undefined;
   /** The turn's Spec Kit extension hooks, taken out of its replies (Settings → SDD); absent while off or with none. */
   specHooks?: TurnHooks;
+  /** Whole assistant updates folded into the timeline. */
+  notes?: ReadonlySet<Item>;
 }
 
 export const NO_SUBAGENTS: Subagent[] = [];

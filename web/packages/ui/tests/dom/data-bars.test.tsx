@@ -19,7 +19,7 @@ const cells = (table: HTMLElement) =>
       [...row.children].map((cell) => [cell.textContent, cell.querySelector('rect')?.getAttribute('width') ?? null]),
     );
 
-test('a numeric column draws one bar under each nonzero number; a year column and a zero do not', () => {
+test('a numeric column draws one bar for each nonzero number; a year column and a zero do not', () => {
   const view = render(<Markdown text={source} />);
   expect(cells(view.getByRole('table'))).toEqual([
     [
@@ -43,12 +43,12 @@ test('a numeric column draws one bar under each nonzero number; a year column an
       ['864', `${(864 / 48210) * 100}%`],
     ],
   ]);
-  // The bar is decoration: the right-aligned column's bar grows from the right, and the number is read as text.
+  // The bar is decoration: the right-aligned column's bar grows from the left, and the number is read as text.
   const rect = view.getByRole('table').querySelector('rect')!;
   const svg = rect.closest('svg')!;
   expect(svg.getAttribute('aria-hidden')).toBe('true');
   expect(rect.getAttribute('x')).toBe('0%');
-  // On a slim track below the number's line (css.test.ts), not behind its digits, where near-equal values read as a stuck selection.
+  // The exact value remains in the same cell as its decorative mark.
   expect(svg.previousSibling?.textContent).toBe('48,210');
   expect(view.getByRole('cell', { name: '48,210' })).toBeTruthy();
 });
@@ -74,4 +74,39 @@ test("a detector that throws leaves today's plain table", () => {
     vi.mocked(visual.barColumns).mockReset();
     quiet.mockRestore();
   }
+});
+
+test('short comparisons keep the same layout and scroll region through settlement', () => {
+  const text =
+    '| Stage | Time | Share |\n|---|---|---|\n| Install | 8 s | 7% |\n| Build | 29 s | 26% |\n| Test | 64 s | 57% |\n| Publish | 12 s | 11% |';
+  const view = render(<Markdown text={text} streaming />);
+  const region = view.getByRole('region');
+  const tracks = () =>
+    [...region.querySelectorAll('tbody tr')].map((row) => row.querySelector('rect')?.getAttribute('width'));
+  expect(region.querySelectorAll('[data-compare] rect')).toHaveLength(4);
+  expect(region.querySelectorAll('rect')).toHaveLength(4);
+  const widths = tracks();
+  expect(widths).toEqual(['12.5%', '45.3125%', '100%', '18.75%']);
+  region.focus();
+  region.scrollLeft = 30;
+  view.rerender(<Markdown text={text} />);
+  expect(view.getByRole('region')).toBe(region);
+  expect(document.activeElement).toBe(region);
+  expect(region.scrollLeft).toBe(30);
+  expect(tracks()).toEqual(widths);
+});
+
+test('zero, missing and skipped stay distinct, and a linked status stays a link', () => {
+  const text =
+    '| Time | Result |\n|---|---|\n| 0 s | [Passed](https://example.test) |\n| — | Skipped |\n| 40 ms | Passed |\n| 1 s | Failed |\n| 2 s | Passed |';
+  const view = render(<Markdown text={text} />);
+  expect(view.getByRole('link', { name: 'Passed' })).toBeTruthy();
+  expect(view.getByText('Skipped')).toBeTruthy();
+  expect(cells(view.getByRole('table')).map((row) => row[0])).toEqual([
+    ['0 s', null],
+    ['—', null],
+    ['40 ms', '2%'],
+    ['1 s', '50%'],
+    ['2 s', '100%'],
+  ]);
 });

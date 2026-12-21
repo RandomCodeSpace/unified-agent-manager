@@ -3,7 +3,9 @@
 `uam_surface` draws a live card in the conversation from A2UI v1.0 messages
 and returns at once. Use it for changing data or owner input, such as CI
 results, a review queue or a choice with inputs. Keep Markdown for prose.
-To ask and wait for answers, use `ask_user`.
+To ask and wait for answers, use `ask_user`. Answer a simple question in a
+sentence and a fixed comparison in a table or with `uam_chart`. Draw a card
+only for data that changes while the owner watches, or that the owner acts on.
 
 Do not track your own work in a card. Keep your steps and their status in
 the session's `todos` table with the sql tool. UAM shows them in the
@@ -33,7 +35,9 @@ ChoicePicker takes `[{label, value}]` and a list of selected values. Use ISO
 Any text or value can be bound: `{"@path": "/build/state"}`. Input values are
 two-way: the owner's edits land in the data model. A template repeats one
 component per list item: `"children": {"componentId": "row", "path": "/jobs"}`;
-inside it, a path without a leading `/` is relative to the item.
+inside it, a path without a leading `/` is relative to the item. Give each
+item a unique `id`. UAM then keeps the owner's typing, focus and pressed
+Button with the item when you insert, remove or reorder items.
 
 A Button's `action` is `{"event": {"name": "retry", "context": {"job":
 {"@path": "name"}}}}`. A press arrives later as your next prompt, one line:
@@ -44,7 +48,8 @@ names each context key by its input's label. It is the owner's click on your
 card and permits nothing the owner could not type.
 
 Once drawn, change state with `updateDataModel` at a path, not a redraw.
-Errors name the message, component and property; fix and call again.
+Keep one card for each subject in a Thread; never draw a second card for the
+same data. Errors name the message, component and property; fix and call again.
 
 Example, then later `{"version":"1.0","updateDataModel":{"surfaceId":"ci",
 "path":"/jobs/0/tone","value":"ok"}}`:
@@ -63,5 +68,22 @@ Example, then later `{"version":"1.0","updateDataModel":{"surfaceId":"ci",
   {"id":"retry","component":"Button","child":"rl","variant":"borderless","action":{"event":
    {"name":"retry","context":{"job":{"@path":"name"}}}}},
   {"id":"rl","component":"Text","text":"Retry"}],
- "dataModel":{"jobs":[{"name":"lint","tone":"running","pct":40},{"name":"test","tone":"fail","pct":100}]}}}]}
+ "dataModel":{"jobs":[{"id":"lint","name":"lint","tone":"running","pct":40},
+ {"id":"test","name":"test","tone":"fail","pct":100}]}}}]}
 ```
+
+## Stages with times or dependencies
+
+For a run of stages or jobs, UAM can also show a timeline or a flow. Give
+each record `id`, `label`, and when known `status` (passed, failed,
+skipped, running, pending or canceled), `start`, `end` and `duration` (numbers,
+in seconds) and `needs` (ids, or `{"id", "label", "route"}` with `route` taken,
+inactive or failed). Only `route` gives a link its state; leave it out when
+you do not know it. Show the records in a List template of only Text, Icon,
+Status, Progress, Row, Column, Card and Divider whose bindings read these
+fields; a Status `tone` may read any field. Then add
+`"uam_view": {"list": "<List id>", "total": <seconds or {"@path": ...}>}` to
+the data model. Without `total`, UAM shows a total only when every stage that
+ran has its times. Leave out a value you do not know; a skipped job has no
+duration, never 0. Add `"view"` (inline, timeline, flow or table) only for a
+format the owner asked for.

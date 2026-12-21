@@ -1,6 +1,6 @@
-import type { Interaction, Item, TurnTiming } from '../../api';
+import type { Interaction, Item, Subagent, TurnTiming } from '../../api';
 import { isRealUserTurn, openCall } from '../turnState.ts';
-import { askedOn, awaitsUser, isWork, questionOf, type AskedQuestion, type Entry } from './interactions.ts';
+import { askedOn, awaitsUser, isWork, questionOf, todoSql, type AskedQuestion, type Entry } from './interactions.ts';
 import {
   BUDGET_STOPPED,
   CHANGE_TOOLS,
@@ -79,6 +79,9 @@ export function timingForTurn(timings: TurnTiming[], userItemId: string | undefi
   return undefined;
 }
 
+/** A wake, pipeline delivery or peer starts its own turn, even before its prompt arrives. */
+const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !t.uam_prompt;
+
 /**
  * The timing a turn's todo card reads: the turn's own, or the latest one the provider began on its
  * own after it (a background subagent's result, an autopilot continuation; no user message, so the
@@ -87,7 +90,7 @@ export function timingForTurn(timings: TurnTiming[], userItemId: string | undefi
 export function todoTimingForTurn(timings: TurnTiming[], timing: TurnTiming | undefined): TurnTiming | undefined {
   let out = timing;
   const from = timing ? timings.indexOf(timing) : -1;
-  for (let i = from + 1; from >= 0 && i < timings.length && !timings[i].user_item_id; i++)
+  for (let i = from + 1; from >= 0 && i < timings.length && followUp(timings[i]); i++)
     if (timings[i].state === 'working' || timings[i].todo?.total) out = timings[i];
   return out;
 }
@@ -116,9 +119,7 @@ export function turnWithFollowUps(timings: TurnTiming[], timing: TurnTiming | un
   const from = timing ? timings.indexOf(timing) : -1;
   if (from < 0) return timing;
   const tail: TurnTiming[] = [];
-  // A turn uam began to wake the Thread, send a pipeline back, deliver a message or send its own prompt is no follow-up.
-  const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !t.uam_prompt && !!t.ended_at;
-  for (let i = from + 1; i < timings.length && followUp(timings[i]); i++) tail.push(timings[i]);
+  for (let i = from + 1; i < timings.length && followUp(timings[i]) && timings[i].ended_at; i++) tail.push(timings[i]);
   if (!tail.length || !timing!.ended_at) return timing;
   const kept = folded.get(timing!);
   if (kept && kept.tail.length === tail.length && kept.tail.every((t, i) => t === tail[i])) return kept.out;
@@ -197,6 +198,10 @@ export interface ActivityContext {
   scratch?: (path: string) => boolean;
   /** The Spec Kit hook steps the turn's replies printed (lib/specHooks): they count as steps of their own. */
   hooks?: number;
+  notes?: ReadonlySet<Item>;
+  /** A task call can fail before a subagent is created. Only a known agent has its own row. */
+  subagentOf?: (item: Item) => Subagent | undefined;
+  liveSince?: number;
 }
 
 /** Whether a changed path is exactly the provider's scratch plan file: a relative path is in `workdir`, as the service compares it. */
@@ -208,6 +213,11 @@ export function scratchPlan(planPath: string | undefined, workdir: string): ((pa
       .filter((part, i) => part !== '.' && (part !== '' || i === 0))
       .join('/');
   return (path) => clean(path.startsWith('/') ? path : `${workdir}/${path}`) === clean(planPath);
+}
+
+/** A background continuation must not restart calls left unfinished by its earlier turn. */
+export function itemLive(item: Item, ctx: Pick<ActivityContext, 'live' | 'liveSince'>): boolean {
+  return ctx.live && (ctx.liveSince === undefined || !(Date.parse(item.time) < ctx.liveSince));
 }
 
 export interface SummaryPart {
@@ -238,7 +248,7 @@ export interface TurnSummary {
  * other tools), the questions answered or declined and the requests decided, then what stays
  * explicit: failures, calls a stop cut, calls without a result, questions without an answer and images returned.
  * A call still running and thinking still streaming are not counted: the live foot line names
- * them. A subagent's `task` call is never counted, failed or not: the reply's subagent chip is.
+ * them. An identified subagent is counted by its own chip. Failed launches without an agent remain here.
  */
 export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSummary {
   let count = 0,
@@ -259,7 +269,8 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
   let reason = '';
   for (const entry of entries) {
     // A subagent's call is not counted here: the reply's subagent chip counts its subagents.
-    if (!isWork(entry) || isSubagentCall(entry.item)) continue;
+    if (!isWork(entry)) continue;
+    if (entry.item && isSubagentCall(entry.item) && (!ctx.subagentOf || ctx.subagentOf(entry.item))) continue;
     count++;
     if (entry.interaction) {
       if (entry.interaction.kind === 'question')
@@ -275,7 +286,8 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
     }
     const t = item.tool;
     images += item.images?.length ?? 0;
-    const asked = askedOn(item, ctx.approvals, ctx.live);
+    const live = itemLive(item, ctx);
+    const asked = askedOn(item, ctx.approvals, live);
     if (asked && asked.outcome !== 'pending') {
       outcomes.push(asked.outcome);
       continue;
@@ -301,10 +313,12 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
       continue;
     }
     if (t?.status !== 'completed') {
-      if (ctx.live) waiting ||= !!ctx.approvals?.get(item.id)?.some(awaitsUser);
+      if (live) waiting ||= !!ctx.approvals?.get(item.id)?.some(awaitsUser);
       else noResult++;
       continue;
     }
+    // The todo card reports successful updates. Their original results remain steps.
+    if (todoSql(item)) continue;
     const name = t.name.toLowerCase();
     switch (toolKind(name)) {
       case 'command':
@@ -325,7 +339,8 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
     }
   }
   const hooks = ctx.hooks ?? 0;
-  count += hooks;
+  const notes = ctx.notes?.size ?? 0;
+  count += hooks + notes;
   const asked = (outcome: AskedQuestion['outcome']) => outcomes.filter((o) => o === outcome).length;
   failed += asked('failed');
   const quiet = (text: string | 0, kind?: SummaryPart['kind']): SummaryPart | null =>
@@ -348,6 +363,7 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
     quiet(budgetStopped && `${budgetStopped} ${BUDGET_STOPPED}`),
     quiet(asked('none') && `${noun(asked('none'), 'question')} not answered`),
     quiet(images && noun(images, 'image')),
+    quiet(notes && (notes === 1 ? 'Progress update' : `${notes} progress updates`)),
   ].filter(Boolean) as SummaryPart[];
   return { parts, label: parts.map((p) => p.text).join(' · '), tone: activityTone(failed, waiting), count };
 }
@@ -428,6 +444,27 @@ export function currentStep(items: readonly Item[], ctx: ActivityContext, own?: 
   };
 }
 
+/** One current call and the number still open, including calls that started in
+ * parallel and outlasted a newer reply. Keep the strip's own call only as a
+ * fallback for its extra progress text. Never match a call by its label. */
+export function activeCalls(
+  entries: readonly Entry[],
+  ctx: ActivityContext,
+  stripTool?: string,
+  represented?: (item: Item) => boolean,
+): { current?: Item; count: number } {
+  let current: Item | undefined;
+  let count = 0;
+  if (ctx.live)
+    for (const { item } of entries) {
+      if (!item || item.kind !== 'tool' || !openCall(item.tool?.status) || !itemLive(item, ctx)) continue;
+      if (isUamCall(item.tool) || todoSql(item) || represented?.(item) || !currentStep([item], ctx)?.item) continue;
+      if (!current || item.id !== stripTool) current = item;
+      count++;
+    }
+  return { current, count };
+}
+
 /**
  * Whether an entry stands in the answer at its place (DESIGN.md promotion) rather than folding
  * into the turn line: prose, notices and steer bubbles always; a question that no longer waits;
@@ -441,10 +478,11 @@ export function promoted(entry: Entry, ctx: ActivityContext, own?: (item: Item) 
   if (item.kind === 'reasoning') return false;
   if (item.kind !== 'tool') return true;
   if (own?.(item)) return true;
-  if (ctx.live && openCall(item.tool?.status) && isUamCall(item.tool))
+  const live = itemLive(item, ctx);
+  if (live && openCall(item.tool?.status) && isUamCall(item.tool))
     return !ctx.approvals?.get(item.id)?.some(awaitsUser);
   if ((item.images?.length ?? 0) > 0 || !!item.images_note) return true;
-  const asked = askedOn(item, ctx.approvals, ctx.live);
+  const asked = askedOn(item, ctx.approvals, live);
   return !!asked && asked.outcome !== 'pending';
 }
 

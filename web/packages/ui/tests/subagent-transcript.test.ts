@@ -8,6 +8,7 @@ import { runModule } from './oxc.ts';
 import * as chart from '../src/lib/chart.ts';
 import * as transcript from '../src/lib/transcript.ts';
 import * as surfaceLib from '../src/lib/surface.ts';
+import * as presentationAsk from '../src/lib/presentationAsk.ts';
 import * as specLib from '../src/lib/spec.ts';
 import * as specHooksLib from '../src/lib/specHooks.ts';
 import * as history from '../src/lib/historyState.ts';
@@ -52,6 +53,7 @@ const modules = {
   '../lib/previewContext': { usePreview: () => null },
   '../lib/chart': chart,
   '../lib/surface': surfaceLib,
+  '../lib/presentationAsk': presentationAsk,
   '../lib/spec': specLib,
   '../lib/specHooks': specHooksLib,
   './spec/useSpec': { SpecContext: React.createContext(null), SpecHookCommandsContext: React.createContext(null) },

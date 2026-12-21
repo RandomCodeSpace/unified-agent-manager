@@ -20,11 +20,13 @@ import {
   chartCsv,
   chartHeight,
   chartOption,
-  formatNumber,
+  formatCell,
   headline,
   seriesColorIndexes,
   type ChartLook,
 } from '../lib/chart';
+import { sourceIds, type RowSelection } from '../lib/chart-selection';
+import { isIdentifier } from '../lib/table-visual';
 import { chartTable, type ChartTable } from '../lib/chart-table';
 import { DataTable, useRovingFocus } from './DataTable';
 import { useCopied } from '../lib/clipboard';
@@ -50,8 +52,6 @@ const SWATCHES = [
   'bg-badge-green',
 ];
 
-/** A script's first line and an ellipsis; the whole command is in the title and the pin prompt. */
-
 /** The chart's data is rendered directly, with the same drawing used for pinned sparklines. */
 export function ChartImage({
   chart,
@@ -61,21 +61,33 @@ export function ChartImage({
   zoomControls = true,
   controlsContainer,
   legend,
-}: Readonly<{
-  chart: ChartRows;
-  look: ChartLook;
-  className?: string;
-  hidden?: ReadonlySet<string>;
-  zoomControls?: boolean;
-  controlsContainer?: HTMLElement | null;
-  legend?: ReactNode;
-}>) {
+  rowIds,
+  selectedId,
+  onSelect,
+}: Readonly<
+  RowSelection & {
+    chart: ChartRows;
+    look: ChartLook;
+    className?: string;
+    hidden?: ReadonlySet<string>;
+    zoomControls?: boolean;
+    controlsContainer?: HTMLElement | null;
+    legend?: ReactNode;
+  }
+>) {
   const compact = legend !== undefined;
   const scheme = useScheme();
+  const ids = useMemo(
+    () => (chart.kind === 'echarts' || spark ? undefined : sourceIds(rowIds, chart.labels.length)),
+    [chart.kind, chart.labels.length, spark, rowIds],
+  );
+  const linked = !!ids;
+  // Advanced charts take colours from the ECharts theme. Swapping it preserves zoom and legend state.
+  const palette = chart.kind === 'echarts' ? null : scheme;
   const option = useMemo(
-    () => chartOption(chart, { width, height, spark, compact }, hidden),
+    () => chartOption(chart, { width, height, spark, compact, linked }, hidden),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the option reads token colours from the page, which change with the scheme.
-    [chart, width, height, spark, compact, hidden, scheme],
+    [chart, width, height, spark, compact, linked, hidden, palette],
   );
   const label =
     chart.kind === 'echarts'
@@ -84,6 +96,9 @@ export function ChartImage({
   return (
     <EChart
       option={option}
+      rowIds={ids}
+      selectedId={selectedId}
+      onSelect={onSelect}
       width={width}
       height={height}
       label={label}
@@ -107,7 +122,7 @@ function Legend({
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Arrow keys move focus between the list's toggles.
     <ul
-      className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1 text-caption text-body"
+      className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1 text-caption font-medium text-body"
       aria-label="Series"
       onKeyDown={roving.onKeyDown}
     >
@@ -141,27 +156,46 @@ function Legend({
   );
 }
 
-function RowsTable({ data, title }: Readonly<{ data: ChartTable; title: string }>) {
+function RowsTable({ data, chart, ...selection }: Readonly<RowSelection & { data: ChartTable; chart: ChartRows }>) {
+  const advanced = chart.kind === 'echarts';
   const columns = useMemo(
     () =>
       data.columns.map((name, index) => ({
         name,
-        align: data.rows.some((row) => typeof row[index] === 'number') ? ('right' as const) : ('left' as const),
+        category: !advanced && index === 0,
+        measure: !advanced && index > 0,
+        align:
+          data.rows.some((row) => typeof row[index] === 'number') &&
+          data.rows.every((row) => row[index] == null || typeof row[index] === 'number')
+            ? ('right' as const)
+            : ('left' as const),
       })),
-    [data],
+    [data, advanced],
   );
   const rows = useMemo(
     () =>
       data.rows.map((values, id) => ({
         id,
         values,
-        cells: values.map((value) => (typeof value === 'number' ? formatNumber(value) : (value ?? '—'))),
+        cells: values.map((value, i) =>
+          typeof value === 'number' && !isIdentifier(data.columns[i]) ? formatCell(value) : (value ?? '—'),
+        ),
       })),
     [data],
   );
   return (
     <div className="px-3">
-      <DataTable columns={columns} rows={rows} label={`Rows of ${title}`} rowHeaders />
+      {!advanced && chart.y_label && !data.columns.includes(chart.y_label) && (
+        <p className="px-2.5 text-caption text-muted [overflow-wrap:anywhere]">{chart.y_label}</p>
+      )}
+      <DataTable
+        {...selection}
+        columns={columns}
+        rows={rows}
+        label={`Rows of ${chart.title}`}
+        rowHeaders
+        visual={!advanced}
+      />
     </div>
   );
 }
@@ -278,7 +312,7 @@ function useDrawWidth(fallback: number) {
     observer.current?.disconnect();
     if (!el) return;
     observer.current = new ResizeObserver(([entry]) =>
-      setWidth(Math.max(280, Math.floor(entry.contentRect.width / 40) * 40)),
+      setWidth(Math.max(160, Math.floor(entry.contentRect.width / 40) * 40)),
     );
     observer.current.observe(el);
   }, []);
@@ -286,21 +320,32 @@ function useDrawWidth(fallback: number) {
   return [ref, width || fallback] as const;
 }
 
+type ChartSource = Readonly<{ sessionId: string; callId: string }>;
+
 /**
  * A `uam_chart` call's card in the transcript: the title, the chart, the rows as a table on
  * demand, Copy CSV and Pin to project, and where the rows came from. The rows are kept with
  * the Task, so the card reads the same after a reload.
  */
-export const ChartCard = memo(function ChartCard({
-  sessionId,
-  callId,
-}: Readonly<{ sessionId: string; callId: string }>) {
+export const ChartCard = memo(function ChartCard(source: ChartSource) {
+  return <ChartSnapshot key={JSON.stringify([source.sessionId, source.callId])} {...source} />;
+});
+
+function ChartSnapshot({ sessionId, callId }: ChartSource) {
   const api = useApi();
   const phone = useMedia(PHONE);
   const [box, width] = useDrawWidth(phone ? 360 : 840);
   const [chart, setChart] = useState<Chart | null>(null);
   const [error, setError] = useState('');
   const [table, setTable] = useState(false);
+  // Only an immutable saved result can use source positions as IDs. The keyed card scopes
+  // them to one session and call. A fresh read clears selection, a pin change keeps it.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const rowIds = useMemo(
+    () => (chart && chart.kind !== 'echarts' ? chart.labels.map((_, index) => String(index)) : undefined),
+    [chart],
+  );
+  const selection = rowIds ? { rowIds, selectedId, onSelect: setSelectedId } : undefined;
   const [controlsContainer, setControlsContainer] = useState<HTMLDivElement | null>(null);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const data = useMemo(() => (chart ? chartTable(chart) : null), [chart]);
@@ -310,11 +355,18 @@ export const ChartCard = memo(function ChartCard({
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    api.chart(sessionId, callId, controller.signal).then(setChart, (err: unknown) => {
-      if (controller.signal.aborted) return;
-      if (isStatus(err, 404)) setGone(true);
-      else setError(describeError(err));
-    });
+    api.chart(sessionId, callId, controller.signal).then(
+      (snapshot) => {
+        if (controller.signal.aborted) return;
+        setSelectedId(null);
+        setChart(snapshot);
+      },
+      (err: unknown) => {
+        if (controller.signal.aborted) return;
+        if (isStatus(err, 404)) setGone(true);
+        else setError(describeError(err));
+      },
+    );
     return () => controller.abort();
   }, [sessionId, callId, api, attempt]);
   // Agents pin and unpin too: a change in the Project's pinned count reads the pin again, and only the pin.
@@ -418,13 +470,14 @@ export const ChartCard = memo(function ChartCard({
       </header>
       {table ? (
         data ? (
-          <RowsTable data={data} title={chart.title} />
+          <RowsTable data={data} chart={chart} {...selection} />
         ) : (
           <ChartData chart={chart} />
         )
       ) : (
         <div ref={box} className="px-3">
           <ChartImage
+            {...selection}
             chart={chart}
             look={{ width, height }}
             hidden={hidden}
@@ -446,7 +499,7 @@ export const ChartCard = memo(function ChartCard({
       </p>
     </figure>
   );
-});
+}
 
 function PinnedCard({
   chart,

@@ -1,4 +1,5 @@
 import type { Interaction, Item, Subagent, ToolCall } from '../../api';
+import { itemLive } from './activity.ts';
 import { lineCountsText } from '../cost.ts';
 import { openCall } from '../turnState.ts';
 import { specSkillWords } from '../spec.ts';
@@ -191,17 +192,21 @@ export function timelineRows(
   entries: readonly Entry[],
   {
     live,
+    liveSince,
     approvals,
     skip,
     all = false,
     hooks,
+    notes,
   }: {
     live: boolean;
+    liveSince?: number;
     approvals?: Map<string, Interaction[]>;
     skip?: (item: Item) => boolean;
     all?: boolean;
     /** The turn's Spec Kit hooks: each a step after the reply that printed it, its calls nested in it. */
     hooks?: TurnHooks;
+    notes?: ReadonlySet<Item>;
   },
 ): TimelineRow[] {
   type Step = Extract<TimelineRow, { type: 'entry' | 'fold' | 'hook' }>;
@@ -219,7 +224,7 @@ export function timelineRows(
       steps.push({ type: 'hook', key: hook.key, hook, start, end: Math.max(start, ...ends) });
     }
     if (entry.item && hooks?.nested.has(entry.item.id)) continue;
-    if (!isWork(entry)) continue;
+    if (!isWork(entry) && !(entry.item && notes?.has(entry.item))) continue;
     if (entry.interaction) {
       const at = Date.parse(entry.interaction.time);
       steps.push({ type: 'entry', key: entry.interaction.id, entry, start: at, end: at });
@@ -228,7 +233,7 @@ export function timelineRows(
     const item = entry.item;
     if ((item.kind === 'reasoning' && !item.text?.trim() && !item.compact?.has_reasoning) || skip?.(item)) continue;
     // Live UAM calls already have a conversation row or approval card.
-    if (live && openCall(item.tool?.status) && isUamCall(item.tool)) continue;
+    if (itemLive(item, { live, liveSince }) && openCall(item.tool?.status) && isUamCall(item.tool)) continue;
     const start = Date.parse(item.time);
     // No recorded end, no gap after it: nothing is inferred from what followed.
     const end = item.ended_at ? Date.parse(item.ended_at) : Number.NaN;
