@@ -400,9 +400,14 @@ test('autopilot keeps working without a new message until the agent marks the ta
   await pickMode(page, 'Autopilot');
   await expect(page.getByRole('button', { name: 'Permissions and execution: Safe · Autopilot' })).toBeVisible();
   await send(page, 'two steps please');
-  await expect(conversation(page).getByText('Step one done.')).toBeVisible();
-  await expect(conversation(page).getByText('Both steps done.')).toBeVisible();
+  const log = conversation(page);
+  await expect(log.getByText('Both steps done.', { exact: true })).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
+  // A fast continuation can finish before the browser sees the first step on its own.
+  const progress = log.getByText('Step one done.', { exact: true });
+  await expect(progress).toBeHidden();
+  await log.getByText('Progress update', { exact: true }).click();
+  await expect(progress).toBeVisible();
   // One continuation ran without a message from the user, and completing the task ended the run.
   expect(model.served().filter((s) => s.fixture === 'continue step 0')).toHaveLength(1);
 });
