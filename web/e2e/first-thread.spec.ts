@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   conversation,
@@ -11,12 +12,20 @@ import {
   threadState,
 } from './harness';
 
+const projectLogo =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>';
+
 test('a Project added with the folder picker gets its first Thread on the first Send', async ({
   page,
   workdir,
   model,
 }) => {
   const name = path.basename(workdir);
+  fs.writeFileSync(path.join(workdir, 'logo.svg'), projectLogo);
+  const suggestions: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/icon')) suggestions.push(r.url());
+  });
   model
     .reply('first message here', 'First reply from the mock.')
     .title('first message here', 'Mock title for the first thread');
@@ -50,6 +59,8 @@ test('a Project added with the folder picker gets its first Thread on the first 
   const row = rows.filter({ hasText: 'Mock title for the first thread' });
   await expect(row).toHaveCount(1);
   await expect(row).toContainText(name);
+  await expect(row.locator('[data-project-icon="project"] img')).toHaveJSProperty('naturalWidth', 24);
+  expect(suggestions).toEqual([]);
   await expect(page.getByRole('heading', { level: 1, name: 'Mock title for the first thread' })).toBeVisible();
 });
 
@@ -77,8 +88,19 @@ test('Regenerate title asks the model again from the conversation and replaces a
   await page.keyboard.press('Enter');
   await expect(heading('My own name')).toBeVisible();
 
+  const badge = page
+    .getByRole('list', { name: 'Unsettled threads', exact: true })
+    .getByRole('listitem')
+    .filter({ hasText: project.name })
+    .locator('[data-project-icon]');
+  await expect(badge).toBeVisible();
+  await expect(badge.locator('img')).toHaveCount(0);
+  fs.mkdirSync(path.join(project.dir, 'public'));
+  fs.writeFileSync(path.join(project.dir, 'public/favicon.svg'), projectLogo);
   await (await menu()).getByRole('menuitem', { name: 'Regenerate title' }).click();
   await expect(heading('Spinning widget fix')).toBeVisible();
+  await expect(badge.locator('img')).toHaveJSProperty('naturalWidth', 24);
   await page.reload();
   await expect(heading('Spinning widget fix')).toBeVisible();
+  await expect(badge.locator('img')).toHaveJSProperty('naturalWidth', 24);
 });

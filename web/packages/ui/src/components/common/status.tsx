@@ -282,19 +282,32 @@ export function projectIcon(badge: Badge) {
 
 /** The adjacent project name supplies the accessible label. */
 export function ProjectBadge({ badge, className }: Readonly<{ badge: Badge; className?: string }>) {
+  const [failed, setFailed] = useState<string>();
+  const image = !badge.pinned && badge.image?.url !== failed ? badge.image : undefined;
   const [icon, , Glyph] = projectIcon(badge);
   return (
     <span
       aria-hidden="true"
-      data-project-icon={icon}
+      data-project-icon={image ? 'project' : icon}
       className={cn(
         'inline-flex size-4.5 shrink-0 items-center justify-center rounded-xs text-title leading-none',
-        BADGE_BG[badge.color],
-        BADGE_TEXT[badge.color],
+        !image && BADGE_BG[badge.color],
+        !image && BADGE_TEXT[badge.color],
         className,
       )}
     >
-      {Glyph ? <Glyph className="size-[0.95em]!" strokeWidth={2.25} /> : icon}
+      {image ? (
+        <img
+          src={image.url}
+          alt=""
+          className="size-full rounded-[inherit] object-contain"
+          onError={() => setFailed(image.url)}
+        />
+      ) : Glyph ? (
+        <Glyph className="size-[0.95em]!" strokeWidth={2.25} />
+      ) : (
+        icon
+      )}
     </span>
   );
 }

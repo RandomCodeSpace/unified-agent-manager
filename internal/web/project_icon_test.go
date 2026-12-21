@@ -57,7 +57,7 @@ func TestProjectIcon(t *testing.T) {
 	ts.want(t, 200, http.MethodPatch, path, `{"badge":{"icon":"🚀","color":"teal"}}`, withCookie(ts))
 	saved, err := m.patchProject(id, projectPatch{initial: &before, Badge: &badgePatch{Icon: "code", Color: "red"}})
 	noErr(t, err)
-	if saved.Badge != (Badge{Icon: "🚀", Color: "teal", Text: before.Badge.Text}) {
+	if saved.Badge != (Badge{Icon: "🚀", Color: "teal", Text: before.Badge.Text, Pinned: true}) {
 		t.Fatalf("late decision overwrote edit: %+v", saved.Badge)
 	}
 }

@@ -262,6 +262,8 @@ func (m *Manager) retitle(job retitleJob) {
 		}
 	}()
 	defer log.Recover("title check", &m.mu)
+	// A new project icon matters even if the Decision model keeps the title.
+	m.refreshProjectImage(s.projectID)
 	change := !job.check
 	if job.check {
 		result, err := m.Decide(m.ctx, DecisionRequest{Purpose: purposeTitleCheck, TaskID: s.id, Instructions: titleCheckInstructions,

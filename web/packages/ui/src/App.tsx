@@ -1395,6 +1395,7 @@ export default function App() {
                           onClose={() => setDialogOpen(false)}
                           onClosed={() => setDialog(null)}
                           project={dialog.project}
+                          liveBadge={state.projects.find((p) => p.id === dialog.project.id)?.badge}
                           tasks={tasksOf(state.sessions, dialog.project.id)}
                           onRoutines={() => showRoutines(dialog.project.id)}
                           onUpdated={(p) => dispatch({ type: 'upsert_project', project: p })}

@@ -102,12 +102,12 @@ export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Tra
     projects: async () => (await call<{ projects: Project[] }>('GET', '/api/projects')).projects,
     createProject: (body: { dir: string; name?: string }) => call<Project>('POST', '/api/projects', body),
     suggestProjectIcon: (id: string, options: { assign?: boolean; exclude?: string }) =>
-      call<{ icon: string; local: boolean }>('POST', `/api/projects/${enc(id)}/icon`, options),
+      call<{ icon: string; local: boolean; image?: Badge['image'] }>('POST', `/api/projects/${enc(id)}/icon`, options),
     updateProject: (
       id: string,
       body: {
         name?: string;
-        badge?: { icon: string; color: Badge['color'] };
+        badge?: { icon: string; color: Badge['color']; pinned?: boolean };
         branch_link?: string;
         output_style?: string;
         skills?: string[] | null;

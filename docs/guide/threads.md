@@ -6,6 +6,7 @@ status: current
 topics: [projects, threads, sidebar, settle, archive, history, since-you-left]
 covers:
   - internal/web/git_pending.go
+  - internal/web/project_image.go
   - internal/web/settle_suggestion.go
   - web/e2e/nav-sidebar.spec.ts
   - web/e2e/nav-projects.spec.ts
@@ -27,15 +28,28 @@ create one. Turn on **Show hidden** for dot-folders. If only the first
 Choose **Continue**, review the path, name the Project and add it.
 Selecting a directory already in UAM takes you to its Project.
 
-Each Project gets a local icon. When you add a Project, you can let the
-decision model choose an emoji using only the Project name. Clear the
-checkbox to skip the call. Existing Projects keep their local icon until
-you change it.
+UAM uses an icon from the Project folder when it finds one. Put
+`.uam/icon.svg` or `.uam/icon.png` in the Project to give it priority.
+UAM also checks common names such as `favicon.ico`, `favicon.svg`,
+`icon.png` and `logo.svg` in the root and in folders such as `public/`,
+`static/` and `assets/`. Each file can be up to 512 KiB. In **Search**,
+open **Edit project** to see which file UAM selected.
 
-In **Search**, open **Edit project** and select **Choose icon** to pick a
-symbol, emoji or colour. **Regenerate** asks the decision model for a
-different emoji using the saved name. If the model cannot choose, UAM picks
-an emoji locally. **Save** applies the preview.
+UAM checks when it adds or loads the Project and when it generates or
+rechecks a Thread title. After you add, replace or remove an icon, use
+**Regenerate title** on a Thread in the Project to refresh it. The icon
+can change even if the title stays the same. Removing the last icon
+restores the saved badge.
+
+If UAM finds no icon when you add the Project, the optional AI suggestion
+uses only the Project name. Clear the checkbox to skip that call.
+**Regenerate** in **Edit project** also checks for a file first. If it
+finds none, it asks the decision model for an emoji. If the model cannot
+choose, UAM picks one locally.
+
+**Choose icon** lets you pick a symbol, emoji or colour. A symbol or emoji
+you pick overrides the file until you select the option to use the
+Project icon again. **Save** applies your choice.
 
 **Project settings…** in a Thread's menu opens the same dialog for that
 Thread's Project. You can also use **Edit project** to change the Project

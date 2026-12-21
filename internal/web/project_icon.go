@@ -6,8 +6,9 @@ import (
 )
 
 type badgePatch struct {
-	Icon  string `json:"icon"`
-	Color string `json:"color"`
+	Icon   string `json:"icon"`
+	Color  string `json:"color"`
+	Pinned *bool  `json:"pinned"`
 }
 
 var projectIcons = []DecisionOption{
@@ -63,15 +64,15 @@ func (s *Server) handleProjectIcon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m := s.m
-	m.mu.Lock()
-	p := m.projects[r.PathValue("id")]
-	if p == nil {
-		m.mu.Unlock()
+	project, ok := m.refreshProjectImage(r.PathValue("id"))
+	if !ok {
 		writeFailure(w, errProjectNotFound)
 		return
 	}
-	project := *p
-	m.mu.Unlock()
+	if project.image != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"icon": project.Badge.Icon, "image": project.image, "local": true})
+		return
+	}
 	if body.Assign && project.Badge.Icon != "" {
 		writeJSON(w, http.StatusOK, map[string]any{"icon": project.Badge.Icon, "local": false})
 		return

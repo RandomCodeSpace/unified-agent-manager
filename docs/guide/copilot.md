@@ -183,9 +183,10 @@ Removing a model selected for Utility work clears that choice.
 
 In **Settings → Models → Decision model**, choose the account default,
 a listed Copilot decision model or a custom model. The selected model
-receives project names for icons, CI details for failure classification
-and excerpts of conversations for settle checks. Choose a provider you
-trust with that data.
+receives project names for requested icon suggestions when no local icon
+is found, CI details for failure classification and excerpts of
+conversations for settle checks. UAM never sends icon files to the model.
+Choose a provider you trust with that data.
 
 Under **Custom providers**, choose **Decision only** or **Chat and decision**.
 For a new decision role, **Decision API** defaults to **System One**.

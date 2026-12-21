@@ -228,6 +228,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("PATCH /api/projects/{id}", s.handleUpdateProject)
 	mux.HandleFunc("DELETE /api/projects/{id}", s.handleRemoveProject)
 	mux.HandleFunc("POST /api/projects/{id}/icon", s.handleProjectIcon)
+	mux.HandleFunc("GET /api/projects/{id}/icon", s.handleProjectImage)
 	mux.HandleFunc("POST /api/projects/{id}/branch-link/detect", s.handleDetectBranchLink)
 	mux.HandleFunc("GET /api/check-commands", s.handleCheckCommands)
 	mux.HandleFunc("GET /api/settings", s.handleSettings)

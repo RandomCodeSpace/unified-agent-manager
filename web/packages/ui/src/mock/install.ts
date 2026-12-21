@@ -2008,6 +2008,7 @@ export function install(): {
     if ((r = m(/^\/api\/projects\/([^/]+)\/icon$/)) && method === 'POST') {
       const p = st.projects.find((x) => x.id === decodeURIComponent(r![1]));
       if (!p) return fail(404, 'project not found');
+      if (p.badge.image) return json(200, { icon: p.badge.icon ?? '', image: p.badge.image, local: true });
       const icon = body.exclude === '🚀' ? '📦' : '🚀';
       if (body.assign && !p.badge.icon) {
         p.badge = { ...p.badge, icon };
@@ -2083,7 +2084,7 @@ export function install(): {
           return fail(400, 'the branch link must contain {branch} exactly once, where the branch name goes');
         if (body.name !== undefined)
           p.name = String(body.name).trim() || p.dir.split('/').filter(Boolean).pop() || p.dir;
-        if (body.badge) p.badge = { ...p.badge, ...(body.badge as Pick<Badge, 'color' | 'icon'>) };
+        if (body.badge) p.badge = { ...p.badge, ...(body.badge as Pick<Badge, 'color' | 'icon' | 'pinned'>) };
         p.branch_link = link;
         for (const t of st.tasks) if (t.project_id === p.id) broadcast('session', { session: summary(t) });
         broadcast('project', { project: p });

@@ -37,17 +37,21 @@ func originWebURL(ctx context.Context, dir string) string {
 	return projectWebURL(link)
 }
 
-// MarshalJSON adds web_url, the Project's page on the web, when uam knows
-// it: from its branch link, else from its origin remote as last read with
-// its branch (refreshBranches).
+// MarshalJSON adds the local image to the badge and the Project's web
+// address from its branch link or its origin remote (refreshBranches).
 func (p Project) MarshalJSON() ([]byte, error) {
 	type plain Project
+	type badge struct {
+		Badge
+		Image *projectImage `json:"image,omitempty"`
+	}
 	var link string
 	if p.BranchLink != nil {
 		link = *p.BranchLink
 	}
 	return json.Marshal(struct {
 		plain
+		Badge  badge  `json:"badge"`
 		WebURL string `json:"web_url,omitempty"`
-	}{plain(p), cmp.Or(projectWebURL(link), p.originWeb)})
+	}{plain(p), badge{p.Badge, p.image}, cmp.Or(projectWebURL(link), p.originWeb)})
 }
