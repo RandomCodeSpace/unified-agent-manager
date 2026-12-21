@@ -427,17 +427,18 @@ type GitLabHostPatch struct {
 // source, or is empty for a saved key. KeyPresent reports availability; no key
 // value is ever sent. KeyError says why a saved key is not available.
 type CustomModel struct {
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name,omitempty"`
-	BaseURL     string `json:"base_url"`
-	ModelID     string `json:"model_id"`
-	Vision      bool   `json:"vision,omitempty"`
-	Role        string `json:"role,omitempty"`
-	SystemOne   bool   `json:"system_one,omitempty"`
-	WireAPI     string `json:"wire_api,omitempty"`
-	APIKeyEnv   string `json:"api_key_env"`
-	KeyPresent  bool   `json:"key_present"`
-	KeyError    string `json:"key_error,omitempty"`
+	Name        string   `json:"name"`
+	DisplayName string   `json:"display_name,omitempty"`
+	BaseURL     string   `json:"base_url"`
+	ModelID     string   `json:"model_id"`
+	Vision      bool     `json:"vision,omitempty"`
+	Role        string   `json:"role,omitempty"`
+	SystemOne   bool     `json:"system_one,omitempty"`
+	WireAPI     string   `json:"wire_api,omitempty"`
+	APIKeyEnv   string   `json:"api_key_env"`
+	KeyPresent  bool     `json:"key_present"`
+	KeyError    string   `json:"key_error,omitempty"`
+	Efforts     []string `json:"efforts,omitempty"`
 }
 
 // AccountUsage is the GET /api/usage response: the account quotas of every

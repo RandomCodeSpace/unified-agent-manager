@@ -20,6 +20,9 @@ func (p *webProvider) SetCustomModels(models []agentapi.CustomModel) {
 	p.customMu.Lock()
 	defer p.customMu.Unlock()
 	p.custom = slices.Clone(models)
+	for i := range p.custom {
+		p.custom[i].Efforts = slices.Clone(p.custom[i].Efforts)
+	}
 }
 
 func (p *webProvider) customModels() []agentapi.CustomModel {
@@ -61,17 +64,24 @@ func byom(models []agentapi.CustomModel) ([]copilot.NamedProviderConfig, []copil
 		if !slices.ContainsFunc(providers, func(pc copilot.NamedProviderConfig) bool { return pc.Name == m.Name }) {
 			providers = append(providers, copilot.NamedProviderConfig{Name: m.Name, Type: "openai", WireAPI: m.WireAPI, BaseURL: m.BaseURL, APIKey: cmp.Or(m.APIKey, os.Getenv(m.APIKeyEnv)), AllowRequestRewrites: m.AllowRequestRewrites})
 		}
-		out = append(out, copilot.ProviderModelConfig{ID: m.ModelID, Provider: m.Name, Name: cmp.Or(m.DisplayName, m.SelectionID()), Capabilities: &rpc.ModelCapabilitiesOverride{Supports: &rpc.ModelCapabilitiesOverrideSupports{Vision: copilot.Bool(m.Vision)}}})
+		out = append(out, copilot.ProviderModelConfig{ID: m.ModelID, Provider: m.Name, Name: cmp.Or(m.DisplayName, m.SelectionID()), Capabilities: customCapabilities(m)})
 	}
 	return providers, out
 }
 
-// customCatalog lists the custom models as selectable models: no prices,
-// cost tier, efforts or context sizes. Image input is opted in per model.
+func customCapabilities(m agentapi.CustomModel) *rpc.ModelCapabilitiesOverride {
+	supports := &rpc.ModelCapabilitiesOverrideSupports{Vision: copilot.Bool(m.Vision)}
+	if len(m.Efforts) > 0 {
+		supports.ReasoningEffort = copilot.Bool(true)
+	}
+	return &rpc.ModelCapabilitiesOverride{Supports: supports}
+}
+
+// Custom models opt in to image input and reasoning levels independently.
 func customCatalog(models []agentapi.CustomModel) []agentapi.Model {
 	out := make([]agentapi.Model, 0, len(models))
 	for _, m := range models {
-		out = append(out, agentapi.Model{ID: m.SelectionID(), Name: cmp.Or(m.DisplayName, m.SelectionID()), Efforts: []string{}, ContextSizes: []agentapi.ContextSize{}, Media: &agentapi.Media{Images: m.Vision}})
+		out = append(out, agentapi.Model{ID: m.SelectionID(), Name: cmp.Or(m.DisplayName, m.SelectionID()), Efforts: append([]string{}, m.Efforts...), ContextSizes: []agentapi.ContextSize{}, Media: &agentapi.Media{Images: m.Vision}})
 	}
 	return out
 }
@@ -122,6 +132,7 @@ func (c *conversation) refreshCustomVision(ctx context.Context) error {
 	c.mu.Lock()
 	id, running := c.selected, c.turnRunning
 	vision := c.byom.models[id]
+	selection := c.selection
 	c.mu.Unlock()
 	m, ok := c.p.customModel(id)
 	if !ok || m.Vision == vision {
@@ -130,8 +141,11 @@ func (c *conversation) refreshCustomVision(ctx context.Context) error {
 	if running {
 		return fmt.Errorf("vision settings changed; wait for the current turn to finish before sending images")
 	}
-	// Custom models offer no effort or context-size choices.
-	return c.SetModel(ctx, id, "", "default")
+	effort := ""
+	if selection != nil && selection.model == id && slices.Contains(m.Efforts, selection.effort) {
+		effort = selection.effort
+	}
+	return c.SetModel(ctx, id, effort, "default")
 }
 
 // addProviders converts the SDK's session config types to the

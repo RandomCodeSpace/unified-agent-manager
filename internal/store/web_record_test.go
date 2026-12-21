@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -375,7 +376,7 @@ func TestWebModelSettingsLoadClean(t *testing.T) {
 	t.Run("custom models", func(t *testing.T) {
 		s := openTestStore(t)
 		writeLegacyV4State(t, s, `,"web_settings":{"later_setting":"t","custom_models":[`+
-			`{"name":"acme","display_name":"Acme Coder","base_url":"https://llm.example/v1","model_id":"coder","vision":true,"api_key_env":"UAM_BYOM_ACME"},`+
+			`{"name":"acme","display_name":"Acme Coder","base_url":"https://llm.example/v1","model_id":"coder","vision":true,"efforts":["low","high"],"api_key_env":"UAM_BYOM_ACME"},`+
 			`{"name":"acme","base_url":"https://other.example/v1","model_id":"other","api_key_env":"UAM_BYOM_ACME"},`+
 			`{"name":"bad/name","base_url":"https://llm.example/v1","model_id":"m","api_key_env":"UAM_BYOM_K"},`+
 			`{"name":"acme","display_name":"Dup","base_url":"https://llm.example/v1","model_id":"coder","api_key_env":"UAM_BYOM_ACME"},`+
@@ -392,7 +393,7 @@ func TestWebModelSettingsLoadClean(t *testing.T) {
 		}))
 		got := webSettingsMap(t, s.Path())
 		var models []WebCustomModel
-		if err := json.Unmarshal(got["custom_models"], &models); err != nil || string(got["later_setting"]) != `"t"` || len(models) != 1 || models[0] != loaded[0] {
+		if err := json.Unmarshal(got["custom_models"], &models); err != nil || string(got["later_setting"]) != `"t"` || !reflect.DeepEqual(models, loaded[:1]) {
 			t.Fatalf("saved web_settings = %s, %v", got, err)
 		}
 	})
@@ -404,15 +405,23 @@ func TestValidCustomModels(t *testing.T) {
 	with := func(f func(*WebCustomModel)) WebCustomModel { m := valid; f(&m); return m }
 	ok(t, ValidCustomModel(with(func(m *WebCustomModel) { m.Role = "decision" })))
 	ok(t, ValidCustomModel(with(func(m *WebCustomModel) { m.Role = "chat-decision"; m.Vision = true })))
+	ok(t, ValidCustomModel(with(func(m *WebCustomModel) {
+		m.Role, m.WireAPI = "chat-decision", "responses"
+		m.Efforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+	})))
 	for name, m := range map[string]WebCustomModel{
-		"slash name": with(func(m *WebCustomModel) { m.Name = "a/b" }),
-		"empty name": with(func(m *WebCustomModel) { m.Name = "" }),
-		"long name":  with(func(m *WebCustomModel) { m.Name = strings.Repeat("a", MaxCustomModelNameBytes+1) }),
-		"ftp url":    with(func(m *WebCustomModel) { m.BaseURL = "ftp://llm.example/v1" }),
-		"no host":    with(func(m *WebCustomModel) { m.BaseURL = "https:///v1" }),
-		"userinfo":   with(func(m *WebCustomModel) { m.BaseURL = "https://user:pw@llm.example/v1" }),
-		"query":      with(func(m *WebCustomModel) { m.BaseURL = "https://llm.example/v1?key=x" }),
-		"fragment":   with(func(m *WebCustomModel) { m.BaseURL = "https://llm.example/v1#x" }),
+		"unknown effort":      with(func(m *WebCustomModel) { m.Efforts = []string{"fusion-high"} }),
+		"duplicate effort":    with(func(m *WebCustomModel) { m.Efforts = []string{"low", "low"} }),
+		"none on completions": with(func(m *WebCustomModel) { m.Efforts = []string{"none"} }),
+		"decision effort":     with(func(m *WebCustomModel) { m.Role = "decision"; m.Efforts = []string{"high"} }),
+		"slash name":          with(func(m *WebCustomModel) { m.Name = "a/b" }),
+		"empty name":          with(func(m *WebCustomModel) { m.Name = "" }),
+		"long name":           with(func(m *WebCustomModel) { m.Name = strings.Repeat("a", MaxCustomModelNameBytes+1) }),
+		"ftp url":             with(func(m *WebCustomModel) { m.BaseURL = "ftp://llm.example/v1" }),
+		"no host":             with(func(m *WebCustomModel) { m.BaseURL = "https:///v1" }),
+		"userinfo":            with(func(m *WebCustomModel) { m.BaseURL = "https://user:pw@llm.example/v1" }),
+		"query":               with(func(m *WebCustomModel) { m.BaseURL = "https://llm.example/v1?key=x" }),
+		"fragment":            with(func(m *WebCustomModel) { m.BaseURL = "https://llm.example/v1#x" }),
 		"long url": with(func(m *WebCustomModel) {
 			m.BaseURL = "https://llm.example/" + strings.Repeat("a", MaxCustomModelURLBytes)
 		}),

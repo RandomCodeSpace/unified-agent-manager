@@ -158,10 +158,21 @@ sends the key to the endpoint.
 2. Enter an **API key** to store it encrypted on the server, or choose
    **Environment variable** and enter only the name, starting with
    `UAM_BYOM_`. Set its value in the service environment and restart UAM.
-3. Choose **Load models**, select the models to keep, or enter an unlisted
+3. Set **Chat API** to **Chat Completions** or **Responses**. UAM uses
+   the same chat API for every chat model on this provider.
+4. Choose **Load models**, select the models to keep, or enter an unlisted
    model ID manually. Enable vision only for models that accept images.
    Choose **Chat**, **Chat and decision** or **Decision only**. Only chat
    models appear in the composer.
+5. Under each chat model, expand **Reasoning effort** and select the levels
+   the model accepts. Leave them unchecked to keep the provider default.
+   After saving, choose a level in the composer's effort menu or in
+   **Settings → New threads**. **None** requests no reasoning and is
+   available only with Responses. These levels apply to chat turns.
+
+When you switch back to **Default** on a Responses model, Copilot CLI
+1.0.127 sends an empty `reasoning.effort` string. If your endpoint rejects
+that value, choose an explicit level it supports.
 
 If the service can't read its encryption key (`byom.key`), re-enter the
 affected keys. For a missing environment key, fix the service environment

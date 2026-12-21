@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -347,6 +348,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		}
 		list := slices.Clone(*p.CustomModels)
 		for i := range list {
+			list[i].Efforts = slices.Clone(list[i].Efforts)
 			c := &list[i]
 			if c.APIKeyEnv != "" || c.APIKey != "" {
 				continue
@@ -362,7 +364,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		if err := store.ValidCustomModels(list); err != nil {
 			return Settings{}, newError(http.StatusBadRequest, "%s", err.Error())
 		}
-		customKeysChanged = !slices.Equal(list, cfg.WebSettings.CustomModels)
+		customKeysChanged = !reflect.DeepEqual(list, cfg.WebSettings.CustomModels)
 		p.CustomModels = &list
 	}
 	var gitLabHosts []store.WebGitLabHost
@@ -603,7 +605,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			next.SettleCheckMinutes = nil
 		}
 	}
-	customChanged := customKeysChanged || !slices.Equal(next.CustomModels, current.CustomModels)
+	customChanged := customKeysChanged || !reflect.DeepEqual(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
 	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.Backups == current.Backups && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.RetitleThreads == current.RetitleThreads && next.AutoModeRecovery == current.AutoModeRecovery && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.ProviderIcons == current.ProviderIcons && next.Autopilot == current.Autopilot && next.AllowAllLaunch == current.AllowAllLaunch && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecAutoRun == current.SpecAutoRun && next.SDDExtensionSteps == current.SDDExtensionSteps && next.SDDSpecsRepo == current.SDDSpecsRepo && next.SDDSuggestExtensions == current.SDDSuggestExtensions && next.SDDGitLabIssues == current.SDDGitLabIssues && next.SDDStepAgents == current.SDDStepAgents && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {

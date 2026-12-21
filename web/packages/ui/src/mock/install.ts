@@ -1889,7 +1889,7 @@ export function install(): {
             .map((c) => ({
               id: `${c.name}/${c.model_id}`,
               name: c.display_name || `${c.name}/${c.model_id}`,
-              efforts: [],
+              efforts: c.efforts ?? [],
               context_sizes: [],
               media: { images: !!c.vision, pdf: false },
             })),

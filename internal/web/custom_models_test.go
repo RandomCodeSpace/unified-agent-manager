@@ -33,7 +33,7 @@ func (p *customProvider) SetCustomModels(models []agentapi.CustomModel) {
 	p.got = append(p.got, models)
 	list := []agentapi.Model{{ID: "own"}}
 	for _, m := range models {
-		list = append(list, agentapi.Model{ID: m.SelectionID(), Name: m.DisplayName, Media: &agentapi.Media{Images: m.Vision}})
+		list = append(list, agentapi.Model{ID: m.SelectionID(), Name: m.DisplayName, Efforts: m.Efforts, Media: &agentapi.Media{Images: m.Vision}})
 	}
 	p.SetModels(list, nil)
 }
@@ -159,6 +159,39 @@ func TestCustomModelsRoute(t *testing.T) {
 	}
 	if got := patch(`{"custom_models":[]}`, http.StatusOK); got != `{"send_default":"steer","terminal":false,"allow_all_launch":true,"spec_tools":true`+sddFirstDefaults+`}` {
 		t.Fatalf("remove = %s", got)
+	}
+}
+
+func TestCustomModelEfforts(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	prov := &customProvider{Provider: agenttest.NewProvider("fake", allCaps)}
+	m := startManager(t, st, prov)
+	model, plain := acme, acme
+	model.WireAPI, plain.WireAPI, plain.ModelID = "responses", "responses", "plain"
+	model.Efforts = []string{"low", "xhigh"}
+	settings, err := m.UpdateSettings(SettingsPatch{CustomModels: customModels(model, plain)})
+	noErr(t, err)
+	model.Efforts[0] = "high"
+	snapshot := snapshotSettings(settings)
+	snapshot.CustomModels[0].Efforts[0] = "high"
+	if !slices.Equal(settings.CustomModels[0].Efforts, []string{"low", "xhigh"}) {
+		t.Fatal("custom model settings share mutable efforts")
+	}
+	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir()), Model: "acme/coder", Effort: "low"})
+	noErr(t, err)
+	if _, err := m.SetModel(sum.ID, nil, new("high"), nil); statusOf(err) != http.StatusBadRequest {
+		t.Fatalf("unlisted effort: %v", err)
+	}
+	sum, err = m.SetModel(sum.ID, nil, new("xhigh"), nil)
+	noErr(t, err)
+	if sum.Effort != "xhigh" {
+		t.Fatalf("selected effort = %q", sum.Effort)
+	}
+	sum, err = m.SetModel(sum.ID, new("acme/plain"), nil, nil)
+	noErr(t, err)
+	if sum.Effort != "" {
+		t.Fatalf("model with no levels inherited %q", sum.Effort)
 	}
 }
 

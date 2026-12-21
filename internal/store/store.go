@@ -1303,6 +1303,8 @@ type WebCustomModel struct {
 	Vision      bool   `json:"vision,omitempty"`
 	Role        string `json:"role,omitempty"`
 	SystemOne   bool   `json:"system_one,omitempty"`
+	// Efforts lists the chat reasoning levels the endpoint accepts for this model.
+	Efforts []string `json:"efforts,omitempty"`
 	// WireAPI is "", "completions" (the default) or "responses".
 	WireAPI   string `json:"wire_api,omitempty"`
 	APIKeyEnv string `json:"api_key_env"`
@@ -1346,8 +1348,25 @@ func ValidCustomModel(m WebCustomModel) error {
 		if m.Vision {
 			return errors.New("only chat models support vision")
 		}
+		if len(m.Efforts) != 0 {
+			return errors.New("only chat models support reasoning effort")
+		}
 	default:
 		return errors.New("unknown custom model role")
+	}
+	for i, effort := range m.Efforts {
+		switch effort {
+		case "none":
+			if m.WireAPI != "responses" {
+				return errors.New("reasoning effort none requires the Responses API")
+			}
+		case "minimal", "low", "medium", "high", "xhigh", "max":
+		default:
+			return errors.New("unknown custom model reasoning effort")
+		}
+		if slices.Contains(m.Efforts[:i], effort) {
+			return errors.New("duplicate custom model reasoning effort")
+		}
 	}
 	switch {
 	case len(m.Name) > MaxCustomModelNameBytes || !customModelName.MatchString(m.Name):

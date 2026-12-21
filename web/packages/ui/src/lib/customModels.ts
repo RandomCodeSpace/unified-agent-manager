@@ -4,6 +4,12 @@ import type { CustomModel } from '../api';
 
 export type DecisionRole = { role: NonNullable<CustomModel['role']>; system_one: boolean };
 
+// The Copilot CLI sends "none" explicitly only on the Responses API.
+const levels = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+export function customEfforts(api: CustomModel['wire_api']): string[] {
+  return api === 'responses' ? ['none', ...levels] : levels;
+}
+
 /** A provider connection and its enabled models; entries with one name share the connection. */
 export interface CustomProvider {
   name: string;
@@ -56,6 +62,7 @@ export function withProvider(
   ids: readonly string[],
   vision?: readonly string[],
   roles?: ReadonlyMap<string, DecisionRole>,
+  efforts?: ReadonlyMap<string, string[]>,
 ): CustomModel[] {
   const stored = storedModels(models);
   const old = stored.filter((m) => m.name === original);
@@ -65,6 +72,8 @@ export function withProvider(
     const decision = roles ? roles.get(model_id) : previous;
     const role = decision?.role;
     const images = vision ? vision.includes(model_id) : previous?.vision;
+    const selected = efforts ? efforts.get(model_id) : previous?.efforts;
+    const offered = customEfforts(provider.wire_api).filter((level) => selected?.includes(level));
     return {
       name: provider.name,
       base_url: provider.base_url,
@@ -76,6 +85,7 @@ export function withProvider(
       ...(role ? { role } : {}),
       ...(role && decision?.system_one ? { system_one: true } : {}),
       ...(images && role !== 'decision' ? { vision: true } : {}),
+      ...(offered.length && role !== 'decision' ? { efforts: offered } : {}),
     };
   });
   const at = stored.findIndex((m) => m.name === original);

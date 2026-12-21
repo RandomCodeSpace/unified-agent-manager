@@ -18,7 +18,7 @@ import (
 var testCustom = []agentapi.CustomModel{
 	{Name: "acme", DisplayName: "Acme Coder", BaseURL: "https://llm.example/v1", ModelID: "coder", APIKeyEnv: "UAM_TEST_ACME_KEY"},
 	{Name: "acme", BaseURL: "https://llm.example/v1", ModelID: "org/fast", APIKeyEnv: "UAM_TEST_ACME_KEY"},
-	{Name: "local", BaseURL: "http://127.0.0.1:9/v1", ModelID: "m", Vision: true, WireAPI: "responses", APIKeyEnv: "UAM_TEST_LOCAL_KEY"},
+	{Name: "local", BaseURL: "http://127.0.0.1:9/v1", ModelID: "m", Vision: true, Efforts: []string{"low", "high"}, WireAPI: "responses", APIKeyEnv: "UAM_TEST_LOCAL_KEY"},
 }
 
 func wantRegistry(t *testing.T, providers []copilot.NamedProviderConfig, models []copilot.ProviderModelConfig) {
@@ -36,6 +36,9 @@ func wantRegistry(t *testing.T, providers []copilot.NamedProviderConfig, models 
 	for i, model := range models {
 		if model.Capabilities == nil || model.Capabilities.Supports == nil || model.Capabilities.Supports.Vision == nil || *model.Capabilities.Supports.Vision != testCustom[i].Vision {
 			t.Fatalf("model %s vision override = %+v", model.ID, model.Capabilities)
+		}
+		if effort := model.Capabilities.Supports.ReasoningEffort; (effort != nil && *effort) != (len(testCustom[i].Efforts) > 0) {
+			t.Fatalf("model %s reasoning override = %v", model.ID, effort)
 		}
 	}
 }
@@ -71,7 +74,7 @@ func TestWebCustomModelsReachEverySession(t *testing.T) {
 }
 
 // Models lists the account's models, then the custom ones by selection ID
-// with no price, cost tier, effort or context size; images are opt-in.
+// with no price, cost tier or context size. Images and effort are opt-in.
 func TestWebModelsAppendCustomModels(t *testing.T) {
 	t.Parallel()
 	fc := &fakeClient{models: []rpc.Model{{ID: "gpt-6-luna", Name: "GPT-6 Luna"}}}
@@ -93,8 +96,8 @@ func TestWebModelsAppendCustomModels(t *testing.T) {
 	if c.Prices != nil || c.CostTier != "" || c.DiscountPercent != 0 || len(c.Efforts) != 0 || len(c.ContextSizes) != 0 || c.Media == nil || c.Media.Images || c.Media.PDF {
 		t.Fatalf("custom model = %+v", c)
 	}
-	if c := models[3]; c.Media == nil || !c.Media.Images || c.Media.PDF {
-		t.Fatalf("vision model = %+v", c)
+	if c := models[3]; c.Media == nil || !c.Media.Images || c.Media.PDF || !slices.Equal(c.Efforts, []string{"low", "high"}) {
+		t.Fatalf("configured model = %+v", c)
 	}
 }
 
@@ -160,9 +163,10 @@ func TestWebCustomModelVisionEditsReachTheNextPrompt(t *testing.T) {
 	t.Setenv("UAM_TEST_ACME_KEY", "acme-secret")
 	h := openWeb(t)
 	models := slices.Clone(testCustom)
+	models[0].Efforts = []string{"high"}
 	h.p.SetCustomModels(models)
 	ctx := context.Background()
-	if err := h.conv.SetModel(ctx, "acme/coder", "", "default"); err != nil {
+	if err := h.conv.SetModel(ctx, "acme/coder", "high", "default"); err != nil {
 		t.Fatal(err)
 	}
 	for i, vision := range []bool{true, false, false} {
@@ -172,6 +176,9 @@ func TestWebCustomModelVisionEditsReachTheNextPrompt(t *testing.T) {
 			t.Fatal(err)
 		}
 		request := h.fs.modelRequests[len(h.fs.modelRequests)-1]
+		if request.ReasoningEffort == nil || *request.ReasoningEffort != "high" {
+			t.Fatal("vision change lost the selected effort")
+		}
 		if caps := request.ModelCapabilities; caps == nil || caps.Supports == nil || caps.Supports.Vision == nil || *caps.Supports.Vision != vision {
 			t.Fatalf("vision %t: switch = %+v", vision, request)
 		}

@@ -109,6 +109,18 @@ describe('settings in the toolbar', () => {
     expect(await screen.findByRole('button', { name: /^Effort and context size: High · 1M/ })).toBeTruthy();
   });
 
+  test('a thread can reset an effort its custom model no longer offers', async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't3')!;
+    task.model = 'openrouter/qwen/qwen3-coder';
+    task.effort = 'high';
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { user } = await openTask('t3');
+    await choose(user, /^Effort and context size: High/, 'Default');
+    expect(await screen.findByRole('button', { name: /^Effort and context size: Default/ })).toBeTruthy();
+  });
+
   test('Yolo with Autopilot is confirmed before it applies', async () => {
     const { user } = await openTask('t1');
     const safe = await openMenu(user, 'Permissions and execution: Safe · Interactive');

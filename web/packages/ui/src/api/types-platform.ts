@@ -778,6 +778,8 @@ export interface CustomModel {
   model_id: string;
   /** Enable image input for this model. Defaults to false. */
   vision?: boolean;
+  /** Reasoning levels this chat model accepts. Omit to use only the model default. */
+  efforts?: string[];
   wire_api?: 'completions' | 'responses';
   api_key_env: string;
   /** Write only. Omit to keep a saved key for the same provider connection. */

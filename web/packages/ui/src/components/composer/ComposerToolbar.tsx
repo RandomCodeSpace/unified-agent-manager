@@ -258,7 +258,8 @@ function ComposerToolbarView({
   const sizes = selectedModel?.context_sizes ?? [];
   const selectedSize = sizes.find((s) => s.id === contextSize);
   const contextLabel = selectedSize?.tokens ? formatCount(selectedSize.tokens) : sizeLabel(contextSize);
-  const noEffort = effortReason(selectedModel);
+  // A level removed from a custom model can still be reset to Default.
+  const noEffort = effort ? '' : effortReason(selectedModel);
   const noContext = contextReason(selectedModel, !!session.capabilities.context_size);
   // Neither can change (a model with no efforts and one context size): the picker shows one word and says why, instead of "Default · Default".
   const fixedTuning = !!noEffort && !!noContext;

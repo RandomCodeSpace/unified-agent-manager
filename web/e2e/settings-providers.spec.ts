@@ -135,10 +135,16 @@ test('a key from an environment variable that is set: the provider says where it
   // The service is started with the variable in its environment, as its user would export it.
   const wrapped = binaryWith({ [variable]: secret });
   const own = await ownService(browser, uam.mock.url, workdir, wrapped.bin);
-  // aimock's journal redacts keys: the provider's endpoint is a pass-through to aimock that notes them.
+  // Check the wire request before aimock redacts keys and normalizes Responses into chat messages.
   const keys: string[] = [];
+  const efforts: string[] = [];
   const endpoint = http.createServer((req, res) => {
     keys.push(req.headers.authorization ?? '');
+    if (req.url === '/v1/responses') {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk) => chunks.push(chunk));
+      req.on('end', () => efforts.push(JSON.parse(Buffer.concat(chunks).toString()).reasoning?.effort));
+    }
     req.pipe(
       http.request(uam.mock.url + req.url, { method: req.method, headers: req.headers }, (up) => {
         res.writeHead(up.statusCode!, up.headers);
@@ -166,7 +172,11 @@ test('a key from an environment variable that is set: the provider says where it
       .getByRole('radio', { name: 'Environment variable' })
       .click();
     await form.getByRole('textbox', { name: 'API key variable' }).fill(variable);
+    await form.getByRole('combobox', { name: 'Chat API' }).click();
+    await page.getByRole('option', { name: 'Responses', exact: true }).click();
     await addId(page, 'envset-1');
+    await form.getByText('Reasoning effort').click();
+    await form.getByRole('checkbox', { name: 'Extra high' }).check();
     await form.getByRole('button', { name: 'Save provider' }).click();
     await expect(form).toBeHidden();
     const saved = providers(page).getByRole('region', { name: `${name} models` });
@@ -189,10 +199,13 @@ test('a key from an environment variable that is set: the provider says where it
     await openHome(page);
     await newThread(page, own.project);
     await pickModel(page, 'envset-1', name);
+    await page.getByRole('button', { name: 'Effort and context size: Default', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Extra high' }).click();
     await send(page, 'use the variable key');
     await expect(conversation(page).getByText('Answered with the variable key.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(model.served().map((s) => s.request.model)).toEqual(['envset-1']);
+    expect(efforts).toEqual(['xhigh']);
     expect(keys.length).toBeGreaterThan(0);
     expect(new Set(keys)).toEqual(new Set([`Bearer ${secret}`]));
   } finally {
