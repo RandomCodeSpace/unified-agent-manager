@@ -147,7 +147,7 @@ describe('changes', () => {
     expect(menu.getByText('Recorded by session tracking; revert is only offered for edit-tool changes')).toBeTruthy();
   });
 
-  test('the open file shows its path as a reference, its row carries the whole path, and the header count stays on one line', async () => {
+  test('the open file shows its whole path, its row carries it too, and the head counts the viewed files once there is one', async () => {
     const { user } = await openTask('t1');
     await openChanges(user, /^Open changes/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
@@ -156,8 +156,10 @@ describe('changes', () => {
       'internal/vterm/redraw_test.go',
     );
     expect(sheet.getAllByText('internal/vterm/').length).toBeGreaterThan(0);
-    expect(sheet.getByText(/^\d+ of \d+ viewed$/)).toBeTruthy();
-    // Open, the path is whole: a file reference (css.test.ts).
+    expect(sheet.queryByText(/viewed$/)).toBeNull();
+    await user.click(sheet.getByRole('checkbox', { name: 'Viewed internal/vterm/redraw_test.go' }));
+    expect(sheet.getByText(/^1 of \d+ viewed$/)).toBeTruthy();
+    // Open, the path is whole (css.test.ts).
     const card = await openFile(user, sheet, 'internal/vterm/redraw_test.go');
     expect(card.getByText('redraw_test.go').parentElement!.textContent).toBe('internal/vterm/redraw_test.go');
   });
@@ -691,7 +693,7 @@ describe('changes', () => {
     };
     try {
       const { user } = await openTask('t-chart');
-      await user.click(await screen.findByRole('button', { name: 'Pinned charts, 2' }));
+      await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Pinned charts, 2' }));
       await waitFor(() => expect(aside('Pinned charts')).toBeTruthy());
       await overSettings(user, 'Pinned charts');
       await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: /^Changes/ }));
@@ -774,7 +776,7 @@ describe('one working ring per place', () => {
 describe('the Task header', () => {
   test('it holds the title, the state, the work column button, Terminal and the menu; the menu reaches Changes, the branch, charts and pages', async () => {
     wide();
-    const { user } = await openTask('t-chart');
+    const { user } = await openTask('t20');
     const header = screen.getByRole('heading', { level: 1 }).closest('header')!;
     const buttons = within(header)
       .getAllByRole('button')
@@ -786,8 +788,16 @@ describe('the Task header', () => {
     );
     const menu = await openMenu(user, 'Thread actions');
     expect(menu.getByRole('menuitem', { name: /^Changes/ })).toBeTruthy();
+    expect(menu.getByRole('menuitem', { name: /^Open feat\/\S+ on the web$/ })).toBeTruthy();
     expect(menu.getByRole('menuitem', { name: 'Pinned charts, 2' })).toBeTruthy();
     await user.keyboard('{Escape}');
+  });
+
+  test("the branch and the Project's pinned charts alone open no work column", async () => {
+    wide();
+    await openTask('t17');
+    expect(screen.queryByRole('button', { name: 'Work column' })).toBeNull();
+    expect(document.querySelector('[data-work-column]')).toBeNull();
   });
 
   test('the column button closes and opens the work column, and the choice is kept for this browser', async () => {

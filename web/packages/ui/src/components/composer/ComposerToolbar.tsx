@@ -614,26 +614,27 @@ function ComposerToolbarView({
                   />
                 </>
               )}
-              <Menu.Separator />
-              <Menu.Group>
-                <Menu.Label>Context size</Menu.Label>
-                {noContext ? (
-                  <p className="max-w-72 px-2 py-1 text-caption text-muted">{noContext}</p>
-                ) : (
-                  <Menu.RadioGroup
-                    value={contextSize}
-                    disabled={settingsLocked}
-                    onValueChange={(v) => onSettings({ context_size: v as string })}
-                    className="flex flex-wrap gap-0.5 px-1"
-                  >
-                    {!sizes.some((s) => s.id === 'default') && segment('default', 'Default', settingsLocked)}
-                    {sizes.map((s) => segment(s.id, `${sizeLabel(s.id)} · ${formatCount(s.tokens)}`, settingsLocked))}
-                  </Menu.RadioGroup>
-                )}
-                {sizes.some((s) => s.id === 'long_context') && !noContext && (
-                  <p className="px-2 py-0.5 text-caption text-muted">Long context may cost more.</p>
-                )}
-              </Menu.Group>
+              {/* A model with one size has nothing to choose here. */}
+              {!noContext && (
+                <>
+                  <Menu.Separator />
+                  <Menu.Group>
+                    <Menu.Label>Context size</Menu.Label>
+                    <Menu.RadioGroup
+                      value={contextSize}
+                      disabled={settingsLocked}
+                      onValueChange={(v) => onSettings({ context_size: v as string })}
+                      className="flex flex-wrap gap-0.5 px-1"
+                    >
+                      {!sizes.some((s) => s.id === 'default') && segment('default', 'Default', settingsLocked)}
+                      {sizes.map((s) => segment(s.id, `${sizeLabel(s.id)} · ${formatCount(s.tokens)}`, settingsLocked))}
+                    </Menu.RadioGroup>
+                    {sizes.some((s) => s.id === 'long_context') && (
+                      <p className="px-2 py-0.5 text-caption text-muted">Long context may cost more.</p>
+                    )}
+                  </Menu.Group>
+                </>
+              )}
             </>
           )}
           {trigger.tools.length > 0 && (

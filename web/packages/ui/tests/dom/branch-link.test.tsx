@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { openMenu, openSearch, openTask, sidebar, wide, type User } from './render';
+import { openMenu, openSearch, openTask, sidebar, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -17,31 +17,38 @@ async function editProject(user: User, name: string) {
 
 const mark = (link: HTMLElement) => link.querySelector('path')?.getAttribute('d') ?? '';
 
-test("the work column links a pushed branch on GitHub with GitHub's mark", async () => {
-  wide();
-  await openTask('t3');
-  const link = await screen.findByRole('link', {
-    name: 'Open feat/web-project-defaults-and-sidebar-revamp on the web',
-  });
-  expect(link.getAttribute('href')).toBe(
+/** The branch's row in the Thread menu: its mark, and the address a press opens. */
+async function branchItem(user: User, name: string) {
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  const item = (await openMenu(user, 'Thread actions')).getByRole('menuitem', { name });
+  const svg = item.querySelector('svg')!;
+  await user.click(item);
+  const [href, target, features] = open.mock.lastCall ?? [];
+  open.mockRestore();
+  expect(target).toBe('_blank');
+  expect(features).toContain('noopener');
+  return { svg, mark: svg.querySelector('path')?.getAttribute('d') ?? '', href };
+}
+
+test("the Thread menu opens a pushed branch on GitHub, with GitHub's mark", async () => {
+  const { user } = await openTask('t3');
+  const branch = await branchItem(user, 'Open feat/web-project-defaults-and-sidebar-revamp on the web');
+  expect(branch.href).toBe(
     'https://github.com/RandomCodeSpace/unified-agent-manager/tree/feat/web-project-defaults-and-sidebar-revamp',
   );
-  expect(link.getAttribute('target')).toBe('_blank');
-  expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-  expect(mark(link)).toMatch(new RegExp(`^${GITHUB_PATH}`));
+  expect(branch.mark).toMatch(new RegExp(`^${GITHUB_PATH}`));
 });
 
-test('an unpushed branch links the default branch and says so', async () => {
-  wide();
-  await openTask('t15');
-  const link = await screen.findByRole('link', { name: 'uam/remove-unused-exports is not pushed: open main' });
-  expect(link.getAttribute('href')).toBe('https://github.com/RandomCodeSpace/unified-agent-manager/tree/main');
+test('an unpushed branch opens the default branch and says so', async () => {
+  const { user } = await openTask('t15');
+  const branch = await branchItem(user, 'uam/remove-unused-exports is not pushed: open main');
+  expect(branch.href).toBe('https://github.com/RandomCodeSpace/unified-agent-manager/tree/main');
 });
 
 test('a Project without a branch link has no branch link', async () => {
-  wide();
-  await openTask('t6');
-  expect(screen.queryByRole('link', { name: /on the web|is not pushed/ })).toBeNull();
+  const { user } = await openTask('t6');
+  const menu = await openMenu(user, 'Thread actions');
+  expect(menu.queryByRole('menuitem', { name: /^Open \S+ on the web|is not pushed/ })).toBeNull();
 });
 
 test('a self-hosted GitLab project keeps its mark in Search and the Thread menu', async () => {
@@ -61,12 +68,11 @@ test('a self-hosted GitLab project keeps its mark in Search and the Thread menu'
   expect(mark(menu.getByRole('menuitem', { name: 'Open project on the web' }))).toMatch(new RegExp(`^${GITLAB_PATH}`));
 });
 
-test('Edit project detects, refuses and saves the branch link, and the work column follows it', async () => {
-  wide();
+test('Edit project detects, refuses and saves the branch link, and the Thread menu follows it', async () => {
   const { user } = await openTask('t8');
-  const header = await screen.findByRole('link', { name: 'Open main on the web' });
-  expect(header.getAttribute('href')).toBe('https://gitlab.example.com/web/notes-site/-/tree/main');
-  expect(mark(header)).toMatch(new RegExp(`^${GITLAB_PATH}`));
+  const branch = await branchItem(user, 'Open main on the web');
+  expect(branch.href).toBe('https://gitlab.example.com/web/notes-site/-/tree/main');
+  expect(branch.mark).toMatch(new RegExp(`^${GITLAB_PATH}`));
 
   const requests = vi.spyOn(window, 'fetch');
   let dialog = await editProject(user, 'notes-site');
@@ -90,11 +96,11 @@ test('Edit project detects, refuses and saves the branch link, and the work colu
     name: 'notes-site',
     branch_link: 'https://code.example.com/notes/tree/{branch}',
   });
-  const plain = await screen.findByRole('link', { name: 'Open main on the web' });
-  await waitFor(() => expect(plain.getAttribute('href')).toBe('https://code.example.com/notes/tree/main'));
-  expect(plain.querySelector('svg')?.classList.contains('lucide-external-link')).toBe(true);
+  const plain = await branchItem(user, 'Open main on the web');
+  expect(plain.href).toBe('https://code.example.com/notes/tree/main');
+  expect(plain.svg.classList.contains('lucide-external-link')).toBe(true);
 
-  // A rename leaves the link out; clearing it turns the header link off.
+  // A rename leaves the link out; clearing it takes the row out of the menu.
   dialog = await editProject(user, 'notes-site');
   await user.click(dialog.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: /Edit project/ })).toBeNull());
@@ -104,7 +110,8 @@ test('Edit project detects, refuses and saves the branch link, and the work colu
   dialog = await editProject(user, 'notes-site');
   await user.clear(dialog.getByRole('textbox', { name: 'Branch link' }));
   await user.click(dialog.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(screen.queryByRole('link', { name: /on the web/ })).toBeNull());
+  const menu = await openMenu(user, 'Thread actions');
+  expect(menu.queryByRole('menuitem', { name: 'Open main on the web' })).toBeNull();
   requests.mockRestore();
 });
 

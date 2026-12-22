@@ -27,7 +27,7 @@ import { retryWords, stopWords } from '../lib/stop';
 import { backgroundCommands, commandRunning, subagentName } from '../lib/subagents';
 import { fusionStep, reviews } from '../lib/fusion';
 import { todoLine, type TodoLine } from '../lib/todos';
-import { awaitsUser, duration, isSubagentCall, toolKind, uamToolWord } from '../lib/transcript';
+import { READ_TOOLS, awaitsUser, doing, duration, isSubagentCall, toolKind, uamToolWord } from '../lib/transcript';
 import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
 import { STATE_LABELS } from './common';
 import { Diff } from './WorkColumn';
@@ -118,8 +118,6 @@ export interface Live {
   item?: Item;
 }
 
-const READS = new Set(['view', 'read', 'list']);
-
 /**
  * The live line from what the service says the turn waits on (`turn_activity.phase`) and the main agent's newest
  * items: compaction, you, subagents with the main agent idle, a local tool, the model thinking, writing or not
@@ -180,20 +178,10 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
     const calls = items.filter((i) => i.kind === 'tool' && openCall(i.tool?.status) && !isSubagentCall(i));
     // A plain local phase may be a subagent's tool mid-turn: with no call of the main agent's running, it waits on them.
     if (running && !calls.length) return { mark: 'subagents', phase: waiting };
-    const reads = calls.filter((i) => READS.has(i.tool?.name.toLowerCase() ?? '')).length;
+    const reads = calls.filter((i) => READ_TOOLS.has(i.tool?.name.toLowerCase() ?? '')).length;
     const kind = toolKind(tool);
-    const arg = phase.detail || tool;
-    const words = READS.has(tool.toLowerCase())
-      ? reads > 1
-        ? `Reading ${plural(reads, 'file')}`
-        : `Reading ${arg}`
-      : kind === 'file'
-        ? `Editing ${arg}`
-        : kind === 'search'
-          ? `Searching ${arg}`
-          : kind === 'command'
-            ? `Running ${arg}`
-            : `Running ${[tool, phase.detail].filter(Boolean).join(' ')}`;
+    const words =
+      reads > 1 && READ_TOOLS.has(tool.toLowerCase()) ? `Reading ${plural(reads, 'file')}` : doing(tool, phase.detail);
     // The phase names the oldest running tool, so the peek's output is the oldest running command's.
     const item = kind === 'command' ? calls.find((i) => toolKind(i.tool?.name ?? '') === 'command') : undefined;
     // A call on a background shell (a read of it) counts from the shell's start, as the shell's own row does: one command, one clock.

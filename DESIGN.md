@@ -27,9 +27,9 @@ The [theme](web/packages/ui/src/index.css) and its
 
 [[guide/conversation#Conversation]] · [[guide/conversation#Receipts]] · [[guide/agents-and-automation#Subagents]]
 
-## Status line
+## Work column
 
-[[guide/conversation#Status line]] · [[guide/conversation#Each turn's todo list]] · [[guide/usage-and-budgets#Budget]]
+[[guide/conversation#Work column]] · [[guide/conversation#Each turn's todo list]] · [[guide/usage-and-budgets#Budget]]
 
 ## Confirmations
 

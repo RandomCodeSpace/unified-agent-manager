@@ -96,14 +96,14 @@ In a new Thread, also choose
 In an existing Thread, a draft and uploaded files can survive a reload.
 Before the first send, only the new draft's text is kept.
 
-## Status line
+## Work column
 
 The work column sits at the right of the conversation on a wide screen.
 It shows the Thread's **Todos**, **Agents** and **Changes**, then the
 checks and links: the finished turn's checks, the merge request,
-pipeline, issue, branch on the web, published pages, pinned charts, the
-spec feature and linked threads. A section shows only when it has
-something.
+pipeline, issue, published pages, pinned charts, the spec feature and
+linked threads. A section shows only when it has something. Without any
+of them, the conversation takes the full width.
 
 - Select a todo to read it in the list with its detail. Done items and
   the lists of earlier turns are folded.

@@ -2,8 +2,8 @@
 // agents keep beside the words. Its sections, each only when it has something: Todos (the current list, open work
 // first, done rows and earlier turns folded), Agents (subagents and background commands, running first), Changes
 // (the Thread's files with their line counts) and, without a head, the checks and links (the finished turn's
-// checks, the merge request, pipeline, issue, branch on the web, published pages, pinned charts, the spec
-// feature and linked threads). A row opens what it names: a todo's detail, a subagent in the Conversation pane,
+// checks, the merge request, pipeline, issue, published pages, pinned charts, the spec feature and linked
+// threads; the branch is on the composer, and its page on the web in the header's menu). A row opens what it names: a todo's detail, a subagent in the Conversation pane,
 // a command's output, a file's change. Flat: sections are parted by space alone, and one hairline parts the
 // column from the conversation. Each section renders on its own; only the clocks of running agents tick.
 
@@ -43,7 +43,7 @@ import {
 import { cn } from '../lib/cn';
 import { fusionStep, phaseCaption, phaseStatus } from '../lib/fusion';
 import { SPEC_TOOL_LABEL, headerWords } from '../lib/spec';
-import { formatMs } from '../lib/transcript';
+import { doingLine, formatMs } from '../lib/transcript';
 import { readJSON, writeJSON } from '../lib/storage';
 import { backgroundCommands, commandRunning, subagentName, type BackgroundCommand } from '../lib/subagents';
 import {
@@ -56,7 +56,7 @@ import {
   todoTally,
   tallyWords,
 } from '../lib/todos';
-import { HostMark, clockTime, useApp, useOffScreen } from './common';
+import { clockTime, useApp, useOffScreen } from './common';
 import { GitLabItemsContext, KindGlyph, PipelineNote, PipelineView, statusLabel } from './GitLabStrip';
 import { useDisclosure } from './Details';
 import { LinkedReader, useLinks } from './Messages';
@@ -147,7 +147,6 @@ export function useCurrentTodos(session: Pick<SessionDetail, 'id' | 'turn_activi
 /** The rows of the checks and links section, each only when the Thread has it. */
 export interface WorkLinks {
   checks?: { outcome: EvidenceCheck['outcome']; words: string; at?: string };
-  branch?: { href: string; label: string; name: string };
   pages: number;
   charts: number;
   spec?: { tool: SpecTool; feature: SpecFeature } | null;
@@ -163,9 +162,11 @@ export interface WorkActions {
 }
 
 const SECTION = 'flex min-w-0 flex-col pb-4';
-const HEAD =
-  'flex h-7 min-w-0 items-center gap-2 rounded-sm text-caption font-semibold text-ink [&>span:last-child]:ml-auto';
-const ROW = cn(rowClass, '-mx-2 w-[calc(100%+--spacing(4))] items-start py-1 text-ui pointer-coarse:min-h-11');
+const HEAD = 'flex h-7 min-w-0 items-center gap-2 rounded-sm text-caption font-semibold text-ink';
+const ROW = cn(
+  rowClass,
+  '-mx-2 w-[calc(100%+--spacing(4))] items-start py-1 text-ui pointer-coarse:py-3 pointer-coarse:has-[.text-meta]:py-1',
+);
 const RIGHT = 'ml-auto shrink-0 pl-2 text-caption font-normal tabular-nums text-muted';
 const GLYPH = 'mt-[3px] size-3.5 shrink-0';
 
@@ -190,7 +191,7 @@ function Head({
   const inner = (
     <>
       <span className="min-w-0 truncate">{label}</span>
-      {right !== undefined && <span className="shrink-0 font-normal tabular-nums text-muted">{right}</span>}
+      {right !== undefined && <span className="ml-auto shrink-0 font-normal tabular-nums text-muted">{right}</span>}
     </>
   );
   if (!onOpen) return <h3 className={cn(HEAD, 'mb-0.5')}>{inner}</h3>;
@@ -510,7 +511,7 @@ function SubagentLine({ s }: Readonly<{ s: Subagent }>) {
   const words = useScope((d) => rowSummary(d.summaries, s, d.task.interactions)) ?? '';
   return words ? (
     <span className={cn('truncate text-meta', words.startsWith('Needs ') ? 'text-attention' : 'text-muted')}>
-      {words}
+      {doingLine(words)}
     </span>
   ) : null;
 }
@@ -785,24 +786,14 @@ const CHECK_MARK = {
   running: <CircleDashed aria-hidden="true" className={cn(GLYPH, 'text-muted')} />,
 };
 
-/** Whether the checks and links section has a row. */
+/** Whether the checks and links section has something of this Thread's own: the Project's pinned charts alone open no column. */
 export function hasLinks(links: WorkLinks, gitlab: boolean, linked: boolean) {
-  return !!(
-    links.checks ||
-    links.branch ||
-    links.pages ||
-    links.charts ||
-    links.spec ||
-    links.issue ||
-    gitlab ||
-    linked
-  );
+  return !!(links.checks || links.pages || links.spec || links.issue || gitlab || linked);
 }
 
 /**
  * The checks and links, without a head: the finished turn's checks with their time (they open Changes, where the
- * evidence is), the branch's merge requests and pipeline, the issue the spec step started from, the branch on the
- * web, published pages, pinned charts, the spec feature, and the linked threads. Rows only for what exists.
+ * evidence is), the branch's merge requests and pipeline, the issue the spec step started from, published pages, pinned charts, the spec feature, and the linked threads. Rows only for what exists.
  */
 export const LinksSection = memo(function LinksSection({
   session,
@@ -823,8 +814,8 @@ export const LinksSection = memo(function LinksSection({
     (a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid,
   );
   const pipeline = gl?.state.pipeline;
-  if (!hasLinks(links, !!(mrs.length || pipeline), linked.available)) return null;
-  const { checks, branch, pages, charts, spec, issue } = links;
+  if (!links.charts && !hasLinks(links, !!(mrs.length || pipeline), linked.available)) return null;
+  const { checks, pages, charts, spec, issue } = links;
   const linkRow = (
     key: string,
     href: string,
@@ -948,8 +939,6 @@ export const LinksSection = memo(function LinksSection({
             undefined,
             `From GitLab issue #${issue.iid}, opens on GitLab`,
           )}
-        {branch &&
-          linkRow('branch', branch.href, <HostMark href={branch.href} />, branch.name, undefined, branch.label)}
         {pages > 0 && buttonRow('pages', <AppWindow />, 'Published pages', actions.toggleArtifacts, pages)}
         {charts > 0 && buttonRow('charts', <ChartLine />, 'Pinned charts', actions.toggleCharts, charts)}
         {spec &&
@@ -1047,7 +1036,7 @@ export function WorkColumn({
       aria-label="Work"
       hidden={hidden}
       data-work-column=""
-      className="relative w-78 shrink-0 overflow-x-hidden overflow-y-auto overscroll-contain border-l border-hairline px-4.5 pt-3.5"
+      className="relative w-78 shrink-0 overflow-x-hidden overflow-y-auto overscroll-contain border-l border-hairline px-4.5 pt-2"
     >
       {children}
     </aside>

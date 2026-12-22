@@ -462,7 +462,8 @@ export const TaskHeader = memo(
                 size="icon-md"
                 aria-label="Work column"
                 aria-pressed={column.shown}
-                className="text-muted"
+                // The column itself shows that it is open: no pressed fill beside it.
+                className="text-muted aria-pressed:not-hover:bg-transparent aria-pressed:text-muted"
                 onClick={column.onToggle}
               >
                 <PanelRight />

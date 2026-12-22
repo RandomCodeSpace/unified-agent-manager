@@ -395,6 +395,27 @@ export function completedChanges(items: readonly Item[]): number {
   return n;
 }
 
+/** What a local tool does now, in the live line's words: "Reading app.go", "Editing …", "Searching …", "Running npm test", else "Running <tool> <argument>". */
+export function doing(name: string, arg = ''): string {
+  const what = arg || name;
+  if (READ_TOOLS.has(name.toLowerCase())) return `Reading ${what}`;
+  switch (toolKind(name)) {
+    case 'file':
+      return `Editing ${what}`;
+    case 'search':
+      return `Searching ${what}`;
+    case 'command':
+      return `Running ${what}`;
+  }
+  return `Running ${[name, arg].filter(Boolean).join(' ')}`;
+}
+
+/** A subagent's line ("Running: view app.go") in the live line's words ("Reading app.go"); any other line as it is. */
+export function doingLine(line: string): string {
+  const m = /^Running: (\S+)(?: (.+))?$/s.exec(line);
+  return m && !uamToolWord(m[1], m[2]) ? doing(m[1], m[2]) : uamCallText(line);
+}
+
 /**
  * The line under a subagent's name in its row. Running: its current step from its own latest
  * item, which the browser holds only once its transcript was opened ("Running: bash npm test",

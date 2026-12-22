@@ -433,20 +433,8 @@ export const Task = memo(
       session.subagents.filter((a) => a.status === 'running').length + commands.filter(commandRunning).length;
     const totals = noGit ? null : changeTotals(panels.changes);
     const checks = checksResult(turnEvidence.evidence);
-    const branchHref = session.branch_link_url;
-    const branchName = session.branch ?? project?.branch;
     const nextLinks: WorkLinks = {
       checks: checks ? { ...checks, at: session.turn_timings?.at(-1)?.ended_at } : undefined,
-      branch: branchHref
-        ? {
-            href: branchHref,
-            name: session.branch_link_branch ?? branchName ?? 'Branch',
-            label:
-              session.branch_link_branch === branchName
-                ? `Open ${branchName} on the web`
-                : `${branchName} is not pushed: open ${session.branch_link_branch}`,
-          }
-        : undefined,
       pages: session.artifacts ?? 0,
       charts: project?.charts ?? 0,
       spec: panels.specHeader,
@@ -860,7 +848,7 @@ function useKeepPlace(scrollerRef: { current: HTMLElement | null }) {
 /** The row under a new Thread's composer: where the Thread will run (PlacePicker). A Thread's branch and time split are on the composer's control row. */
 function ComposerFoot({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div data-composer-foot="" className="flex h-8 min-w-0 items-center gap-1 pt-1.5 empty:hidden">
+    <div data-composer-foot="" className="flex h-8 min-w-0 items-center gap-1 pt-1.5 pointer-coarse:h-13 empty:hidden">
       {children}
     </div>
   );

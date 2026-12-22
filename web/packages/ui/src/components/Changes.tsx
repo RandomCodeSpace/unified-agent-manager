@@ -441,7 +441,7 @@ export function ChangesSheet({
               </>
             )}
             {committedCount > 0 && <span className="@max-[520px]/changes:sr-only"> · {committedCount} committed</span>}
-            {files.length > 0 && (
+            {viewedCount > 0 && (
               <span className="@max-[440px]/changes:sr-only">
                 {' '}
                 ·{' '}
@@ -456,7 +456,7 @@ export function ChangesSheet({
         )}
         {openFile && listed.length > 1 && (
           <span className="flex shrink-0 items-center">
-            <span className="px-1 text-caption whitespace-nowrap tabular-nums text-muted @max-[400px]/changes:sr-only">
+            <span className="sr-only">
               {at + 1} of {listed.length}
             </span>
             <Tip label="Previous file">
@@ -985,18 +985,15 @@ function OpenFile({
   const fileComments = useMemo(() => comments.filter((c) => c.path === f.path), [comments, f.path]);
   return (
     <section data-change-file={f.path} aria-label={f.path} className="flex min-h-40 min-w-0 flex-1 flex-col">
-      <div className="shrink-0 px-3 pb-1.5">
-        <p className="font-mono text-code-sm break-all text-file-link" translate="no">
-          {dir}
-          <span className="font-semibold">{name}</span>
-        </p>
+      <div className="shrink-0 px-3 py-1.5">
+        {/* The list beside it holds the status letter: the head is the name, its counts and what is exceptional. */}
         <div className="flex min-h-8 flex-wrap items-center gap-x-2 text-caption text-muted">
-          <span className="inline-flex shrink-0 items-center gap-1.5">
-            <StatusLetter status={f.status} />
-            {f.status}
-            {f.old_path && ` from ${f.old_path}`}
-          </span>
+          <p className="min-w-0 text-ui break-all text-muted" translate="no">
+            {dir}
+            <span className="font-semibold text-ink">{name}</span>
+          </p>
           <Counts file={f} />
+          {f.old_path && <span className="min-w-0 break-all">{`${f.status} from ${f.old_path}`}</span>}
           {risk && (
             <span className="inline-flex shrink-0 items-center gap-1 text-meta text-error" title={risk.detail}>
               <ShieldAlert aria-hidden="true" className="size-3" />

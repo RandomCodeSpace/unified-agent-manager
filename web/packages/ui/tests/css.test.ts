@@ -354,8 +354,8 @@ const LOOKS = [
   ],
   [
     'components/Changes.tsx',
-    /<p className="[^"]*\bbreak-all\b[^"]*\btext-file-link\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\bfont-semibold\b[^"]*">\{name\}<\/span>/,
-    'the open file shows its whole path as a reference, wrapping rather than clipping',
+    /<p className="[^"]*\bbreak-all\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\bfont-semibold\b[^"]*">\{name\}<\/span>/,
+    'the open file shows its whole path, wrapping rather than clipping',
   ],
   [
     'components/Subagents.tsx',
