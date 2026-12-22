@@ -414,68 +414,75 @@ describe('attachments', () => {
   });
 });
 
-describe("background tasks (the work column's Agents section)", () => {
-  test('a running background shell can be stopped after confirming', async () => {
+describe("background commands (the work column's Agents section)", () => {
+  const section = async () => within(await screen.findByRole('region', { name: 'Agents' }));
+  const STOP = 'Stop background command: Repeat the redraw tests';
+
+  test('a running command is stopped from its row after a question, and focus stays in the section', async () => {
     wide();
     const { user } = await openTask('t1');
-    await user.click(await screen.findByRole('button', { name: 'Background tasks: 1 running' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Background tasks' });
-    expect(within(dialog).getByText('Repeat the redraw tests')).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Stop background task: Repeat the redraw tests' }));
-    const confirm = await screen.findByRole('alertdialog');
-    await user.click(within(confirm).getByRole('button', { name: /Stop/ }));
-    // The reader stays open on the list, its head saying none runs; Esc closes it and hands focus back to the chip.
-    await within(dialog).findByText('0 running');
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Background tasks"]')).toBeNull());
-    // The chip counts running shells, as its name says: with none running it shows the glyph alone.
-    const chip = await screen.findByRole('button', { name: 'Background tasks: 0 running' });
-    expect(document.activeElement).toBe(chip);
-    expect(chip.textContent).not.toMatch(/\d/);
+    const agents = await section();
+    await user.click(agents.getByRole('button', { name: STOP }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Stop “Repeat the redraw tests”?' });
+    expect(within(confirm).getByText('go test ./internal/vterm/... -run Redraw -count=200')).toBeTruthy();
+    await user.click(within(confirm).getByRole('button', { name: 'Stop command' }));
+    await waitFor(() => expect(agents.queryByRole('button', { name: STOP })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(agents.getByRole('button', { name: /^Agents, / })));
+    await user.click(agents.getByRole('button', { name: '3 finished' }));
+    expect(
+      agents.getByRole('button', { name: 'Background command Repeat the redraw tests, stopped: show its output' }),
+    ).toBeTruthy();
   });
 
-  test('a refused stop is no longer shown once the shell has ended', async () => {
+  test('a stop that failed is no longer shown once the command has ended', async () => {
     const refusal = 'Copilot refused the stop and still lists it as running, so it keeps running until it ends.';
     vi.spyOn(api, 'cancelBackgroundTask').mockRejectedValue(new Error(refusal));
     onTestFinished(() => vi.restoreAllMocks());
     wide();
     const { user, mock } = await openTask('t1');
-    await user.click(await screen.findByRole('button', { name: 'Background tasks: 1 running' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
-    await user.click(dialog.getByRole('button', { name: 'Stop background task: Repeat the redraw tests' }));
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Stop/ }));
-    expect((await dialog.findByRole('alert')).textContent).toBe(refusal);
-    // The shell ends by itself; the service lists it as completed.
+    const agents = await section();
+    await user.click(agents.getByRole('button', { name: STOP }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop command' }));
+    expect((await agents.findByRole('alert')).textContent).toBe(refusal);
+    // The command ends by itself; the service lists it as completed.
     const tasks = mockData.seed().tasks.find((t) => t.id === 't1')!.background_tasks!.tasks;
     mock.broadcast('background_tasks', {
       session_id: 't1',
       background_tasks: { known: true, tasks: tasks.map((t) => ({ ...t, status: 'completed' })) },
     });
-    await dialog.findByText('0 running');
-    expect(dialog.queryByRole('alert')).toBeNull();
+    await agents.findByRole('button', { name: '3 finished' });
+    expect(agents.queryByRole('alert')).toBeNull();
   });
 
-  test('a shell its agent waits on is not a background task: neither counted nor listed', async () => {
+  test('a command its agent waits on is a step of the turn, so it is not listed; one without a description shows its command', async () => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;
     task.background_tasks = {
       known: true,
       tasks: [
-        ...task.background_tasks!.tasks,
         { id: 'fg-step', description: 'Run the unit tests', command: 'go test ./...', status: 'running', sync: true },
+        { id: 'bare', command: 'npm run watch', status: 'running' },
       ],
     };
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     wide();
     const { user } = await openTask('t1');
-    const chip = await screen.findByRole('button', { name: 'Background tasks: 1 running' });
-    expect(chip.textContent).toBe('1 shell');
-    await user.click(chip);
-    const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
-    expect(dialog.getByText('Repeat the redraw tests')).toBeTruthy();
-    expect(dialog.queryByText('Run the unit tests')).toBeNull();
-    expect(dialog.queryByRole('button', { name: 'Stop background task: Run the unit tests' })).toBeNull();
+    const agents = await section();
+    expect(agents.queryByText('Run the unit tests')).toBeNull();
+    expect(agents.getAllByText('npm run watch')).toHaveLength(1);
+    await user.click(agents.getByRole('button', { name: 'Stop background command: npm run watch' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Stop this command?' })).toBeTruthy();
+  });
+
+  test("in a narrow window the question opens over the work column's sheet, which stays", async () => {
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: /^Agents/ }));
+    const agents = await section();
+    await user.click(agents.getByRole('button', { name: STOP }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('region', { name: 'Agents' })).toBeTruthy();
   });
 });
 
@@ -500,7 +507,7 @@ describe('stopping', () => {
     );
   });
 
-  test('a shell the provider refused to stop is listed, not counted, and has no Stop', async () => {
+  test('a command the provider refused to stop says so and has no Stop', async () => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;
     task.background_tasks = {
@@ -510,15 +517,10 @@ describe('stopping', () => {
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     wide();
-    const { user } = await openTask('t1');
-    await user.click(await screen.findByRole('button', { name: 'Background tasks: 0 running · 1 UAM cannot stop' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
-    expect(
-      dialog.getByText(
-        withUam('UAM cannot stop this shell: Copilot refused the stop. It runs until it ends by itself.'),
-      ),
-    ).toBeTruthy();
-    expect(dialog.queryByRole('button', { name: /Stop background task/ })).toBeNull();
+    await openTask('t1');
+    const agents = within(await screen.findByRole('region', { name: 'Agents' }));
+    expect(agents.getByText(withUam('UAM cannot stop it. It runs until it ends.'))).toBeTruthy();
+    expect(agents.queryByRole('button', { name: /^Stop background command/ })).toBeNull();
   });
 });
 

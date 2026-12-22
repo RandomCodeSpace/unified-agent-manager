@@ -764,13 +764,15 @@ describe('one working ring per place', () => {
     expect(within(transcript).queryByText(/…$/, { ignore: '.sr-only, textarea, input' })).toBeNull();
     expect(rings(transcript)).toHaveLength(0);
   });
-  test('a running background shell reads "Running" in plain words, with no chip or dot', async () => {
+  test("a running background command's row has its time and its Stop, with no chip, dot or ring", async () => {
     wide();
-    const { user } = await openTask('t1');
-    await user.click(await screen.findByRole('button', { name: 'Background tasks: 1 running' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Background tasks' });
-    expect(dialog.querySelector('[data-tone]')).toBeNull();
-    expect(rings(dialog)).toHaveLength(0);
+    await openTask('t1');
+    const row = (
+      await screen.findByRole('button', { name: /^Background command Repeat the redraw tests, running/ })
+    ).closest('li')!;
+    expect(row.querySelector('[data-tone]')).toBeNull();
+    expect(rings(row)).toHaveLength(0);
+    expect(within(row).getByRole('button', { name: 'Stop background command: Repeat the redraw tests' })).toBeTruthy();
   });
 });
 

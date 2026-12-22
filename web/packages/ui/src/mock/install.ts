@@ -2840,6 +2840,8 @@ export function install(): {
           task.id === id ? { ...task, status: 'cancelled', ended_at: new Date().toISOString() } : task,
         ),
       };
+      // The service sends the new list before it answers.
+      broadcast('background_tasks', { session_id: t.id, background_tasks: t.background_tasks }, t.id);
       touch(t, {
         background_tasks_running: t.background_tasks.tasks.filter((task) => task.status === 'running').length,
       });

@@ -108,8 +108,9 @@ of them, the conversation takes the full width.
 - Select a todo to read it in the list with its detail. Done items and
   the lists of earlier turns are folded.
 - Select an agent to open it, or a background command to see its
-  output. Select **Agents** to see every agent and command. Stop a
-  subagent from its view or from that list.
+  output. The square on a running command stops it, after a question.
+  Select **Agents** to see every agent and command. Stop a subagent from
+  its view or from that list.
 - Select **Changes** to open the first changed file, or a file to open
   its change.
 

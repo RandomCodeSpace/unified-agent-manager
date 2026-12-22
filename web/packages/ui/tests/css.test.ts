@@ -343,7 +343,6 @@ const LOOKS = [
     false,
   ],
   [
-    'components/BackgroundTasks.tsx',
     /\{running\}<span className="max-sm:hidden in-data-\[fold~=model\]:hidden">/,
     'the shells chip: "1 shell" on a wide screen, the number on a phone',
   ],

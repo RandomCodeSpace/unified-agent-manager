@@ -21,6 +21,7 @@ import {
   FileText,
   History,
   MessagesSquare,
+  Square,
   X,
 } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -40,7 +41,6 @@ import {
   type TodoView,
   type TurnTiming,
 } from '../api';
-import type { BackgroundTasks as BackgroundSnapshot } from '../api';
 import { cn } from '../lib/cn';
 import { fusionStep, phaseCaption, phaseStatus } from '../lib/fusion';
 import { SPEC_TOOL_LABEL, headerWords } from '../lib/spec';
@@ -58,8 +58,6 @@ import {
   tallyWords,
 } from '../lib/todos';
 import { clockTime, useApp, useOffScreen } from './common';
-import { BackgroundTasks } from './BackgroundTasks';
-import type { CommandOutput } from './CommandOutput';
 import {
   GitLabItemsContext,
   KindGlyph,
@@ -74,10 +72,12 @@ import { LinkedReader, useLinks } from './Messages';
 import { rowSummary, useActions, useScope } from './Subagents';
 import { plural } from './TimeSplit';
 import { Reader, type ReaderParts } from './Todos';
-import { rowClass } from './ui/button';
-import { PHONE } from './ui/dialog';
+import { Button, rowClass } from './ui/button';
+import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
 import { Popover } from './ui/popover';
 import { CoveredContext } from './ui/reader';
+import { Tip } from './ui/tooltip';
+import { Uam } from './ui/uam';
 import type { WorkSection } from './StatusLine';
 
 /** `next` while `key` changes, else the value kept with the last key: a list rebuilt on every frame stays one reference. */
@@ -528,28 +528,146 @@ function SubagentLine({ s, id }: Readonly<{ s: Subagent; id: string }>) {
 }
 
 /**
+ * A background command's row: its description over the command, and its time. A press opens its output, unless the
+ * provider keeps none. While it runs, Stop is at the row's end and asks first: it kills the process. A command the
+ * provider refused to stop has no Stop, and says so.
+ */
+function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: BackgroundCommand; locked: boolean }>) {
+  const api = useApi();
+  const actions = useActions();
+  const line = useId();
+  const item = useRef<HTMLLIElement>(null);
+  const confirm = useConfirm<true>();
+  const [stop, setStop] = useState<{ step: 'pending' | 'requested' } | { step: 'failed'; error: string } | null>(null);
+  const running = commandRunning(c);
+  const status = running ? 'running' : (c.status as Subagent['status']);
+  const name = c.description || c.command;
+  const label = `Background command ${name}, ${status === 'cancelled' ? 'stopped' : status}`;
+  const stoppable = running && !locked && !c.stop_refused;
+  const kill = async () => {
+    // The stopped command leaves for the finished ones: focus stays in the section.
+    const head = item.current?.closest('[data-work-section]')?.querySelector<HTMLElement>('[data-work-head]');
+    const own = item.current;
+    setStop({ step: 'pending' });
+    try {
+      await api.cancelBackgroundTask(sessionId, c.id);
+      setStop({ step: 'requested' });
+      if (document.activeElement === document.body || own?.contains(document.activeElement))
+        head?.focus({ preventScroll: true });
+    } catch (e) {
+      setStop({ step: 'failed', error: describeError(e) });
+    }
+  };
+  const body = (
+    <>
+      {status === 'failed' && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className={cn('truncate', running ? 'text-ink' : 'text-body')}>{name}</span>
+        {c.description && (
+          <code translate="no" className={cn('truncate font-mono text-meta text-muted', stoppable && 'pr-4')}>
+            {c.command}
+          </code>
+        )}
+      </span>
+      <Elapsed start={c.started_at} end={c.ended_at} running={running} />
+    </>
+  );
+  // Stop sits under the time; a command without a description has one line, so it sits beside it.
+  const room = stoppable && !c.description && 'pr-8';
+  return (
+    <li ref={item} className="relative">
+      {c.output_unreadable || !actions ? (
+        <div role="group" aria-label={label} className={cn(ROW, 'hover:bg-transparent', room)}>
+          {body}
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={cn(ROW, room)}
+          aria-label={`${label}: show its output`}
+          aria-describedby={c.stop_refused && running ? line : undefined}
+          onClick={() =>
+            actions.output({
+              id: `shell:${c.id}`,
+              name: 'shell',
+              title: c.command,
+              text: '',
+              markdown: false,
+              shell: { sessionId, taskId: c.id },
+            })
+          }
+        >
+          {body}
+        </button>
+      )}
+      {stoppable && (
+        <Tip label={stop?.step === 'requested' ? 'Stop requested' : 'Stop this command'}>
+          <Button
+            size="icon-sm"
+            variant="subtle"
+            aria-label={`Stop background command: ${name}`}
+            // It asks first: the work column's sheet stays open under the question.
+            aria-haspopup="dialog"
+            className={cn('absolute -right-1 text-muted', c.description ? 'bottom-0' : 'top-0.5')}
+            loading={stop?.step === 'pending'}
+            disabled={stop?.step === 'requested'}
+            onClick={() => confirm.ask(true)}
+          >
+            <Square aria-hidden="true" className="!size-3" fill="currentColor" />
+          </Button>
+        </Tip>
+      )}
+      {c.stop_refused && running && (
+        <p id={line} className="pb-1 text-meta text-muted">
+          <Uam /> cannot stop it. It runs until it ends.
+        </p>
+      )}
+      {/* A stop that failed no longer matters once the command has ended. */}
+      {stoppable && stop?.step === 'failed' && (
+        <p role="alert" className="pb-1 text-meta text-error">
+          {stop.error}
+        </p>
+      )}
+      <AlertDialog
+        {...confirm.props}
+        title={c.description ? `Stop “${c.description}”?` : 'Stop this command?'}
+        description="This kills the process. Output it has not written yet is lost, and the agent is not told."
+        confirmLabel="Stop command"
+        onConfirm={() => {
+          confirm.close();
+          void kill();
+        }}
+      >
+        <code
+          translate="no"
+          className="mt-3 block truncate rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink"
+          title={c.command}
+        >
+          {c.command}
+        </code>
+      </AlertDialog>
+    </li>
+  );
+}
+
+/**
  * Agents: "3 running" in the head, which opens the agents sheet (every run, its tokens and follow-ups, Fusion). One row
  * per subagent and background command: its name, a quiet line of what it does now, and its time at the right. Running
  * first, failed next (its reason under it), then the finished ones folded. A subagent opens in the Conversation pane, a
- * command its output; Stop is on the subagent's view and in the sheet. While a turn runs on several Fusion models, its
+ * command its output; a running command has its Stop on the row, a subagent on its view and in the sheet. While a turn runs on several Fusion models, its
  * steps come first, in their order: the step, its model and what it does or found; a step to come is faint. They open
  * nothing here, and the sheet keeps them once the turn ended.
  */
 export const AgentsSection = memo(function AgentsSection({
   sessionId,
   fusion,
-  shells,
   locked = false,
-  onOutput,
 }: Readonly<{
   sessionId: string;
   /** The Thread runs on Copilot Fusion: the sheet lists its turns even with no row here. */
   fusion: boolean;
-  /** The background shells as the provider reports them: their list holds Output and Stop. */
-  shells?: BackgroundSnapshot;
   /** A read-only Thread stops nothing. */
   locked?: boolean;
-  onOutput?: (output: CommandOutput) => void;
 }>) {
   const actions = useActions();
   const rowId = useId();
@@ -600,50 +718,7 @@ export const AgentsSection = memo(function AgentsSection({
         </li>
       );
     }
-    const c = a.c;
-    const name = c.description || c.command;
-    const body = (
-      <>
-        {status === 'failed' && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className={cn('truncate', status === 'running' ? 'text-ink' : 'text-body')}>{name}</span>
-          {c.description && (
-            <code translate="no" className="truncate font-mono text-meta text-muted">
-              {c.command}
-            </code>
-          )}
-        </span>
-        <Elapsed start={c.started_at} end={c.ended_at} running={status === 'running'} />
-      </>
-    );
-    const label = `Background command ${name}, ${status === 'cancelled' ? 'stopped' : status}`;
-    return (
-      <li key={`c:${c.id}`}>
-        {c.output_unreadable ? (
-          <div role="group" aria-label={label} className={cn(ROW, 'hover:bg-transparent')}>
-            {body}
-          </div>
-        ) : (
-          <button
-            type="button"
-            className={ROW}
-            aria-label={`${label}: show its output`}
-            onClick={() =>
-              actions.output({
-                id: `shell:${c.id}`,
-                name: 'shell',
-                title: c.command,
-                text: '',
-                markdown: false,
-                shell: { sessionId, taskId: c.id },
-              })
-            }
-          >
-            {body}
-          </button>
-        )}
-      </li>
-    );
+    return <ShellRow key={`c:${a.c.id}`} sessionId={sessionId} c={a.c} locked={locked} />;
   };
   return (
     <section data-work-section="agents" aria-label="Agents" className={SECTION}>
@@ -705,10 +780,6 @@ export const AgentsSection = memo(function AgentsSection({
           <ul className="flex flex-col">{finished.map(row)}</ul>
         </Fold>
       )}
-      {/* The shells' own list: each one's status, Output and Stop (a stop is confirmed first). */}
-      <div className="-ml-1.5 flex empty:hidden">
-        <BackgroundTasks sessionId={sessionId} snapshot={shells} locked={locked} onOutput={onOutput} />
-      </div>
     </section>
   );
 });
