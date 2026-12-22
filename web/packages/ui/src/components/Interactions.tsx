@@ -747,10 +747,10 @@ export function ComposerQuestion({
       </div>
     </>
   );
-  // The whole block, the answer row under it included, takes at most 40% of the window (50% on a phone): the
-  // options scroll inside it.
+  // The whole block, the answer row under it included, takes at most 40% of the window (50% on a phone, and in a low
+  // window as far as a question with four options needs it): the options scroll inside it.
   const block =
-    'flex min-h-0 flex-col gap-1.5 px-3.5 pt-3 max-h-[calc(40dvh-3.5rem)] max-sm:max-h-[calc(50dvh-3.5rem)]';
+    'flex min-h-0 flex-col gap-1.5 px-3.5 pt-3 max-h-[max(40dvh-3.5rem,min(14rem,50dvh-3.5rem))] max-sm:max-h-[calc(50dvh-3.5rem)]';
   if (!several) return <div className={block}>{body}</div>;
   const done = marks.filter((m) => m === 'answered').length;
   return (

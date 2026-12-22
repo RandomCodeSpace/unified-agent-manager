@@ -95,7 +95,10 @@ export function useReceipts(given: readonly Stamp[]): { contradicted: Stamp[]; u
   const now = stamps.map((s) => settled.get(s) ?? s);
   // Only once nothing is pending, so the line never shows and then leaves.
   const unrecorded = judged && !now.some((s) => s.verdict === 'pending') ? noRecord(now) : [];
-  return { contradicted: now.filter((s) => s.verdict === 'contradicted'), unrecorded };
+  const wrong = now.filter((s) => s.verdict === 'contradicted');
+  // One failed test run is one stamp: "all tests pass" and "I ran `npm test`" are both wrong through the same call.
+  const tests = new Set(wrong.filter((s) => s.kind === 'tests').map((s) => s.itemId));
+  return { contradicted: wrong.filter((s) => s.kind === 'tests' || !s.itemId || !tests.has(s.itemId)), unrecorded };
 }
 
 /** The contradicted claims, each stamped with what the record shows and opening its evidence; the first MAX_STAMPS, the rest on request. */

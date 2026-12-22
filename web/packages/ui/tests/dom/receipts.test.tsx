@@ -80,6 +80,14 @@ describe('receipts', () => {
     expect(screen.getByRole('button', { name: '15 claims have no record in this turn' })).toBeTruthy();
   });
 
+  test('one failed test run is one stamp, whether the reply names its command or says all tests pass', () => {
+    const text = 'I ran `npm test` and `npm run lint`; all tests pass.';
+    const failed = { exit_code: 1, status: 'failed' as const };
+    render(<Claims stamps={receipts(text, [bash('b1', 'npm test', failed), bash('b2', 'npm run lint', failed)])} />);
+    expect(stampTexts()).toHaveLength(2);
+    expect(stampTexts().filter((t) => t?.startsWith('npm run lint'))).toHaveLength(1);
+  });
+
   test('claims the record does not show sit behind one closed line under the red stamps, which stay as they were', async () => {
     const text = 'I ran `make build` and `npm test` and updated `inventory.py`; `ls` lists 5 entries.';
     render(<Claims stamps={receipts(text, [bash('b1', 'make build', { exit_code: 2, status: 'failed' })])} />);
