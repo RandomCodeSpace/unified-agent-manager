@@ -262,7 +262,7 @@ function CheckCommandRow({
             readOnly={saving}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <Button type="submit" variant="positive" size="sm" disabled={saving}>
+          <Button type="submit" variant="primary" size="sm" disabled={saving}>
             Save
           </Button>
           <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(null)}>
@@ -324,7 +324,7 @@ export function BranchPrefixField({
               setRefused(false);
             }}
           />
-          <Button type="submit" variant="positive" disabled={saving || !changed}>
+          <Button type="submit" variant="primary" disabled={saving || !changed}>
             Save
           </Button>
         </div>

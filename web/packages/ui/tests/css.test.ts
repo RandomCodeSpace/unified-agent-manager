@@ -390,8 +390,8 @@ const LOOKS = [
   ],
   [
     'components/common/status.tsx',
-    /filled && \[\s*'-my-0\.5 h-5 gap-1 rounded-full px-1\.5 font-medium text-on-primary',\s*status === 'Error'\s*\? 'bg-error dark:bg-error-wash dark:text-error'\s*: 'bg-attention dark:bg-attention-wash dark:text-attention',/,
-    'a solid state tag fills with its tone and reads in on-primary in light, and sits on its wash in dark, so it holds at low brightness without being the brightest thing on a black screen',
+    /filled = solid && !bare && rung === 'now';[\s\S]*?filled && '-my-0\.5 h-5 gap-1 rounded-full bg-attention-fill px-1\.5 font-medium text-on-attention-fill'/,
+    'only a state that waits on the owner is a filled tag (owner, 2026-12-22, palette 2)',
   ],
   [
     'components/Sidebar.tsx',
@@ -709,7 +709,7 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /className=\{cn\(iconBadgeClass, 'bg-attention', rail && '-top-2\.5'\)\}/,
+    /className=\{cn\(iconBadgeClass, 'bg-attention-fill text-on-attention-fill', rail && '-top-2\.5'\)\}/,
     'the rail counts differ in shape: Needs you is a filled circle',
   ],
   [

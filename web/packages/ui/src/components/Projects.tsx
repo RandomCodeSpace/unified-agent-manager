@@ -142,12 +142,12 @@ export function AddProjectDialog({
             {review ? 'Back' : 'Cancel'}
           </Button>
           {review ? (
-            <Button type="submit" form="add-project" variant="positive" loading={busy} disabled={!ready}>
+            <Button type="submit" form="add-project" variant="primary" loading={busy} disabled={!ready}>
               Add project
             </Button>
           ) : (
             <Button
-              variant="positive"
+              variant="primary"
               disabled={!ready}
               onClick={(e) => {
                 // React can reuse this button as the review's submit button during this click.
@@ -514,7 +514,7 @@ export function EditProjectDialog({
           <Button
             type="submit"
             form="edit-project"
-            variant="positive"
+            variant="primary"
             loading={busy}
             disabled={!name.trim() || generating || !!specsProblem}
           >
