@@ -9,6 +9,7 @@ import {
   mergeByTime,
   scratchPlan,
   showTurnEnd,
+  promptBefore,
   timingForTurn,
   turnWithFollowUps,
   type Entry,
@@ -236,7 +237,12 @@ export const Transcript = memo(function Transcript({
   // Restarts in a row fold into one caption: the one last drawn, while nothing was drawn after it.
   let restarts: { at: number; turns: UamPromptTurn[]; className: string } | undefined;
   const streamingId = working ? liveItems.at(-1)?.id : undefined;
-  const replyEnd = useMemo(() => replyEnds(identityItems, turnTimings, working), [identityItems, turnTimings, working]);
+  // A long turn opens at its end, its prompt on an earlier page: its record still says how long it took.
+  const before = useMemo(() => promptBefore(turnTimings, identityItems), [turnTimings, identityItems]);
+  const replyEnd = useMemo(
+    () => replyEnds(identityItems, turnTimings, working, before),
+    [identityItems, turnTimings, working, before],
+  );
   const subagentOf = useCallback((item: Item) => (inline ? byParent.get(item.id) : undefined), [inline, byParent]);
   const scratch = useMemo(() => scratchPlan(planPath, workdir), [planPath, workdir]);
 
@@ -264,7 +270,7 @@ export const Transcript = memo(function Transcript({
   // The owner's last bubble and where it stands in `out`.
   let bubble: { at: number; item: Item } | undefined;
   const flush = (last = false, boundary = true) => {
-    const own = timingForTurn(turnTimings, userItemId);
+    const own = timingForTurn(turnTimings, userItemId ?? before);
     // The turn with the ones the provider began on its own after it: its end is the last of theirs, and their rows are its own.
     const timing = agentId ? own : turnWithFollowUps(turnTimings, own);
     // A turn that ended is over, also while the next one starts before its message lands: it keeps its

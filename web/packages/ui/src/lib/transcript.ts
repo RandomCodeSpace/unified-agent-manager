@@ -88,6 +88,7 @@ export {
   scratchPlan,
   showTurnEnd,
   summarizeTurn,
+  promptBefore,
   timingForTurn,
   turnElapsed,
   turnWithFollowUps,

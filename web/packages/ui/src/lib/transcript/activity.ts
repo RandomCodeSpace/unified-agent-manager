@@ -132,6 +132,19 @@ export function turnWithFollowUps(timings: TurnTiming[], timing: TurnTiming | un
 }
 
 /**
+ * The prompt of the turn that `items` begins inside, while that prompt is on an earlier page: the last one recorded
+ * before the first item, when the item is in its turn. None when a prompt comes first or the turn was not recorded.
+ */
+export function promptBefore(timings: TurnTiming[], items: Item[]): string | undefined {
+  const first = items[0];
+  if (!first || isRealUserTurn(first)) return undefined;
+  const at = Date.parse(first.time);
+  const own = timings.filter((t) => !!t.user_item_id && Date.parse(t.started_at) <= at).at(-1);
+  const end = turnWithFollowUps(timings, own)?.ended_at;
+  return end && Date.parse(end) < at ? undefined : own?.user_item_id;
+}
+
+/**
  * A stopped clock requires both observed boundaries and a terminal outcome. It rounds like the
  * turn's steps (formatMs), so a thought never reads longer than the turn that holds it.
  */

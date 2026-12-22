@@ -5,7 +5,17 @@
 import type { Browser, Page, Route } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState, type Model, type Project } from './harness';
+import {
+  conversation,
+  expect,
+  send,
+  startThread,
+  test,
+  threadState,
+  turnDetails,
+  type Model,
+  type Project,
+} from './harness';
 import { ownService } from './shell-helpers';
 import { expectPinned, frames, line, lines, offsetOf, perLine, settledScrollTop, topItem } from './transcript-helpers';
 
@@ -164,6 +174,41 @@ test('scrolling up pages older history to the first message, holds still while a
   const counts = await replyCounts(live);
   expect(Object.entries(counts).filter(([, c]) => c > 1)).toEqual([]);
   await live.context().close();
+});
+
+test('a turn longer than the first page says its time at its end before its prompt is loaded', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  model.toolRound(
+    'long turn',
+    Array.from({ length: 30 }, (_, n) => ({
+      id: `call_part_${n}`,
+      name: 'glob',
+      arguments: { pattern: `part-${n}-*.txt` },
+    })),
+    'Read every part.',
+  );
+  const { id } = (await uam.api('POST', '/api/sessions', {
+    project_id: project.id,
+    provider: 'copilot',
+    model: 'mock/mock-1',
+    name: 'Long turn',
+    mode: 'yolo',
+    prompt: 'long turn',
+  })) as { id: string };
+  const ended = async () => ((await uam.api('GET', `/api/sessions/${id}`)) as { state: string }).state;
+  await expect.poll(ended).toBe('completed');
+
+  await holdHistory(page);
+  await page.goto(`${uam.url}/#task=${id}`);
+  const conv = conversation(page);
+  await expect(conv.getByText('Read every part.', { exact: true })).toBeVisible();
+  await expect(conv.getByText('long turn', { exact: true })).toHaveCount(0);
+  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+s\. Show this turn's details$/);
+  await expect(conv.getByRole('button', { name: 'Copy message' })).toBeAttached();
 });
 
 test('Home reaches the first message in one press, reading every older page', async ({
