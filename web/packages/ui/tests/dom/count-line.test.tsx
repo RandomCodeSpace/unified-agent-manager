@@ -309,3 +309,12 @@ test('a turn starting says nothing of the last one, and a turn a restart cut off
   // The page lost its stream and marked the running turn unknown itself: the turn may still run.
   expect(statusLine(task({ turn_timings: [cut] }), true, false, false)?.kind).toBe('working');
 });
+
+test('with Fusion turns and no agent the count line says "Agents" without a number, and opens the steps', () => {
+  const onOpen = vi.fn();
+  render(draw(task(), { counts: { agents: { running: 0, total: 0 } }, onOpen }));
+  const agents = screen.getByRole('button', { name: 'Agents. Show the Fusion steps' });
+  expect(agents.textContent?.trim()).toBe('Agents');
+  fireEvent.click(agents);
+  expect(onOpen).toHaveBeenCalledWith('agents', agents);
+});

@@ -265,9 +265,9 @@ describe('background work once the turn ended', () => {
     view.rerender(drawn(done, false));
     expect(shown()).toBe('Build watcher ended·1m 1s');
     expect(screen.getByText('Build watcher ended, took 1m 1s', { selector: '.sr-only' })).toBeTruthy();
-    // The turn Copilot starts by itself to report it takes the line, which comes back after it.
+    // The turn Copilot starts by itself to report it has nothing exceptional to say: the line keeps it.
     view.rerender(drawn({ ...done, state: 'working' }, true));
-    expect(shown() ?? '').not.toContain('ended');
+    expect(shown()).toBe('Build watcher ended·1m 1s');
     view.rerender(drawn(done, false));
     expect(shown()).toBe('Build watcher ended·1m 1s');
     // Once that turn has ended, after the work did, the line clears.

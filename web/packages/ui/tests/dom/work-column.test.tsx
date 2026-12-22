@@ -3,7 +3,7 @@
 // something; and each section rendering on its own.
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import * as mockData from '../../src/mock/data';
 import {
@@ -15,9 +15,10 @@ import {
   type TodoHistory,
   type TodoView,
   type TurnTiming,
+  type TurnEvidence,
 } from '../../src/api';
 import { ChangesSection, TodosSection, openTodos, useCurrentTodos } from '../../src/components/WorkColumn';
-import { openChanges, openTask, openWork, wide, withUam } from './render';
+import { openChanges, openMenu, openTask, openWork, wide, withUam } from './render';
 
 const start = Date.parse('2026-09-28T12:00:00Z');
 const at = (m: number) => new Date(start - m * 60_000).toISOString();
@@ -434,10 +435,151 @@ test('a subagent that fails is said once in a live region, also while the work c
     mock.broadcast('subagent', { session_id: 't8', subagent: { ...seeded, status: 'failed', error: 'It broke.' } }),
   );
   const region = await screen.findByText(said);
-  expect(region.getAttribute('role')).toBe('status');
+  expect(region.closest('[role="status"]')).not.toBeNull();
   // Another frame about the same subagent says nothing new.
   act(() =>
     mock.broadcast('subagent', { session_id: 't8', subagent: { ...seeded, status: 'failed', error: 'It broke.' } }),
   );
   expect(screen.getAllByText(said)).toHaveLength(1);
+});
+
+test("on a narrow window a press in a reader the column's sheet opened keeps the sheet; Go to turn closes it", async () => {
+  const { user } = await openTask('t8');
+  const work = await openWork(user, /^Todos, /);
+  const sheet = await screen.findByRole('dialog', { name: 'Work' });
+  await user.click(work.getByRole('button', { name: /^Run the accessibility linter.*Show its detail$/ }));
+  const reader = await screen.findByRole('dialog', { name: 'Todos' });
+  // What it waits on opens its own row in the reader: the sheet under it stays.
+  const lint = await within(reader).findByRole('button', { name: /^Run the accessibility linter/, expanded: true });
+  await user.click(within(lint.closest('li')!).getByRole('button', { name: /^Install axe-core/ }));
+  expect(
+    within(reader)
+      .getByRole('button', { name: /^Install axe-core/ })
+      .getAttribute('aria-expanded'),
+  ).toBe('true');
+  expect(sheet.isConnected).toBe(true);
+  // Go to turn lands in the conversation: the reader and the sheet make way.
+  await user.click(within(reader).getAllByRole('button', { name: /^Go to turn/ })[0]);
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Todos' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Work' })).toBeNull());
+});
+
+test("a subagent's row in the column is described by its line: what it needs, or its error", async () => {
+  wide();
+  await openTask('t8');
+  const agents = within(await screen.findByRole('region', { name: 'Agents' }));
+  const failed = agents.getByRole('button', { name: /^Run the accessibility linter, failed/ });
+  const described = (row: HTMLElement) => document.getElementById(row.getAttribute('aria-describedby')!)?.textContent;
+  expect(described(failed)).toBe('axe-core is not installed in this project.');
+  const running = agents.getByRole('button', { name: /^Survey templates for missing alt text and labels, running/ });
+  expect(described(running)).toBeTruthy();
+});
+
+describe('a folder without git', () => {
+  const noGit = (evidence: () => Promise<TurnEvidence>) => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't20')!;
+    state.projects.find((p) => p.id === task.project_id)!.no_git = 'not_repository';
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    vi.spyOn(api, 'evidence').mockImplementation(evidence);
+    onTestFinished(() => vi.restoreAllMocks());
+  };
+  const claim = { text: 'The tests pass.', verified: false, detail: 'Not verified · no test run in this turn' };
+  test.each([
+    ['claims only', async () => ({ checks: [], claims: [claim], files: [] }) as TurnEvidence, '1 claim not verified'],
+    [
+      'edited files only',
+      async () => ({ checks: [], claims: [], files: [{ path: 'a.md' }, { path: 'b.md' }] }) as TurnEvidence,
+      '2 files edited',
+    ],
+    ['a failed read', () => Promise.reject(new Error('The service is away.')), 'Evidence not loaded'],
+  ])(
+    'a finished turn with %s has a row that opens the evidence, and the menu has Evidence',
+    async (_name, read, words) => {
+      noGit(read as () => Promise<TurnEvidence>);
+      wide();
+      const { user } = await openTask('t20');
+      const row = await screen.findByRole('button', { name: `${words}. Show the evidence` });
+      await user.click(row);
+      expect(await screen.findByRole('complementary', { name: 'Changes' })).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Close changes' }));
+      const menu = await openMenu(user, 'Thread actions');
+      expect(menu.getByRole('menuitem', { name: 'Evidence' })).toBeTruthy();
+    },
+  );
+});
+
+test('one turn that kept a list and no current list leaves the History row, which opens the ledger', async () => {
+  const user = userEvent.setup();
+  const kept = {
+    id: 'turn-1',
+    user_item_id: 'u1',
+    state: 'completed',
+    started_at: at(30),
+    ended_at: at(20),
+    todo: { done: 1, total: 1 },
+  } as TurnTiming;
+  const todoHistory = vi.fn(async (): Promise<TodoHistory> => ({
+    live: null,
+    turns: [{ timing_id: 'turn-1', ended_at: at(20), todos: [rows()[0]], counts: { done: 1, total: 1 } }],
+  }));
+  render(
+    draw(
+      task({
+        state: 'completed',
+        turn_timings: [kept],
+        turn_activity: { todos: { known: false, touched: false, todos: [], counts: {} } },
+      }),
+      todoHistory,
+    ),
+  );
+  const history = await screen.findByRole('button', {
+    name: 'Todo history: 1 turn changed the list. Show the history',
+  });
+  await user.click(history);
+  expect(await screen.findByRole('dialog', { name: 'Todo history' })).toBeTruthy();
+});
+
+describe('a failed subagent in the live region', () => {
+  const failAt = (seed: ReturnType<typeof mockData.seed>, id: string) =>
+    seed.tasks.find((t) => t.id === 't8')!.subagents.find((s) => s.id === id)!;
+  test('a background subagent is said by the count line, not by the agents', async () => {
+    const state = mockData.seed();
+    failAt(state, 'a1').background = true;
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { mock } = await openTask('t8');
+    const a1 = failAt(state, 'a1');
+    act(() =>
+      mock.broadcast('subagent', { session_id: 't8', subagent: { ...a1, status: 'failed', error: 'It broke.' } }),
+    );
+    // While the turn runs, the count line says it, and so does its live region.
+    await waitFor(() =>
+      expect(document.querySelector('[data-count-line]')?.textContent).toContain(
+        'Survey templates for missing alt text and labels failed',
+      ),
+    );
+    expect(screen.queryByText(/^Subagent .* failed\.$/)).toBeNull();
+  });
+
+  test('two failures under the same name are both said', async () => {
+    const state = mockData.seed();
+    const name = 'Same name';
+    for (const id of ['a1', 'a2']) Object.assign(failAt(state, id), { label: name, name });
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { mock } = await openTask('t8');
+    const fail = (id: string) =>
+      act(() =>
+        mock.broadcast('subagent', {
+          session_id: 't8',
+          subagent: { ...failAt(state, id), status: 'failed', error: 'x' },
+        }),
+      );
+    fail('a1');
+    const first = await screen.findByText(`Subagent ${name} failed.`);
+    fail('a2');
+    // A node of its own: a screen reader hears the second as a change.
+    await waitFor(() => expect(screen.getByText(`Subagent ${name} failed.`)).not.toBe(first));
+  });
 });

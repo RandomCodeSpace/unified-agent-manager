@@ -281,7 +281,9 @@ export const CountLine = memo(
     onOpen: (section: WorkSection, opener: HTMLElement) => void;
   }>) {
     const ended = useEnded(session);
-    const line = given ?? ended;
+    // Background work that ended is said while a turn runs too: a working line with nothing exceptional gives way to it.
+    const plain = given?.kind === 'working' && !given.retry && !given.background;
+    const line = (plain && ended) || (given ?? ended);
     const timing = session.turn_timings?.at(-1);
     // The live region still says a turn started; the line itself draws only what is exceptional.
     const spoken = hidden ? null : line;
