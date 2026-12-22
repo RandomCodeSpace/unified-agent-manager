@@ -352,14 +352,21 @@ export function Num({ value, format = formatCount }: Readonly<{ value: number; f
 
 /** "+12 −3": a change's line counts, coloured, in the one format. */
 export function LineCounts({ additions, deletions }: Readonly<{ additions: number; deletions: number }>) {
+  // A side with nothing is left out, unless both have nothing.
+  const none = !additions && !deletions;
   return (
     <>
-      <span className="text-diff-add-text">
-        +<Num value={additions} />
-      </span>{' '}
-      <span className="text-diff-del-text">
-        −<Num value={deletions} />
-      </span>
+      {(additions > 0 || none) && (
+        <span className="text-diff-add-text">
+          +<Num value={additions} />
+        </span>
+      )}
+      {(additions > 0 && deletions > 0) || none ? ' ' : null}
+      {(deletions > 0 || none) && (
+        <span className="text-diff-del-text">
+          −<Num value={deletions} />
+        </span>
+      )}
     </>
   );
 }

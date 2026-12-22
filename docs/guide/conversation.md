@@ -119,8 +119,9 @@ browser keeps your choice. With the column closed, on a narrow screen or
 on a phone, the line above the composer counts the same things, such as
 **Todos 3 of 6**. Select a count to open the column at that section.
 
-The line above the composer also says why a turn stopped, that Autopilot
-paused, that a model call is retried, and that background work ended.
+The line above the composer also says why a turn stopped when you did not
+stop it, that Autopilot paused, that a model call is retried, and that
+background work ended.
 After a stop, read the reason before retrying. A time or credit limit
 may still apply. The current step and the turn's time are at the end of
 the running turn.
@@ -474,7 +475,8 @@ describe earlier work. Silence alone does not verify a reply.
 
 ## Finish evidence
 
-Open **Changes → Finished — check the evidence** after a turn.
+Select the finished turn's checks in the work column, or open **Changes**
+and unfold **Evidence**. The line itself says the check result.
 
 - Review recognized tests, builds, lint and type checks, including who
   ran them. **Show output** opens the command record. A pipeline or

@@ -271,7 +271,7 @@ test("Finish evidence: Changes opens with the checks, the claims and what nothin
   await expect(claim('I updated the README.').getByRole('img', { name: 'Not verified' })).toBeVisible();
   // Then the files the turn changed.
   await expect(card.getByRole('heading', { name: 'Changed in this turn' })).toBeVisible();
-  await expect(rows.filter({ hasText: 'b.py' })).toHaveText(/b\.py\s*\+1 −0/);
+  await expect(rows.filter({ hasText: 'b.py' })).toHaveText(/b\.py\s*\+1$/);
 
   await rows.nth(0).getByRole('button', { name: 'Show output' }).click();
   const output = page

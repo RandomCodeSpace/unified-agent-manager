@@ -164,11 +164,14 @@ export function useTurnEvidence(session: SessionDetail, changes: Changes | null,
 export function FinishEvidence({
   evidence,
   error: loadError,
+  open,
   items,
   onShowOutput,
 }: Readonly<{
   evidence: TurnEvidence | null;
   error: string;
+  /** Asked for by name (the Checks row), or there is no file list under it; else one line over the files. */
+  open: boolean;
   items: readonly Item[];
   onShowOutput: (output: CommandOutput) => void;
 }>) {
@@ -181,8 +184,9 @@ export function FinishEvidence({
   const error = loadError || outputError;
   if (!error && checks.length + claims.length + files.length === 0) return null;
 
+  const words = checksResult(evidence)?.words;
   function show(c: EvidenceCheck) {
-    const open = (body: Item) =>
+    const showOutput = (body: Item) =>
       onShowOutput({
         id: c.item_id,
         name: c.command,
@@ -193,7 +197,7 @@ export function FinishEvidence({
     const held = items.find(
       (item) => item.id === c.item_id && (item.agent_id ?? '') === (c.agent_id ?? '') && !item.compact && !item.clipped,
     );
-    if (held || !read) return held && open(held);
+    if (held || !read) return held && showOutput(held);
     read({
       id: c.item_id,
       agent_id: c.agent_id,
@@ -201,16 +205,19 @@ export function FinishEvidence({
       time: '',
       compact: { has_reasoning: false, has_text: false },
     })
-      .then(open)
+      .then(showOutput)
       .catch((e: unknown) => setOutputError(describeError(e)));
   }
   return (
     <section
       aria-label="Finished — check the evidence"
-      className="max-h-[35%] min-h-10 shrink overflow-y-auto overflow-x-hidden overscroll-contain border-b border-hairline px-3 py-2"
+      className="mb-2 max-h-[35%] min-h-10 shrink overflow-y-auto overflow-x-hidden overscroll-contain border-b border-hairline px-3 py-2"
     >
-      <details open>
-        <Summary className="text-ui font-medium text-ink">Finished — check the evidence</Summary>
+      <details open={open}>
+        <Summary className="text-ui font-medium text-ink">
+          Evidence
+          {words && <span className="ml-2 font-normal text-muted">{words}</span>}
+        </Summary>
         <div className="flex flex-col gap-3 pt-2">
           {unverified > 0 && (
             <Chip className="self-start bg-warning-wash text-warning">

@@ -335,6 +335,22 @@ describe('evidence inside Changes', () => {
     evidence.mockRestore();
   });
 
+  test('Changes opens at the files with the evidence as one line over them; the Checks row opens it at the evidence', async () => {
+    const user = userEvent.setup();
+    wide();
+    await openTask('t20');
+    const row = await checks();
+    const evidence = () => screen.findByRole('region', { name: 'Finished — check the evidence' });
+    await user.click(screen.getByRole('button', { name: /^Open changes/ }));
+    const folded = (await evidence()).querySelector('details')!;
+    expect(folded.open).toBe(false);
+    expect(folded.querySelector('summary')!.textContent).toBe('EvidenceChecks unclear');
+    await user.click(screen.getByRole('button', { name: 'Close changes' }));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull());
+    await user.click(row.isConnected ? row : await checks());
+    expect((await evidence()).querySelector('details')!.open).toBe(true);
+  });
+
   test('claims with no checks show the claims and one line saying nothing ran, and no empty rows', async () => {
     const { user } = await openTask('t3');
     await openFromMenu(user, /^Changes/);

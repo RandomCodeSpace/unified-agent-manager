@@ -463,8 +463,20 @@ export const Task = memo(
           : undefined,
     };
     const { closeSidePanels, openChangesAt, toggleArtifacts, toggleCharts, toggleSpec } = panels;
+    // The Checks row opens Changes at the evidence; every other way opens it at the files, the evidence folded.
+    const [evidenceAsked, setEvidenceAsked] = useState(false);
+    if (evidenceAsked && !panels.anyMounted) setEvidenceAsked(false);
     const workActions = useMemo<WorkActions>(
-      () => ({ openChanges: openChangesAt, toggleArtifacts, toggleCharts, toggleSpec }),
+      () => ({
+        openChanges: openChangesAt,
+        openEvidence: () => {
+          openChangesAt();
+          setEvidenceAsked(true);
+        },
+        toggleArtifacts,
+        toggleCharts,
+        toggleSpec,
+      }),
       [openChangesAt, toggleArtifacts, toggleCharts, toggleSpec],
     );
     // The count line and the header open the column at a section: inline, in place of any panel; else as a sheet.
@@ -793,6 +805,7 @@ export const Task = memo(
                                 <FinishEvidence
                                   evidence={turnEvidence.evidence}
                                   error={turnEvidence.error}
+                                  open={evidenceAsked || !totals}
                                   items={liveItems}
                                   onShowOutput={panels.showOutput}
                                 />
