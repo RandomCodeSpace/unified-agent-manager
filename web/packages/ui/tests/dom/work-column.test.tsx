@@ -464,15 +464,19 @@ test("on a narrow window a press in a reader the column's sheet opened keeps the
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Work' })).toBeNull());
 });
 
-test("a subagent's row in the column is described by its line: what it needs, or its error", async () => {
+test("a subagent's row in the column is described by its line: what it does or needs, or its error; a finished one is its name and time", async () => {
   wide();
-  await openTask('t8');
+  const { user } = await openTask('t8');
   const agents = within(await screen.findByRole('region', { name: 'Agents' }));
   const failed = agents.getByRole('button', { name: /^Run the accessibility linter, failed/ });
   const described = (row: HTMLElement) => document.getElementById(row.getAttribute('aria-describedby')!)?.textContent;
   expect(described(failed)).toBe('axe-core is not installed in this project.');
   const running = agents.getByRole('button', { name: /^Survey templates for missing alt text and labels, running/ });
   expect(described(running)).toBeTruthy();
+  await user.click(agents.getByRole('button', { name: '1 finished' }));
+  const finished = agents.getByRole('button', { name: /, completed\. Show it$/ });
+  expect(finished.hasAttribute('aria-describedby')).toBe(false);
+  expect(finished.querySelectorAll('.text-meta')).toHaveLength(0);
 });
 
 describe('a folder without git', () => {

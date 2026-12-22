@@ -426,7 +426,8 @@ const NO_COUNTS: WorkCounts = {};
 /** What the line draws for `line`: only what is exceptional (a stop, a pause, a retry, background compaction, ended work); null for plain work. */
 function exceptional(line: Line | null): ReactNode {
   if (!line) return null;
-  if (line.kind === 'stopped') return <Stopped line={line} />;
+  // Your own stop is on the turn's end line; what stopped it for you is said here too.
+  if (line.kind === 'stopped') return line.notYours ? <Stopped line={line} /> : null;
   if (line.kind === 'ended') return <Ended line={line} />;
   if (line.kind === 'paused') return <Paused text={line.text} />;
   if (!line.retry && !line.background) return null;

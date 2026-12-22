@@ -776,7 +776,13 @@ function ComposerToolbarView({
   }
 
   return (
-    <div className={cn('flex min-w-0 items-center gap-1', settledRow ? 'min-h-11 pr-3 pl-3.5' : 'px-2 pt-1 pb-2')}>
+    // Its own width folds it, a phone's or a conversation's beside a panel: what is left keeps its words whole.
+    <div
+      className={cn(
+        '@container/toolbar flex min-w-0 items-center gap-1',
+        settledRow ? 'min-h-11 pr-3 pl-3.5' : 'px-2 pt-1 pb-2',
+      )}
+    >
       {settledRow && (
         <>
           <span className="mr-1.5 flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink">
@@ -887,7 +893,9 @@ function ComposerToolbarView({
             />
           )}
           {hiddenModel && (
-            <span className="min-w-0 shrink truncate text-caption text-muted max-sm:hidden">Hidden in Settings</span>
+            <span className="min-w-0 shrink truncate text-caption text-muted @max-xl/toolbar:hidden">
+              Hidden in Settings
+            </span>
           )}
           {settingsTools(settingsMenu)}
         </>
@@ -895,10 +903,10 @@ function ComposerToolbarView({
       {/* The actions keep the far right, so Stop rises in beside Send and nothing else moves; the branch rides with them. */}
       <span className="ml-auto flex min-w-0 shrink items-center gap-1">
         {project && !newTask && (
-          // On a phone the branch keeps its glyph and its name for screen readers: the row has room for the actions.
+          // In a narrow row the branch keeps its glyph and its name for screen readers: the row has room for the actions.
           <span
             data-composer-foot=""
-            className="flex min-w-0 items-center empty:hidden *:data-place:max-w-48 max-sm:[&_.truncate]:sr-only"
+            className="flex min-w-0 items-center empty:hidden *:data-place:max-w-48 @max-xl/toolbar:[&_.truncate]:sr-only"
           >
             <PlaceFoot session={session} project={project} />
           </span>

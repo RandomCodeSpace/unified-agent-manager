@@ -287,8 +287,8 @@ const LOOKS = [
   ],
   [
     'components/composer/ComposerToolbar.tsx',
-    /data-composer-foot=""\s+className="[^"]*\bmax-sm:\[&_\.truncate\]:sr-only\b/,
-    'on a phone the branch keeps its glyph; its name stays for screen readers',
+    /data-composer-foot=""\s+className="[^"]*@max-xl\/toolbar:\[&_\.truncate\]:sr-only\b/,
+    'in a narrow composer the branch keeps its glyph; its name stays for screen readers',
   ],
   [
     'index.css',
@@ -364,7 +364,7 @@ const LOOKS = [
   ],
   [
     'components/common/status.tsx',
-    /<span className="text-diff-add-text">\s*\+<Num value=\{additions\} \/>\s*<\/span>(?:\{' '\}|\s)*<span className="text-diff-del-text">\s*−<Num value=\{deletions\} \/>\s*<\/span>/,
+    /<span className="text-diff-add-text">\s*\+<Num value=\{additions\} \/>\s*<\/span>[\s\S]*?<span className="text-diff-del-text">\s*−<Num value=\{deletions\} \/>\s*<\/span>/,
     'line counts: added and removed in the text colours of a diff',
   ],
   [

@@ -167,6 +167,7 @@ export interface WorkLinks {
 /** What opens from the column: Changes (on a file, or the first), the evidence, published pages, pinned charts, the spec feature. */
 export interface WorkActions {
   openChanges: (path?: string) => void;
+  openEvidence: () => void;
   toggleArtifacts: () => void;
   toggleCharts: () => void;
   toggleSpec: () => void;
@@ -517,7 +518,7 @@ type Agent = { kind: 'subagent'; s: Subagent } | { kind: 'command'; c: Backgroun
 const agentStatus = (a: Agent) =>
   a.kind === 'subagent' ? a.s.status : commandRunning(a.c) ? 'running' : (a.c.status as Subagent['status']);
 
-/** What a subagent does now (or the first line of its result), from the scope; the row renders again only when it changes. */
+/** What a running subagent does now, from the scope; the row renders again only when it changes. */
 function SubagentLine({ s, id }: Readonly<{ s: Subagent; id: string }>) {
   const words = useScope((d) => rowSummary(d.summaries, s, d.task.interactions)) ?? '';
   return words ? (
@@ -697,21 +698,20 @@ export const AgentsSection = memo(function AgentsSection({
             className={ROW}
             aria-label={`${subagentName(s)}, ${status === 'cancelled' ? 'stopped' : status}. Show it`}
             // What it does, asks or failed on: read after its name.
-            aria-describedby={`${rowId}-${s.id}`}
+            aria-describedby={status === 'running' || status === 'failed' ? `${rowId}-${s.id}` : undefined}
             onClick={() => actions.show(s.id)}
           >
             {status === 'failed' && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
             <span className="flex min-w-0 flex-1 flex-col">
               <span className={cn('truncate', status === 'running' ? 'text-ink' : 'text-body')}>{subagentName(s)}</span>
-              {status === 'failed' ? (
-                s.error && (
-                  <span id={`${rowId}-${s.id}`} className="truncate text-meta text-error" title={s.error}>
-                    {firstLine(s.error)}
-                  </span>
-                )
-              ) : (
-                <SubagentLine s={s} id={`${rowId}-${s.id}`} />
-              )}
+              {status === 'failed'
+                ? s.error && (
+                    <span id={`${rowId}-${s.id}`} className="truncate text-meta text-error" title={s.error}>
+                      {firstLine(s.error)}
+                    </span>
+                  )
+                : // Once it ended, its name and time say enough: its result is one press away.
+                  status === 'running' && <SubagentLine s={s} id={`${rowId}-${s.id}`} />}
             </span>
             <Elapsed start={s.started_at} end={s.ended_at} running={status === 'running'} />
           </button>
@@ -970,7 +970,7 @@ export const LinksSection = memo(function LinksSection({
               type="button"
               className={cn(ROW, 'items-center')}
               aria-label={`${checks.words}. Show the evidence`}
-              onClick={() => actions.openChanges()}
+              onClick={actions.openEvidence}
             >
               {CHECK_MARK[checks.outcome]}
               <span className="min-w-0 flex-1 truncate text-body">{checks.words}</span>

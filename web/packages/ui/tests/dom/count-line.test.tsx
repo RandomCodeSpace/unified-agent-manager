@@ -140,7 +140,7 @@ test("Jump to bottom is an arrow at the line's end on an opaque surface; hidden,
   expect(names()).toEqual(['Jump to bottom']);
 });
 
-test('after a stop the line says why until the next turn; nothing to say, no line', () => {
+test('after a stop that was not yours the line says why until the next turn; your own stop is on the turn alone, so no line', () => {
   const view = render(
     draw(
       task({
@@ -153,8 +153,6 @@ test('after a stop the line says why until the next turn; nothing to say, no lin
   expect(screen.getByText('Stopped: credit limit')).toBeTruthy();
   expect(screen.getByText('Autopilot stopped: credit limit reached')).toBeTruthy();
   expect(said()).toBe('Autopilot stopped: credit limit reached, 300 of 300 credits used, 6 turns');
-  view.rerender(draw(task({ state: 'cancelled', stop_reason: 'owner' })));
-  expect(said()).toBe('Stopped');
   view.rerender(
     draw(
       task({
@@ -166,6 +164,7 @@ test('after a stop the line says why until the next turn; nothing to say, no lin
   expect(said()).toBe('Autopilot paused: Waiting for a token');
   for (const quiet of [
     task({ state: 'cancelled' }),
+    task({ state: 'cancelled', stop_reason: 'owner' }),
     task({ state: 'completed' }),
     task({ state: 'cancelled', stop_reason: 'owner', stage: 'settled' }),
   ]) {
