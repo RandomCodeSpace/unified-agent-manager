@@ -197,8 +197,8 @@ test('switching to yolo allows the waiting request; later requests run with no c
   const cards = conversation(page).getByRole('group', { name: 'Run shell command' });
   await expect(cards).toBeVisible();
   await expect(threadState(page, 'Needs permission')).toBeVisible();
-  // With a pending request at 1280px, More holds the same permission controls.
-  await page.getByRole('button', { name: 'More settings: effort, context, permissions and execution' }).click();
+  // With a pending request, the settings chip holds the permission controls.
+  await page.getByRole('button', { name: /^Settings:/ }).click();
   const allowAll = page.getByRole('menuitemradio', { name: /^Allow all/ });
   await expect(allowAll).toContainText('Also allows 1 waiting request');
   await expect(allowAll).toContainText('printf one > one.txt');
@@ -213,7 +213,11 @@ test('switching to yolo allows the waiting request; later requests run with no c
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(fs.readFileSync(path.join(workdir, 'two.txt'), 'utf8')).toBe('two');
   expect(await page.evaluate(() => (window as unknown as { cardsSeen: number }).cardsSeen)).toBe(0);
-  await conversation(page).getByRole('button', { name: '1 command. Show the activity of this turn' }).last().click();
+  // The changes button sits on the same line: press the details at its left edge.
+  await conversation(page)
+    .getByRole('button', { name: /Show this turn's details$/ })
+    .last()
+    .click({ position: { x: 4, y: 8 } });
   await expect(
     conversation(page).getByRole('button', { name: 'Ran printf two > two.txt , ok , auto-approved' }),
   ).toBeVisible();
@@ -247,7 +251,7 @@ test('Assisted is refused with the reason while its reviewer model is not offere
   await expect(
     page.getByRole('alert').filter({ hasText: /^GitHub Copilot is signed out; sign in to use the .+ reviewer model$/ }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Permissions and execution: Safe · Interactive' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Settings: (.+ · )?Safe$/ })).toBeVisible();
 
   await send(page, 'still asks me');
   const card = conversation(page).getByRole('group', { name: 'Run shell command' });

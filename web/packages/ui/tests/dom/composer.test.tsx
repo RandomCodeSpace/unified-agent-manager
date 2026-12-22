@@ -3,7 +3,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import * as mockData from '../../src/mock/data';
 import { PHONE } from '../../src/components/ui/dialog';
-import { composer, fill, log, openMenu, openTask } from './render';
+import { composer, fill, log, openFromMenu, openMenu, openTask } from './render';
 
 const box = () => within(composer().form!);
 const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
@@ -30,18 +30,21 @@ describe('sending', () => {
 
   test('while a turn runs, Enter steers it and Ctrl+Enter queues a follow-up', async () => {
     const { user } = await openTask('t1');
-    expect(composer().placeholder).toBe('Send now to guide this turn, or after it…');
+    expect(composer().placeholder).toBe('Guide this turn…');
     await fill(user, composer(), 'Also check the resize path');
     expect(sendButton('Send now')).toBeTruthy();
     await user.keyboard('{Enter}');
     expect(await log().findByText('Also check the resize path')).toBeTruthy();
     await fill(user, composer(), 'Then update the changelog');
     await user.keyboard('{Control>}{Enter}{/Control}');
+    // One line: the first waiting message and the count, which opens the list.
     const pill = await screen.findByRole('button', { name: '2 waiting', expanded: false });
+    expect(pill.parentElement!.textContent).toMatch(/^Then describe the new behaviour.*2 waiting/);
     expect(screen.queryByRole('list', { name: 'Queued messages' })).toBeNull();
     await user.click(pill);
     expect(pill.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByTitle('Then update the changelog')).toBeTruthy();
+    const list = within(await screen.findByRole('dialog', { name: 'Queued messages' }));
+    expect(list.getByText('Then update the changelog')).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Queued messages' })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(pill));
@@ -58,66 +61,61 @@ describe('sending', () => {
       ),
     ).toBeTruthy();
     expect(composer().value).toBe('Try the other port');
-    const now = sendButton(/^Send now\. This agent cannot take a message during a turn/);
-    expect(now.getAttribute('aria-disabled')).toBe('true');
-    expect(sendButton('Queue').getAttribute('aria-keyshortcuts')).toBe('Enter');
+    expect(sendButton('After this turn').getAttribute('aria-keyshortcuts')).toBe('Enter');
+    const menu = await openMenu(user, 'More send options');
+    expect(menu.getByRole('menuitem', { name: 'Send now' }).getAttribute('aria-disabled')).toBe('true');
+    expect(menu.getByText('This agent cannot take a message during a turn')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     await user.click(composer());
     await user.keyboard('{Enter}');
     expect(await screen.findByText('2 waiting')).toBeTruthy();
     expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual(['queue']);
   });
 
-  test('while a turn runs, Queue and Send now sit side by side in words, each with its key', async () => {
+  test("while a turn runs, one Send does Enter's action and its menu names both ways with their keys", async () => {
     const { user, mock } = await openTask('t1');
-    expect(box().queryByRole('button', { name: 'Send' })).toBeNull();
+    // At rest: one Send, dimmed, and no menu; no second turn-time button.
+    expect(sendButton('Send now').getAttribute('aria-disabled')).toBe('true');
+    expect(box().queryByRole('button', { name: 'After this turn' })).toBeNull();
     expect(box().queryByRole('button', { name: 'More send options' })).toBeNull();
-    await fill(user, composer(), 'Steer by button');
-    // Owner pick 5A: both actions one click away; Enter on the setting's default, the modifier shown on the other.
-    const now = sendButton('Send now');
-    const queue = sendButton('Queue');
-    expect(now.textContent).toBe('Send now↵');
-    expect(queue.textContent).toBe('QueueCtrl ↵');
-    expect(now.getAttribute('aria-keyshortcuts')).toBe('Enter');
-    expect(queue.getAttribute('aria-keyshortcuts')).toBe('Control+Enter');
-    // Green sends now, amber waits, red stops.
-    expect(now.className).toContain('bg-positive');
-    expect(queue.className).toContain('bg-warning-wash');
+    await fill(user, composer(), 'Queue by menu');
+    const send = sendButton('Send now');
+    expect(send.getAttribute('aria-keyshortcuts')).toBe('Enter');
+    // Send is the primary button: one colour whatever it does.
+    expect(send.className).toContain('bg-accent-fill');
     expect(box().getByRole('button', { name: 'Stop turn' }).className).toContain('text-error');
-    await user.click(now);
-    expect(await log().findByText('Steer by button')).toBeTruthy();
-    await fill(user, composer(), 'Queue by button');
-    await user.click(sendButton('Queue'));
+    const menu = await openMenu(user, 'More send options');
+    expect(menu.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Send now↵', 'After this turnCtrl+Enter']);
+    await user.click(menu.getByRole('menuitem', { name: /^After this turn/ }));
     expect(await screen.findByText('2 waiting')).toBeTruthy();
-    // The waiting strip carries the queue's amber; removing a waiting message is red.
-    expect(screen.getByText('2 waiting').closest('.text-warning')).not.toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(composer()));
+    await fill(user, composer(), 'Steer by button');
+    await user.click(sendButton('Send now'));
+    expect(await log().findByText('Steer by button')).toBeTruthy();
+    // Removing a waiting message is red.
     await user.click(sendButton('2 waiting'));
-    expect(screen.getByRole('button', { name: /^Cancel waiting message: Queue by button/ }).className).toContain(
+    expect(screen.getByRole('button', { name: /^Cancel waiting message: Queue by menu/ }).className).toContain(
       'text-error',
     );
-    expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual(['steer', 'queue']);
+    expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual(['queue', 'steer']);
   });
 
-  test('with Queue as the default, Enter queues and Ctrl+Enter steers; the buttons keep their places', async () => {
+  test('with After this turn as the default, Enter queues and Ctrl+Enter steers', async () => {
     const { user, mock } = await openTask('t1');
     await api.updateWebSettings({ send_default: 'queue' });
-    await waitFor(() => expect(sendButton('Queue').getAttribute('aria-keyshortcuts')).toBe('Enter'));
-    expect(sendButton('Send now').getAttribute('aria-keyshortcuts')).toBe('Control+Enter');
-    const names = box()
-      .getAllByRole('button')
-      .map((b) => b.getAttribute('aria-label'))
-      .filter((n) => n === 'Queue' || n === 'Send now');
-    expect(names).toEqual(['Queue', 'Send now']);
-    expect(composer().placeholder).toBe('Send after this turn, or now to guide it…');
+    await waitFor(() => expect(sendButton('After this turn').getAttribute('aria-keyshortcuts')).toBe('Enter'));
+    expect(composer().placeholder).toBe('Guide this turn…');
     await fill(user, composer(), 'Queue by Enter');
     await user.keyboard('{Enter}');
     expect(await screen.findByText('2 waiting')).toBeTruthy();
     await fill(user, composer(), 'Steer by Ctrl+Enter');
     await user.keyboard('{Control>}{Enter}{/Control}');
     expect(await log().findByText('Steer by Ctrl+Enter')).toBeTruthy();
-    await fill(user, composer(), 'Steer by button');
-    await user.click(sendButton('Send now'));
-    expect(await log().findByText('Steer by button')).toBeTruthy();
+    await fill(user, composer(), 'Steer from the menu');
+    const menu = await openMenu(user, 'More send options');
+    expect(menu.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['After this turn↵', 'Send nowCtrl+Enter']);
+    await user.click(menu.getByRole('menuitem', { name: /^Send now/ }));
+    expect(await log().findByText('Steer from the menu')).toBeTruthy();
     expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual([
       'queue',
       'steer',
@@ -125,18 +123,16 @@ describe('sending', () => {
     ]);
   });
 
-  test('an empty draft leaves both turn-time buttons dimmed but focusable, and a click sends nothing', async () => {
+  test('an empty draft leaves Send dimmed but focusable, and a click sends nothing', async () => {
     const { user, mock } = await openTask('t1');
-    for (const name of ['Queue', 'Send now']) {
-      const button = sendButton(name);
-      expect(button.getAttribute('aria-disabled')).toBe('true');
-      expect(button.hasAttribute('disabled')).toBe(false);
-      await user.click(button);
-    }
+    const button = sendButton('Send now');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.hasAttribute('disabled')).toBe(false);
+    await user.click(button);
     expect(mock.received.filter((r) => r.route === 'prompt')).toEqual([]);
   });
 
-  test('on a phone, one Send drawn for Enter and a menu holding the other, as before', async () => {
+  test('on a phone, Send is the same glyph with the same menu', async () => {
     const original = window.matchMedia.bind(window);
     const spy = vi
       .spyOn(window, 'matchMedia')
@@ -148,12 +144,9 @@ describe('sending', () => {
     onTestFinished(() => spy.mockRestore());
     const { user, mock } = await openTask('t1');
     await fill(user, composer(), 'Queue from the menu');
-    // A glyph only, in the colour of what Enter does.
     expect(sendButton('Send now').textContent).toBe('');
-    expect(sendButton('Send now').className).toContain('bg-positive');
-    expect(box().queryByRole('button', { name: 'Queue' })).toBeNull();
     const menu = await openMenu(user, 'More send options');
-    await user.click(menu.getByRole('menuitem', { name: 'After this turn Ctrl+Enter' }));
+    await user.click(menu.getByRole('menuitem', { name: /^After this turn/ }));
     expect(await screen.findByText('2 waiting')).toBeTruthy();
     expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual(['queue']);
   });
@@ -273,7 +266,8 @@ describe('sending', () => {
 
   test('clearing the queue and cancelling one prompt are confirmed first', async () => {
     const { user } = await openTask('t1');
-    await user.click(screen.getByRole('button', { name: /^Cancel waiting message: Then describe/ }));
+    await user.click(screen.getByRole('button', { name: '1 waiting' }));
+    await user.click(await screen.findByRole('button', { name: /^Cancel waiting message: Then describe/ }));
     const one = await screen.findByRole('alertdialog', { name: 'Cancel this waiting message?' });
     await user.click(within(one).getByRole('button', { name: 'Keep' }));
     await waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
@@ -286,6 +280,8 @@ describe('sending', () => {
 
   test('after a failed turn the last prompt can be put back to edit', async () => {
     const { user } = await openTask('t4');
+    // The provider's words are in the failed turn's details.
+    await user.click(screen.getByRole('button', { name: /^Failed: .*Show this turn's details$/ }));
     expect(screen.getByText('Error: provider process exited (code 1).')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Resend last prompt' }));
     expect(composer().value).toBe(
@@ -423,7 +419,7 @@ describe('pickers', () => {
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Output of /context' })).toBeNull());
       expect(document.activeElement).toBe(composer());
       await run();
-      await user.click(screen.getByRole('button', { name: /^Open changes/ }));
+      await openFromMenu(user, /^Changes/);
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Output of /context' })).toBeNull());
       expect(await screen.findByRole('complementary', { name: 'Changes' })).toBeTruthy();
     } finally {

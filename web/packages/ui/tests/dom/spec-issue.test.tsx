@@ -5,7 +5,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { UamApp } from '@uam/ui';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { composer, fill, log, renderApp } from './render';
+import { composer, fill, log, renderApp, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -42,6 +42,8 @@ async function read(user: ReturnType<typeof renderApp>['user'], ref: string) {
 
 describe('From issue on the first step', () => {
   test('the issue goes into the turn as quoted data with the notes; the Thread keeps "From issue #128"', async () => {
+    // The issue is a row of the work column, beside the conversation on a wide screen.
+    wide();
     const record = vi.spyOn(api, 'specAction');
     const { user, mock, steps } = await startRow();
     await user.click(await steps.findByRole('button', { name: 'From issue' }));
@@ -166,6 +168,8 @@ describe('From issue with step agents', () => {
 
 describe('From issue in the setup dialog', () => {
   test('Constitution still runs first; the issue waits on the new Thread and goes with Specify', async () => {
+    // The issue is a row of the work column, beside the conversation on a wide screen.
+    wide();
     const record = vi.spyOn(api, 'specAction');
     const { user, mock } = await openSpec('#new=p1', 'setup');
     await user.click(await screen.findByRole('button', { name: 'Set up Spec Kit…' }));
@@ -250,6 +254,8 @@ describe('X on a recorded issue', () => {
   }, 30_000);
 
   test('then Specify: the header and the step show no "From issue"', async () => {
+    // The issue is a row of the work column, beside the conversation on a wide screen.
+    wide();
     const { user, mock } = await recordedAtSpecify();
     expect(screen.getAllByRole('link', { name: 'From GitLab issue #128, opens on GitLab' }).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: 'Remove issue #128' }));

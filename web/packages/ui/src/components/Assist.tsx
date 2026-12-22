@@ -117,7 +117,7 @@ export function TryModelDialog({
             Cancel
           </Button>
           <Button
-            variant="positive"
+            variant="primary"
             loading={busy}
             disabled={!chosen}
             onClick={() => {

@@ -351,7 +351,7 @@ export function SidebarToggle({
           {count > 0 && (
             <span
               aria-hidden="true"
-              className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention px-1 text-meta font-semibold text-on-primary tabular-nums pointer-coarse:top-0.5 pointer-coarse:right-0.5"
+              className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention-fill px-1 text-meta font-semibold text-on-attention-fill tabular-nums pointer-coarse:top-0.5 pointer-coarse:right-0.5"
             >
               {count}
             </span>
@@ -804,7 +804,10 @@ function NeedsYouButton({
       >
         <Inbox />
         {count > 0 && (
-          <span aria-hidden="true" className={cn(iconBadgeClass, 'bg-attention', rail && '-top-2.5')}>
+          <span
+            aria-hidden="true"
+            className={cn(iconBadgeClass, 'bg-attention-fill text-on-attention-fill', rail && '-top-2.5')}
+          >
             {count}
           </span>
         )}

@@ -76,8 +76,20 @@ export function delegate(model: Model, match: FixtureMatch, steps: Step[], name:
 
 /** Picks an item of the composer's Permissions and execution menu ("Yolo", "Autopilot", ...). */
 export async function pickMode(page: Page, item: string) {
-  await page.getByRole('button', { name: /^Permissions and execution/ }).click();
+  await page.getByRole('button', { name: /^Settings:/ }).click();
   await page.getByRole('menuitemradio', { name: new RegExp(`^${item} `) }).click();
   // A choice closes the menu, as the Model menu does, so it does not cover the conversation.
-  await expect(page.getByRole('menu', { name: /^Permissions and execution/ })).toBeHidden();
+  await expect(page.getByRole('menu', { name: /^Settings:/ })).toBeHidden();
 }
+
+/** The work column's Agents section: a row per subagent and background command, running first, ended ones folded. */
+export const agentsSection = (page: Page) =>
+  page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Agents' });
+
+/** A subagent's row in the Agents section; `status` is a word or a pattern ("running", /^(completed|stopped)$/). */
+export const agentRow = (page: Page, name: string, status: string | RegExp = /\w+/) =>
+  agentsSection(page).getByRole('button', {
+    name: new RegExp(
+      `^${name}, ${typeof status === 'string' ? status : `(?:${status.source.replace(/^\^|\$$/g, '')})`}\\. Show it$`,
+    ),
+  });

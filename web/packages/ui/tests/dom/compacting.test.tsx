@@ -1,7 +1,9 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
-import { expect, test } from 'vitest';
-import { StatusLine, statusLine } from '../../src/components/StatusLine';
+import { expect, onTestFinished, test, vi } from 'vitest';
+import { CountLine, liveLine, statusLine } from '../../src/components/StatusLine';
 import type { SessionDetail } from '../../src/api';
+import * as data from '../../src/mock/data';
+import { openTask } from './render';
 
 test('while the conversation compacts, the live line says so with the breathing dot', () => {
   const session = {
@@ -12,38 +14,43 @@ test('while the conversation compacts, the live line says so with the breathing 
     interactions: [],
     subagents: [],
   } as unknown as SessionDetail;
-  const { container } = render(
-    <StatusLine
-      line={statusLine(session, true, true)}
-      session={session}
-      hidden={false}
-      jump={false}
-      onJump={() => {}}
-    />,
-  );
-  expect(container.textContent).toContain('Compacting the conversation');
-  // The breathing dot is the live slot's mark: the line is not the activity-coloured compacting words.
-  expect(container.querySelector('[data-breathing-dot]')).not.toBeNull();
-  // Plain words, not a button: nothing to peek at.
-  expect(screen.getByText('Compacting the conversation', { selector: '.sr-only' })).toBeTruthy();
-  expect(screen.queryByRole('button')).toBeNull();
+  expect(statusLine(session, true, true)).toEqual({ kind: 'working', compacting: true });
+  // The breathing dot is the live step's mark (the transcript draws it).
+  expect(liveLine(session, true)).toEqual({ mark: 'dot', phase: 'Compacting the conversation', since: undefined });
 });
 
-test("a Task compacting mid-turn says so once, on the strip's live line: not at the transcript foot, not in the header", async () => {
-  const { openTask } = await import('./render');
+test("a Task compacting mid-turn says so on its turn's live line, not in the header", async () => {
   await openTask('t7');
-  await waitFor(() => expect(screen.getAllByText('Compacting the conversation')).toHaveLength(1));
+  // The live step moved from the strip to the end of the running turn (the strip's copy is the frame's to remove).
   const log = await screen.findByRole('log');
-  expect(log.textContent).not.toContain('Compacting the conversation');
+  await waitFor(() => expect(within(log).getAllByText('Compacting the conversation')).toHaveLength(1));
+  expect(within(log).getByText('Compacting the conversation').closest('[data-live-line]')).not.toBeNull();
   expect(log.textContent).not.toContain('Thinking…');
   // The header keeps Working, in blue.
   const header = screen.getByRole('group', { name: /^State: / });
   expect(header.getAttribute('aria-label')).toBe('State: Working');
   expect(within(header).getByText('Working').getAttribute('data-rung')).toBe('live');
   expect(header.textContent).not.toContain('Compacting');
+  expect(document.querySelector('[data-count-line]')?.textContent ?? '').not.toContain('Compacting');
 });
 
-test('automatic compaction beside the turn is a quiet note on a working line, not a Compacting state', () => {
+test('a compaction between two turns has its own live line at the end, and the turn before keeps its end line', async () => {
+  const state = data.seed();
+  state.tasks.find((t) => t.id === 't20')!.compacting = true;
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  onTestFinished(() => vi.restoreAllMocks());
+  await openTask('t20');
+  const conversation = await screen.findByRole('region', { name: 'Conversation' });
+  const line = await within(conversation).findByText('Compacting the conversation');
+  expect(line.closest('[data-live-line]')).not.toBeNull();
+  expect(conversation.querySelectorAll('[data-live-line]')).toHaveLength(1);
+  const end = within(conversation)
+    .getAllByRole('button', { name: /Show this turn's details$/ })
+    .at(-1)!;
+  expect(end.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('automatic compaction beside the turn is a quiet note on the count line, not a Compacting state', () => {
   const session = {
     id: 't',
     state: 'working',
@@ -54,19 +61,20 @@ test('automatic compaction beside the turn is a quiet note on a working line, no
     subagents: [],
   } as unknown as SessionDetail;
   const { container } = render(
-    <StatusLine
+    <CountLine
       line={statusLine(session, true, false)}
       session={session}
+      counts={{}}
+      showCounts
       hidden={false}
       jump={false}
       onJump={() => {}}
+      onOpen={() => {}}
     />,
   );
-  expect(container.textContent).toContain('Reading the files');
-  expect(container.textContent).toContain('Compacting in background');
+  // The intent is the transcript's live step: the line has the note alone, in words.
+  expect(container.textContent).not.toContain('Reading the files');
   expect(container.textContent).not.toContain('Compacting the conversation');
-  expect(screen.getByText('Reading the files. Compacting in background', { selector: '.sr-only' })).toBeTruthy();
-  // Words only, in the line's muted caption (css.test.ts): no ring.
-  expect(screen.getByText('Compacting in background')).toBeTruthy();
+  expect(screen.getByText('Compacting in background', { selector: '.sr-only' })).toBeTruthy();
   expect(container.querySelector('[data-spinner]')).toBeNull();
 });

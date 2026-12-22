@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { PHONE } from '../../src/components/ui/dialog';
-import { renderApp, sidebar } from './render';
+import { openMenu, openTool, renderApp, sidebar, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -25,10 +25,11 @@ test('a subagent has an address: the URL opens it, and its composer stays, locke
       .getByRole('button', { name: /^Model: Claude Haiku 4\.5\. Set when the Thread spawned it/ })
       .getAttribute('aria-disabled'),
   ).toBe('true');
-  expect(screen.getByRole('button', { name: /^Effort: Medium\. Locked\./ })).toBeTruthy();
-  expect(
-    screen.getByRole('button', { name: /^Permissions and execution: Safe.*, inherited from the Thread\. Locked\.$/ }),
-  ).toBeTruthy();
+  // Its effort and the Thread's permissions are values in the settings menu, with why they cannot change.
+  const menu = await openMenu(user, 'Settings: Medium · Safe');
+  expect(menu.queryByRole('menuitemradio')).toBeNull();
+  expect(menu.getByText(/Permissions come from the Thread\./)).toBeTruthy();
+  await user.keyboard('{Escape}');
   expect(screen.getByRole('button', { name: 'Send. Subagents take no messages' }).getAttribute('aria-disabled')).toBe(
     'true',
   );
@@ -57,11 +58,10 @@ test('on a phone the trail folds the levels above into "…"', async () => {
   ]);
 });
 
-test("the strip keeps the subagents as in the Thread, without the Thread's todo list", async () => {
+test("the count line keeps the Thread's work as in the Thread", async () => {
   renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
-  expect(screen.getByRole('button', { name: /Show the subagents$/ })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Show the list$/ })).toBeNull();
+  expect(screen.getByRole('button', { name: /^Agents, .*Show them$/ })).toBeTruthy();
   expect(screen.queryByRole('group', { name: 'Subagents' })).toBeNull();
   // The bar's state is its fill and name, not a tooltip over the crumbs.
   expect(screen.getByRole('group', { name: 'State: Running' }).hasAttribute('title')).toBe(false);
@@ -97,9 +97,7 @@ test('a subagent waiting on the owner reads as the Thread does: Needs permission
 test('Tools → Agent copies the agent ID', async () => {
   const { user } = renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
-  await user.click(screen.getByRole('button', { name: 'Tools for this subagent, read only' }));
-  const tools = within(await screen.findByRole('dialog', { name: 'Tools' }));
-  await user.click(tools.getByRole('tab', { name: 'Agent' }));
+  const tools = await openTool(user, 'Agent');
   await user.click(tools.getByRole('button', { name: 'Copy agent ID' }));
   expect(await tools.findByRole('button', { name: 'Copied' })).toBeTruthy();
   expect(await navigator.clipboard.readText()).toBe('a1');
@@ -121,11 +119,6 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
     expect(el?.textContent).toContain('are running.');
     return el!;
   });
-  // Live progress also has buttons for the individual agents, including both with the shared name.
-  const live = turn.querySelector<HTMLElement>('[data-turn-progress]')!;
-  expect(
-    within(live).getAllByRole('button', { name: 'Open subagent Check contrast of the theme tokens' }),
-  ).toHaveLength(2);
   const prose = turn.querySelector<HTMLElement>('[data-history-anchor="i2"]')!;
   const links = within(prose).getAllByRole('button', { name: /^Open subagent / });
   expect(links.map((b) => b.getAttribute('aria-label'))).toEqual([
@@ -151,9 +144,12 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
 });
 
 test("a todo row's subagent is a button that shows it", async () => {
+  wide();
   const { user } = renderApp('#task=t8');
-  await user.click(await screen.findByRole('button', { name: /^Todo .*Show the list$/ }));
-  const reader = await screen.findByRole('dialog', { name: 'Todo' });
+  await user.click(
+    await screen.findByRole('button', { name: /^Check contrast of the theme tokens.*Show its detail$/ }),
+  );
+  const reader = await screen.findByRole('dialog', { name: 'Todos' });
   await within(reader).findByRole('region', { name: /^Turn 4/ });
   await user.click(within(reader).getByRole('button', { name: 'Open subagent Run the accessibility linter' }));
   await waitFor(() => expect(window.location.hash).toBe('#task=t8&agent=a3'));

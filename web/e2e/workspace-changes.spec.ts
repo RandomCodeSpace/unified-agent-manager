@@ -117,7 +117,6 @@ test('a shell-written file reads Session tracking and cannot be reverted; outsid
   await page.keyboard.press('Escape');
 
   // The folder's other changed files wait behind one line of the list, and none of them opens.
-  await panel.getByRole('button', { name: 'All changed files' }).click();
   const other = panel.getByRole('region', { name: 'Also changed in this folder' });
   await expect(other.getByRole('listitem')).toHaveCount(0);
   await other.getByRole('button', { name: '1 other changed file in this folder, not by this thread' }).click();

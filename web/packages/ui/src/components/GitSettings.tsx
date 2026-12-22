@@ -119,7 +119,7 @@ function Instructions({
         onChange={(e) => setDraft(e.target.value)}
       />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="positive" disabled={saving || value.trim() === saved}>
+        <Button type="submit" variant="primary" disabled={saving || value.trim() === saved}>
           Save
         </Button>
         <Button
@@ -168,7 +168,7 @@ function CoAuthorName({
           onChange={(e) => setDraft(e.target.value)}
           className="max-w-md flex-1"
         />
-        <Button type="submit" variant="positive" size="lg" disabled={saving || value.trim() === saved}>
+        <Button type="submit" variant="primary" size="lg" disabled={saving || value.trim() === saved}>
           Save
         </Button>
       </div>

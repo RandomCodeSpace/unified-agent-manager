@@ -1,6 +1,7 @@
 // Edit on the owner's own message, and a waiting message reworded where it waits (docs/guide/conversation.md, "Edit and resend").
 import fs from 'node:fs';
 import path from 'node:path';
+import { sendBy } from './composer-helpers';
 import { conversation, expect, send, startThread, test, threadState } from './harness';
 import { lines, perLine } from './transcript-helpers';
 import { capturedTurn, startYoloThread } from './workspace-helpers';
@@ -46,7 +47,8 @@ test("Edit stays on the owner's message: dimmed with its reason while a request 
 
   // A message sent for after this turn can still be reworded where it waits.
   await page.getByRole('textbox', { name: 'Message' }).fill('queued note');
-  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await sendBy(page, 'After this turn');
+  await page.getByRole('button', { name: '1 waiting' }).click();
   await page.getByRole('button', { name: 'Edit waiting message: queued note' }).click();
   const waiting = page.getByRole('textbox', { name: 'Edit waiting message' });
   await expect(waiting).toHaveValue('queued note');

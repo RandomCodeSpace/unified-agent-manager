@@ -67,11 +67,9 @@ function draw(selected: SessionDetail = session, onAgent = vi.fn()) {
   return { ...view, onAgent };
 }
 
-test('one Tools button carries the context bar and share and opens a tab per tool, switched with the arrow keys', async () => {
+test('the Tools panel opens on a tab per tool, switched with the arrow keys', async () => {
   const { onAgent } = draw();
-  const button = screen.getByRole('button', { name: 'Tools. Context 50 of 200 tokens · 25%' });
-  expect(button.querySelector('[data-compact-mark]')).toBeTruthy();
-  expect(within(button).getByText('25%')).toBeTruthy();
+  const button = screen.getByRole('button', { name: 'Tools' });
   await userEvent.click(button);
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   expect(panel.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Context', 'Usage', 'Agent']);
@@ -105,7 +103,7 @@ test('one Tools button carries the context bar and share and opens a tab per too
   await waitFor(() => expect(document.activeElement).toBe(button));
 });
 
-test('a tool the Task cannot show has no tab, and a Task with no tools has no button', async () => {
+test('a tool the Task cannot show has no tab, and a Task with no tools has no row', async () => {
   const view = draw({
     ...session,
     context: undefined,

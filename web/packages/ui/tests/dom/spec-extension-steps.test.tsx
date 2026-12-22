@@ -98,10 +98,14 @@ describe('hook blocks in a turn', () => {
     await turnEnded();
     expect(log().queryByText(/Extension Hooks/)).toBeNull();
     expect(reply.textContent).not.toMatch(/To execute/);
-    // This turn's line, which counts both hooks: the Thread's earlier turn has a line of its own.
-    const head = log().getByRole('button', { name: /2 hooks\. Show the activity of this turn$/ });
+    // This turn's line opens its details, which count both hooks: the Thread's earlier turn has a line of its own.
+    const head = log()
+      .getAllByRole('button', { name: /Show this turn's details$/ })
+      .at(-1)!;
     await user.click(head);
     await waitFor(() => expect(head.getAttribute('aria-expanded')).toBe('true'));
+    const counts = head.closest('[data-reply]')!.querySelector('[data-turn-details] p')!.textContent!.split('·');
+    expect(counts).toContain('2 hooks');
     const before = await log().findByRole('button', { name: /Git commit · before Implement/ });
     expect(before.textContent).toMatch(/ran/);
     await user.click(before);

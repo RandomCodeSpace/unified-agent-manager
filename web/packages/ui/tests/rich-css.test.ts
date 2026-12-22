@@ -21,13 +21,20 @@ test('prose links are underlined at rest, 1px in their colour at 40%, 3px below;
   assert.match(link, /text-underline-offset: 3px;/);
 });
 
-test('running text, the row lists and the facts grid fill the pane at any width; only card-like blocks fit their content', () => {
+test('running text and every block a reply holds fill the pane at any width, so no reply mixes widths', () => {
   // Full width is the default (owner 2026-12-14): no measure holds text short of a wide pane.
   assert.doesNotMatch(css, /max-width: (?:min\(100%, )?\d+ch\)?;/);
   assert.doesNotMatch(css, /\.md > :is\(p, ul, ol/);
-  // A callout, outline, quote or step list fits its content, never wider than the pane.
-  assert.match(css, /blockquote, \.md-steps\) \{\s*width: fit-content;\s*max-width: 100%;\s*\}/);
+  // No callout, outline, quote or step list fits its content: one left edge, one width.
+  assert.doesNotMatch(css, /\.transcript \.md :is\([^)]*\) \{\s*width: fit-content;/);
   assert.doesNotMatch(css, /\.md-(?:tiles|pair|timeline)\b/);
+});
+
+test("a reply's boxed blocks share the cards' raised ring: code and drawn diagrams too", () => {
+  assert.match(rule("\n.transcript .md [class~='group/code']"), /box-shadow: var\(--shadow-raised\);/);
+  assert.match(rule('  .md pre'), /box-shadow: var\(--shadow-raised\);/);
+  assert.match(rule('  .md-outline'), /box-shadow: var\(--shadow-raised\);/);
+  assert.match(rule('  .md blockquote'), /border-left: 2px solid var\(--color-hairline-strong\);/);
 });
 
 test('a file row draws added and removed as solid diff-coloured segments, each at least 3px', () => {
@@ -51,9 +58,8 @@ test('a block formula is aligned left and scrolls sideways when wider than the p
 });
 
 test('rows between hairlines span the reading width, so stacked lists draw rules of one length', () => {
-  const fit = /\.transcript \.md :is\(([^)]*)\) \{\s*width: fit-content;/.exec(css);
-  assert.ok(fit);
-  for (const list of ['.md-status', '.md-files', '.md-severity']) assert.ok(!fit[1].includes(list), list);
+  for (const list of ['.md-status', '.md-files', '.md-severity'])
+    assert.doesNotMatch(css, new RegExp(`\\${list}[^{]*\\{\\s*width: fit-content;`), list);
 });
 
 test('a column of plain-text paths may wrap after a separator on a phone only', () => {

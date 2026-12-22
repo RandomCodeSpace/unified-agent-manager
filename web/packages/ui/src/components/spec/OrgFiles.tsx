@@ -180,7 +180,7 @@ export function OrgFiles({
                     onChange={(e) => setEditing({ kind: file.kind, draft: e.target.value })}
                   />
                   <OrgSourceChip value={edit.draft} />
-                  <Button type="submit" size="sm" variant="positive" disabled={!orgSource(edit.draft)}>
+                  <Button type="submit" size="sm" variant="primary" disabled={!orgSource(edit.draft)}>
                     Done
                   </Button>
                   <Button size="sm" onClick={() => setEditing(null)}>

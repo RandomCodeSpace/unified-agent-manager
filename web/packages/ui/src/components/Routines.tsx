@@ -641,7 +641,7 @@ function RoutineDialog({
           <Button
             type="submit"
             form="routine-form"
-            variant="positive"
+            variant="primary"
             loading={busy}
             disabled={!name.trim() || !prompt.trim() || !model || !target || (kind === 'issue_label' && !label.trim())}
           >

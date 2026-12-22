@@ -1,7 +1,17 @@
 // Leaving a Thread and coming back: the Since you left line, and Settings or Routines over the Thread, which is not leaving.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, openHome, openRoutines, send, startThread, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  openHome,
+  openRoutines,
+  send,
+  startThread,
+  test,
+  threadState,
+  toggleDetails,
+} from './harness';
 import { line, lines, offsetOf, settledScrollTop, threadId, topItem, yolo } from './transcript-helpers';
 
 test('a Thread that worked while you were away says what happened, and Jump to where you stopped shows the first new message', async ({
@@ -104,8 +114,8 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   // Open the turn's steps and one call in them, then scroll to the middle.
-  const counts = conv.getByRole('button', { name: /^1 command\. Show the activity of this turn$/ });
-  await counts.click();
+  const counts = conv.getByRole('button', { name: /Show this turn's details$/ }).first();
+  await toggleDetails(counts);
   const call = conv.getByRole('button', { name: 'Ran seq 1 3 , ok' });
   await call.click();
   await expect(call).toHaveAttribute('aria-expanded', 'true');

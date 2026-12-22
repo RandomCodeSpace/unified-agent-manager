@@ -14,8 +14,12 @@ import { CopyButton, type ReplyActions, type ReplyEnd, type TurnChange } from '.
 
 const TurnChangesReader = lazy(() => import('../TurnChanges').then((m) => ({ default: m.TurnChangesReader })));
 
-/** The turn's one total change chip: "2 files" (with "+52 −3" when the counts are known), never a file's name. */
-function ChangedChip({
+/** "Changed 2 files +52 −3": the end line's files part, as its tip and accessible name. */
+const filesLabel = (files: number, additions?: number, deletions?: number) =>
+  `Changed ${files} ${files === 1 ? 'file' : 'files'}${additions !== undefined ? ` ${lineCountsText(additions, deletions ?? 0)}` : ''}`;
+
+/** The end line's files part: "2 files +52 −3" (the counts when known), never a file's name; it opens the turn's changes. */
+function FilesPart({
   files,
   additions,
   deletions,
@@ -28,10 +32,9 @@ function ChangedChip({
   expanded?: boolean;
   onClick?: (button: HTMLButtonElement) => void;
 }>) {
-  const label = `Changed ${files} ${files === 1 ? 'file' : 'files'}${additions !== undefined ? ` ${lineCountsText(additions, deletions ?? 0)}` : ''}`;
+  const label = filesLabel(files, additions, deletions);
   const body = (
     <>
-      <FileDiff aria-hidden="true" className="size-3 shrink-0 text-muted" />
       {files} {files === 1 ? 'file' : 'files'}
       {additions !== undefined && (
         <>
@@ -41,19 +44,17 @@ function ChangedChip({
       )}
     </>
   );
-  const chip =
-    'relative inline-flex h-6 items-center gap-1.5 rounded-sm bg-fill px-2 text-caption whitespace-nowrap tabular-nums text-ink';
   // Focused first (Safari does not focus a clicked button), so closing what it opens brings focus back here.
   return onClick ? (
     <Button
-      variant="secondary"
+      variant="ghost"
       size="xs"
       data-turn-changes=""
       aria-haspopup={expanded === undefined ? undefined : 'dialog'}
       aria-expanded={expanded}
       aria-label={label}
       title={label}
-      className="gap-1.5 px-2 font-normal tabular-nums aria-expanded:bg-fill-strong [&_svg]:size-3"
+      className="-mx-1 h-5 gap-1 px-1 font-normal whitespace-nowrap tabular-nums text-muted hover:text-ink aria-expanded:text-ink pointer-coarse:after:-inset-y-3"
       onClick={(e) => {
         e.currentTarget.focus();
         onClick(e.currentTarget);
@@ -62,7 +63,7 @@ function ChangedChip({
       {body}
     </Button>
   ) : (
-    <span className={chip} title={label}>
+    <span className="whitespace-nowrap" title={label}>
       <span className="sr-only">Changed </span>
       {body}
     </span>
@@ -81,10 +82,9 @@ function ReplyCopy({ reply }: Readonly<{ reply: Item }>) {
 }
 
 /**
- * What an ended turn left, in its card's head (DESIGN.md turn card): `actions` (copy the reply, the
- * turn's menu) at the head row's end, `chips` (the turn's total change, the GitLab
- * items it touched, its asides) in a row under it. Nothing the turn did not produce shows: no
- * change, no chip. A turn still running or without a reply has only its change chip.
+ * What an ended turn left (DESIGN.md turn end): `files` (the turn's total change) on its end line, `actions` (copy the
+ * reply, the turn's menu) at the line's end, `chips` (the GitLab items it touched, its side questions) in its details.
+ * Nothing the turn did not produce shows: no change, no files part.
  */
 export function useTurnOutcome({
   reply,
@@ -172,9 +172,9 @@ export function useTurnOutcome({
       ]
     : [];
   // The captured counts open the turn's changes; without them, the files its calls named (with their calls' own line counts when all recorded them) open Changes.
-  const changeChip =
+  const files =
     changes?.status === 'available' ? (
-      <ChangedChip
+      <FilesPart
         files={changes.files ?? 0}
         additions={changes.additions ?? 0}
         deletions={changes.deletions ?? 0}
@@ -182,7 +182,7 @@ export function useTurnOutcome({
         onClick={showChanges}
       />
     ) : edits ? (
-      <ChangedChip
+      <FilesPart
         files={edits.files.length}
         additions={edits.counts?.additions}
         deletions={edits.counts?.deletions}
@@ -216,13 +216,19 @@ export function useTurnOutcome({
       )}
     </span>
   );
-  const chips = (
-    <>
-      {changeChip}
-      {end && gitlab && <TurnStrip items={gitlab} />}
-      {asides && <AsideChip task={task} turn={end!.turn} sep={false} />}
-    </>
-  );
+  const chips =
+    (end && gitlab) || asides ? (
+      <>
+        {end && gitlab && <TurnStrip items={gitlab} />}
+        {asides && <AsideChip task={task} turn={end!.turn} sep={false} />}
+      </>
+    ) : null;
+  const label =
+    changes?.status === 'available'
+      ? filesLabel(changes.files ?? 0, changes.additions ?? 0, changes.deletions ?? 0)
+      : edits
+        ? filesLabel(edits.files.length, edits.counts?.additions, edits.counts?.deletions)
+        : '';
   const reader = changesReader && timing && (
     <Suspense fallback={null}>
       <TurnChangesReader
@@ -236,5 +242,5 @@ export function useTurnOutcome({
       />
     </Suspense>
   );
-  return { actions, chips, reader, changed: !!changeChip };
+  return { actions, chips, reader, files, filesLabel: label };
 }

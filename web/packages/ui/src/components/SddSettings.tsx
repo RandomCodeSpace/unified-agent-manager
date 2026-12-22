@@ -73,7 +73,7 @@ function OrgFileField({
         <OrgSourceChip value={shown} long />
         <Button
           type="submit"
-          variant="positive"
+          variant="primary"
           aria-label={`Save ${label}`}
           loading={saving}
           disabled={saving || !changed}
@@ -186,7 +186,7 @@ function FirstStepField({
         <Button
           type="submit"
           size="sm"
-          variant="positive"
+          variant="primary"
           aria-label={`Save ${name}`}
           loading={saving}
           disabled={saving || !changed}

@@ -1353,7 +1353,6 @@ export function AgentTranscriptView({
         </p>
       )}
       {body}
-      {live && !detail.agent?.after && <p className="text-caption text-activity">Working · follows its end</p>}
       {(outcome || parentNotice) && (
         <PanelSection
           label={subagent.status === 'failed' ? 'Error' : 'Result'}

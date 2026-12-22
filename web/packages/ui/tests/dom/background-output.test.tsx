@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { openTask, type User } from './render';
+import { openTask, wide, type User } from './render';
 
 /** The output lines the panel shows. */
 const lines = () =>
@@ -18,36 +18,48 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function openOutput(user: User, running: number, task: string, command: string) {
-  await user.click(screen.getByRole('button', { name: `Background tasks: ${running} running` }));
-  const dialog = await screen.findByRole('dialog', { name: 'Background tasks' });
-  await user.click(within(dialog).getByRole('button', { name: `Show output of background task: ${task}` }));
+/** The work column's Agents section, beside the conversation on a wide screen, with its finished rows shown. */
+async function agents(user: User) {
+  const section = within(await screen.findByRole('region', { name: 'Agents' }));
+  const fold = section.getByRole('button', { name: /finished$/ });
+  if (fold.getAttribute('aria-expanded') === 'false') await user.click(fold);
+  return section;
+}
+
+async function openOutput(user: User, task: string, command: string) {
+  await user.click(
+    (await agents(user)).getByRole('button', { name: new RegExp(`^Background command ${task}, .*show its output$`) }),
+  );
   return within(await screen.findByRole('region', { name: `Output of ${command}` }));
 }
 
-test('only a shell whose output can be read offers Output; a snapshot without the field keeps it', async () => {
+test('only a command whose output can be read opens it; a snapshot without the field keeps it', async () => {
+  wide();
   const { user } = await openTask('t1');
-  await user.click(screen.getByRole('button', { name: 'Background tasks: 1 running' }));
-  const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
-  // The mock's lint shell is attached: listed, with no Output.
-  expect(dialog.getByText('Lint the web package')).toBeTruthy();
-  expect(dialog.queryByRole('button', { name: 'Show output of background task: Lint the web package' })).toBeNull();
+  const section = await agents(user);
+  // The mock's lint shell is attached: listed, and its row opens nothing.
+  expect(section.getByRole('group', { name: 'Background command Lint the web package, completed' })).toBeTruthy();
+  expect(section.queryByRole('button', { name: /Lint the web package/ })).toBeNull();
   // The other two carry no field, as from an older server.
-  expect(dialog.getByRole('button', { name: 'Show output of background task: Repeat the redraw tests' })).toBeTruthy();
-  expect(dialog.getByRole('button', { name: 'Show output of background task: Serve the docs preview' })).toBeTruthy();
+  expect(
+    section.getByRole('button', { name: 'Background command Repeat the redraw tests, running: show its output' }),
+  ).toBeTruthy();
+  expect(
+    section.getByRole('button', { name: 'Background command Serve the docs preview, completed: show its output' }),
+  ).toBeTruthy();
 });
 
 test('a running background command opens to its output, loads more on request, then follows until the panel closes', async () => {
+  wide();
   const { user } = await openTask('t1');
   const fetch = vi.spyOn(window, 'fetch');
   const panel = await openOutput(
     user,
-    1,
     'Repeat the redraw tests',
     'go test ./internal/vterm/... -run Redraw -count=200',
   );
-  // The list gives way to the panel, which reads one chunk from the start and no more.
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Background tasks' })).toBeNull());
+  // The column gives way to the panel, which reads one chunk from the start and no more.
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Agents' })).toBeNull());
   await waitFor(() => expect(lines()).toHaveLength(40));
   expect(lines().at(-1)).toBe('bg-watch output line 40');
   expect(new Set(cursors(fetch))).toEqual(new Set(['']));
@@ -68,10 +80,11 @@ test('a running background command opens to its output, loads more on request, t
 });
 
 test('a finished background command stays readable to its end, and one whose output is not kept says so', async () => {
+  wide();
   const { user } = await openTask('t1');
   const real = window.fetch;
   const fetch = vi.spyOn(window, 'fetch');
-  const panel = await openOutput(user, 1, 'Serve the docs preview', 'npx vite --host 127.0.0.1 --port 8765 docs');
+  const panel = await openOutput(user, 'Serve the docs preview', 'npx vite --host 127.0.0.1 --port 8765 docs');
   await user.click(await panel.findByRole('button', { name: 'Load more' }));
   expect(await panel.findByText('End of output.')).toBeTruthy();
   expect(lines().at(-1)).toBe('bg-docs output line 80');
@@ -91,7 +104,6 @@ test('a finished background command stays readable to its end, and one whose out
   await waitFor(() => expect(screen.queryByRole('region', { name: /^Output of npx vite/ })).toBeNull());
   const other = await openOutput(
     user,
-    1,
     'Repeat the redraw tests',
     'go test ./internal/vterm/... -run Redraw -count=200',
   );
@@ -102,9 +114,10 @@ test('a finished background command stays readable to its end, and one whose out
 });
 
 test('Jump to latest skips the waiting output, says so, and shows the newest lines', async () => {
+  wide();
   const { user } = await openTask('t1');
   const fetch = vi.spyOn(window, 'fetch');
-  const panel = await openOutput(user, 1, 'Serve the docs preview', 'npx vite --host 127.0.0.1 --port 8765 docs');
+  const panel = await openOutput(user, 'Serve the docs preview', 'npx vite --host 127.0.0.1 --port 8765 docs');
   await user.click(await panel.findByRole('button', { name: 'Jump to latest' }));
   expect(await panel.findByText('End of output.')).toBeTruthy();
   expect(panel.getByText('Earlier output was skipped.')).toBeTruthy();
@@ -112,18 +125,4 @@ test('Jump to latest skips the waiting output, says so, and shows the newest lin
   expect(cursors(fetch).filter(Boolean)).toEqual(['latest:1']);
   expect(panel.queryByRole('button', { name: 'Load more' })).toBeNull();
   expect(panel.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
-});
-
-test("a running background command is a row at the conversation's foot that opens its output", async () => {
-  const { user } = await openTask('t1');
-  const row = await screen.findByRole('button', {
-    name: 'Background command Repeat the redraw tests, running: show its output',
-  });
-  expect(row.textContent).toContain('go test ./internal/vterm/... -run Redraw -count=200');
-  expect(row.textContent).toContain('background');
-  await user.click(row);
-  await waitFor(() => expect(lines()).toHaveLength(40));
-  expect(
-    screen.getByRole('region', { name: 'Output of go test ./internal/vterm/... -run Redraw -count=200' }),
-  ).toBeTruthy();
 });

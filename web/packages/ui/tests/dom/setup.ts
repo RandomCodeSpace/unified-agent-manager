@@ -87,6 +87,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // A test that drew the wide desktop (render.tsx `wide`) leaves the default window to the next.
+  if (window.innerWidth !== 1024) Object.assign(window, { innerWidth: 1024, innerHeight: 768 });
   Object.assign(window, saved);
   window.open = noopOpen;
 });

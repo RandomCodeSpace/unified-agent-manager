@@ -1,6 +1,16 @@
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, send, startThread, test, threadState, type Project } from './harness';
+import {
+  conversation,
+  expect,
+  type Project,
+  send,
+  startThread,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+} from './harness';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
 const MOCK_MODEL_ID = 'mock/mock-1';
@@ -40,8 +50,8 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
   await expect(conversation(page).getByText('scroll line 120', { exact: true })).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  const fold = conversation(page).getByRole('button', { name: /activity of this turn/ });
-  await fold.click();
+  const fold = turnDetails(page);
+  await toggleDetails(fold);
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   await page
     .getByRole('main')

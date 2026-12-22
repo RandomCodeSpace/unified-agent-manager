@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, typ
 import { readJSON, writeJSON } from './storage';
 
 /** The chat column keeps at least this much room beside an inline panel. */
-const COLUMN_MIN = 480;
+const COLUMN_MIN = 380;
 /** The Task view keeps at least this much height above a bottom panel (its header, a few rows and the composer). */
 const PANE_MIN = 280;
 const STEP = 16;
@@ -55,7 +55,7 @@ export function useResizable(
   const [height, setHeight] = useState(() => maxHeight(minWidth));
   const [stored, setStored] = useState(() => read(storageKey));
   const [wide, setWide] = useState(false);
-  const max = y ? height : Math.max(minWidth, Math.min(880, room - COLUMN_MIN));
+  const max = y ? height : Math.max(minWidth, room - COLUMN_MIN);
   const normal = clamp(stored ?? fallback, minWidth, max);
   // Leave a readable conversation alongside the wider view. The divider can go farther.
   const width = wide ? Math.min(max, Math.max(normal + 160, Math.round(room * 0.45))) : normal;

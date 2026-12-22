@@ -1,10 +1,19 @@
 import { Check, Copy } from 'lucide-react';
 import { Fragment, createContext, useContext, useState, type ReactNode } from 'react';
-import type { ChildThread, ForkWake, Interaction, Item, Subagent, TurnPeer, TurnTiming } from '../../api';
+import type {
+  ChildThread,
+  ForkWake,
+  Interaction,
+  Item,
+  SessionSummary,
+  Subagent,
+  TurnPeer,
+  TurnTiming,
+} from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { gitLabCandidates, type GitLabOrigin } from '../../lib/gitlabRefs';
-import { checkReceipt, receipts, type Stamp } from '../../lib/receipts';
+import { receipts, type Stamp } from '../../lib/receipts';
 import type { IdentityTone } from '../../lib/subagents';
 import type { Entry } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
@@ -82,13 +91,19 @@ export const NO_STEERED: { id: string; peer: TurnPeer }[] = [];
 /** The started Threads that have a card: their `uam thread:` notes are not drawn as lines. */
 export const CardedThreads = createContext(NO_CARDS);
 
-/** Where the turn's head puts its slot for the reply's "no record" line (`NoRecordSlot`). */
-export const NoRecordSlotRef = createContext<((slot: HTMLElement | null) => void) | undefined>(undefined);
-
-/** Where the reply that ends a turn puts its slot for the turn's sign-off (`TurnHead`). */
-export const SignOffSlotRef = createContext<((slot: HTMLElement | null) => void) | undefined>(undefined);
-/** The slot itself: the sign-off renders into it, else in place at the turn's foot. */
-export const SignOffSlot = createContext<HTMLElement | null>(null);
+/**
+ * How the Thread's last turn ended early, said once, on its end line: the word in its tone, the cause and what to do
+ * in plain words (`sentence`), and what the provider said (`detail`), in the turn's details.
+ */
+export interface TurnEnding {
+  word: 'Failed' | 'Interrupted' | 'Stopped';
+  sentence?: string;
+  /** The turn is tried again by itself: said after the sentence, counted down (`RetryIn`). */
+  retry?: NonNullable<SessionSummary['retry']>;
+  detail?: string;
+  /** Announce the sentence once (a failure not being retried: a countdown is not read out each second). */
+  alert?: boolean;
+}
 
 export const sameList = <T,>(a: readonly T[], b: readonly T[]) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
@@ -167,11 +182,7 @@ export function stampsFor(reply: Item, items: Item[], delivered: readonly Item[]
     .join('|')}#${notes.map((i) => `${i.id}:${i.text?.length ?? 0}`).join('|')}`;
   const held = stampsOf.get(reply);
   if (held?.key === key) return held.stamps;
-  // A failed test run the sign-off already names (checkReceipt, which opens it) gets no second stamp under the reply.
-  const check = checkReceipt(items);
-  const stamps = receipts(reply.text ?? '', items, notes).filter(
-    (s) => check?.tone !== 'error' || s.itemId !== check.id,
-  );
+  const stamps = receipts(reply.text ?? '', items, notes);
   stampsOf.set(reply, { key, stamps });
   return stamps;
 }
@@ -260,13 +271,13 @@ export function CopyButton({
       variant="ghost"
       aria-label={copied ? 'Copied' : label}
       className={cn(
-        'text-faint transition-colors duration-100 hover:text-ink focus-visible:text-ink @xl:w-18 @xl:gap-1 @xl:text-stamp',
+        'text-faint transition-colors duration-100 hover:text-ink focus-visible:text-ink @5xl:w-18 @5xl:gap-1 @5xl:text-stamp',
         copied && 'text-success',
       )}
       onClick={onClick}
     >
       {copied ? <Check className="animate-glyph-in" /> : <Copy />}
-      <span aria-hidden="true" className="hidden @xl:inline">
+      <span aria-hidden="true" className="hidden @5xl:inline">
         {copied ? 'Copied' : 'Copy'}
       </span>
     </Button>
@@ -312,6 +323,7 @@ export function Copyable({
   return (
     <div
       data-foot={foot ? '' : undefined}
+      title={side === 'left' && at ? `Sent ${dateTime(at)}` : undefined}
       className={cn(
         'group/copy relative flex flex-col',
         side === 'left' ? 'items-end' : foot && 'not-last:mb-3',
@@ -320,21 +332,27 @@ export function Copyable({
       {...(items.length ? context.shell : undefined)}
     >
       {children}
-      {/* Keep the actions in flow on hover. Below a narrow bubble they share 8px of the gap. */}
+      {/* The actions take no room while hidden: beside the owner's bubble, at its last line; under a reply's block. On
+          touch a long press opens them as a menu, so no row stands there for them. */}
       {foot && (
         <div
+          data-message-actions=""
           className={cn(
-            'z-[1] flex h-6 items-center gap-1 text-stamp tabular-nums text-muted opacity-0 transition-opacity duration-100 group-hover/copy:opacity-100 group-focus-within/copy:opacity-100 pointer-coarse:opacity-100',
+            'z-[1] flex h-6 items-center gap-1 text-stamp tabular-nums text-muted opacity-0 transition-opacity duration-100 group-hover/copy:opacity-100 group-focus-within/copy:opacity-100',
             side === 'left'
-              ? 'mt-1 -mr-1 -mb-2 flex-row-reverse gap-2 pointer-coarse:gap-5'
-              : 'absolute top-full left-0 -mt-1 -ml-1',
+              ? cn('absolute right-full bottom-0 mr-1 flex-row-reverse', !asides && 'pointer-coarse:hidden')
+              : 'absolute top-full left-0 -mt-1 -ml-1 pointer-coarse:opacity-100',
             (copied || asides) && 'opacity-100',
           )}
         >
           {action}
           {text && <CopyButton label={label} copied={copied} onClick={run} />}
           {at && (
-            <time dateTime={at} title={dateTime(at)} className="whitespace-nowrap">
+            <time
+              dateTime={at}
+              title={dateTime(at)}
+              className={cn('whitespace-nowrap', side === 'left' && 'hidden @4xl:inline')}
+            >
               {clockTime(at)}
             </time>
           )}

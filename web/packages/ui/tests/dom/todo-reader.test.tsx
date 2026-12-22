@@ -1,18 +1,24 @@
-// The todo reader in the app (DESIGN.md Strip sheet and todo reader): rows grouped by the turn that added them, a row's detail, the way to the turn.
+// The todo reader in the app (DESIGN.md Work column and todo reader): rows grouped by the turn that added them, a row's detail, the way to the turn.
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { renderApp } from './render';
+import { renderApp, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
+/** A row of the work column's Todos: it opens the list's reader. */
+const ROW = /^Summarise the fixes in the reply.*Show its detail$/;
+
 const openReader = async () => {
+  wide();
   const { user } = renderApp('#task=t8');
-  await user.click(await screen.findByRole('button', { name: /^Todo .*Show the list$/ }));
-  const reader = await screen.findByRole('dialog', { name: 'Todo' });
+  await user.click(await screen.findByRole('button', { name: ROW }));
+  const reader = await screen.findByRole('dialog', { name: 'Todos' });
   // The sections wait for the kept records.
   await waitFor(() =>
     expect(within(reader).getAllByRole('region')[0].getAttribute('aria-label')).toMatch(/^Turn 4 · /),
   );
+  // It opens on the row that opened it; folded again, the list reads as a whole.
+  await user.click(within(reader).getByRole('button', { name: /^Summarise the fixes in the reply/, expanded: true }));
   return { user, reader };
 };
 
@@ -44,6 +50,7 @@ test('the live reader groups the rows by the turn that added them, newest first,
 });
 
 test('the list waits for the kept records, so it opens by turn without showing the stages first', async () => {
+  wide();
   const { user } = renderApp('#task=t8');
   // The mock service installs fetch with the app; the history read waits on it.
   const original = globalThis.fetch;
@@ -55,8 +62,8 @@ test('the list waits for the kept records, so it opens by turn without showing t
     if (String(input instanceof Request ? input.url : input).endsWith('/todos/history')) await held;
     return original(input, init);
   });
-  await user.click(await screen.findByRole('button', { name: /^Todo .*Show the list$/ }));
-  const reader = await screen.findByRole('dialog', { name: 'Todo' });
+  await user.click(await screen.findByRole('button', { name: ROW }));
+  const reader = await screen.findByRole('dialog', { name: 'Todos' });
   expect(within(reader).queryAllByRole('region')).toHaveLength(0);
   expect(within(reader).queryAllByRole('listitem')).toHaveLength(0);
   release();

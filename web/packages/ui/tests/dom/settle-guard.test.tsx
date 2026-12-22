@@ -145,7 +145,7 @@ describe('settling or archiving with unsaved git work', () => {
     expect(screen.queryByRole('alertdialog', { name: 'Archive this thread?' })).toBeNull();
     await user.click(guard.getByRole('button', { name: 'Open Changes' }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
-    expect(await sheet.findByText(/by this thread/)).toBeTruthy();
+    expect(await sheet.findByText(/^\d+ files?/)).toBeTruthy();
   });
 
   test("Archive in a shared folder: the dry run opens the unsaved popover directly with the Thread's files, and one click archives", async () => {

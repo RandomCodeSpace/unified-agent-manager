@@ -30,6 +30,9 @@ export {
   rerunText,
   stepResult,
   subagentSummary,
+  READ_TOOLS,
+  doing,
+  doingLine,
   toolKind,
   toolLabel,
   uamCallParts,
@@ -69,7 +72,6 @@ export {
 } from './transcript/interactions.ts';
 
 export {
-  activeCalls,
   callTook,
   changedFiles,
   completedDuration,
@@ -87,7 +89,6 @@ export {
   showTurnEnd,
   summarizeTurn,
   timingForTurn,
-  todoTimingForTurn,
   turnElapsed,
   turnWithFollowUps,
   type ActivityContext,

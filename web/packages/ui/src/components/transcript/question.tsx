@@ -7,7 +7,6 @@ import type { AskedQuestion } from '../../lib/transcript';
 import { Markdown } from '../common';
 import { useDisclosure } from '../Details';
 import { SubagentTag, useScope } from '../Subagents';
-import { rowClass } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import { ContextMenu, useLazyContextMenu, type ActionItem } from '../ui/menu';
 
@@ -15,9 +14,9 @@ import { ContextMenu, useLazyContextMenu, type ActionItem } from '../ui/menu';
  * A question the agent asked, from its interaction (any provider) or Copilot's `ask_user`
  * call (input and output, so it reads the same after a reload and a restart). While it
  * waits (the action card below the transcript takes the answer) it shows the text and
- * choices in full. Once settled it is one compact card of at most two lines, the question
- * and what it got ("You chose", "You wrote", "Declined", "Not answered"), that opens onto
- * the full question, every choice with the chosen ones marked and the whole answer.
+ * choices in full. Once settled it is one quiet line, the question in muted text and what it
+ * got in ink ("Declined", "Not answered" in their tone), that opens onto the full question,
+ * every choice with the chosen ones marked and the whole answer.
  */
 // `asked` is rebuilt on every transcript render; equal content means nothing to redraw.
 export const QuestionBlock = memo(
@@ -52,8 +51,8 @@ export const QuestionBlock = memo(
         id={`item-${id}`}
         aria-label="Question"
         className={cn(
-          'w-fit min-w-0 max-w-full rounded-md text-ui shadow-raised [overflow-wrap:anywhere]',
-          pending ? 'flex flex-col gap-1.5 bg-raised px-3.5 py-3' : 'bg-tint-well',
+          'min-w-0 max-w-full text-ui [overflow-wrap:anywhere]',
+          pending && 'flex w-fit flex-col gap-1.5 rounded-md bg-raised px-3.5 py-3 shadow-raised',
           className,
         )}
         {...context.shell}
@@ -153,13 +152,12 @@ function SettledQuestion({ id, asked, agentId }: Readonly<{ id: string; asked: A
         aria-expanded={open}
         aria-controls={opened ? bodyId : undefined}
         aria-label={name}
-        className={cn(rowClass, 'px-3 py-1.5 text-[length:inherit] text-[color:inherit] pointer-coarse:min-h-11')}
+        className="group/q flex max-w-full min-w-0 items-baseline gap-1.5 text-left pointer-coarse:min-h-11 pointer-coarse:items-center"
         onClick={() => {
           setOpened(true);
           setOpen((o) => !o);
         }}
       >
-        <MessageCircleQuestion aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
         {agentId && (
           <span className="flex shrink-0 items-baseline gap-1 text-caption text-muted">
             <SubagentTag id={agentId} name={asker} still />
@@ -167,29 +165,29 @@ function SettledQuestion({ id, asked, agentId }: Readonly<{ id: string; asked: A
           </span>
         )}
         {open ? (
-          <span className="min-w-0 flex-1 text-caption text-muted">{lead || 'Question'}</span>
+          <span className="min-w-0 text-muted group-hover/q:text-ink">{lead || 'Question'}</span>
         ) : (
-          <span className="flex min-w-0 flex-1 flex-col @2xl:flex-row @2xl:items-baseline @2xl:gap-3">
-            <span className="min-w-0 truncate text-ink" title={question}>
-              {lead && <span className="mr-1.5 text-muted">{lead}</span>}
+          <>
+            <span className="min-w-0 truncate text-muted group-hover/q:text-body" title={question}>
+              {lead && <span className="mr-1.5">{lead}</span>}
               <CodeText text={question} />
             </span>
-            <span className="flex min-w-0 items-baseline gap-1.5 @2xl:max-w-[50cqi] @2xl:shrink-0">
-              {marker && <span className="shrink-0 text-caption text-muted">{marker}</span>}
-              <span className={cn('min-w-0 truncate', tone)} title={answer}>
-                {marker === 'You chose' ? <CodeText text={answer} /> : answer}
-              </span>
+            <span className={cn('min-w-0 max-w-[50cqi] shrink-0 truncate font-medium', tone)} title={answer}>
+              {marker === 'You chose' ? <CodeText text={answer} /> : answer}
             </span>
-          </span>
+          </>
         )}
         <ChevronRight
           aria-hidden="true"
-          className={cn('size-3 shrink-0 text-faint transition-transform duration-120 ease-app', open && 'rotate-z-90')}
+          className={cn(
+            'size-3 shrink-0 self-center text-faint opacity-0 transition duration-120 ease-app group-hover/q:opacity-100 group-focus-visible/q:opacity-100',
+            open && 'rotate-z-90 opacity-100',
+          )}
         />
       </button>
       {opened && (
         <Collapse open={open} appear className={open ? undefined : '[contain:inline-size]'}>
-          <div id={bodyId} className="flex flex-col gap-1.5 pt-0.5 pr-3.5 pb-3 pl-[2.125rem]">
+          <div id={bodyId} className="flex flex-col gap-1.5 pt-1.5 pb-1 pl-3">
             <QuestionDetail asked={asked} />
           </div>
         </Collapse>

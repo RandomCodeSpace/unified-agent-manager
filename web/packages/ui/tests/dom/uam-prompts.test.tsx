@@ -219,7 +219,7 @@ describe('hand-off report', () => {
 });
 
 describe('a turn with follow-ups', () => {
-  test('ends when its last follow-up ends: the final reply gets its receipts', () => {
+  test('ends when its last follow-up ends: the final reply gets its receipts', async () => {
     const items: Item[] = [
       { id: 'u', kind: 'user', time: at(0), text: 'Build it' },
       { id: 'a1', kind: 'assistant', time: at(5), text: 'Started the build in the background.' },
@@ -235,6 +235,8 @@ describe('a turn with follow-ups', () => {
       { id: 't', user_item_id: 'u', started_at: at(0), ended_at: at(10), state: 'completed' },
       { id: 'f', started_at: at(30), ended_at: at(40), state: 'completed' },
     ]);
-    expect(within(view.getByRole('list', { name: 'Receipts' })).getByText(/make t1/)).toBeTruthy();
+    // The end line counts the contradicted claim; its stamp is in the details the line opens.
+    fireEvent.click(view.getByRole('button', { name: /1 claim contradicted\. Show this turn's details$/ }));
+    expect(within(await view.findByRole('list', { name: 'Receipts' })).getByText(/make t1/)).toBeTruthy();
   });
 });

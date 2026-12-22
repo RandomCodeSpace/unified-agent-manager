@@ -1,9 +1,8 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { api, type Interaction, type Item, type SessionDetail, type Todo, type TurnTiming } from '../../src/api';
+import { api, type Interaction, type Item, type SessionDetail, type TurnTiming } from '../../src/api';
 import { InteractionCard } from '../../src/components/Interactions';
-import { LiveTodosContext } from '../../src/components/Todos';
 import { Transcript } from '../../src/components/Transcript';
 import { mergeItems } from '../../src/lib/historyWindow';
 
@@ -25,18 +24,20 @@ const props = {
   subagents: [],
   liveCard: true,
 };
-const activity = /activity of this turn/;
+/** The control that opens a turn's steps: its live line while it runs, else its end line. */
+const activity = /Show the steps so far$|Show this turn's details$/;
 
-test('one live call slot survives parallel events and replay, and Activity owns the open call only once', () => {
+test('the live line keeps its place through parallel events and replay, and its steps hold each open call once', () => {
   const build = run('build', 1, 'build project');
   const check = run('check', 2, 'check project');
   const items = [user, build, check, say('note', 'The preview still uses the old cache.')];
   const draw = (list: Item[]) => <Transcript {...props} items={list} turnTimings={[timing]} working live />;
   const view = render(draw(items));
   const progress = view.container.querySelector('[data-turn-progress]');
-  expect(progress?.textContent).toContain('2 open calls');
-  expect(view.getByText('check project')).toBeTruthy();
+  // No row for either call and no count of open calls: the live line alone.
+  expect(progress?.textContent).not.toMatch(/open calls|check project|build project/);
   const button = view.getByRole('button', { name: activity });
+  expect(progress?.contains(button)).toBe(true);
   fireEvent.click(button);
   expect(view.container.querySelectorAll('#item-check')).toHaveLength(1);
   expect(view.getByText('Running build project')).toBeTruthy();
@@ -49,19 +50,17 @@ test('one live call slot survives parallel events and replay, and Activity owns 
   expect(button.getAttribute('aria-expanded')).toBe('true');
   expect(view.getByText('1 failed: error: missing config')).toBeTruthy();
   expect(view.queryByText('Running check project')).toBeNull();
-  fireEvent.click(button);
   expect(view.container.querySelectorAll('#item-build')).toHaveLength(1);
-  expect(view.getByText('build project')).toBeTruthy();
   expect(view.getByText('The preview still uses the old cache.')).toBeTruthy();
 });
 
-test('a new background call does not restart a cut-off call, including in expanded Activity', () => {
+test('a new background call does not restart a cut-off call, including in the steps', () => {
   const stopped: TurnTiming = { ...timing, state: 'cancelled', ended_at: at(4) };
   const follow: TurnTiming = { id: 'background', started_at: at(6), state: 'working' };
   const items = [user, run('old', 1, 'old build'), say('prior', 'A report is available.'), run('next', 7, 'new build')];
   const view = render(<Transcript {...props} items={items} turnTimings={[stopped, follow]} working live />);
-  expect(view.getByText('new build')).toBeTruthy();
-  expect(view.queryByText('old build')).toBeNull();
+  // Neither call is a row in the words: the live line opens them.
+  expect(view.queryByText(/new build|old build/)).toBeNull();
   fireEvent.click(view.getByRole('button', { name: activity }));
   expect(view.getByText('no result')).toBeTruthy();
   expect(view.queryByText('Running old build')).toBeNull();
@@ -75,7 +74,7 @@ test('a new background call does not restart a cut-off call, including in expand
       live={false}
     />,
   );
-  expect(view.container.textContent).toContain('Stopped after 11s');
+  expect(view.container.querySelector('[data-turn-end]')!.textContent).toMatch(/^Stopped·11s/);
   expect(view.queryByText('Running new build')).toBeNull();
   expect(view.getByRole('button', { name: activity }).getAttribute('aria-expanded')).toBe('true');
 });
@@ -156,61 +155,7 @@ test('pending permission A and answered question B survive replay with the same 
   expect(respond).toHaveBeenCalledTimes(1);
 });
 
-test('live dependencies use IDs and open rows stay visible when completed work folds', () => {
-  const rows: Todo[] = [
-    { id: 'done', title: 'Install', status: 'done', changed_at: at(1) },
-    { id: 'build', title: 'Build', status: 'done', changed_at: at(2) },
-    { id: 'test', title: 'Test', status: 'in_progress', changed_at: at(3) },
-    {
-      id: 'publish',
-      title: 'Publish',
-      status: 'blocked',
-      changed_at: at(4),
-      note: 'Missing key',
-      depends_on: ['test', 'missing', 'publish', 'done', 'test'],
-    },
-  ];
-  const draw = (todos: Todo[]) => (
-    <LiveTodosContext.Provider value={{ known: true, touched: true, counts: {}, todos }}>
-      <Transcript {...props} items={[user, run('test', 2, 'check')]} turnTimings={[timing]} live working />
-    </LiveTodosContext.Provider>
-  );
-  const view = render(draw(rows));
-  const list = view.getByRole('region', { name: 'Todo for this turn' });
-  expect(list.textContent).toContain('Missing key');
-  expect(within(list).getByText('Depends on Test')).toBeTruthy();
-  expect(within(list).queryByText('Install')).toBeNull();
-  fireEvent.click(within(list).getByRole('button', { name: 'Show 2 completed' }));
-  expect(within(list).getByText('Install')).toBeTruthy();
-  view.rerender(draw(rows.map((t) => ({ ...t, status: 'done' }))));
-  expect(within(list).getByText('Install')).toBeTruthy();
-  expect(within(list).queryByText('Depends on Test')).toBeNull();
-  fireEvent.click(within(list).getByRole('button', { name: /4 of 4 done/ }));
-  expect(within(list).queryByText('Install')).toBeNull();
-  view.rerender(draw(rows));
-  expect(within(list).getByText('Missing key')).toBeTruthy();
-});
-
-test('a dense queue leaves a late blocker visible and expands on demand', () => {
-  const queue: Todo[] = Array.from({ length: 18 }, (_, i) => ({
-    id: String(i),
-    title: 'Step ' + i,
-    status: 'pending',
-    changed_at: at(1),
-  }));
-  queue.push({ id: 'blocked', title: 'Publish', status: 'blocked', changed_at: at(2), note: 'Missing access' });
-  const view = render(
-    <LiveTodosContext.Provider value={{ known: true, touched: true, counts: {}, todos: queue }}>
-      <Transcript {...props} items={[user, run('call', 2, 'check')]} turnTimings={[timing]} live working />
-    </LiveTodosContext.Provider>,
-  );
-  expect(view.getByText('Missing access')).toBeTruthy();
-  expect(view.queryByText('Step 17')).toBeNull();
-  fireEvent.click(view.getByRole('button', { name: 'Show 14 more' }));
-  expect(view.getByText('Step 17')).toBeTruthy();
-});
-
-test('test failures stay visible while work continues and a new attempt takes their place', () => {
+test('test failures stay in the steps while work continues, and the end line is no place for them', () => {
   const failure: Item = {
     id: 'test',
     time: at(1),
@@ -225,12 +170,13 @@ test('test failures stay visible while work continues and a new attempt takes th
   };
   const draw = (items: Item[]) => <Transcript {...props} items={items} turnTimings={[timing]} live working />;
   const view = render(draw([user, failure]));
-  const receipt = /3 failed\. Show the command/;
-  expect(view.getByRole('button', { name: receipt })).toBeTruthy();
-  view.rerender(draw([user, failure, run('retry', 4, 'go test ./...')]));
-  expect(view.queryByRole('button', { name: receipt })).toBeNull();
+  expect(view.queryByText(/3 failed/)).toBeNull();
   fireEvent.click(view.getByRole('button', { name: activity }));
   expect(view.getByText('2 passed · 3 failed')).toBeTruthy();
+  // A new attempt starts: the failed run stays a step.
+  view.rerender(draw([user, failure, run('retry', 4, 'go test ./...')]));
+  expect(view.getByText('2 passed · 3 failed')).toBeTruthy();
+  expect(view.queryByRole('button', { name: /3 failed\. Show the command/ })).toBeNull();
 });
 
 test('a native continuation keeps the first checkpoint inspectable and the last reply visible', () => {
@@ -252,6 +198,8 @@ test('a native continuation keeps the first checkpoint inspectable and the last 
   );
   expect(view.queryByText('First pass done.')).toBeNull();
   expect(view.getByText('Both passes done.')).toBeTruthy();
-  fireEvent.click(view.getByText('Progress update'));
+  fireEvent.click(view.getByRole('button', { name: activity }));
+  // The details count it and hold it in the timeline, as the agent wrote it.
+  expect(view.container.querySelector('[data-turn-details]')!.textContent).toContain('Progress update');
   expect(view.getByText('First pass done.')).toBeTruthy();
 });

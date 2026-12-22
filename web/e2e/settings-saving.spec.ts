@@ -121,7 +121,7 @@ test('New threads defaults (model and Yolo) are what the next new Thread starts 
     await openHome(page);
     await newThread(page, project);
     await expect(page.getByRole('button', { name: 'Model: Mock Two' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Permissions and execution: Allow all/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Settings: (.+ · )?Allow all/ })).toBeVisible();
     await send(page, 'run on the default model');
     await expect(conversation(page).getByText('Reply from the default model.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
@@ -167,7 +167,7 @@ test('an Assisted New threads default opens a new Thread in Safe with the reason
     await page.reload();
     await openHome(page);
     await newThread(page, project);
-    await expect(page.getByRole('button', { name: /^Permissions and execution: Safe/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Settings: (.+ · )?Safe/ })).toBeVisible();
     await expect(
       page.getByText(
         'Assisted is unavailable (GitHub Copilot is signed out; sign in to use the gpt-6-luna reviewer model), so this thread starts in Safe.',

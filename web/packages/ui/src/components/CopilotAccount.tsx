@@ -499,7 +499,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Button
                   size="lg"
-                  variant="positive"
+                  variant="primary"
                   loading={starting}
                   disabled={busy}
                   onClick={() => void startDevice()}
@@ -558,7 +558,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
             <Button
               type="submit"
               size="lg"
-              variant="positive"
+              variant="primary"
               loading={busy}
               disabled={!token.trim()}
               className="min-w-24"

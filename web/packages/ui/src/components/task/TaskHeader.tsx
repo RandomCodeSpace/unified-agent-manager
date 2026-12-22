@@ -3,22 +3,24 @@ import {
   ChartLine,
   ChevronRight,
   CheckCheck,
+  CircleDot,
   CircleStop,
   Ellipsis,
+  FileDiff,
   FileText,
+  PanelRight,
   Pencil,
   Plug,
   SquareTerminal,
   TriangleAlert,
 } from 'lucide-react';
-import { memo, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useContext, type ReactNode } from 'react';
 import {
   readOnly,
   stageLabel,
   taskName,
   type Badge,
   type Changes as ChangesData,
-  type GitLabPipelineState,
   type Project,
   type SessionDetail,
   type SessionState,
@@ -31,29 +33,15 @@ import { cn } from '../../lib/cn';
 import { failureWords } from '../../lib/failure';
 import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
 import { BUDGET_REACHED, STOPPED_BY_YOU, commandsLeft } from '../../lib/tasks';
-import type { GitLabRef } from '../../lib/gitlabRefs';
-import { IssueLink } from '../spec/FromIssue';
 import { stopWords } from '../../lib/stop';
 import { awaitsUser } from '../../lib/transcript';
 import { turnBusy } from '../../lib/turnState';
 import { sameOutsideTranscript } from '../../state';
-import { ChangesButton } from '../Finish';
-import {
-  CHIP_CLASS,
-  GitLabItemsContext,
-  KindGlyph,
-  PipelineChip,
-  PipelineNote,
-  blockTone,
-  itemLabel,
-  stateBlocks,
-} from '../GitLabStrip';
+import { GitLabItemsContext, KindGlyph } from '../GitLabStrip';
 import { SetUpGitButton } from '../SetUpGitButton';
 import {
   BAR_BOX,
   BAR_ROW,
-  DOT_TONE,
-  Dot,
   HostMark,
   InlineName,
   ProjectBadge,
@@ -64,43 +52,11 @@ import {
   type StatusWord,
 } from '../common';
 import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
-import { Blocks } from '../ui/blocks';
-import { Button, buttonVariants } from '../ui/button';
+import { Button } from '../ui/button';
 import { PHONE } from '../ui/dialog';
 import { Menu, type ActionItem } from '../ui/menu';
 import { Popover } from '../ui/popover';
 import { Tip } from '../ui/tooltip';
-
-/** The title's width the header keeps before its buttons get their labels: a longer title truncates. */
-const TITLE_ROOM = { min: 112, max: 400 };
-
-/**
- * How much the header has room for, by its width and the title's own width: everything (`wide`);
- * the header buttons as icons (`snug`); and, `tight`, Charts and
- * Terminal folded into the actions menu as on a phone. The title comes first: its width (up to
- * 400px) is kept before any button label, so a side panel drops the labels instead of cutting the
- * title to "Fix …". The branch's GitLab chips (`chips`, `gitLabChipsRoom`) take their room before the buttons do.
- * 0 is unmeasured: everything.
- */
-export function headerRoom(width: number, title = 0, chips = 0): 'wide' | 'snug' | 'tight' {
-  if (!width) return 'wide';
-  const rest = width - Math.min(Math.max(title, TITLE_ROOM.min), TITLE_ROOM.max) - chips;
-  if (rest >= 720) return 'wide';
-  return rest >= 460 ? 'snug' : 'tight';
-}
-
-/**
- * The room the branch's GitLab chips take unfolded, from their text (40px of glyph and padding, 7px a character):
- * measuring the chips themselves would change with the fold this decides.
- */
-export function gitLabChipsRoom(state?: Pick<GitLabPipelineState, 'merge_requests' | 'pipeline'>): number {
-  const chip = (text: string) => 40 + 7 * text.length;
-  const mrs = state?.merge_requests ?? [];
-  return (
-    (mrs.length ? chip(`!${mrs[0].iid} opened${mrs.length > 1 ? ' +1' : ''}`) : 0) +
-    (state?.pipeline ? chip(`#${state.pipeline.id}`) : 0)
-  );
-}
 
 export interface HeaderProps {
   leading?: ReactNode;
@@ -109,13 +65,10 @@ export interface HeaderProps {
   project: Project | undefined;
   state: SessionState;
   changes: ChangesData | null;
-  evidenceAvailable: boolean;
-  evidenceError: string;
   /** What the finished turn's own record shows failed ("tests fail, a claim contradicted"), for the chip's hover only; '' when nothing did. */
   failures: string;
   /** Why a failed Thread failed (lib/failure), for the chip's hover. */
   failureCause?: string;
-  sheetOpen: boolean;
   onOpenChanges: () => void;
   /** Reads Changes again: after Set up git here, so the panel does not wait for its next poll. Stable across renders. */
   onRefreshChanges: () => void;
@@ -125,7 +78,7 @@ export interface HeaderProps {
   onToggleArtifacts: () => void;
   /** The Thread's Spec Kit feature or OpenSpec change, while it follows one: its button opens the Feature panel. */
   spec: { tool: SpecTool; feature: SpecFeature } | null;
-  /** The GitLab issue the Thread's first spec step started from: "From issue #N" beside the title opens it. */
+  /** The GitLab issue the Thread's first spec step started from: the work column links it, and so does the menu. */
   specIssue?: SpecIssueRef;
   specOpen: boolean;
   onToggleSpec: () => void;
@@ -133,6 +86,10 @@ export interface HeaderProps {
   terminalOpen: boolean;
   onTerminal: (projectId: string) => void;
   onMcp: (open: boolean) => void;
+  /** The finished turn has evidence to read (checks, claims, files), or it failed to load: without git the menu leads to it. */
+  evidence?: boolean;
+  /** The work column's button, while the column can sit beside the conversation: whether it shows, and the toggle. */
+  column?: { shown: boolean; onToggle: () => void } | null;
   /** The Thread that started this one, as the trail's first crumb (`session.spawned_by`): its name, undefined once it is gone, and its Project's badge. */
   spawnerName?: string;
   spawnerBadge?: Badge;
@@ -244,67 +201,6 @@ function ParentCrumb({
   );
 }
 
-/**
- * The branch link's place once GitLab knows the branch's work: its merge request (the newest open one, with "+N" for the
- * others; all merged or closed: the newest) as a link to it in GitLab, and the branch's pipeline chip, which opens its jobs;
- * nothing for neither. `compact` (a folded header) keeps the glyph, the number and one dot in the state's tone; a phone drops the number.
- */
-export function BranchGitLab({ compact }: Readonly<{ compact: boolean }>) {
-  const state = useContext(GitLabItemsContext)?.state;
-  if (!state) return null;
-  const order = [...(state.merge_requests ?? [])].sort(
-    (a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid,
-  );
-  const top = order[0];
-  const more = order.length - 1;
-  const ref = (iid: number): GitLabRef => ({ kind: 'mr', id: iid });
-  const words = (mr: typeof top) =>
-    stateBlocks(mr)
-      .map((b) => b.title)
-      .join(', ');
-  const label =
-    top &&
-    `${itemLabel(ref(top.iid), true)}: ${words(top)}${more ? `. ${more} more merge request${more > 1 ? 's' : ''}` : ''}`;
-  return (
-    <>
-      {top && (
-        <Tip
-          label={
-            <div className="flex max-w-72 flex-col gap-1.5 text-left">
-              {order.map((mr) => (
-                <div key={mr.iid}>
-                  <div className="font-medium">{`!${mr.iid} · ${words(mr)}`}</div>
-                  <div className="line-clamp-2 text-on-primary/70 [overflow-wrap:anywhere]">{mr.title}</div>
-                </div>
-              ))}
-            </div>
-          }
-        >
-          <a
-            id="branch-gitlab"
-            href={top.web_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={label}
-            className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, 'shrink-0 text-file-link', compact && 'px-1.5')}
-          >
-            <KindGlyph r={ref(top.iid)} draft={top.draft} className="size-3" />
-            {/* A phone's folded header has no room for the number: the glyph, "+N" and the dot stay, the name keeps it. */}
-            <span className={cn(compact && 'max-sm:sr-only')}>!{top.iid}</span>
-            {more > 0 && <span className="text-muted">+{more}</span>}
-            {compact ? (
-              <Dot tone={DOT_TONE[blockTone(top.state)]} className="size-1.5" />
-            ) : (
-              <Blocks items={stateBlocks(top)} />
-            )}
-          </a>
-        </Tip>
-      )}
-      <PipelineChip compact={compact} />
-    </>
-  );
-}
-
 /** The header's state chip: a read-only Thread's stage, else the state unless a request's card or the composer's question already says it (`askShown`). */
 function HeaderState({
   session,
@@ -345,7 +241,12 @@ function HeaderState({
   );
 }
 
-/** The Thread's 44px header: its name and state, the Changes, Branch link, Charts and Terminal controls, and its actions menu. The branch is on the composer's control row (PlaceFoot). */
+/**
+ * The Thread's 44px header: its icon, name and state, then the work column's button, Terminal and the actions menu.
+ * Changes, the branch on the web, its merge request, pinned charts, published pages and the spec feature are in the
+ * work column, and in the actions menu too, so they stay one click away while the column is closed. A phone folds
+ * Terminal into the menu. The branch is on the composer's control row (PlaceFoot).
+ */
 export const TaskHeader = memo(
   function TaskHeader({
     leading,
@@ -353,11 +254,8 @@ export const TaskHeader = memo(
     project,
     state,
     changes,
-    evidenceAvailable,
-    evidenceError,
     failures,
     failureCause,
-    sheetOpen,
     onOpenChanges,
     onRefreshChanges,
     chartsOpen,
@@ -372,6 +270,8 @@ export const TaskHeader = memo(
     terminalOpen,
     onTerminal,
     onMcp,
+    evidence,
+    column,
     spawnerName,
     spawnerBadge,
   }: Readonly<HeaderProps>) {
@@ -380,71 +280,79 @@ export const TaskHeader = memo(
     const busy = !!actions.busy[session.id];
     const name = taskName(session);
     const noGit = project?.no_git;
-    // Below `sm` the title keeps the row: the state shows its glyph alone, and Charts and Terminal move into the actions menu.
-    // A narrow header (side panels open beside the sidebar) drops the button labels first, then folds them too.
+    // Below `sm` the title keeps the row: the state shows its glyph alone, and Terminal moves into the actions menu.
     const phone = useMedia(PHONE);
-    const header = useRef<HTMLElement>(null);
-    const titleText = useRef<HTMLHeadingElement>(null);
-    const [room, setRoom] = useState<'wide' | 'snug' | 'tight'>('wide');
-    // The branch's merge request or pipeline takes the branch link's place (BranchGitLab); the link then moves to the menu.
-    const gitlabState = useContext(GitLabItemsContext)?.state;
-    const gitlabChip = !!(gitlabState?.merge_requests?.length || gitlabState?.pipeline);
-    const chipsRoom = gitLabChipsRoom(gitlabState);
-    useLayoutEffect(() => {
-      const el = header.current;
-      if (!el || typeof ResizeObserver === 'undefined') return;
-      // The title's full width, also while it is truncated: a new name measures again.
-      const measure = () => setRoom(headerRoom(el.clientWidth, titleText.current?.scrollWidth ?? 0, chipsRoom));
-      measure();
-      const observer = new ResizeObserver(measure);
-      observer.observe(el);
-      return () => observer.disconnect();
-    }, [name, renaming, chipsRoom]);
-    const labels = !phone && room === 'wide';
-    const fold = phone || room === 'tight';
-    const folded: ActionItem[] = [];
-    const pinned = project?.charts ?? 0;
+    const gitlab = useContext(GitLabItemsContext)?.state;
+    const work: ActionItem[] = [];
+    // The Thread's own read also tells of a folder in no repository, such as a No Project folder.
+    if (!noGit && !changes?.no_git) {
+      const files = changes?.supported ? changes.files.length : null;
+      work.push({
+        key: 'changes',
+        label: files === null ? 'Changes' : `Changes, ${files} ${files === 1 ? 'file' : 'files'}`,
+        icon: <FileDiff />,
+        takesFocus: true,
+        onSelect: onOpenChanges,
+      });
+    } else if (evidence)
+      work.push({ key: 'changes', label: 'Evidence', icon: <FileDiff />, takesFocus: true, onSelect: onOpenChanges });
     // The server fills the Project's branch link with the Thread's branch, or origin's default one while it is not pushed.
     const branchHref = session.branch_link_url;
     const branch = session.branch ?? project?.branch;
-    const branchLabel =
-      session.branch_link_branch === branch
-        ? `Open ${branch} on the web`
-        : `${branch} is not pushed: open ${session.branch_link_branch}`;
-    if ((fold || gitlabChip) && branchHref)
-      folded.push({
+    if (branchHref)
+      work.push({
         key: 'branch-link',
-        label: branchLabel,
+        label:
+          session.branch_link_branch === branch
+            ? `Open ${branch} on the web`
+            : `${branch} is not pushed: open ${session.branch_link_branch}`,
         icon: <HostMark href={branchHref} />,
         onSelect: () => window.open(branchHref, '_blank', 'noopener,noreferrer'),
       });
-    if (fold && pinned > 0)
-      folded.push({
+    const mr = [...(gitlab?.merge_requests ?? [])].sort(
+      (a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid,
+    )[0];
+    if (mr)
+      work.push({
+        key: 'merge-request',
+        label: `Open merge request !${mr.iid}`,
+        icon: <KindGlyph r={{ kind: 'mr', id: mr.iid }} draft={mr.draft} />,
+        onSelect: () => window.open(mr.web_url, '_blank', 'noopener,noreferrer'),
+      });
+    if (specIssue)
+      work.push({
+        key: 'issue',
+        label: `Open issue #${specIssue.iid}`,
+        icon: <CircleDot />,
+        onSelect: () => window.open(specIssue.url, '_blank', 'noopener,noreferrer'),
+      });
+    const pinned = project?.charts ?? 0;
+    if (pinned > 0)
+      work.push({
         key: 'charts',
         label: chartsOpen ? 'Close pinned charts' : `Pinned charts, ${pinned}`,
         icon: <ChartLine />,
         onSelect: onToggleCharts,
       });
     const published = session.artifacts ?? 0;
-    if (fold && published > 0)
-      folded.push({
+    if (published > 0)
+      work.push({
         key: 'artifacts',
         label: artifactsOpen ? 'Close published pages' : `Published pages, ${published}`,
         icon: <AppWindow />,
         onSelect: onToggleArtifacts,
       });
-    const specWords = spec && headerWords(spec.feature);
-    if (fold && spec)
-      folded.push({
+    if (spec)
+      work.push({
         key: 'spec',
         label: specOpen
           ? `Close ${spec.tool === 'speckit' ? 'feature' : 'change'}`
-          : `${SPEC_TOOL_LABEL[spec.tool]}: ${specWords}`,
+          : `${SPEC_TOOL_LABEL[spec.tool]}: ${headerWords(spec.feature)}`,
         icon: <FileText />,
         onSelect: onToggleSpec,
       });
-    if (fold && terminal && project)
-      folded.push({
+    if (phone && terminal && project)
+      work.push({
         key: 'terminal',
         label: terminalOpen ? 'Close terminal' : 'Open terminal',
         icon: <SquareTerminal />,
@@ -453,7 +361,7 @@ export const TaskHeader = memo(
       });
     const items = [
       ...taskMenuItems(session, actions, 'header'),
-      ...folded.map((item, i) => ({ ...item, separator: i === 0 })),
+      ...work.map((item, i) => ({ ...item, separator: i === 0 })),
     ];
     const projectWeb = project?.web_url;
     if (projectWeb)
@@ -461,7 +369,7 @@ export const TaskHeader = memo(
         key: 'project-web',
         label: 'Open project on the web',
         icon: <HostMark href={projectWeb} branchLink={project.branch_link} />,
-        separator: !folded.length,
+        separator: !work.length,
         onSelect: () => window.open(projectWeb, '_blank', 'noopener,noreferrer'),
       });
     if (session.capabilities.mcp && (session.stage ?? 'active') === 'active')
@@ -470,27 +378,17 @@ export const TaskHeader = memo(
         label: 'MCP servers…',
         icon: <Plug />,
         takesFocus: true,
-        separator: !folded.length && !projectWeb,
+        separator: !work.length && !projectWeb,
         onSelect: () => onMcp(true),
       });
     const renamable = canRename(session, actions);
-    // The Thread's own read also tells of a folder in no repository, such as a No Project folder.
-    const vcs = ((!noGit && !changes?.no_git) || evidenceAvailable || evidenceError) && (
-      <ChangesButton
-        changes={changes}
-        label={!phone}
-        compact={!labels}
-        sheetOpen={sheetOpen}
-        evidenceAvailable={evidenceAvailable}
-        onOpen={onOpenChanges}
-      />
-    );
     // The state is the card's still fill and its name (DESIGN.md Thread header); a read-only Thread's stage chip stands for it.
     const shown = headerState(session, state, failures, failureCause);
     const word = readOnly(session) ? stageLabel(session) : shown.word;
+    const columnLabel = column?.shown ? 'Close the work column' : 'Open the work column';
 
     return (
-      <header ref={header} className={BAR_ROW}>
+      <header className={BAR_ROW}>
         <div role="group" aria-label={`State: ${word}`} className={BAR_BOX}>
           {leading}
           <div className="group/title flex min-w-28 flex-1 items-center gap-1.5">
@@ -508,7 +406,6 @@ export const TaskHeader = memo(
               />
             ) : (
               <h1
-                ref={titleText}
                 className="min-w-0 truncate text-title text-ink"
                 title={name || undefined}
                 onDoubleClick={() => renamable && actions.startRename(session.id, 'header')}
@@ -516,7 +413,6 @@ export const TaskHeader = memo(
                 <TaskTitle session={session} />
               </h1>
             )}
-            {specIssue && !renaming && <IssueLink issue={specIssue} className="max-sm:hidden" />}
             {/* The state, in the Thread list's label (StateLabel). A phone keeps the glyph alone, and a Settled Thread says so in its composer row, so the squeezed title keeps the room. */}
             <HeaderState session={session} state={state} shown={shown} phone={phone} />
             {/* A Task action in flight is words: nothing in the header turns. */}
@@ -535,126 +431,60 @@ export const TaskHeader = memo(
               </Tip>
             )}
           </div>
-          {/* The Changes control and its evidence cue, beside the title. */}
-          {noGit ? (
-            <>
-              <Popover.Root>
-                <Popover.Trigger render={<Button id="no-git" size="md" className="px-2 text-warning" />}>
-                  <TriangleAlert />
-                  <span className="max-sm:sr-only">
-                    {noGit === 'not_installed' ? 'Git not installed' : 'Not a Git repository'}
-                  </span>
-                </Popover.Trigger>
-                <Popover.Content className="w-80 gap-2">
-                  <Popover.Title>
-                    {noGit === 'not_installed' ? 'Git is not installed' : 'Not a Git repository'}
-                  </Popover.Title>
-                  <Popover.Description>
-                    {noGit === 'not_installed' ? (
-                      'The server has no git in a standard location'
-                    ) : (
-                      <>
-                        <code className="font-mono text-code-sm break-all">{session.workdir}</code> is not in a Git
-                        repository
-                      </>
-                    )}
-                    , so this Thread has no Changes view.
-                  </Popover.Description>
-                  {noGit === 'not_repository' && <SetUpGitButton session={session} onDone={onRefreshChanges} />}
-                </Popover.Content>
-              </Popover.Root>
-              {vcs}
-            </>
-          ) : (
-            vcs && (
-              <div role="group" aria-label="Version control" className="flex shrink-0 items-center">
-                {vcs}
-              </div>
-            )
+          {/* Without git there is no Changes: the warning says why, and offers to set git up. */}
+          {noGit && (
+            <Popover.Root>
+              <Popover.Trigger render={<Button id="no-git" size="md" className="px-2 text-warning" />}>
+                <TriangleAlert />
+                <span className="max-sm:sr-only">
+                  {noGit === 'not_installed' ? 'Git not installed' : 'Not a Git repository'}
+                </span>
+              </Popover.Trigger>
+              <Popover.Content className="w-80 gap-2">
+                <Popover.Title>
+                  {noGit === 'not_installed' ? 'Git is not installed' : 'Not a Git repository'}
+                </Popover.Title>
+                <Popover.Description>
+                  {noGit === 'not_installed' ? (
+                    'The server has no git in a standard location'
+                  ) : (
+                    <>
+                      <code className="font-mono text-code-sm break-all">{session.workdir}</code> is not in a Git
+                      repository
+                    </>
+                  )}
+                  , so this Thread has no Changes view.
+                </Popover.Description>
+                {noGit === 'not_repository' && <SetUpGitButton session={session} onDone={onRefreshChanges} />}
+              </Popover.Content>
+            </Popover.Root>
           )}
-          {gitlabChip ? (
-            <BranchGitLab compact={fold} />
-          ) : (
-            <>
-              {/* With no pipeline to open, a GitLab Thread's note says why; the branch link keeps its place. */}
-              <PipelineNote />
-              {branchHref && !fold && (
-                <Tip label={branchLabel}>
-                  <a
-                    id="branch-link"
-                    href={branchHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={branchLabel}
-                    className={buttonVariants({ size: 'icon-md', className: 'text-file-link' })}
-                  >
-                    <HostMark href={branchHref} />
-                  </a>
-                </Tip>
-              )}
-            </>
-          )}
-          {spec && !fold && (
-            <Tip
-              label={`${SPEC_TOOL_LABEL[spec.tool]} ${spec.tool === 'speckit' ? 'feature' : 'change'}: ${spec.feature.id}`}
-            >
+          {column && (
+            <Tip label={columnLabel}>
               <Button
-                id="spec-link"
-                size="md"
-                aria-pressed={specOpen}
-                aria-label={`${SPEC_TOOL_LABEL[spec.tool]}: ${specWords}`}
-                className="px-2 text-muted"
-                onClick={onToggleSpec}
+                id="work-column-toggle"
+                size="icon-md"
+                aria-label="Work column"
+                aria-pressed={column.shown}
+                // The column itself shows that it is open: no pressed fill beside it.
+                className="text-muted aria-pressed:not-hover:bg-transparent aria-pressed:text-muted"
+                onClick={column.onToggle}
               >
-                <FileText />
-                <span className="text-ink">{specWords}</span>
+                <PanelRight />
               </Button>
             </Tip>
           )}
-          {pinned > 0 && !fold && (
-            <Tip label={`Charts pinned to ${project?.name ?? 'the project'}`}>
-              <Button
-                id="charts-link"
-                size="md"
-                aria-pressed={chartsOpen}
-                aria-label={`Pinned charts, ${pinned}`}
-                className="px-2 text-muted"
-                onClick={onToggleCharts}
-              >
-                <ChartLine />
-                {labels && <span>Charts</span>}
-                <span className="tabular-nums text-ink">{pinned}</span>
-              </Button>
-            </Tip>
-          )}
-          {published > 0 && !fold && (
-            <Tip label="Pages this thread published">
-              <Button
-                id="artifacts-link"
-                size="md"
-                aria-pressed={artifactsOpen}
-                aria-label={`Published pages, ${published}`}
-                className="px-2 text-muted"
-                onClick={onToggleArtifacts}
-              >
-                <AppWindow />
-                {labels && <span>Pages</span>}
-                <span className="tabular-nums text-ink">{published}</span>
-              </Button>
-            </Tip>
-          )}
-          {terminal && project && !fold && (
+          {terminal && project && !phone && (
             <Tip label={`Terminal in ${project.name}`}>
               <Button
                 id="terminal-link"
-                size="md"
+                size="icon-md"
                 aria-pressed={terminalOpen}
                 aria-label="Terminal"
-                className="px-2 text-muted"
+                className="text-muted"
                 onClick={() => onTerminal(project.id)}
               >
                 <SquareTerminal />
-                {labels && <span>Terminal</span>}
               </Button>
             </Tip>
           )}

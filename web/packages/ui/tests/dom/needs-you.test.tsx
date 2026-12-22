@@ -274,7 +274,7 @@ describe('the Task list', () => {
     expect(await tipOf(user, row('t19').getByRole('button', { name: /Cross-compile/ }))).toContain('topic/off-default');
   });
 
-  test('Working takes text-activity; Needs answer, Needs permission and Error are solid tags; Finished is muted, never green', async () => {
+  test('Working takes text-activity; Needs answer and Needs permission are solid tags; Error is its word; Finished is muted, never green', async () => {
     localStorage.setItem('uam.viewedSince', JSON.stringify('2020-01-01T00:00:00Z'));
     const { user } = renderApp();
     await sidebar();
@@ -283,19 +283,20 @@ describe('the Task list', () => {
     expect(label('t1').dataset.rung).toBe('live');
     expect(label('t1').className).toContain('text-activity');
     expect(label('t1').className).not.toMatch(/\bbg-/);
-    for (const [id, word, fill] of [
-      ['t19', 'Needs answer', 'bg-attention'],
-      ['t6', 'Needs permission', 'bg-attention'],
-      ['t4', 'Error', 'bg-error'],
+    // What waits on the owner is one solid tag in the attention fill, readable at low brightness in either theme.
+    for (const [id, word] of [
+      ['t19', 'Needs answer'],
+      ['t6', 'Needs permission'],
     ] as const) {
       expect(label(id).textContent).toBe(word);
       const classes = label(id).className.split(' ');
-      expect(classes).toContain(fill);
-      expect(classes).toContain('text-on-primary');
-      // Dark keeps the tag on its wash, in its tone: never a solid light pill on black (V2-06).
-      expect(classes.filter((c) => c.endsWith('-wash'))).toEqual([`dark:${fill}-wash`]);
-      expect(classes).toContain(`dark:${fill.replace('bg-', 'text-')}`);
+      expect(classes).toContain('bg-attention-fill');
+      expect(classes).toContain('text-on-attention-fill');
     }
+    // An error waits on nobody: its word in the error tone, no fill.
+    expect(label('t4').textContent).toBe('Error');
+    expect(label('t4').className).toContain('text-error');
+    expect(label('t4').className).not.toMatch(/\bbg-/);
     // Read Finished: a muted title and a muted check, no green anywhere on the row.
     await user.click(row('t3').getByRole('button', { name: /Finished/ }));
     await user.click(row('t17').getByRole('button', { name: /Set up the dependency lockfile/ }));

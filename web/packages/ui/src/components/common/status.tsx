@@ -153,7 +153,7 @@ export function StateLabel({
   status: StatusWord;
   unread?: boolean;
   /** The glyph alone, the word for screen readers (the phone's Thread header). */ bare?: boolean;
-  /** A state that needs the owner (waiting, Error) as a solid tag, readable at low brightness (the Thread row). */ solid?: boolean;
+  /** A state that waits on the owner as a solid tag, readable at low brightness (the Thread row). */ solid?: boolean;
   /** The word in place of the state's ("Stopped: credit limit"). */ text?: string;
   /** The glyph in place of the state's. */ icon?: ReactNode;
   title?: string;
@@ -161,7 +161,7 @@ export function StateLabel({
 }>) {
   const { icon: Icon, tone, rung } = STATUS_MARKS[status];
   const fresh = unread && status === 'Finished';
-  const filled = solid && !bare && (rung === 'now' || status === 'Error');
+  const filled = solid && !bare && rung === 'now';
   const glyph =
     icon ??
     (fresh ? (
@@ -187,13 +187,7 @@ export function StateLabel({
         !filled &&
           rung === 'now' &&
           !bare && [chipVariants({ tone: 'attention' }), '-my-0.5 gap-1 rounded-full font-medium'],
-        // Dark keeps the tag on its wash: a solid light pill per waiting row would be the brightest thing on a black screen.
-        filled && [
-          '-my-0.5 h-5 gap-1 rounded-full px-1.5 font-medium text-on-primary',
-          status === 'Error'
-            ? 'bg-error dark:bg-error-wash dark:text-error'
-            : 'bg-attention dark:bg-attention-wash dark:text-attention',
-        ],
+        filled && '-my-0.5 h-5 gap-1 rounded-full bg-attention-fill px-1.5 font-medium text-on-attention-fill',
         !filled && (rung === 'live' || rung === 'bad' || rung === 'done') && tone,
         rung === 'off' && 'text-muted',
         fresh && 'font-medium',
@@ -360,10 +354,10 @@ export function Num({ value, format = formatCount }: Readonly<{ value: number; f
 export function LineCounts({ additions, deletions }: Readonly<{ additions: number; deletions: number }>) {
   return (
     <>
-      <span className="text-success">
+      <span className="text-diff-add-text">
         +<Num value={additions} />
       </span>{' '}
-      <span className="text-error">
+      <span className="text-diff-del-text">
         −<Num value={deletions} />
       </span>
     </>

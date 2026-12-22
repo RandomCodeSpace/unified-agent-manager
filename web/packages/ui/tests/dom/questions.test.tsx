@@ -8,7 +8,7 @@ import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { ADVANCE_MS } from '../../src/components/composer/useComposerModes';
 import { LATE_CLICK_MS } from '../../src/components/Interactions';
 import { PHONE } from '../../src/components/ui/dialog';
-import { composer, log, openTask } from './render';
+import { composer, log, openMenu, openTask } from './render';
 
 /** The composer's surface, where the question sits (the transcript's question block repeats the text once answered). */
 const box = () => within(composer().form!);
@@ -34,8 +34,8 @@ describe('answering from the composer', () => {
     // The header and the Thread row say Needs answer; the card does not repeat it (V2-07).
     expect(box().queryByText('Needs answer')).toBeNull();
     expect(box().getByText('Pick a bound for the retry, or describe one')).toBeTruthy();
-    // Nothing arrives staged: Answer waits for a pick or typed text, and the placeholder offers both.
-    expect(composer().placeholder).toBe('Choose an option above, or type your answer…');
+    // Nothing arrives staged: Answer waits for a pick or typed text; the text field is the other way to answer.
+    expect(composer().placeholder).toBe('Or type your own answer…');
     expect(answerButton().getAttribute('aria-disabled')).toBe('true');
     // Answer and Decline read in words, with the Button corners rather than a pill.
     expect(answerButton().classList.contains('rounded-full')).toBe(false);
@@ -118,16 +118,30 @@ describe('answering from the composer', () => {
     expect(mock.received).toEqual([]);
   });
 
-  test('the action row reads Stop, Decline, Answer', async () => {
-    await openTask('t16');
+  test('the action row reads Decline, Answer; Stop waits in More actions, away from them', async () => {
+    const { user } = await openTask('t16');
     const order = within(screen.getByRole('main'))
       .getAllByRole('button')
       .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '')
-      .filter((name) => ['Stop turn', 'Decline', 'Answer'].includes(name));
-    expect(order).toEqual(['Stop turn', 'Decline', 'Answer']);
-    // In words on a desktop (owner pick 3A), so the neutral Decline never reads as the red Stop beside it.
+      .filter((name) => ['More actions', 'Stop turn', 'Decline', 'Answer'].includes(name));
+    expect(order).toEqual(['More actions', 'Decline', 'Answer']);
+    // The model and the settings wait for the answer: the row holds what answers.
+    expect(document.getElementById('composer-model')).toBeNull();
     expect(declineButton().textContent).toBe('Decline');
     expect(answerButton().textContent).toContain('Answer');
+    const menu = await openMenu(user, 'More actions');
+    expect(menu.getByRole('menuitem', { name: 'Stop turn' })).toBeTruthy();
+  });
+
+  test('in Allow all the settings chip stays on the answer row, in the attention colour; in Safe it waits', async () => {
+    const state = data.seed();
+    state.tasks.find((t) => t.id === 't16')!.mode = 'yolo';
+    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    await openTask('t16');
+    const chip = await screen.findByRole('button', { name: /^Settings: (.+ · )?Allow all$/ });
+    expect(within(chip).getByText('Allow all').className).toContain('text-attention');
+    expect(document.getElementById('composer-model')).toBeNull();
   });
 
   test('on a phone Decline is a word and Stop leaves the row while the question waits', async () => {
@@ -212,11 +226,9 @@ describe('answering from the composer', () => {
     expect(mock.received[0].body.answers).toEqual([['linux only']]);
   });
 
-  test('files cannot go with an answer: Attach says why and a file is refused', async () => {
+  test('files cannot go with an answer: there is no Attach and a file is refused', async () => {
     const { user, mock } = await openTask('t16');
-    const attach = box().getByRole('button', { name: /^Attach files/ });
-    expect(attach.getAttribute('aria-disabled')).toBe('true');
-    expect(attach.getAttribute('aria-label')).toBe('Attach files. Answer the question first.');
+    expect(box().queryByRole('button', { name: /^Attach files/ })).toBeNull();
     await user.upload(document.querySelector<HTMLInputElement>('form input[type="file"]')!, textFile());
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Answer the question first.');
     expect(box().queryByRole('button', { name: 'Remove build.log' })).toBeNull();
@@ -285,7 +297,7 @@ describe('answering from the composer', () => {
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
     expect(mock.received[0].body.reject).toBe(true);
     await waitFor(() => expect(box().queryByRole('button', { name: 'Decline' })).toBeNull());
-    expect(composer().placeholder).toBe('Send now to guide this turn, or after it…');
+    expect(composer().placeholder).toBe('Guide this turn…');
   });
 
   test('the task draft is kept while answering and comes back once the question is answered', async () => {
@@ -420,8 +432,10 @@ describe('the question card', () => {
     expect(box().getByText('Asked by').textContent).toContain('Sales region analysis');
     const remove = box().getByRole('radio', { name: 'Yes, delete it — The 12 Dec snapshot is gone.' });
     const keep = box().getByRole('radio', { name: 'No, keep it (Recommended) — The file stays.' });
-    expect(remove.closest('label')!.textContent).toBe('Yes, delete itDestructiveThe 12 Dec snapshot is gone.');
-    expect(keep.closest('label')!.textContent).toBe('No, keep itRecommendedThe file stays.');
+    // One line each: the label, then its effect, where Recommended and Destructive are words, not badges.
+    expect(remove.closest('label')!.textContent).toBe('Yes, delete itDestructive. The 12 Dec snapshot is gone.');
+    expect(keep.closest('label')!.textContent).toBe('No, keep itRecommended. The file stays.');
+    expect(remove.closest('label')!.querySelector('.text-warning')).not.toBeNull();
     expect([remove, keep].map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'true']);
     expect(answerButton().getAttribute('aria-disabled')).toBeNull();
   });

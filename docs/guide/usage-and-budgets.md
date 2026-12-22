@@ -16,7 +16,8 @@ covers:
 
 # Usage and budgets
 
-Use **Tools → Context** to see how much the model can still read,
+The **Tools** panel opens from the last rows of the composer's settings
+chip. Use **Tools → Context** to see how much the model can still read,
 **Tools → Usage** to manage one Thread's spending, and **Usage** beside
 Settings to compare token costs across models. The **Usage** button shows
 your remaining allowance, active AI calls and the number of Threads
@@ -57,11 +58,10 @@ prompt. It's offered for an idle Thread with an empty queue once context
 reaches half the model's window and the cache has expired. A custom model
 needs to report expiry.
 
-It's on by default for every message: while it's offered, Send becomes
-**Compact & send**. Send and Enter compact the conversation, then send.
-To send the whole conversation without compacting, open **More send
-options**, the arrow beside Send, and choose **Send without compacting**.
-On a phone, Send shows only its arrow.
+It's on by default for every message: while it's offered, Send and Enter
+compact the conversation, then send. To send the whole conversation
+without compacting, type your message, open **More send options**, the
+arrow beside Send, and choose **Send without compacting**.
 
 The message waits in the queue, where you can edit or remove it. Closing
 the browser leaves it there. **Stop** pauses delivery but lets a compaction

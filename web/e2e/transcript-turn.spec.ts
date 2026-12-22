@@ -1,18 +1,18 @@
-// A turn's foot and what it links to: the sign-off, receipts, file reference tags, background command output.
+// A turn's foot and what it links to: the end line, receipts, file reference tags, background command output.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, startThread, test, threadState } from './harness';
+import { conversation, expect, startThread, test, threadState, toggleDetails } from './harness';
 import { yolo } from './transcript-helpers';
 import { startYoloThread } from './workspace-helpers';
 
-test('the turn shows Working with a live clock, then signs off after the reply with its time and counts', async ({
+test('the turn ends in a live line with a clock, then in one end line after the reply with its time', async ({
   page,
   project,
   model,
 }) => {
-  const reply = Array.from({ length: 20 }, (_, i) => `sign-off line ${i + 1}`).join('\n\n');
+  const reply = Array.from({ length: 20 }, (_, i) => `end line ${i + 1}`).join('\n\n');
   model.toolRound(
-    'run then sign off',
+    'run then end',
     [
       {
         id: 'call_sleep',
@@ -22,9 +22,9 @@ test('the turn shows Working with a live clock, then signs off after the reply w
     ],
     reply,
   );
-  await startYoloThread(page, project, 'run then sign off');
+  await startYoloThread(page, project, 'run then end');
   const conv = conversation(page);
-  const working = page.locator('[data-live-progress]');
+  const working = conv.locator('[data-live-line]');
   await expect(working).toBeVisible();
   const clock = async () => Number(/(\d+)s/.exec((await working.textContent()) ?? '')?.[1] ?? NaN);
   await expect(working).toContainText(/\d+s/);
@@ -32,30 +32,32 @@ test('the turn shows Working with a live clock, then signs off after the reply w
   await expect.poll(clock).toBeGreaterThan(first);
 
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(conv.getByText('Working', { exact: true })).toHaveCount(0);
-  const took = conv.getByRole('button', { name: /^Took \d+s\. Show this turn's waybill$/ });
+  await expect(working).toHaveCount(0);
+  // The time alone, without "Took"; the line opens the turn's details.
+  const took = conv.getByRole('button', { name: /^\d+s\. Show this turn's details$/ });
   await expect(took).toHaveCount(1);
-  await expect(conv.getByRole('button', { name: '1 command. Show the activity of this turn' })).toBeVisible();
-  // The sign-off follows the reply's last words, on screen and in the DOM.
-  const last = conv.getByText('sign-off line 20', { exact: true });
-  // On the last line's own line when it fits, else under it: never above it.
-  const [lastBox, tookBox] = [await last.boundingBox(), await took.boundingBox()];
-  expect(tookBox!.y).toBeGreaterThanOrEqual(lastBox!.y - 1);
+  // The end line is the turn's last row, under the reply's last words, on screen and in the DOM.
+  const last = conv.getByText('end line 20', { exact: true });
+  const line = conv.locator('[data-turn-end]');
+  const [lastBox, lineBox] = [await last.boundingBox(), await line.boundingBox()];
+  expect(lineBox!.y).toBeGreaterThanOrEqual(lastBox!.y + lastBox!.height - 1);
+  // One row: never wrapped.
+  expect(lineBox!.height).toBeLessThanOrEqual(28);
   expect(
     await last.evaluate(
-      (el, sign) => !!(el.compareDocumentPosition(sign!) & Node.DOCUMENT_POSITION_FOLLOWING),
-      await took.elementHandle(),
+      (el, end) => !!(el.compareDocumentPosition(end!) & Node.DOCUMENT_POSITION_FOLLOWING),
+      await line.elementHandle(),
     ),
   ).toBe(true);
 
-  await took.hover();
+  await line.hover();
   await expect(conv.getByRole('button', { name: 'Copy message' }).last()).toBeVisible();
   await expect(conv.getByRole('button', { name: 'Turn actions' })).toBeVisible();
   await took.click();
-  const waybill = page.getByRole('dialog', { name: "This turn's waybill" });
-  await expect(waybill.getByRole('heading', { name: 'Waybill' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(waybill).toHaveCount(0);
+  await expect(took).toHaveAttribute('aria-expanded', 'true');
+  await expect(conv.getByLabel("This turn's waybill")).toBeVisible();
+  await took.click();
+  await expect(took).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('receipts stamp the claims the turn record contradicts, list the unrecorded, and open the evidence', async ({
@@ -84,10 +86,14 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(fs.readFileSync(path.join(workdir, 'a.py'), 'utf8')).toBe('x=1\n');
 
-  // The failed test run is said once, on the sign-off, which opens it; no stamp repeats it.
-  await expect(conv.getByRole('button', { name: 'npm test failed · exit 1. Show the command' })).toBeVisible();
+  // The line counts the contradicted claims in the error tone; the stamps are in the details it opens.
+  const line = conv.getByRole('button', { name: /2 claims contradicted\. Show this turn's details$/ });
+  await expect(conv.getByText('2 claims contradicted')).toBeVisible();
+  await toggleDetails(line);
+  // The failed test run is said once, by its stamp, which opens it; no test-result button repeats it.
+  await expect(conv.getByRole('button', { name: 'npm test failed · exit 1. Show the command' })).toHaveCount(0);
   const stamps = conv.getByRole('list', { name: 'Receipts' }).getByRole('listitem');
-  await expect(stamps).toHaveCount(1);
+  await expect(stamps).toHaveCount(2);
   await expect(stamps.filter({ hasText: 'npm run lint' })).toContainText('exit 1');
   await expect(stamps.filter({ hasText: 'a.py' })).toHaveCount(0);
   await expect(stamps.filter({ hasText: 'b.py' })).toHaveCount(0);
@@ -96,9 +102,8 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   await none.click();
   await expect(conv.getByRole('list', { name: 'Claims with no record in this turn' })).toContainText('b.py');
 
-  // A stamp opens the call that is its evidence: the turn's activity unfolds to the npm run lint row.
+  // A stamp opens the call that is its evidence: the npm run lint row of the turn's steps.
   const call = conv.locator('[id^="item-"]', { hasText: 'npm run lint' });
-  await expect(call).toHaveCount(0);
   // Why a stamp is red is a tip on keyboard focus, not a native title.
   const stamp = stamps.filter({ hasText: 'npm run lint' }).getByRole('button');
   await expect(stamp).not.toHaveAttribute('title');
@@ -111,7 +116,7 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   await expect(call).toBeInViewport();
 
   await page.reload();
-  await expect(conv.getByRole('list', { name: 'Receipts' }).getByRole('listitem')).toHaveCount(1);
+  await expect(conv.getByText('2 claims contradicted')).toBeVisible();
 });
 
 // A reference renders only once its block stops streaming: that alone, with no new text, must ask for it.
@@ -175,8 +180,7 @@ test("a background command's output opens in the Command output panel, and Jump 
   await startYoloThread(page, project, 'count in the background');
   const conv = conversation(page);
   await expect(conv.getByText('Started the count.')).toBeVisible();
-  await page.getByRole('button', { name: /^Background tasks: 1 running/ }).click();
-  await page.getByRole('button', { name: 'Show output of background task: Count to 5000' }).click();
+  await page.getByRole('button', { name: 'Background command Count to 5000, running: show its output' }).click();
   const panel = page
     .getByRole('complementary', { name: 'Command output' })
     .or(page.getByRole('dialog', { name: 'Command output' }));
@@ -248,10 +252,8 @@ test("Finish evidence: Changes opens with the checks, the claims and what nothin
   await yolo(page, uam.api);
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  const changes = page
-    .getByRole('group', { name: 'Version control' })
-    .getByRole('button', { name: /^Open changes.+evidence available/ });
-  await changes.click();
+  // The work column says how the checks went; the row opens Changes, where the evidence is.
+  await page.getByRole('button', { name: /^Checks failed\. Show the evidence$/ }).click();
   const card = page.getByRole('region', { name: 'Finished — check the evidence' });
   await expect(card).toContainText('2 claims not verified');
   const rows = card.getByRole('listitem');

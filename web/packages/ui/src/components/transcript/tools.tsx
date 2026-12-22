@@ -1,5 +1,5 @@
 import { Check, ChevronRight, CircleDashed, Copy, Ellipsis, FileText, Minus, X } from 'lucide-react';
-import { Suspense, lazy, memo, useContext, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, memo, useContext, useRef, useState } from 'react';
 import type { Interaction, Item, NativeFileEdit, ToolStatus } from '../../api';
 import { useApi } from '../../ApiContext';
 import { useCopied } from '../../lib/clipboard';
@@ -29,7 +29,7 @@ import { LiveOutput } from '../LiveOutput';
 import { Blocks } from '../ui/blocks';
 import { Button, rowClass } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { Collapse, usePresence } from '../ui/collapse';
+import { Collapse } from '../ui/collapse';
 import { ContextMenu, Menu, useLazyContextMenu, type ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
 import { UamTool } from '../ui/uam';
@@ -553,48 +553,3 @@ export const CallProduct = memo(function CallProduct({
     </div>
   );
 });
-
-/**
- * The foot of a running turn, where new output lands: the step in progress unfolded (`LiveStep`), and nothing else.
- * What happens now is said once, by the strip's live line above the composer (StatusLine), never here: no label,
- * no verb, no mark. It grows in when the turn starts and folds away when it ends.
- */
-export function WorkingTail({
-  working,
-  turnId,
-  current,
-}: Readonly<{
-  working: boolean;
-  turnId: string;
-  /** Compact: the step in progress, unfolded (`LiveStep`). */ current?: ReactNode;
-}>) {
-  const { mounted, onClosed } = usePresence(working);
-  // Once a turn showed a step unfolded, the foot keeps that room (a step row's height) until the turn ends:
-  // a step folding into the turn line never pulls the transcript up, and the next one lands in the same room.
-  const [roomFor, setRoomFor] = useState<string | null>(null);
-  if (current && roomFor !== turnId) setRoomFor(turnId);
-  if (!mounted) return null;
-  return (
-    <Collapse open={working} appear onClosed={onClosed} className="-mt-4" inner="pt-3">
-      <div className={cn(roomFor === turnId && 'min-h-6 pointer-coarse:min-h-11')}>{current}</div>
-    </Collapse>
-  );
-}
-
-/**
- * Compact (DESIGN.md live step): the call in progress at the turn's foot, its tool row (name,
- * argument) alone; its output, and a streaming thought's text, are the strip's peek. Its mark is the
- * step dots (`StepDots`), not the ring, which only the strip's live line turns. It rises in; once the step ends it is gone from here and counted on the turn line.
- */
-export function LiveStep({
-  item,
-  live,
-  sessionId,
-  approvals,
-}: Readonly<{ item: Item; live: boolean; sessionId: string; approvals?: Interaction[] }>) {
-  return (
-    <div className="flex animate-rise flex-col gap-1">
-      <ToolRow item={item} live={live} sessionId={sessionId} approvals={approvals} tail={false} />
-    </div>
-  );
-}

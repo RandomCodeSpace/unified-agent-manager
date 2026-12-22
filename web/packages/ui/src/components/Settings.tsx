@@ -877,7 +877,7 @@ function CustomModels({
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" variant="positive" size="lg" disabled={busy}>
+            <Button type="submit" variant="primary" size="lg" disabled={busy}>
               Save provider
             </Button>
             <Button size="lg" disabled={busy} onClick={() => setDraft(null)}>
@@ -1029,7 +1029,7 @@ function TrustedDomains({
                 if (fieldError) setFieldError(null);
               }}
             />
-            <Button type="submit" size="md" variant="positive" loading={submitting} disabled={busy}>
+            <Button type="submit" size="md" variant="primary" loading={submitting} disabled={busy}>
               Add
             </Button>
             <Button size="md" variant="secondary" disabled={busy} onClick={cancel}>

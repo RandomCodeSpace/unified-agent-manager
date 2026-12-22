@@ -239,6 +239,8 @@ test.each([
 // Thread switch, also inactive and 'connecting', keeps the scroll wording.
 const CONNECTION_TEXT = 'Details load when the connection returns…';
 const SCROLL_TEXT = 'Details load as you scroll here…';
+/** The end line of the Thread's last turn, which holds the added step: its details button. */
+const lastDetails = () => screen.getAllByRole('button', { name: /Show this turn's details$/ }).at(-1)!;
 function appWithStep() {
   const original = mockData.seed;
   const seed = vi.spyOn(mockData, 'seed').mockImplementation(() => {
@@ -266,7 +268,7 @@ function appWithStep() {
   onTestFinished(() => seed.mockRestore());
   const view = renderApp('#task=t3');
   const openStep = () => {
-    act(() => screen.getByRole('button', { name: '1 command. Show the activity of this turn' }).click());
+    act(() => lastDetails().click());
     act(() => screen.getByRole('button', { name: /^Ran Check the unloaded step/ }).click());
   };
   return { ...view, openStep };
@@ -276,7 +278,7 @@ const shownThread = () => document.querySelector<HTMLElement>('main h1')?.textCo
 test('in the app, an unloaded step opened while the connection is lost says it loads when it returns', async () => {
   const { openStep } = appWithStep();
   await waitFor(() => expect(shownThread()).toBe('Doctor: add terminal line'));
-  await screen.findByRole('button', { name: '1 command. Show the activity of this turn' });
+  await screen.findAllByRole('button', { name: /Show this turn's details$/ });
   // The reconnect never answers, so the connection stays lost.
   window.EventSource = Object.assign(
     function Held() {
@@ -293,7 +295,7 @@ test('in the app, an unloaded step opened while the connection is lost says it l
 test('in the app, an unloaded step on the cached copy shown during a Thread switch keeps the scroll wording', async () => {
   const { user, openStep } = appWithStep();
   await waitFor(() => expect(shownThread()).toBe('Doctor: add terminal line'));
-  await screen.findByRole('button', { name: '1 command. Show the activity of this turn' });
+  await screen.findAllByRole('button', { name: /Show this turn's details$/ });
   await user.click(
     (await sidebar()).getByRole('button', { name: /unified-agent-manager.*Fix re-attach redraw regression/ }),
   );

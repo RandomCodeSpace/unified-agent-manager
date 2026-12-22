@@ -1,10 +1,6 @@
 import { DEFAULT_COMPACT_THRESHOLD, type Model, type SessionDetail } from '../api';
-import { cn } from '../lib/cn';
-import { contextText, estimateTurnCost, formatCredits, ringFraction, ringTone } from '../lib/cost';
+import { contextText, estimateTurnCost, formatCredits } from '../lib/cost';
 import { Num, useApp } from './common';
-
-const tones = { accent: 'text-success', attention: 'text-warning', danger: 'text-error', muted: 'text-muted' };
-const fills = { accent: 'bg-success', attention: 'bg-warning', danger: 'bg-error', muted: 'bg-muted' };
 
 /** Whether the Task has a context report to show: a reported limit, or a provider that reads its breakdown on demand. */
 export function contextShown(session: SessionDetail): boolean {
@@ -23,41 +19,6 @@ export function contextLabel(session: SessionDetail): string {
 function useThreshold(session: SessionDetail): number {
   const { settings } = useApp();
   return (session.compact_threshold ?? settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD) / 100;
-}
-
-/**
- * The context on the Tools button: a flat bar with a tick where compaction starts, and its share, which gains "context"
- * and the `attention` tone from 80% and `danger` from 95%. A folded row (a phone) keeps the bar. Null while no limit is
- * reported. A bar, not a ring: the Working mark is the one ring on screen.
- */
-export function ContextMeter({ session }: Readonly<{ session: SessionDetail }>) {
-  const threshold = useThreshold(session);
-  const context = session.context;
-  if (!context || !(context.limit > 0)) return null;
-  const fraction = ringFraction(context);
-  const tone = ringTone(fraction);
-  const pct = Math.round(fraction * 100);
-  return (
-    <>
-      <span aria-hidden="true" className="relative h-1 w-9 shrink-0 rounded-full bg-hairline-strong max-sm:w-7">
-        <span className={cn('block h-full rounded-full', fills[tone])} style={{ width: `${pct}%` }} />
-        <span
-          data-compact-mark=""
-          className="absolute -top-0.5 h-2 w-[1.25px] bg-ink"
-          style={{ left: `${threshold * 100}%` }}
-        />
-      </span>
-      <span
-        aria-hidden="true"
-        className={cn(
-          'text-caption tabular-nums in-data-[fold~=model]:hidden max-sm:hidden',
-          tone === 'accent' ? 'text-muted' : tones[tone],
-        )}
-      >
-        {tone === 'accent' ? `${pct}%` : `${pct}% context`}
-      </span>
-    </>
-  );
 }
 
 /**

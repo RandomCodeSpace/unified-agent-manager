@@ -88,7 +88,8 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     await newThread(page, own.project);
     await pickMode(page, 'Allow all');
     await send(page, 'run the sleeper');
-    await expect(page.getByRole('button', { name: /^Running sleep 120,/ })).toBeVisible();
+    // The turn's live line names the running command.
+    await expect(conv.getByRole('button', { name: /^Running sleep 120\b/ })).toBeVisible();
 
     await own.restart();
     await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });

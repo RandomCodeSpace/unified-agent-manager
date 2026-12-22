@@ -269,7 +269,7 @@ export function BackgroundAI({
           />
           <Button
             type="submit"
-            variant="positive"
+            variant="primary"
             size="lg"
             disabled={saving || unlimited || !valid || parsed === limit}
           >

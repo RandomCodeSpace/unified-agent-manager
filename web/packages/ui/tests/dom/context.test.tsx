@@ -72,7 +72,7 @@ test('context categories and sources read only when requested and never sum capa
     .mockImplementation(async (_id, sources) => (sources ? { attribution } : { info }));
   const view = draw({ ...session, context: { used: 50, limit: 200, prompt: 60, cached: 20 } });
   expect(read).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   expect(await screen.findByRole('dialog', { name: 'Tools' })).toBeTruthy();
   expect(await screen.findByText('75 of 200 tokens')).toBeTruthy();
   // The headline is the breakdown's own count, labelled apart from the meter's 50 (the button's 25%).
@@ -111,8 +111,8 @@ test('context categories and sources read only when requested and never sum capa
   expect(read.mock.calls[2].slice(0, 2)).toEqual(['task-1', true]);
   await userEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
   expect(screen.queryByText('Nested tool')).toBeNull();
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Tools.*25%/ })));
-  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Tools' })));
+  await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   await screen.findByText('Including MCP tools');
   expect(read).toHaveBeenCalledTimes(4);
 });
@@ -131,7 +131,7 @@ test('the model is named as the picker names it, with the route that chose it, a
     ],
   };
   render(toolsTree({ session, app: { ...toolsApp, meta } as unknown as AppContextValue }));
-  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   const name = await screen.findByText('Auto → Resolved-Model');
   expect(name.getAttribute('title')).toBe('resolved-model');
   // One compaction number: the CLI's (128), not 80% of the 200-token limit (160).
@@ -142,7 +142,7 @@ test('the model is named as the picker names it, with the route that chose it, a
 test('closed and unsupported providers keep quick totals without resuming or requesting metadata', async () => {
   const read = vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   const view = draw({ ...session, open: false });
-  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   expect(await screen.findByText('Context breakdown is unavailable for a closed Thread.')).toBeTruthy();
   expect(screen.queryByText(LABEL)).toBeNull();
   expect(read).not.toHaveBeenCalled();
@@ -187,7 +187,7 @@ test('selection changes and closing abort reads and ignore late results', async 
     )
     .mockResolvedValue({ info });
   const view = draw();
-  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   const signal = read.mock.calls[0][2]!;
   view.select({ ...session, model: 'different' });
@@ -195,7 +195,7 @@ test('selection changes and closing abort reads and ignore late results', async 
   await act(async () => deliver({ attribution }));
   expect(screen.queryByText('Shared tools')).toBeNull();
   expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   await screen.findByText('Including MCP tools');
   const secondSignal = read.mock.calls[1][2]!;
   await userEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
@@ -207,27 +207,27 @@ test('a phone opens the shared sheet and reads from its owning API client', asyn
   const localRead = vi.spyOn(api, 'contextBreakdown');
   const remoteRead = vi.fn(async () => ({ info }));
   draw(session, { ...api, contextBreakdown: remoteRead });
-  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   expect(await screen.findByRole('dialog', { name: 'Tools' })).toBeTruthy();
   await screen.findByText('75 of 200 tokens');
   expect(remoteRead).toHaveBeenCalledTimes(1);
   expect(localRead).not.toHaveBeenCalled();
   await userEvent.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Tools.*25%/ })));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Tools' })));
 });
 
 test('changing the owning API closes and disposes the old reader before another source read', async () => {
   const local = vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   const remote = vi.fn(async () => ({ info: { ...info, model: 'remote-model' } }));
   const view = draw();
-  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   await screen.findByText('Including MCP tools');
   const previousSignal = local.mock.calls[0][2]!;
   view.selectOwner({ ...api, contextBreakdown: remote });
   expect(previousSignal.aborted).toBe(true);
   expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   await screen.findByText('auto → remote-model');
   expect(remote).toHaveBeenCalledTimes(1);
   expect(local).toHaveBeenCalledTimes(1);
@@ -242,7 +242,7 @@ test('the largest messages read once per opening, again when a turn ends and aft
     .spyOn(api, 'contextHeaviest')
     .mockResolvedValue({ total_tokens: 75, messages: [{ id: 'm1', role: 'tool', label: 'tool: bash', tokens: 40 }] });
   const view = draw({ ...session, state: 'working' } as SessionDetail);
-  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   expect(await screen.findByText('tool: bash')).toBeTruthy();
   expect(screen.getByText('tool: bash').closest('li')?.textContent).toBe('tool: bash40 tokens');
   expect(heaviest).toHaveBeenCalledTimes(1);
@@ -289,7 +289,7 @@ test('the prompt prefix lists MCP tool cost by server and the loaded instruction
     ],
   });
   const view = draw();
-  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   const cost = await screen.findByRole('region', { name: 'MCP tool cost' });
   expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
     'Context',

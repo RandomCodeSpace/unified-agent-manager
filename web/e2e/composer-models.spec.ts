@@ -111,13 +111,14 @@ test('a draft on another model than the running turn cannot steer: Enter queues 
     await expect(page.getByText(/^Current model: Mock · /)).toBeVisible();
     const box = page.getByRole('textbox', { name: 'Message' });
     await box.fill('for the other model');
-    // Send now stays in place, dimmed, and says why; Queue takes Enter.
-    const now = page.getByRole('button', { name: `Send now. ${reason}`, exact: true });
-    await expect(now).toHaveAttribute('aria-disabled', 'true');
-    await expect(page.getByRole('button', { name: 'Queue', exact: true })).toHaveAttribute(
+    // Send and Enter queue; Send now waits in Send's menu, dimmed, with why.
+    await expect(page.getByRole('button', { name: 'After this turn', exact: true })).toHaveAttribute(
       'aria-keyshortcuts',
       'Enter',
     );
+    await page.getByRole('button', { name: 'More send options' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Send now' })).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
 
     await box.press('Enter');
     await expect(box).toHaveValue('');
@@ -139,7 +140,7 @@ test('a draft on another model than the running turn cannot steer: Enter queues 
   }
 });
 
-test('Permissions and execution: Yolo runs a tool without asking, Safe asks again, and Yolo with Autopilot is confirmed first', async ({
+test('Settings chip: Yolo runs a tool without asking, Safe asks again, and Yolo with Autopilot is confirmed first', async ({
   page,
   project,
   model,
@@ -151,8 +152,8 @@ test('Permissions and execution: Yolo runs a tool without asking, Safe asks agai
   await startThread(page, project, 'modes please');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
-  const trigger = page.getByRole('button', { name: /^Permissions and execution: / });
-  const menu = page.getByRole('menu', { name: /^Permissions and execution/ });
+  const trigger = page.getByRole('button', { name: /^Settings: / });
+  const menu = page.getByRole('menu', { name: /^Settings:/ });
   const item = (name: string) => menu.getByRole('menuitemradio', { name: new RegExp(`^${name}\\b`) });
   const open = async () => {
     await trigger.click();
@@ -169,7 +170,7 @@ test('Permissions and execution: Yolo runs a tool without asking, Safe asks agai
     await close();
   };
 
-  await expect(trigger).toHaveAccessibleName('Permissions and execution: Safe · Interactive');
+  await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
   await open();
   for (const [name, checked] of [
     ['Safe', true],
@@ -182,7 +183,7 @@ test('Permissions and execution: Yolo runs a tool without asking, Safe asks agai
   }
   await item('Allow all').click();
   await close();
-  await expect(trigger).toHaveAccessibleName('Permissions and execution: Allow all · Interactive');
+  await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Allow all$/);
 
   await send(page, 'write freely');
   await expect(conv.getByText('Wrote it without asking.')).toBeVisible();
@@ -200,19 +201,19 @@ test('Permissions and execution: Yolo runs a tool without asking, Safe asks agai
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await expect(confirm).toHaveCount(0);
   await close();
-  await expect(trigger).toHaveAccessibleName('Permissions and execution: Allow all · Interactive');
+  await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Allow all$/);
   await open();
   await item('Autopilot').click();
   await confirm.getByRole('button', { name: 'Switch' }).click();
   await expect(confirm).toHaveCount(0);
   await close();
-  await expect(trigger).toHaveAccessibleName(/^Permissions and execution: Allow all · Autopilot/);
+  await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Allow all · Autopilot/);
 
   // Leaving the pair is not asked about.
   await pick('Interactive');
-  await expect(trigger).toHaveAccessibleName('Permissions and execution: Allow all · Interactive');
+  await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Allow all$/);
   await pick('Safe');
-  await expect(trigger).toHaveAccessibleName('Permissions and execution: Safe · Interactive');
+  await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
   await expect(confirm).toHaveCount(0);
   await send(page, 'write carefully');
   const allow = conv.getByRole('button', { name: 'Allow once' });

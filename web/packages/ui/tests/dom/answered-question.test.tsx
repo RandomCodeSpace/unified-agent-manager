@@ -1,5 +1,5 @@
-// A question that no longer waits is one compact card: the question and what it got, at most
-// two lines, that opens onto the full question, every choice and the whole answer.
+// A question that no longer waits is one quiet line: the question in muted text and what it got in ink,
+// that opens onto the full question, every choice and the whole answer.
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test } from 'vitest';
@@ -28,14 +28,17 @@ describe('a settled question', () => {
     expect(card().queryByRole('button')).toBeNull();
   });
 
-  test('a chosen option reads "You chose" with its label; the button names the whole question and answer', () => {
+  test('a chosen option reads as its label in ink after the muted question; the button names the whole question and answer', () => {
     draw(ask('Which port should the local server use?', ['8000', '8080'], { output: 'User selected: 8000' }));
     expect(toggle().getAttribute('aria-label')).toBe(
       'Question: Which port should the local server use? You chose: 8000',
     );
-    expect(card().getByText('You chose')).toBeTruthy();
-    expect(card().getByText('8000')).toBeTruthy();
-    expect(card().getByTitle('Which port should the local server use?')).toBeTruthy();
+    // The line is the question and the answer alone: "You chose" is in its name and in the full question it opens.
+    expect(card().queryByText('You chose')).toBeNull();
+    expect(card().getByText('8000').className).toContain('text-ink');
+    expect(card().getByTitle('Which port should the local server use?').className).toContain('text-muted');
+    // No box: a quiet line, without the card's tint or ring.
+    expect(screen.getByRole('region', { name: 'Question' }).className).not.toMatch(/bg-|shadow-/);
     // The other choice waits behind the toggle.
     expect(card().queryByText('8080')).toBeNull();
   });
@@ -66,12 +69,12 @@ describe('a settled question', () => {
     expect(card().getByText('Keep both')).toBeTruthy();
   });
 
-  test('typed text reads "You wrote" with the text, whole in its tooltip', () => {
+  test('typed text reads as the text, whole in its tooltip; its name says "You wrote"', () => {
     const long = 'Only the viewport, at 1280 by 800, so the game fills the frame';
     draw(ask('Whole page or viewport?', ['Whole page', 'Viewport only'], { output: `User responded: ${long}` }));
-    expect(card().getByText('You wrote')).toBeTruthy();
+    expect(toggle().getAttribute('aria-label')).toContain('You wrote: ');
     expect(card().getByTitle(long).textContent).toBe(long);
-    expect(card().queryByText('You chose')).toBeNull();
+    expect(toggle().getAttribute('aria-label')).not.toContain('You chose');
   });
 
   test('several chosen options read as their labels joined', () => {
@@ -85,7 +88,7 @@ describe('a settled question', () => {
       questions: [{ text: 'Which platforms?', choices: ['Linux', 'macOS', 'Windows'], multiple: true, custom: true }],
     };
     draw(undefined, ix);
-    expect(card().getByText('You chose')).toBeTruthy();
+    expect(toggle().getAttribute('aria-label')).toContain('You chose: Linux, macOS');
     expect(card().getByText('Linux, macOS')).toBeTruthy();
   });
 

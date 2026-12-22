@@ -26,6 +26,7 @@ import {
   transcriptWindowStart,
   UAM_TOOL_WORDS,
   uamCallParts,
+  doingLine,
   uamCallText,
   uamToolWord,
   windowInteractions,
@@ -1216,4 +1217,19 @@ test('a line naming a UAM tool after its lead splits for the mark and reads as "
   assert.equal(uamCallText('Running: uam_publish x'), 'Running: UAM Publish x');
   assert.equal(uamCallText('Running: skill uam'), 'Running: UAM guide');
   assert.equal(uamCallText('Running: bash ls'), 'Running: bash ls');
+});
+
+test('a subagent says what it does in the words of the live line; a UAM tool and any other line keep theirs', () => {
+  const lines = {
+    'Running: view src/app.go': 'Reading src/app.go',
+    'Running: edit src/app.go': 'Editing src/app.go',
+    'Running: grep focusEvents': 'Searching focusEvents',
+    'Running: bash npm test': 'Running npm test',
+    'Running: sql select 1': 'Running sql select 1',
+    'Running: view': 'Reading view',
+    'Running: uam_publish x': 'Running: UAM Publish x',
+    'Thinking…': 'Thinking…',
+    'Needs permission: bash': 'Needs permission: bash',
+  };
+  assert.deepEqual(Object.keys(lines).map(doingLine), Object.values(lines));
 });

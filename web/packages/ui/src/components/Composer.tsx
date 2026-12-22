@@ -422,7 +422,9 @@ function ComposerView({
         if (!tools.current?.open('context')) setError('The context control is unavailable now.');
         return;
       }
-      const target = document.getElementById({ model: 'composer-model', permissions: 'composer-mode' }[targetAction]);
+      const target = document.getElementById(
+        { model: 'composer-model', permissions: 'composer-settings' }[targetAction],
+      );
       if (!target || target.getAttribute('aria-disabled') === 'true' || target.hasAttribute('disabled')) {
         setError(`The ${targetAction} control is unavailable now.`);
         return;
@@ -436,7 +438,8 @@ function ComposerView({
   useEffect(() => {
     if (busy || !refocus.current) return;
     refocus.current = false;
-    textarea.current?.focus();
+    // A secret has its own field in the text's place.
+    (textarea.current ?? document.getElementById('composer-secret'))?.focus();
   }, [busy]);
 
   // Applies a caret position chosen by a pick once the new text is in the DOM.
@@ -1009,10 +1012,10 @@ function ComposerView({
   /** The textarea's placeholder: what Enter does while a turn runs, else the invitation. */
   function describePlaceholder(): string {
     if (locked) return '';
+    if (answering?.kind === 'plan') return 'Type feedback to revise this plan…';
+    // A question with options and a free answer: the options are above, the text field is the other way.
     if (answering)
-      return answering.kind === 'plan'
-        ? 'Type feedback to revise this plan…'
-        : answerPlaceholder(asked!, modes.staged.length > 0);
+      return asked!.custom && asked!.choices?.length ? 'Or type your own answer…' : answerPlaceholder(asked!, false);
     if (modes.editing) return 'Edit your prompt';
     if (cardWaits) return `${CARD_FIRST}…`;
     if (firstStep && !live && spec?.issues) {
@@ -1023,11 +1026,11 @@ function ComposerView({
     }
     const step = specPlaceholder(shownSpec, !!newTask);
     if (step && !live) return step;
-    if (!live) return 'Ask anything, @ files, $ skills, / commands';
-    return enter === 'steer'
-      ? 'Send now to guide this turn, or after it…'
-      : 'Send after this turn, or now to guide it…';
+    return live ? 'Guide this turn…' : 'Message…';
   }
+
+  // In the answer row the text's line sits level with Decline and Answer.
+  const pad = answering ? 'min-h-0 pt-2 pb-1' : 'pt-3 pb-2';
 
   const toolbarHandlers = useStableHandlers({
     onReopen: reopen,
@@ -1284,125 +1287,125 @@ function ComposerView({
         </div>
       )}
 
-      {!settledRow && !secret && (
-        <>
-          <label className="sr-only" htmlFor="composer-text">
-            {answering ? 'Your answer' : 'Message'}
-          </label>
-          <div className="relative">
-            <UamMentions
-              textarea={textarea}
-              text={subagent ? '' : text}
-              enabled={!busy && !locked}
-              className="px-3.5 pt-3 pb-1 text-chat text-ink max-sm:text-chat-lg"
-            />
-            <textarea
-              ref={textarea}
-              id="composer-text"
-              rows={2}
-              value={subagent ? '' : text}
-              placeholder={suggestion ? '' : describePlaceholder()}
-              aria-describedby={suggestion ? SUGGESTION_ID : undefined}
-              onChange={(e) => updateText(e.target.value, e.target.selectionStart ?? e.target.value.length)}
-              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-              onKeyDown={onKeyDown}
-              onFocus={pickers.wakeCommands}
-              onBlur={(e) => {
-                if (pickers.popup.current?.contains(e.relatedTarget as Node | null)) return;
-                if (pickers.triggerKey) pickers.setDismissed(pickers.triggerKey);
-              }}
-              onPaste={attachments.onPaste}
-              disabled={!!busy || locked}
-              {...pickers.combo}
-              className={cn(
-                'relative max-h-[40dvh] min-h-14 in-data-keyboard:max-h-[calc(var(--app-height)*0.3)] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-chat text-ink caret-ink outline-hidden [field-sizing:content] disabled:text-muted data-uam-marks:text-transparent forced-colors:data-uam-marks:text-[CanvasText] max-sm:text-chat-lg',
-                locked && 'min-h-0 h-2 pt-0',
-              )}
-            />
-            {suggestion && <SuggestionGhost text={suggestion} onUse={takeSuggestion} />}
-          </div>
-        </>
-      )}
+      {/* A question, a plan or a secret: its text field and its buttons share one row (the answer row). */}
+      <div className={cn(answering && 'flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1 pr-2 pb-2')}>
+        {!settledRow && !secret && (
+          <>
+            <label className="sr-only" htmlFor="composer-text">
+              {answering ? 'Your answer' : 'Message'}
+            </label>
+            <div className={cn('relative', answering && 'min-w-[min(100%,12rem)] flex-1')}>
+              <UamMentions
+                textarea={textarea}
+                text={subagent ? '' : text}
+                enabled={!busy && !locked}
+                className={cn('px-3.5 text-chat text-ink max-sm:text-chat-lg', pad)}
+              />
+              <textarea
+                ref={textarea}
+                id="composer-text"
+                rows={2}
+                value={subagent ? '' : text}
+                placeholder={suggestion ? '' : describePlaceholder()}
+                aria-describedby={suggestion ? SUGGESTION_ID : undefined}
+                onChange={(e) => updateText(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+                onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+                onKeyDown={onKeyDown}
+                onFocus={pickers.wakeCommands}
+                onBlur={(e) => {
+                  if (pickers.popup.current?.contains(e.relatedTarget as Node | null)) return;
+                  if (pickers.triggerKey) pickers.setDismissed(pickers.triggerKey);
+                }}
+                onPaste={attachments.onPaste}
+                disabled={!!busy || locked}
+                {...pickers.combo}
+                className={cn(
+                  'relative max-h-[40dvh] min-h-11 in-data-keyboard:max-h-[calc(var(--app-height)*0.3)] w-full resize-none bg-transparent px-3.5 text-chat text-ink caret-ink outline-hidden [field-sizing:content] disabled:text-muted data-uam-marks:text-transparent forced-colors:data-uam-marks:text-[CanvasText] max-sm:text-chat-lg',
+                  pad,
+                  locked && 'min-h-0 h-2 pt-0',
+                )}
+              />
+              {suggestion && <SuggestionGhost text={suggestion} onUse={takeSuggestion} />}
+            </div>
+          </>
+        )}
 
-      {/* One control row (DESIGN.md D3): Attach and the pickers at left, the actions at right. On a phone the effort,
-          context, permissions and execution pickers fold into a More menu; a narrow row folds its labels in priority order
-          (lib/toolbarFold), the model's last. The actions are glyphs, named for screen readers and in their tooltips;
-          while a turn runs they stay on the row and wrap under it only when the pickers cannot keep their touch targets
-          beside them. The branch sits left of the actions (owner, 2026-11-09, revamp mock 2); the time split is on Tools > Usage.
-          A settled or archived Thread has this row alone, 44px (revamp mock 1): its state, Reopen, the model and mode
-          as text, then Tools and the branch. */}
-      <ComposerToolbar
-        session={session}
-        meta={meta}
-        appSettings={appSettings}
-        project={project}
-        newTask={newTask}
-        subagent={subagent}
-        answering={answering}
-        editing={!!modes.editing}
-        hasText={!!text.trim()}
-        staged={modes.staged}
-        cmd={cmd}
-        asideOK={pickers.asideOK}
-        locked={locked}
-        settledRow={settledRow}
-        live={live}
-        busy={busy}
-        stopping={stopping}
-        stopShown={stopShown}
-        backgroundRunning={backgroundRunning}
-        reopenBusy={!!taskActions.busy[session.id]}
-        onReopen={toolbarHandlers.onReopen}
-        fileInput={attachments.fileInput}
-        answerImages={answerImages}
-        attachReason={attachments.attachReason}
-        gateNote={attachments.gateNote}
-        onAddFiles={toolbarHandlers.onAddFiles}
-        catalogPending={catalogPending}
-        catalog={catalog}
-        models={models}
-        selectedModel={selectedModel}
-        selection={selection}
-        hiddenModel={hiddenModel}
-        modelLabel={modelLabel}
-        routed={routed}
-        settingsLocked={settingsLocked}
-        tools={tools}
-        onSettings={toolbarHandlers.onSettings}
-        onChooseAgent={toolbarHandlers.onChooseAgent}
-        onChooseStyle={toolbarHandlers.onChooseStyle}
-        onChooseSkills={toolbarHandlers.onChooseSkills}
-        onChooseBudget={toolbarHandlers.onChooseBudget}
-        mode={mode}
-        modeUnknown={modeUnknown}
-        autopilot={autopilot}
-        autopilotOffered={autopilotOffered}
-        executionReason={pickers.executionReason}
-        commandsError={pickers.commandsError}
-        onRetryCommands={toolbarHandlers.onRetryCommands}
-        onExecutionOpenChange={setExecutionOpen}
-        onChooseMode={toolbarHandlers.onChooseMode}
-        onChooseExecution={toolbarHandlers.onChooseExecution}
-        onCommandOutput={onCommandOutput}
-        stopButton={stopButton}
-        onStop={toolbarHandlers.onStop}
-        onDecline={toolbarHandlers.onDecline}
-        twoChoices={twoChoices}
-        enter={enter}
-        modified={modified}
-        primary={primary}
-        other={other}
-        blocked={blocked}
-        empty={empty}
-        cannotSubmit={cannotSubmit}
-        sendOff={sendOff}
-        settingsSteerReason={settingsSteerReason}
-        steerBlocked={steerBlocked}
-        onSend={toolbarHandlers.onSend}
-        compactOffered={compactOffered}
-        onSendWithoutCompacting={toolbarHandlers.onSendWithoutCompacting}
-        onSendPress={toolbarHandlers.onSendPress}
-      />
+        {/* One control row (DESIGN.md Composer): Attach, the model chip and the settings chip at left; the branch, Stop and
+          Send at right. A settled or archived Thread has this row alone, 44px: its state and Reopen first. While a
+          question, a plan or a secret waits, the row holds only its buttons, beside the answer's text field. */}
+        <ComposerToolbar
+          session={session}
+          meta={meta}
+          appSettings={appSettings}
+          project={project}
+          newTask={newTask}
+          subagent={subagent}
+          answering={answering}
+          editing={!!modes.editing}
+          hasText={!!text.trim()}
+          staged={modes.staged}
+          cmdName={cmd?.name ?? ''}
+          cmdArgs={!!cmd?.args}
+          asideOK={pickers.asideOK}
+          locked={locked}
+          settledRow={settledRow}
+          live={live}
+          busy={busy}
+          stopping={stopping}
+          stopShown={stopShown}
+          backgroundRunning={backgroundRunning}
+          reopenBusy={!!taskActions.busy[session.id]}
+          onReopen={toolbarHandlers.onReopen}
+          fileInput={attachments.fileInput}
+          answerImages={answerImages}
+          attachReason={attachments.attachReason}
+          gateNote={attachments.gateNote}
+          onAddFiles={toolbarHandlers.onAddFiles}
+          catalogPending={catalogPending}
+          catalog={catalog}
+          models={models}
+          selectedModel={selectedModel}
+          selection={selection}
+          hiddenModel={hiddenModel}
+          modelLabel={modelLabel}
+          routed={routed}
+          settingsLocked={settingsLocked}
+          tools={tools}
+          onSettings={toolbarHandlers.onSettings}
+          onChooseAgent={toolbarHandlers.onChooseAgent}
+          onChooseStyle={toolbarHandlers.onChooseStyle}
+          onChooseSkills={toolbarHandlers.onChooseSkills}
+          onChooseBudget={toolbarHandlers.onChooseBudget}
+          mode={mode}
+          modeUnknown={modeUnknown}
+          autopilot={autopilot}
+          autopilotOffered={autopilotOffered}
+          executionReason={pickers.executionReason}
+          commandsError={pickers.commandsError}
+          onRetryCommands={toolbarHandlers.onRetryCommands}
+          onExecutionOpenChange={setExecutionOpen}
+          onChooseMode={toolbarHandlers.onChooseMode}
+          onChooseExecution={toolbarHandlers.onChooseExecution}
+          stopButton={stopButton}
+          onStop={toolbarHandlers.onStop}
+          onDecline={toolbarHandlers.onDecline}
+          twoChoices={twoChoices}
+          enter={enter}
+          modified={modified}
+          primary={primary}
+          other={other}
+          blocked={blocked}
+          empty={empty}
+          cannotSubmit={cannotSubmit}
+          sendOff={sendOff}
+          settingsSteerReason={settingsSteerReason}
+          steerBlocked={steerBlocked}
+          onSend={toolbarHandlers.onSend}
+          compactOffered={compactOffered}
+          onSendWithoutCompacting={toolbarHandlers.onSendWithoutCompacting}
+          onSendPress={toolbarHandlers.onSendPress}
+        />
+      </div>
       {busy && busy !== 'settings' && <output className="sr-only">Updating {busy}…</output>}
     </form>
   );

@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, test, threadState } from './harness';
-import { changedFile, changesPanel, git, startYoloThread } from './workspace-helpers';
+import { changedFile, changesPanel, git, openChanges, startYoloThread } from './workspace-helpers';
 
 test('the viewer marks and reverts only the file it has open, after asking, and Revert file keeps a file the Thread did not create', async ({
   page,
@@ -66,11 +66,7 @@ test('the viewer marks and reverts only the file it has open, after asking, and 
 
   // The owner's file is in no commit and the Thread did not create it: Revert file is not offered, says why, and
   // nothing is removed.
-  await viewer
-    .getByRole('button', { name: 'Back to Changes' })
-    .or(page.getByRole('button', { name: /^Open changes/ }))
-    .first()
-    .click();
+  await openChanges(page);
   panel = await changesPanel(page);
   await (await changedFile(panel, 'notes.txt')).getByRole('button', { name: 'Actions for notes.txt' }).click();
   await expect(page.getByRole('menuitem', { name: 'Revert file…' })).toBeDisabled();

@@ -15,20 +15,14 @@ import { BottomSheet } from '../ui/reader';
 import { Tip } from '../ui/tooltip';
 import { PHONE_PICKER, type Choice } from './shared';
 
-/**
- * The picker gives up width only once the lower-priority controls have folded away (on a phone they always have).
- * As a bare glyph (the `model` fold) it keeps its width, so the row overflows and takes the `wrap` fold instead;
- * important, since the `more` fold's rule comes later in the stylesheet.
- */
-const SHRINK =
-  'max-sm:min-w-0 max-sm:shrink in-data-[fold~=more]:min-w-0 in-data-[fold~=more]:shrink in-data-[fold~=model]:shrink-0!';
+/** The picker gives up width before the actions: its value truncates down to its glyph. */
+const SHRINK = 'min-w-0 shrink';
 
 /**
  * One compact toolbar picker: the current value on a small ghost trigger, a radio menu to
  * change it (a bottom sheet on a phone, as the toolbar's other readers). When the value cannot be changed the trigger stays visible, disabled, and
  * says why on hover and focus, so the rule is visible instead of a missing control.
- * The value truncates no shorter than SQUEEZE_MIN and leaves at the `model` fold (lib/toolbarFold);
- * the glyph, the accessible name, the tooltip and the menu still carry it.
+ * The value truncates when the row is short of room; the glyph, the accessible name, the tooltip and the menu still carry it.
  */
 export function Picker({
   id,
@@ -71,9 +65,7 @@ export function Picker({
   const face = (
     <>
       {icon}
-      <span data-squeeze="" className="max-w-36 truncate max-sm:max-w-24 in-data-[fold~=model]:hidden">
-        {display}
-      </span>
+      <span className="min-w-0 max-w-36 truncate max-sm:max-w-24">{display}</span>
       {lock ? (
         <Lock aria-hidden="true" className="!size-3 text-faint" />
       ) : (

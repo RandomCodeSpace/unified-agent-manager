@@ -303,7 +303,7 @@ describe('app shell', () => {
   test('Settings covers the Thread, which stays mounted and comes back as it was; its Alt+P stands back meanwhile', async () => {
     const { user } = await openTask('t3');
     const section = screen.getByRole('region', { name: 'Conversation' });
-    const fold = within(section).getByRole('button', { expanded: false, name: /activity of this turn/ });
+    const fold = within(section).getAllByRole('button', { expanded: false, name: /Show this turn's details$/ })[0];
     await user.click(fold);
     await waitFor(() => expect(fold.getAttribute('aria-expanded')).toBe('true'));
     const side = await sidebar();

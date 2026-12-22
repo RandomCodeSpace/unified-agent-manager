@@ -22,10 +22,8 @@ Part of [[guide/index]].
 
 ## Branch link
 
-To open a Thread's branch on the web, choose the GitHub, GitLab or
-external link icon in the Thread header. When the header has limited
-space or shows merge request or pipeline chips, use the Thread menu item
-instead, such as **Open fix-login on the web**. If Git has no
+To open a Thread's branch on the web, choose its row in the work column,
+or the Thread menu item, such as **Open fix-login on the web**. If Git has no
 local record of `origin/<branch>`, the link says it opens origin's default
 branch instead (`main` if unknown). Fetch to update those records.
 
@@ -184,8 +182,8 @@ replies. Open the Thread's pipeline to inspect jobs, read a failed job's
 log, **Refresh** or **Investigate** in a separate Thread. Check the commit
 before acting. Monitoring can follow the branch's HEAD even when UAM
 made no commit. With a detached HEAD, or after the tracked commit left
-the branch, the header's pipeline button opens a note that says why no
-pipeline shows.
+the branch, the work column's **No pipeline** button opens a note that
+says why no pipeline shows.
 
 Two independent settings can act on the same failure.
 

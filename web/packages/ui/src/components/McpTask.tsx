@@ -100,7 +100,7 @@ function SignInPanel({
             value={s.pasted}
             onChange={(e) => onPaste(e.target.value)}
           />
-          <Button type="submit" size="md" variant="positive" loading={s.busy} disabled={!s.pasted.trim()}>
+          <Button type="submit" size="md" variant="primary" loading={s.busy} disabled={!s.pasted.trim()}>
             Finish sign-in
           </Button>
         </div>

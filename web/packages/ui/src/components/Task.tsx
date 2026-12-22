@@ -1,4 +1,4 @@
-import { ArrowDown, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import {
   Suspense,
   lazy,
@@ -15,6 +15,7 @@ import { useApi } from '../ApiContext';
 import {
   LIVE,
   describeError,
+  readOnly,
   offers,
   provider,
   type Badge,
@@ -29,7 +30,6 @@ import {
 } from '../api';
 import { autopilotAction } from '../lib/composer';
 import { failureNoticeItem, failureWords } from '../lib/failure';
-import { byCodeUnit } from '../lib/order';
 import {
   ArtifactsContext,
   ArtifactsRevisionContext,
@@ -39,6 +39,7 @@ import {
 } from '../lib/previewContext';
 import { lastTurnContradicted } from '../lib/receipts';
 import { backgroundCommands, commandRunning } from '../lib/subagents';
+import { changedTurns } from '../lib/todos';
 import { outcomeFailures, showsFinish, shownState } from '../lib/tasks';
 import { extensionStepsOn } from '../lib/spec';
 import { awaitsUser, interruptedCall } from '../lib/transcript';
@@ -48,15 +49,30 @@ import { Composer, type Answering, type FirstMessage } from './Composer';
 import { CUT } from './Details';
 import type { Editing } from './EditResend';
 import { FileReferencesProvider } from './FileReferences';
-import { FinishEvidence, SinceYouLeft, away, useTurnEvidence } from './Finish';
-import { GitLabItemsContext, useGitLabOrigin, type GitLabItems } from './GitLabStrip';
+import { FinishEvidence, SinceYouLeft, away, checksResult, evidenceResult, useTurnEvidence } from './Finish';
+import { GitLabItemsContext, hasGitLab, useGitLabOrigin, type GitLabItems } from './GitLabStrip';
 import { useLinks } from './Messages';
 import { DraftPlaceFoot, PlaceFoot } from './PlacePicker';
 import { Schedules } from './Schedules';
-import { StatusLine, statusLine, stripHasAgents, stripHasTodos } from './StatusLine';
+import { CountLine, statusLine, type WorkCounts, type WorkSection } from './StatusLine';
 import { SubagentScope } from './Subagents';
-import { LiveTodosContext } from './Todos';
 import { WaitingLine } from './WaitingLine';
+import {
+  AgentsSection,
+  ChangesSection,
+  LinksSection,
+  TodosSection,
+  WorkColumn,
+  changeTotals,
+  hasAgents,
+  hasLinks,
+  showSection,
+  useCurrentTodos,
+  useSame,
+  useWorkColumnOpen,
+  type WorkActions,
+  type WorkLinks,
+} from './WorkColumn';
 import { BAR_BOX, BAR_ROW, ProjectBadge, SessionContext, WorkdirContext, useApp } from './common';
 import { NewTaskIntro, TaskConversation } from './task/TaskConversation';
 import { TaskHeader } from './task/TaskHeader';
@@ -65,10 +81,9 @@ import { TaskColumns } from './ui/side-panel';
 import { TaskSidePanels, useTaskSidePanels } from './task/TaskSidePanels';
 import { useTaskHistory } from './task/useTaskHistory';
 import { useTaskActions } from './taskActions';
-import { Appear } from './ui/appear';
 import { Button } from './ui/button';
-
-export { BranchGitLab, headerRoom } from './task/TaskHeader';
+import { Sheet } from './ui/dialog';
+import { cn } from '../lib/cn';
 
 const SubagentBar = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentBar })));
 const SubagentView = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentView })));
@@ -154,7 +169,7 @@ export const Task = memo(
     onSubagent,
   }: Readonly<Props>) {
     const api = useApi();
-    const { dispatch, meta, settings } = useApp();
+    const { dispatch, meta, settings, narrow } = useApp();
     const tempRoot = meta?.temp_root;
     const tempAlias = meta?.temp_root_aliases?.[0];
     const tempRoots = useMemo(
@@ -399,19 +414,106 @@ export const Task = memo(
     const failures = [outcomeFailures(session.outcome), contradicted ? 'a claim contradicted' : '']
       .filter(Boolean)
       .join(', ');
-    // Then the status line stays up too, and for a background command still running, timed from the first of them to start.
+    // Then the count line keeps its exceptional states too, for a background command still running.
     const commandsLeft = live ? [] : backgroundCommands(session.background_tasks).filter(commandRunning);
     const labelled = working || state === 'working' || commandsLeft.length > 0;
-    const agentsSince = working
-      ? undefined
-      : [...session.subagents.filter((s) => s.status === 'running'), ...commandsLeft]
-          .map((s) => s.started_at ?? '')
-          .filter(Boolean)
-          .sort(byCodeUnit)[0];
     const line = statusLine(session, labelled, compacting, connected);
-    // The strip stays while the Thread has agents or commands, or linked threads, which it counts at its right end, or a todo list (live or kept) at its left.
     const links = useLinks(session.id);
-    const strip = !!line || stripHasAgents(session) || stripHasTodos(session) || links.available;
+
+    // The work column (WorkColumn): its sections' data, each kept while what it shows is unchanged, so a change in
+    // one renders neither the transcript nor the other sections.
+    const [columnOpen, setColumnOpen] = useWorkColumnOpen();
+    const todos = useCurrentTodos(session);
+    const currentTodos = todos.view;
+    const todoTurns = changedTurns(todos.timings);
+    const todoCounts = currentTodos?.counts ?? todoTurns.at(-1)?.todo;
+    const agentsShown = hasAgents(session);
+    const fusion = !!session.turn_activity?.fusion || (session.model === 'auto' && !!session.turn_timings?.length);
+    const commands = backgroundCommands(session.background_tasks);
+    const running =
+      session.subagents.filter((a) => a.status === 'running').length + commands.filter(commandRunning).length;
+    const totals = noGit ? null : changeTotals(panels.changes);
+    // Without git no Changes section leads to the evidence: its row stands for claims, files and a failed read too.
+    const checks = checksResult(turnEvidence.evidence) ?? (noGit ? evidenceResult(turnEvidence) : null);
+    const nextLinks: WorkLinks = {
+      checks: checks ? { ...checks, at: session.turn_timings?.at(-1)?.ended_at } : undefined,
+      pages: session.artifacts ?? 0,
+      charts: project?.charts ?? 0,
+      spec: panels.specHeader,
+      issue: panels.spec?.state?.thread?.issue,
+    };
+    const workLinks = useSame(nextLinks, JSON.stringify(nextLinks));
+    const linkSession = useSame(session, `${session.id} ${session.state} ${JSON.stringify(session.queue ?? [])}`);
+    const gitlabShown = hasGitLab(gitlabState);
+    const linksShown = hasLinks(workLinks, gitlabShown, links.available);
+    const workShown = !!currentTodos || todoTurns.length > 0 || agentsShown || !!totals || linksShown;
+    // The column stays mounted under a panel, which holds its place while open; as the panel closes the column comes
+    // back at once, the panel leaving without its slide, so the conversation takes one width step.
+    const columnMounted = sidePanelInline && columnOpen && workShown;
+    const columnShown = columnMounted && !panels.anyOpen;
+    if (columnShown && panels.anyMounted) panels.dropClosed();
+    const counts: WorkCounts = {
+      todos: todoCounts?.total ? { done: todoCounts.done ?? 0, total: todoCounts.total } : undefined,
+      agents: agentsShown ? { running, total: session.subagents.length + commands.length } : undefined,
+      changes: totals ?? undefined,
+      links: links.available
+        ? { count: links.count, waiting: links.waiting }
+        : linksShown
+          ? { count: 0, waiting: 0 }
+          : undefined,
+    };
+    const { closeSidePanels, openChangesAt, toggleArtifacts, toggleCharts, toggleSpec } = panels;
+    const workActions = useMemo<WorkActions>(
+      () => ({ openChanges: openChangesAt, toggleArtifacts, toggleCharts, toggleSpec }),
+      [openChangesAt, toggleArtifacts, toggleCharts, toggleSpec],
+    );
+    // The count line and the header open the column at a section: inline, in place of any panel; else as a sheet.
+    const [workSheet, setWorkSheet] = useState<{ open: boolean } | null>(null);
+    if (workSheet && (sidePanelInline || !workShown)) setWorkSheet(null);
+    const leaveWorkSheet = useCallback(() => setWorkSheet((s) => s && { open: false }), []);
+    const [seek, setSeek] = useState<{ section: WorkSection; n: number } | null>(null);
+    const openSection = useCallback(
+      (section: WorkSection) => {
+        if (sidePanelInline) {
+          closeSidePanels();
+          setColumnOpen(true);
+        } else setWorkSheet({ open: true });
+        setSeek((x) => ({ section, n: (x?.n ?? 0) + 1 }));
+      },
+      [sidePanelInline, closeSidePanels, setColumnOpen],
+    );
+    useEffect(() => {
+      if (!seek) return;
+      const frame = requestAnimationFrame(() =>
+        showSection(document.querySelector('[data-work-column]'), seek.section),
+      );
+      return () => cancelAnimationFrame(frame);
+    }, [seek]);
+    const anyOpen = panels.anyOpen;
+    const toggleColumn = useCallback(() => {
+      if (anyOpen) {
+        closeSidePanels();
+        setColumnOpen(true);
+      } else setColumnOpen(!columnOpen);
+    }, [anyOpen, closeSidePanels, setColumnOpen, columnOpen]);
+    const columnButton = useMemo(
+      () => (sidePanelInline && workShown ? { shown: columnShown, onToggle: toggleColumn } : null),
+      [sidePanelInline, workShown, columnShown, toggleColumn],
+    );
+    useKeepPlace(scroller);
+    const sections = workShown && (
+      <>
+        <TodosSection
+          sessionId={session.id}
+          plan={working && !!session.turn_activity?.plan}
+          working={working}
+          {...todos}
+        />
+        {agentsShown && <AgentsSection sessionId={session.id} fusion={fusion} locked={readOnly(session)} />}
+        {!noGit && <ChangesSection changes={panels.changes} onOpen={openChangesAt} />}
+        <LinksSection session={linkSession} links={workLinks} actions={workActions} />
+      </>
+    );
     // A subagent in the Conversation pane (DESIGN.md subagent view): the Thread's conversation stays beneath, where it was.
     const viewed = subagent ? session.subagents.find((s) => s.id === subagent) : undefined;
     const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
@@ -443,249 +545,262 @@ export const Task = memo(
                       agents={agents}
                       agentSteps={agentSteps}
                       snapshotSeq={Math.max(snapshotSeq, session.seq ?? -1)}
-                      onLocate={(id) => void history.locate(id)}
-                      onJumpToReply={(key) => void history.jumpToReply(key)}
-                      onShow={onSubagent}
-                      onOutput={panels.showOutput}
+                      // Each leads out of the work column's sheet, also from a reader the sheet opened.
+                      onLocate={(id) => {
+                        leaveWorkSheet();
+                        void history.locate(id);
+                      }}
+                      onJumpToReply={(key) => {
+                        leaveWorkSheet();
+                        void history.jumpToReply(key);
+                      }}
+                      onShow={(id) => {
+                        leaveWorkSheet();
+                        onSubagent(id);
+                      }}
+                      onOutput={(output) => {
+                        leaveWorkSheet();
+                        panels.showOutput(output);
+                      }}
                     >
                       <GitLabItemsContext.Provider value={gitlabItems}>
-                        <LiveTodosContext.Provider value={session.turn_activity?.todos}>
-                          <SpecProvider value={spec} on={extensionStepsOn(settings)}>
-                            <TaskColumns inline={sidePanelInline}>
-                              <div
-                                className="task-chat flex min-w-0 flex-1 flex-col"
-                                inert={expanded && sidePanelInline}
-                              >
-                                {viewed ? (
-                                  <Suspense fallback={null}>
-                                    <SubagentBar
-                                      session={session}
-                                      subagent={viewed}
-                                      badge={project?.badge}
-                                      leading={leading}
-                                      onBack={backToThread}
-                                    />
-                                  </Suspense>
-                                ) : (
-                                  <TaskHeader
-                                    spawnerName={spawnedBy?.name}
-                                    spawnerBadge={spawnedBy?.badge}
-                                    leading={leading}
+                        <SpecProvider value={spec} on={extensionStepsOn(settings)}>
+                          <TaskColumns inline={sidePanelInline}>
+                            <div className="task-chat flex min-w-0 flex-1 flex-col" inert={expanded && sidePanelInline}>
+                              {viewed ? (
+                                <Suspense fallback={null}>
+                                  <SubagentBar
                                     session={session}
-                                    project={project}
-                                    state={state}
-                                    changes={panels.changes}
-                                    evidenceAvailable={turnEvidence.available}
-                                    evidenceError={turnEvidence.error}
-                                    failures={failures}
-                                    failureCause={why?.cause}
-                                    sheetOpen={sheetOpen}
-                                    onOpenChanges={panels.openChanges}
-                                    onRefreshChanges={panels.refreshChanges}
-                                    chartsOpen={panels.chartsOpen}
-                                    onToggleCharts={panels.toggleCharts}
-                                    artifactsOpen={panels.artifactsOpen}
-                                    onToggleArtifacts={panels.toggleArtifacts}
-                                    spec={panels.specHeader}
-                                    specIssue={panels.spec?.state?.thread?.issue}
-                                    specOpen={panels.specOpen}
-                                    onToggleSpec={panels.toggleSpec}
-                                    terminal={settings.terminal}
-                                    terminalOpen={terminalOpen}
-                                    onTerminal={onTerminal}
-                                    onMcp={setMcpOpen}
-                                  />
-                                )}
-                                {mcpOpen && (
-                                  <Suspense fallback={null}>
-                                    <McpTaskDialog
-                                      sessionId={session.id}
-                                      snapshot={session.mcp_status}
-                                      onClose={() => setMcpOpen(false)}
-                                    />
-                                  </Suspense>
-                                )}
-
-                                {sinceMark && sinceSummary && !historyLoading && !viewed && (
-                                  <div className="shrink-0 px-3 pt-2 sm:px-4 md:px-6">
-                                    <SinceYouLeft
-                                      away={away(sinceMark, Date.parse(opened))}
-                                      text={sinceSummary.text}
-                                      onJump={() => void history.jumpTo(sinceSummary.ids)}
-                                      onDismiss={() => setSinceMark(undefined)}
-                                    />
-                                  </div>
-                                )}
-                                {/* 8px below the bar before the conversation clips, so scrolled content never runs into the header. */}
-                                <div className="relative mt-2 flex min-h-0 flex-1 flex-col">
-                                  <ChartPinsContext.Provider value={project?.charts ?? 0}>
-                                    {/* The subagent shown in the Thread's place, over its conversation, which keeps its place beneath. */}
-                                    {viewed && (
-                                      <Suspense fallback={null}>
-                                        <SubagentView session={session} subagent={viewed} />
-                                      </Suspense>
-                                    )}
-                                    <TaskConversation
-                                      session={session}
-                                      project={project}
-                                      viewed={!!viewed}
-                                      scrollerRef={scroller}
-                                      logRef={history.log}
-                                      toward={history.toward}
-                                      onConversationPointerDown={panels.onConversationPointerDown}
-                                      onConversationClick={panels.onConversationClick}
-                                      scrollHandlers={history.scrollHandlers}
-                                      historyLoading={historyLoading}
-                                      historyRequest={historyRequest}
-                                      historyGeneration={historyGeneration}
-                                      historyItemSeq={historyItemSeq}
-                                      snapshotSeq={snapshotSeq}
-                                      windowReset={history.windowReset}
-                                      visibleStart={history.visibleStart}
-                                      compactWindow={compactWindow}
-                                      visibleItems={history.visibleItems}
-                                      transcriptItems={transcriptItems}
-                                      liveItems={liveItems}
-                                      knownIds={history.knownIds}
-                                      visibleInteractions={history.visibleInteractions}
-                                      rerunOf={rerunOf}
-                                      forkSourceLive={forkSourceLive}
-                                      active={active}
-                                      connected={connected}
-                                      live={live}
-                                      working={working}
-                                      turnOver={turnOver}
-                                      compacting={compacting}
-                                      noGit={noGit}
-                                      answering={!!answering}
-                                      onOpenTurnChanges={panels.openTurnChanges}
-                                      onOpenChanges={panels.openChanges}
-                                      chooseFork={chooseFork}
-                                      chooseRewind={chooseRewind}
-                                      chooseEdit={chooseEdit}
-                                      rewindAt={rewindAt}
-                                      onCloseRewind={() => setRewindAt(null)}
-                                      editError={editError}
-                                      fork={fork}
-                                      onCloseFork={() => setFork(null)}
-                                      onSessionUpdate={onSessionUpdate}
-                                      cards={cards}
-                                      carded={carded}
-                                      onRemoveLingering={(id) => setLingering((l) => l.filter((x) => x.id !== id))}
-                                      onInteractionUpdate={onCardDecided}
-                                      cutCall={cutCall}
-                                      why={why}
-                                      failureDetail={failureDetail}
-                                      onExplain={explain}
-                                    />
-                                  </ChartPinsContext.Provider>
-                                </div>
-
-                                {/* The floating control plane: the dock overlaps the transcript's foot by 40px and fades it out beneath the composer. */}
-                                {/* A press here leaves the side panels open: the next message or command about them is typed here. */}
-                                <div
-                                  ref={dock}
-                                  className="transcript-dock -mt-10 w-full shrink-0 px-3 pt-10 pb-3 sm:px-4 md:px-6"
-                                >
-                                  {/* The status line sits just above the composer, in the overlap, so it moves neither; while it shows, "Jump to bottom" is an arrow on it. */}
-                                  <div className="pointer-events-none absolute inset-x-0 top-0 flex h-8 items-center gap-2 px-3 sm:px-4 md:px-6 pointer-coarse:-top-1 pointer-coarse:h-11 *:pointer-events-auto">
-                                    <StatusLine
-                                      line={line}
-                                      session={session}
-                                      since={agentsSince}
-                                      hidden={!!editing || answering?.kind === 'plan'}
-                                      hideTodos={!!viewed}
-                                      error={history.locateError}
-                                      jump={history.jump && strip && !viewed}
-                                      onJump={history.jumpToBottom}
-                                    />
-                                    <Schedules snapshot={session.schedules} open={session.open} />
-                                  </div>
-                                  <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 *:pointer-events-auto">
-                                    <Appear show={history.jump && !strip && !viewed} className="shrink-0">
-                                      <Button
-                                        variant="secondary"
-                                        size="sm"
-                                        className="bg-raised shadow-float not-aria-disabled:hover:bg-canvas not-aria-disabled:active:bg-sunken"
-                                        onClick={history.jumpToBottom}
-                                      >
-                                        <ArrowDown />
-                                        Jump to bottom
-                                      </Button>
-                                    </Appear>
-                                  </div>
-                                  {history.locateError && (
-                                    <div
-                                      ref={history.locateNote}
-                                      tabIndex={-1}
-                                      role="alert"
-                                      className="mb-2 flex items-start gap-2 rounded-md bg-raised py-1.5 pr-1.5 pl-3 text-caption text-warning shadow-raised outline-hidden"
-                                    >
-                                      <span className="min-w-0 flex-1 py-0.5">{history.locateError}</span>
-                                      <Button
-                                        size="icon-sm"
-                                        aria-label="Dismiss"
-                                        className="text-muted"
-                                        onClick={() => history.setLocateError('')}
-                                      >
-                                        <X />
-                                      </Button>
-                                    </div>
-                                  )}
-                                  {/* A request out of view (a subagent fills the pane, or the conversation is scrolled away) still shows here; Show brings it back. */}
-                                  <WaitingLine
-                                    waiting={
-                                      viewed
-                                        ? session.interactions.filter(awaitsUser)
-                                        : history.jump
-                                          ? session.interactions.filter(carded)
-                                          : NO_WAITING
-                                    }
-                                    subagents={session.subagents}
-                                    onShow={() => {
-                                      if (viewed) backToThread();
-                                      history.scrollToBottom();
-                                    }}
-                                  />
-                                  <Composer
-                                    key={session.id}
-                                    session={session}
-                                    onRename={renameInHeader}
-                                    onSessionUpdate={onSessionUpdate}
-                                    answering={viewed ? null : answering}
-                                    onCommandOutput={panels.showOutput}
-                                    editing={editing?.sessionId === session.id && !viewed ? editing : null}
                                     subagent={viewed}
-                                    onThread={backToThread}
-                                    project={project}
-                                    onSent={onSent}
-                                    fill={fill}
+                                    badge={project?.badge}
+                                    leading={leading}
+                                    onBack={backToThread}
+                                  />
+                                </Suspense>
+                              ) : (
+                                <TaskHeader
+                                  spawnerName={spawnedBy?.name}
+                                  spawnerBadge={spawnedBy?.badge}
+                                  leading={leading}
+                                  session={session}
+                                  project={project}
+                                  state={state}
+                                  changes={panels.changes}
+                                  failures={failures}
+                                  failureCause={why?.cause}
+                                  onOpenChanges={panels.openChanges}
+                                  onRefreshChanges={panels.refreshChanges}
+                                  chartsOpen={panels.chartsOpen}
+                                  onToggleCharts={panels.toggleCharts}
+                                  artifactsOpen={panels.artifactsOpen}
+                                  onToggleArtifacts={panels.toggleArtifacts}
+                                  spec={panels.specHeader}
+                                  specIssue={panels.spec?.state?.thread?.issue}
+                                  specOpen={panels.specOpen}
+                                  onToggleSpec={panels.toggleSpec}
+                                  terminal={settings.terminal}
+                                  terminalOpen={terminalOpen}
+                                  onTerminal={onTerminal}
+                                  onMcp={setMcpOpen}
+                                  evidence={!!checks}
+                                  column={columnButton}
+                                />
+                              )}
+                              {mcpOpen && (
+                                <Suspense fallback={null}>
+                                  <McpTaskDialog
+                                    sessionId={session.id}
+                                    snapshot={session.mcp_status}
+                                    onClose={() => setMcpOpen(false)}
+                                  />
+                                </Suspense>
+                              )}
+
+                              {sinceMark && sinceSummary && !historyLoading && !viewed && (
+                                <div className="shrink-0 px-3 pt-2 sm:px-4 md:px-6">
+                                  <SinceYouLeft
+                                    away={away(sinceMark, Date.parse(opened))}
+                                    text={sinceSummary.text}
+                                    onJump={() => void history.jumpTo(sinceSummary.ids)}
+                                    onDismiss={() => setSinceMark(undefined)}
                                   />
                                 </div>
+                              )}
+                              {/* 8px below the bar before the conversation clips, so scrolled content never runs into the header. */}
+                              <div className="relative mt-2 flex min-h-0 flex-1 flex-col">
+                                <ChartPinsContext.Provider value={project?.charts ?? 0}>
+                                  {/* The subagent shown in the Thread's place, over its conversation, which keeps its place beneath. */}
+                                  {viewed && (
+                                    <Suspense fallback={null}>
+                                      <SubagentView session={session} subagent={viewed} />
+                                    </Suspense>
+                                  )}
+                                  <TaskConversation
+                                    session={session}
+                                    project={project}
+                                    viewed={!!viewed}
+                                    scrollerRef={scroller}
+                                    logRef={history.log}
+                                    toward={history.toward}
+                                    onConversationPointerDown={panels.onConversationPointerDown}
+                                    onConversationClick={panels.onConversationClick}
+                                    scrollHandlers={history.scrollHandlers}
+                                    historyLoading={historyLoading}
+                                    historyRequest={historyRequest}
+                                    historyGeneration={historyGeneration}
+                                    historyItemSeq={historyItemSeq}
+                                    snapshotSeq={snapshotSeq}
+                                    windowReset={history.windowReset}
+                                    visibleStart={history.visibleStart}
+                                    compactWindow={compactWindow}
+                                    visibleItems={history.visibleItems}
+                                    transcriptItems={transcriptItems}
+                                    liveItems={liveItems}
+                                    knownIds={history.knownIds}
+                                    visibleInteractions={history.visibleInteractions}
+                                    rerunOf={rerunOf}
+                                    forkSourceLive={forkSourceLive}
+                                    active={active}
+                                    connected={connected}
+                                    live={live}
+                                    working={working}
+                                    turnOver={turnOver}
+                                    compacting={compacting}
+                                    noGit={noGit}
+                                    answering={!!answering}
+                                    onOpenTurnChanges={panels.openTurnChanges}
+                                    onOpenChanges={panels.openChanges}
+                                    chooseFork={chooseFork}
+                                    chooseRewind={chooseRewind}
+                                    chooseEdit={chooseEdit}
+                                    rewindAt={rewindAt}
+                                    onCloseRewind={() => setRewindAt(null)}
+                                    editError={editError}
+                                    fork={fork}
+                                    onCloseFork={() => setFork(null)}
+                                    onSessionUpdate={onSessionUpdate}
+                                    cards={cards}
+                                    carded={carded}
+                                    onRemoveLingering={(id) => setLingering((l) => l.filter((x) => x.id !== id))}
+                                    onInteractionUpdate={onCardDecided}
+                                    cutCall={cutCall}
+                                    why={why}
+                                    failureDetail={failureDetail}
+                                    onExplain={explain}
+                                  />
+                                </ChartPinsContext.Provider>
                               </div>
 
-                              <TaskSidePanels
-                                session={session}
-                                project={project}
-                                active={active}
-                                sheetOpen={sheetOpen}
-                                expanded={expanded}
-                                onExpand={onExpand}
-                                sidePanelInline={sidePanelInline}
-                                onSheet={onSheet}
-                                evidence={
-                                  <FinishEvidence
-                                    evidence={turnEvidence.evidence}
-                                    error={turnEvidence.error}
-                                    items={liveItems}
-                                    onShowOutput={panels.showOutput}
+                              {/* The floating control plane: the dock overlaps the transcript's foot by 40px and fades it out beneath the composer. */}
+                              {/* A press here leaves the side panels open: the next message or command about them is typed here. */}
+                              <div
+                                ref={dock}
+                                className="transcript-dock -mt-10 w-full shrink-0 px-3 pt-10 pb-3 sm:px-4 md:px-6"
+                              >
+                                {/* The count line sits just above the composer, in the overlap, so it moves neither; "Jump to bottom" is an arrow at its end. */}
+                                <div className="pointer-events-none absolute inset-x-0 top-0 flex h-8 items-center gap-2 px-3 sm:px-4 md:px-6 pointer-coarse:-top-1 pointer-coarse:h-11 *:pointer-events-auto">
+                                  <CountLine
+                                    line={line}
+                                    session={session}
+                                    counts={counts}
+                                    showCounts={!columnShown}
+                                    hidden={!!editing || answering?.kind === 'plan'}
+                                    error={history.locateError}
+                                    jump={history.jump && !viewed}
+                                    onJump={history.jumpToBottom}
+                                    onOpen={openSection}
                                   />
-                                }
-                                panels={panels}
-                              />
-                            </TaskColumns>
-                          </SpecProvider>
-                        </LiveTodosContext.Provider>
+                                  <Schedules snapshot={session.schedules} open={session.open} />
+                                </div>
+                                {history.locateError && (
+                                  <div
+                                    ref={history.locateNote}
+                                    tabIndex={-1}
+                                    role="alert"
+                                    className="mb-2 flex items-start gap-2 rounded-md bg-raised py-1.5 pr-1.5 pl-3 text-caption text-warning shadow-raised outline-hidden"
+                                  >
+                                    <span className="min-w-0 flex-1 py-0.5">{history.locateError}</span>
+                                    <Button
+                                      size="icon-sm"
+                                      aria-label="Dismiss"
+                                      className="text-muted"
+                                      onClick={() => history.setLocateError('')}
+                                    >
+                                      <X />
+                                    </Button>
+                                  </div>
+                                )}
+                                {/* A request out of view (a subagent fills the pane, or the conversation is scrolled away) still shows here; Show brings it back. */}
+                                <WaitingLine
+                                  waiting={
+                                    viewed
+                                      ? session.interactions.filter(awaitsUser)
+                                      : history.jump
+                                        ? session.interactions.filter(carded)
+                                        : NO_WAITING
+                                  }
+                                  subagents={session.subagents}
+                                  onShow={() => {
+                                    if (viewed) backToThread();
+                                    history.scrollToBottom();
+                                  }}
+                                />
+                                <Composer
+                                  key={session.id}
+                                  session={session}
+                                  onRename={renameInHeader}
+                                  onSessionUpdate={onSessionUpdate}
+                                  answering={viewed ? null : answering}
+                                  onCommandOutput={panels.showOutput}
+                                  editing={editing?.sessionId === session.id && !viewed ? editing : null}
+                                  subagent={viewed}
+                                  onThread={backToThread}
+                                  project={project}
+                                  onSent={onSent}
+                                  fill={fill}
+                                />
+                              </div>
+                            </div>
+
+                            {columnMounted && <WorkColumn hidden={!columnShown}>{sections}</WorkColumn>}
+                            {workSheet && (
+                              <Sheet
+                                open={workSheet.open}
+                                onOpenChange={(o) => !o && setWorkSheet({ open: false })}
+                                onClosed={() => setWorkSheet(null)}
+                                side="right"
+                                label="Work"
+                                className={cn(
+                                  'w-full max-w-none bg-canvas',
+                                  !narrow && 'w-[min(var(--spacing-panel),100vw)]',
+                                )}
+                              >
+                                <WorkColumn sheet onClose={leaveWorkSheet}>
+                                  {sections}
+                                </WorkColumn>
+                              </Sheet>
+                            )}
+                            <TaskSidePanels
+                              session={session}
+                              project={project}
+                              active={active}
+                              sheetOpen={sheetOpen}
+                              expanded={expanded}
+                              onExpand={onExpand}
+                              sidePanelInline={sidePanelInline}
+                              onSheet={onSheet}
+                              evidence={
+                                <FinishEvidence
+                                  evidence={turnEvidence.evidence}
+                                  error={turnEvidence.error}
+                                  items={liveItems}
+                                  onShowOutput={panels.showOutput}
+                                />
+                              }
+                              panels={panels}
+                            />
+                          </TaskColumns>
+                        </SpecProvider>
                       </GitLabItemsContext.Provider>
                     </SubagentScope>
                   </TempRootContext.Provider>
@@ -702,10 +817,56 @@ export const Task = memo(
 
 const NO_WAITING: Interaction[] = [];
 
+/**
+ * Keeps the reader's place in the conversation when its width changes (the work column or a panel opening or
+ * closing): the first item in view stays where it was. A view pinned to the bottom stays there (useTaskHistory).
+ */
+function useKeepPlace(scrollerRef: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let anchor: { node: Element; offset: number } | null = null;
+    let width = el.clientWidth;
+    let frame = 0;
+    const pinned = () => el.scrollHeight - el.scrollTop - el.clientHeight < 4;
+    const pick = () => {
+      frame = 0;
+      anchor = null;
+      // At the bottom nothing is measured: the view stays there, and a streaming reply scrolls it on every line.
+      if (pinned()) return;
+      const view = el.getBoundingClientRect();
+      for (const node of el.querySelectorAll('[data-history-anchor], [data-history-items], [id^="item-"]')) {
+        const r = node.getBoundingClientRect();
+        if (!r.height || r.bottom <= view.top) continue;
+        if (r.top < view.bottom) anchor = { node, offset: r.top - view.top };
+        break;
+      }
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(pick);
+    };
+    pick();
+    el.addEventListener('scroll', onScroll, { passive: true });
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      if (anchor?.node.isConnected)
+        el.scrollTop += anchor.node.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset;
+      pick();
+    });
+    observer.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      el.removeEventListener('scroll', onScroll);
+      observer.disconnect();
+    };
+  }, [scrollerRef]);
+}
+
 /** The row under a new Thread's composer: where the Thread will run (PlacePicker). A Thread's branch and time split are on the composer's control row. */
 function ComposerFoot({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div data-composer-foot="" className="flex h-8 min-w-0 items-center gap-1 pt-1.5 empty:hidden">
+    <div data-composer-foot="" className="flex h-8 min-w-0 items-center gap-1 pt-1.5 pointer-coarse:h-13 empty:hidden">
       {children}
     </div>
   );

@@ -102,7 +102,7 @@ function PriceForm({ row, onSaved }: Readonly<{ row: TokenPriceCatalog['models']
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="positive" size="sm" disabled={!valid || busy} loading={busy}>
+        <Button type="submit" variant="primary" size="sm" disabled={!valid || busy} loading={busy}>
           Save token prices
         </Button>
         {row.source === 'manual' && (

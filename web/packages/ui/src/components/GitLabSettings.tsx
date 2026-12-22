@@ -184,7 +184,7 @@ function GitLabHosts({
       })}
       {draft && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" size="sm" variant="positive" loading={saving}>
+          <Button type="submit" size="sm" variant="primary" loading={saving}>
             Save hosts
           </Button>
           <Button size="sm" disabled={saving} onClick={() => setDraft(null)}>

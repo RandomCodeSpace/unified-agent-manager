@@ -22,48 +22,50 @@
 @theme {
   /* Surfaces and text: only the DESIGN.md ladder exists; Tailwind's palette is removed. */
   --color-*: initial;
-  --color-rail: #e6e2da;
-  --color-canvas: #efece6;
-  --color-surface: #eae6df;
-  --color-raised: #f6f4ef;
-  --color-sunken: #e2ded6;
-  --color-bubble: #e3dfd7;
-  --color-ink: #16202a;
+  --color-rail: #eae7e0;
+  --color-canvas: #f3f1ec;
+  --color-surface: #eeebe5;
+  --color-raised: #fcfbf8;
+  --color-sunken: #e7e4dc;
+  --color-bubble: #e1e7ee;
+  --color-ink: #17212b;
   --color-direction: #4864e8;
-  --color-body: #303c48;
-  --color-muted: #495766;
+  --color-body: #343a41;
+  --color-muted: #585856;
   /* Non-text only (glyphs, chevrons, rules): 3:1 on every surface, never under words. Text that read as faint is `muted`. */
-  --color-faint: #586674;
-  --color-hairline: #d1cdc4;
-  --color-hairline-strong: #aaa59b;
+  --color-faint: #64686d;
+  --color-hairline: #dad7cf;
+  --color-hairline-strong: #aaa79e;
   --color-primary: #1c1c1c;
   --color-on-primary: #ffffff;
-  /* Gunmetal marks selection and focus. Activity, links and outcomes carry their own colour. */
-  --color-accent: #21292f;
+  /* One blue for selection, focus, links, actions and running work (owner, 2026-12-22, palette 2). Outcomes carry their own colour. */
+  --color-accent: #1b51a5;
   --color-on-accent: #ffffff;
-  --color-accent-wash: #d6dce0;
-  /* Web links and file references share teal. */
-  --color-link: #0e6763;
-  --color-file-link: #0e6763;
-  --color-focus: #21292f;
-  --color-selection: #c9dbe8;
-  --color-attention: #6e2b01;
-  --color-attention-wash: #f5d7b8;
+  --color-accent-wash: #d8e2ef;
+  --color-link: #1b51a5;
+  --color-file-link: #1b51a5;
+  --color-focus: #1b51a5;
+  --color-selection: #c6d9ee;
+  --color-attention: #7a3500;
+  --color-attention-wash: #f8dcc3;
+  /* The one filled tag, for what waits on the owner: brighter than the word's colour, which must read on paper. */
+  --color-attention-fill: #bf5309;
+  --color-on-attention-fill: #ffffff;
   --color-success: #162f21;
   --color-success-wash: #ceeadb;
   --color-warning: #6c4703;
   --color-warning-wash: #f5e2ab;
-  --color-error: #a50b1f;
+  --color-error: #ab0c22;
   --color-error-wash: #f5d7dc;
-  --color-activity: #0f55b0;
-  --color-activity-wash: #d6e1eb;
-  --color-positive: #007e49;
+  --color-activity: #1b51a5;
+  --color-activity-wash: #d8e2ef;
+  --color-positive: #1f6b47;
   --color-on-positive: #ffffff;
   --color-destructive: #cb1331;
   --color-on-destructive: #ffffff;
   --color-info: #1c1c1c;
-  --color-info-wash: #e2ded6;
-  --color-code-bg: #e6e2da;
+  --color-info-wash: #e7e4dc;
+  --color-code-bg: #eae7e0;
   --color-diff-add-bg: #ceeadb;
   --color-diff-add-text: #006c40;
   --color-diff-del-bg: #f5d7dc;
@@ -72,27 +74,27 @@
   --color-scrim: rgba(10, 10, 10, 0.8);
   /* The three tint steps between the surfaces: hover on raised/canvas, selected row on the rail,
      and the well under chips and uploads, also the fill of settled question blocks and the finish card. */
-  --color-tint-hover: #dedad2;
-  --color-tint-selected: #d9d4ca;
-  --color-tint-well: #f2f0ea;
+  --color-tint-hover: #e2dfd7;
+  --color-tint-selected: #d9e1ea;
+  --color-tint-well: #f7f5f1;
 
   /* Tactile (2026-11-22): controls are tonal fills, not outlines. `float` is what floats (menus, popovers, dialogs).
      The `fill-*` ramp is translucent, so one value reads on the rail, the canvas and a raised surface alike: hover,
      a control at rest, selected, pressed. It never sits under a scroller's sticky head (use the opaque tints there).
      `accent-fill` is the primary button (contrasting label in each scheme); the `*-tint` ramps are the tinted and
      destructive buttons at rest, hover and press; `track` is a switch's off track (3:1 on every surface). */
-  --color-float: #f6f4ef;
+  --color-float: #fcfbf8;
   --color-fill-hover: rgba(110, 110, 110, 0.08);
   --color-fill: rgba(110, 110, 110, 0.12);
   --color-fill-strong: rgba(110, 110, 110, 0.18);
   --color-fill-press: rgba(110, 110, 110, 0.26);
-  --color-accent-fill: #21292f;
-  --color-accent-fill-hover: #35434f;
-  --color-accent-fill-press: #11181d;
+  --color-accent-fill: #1b51a5;
+  --color-accent-fill-hover: #2560b8;
+  --color-accent-fill-press: #154187;
   --color-on-accent-fill: #ffffff;
-  --color-accent-tint: rgba(33, 41, 47, 0.1);
-  --color-accent-tint-hover: rgba(33, 41, 47, 0.16);
-  --color-accent-tint-press: rgba(33, 41, 47, 0.22);
+  --color-accent-tint: rgba(27, 81, 165, 0.1);
+  --color-accent-tint-hover: rgba(27, 81, 165, 0.16);
+  --color-accent-tint-press: rgba(27, 81, 165, 0.22);
   --color-error-tint: rgba(200, 18, 25, 0.1);
   --color-error-tint-hover: rgba(200, 18, 25, 0.16);
   --color-error-tint-press: rgba(200, 18, 25, 0.22);
@@ -338,68 +340,70 @@
      visible where dark shadows disappear. */
   :root[data-theme='dark'] {
     color-scheme: dark;
-    --color-rail: #0a0b0d;
+    --color-rail: #090b0e;
     --color-canvas: #000000;
-    --color-surface: #15181c;
-    --color-raised: #15181c;
-    --color-sunken: #0f1114;
-    --color-bubble: #1a1e23;
-    --color-ink: #f6f8fb;
+    --color-surface: #12161b;
+    --color-raised: #12161b;
+    --color-sunken: #0e1115;
+    --color-bubble: #14202f;
+    --color-ink: #f3f6fa;
     --color-direction: #8ca1ff;
-    --color-body: #dce2ea;
-    --color-muted: #bac4ce;
-    --color-faint: #9baaba;
-    --color-hairline: #262b32;
-    --color-hairline-strong: #606d7c;
+    --color-body: #d8dce1;
+    --color-muted: #babcbe;
+    --color-faint: #979da4;
+    --color-hairline: #222930;
+    --color-hairline-strong: #5a6673;
     --color-primary: #ffffff;
     --color-on-primary: #1c1c1c;
-    --color-accent: #e0e9ef;
-    --color-on-accent: #151515;
-    --color-accent-wash: #273747;
-    --color-link: #59d4cd;
-    --color-file-link: #59d4cd;
-    --color-focus: #e0e9ef;
-    --color-selection: #1d3245;
+    --color-accent: #82b2f0;
+    --color-on-accent: #07182c;
+    --color-accent-wash: #14263c;
+    --color-link: #82b2f0;
+    --color-file-link: #82b2f0;
+    --color-focus: #82b2f0;
+    --color-selection: #1a3350;
     /* States sit on their own OKLab lightness rungs (success 0.95, warning 0.89, attention 0.81, activity 0.76,
        error 0.70), so two that sit side by side stay apart on a dimmed screen. */
     --color-attention: #f7ae7c;
     --color-attention-wash: #502a12;
+    --color-attention-fill: #f0914a;
+    --color-on-attention-fill: #241003;
     --color-success: #dbf6e7;
     --color-success-wash: #103822;
     --color-warning: #fed485;
     --color-warning-wash: #433316;
     --color-error: #e17d81;
     --color-error-wash: #40171d;
-    --color-activity: #84b4e8;
-    --color-activity-wash: #1e3044;
-    --color-positive: #39df98;
+    --color-activity: #82b2f0;
+    --color-activity-wash: #14263c;
+    --color-positive: #74c79a;
     --color-on-positive: #05261a;
     --color-destructive: #ff6376;
     --color-on-destructive: #310710;
     --color-info: #f5f5f5;
     --color-info-wash: #262626;
-    --color-code-bg: #0f1114;
+    --color-code-bg: #0e1115;
     --color-diff-add-bg: #103822;
     --color-diff-add-text: #50e19e;
     --color-diff-del-bg: #40171d;
     --color-diff-del-text: #ff8293;
     --color-backdrop: rgba(0, 0, 0, 0.6);
     --color-scrim: rgba(0, 0, 0, 0.85);
-    --color-tint-hover: #191d23;
-    --color-tint-selected: #262d38;
-    --color-tint-well: #0c0d10;
-    --color-float: #15181c;
+    --color-tint-hover: #161b21;
+    --color-tint-selected: #182636;
+    --color-tint-well: #0b0e12;
+    --color-float: #12161b;
     --color-fill-hover: rgba(120, 120, 120, 0.18);
     --color-fill: rgba(120, 120, 120, 0.24);
     --color-fill-strong: rgba(120, 120, 120, 0.32);
     --color-fill-press: rgba(120, 120, 120, 0.42);
-    --color-accent-fill: #e0e9ef;
-    --color-accent-fill-hover: #c4d1db;
-    --color-accent-fill-press: #aabdc9;
-    --color-on-accent-fill: #151515;
-    --color-accent-tint: rgba(224, 233, 239, 0.16);
-    --color-accent-tint-hover: rgba(224, 233, 239, 0.22);
-    --color-accent-tint-press: rgba(224, 233, 239, 0.3);
+    --color-accent-fill: #82b2f0;
+    --color-accent-fill-hover: #a3c7f5;
+    --color-accent-fill-press: #6fa4e6;
+    --color-on-accent-fill: #07182c;
+    --color-accent-tint: rgba(130, 178, 240, 0.16);
+    --color-accent-tint-hover: rgba(130, 178, 240, 0.22);
+    --color-accent-tint-press: rgba(130, 178, 240, 0.3);
     --color-error-tint: rgba(255, 130, 147, 0.12);
     --color-error-tint-hover: rgba(255, 130, 147, 0.18);
     --color-error-tint-press: rgba(255, 130, 147, 0.25);
@@ -647,36 +651,6 @@
     flex: none;
     background: linear-gradient(to right, transparent, var(--color-hairline-strong) 18%, var(--color-hairline-strong) 82%, transparent);
   }
-  /* A turn's sign-off after the reply that ends it (DESIGN.md turn sign-off): on the last paragraph's last
-     line, else on its own line under the reply's last block. Empty, it takes no room. */
-  .md > p:has(+ .md-sign:not(:empty)) {
-    display: inline;
-  }
-  .md > :has(+ .md-sign:not(:empty)) {
-    margin-bottom: 6px;
-  }
-  .md > :has(+ .md-sign:empty) {
-    margin-bottom: 0;
-  }
-  .md-sign:empty {
-    display: none;
-  }
-  :not(.md) > .md-sign {
-    display: block;
-    margin-top: 6px;
-  }
-  /* The right margin stays in place while details open or close. A manual
-     resize takes the left margin first, then narrows the conversation. */
-  .task-columns > .task-chat {
-    margin-left: auto;
-    max-width: calc(100% - var(--details-slot, 320px) - clamp(0px, 26.8% - 249px, 226px));
-  }
-  .task-columns:not(:has(> aside))::after {
-    content: '';
-    flex: none;
-    width: var(--details-slot, 320px);
-  }
-
   /* The sidebar's seam: the rail colour step and a full-height hairline at its right edge. */
   .rail-edge {
     contain: layout paint;
@@ -878,18 +852,14 @@
       background: var(--color-faint);
     }
   }
-  /* Running text, the row lists and the facts grid fill the pane at any width (owner 2026-12-14: full width is the
-     default). Only these blocks, like cards, code and tables, fit their content, never wider than the pane. */
-  .transcript .md :is(.md-callout, .md-outline, blockquote, .md-steps) {
-    width: fit-content;
-    max-width: 100%;
-  }
+  /* Every block a reply holds (callouts, quotes, outlines, steps, code, tables, diagrams, cards) fills the pane's width
+     from one left edge, so no reply mixes widths (owner 2026-12-14: full width is the default). A callout is a coloured
+     left rule with its text, its title in its tone and in the text's size; a quote is the same rule without a tone. */
   .md-callout {
+    --callout-tone: var(--color-accent);
     margin: 10px 0;
-    padding: 9px 12px 10px;
-    border: 1px solid var(--color-hairline);
-    border-radius: var(--radius-md);
-    background: var(--color-raised);
+    padding: 1px 12px 2px;
+    border-left: 2px solid var(--callout-tone);
   }
   .md-callout > :last-child {
     margin-bottom: 0;
@@ -898,15 +868,9 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 3px;
-    font-size: var(--text-eyebrow);
+    margin-bottom: 2px;
     font-weight: 600;
-    letter-spacing: 0.66px;
-    text-transform: uppercase;
     color: var(--callout-tone);
-  }
-  .md-callout:is([data-callout='warning'], [data-callout='caution'], [data-callout='question'], [data-callout='blocker']) {
-    border-color: color-mix(in srgb, var(--callout-tone) 35%, var(--color-hairline));
   }
   .md-callout[data-callout='note'],
   .md-callout[data-callout='important'],
@@ -1200,9 +1164,9 @@
   .md-outline {
     margin: 0 0 12px;
     padding: 10px 14px;
-    border: 1px solid var(--color-hairline);
     border-radius: var(--radius-md);
     background: var(--color-raised);
+    box-shadow: var(--shadow-raised);
   }
   .md .md-outline h1 {
     margin: 0 0 6px;
@@ -1312,7 +1276,7 @@
     overflow-wrap: anywhere;
     border-radius: var(--radius-md);
     background: var(--color-code-bg);
-    box-shadow: var(--shadow-well);
+    box-shadow: var(--shadow-raised);
     font-size: 14px;
     line-height: 1.55;
   }
@@ -1323,9 +1287,8 @@
   }
   .md blockquote {
     margin: 10px 0;
-    padding: 6px 12px;
-    border-radius: var(--radius-sm);
-    background: var(--color-sunken);
+    padding: 2px 12px;
+    border-left: 2px solid var(--color-hairline-strong);
     color: var(--color-muted);
   }
   .md table {
@@ -1650,4 +1613,12 @@
 }
 .md-math-block .katex-display > .katex {
   text-align: left;
+}
+
+/* A reply's boxed blocks share one border, the raised ring of its cards and tables: a code block (not its sunken well)
+   and a drawn diagram (not its top and bottom rules) too. Outside the layers, so it holds over their utilities. */
+.transcript .md [class~='group/code'] {
+  border-width: 0;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
 }

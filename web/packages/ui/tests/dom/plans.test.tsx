@@ -5,7 +5,7 @@ import { api, type PlanReview } from '../../src/api';
 import { ReadPlan } from '../../src/components/Plan';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import * as data from '../../src/mock/data';
-import { composer, log, openTask } from './render';
+import { composer, log, openMenu, openTask } from './render';
 
 function fixture(overrides: Partial<PlanReview> = {}) {
   const state = data.seed();
@@ -253,7 +253,8 @@ describe('native plan review', () => {
       true,
     );
     expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Stop turn' }));
+    const menu = await openMenu(user, 'More actions');
+    await user.click(menu.getByRole('menuitem', { name: 'Stop turn' }));
     await waitFor(() => expect(box().queryByText('Plan ready')).toBeNull());
     expect(mock.received).toEqual([]);
   });

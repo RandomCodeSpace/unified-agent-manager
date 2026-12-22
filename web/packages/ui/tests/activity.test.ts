@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  activeCalls,
   agentIdOf,
   callTook,
   callWords,
@@ -14,7 +13,6 @@ import {
   scratchPlan,
   summarizeTurn,
   timelineRows,
-  todoTimingForTurn,
   toolKind,
 } from '../src/lib/transcript.ts';
 import { DECLINED_OUTPUT } from '../src/lib/transcript.ts';
@@ -669,7 +667,7 @@ test("a UAM tool's step carries its word for the mark; the uam skill drops its r
   assert.equal(mcp.uam, undefined);
 });
 
-test('active calls use identities, never command text or the newest message alone', () => {
+test('an open call from before the turn boundary is not counted, nor one still waiting on a request', () => {
   const old = bash('old', 'same command', at(1), { status: 'running' });
   const current = bash('new', 'same command', at(5), { status: 'running' });
   const onStrip = bash('strip', 'same command', at(6), { status: 'running' });
@@ -681,11 +679,6 @@ test('active calls use identities, never command text or the newest message alon
     liveSince: Date.parse(at(4)),
     approvals: new Map([['pending', [perm('p', { state: 'pending' })]]]),
   };
-  assert.deepEqual(
-    activeCalls(turn, ctx, 'strip', (i) => i === shell),
-    { current, count: 2 },
-  );
-  assert.deepEqual(activeCalls(turn, { ...ctx, live: false }), { current: undefined, count: 0 });
   assert.equal(summarizeTurn(turn, ctx).label, '1 without a result');
 });
 
@@ -699,13 +692,4 @@ test('a failed launch without a subagent and a failed todo update keep their evi
     timelineRows(turn, { live: false }).map((r) => r.key),
     ['task', 'todo'],
   );
-});
-
-test('a separately delivered message is not a todo continuation before its owner item arrives', () => {
-  const first = { id: 'first', user_item_id: 'u', state: 'completed', todo: { total: 4, done: 4 } };
-  const follow = { id: 'follow', state: 'working' };
-  assert.equal(todoTimingForTurn([first, follow], first), follow);
-  for (const boundary of [{ peer: {} }, { woke: [] }, { uam_prompt: 'resume' }, { ci: {} }]) {
-    assert.equal(todoTimingForTurn([first, { ...follow, ...boundary }], first), first);
-  }
 });

@@ -6,7 +6,7 @@ import { api, newRequestId } from '../../src/api';
 import { Picker } from '../../src/components/composer/Picker';
 import * as mockData from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { choose, composer, fill, log, openMenu, openTask, renderApp, withUam } from './render';
+import { choose, composer, fill, log, openMenu, openTask, renderApp, withUam, wide } from './render';
 
 const box = () => within(composer().form!);
 const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
@@ -42,15 +42,15 @@ describe('settings in the toolbar', () => {
     const { user } = await openTask('t3');
     await choose(user, 'Model: Fusion', /GPT-5 mini/);
     expect(await screen.findByRole('button', { name: 'Model: GPT-5 mini' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Effort and context size: Default' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Settings: (.+ · )?Safe$/ })).toBeTruthy();
   });
 
   test("a Fusion level the plan lacks shows in the effort menu, off, with GitHub's reason", async () => {
     const { user } = await openTask('t3');
-    const menu = await openMenu(user, /^Effort and context size: Default/);
+    const menu = await openMenu(user, /^Settings: Default/);
     const max = await menu.findByRole('menuitemradio', { name: /^Max/ });
     expect(max.getAttribute('aria-disabled')).toBe('true');
-    expect(max.textContent).toContain('Upgrade your Copilot plan to use this preference.');
+    expect(menu.getByText('Max: Upgrade your Copilot plan to use this preference.')).toBeTruthy();
     expect(menu.getByRole('menuitemradio', { name: /^High/ }).getAttribute('aria-disabled')).not.toBe('true');
   });
 
@@ -59,15 +59,18 @@ describe('settings in the toolbar', () => {
     await choose(user, 'Model: Fusion', /Claude Haiku 4\.5/);
     expect(await screen.findByText(/Draft settings apply when its next turn starts\./)).toBeTruthy();
     expect(screen.getByText(/Send now keeps the current turn’s settings\./)).toBeTruthy();
-    // A steer is impossible: Enter queues, and Send now stays in place, dimmed, its name saying why.
-    expect(composer().placeholder).toBe('Send after this turn, or now to guide it…');
+    // A steer is impossible: Send and Enter queue, and Send's menu keeps Send now, dimmed, with the reason under it.
+    expect(composer().placeholder).toBe('Guide this turn…');
     await fill(user, composer(), 'next');
-    const now = box().getByRole('button', { name: /^Send now\. .*Send now keeps the current turn’s settings\./ });
+    expect(box().getByRole('button', { name: 'After this turn' }).getAttribute('aria-keyshortcuts')).toBe('Enter');
+    const menu = await openMenu(user, 'More send options');
+    const now = menu.getByRole('menuitem', { name: 'Send now' });
     expect(now.getAttribute('aria-disabled')).toBe('true');
-    expect(now.hasAttribute('aria-keyshortcuts')).toBe(false);
+    expect(menu.getByText(/Send now keeps the current turn’s settings\./)).toBeTruthy();
     await user.click(now);
     expect(mock.received.filter((r) => r.route === 'prompt')).toEqual([]);
-    expect(box().getByRole('button', { name: 'Queue' }).getAttribute('aria-keyshortcuts')).toBe('Enter');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     await user.click(composer());
     await user.keyboard('{Enter}');
     expect(await screen.findByText('2 waiting')).toBeTruthy();
@@ -102,11 +105,22 @@ describe('settings in the toolbar', () => {
   });
 
   test('effort and context size come from the chosen model', async () => {
+    // Claude Haiku 4.5 on a quiet Thread: its question is answered.
+    const state = mockData.seed();
+    const t2 = state.tasks.find((t) => t.id === 't2')!;
+    t2.interactions = [];
+    t2.state = 'completed';
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t2');
-    await choose(user, /^Effort and context size: Default · 200K/, 'High');
-    expect(await screen.findByRole('button', { name: /^Effort and context size: High · 200K/ })).toBeTruthy();
-    await choose(user, /^Effort and context size: High/, /Long context · 1M/);
-    expect(await screen.findByRole('button', { name: /^Effort and context size: High · 1M/ })).toBeTruthy();
+    await choose(user, /^Settings: Default/, 'High');
+    expect(await screen.findByRole('button', { name: /^Settings: High · / })).toBeTruthy();
+    const menu = await openMenu(user, /^Settings: High/);
+    expect(menu.getByRole('menuitemradio', { name: 'Default · 200K' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(menu.getByRole('menuitemradio', { name: 'Long context · 1M' }));
+    await waitFor(() =>
+      expect(menu.getByRole('menuitemradio', { name: 'Long context · 1M' }).getAttribute('aria-checked')).toBe('true'),
+    );
   });
 
   test('a thread can reset an effort its custom model no longer offers', async () => {
@@ -117,49 +131,53 @@ describe('settings in the toolbar', () => {
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t3');
-    await choose(user, /^Effort and context size: High/, 'Default');
-    expect(await screen.findByRole('button', { name: /^Effort and context size: Default/ })).toBeTruthy();
+    await choose(user, /^Settings: High/, 'Default');
+    // The model has no efforts: once reset, the chip names the permissions alone.
+    expect(await screen.findByRole('button', { name: /^Settings: Safe$/ })).toBeTruthy();
   });
 
   test('Yolo with Autopilot is confirmed before it applies', async () => {
     const { user } = await openTask('t1');
-    const safe = await openMenu(user, 'Permissions and execution: Safe · Interactive');
+    const safe = await openMenu(user, /^Settings: (.+ · )?Safe$/);
     const allowAll = await safe.findByRole('menuitemradio', { name: /^Allow all/ });
-    expect(allowAll.textContent).toContain('It starts a new thread only at your request. Spending limits still apply.');
+    expect(allowAll.textContent).toBe(
+      'Allow allApproves eligible requests by itself. The main agent can also work across projects, create folders and register projects.',
+    );
     await user.click(allowAll);
-    expect(
-      await screen.findByRole('button', { name: 'Permissions and execution: Allow all · Interactive' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Allow all$/ })).toBeTruthy();
     // A choice closes the menu, as the Model menu does: it no longer covers the conversation.
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    const menu = await openMenu(user, 'Permissions and execution: Allow all · Interactive');
+    const menu = await openMenu(user, /^Settings: (.+ · )?Allow all$/);
     const autopilot = await menu.findByRole('menuitemradio', { name: /^Autopilot/ });
     // The execution controls wait for the command list that carries /autopilot.
     await waitFor(() => expect(autopilot.hasAttribute('aria-disabled')).toBe(false));
     await user.click(autopilot);
     const confirm = await screen.findByRole('alertdialog', { name: 'Switch to Allow all with Autopilot?' });
     await user.click(within(confirm).getByRole('button', { name: 'Switch' }));
-    expect(
-      await screen.findByRole('button', { name: 'Permissions and execution: Allow all · Autopilot' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Allow all · Autopilot$/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Stop autopilot' })).toBeTruthy();
+    // The risk stays on the chip, in the attention colour.
+    const chip = document.getElementById('composer-settings')!;
+    expect(within(chip).getByText('Allow all').className).toContain('text-attention');
+    expect(within(chip).getByText('Autopilot').className).toContain('text-attention');
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  test('a read-only task is one row: its state, why nothing can change, and its model and mode as text, not pickers', async () => {
-    renderApp('#task=t12');
+  test('a read-only task is one row: its state, why nothing can change, and its model and settings as values', async () => {
+    const { user } = renderApp('#task=t12');
     expect(await screen.findByText('This thread is read-only.')).toBeTruthy();
     // The values replace the skeleton once /api/meta answers, which can be after the snapshot.
-    const values = await screen.findByRole('button', {
-      name: 'Model: Fusion. Effort and context size: Default. Permissions and execution: Safe. This thread is read-only.',
-    });
-    expect(values.textContent).toBe('Fusion · Default · Safe');
-    const row = values.closest('[data-fold]')!;
-    expect(row.textContent).toMatch(/^ArchivedUnarchiveThis thread is read-only\./);
-    expect(within(row as HTMLElement).queryByRole('button', { name: 'Reopen' })).toBeNull();
-    for (const id of ['composer-model', 'composer-effort-context', 'composer-mode', 'composer-text'])
-      expect(document.getElementById(id)).toBeNull();
+    const model = await screen.findByRole('button', { name: 'Model: Fusion. This thread is read-only.' });
+    const row = model.parentElement!;
+    expect(row.textContent).toMatch(/^ArchivedUnarchiveThis thread is read-only\.Fusion/);
+    expect(within(row).queryByRole('button', { name: 'Reopen' })).toBeNull();
+    for (const id of ['composer-model', 'composer-text']) expect(document.getElementById(id)).toBeNull();
     expect(row.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
+    // The settings chip opens their values, with the reason, and the Tools rows.
+    const menu = await openMenu(user, 'Settings: Default · Safe');
+    expect(menu.queryByRole('menuitemradio')).toBeNull();
+    expect(menu.getByText('Permissions').nextElementSibling!.textContent).toBe('Safe');
+    expect(menu.getByText('This thread is read-only.')).toBeTruthy();
   });
 
   test("an archived thread's bar unarchives it in one press, as a settled one's Reopen", async () => {
@@ -190,47 +208,22 @@ describe('settings in the toolbar', () => {
     expect(screen.queryByText('Loading the model catalog…')).toBeNull();
   });
 
-  test('a narrow toolbar folds the lower-priority labels first and keeps the model and the actions', async () => {
-    // The environment has no layout: the row overflows until it carries four folds.
-    const proto = HTMLElement.prototype;
-    const saved = {
-      scroll: Object.getOwnPropertyDescriptor(proto, 'scrollWidth'),
-      client: Object.getOwnPropertyDescriptor(proto, 'clientWidth'),
-    };
-    const folds = (el: HTMLElement) => (el.dataset.fold ? el.dataset.fold.split(' ').length : 0);
-    Object.defineProperty(proto, 'scrollWidth', {
-      configurable: true,
-      get(this: HTMLElement) {
-        if (!this.hasAttribute('data-fold')) return 0;
-        return folds(this) < 4 ? 500 : 400;
-      },
-    });
-    Object.defineProperty(proto, 'clientWidth', {
-      configurable: true,
-      get(this: HTMLElement) {
-        return this.hasAttribute('data-fold') ? 400 : 0;
-      },
-    });
-    try {
-      await openTask('t1');
-      const model = await screen.findByRole('button', { name: /^Model: Fusion/ });
-      const row = model.parentElement!;
-      await waitFor(() => expect(row.dataset.fold).toBe('execution tuning permissions more'));
-      // Each control names the fold that shortens it (css.test.ts holds which): the mode loses its execution word, then its label;
-      // effort and context its label; both move into More; the model's name goes last and may truncate only to a few letters.
-      const mode = document.getElementById('composer-mode')!;
-      expect(within(mode).getByText('· Interactive', { exact: false })).toBeTruthy();
-      expect(within(document.getElementById('composer-effort-context')!).getByText('Default')).toBeTruthy();
-      expect(document.getElementById('composer-more')).toBeTruthy();
-      expect(within(model).getByText('Fusion').hasAttribute('data-squeeze')).toBe(true);
-      // The worded actions take the Button corners; Stop, an icon alone, stays a circle.
-      expect(screen.getByRole('button', { name: 'Send now' }).classList.contains('rounded-full')).toBe(false);
-      expect(screen.getByRole('button', { name: 'Queue' }).classList.contains('rounded-full')).toBe(false);
-      expect(screen.getByRole('button', { name: 'Stop turn' }).classList.contains('rounded-full')).toBe(true);
-    } finally {
-      Object.defineProperty(proto, 'scrollWidth', saved.scroll ?? { configurable: true, value: 0 });
-      Object.defineProperty(proto, 'clientWidth', saved.client ?? { configurable: true, value: 0 });
-    }
+  test('the row holds Attach, the model, the settings, the branch, Stop and Send, in that order and nothing else', async () => {
+    await openTask('t1');
+    const model = await screen.findByRole('button', { name: /^Model: Fusion/ });
+    const row = model.closest('form')!.lastElementChild!.querySelector('#composer-model')!.parentElement!;
+    const names = Array.from(row.querySelectorAll('button'), (b) => b.getAttribute('aria-label') ?? b.textContent);
+    expect(names).toEqual([
+      expect.stringMatching(/^Attach files/),
+      expect.stringMatching(/^Model: Fusion/),
+      'Settings: Default · Safe',
+      expect.stringMatching(/^(?:Branch|.*feat\/)/),
+      'Stop turn',
+      'Send now',
+    ]);
+    // Stop, an icon alone, and Send are circles; with text to send while a turn runs, a chevron names both ways.
+    expect(screen.getByRole('button', { name: 'Stop turn' }).classList.contains('rounded-full')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'More send options' })).toBeNull();
   });
 });
 
@@ -421,71 +414,82 @@ describe('attachments', () => {
   });
 });
 
-describe('background tasks', () => {
-  test('a running background shell can be stopped after confirming', async () => {
+describe("background commands (the work column's Agents section)", () => {
+  const section = async () => within(await screen.findByRole('region', { name: 'Agents' }));
+  const STOP = 'Stop background command: Repeat the redraw tests';
+
+  test('a running command is stopped from its row after a question, and focus stays in the section', async () => {
+    wide();
     const { user } = await openTask('t1');
-    await user.click(screen.getByRole('button', { name: 'Background tasks: 1 running' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Background tasks' });
-    expect(within(dialog).getByText('Repeat the redraw tests')).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Stop background task: Repeat the redraw tests' }));
-    const confirm = await screen.findByRole('alertdialog');
-    await user.click(within(confirm).getByRole('button', { name: /Stop/ }));
-    // The reader stays open on the list, its head saying none runs; Esc closes it and hands focus back to the chip.
-    await within(dialog).findByText('0 running');
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Background tasks"]')).toBeNull());
-    // The chip counts running shells, as its name says: with none running it shows the glyph alone.
-    const chip = await screen.findByRole('button', { name: 'Background tasks: 0 running' });
-    expect(document.activeElement).toBe(chip);
-    expect(chip.textContent).not.toMatch(/\d/);
+    const agents = await section();
+    await user.click(agents.getByRole('button', { name: STOP }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Stop “Repeat the redraw tests”?' });
+    expect(within(confirm).getByText('go test ./internal/vterm/... -run Redraw -count=200')).toBeTruthy();
+    await user.click(within(confirm).getByRole('button', { name: 'Stop command' }));
+    await waitFor(() => expect(agents.queryByRole('button', { name: STOP })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(agents.getByRole('button', { name: /^Agents, / })));
+    await user.click(agents.getByRole('button', { name: '3 finished' }));
+    expect(
+      agents.getByRole('button', { name: 'Background command Repeat the redraw tests, stopped: show its output' }),
+    ).toBeTruthy();
   });
 
-  test('a refused stop is no longer shown once the shell has ended', async () => {
+  test('a stop that failed is no longer shown once the command has ended', async () => {
     const refusal = 'Copilot refused the stop and still lists it as running, so it keeps running until it ends.';
     vi.spyOn(api, 'cancelBackgroundTask').mockRejectedValue(new Error(refusal));
     onTestFinished(() => vi.restoreAllMocks());
+    wide();
     const { user, mock } = await openTask('t1');
-    await user.click(screen.getByRole('button', { name: 'Background tasks: 1 running' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
-    await user.click(dialog.getByRole('button', { name: 'Stop background task: Repeat the redraw tests' }));
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Stop/ }));
-    expect((await dialog.findByRole('alert')).textContent).toBe(refusal);
-    // The shell ends by itself; the service lists it as completed.
+    const agents = await section();
+    await user.click(agents.getByRole('button', { name: STOP }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop command' }));
+    expect((await agents.findByRole('alert')).textContent).toBe(refusal);
+    // The command ends by itself; the service lists it as completed.
     const tasks = mockData.seed().tasks.find((t) => t.id === 't1')!.background_tasks!.tasks;
     mock.broadcast('background_tasks', {
       session_id: 't1',
       background_tasks: { known: true, tasks: tasks.map((t) => ({ ...t, status: 'completed' })) },
     });
-    await dialog.findByText('0 running');
-    expect(dialog.queryByRole('alert')).toBeNull();
+    await agents.findByRole('button', { name: '3 finished' });
+    expect(agents.queryByRole('alert')).toBeNull();
   });
 
-  test('a shell its agent waits on is not a background task: neither counted nor listed', async () => {
+  test('a command its agent waits on is a step of the turn, so it is not listed; one without a description shows its command', async () => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;
     task.background_tasks = {
       known: true,
       tasks: [
-        ...task.background_tasks!.tasks,
         { id: 'fg-step', description: 'Run the unit tests', command: 'go test ./...', status: 'running', sync: true },
+        { id: 'bare', command: 'npm run watch', status: 'running' },
       ],
     };
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
+    wide();
     const { user } = await openTask('t1');
-    const chip = await screen.findByRole('button', { name: 'Background tasks: 1 running' });
-    expect(chip.textContent).toBe('1 shell');
-    await user.click(chip);
-    const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
-    expect(dialog.getByText('Repeat the redraw tests')).toBeTruthy();
-    expect(dialog.queryByText('Run the unit tests')).toBeNull();
-    expect(dialog.queryByRole('button', { name: 'Stop background task: Run the unit tests' })).toBeNull();
+    const agents = await section();
+    expect(agents.queryByText('Run the unit tests')).toBeNull();
+    expect(agents.getAllByText('npm run watch')).toHaveLength(1);
+    await user.click(agents.getByRole('button', { name: 'Stop background command: npm run watch' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Stop this command?' })).toBeTruthy();
+  });
+
+  test("in a narrow window the question opens over the work column's sheet, which stays", async () => {
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: /^Agents/ }));
+    const agents = await section();
+    await user.click(agents.getByRole('button', { name: STOP }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('region', { name: 'Agents' })).toBeTruthy();
   });
 });
 
 describe('stopping', () => {
   test('Stop says what it ends: the turn with the attached background shells, then the thread’s background work', async () => {
     // Mock t1 runs a turn and has a background shell: once the turn is stopped, the same button stops the rest.
+    wide();
     const { user } = await openTask('t1');
     const stop = await screen.findByRole('button', { name: 'Stop turn' });
     await user.hover(stop);
@@ -503,7 +507,7 @@ describe('stopping', () => {
     );
   });
 
-  test('a shell the provider refused to stop is listed, not counted, and has no Stop', async () => {
+  test('a command the provider refused to stop says so and has no Stop', async () => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;
     task.background_tasks = {
@@ -512,28 +516,24 @@ describe('stopping', () => {
     };
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
-    const { user } = await openTask('t1');
-    await user.click(await screen.findByRole('button', { name: 'Background tasks: 0 running · 1 UAM cannot stop' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
-    expect(
-      dialog.getByText(
-        withUam('UAM cannot stop this shell: Copilot refused the stop. It runs until it ends by itself.'),
-      ),
-    ).toBeTruthy();
-    expect(dialog.queryByRole('button', { name: /Stop background task/ })).toBeNull();
+    wide();
+    await openTask('t1');
+    const agents = within(await screen.findByRole('region', { name: 'Agents' }));
+    expect(agents.getByText(withUam('UAM cannot stop it. It runs until it ends.'))).toBeTruthy();
+    expect(agents.queryByRole('button', { name: /^Stop background command/ })).toBeNull();
   });
 });
 
 describe('composer menus and notices', () => {
   test('a menu of choices opens on the current choice, headed by the provider, so Enter keeps the setting', async () => {
-    const { user } = await openTask('t2');
-    const model = await screen.findByRole('button', { name: /^Model: Claude Haiku 4\.5/ });
+    const { user } = await openTask('t3');
+    const model = await screen.findByRole('button', { name: /^Model: Fusion/ });
     model.focus();
     await user.keyboard('{Enter}');
     const menu = within(await screen.findByRole('menu'));
     expect(menu.getByText('GitHub Copilot')).toBeTruthy();
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-checked')).toBe('true'));
-    expect(document.activeElement?.textContent).toMatch(/^Claude Haiku 4\.5/);
+    expect(document.activeElement?.textContent).toMatch(/^Fusion/);
     expect(document.activeElement?.hasAttribute('data-highlighted')).toBe(true);
   });
 
@@ -669,18 +669,18 @@ describe('composer menus and notices', () => {
   test('a settled task is one row with Reopen, working Tools and no disabled pickers; Reopen brings the text field back, focused', async () => {
     const { user } = renderApp('#task=t11');
     const reopen = await screen.findByRole('button', { name: 'Reopen' });
-    const row = reopen.closest('[data-fold]') as HTMLElement;
+    const row = reopen.parentElement!;
     expect(row.textContent).toMatch(/^SettledReopen/);
-    // The model and mode are text; Tools is the live control, and the branch sits on the same row.
+    // The model is text; the settings chip is the live control, and the branch sits on the same row.
     expect(
-      (await within(row).findByRole('button', { name: /^Model: Claude Haiku 4\.5\. .*This thread is read-only\.$/ }))
+      (await within(row).findByRole('button', { name: /^Model: Claude Haiku 4\.5\. This thread is read-only\.$/ }))
         .textContent,
-    ).toBe('Claude Haiku 4.5 · Default · 200K · Safe');
-    for (const id of ['composer-model', 'composer-effort-context', 'composer-mode', 'composer-text'])
-      expect(document.getElementById(id)).toBeNull();
+    ).toBe('Claude Haiku 4.5');
+    for (const id of ['composer-model', 'composer-text']) expect(document.getElementById(id)).toBeNull();
     expect(row.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
     expect(row.querySelector('[data-composer-foot] [data-place]')).not.toBeNull();
-    await user.click(within(row).getByRole('button', { name: /^Tools/ }));
+    const menu = await openMenu(user, /^Settings:/);
+    await user.click(menu.getByRole('menuitem', { name: 'Usage' }));
     expect(await screen.findByRole('dialog', { name: 'Tools' })).toBeTruthy();
     await user.keyboard('{Escape}');
     await user.click(reopen);
@@ -720,11 +720,11 @@ describe('changing the execution mode', () => {
       });
     });
     onTestFinished(() => fetch.mockRestore());
-    const menu = await openMenu(user, 'Permissions and execution: Safe · Interactive');
+    const menu = await openMenu(user, /^Settings: (.+ · )?Safe$/);
     const autopilot = await menu.findByRole('menuitemradio', { name: /^Autopilot/ });
     await waitFor(() => expect(autopilot.hasAttribute('aria-disabled')).toBe(false));
     await user.click(autopilot);
-    expect(await screen.findByRole('button', { name: 'Permissions and execution: Safe · Autopilot' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Safe · Autopilot$/ })).toBeTruthy();
     await waitFor(() =>
       expect(fetch.mock.calls.some(([input]) => /\/api\/sessions\/t-perf(\?|$)/.test(String(input)))).toBe(true),
     );
@@ -774,7 +774,7 @@ describe('the permissions picker and the requests it bypasses', () => {
     const seed = vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
     const { user } = await openTask('t6');
-    const menu = await openMenu(user, /^Permissions and execution: Safe · .*2 allowed$/);
+    const menu = await openMenu(user, /^Settings: (.+ · )?Safe · .*2 allowed$/);
     const allowAll = menu.getByRole('menuitemradio', { name: /^Allow all/ });
     expect(allowAll.textContent).toContain('Also allows 1 waiting request');
     expect(allowAll.textContent).toContain('chmod 0644 ~/.config/zsh/aliases.zsh && rm -f ~/.zcompdump*');
@@ -787,7 +787,7 @@ describe('the permissions picker and the requests it bypasses', () => {
     expect(rows[0].textContent).toContain('Since notes.txt');
     expect(grants.textContent).toContain('Revoke clears every grant: Copilot cannot drop one alone.');
     await user.click(within(grants).getByRole('menuitem', { name: 'Clear all' }));
-    expect(await screen.findByRole('button', { name: /^Permissions and execution: Safe(?!.*allowed)/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Safe(?!.*allowed)/ })).toBeTruthy();
   });
 
   test("a grant names a file in the Thread's folder relative to it, a file outside by its whole path and a command as written", async () => {
@@ -813,7 +813,7 @@ describe('the permissions picker and the requests it bypasses', () => {
     const seed = vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
     const { user } = await openTask('t6');
-    const menu = await openMenu(user, /^Permissions and execution: Safe · .*3 allowed$/);
+    const menu = await openMenu(user, /^Settings: (.+ · )?Safe · .*3 allowed$/);
     const rows = within(menu.getByRole('group', { name: 'Allowed for this session' })).getAllByRole('menuitem', {
       name: /^Revoke/,
     });

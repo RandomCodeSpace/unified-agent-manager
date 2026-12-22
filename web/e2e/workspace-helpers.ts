@@ -62,6 +62,12 @@ export async function allowEach(page: Page, count: number) {
   }
 }
 
+/** Opens Changes from the Thread's menu, which offers it also while the Thread has no changed file. */
+export async function openChanges(page: Page) {
+  await page.getByRole('button', { name: 'Thread actions' }).click();
+  await page.getByRole('menuitem', { name: /^Changes(, \d+ files?)?$/ }).click();
+}
+
 /** The open Changes panel once its content has stopped sliding in: a press on a moving control can be released beside it. */
 export async function changesPanel(page: Page) {
   const panel = page.getByRole('complementary', { name: 'Changes' });

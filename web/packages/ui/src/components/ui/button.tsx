@@ -52,8 +52,6 @@ export const buttonVariants = cva(
       variant: {
         primary:
           'bg-accent-fill text-on-accent-fill shadow-highlight not-aria-disabled:hover:bg-accent-fill-hover not-aria-disabled:active:bg-accent-fill-press',
-        positive:
-          'bg-positive text-on-positive shadow-highlight not-aria-disabled:hover:underline not-aria-disabled:active:underline',
         warning: 'bg-warning-wash text-warning not-aria-disabled:hover:underline not-aria-disabled:active:underline',
         destructive:
           'bg-destructive text-on-destructive shadow-highlight not-aria-disabled:hover:underline not-aria-disabled:active:underline',

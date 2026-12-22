@@ -41,15 +41,24 @@ async function dismiss(user: User, name = TASK) {
   await waitFor(() => expect(reader(name)).toBeNull());
 }
 
-/** The asides chips in reply and message feet, with the transcript item each foot belongs to. */
+/**
+ * The asides chips in message feet and in the turns' details (each turn's details opened first), with the transcript
+ * item each belongs to.
+ */
 function chips() {
-  // A message's foot names its message; a turn card's chip (on the head once the turn has ended), the turn's last reply.
-  const reply = (chip: Element) =>
-    [
-      ...(chip
-        .closest('[data-reply]')
-        ?.querySelectorAll('[data-history-anchor]:not([data-history-anchor^="turn-head-"])') ?? []),
-    ].at(-1);
+  for (const line of document.querySelectorAll<HTMLButtonElement>(
+    '[data-turn-end] [data-turn-steps][aria-expanded="false"]',
+  ))
+    act(() => line.click());
+  // A message's foot names its message; a turn's chip (in its details once the turn has ended), the turn's last reply:
+  // the last row before its end line.
+  const reply = (chip: Element) => {
+    const turn = chip.closest('[data-reply]');
+    const end = turn?.querySelector('[data-turn-end]');
+    return [...(turn?.querySelectorAll('[data-history-anchor]:not([data-history-anchor^="turn-head-"])') ?? [])]
+      .filter((row) => !end || row.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .at(-1);
+  };
   return screen.queryAllByRole('button', { name: /in this turn/ }).map((chip) => ({
     chip,
     item: (
@@ -142,7 +151,7 @@ describe('/btw', () => {
       />,
     );
     await waitFor(() => expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([['u1', 'btw1']]));
-    // Once the turn ends, its card takes the chip.
+    // Once the turn ends, its details take the chip.
     view.rerender(
       <Transcript
         sessionId="live"

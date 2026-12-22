@@ -1,7 +1,7 @@
 // Sending while idle and while a turn runs: Enter, Shift+Enter, After this turn, Send now and Stop.
 import fs from 'node:fs';
 import path from 'node:path';
-import { sidebarRow } from './composer-helpers';
+import { sendBy, sidebarRow } from './composer-helpers';
 import { conversation, expect, lastUserText, send, startThread, test, threadState } from './harness';
 import { ownService } from './shell-helpers';
 import { capturedTurn } from './workspace-helpers';
@@ -72,7 +72,8 @@ test('After this turn queues two prompts; they run one turn each, oldest first',
   await expect(list.getByRole('listitem').last()).toContainText('queued two');
   await pill.click();
   await expect(popup).toBeHidden();
-  await expect(page.getByText('Sent after this turn', { exact: true })).toBeVisible();
+  // The line names the first waiting message.
+  await expect(page.getByTitle('queued one', { exact: true })).toBeVisible();
   expect(model.served().map((s) => s.fixture)).toEqual(['tools for first job']);
 
   await allow.click();
@@ -114,7 +115,7 @@ test('Stop pauses the waiting prompt and gives focus back to the box; Resume sen
 
   const box = page.getByRole('textbox', { name: 'Message' });
   await box.fill('next one');
-  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await sendBy(page, 'After this turn');
   await expect(page.getByText('1 waiting', { exact: true })).toBeVisible();
   await page.getByRole('heading', { level: 1 }).click();
 
@@ -298,13 +299,12 @@ test('a queue left by a service restart is Paused; Resume sends the next and Cle
       await expect(box).toHaveValue('');
     }
     await expect(page.getByText('3 waiting', { exact: true })).toBeVisible();
-    await expect(page.getByText('Sent after this turn', { exact: true })).toBeVisible();
+    await expect(page.getByText('Paused', { exact: true })).toHaveCount(0);
 
     await own.restart();
     await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('3 waiting', { exact: true })).toBeVisible();
     await expect(page.getByText('Paused', { exact: true })).toBeVisible();
-    await expect(page.getByText('Sent after this turn', { exact: true })).toHaveCount(0);
     // Paused: the restart sent none of the waiting messages. (The cut turn's CLI may still report its refused tool call as it stops.)
     const sent = () =>
       model

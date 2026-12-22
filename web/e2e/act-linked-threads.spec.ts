@@ -1,6 +1,6 @@
 // Threads that message each other (uam_send): the strip's linked threads badge and its reader.
 import { askArgs, expect, send, startThread, test, threadState } from './harness';
-import { script, spawn } from './activity-helpers';
+import { agentsSection, script, spawn } from './activity-helpers';
 import { keepSettings } from './settings-helpers';
 
 test('a held message shows on the strip badge; its reader allows it, then keeps its history after unlink', async ({
@@ -214,9 +214,16 @@ test('Stop ends a background shell after the foreground turn finishes', async ({
   const id = await fixtureThread(uam.api, project.id, 'Background worker', 'start a background sleeper', 'yolo');
   await page.goto(uam.url + '/#task=' + id);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Background tasks: 1 running' })).toBeVisible();
+  const agents = agentsSection(page);
+  await expect(
+    agents.getByRole('button', { name: 'Background command Sleeper, running: show its output' }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Stop thread' }).click();
-  await expect(page.getByRole('button', { name: 'Background tasks: 0 running' })).toBeVisible();
+  await expect(agents.getByRole('button', { name: 'Agents, 1 agent. Show the subagents' })).toBeVisible();
+  await agents.getByRole('button', { name: '1 finished' }).click();
+  await expect(
+    agents.getByRole('button', { name: /^Background command Sleeper, (stopped|failed|completed): show its output$/ }),
+  ).toBeVisible();
 });
 
 test("cancelling another Thread's waiting message shows the message, not uam's lead paragraph", async ({
@@ -256,7 +263,9 @@ test("cancelling another Thread's waiting message shows the message, not uam's l
     const reader = page.getByRole('dialog', { name: 'Linked threads' });
     await reader.getByRole('button', { name: /^Allow \d+/ }).click();
     await reader.getByRole('button', { name: 'Close' }).click();
-    const queue = page.getByRole('list', { name: 'Queued messages' });
+    // The composer's queue line counts the message; its list opens from the count.
+    await page.getByRole('button', { name: '1 waiting' }).click();
+    const queue = page.getByRole('dialog', { name: 'Queued messages' }).getByRole('list', { name: 'Queued messages' });
     const message = queue.getByText('Reply with the word late.', { exact: true });
     await expect(message).toBeHidden();
     await queue.getByText('Message from Sender', { exact: true }).click();

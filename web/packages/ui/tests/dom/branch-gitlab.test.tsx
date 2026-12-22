@@ -1,5 +1,5 @@
-// The Thread header's branch place (DESIGN.md Thread header): the branch's merge request links to GitLab, and its
-// pipeline chip opens the jobs, a failed job's log and Investigate.
+// The branch's GitLab work in the work column's checks and links (DESIGN.md Work column): its merge requests link to
+// GitLab, and its pipeline row opens the jobs, a failed job's log and Investigate.
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
@@ -7,10 +7,9 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type GitLabPipelineState } from '../../src/api';
 import { GitLabItemsContext, useGitLabOrigin } from '../../src/components/GitLabStrip';
-import { BranchGitLab } from '../../src/components/Task';
-import { gitLabChipsRoom, headerRoom } from '../../src/components/task/TaskHeader';
+import { LinksSection } from '../../src/components/WorkColumn';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
-import { withUam, openMenu, openTask } from './render';
+import { withUam, openMenu, openTask, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -58,12 +57,17 @@ const failedPipeline = (extra: Partial<GitLabPipelineState> = {}) =>
     ...extra,
   });
 
-function show(state: GitLabPipelineState, compact = false, update = vi.fn(), select = vi.fn()) {
+const noop = () => {};
+function show(state: GitLabPipelineState, update = vi.fn(), select = vi.fn()) {
   render(
     <ApiContext.Provider value={api}>
       <TaskActionsContext.Provider value={{ select } as unknown as TaskActions}>
         <GitLabItemsContext.Provider value={{ sessionId: 'thread', origin, state, update }}>
-          <BranchGitLab compact={compact} />
+          <LinksSection
+            session={{ id: 'thread' } as Parameters<typeof LinksSection>[0]['session']}
+            links={{ pages: 0, charts: 0 }}
+            actions={{ openChanges: noop, toggleArtifacts: noop, toggleCharts: noop, toggleSpec: noop }}
+          />
         </GitLabItemsContext.Provider>
       </TaskActionsContext.Provider>
     </ApiContext.Provider>,
@@ -71,59 +75,37 @@ function show(state: GitLabPipelineState, compact = false, update = vi.fn(), sel
   return { update, select };
 }
 
-const chip = () => document.getElementById('branch-gitlab')!;
+const mrLinks = () => screen.queryAllByRole('link', { name: /^Merge request !/ });
 async function openPipeline() {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: /^Pipeline #91/ }));
   return { user, panel: within(await screen.findByRole('dialog', { name: 'Pipeline #91' })) };
 }
 
-test("no merge request and no pipeline: nothing takes the branch link's place", () => {
+test('no merge request and no pipeline: no row', () => {
   show(base({}));
-  expect(chip()).toBeNull();
+  expect(mrLinks()).toEqual([]);
   expect(screen.queryByRole('button', { name: /^Pipeline/ })).toBeNull();
 });
 
 test('a merge request is a direct link to GitLab in a new tab, with its state', () => {
   show(base({ merge_requests: [mr(128)] }));
-  expect(chip().tagName).toBe('A');
-  expect(chip().classList.contains('text-file-link')).toBe(true);
-  expect(chip().getAttribute('href')).toBe(`${P}/merge_requests/128`);
-  expect(chip().getAttribute('target')).toBe('_blank');
-  expect(chip().getAttribute('rel')).toBe('noopener noreferrer');
-  expect(chip().getAttribute('aria-label')).toBe('Merge request !128: open');
-  expect(chip().textContent).not.toContain('+');
+  const [link] = mrLinks();
+  expect(link.getAttribute('aria-label')).toBe('Merge request !128: open');
+  expect(link.getAttribute('title')).toBe('Change 128');
+  expect(link.getAttribute('href')).toBe(`${P}/merge_requests/128`);
+  expect(link.getAttribute('target')).toBe('_blank');
+  expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(link.textContent).toBe('Merge request !128Open');
 });
 
-test('several merge requests: the newest open one, +N, every one in the tooltip', async () => {
-  show(base({ merge_requests: [mr(5), mr(6), mr(7, 'merged')] }));
-  expect(chip().getAttribute('aria-label')).toBe('Merge request !6: open. 2 more merge requests');
-  expect(chip().textContent).toContain('!6+2');
-  await userEvent.setup().hover(chip());
-  const tip = await screen.findByRole('tooltip');
-  // Each merge request is its number and state, then its title on a line of its own.
-  const lines = [...tip.querySelectorAll('div')].map((d) => d.textContent ?? '');
-  expect(lines.filter((t) => /^!\d+ · \w+$/.test(t))).toEqual(['!6 · open', '!5 · open', '!7 · merged']);
-  expect(lines.filter((t) => t.startsWith('Change'))).toEqual(['Change 6', 'Change 5', 'Change 7']);
-});
-
-test('the GitLab chips take their room before the header buttons do', () => {
-  const state = failedPipeline({
-    merge_requests: [mr(123456)],
-    pipeline: { id: 2213456789012, status: 'failed', sha: SHA, ref: 'demo', web_url: `${P}/pipelines/1` },
-  });
-  expect(gitLabChipsRoom(undefined)).toBe(0);
-  expect(gitLabChipsRoom(base({}))).toBe(0);
-  // 768px with a 200px title: icons fit without the chips, with them the header folds and the title keeps its room.
-  expect(headerRoom(768, 200)).toBe('snug');
-  expect(headerRoom(768, 200, gitLabChipsRoom(state))).toBe('tight');
-  expect(headerRoom(1500, 400, gitLabChipsRoom(state))).toBe('wide');
-});
-
-test('folded (a phone) the merge request keeps the glyph, !iid, +N and one dot', () => {
-  show(base({ merge_requests: [mr(5), mr(6)] }), true);
-  expect(chip().textContent).toBe('!6+1');
-  expect(chip().querySelectorAll('[data-tone]')).toHaveLength(1);
+test('several merge requests: one row each, the open ones first, newest first, at most three', () => {
+  show(base({ merge_requests: [mr(5), mr(6), mr(7, 'merged'), mr(4, 'closed')] }));
+  expect(mrLinks().map((l) => l.getAttribute('aria-label'))).toEqual([
+    'Merge request !6: open',
+    'Merge request !5: open',
+    'Merge request !7: merged',
+  ]);
 });
 
 test('the pipeline opens its jobs: each links to GitLab, a failed one shows its failure and opens its log', async () => {
@@ -296,35 +278,29 @@ test('an investigation already started opens its thread', async () => {
   expect(select).toHaveBeenCalledWith('inv');
 });
 
-test("in the header the merge request chip takes the branch link's place and the branch link moves to the actions menu", async () => {
+test('the merge request is a row of the work column, and the actions menu holds it and the branch link', async () => {
+  wide();
   vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({ merge_requests: [mr(42)] }));
   const { user } = await openTask('t20');
+  expect(await screen.findByRole('link', { name: 'Merge request !42: open' })).toBeTruthy();
   const header = screen.getByRole('group', { name: /^State: / });
-  await waitFor(() =>
-    expect(header.querySelector('#branch-gitlab')?.getAttribute('aria-label')).toBe('Merge request !42: open'),
-  );
-  expect(header.querySelector('#branch-link')).toBeNull();
+  expect(within(header).queryByRole('link')).toBeNull();
   const menu = await openMenu(user, 'Thread actions');
   expect(menu.getByRole('menuitem', { name: /^Open (?!project on).+ on the web$|is not pushed/ })).toBeTruthy();
-});
-
-test('in the header with no merge request and no pipeline the branch link stays as it is', async () => {
-  vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({}));
-  await openTask('t20');
-  const header = screen.getByRole('group', { name: /^State: / });
-  await waitFor(() => expect(header.querySelector('#branch-link')).not.toBeNull());
-  expect(header.querySelector('#branch-gitlab')).toBeNull();
+  expect(menu.getByRole('menuitem', { name: 'Open merge request !42' })).toBeTruthy();
 });
 
 test.each(['Check out a branch to follow its pipelines.', 'The tracked commit is no longer on the current branch.'])(
-  'in the header a GitLab Thread with no pipeline says why (%s) and keeps its branch link',
+  'in the work column a GitLab Thread with no pipeline says why (%s), also with nothing else in it',
   async (message) => {
+    wide();
     vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({ message }));
-    const { user } = await openTask('t20');
-    const header = screen.getByRole('group', { name: /^State: / });
-    const note = await within(header).findByRole('button', { name: 'No pipeline' });
-    expect(header.querySelector('#branch-link')).not.toBeNull();
-    expect(header.querySelector('#branch-gitlab')).toBeNull();
+    // A Thread with no todos, agents, changes or checks: the note alone opens the column.
+    const { user } = await openTask('t17');
+    const note = await screen.findByRole('button', { name: 'No pipeline' });
+    const column = document.querySelector<HTMLElement>('aside[data-work-column]')!;
+    expect(column.contains(note)).toBe(true);
+    expect(within(column).queryByRole('link', { name: /^Merge request/ })).toBeNull();
     await user.click(note);
     expect((await screen.findByRole('dialog', { name: 'No pipeline' })).textContent).toContain(message);
   },
@@ -337,28 +313,13 @@ test.each([
     'a Thread GitLab cannot see',
     { ...base({ message: 'Check out a branch to follow its pipelines.' }), supported: false, origin: undefined },
   ],
-])('in the header %s shows no pipeline note', async (_name, state) => {
+])('in the work column %s shows no pipeline note', async (_name, state) => {
+  wide();
   const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(state);
   await openTask('t20');
-  const header = screen.getByRole('group', { name: /^State: / });
   await waitFor(() => expect(read).toHaveBeenCalled());
-  await waitFor(() => expect(header.querySelector('#branch-link')).not.toBeNull());
-  expect(within(header).queryByRole('button', { name: 'No pipeline' })).toBeNull();
-});
-
-test('on a phone the pipeline note stays in the header and the branch link is in the actions menu', async () => {
-  vi.spyOn(window, 'matchMedia').mockReturnValue({
-    matches: true,
-    addEventListener() {},
-    removeEventListener() {},
-  } as unknown as MediaQueryList);
-  vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({ message: 'Check out a branch to follow its pipelines.' }));
-  const { user } = await openTask('t20');
-  const header = screen.getByRole('group', { name: /^State: / });
-  expect(await within(header).findByRole('button', { name: 'No pipeline' })).toBeTruthy();
-  expect(header.querySelector('#branch-link')).toBeNull();
-  const menu = await openMenu(user, 'Thread actions');
-  expect(menu.getByRole('menuitem', { name: /^Open (?!project on).+ on the web$|is not pushed/ })).toBeTruthy();
+  await screen.findByRole('button', { name: /^Open changes/ });
+  expect(screen.queryByRole('button', { name: 'No pipeline' })).toBeNull();
 });
 
 test("the Thread's GitLab project is read once also while a turn runs, again when a turn ends, never when one starts", async () => {
@@ -408,15 +369,13 @@ test('a pipeline change the service saw is read again, also while a turn runs', 
   expect(read).toHaveBeenCalledTimes(3);
 });
 
-test("in the header the chips follow the service's gitlab event without a reload", async () => {
+test("the work column follows the service's gitlab event without a reload", async () => {
+  wide();
   const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({}));
   const { mock } = await openTask('t20');
-  const header = screen.getByRole('group', { name: /^State: / });
-  await waitFor(() => expect(header.querySelector('#branch-link')).not.toBeNull());
-  expect(header.querySelector('#branch-gitlab')).toBeNull();
+  await screen.findByRole('button', { name: /^Open changes/ });
+  expect(screen.queryByRole('link', { name: /^Merge request/ })).toBeNull();
   read.mockResolvedValue(base({ merge_requests: [mr(42)] }));
   mock.broadcast('gitlab', { session_id: 't20' });
-  await waitFor(() =>
-    expect(header.querySelector('#branch-gitlab')?.getAttribute('aria-label')).toBe('Merge request !42: open'),
-  );
+  expect(await screen.findByRole('link', { name: 'Merge request !42: open' })).toBeTruthy();
 });

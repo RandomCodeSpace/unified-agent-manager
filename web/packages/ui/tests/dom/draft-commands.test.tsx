@@ -43,9 +43,9 @@ test("/plan as the first message keeps the draft's budget and Autopilot in the T
   copilot.capabilities = { ...copilot.capabilities, execution_modes: true, usage: true };
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user, create, command, prompt } = await draft();
-  const menu = await openMenu(user, 'Permissions and execution: Safe · Interactive');
+  const menu = await openMenu(user, /^Settings: (.+ · )?Safe$/);
   await user.click(menu.getByRole('menuitemradio', { name: /^Autopilot/ }));
-  expect(await screen.findByRole('button', { name: 'Permissions and execution: Safe · Autopilot' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Safe · Autopilot$/ })).toBeTruthy();
   const budget = await setBudget(user, '40');
   expect(await budget.findByText('stops at 40')).toBeTruthy();
   await user.keyboard('{Escape}');
@@ -94,7 +94,7 @@ test('another command name as the first message is refused and kept: /allow-all 
   expect(command).not.toHaveBeenCalled();
   expect(prompt).not.toHaveBeenCalled();
   expect(composer().value).toBe('/allow-all on');
-  expect(screen.getByRole('button', { name: /^Permissions.*Safe/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Settings:.*Safe/ })).toBeTruthy();
   // Its alias too.
   await user.clear(composer());
   await user.type(composer(), '/yolo');

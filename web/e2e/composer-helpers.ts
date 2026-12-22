@@ -1,6 +1,6 @@
 // Helpers of the composer cases (composer-*.spec.ts).
 import type { ChatCompletionRequest, Fixture } from '@copilotkit/aimock';
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { lastUserText, MOCK_MODEL, type ServedRequest } from './harness';
 
 /** The parts of the harness's worker service these helpers use. */
@@ -133,4 +133,19 @@ export function aside(uam: Service, question: string, answer: string) {
     },
   });
   uam.apply();
+}
+
+/** Opens the composer's Tools panel from its row in the settings chip's menu ("Usage", "Agent", /^Context/). */
+export async function openTool(page: Page, row: string | RegExp) {
+  await page.getByRole('button', { name: /^Settings:/ }).click();
+  await page.getByRole('menuitem', { name: row }).click();
+  const tools = page.getByRole('dialog', { name: 'Tools' });
+  await expect(tools).toBeVisible();
+  return tools;
+}
+
+/** While a turn runs, sends what is typed by one of the two ways in Send's menu. */
+export async function sendBy(page: Page, way: 'Send now' | 'After this turn') {
+  await page.getByRole('button', { name: 'More send options' }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${way}`) }).click();
 }

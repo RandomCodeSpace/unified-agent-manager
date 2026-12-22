@@ -27,7 +27,10 @@ test('Allow once runs the shell command and shows its output', async ({ page, pr
   expect(fs.readFileSync(path.join(workdir, 'ran.txt'), 'utf8')).toBe('ran');
   expect(toolResult(model, 'call_allow')).toContain('wrote-marker');
 
-  await conversation(page).getByRole('button', { name: '1 command. Show the activity of this turn' }).click();
+  // The changes button sits on the same line: press the details at its left edge.
+  await conversation(page)
+    .getByRole('button', { name: /Show this turn's details$/ })
+    .click({ position: { x: 4, y: 8 } });
   await expect(conversation(page).getByText('wrote-marker')).toBeVisible();
 });
 
@@ -80,7 +83,12 @@ test('a question is answered from the composer and the turn continues', async ({
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
 });
 
-test('the turn line under a question keeps its words and its gap', async ({ page, project, model, workdir }) => {
+test('the live line under an answered question keeps its words and its gap', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   // Hold the reply back for 3s to check the live strip while the question is settled.
   model.on({ toolCallId: 'call_ask_gap' }, { content: 'Spaces then.' }, { latency: 3000 });
   model.on(
@@ -101,20 +109,21 @@ test('the turn line under a question keeps its words and its gap', async ({ page
   await startThread(page, project, 'read then ask');
   await conversation(page).getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  // Alone on the line while the question waits, the counts once lost 8px to their own margins and ended in an ellipsis.
-  const counts = conversation(page).locator('button[data-turn-steps] > span');
-  await expect(counts).toBeVisible();
-  expect(await counts.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  // While the question waits on the owner the turn has no live line: the question says what waits.
+  const counts = conversation(page).locator('[data-live-line]');
+  await expect(counts).toHaveCount(0);
 
   await page.getByRole('radio', { name: 'Spaces (Recommended)' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   const question = conversation(page).getByRole('region', { name: 'Question' });
-  await expect(question).toContainText('You chose');
-  await expect(page.locator('[data-live-progress]')).toBeVisible();
+  // The settled question is one quiet line: the question, then the answer.
+  await expect(question).toContainText('Spaces (Recommended)');
+  // The turn goes on: it ends in its live line again, one row, its words never cut to an ellipsis.
+  await expect(counts).toBeVisible();
   await expect(conversation(page).getByText(/^Working/)).toHaveCount(0);
   await expect(conversation(page).getByText('Spaces then.')).toBeHidden();
-  // The activity counts remain below the card while the strip owns the clock.
-  await expect(counts).toBeVisible();
+  expect(await counts.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  // The live line stays below the question.
   const card = (await question.boundingBox())!;
   const line = (await counts.boundingBox())!;
   expect(line.y - (card.y + card.height)).toBeGreaterThanOrEqual(10);
@@ -151,17 +160,19 @@ test('the live mark pauses while Settings covers the working Thread and runs aga
   });
   await startThread(page, project, 'slow under settings');
   await expect(threadState(page, 'Working')).toBeVisible();
-  const mark = page.locator('[data-live-progress]');
-  await expect(mark).toHaveAttribute('data-live-progress', 'visible');
+  // The live line's step dots: Settings hides the Thread pane from readers, and the dots under it stop.
+  const dot = page.locator('[data-live-line] [data-step-dot]').first();
+  const play = () => dot.evaluate((el) => getComputedStyle(el).animationPlayState);
+  await expect.poll(play).toBe('running');
   await page
     .getByRole('navigation', { name: 'Threads' })
     .getByRole('button', { name: 'Settings', exact: true })
     .click();
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
-  await expect(mark).toHaveAttribute('data-live-progress', 'offscreen');
+  await expect.poll(play).toBe('paused');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeHidden();
-  await expect(mark).toHaveAttribute('data-live-progress', 'visible');
+  await expect.poll(play).toBe('running');
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 });
@@ -180,8 +191,16 @@ test('an upstream failure ends the turn with its error and the next prompt succe
     'Rate limit reached; wait a moment, then send your message again.',
   );
   await expect(conversation(page).getByText(/429 mock rate limit/)).toBeHidden();
-  await conversation(page).getByText('Details', { exact: true }).click();
-  await expect(conversation(page).getByText(/429 mock rate limit/)).toBeVisible();
+  // The full text is in the turn's details.
+  await conversation(page)
+    .getByRole('button', { name: /Show this turn's details$/ })
+    .last()
+    .click({ position: { x: 4, y: 8 } });
+  await expect(
+    conversation(page)
+      .getByText(/429 mock rate limit/)
+      .first(),
+  ).toBeVisible();
 
   await send(page, 'recover please');
   await expect(conversation(page).getByText('Recovered after the failure.')).toBeVisible();

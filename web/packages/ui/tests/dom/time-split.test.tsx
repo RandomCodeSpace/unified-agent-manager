@@ -5,6 +5,7 @@ import { ApiContext } from '../../src/ApiContext';
 import { api, type SessionDetail, type TaskUsageMetrics, type TimeSplit } from '../../src/api';
 import { AppContext, type AppContextValue } from '../../src/components/common';
 import { ComposerTools } from '../../src/components/ComposerTools';
+import { toolsButton } from './tools';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -59,7 +60,9 @@ test('the Usage tab shows the split as the model and local tiles, the waiting in
   render(
     <ApiContext.Provider value={api}>
       <AppContext.Provider value={app}>
-        <ComposerTools session={session} onAgent={() => {}} />
+        <ComposerTools session={session} onAgent={() => {}}>
+          {toolsButton}
+        </ComposerTools>
       </AppContext.Provider>
     </ApiContext.Provider>,
   );
@@ -94,7 +97,9 @@ test('a journal without model call records still shows local time and says model
   render(
     <ApiContext.Provider value={api}>
       <AppContext.Provider value={app}>
-        <ComposerTools session={session} onAgent={() => {}} />
+        <ComposerTools session={session} onAgent={() => {}}>
+          {toolsButton}
+        </ComposerTools>
       </AppContext.Provider>
     </ApiContext.Provider>,
   );

@@ -1,7 +1,7 @@
 // The file preview beside the conversation: a Markdown file rendered or as source, and reloading when the file changes.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import { conversation, expect, send, startThread, test, threadState, toggleDetails, turnDetails } from './harness';
 import { threadId, yolo } from './transcript-helpers';
 
 test('a Markdown preview renders and toggles to source, reloads in place when a tool edits the file, and Reload reads other changes', async ({
@@ -44,7 +44,7 @@ test('a Markdown preview renders and toggles to source, reloads in place when a 
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   // A file tool's row opens what it wrote.
-  await conv.getByRole('button', { name: '1 file changed. Show the activity of this turn' }).click();
+  await toggleDetails(turnDetails(page));
   await conv.getByRole('button', { name: /^Actions for create / }).click();
   await page.getByRole('menuitem', { name: 'Open notes.md' }).click();
   const preview = page.getByRole('complementary', { name: 'Preview notes.md' });
@@ -143,7 +143,9 @@ test('a page built from several files runs in the preview, reloads when its styl
   await expect.poll(colour).toBe('rgb(0, 0, 200)');
 
   await expect(preview.getByRole('radio', { name: 'Fit panel' })).toBeChecked();
-  expect((await preview.boundingBox())!.width).toBe(288);
+  // Beside the conversation, wider than the work column whose place it takes.
+  expect((await preview.boundingBox())!.width).toBeGreaterThan(400);
+  await expect(conv.getByText('Recoloured the title.')).toBeInViewport();
   await preview.getByRole('button', { name: 'Widen details' }).click();
   await preview.getByRole('radio', { name: 'Phone' }).click();
   await expect.poll(async () => (await preview.locator('iframe').boundingBox())?.width).toBe(390);

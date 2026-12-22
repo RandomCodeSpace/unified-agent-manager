@@ -1,5 +1,5 @@
 // What a message offers: Copy message, links that leave the app, rich blocks from exact Markdown shapes,
-// the turn's steps (thoughts and tool calls) under its sign-off, and a message too long to keep whole.
+// the turn's steps (thoughts and tool calls) in the details under its end line, and a message too long to keep whole.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
@@ -31,8 +31,8 @@ test('Copy message copies a message and the reply as written, and a link opens o
   await expect(conv.getByRole('button', { name: 'Copied' })).toHaveCount(1);
   expect(await clipboard(page)).toBe('copy **this** prompt');
 
-  // The sign-off copies the reply that ends the turn, its Markdown as written.
-  const took = conv.getByRole('button', { name: /^Took \S+\. Show this turn's waybill$/ });
+  // The end line copies the reply that ends the turn, its Markdown as written.
+  const took = conv.locator('[data-turn-end]').last();
   await took.hover();
   const copyReply = conv.getByRole('button', { name: 'Copy message' }).last();
   await copyReply.click();
@@ -134,13 +134,16 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
     '2026-10-05 — 6b37ea6: Seeded the repository.',
   );
 
-  // Short blocks fit their content, with one shared width for the rows in each list; status, severity and file
-  // lists span the reading width so their counts line up at its edge.
+  // Every block spans the reading width, with one shared width for the rows in each list, so the hairlines and
+  // counts line up at its edge.
   const blocks = reply.locator('.md-steps');
   await expect(blocks).toHaveCount(1);
-  const paneWidth = await conv.evaluate((pane) => pane.clientWidth);
+  const width = await reply
+    .locator('ul.md-severity')
+    .first()
+    .evaluate((el) => el.clientWidth);
   for (const block of await blocks.all()) {
-    expect(await block.evaluate((el) => el.clientWidth)).toBeLessThan(paneWidth / 2);
+    expect(await block.evaluate((el) => el.clientWidth)).toBe(width);
     const widths = await block.locator(':scope > li').evaluateAll((rows) => rows.map((row) => row.clientWidth));
     expect(new Set(widths).size).toBeLessThanOrEqual(1);
   }
@@ -254,7 +257,7 @@ test('the turn line counts thoughts and calls; each step is one line with its re
   await expect(conv.getByText(/I should count first/)).toHaveCount(0);
 
   // ls of a missing folder exits 2: the turn line counts it failed, as its step reads.
-  const counts = conv.getByRole('button', { name: '2 thoughts, 1 command, 1 failed. Show the activity of this turn' });
+  const counts = conv.getByRole('button', { name: /Show this turn's details$/ });
   await expect(counts).toHaveAttribute('aria-expanded', 'false');
   await counts.click();
   await expect(counts).toHaveAttribute('aria-expanded', 'true');
@@ -314,7 +317,7 @@ test('a reply too long to keep whole shows its start and Show full message, whic
   await expect(conv.getByText('The very end.')).toHaveCount(0);
 
   // Copy reads the whole text first.
-  await conv.getByRole('button', { name: /^Took \S+\. Show this turn's waybill$/ }).hover();
+  await conv.locator('[data-turn-end]').last().hover();
   await conv.getByRole('button', { name: 'Copy message' }).last().click();
   await expect(conv.getByRole('button', { name: 'Copied' })).toBeVisible();
   const copied = await clipboard(page);
@@ -417,9 +420,20 @@ test('plain code in my message stays still under the pointer, a phone table give
   await expect(conv).not.toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(conv).toBeFocused();
-  expect(await outline()).toEqual({ style: 'solid', width: '1px', offset: '-1px', color: 'rgb(88, 102, 116)' });
+  // The theme's faint tone in light, its strong hairline in dark.
+  const tone = (name: string) =>
+    conv.evaluate((el, name) => {
+      const probe = el.appendChild(document.createElement('i'));
+      probe.style.color = `var(--color-${name})`;
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    }, name);
+  const light = await tone('faint');
+  expect(await outline()).toEqual({ style: 'solid', width: '1px', offset: '-1px', color: light });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect.poll(async () => (await outline()).color).toBe('rgb(96, 109, 124)');
+  await expect.poll(() => tone('faint')).not.toBe(light);
+  await expect.poll(async () => (await outline()).color).toBe(await tone('hairline-strong'));
   await page.emulateMedia({ colorScheme: 'light' });
 
   // On a phone the figure columns take their content's width and cells keep a narrower gutter, so each path keeps one line.

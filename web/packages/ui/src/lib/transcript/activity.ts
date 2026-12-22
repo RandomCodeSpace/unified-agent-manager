@@ -82,19 +82,6 @@ export function timingForTurn(timings: TurnTiming[], userItemId: string | undefi
 /** A wake, pipeline delivery or peer starts its own turn, even before its prompt arrives. */
 const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !t.uam_prompt;
 
-/**
- * The timing a turn's todo card reads: the turn's own, or the latest one the provider began on its
- * own after it (a background subagent's result, an autopilot continuation; no user message, so the
- * same visible turn) that still works or kept a list. That one holds the turn's list as it stands.
- */
-export function todoTimingForTurn(timings: TurnTiming[], timing: TurnTiming | undefined): TurnTiming | undefined {
-  let out = timing;
-  const from = timing ? timings.indexOf(timing) : -1;
-  for (let i = from + 1; from >= 0 && i < timings.length && followUp(timings[i]); i++)
-    if (timings[i].state === 'working' || timings[i].todo?.total) out = timings[i];
-  return out;
-}
-
 const folded = new WeakMap<TurnTiming, { tail: TurnTiming[]; out: TurnTiming }>();
 const sum = (
   parts: TurnTiming[],
@@ -442,27 +429,6 @@ export function currentStep(items: readonly Item[], ctx: ActivityContext, own?: 
     shimmer: false,
     item: toolKind(name) === 'question' ? undefined : last,
   };
-}
-
-/** One current call and the number still open, including calls that started in
- * parallel and outlasted a newer reply. Keep the strip's own call only as a
- * fallback for its extra progress text. Never match a call by its label. */
-export function activeCalls(
-  entries: readonly Entry[],
-  ctx: ActivityContext,
-  stripTool?: string,
-  represented?: (item: Item) => boolean,
-): { current?: Item; count: number } {
-  let current: Item | undefined;
-  let count = 0;
-  if (ctx.live)
-    for (const { item } of entries) {
-      if (!item || item.kind !== 'tool' || !openCall(item.tool?.status) || !itemLive(item, ctx)) continue;
-      if (isUamCall(item.tool) || todoSql(item) || represented?.(item) || !currentStep([item], ctx)?.item) continue;
-      if (!current || item.id !== stripTool) current = item;
-      count++;
-    }
-  return { current, count };
 }
 
 /**

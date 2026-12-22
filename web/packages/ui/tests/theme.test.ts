@@ -75,12 +75,12 @@ test('shadows and tints are ink from the tokens: the old cool ink is gone', () =
 });
 
 test('every native disclosure draws the app chevron', () => {
-  // A summary is the shared Summary (common.tsx) or holds a chevron of its own; the queue strip's summary is a toolbar row.
+  // A summary is the shared Summary (common.tsx) or holds a chevron of its own.
   const bare = [];
   for (const [file, text] of sources()) {
     for (const m of text.matchAll(/<summary\b[\s\S]{0,400}/g)) if (!m[0].includes('Chevron')) bare.push(file);
   }
-  assert.deepEqual(bare, ['components/composer/ComposerQueue.tsx']);
+  assert.deepEqual(bare, []);
 });
 
 test("a page heading is `title` in a view's bar or `display-md` on an empty state, and every view header is the shared bar", () => {
@@ -162,6 +162,7 @@ for (const [scheme, tokens] of [
       ['on-destructive', 'destructive', 4.5],
       ['on-accent', 'accent', 4.5],
       ['on-accent-fill', 'accent-fill', 4.5],
+      ['on-attention-fill', 'attention-fill', 4.5],
       ['on-accent-fill', 'accent-fill-hover', 4.5],
       ['on-accent-fill', 'accent-fill-press', 4.5],
       ['diff-add-text', 'diff-add-bg', 4.5],
@@ -264,12 +265,17 @@ test("a diff's changed words and the token split's dimmed lines keep AA, in ligh
 });
 
 test('light is warm paper and dark is pure black with one raised step', () => {
-  assert.deepEqual([light.canvas, light.raised, light.float, light.rail], ['#efece6', '#f6f4ef', '#f6f4ef', '#e6e2da']);
+  assert.deepEqual([light.canvas, light.raised, light.float, light.rail], ['#f3f1ec', '#fcfbf8', '#fcfbf8', '#eae7e0']);
   assert.deepEqual(
     [dark.canvas, dark.raised, dark.surface, dark.float, dark.rail],
-    ['#000000', '#15181c', '#15181c', '#15181c', '#0a0b0d'],
+    ['#000000', '#12161b', '#12161b', '#12161b', '#090b0e'],
   );
-  assert.equal(light.accent, '#21292f');
+  // One blue for work, links and actions (owner, 2026-12-22, palette 2); orange is only for what waits on the owner.
+  for (const scheme of [light, dark])
+    assert.deepEqual(
+      [scheme.activity, scheme.link, scheme['file-link'], scheme.focus, scheme['accent-fill']],
+      Array(5).fill(scheme.accent),
+    );
 });
 
 test('an installed app opens on the light canvas before the page applies the theme', () => {

@@ -32,15 +32,6 @@ test('dark: follows the page scheme (data-theme), not the OS colour scheme, and 
   assert.equal(cn('bg-attention', 'dark:bg-attention-wash'), 'bg-attention dark:bg-attention-wash');
 });
 
-test('the composer toolbar folds (lib/toolbarFold) match the row attribute, and the More fold wins over sm:hidden', () => {
-  const css = styles.build(['sm:hidden', 'sm:in-data-[fold~=more]:inline-flex', 'in-data-[fold~=model]:hidden']);
-  assert.match(css, /:where\(\[data-fold~="model"\]\) \.in-data-\\\[fold\\~\\=model\\\]\\:hidden\s*\{\s*display: none/);
-  // Same specificity, so the later rule decides.
-  const hidden = css.indexOf('.sm\\:hidden {');
-  const shown = css.indexOf(':where([data-fold~="more"]) .sm\\:in-data-');
-  assert.ok(hidden >= 0 && shown > hidden, 'the More fold comes after sm:hidden');
-});
-
 test('only the activity ring and dots loop, with continuous timing even at low refresh rates', () => {
   const source = readFileSync(`${base}/index.css`, 'utf8');
   const endless = source.split('\n').filter((line) => /\binfinite\b/.test(line));
@@ -170,19 +161,6 @@ test('a phone stacks a facts grid, label over value, so values get the width', (
   );
 });
 
-test('the status strip compacts by its own width: each full copy and its compact copy switch at one container width', () => {
-  assert.match(
-    flat('components/StatusLine.tsx'),
-    /<div ref=\{row\} className="@container\/strip flex /,
-    'the strip row is the container its counts query',
-  );
-  for (const width of ['760px', '560px', '400px']) {
-    const css = styles.build([`@max-[${width}]/strip:hidden`, `@min-[${width}]/strip:hidden`]);
-    assert.match(css, new RegExp(`@container strip \\(width < ${width}\\)`), `under ${width} of strip`);
-    assert.match(css, new RegExp(`@container strip \\(width >= ${width}\\)`), `from ${width} of strip`);
-  }
-});
-
 test("the chosen Usage period's fill replaces the ghost tint instead of losing to it", async () => {
   const { cn } = await import('../src/lib/cn.ts');
   const ghost = source('components/ui/button.tsx').match(/ghost:\s*'([^']*)'/)[1];
@@ -239,8 +217,8 @@ const LOOKS = [
   ['components/ui/reader.tsx', /\bborder-[bt]\b/, 'the anchored reader has no hairlines', false],
   [
     'components/transcript/question.tsx',
-    /pending \? '[^']*\bbg-raised\b[^']*' : 'bg-tint-well'/,
-    'a waiting question stays raised; only a settled one takes the darker tint-well',
+    /pending && 'flex w-fit flex-col gap-1\.5 rounded-md bg-raised px-3\.5 py-3 shadow-raised'/,
+    'a waiting question stays raised; a settled one is a quiet line without a box',
   ],
   [
     'components/transcript/question.tsx',
@@ -299,43 +277,18 @@ const LOOKS = [
   ],
   [
     'components/composer/ComposerToolbar.tsx',
-    /<span className="in-data-\[fold~=execution\]:hidden"> · \{execution\}/,
-    "the execution fold drops the mode's execution word",
+    /<span key=\{p\.text\} className=\{p\.tone \?\? 'max-sm:hidden'\}>/,
+    'on a phone the settings chip keeps only its risky words (Allow all, Autopilot, a nearly full context)',
   ],
   [
     'components/composer/ComposerToolbar.tsx',
-    /in-data-\[fold~=permissions\]:hidden">\s*\{permission\}/,
-    "the permissions fold drops the mode's label",
+    /\{!risky && <Ellipsis aria-hidden="true" className="sm:hidden" \/>\}/,
+    'on a phone a settings chip with nothing risky to say reads …',
   ],
   [
     'components/composer/ComposerToolbar.tsx',
-    /id="composer-mode" [^>]*className=\{cn\('[^']*\bin-data-\[fold~=more\]:hidden\b/,
-    'the More fold moves the mode into More',
-  ],
-  [
-    'components/composer/ComposerToolbar.tsx',
-    /<span className="in-data-\[fold~=tuning\]:hidden">\{tuningLabel\}/,
-    'the tuning fold drops the effort and context label',
-  ],
-  [
-    'components/composer/ComposerToolbar.tsx',
-    /id="composer-effort-context" [^>]*className="[^"]*\bin-data-\[fold~=more\]:hidden\b/,
-    'the More fold moves effort and context into More',
-  ],
-  [
-    'components/composer/ComposerToolbar.tsx',
-    /id="composer-more" [^>]*className="[^"]*\bsm:in-data-\[fold~=more\]:inline-flex\b/,
-    'the More fold shows More on a wide screen',
-  ],
-  [
-    'components/composer/Picker.tsx',
-    /data-squeeze="" className="[^"]*\bin-data-\[fold~=model\]:hidden\b/,
-    "the model fold drops the model's name last",
-  ],
-  [
-    'components/composer/ComposerToolbar.tsx',
-    /data-fold="" className=\{cn\('[^']*\bdata-\[fold~=wrap\]:flex-wrap\b/,
-    'the wrap fold wraps the toolbar',
+    /data-composer-foot=""\s+className="[^"]*\bmax-sm:\[&_\.truncate\]:sr-only\b/,
+    'on a phone the branch keeps its glyph; its name stays for screen readers',
   ],
   [
     'index.css',
@@ -359,21 +312,6 @@ const LOOKS = [
     'a live, done or bad state colours its word',
   ],
   [
-    'components/StatusLine.tsx',
-    /\{elapsed && \(\s*<span className=\{cn\('shrink-0 tabular-nums', !you && 'text-muted'\)\}>/,
-    "the live line's elapsed stays at every width",
-  ],
-  [
-    'components/StatusLine.tsx',
-    /you \? 'text-attention' : 'text-body'/,
-    'the live line waiting on the owner is in the attention tone',
-  ],
-  [
-    'components/StatusLine.tsx',
-    /you \? 'font-semibold' : waited \? 'text-muted' : 'text-activity'/,
-    'a model call past the wait threshold reads in muted words',
-  ],
-  [
     'components/PlacePicker.tsx',
     /data-place="" className="(?![^"]*\bflex-1\b)[^"]*\bmin-w-0\b/,
     'the place on the composer row shrinks and never grows to fill it',
@@ -390,8 +328,8 @@ const LOOKS = [
   ],
   [
     'components/common/status.tsx',
-    /filled && \[\s*'-my-0\.5 h-5 gap-1 rounded-full px-1\.5 font-medium text-on-primary',\s*status === 'Error'\s*\? 'bg-error dark:bg-error-wash dark:text-error'\s*: 'bg-attention dark:bg-attention-wash dark:text-attention',/,
-    'a solid state tag fills with its tone and reads in on-primary in light, and sits on its wash in dark, so it holds at low brightness without being the brightest thing on a black screen',
+    /filled = solid && !bare && rung === 'now';[\s\S]*?filled && '-my-0\.5 h-5 gap-1 rounded-full bg-attention-fill px-1\.5 font-medium text-on-attention-fill'/,
+    'only a state that waits on the owner is a filled tag (owner, 2026-12-22, palette 2)',
   ],
   [
     'components/Sidebar.tsx',
@@ -405,59 +343,14 @@ const LOOKS = [
     false,
   ],
   [
-    'components/StatusLine.tsx',
-    /<span className="text-body"><span className="@max-\[760px\]\/strip:hidden">\{`\$\{tally\.done\} of \$\{tally\.total\} done`\}<\/span><span className="@min-\[760px\]\/strip:hidden">\{`\$\{tally\.done\}\/\$\{tally\.total\}`\}<\/span><\/span>\s*\{working > 0 && <span className="@max-\[760px\]\/strip:hidden">[\s\S]*?<span className="@max-\[400px\]\/strip:hidden">\{' · '\}<span className="text-warning">\{`\$\{blocked\} blocked`\}<\/span><\/span><span className="[^"]*\btext-warning @min-\[400px\]\/strip:hidden"><Ban /,
-    'the todo button by the strip\'s width: "3 of 6 done · 1 in progress · 1 blocked", under 760px "3/6 · 1 blocked", under 400px "3/6 ⊘1"',
-  ],
-  [
-    'components/ComposerUsage.tsx',
-    /className=\{cn\('text-caption tabular-nums in-data-\[fold~=model\]:hidden max-sm:hidden'/,
-    'the Tools button: a phone or a folded row keeps the context bar without its number',
-  ],
-  [
-    'components/BackgroundTasks.tsx',
-    /\{running\}<span className="max-sm:hidden in-data-\[fold~=model\]:hidden">/,
-    'the shells chip: "1 shell" on a wide screen, the number on a phone',
-  ],
-  [
-    'components/StatusLine.tsx',
-    /<span className="@max-\[760px\]\/strip:hidden">\{`Todo history \(\$\{turns\.length\}\)`\}<\/span>\s*<span className="@min-\[760px\]\/strip:hidden @max-\[400px\]\/strip:hidden">\{turns\.length\}<\/span>/,
-    'the history button by the strip\'s width: "Todo history (1)", under 760px "1", under 400px the glyph alone',
-  ],
-  [
-    'components/StatusLine.tsx',
-    /items=\{subagentBlocks\(subagents\)\} className=\{cn\(running > 0 && '@max-\[560px\]\/strip:hidden'\)\} \/>\s*\{running > 0 && \(<><Blocks aria-hidden="true" items=\{subagentBlocks\(subagents\)\.filter\(\(b\) => b\.key === 'failed'\)\} className="@min-\[560px\]\/strip:hidden"\s*\/>\s*<span aria-hidden="true" className="[^"]*@min-\[560px\]\/strip:hidden"/,
-    'the subagents button: every block on a wide strip and once none run; while some run a strip under 560px keeps the failed one and "3/5"',
-  ],
-  [
-    'components/StatusLine.tsx',
-    /list\?\.kind === 'carried' && 'opacity-55'/,
-    "the last turn's list, not touched yet, is dimmed on the strip",
-  ],
-  [
-    'components/StatusLine.tsx',
-    /\{r\.removed && <span className="text-muted"> · removed from the list since<\/span>\}/,
-    'a row since removed says so in muted words',
-  ],
-  [
     'components/Todos.tsx',
     /\{now && <span className="[^"]*\btext-activity">now<\/span>\}/,
     'the row the work is at is marked "now" in the activity blue',
   ],
   [
     'components/Changes.tsx',
-    /<p className="[^"]*\bbreak-all\b[^"]*\btext-file-link\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\bfont-semibold\b[^"]*">\{name\}<\/span>/,
-    'the open file shows its whole path as a reference, wrapping rather than clipping',
-  ],
-  [
-    'components/Changes.tsx',
-    /<span className="line-clamp-2 (?![^"]*\btruncate\b)[^"]*">\s*<span className="whitespace-nowrap">\s*\{files\.length\}[\s\S]*?<span className="whitespace-nowrap">\s*<span aria-hidden="true">· <\/span>\s*<span>\s*\{viewedCount\} of \{files\.length\} viewed\s*<\/span>\s*<\/span>/,
-    'the Changes head count wraps to two lines rather than clips, each fact whole with its leading dot',
-  ],
-  [
-    'components/Subagents.tsx',
-    /<ul className="flex min-w-0 flex-col">\s*\{phases\.map/,
-    'subagents at work use one column that fits the conversation pane',
+    /<p className="[^"]*\bbreak-all\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\bfont-semibold\b[^"]*">\{name\}<\/span>/,
+    'the open file shows its whole path, wrapping rather than clipping',
   ],
   [
     'components/Subagents.tsx',
@@ -471,8 +364,8 @@ const LOOKS = [
   ],
   [
     'components/common/status.tsx',
-    /<span className="text-success">\s*\+<Num value=\{additions\} \/>\s*<\/span>(?:\{' '\}|\s)*<span className="text-error">\s*−<Num value=\{deletions\} \/>\s*<\/span>/,
-    'line counts: added in the success tone, removed in the error tone',
+    /<span className="text-diff-add-text">\s*\+<Num value=\{additions\} \/>\s*<\/span>(?:\{' '\}|\s)*<span className="text-diff-del-text">\s*−<Num value=\{deletions\} \/>\s*<\/span>/,
+    'line counts: added and removed in the text colours of a diff',
   ],
   [
     'components/DataTable.tsx',
@@ -566,11 +459,6 @@ const LOOKS = [
     'the Settings rail fades at its foot while pages are below, and the fade rests in the bottom padding at the end',
   ],
   [
-    'components/composer/Picker.tsx',
-    /const SHRINK =\s*'[^']*\bin-data-\[fold~=model\]:shrink-0!'/,
-    'the icon-only Model picker never shrinks, so the row takes the wrap fold instead',
-  ],
-  [
     'components/ui/menu.tsx',
     /'max-h-\(--available-height\) max-w-\[min\(var\(--available-width\),calc\(100vw-16px\)\)\] /,
     'a menu is no wider than the screen inside its collision padding',
@@ -618,8 +506,8 @@ const LOOKS = [
   ],
   [
     'components/transcript/shared.tsx',
-    /<div className=\{cn\('[^']*\btext-stamp tabular-nums text-muted opacity-0 [^']*\bgroup-hover\/copy:opacity-100\b[^']*', side === 'left' \? 'mt-1 -mr-1 -mb-2 flex-row-reverse gap-2 pointer-coarse:gap-5'/,
-    'a user message reserves space for its muted time and copy controls even before hover',
+    /side === 'left'\s*\? cn\('absolute right-full bottom-0 mr-1 flex-row-reverse', !asides && 'pointer-coarse:hidden'\)/,
+    "a user message's controls take no room: beside the bubble until hover or focus, a long-press menu on touch",
   ],
   [
     'components/ui/blocks.tsx',
@@ -628,23 +516,23 @@ const LOOKS = [
   ],
   [
     'components/transcript/turnHead.tsx',
-    /const HEAD = '(?![^']*(\babsolute\b|opacity-0|whitespace-nowrap|\bh-6\b))[^']*\bflex-wrap\b/,
-    "a turn's head is in the flow, always in view, and wraps",
+    /^const END =\s*'(?![^']*(\babsolute\b|opacity-0|flex-wrap))[^']*\bh-6\b[^']*\bwhitespace-nowrap\b/m,
+    "a turn's end line is in the flow, always in view, and one row that never wraps",
   ],
   [
     'components/transcript/turnHead.tsx',
-    /<span data-outcome="" className="contents">/,
-    "a turn's outcome is part of its sign-off's own line",
+    /<span key="files" className="relative z-\[1\] flex shrink-0">/,
+    "the files part of a turn's end line sits above the button that opens the details",
   ],
   [
     'components/transcript/turnHead.tsx',
-    /^const SIGN =\s*'(?![^']*(\babsolute\b|opacity-0))[^']*\bflex-wrap\b[^']*\bselect-none\b/m,
-    "a turn's sign-off is in the flow, always in view, wraps, and stays out of a copied selection",
+    /opacity-0 transition-opacity duration-100 group-hover\/turn:opacity-100 focus-within:opacity-100 has-\[\[aria-expanded=true\]\]:opacity-100 pointer-coarse:opacity-100/,
+    "a turn's copy and menu end its line on hover, on focus and on touch",
   ],
   [
     'index.css',
-    /\.md > p:has\(\+ \.md-sign:not\(:empty\)\) \{\s*display: inline;/,
-    "a turn's sign-off follows the last paragraph's last words",
+    /\.md-callout \{(?![^}]*background)[^}]*border-left: 2px solid var\(--callout-tone\);/,
+    'a callout is a coloured left rule with its text, not a filled box',
   ],
   [
     'components/Receipts.tsx',
@@ -673,8 +561,8 @@ const LOOKS = [
   ],
   [
     'components/transcript/turnHead.tsx',
-    /failures\.map\(\(p\) => \(?<span className="[^"]*\btext-error"/,
-    "a running turn's failures on its head are in the error tone",
+    /p\.tone === 'error' && 'text-error'/,
+    "a turn's failures in its details are in the error tone",
   ],
   ['components/common/status.tsx', /Error: \{ icon: TriangleAlert, tone: 'text-error', rung: 'bad' \}/, 'Error is red'],
   [
@@ -688,16 +576,6 @@ const LOOKS = [
     "the conversation's focus mark shows only for keyboard focus, as a 1px line inside its box, so the header and the pane edge do not clip it",
   ],
   [
-    'components/StatusLine.tsx',
-    /'min-w-0 truncate @max-\[400px\]\/strip:line-clamp-2 @max-\[400px\]\/strip:whitespace-normal /,
-    'on a phone strip the live phase wraps to two lines instead of being cut to "Wa…"',
-  ],
-  [
-    'components/StatusLine.tsx',
-    /const STRIP =\s*'[^']*@max-\[400px\]\/strip:gap-1\.5 @max-\[400px\]\/strip:px-1\.5'/,
-    'a phone strip tightens its buttons so the live line keeps its room',
-  ],
-  [
     'components/WorktreesSettings.tsx',
     /const card = '(?![^']*(?:bg-raised|shadow-|border))[^']*'/,
     'Projects & worktrees draws no card of its own inside the dialog, as the other Settings pages',
@@ -709,7 +587,7 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /className=\{cn\(iconBadgeClass, 'bg-attention', rail && '-top-2\.5'\)\}/,
+    /className=\{cn\(iconBadgeClass, 'bg-attention-fill text-on-attention-fill', rail && '-top-2\.5'\)\}/,
     'the rail counts differ in shape: Needs you is a filled circle',
   ],
   [
@@ -767,6 +645,32 @@ const LOOKS = [
     'components/Changes.tsx',
     /<mark\s+key=\{i\}\s+className=\{cn\(\s+'rounded-xs text-inherit underline decoration-2 underline-offset-3',/,
     "a changed word in a diff line is underlined in the line's colour as well as tinted",
+  ],
+  [
+    'components/WorkColumn.tsx',
+    /aria-label="Work"\s+hidden=\{hidden\}\s+data-work-column=""\s+className="relative w-78 shrink-0 [^"]*\bborder-l border-hairline\b/,
+    'the work column is 312px wide, parted from the conversation by one hairline and no box',
+  ],
+  [
+    'components/WorkColumn.tsx',
+    /current \? 'font-semibold text-ink' : t\.status === 'done' \? 'text-muted' : 'text-body'/,
+    'the todo the work is at is in ink at weight 600; done rows are muted',
+  ],
+  [
+    'components/WorkColumn.tsx',
+    /\b(?:shadow-|bg-raised|rounded-lg)/,
+    'the work column is flat: no card, raised surface or shadow',
+    false,
+  ],
+  [
+    'components/Changes.tsx',
+    /<span className="min-w-0 flex-1 truncate text-caption tabular-nums text-muted">\s*\{files\.length\}/,
+    'the Changes head count stays on one line, its later facts leaving first in a narrow panel',
+  ],
+  [
+    'components/Changes.tsx',
+    /className="mx-3 mb-2 self-start whitespace-nowrap /,
+    "the file filter's labels never wrap to a second line",
   ],
 ];
 

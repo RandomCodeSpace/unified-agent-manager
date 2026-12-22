@@ -19,8 +19,12 @@ test('Set up git here makes the folder a repository and the Thread offers Change
   await startThread(page, project, 'no git here');
   await expect(conversation(page).getByText('Reply without git.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const changes = page.getByRole('button', { name: /^Open changes/ });
+  const menu = page.getByRole('button', { name: 'Thread actions' });
+  const changes = page.getByRole('menuitem', { name: /^Changes/ });
+  await menu.click();
+  await expect(page.getByRole('menu', { name: 'Thread actions' })).toBeVisible();
   await expect(changes).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Not a Git repository' }).click();
   const popover = page.getByRole('dialog', { name: 'Not a Git repository' });
@@ -40,5 +44,6 @@ test('Set up git here makes the folder a repository and the Thread offers Change
 
   // Without a reload.
   await expect(page.getByRole('button', { name: 'Not a Git repository' })).toHaveCount(0);
+  await menu.click();
   await expect(changes).toBeVisible();
 });

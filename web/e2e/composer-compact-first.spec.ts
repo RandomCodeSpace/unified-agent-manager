@@ -1,6 +1,6 @@
 // "Compact first": once a Thread's prompt cache has expired, a message can compact the conversation before it is sent.
 import type { Browser, Page } from '@playwright/test';
-import { binary, conversation, expect, send, startThread, test, threadState, type Model } from './harness';
+import { binary, conversation, expect, type Model, send, startThread, test, threadState } from './harness';
 import { ownService, type OwnService } from './shell-helpers';
 
 // A prompt cache lives 30 minutes, and the mock is a custom model, which reports no expiry. The case's own service
@@ -42,7 +42,7 @@ async function largeThread(browser: Browser, mockURL: string, workdir: string, m
   return own;
 }
 
-test('Send becomes Compact & send when the prompt cache expires, with no reload; it compacts and then sends, and a reload meanwhile keeps the waiting message', async ({
+test('Send becomes Compact and send when the prompt cache expires, with no reload; it compacts and then sends, and a reload meanwhile keeps the waiting message', async ({
   browser,
   uam,
   workdir,
@@ -78,8 +78,8 @@ test('Send becomes Compact & send when the prompt cache expires, with no reload;
     await page.reload();
     await expect(page.getByText('1 waiting', { exact: true })).toBeVisible();
     await expect(page.getByTitle('after the break', { exact: true })).toBeVisible();
-    // The strip says so again; its live region speaks a change, not what the page loads with.
-    await expect(page.getByRole('main').getByText('Compacting the conversation', { exact: true })).toBeVisible();
+    // The live line says so again; its live region speaks a change, not what the page loads with.
+    await expect(conversation(page).locator('[data-live-line]')).toContainText('Compacting the conversation');
     expect(model.served().map((s) => s.fixture)).not.toContain('reply after the break');
 
     const conv = conversation(page);

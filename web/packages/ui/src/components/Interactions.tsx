@@ -93,7 +93,7 @@ function oneTimeOption(options: readonly Option[]): Option | undefined {
 export function permissionButtons(
   options: readonly Option[],
   risky: boolean,
-): { option: Option; variant: 'positive' | 'warning' | 'secondary' }[] {
+): { option: Option; variant: 'primary' | 'warning' | 'secondary' }[] {
   const once = oneTimeOption(options);
   const ordered = [
     ...options.filter((o) => o.reject),
@@ -108,7 +108,7 @@ export function permissionButtons(
       : option.hint && option !== once
         ? 'warning'
         : option === once && !risky
-          ? 'positive'
+          ? 'primary'
           : 'secondary',
   }));
 }
@@ -466,6 +466,7 @@ function ChoiceRow({
   describedBy,
   disabled,
   code = false,
+  compact = false,
   onToggle,
   onPress,
   onConfirm,
@@ -480,6 +481,8 @@ function ChoiceRow({
   disabled?: boolean;
   /** The agent's Markdown choice (a question's, not a form's plain text): its `inline code` shows as code. */
   code?: boolean;
+  /** The composer's row: the label and its effect on one line, "Recommended" and "Destructive" in the effect's words. */
+  compact?: boolean;
   onToggle?: () => void;
   /** A pointer's click on a radio row (never a key's). */
   onPress?: () => void;
@@ -496,7 +499,11 @@ function ChoiceRow({
     <label
       data-selected={on || undefined}
       data-disabled={disabled || undefined}
-      className={cn(rowClass, 'min-h-8 cursor-pointer py-0 pointer-coarse:min-h-11 data-disabled:pointer-events-none')}
+      className={cn(
+        rowClass,
+        'min-h-8 cursor-pointer py-0 pointer-coarse:min-h-11 data-disabled:pointer-events-none',
+        compact && 'items-start data-selected:shadow-none',
+      )}
       onClickCapture={
         ignoreClick
           ? (e) => {
@@ -512,12 +519,28 @@ function ChoiceRow({
       onMouseDown={confirms ? (e) => e.detail > 1 && e.preventDefault() : undefined}
       onDoubleClick={confirms ? onConfirm : undefined}
     >
-      {multiple ? (
-        <Checkbox name={name} checked={on} disabled={disabled} onCheckedChange={onToggle} {...control} />
-      ) : (
-        <Radio value={value} onKeyDown={submitOnEnter} {...control} />
-      )}
-      {parts ? (
+      <span className={cn('flex shrink-0 items-center', compact && 'h-7.5 pointer-coarse:h-11')}>
+        {multiple ? (
+          <Checkbox name={name} checked={on} disabled={disabled} onCheckedChange={onToggle} {...control} />
+        ) : (
+          <Radio value={value} onKeyDown={submitOnEnter} {...control} />
+        )}
+      </span>
+      {parts && compact ? (
+        // One line that wraps only when it must: the label, then what picking it does in muted words.
+        <span className="min-w-0 flex-1 py-1.5 [overflow-wrap:anywhere] pointer-coarse:py-3">
+          <span className={cn('text-ink', parts.destructive && 'text-warning')}>
+            <CodeText text={parts.label} />
+          </span>
+          {(parts.recommended || parts.destructive || parts.consequence) && (
+            <span className="ml-2 text-caption text-muted">
+              {parts.destructive && <span className="text-warning">Destructive. </span>}
+              {parts.recommended && (parts.consequence ? 'Recommended. ' : 'Recommended')}
+              {parts.consequence && <CodeText text={parts.consequence} />}
+            </span>
+          )}
+        </span>
+      ) : parts ? (
         <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 py-1">
           <span className={cn(parts.destructive && 'text-warning')}>
             <CodeText text={parts.label} />
@@ -541,7 +564,7 @@ function ChoiceRow({
           )}
         </span>
       ) : (
-        <span className="min-w-0 flex-1">{choice}</span>
+        <span className={cn('min-w-0 flex-1', compact && 'py-1.5 pointer-coarse:py-3')}>{choice}</span>
       )}
     </label>
   );
@@ -645,15 +668,15 @@ export function ComposerQuestion({
     <>
       {/* The header and the Thread row say Needs answer; the card says only who asks and how to choose. */}
       {aside && (
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {interaction.agent_id && <AskedBy agentId={interaction.agent_id} />}
           {anyThatApply && <span className="text-caption text-muted">Choose any that apply</span>}
           {hint && <span className="text-caption text-muted">{hint}</span>}
         </div>
       )}
       {/* While options are below the box's foot, a fade sits on it: the list scrolls. */}
-      <div className="relative min-h-0">
-        <div key={tab} className="max-h-[min(240px,30dvh)] overflow-y-auto overflow-x-hidden">
+      <div className="relative flex min-h-0 flex-col">
+        <div key={tab} className="min-h-0 overflow-x-hidden overflow-y-auto">
           {!several && interaction.elicitation && !agentForm && (fromLine || reason) && (
             // A form's own words, as sent: plain text, never markdown links. Copilot's own
             // ask_user form (no source) reads as a question, without a "from" line.
@@ -662,8 +685,11 @@ export function ComposerQuestion({
               {reason && <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{interaction.detail}</p>}
             </div>
           )}
-          <div id={labelId} className="text-ui text-ink">
-            {question.header && <span className="mb-0.5 block text-caption text-muted">{question.header}</span>}
+          <div id={labelId} className="text-title text-ink">
+            {/* A form's tabs name each question: the title shows once. */}
+            {question.header && !several && (
+              <span className="mb-0.5 block text-caption font-normal text-muted">{question.header}</span>
+            )}
             {interactionId.startsWith('uam-approval-') ? (
               <>
                 <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
@@ -680,7 +706,7 @@ export function ComposerQuestion({
               value={chosen[0]}
               onPick={toggle}
               aria-labelledby={labelId}
-              className="mt-1.5 flex min-w-0 flex-col gap-0.5"
+              className="mt-1 flex min-w-0 flex-col"
               disabled={disabled}
             >
               {question.choices!.map((c) => (
@@ -692,6 +718,7 @@ export function ComposerQuestion({
                   on={chosen.includes(c)}
                   disabled={disabled}
                   code
+                  compact
                   onToggle={() => toggle(c)}
                   ignoreClick={several ? tooSoon : undefined}
                   onPress={onPicked}
@@ -720,18 +747,16 @@ export function ComposerQuestion({
       </div>
     </>
   );
-  if (!several)
-    return (
-      <div className="flex flex-col gap-1.5 px-3.5 pt-3">
-        {body}
-        <div className="fade-rule" aria-hidden="true" />
-      </div>
-    );
+  // The whole block, the answer row under it included, takes at most 40% of the window (50% on a phone, and in a low
+  // window as far as a question with four options needs it): the options scroll inside it.
+  const block =
+    'flex min-h-0 flex-col gap-1.5 px-3.5 pt-3 max-h-[max(40dvh-3.5rem,min(14rem,50dvh-3.5rem))] max-sm:max-h-[calc(50dvh-3.5rem)]';
+  if (!several) return <div className={block}>{body}</div>;
   const done = marks.filter((m) => m === 'answered').length;
   return (
-    <div className="flex flex-col gap-1.5 px-3.5 pt-3">
+    <div className={block}>
       {(fromLine || reason) && (
-        <div className="max-h-24 overflow-y-auto text-ui text-ink">
+        <div className="max-h-24 shrink-0 overflow-y-auto text-ui text-ink">
           {fromLine && <span className="block text-caption text-muted">{interaction.title}</span>}
           {reason &&
             (agentForm ? (
@@ -741,8 +766,12 @@ export function ComposerQuestion({
             ))}
         </div>
       )}
-      <Tabs.Root value={tab} onValueChange={(v) => onTab(v as number)} className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex min-w-0 items-center gap-2 border-b border-hairline">
+      <Tabs.Root
+        value={tab}
+        onValueChange={(v) => onTab(v as number)}
+        className="flex min-h-0 min-w-0 flex-col gap-1.5"
+      >
+        <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-hairline">
           <Tabs.List
             activateOnFocus
             loopFocus
@@ -786,11 +815,10 @@ export function ComposerQuestion({
             {done} of {questions.length} answered
           </span>
         </div>
-        <Tabs.Panel value={tab} tabIndex={-1} className="flex min-w-0 flex-col gap-1.5 outline-hidden">
+        <Tabs.Panel value={tab} tabIndex={-1} className="flex min-h-0 min-w-0 flex-col gap-1.5 outline-hidden">
           {body}
         </Tabs.Panel>
       </Tabs.Root>
-      <div className="fade-rule" aria-hidden="true" />
     </div>
   );
 }
@@ -814,7 +842,7 @@ export function ComposerPlan({
   return (
     <div className="flex flex-col gap-1.5 px-3.5 pt-3">
       <div className="flex items-center gap-2">
-        <Chip tone="attention">Plan ready</Chip>
+        <span className="text-title text-ink">Plan ready</span>
         <ReadPlan key={plan.request_id} plan={plan} sessionId={sessionId} planVersion={planVersion} />
       </div>
       {/* Only the summary scrolls: a long one never pushes an offered action out of reach (on a phone above all). */}
@@ -830,7 +858,7 @@ export function ComposerPlan({
         value={chosen[0]}
         onPick={(action) => onChoose([action])}
         aria-labelledby={labelId}
-        className="flex min-w-0 flex-col gap-0.5"
+        className="flex min-w-0 flex-col"
         disabled={disabled || !!plan.truncated}
       >
         {plan.actions?.map((action) => (
@@ -842,10 +870,10 @@ export function ComposerPlan({
             multiple={false}
             on={chosen.includes(action)}
             disabled={disabled || !!plan.truncated}
+            compact
           />
         ))}
       </ChoiceSet>
-      <div className="fade-rule" aria-hidden="true" />
     </div>
   );
 }
@@ -1028,7 +1056,7 @@ function ActionForm({
               key={a.id}
               type="submit"
               value={a.id}
-              variant={k === 0 ? 'positive' : 'secondary'}
+              variant={k === 0 ? 'primary' : 'secondary'}
               loading={sending === a.id}
               disabled={!!sending}
             >
@@ -1167,7 +1195,7 @@ function QuestionForm({
               Cancel
             </Button>
           )}
-          <Button type="submit" variant="positive" loading={sending === 'answer'} disabled={!complete || !!sending}>
+          <Button type="submit" variant="primary" loading={sending === 'answer'} disabled={!complete || !!sending}>
             {submitLabel}
           </Button>
         </div>
