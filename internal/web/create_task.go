@@ -129,7 +129,8 @@ type createTaskArgs struct {
 	Wake     bool   `json:"wake"`
 }
 
-// taskToolsLocked is the Manager's hostTools: owner approvals, launch and add project unless
+// taskToolsLocked is the Manager's hostTools: owner approvals, launch, add project and, while
+// the owner's setting is on, uam_run_with_secret (secret_run.go) unless
 // spawned (that tool or a routine's run created the Task), uam_chart
 // (charts.go), uam_publish (artifacts.go), uam_surface (surface.go), the uam
 // read tool and, while the owner's setting is on, uam_repo (uam_repo.go).
@@ -138,6 +139,9 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 	var tools []agentapi.HostTool
 	if !spawned {
 		tools = append(tools, createTaskTool, addProjectTool, approvalTool)
+		if m.settings.SecretInput {
+			tools = append(tools, secretTool)
+		}
 	}
 	if m.settings.ThreadMessages {
 		tools = append(tools, sendTool)
@@ -160,6 +164,8 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 			return m.surfaceCall(ctx, taskID, call)
 		case call.Name == approvalTool.Name && !spawned:
 			return m.approvalCall(ctx, taskID, call)
+		case call.Name == secretTool.Name && !spawned:
+			return m.runWithSecret(ctx, taskID, call)
 		case call.Name == addProjectToolName && !spawned:
 			return m.addProjectCall(ctx, taskID, call)
 		case call.Name == createTaskToolName && !spawned:
@@ -1237,7 +1243,8 @@ func (m *Manager) childWaitingLocked(s *webSession) {
 // caller holds mu and recorded the resolution.
 func (m *Manager) childAnswerLocked(s *webSession, ix *interaction, answer agentapi.Answer) {
 	got := ix.Resolution
-	if !answer.Reject && !answer.Cancel && len(answer.Answers) > 0 {
+	// A secret answer stops here: the creator is an agent, and its notes are saved.
+	if ix.Secret == nil && !answer.Reject && !answer.Cancel && len(answer.Answers) > 0 {
 		parts := make([]string, len(answer.Answers))
 		for i, a := range answer.Answers {
 			parts[i] = strings.Join(a, ", ")

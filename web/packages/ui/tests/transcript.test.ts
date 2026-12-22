@@ -1167,6 +1167,7 @@ test("UAM's own tools have a plain word after the u mark; every other tool and s
     uam_create_task: 'New thread',
     uam_add_project: 'Add project',
     uam_request_approval: 'Request approval',
+    uam_run_with_secret: 'Run with a secret',
   });
   assert.equal(toolLabel(tool('uam_send', '{"message":"private exchange","id":"abc"}')).arg, 'abc');
   assert.equal(toolLabel(tool('uam_create_task', '{"prompt":"private brief","project":"Docs"}')).arg, 'Docs');

@@ -29,6 +29,7 @@ type interaction struct {
 type userReply struct {
 	resp   copilot.AttributedUserInputResponse
 	elicit copilot.AttributedElicitationResult
+	shell  copilot.ShellAuthenticationResponse
 	err    error
 }
 
@@ -134,6 +135,9 @@ func (c *conversation) answerLocked(in *interaction, ans agentapi.Answer) error 
 	}
 	if in.Elicitation != nil {
 		return c.answerElicitationLocked(in, ans)
+	}
+	if in.Secret != nil {
+		return c.answerShellAuthLocked(in, ans)
 	}
 	if ans.Cancel {
 		return errors.New("copilot: only a form or a link can be cancelled")

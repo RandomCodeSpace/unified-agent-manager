@@ -40,6 +40,7 @@ import { awaitsUser, sessionGrants, type SessionGrant } from '../../lib/transcri
 import { ASIDE_COMMAND } from '../AskAside';
 import { BackgroundTasks } from '../BackgroundTasks';
 import { type CommandOutput } from '../CommandOutput';
+import { secretAction } from '../ComposerSecret';
 import { ComposerTools, type ToolsHandle } from '../ComposerTools';
 import { ExecutionItems } from '../ExecutionStatus';
 import { ModelIcon } from '../ModelIcon';
@@ -281,10 +282,13 @@ function ComposerToolbarView({
     ? [...models.filter((m) => m.id === favorite), ...models.filter((m) => m.id !== favorite)]
     : models;
 
+  /** A command waits for a password or a token (`ComposerSecret`). */
+  const secret = answering?.kind === 'question' ? answering.interaction.secret : undefined;
   /** The send button's name: what Enter does now. */
   function describeSend(): string {
     if (answering) {
       if (busy === 'answer') return 'Submitting…';
+      if (secret) return secretAction(secret);
       if (answering.kind === 'question') return 'Answer';
       if (hasText) return 'Send plan feedback';
       return staged.includes('exit_only') ? 'Leave planning' : 'Approve plan';
@@ -468,9 +472,11 @@ function ComposerToolbarView({
   function describeSendTip(): ReactNode {
     if (blocked) return blocked;
     if (session.state === 'starting') return WAIT_START;
+    if (empty && secret) return 'Enter the value first.';
     if (empty)
       return answering ? 'Choose an option or type an answer first.' : 'Type a message or attach a file first.';
     if (sendOff && settingsSteerReason) return settingsSteerReason;
+    if (secret) return secret.input === 'confirm' ? secretAction(secret) : `${secretAction(secret)} (Enter)`;
     if (answering) {
       return (
         <>
@@ -536,7 +542,8 @@ function ComposerToolbarView({
   // A phone's one split Send takes the colour of what Enter does: green when it goes now, amber when it waits.
   const pillVariant = primary === 'steer' ? 'positive' : 'warning';
   // A question's Answer reads in words beside Decline on a desktop; a plain Send and a phone keep the round glyph.
-  const wordedSend = !phone && answering?.kind === 'question';
+  // A secret names its receiver on a phone too.
+  const wordedSend = (!phone || !!secret) && answering?.kind === 'question';
 
   return (
     <div
@@ -974,7 +981,7 @@ function ComposerToolbarView({
           </Appear>
           <Appear show={answering?.kind === 'question'}>
             {/* Neutral and in words, on a phone too: declining is an answer, not an alarm, and an X would read as closing the card. */}
-            <Tip label="Decline to answer this question">
+            <Tip label={secret ? 'Give no value: the command fails' : 'Decline to answer this question'}>
               <Button
                 size="md"
                 variant={phone ? 'secondary' : 'ghost'}
@@ -1129,9 +1136,11 @@ function ComposerToolbarView({
                     <>
                       {/* The name in words, so Answer never reads as another Send; Enter is its key. */}
                       <span>{sendLabel}</span>
-                      <kbd aria-hidden="true" className="font-sans text-caption opacity-70">
-                        ↵
-                      </kbd>
+                      {!phone && secret?.input !== 'confirm' && (
+                        <kbd aria-hidden="true" className="font-sans text-caption opacity-70">
+                          ↵
+                        </kbd>
+                      )}
                     </>
                   ) : (
                     <ArrowUp aria-hidden="true" strokeWidth={2.25} />

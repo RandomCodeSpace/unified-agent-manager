@@ -112,6 +112,10 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	if req.Instructions != "" {
 		system += "\n\n" + req.Instructions
 	}
+	var shellAuth copilot.ShellAuthenticationHandler
+	if req.SecretPrompts {
+		shellAuth = c.shellAuth
+	}
 	var sess sdkSession
 	// Fusion takes its level apart from the reasoning effort, which it rejects.
 	effort, capi := req.Effort, (*copilot.CapiSessionOptions)(nil)
@@ -150,6 +154,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 				AskUserVariant:                  copilot.AskUserVariantElicitation, // ask_user asks with a form, answered like an MCP server's (elicitation.go)
 				OnAttributedElicitationRequest:  c.elicitAttributed,
 				OnAttributedExitPlanModeRequest: c.reviewPlan,
+				OnShellAuthenticationRequest:    shellAuth,
 			},
 			Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{OnPreToolUse: c.preToolUse, OnPostToolUse: c.succeededToolUse, OnPostToolUseFailure: c.failedToolUse, OnUserPromptSubmitted: c.userPromptSubmitted, OnSubagentStart: p.subagentStart}},
 			// Discovery loads what the terminal CLI loads for this directory:
@@ -188,6 +193,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 				OnAutoModeSwitchRequest:         c.confirmAuto,
 				AutoModeRecovery:                recovery,
 				OnAttributedExitPlanModeRequest: c.reviewPlan,
+				OnShellAuthenticationRequest:    shellAuth,
 			},
 			Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{OnPreToolUse: c.preToolUse, OnPostToolUse: c.succeededToolUse, OnPostToolUseFailure: c.failedToolUse, OnUserPromptSubmitted: c.userPromptSubmitted, OnSubagentStart: p.subagentStart}},
 			// Resumed Tasks discover the same configuration as new ones.

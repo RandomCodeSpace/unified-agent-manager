@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -386,6 +388,69 @@ func TestAimockShellPermission(t *testing.T) {
 			}
 		})
 	}
+}
+
+// git asks for a password over HTTP. The owner's answer reaches the server;
+// no model request and no file the CLI writes holds it, also when the command
+// prints it.
+func TestAimockGitPasswordPrompt(t *testing.T) {
+	requireAimockE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	const password = "Fake-Probe-Value-31x"
+	var signedIn atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if user, pw, _ := r.BasicAuth(); user != "probe" || pw != password {
+			w.Header().Set("WWW-Authenticate", `Basic realm="probe"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		signedIn.Store(true)
+		w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+		line := strings.Repeat("a", 40) + " refs/heads/main\x00 agent=probe\n"
+		_, _ = fmt.Fprintf(w, "001e# service=git-upload-pack\n0000%04x%s0000", len(line)+4, line)
+	}))
+	defer srv.Close()
+	// The helper prints what git would store: the password in clear.
+	command := "git -c credential.helper= -c credential.helper='!f(){ cat >&2; }; f' ls-remote " + srv.URL + "/r.git"
+	mock := startAimock(t, toolRound("list the branches", "call_shell", "Listed.",
+		toolCall("call_shell", "bash", map[string]any{"command": command, "description": "List branches"})))
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{SecretPrompts: true})
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "list the branches"}))
+	perm := th.awaitPermission(t, ctx, 0)
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "approve_once"}))
+	for _, step := range []struct{ input, answer string }{{agentapi.SecretInputText, "probe"}, {agentapi.SecretInputSecret, password}} {
+		e := awaitEvent(t, ctx, th.sink, 0, "git to ask for "+step.input, func(e agentapi.Event) bool {
+			return e.Kind == agentapi.EventInteraction && e.Interaction.Secret != nil && e.Interaction.Secret.Input == step.input
+		})
+		if ix := e.Interaction; ix.Secret.Program != "git" || ix.Secret.Command != command {
+			t.Fatalf("prompt = %+v", ix.Secret)
+		}
+		mustOK(t, th.conv.Respond(ctx, e.Interaction.ID, agentapi.Answer{Answers: [][]string{{step.answer}}}))
+	}
+	if turn := th.turnEnd(t, ctx, 0); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("turn = %+v", turn)
+	}
+	if tool := th.tool("call_shell"); !signedIn.Load() || tool == nil || !strings.Contains(tool.Output, "refs/heads/main") || !strings.Contains(tool.Output, "password=******") {
+		t.Fatalf("signed in %v, tool %+v", signedIn.Load(), tool)
+	}
+	if strings.Contains(mock.rawJournal(), password) {
+		t.Fatal("a model request holds the password")
+	}
+	mustOK(t, th.p.Shutdown(ctx))
+	mustOK(t, filepath.WalkDir(os.Getenv("HOME"), func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		if info, err := d.Info(); err != nil || info.Size() > 8<<20 {
+			return err // the CLI's own binaries
+		}
+		data, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(data), password) {
+			t.Errorf("%s holds the password", path)
+		}
+		return err
+	}))
 }
 
 func TestAimockFileEditIsTracked(t *testing.T) {

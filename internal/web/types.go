@@ -287,6 +287,9 @@ type Settings struct {
 	AutoModeRecovery bool `json:"auto_mode_recovery,omitempty"`
 	// ResumeInterrupted asks agents to continue turns interrupted by the last service stop.
 	ResumeInterrupted bool `json:"resume_interrupted,omitempty"`
+	// SecretInput lets the owner give a command a password or a token that the
+	// agent does not see (secret_run.go); omitted while off, the default.
+	SecretInput bool `json:"secret_input,omitempty"`
 	// RepoTool gives Threads the read-only uam_repo tool (uam_repo.go);
 	// omitted while off, the default.
 	RepoTool bool `json:"repo_tool,omitempty"`

@@ -55,7 +55,16 @@ import { backupsMock } from './backups';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
 import { assistMock } from './assist';
-import { budgetTasks, manyTasks, perfTask, seed, specAutoTasks, type MockState, type MockTask } from './data';
+import {
+  budgetTasks,
+  secretTask,
+  manyTasks,
+  perfTask,
+  seed,
+  specAutoTasks,
+  type MockState,
+  type MockTask,
+} from './data';
 import { seedAsides } from './asides';
 import { seedUtility, utilityLog } from './utility';
 import { cleanPath } from '../lib/folders';
@@ -394,6 +403,9 @@ export function install(): {
   }
   if (new URLSearchParams(window.location.search).has('budget'))
     st.tasks.push(...budgetTasks(st.projects.find((p) => p.id === 'p1')!.dir));
+  // `?mock&secret=token` (or `git`, `host`) adds Thread t-secret, whose command waits for a value from the owner.
+  const secret = new URLSearchParams(window.location.search).get('secret');
+  if (secret !== null) st.tasks.push(secretTask(st.projects.find((p) => p.id === 'p1')!.dir, secret));
   // `?mock&perf=2000` adds Thread t-perf with that many items; a prompt there streams for about a minute (scripts/perf.ts).
   const perf = Number(new URLSearchParams(window.location.search).get('perf')) || 0;
   if (perf > 0) st.tasks.push(perfTask(st.projects.find((p) => p.id === 'p1')!.dir, perf));
@@ -1486,6 +1498,7 @@ export function install(): {
           key !== 'auto_mode_recovery' &&
           key !== 'resume_interrupted' &&
           key !== 'repo_tool' &&
+          key !== 'secret_input' &&
           key !== 'check_digest' &&
           key !== 'uam_tools_on_demand' &&
           key !== 'ci_fix_loop' &&
@@ -1769,6 +1782,11 @@ export function install(): {
         const { tool_programs: _, ...rest } = st.settings;
         st.settings = body.tool_programs ? { ...rest, tool_programs: true } : rest;
         broadcast('settings', { settings: st.settings });
+      }
+      if (body.secret_input !== undefined) {
+        if (typeof body.secret_input !== 'boolean') return fail(400, 'secret_input must be true or false');
+        const { secret_input: _, ...rest } = st.settings;
+        st.settings = body.secret_input ? { ...rest, secret_input: true } : rest;
       }
       if (body.repo_tool !== undefined) {
         if (typeof body.repo_tool !== 'boolean') return fail(400, 'repo_tool must be true or false');
@@ -2931,9 +2949,11 @@ export function install(): {
           ? (i.options?.find((o) => o.id === body.decision)?.label ?? body.decision)
           : body.cancel === true
             ? 'cancelled'
-            : Array.isArray(body.answers)
-              ? (body.answers as string[][]).flat().join(', ')
-              : 'Declined';
+            : i.secret && Array.isArray(body.answers)
+              ? 'answered'
+              : Array.isArray(body.answers)
+                ? (body.answers as string[][]).flat().join(', ')
+                : 'Declined';
       const next = resolve(t, i, reject ? 'rejected' : 'answered', resolution);
       touch(t, { state: 'working', pending: 0 });
       void reply(

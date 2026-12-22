@@ -107,7 +107,7 @@ func (m *Manager) finishOpeningLocked(s *webSession) {
 // on they load through the provider's tool search (HostTool.OnDemand)
 // instead of adding their definitions to every request.
 // See docs/guide/copilot.md "MCP servers".
-var onDemandTools = map[string]bool{createTaskToolName: true, addProjectToolName: true, publishToolName: true, surfaceToolName: true}
+var onDemandTools = map[string]bool{createTaskToolName: true, addProjectToolName: true, publishToolName: true, surfaceToolName: true, secretTool.Name: true}
 
 // withHostToolsLocked adds the host tools of s, req's Task, when there are
 // any, the built-in skills and the compaction threshold to req. The caller
@@ -156,6 +156,8 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	s.compactAt = m.settings.compactionThreshold()
 	if m.hostTools != nil {
 		req.Tools, req.CallTool = m.hostTools(req.SessionID, !s.ownerAgent(""))
+		// Only where the owner works: a routine's run would wait for nobody.
+		req.SecretPrompts = m.settings.SecretInput && s.ownerAgent("")
 		if m.settings.UAMToolsOnDemand {
 			for i := range req.Tools {
 				req.Tools[i].OnDemand = onDemandTools[req.Tools[i].Name]

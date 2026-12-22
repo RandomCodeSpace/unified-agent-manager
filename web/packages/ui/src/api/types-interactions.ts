@@ -75,6 +75,18 @@ export interface Elicitation {
   url?: string;
 }
 
+/** A command that waits for a password or a token from the owner. The answer goes to the command, never to the agent, and the service keeps no copy. */
+export interface SecretRequest {
+  /** The program that asked (`git`, `ssh`, `sudo`); absent when UAM runs `command` itself. */
+  program?: string;
+  /** The environment variable UAM gives `command` the value in. */
+  name?: string;
+  command: string;
+  cwd?: string;
+  /** `secret` is masked, `text` is visible (a user name), `confirm` is a yes or no whose answer is `yes`. */
+  input: 'secret' | 'text' | 'confirm';
+}
+
 export interface Interaction {
   id: string;
   kind: InteractionKind;
@@ -100,6 +112,8 @@ export interface Interaction {
   /** Set by the service: why it leaves this pending request, which the review approved, with the owner. */
   hold?: string;
   elicitation?: Elicitation;
+  /** Set on a question whose one answer is for a command (`secret-input-v1`). Never keep or show the answer. */
+  secret?: SecretRequest;
   /** When the request stopped waiting, set by the service: with `time`, how long it waited. */
   decided_at?: string;
 }

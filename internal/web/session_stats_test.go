@@ -249,6 +249,7 @@ func TestSessionStatsRoadmapCounts(t *testing.T) {
 		"config.tools_on_demand":         "on",
 		"config.tool_programs":           "off",
 		"config.repo_tool":               "off",
+		"config.hidden_input":            "off",
 		"config.check_digest":            "off",
 		"config.uam_tools_on_demand":     "off",
 		"config.ci_fix_loop":             "off",

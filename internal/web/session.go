@@ -175,6 +175,9 @@ type webSession struct {
 	launchRequest     *threadRequest
 	approval          *ownerApproval
 	declinedApprovals map[string]bool
+	// secretRun stops the uam_run_with_secret call that waits for the owner or
+	// runs its command; nil when there is none.
+	secretRun context.CancelCauseFunc
 	// ask is the summary's Ask, kept while unchanged (pendingAsk).
 	ask *Ask
 	// budgetView is the summary's Budget, kept while unchanged

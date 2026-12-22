@@ -1831,6 +1831,13 @@ export function SettingsView({
     );
     add(
       'composer',
+      'secret-input',
+      "Type secrets for agents' commands",
+      'password token key credential sudo ssh git npm hidden',
+      !!settings.secret_input,
+    );
+    add(
+      'composer',
       'allow-all-launch',
       'Skip confirmation for direct Thread requests in Allow all',
       'launch card create thread other projects high risk mode',
@@ -2542,6 +2549,19 @@ export function SettingsView({
               checked={!!settings.handoff_evidence}
               disabled={saving}
               onCheckedChange={(handoff_evidence) => void save({ handoff_evidence })}
+            />
+          </Row>
+          <Row
+            id="secret-input"
+            label="Type secrets for agents' commands"
+            help="When a command needs a password or a token, the composer shows you the exact command and asks for the value. UAM gives the value to that command only, hides it in the output and does not save it. The command itself can still use or leak it, so read it first. Threads you start get this when their conversation next opens."
+          >
+            <Switch
+              aria-label="Type secrets for agents' commands"
+              aria-describedby="secret-input-help"
+              checked={!!settings.secret_input}
+              disabled={saving}
+              onCheckedChange={(secret_input) => void save({ secret_input })}
             />
           </Row>
           {repliesPaused && (

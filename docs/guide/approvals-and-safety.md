@@ -59,6 +59,38 @@ does not select a recommended answer on your behalf. An unanswered
 ten minutes, sooner if the provider resets earlier, with a minimum
 wait of two minutes.
 
+## Passwords and tokens
+
+Turn on **Settings → Threads → Conversation → Type secrets for agents'
+commands** to give a password or token to one command without writing it
+in a message. It is off by default. A Thread reads the setting when it opens.
+Only the main agent of a Thread you started can ask. Subagents, child
+Threads and routines cannot.
+
+- **Git, SSH and sudo.** When one of them asks for a password, the message
+  box becomes a masked field that shows the prompt and the command. An SSH
+  host check is a yes or a decline.
+- **Other programs.** The agent can propose one command that needs a value,
+  such as `npm publish`, and name the environment variable that receives
+  it. UAM runs exactly the command you see, once, in the Thread's folder.
+  Its output goes to the agent with the value replaced by `******`.
+
+Read the command first. Your value goes to that command, not to the agent,
+and UAM keeps no copy of it. This hides the value; it does not contain the
+command:
+
+- A command can still send the value away, save it to a file or print it in
+  a changed form. UAM masks the value and its usual encodings (JSON, URL,
+  hex and Base64). For Git, SSH and sudo, Copilot masks only the exact value.
+- Programs that run as the same user can read the environment of a running
+  command, including the commands of an agent in **Allow all**.
+
+**Decline** gives nothing. **Stop** ends the request, or the command if it
+runs already. For a command the agent proposed, a declined request is
+refused if the agent repeats it, the value needs at least four characters,
+and the command stops after 30 minutes. Prefer a token that expires soon
+and has only the access the command needs.
+
 ## Native planning
 
 Use `/plan` to plan with Copilot. At **Plan ready**, choose **Read plan**

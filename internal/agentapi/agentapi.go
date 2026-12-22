@@ -894,6 +894,10 @@ type OpenRequest struct {
 	// the provider kept it in autopilot; set after the owner reopens a
 	// Thread. Open fails when the runtime does not leave autopilot.
 	LeaveAutopilot bool
+	// SecretPrompts sends the password prompts of the agent's commands
+	// (sudo -A, ssh, git) to the owner as Secret questions, on create and on
+	// every reopen. Without it those commands fail, as without a terminal.
+	SecretPrompts bool
 	// ApplyMCPSettings turns the provider's built-in MCP servers back to
 	// their saved settings in the opened conversation, ending the Thread's
 	// own switches; set for the open after the owner applies current
@@ -1866,6 +1870,9 @@ type Interaction struct {
 	// structured request: a form or a link. It is user data, never a
 	// permission, so yolo mode never answers it.
 	Elicitation *Elicitation `json:"elicitation,omitempty"`
+	// Secret is set on a question whose one answer goes to a command and
+	// never to the agent. No event, record, note or log may carry the answer.
+	Secret *SecretRequest `json:"secret,omitempty"`
 	// PathAccess and Paths are a request to use paths outside the
 	// workspace: the access ("read", "write" or "shell") and the paths.
 	PathAccess string   `json:"path_access,omitempty"`
@@ -1879,6 +1886,25 @@ type Interaction struct {
 	Files     []string `json:"-"`
 	FileWrite bool     `json:"-"`
 	URLs      []string `json:"-"`
+}
+
+// Secret request inputs: how the owner answers.
+const (
+	SecretInputSecret  = "secret"  // a password or a token; masked
+	SecretInputText    = "text"    // a visible answer, such as a user name
+	SecretInputConfirm = "confirm" // yes or no, such as an ssh host key check; the answer is "yes"
+)
+
+// SecretRequest is a command that waits for a value from the owner.
+type SecretRequest struct {
+	// Program asked for the value through the provider: "git", "ssh" or
+	// "sudo". Empty when UAM itself runs Command with the value.
+	Program string `json:"program,omitempty"`
+	// Name is the environment variable UAM gives Command the value in.
+	Name    string `json:"name,omitempty"`
+	Command string `json:"command"`
+	Cwd     string `json:"cwd,omitempty"`
+	Input   string `json:"input"`
 }
 
 // Option is one permission decision.

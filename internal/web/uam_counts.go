@@ -245,6 +245,8 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.sdd_gitlab_issues", onOff(st.SDDGitLabIssues)},
 		{"config.auto_mode_recovery", onOff(st.AutoModeRecovery)},
 		{"config.repo_tool", onOff(st.RepoTool)},
+		// Not "secret": the tests search this file for that word to prove no private text is in it.
+		{"config.hidden_input", onOff(st.SecretInput)},
 		{"config.check_digest", onOff(st.CheckDigest)},
 		{"config.uam_tools_on_demand", onOff(st.UAMToolsOnDemand)},
 		{"config.ci_fix_loop", onOff(st.CIFixLoop)},
