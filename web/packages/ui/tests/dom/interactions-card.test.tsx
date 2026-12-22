@@ -318,14 +318,14 @@ test('permissionButtons keeps every option and changes no decision id', () => {
   const other = { id: 'approve_location', label: 'Allow here' };
   const out = permissionButtons([sessionWide, deny, other, once], false);
   expect(out.map((b) => b.option.id)).toEqual(['reject', 'approve_session', 'approve_location', 'approve_once']);
-  expect(out.map((b) => b.variant)).toEqual(['secondary', 'warning', 'secondary', 'positive']);
+  expect(out.map((b) => b.variant)).toEqual(['secondary', 'warning', 'secondary', 'primary']);
   // A request policy says a person must decide carries no `allow_once` mark: the allow with no wider scope is the one.
   expect(permissionButtons([other, deny], false).every((b) => b.variant === 'secondary')).toBe(true);
   const managed = permissionButtons([sessionWide, { id: 'approve_once', label: 'Allow once' }, deny], false);
   expect(managed.map((b) => [b.option.id, b.variant])).toEqual([
     ['reject', 'secondary'],
     ['approve_session', 'warning'],
-    ['approve_once', 'positive'],
+    ['approve_once', 'primary'],
   ]);
 });
 

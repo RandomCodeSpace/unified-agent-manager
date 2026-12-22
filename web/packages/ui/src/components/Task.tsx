@@ -15,6 +15,7 @@ import { useApi } from '../ApiContext';
 import {
   LIVE,
   describeError,
+  readOnly,
   offers,
   provider,
   type Badge,
@@ -506,7 +507,15 @@ export const Task = memo(
           working={working}
           {...todos}
         />
-        {agentsShown && <AgentsSection sessionId={session.id} fusion={fusion} />}
+        {agentsShown && (
+          <AgentsSection
+            sessionId={session.id}
+            fusion={fusion}
+            shells={session.background_tasks}
+            locked={readOnly(session)}
+            onOutput={panels.showOutput}
+          />
+        )}
         {!noGit && <ChangesSection changes={panels.changes} onOpen={openChangesAt} />}
         <LinksSection session={linkSession} links={workLinks} actions={workActions} />
       </>

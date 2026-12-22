@@ -40,6 +40,7 @@ import {
   type TodoView,
   type TurnTiming,
 } from '../api';
+import type { BackgroundTasks as BackgroundSnapshot } from '../api';
 import { cn } from '../lib/cn';
 import { fusionStep, phaseCaption, phaseStatus } from '../lib/fusion';
 import { SPEC_TOOL_LABEL, headerWords } from '../lib/spec';
@@ -57,6 +58,8 @@ import {
   tallyWords,
 } from '../lib/todos';
 import { clockTime, useApp, useOffScreen } from './common';
+import { BackgroundTasks } from './BackgroundTasks';
+import type { CommandOutput } from './CommandOutput';
 import { GitLabItemsContext, KindGlyph, PipelineNote, PipelineView, statusLabel } from './GitLabStrip';
 import { useDisclosure } from './Details';
 import { LinkedReader, useLinks } from './Messages';
@@ -527,10 +530,18 @@ function SubagentLine({ s }: Readonly<{ s: Subagent }>) {
 export const AgentsSection = memo(function AgentsSection({
   sessionId,
   fusion,
+  shells,
+  locked = false,
+  onOutput,
 }: Readonly<{
   sessionId: string;
   /** The Thread runs on Copilot Fusion: the sheet lists its turns even with no row here. */
   fusion: boolean;
+  /** The background shells as the provider reports them: their list holds Output and Stop. */
+  shells?: BackgroundSnapshot;
+  /** A read-only Thread stops nothing. */
+  locked?: boolean;
+  onOutput?: (output: CommandOutput) => void;
 }>) {
   const actions = useActions();
   const { meta } = useApp();
@@ -683,6 +694,10 @@ export const AgentsSection = memo(function AgentsSection({
           <ul className="flex flex-col">{finished.map(row)}</ul>
         </Fold>
       )}
+      {/* The shells' own list: each one's status, Output and Stop (a stop is confirmed first). */}
+      <div className="-ml-1.5 flex empty:hidden">
+        <BackgroundTasks sessionId={sessionId} snapshot={shells} locked={locked} onOutput={onOutput} />
+      </div>
     </section>
   );
 });

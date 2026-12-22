@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { openTask, type User } from './render';
+import { openTask, wide, type User } from './render';
 
 /** The output lines the panel shows. */
 const lines = () =>
@@ -19,15 +19,17 @@ afterEach(() => {
 });
 
 async function openOutput(user: User, running: number, task: string, command: string) {
-  await user.click(screen.getByRole('button', { name: `Background tasks: ${running} running` }));
+  await user.click(await screen.findByRole('button', { name: `Background tasks: ${running} running` }));
   const dialog = await screen.findByRole('dialog', { name: 'Background tasks' });
   await user.click(within(dialog).getByRole('button', { name: `Show output of background task: ${task}` }));
   return within(await screen.findByRole('region', { name: `Output of ${command}` }));
 }
 
 test('only a shell whose output can be read offers Output; a snapshot without the field keeps it', async () => {
+  // The shells' list is in the work column's Agents section, beside the conversation on a wide screen.
+  wide();
   const { user } = await openTask('t1');
-  await user.click(screen.getByRole('button', { name: 'Background tasks: 1 running' }));
+  await user.click(await screen.findByRole('button', { name: 'Background tasks: 1 running' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
   // The mock's lint shell is attached: listed, with no Output.
   expect(dialog.getByText('Lint the web package')).toBeTruthy();
@@ -38,6 +40,8 @@ test('only a shell whose output can be read offers Output; a snapshot without th
 });
 
 test('a running background command opens to its output, loads more on request, then follows until the panel closes', async () => {
+  // The shells' list is in the work column's Agents section, beside the conversation on a wide screen.
+  wide();
   const { user } = await openTask('t1');
   const fetch = vi.spyOn(window, 'fetch');
   const panel = await openOutput(
@@ -68,6 +72,8 @@ test('a running background command opens to its output, loads more on request, t
 });
 
 test('a finished background command stays readable to its end, and one whose output is not kept says so', async () => {
+  // The shells' list is in the work column's Agents section, beside the conversation on a wide screen.
+  wide();
   const { user } = await openTask('t1');
   const real = window.fetch;
   const fetch = vi.spyOn(window, 'fetch');
@@ -102,6 +108,8 @@ test('a finished background command stays readable to its end, and one whose out
 });
 
 test('Jump to latest skips the waiting output, says so, and shows the newest lines', async () => {
+  // The shells' list is in the work column's Agents section, beside the conversation on a wide screen.
+  wide();
   const { user } = await openTask('t1');
   const fetch = vi.spyOn(window, 'fetch');
   const panel = await openOutput(user, 1, 'Serve the docs preview', 'npx vite --host 127.0.0.1 --port 8765 docs');

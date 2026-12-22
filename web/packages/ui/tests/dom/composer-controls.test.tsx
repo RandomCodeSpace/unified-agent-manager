@@ -6,7 +6,7 @@ import { api, newRequestId } from '../../src/api';
 import { Picker } from '../../src/components/composer/Picker';
 import * as mockData from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { choose, composer, fill, log, openMenu, openTask, renderApp, withUam } from './render';
+import { choose, composer, fill, log, openMenu, openTask, renderApp, withUam, wide } from './render';
 
 const box = () => within(composer().form!);
 const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
@@ -412,10 +412,11 @@ describe('attachments', () => {
   });
 });
 
-describe('background tasks', () => {
+describe("background tasks (the work column's Agents section)", () => {
   test('a running background shell can be stopped after confirming', async () => {
+    wide();
     const { user } = await openTask('t1');
-    await user.click(screen.getByRole('button', { name: 'Background tasks: 1 running' }));
+    await user.click(await screen.findByRole('button', { name: 'Background tasks: 1 running' }));
     const dialog = await screen.findByRole('dialog', { name: 'Background tasks' });
     expect(within(dialog).getByText('Repeat the redraw tests')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Stop background task: Repeat the redraw tests' }));
@@ -435,8 +436,9 @@ describe('background tasks', () => {
     const refusal = 'Copilot refused the stop and still lists it as running, so it keeps running until it ends.';
     vi.spyOn(api, 'cancelBackgroundTask').mockRejectedValue(new Error(refusal));
     onTestFinished(() => vi.restoreAllMocks());
+    wide();
     const { user, mock } = await openTask('t1');
-    await user.click(screen.getByRole('button', { name: 'Background tasks: 1 running' }));
+    await user.click(await screen.findByRole('button', { name: 'Background tasks: 1 running' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
     await user.click(dialog.getByRole('button', { name: 'Stop background task: Repeat the redraw tests' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Stop/ }));
@@ -463,6 +465,7 @@ describe('background tasks', () => {
     };
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
+    wide();
     const { user } = await openTask('t1');
     const chip = await screen.findByRole('button', { name: 'Background tasks: 1 running' });
     expect(chip.textContent).toBe('1 shell');
@@ -477,6 +480,7 @@ describe('background tasks', () => {
 describe('stopping', () => {
   test('Stop says what it ends: the turn with the attached background shells, then the thread’s background work', async () => {
     // Mock t1 runs a turn and has a background shell: once the turn is stopped, the same button stops the rest.
+    wide();
     const { user } = await openTask('t1');
     const stop = await screen.findByRole('button', { name: 'Stop turn' });
     await user.hover(stop);
@@ -503,6 +507,7 @@ describe('stopping', () => {
     };
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
+    wide();
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: 'Background tasks: 0 running · 1 UAM cannot stop' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));

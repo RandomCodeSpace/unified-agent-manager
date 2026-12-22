@@ -765,8 +765,9 @@ describe('one working ring per place', () => {
     expect(rings(transcript)).toHaveLength(0);
   });
   test('a running background shell reads "Running" in plain words, with no chip or dot', async () => {
+    wide();
     const { user } = await openTask('t1');
-    await user.click(screen.getByRole('button', { name: 'Background tasks: 1 running' }));
+    await user.click(await screen.findByRole('button', { name: 'Background tasks: 1 running' }));
     const dialog = await screen.findByRole('dialog', { name: 'Background tasks' });
     expect(dialog.querySelector('[data-tone]')).toBeNull();
     expect(rings(dialog)).toHaveLength(0);
