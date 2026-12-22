@@ -51,7 +51,6 @@ export function countParts(c: SubagentCounts): CountPart[] {
 }
 
 export const subagentNoun = (n: number) => `${n} ${n === 1 ? 'subagent' : 'subagents'}`;
-export const commandNoun = (n: number) => `${n} ${n === 1 ? 'command' : 'commands'}`;
 
 const parents = new WeakMap<readonly Subagent[], ReadonlyMap<string, Subagent>>();
 
