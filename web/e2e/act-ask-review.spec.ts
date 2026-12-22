@@ -133,6 +133,8 @@ test('Allow all names the request it also allows; session grants are listed in t
     shell('call_switch', 'printf switched > switched.txt'),
     'All done.',
   ]);
+  // Keep the session grant count on the toolbar while a request waits.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await startThread(page, project, 'grant and clear');
   const conv = conversation(page);
   await conv.getByRole('group', { name: 'Write file' }).getByRole('button', { name: 'Allow for this session' }).click();

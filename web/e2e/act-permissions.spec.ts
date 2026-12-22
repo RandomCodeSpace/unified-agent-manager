@@ -197,7 +197,12 @@ test('switching to yolo allows the waiting request; later requests run with no c
   const cards = conversation(page).getByRole('group', { name: 'Run shell command' });
   await expect(cards).toBeVisible();
   await expect(threadState(page, 'Needs permission')).toBeVisible();
-  await pickMode(page, 'Allow all');
+  // With a pending request at 1280px, More holds the same permission controls.
+  await page.getByRole('button', { name: 'More settings: effort, context, permissions and execution' }).click();
+  const allowAll = page.getByRole('menuitemradio', { name: /^Allow all/ });
+  await expect(allowAll).toContainText('Also allows 1 waiting request');
+  await expect(allowAll).toContainText('printf one > one.txt');
+  await allowAll.click();
   await expect(conversation(page).getByText('One written.')).toBeVisible();
   await expect(cards).toHaveCount(0);
   expect(fs.readFileSync(path.join(workdir, 'one.txt'), 'utf8')).toBe('one');
