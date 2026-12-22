@@ -635,7 +635,10 @@ describe('messages', () => {
     expect(footOf(view.getByText('Found it.'))).toBeNull();
     expect(outcomeOf(view.getByText('Found it.'))).toBeTruthy();
     expect(took('Found it.').textContent).toBe('6s');
-    expect(took('Found it.').title).toMatch(/^Ended /);
+    // When it ended is the tip of the button over the line, which opens the turn's details.
+    expect(
+      within(headOf(view.getByText('Found it.'))).getByRole('button', { name: /Show this turn's details$/ }).title,
+    ).toMatch(/^Ended /);
     expect(headOf(view.getByText('Found it.')).textContent).not.toContain('Took');
     // A live turn has no end line: its last row is the live line, and its tokens are nowhere in the words.
     expect(headOf(view.getByText('Patching.'))).toBeNull();

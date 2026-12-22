@@ -173,9 +173,10 @@ test('a failure with no known cause uses the Error vocabulary, folds detail into
   const { user } = await openTask('t4');
   expect((await screen.findByRole('alert')).textContent).toBe('Stopped with an error.');
   expect(screen.queryByText(/^Turn failed/)).toBeNull();
-  expect(log().queryByText('Provider process exited (code 1)')).toBeNull();
+  expect(log().queryByText(/Provider process exited \(code 1\)/)).toBeNull();
   await user.click(endLine());
-  expect(log().getByText('Provider process exited (code 1)')).toBeTruthy();
+  // The details hold the whole sentence the line cuts, then what the provider said.
+  expect(log().getByText(/^Stopped with an error\. Provider process exited \(code 1\)$/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'Resend last prompt' })).toBeTruthy();
 });
