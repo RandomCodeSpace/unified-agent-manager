@@ -1,7 +1,7 @@
 // A waiting Thread says its state once in the header and once on its row; the card says what is asked, and no live
 // line or "Waiting on you" repeats the state (V2-07).
 import type { Page } from '@playwright/test';
-import { askArgs, conversation, expect, startThread, test, threadState, type Project } from './harness';
+import { askArgs, conversation, enterOnRequest, expect, startThread, test, threadState, type Project } from './harness';
 
 const row = (page: Page, project: Project, title: string) =>
   page
@@ -71,7 +71,10 @@ test('a question in the composer: the header keeps its Needs answer pill, the co
   await expect(page.getByRole('main').getByText('Waiting on you')).toHaveCount(0);
 
   await page.getByRole('radio', { name: 'Blue' }).click();
-  await page.getByRole('textbox', { name: 'Your answer' }).press('Enter');
+  await page.getByRole('textbox', { name: 'Your answer' }).focus();
+  await enterOnRequest(page, (timeout) =>
+    expect(page.getByRole('radio', { name: 'Blue' })).toHaveCount(0, { timeout }),
+  );
   await expect(conversation(page).getByText('Colour noted.')).toBeVisible();
   await expect(threadState(page, 'Finished').getByText('Finished', { exact: true })).toBeVisible();
 });

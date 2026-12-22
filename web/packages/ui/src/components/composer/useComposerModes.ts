@@ -30,6 +30,7 @@ import { type Browsing } from '../../lib/history';
 import { rememberFormAnswers } from '../../lib/transcript';
 import { type Pending } from '../Attachments';
 import { type Editing } from '../EditResend';
+import { LATE_CLICK_MS } from '../Interactions';
 import { UNCERTAIN_REWIND, rewindOutcome, rewound } from '../Rewind';
 import {
   BUDGET_REACHED,
@@ -219,6 +220,8 @@ export function useComposerModes({
   const staged = own ? (picks.choices[tab] ?? NO_CHOICES) : NO_CHOICES;
   // The open question is seen, whatever the storage kept.
   const seen = own ? put(picks.seen, tab, true, false) : NO_SEEN;
+  /** The first question the owner never opened, or -1. */
+  const unseen = own ? questions.findIndex((_, i) => !seen[i]) : -1;
   // The storage keeps the open question's text too, so leaving the Task or reloading restores it.
   useEffect(() => {
     if (!own) return;
@@ -239,10 +242,13 @@ export function useComposerModes({
     if (!answeringId) return;
     setPicks((p) => (p.id === answeringId ? { ...p, choices: put(p.choices, tab, choices, NO_CHOICES) } : p));
   }
+  /** When the open question opened: an Enter right after it was not meant for it. */
+  const openedAt = useRef(-Infinity);
   /** Opens question `i`: the textarea gives up the open question's text and takes `i`'s. */
   function openTab(i: number) {
     if (!own || i === tab || i < 0 || i >= questions.length) return;
     setAdvancing(null);
+    openedAt.current = performance.now();
     const next = picks.typed[i] ?? '';
     setPicks((p) => ({ ...p, tab: i, typed: put(p.typed, tab, text, ''), seen: put(p.seen, i, true, false) }));
     setText(next);
@@ -289,10 +295,18 @@ export function useComposerModes({
    */
   function confirm(): boolean {
     setAdvancing(null);
-    const unseen = questions.findIndex((_, i) => !seen[i]);
-    if (!own || unseen < 0) return false;
+    if (unseen < 0) return false;
     moveOn(unseen);
     return true;
+  }
+  /**
+   * Enter in a form of several questions does what a double click does (owner, 2026-12-22): it opens a question never
+   * opened, so no key sends a recommendation nobody saw. True when the key is spent; false when it sends. A held key,
+   * or a second press right after a question opened, does neither.
+   */
+  function enterAnswer(held: boolean): boolean {
+    if (questions.length < 2) return false;
+    return held || performance.now() - openedAt.current < LATE_CLICK_MS || confirm();
   }
   const [parked, setParked] = useState<{ id: string; text: string; files: string[]; uploads: Pending[] } | null>(null);
   // Editing a past prompt parks the draft the same way; the edit's buffer starts as that prompt.
@@ -375,9 +389,9 @@ export function useComposerModes({
     rewound?: boolean;
   } | null>(null);
 
-  // A request that arrives over what the owner was writing takes no Enter for a moment: that key was for their own
-  // message, not for an option staged before they could read it. A request arriving on an empty composer answers at once.
-  const answerGuard = useArrivalGuard(answeringId, !!(text.trim() || files.length || uploads.length));
+  // A request that arrives takes no Enter for a moment, on an empty composer too (owner, 2026-12-22): that key was for
+  // something else, not for an option staged before the owner could read it.
+  const answerGuard = useArrivalGuard(answeringId);
   const answerInFlight = useRef(false);
 
   // A question arriving on a desktop is an invitation to answer: the composer takes focus when nothing
@@ -587,6 +601,7 @@ export function useComposerModes({
     tab,
     picks: own ? picks : NO_PICKS,
     seen,
+    unopened: unseen >= 0,
     formPicks,
     openTab,
     picked,
@@ -600,6 +615,7 @@ export function useComposerModes({
     editNote,
     answerGuard,
     clearLatestDraft,
+    enterAnswer,
     sendAnswer,
     queueParked,
     decline,

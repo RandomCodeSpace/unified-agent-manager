@@ -1005,6 +1005,7 @@ function ComposerView({
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
+      if (modes.enterAnswer(e.repeat)) return;
       void send(e.ctrlKey || e.metaKey ? modified : enter);
     }
   }
@@ -1164,6 +1165,7 @@ function ComposerView({
           onConfirm={() => {
             if (!modes.confirm()) void modes.sendAnswer(cannotSubmit);
           }}
+          onEnter={modes.enterAnswer}
         />
       )}
       {answering?.kind === 'question' &&
@@ -1341,6 +1343,7 @@ function ComposerView({
           newTask={newTask}
           subagent={subagent}
           answering={answering}
+          unopened={modes.unopened}
           editing={!!modes.editing}
           hasText={!!text.trim()}
           staged={modes.staged}

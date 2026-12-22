@@ -1,7 +1,19 @@
 // Where the agent needs the user: questions, Needs you across Threads, one Thread in two pages.
 import fs from 'node:fs';
 import path from 'node:path';
-import { askArgs, conversation, expect, newThread, send, startThread, test, threadState, toolResult } from './harness';
+import {
+  askArgs,
+  conversation,
+  enterOnRequest,
+  expect,
+  newThread,
+  send,
+  startThread,
+  test,
+  threadState,
+  toolResult,
+  type Model,
+} from './harness';
 import { script } from './activity-helpers';
 
 test('questions: the recommended choice arrives staged, Enter sends it, several choices go together, and Decline declines', async ({
@@ -34,7 +46,7 @@ test('questions: the recommended choice arrives staged, Enter sends it, several 
   // The recommended option arrives staged (owner, 2026-12-17): Enter in the empty box sends it.
   await expect(blue).toBeChecked();
   await expect(answer).toBeFocused();
-  await answer.press('Enter');
+  await enterOnRequest(page, (timeout) => expect(blue).toHaveCount(0, { timeout }));
   await expect(conversation(page).getByText('Colour noted.')).toBeVisible();
   expect(toolResult(model, 'call_colour')).toContain('Blue');
 
@@ -52,6 +64,7 @@ test('questions: the recommended choice arrives staged, Enter sends it, several 
   await send(page, 'ask the size');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
   // Without a recommended option nothing is staged: Enter in the empty box sends nothing.
+  await expect(page.getByRole('button', { name: /^Answer/ })).toHaveAttribute('aria-disabled', 'true');
   await answer.press('Enter');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
   expect(toolResult(model, 'call_size')).toBeUndefined();
@@ -61,11 +74,8 @@ test('questions: the recommended choice arrives staged, Enter sends it, several 
   expect(toolResult(model, 'call_size')).not.toMatch(/Small|Large/);
 });
 
-test('a form of several questions: a tab each on the composer, recommended picks, a click moves on, a double click confirms', async ({
-  page,
-  project,
-  model,
-}) => {
+/** Answers `ask three things` with a form: two choices with a recommendation, then an optional note. */
+function askThreeThings(model: Model) {
   const choice = (value: string, title: string) => ({ const: value, title });
   script(model, { userMessage: 'ask three things' }, [
     [
@@ -99,6 +109,14 @@ test('a form of several questions: a tab each on the composer, recommended picks
     ],
     'Form noted.',
   ]);
+}
+
+test('a form of several questions: a tab each on the composer, recommended picks, a click moves on, a double click confirms', async ({
+  page,
+  project,
+  model,
+}) => {
+  askThreeThings(model);
   await startThread(page, project, 'ask three things');
   const tabs = page.getByRole('tablist', { name: 'Questions' }).getByRole('tab');
   await expect(tabs).toHaveText(['Approach, answered', 'Target, Recommended picked', 'Notes, not answered']);
@@ -120,6 +138,33 @@ test('a form of several questions: a tab each on the composer, recommended picks
   expect(result).toContain('a_approach=merge');
   expect(result).toContain('b_target=production');
   expect(result).toContain('c_notes=Mention the rollout');
+});
+
+test('Enter in a form of several questions opens each question never opened, then sends', async ({
+  page,
+  project,
+  model,
+}) => {
+  askThreeThings(model);
+  await startThread(page, project, 'ask three things');
+  const tabs = page.getByRole('tablist', { name: 'Questions' }).getByRole('tab');
+  const answer = page.getByRole('button', { name: 'Answer', exact: true });
+  await expect(tabs).toHaveText(['Approach, answered', 'Target, Recommended picked', 'Notes, not answered']);
+  await expect(page.getByRole('textbox', { name: 'Your answer' })).toBeFocused();
+  // The button names Enter as its key only once Enter sends.
+  await expect(answer).not.toHaveAttribute('aria-keyshortcuts', 'Enter');
+  for (const next of [1, 2]) {
+    await enterOnRequest(page, (timeout) =>
+      expect(tabs.nth(next)).toHaveAttribute('aria-selected', 'true', { timeout }),
+    );
+    expect(toolResult(model, 'call_form')).toBeUndefined();
+  }
+  await expect(answer).toHaveAttribute('aria-keyshortcuts', 'Enter');
+  await enterOnRequest(page, (timeout) => expect(tabs).toHaveCount(0, { timeout }));
+  await expect(conversation(page).getByText('Form noted.')).toBeVisible();
+  const result = toolResult(model, 'call_form') ?? '';
+  expect(result).toContain('a_approach=rebase');
+  expect(result).toContain('b_target=staging');
 });
 
 test('Needs you: a Thread waiting on permission is flagged in the sidebar while another Thread is open, and clears once answered', async ({

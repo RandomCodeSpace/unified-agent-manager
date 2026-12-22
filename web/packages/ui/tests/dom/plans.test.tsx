@@ -220,6 +220,8 @@ describe('native plan review', () => {
     await user.type(composer(), 'Maybe revise');
     await user.click(box().getByRole('radio', { name: 'Leave planning' }));
     expect(composer().value).toBe('');
+    // A review that just came takes no Enter.
+    await new Promise((r) => setTimeout(r, ARRIVAL_GUARD_MS));
     await user.keyboard('{Enter}');
     await waitFor(() => expect(mock.received).toHaveLength(1));
     expect(mock.received[0].body).toEqual({ plan: { action: 'exit_only' } });

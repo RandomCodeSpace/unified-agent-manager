@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   conversation,
+  enterOnRequest,
   expect,
   lastUserText,
   newThread,
@@ -346,8 +347,8 @@ test('plan review: Plan ready asks for an answer, feedback revises the plan, and
   await expect(reader).toBeHidden();
 
   await page.getByRole('textbox', { name: 'Your answer' }).fill('also add a test');
-  await page.keyboard.press('Enter');
-  await expect(conversation(page).getByText('Plan revision requested · - Add hello.sh also add a test')).toBeVisible();
+  const revised = conversation(page).getByText('Plan revision requested · - Add hello.sh also add a test');
+  await enterOnRequest(page, (timeout) => expect(revised).toBeVisible({ timeout }));
   await expect(composer.getByText('- Add hello.sh and a test')).toBeVisible();
   await composer.getByRole('button', { name: 'Read plan' }).click();
   await expect(reader.getByText('Revision 2')).toBeVisible();

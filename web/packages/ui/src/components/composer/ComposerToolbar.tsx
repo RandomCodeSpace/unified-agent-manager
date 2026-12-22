@@ -93,6 +93,7 @@ function ComposerToolbarView({
   newTask,
   subagent,
   answering,
+  unopened,
   editing,
   hasText,
   staged,
@@ -164,6 +165,8 @@ function ComposerToolbarView({
   newTask?: NewTask;
   subagent?: Subagent;
   answering: Answering | null;
+  /** A question of the form was never opened: Enter opens it, and only the button sends. */
+  unopened: boolean;
   editing: boolean;
   /** The text box holds more than blanks. */
   hasText: boolean;
@@ -399,7 +402,9 @@ function ComposerToolbarView({
     return (
       <>
         {answering
-          ? 'Answer (Enter)'
+          ? unopened
+            ? 'Send every answer. Enter opens the next question first'
+            : 'Answer (Enter)'
           : cmdName === ASIDE_COMMAND
             ? cmdArgs
               ? 'Ask aside (Enter): never sent to the agent'
@@ -677,6 +682,7 @@ function ComposerToolbarView({
   // A question, a plan or a secret: its buttons sit at the right of the answer's text field (the composer's row).
   if (answering) {
     const question = answering.kind === 'question';
+    const enterSends = !unopened && secret?.input !== 'confirm';
     return (
       <div className={cn('ml-auto flex shrink-0 items-center gap-1.5', secret && 'pt-2')}>
         {fileControl}
@@ -753,7 +759,7 @@ function ComposerToolbarView({
             size="md"
             variant="primary"
             aria-label={blocked ? `${sendLabel}. ${blocked}` : sendLabel}
-            aria-keyshortcuts={secret?.input === 'confirm' ? undefined : 'Enter'}
+            aria-keyshortcuts={enterSends ? 'Enter' : undefined}
             className="px-3"
             loading={loadingSend}
             aria-disabled={sendOff || undefined}
@@ -762,9 +768,9 @@ function ComposerToolbarView({
               if (sendOff) e.preventDefault();
             }}
           >
-            {/* The name in words, so Answer never reads as another Send; Enter is its key. */}
+            {/* The name in words, so Answer never reads as another Send; Enter is its key once no question is unopened. */}
             <span>{sendLabel}</span>
-            {!phone && secret?.input !== 'confirm' && (
+            {!phone && enterSends && (
               <kbd aria-hidden="true" className="font-sans text-caption opacity-70">
                 ↵
               </kbd>

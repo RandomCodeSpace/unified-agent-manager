@@ -431,6 +431,7 @@ function ChoiceSet({
   disabled,
   ...props
 }: Pick<ComponentProps<'fieldset'>, 'className' | 'children' | 'disabled' | 'aria-labelledby' | 'aria-describedby'> & {
+  onKeyDownCapture?: (event: KeyboardEvent<HTMLElement>) => void;
   'data-field'?: number;
   multiple: boolean;
   name: string;
@@ -608,6 +609,7 @@ export function ComposerQuestion({
   onTab,
   onPicked,
   onConfirm,
+  onEnter,
 }: Readonly<{
   interaction: Interaction;
   questions: Question[];
@@ -626,6 +628,8 @@ export function ComposerQuestion({
   onPicked: () => void;
   /** A double click confirmed a single-choice option. */
   onConfirm: () => void;
+  /** Enter on an option, `held` when the key repeats: true when it opened another question instead of sending. */
+  onEnter: (held: boolean) => boolean;
 }>) {
   const labelId = useId();
   const interactionId = interaction.id;
@@ -708,6 +712,11 @@ export function ComposerQuestion({
               aria-labelledby={labelId}
               className="mt-1 flex min-w-0 flex-col"
               disabled={disabled}
+              onKeyDownCapture={(e) => {
+                if (e.key !== 'Enter' || !onEnter(e.repeat)) return;
+                e.preventDefault();
+                e.stopPropagation();
+              }}
             >
               {question.choices!.map((c) => (
                 <ChoiceRow
