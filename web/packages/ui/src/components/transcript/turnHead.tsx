@@ -230,7 +230,9 @@ export const TurnHead = memo(
       !!outcome.chips ||
       !!timing?.output_tokens ||
       !!timing?.budget_wrap_at ||
-      !!ending?.detail;
+      !!ending?.detail ||
+      // The line cuts a long sentence: its details have all of it.
+      !!ending?.sentence;
     const said = [
       early && `${early.word}${early.sentence ? `: ${early.sentence}` : ''}`,
       elapsed,
@@ -263,7 +265,7 @@ export const TurnHead = memo(
       const parts: ReactNode[] = [
         early && <Early key="early" early={early} />,
         elapsed && (
-          <span key="time" className="shrink-0" title={at ? `Ended ${dateTime(at)}` : undefined}>
+          <span key="time" className="shrink-0">
             {elapsed}
           </span>
         ),
@@ -304,6 +306,8 @@ export const TurnHead = memo(
                 aria-expanded={open}
                 aria-controls={opened ? timelineId : undefined}
                 aria-label={`${said.join(', ')}${said.length ? '. ' : ''}Show this turn's details`}
+                // It lies over the line, so the line's tips are its own.
+                title={[early?.sentence, at && `Ended ${dateTime(at)}`].filter(Boolean).join('\n') || undefined}
                 className="absolute -inset-x-1 inset-y-0 rounded-sm pointer-coarse:-inset-y-2.5"
                 onClick={toggle}
               />
@@ -581,7 +585,7 @@ export function TurnStatus({
   const said = [early && `${early.word}${early.sentence ? `: ${early.sentence}` : ''}`, elapsed, empty && 'No reply']
     .filter(Boolean)
     .join(', ');
-  const detail = ending?.detail;
+  const detail = [ending?.sentence, ending?.detail].filter(Boolean).join('\n');
   return (
     <div className="flex min-w-0 flex-col">
       <div data-turn-end="" className={cn(END, 'animate-fade-in')}>

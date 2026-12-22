@@ -205,8 +205,8 @@ export function useEventStream({
       window.clearTimeout(batch);
       frame = 0;
       batch = 0;
-      flushed = performance.now();
       if (!queue.length) return;
+      flushed = performance.now();
       const data = queue;
       queue = [];
       dispatch({ type: 'updates', data });
@@ -346,7 +346,13 @@ export function useEventStream({
           if (!frame && !batch) {
             const wait = flushed + STREAM_BATCH_MS - performance.now();
             if (wait <= 0) frame = requestAnimationFrame(flush);
-            else batch = window.setTimeout(() => (frame ||= requestAnimationFrame(flush)), wait);
+            else
+              batch = window.setTimeout(() => {
+                batch = 0;
+                // Hidden since: no frame comes.
+                if (document.hidden) flush();
+                else frame ||= requestAnimationFrame(flush);
+              }, wait);
           }
           return;
         }

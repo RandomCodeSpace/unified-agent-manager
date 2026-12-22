@@ -32,7 +32,9 @@ const TESTS =
  */
 export function liveNow(session: SessionDetail, compacting: boolean): LiveNow | null {
   const live = liveLine(session, compacting);
-  const started = session.turn_timings?.at(-1)?.started_at;
+  // Until the new turn's timing comes, the last one is the turn before: its clock is not this turn's.
+  const turn = session.turn_timings?.at(-1);
+  const started = turn?.state === 'working' && !turn.ended_at ? turn.started_at : undefined;
   if (!live) return { verb: 'Thinking', since: started, tone: 'activity' };
   if (live.mark === 'you') return { verb: live.phase, detail: live.detail, since: live.since, tone: 'attention' };
   if (live.mark === 'ring') {
@@ -112,7 +114,7 @@ export const LiveLine = forwardRef<
   const context = useContext(LiveNowContext);
   const now = agent ? null : context;
   const verb = now?.verb ?? (agent ? 'Working' : 'Thinking');
-  const since = now?.since ?? timing?.started_at;
+  const since = now?.since ?? (timing?.ended_at ? undefined : timing?.started_at);
   const tick = useSecond(!!since);
   const ms = since ? tick - Date.parse(since) : Number.NaN;
   const clock = Number.isFinite(ms) ? liveClock(ms) : '';

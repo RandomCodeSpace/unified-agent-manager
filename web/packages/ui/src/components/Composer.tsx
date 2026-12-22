@@ -438,7 +438,8 @@ function ComposerView({
   useEffect(() => {
     if (busy || !refocus.current) return;
     refocus.current = false;
-    textarea.current?.focus();
+    // A secret has its own field in the text's place.
+    (textarea.current ?? document.getElementById('composer-secret'))?.focus();
   }, [busy]);
 
   // Applies a caret position chosen by a pick once the new text is in the DOM.
@@ -1343,7 +1344,8 @@ function ComposerView({
           editing={!!modes.editing}
           hasText={!!text.trim()}
           staged={modes.staged}
-          cmd={cmd}
+          cmdName={cmd?.name ?? ''}
+          cmdArgs={!!cmd?.args}
           asideOK={pickers.asideOK}
           locked={locked}
           settledRow={settledRow}
