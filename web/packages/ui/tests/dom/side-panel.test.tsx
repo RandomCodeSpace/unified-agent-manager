@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { AppContext, type AppContextValue } from '../../src/components/common';
-import { SidePanel } from '../../src/components/ui/side-panel';
+import { PanelWidthButton, SidePanel } from '../../src/components/ui/side-panel';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -10,6 +10,7 @@ function panel(inline = true, open = true, onClosed = vi.fn()) {
     <AppContext.Provider value={{ narrow: false } as AppContextValue}>
       <SidePanel id="changes" label="Changes" inline={inline} open={open} onClose={vi.fn()} onClosed={onClosed}>
         Changes
+        <PanelWidthButton />
       </SidePanel>
     </AppContext.Provider>
   );
@@ -21,9 +22,9 @@ test('panel width still changes when the browser blocks storage', () => {
   });
   render(panel());
   const handle = screen.getByRole('separator');
-  expect(handle.getAttribute('aria-valuenow')).toBe('440');
-  fireEvent.keyDown(handle, { key: 'ArrowRight' });
-  expect(handle.getAttribute('aria-valuenow')).toBe('424');
+  expect(handle.getAttribute('aria-valuenow')).toBe('320');
+  fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+  expect(handle.getAttribute('aria-valuenow')).toBe('336');
 });
 
 test('removing the drag handle releases the page cursor and selection', () => {
@@ -43,4 +44,47 @@ test('switching to a sheet during an inline exit completes the close', async () 
   rerender(panel(true, false, closed));
   rerender(panel(false, false, closed));
   await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+});
+
+test('widen and restore are temporary, and a divider edit takes over while wide', () => {
+  const key = 'uam.panel.changes';
+  localStorage.setItem(key, '400');
+  const { rerender } = render(panel());
+  const handle = screen.getByRole('separator');
+  const width = () => Number(handle.getAttribute('aria-valuenow'));
+  expect(width()).toBe(400);
+  const button = screen.getByRole('button', { name: 'Widen details' });
+  fireEvent.click(button);
+  expect(width()).toBeGreaterThan(400);
+  expect(localStorage.getItem(key)).toBe('400');
+  expect(screen.getByRole('button', { name: 'Restore details width' })).toBe(button);
+  fireEvent.click(button);
+  expect(width()).toBe(400);
+  fireEvent.click(button);
+  const wide = width();
+  fireEvent.keyDown(handle, { key: 'ArrowRight' });
+  expect(width()).toBe(wide - 16);
+  expect(localStorage.getItem(key)).toBe(String(width()));
+  expect(screen.getByRole('button', { name: 'Widen details' })).toBe(button);
+  fireEvent.doubleClick(handle);
+  expect(width()).toBe(320);
+  rerender(panel(false));
+  expect(screen.queryByRole('button', { name: 'Widen details' })).toBeNull();
+});
+
+test('a divider click and a switch to a sheet keep the temporary width', () => {
+  localStorage.removeItem('uam.panel.changes');
+  const { rerender } = render(panel());
+  fireEvent.click(screen.getByRole('button', { name: 'Widen details' }));
+  const handle = screen.getByRole('separator');
+  const width = handle.getAttribute('aria-valuenow');
+  handle.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 640 });
+  fireEvent.pointerUp(handle, { pointerId: 1, clientX: 640 });
+  expect(localStorage.getItem('uam.panel.changes')).toBeNull();
+  rerender(panel(false));
+  rerender(panel());
+  expect(screen.getByRole('complementary').style.getPropertyValue('--panel-w')).toBe(`${width}px`);
+  fireEvent.click(screen.getByRole('button', { name: 'Restore details width' }));
+  expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('320');
 });

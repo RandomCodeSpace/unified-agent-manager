@@ -284,9 +284,10 @@ test('only a read-only template bound to the record fields is replaced', () => {
     }),
     "a Status's tone may read a presentational field",
   );
-  assert.ok(
-    parts((c) => (c.find((x) => x.id === 'time')!.text = 'seconds')),
-    'literal text is allowed (the List view keeps it)',
+  assert.equal(
+    parts((c) => (c.find((x) => x.id === 'time')!.text = 'Estimate only')),
+    null,
+    'a literal note stays visible in the authored rows',
   );
 });
 

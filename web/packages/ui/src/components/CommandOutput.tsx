@@ -4,7 +4,7 @@ import type { CommandResult } from '../api';
 import { useInlineEscape } from '../lib/overlays';
 import { BackgroundOutput } from './BackgroundOutput';
 import { Markdown } from './common';
-import { PanelHeader, SidePanel } from './ui/side-panel';
+import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button } from './ui/button';
 
 /** A native command's output (`/context`, `/env`, `/skills`…), read beside the conversation. */
@@ -79,7 +79,6 @@ export function CommandOutputPanel({
       onClose={onClose}
       onClosed={onClosed}
       label="Command output"
-      defaultWidth={520}
     >
       {/* Marks the panel's content, so a close returns focus only when focus was in here. */}
       <div data-command-output="" className="contents">
@@ -89,6 +88,7 @@ export function CommandOutputPanel({
             {heading}
           </span>
           <span className="flex-1" />
+          <PanelWidthButton />
           <Button size="icon-md" aria-label="Close command output" className="text-muted" onClick={onClose}>
             <X />
           </Button>

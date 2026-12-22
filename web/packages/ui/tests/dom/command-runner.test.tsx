@@ -254,6 +254,21 @@ test('the dock keeps its height across Threads and resizes from the keyboard', a
   expect(screen.getByRole('region', { name: 'Terminal' })).toBe(d.region);
 });
 
+test('reset in a short window keeps the dock inside its height limit', async () => {
+  const height = window.innerHeight;
+  try {
+    window.innerHeight = 500;
+    const d = await openDock();
+    const handle = d.dock.getByRole('separator');
+    handle.focus();
+    await d.user.keyboard('{Enter}');
+    expect(handle.getAttribute('aria-valuenow')).toBe('220');
+    expect(d.region.style.getPropertyValue('--panel-h')).toBe('220px');
+  } finally {
+    window.innerHeight = height;
+  }
+});
+
 test('a drag on the dock edge hands focus back, and typing on the edge never reaches the composer', async () => {
   const d = await openDock();
   const handle = d.dock.getByRole('separator');

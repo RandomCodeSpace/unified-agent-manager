@@ -98,6 +98,7 @@ async function components(api, environment = {}) {
     'Note',
     'Skeleton',
     'PanelHeader',
+    'PanelWidthButton',
     'SidePanel',
     'Button',
     'Checkbox',

@@ -2,15 +2,15 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleCheck,
+  CircleX,
   Filter,
   ListTree,
   SkipForward,
   TriangleAlert,
-  X,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -143,8 +143,8 @@ function headingBefore(element: Element | null): string {
 }
 
 const STATUS_LABEL: Record<CellStatus, { Icon: LucideIcon; tone: string; word: string }> = {
-  ok: { Icon: Check, tone: 'text-success', word: 'pass' },
-  fail: { Icon: X, tone: 'text-error', word: 'fail' },
+  ok: { Icon: CircleCheck, tone: 'text-success', word: 'pass' },
+  fail: { Icon: CircleX, tone: 'text-error', word: 'fail' },
   warn: { Icon: TriangleAlert, tone: 'text-warning', word: 'warning' },
   skip: { Icon: SkipForward, tone: 'text-muted', word: 'skipped' },
 };
@@ -154,9 +154,13 @@ function StatusLabel({ status, text }: Readonly<{ status: CellStatus; text: stri
   const { Icon, tone, word } = STATUS_LABEL[status];
   const words = /\p{L}/u.test(text);
   return (
-    <span className={cn('inline-flex items-center gap-1 text-eyebrow uppercase', tone)}>
-      <Icon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={2.25} />
-      {words ? text.trim() : <span className="sr-only">{word}</span>}
+    <span className={cn('inline-flex items-center gap-1.5 align-middle text-caption font-medium', tone)}>
+      <Icon aria-hidden="true" className="size-4 shrink-0" />
+      {words ? (
+        <span className="lowercase first-letter:uppercase">{text.trim()}</span>
+      ) : (
+        <span className="sr-only">{word}</span>
+      )}
     </span>
   );
 }
@@ -365,10 +369,10 @@ export const DataTable = memo(function DataTable({
     };
   }, []);
   return (
-    <div ref={named} className="my-2.5 min-w-0 max-w-full in-[.transcript_.md]:w-fit">
+    <div ref={named} className="my-3 min-w-0 max-w-full">
       {/* Long cells wrap; a table wider than the message (its headings do not break inside a word) scrolls sideways in this box, never the page. */}
       <div
-        className="table-scroll-wrap min-w-0 max-w-full"
+        className="table-scroll-wrap min-w-0 max-w-full rounded-md in-[.md]:bg-raised in-[.md]:shadow-raised"
         data-scroll-left={overflowX.left || undefined}
         data-scroll-right={overflowX.right || undefined}
       >
@@ -389,7 +393,7 @@ export const DataTable = memo(function DataTable({
           // Only a table of more than 12 rows folds to a scrolling box; a shorter one shows every row.
           data-fold={rows.length > SHORT_TABLE || undefined}
           data-comparison={comparison >= 0 || undefined}
-          className="max-w-full overflow-auto [overflow-wrap:normal] data-fold:max-h-[32rem] pointer-coarse:data-fold:max-h-none"
+          className="max-w-full overflow-auto rounded-[inherit] [overflow-wrap:normal] data-fold:max-h-[32rem] pointer-coarse:data-fold:max-h-none"
         >
           <table className="data-table w-full">
             <thead>
@@ -424,7 +428,7 @@ export const DataTable = memo(function DataTable({
                         )}
                       >
                         <span className="min-w-0">{column.heading ?? column.name}</span>
-                        {/* One small control per column: 20px so the head row stays 28px, with the `icon-sm` hit area (32px, 44px on a coarse pointer) without taking width.
+                        {/* One small control per column: 20px with the `icon-sm` hit area (32px, 44px on a coarse pointer) without taking width.
                             It keeps its place but shows only on the head's hover or its focus, while it holds a sort, filter or group or its menu is open, and on a touch screen. */}
                         {streaming ? (
                           <span aria-hidden="true" className="size-5 shrink-0" />
@@ -787,8 +791,12 @@ export function MarkdownTable({ children, streaming }: Readonly<{ children?: Rea
   // Large streams and tables without a header keep the parser markup.
   return (
     <InTableContext.Provider value>
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard-accessible overflow, as for completed tables. */}
-      <section aria-label="Table" tabIndex={0} className="my-2.5 max-w-full overflow-auto in-[.transcript]:w-fit">
+      <section
+        aria-label="Table"
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard-accessible overflow, as for completed tables.
+        tabIndex={0}
+        className="my-3 max-w-full overflow-auto rounded-md bg-raised shadow-raised"
+      >
         <table className="data-table table-stream w-full">{children}</table>
       </section>
     </InTableContext.Provider>

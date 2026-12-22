@@ -20,7 +20,7 @@ import {
 } from '../lib/previewContext';
 import { Note, Skeleton, timeAgo } from './common';
 import { Tip } from './ui/tooltip';
-import { PanelHeader, SidePanel } from './ui/side-panel';
+import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button, buttonVariants } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
 
@@ -262,18 +262,11 @@ export function ArtifactsPanel({
   const doomed = confirm.target;
 
   return (
-    <SidePanel
-      id="artifacts"
-      inline={inline}
-      open={open}
-      onClose={onClose}
-      onClosed={onClosed}
-      label="Published pages"
-      defaultWidth={380}
-    >
+    <SidePanel id="artifacts" inline={inline} open={open} onClose={onClose} onClosed={onClosed} label="Published pages">
       <PanelHeader>
         <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted" />
         <h2 className="min-w-0 flex-1 truncate text-title text-ink">Published pages</h2>
+        <PanelWidthButton />
         <Button size="icon-md" aria-label="Close published pages" className="text-muted" onClick={onClose}>
           <X />
         </Button>

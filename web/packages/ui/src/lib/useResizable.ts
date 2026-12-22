@@ -1,13 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type PointerEvent,
-  type RefObject,
-} from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { readJSON, writeJSON } from './storage';
 
 /** The chat column keeps at least this much room beside an inline panel. */
@@ -18,8 +9,10 @@ const STEP = 16;
 
 export interface Resizable {
   /** Put on the panel; its size is the `--panel-w` (or, for a bottom panel, `--panel-h`) custom property set here through CSSOM (no inline markup). */
-  panelRef: RefObject<HTMLElement | null>;
+  panelRef: (panel: HTMLElement | null) => void;
   width: number;
+  wide: boolean;
+  toggleWide: () => void;
   min: number;
   max: number;
   /** Spread on the drag handle: pointer, keyboard and double-click resizing. */
@@ -46,63 +39,63 @@ export interface Resizable {
  * panel whose height the user drags on its top edge. The size is written straight to a CSS
  * custom property during the drag (no React re-render per move, no layout thrash) and saved
  * to localStorage per panel when the drag ends. Double-click resets; arrow keys step 16px
- * (64 with Shift); Home/End go to the limits. `prefer` widens the panel to at least that much
- * while it is set, as far as the row allows, without changing the stored size.
+ * (64 with Shift); Home/End go to the limits. Widen is temporary. Only the divider
+ * changes the saved size, and a reset follows the responsive default again.
  */
 export function useResizable(
   key: string,
   fallback: number,
   minWidth = 320,
   axis: 'x' | 'y' = 'x',
-  prefer = 0,
+  room = 0,
 ): Resizable {
   const y = axis === 'y';
   const storageKey = `uam.panel.${key}`;
-  const panelRef = useRef<HTMLElement | null>(null);
-  // Before the panel mounts its row is unknown: the viewport less the sidebar stands in.
-  const [max, setMax] = useState(() => (y ? maxHeight(minWidth) : maxWidth(minWidth, null)));
-  const [stored, setStored] = useState(() => read(storageKey) ?? fallback);
-  // The effective width is derived, so a viewport change re-clamps without touching state.
-  const width = clamp(Math.max(stored, prefer), minWidth, max);
+  const panel = useRef<HTMLElement | null>(null);
+  const [height, setHeight] = useState(() => maxHeight(minWidth));
+  const [stored, setStored] = useState(() => read(storageKey));
+  const [wide, setWide] = useState(false);
+  const max = y ? height : Math.max(minWidth, Math.min(880, room - COLUMN_MIN));
+  const normal = clamp(stored ?? fallback, minWidth, max);
+  // Leave a readable conversation alongside the wider view. The divider can go farther.
+  const width = wide ? Math.min(max, Math.max(normal + 160, Math.round(room * 0.45))) : normal;
   // `from` is what had focus before the press moved it to the handle; the drag hands it back.
   const drag = useRef<{ at: number; w: number; from: Element | null } | null>(null);
   const at = (e: PointerEvent<HTMLElement>) => (y ? e.clientY : e.clientX);
   const cursor = y ? 'cursor-row-resize' : 'cursor-col-resize';
 
-  // A side panel's room is its row's width, which also changes when the sidebar collapses or expands.
   useLayoutEffect(() => {
-    const row = y ? null : panelRef.current?.parentElement;
-    const onResize = () => setMax(y ? maxHeight(minWidth) : maxWidth(minWidth, row));
-    onResize();
+    if (!y) return;
+    const onResize = () => setHeight(maxHeight(minWidth));
     window.addEventListener('resize', onResize);
-    const observer = row && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
-    if (row) observer?.observe(row);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      observer?.disconnect();
-    };
+    return () => window.removeEventListener('resize', onResize);
   }, [minWidth, y]);
 
   const apply = useCallback(
     (w: number) => {
-      panelRef.current?.style.setProperty(y ? '--panel-h' : '--panel-w', `${w}px`);
+      panel.current?.style.setProperty(y ? '--panel-h' : '--panel-w', `${w}px`);
     },
     [y],
   );
 
-  // Keep the element in step with the effective width (mount, reset, keyboard, viewport change).
-  useEffect(() => {
-    apply(width);
-  }, [width, apply]);
+  // Returning from a sheet creates a new element even when the width is unchanged.
+  const panelRef = useCallback(
+    (node: HTMLElement | null) => {
+      panel.current = node;
+      if (node) apply(width);
+    },
+    [width, apply],
+  );
 
   const commit = useCallback(
-    (w: number) => {
-      const next = clamp(w, minWidth, max);
+    (w: number | null) => {
+      const next = w === null ? null : clamp(w, minWidth, max);
+      setWide(false);
       setStored(next);
-      apply(next);
+      apply(next ?? clamp(fallback, minWidth, max));
       writeJSON(storageKey, next);
     },
-    [minWidth, max, apply, storageKey],
+    [minWidth, max, apply, storageKey, fallback],
   );
 
   const handleProps: Resizable['handleProps'] = {
@@ -137,7 +130,8 @@ export function useResizable(
       restoreFocus(drag.current.from, e.currentTarget);
       drag.current = null;
       document.body.classList.remove(cursor, 'select-none');
-      commit(w);
+      if (w === width) apply(width);
+      else commit(w);
     },
     onPointerCancel: (e) => {
       if (!drag.current) return;
@@ -153,24 +147,19 @@ export function useResizable(
       else if (e.key === (y ? 'ArrowDown' : 'ArrowRight')) next = width - step;
       else if (e.key === 'Home') next = max;
       else if (e.key === 'End') next = minWidth;
-      else if (e.key === 'Enter') next = fallback;
+      else if (e.key === 'Enter') {
+        e.preventDefault();
+        commit(null);
+        return;
+      }
       if (next === null) return;
       e.preventDefault();
       commit(next);
     },
-    onDoubleClick: () => commit(fallback),
+    onDoubleClick: () => commit(null),
   };
 
-  return { panelRef, width, min: minWidth, max, handleProps };
-}
-
-/** The widest a side panel may be: its row (the main pane beside the sidebar, open or collapsed) less the chat column's minimum. */
-function maxWidth(min: number, row: HTMLElement | null | undefined): number {
-  const room =
-    row?.clientWidth ||
-    window.innerWidth -
-      (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--spacing-rail')) || 0);
-  return Math.max(min, Math.min(880, room - COLUMN_MIN));
+  return { panelRef, width, min: minWidth, max, wide, toggleWide: () => setWide((v) => !v), handleProps };
 }
 
 function maxHeight(min: number): number {

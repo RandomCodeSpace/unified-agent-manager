@@ -3,8 +3,8 @@
  * components and kept live by the `surface` event. Inputs write to a local copy of the data
  * model; a newer version from the server replaces it but keeps the owner's unsent edits where
  * the agent left that value alone. Text is always plain text; an unknown component draws
- * nothing. The renderer, not the model, keeps the card designed (DESIGN.md Cards): uam's own
- * "Card from the agent" line, one house card, nested Cards flat, a title line, packed short
+ * nothing. The renderer keeps the card designed (DESIGN.md Cards): one house card,
+ * nested Cards flat, a title line, packed short
  * rows, template rows as one grid, media at the column's width.
  */
 import {
@@ -330,11 +330,6 @@ function LoadedCard({ sessionId, callId }: Readonly<{ sessionId: string; callId:
   );
 }
 
-/** uam's own line at the top of every card and in every card dialog: the agent draws below it and cannot move or restyle it. */
-function FromAgent() {
-  return <p className="text-caption text-muted">Card from the agent</p>;
-}
-
 /** The surface itself, with its local data model; exported for the DOM test. */
 export function SurfaceView({
   surface,
@@ -552,9 +547,11 @@ export function SurfaceView({
     <section
       aria-label={title?.text || undefined}
       data-surface={surface.surface_id}
-      className="flex w-fit min-w-0 max-w-full flex-col gap-3 rounded-lg bg-raised p-4 text-ui text-body tabular-nums shadow-raised sm:px-5"
+      className={cn(
+        'flex min-w-0 max-w-full flex-col gap-3 rounded-lg bg-raised p-4 text-ui text-body tabular-nums shadow-raised sm:px-5',
+        connected.size ? 'w-full' : 'w-fit',
+      )}
     >
-      <FromAgent />
       {count > NODE_BUDGET ? (
         <Note>This card is too large to show</Note>
       ) : (
@@ -1519,7 +1516,6 @@ function SurfaceModal({ ctx, c, base, depth, weight }: Part & Readonly<{ depth: 
         open={open}
         onOpenChange={setOpen}
         title={lead?.text || (typeof look.label === 'string' ? look.label : 'Details')}
-        description="Card from the agent"
       >
         <div className="flex min-w-0 flex-col gap-3 text-ui text-body tabular-nums">
           {body.map((id) => (

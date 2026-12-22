@@ -136,8 +136,8 @@ show the first 64 KiB. Use **Open in new tab** or **Download** for the
 full file. A tool edit can refresh the preview automatically. Use
 **Reload** after other changes.
 
-Switch between rendered Markdown or HTML and **Source**. Try HTML at
-**Desktop** or **Phone** width. The isolated HTML preview can load nearby
+Switch between rendered Markdown or HTML and **Source**. In a side panel,
+choose **Fit panel** or **Phone** for HTML. The isolated HTML preview can load nearby
 images, styles and classic scripts. ES modules, `fetch`, browser storage,
 outbound connections and form submissions can fail or be blocked. Use a
 self-contained report if the preview needs those features, or add hosts under
@@ -436,6 +436,15 @@ Open **Changes → Finished — check the evidence** after a turn.
   [[guide/git-and-gitlab#Changes]] for changes made through shell commands.
 
 ## Side panels
+
+On a wide screen, UAM reserves space to the right of the conversation.
+Opening or closing a panel at its default width keeps the messages and
+composer in place. Choose **Widen details** for more room, then
+**Restore details width** to return to the previous width.
+
+To save a width for a panel, drag its divider or focus the divider and
+use the arrow keys. Double-click the divider or press Enter to reset it.
+On a smaller screen, the panel opens over the conversation.
 
 Opening Changes, a pinned chart, published page, command output or a file
 preview replaces the previous panel. If Escape leaves an interactive

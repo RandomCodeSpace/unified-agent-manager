@@ -151,7 +151,7 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   await expect(reply.locator('dl')).toHaveCount(2);
 });
 
-test('running text fills the pane on a wide screen and a table stays within it; LaTeX is typeset and prices stay text', async ({
+test('desktop prompts align right and replies and tables fill the chat; LaTeX is typeset and prices stay text', async ({
   page,
   project,
   model,
@@ -191,7 +191,23 @@ test('running text fills the pane on a wide screen and a table stays within it; 
   // Full width is the default: on a wide screen the paragraph spans the whole pane, with no measure holding it short.
   expect(wide).toBeGreaterThan(1000);
   expect(text).toBeGreaterThanOrEqual(wide - 1);
-  expect((await table.boundingBox())!.width).toBeLessThanOrEqual(wide + 1);
+  const bubble = conv.locator('.bg-bubble').first();
+  const left = (await paragraph.boundingBox())!.x;
+  const prompt = (await bubble.boundingBox())!;
+  expect(prompt.x + prompt.width).toBeCloseTo(left + wide, 0);
+  expect((await table.boundingBox())!.x).toBeCloseTo(left, 0);
+  expect((await table.boundingBox())!.width).toBeCloseTo(wide, 0);
+
+  // Hover hints have their own row. A prompt or reply must not move under the pointer.
+  const copies = conv.getByRole('button', { name: 'Copy message' });
+  await expect(copies).toHaveCount(2);
+  const tableBox = await table.boundingBox();
+  for (const copy of await copies.all()) {
+    await copy.hover();
+    await expect(copy.getByText('Copy', { exact: true })).toBeVisible();
+    expect(await bubble.boundingBox()).toEqual(prompt);
+    expect(await table.boundingBox()).toEqual(tableBox);
+  }
 
   await expect(reply.locator('.md-math-block .katex-display')).toBeVisible();
   await expect(reply.locator('.md-math-block annotation')).toHaveText('x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}');

@@ -221,22 +221,22 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   const width = () => panel.evaluate((el) => Math.round(el.getBoundingClientRect().width));
   expect(await width()).toBe(start);
   await handle().focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(handle()).toHaveAttribute('aria-valuenow', String(start - 16));
-  await expect.poll(width).toBe(start - 16);
+  await page.keyboard.press('ArrowLeft');
+  await expect(handle()).toHaveAttribute('aria-valuenow', String(start + 16));
+  await expect.poll(width).toBe(start + 16);
   const box = (await handle().boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.move(box.x + box.width / 2 - 60, box.y + box.height / 2, { steps: 4 });
   await page.mouse.up();
-  await expect(handle()).toHaveAttribute('aria-valuenow', String(start - 76));
-  await expect.poll(width).toBe(start - 76);
+  await expect(handle()).toHaveAttribute('aria-valuenow', String(start + 76));
+  await expect.poll(width).toBe(start + 76);
   await page.reload();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await open.click();
   panel = await changesPanel(page);
-  await expect(handle()).toHaveAttribute('aria-valuenow', String(start - 76));
-  await expect.poll(width).toBe(start - 76);
+  await expect(handle()).toHaveAttribute('aria-valuenow', String(start + 76));
+  await expect.poll(width).toBe(start + 76);
   await handle().dblclick();
   await expect(handle()).toHaveAttribute('aria-valuenow', String(start));
   await expect.poll(width).toBe(start);
@@ -299,4 +299,52 @@ test('Changes lists at most 1000 changed files and says so', async ({ page, proj
   await expect(other).toHaveCount(1000);
   await expect(other.filter({ hasText: 'many/f2000.txt' })).toHaveCount(1);
   await expect(other.filter({ hasText: 'many/f2001.txt' })).toHaveCount(0);
+});
+
+test('desktop details use the reserved margin until widened and restore the same conversation', async ({
+  page,
+  project,
+  model,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
+  model.reply('Check both builds', 'Both builds passed.');
+  await startYoloThread(page, project, 'Check both builds');
+  const chat = conversation(page);
+  await expect(chat.getByText('Both builds passed.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const draft = page.getByRole('textbox', { name: 'Message', exact: true });
+  await draft.fill('Keep this draft');
+  const open = page.getByRole('button', { name: /^Open changes/ });
+  const geometry = () =>
+    Promise.all([chat.boundingBox(), chat.locator('.bg-bubble').boundingBox(), draft.boundingBox()]);
+  for (const [width, column, margin] of [
+    [1920, 1100, 320],
+    [1440, 772, 297],
+    [1280, 664, 288],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(async () => Math.round((await chat.boundingBox())!.width)).toBe(column);
+    const before = await geometry();
+    await open.click();
+    const panel = await changesPanel(page);
+    await expect.poll(geometry).toEqual(before);
+    expect((await panel.boundingBox())!.width).toBe(margin);
+    const widen = panel.getByRole('button', { name: 'Widen details' });
+    await widen.press('Enter');
+    const restore = panel.getByRole('button', { name: 'Restore details width' });
+    await expect(restore).toBeFocused();
+    expect((await panel.boundingBox())!.width).toBeGreaterThan(margin);
+    expect((await chat.boundingBox())!.width).toBeGreaterThanOrEqual(480);
+    await restore.press('Enter');
+    await expect.poll(geometry).toEqual(before);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect.poll(geometry).toEqual(before);
+    await expect(draft).toHaveValue('Keep this draft');
+  }
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await open.click();
+  const sheet = page.getByRole('dialog', { name: 'Changes' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Widen details' })).toHaveCount(0);
 });

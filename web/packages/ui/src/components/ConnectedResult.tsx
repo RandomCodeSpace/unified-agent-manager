@@ -1,7 +1,7 @@
 // A connected result: one opted-in list of records shown as Inline, Timeline or Flow,
 // chosen locally (lib/presentation.ts), with one selection shared by its rows, bars, segments and graph
 // nodes (lib/selection.ts). Everything here is display: no request, no model call, no action.
-// The authored list stays one switch away ("List") and is the fallback if drawing fails.
+// The authored list is the fallback if drawing fails.
 
 import './ConnectedResult.css';
 import {
@@ -29,14 +29,7 @@ import {
   type ConnectedData,
   type ConnectedRecord,
 } from '../lib/connected';
-import {
-  choosePresentation,
-  VIEW_LABEL,
-  VIEW_ORDER,
-  type PresentationAsk,
-  type ShownView,
-  type ViewKind,
-} from '../lib/presentation';
+import { choosePresentation, VIEW_LABEL, VIEW_ORDER, type PresentationAsk, type ViewKind } from '../lib/presentation';
 import { PresentationAskContext } from '../lib/presentationAsk';
 import { useResultSelection, type SortKey } from '../lib/selection';
 import { VisualBoundary } from './VisualBoundary';
@@ -279,8 +272,9 @@ function TimelineTable({ shared }: Readonly<{ shared: Shared }>) {
               ))}
             </span>
           </th>
-          <th scope="col" className="cr-num cr-h-time">
-            Duration
+          <th scope="col" className="cr-num cr-h-time" aria-label="Duration">
+            <span className="cr-long">Duration</span>
+            <span className="cr-short">Time</span>
           </th>
         </tr>
       </thead>
@@ -501,11 +495,11 @@ function ExactTable({ shared }: Readonly<{ shared: Shared }>) {
 }
 
 /** Every route as text: the keyboard and screen reader alternative to the graph. */
-function RouteList({ data, hidden }: Readonly<{ data: ConnectedData; hidden: boolean }>) {
+function RouteList({ data }: Readonly<{ data: ConnectedData }>) {
   const lines = useMemo(() => routeLines(data), [data]);
   if (!lines.length) return null;
   return (
-    <ul className={hidden ? 'sr-only' : 'cr-routes'} data-connected-routes="" aria-label="Routes">
+    <ul className="sr-only" data-connected-routes="" aria-label="Routes">
       {lines.map((l) => (
         <li key={l.id} data-route-state={l.route}>
           {l.text}
@@ -559,7 +553,7 @@ export function ConnectedResult({
   data: ConnectedData;
   /** One per source (session, creation call, list), so view and selection come back after a remount. */
   sourceKey: string;
-  /** The list as the agent drew it: the "List" view and the fallback. */
+  /** The original rows when no visual view applies or rendering fails. */
   authored: ReactNode;
   ask?: PresentationAsk;
 }>) {
@@ -571,11 +565,8 @@ export function ConnectedResult({
   const state = useResultSelection(sourceKey, data.rows);
   if (presentation.primary === 'prose') return <>{authored}</>;
   const possible = VIEW_ORDER.filter((v) => v === presentation.primary || presentation.alternatives.includes(v));
-  const chosen: ShownView =
-    state.view === 'list' || (state.view && possible.includes(state.view)) ? state.view : presentation.primary;
-  const options: ShownView[] = [...possible, 'list'];
+  const view = state.view && possible.includes(state.view) ? state.view : presentation.primary;
   const shared: Shared = { data, selectedId: state.selectedId, onSelect: state.onSelect };
-  const view: ViewKind | 'list' = chosen;
   return (
     <div className="cr" data-connected-view={view}>
       <div className="cr-head">
@@ -584,14 +575,16 @@ export function ConnectedResult({
             Total {amount(data.total, data.unit)}
           </span>
         )}
-        <Segmented
-          size="sm"
-          aria-label="View"
-          className="cr-switch"
-          value={view}
-          onValueChange={(v) => state.setView(v as ShownView)}
-          items={options.map((v) => ({ value: v, label: VIEW_LABEL[v] }))}
-        />
+        {possible.length > 1 && (
+          <Segmented
+            size="sm"
+            aria-label="View"
+            className="cr-switch"
+            value={view}
+            onValueChange={(v) => state.setView(v as ViewKind)}
+            items={possible.map((v) => ({ value: v, label: VIEW_LABEL[v] }))}
+          />
+        )}
       </div>
       <VisualBoundary fallback={authored} resetKey={data}>
         {view === 'inline' && (
@@ -613,8 +606,7 @@ export function ConnectedResult({
             <ExactTable shared={shared} />
           </>
         )}
-        {view === 'list' && <div className="cr-authored">{authored}</div>}
-        <RouteList data={data} hidden={view !== 'list'} />
+        <RouteList data={data} />
       </VisualBoundary>
       <p className="sr-only" role="status">
         {state.picked ? announce(data, state.selectedId) : ''}

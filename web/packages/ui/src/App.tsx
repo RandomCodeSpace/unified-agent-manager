@@ -109,8 +109,6 @@ type TaskDialog = { kind: 'delete' | 'close'; id: string } | null;
 const NARROW = '(max-width: 959px)';
 /** Below this an opened sidebar lays over the rail and the content instead of taking a column. */
 const SIDEBAR_OVER = '(max-width: 759px)';
-/** From this width the Changes sheet sits beside the column instead of over it. */
-const SHEET_INLINE = '(min-width: 1280px)';
 
 const FILTER_KEY = 'uam.projectFilter';
 /** When the owner last had each Task on screen, by this browser's clock: "Since you left" counts from it. */
@@ -152,7 +150,6 @@ export default function App() {
   const narrow = useMedia(NARROW);
   const phone = useMedia(PHONE);
   const over = useMedia(SIDEBAR_OVER) && !phone;
-  const sheetInline = useMedia(SHEET_INLINE);
   const [notice, setNotice] = useState<string | null>(null);
   // The notice that a new Thread's first message was not sent: a later message that Thread takes clears it, and only it.
   // `rest` is what the notice said besides, such as the fall back to Safe, which stays.
@@ -256,6 +253,10 @@ export default function App() {
     drawer,
   });
   const sidebarResize = useSidebarWidth({ enabled: !phone && !over && sidebarOpen, aside });
+
+  // An unusually wide sidebar still leaves room for the 480px chat and 288px details.
+  const inlineAt = sidebarOpen ? Math.max(1280, sidebarResize.width + 768) : 1280;
+  const sheetInline = useMedia(`(min-width: ${inlineAt}px)`);
 
   useTypeToCompose(auth);
 

@@ -162,6 +162,8 @@ function readOnlyTemplate(byId: Map<string, Component>, rootId: string, fields: 
         if (!kids.every((k) => visit(k, depth + 1))) return false;
         continue;
       }
+      // Literal notes cannot be recovered from the records. Keep those rows in their original form.
+      if ((prop === 'text' || prop === 'label') && typeof value === 'string' && value.trim()) return false;
       for (const path of bindings(value, [])) {
         if (path.startsWith('/') || path === '' || path === '.' || path.startsWith('\u0000')) return false;
         if (c.component === 'Status' && prop === 'tone') continue;

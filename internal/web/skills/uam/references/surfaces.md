@@ -81,7 +81,8 @@ in seconds) and `needs` (ids, or `{"id", "label", "route"}` with `route` taken,
 inactive or failed). Only `route` gives a link its state; leave it out when
 you do not know it. Show the records in a List template of only Text, Icon,
 Status, Progress, Row, Column, Card and Divider whose bindings read these
-fields; a Status `tone` may read any field. Then add
+fields. A Status `tone` may read any field. Bind row text and labels to
+record fields. Literal text keeps the original list visible instead. Then add
 `"uam_view": {"list": "<List id>", "total": <seconds or {"@path": ...}>}` to
 the data model. Without `total`, UAM shows a total only when every stage that
 ran has its times. Leave out a value you do not know; a skipped job has no
