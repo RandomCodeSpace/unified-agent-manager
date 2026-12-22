@@ -1,7 +1,7 @@
 // A turn's foot and what it links to: the end line, receipts, file reference tags, background command output.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, startThread, test, threadState } from './harness';
+import { conversation, expect, startThread, test, threadState, toggleDetails } from './harness';
 import { yolo } from './transcript-helpers';
 import { startYoloThread } from './workspace-helpers';
 
@@ -89,7 +89,7 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   // The line counts the contradicted claims in the error tone; the stamps are in the details it opens.
   const line = conv.getByRole('button', { name: /2 claims contradicted\. Show this turn's details$/ });
   await expect(conv.getByText('2 claims contradicted')).toBeVisible();
-  await line.click();
+  await toggleDetails(line);
   // The failed test run is said once, by its stamp, which opens it; no test-result button repeats it.
   await expect(conv.getByRole('button', { name: 'npm test failed · exit 1. Show the command' })).toHaveCount(0);
   const stamps = conv.getByRole('list', { name: 'Receipts' }).getByRole('listitem');
@@ -102,9 +102,8 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   await none.click();
   await expect(conv.getByRole('list', { name: 'Claims with no record in this turn' })).toContainText('b.py');
 
-  // A stamp opens the call that is its evidence: the turn's activity unfolds to the npm run lint row.
+  // A stamp opens the call that is its evidence: the npm run lint row of the turn's steps.
   const call = conv.locator('[id^="item-"]', { hasText: 'npm run lint' });
-  await expect(call).toHaveCount(0);
   // Why a stamp is red is a tip on keyboard focus, not a native title.
   const stamp = stamps.filter({ hasText: 'npm run lint' }).getByRole('button');
   await expect(stamp).not.toHaveAttribute('title');
@@ -181,8 +180,7 @@ test("a background command's output opens in the Command output panel, and Jump 
   await startYoloThread(page, project, 'count in the background');
   const conv = conversation(page);
   await expect(conv.getByText('Started the count.')).toBeVisible();
-  await page.getByRole('button', { name: /^Background tasks: 1 running/ }).click();
-  await page.getByRole('button', { name: 'Show output of background task: Count to 5000' }).click();
+  await page.getByRole('button', { name: 'Background command Count to 5000, running: show its output' }).click();
   const panel = page
     .getByRole('complementary', { name: 'Command output' })
     .or(page.getByRole('dialog', { name: 'Command output' }));

@@ -224,7 +224,7 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   await offered(true);
 
   await send(page, 'idle gate slow');
-  await expect(page.getByRole('button', { name: /^Running sleep 120,/ })).toBeVisible();
+  await expect(conv.locator('[data-live-line]')).toContainText('sleep 120');
   await expect(threadState(page, 'Working')).toBeVisible();
   await offered(false);
   await page.getByRole('button', { name: 'Stop turn' }).click();
@@ -241,15 +241,13 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   await send(page, 'idle gate background');
   await expect(conv.getByText('Sleeper started.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Background tasks: 1 running' })).toBeVisible();
+  const agents = page.getByRole('region', { name: 'Agents' });
+  await expect(agents.getByRole('button', { name: /^Background command Sleeper, running/ })).toBeVisible();
   await offered(false);
-  await page.getByRole('button', { name: 'Background tasks: 1 running' }).click();
-  const tasks = page.getByRole('dialog', { name: 'Background tasks' });
-  await tasks.getByRole('button', { name: 'Stop background task: Sleeper' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: /^Stop/ }).click();
-  await expect(tasks.getByRole('listitem').filter({ hasText: 'Sleeper' })).toContainText('Cancelled');
-  await tasks.getByRole('button', { name: 'Close' }).click();
-  await expect(page.getByRole('button', { name: 'Background tasks: 0 running' })).toBeVisible();
+  await agents.getByRole('button', { name: 'Stop background command: Sleeper' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Stop command' }).click();
+  await agents.getByRole('button', { name: /^\d+ finished$/ }).click();
+  await expect(agents.getByRole('button', { name: /^Background command Sleeper, stopped/ })).toBeVisible();
   await offered(true);
 });
 

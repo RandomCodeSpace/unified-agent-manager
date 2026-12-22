@@ -21,6 +21,8 @@ import {
   startThread,
   test,
   threadState,
+  toggleDetails,
+  turnDetails,
 } from './harness';
 
 /** The message box: a combobox while one of its lists is open. */
@@ -391,7 +393,8 @@ test('/btw asks an aside: tagged as not sent to the agent, answered in a reader 
   await expect(box).toHaveValue('');
   await expect(tag).toHaveCount(0);
 
-  // The turn carries a chip; the conversation has no new message and the agent was asked nothing.
+  // The turn's details carry a chip; the conversation has no new message and the agent was asked nothing.
+  await toggleDetails(turnDetails(page));
   await expect(conv.getByRole('button', { name: '1 aside in this turn' })).toBeVisible();
   await expect(conv.getByText('You:')).toHaveCount(1);
   await expect(conv.getByText('what was the topic?')).toHaveCount(0);

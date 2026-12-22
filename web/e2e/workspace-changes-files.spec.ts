@@ -1,8 +1,18 @@
 // How Changes shows each kind of file, and the review aids on an open file (docs/guide/git-and-gitlab.md, "Changes").
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, test, threadState } from './harness';
-import { bash, chain, changeRow, changedFile, changesPanel, git, startYoloThread } from './workspace-helpers';
+import type { Locator } from '@playwright/test';
+import { conversation, expect, test, threadState, toggleDetails, turnDetails } from './harness';
+import {
+  bash,
+  chain,
+  changedFile,
+  changeRow,
+  changesPanel,
+  git,
+  openChanges,
+  startYoloThread,
+} from './workspace-helpers';
 
 const commitFixtures = (dir: string, files: Record<string, string>) => {
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
@@ -83,8 +93,8 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
   await expect(row('bin.dat')).toHaveAccessibleName(/^Go to bin\.dat, binary, /);
   await expect(row('gone.txt')).toHaveAccessibleName(/^Go to gone\.txt, \+0 −2, deleted/);
   await expect(row('package-lock.json')).toHaveAccessibleName(/, Lockfile/);
-  // The list draws no diff.
-  await expect(panel.getByRole('row')).toHaveCount(0);
+  // The list draws no diff: the open file's is under it.
+  await expect(panel.getByRole('navigation', { name: 'Changed files' }).getByRole('row')).toHaveCount(0);
 
   // A rename in the index names where it came from and shows only the changed line.
   const renamed = await card('new.txt');
@@ -172,30 +182,28 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   await expect(threadState(page, 'Finished')).toBeVisible();
   await open.click();
   panel = await changesPanel(page);
-  await expect(panel.getByRole('checkbox', { name: 'Viewed file.txt' })).toBeChecked();
-  await expect(panel.getByRole('checkbox', { name: 'Viewed notes.txt' })).not.toBeChecked();
+  const list = panel.getByRole('navigation', { name: 'Changed files' });
+  await expect(list.getByRole('checkbox', { name: 'Viewed file.txt' })).toBeChecked();
+  await expect(list.getByRole('checkbox', { name: 'Viewed notes.txt' })).not.toBeChecked();
   await expect(panel.getByRole('region', { name: 'Review comments' }).getByRole('listitem')).toHaveText(
     'notes.txt:1 Reword this note.',
   );
   await expect(panel.getByText('1 of 2 viewed')).toBeVisible();
 
-  // The list reads no diff; a file reads its own when it opens.
-  await expect(panel.getByRole('row')).toHaveCount(0);
-  const diffRead = page.waitForRequest(
-    (r) => r.url().includes('/changes/file?') && new URL(r.url()).searchParams.get('path') === 'file.txt',
-  );
-  edited = await card('file.txt');
-  await diffRead;
+  // The first file is open under the list; another file reads its diff when it opens.
+  edited = panel.getByRole('region', { name: 'file.txt', exact: true });
   await expect(edited.getByRole('row', { name: /\+ LINE 2$/ })).toBeVisible();
+  const diffRead = page.waitForRequest(
+    (r) => r.url().includes('/changes/file?') && new URL(r.url()).searchParams.get('path') === 'notes.txt',
+  );
   noted = await card('notes.txt');
+  await diffRead;
   await expect(noted.getByRole('row').filter({ hasText: 'Reword this note.' })).toBeVisible();
 
   // Open on the visible Thread, the list is read again without Refresh, and the open file's diff with it.
   fs.appendFileSync(notes, 'note two\n');
   await expect(noted.getByRole('row', { name: /\+ note two$/ })).toBeVisible();
-  await panel.getByRole('button', { name: 'All changed files' }).click();
   await expect(changeRow(panel, 'notes.txt')).toHaveAccessibleName(/^Go to notes\.txt, \+2 −0, .*1 comment$/);
-  await expect(changeRow(panel, 'notes.txt')).toBeFocused();
   // And at once when the tab becomes visible again.
   const reads = await page.evaluate(() => {
     const doc = document as Document & { visibilityState: DocumentVisibilityState };
@@ -264,7 +272,7 @@ test("an edit call's recorded diff in the transcript shows 400 rows until Show a
   const conv = conversation(page);
   await expect(conv.getByText('Long file created.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await conv.getByRole('button', { name: /Show this turn's details$/ }).click();
+  await toggleDetails(turnDetails(page));
   await conv.getByRole('button', { name: /^Created long\.txt , \+500 −0/ }).click();
   await conv.getByRole('button', { name: `${file} +500 −0 create diff` }).click();
   const diff = conv.getByRole('region', { name: `Diff for ${file} +500 −0` });
@@ -288,7 +296,7 @@ test('Changes lists at most 1000 changed files and says so', async ({ page, proj
   await startYoloThread(page, project, 'write many files');
   await expect(conversation(page).getByText('Wrote many files.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await page.getByRole('button', { name: /^Open changes/ }).click();
+  await openChanges(page);
   const panel = await changesPanel(page);
   await expect(panel.getByText('Showing the first 1000 changed files.')).toBeVisible();
   await panel
@@ -301,7 +309,7 @@ test('Changes lists at most 1000 changed files and says so', async ({ page, proj
   await expect(other.filter({ hasText: 'many/f2001.txt' })).toHaveCount(0);
 });
 
-test('desktop details use the reserved margin until widened and restore the same conversation', async ({
+test('Changes opens beside the conversation, widens and narrows again, and closing it gives the conversation its place back', async ({
   page,
   project,
   model,
@@ -314,36 +322,35 @@ test('desktop details use the reserved margin until widened and restore the same
   await expect(threadState(page, 'Finished')).toBeVisible();
   const draft = page.getByRole('textbox', { name: 'Message', exact: true });
   await draft.fill('Keep this draft');
-  const open = page.getByRole('button', { name: /^Open changes/ });
-  const geometry = () =>
-    Promise.all([chat.boundingBox(), chat.locator('.bg-bubble').boundingBox(), draft.boundingBox()]);
-  for (const [width, column, margin] of [
-    [1920, 1100, 320],
-    [1440, 772, 297],
-    [1280, 664, 288],
-  ] as const) {
+  // Nothing to show at the right: the conversation has the whole pane.
+  await expect(page.getByRole('complementary', { name: 'Work' })).toHaveCount(0);
+  const widthOf = async (part: Locator) => Math.round((await part.boundingBox())!.width);
+  for (const width of [1920, 1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect.poll(async () => Math.round((await chat.boundingBox())!.width)).toBe(column);
-    const before = await geometry();
-    await open.click();
+    const pane = width - 320;
+    await expect.poll(() => widthOf(chat)).toBe(pane);
+    await openChanges(page);
     const panel = await changesPanel(page);
-    await expect.poll(geometry).toEqual(before);
-    expect((await panel.boundingBox())!.width).toBe(margin);
+    // About half of the pane each.
+    const own = await widthOf(panel);
+    expect(own).toBeGreaterThan(pane * 0.45);
+    expect(own).toBeLessThan(pane * 0.6);
+    await expect.poll(() => widthOf(chat)).toBe(pane - own);
     const widen = panel.getByRole('button', { name: 'Widen details' });
     await widen.press('Enter');
     const restore = panel.getByRole('button', { name: 'Restore details width' });
     await expect(restore).toBeFocused();
-    expect((await panel.boundingBox())!.width).toBeGreaterThan(margin);
-    expect((await chat.boundingBox())!.width).toBeGreaterThanOrEqual(480);
+    await expect.poll(() => widthOf(panel)).toBeGreaterThan(own);
+    expect(await widthOf(chat)).toBeGreaterThanOrEqual(380);
     await restore.press('Enter');
-    await expect.poll(geometry).toEqual(before);
+    await expect.poll(() => widthOf(panel)).toBe(own);
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
-    await expect.poll(geometry).toEqual(before);
+    await expect.poll(() => widthOf(chat)).toBe(pane);
     await expect(draft).toHaveValue('Keep this draft');
   }
   await page.setViewportSize({ width: 1100, height: 900 });
-  await open.click();
+  await openChanges(page);
   const sheet = page.getByRole('dialog', { name: 'Changes' });
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Widen details' })).toHaveCount(0);

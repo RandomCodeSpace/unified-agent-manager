@@ -15,7 +15,7 @@ import {
   type FixtureOpts,
   type FixtureResponse,
 } from '@copilotkit/aimock';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 
 export { expect };
 
@@ -543,3 +543,12 @@ export const threadState = (page: Page, state: string) => page.getByRole('group'
 
 /** The open Thread's conversation. */
 export const conversation = (page: Page) => page.getByRole('region', { name: 'Conversation' });
+
+/** The end line of the open Thread's newest finished turn: it opens the turn's details. */
+export const turnDetails = (page: Page) =>
+  conversation(page)
+    .getByRole('button', { name: /Show this turn's details$/ })
+    .last();
+
+/** Presses the end line at its start: its changed files, in the middle of a short line, are a button of their own. */
+export const toggleDetails = (line: Locator) => line.click({ position: { x: 4, y: 8 } });

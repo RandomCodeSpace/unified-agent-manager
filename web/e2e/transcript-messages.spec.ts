@@ -134,13 +134,16 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
     '2026-10-05 — 6b37ea6: Seeded the repository.',
   );
 
-  // Short blocks fit their content, with one shared width for the rows in each list; status, severity and file
-  // lists span the reading width so their counts line up at its edge.
+  // Every block spans the reading width, with one shared width for the rows in each list, so the hairlines and
+  // counts line up at its edge.
   const blocks = reply.locator('.md-steps');
   await expect(blocks).toHaveCount(1);
-  const paneWidth = await conv.evaluate((pane) => pane.clientWidth);
+  const width = await reply
+    .locator('ul.md-severity')
+    .first()
+    .evaluate((el) => el.clientWidth);
   for (const block of await blocks.all()) {
-    expect(await block.evaluate((el) => el.clientWidth)).toBeLessThan(paneWidth / 2);
+    expect(await block.evaluate((el) => el.clientWidth)).toBe(width);
     const widths = await block.locator(':scope > li').evaluateAll((rows) => rows.map((row) => row.clientWidth));
     expect(new Set(widths).size).toBeLessThanOrEqual(1);
   }
@@ -417,9 +420,20 @@ test('plain code in my message stays still under the pointer, a phone table give
   await expect(conv).not.toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(conv).toBeFocused();
-  expect(await outline()).toEqual({ style: 'solid', width: '1px', offset: '-1px', color: 'rgb(88, 102, 116)' });
+  // The theme's faint tone in light, its strong hairline in dark.
+  const tone = (name: string) =>
+    conv.evaluate((el, name) => {
+      const probe = el.appendChild(document.createElement('i'));
+      probe.style.color = `var(--color-${name})`;
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    }, name);
+  const light = await tone('faint');
+  expect(await outline()).toEqual({ style: 'solid', width: '1px', offset: '-1px', color: light });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect.poll(async () => (await outline()).color).toBe('rgb(96, 109, 124)');
+  await expect.poll(() => tone('faint')).not.toBe(light);
+  await expect.poll(async () => (await outline()).color).toBe(await tone('hairline-strong'));
   await page.emulateMedia({ colorScheme: 'light' });
 
   // On a phone the figure columns take their content's width and cells keep a narrower gutter, so each path keeps one line.

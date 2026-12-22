@@ -14,7 +14,9 @@ import {
   startThread,
   test,
   threadState,
+  toggleDetails,
   toolResult,
+  turnDetails,
 } from './harness';
 import { mockMcpServer, openSettings, readSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
@@ -416,7 +418,7 @@ return r.resultType + ' ' + big.content.split(' Saved to: ')[0];`;
     expect(offered('program step 0')).toBe(true);
     // The program got the note about the saved file, not the 20 KB.
     expect(toolResult(model, 'call_program')).toBe('success Output too large to read at once (19.9 KB).');
-    await conv.getByRole('button', { name: /Show this turn's details$/ }).click();
+    await toggleDetails(turnDetails(page));
     const steps = conv.getByRole('list', { name: 'Steps' });
     await expect(steps.getByRole('button', { name: /^run_program / })).toBeVisible();
     await expect(steps.getByRole('button', { name: /^Created made\.txt/ })).toBeVisible();

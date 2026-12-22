@@ -4,7 +4,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Browser } from '@playwright/test';
-import { conversation, expect, test, threadState } from './harness';
+import { conversation, expect, test, threadState, toggleDetails, turnDetails } from './harness';
 import { openSettings, threadId } from './settings-helpers';
 import { ownService } from './shell-helpers';
 import { git, startYoloThread } from './workspace-helpers';
@@ -167,7 +167,7 @@ test('Settings → GitLab saves a personal access token for a host, shows it onl
   }
 });
 
-test("a branch's HEAD pipeline and merge request show in the Thread header as direct GitLab links; its failed job's log opens; Investigate is offered or explained", async ({
+test("a branch's HEAD pipeline and merge request show in the work column as direct GitLab links; its failed job's log opens; Investigate is offered or explained", async ({
   browser,
   uam,
   model,
@@ -193,7 +193,8 @@ test("a branch's HEAD pipeline and merge request show in the Thread header as di
     await startYoloThread(page, own.project, 'gitlab pipeline');
     await expect(threadState(page, 'Finished')).toBeVisible();
 
-    // The reply's merge request is a link straight to GitLab.
+    // The merge request the reply names is a link straight to GitLab, in the turn's details.
+    await toggleDetails(turnDetails(page));
     const chip = conversation(page)
       .getByRole('group', { name: 'GitLab items in this turn' })
       .getByRole('link', { name: `!${MR_IID}` });
@@ -281,8 +282,8 @@ test("a runner's stamped job log counts the failed tests and shows the failing l
       .toBe('2 tests');
     await page.reload();
 
-    const header = page.getByRole('group', { name: /^State: / });
-    await header.getByRole('button', { name: `Pipeline #${PIPELINE_ID}: failed` }).click();
+    const column = page.getByRole('complementary', { name: 'Work' });
+    await column.getByRole('button', { name: `Pipeline #${PIPELINE_ID}: failed` }).click();
     const panel = page.getByRole('dialog', { name: `Pipeline #${PIPELINE_ID}` });
     await expect(panel.getByText('Tests failed · 2 tests')).toBeVisible();
     await panel.getByRole('button', { name: 'unit log' }).click();
@@ -295,7 +296,7 @@ test("a runner's stamped job log counts the failed tests and shows the failing l
   }
 });
 
-test('a GitLab Thread on a detached HEAD shows a No pipeline note in its header that says why', async ({
+test('a GitLab Thread on a detached HEAD shows a No pipeline note in the work column that says why', async ({
   browser,
   uam,
   model,
@@ -311,9 +312,9 @@ test('a GitLab Thread on a detached HEAD shows a No pipeline note in its header 
     git(workdir, 'checkout', '-q', '--detach');
     await page.reload();
 
-    const header = page.getByRole('group', { name: /^State: / });
-    await expect(header.getByRole('button', { name: /^Pipeline #/ })).toHaveCount(0);
-    await header.getByRole('button', { name: 'No pipeline' }).click();
+    const column = page.getByRole('complementary', { name: 'Work' });
+    await expect(column.getByRole('button', { name: /^Pipeline #/ })).toHaveCount(0);
+    await column.getByRole('button', { name: 'No pipeline' }).click();
     await expect(page.getByText('Check out a branch to follow its pipelines.')).toBeVisible();
   } finally {
     await own.stop();

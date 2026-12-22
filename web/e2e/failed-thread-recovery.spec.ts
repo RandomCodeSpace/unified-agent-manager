@@ -1,6 +1,6 @@
-import { conversation, expect, startThread, test, threadState } from './harness';
+import { conversation, expect, startThread, test, threadState, toggleDetails, turnDetails } from './harness';
 
-test('a credentials error on a custom provider model shows one sentence, folds detail, and opens Settings at Custom providers', async ({
+test('a credentials error on a custom provider model shows one sentence, keeps the full text in the details, and opens Settings at Custom providers', async ({
   page,
   project,
   model,
@@ -18,7 +18,7 @@ test('a credentials error on a custom provider model shows one sentence, folds d
     'The custom provider refused its API key; check the key in Settings, Custom providers, then send your message again.',
   );
   await expect(conversation(page).getByText(/HTTP 401/)).toBeHidden();
-  await conversation(page).getByText('Details', { exact: true }).click();
+  await toggleDetails(turnDetails(page));
   await expect(conversation(page).getByText(/HTTP 401/)).toBeVisible();
 
   const check = page.getByRole('button', { name: 'Check provider' });
