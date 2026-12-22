@@ -560,6 +560,26 @@ test('a turn the provider began on its own after a prompt folds into the time th
   assert.equal(turnWithFollowUps([own], own), own);
 });
 
+test('a window that begins inside a turn finds its prompt from the record, never one of another turn', async () => {
+  const { promptBefore } = await import('../src/lib/transcript.ts');
+  const at = (s) => new Date(Date.parse('2026-12-22T12:00:00Z') + s * 1000).toISOString();
+  const timings = [
+    { id: 'a', user_item_id: 'u1', state: 'completed', started_at: at(0), ended_at: at(60) },
+    { id: 'b', state: 'completed', started_at: at(80), ended_at: at(100) },
+    { id: 'c', user_item_id: 'u2', state: 'completed', started_at: at(200), ended_at: at(260) },
+  ];
+  const reply = (s) => [{ id: 'r', kind: 'assistant', time: at(s), text: 'Done' }];
+  assert.equal(promptBefore(timings, reply(30)), 'u1');
+  // The turn a subagent's result began has no prompt of its own: it is the same visible turn.
+  assert.equal(promptBefore(timings, reply(90)), 'u1');
+  assert.equal(promptBefore(timings, reply(210)), 'u2');
+  // After a turn's end nothing says whose row it is; nor before the first record.
+  assert.equal(promptBefore(timings, reply(150)), undefined);
+  assert.equal(promptBefore(timings, reply(-5)), undefined);
+  assert.equal(promptBefore(timings, [{ id: 'u2', kind: 'user', time: at(200), text: 'Go' }]), undefined);
+  assert.equal(promptBefore(timings, []), undefined);
+});
+
 test('a turn and its thoughts are timed alike, so a part never reads longer than its whole', async () => {
   const { completedDuration, formatMs, itemTook } = await import('../src/lib/transcript.ts');
   const at = (ms) => new Date(Date.parse('2026-10-06T00:41:32Z') + ms).toISOString();

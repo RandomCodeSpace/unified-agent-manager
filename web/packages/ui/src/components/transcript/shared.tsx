@@ -202,14 +202,15 @@ export function gitLabCallsFor(reply: Item, items: Item[], origin: GitLabOrigin)
 /** Each reply's last foot: an unchanged one keeps its identity, so its memoised `Turn` holds while other rows stream. */
 const replyEndOf = new WeakMap<Item, ReplyEnd>();
 
-/** The end of each turn, keyed by the turn's last assistant message, so that reply alone carries the foot: the time the turn ended and the whole turn's tokens, from the user's message to the agent stopping. A turn still working has no end yet, so its replies show nothing. */
+/** The end of each turn, keyed by the turn's last assistant message, so that reply alone carries the foot: the time the turn ended and the whole turn's tokens, from the user's message to the agent stopping. A turn still working has no end yet, so its replies show nothing. `before` is the prompt the first items answer while it is not among them: Branch and Rewind wait for it. */
 export function replyEnds(
   items: Item[],
   timings: TurnTiming[],
   working: boolean,
+  before?: string,
 ): ReadonlyMap<string, ReplyEnd> | undefined {
   const lastReply = new Map<string, Item>();
-  let turn: string | undefined;
+  let turn = before;
   for (const item of items) {
     if (item.agent_id) continue;
     if (isRealUserTurn(item)) turn = item.id;
@@ -224,7 +225,7 @@ export function replyEnds(
     const ended = timing ? timing.state !== 'working' : !(working && userItemId === turn);
     if (!ended) continue;
     const at = timing?.ended_at ?? reply.time;
-    const branchUser = userItemId.length <= 256 ? userItemId : '';
+    const branchUser = userItemId !== before && userItemId.length <= 256 ? userItemId : '';
     let end = replyEndOf.get(reply);
     if (end?.at !== at || end.timing !== timing || end.userItemId !== branchUser || end.turn !== userItemId) {
       end = { at, timing, userItemId: branchUser, turn: userItemId };

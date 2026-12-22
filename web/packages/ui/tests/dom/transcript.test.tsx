@@ -2303,6 +2303,36 @@ describe('turn card', () => {
     ).toEqual(["8s. Show this turn's details", 'Copy message']);
   });
 
+  test('a long turn opened at its end, its prompt on an earlier page, still says its time and copies its reply', () => {
+    const { container } = render(
+      <Transcript
+        sessionId="s"
+        items={[{ id: 'a9', kind: 'assistant', time: '2026-12-22T12:01:10Z', text: 'All six are fixed.' }]}
+        turnTimings={[
+          {
+            id: 't',
+            user_item_id: 'u-earlier',
+            state: 'completed',
+            started_at: '2026-12-22T12:00:00Z',
+            ended_at: '2026-12-22T12:01:16Z',
+          },
+        ]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />,
+    );
+    const line = container.querySelector<HTMLElement>('[data-turn-end]')!;
+    expect(line.textContent).toContain('1m 16s');
+    expect(within(line).getByRole('button', { name: 'Copy message' })).toBeTruthy();
+    // Branch and Rewind name a prompt: they wait until it is loaded.
+    expect(within(line).queryByRole('button', { name: /actions|more/i })).toBeNull();
+  });
+
   test("a started Thread's result note delivered as a turn begins is the record of the reply's claims; one from an earlier turn is not", async () => {
     const note: Item = {
       id: 'n1',
