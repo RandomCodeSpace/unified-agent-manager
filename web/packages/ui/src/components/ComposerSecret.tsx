@@ -81,6 +81,7 @@ export function ComposerSecret({
           />
           <input
             ref={input}
+            id="composer-secret"
             type={masked && !shown ? 'password' : 'text'}
             aria-label={label}
             aria-describedby="composer-secret-note"

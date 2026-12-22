@@ -86,6 +86,8 @@ export interface HeaderProps {
   terminalOpen: boolean;
   onTerminal: (projectId: string) => void;
   onMcp: (open: boolean) => void;
+  /** The finished turn has evidence to read (checks, claims, files), or it failed to load: without git the menu leads to it. */
+  evidence?: boolean;
   /** The work column's button, while the column can sit beside the conversation: whether it shows, and the toggle. */
   column?: { shown: boolean; onToggle: () => void } | null;
   /** The Thread that started this one, as the trail's first crumb (`session.spawned_by`): its name, undefined once it is gone, and its Project's badge. */
@@ -268,6 +270,7 @@ export const TaskHeader = memo(
     terminalOpen,
     onTerminal,
     onMcp,
+    evidence,
     column,
     spawnerName,
     spawnerBadge,
@@ -291,7 +294,8 @@ export const TaskHeader = memo(
         takesFocus: true,
         onSelect: onOpenChanges,
       });
-    }
+    } else if (evidence)
+      work.push({ key: 'changes', label: 'Evidence', icon: <FileDiff />, takesFocus: true, onSelect: onOpenChanges });
     // The server fills the Project's branch link with the Thread's branch, or origin's default one while it is not pushed.
     const branchHref = session.branch_link_url;
     const branch = session.branch ?? project?.branch;

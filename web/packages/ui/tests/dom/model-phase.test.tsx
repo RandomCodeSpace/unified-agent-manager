@@ -33,12 +33,10 @@ const shown = () => document.querySelector('[data-count-line] [aria-hidden="true
 describe('the live line', () => {
   test('each phase in words, with one mark: model work breathes, local work turns, you and subagents are still', () => {
     const thought = { id: 'r', kind: 'reasoning', time: ago(10) } as Item;
-    // The thought and a running command carry their item: the peek shows it.
     expect(liveLine(task({ kind: 'model', since: ago(12), calls: 1 }, { items: [thought] }), false)).toEqual({
       mark: 'dot',
       phase: 'Thinking',
       since: ago(12),
-      item: thought,
     });
     const writing = task(
       { kind: 'model', since: ago(5), calls: 1 },
@@ -77,7 +75,6 @@ describe('the live line', () => {
       mark: 'ring',
       phase: 'Running go test ./internal/vterm/...',
       since: ago(41),
-      item: call,
     });
     const reads = task(
       { kind: 'local', since: ago(2), tool: 'view', detail: 'redraw_test.go' },
@@ -192,19 +189,6 @@ describe('the live line', () => {
     expect(liveLine({ ...session, items: [...session.items, tool('m', 'bash')] }, false)?.phase).toBe(
       'Running go test ./...',
     );
-  });
-
-  test("the peek's command is the oldest running one, the one the phase names", () => {
-    const session = task(
-      { kind: 'local', since: ago(41), tool: 'bash', detail: 'go test ./...' },
-      {
-        items: [
-          tool('old', 'bash', 'running', { tail: [{ text: 'ok  pkg/a' }] }),
-          tool('new', 'bash', 'running', { tail: [{ text: 'newer' }] }),
-        ],
-      },
-    );
-    expect(liveLine(session, false)?.item?.id).toBe('old');
   });
 
   test('the clock reads seconds, then minutes and seconds, then hours and minutes', () => {

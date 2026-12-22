@@ -1,5 +1,6 @@
 import { ChevronRight, ChevronUp } from 'lucide-react';
-import { memo, useCallback, useId, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { retryText } from '../../lib/failure';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { checkReceipt, type Stamp } from '../../lib/receipts';
@@ -229,7 +230,9 @@ export const TurnHead = memo(
       !!outcome.chips ||
       !!timing?.output_tokens ||
       !!timing?.budget_wrap_at ||
-      !!ending?.detail;
+      !!ending?.detail ||
+      // The line cuts a long sentence: its details have all of it.
+      !!ending?.sentence;
     const said = [
       early && `${early.word}${early.sentence ? `: ${early.sentence}` : ''}`,
       elapsed,
@@ -262,7 +265,7 @@ export const TurnHead = memo(
       const parts: ReactNode[] = [
         early && <Early key="early" early={early} />,
         elapsed && (
-          <span key="time" className="shrink-0" title={at ? `Ended ${dateTime(at)}` : undefined}>
+          <span key="time" className="shrink-0">
             {elapsed}
           </span>
         ),
@@ -303,6 +306,8 @@ export const TurnHead = memo(
                 aria-expanded={open}
                 aria-controls={opened ? timelineId : undefined}
                 aria-label={`${said.join(', ')}${said.length ? '. ' : ''}Show this turn's details`}
+                // It lies over the line, so the line's tips are its own.
+                title={[early?.sentence, at && `Ended ${dateTime(at)}`].filter(Boolean).join('\n') || undefined}
                 className="absolute -inset-x-1 inset-y-0 rounded-sm pointer-coarse:-inset-y-2.5"
                 onClick={toggle}
               />
@@ -348,7 +353,12 @@ export const TurnHead = memo(
                 {working && outcome.files && <p className="flex items-center gap-1.5">{outcome.files}</p>}
                 {ending && (ending.sentence || ending.detail) && (
                   <div className="flex flex-col gap-1">
-                    {ending.sentence && <p className={EARLY_TONE[ending.word]}>{ending.sentence}</p>}
+                    {ending.sentence && (
+                      <p className={EARLY_TONE[ending.word]}>
+                        {ending.sentence}
+                        {ending.retry && <RetryIn retry={ending.retry} />}
+                      </p>
+                    )}
                     {ending.detail && <p className="m-0 break-words whitespace-pre-wrap">{ending.detail}</p>}
                   </div>
                 )}
@@ -518,10 +528,21 @@ function Early({ early }: Readonly<{ early: TurnEnding }>) {
         <>
           {': '}
           <span role={early.alert ? 'alert' : undefined}>{early.sentence}</span>
+          {early.retry && <RetryIn retry={early.retry} />}
         </>
       )}
     </span>
   );
+}
+
+/** " Retrying in 28s (1 of 3).", counted down each second on its own, so nothing around it draws again. */
+function RetryIn({ retry }: Readonly<{ retry: NonNullable<TurnEnding['retry']> }>) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return ` ${retryText(retry, now)}.`;
 }
 
 /**
@@ -564,7 +585,7 @@ export function TurnStatus({
   const said = [early && `${early.word}${early.sentence ? `: ${early.sentence}` : ''}`, elapsed, empty && 'No reply']
     .filter(Boolean)
     .join(', ');
-  const detail = ending?.detail;
+  const detail = [ending?.sentence, ending?.detail].filter(Boolean).join('\n');
   return (
     <div className="flex min-w-0 flex-col">
       <div data-turn-end="" className={cn(END, 'animate-fade-in')}>

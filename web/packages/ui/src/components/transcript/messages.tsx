@@ -135,13 +135,13 @@ function EditMessage({ id, blocked, onEdit }: Readonly<{ id: string; blocked: st
         variant="ghost"
         aria-label={label}
         aria-disabled={blocked ? true : undefined}
-        className="text-faint transition-colors duration-100 not-aria-disabled:hover:text-ink focus-visible:text-ink @xl:w-14 @xl:gap-1 @xl:text-stamp"
+        className="text-faint transition-colors duration-100 not-aria-disabled:hover:text-ink focus-visible:text-ink @5xl:w-14 @5xl:gap-1 @5xl:text-stamp"
         onClick={(e) => {
           if (!blocked) onEdit(id, e.currentTarget);
         }}
       >
         <Pencil />
-        <span aria-hidden="true" className="hidden @xl:inline">
+        <span aria-hidden="true" className="hidden @5xl:inline">
           Edit
         </span>
       </Button>

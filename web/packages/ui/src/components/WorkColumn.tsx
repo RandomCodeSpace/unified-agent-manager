@@ -60,7 +60,15 @@ import {
 import { clockTime, useApp, useOffScreen } from './common';
 import { BackgroundTasks } from './BackgroundTasks';
 import type { CommandOutput } from './CommandOutput';
-import { GitLabItemsContext, KindGlyph, PipelineNote, PipelineView, statusLabel } from './GitLabStrip';
+import {
+  GitLabItemsContext,
+  KindGlyph,
+  PipelineNote,
+  PipelineView,
+  hasGitLab,
+  pipelineNote,
+  statusLabel,
+} from './GitLabStrip';
 import { useDisclosure } from './Details';
 import { LinkedReader, useLinks } from './Messages';
 import { rowSummary, useActions, useScope } from './Subagents';
@@ -302,7 +310,7 @@ export const TodosSection = memo(
     const [reader, setReader] = useState<TodoReaderState | null>(null);
     const messages = useScope((d) => d.messages);
     const readerId = useId();
-    if (!view && !earlier.length) return null;
+    if (!view && !turns.length) return null;
     // One count, the current list's: without a list held, the one the last turn that changed it left.
     const counts = view?.counts ?? turns.at(-1)?.todo ?? {};
     const done = view?.todos.filter((t) => t.status === 'done') ?? [];
@@ -510,10 +518,10 @@ const agentStatus = (a: Agent) =>
   a.kind === 'subagent' ? a.s.status : commandRunning(a.c) ? 'running' : (a.c.status as Subagent['status']);
 
 /** What a subagent does now (or the first line of its result), from the scope; the row renders again only when it changes. */
-function SubagentLine({ s }: Readonly<{ s: Subagent }>) {
+function SubagentLine({ s, id }: Readonly<{ s: Subagent; id: string }>) {
   const words = useScope((d) => rowSummary(d.summaries, s, d.task.interactions)) ?? '';
   return words ? (
-    <span className={cn('truncate text-meta', words.startsWith('Needs ') ? 'text-attention' : 'text-muted')}>
+    <span id={id} className={cn('truncate text-meta', words.startsWith('Needs ') ? 'text-attention' : 'text-muted')}>
       {doingLine(words)}
     </span>
   ) : null;
@@ -544,6 +552,7 @@ export const AgentsSection = memo(function AgentsSection({
   onOutput?: (output: CommandOutput) => void;
 }>) {
   const actions = useActions();
+  const rowId = useId();
   const { meta } = useApp();
   const provider = useScope((d) => d.task.provider) ?? '';
   const route = useScope((d) => d.fusion);
@@ -569,6 +578,8 @@ export const AgentsSection = memo(function AgentsSection({
             type="button"
             className={ROW}
             aria-label={`${subagentName(s)}, ${status === 'cancelled' ? 'stopped' : status}. Show it`}
+            // What it does, asks or failed on: read after its name.
+            aria-describedby={`${rowId}-${s.id}`}
             onClick={() => actions.show(s.id)}
           >
             {status === 'failed' && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
@@ -576,12 +587,12 @@ export const AgentsSection = memo(function AgentsSection({
               <span className={cn('truncate', status === 'running' ? 'text-ink' : 'text-body')}>{subagentName(s)}</span>
               {status === 'failed' ? (
                 s.error && (
-                  <span className="truncate text-meta text-error" title={s.error}>
+                  <span id={`${rowId}-${s.id}`} className="truncate text-meta text-error" title={s.error}>
                     {firstLine(s.error)}
                   </span>
                 )
               ) : (
-                <SubagentLine s={s} />
+                <SubagentLine s={s} id={`${rowId}-${s.id}`} />
               )}
             </span>
             <Elapsed start={s.started_at} end={s.ended_at} running={status === 'running'} />
@@ -829,7 +840,7 @@ export const LinksSection = memo(function LinksSection({
     (a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid,
   );
   const pipeline = gl?.state.pipeline;
-  if (!links.charts && !hasLinks(links, !!(mrs.length || pipeline), linked.available)) return null;
+  if (!links.charts && !hasLinks(links, hasGitLab(gl?.state), linked.available)) return null;
   const { checks, pages, charts, spec, issue } = links;
   const linkRow = (
     key: string,
@@ -940,9 +951,9 @@ export const LinksSection = memo(function LinksSection({
             </Popover.Root>
           </li>
         )}
-        {!pipeline && !mrs.length && (
-          <li className="flex empty:hidden">
-            <PipelineNote />
+        {pipelineNote(gl?.state) && (
+          <li>
+            <PipelineNote className={cn(ROW, 'items-center')} />
           </li>
         )}
         {issue &&
@@ -1039,7 +1050,13 @@ export function WorkColumn({
           // A row that opens something elsewhere (a panel, the subagent's view) closes the sheet; a fold or a reader keeps it.
           onClickCapture={(e) => {
             const control = (e.target as Element).closest('button, a');
-            if (control && !control.matches('[aria-expanded], [aria-haspopup]:not([data-work-head])')) onClose?.();
+            // A press in a reader or popover the column opened comes here too: it is drawn elsewhere, and the sheet stays.
+            if (
+              control &&
+              e.currentTarget.contains(control) &&
+              !control.matches('[aria-expanded], [aria-haspopup]:not([data-work-head])')
+            )
+              onClose?.();
           }}
         >
           {children}

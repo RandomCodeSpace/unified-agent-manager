@@ -67,12 +67,18 @@ import {
   type NewTask,
 } from './shared';
 
-/** One quiet line per permission in the settings menu; the chip's tip and the risk line say the rest. */
+/** What each permission lets through, in the settings menu: also what the owner cannot guess from its name. */
 const MODE_LINE = {
   safe: 'Asks before risky actions.',
-  assisted: 'gpt-6-luna allows what it approves; the rest ask you.',
-  yolo: 'Approves eligible requests by itself.',
+  assisted: 'gpt-6-luna allows what it approves; the rest ask you. Each review is a model call.',
+  yolo: 'Approves eligible requests by itself. The main agent can also work across projects, create folders and register projects.',
 } as const;
+/** The tone of a permission that lets something through without asking; Safe has none. */
+const PERMISSION_TONE: Partial<Record<PermissionMode | 'unknown', string>> = {
+  unknown: 'text-warning',
+  yolo: 'text-attention',
+  assisted: 'text-body',
+};
 /** The context share from which the settings chip names it (lib/cost ringTone's `attention`). */
 const CONTEXT_FULL = 0.8;
 
@@ -90,7 +96,8 @@ function ComposerToolbarView({
   editing,
   hasText,
   staged,
-  cmd,
+  cmdName,
+  cmdArgs,
   asideOK,
   locked,
   settledRow,
@@ -161,7 +168,9 @@ function ComposerToolbarView({
   /** The text box holds more than blanks. */
   hasText: boolean;
   staged: string[];
-  cmd: { name: string; args: string } | null;
+  /** The command the text starts with, and whether it has arguments: not its text, which changes on every key. */
+  cmdName: string;
+  cmdArgs: boolean;
   asideOK: boolean;
   locked: boolean;
   settledRow: boolean;
@@ -259,8 +268,8 @@ function ComposerToolbarView({
     }
     if (editing) return busy === 'send' ? 'Submitting…' : 'Rewind and send';
     if (busy === enter) return 'Submitting…';
-    if (cmd?.name === ASIDE_COMMAND) return cmd.args ? 'Ask aside' : 'Show asides';
-    if (cmd) return `Run /${cmd.name}`;
+    if (cmdName === ASIDE_COMMAND) return cmdArgs ? 'Ask aside' : 'Show asides';
+    if (cmdName) return `Run /${cmdName}`;
     if (compactOffered) return 'Compact and send';
     if (!live) return 'Send';
     return CHOICE_LABEL[primary];
@@ -336,15 +345,16 @@ function ComposerToolbarView({
   const context = session.context;
   const contextFraction = !subagent && context && context.limit > 0 ? ringFraction(context) : 0;
   const contextPct = Math.round(contextFraction * 100);
-  // The chip's words: the effort and the permission at rest; the risky ones (Allow all, Autopilot, an unread mode,
-  // a nearly full context) in their tone, and a phone keeps only those.
+  // The chip's words: the effort and the permission at rest; the ones with a `tone` (Allow all, Autopilot, an unread
+  // mode, a nearly full context; quieter, Assisted and what is allowed for this session) also stay on a phone and
+  // beside a question, where the rest leave.
   const face: { text: string; tone?: string }[] = [
     ...(noEffort ? [] : [{ text: effortLabel(effort) }]),
-    { text: permission, tone: modeUnknown ? 'text-warning' : mode === 'yolo' ? 'text-attention' : undefined },
+    { text: permission, tone: PERMISSION_TONE[modeUnknown ? 'unknown' : mode] },
     // A stale reading says "was Autopilot" in its place.
     ...(autopilot && !execution ? [{ text: 'Autopilot', tone: 'text-attention' }] : []),
     ...(execution ? [{ text: execution, tone: stale ? 'text-warning' : undefined }] : []),
-    ...(grants.length ? [{ text: `${grants.length} allowed` }] : []),
+    ...(grants.length ? [{ text: `${grants.length} allowed`, tone: 'text-body' }] : []),
     ...(contextFraction >= CONTEXT_FULL
       ? [
           {
@@ -390,12 +400,12 @@ function ComposerToolbarView({
       <>
         {answering
           ? 'Answer (Enter)'
-          : cmd?.name === ASIDE_COMMAND
-            ? cmd.args
+          : cmdName === ASIDE_COMMAND
+            ? cmdArgs
               ? 'Ask aside (Enter): never sent to the agent'
               : 'Show this Thread’s asides (Enter)'
-            : cmd
-              ? `Run /${cmd.name} (Enter)`
+            : cmdName
+              ? `Run /${cmdName} (Enter)`
               : compactOffered
                 ? 'Compact the conversation, then send (Enter)'
                 : 'Send (Enter)'}
@@ -416,23 +426,22 @@ function ComposerToolbarView({
       onSelect: () => onSend(choice),
     };
   };
-  const sendItems: ActionItem[] | null =
-    !hasText || cannotSubmit
-      ? null
-      : twoChoices
-        ? [steerItem(primary), steerItem(other)]
-        : compactOffered
-          ? [
-              { key: 'compact', label: 'Compact first', hint: '↵', takesFocus: true, onSelect: () => onSend('send') },
-              {
-                key: 'plain',
-                label: 'Send without compacting',
-                detail: 'Sends the whole conversation again',
-                takesFocus: true,
-                onSelect: onSendWithoutCompacting,
-              },
-            ]
-          : null;
+  const sendItems: ActionItem[] | null = cannotSubmit
+    ? null
+    : twoChoices
+      ? [steerItem(primary), steerItem(other)]
+      : compactOffered
+        ? [
+            { key: 'compact', label: 'Compact first', hint: '↵', takesFocus: true, onSelect: () => onSend('send') },
+            {
+              key: 'plain',
+              label: 'Send without compacting',
+              detail: 'Sends the whole conversation again',
+              takesFocus: true,
+              onSelect: onSendWithoutCompacting,
+            },
+          ]
+        : null;
   const SendIcon = twoChoices ? CHOICE_ICON[primary] : CHOICE_ICON.steer;
   const loadingSend = busy === (answering ? 'answer' : twoChoices ? primary : enter);
 
@@ -648,7 +657,7 @@ function ComposerToolbarView({
     );
   };
   // The settings chip with the Tools panel its rows open; the panel answers the composer's `/context` through `tools`.
-  const settingsChip = (
+  const settingsTools = (chip: typeof settingsMenu | (() => null)) => (
     <ComposerTools
       ref={tools}
       session={session}
@@ -661,7 +670,7 @@ function ComposerToolbarView({
       onBudget={newTask && !subagent ? onChooseBudget : undefined}
       styleReason={newTask ? undefined : 'Fixed when the Thread started.'}
     >
-      {settingsMenu}
+      {chip}
     </ComposerTools>
   );
 
@@ -671,8 +680,9 @@ function ComposerToolbarView({
     return (
       <div className={cn('ml-auto flex shrink-0 items-center gap-1.5', secret && 'pt-2')}>
         {fileControl}
-        {/* The risk stays in sight while the owner answers: the chip comes onto this row when it has a word to say. */}
-        {risky && settingsChip}
+        {/* The risk stays in sight while the owner answers: the chip comes onto this row when it has a word to say. The
+            Tools panel opens without it too ("Change budget"). */}
+        {settingsTools(risky ? settingsMenu : () => null)}
         {/* No Stop beside Decline and Answer, where a slip would stop the turn: it waits in this menu. */}
         {stopShown && (
           <Menu.Root modal={false}>
@@ -879,7 +889,7 @@ function ComposerToolbarView({
           {hiddenModel && (
             <span className="min-w-0 shrink truncate text-caption text-muted max-sm:hidden">Hidden in Settings</span>
           )}
-          {settingsChip}
+          {settingsTools(settingsMenu)}
         </>
       )}
       {/* The actions keep the far right, so Stop rises in beside Send and nothing else moves; the branch rides with them. */}
@@ -896,7 +906,7 @@ function ComposerToolbarView({
         {/* Saving a setting is words: the Task's state glyph is the one ring. */}
         {busy === 'settings' && <output className="shrink-0 text-caption text-muted">Saving…</output>}
         {/* The /btw mode cue, drawn with the text that names it: Send's icon alone does not say it asks aside. */}
-        {cmd?.name === ASIDE_COMMAND && asideOK && (
+        {cmdName === ASIDE_COMMAND && asideOK && (
           <Chip tone="accent" className="shrink-0">
             Aside · not sent to the agent
           </Chip>
@@ -969,7 +979,7 @@ function ComposerToolbarView({
                           size="icon-md"
                           variant="primary"
                           aria-label="More send options"
-                          className="w-6 rounded-l-none rounded-r-full border-l border-current/25 pointer-coarse:w-8"
+                          className="w-6 rounded-l-none rounded-r-full border-l border-current/25 pointer-coarse:w-11"
                           loading={busy === other}
                         />
                       }

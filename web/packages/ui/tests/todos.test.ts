@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   MAX_LANES,
-  METER_ROWS,
   firstLine,
   ledgerSections,
   ledgerStamp,
@@ -11,11 +10,9 @@ import {
   todoCue,
   todoDetail,
   todoLedger,
-  todoLine,
   todoLinks,
   todoOrigins,
   todoSections,
-  todoSentence,
   todoTally,
   todoWord,
   turnSections,
@@ -41,79 +38,6 @@ const view = (todos, extra = {}) => {
   };
 };
 
-test('the line says nothing of a list it does not know, an empty one, or one untouched with nothing open', () => {
-  assert.equal(todoLine(undefined), undefined);
-  assert.equal(
-    todoLine({ known: false, touched: true, todos: [row('a', 'pending')], counts: { total: 1, open: 1 } }),
-    undefined,
-  );
-  assert.equal(todoLine(view([])), undefined);
-  assert.equal(todoLine(view([row('a', 'done')], { touched: false })), undefined);
-});
-
-test("a list the turn has not touched yet reads as the last turn's, with every open stage counted", () => {
-  const line = todoLine(
-    view([row('a', 'done'), row('b', 'pending'), row('c', 'blocked'), row('d', 'in_progress')], { touched: false }),
-  );
-  const stages = [
-    { status: 'in_progress', n: 1 },
-    { status: 'blocked', n: 1 },
-    { status: 'pending', n: 1 },
-  ];
-  assert.deepEqual(line, {
-    kind: 'carried',
-    done: 1,
-    total: 4,
-    stages,
-    open: 0,
-    meter: ['done', 'pending', 'blocked', 'in_progress'],
-  });
-  assert.equal(todoSentence(line), '. Todo from the last turn: 1 of 4 done, 1 in progress, 1 blocked, 1 to do');
-});
-
-test("a touched list: done of total, each open stage in the readers' order, the Now row, the meter up to a dozen rows", () => {
-  const todos = [
-    row('a', 'done'),
-    row('b', 'in_progress'),
-    row('c', 'in_progress'),
-    row('d', 'blocked'),
-    row('e', 'pending'),
-    row('f', 'pending'),
-  ];
-  const line = todoLine(view(todos, { now: 'c' }));
-  const stages = [
-    { status: 'in_progress', n: 2 },
-    { status: 'blocked', n: 1 },
-    { status: 'pending', n: 2 },
-  ];
-  assert.deepEqual(line, {
-    kind: 'list',
-    done: 1,
-    total: 6,
-    stages,
-    open: 0,
-    now: 'Row c',
-    meter: ['done', 'in_progress', 'in_progress', 'blocked', 'pending', 'pending'],
-    cue: undefined,
-  });
-  // The in-progress count says how many more there are; the sentence says it once.
-  assert.equal(todoSentence(line), '. Todo 1 of 6 done, 2 in progress, 1 blocked, 2 to do. Now: Row c');
-  // No row named Now: the counts alone.
-  assert.equal(todoSentence(todoLine(view(todos))), '. Todo 1 of 6 done, 2 in progress, 1 blocked, 2 to do');
-  // Stages with no rows are left out.
-  assert.equal(todoSentence(todoLine(view([row('a', 'done')]))), '. Todo 1 of 1 done');
-  assert.equal(todoSentence(todoLine(view([row('a', 'done'), row('b', 'pending')]))), '. Todo 1 of 2 done, 1 to do');
-  // Past a dozen rows, or with rows left out, the words stand alone.
-  assert.equal(
-    todoLine(view(Array.from({ length: METER_ROWS + 1 }, (_, i) => row(`r${i}`, 'pending')))).meter,
-    undefined,
-  );
-  assert.equal(
-    todoLine({ ...view([row('a', 'pending')]), counts: { total: 101, pending: 101, open: 101 }, omitted: 100 }).meter,
-    undefined,
-  );
-});
-
 test('counts from before the split: what they say, never a guess at in progress or to do', () => {
   // A service that counts only `open`: the open rows stay one count.
   assert.deepEqual(todoTally({ done: 5, total: 7, blocked: 1, open: 1 }), {
@@ -123,10 +47,9 @@ test('counts from before the split: what they say, never a guess at in progress 
     open: 1,
   });
   assert.equal(tallyWords(todoTally({ done: 5, total: 7, blocked: 1, open: 1 })), '5 of 7 done, 1 blocked, 1 open');
-  assert.equal(
-    todoSentence(todoLine({ known: true, touched: false, todos: [], counts: { done: 1, total: 3, open: 2 } })),
-    '. Todo from the last turn: 1 of 3 done, 2 open',
-  );
+  assert.equal(tallyWords(todoTally({ done: 1, total: 3, open: 2 })), '1 of 3 done, 2 open');
+  // Stages with no rows are left out.
+  assert.equal(tallyWords(todoTally({ done: 1, total: 1 })), '1 of 1 done');
   // Split counts carry `open` too: nothing is left over.
   assert.equal(todoTally({ done: 1, total: 4, in_progress: 1, pending: 2, open: 3 }).open, 0);
 });
@@ -148,7 +71,6 @@ test("the cue is the turn's latest row done or blocked; a blocked one wins a tie
     todoCue(view([row('a', 'done', { changed_at: '2026-10-08T11:59:00Z' }), row('b', 'blocked')]), since),
     undefined,
   );
-  assert.equal(todoLine(view(done, { touched: false }), since)?.kind, 'carried');
 });
 
 test("the live reader's sections: In progress (the Now row first), Blocked, To do and Done, each newest first; empty ones left out", () => {

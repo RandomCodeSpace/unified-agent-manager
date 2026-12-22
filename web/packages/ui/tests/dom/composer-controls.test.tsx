@@ -140,7 +140,9 @@ describe('settings in the toolbar', () => {
     const { user } = await openTask('t1');
     const safe = await openMenu(user, /^Settings: (.+ · )?Safe$/);
     const allowAll = await safe.findByRole('menuitemradio', { name: /^Allow all/ });
-    expect(allowAll.textContent).toBe('Allow allApproves eligible requests by itself.');
+    expect(allowAll.textContent).toBe(
+      'Allow allApproves eligible requests by itself. The main agent can also work across projects, create folders and register projects.',
+    );
     await user.click(allowAll);
     expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Allow all$/ })).toBeTruthy();
     // A choice closes the menu, as the Model menu does: it no longer covers the conversation.

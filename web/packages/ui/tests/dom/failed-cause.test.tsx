@@ -188,10 +188,10 @@ test('a pending retry counts down in the failure notice instead of asking to sen
     t.retry = { at: new Date(Date.now() + 90_000).toISOString(), attempt: 1, of: 3 };
   });
   await openTask('t4');
-  const notice = await log().findByText(/^Rate limit reached\. Retrying in 2m \(1 of 3\)\.$/);
-  expect(notice.closest('[data-turn-end]')).toBeTruthy();
+  const notice = (await log().findByText('Rate limit reached.')).closest('[data-turn-end]')!;
+  expect(notice.textContent).toMatch(/Rate limit reached\. Retrying in 2m \(1 of 3\)\./);
   // No alert while it counts: the count is not read out each second.
-  expect(notice.closest('[role="alert"]')).toBeNull();
+  expect(notice.querySelector('[role="alert"]')).toBeNull();
   expect(screen.queryByText(/send your message again/)).toBeNull();
 });
 

@@ -501,6 +501,8 @@ export function useComposerModes({
     if (!answering || answering.kind !== 'question' || busy || answerInFlight.current) return;
     stay();
     answerInFlight.current = true;
+    // The pressed button goes with the question; a touch screen keeps its keyboard down.
+    refocusRef.current = !window.matchMedia(COARSE).matches;
     setBusy(how);
     setError(null);
     setNotice(null);

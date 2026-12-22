@@ -49,8 +49,8 @@ import { Composer, type Answering, type FirstMessage } from './Composer';
 import { CUT } from './Details';
 import type { Editing } from './EditResend';
 import { FileReferencesProvider } from './FileReferences';
-import { FinishEvidence, SinceYouLeft, away, checksResult, useTurnEvidence } from './Finish';
-import { GitLabItemsContext, useGitLabOrigin, type GitLabItems } from './GitLabStrip';
+import { FinishEvidence, SinceYouLeft, away, checksResult, evidenceResult, useTurnEvidence } from './Finish';
+import { GitLabItemsContext, hasGitLab, useGitLabOrigin, type GitLabItems } from './GitLabStrip';
 import { useLinks } from './Messages';
 import { DraftPlaceFoot, PlaceFoot } from './PlacePicker';
 import { Schedules } from './Schedules';
@@ -433,7 +433,8 @@ export const Task = memo(
     const running =
       session.subagents.filter((a) => a.status === 'running').length + commands.filter(commandRunning).length;
     const totals = noGit ? null : changeTotals(panels.changes);
-    const checks = checksResult(turnEvidence.evidence);
+    // Without git no Changes section leads to the evidence: its row stands for claims, files and a failed read too.
+    const checks = checksResult(turnEvidence.evidence) ?? (noGit ? evidenceResult(turnEvidence) : null);
     const nextLinks: WorkLinks = {
       checks: checks ? { ...checks, at: session.turn_timings?.at(-1)?.ended_at } : undefined,
       pages: session.artifacts ?? 0,
@@ -443,9 +444,9 @@ export const Task = memo(
     };
     const workLinks = useSame(nextLinks, JSON.stringify(nextLinks));
     const linkSession = useSame(session, `${session.id} ${session.state} ${JSON.stringify(session.queue ?? [])}`);
-    const gitlabShown = !!(gitlabState?.merge_requests?.length || gitlabState?.pipeline);
+    const gitlabShown = hasGitLab(gitlabState);
     const linksShown = hasLinks(workLinks, gitlabShown, links.available);
-    const workShown = !!currentTodos || todoTurns.length > 1 || agentsShown || !!totals || linksShown;
+    const workShown = !!currentTodos || todoTurns.length > 0 || agentsShown || !!totals || linksShown;
     // The column stays mounted under a panel, which holds its place while open; as the panel closes the column comes
     // back at once, the panel leaving without its slide, so the conversation takes one width step.
     const columnMounted = sidePanelInline && columnOpen && workShown;
@@ -468,7 +469,8 @@ export const Task = memo(
     );
     // The count line and the header open the column at a section: inline, in place of any panel; else as a sheet.
     const [workSheet, setWorkSheet] = useState<{ open: boolean } | null>(null);
-    if (workSheet && sidePanelInline) setWorkSheet(null);
+    if (workSheet && (sidePanelInline || !workShown)) setWorkSheet(null);
+    const leaveWorkSheet = useCallback(() => setWorkSheet((s) => s && { open: false }), []);
     const [seek, setSeek] = useState<{ section: WorkSection; n: number } | null>(null);
     const openSection = useCallback(
       (section: WorkSection) => {
@@ -551,10 +553,23 @@ export const Task = memo(
                       agents={agents}
                       agentSteps={agentSteps}
                       snapshotSeq={Math.max(snapshotSeq, session.seq ?? -1)}
-                      onLocate={(id) => void history.locate(id)}
-                      onJumpToReply={(key) => void history.jumpToReply(key)}
-                      onShow={onSubagent}
-                      onOutput={panels.showOutput}
+                      // Each leads out of the work column's sheet, also from a reader the sheet opened.
+                      onLocate={(id) => {
+                        leaveWorkSheet();
+                        void history.locate(id);
+                      }}
+                      onJumpToReply={(key) => {
+                        leaveWorkSheet();
+                        void history.jumpToReply(key);
+                      }}
+                      onShow={(id) => {
+                        leaveWorkSheet();
+                        onSubagent(id);
+                      }}
+                      onOutput={(output) => {
+                        leaveWorkSheet();
+                        panels.showOutput(output);
+                      }}
                     >
                       <GitLabItemsContext.Provider value={gitlabItems}>
                         <SpecProvider value={spec} on={extensionStepsOn(settings)}>
@@ -595,6 +610,7 @@ export const Task = memo(
                                   terminalOpen={terminalOpen}
                                   onTerminal={onTerminal}
                                   onMcp={setMcpOpen}
+                                  evidence={!!checks}
                                   column={columnButton}
                                 />
                               )}
@@ -767,7 +783,7 @@ export const Task = memo(
                                   !narrow && 'w-[min(var(--spacing-panel),100vw)]',
                                 )}
                               >
-                                <WorkColumn sheet onClose={() => setWorkSheet({ open: false })}>
+                                <WorkColumn sheet onClose={leaveWorkSheet}>
                                   {sections}
                                 </WorkColumn>
                               </Sheet>
@@ -820,16 +836,18 @@ function useKeepPlace(scrollerRef: { current: HTMLElement | null }) {
     let anchor: { node: Element; offset: number } | null = null;
     let width = el.clientWidth;
     let frame = 0;
+    const pinned = () => el.scrollHeight - el.scrollTop - el.clientHeight < 4;
     const pick = () => {
       frame = 0;
-      const top = el.getBoundingClientRect().top;
       anchor = null;
-      for (const node of el.querySelectorAll('[id^="item-"]')) {
+      // At the bottom nothing is measured: the view stays there, and a streaming reply scrolls it on every line.
+      if (pinned()) return;
+      const view = el.getBoundingClientRect();
+      for (const node of el.querySelectorAll('[data-history-anchor], [data-history-items], [id^="item-"]')) {
         const r = node.getBoundingClientRect();
-        if (r.bottom > top) {
-          anchor = { node, offset: r.top - top };
-          break;
-        }
+        if (!r.height || r.bottom <= view.top) continue;
+        if (r.top < view.bottom) anchor = { node, offset: r.top - view.top };
+        break;
       }
     };
     const onScroll = () => {
@@ -840,8 +858,7 @@ function useKeepPlace(scrollerRef: { current: HTMLElement | null }) {
     const observer = new ResizeObserver(() => {
       if (el.clientWidth === width) return;
       width = el.clientWidth;
-      const pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 4;
-      if (!pinned && anchor?.node.isConnected)
+      if (anchor?.node.isConnected)
         el.scrollTop += anchor.node.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset;
       pick();
     });

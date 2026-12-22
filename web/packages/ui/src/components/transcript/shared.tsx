@@ -1,6 +1,15 @@
 import { Check, Copy } from 'lucide-react';
 import { Fragment, createContext, useContext, useState, type ReactNode } from 'react';
-import type { ChildThread, ForkWake, Interaction, Item, Subagent, TurnPeer, TurnTiming } from '../../api';
+import type {
+  ChildThread,
+  ForkWake,
+  Interaction,
+  Item,
+  SessionSummary,
+  Subagent,
+  TurnPeer,
+  TurnTiming,
+} from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { gitLabCandidates, type GitLabOrigin } from '../../lib/gitlabRefs';
@@ -89,6 +98,8 @@ export const CardedThreads = createContext(NO_CARDS);
 export interface TurnEnding {
   word: 'Failed' | 'Interrupted' | 'Stopped';
   sentence?: string;
+  /** The turn is tried again by itself: said after the sentence, counted down (`RetryIn`). */
+  retry?: NonNullable<SessionSummary['retry']>;
   detail?: string;
   /** Announce the sentence once (a failure not being retried: a countdown is not read out each second). */
   alert?: boolean;
@@ -260,13 +271,13 @@ export function CopyButton({
       variant="ghost"
       aria-label={copied ? 'Copied' : label}
       className={cn(
-        'text-faint transition-colors duration-100 hover:text-ink focus-visible:text-ink @xl:w-18 @xl:gap-1 @xl:text-stamp',
+        'text-faint transition-colors duration-100 hover:text-ink focus-visible:text-ink @5xl:w-18 @5xl:gap-1 @5xl:text-stamp',
         copied && 'text-success',
       )}
       onClick={onClick}
     >
       {copied ? <Check className="animate-glyph-in" /> : <Copy />}
-      <span aria-hidden="true" className="hidden @xl:inline">
+      <span aria-hidden="true" className="hidden @5xl:inline">
         {copied ? 'Copied' : 'Copy'}
       </span>
     </Button>

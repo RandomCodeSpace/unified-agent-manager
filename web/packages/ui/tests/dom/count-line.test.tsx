@@ -280,11 +280,8 @@ test('the line stays while a subagent outlives the turn', () => {
     expect(line(0)).toBeNull();
     expect(line(1)).toEqual({
       kind: 'working',
-      lead: '',
       compacting: false,
       retry: undefined,
-      todo: undefined,
-      live: null,
     });
   }
 });
@@ -300,17 +297,13 @@ test('a turn starting says nothing of the last one, and a turn a restart cut off
   const next = { ...timing, user_item_id: undefined, started_at: new Date(start + 19_800).toISOString() };
   expect(statusLine(task({ turn_timings: [before, next] }), true, false)).toEqual({
     kind: 'working',
-    lead: '',
     compacting: false,
     retry: undefined,
-    todo: undefined,
-    live: null,
   });
   // The service marks a turn a restart or close cut off unknown, without an end.
   const cut = { ...timing, user_item_id: 'u0', state: 'unknown' } as TurnTiming;
   expect(statusLine(task({ state: 'starting', turn_timings: [cut] }), true, false)).toEqual({
     kind: 'working',
-    lead: '',
     compacting: false,
   });
   // The page lost its stream and marked the running turn unknown itself: the turn may still run.
