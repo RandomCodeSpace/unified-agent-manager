@@ -56,15 +56,7 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		return agentapi.ToolVerdict{Deny: "uam: the thread has closed"}
 	}
 	out := m.localPreToolUseLocked(s, use)
-	scope := ""
-	if s.place != nil && s.place.Mode == placeWorktree {
-		scope = s.place.Worktree
-	}
-	mergeBranch, _ := m.mergesIntoCreatorLocked(s)
-	across, readAcross := s.allowAllOwnerAgent(use.AgentID), s.allowAllOwnerThread()
-	folder := s.workdir
-	specs := m.specsDirLocked(m.projects[s.projectID])
-	specsRepos, shellDir := m.specsReposLocked(), cmp.Or(use.Workdir, s.workdir)
+	gitDeny := m.gitDenyLocked(s, use)
 	// A yolo Thread holds nothing for the owner (autoAllowLocked), so it
 	// neither refuses keys nor raises a request.
 	holds := s.mode != store.ModeYolo || s.modeUnknown
@@ -82,26 +74,9 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		out.Ask = out.AskReason != ""
 	}
 	m.mu.Unlock()
-	if out.Deny == "" && mergeBranch != "" {
-		if out.Deny = noPushToolUse(use, mergeBranch); out.Deny != "" {
-			m.count("git_guard")
-		}
-	}
 	if out.Deny == "" {
-		if out.Deny = specsGitDeny(use, shellDir, specs, specsRepos); out.Deny != "" {
-			m.count("git_guard")
-		}
-	}
-	if out.Deny == "" {
-		out.Deny = gitGuardToolUse(use, gitGuard{
-			worktree: scope, specs: specs, across: across, readAcross: readAcross, folder: folder,
-			shared: func(dir string) bool { return m.sharesFolder(ctx, s, dir) },
-			otherCheckout: func(dir string) bool {
-				target := gitCheckout(ctx, dir)
-				return target != "" && target != cmp.Or(gitCheckout(ctx, folder), realPath(folder))
-			},
-		})
-		if out.Deny != "" && across {
+		var approvable bool
+		if out.Deny, approvable = gitDeny(ctx); approvable {
 			if out.Deny = m.consumeGitApproval(ctx, s, use, out.Deny); out.Deny == "" {
 				return out // Never rewrite an approved command after matching it.
 			}
@@ -142,6 +117,40 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		m.count("tool_refusals")
 	}
 	return out
+}
+
+// gitDenyLocked is uam's git rules for use in s, to run without mu: why they
+// refuse it, "" when they do not, and whether an owner approval can lift the
+// refusal. The caller holds mu.
+func (m *Manager) gitDenyLocked(s *webSession, use agentapi.ToolUse) func(context.Context) (deny string, approvable bool) {
+	scope := ""
+	if s.place != nil && s.place.Mode == placeWorktree {
+		scope = s.place.Worktree
+	}
+	mergeBranch, _ := m.mergesIntoCreatorLocked(s)
+	across, readAcross := s.allowAllOwnerAgent(use.AgentID), s.allowAllOwnerThread()
+	folder := s.workdir
+	specs := m.specsDirLocked(m.projects[s.projectID])
+	specsRepos, shellDir := m.specsReposLocked(), cmp.Or(use.Workdir, s.workdir)
+	return func(ctx context.Context) (string, bool) {
+		if mergeBranch != "" {
+			if deny := noPushToolUse(use, mergeBranch); deny != "" {
+				return deny, false
+			}
+		}
+		if deny := specsGitDeny(use, shellDir, specs, specsRepos); deny != "" {
+			return deny, false
+		}
+		deny := gitGuardToolUse(use, gitGuard{
+			worktree: scope, specs: specs, across: across, readAcross: readAcross, folder: folder,
+			shared: func(dir string) bool { return m.sharesFolder(ctx, s, dir) },
+			otherCheckout: func(dir string) bool {
+				target := gitCheckout(ctx, dir)
+				return target != "" && target != cmp.Or(gitCheckout(ctx, folder), realPath(folder))
+			},
+		})
+		return deny, deny != "" && across
+	}
 }
 
 func (m *Manager) localPreToolUseLocked(s *webSession, use agentapi.ToolUse) agentapi.ToolVerdict {

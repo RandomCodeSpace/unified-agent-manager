@@ -283,6 +283,60 @@ export function specAutoTasks(dir: string): MockTask[] {
   ];
 }
 
+/** A Thread whose command waits for a value: a token UAM runs it with, git's password, or an ssh host key check. */
+export function secretTask(dir: string, kind: string): MockTask {
+  const asks: Record<string, { title: string; text: string; secret: NonNullable<Interaction['secret']> }> = {
+    token: {
+      title: 'Secret for NPM_TOKEN',
+      text: 'The publish step needs an npm token with write access to @acme/ui.',
+      secret: { name: 'NPM_TOKEN', command: 'npm publish --access public', cwd: dir, input: 'secret' },
+    },
+    git: {
+      title: 'Password for git',
+      text: "Password for 'https://amit@git.example.org':",
+      secret: { program: 'git', command: 'git push origin fix/session-timeout', cwd: dir, input: 'secret' },
+    },
+    host: {
+      title: 'Confirm for ssh',
+      text: "The authenticity of host 'build.example.org' can't be established.\nED25519 key fingerprint is SHA256:uNiVztksCsDhcc0u9e8BrRJA.\nAre you sure you want to continue connecting (yes/no)?",
+      secret: { program: 'ssh', command: 'ssh build.example.org uptime', cwd: dir, input: 'confirm' },
+    },
+  };
+  const ask = asks[kind] ?? asks.token;
+  return task({
+    id: 't-secret',
+    project_id: 'p1',
+    workdir: dir,
+    model: 'gpt-6-luna',
+    name: 'Publish the ui package',
+    title: '',
+    state: 'awaiting_answer',
+    pending: 1,
+    created_at: ago(6),
+    updated_at: ago(1),
+    items: [
+      { id: 'i1', kind: 'user', time: ago(6), text: 'Publish the ui package.' },
+      {
+        id: 'i2',
+        kind: 'assistant',
+        time: ago(1),
+        text: 'The package builds and the dry run is clean. The last step is the publish.',
+      },
+    ],
+    interactions: [
+      {
+        id: 'secret-1',
+        kind: 'question',
+        title: ask.title,
+        state: 'pending',
+        time: ago(1),
+        questions: [{ text: ask.text, custom: true }],
+        secret: ask.secret,
+      },
+    ],
+  });
+}
+
 export function budgetTasks(dir: string): MockTask[] {
   return [
     // At its budget: tools are denied while the agent writes its handoff.

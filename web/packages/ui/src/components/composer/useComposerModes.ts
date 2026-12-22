@@ -416,8 +416,8 @@ export function useComposerModes({
     writeDraft(storageKey, latestDraft.current);
   }
 
-  /** Answer mode's send: the staged options or the typed text, and nothing else. */
-  async function sendAnswer(cannotSubmit: boolean, confirmed = false) {
+  /** Answer mode's send: the staged options or the typed text, and nothing else; `secret`: the value a command waits for. */
+  async function sendAnswer(cannotSubmit: boolean, confirmed = false, secret?: string) {
     // One answer per question: a second Enter or press before the first one's render finds the answer on its way.
     if (!answering || cannotSubmit || answerInFlight.current) return;
     stay();
@@ -428,11 +428,14 @@ export function useComposerModes({
               ? { feedback: text.trim() }
               : { action: answering.plan.actions?.find((a) => staged.includes(a)) },
           }
-        : {
-            answers:
-              formAnswers(answering.questions, formPicks) ?? (answerImages && attachmentIds.length ? [[]] : undefined),
-            ...(answerImages && attachmentIds.length ? { attachments: attachmentIds } : {}),
-          };
+        : secret !== undefined
+          ? { answers: [[secret]] }
+          : {
+              answers:
+                formAnswers(answering.questions, formPicks) ??
+                (answerImages && attachmentIds.length ? [[]] : undefined),
+              ...(answerImages && attachmentIds.length ? { attachments: attachmentIds } : {}),
+            };
     if (!answer.plan && !answer.answers) return;
     // A plan approved into autopilot on an Allow all Thread lands on the riskiest pair: confirmed first, as every other way in.
     if (
@@ -453,7 +456,7 @@ export function useComposerModes({
     setNotice(null);
     try {
       const answered = await api.respond(session.id, answering.interaction.id, answer);
-      if (!answer.plan) rememberFormAnswers(answering.interaction, answer.answers);
+      if (!answer.plan && secret === undefined) rememberFormAnswers(answering.interaction, answer.answers);
       // If the stream settled first, the disabled composer holds either the restored draft or the submitted answer.
       if (askedId.current === answering.interaction.id || (askedId.current === null && !hasParkedDraft)) clearBuffer();
       answering.onAnswered(answered);

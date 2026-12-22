@@ -267,6 +267,8 @@ export function questionOf(
   const isAsk = tool?.name === ASK_TOOL;
   const isForm = tool?.name === FORM_TOOL;
   if (!isAsk && !isForm && interaction?.kind !== 'question') return null;
+  // A command that waited for a secret stays a command, with its output.
+  if (tool && interaction?.secret) return null;
   // A form refused before it was shown is an ordinary failed call.
   if (isForm && !interaction && tool.status === 'failed') return null;
   const q: AskedQuestion = { questions: [], chosen: [], outcome: 'pending' };

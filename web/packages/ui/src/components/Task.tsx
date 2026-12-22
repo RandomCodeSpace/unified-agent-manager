@@ -354,7 +354,9 @@ export const Task = memo(
     // A decided card collapses in place (its last pending look, inert) instead of vanishing; it leaves once the collapse has run.
     // A request yolo mode is answering is never a card, nor is the question the composer answers.
     // Only the request the composer shows is left out: while a plan review holds it, a question waiting too is a card.
-    const carded = (i: Interaction) => awaitsUser(i) && i.kind !== 'plan_review' && i.id !== answering?.interaction.id;
+    // A request for a secret is never a card: it waits until the composer is free to show it.
+    const carded = (i: Interaction) =>
+      awaitsUser(i) && i.kind !== 'plan_review' && !i.secret && i.id !== answering?.interaction.id;
     const pendingIds = session.interactions
       .filter(carded)
       .map((i) => i.id)

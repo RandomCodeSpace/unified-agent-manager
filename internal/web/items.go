@@ -791,6 +791,10 @@ func clampInteraction(ix agentapi.Interaction, now time.Time) agentapi.Interacti
 	if ix.Elicitation != nil {
 		ix.Elicitation.Source = clampText(ix.Elicitation.Source, maxLabelText)
 	}
+	if ix.Secret != nil {
+		ix.Secret.Command = clampText(ix.Secret.Command, maxInteractionText)
+		ix.Secret.Cwd = clampText(ix.Secret.Cwd, maxLabelText)
+	}
 	if ix.State == "" {
 		ix.State = agentapi.InteractionPending
 	}
@@ -809,6 +813,10 @@ func cloneInteraction(ix *agentapi.Interaction) {
 		ix.Questions[i].Field = ix.Questions[i].Field.Clone()
 	}
 	ix.Elicitation = ix.Elicitation.Clone()
+	if ix.Secret != nil {
+		secret := *ix.Secret
+		ix.Secret = &secret
+	}
 }
 
 // validToolCallID reports whether a provider's tool call ID may reach a
@@ -1221,6 +1229,9 @@ func validateAnswer(ix agentapi.Interaction, a agentapi.Answer) error {
 		}
 		if len(a.Answers) != len(ix.Questions) {
 			return newError(http.StatusBadRequest, "answers must have one entry per question (%d)", len(ix.Questions))
+		}
+		if ix.Secret != nil {
+			return validateSecretAnswer(ix.Secret, a.Answers)
 		}
 		for i, q := range ix.Questions {
 			if len(a.Attachments) > 0 && len(a.Answers[i]) == 0 {

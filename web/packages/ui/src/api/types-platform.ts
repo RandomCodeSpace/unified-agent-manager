@@ -879,6 +879,8 @@ export interface Settings {
   resume_interrupted?: boolean;
   /** Whether Threads get the read-only `uam_repo` tool (branch state, checks already run, affected Go tests); absent while off, the default. A Thread gets the tool when its conversation next opens. */
   repo_tool?: boolean;
+  /** Whether the owner can give a command a password or a token the agent does not see (`Interaction.secret`); absent while off, the default. It changes for conversations opened or reopened afterwards. */
+  secret_input?: boolean;
   /** Whether a test, build or lint command's output that was saved to a file for being over 8 KB gets a short digest (exit code, counts, first failing lines); absent while off, the default. It applies at once, to open Threads too. */
   check_digest?: boolean;
   /** Whether the rarely used uam tools (`uam_create_task`, `uam_add_project`, `uam_publish`, `uam_surface`) load through tool search instead of being sent with every request; absent while off, the default. It needs `tools_on_demand` and changes for Tasks opened or reopened afterwards. */

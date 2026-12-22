@@ -1146,6 +1146,9 @@ type WebSettings struct {
 	AutoModeRecovery bool `json:"auto_mode_recovery,omitempty"`
 	// ResumeInterrupted asks agents to continue turns interrupted by the last service stop.
 	ResumeInterrupted bool `json:"resume_interrupted,omitempty"`
+	// SecretInput sends password prompts of agents' commands to the owner and
+	// gives Threads the uam_run_with_secret tool. Off when absent.
+	SecretInput bool `json:"secret_input,omitempty"`
 	// RepoTool gives Threads the read-only uam_repo tool. Off when absent.
 	RepoTool bool `json:"repo_tool,omitempty"`
 	// CheckDigest adds a short digest to a check command's output that was

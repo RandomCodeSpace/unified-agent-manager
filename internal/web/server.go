@@ -1062,6 +1062,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "repo_tool must be true or false")
 				return
 			}
+		case "secret_input":
+			patch.SecretInput = new(bool)
+			if json.Unmarshal(raw, patch.SecretInput) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "secret_input must be true or false")
+				return
+			}
 		case "check_digest":
 			patch.CheckDigest = new(bool)
 			if json.Unmarshal(raw, patch.CheckDigest) != nil || string(raw) == "null" {

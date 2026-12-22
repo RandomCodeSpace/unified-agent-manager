@@ -271,6 +271,9 @@ type Manager struct {
 	cmdRuns  map[string]*commandRun
 	cmdCwds  map[string]struct{}
 	cmdRunWG sync.WaitGroup
+	// secretRuns counts the uam_run_with_secret calls in progress; Shutdown
+	// stops them and waits, so no command keeps the value after the service.
+	secretRuns sync.WaitGroup
 	// utilityWhy is each provider's last logged reason its Utility model is
 	// not the one the owner chose (utilityModelLocked). Guarded by mu.
 	utilityWhy map[string]string
@@ -519,7 +522,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	m.settings = Settings{TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, TitleModel: cfg.WebSettings.TitleModel, DecisionModel: cfg.WebSettings.DecisionModel,
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
-		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, GitHubMCP: cfg.WebSettings.GitHubMCP, ToolPrograms: cfg.WebSettings.ToolPrograms, RoutineEvents: cfg.WebSettings.RoutineEvents, Backups: cfg.WebSettings.Backups, CIFixLoop: cfg.WebSettings.CIFixLoop, MergeWhenGreen: cfg.WebSettings.MergeWhenGreen, ReviewFeedback: cfg.WebSettings.ReviewFeedback, UAMToolsOnDemand: cfg.WebSettings.UAMToolsOnDemand, CheckDigest: cfg.WebSettings.CheckDigest, RepoTool: cfg.WebSettings.RepoTool, CheckGate: cfg.WebSettings.CheckGate, FailureRetry: cfg.WebSettings.FailureRetry, RetitleThreads: cfg.WebSettings.RetitleThreads, AutoModeRecovery: cfg.WebSettings.AutoModeRecovery, ResumeInterrupted: cfg.WebSettings.ResumeInterrupted, ThreadMessages: cfg.WebSettings.ThreadMessages, HandoffEvidence: cfg.WebSettings.HandoffEvidence, ProviderIcons: cfg.WebSettings.ProviderIcons, Autopilot: cfg.WebSettings.Autopilot, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch == nil || *cfg.WebSettings.AllowAllLaunch, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
+		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, GitHubMCP: cfg.WebSettings.GitHubMCP, ToolPrograms: cfg.WebSettings.ToolPrograms, RoutineEvents: cfg.WebSettings.RoutineEvents, Backups: cfg.WebSettings.Backups, CIFixLoop: cfg.WebSettings.CIFixLoop, MergeWhenGreen: cfg.WebSettings.MergeWhenGreen, ReviewFeedback: cfg.WebSettings.ReviewFeedback, UAMToolsOnDemand: cfg.WebSettings.UAMToolsOnDemand, CheckDigest: cfg.WebSettings.CheckDigest, RepoTool: cfg.WebSettings.RepoTool, SecretInput: cfg.WebSettings.SecretInput, CheckGate: cfg.WebSettings.CheckGate, FailureRetry: cfg.WebSettings.FailureRetry, RetitleThreads: cfg.WebSettings.RetitleThreads, AutoModeRecovery: cfg.WebSettings.AutoModeRecovery, ResumeInterrupted: cfg.WebSettings.ResumeInterrupted, ThreadMessages: cfg.WebSettings.ThreadMessages, HandoffEvidence: cfg.WebSettings.HandoffEvidence, ProviderIcons: cfg.WebSettings.ProviderIcons, Autopilot: cfg.WebSettings.Autopilot, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch == nil || *cfg.WebSettings.AllowAllLaunch, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,
 		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SDDSuggestExtensions: cfg.WebSettings.SDDSuggestExtensions, SDDExtensionSteps: cfg.WebSettings.SDDExtensionSteps, SDDGitLabIssues: cfg.WebSettings.SDDGitLabIssues, SDDStepAgents: cfg.WebSettings.SDDStepAgents, SDDStepAgentMap: loadedStepAgents(cfg.WebSettings.SDDStepAgentMap), SpecAutoRun: cfg.WebSettings.SpecAutoRun,
 		SDDSpecKitConstitution: cfg.WebSettings.SDDSpecKitConstitution, SDDSpecKitCatalogs: cfg.WebSettings.SDDSpecKitCatalogs, SDDOpenSpecConfig: cfg.WebSettings.SDDOpenSpecConfig, SDDFound: lookSDD()}
@@ -725,6 +728,9 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 	m.closed = true
 	for _, s := range m.sessions {
 		s.stopPreviews()
+		if s.secretRun != nil {
+			s.secretRun(errShuttingDown)
+		}
 	}
 	var convs []agentapi.Conversation
 	for _, s := range m.sessions {
@@ -758,6 +764,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 	// before the providers stop.
 	m.cancel()
 	wait(ctx, &m.cmdRunWG)
+	wait(ctx, &m.secretRuns)
 	wait(ctx, &m.titles)
 	// The conversations close together, within the shutdown's time: one
 	// after another, a hung runtime would take each one's whole timeout.

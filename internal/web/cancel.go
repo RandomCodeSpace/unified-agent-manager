@@ -219,6 +219,9 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 		s.stopReason, s.stopBy = "", ""
 	}
 	m.expireOwnLocked(s, "the turn was stopped")
+	if s.secretRun != nil {
+		s.secretRun(errSecretStopped)
+	}
 	m.pauseQueueLocked(s)
 	m.changedLocked(s, before)
 	m.mu.Unlock()

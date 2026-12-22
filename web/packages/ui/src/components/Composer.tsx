@@ -62,6 +62,7 @@ import { ASIDE_COMMAND, TaskAsideReader, useAsides } from './AskAside';
 import { SUGGESTION_ID, SuggestionGhost, useSuggestion } from './Assist';
 import { DropOverlay, FileRefChip, UploadChip } from './Attachments';
 import { isPanelOutput, panelOutput } from './CommandOutput';
+import { ComposerSecret } from './ComposerSecret';
 import { type ToolsHandle } from './ComposerTools';
 import { EditStrip } from './EditResend';
 import { InlinePicker } from './InlinePicker';
@@ -334,6 +335,16 @@ function ComposerView({
     askRiskConfirm: (run) => riskConfirm.ask({ run }),
     clearBuffer,
   });
+  /**
+   * A command waits for a password or a token. Its value lives here, bound to that request, and never in `text`: the
+   * message box is kept in the tab's storage, and its text can become a message to the agent.
+   */
+  const secret = answering?.kind === 'question' ? answering.interaction.secret : undefined;
+  const secretId = secret ? answering!.interaction.id : '';
+  const [typedSecret, setTypedSecret] = useState({ id: '', value: '' });
+  if (typedSecret.id !== secretId) setTypedSecret({ id: secretId, value: '' });
+  const secretValue =
+    !secret || typedSecret.id !== secretId ? '' : secret.input === 'confirm' ? 'yes' : typedSecret.value;
   /** The question the composer shows: a form's open tab. */
   const asked = answering?.kind === 'question' ? answering.questions[modes.tab] : undefined;
 
@@ -555,7 +566,9 @@ function ComposerView({
   const empty = answering
     ? answering.kind === 'plan'
       ? !(text.trim() || (!answering.plan.truncated && answering.plan.actions?.some((a) => modes.staged.includes(a))))
-      : !formAnswers(answering.questions, modes.formPicks) && !(answerImages && attachments.attachmentIds.length)
+      : secret
+        ? !secretValue
+        : !formAnswers(answering.questions, modes.formPicks) && !(answerImages && attachments.attachmentIds.length)
     : !text.trim() && !files.length && !attachments.uploads.some((u) => u.status === 'done');
   const cannotSubmit =
     !!busy ||
@@ -672,7 +685,7 @@ function ComposerView({
     const step =
       runStep ?? (firstIssue && firstStep && !cmd && !answering && !modes.editing ? firstStep.command : undefined);
     if (step !== undefined && (answering || modes.editing)) return false;
-    if (answering) return modes.sendAnswer(cannotSubmit);
+    if (answering) return modes.sendAnswer(cannotSubmit, false, secret && secretValue);
     if (modes.editing) return modes.sendEdited(cannotSubmit);
     const t =
       step === undefined
@@ -1058,7 +1071,8 @@ function ComposerView({
         modes.parked?.text.trim() ||
         modes.parked?.files.length ||
         modes.parked?.uploads.length ||
-        modes.picks.typed.some((t) => t.trim())
+        modes.picks.typed.some((t) => t.trim()) ||
+        typedSecret.value
           ? ''
           : undefined
       }
@@ -1117,7 +1131,17 @@ function ComposerView({
           note={modes.editNote}
         />
       )}
-      {answering?.kind === 'question' && (
+      {secret && answering && (
+        <ComposerSecret
+          key={secretId}
+          interaction={answering.interaction}
+          secret={secret}
+          value={typedSecret.value}
+          disabled={!!busy || locked}
+          onChange={(value) => setTypedSecret({ id: secretId, value })}
+        />
+      )}
+      {answering?.kind === 'question' && !secret && (
         // Answer mode (DESIGN.md Composer): the question is the composer's extension, above what answers it.
         // Choosing an option replaces a typed answer, as typing replaces the option.
         <ComposerQuestion
@@ -1260,7 +1284,7 @@ function ComposerView({
         </div>
       )}
 
-      {!settledRow && (
+      {!settledRow && !secret && (
         <>
           <label className="sr-only" htmlFor="composer-text">
             {answering ? 'Your answer' : 'Message'}

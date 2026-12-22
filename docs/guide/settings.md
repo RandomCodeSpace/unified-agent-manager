@@ -59,7 +59,10 @@ Search for the feature in **Find a setting** to turn it back on.
   on Threads** adds the [[guide/threads#Sidebar|model providers]] a Thread
   used to its sidebar row. **Retry failed turns**
   continues after rate limits or compacts a full context and continues once.
-  Your next message, Stop or settling cancels a pending retry. **Offer
+  Your next message, Stop or settling cancels a pending retry. **Type
+  secrets for agents' commands** lets you give a
+  [[guide/approvals-and-safety#Passwords and tokens|password or token]]
+  to one command in a masked field. **Offer
   Fusion when a model is rate-limited** lets Copilot offer to finish a
   rate-limited request on Fusion. UAM asks you each time. The
   [[guide/approvals-and-safety#Launch confirmations|launch preference]]
