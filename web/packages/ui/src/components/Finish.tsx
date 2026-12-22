@@ -101,6 +101,18 @@ export function checksResult(
   return { outcome, words: `${what} ${word}` };
 }
 
+/** What else a turn's evidence holds when it has no checks: a failed read, claims, or its files; null with none. */
+export function evidenceResult({
+  evidence,
+  error,
+}: ReturnType<typeof useTurnEvidence>): { outcome: EvidenceCheck['outcome']; words: string } | null {
+  if (error) return { outcome: 'unclear', words: 'Evidence not loaded' };
+  const open = evidence?.claims?.filter((c) => !c.verified).length ?? 0;
+  if (open) return { outcome: 'unclear', words: open === 1 ? '1 claim not verified' : `${open} claims not verified` };
+  const files = evidence?.files?.length ?? 0;
+  return files ? { outcome: 'pass', words: files === 1 ? '1 file edited' : `${files} files edited` } : null;
+}
+
 const MARK = {
   pass: <CheckCircle2 aria-label="Passed" className="mt-0.5 size-4 shrink-0 text-success" />,
   fail: <CircleX aria-label="Failed" className="mt-0.5 size-4 shrink-0 text-error" />,

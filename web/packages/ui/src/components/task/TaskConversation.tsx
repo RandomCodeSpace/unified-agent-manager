@@ -1,6 +1,5 @@
 import {
   Suspense,
-  useEffect,
   useMemo,
   useState,
   lazy,
@@ -22,7 +21,7 @@ import {
   type SessionDetail,
   type SessionSummary,
 } from '../../api';
-import { UNKNOWN_FAILURE_SENTENCE, retryText, type FailureWords } from '../../lib/failure';
+import { UNKNOWN_FAILURE_SENTENCE, type FailureWords } from '../../lib/failure';
 import { SurfaceScope } from '../../lib/surface';
 import { rerunRequest, type InterruptedCall } from '../../lib/transcript';
 import { type HistoryRequest } from '../../state';
@@ -223,14 +222,14 @@ export function TaskConversation({
   const older = newer ? null : historyRequest;
   const loadCall = (itemId: string) => api.itemBody(session.id, itemId, '').then((body) => body.item);
   const step = useLiveStep(working && !turnOver && !session.history_after ? liveNow(session, compacting) : null);
-  const retrying = useRetryWords(session.state === 'failed' ? session.retry : undefined);
   // A failure or a restart is said once: on the last turn's end line, with its cause and what to do, the provider's
   // own words in that turn's details. A cut call keeps its card, which says it and offers to run it again.
   const failed = session.state === 'failed';
   const interrupted = session.state === 'interrupted' && !cutCall;
+  const retry = failed ? session.retry : undefined;
   const sentence = failed
-    ? retrying
-      ? `${why?.cause ?? 'Stopped with an error'}. ${retrying}.`
+    ? retry
+      ? `${why?.cause ?? 'Stopped with an error'}.`
       : (why?.sentence ?? UNKNOWN_FAILURE_SENTENCE)
     : interrupted
       ? INTERRUPTED_TEXT
@@ -238,11 +237,11 @@ export function TaskConversation({
   const ending = useMemo<TurnEnding | undefined>(
     () =>
       failed
-        ? { word: 'Failed', sentence, detail: failureDetail || undefined, alert: !retrying }
+        ? { word: 'Failed', sentence, retry, detail: failureDetail || undefined, alert: !retry }
         : interrupted
           ? { word: 'Interrupted', sentence }
           : undefined,
-    [failed, interrupted, sentence, failureDetail, retrying],
+    [failed, interrupted, sentence, failureDetail, retry],
   );
 
   return (
@@ -499,17 +498,6 @@ export function TaskConversation({
       </div>
     </section>
   );
-}
-
-/** "Retrying in 28s (1 of 3)", counted down each second while a retry waits; "" without one. */
-function useRetryWords(retry: SessionDetail['retry']): string {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!retry) return;
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [retry]);
-  return retry ? retryText(retry, now) : '';
 }
 
 /** The live step, the same object while a frame changes nothing it shows, so the line alone draws again. */

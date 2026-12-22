@@ -54,32 +54,10 @@ export function tallyWords(tally: TodoTally, openWords = 'open'): string {
   return [`${tally.done} of ${tally.total} done`, ...rest].join(', ');
 }
 
-/** The list on the status line, or undefined when the line says nothing of it. */
-export type TodoLine =
-  /** This turn touched the list: "Todo 2/7", the row the work is at, then each open stage's count. */
-  | ({ kind: 'list'; now?: string; meter?: TodoStatus[]; cue?: TodoCue } & TodoTally)
-  /** The running turn has not touched it yet, and the last turn left rows open (blocked ones too): the same counts, from the last turn. */
-  | ({ kind: 'carried'; meter?: TodoStatus[] } & TodoTally);
-
 /** One announcement: spoken once per key. */
 export interface TodoCue {
   key: string;
   words: string;
-}
-
-/**
- * What the status line says of `view`: nothing while it is unknown or empty, or untouched with
- * nothing open; `since` is when the turn started, so only its changes are announced.
- */
-export function todoLine(view: TodoView | undefined, since?: string): TodoLine | undefined {
-  if (!view?.known || !view.counts.total) return undefined;
-  const tally = todoTally(view.counts);
-  const meter =
-    tally.total <= METER_ROWS && view.todos.length === tally.total ? view.todos.map((t) => t.status) : undefined;
-  if (!view.touched)
-    return tally.stages.length > 0 || tally.open > 0 ? { kind: 'carried', ...tally, meter } : undefined;
-  const now = view.todos.find((t) => t.id === view.now)?.title;
-  return { kind: 'list', ...tally, now, meter, cue: todoCue(view, since) };
 }
 
 /**
@@ -99,12 +77,6 @@ export function todoCue(view: TodoView, since?: string): TodoCue | undefined {
   if (!last) return undefined;
   if (last.status === 'blocked') return { key: `blocked ${last.id}`, words: `Blocked: ${last.title}` };
   return { key: `done ${view.counts.done ?? 0}`, words: tallyWords(todoTally(view.counts)) };
-}
-
-/** The status line's todo words in the button's sentence, after the clock. */
-export function todoSentence(line: TodoLine): string {
-  if (line.kind === 'carried') return `. Todo from the last turn: ${tallyWords(line)}`;
-  return `. Todo ${tallyWords(line)}${line.now ? `. Now: ${line.now}` : ''}`;
 }
 
 export interface TodoSection {

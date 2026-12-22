@@ -1,6 +1,15 @@
 import { Check, Copy } from 'lucide-react';
 import { Fragment, createContext, useContext, useState, type ReactNode } from 'react';
-import type { ChildThread, ForkWake, Interaction, Item, Subagent, TurnPeer, TurnTiming } from '../../api';
+import type {
+  ChildThread,
+  ForkWake,
+  Interaction,
+  Item,
+  SessionSummary,
+  Subagent,
+  TurnPeer,
+  TurnTiming,
+} from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { gitLabCandidates, type GitLabOrigin } from '../../lib/gitlabRefs';
@@ -89,6 +98,8 @@ export const CardedThreads = createContext(NO_CARDS);
 export interface TurnEnding {
   word: 'Failed' | 'Interrupted' | 'Stopped';
   sentence?: string;
+  /** The turn is tried again by itself: said after the sentence, counted down (`RetryIn`). */
+  retry?: NonNullable<SessionSummary['retry']>;
   detail?: string;
   /** Announce the sentence once (a failure not being retried: a countdown is not read out each second). */
   alert?: boolean;

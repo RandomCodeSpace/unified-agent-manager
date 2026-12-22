@@ -23,6 +23,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  LIVE,
   describeError,
   modelName,
   type Fusion,
@@ -255,22 +256,27 @@ export const useStopConfirming = () => useScope((d) => d.confirming) ?? false;
 
 export const NO_COMMANDS: readonly BackgroundCommand[] = [];
 
-/** Says once, politely, that a subagent that ran here failed; the column that shows it can be closed. */
-function FailuresSaid({ subagents }: Readonly<{ subagents: readonly Subagent[] }>) {
+/**
+ * Says once, politely, that a subagent the turn waits on failed; the column that shows it can be closed. The count
+ * line says it of background work and of what ends with no turn running (StatusLine `useEnded`).
+ */
+function FailuresSaid({ subagents, busy }: Readonly<{ subagents: readonly Subagent[]; busy: boolean }>) {
   const running = subagents
     .filter((s) => s.status === 'running')
     .map((s) => s.id)
     .join(',');
   const [ran, setRan] = useState(running);
-  const [said, setSaid] = useState('');
+  const [said, setSaid] = useState<Subagent | null>(null);
   if (running !== ran) {
-    const failed = subagents.find((s) => s.status === 'failed' && ran.split(',').includes(s.id));
+    const was = ran.split(',');
+    const failed = subagents.find((s) => s.status === 'failed' && !s.background && was.includes(s.id));
     setRan(running);
-    if (failed) setSaid(`Subagent ${subagentName(failed)} failed.`);
+    if (failed && busy) setSaid(failed);
   }
   return (
     <p role="status" className="sr-only">
-      {said}
+      {/* Its own node for each: a second failure under the same name is said too. */}
+      {said && <span key={said.id}>{`Subagent ${subagentName(said)} failed.`}</span>}
     </p>
   );
 }
@@ -411,7 +417,7 @@ export function SubagentScope({
   return (
     <SubagentContext.Provider value={value}>
       {children}
-      <FailuresSaid subagents={session.subagents} />
+      <FailuresSaid subagents={session.subagents} busy={LIVE.includes(session.state)} />
       <AlertDialog
         {...stopConfirm.props}
         title={`Stop subagent ${stopName}?`}

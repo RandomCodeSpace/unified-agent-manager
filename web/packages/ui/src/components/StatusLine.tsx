@@ -21,13 +21,13 @@ import {
   type RefObject,
 } from 'react';
 import { sameOutsideTranscript } from '../state';
-import { ATTENTION, LIVE, readOnly, type Item, type Retry, type SessionDetail } from '../api';
+import { ATTENTION, LIVE, readOnly, type Retry, type SessionDetail } from '../api';
 import { cn } from '../lib/cn';
 import { retryWords, stopWords } from '../lib/stop';
 import { backgroundCommands, commandRunning, subagentName } from '../lib/subagents';
 import { fusionStep, reviews } from '../lib/fusion';
-import { todoLine, type TodoLine } from '../lib/todos';
-import { READ_TOOLS, awaitsUser, doing, duration, isSubagentCall, toolKind, uamToolWord } from '../lib/transcript';
+import { todoCue, type TodoCue } from '../lib/todos';
+import { READ_TOOLS, awaitsUser, doing, duration, isSubagentCall, uamToolWord } from '../lib/transcript';
 import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
 import { STATE_LABELS } from './common';
 import { Diff } from './WorkColumn';
@@ -44,13 +44,10 @@ import { Tip } from './ui/tooltip';
 export type Line =
   | {
       kind: 'working';
-      lead: string;
       compacting: boolean;
       retry?: Retry;
-      todo?: TodoLine;
-      plan?: boolean;
+      /** The turn's latest news of the todo list, said once. */ cue?: TodoCue;
       /** Automatic compaction runs beside the turn. */ background?: boolean;
-      /** What happens now, in place of the slot's "Now:" (`liveLine`). */ live?: Live | null;
     }
   | { kind: 'stopped'; short: string; long: string; notYours: boolean }
   | { kind: 'paused'; text: string }
@@ -59,7 +56,7 @@ export type Line =
 
 /**
  * The line for a Thread, or null when it has nothing to say. `working`: a turn runs, or subagents
- * outlived it; `lead` is what the agent says it is doing, or "" (never a made-up verb).
+ * outlived it.
  * `connected`: the event stream is up, so a timing marked unknown is the service's (a turn a
  * restart or close cut off), not the running one this page lost track of while it reconnects.
  */
@@ -71,24 +68,20 @@ export function statusLine(
 ): Line | null {
   // A turn waiting on you still runs: the live line says "Needs answer" or "Needs permission" where the work was.
   if (working || (ATTENTION.includes(session.state) && session.turn_activity?.phase?.kind === 'waiting')) {
-    if (compacting)
-      return { kind: 'working', lead: 'Compacting the conversation', compacting, live: liveLine(session, compacting) };
+    if (compacting) return { kind: 'working', compacting };
     const turn = session.turn_timings?.at(-1);
-    // The Thread runs a turn whose timing has not come yet: all there is belongs to the last turn, which ended or was cut off, so the line says "Working" alone.
+    // The Thread runs a turn whose timing has not come yet: all there is belongs to the last turn, which ended or was cut off, so nothing of it is said.
     const last = turnState(turn, connected);
-    if ((last === 'ended' || last === 'cut') && LIVE.includes(session.state))
-      return { kind: 'working', lead: '', compacting };
+    if ((last === 'ended' || last === 'cut') && LIVE.includes(session.state)) return { kind: 'working', compacting };
     const activity = session.turn_activity;
-    const todo = todoLine(activity?.todos, turn?.started_at);
+    const todos = activity?.todos;
+    const cue = todos?.known && todos.touched && todos.counts.total ? todoCue(todos, turn?.started_at) : undefined;
     return {
       kind: 'working',
-      lead: activity?.intent ?? '',
       compacting,
       retry: activity?.retry,
-      ...(activity?.plan && todo?.kind === 'list' ? { plan: true } : {}),
       ...(session.compacting_background ? { background: true } : {}),
-      todo,
-      live: liveLine(session, compacting),
+      ...(cue ? { cue } : {}),
     };
   }
   if (readOnly(session)) return null;
@@ -108,14 +101,13 @@ export function statusLine(
  */
 export type LiveMark = 'dot' | 'ring' | 'wait' | 'you' | 'subagents';
 
-/** What the turn does now, as the strip's one live line: [mark] phase · detail · elapsed (since `since`); `item` is the running command or the streaming thought the peek shows. */
+/** What the turn does now, as the strip's one live line: [mark] phase · detail · elapsed (since `since`). */
 export interface Live {
   mark: LiveMark;
   uam?: boolean;
   phase: string;
   detail?: string;
   since?: string;
-  item?: Item;
 }
 
 /**
@@ -179,11 +171,8 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
     // A plain local phase may be a subagent's tool mid-turn: with no call of the main agent's running, it waits on them.
     if (running && !calls.length) return { mark: 'subagents', phase: waiting };
     const reads = calls.filter((i) => READ_TOOLS.has(i.tool?.name.toLowerCase() ?? '')).length;
-    const kind = toolKind(tool);
     const words =
       reads > 1 && READ_TOOLS.has(tool.toLowerCase()) ? `Reading ${plural(reads, 'file')}` : doing(tool, phase.detail);
-    // The phase names the oldest running tool, so the peek's output is the oldest running command's.
-    const item = kind === 'command' ? calls.find((i) => toolKind(i.tool?.name ?? '') === 'command') : undefined;
     // A call on a background shell (a read of it) counts from the shell's start, as the shell's own row does: one command, one clock.
     const shell = calls.find((i) => i.tool?.name === tool)?.tool?.shell_id;
     const started = shell
@@ -194,13 +183,12 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
       phase: words,
       since: started ?? phase.since,
       ...(uamToolWord(tool, phase.detail) && { uam: true }),
-      ...(item ? { item } : {}),
     };
   }
   // The model: what its newest item since the call began is says whether it thinks or writes; nothing yet is a wait.
   const last = items.at(-1);
   const fresh = last && !(Date.parse(last.time) < Date.parse(phase.since)) ? last.kind : undefined;
-  if (fresh === 'reasoning') return { mark: 'dot', phase: 'Thinking', since: phase.since, item: last };
+  if (fresh === 'reasoning') return { mark: 'dot', phase: 'Thinking', since: phase.since };
   if (fresh === 'assistant') {
     const t = session.turn_timings?.at(-1);
     const rate = t?.output_tokens && t.generation_ms ? Math.round(t.output_tokens / (t.generation_ms / 1000)) : 0;
@@ -323,75 +311,94 @@ export const CountLine = memo(
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {spoken ? cue : ''}
         </div>
-        <div ref={row} className="flex h-8 min-w-0 flex-1 items-center gap-1 pointer-coarse:h-11">
+        {/* Over the transcript's foot: only what it draws takes a press. */}
+        <div
+          ref={row}
+          className="pointer-events-none! flex h-8 min-w-0 flex-1 items-center gap-1 *:pointer-events-auto pointer-coarse:h-11"
+        >
           {rowShown && (
             <div data-count-line="" className="flex min-w-0 flex-1 items-center gap-3 bg-canvas">
-              {todos && (
-                <button
-                  type="button"
-                  className={COUNT}
-                  aria-label={`Todos, ${todos.done} of ${todos.total} done. Show them`}
-                  onClick={(e) => onOpen('todos', e.currentTarget)}
-                >
-                  Todos <span className={NUM}>{`${todos.done} of ${todos.total}`}</span>
-                </button>
-              )}
-              {agents && (
-                <button
-                  type="button"
-                  className={COUNT}
-                  aria-label={`Agents, ${agents.running ? `${agents.running} running` : agents.total}. Show them`}
-                  onClick={(e) => onOpen('agents', e.currentTarget)}
-                >
-                  Agents <span className={NUM}>{agents.running || agents.total}</span>
-                </button>
-              )}
-              {changes && (
-                <button
-                  id="changes-link"
-                  type="button"
-                  className={COUNT}
-                  aria-label={`Changes, ${plural(changes.files, 'file')}${changes.known ? `, ${changes.additions} added, ${changes.deletions} removed` : ''}. Show them`}
-                  onClick={(e) => onOpen('changes', e.currentTarget)}
-                >
-                  Changes{' '}
-                  <span className="tabular-nums">
-                    {changes.known ? (
-                      <Diff additions={changes.additions} deletions={changes.deletions} />
-                    ) : (
-                      <span className={NUM}>{changes.files}</span>
-                    )}
-                  </span>
-                </button>
-              )}
-              {links &&
-                (links.count ? (
-                  <button
-                    type="button"
-                    className={cn(COUNT, links.waiting > 0 && 'text-attention')}
-                    aria-label={`Linked threads, ${links.count}${links.waiting ? `, ${links.waiting} waiting` : ''}. Show them`}
-                    onClick={(e) => onOpen('links', e.currentTarget)}
-                  >
-                    Linked <span className={cn(NUM, links.waiting > 0 && 'text-attention')}>{links.count}</span>
-                    {links.waiting > 0 && <span className="max-sm:hidden">{`· ${links.waiting} waiting`}</span>}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className={COUNT}
-                    aria-label="Checks and links. Show them"
-                    onClick={(e) => onOpen('links', e.currentTarget)}
-                  >
-                    Links
-                  </button>
-                ))}
+              {/* What the owner must see keeps its room; on a phone the counts beside it scroll. */}
               {shown && (
-                <span className="flex h-8 min-w-0 items-center gap-2 px-1.5 text-caption text-muted pointer-coarse:h-11">
+                <span
+                  className={cn(
+                    'flex h-8 min-w-0 items-center gap-2 px-1.5 text-caption text-muted pointer-coarse:h-11',
+                    any && 'max-w-3/5 shrink-0',
+                  )}
+                >
                   <span aria-hidden="true" className="flex min-w-0 items-center gap-2">
                     {shown}
                   </span>
                   <span className="sr-only">{line && lineWords(line)}</span>
                 </span>
+              )}
+              {any && (
+                <div className="flex min-w-0 items-center gap-3 overflow-x-auto [scrollbar-width:none]">
+                  {todos && (
+                    <button
+                      type="button"
+                      className={COUNT}
+                      aria-label={`Todos, ${todos.done} of ${todos.total} done. Show them`}
+                      onClick={(e) => onOpen('todos', e.currentTarget)}
+                    >
+                      Todos <span className={NUM}>{`${todos.done} of ${todos.total}`}</span>
+                    </button>
+                  )}
+                  {agents && (
+                    <button
+                      type="button"
+                      className={COUNT}
+                      // Fusion turns alone: the sheet has their steps, and there is no agent to count.
+                      aria-label={
+                        agents.total
+                          ? `Agents, ${agents.running ? `${agents.running} running` : agents.total}. Show them`
+                          : 'Agents. Show the Fusion steps'
+                      }
+                      onClick={(e) => onOpen('agents', e.currentTarget)}
+                    >
+                      Agents {agents.total > 0 && <span className={NUM}>{agents.running || agents.total}</span>}
+                    </button>
+                  )}
+                  {changes && (
+                    <button
+                      id="changes-link"
+                      type="button"
+                      className={COUNT}
+                      aria-label={`Changes, ${plural(changes.files, 'file')}${changes.known ? `, ${changes.additions} added, ${changes.deletions} removed` : ''}. Show them`}
+                      onClick={(e) => onOpen('changes', e.currentTarget)}
+                    >
+                      Changes{' '}
+                      <span className="tabular-nums">
+                        {changes.known ? (
+                          <Diff additions={changes.additions} deletions={changes.deletions} />
+                        ) : (
+                          <span className={NUM}>{changes.files}</span>
+                        )}
+                      </span>
+                    </button>
+                  )}
+                  {links &&
+                    (links.count ? (
+                      <button
+                        type="button"
+                        className={cn(COUNT, links.waiting > 0 && 'text-attention')}
+                        aria-label={`Linked threads, ${links.count}${links.waiting ? `, ${links.waiting} waiting` : ''}. Show them`}
+                        onClick={(e) => onOpen('links', e.currentTarget)}
+                      >
+                        Linked <span className={cn(NUM, links.waiting > 0 && 'text-attention')}>{links.count}</span>
+                        {links.waiting > 0 && <span className="max-sm:hidden">{`· ${links.waiting} waiting`}</span>}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={COUNT}
+                        aria-label="Checks and links. Show them"
+                        onClick={(e) => onOpen('links', e.currentTarget)}
+                      >
+                        Links
+                      </button>
+                    ))}
+                </div>
               )}
               <span className="flex-1" />
             </div>
@@ -764,7 +771,7 @@ function cueOf(line: Line | null, turnId: string): [key: string, words: string] 
   if (line?.kind === 'working') {
     if (line.compacting) return [`compacting ${turnId}`, 'Compacting the conversation'];
     if (line.retry) return [`retry ${line.retry.count} ${line.retry.at}`, retryWords(line.retry).cue];
-    if (line.todo?.kind === 'list' && line.todo.cue) return [`${line.todo.cue.key} ${turnId}`, line.todo.cue.words];
+    if (line.cue) return [`${line.cue.key} ${turnId}`, line.cue.words];
     return [`turn ${turnId}`, 'Working'];
   }
   if (line?.kind === 'stopped') return [`stop ${turnId}`, line.short];

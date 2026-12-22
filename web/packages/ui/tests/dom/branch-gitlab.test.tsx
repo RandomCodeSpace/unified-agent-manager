@@ -278,13 +278,11 @@ test('an investigation already started opens its thread', async () => {
   expect(select).toHaveBeenCalledWith('inv');
 });
 
-test('in the work column the merge request and the branch link are both rows, and both are in the actions menu', async () => {
+test('the merge request is a row of the work column, and the actions menu holds it and the branch link', async () => {
   wide();
   vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({ merge_requests: [mr(42)] }));
   const { user } = await openTask('t20');
   expect(await screen.findByRole('link', { name: 'Merge request !42: open' })).toBeTruthy();
-  const column = document.querySelector<HTMLElement>('aside[data-work-column]')!;
-  expect(within(column).getByRole('link', { name: /on the web$|is not pushed/ })).toBeTruthy();
   const header = screen.getByRole('group', { name: /^State: / });
   expect(within(header).queryByRole('link')).toBeNull();
   const menu = await openMenu(user, 'Thread actions');
@@ -293,15 +291,15 @@ test('in the work column the merge request and the branch link are both rows, an
 });
 
 test.each(['Check out a branch to follow its pipelines.', 'The tracked commit is no longer on the current branch.'])(
-  'in the work column a GitLab Thread with no pipeline says why (%s) beside its branch link',
+  'in the work column a GitLab Thread with no pipeline says why (%s), also with nothing else in it',
   async (message) => {
     wide();
     vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({ message }));
-    const { user } = await openTask('t20');
+    // A Thread with no todos, agents, changes or checks: the note alone opens the column.
+    const { user } = await openTask('t17');
     const note = await screen.findByRole('button', { name: 'No pipeline' });
     const column = document.querySelector<HTMLElement>('aside[data-work-column]')!;
     expect(column.contains(note)).toBe(true);
-    expect(within(column).getByRole('link', { name: /on the web$|is not pushed/ })).toBeTruthy();
     expect(within(column).queryByRole('link', { name: /^Merge request/ })).toBeNull();
     await user.click(note);
     expect((await screen.findByRole('dialog', { name: 'No pipeline' })).textContent).toContain(message);
@@ -320,7 +318,7 @@ test.each([
   const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(state);
   await openTask('t20');
   await waitFor(() => expect(read).toHaveBeenCalled());
-  await screen.findByRole('link', { name: /on the web$|is not pushed/ });
+  await screen.findByRole('button', { name: /^Open changes/ });
   expect(screen.queryByRole('button', { name: 'No pipeline' })).toBeNull();
 });
 
@@ -375,7 +373,7 @@ test("the work column follows the service's gitlab event without a reload", asyn
   wide();
   const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({}));
   const { mock } = await openTask('t20');
-  await screen.findByRole('link', { name: /on the web$|is not pushed/ });
+  await screen.findByRole('button', { name: /^Open changes/ });
   expect(screen.queryByRole('link', { name: /^Merge request/ })).toBeNull();
   read.mockResolvedValue(base({ merge_requests: [mr(42)] }));
   mock.broadcast('gitlab', { session_id: 't20' });

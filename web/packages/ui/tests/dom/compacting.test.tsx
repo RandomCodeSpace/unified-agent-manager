@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { CountLine, liveLine, statusLine } from '../../src/components/StatusLine';
 import type { SessionDetail } from '../../src/api';
@@ -12,7 +12,7 @@ test('while the conversation compacts, the live line says so with the breathing 
     interactions: [],
     subagents: [],
   } as unknown as SessionDetail;
-  expect(statusLine(session, true, true)).toMatchObject({ kind: 'working', lead: 'Compacting the conversation' });
+  expect(statusLine(session, true, true)).toEqual({ kind: 'working', compacting: true });
   // The breathing dot is the live step's mark (the transcript draws it).
   expect(liveLine(session, true)).toEqual({ mark: 'dot', phase: 'Compacting the conversation', since: undefined });
 });

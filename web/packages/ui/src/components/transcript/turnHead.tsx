@@ -1,5 +1,6 @@
 import { ChevronRight, ChevronUp } from 'lucide-react';
-import { memo, useCallback, useId, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { retryText } from '../../lib/failure';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { checkReceipt, type Stamp } from '../../lib/receipts';
@@ -348,7 +349,12 @@ export const TurnHead = memo(
                 {working && outcome.files && <p className="flex items-center gap-1.5">{outcome.files}</p>}
                 {ending && (ending.sentence || ending.detail) && (
                   <div className="flex flex-col gap-1">
-                    {ending.sentence && <p className={EARLY_TONE[ending.word]}>{ending.sentence}</p>}
+                    {ending.sentence && (
+                      <p className={EARLY_TONE[ending.word]}>
+                        {ending.sentence}
+                        {ending.retry && <RetryIn retry={ending.retry} />}
+                      </p>
+                    )}
                     {ending.detail && <p className="m-0 break-words whitespace-pre-wrap">{ending.detail}</p>}
                   </div>
                 )}
@@ -518,10 +524,21 @@ function Early({ early }: Readonly<{ early: TurnEnding }>) {
         <>
           {': '}
           <span role={early.alert ? 'alert' : undefined}>{early.sentence}</span>
+          {early.retry && <RetryIn retry={early.retry} />}
         </>
       )}
     </span>
   );
+}
+
+/** " Retrying in 28s (1 of 3).", counted down each second on its own, so nothing around it draws again. */
+function RetryIn({ retry }: Readonly<{ retry: NonNullable<TurnEnding['retry']> }>) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return ` ${retryText(retry, now)}.`;
 }
 
 /**

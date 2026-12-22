@@ -63,6 +63,7 @@ const modules = {
   '../lib/cn': { cn: (...values) => values.filter((value) => typeof value === 'string').join(' ') },
   '../lib/transcript': transcript,
   '../lib/cost': { formatCount: (n) => String(n) },
+  '../lib/failure': { retryText: () => '' },
   '../lib/historyState': history,
   '../lib/turnState': turnStateLib,
   '../lib/tasks': tasksLib,

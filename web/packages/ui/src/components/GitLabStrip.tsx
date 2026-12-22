@@ -311,25 +311,26 @@ const PIPELINE_NOTES = new Set([
 ]);
 
 /** The header's note when a GitLab Thread has no pipeline or merge request: it opens why. */
-export function PipelineNote() {
-  const state = useContext(GitLabItemsContext)?.state;
+export function pipelineNote(state: GitLabPipelineState | null | undefined): string | undefined {
   const note = state?.supported && !state.pipeline && !state.merge_requests?.length ? state.message : undefined;
-  if (!note || !PIPELINE_NOTES.has(note)) return null;
+  return note && PIPELINE_NOTES.has(note) ? note : undefined;
+}
+
+/** Whether the branch has something of GitLab's to show: a merge request, a pipeline, or why there is none to follow. */
+export const hasGitLab = (state: GitLabPipelineState | null | undefined): boolean =>
+  !!(state?.merge_requests?.length || state?.pipeline || pipelineNote(state));
+
+/** The `pipelineNote` as a row of the work column (`className`), which opens it in words. */
+export function PipelineNote({ className }: Readonly<{ className?: string }>) {
+  const note = pipelineNote(useContext(GitLabItemsContext)?.state);
+  if (!note) return null;
   return (
     <Popover.Root>
-      <Popover.Trigger
-        render={
-          <Button
-            id="branch-pipeline-note"
-            size="xs"
-            aria-label="No pipeline"
-            className={cn(CHIP_CLASS, 'shrink-0 px-1.5')}
-          />
-        }
-      >
-        <KindGlyph r={{ kind: 'pipeline', id: 0 }} className="size-3" />
+      <Popover.Trigger render={<button id="branch-pipeline-note" type="button" className={className} />}>
+        <KindGlyph r={{ kind: 'pipeline', id: 0 }} className="size-3.5" />
+        <span className="min-w-0 flex-1 truncate text-body">No pipeline</span>
       </Popover.Trigger>
-      <Popover.Content side="bottom" align="end" sideOffset={4} className="w-80 gap-2">
+      <Popover.Content side="left" align="start" sideOffset={8} className="w-80 gap-2">
         <Popover.Title>No pipeline</Popover.Title>
         <Popover.Description>{note}</Popover.Description>
       </Popover.Content>
