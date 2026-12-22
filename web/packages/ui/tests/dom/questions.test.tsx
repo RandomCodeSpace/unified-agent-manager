@@ -8,7 +8,7 @@ import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { ADVANCE_MS } from '../../src/components/composer/useComposerModes';
 import { LATE_CLICK_MS } from '../../src/components/Interactions';
 import { PHONE } from '../../src/components/ui/dialog';
-import { composer, log, openMenu, openTask } from './render';
+import { composer, log, openMenu, openTask, readIt } from './render';
 
 /** The composer's surface, where the question sits (the transcript's question block repeats the text once answered). */
 const box = () => within(composer().form!);
@@ -18,9 +18,6 @@ const declineButton = () => box().getByRole('button', { name: 'Decline' });
 /** The composer holds a question: its options are there. */
 const asked = () => box().queryAllByRole('radio').length + box().queryAllByRole('checkbox').length > 0;
 const textFile = () => new File(['hello from a log\n'], 'build.log', { type: 'text/plain' });
-
-/** A question that just came takes no Enter: waits until it does. */
-const readIt = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, ARRIVAL_GUARD_MS)));
 
 /** Opens another Task by its hash, as the sidebar does; the composer remounts for it. */
 async function switchTo(id: string, title?: string) {
