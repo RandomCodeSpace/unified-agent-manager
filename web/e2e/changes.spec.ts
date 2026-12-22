@@ -43,7 +43,7 @@ test('the files the agent creates and edits are counted and listed in Changes, w
   const files = panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button');
   await expect(files).toHaveCount(2);
   await expect(files.nth(0)).toHaveAccessibleName('Go to README.md, +1 −1, modified');
-  await expect(files.nth(1)).toHaveAccessibleName('Go to notes.txt, +2 −0, untracked');
+  await expect(files.nth(1)).toHaveAccessibleName('Go to notes.txt, +2, untracked');
 
   const readme = panel.getByRole('region', { name: 'README.md' });
   await files.nth(0).click();
