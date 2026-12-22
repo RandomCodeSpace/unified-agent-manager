@@ -1,7 +1,9 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { CountLine, liveLine, statusLine } from '../../src/components/StatusLine';
 import type { SessionDetail } from '../../src/api';
+import * as data from '../../src/mock/data';
+import { openTask } from './render';
 
 test('while the conversation compacts, the live line says so with the breathing dot', () => {
   const session = {
@@ -18,7 +20,6 @@ test('while the conversation compacts, the live line says so with the breathing 
 });
 
 test("a Task compacting mid-turn says so on its turn's live line, not in the header", async () => {
-  const { openTask } = await import('./render');
   await openTask('t7');
   // The live step moved from the strip to the end of the running turn (the strip's copy is the frame's to remove).
   const log = await screen.findByRole('log');
@@ -31,6 +32,22 @@ test("a Task compacting mid-turn says so on its turn's live line, not in the hea
   expect(within(header).getByText('Working').getAttribute('data-rung')).toBe('live');
   expect(header.textContent).not.toContain('Compacting');
   expect(document.querySelector('[data-count-line]')?.textContent ?? '').not.toContain('Compacting');
+});
+
+test('a compaction between two turns has its own live line at the end, and the turn before keeps its end line', async () => {
+  const state = data.seed();
+  state.tasks.find((t) => t.id === 't20')!.compacting = true;
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  onTestFinished(() => vi.restoreAllMocks());
+  await openTask('t20');
+  const conversation = await screen.findByRole('region', { name: 'Conversation' });
+  const line = await within(conversation).findByText('Compacting the conversation');
+  expect(line.closest('[data-live-line]')).not.toBeNull();
+  expect(conversation.querySelectorAll('[data-live-line]')).toHaveLength(1);
+  const end = within(conversation)
+    .getAllByRole('button', { name: /Show this turn's details$/ })
+    .at(-1)!;
+  expect(end.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 test('automatic compaction beside the turn is a quiet note on the count line, not a Compacting state', () => {

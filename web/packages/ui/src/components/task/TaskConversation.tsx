@@ -24,6 +24,7 @@ import {
 import { UNKNOWN_FAILURE_SENTENCE, type FailureWords } from '../../lib/failure';
 import { SurfaceScope } from '../../lib/surface';
 import { rerunRequest, type InterruptedCall } from '../../lib/transcript';
+import { isRealUserTurn } from '../../lib/turnState';
 import { type HistoryRequest } from '../../state';
 import { HandoffCard, InterruptedCard } from '../Handoff';
 import { HistoryAnchor } from '../HistoryAnchor';
@@ -33,7 +34,7 @@ import { RewindHold, RewindPanel } from '../Rewind';
 import { Transcript } from '../Transcript';
 import { Contained } from '../VisualBoundary';
 import { INTERRUPTED_TEXT, Note, Spinner, TranscriptSkeleton } from '../common';
-import { LiveNowContext, liveNow, sameLiveNow, type LiveNow } from '../transcript/liveLine';
+import { LiveLine, LiveNowContext, liveNow, sameLiveNow, type LiveNow } from '../transcript/liveLine';
 import type { TurnEnding } from '../transcript/shared';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
@@ -221,7 +222,16 @@ export function TaskConversation({
   const newer = historyRequest?.direction === 'newer' ? historyRequest : null;
   const older = newer ? null : historyRequest;
   const loadCall = (itemId: string) => api.itemBody(session.id, itemId, '').then((body) => body.item);
-  const step = useLiveStep(working && !turnOver && !session.history_after ? liveNow(session, compacting) : null);
+  // A compaction between two turns is no turn's step: its own live line closes the conversation.
+  const last = session.turn_timings?.at(-1);
+  const compactingAlone =
+    compacting &&
+    !session.history_after &&
+    (!working ||
+      (!!last?.ended_at &&
+        !liveItems.some((item) => isRealUserTurn(item) && !(Date.parse(item.time) < Date.parse(last.ended_at!)))));
+  const running = working && !turnOver && !session.history_after;
+  const step = useLiveStep(running || compactingAlone ? liveNow(session, compacting) : null);
   // A failure or a restart is said once: on the last turn's end line, with its cause and what to do, the provider's
   // own words in that turn's details. A cut call keeps its card, which says it and offers to run it again.
   const failed = session.state === 'failed';
@@ -365,7 +375,7 @@ export function TaskConversation({
                   subagents={session.subagents}
                   liveCard={!session.history_after}
                   live={live && !session.history_after}
-                  working={working && !turnOver && !session.history_after}
+                  working={running}
                   connected={connected}
                   provider={session.provider}
                   workdir={session.workdir}
@@ -413,6 +423,11 @@ export function TaskConversation({
             </SurfaceScope>
           </Contained>
         </HistoryAnchor>
+        {compactingAlone && (
+          <LiveNowContext value={step}>
+            <LiveLine open={false} />
+          </LiveNowContext>
+        )}
         {rewindAt && active && connected && (
           <RewindPanel
             session={session}
