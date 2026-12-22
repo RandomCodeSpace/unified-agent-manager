@@ -88,10 +88,10 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
   for (const name of ['new.txt', 'fA.txt', 'f[AB].txt'])
     await expect(row(name).getByText(/^(CI workflow|Docker|Lockfile|Migration|Deploy|Auth\/security)$/)).toHaveCount(0);
   // Each row counts its file: a rename only its changed line, a binary file none, a deleted file its removed lines.
-  await expect(row('new.txt')).toHaveAccessibleName(/^Go to new\.txt, \+1 −0, renamed, from old\.txt/);
+  await expect(row('new.txt')).toHaveAccessibleName(/^Go to new\.txt, \+1, renamed, from old\.txt/);
   await expect(row('new.txt')).toContainText('from old.txt');
   await expect(row('bin.dat')).toHaveAccessibleName(/^Go to bin\.dat, binary, /);
-  await expect(row('gone.txt')).toHaveAccessibleName(/^Go to gone\.txt, \+0 −2, deleted/);
+  await expect(row('gone.txt')).toHaveAccessibleName(/^Go to gone\.txt, −2, deleted/);
   await expect(row('package-lock.json')).toHaveAccessibleName(/, Lockfile/);
   // The list draws no diff: the open file's is under it.
   await expect(panel.getByRole('navigation', { name: 'Changed files' }).getByRole('row')).toHaveCount(0);
@@ -203,7 +203,7 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   // Open on the visible Thread, the list is read again without Refresh, and the open file's diff with it.
   fs.appendFileSync(notes, 'note two\n');
   await expect(noted.getByRole('row', { name: /\+ note two$/ })).toBeVisible();
-  await expect(changeRow(panel, 'notes.txt')).toHaveAccessibleName(/^Go to notes\.txt, \+2 −0, .*1 comment$/);
+  await expect(changeRow(panel, 'notes.txt')).toHaveAccessibleName(/^Go to notes\.txt, \+2, .*1 comment$/);
   // And at once when the tab becomes visible again.
   const reads = await page.evaluate(() => {
     const doc = document as Document & { visibilityState: DocumentVisibilityState };
@@ -273,9 +273,9 @@ test("an edit call's recorded diff in the transcript shows 400 rows until Show a
   await expect(conv.getByText('Long file created.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await toggleDetails(turnDetails(page));
-  await conv.getByRole('button', { name: /^Created long\.txt , \+500 −0/ }).click();
-  await conv.getByRole('button', { name: `${file} +500 −0 create diff` }).click();
-  const diff = conv.getByRole('region', { name: `Diff for ${file} +500 −0` });
+  await conv.getByRole('button', { name: /^Created long\.txt , \+500/ }).click();
+  await conv.getByRole('button', { name: `${file} +500 create diff` }).click();
+  const diff = conv.getByRole('region', { name: `Diff for ${file} +500` });
   // The hunk's head and 399 of its lines.
   await expect(diff.getByRole('row')).toHaveCount(400);
   await expect(diff.getByRole('row', { name: /\+row 399$/ })).toHaveCount(1);

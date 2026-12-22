@@ -350,7 +350,7 @@ export function Num({ value, format = formatCount }: Readonly<{ value: number; f
   return Math.abs(value) >= COMPACT_FROM ? <span title={fullNumber(value)}>{text}</span> : <>{text}</>;
 }
 
-/** "+12 −3": a change's line counts, coloured, in the one format. */
+/** "+12 −3": a change's line counts, coloured, in the one format (lineCountsText). */
 export function LineCounts({ additions, deletions }: Readonly<{ additions: number; deletions: number }>) {
   // A side with nothing is left out, unless both have nothing.
   const none = !additions && !deletions;

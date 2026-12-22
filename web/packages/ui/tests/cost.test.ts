@@ -258,7 +258,9 @@ test('credits and line counts share the one format', () => {
   assert.equal(formatCredits(9_999), '9,999');
   assert.equal(formatCredits(22_148), '22.1K');
   assert.equal(formatCredits(0.5), '0.50');
-  assert.equal(lineCountsText(2, 0), '+2 −0');
+  assert.equal(lineCountsText(2, 0), '+2');
+  assert.equal(lineCountsText(0, 3), '−3');
+  assert.equal(lineCountsText(0, 0), '+0 −0');
   assert.equal(lineCountsText(12_000, 1_234), '+12K −1,234');
 });
 

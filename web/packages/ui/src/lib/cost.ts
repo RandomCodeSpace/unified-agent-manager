@@ -160,9 +160,14 @@ export function formatCount(n: number): string {
 /** The exact value a compact count stands for: 12,345. */
 export const fullNumber = (n: number) => fullFormat.format(n);
 
-/** "+12 −3": a change's line counts, in the one format. */
+/** "+12 −3", "+12", "−3": a change's line counts, in the one format; a side with nothing is left out, unless both are. */
 export const lineCountsText = (additions: number, deletions: number) =>
-  `+${formatCount(additions)} −${formatCount(deletions)}`;
+  [
+    additions || !deletions ? `+${formatCount(additions)}` : '',
+    deletions || !additions ? `−${formatCount(deletions)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
 /** "31K of 200K tokens · 15%": the ring's value, as its popover, tooltip and accessible name carry it. */
 export function contextText(context: Pick<ContextUsage, 'used' | 'limit'>): string {
