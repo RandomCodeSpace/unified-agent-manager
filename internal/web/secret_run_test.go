@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -130,6 +131,28 @@ func TestRunWithSecretRefusals(t *testing.T) {
 		}
 	}
 
+	valid := secretArgs{Command: "echo ok", Name: "FAKE_TOKEN", Reason: "The step needs a token."}
+	for name, change := range map[string]func(*secretArgs, *agentapi.HostToolCall){
+		"lower case name": func(a *secretArgs, _ *agentapi.HostToolCall) { a.Name = "fake_token" },
+		"no reason":       func(a *secretArgs, _ *agentapi.HostToolCall) { a.Reason = "" },
+		"two-line reason": func(a *secretArgs, _ *agentapi.HostToolCall) { a.Reason = "ok\nsecond" },
+		"subagent":        func(_ *secretArgs, c *agentapi.HostToolCall) { c.AgentID = "helper" },
+		"no call ID":      func(_ *secretArgs, c *agentapi.HostToolCall) { c.CallID = "" },
+	} {
+		a, call := valid, agentapi.HostToolCall{Name: secretTool.Name, TaskID: f.s.id, CallID: mustUUID(t)}
+		change(&a, &call)
+		var err error
+		call.Arguments, err = json.Marshal(a)
+		noErr(t, err)
+		if res := f.m.runWithSecret(t.Context(), f.s.id, call); !res.Failed {
+			t.Errorf("%s: result = %+v", name, res)
+		}
+	}
+	unknown := agentapi.HostToolCall{TaskID: f.s.id, CallID: mustUUID(t), Arguments: json.RawMessage(`{"value":"x"}`)}
+	if res := f.m.runWithSecret(t.Context(), f.s.id, unknown); !res.Failed {
+		t.Errorf("unknown argument: result = %+v", res)
+	}
+
 	ix, done := f.secretCall(t, "echo one")
 	if other, busy := f.secretCall(t, "echo two"); other.ID != "" || !strings.Contains(awaitResult(t, busy).Text, "already waits") {
 		t.Fatal("a second secret command was asked for at once")
@@ -147,6 +170,13 @@ func TestRunWithSecretRefusals(t *testing.T) {
 	}
 	if again, done := f.secretCall(t, "echo one"); again.ID != "" || !strings.Contains(awaitResult(t, done).Text, "already declined") {
 		t.Fatal("a declined command was asked for again")
+	}
+
+	f.m.mu.Lock()
+	f.s.spawnedBy = "parent"
+	f.m.mu.Unlock()
+	if ix, done := f.secretCall(t, "echo two"); ix.ID != "" || !strings.Contains(awaitResult(t, done).Text, "only a thread the owner started") {
+		t.Fatal("a child thread asked for a secret")
 	}
 
 	off := false
@@ -190,6 +220,15 @@ func TestStopAndShutdownEndASecretCommand(t *testing.T) {
 				t.Fatalf("stopped after %s: %+v", time.Since(started), res)
 			}
 		})
+	}
+}
+
+func TestSecretCommandKeepsTheEndOfALongOutput(t *testing.T) {
+	t.Parallel()
+	res, err := runSecretCommand(t.Context(), t.TempDir(), secretArgs{Command: `head -c 100000 /dev/zero | tr '\0' x; echo; echo the end`, Name: "FAKE_TOKEN"}, "abcdef")
+	noErr(t, err)
+	if res.Failed || !strings.Contains(res.Text, "Only the last 64 KB of the output are kept.") || !strings.HasSuffix(res.Text, "the end") || len(res.Text) > maxSecretOutput+200 {
+		t.Fatalf("result of %d bytes: %.120q", len(res.Text), res.Text)
 	}
 }
 
@@ -294,6 +333,18 @@ func TestSecretInputSetting(t *testing.T) {
 	tools, call := m.taskToolsLocked("child", true)
 	if slices.Contains(toolNames(tools), secretTool.Name) || !call(context.Background(), agentapi.HostToolCall{Name: secretTool.Name}).Failed {
 		t.Fatal("a child thread can ask for a secret")
+	}
+	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	ts := &testServer{srv: srv, m: m}
+	for body, want := range map[string]int{`{"secret_input":null}`: http.StatusBadRequest, `{"secret_input":"on"}`: http.StatusBadRequest, `{"secret_input":false}`: http.StatusOK} {
+		if w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts)); w.Code != want {
+			t.Errorf("PATCH %s = %d %s, want %d", body, w.Code, w.Body, want)
+		}
+	}
+	if validateSecretAnswer(&agentapi.SecretRequest{}, [][]string{{"one"}, {"two"}}) == nil {
+		t.Fatal("two answers were taken")
 	}
 	confirm := &agentapi.SecretRequest{Program: "ssh", Input: agentapi.SecretInputConfirm}
 	if validateSecretAnswer(confirm, [][]string{{"no"}}) == nil || validateSecretAnswer(confirm, [][]string{{"yes"}}) != nil {

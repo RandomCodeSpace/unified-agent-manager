@@ -37,12 +37,13 @@ func TestShellAuthAnswers(t *testing.T) {
 	const value = "Fake-Value-31x"
 	h := openWeb(t)
 	c := h.conv.(*conversation)
+	command := "# note\ngit push"
 	ask := func(ctx context.Context, kind copilot.ShellAuthenticationInputKind) (agentapi.Interaction, <-chan copilot.ShellAuthenticationResponse) {
 		t.Helper()
 		from := len(h.sink.all())
 		got := make(chan copilot.ShellAuthenticationResponse, 1)
 		go func() {
-			r, err := c.shellAuth(copilot.ShellAuthenticationRequest{RequestID: "r", Program: "git", Prompt: "Password for 'x':\u202e ", InputKind: kind, Command: "# note\ngit push", Cwd: "/work"},
+			r, err := c.shellAuth(copilot.ShellAuthenticationRequest{RequestID: "r", Program: "git", Prompt: "Password for 'x':\u202e ", InputKind: kind, Command: command, Cwd: "/work"},
 				copilot.ShellAuthenticationInvocation{Context: ctx})
 			if err != nil {
 				t.Errorf("shellAuth: %v", err)
@@ -66,8 +67,9 @@ func TestShellAuthAnswers(t *testing.T) {
 		t.Fatalf("accepted = %+v", r)
 	}
 
+	command = strings.Repeat("x", maxToolText+1)
 	ix, got = ask(t.Context(), copilot.ShellAuthenticationInputKindText)
-	if ix.Secret.Input != agentapi.SecretInputText {
+	if ix.Secret.Input != agentapi.SecretInputText || !strings.HasSuffix(ix.Secret.Command, "(the rest is not shown)") {
 		t.Fatalf("user name card = %+v", ix.Secret)
 	}
 	mustOK(t, c.Respond(t.Context(), ix.ID, agentapi.Answer{Reject: true}))
@@ -85,7 +87,10 @@ func TestShellAuthAnswers(t *testing.T) {
 		t.Fatalf("the card of an ended command is %s", now.State)
 	}
 
-	_, got = ask(t.Context(), copilot.ShellAuthenticationInputKindSecret)
+	ix, got = ask(t.Context(), copilot.ShellAuthenticationInputKindSecret)
+	if err := c.Respond(t.Context(), ix.ID, agentapi.Answer{Answers: [][]string{{value}, {value}}}); err == nil || strings.Contains(err.Error(), value) {
+		t.Fatalf("two answers: %v", err)
+	}
 	mustOK(t, c.Close(t.Context()))
 	select {
 	case r := <-got:
@@ -94,6 +99,10 @@ func TestShellAuthAnswers(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("closing the conversation left the prompt waiting")
+	}
+	late, err := c.shellAuth(copilot.ShellAuthenticationRequest{Program: "git"}, copilot.ShellAuthenticationInvocation{Context: t.Context()})
+	if err != nil || late.Action != copilot.ShellAuthenticationActionCancel {
+		t.Fatalf("after the close: %+v, %v", late, err)
 	}
 	events, err := json.Marshal(h.sink.all())
 	mustOK(t, err)
