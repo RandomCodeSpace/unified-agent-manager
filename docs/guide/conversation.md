@@ -17,28 +17,48 @@ Part of [[guide/index]].
 
 ## Conversation
 
-A turn starts with your prompt. Follow its **Activity** to see what
-the agent tried, which permissions you granted or denied, and what
-failed. Open a tool call for its input, output and result. Expand a
-question to review the options and your answer, even after a restart.
+A turn starts with your prompt and ends in one line, such as
+`28m · 2 files +52 −3 ›`: the time the turn took and, when it changed
+files, how many and their lines. Select the files to open the turn's
+changes. Select the rest of the line to open the turn's details: what the
+agent tried, which permissions you granted or denied, what failed, the
+time and token split, the test result, the claims, side questions,
+subagents and links. Open a tool call there for its input, output and
+result. The line also says when a claim is contradicted, and when the
+turn stopped, was interrupted or failed. A failure is said once, on that
+line, with what to do. Point at the line, focus it or touch it for
+**Copy message** and the turn's menu. A turn with no reply says
+**No reply**.
+
+While a turn runs, its last row is the live line: what runs now, the
+command or file, and its clock, for example `Running tests go test
+./internal/attach 12s`, or **Thinking** while the model works. Select it
+to see the steps so far. The work column shows todos, subagents and
+commands.
+
+An answered question is one line: the question, then your answer.
+Select it to see the full question and its options.
 
 The composer and conversation show the UAM logo for `UAM` and `uam` in
 prose. Move the caret inside the name or select text to see what you typed.
 Sending, copying and searching keep the original spelling. Code, links and
 file paths stay literal.
 
-UAM tools show the logo and their action while they run. Open Activity
-to inspect a finished call. Its result, such as a published page, stays
-in the conversation.
+UAM tools show the logo and their action while they run. Open the turn's
+details to inspect a finished call. Its result, such as a published page,
+stays in the conversation.
 
 After a turn ends, expand **Progress update** to read earlier prose
-updates. The final answer stays visible. Open Activity for tool results,
+updates. The final answer stays visible. Open the details for tool results,
 launch decisions and any reasoning the provider shared. Linked Threads
 have separate expandable [[guide/agents-and-automation#Messages between Threads|message entries]].
 
 Scroll up without interrupting the agent. **Jump to bottom** resumes
-following the reply. **Show full message** opens long messages and
-**Copy message** copies the original text. A reply still arriving
+following the reply. A streaming reply grows a few times a second, so a
+remote display repaints less. **Show full message** opens long messages
+and **Copy message** copies the original text. On your own message, point
+at it or focus it for **Edit** and **Copy**; on a touch screen, press and
+hold it. A reply still arriving
 shows only its start once it passes 64 KB, so the page keeps up; when
 it ends it shows whole, unless it is too long to keep. See
 [[guide/threads#Older history]] for earlier turns.
@@ -70,9 +90,10 @@ Before the first send, only the new draft's text is kept.
 
 ## Status line
 
-Check elapsed time, the current step, retries and todo progress while a
-turn runs. Open **Activity** for details and inspect reported token counts
-and generation speed when available. After a stop, read the reason before
+Check elapsed time, retries and todo progress while a turn runs. The
+current step is on the turn's live line in the conversation; select it
+for the steps so far. A finished turn's details show reported token
+counts when available. After a stop, read the reason before
 retrying. A time or credit limit may still apply.
 
 If Copilot doesn't confirm a stop, UAM can close the conversation and
@@ -81,15 +102,14 @@ See [[guide/threads#Stop turn]].
 
 ## Model or local
 
-The status line says what the turn waits on. **Waiting for the model**,
-**Thinking** and **Writing the reply** mean a model call is in flight.
-A line that starts with **Reading**, **Editing**, **Searching** or
-**Running** means a tool is running with no model call in flight.
+The live line at the end of a running turn says what the turn waits on.
+**Thinking** means a model call is in flight. A line that starts with
+**Reading**, **Editing**, **Searching** or **Running** means a tool is
+running with no model call in flight.
 **Waiting on you** means a request needs attention. A model call
 and local work can overlap. The **AI** and **Local** counts on the
-[[guide/usage-and-budgets|Usage]] button cover all Threads. Open Activity
-to see individual steps and check background work even after the reply
-arrives.
+[[guide/usage-and-budgets|Usage]] button cover all Threads. Select the
+live line to see individual steps.
 
 ## Each turn's todo list
 
@@ -414,9 +434,10 @@ UAM compares recognized claims about edits, commands and tests with the
 turn's recorded calls, including available subagent records. A result
 note from a Thread the agent started also counts when the note reached
 this turn: a claim that the started Thread's last reply makes has a
-record. A note from an earlier turn does not count. Open a
-contradiction to inspect the call, subagent or reason. Expand **claims
-have no record in this turn** for unsupported statements. They may
+record. A note from an earlier turn does not count. The turn's end line
+says **1 claim contradicted** in red. Open the details to see each
+contradiction and inspect its call, subagent or reason. Expand **claims
+have no record in this turn** there for unsupported statements. They may
 describe earlier work. Silence alone does not verify a reply.
 
 ## Finish evidence

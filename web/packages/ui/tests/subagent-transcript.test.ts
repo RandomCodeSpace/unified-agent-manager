@@ -25,7 +25,6 @@ const exports = {};
 let expanded = false;
 // What the Task's subagent scope would hand the transcript; unset, the transcript works the replies out itself.
 let scopeReplies;
-let liveIds;
 const disclosureValues = new Map();
 const disclosureKeys = [];
 const shell = ({ children, render }) => (render ? React.cloneElement(render, {}, children) : children);
@@ -74,7 +73,8 @@ const modules = {
   './ReferenceCite': { ReferenceProse: ({ children }) => children },
   './References': { useReferenceLedger: () => ({ open: false, opened: false, toggle() {}, listId: '', list: null }) },
   './Receipts': {
-    NoRecordSlot: React.createContext(null),
+    useReceipts: (stamps) => ({ contradicted: stamps.filter((st) => st.verdict === 'contradicted'), unrecorded: [] }),
+    NoRecord: () => null,
     Receipts: ({ stamps }) =>
       React.createElement(
         'ul',
@@ -92,7 +92,6 @@ const modules = {
       ),
     LiveSubagents: () => React.createElement('section', null, 'LIVE'),
     useSubagentReplies: () => scopeReplies,
-    useLiveSubagentIds: () => liveIds,
     useFusionRoute: () => undefined,
     useLocateItem: () => undefined,
     useScope: () => undefined,
@@ -119,7 +118,8 @@ const modules = {
   './Interactions': { DecidedRow: ({ interaction }) => React.createElement('p', null, interaction.id) },
   './LiveOutput': { LiveOutput: () => null },
   './Todos': { TurnTodoCard: () => null },
-  './StatusLine': { todoBlocks: () => [] },
+  './StatusLine': { todoBlocks: () => [], liveLine: () => null, liveClock: (ms) => `${Math.floor(ms / 1000)}s` },
+  './ui/spinner': { StepDots: () => null },
   '../lib/todos': { todoTally: () => ({ done: 0, total: 0, stages: [], open: 0 }) },
   // Process notes have their own DOM tests; here every reply stays whole.
   '../lib/richMarkdown': { proseOnly: () => false },
@@ -148,7 +148,7 @@ const modules = {
   },
   './ui/menu': { ContextMenu: menu, Menu: menu, useLazyContextMenu: () => ({ shell: {}, menu: () => null }) },
   './ui/tooltip': { Tip: shell },
-  './ui/uam': { Uam: () => 'UAM' },
+  './ui/uam': { Uam: () => 'UAM', UamMark: () => null },
   './taskActions': { useTaskActions: () => ({ select: () => {} }) },
 };
 const transcriptParts = [
@@ -160,6 +160,7 @@ const transcriptParts = [
   'messages',
   'timeline',
   'turnOutcome',
+  'liveLine',
   'turnHead',
   'settledTurn',
 ];
@@ -230,7 +231,8 @@ test('subagent transcripts use turn heads, follow-up boundaries and lazy timelin
   };
   const draw = () => renderToStaticMarkup(React.createElement(exports.AgentItems, props));
   const compact = draw();
-  assert.equal((compact.match(/activity of this turn/g) ?? []).length, 2);
+  // No duration is recorded for a subagent's turns: each line is its chevron alone, which opens the details.
+  assert.equal((compact.match(/Show this turn&#x27;s details/g) ?? []).length, 2);
   assert.doesNotMatch(compact, /data-activity|PRIVATE_COMMAND|PRIVATE_PATH|Private thought body|Took /);
   assert.match(compact, /First answer/);
   assert.match(compact, /Follow-up request/);
@@ -248,8 +250,9 @@ test('subagent transcripts use turn heads, follow-up boundaries and lazy timelin
   const live = renderToStaticMarkup(
     React.createElement(exports.AgentItems, { ...props, items: [...items.slice(0, 5), running], live: true }),
   );
-  // The running call is the panel's live step: its tool row, unfolded at the foot.
-  assert.match(live, /animate-rise[\s\S]*>view<[\s\S]*, running/);
+  // The running turn ends in its live line; the running call is a step in its details, not a row at the foot.
+  assert.match(live, /data-live-line=""[\s\S]*Working/);
+  assert.doesNotMatch(live, />view<[\s\S]*, running/);
   assert.doesNotMatch(live, /Busy for|Took /);
   const main = renderToStaticMarkup(
     React.createElement(exports.Transcript, { ...props, agentId: undefined, items: [], subagents: [], working: false }),
@@ -260,7 +263,7 @@ test('subagent transcripts use turn heads, follow-up boundaries and lazy timelin
   assert.match(main, /Other child question/);
 });
 
-test('a compact turn line with nothing counted yet draws no bare chevron; the foot leaves a call waiting for permission to the strip', () => {
+test('a running turn ends in its live line, never in rows: the running call and its permission wait stay out of the words', () => {
   const items = [
     { id: 'u1', kind: 'user', time: '2026-09-26T12:00:01Z', text: 'Clean up' },
     {
@@ -292,13 +295,13 @@ test('a compact turn line with nothing counted yet draws no bare chevron; the fo
       }),
     );
   const pending = draw([waiting]);
-  assert.doesNotMatch(pending, /activity of this turn/);
-  // "Needs you" is the strip's live line, said once: the foot draws no label for it.
+  assert.doesNotMatch(pending, /Show this turn&#x27;s details/);
+  // The request is the composer's card, said once: the transcript draws no label for it.
   assert.doesNotMatch(pending, /Waiting for your approval/);
-  // Running, the call is the live step at the foot, and the line still waits for its first count.
+  // Running, the turn's last row is its live line, which opens the steps so far; the call has no row of its own.
   const running = draw([]);
-  assert.doesNotMatch(running, /activity of this turn/);
-  assert.match(running, /animate-rise[\s\S]*>bash<[\s\S]*, running/);
+  assert.match(running, /data-live-line=""[^>]*aria-label="Thinking[^"]*Show the steps so far"/);
+  assert.doesNotMatch(running, />bash<[\s\S]*, running/);
 });
 
 test('same-ID main and child turns keep disclosure state and DOM targets independent', () => {
@@ -355,7 +358,7 @@ test('same-ID main and child turns keep disclosure state and DOM targets indepen
   }
 });
 
-test('subagents use a turn chip, which opens the strip sheet on its reply, and the live rows at the foot', () => {
+test("a reply's subagents are a chip in its details, which opens the strip sheet on its reply; no live rows", () => {
   const task = (id, description) => ({
     id,
     kind: 'tool',
@@ -372,7 +375,7 @@ test('subagents use a turn chip, which opens the strip sheet on its reply, and t
     { id: 'a2', name: 'RUNNING_AGENT', status: 'running', parent_tool_call_id: 'call2' },
     { id: 'a3', name: 'SETTLED_AGENT', status: 'completed', parent_tool_call_id: 'call3' },
   ];
-  const draw = (liveCard = true) =>
+  const draw = (working) =>
     renderToStaticMarkup(
       React.createElement(exports.Transcript, {
         sessionId: 'task',
@@ -381,20 +384,26 @@ test('subagents use a turn chip, which opens the strip sheet on its reply, and t
         items,
         interactions: [],
         subagents,
-        live: true,
-        working: true,
-        liveCard,
+        live: working,
+        working,
+        liveCard: true,
       }),
     );
-  const compact = draw();
-  // One chip for the reply, in spawn order with identity tones, keyed to its message; no row at the running call, no count on the turn line.
-  assert.match(compact, /data-reply-key="request1" data-tones="lime,pink"[^>]*>CHIP RUNNING_AGENT,SETTLED_AGENT OF 2</);
-  assert.doesNotMatch(compact, /ROW |LISTED |subagent/);
-  // The live rows sit after the reply's answer, before the foot.
-  assert.match(compact, /Answer[\s\S]*LIVE/);
-  assert.doesNotMatch(draw(false), /LIVE</);
-  // No list unfolds under the line: the chip opens the strip's sheet instead.
-  assert.doesNotMatch(compact, /item-call/);
+  // Running: the words and the live line, nothing for the subagents (the work column shows them).
+  const running = draw(true);
+  assert.doesNotMatch(running, /CHIP |LIVE|ROW |LISTED /);
+  assert.match(running, /Answer[\s\S]*data-live-line/);
+  // Settled, the details hold one chip for the reply, in spawn order with identity tones, keyed to its message.
+  expanded = true;
+  try {
+    const open = draw(false);
+    assert.match(open, /data-reply-key="request1" data-tones="lime,pink"[^>]*>CHIP RUNNING_AGENT,SETTLED_AGENT OF 2</);
+    // No list unfolds under the line: the chip opens the strip's sheet instead.
+    assert.doesNotMatch(open, /item-call|LIVE/);
+  } finally {
+    expanded = false;
+  }
+  assert.doesNotMatch(draw(false), /CHIP /);
   // A subagent's own transcript draws none of it.
   const child = renderToStaticMarkup(
     React.createElement(exports.AgentItems, {
@@ -422,20 +431,27 @@ test('a reply past five subagents draws them neutral; a turn of only subagent ca
     });
     subagents.push({ id: `a${n}`, name: `AGENT_${n}`, status: 'completed', parent_tool_call_id: `c${n}` });
   }
-  const html = renderToStaticMarkup(
-    React.createElement(exports.Transcript, {
-      sessionId: 'task',
-      provider: 'copilot',
-      workdir: '/project',
-      items,
-      interactions: [],
-      subagents,
-      live: false,
-      working: false,
-    }),
-  );
-  assert.match(html, /data-tones="-,-,-,-,-,-"[^>]*>CHIP AGENT_1/);
-  assert.doesNotMatch(html, /activity of this turn/);
+  const draw = () =>
+    renderToStaticMarkup(
+      React.createElement(exports.Transcript, {
+        sessionId: 'task',
+        provider: 'copilot',
+        workdir: '/project',
+        items,
+        interactions: [],
+        subagents,
+        live: false,
+        working: false,
+      }),
+    );
+  // The line holds no count of them; it opens the details, where they are.
+  assert.match(draw(), /Show this turn&#x27;s details/);
+  expanded = true;
+  try {
+    assert.match(draw(), /data-tones="-,-,-,-,-,-"[^>]*>CHIP AGENT_1/);
+  } finally {
+    expanded = false;
+  }
 });
 
 test("reply membership comes from the scope's identity index: a partly loaded reply says how many calls it has", () => {
@@ -452,6 +468,7 @@ test("reply membership comes from the scope's identity index: a partly loaded re
     { id: 'a3', name: 'AGENT_3', status: 'completed', parent_tool_call_id: 'c3' },
   ];
   scopeReplies = subagentsLib.replyIndex(index, subagents);
+  expanded = true;
   try {
     const html = renderToStaticMarkup(
       React.createElement(exports.Transcript, {
@@ -470,41 +487,6 @@ test("reply membership comes from the scope's identity index: a partly loaded re
     assert.match(html, /CHIP AGENT_1,AGENT_3 OF 3/);
   } finally {
     scopeReplies = undefined;
-  }
-});
-
-test("while the live rows show every subagent of a reply, that reply's chip waits", () => {
-  const items = [
-    { id: 'u1', kind: 'user', text: 'Go', time: '2026-09-26T12:00:00Z' },
-    { id: 'c1', kind: 'tool', time: '2026-09-26T12:00:01Z', tool: { name: 'task', status: 'running' } },
-    { id: 'c2', kind: 'tool', time: '2026-09-26T12:00:02Z', tool: { name: 'task', status: 'running' } },
-  ];
-  const subagents = [
-    { id: 'a1', name: 'AGENT_1', status: 'running', parent_tool_call_id: 'c1' },
-    { id: 'a2', name: 'AGENT_2', status: 'running', parent_tool_call_id: 'c2' },
-  ];
-  const draw = (liveCard) =>
-    renderToStaticMarkup(
-      React.createElement(exports.Transcript, {
-        sessionId: 'task',
-        provider: 'copilot',
-        workdir: '/project',
-        items,
-        interactions: [],
-        subagents,
-        live: true,
-        working: true,
-        liveCard,
-      }),
-    );
-  liveIds = new Set(['a1', 'a2']);
-  try {
-    assert.doesNotMatch(draw(true), /CHIP /);
-    // No card (a window away from the foot): the chip is the only place.
-    assert.match(draw(false), /CHIP AGENT_1,AGENT_2/);
-    liveIds = new Set(['a1']);
-    assert.match(draw(true), /CHIP AGENT_1,AGENT_2/);
-  } finally {
-    liveIds = undefined;
+    expanded = false;
   }
 });

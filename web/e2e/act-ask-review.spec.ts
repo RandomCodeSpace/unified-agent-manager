@@ -168,12 +168,12 @@ test('Allow all names the request it also allows; session grants are listed in t
   await page.getByRole('button', { name: /^Permissions and execution/ }).click();
   await page.getByRole('menuitemradio', { name: /^Allow all/ }).click();
   await expect(conv.getByText('All done.')).toBeVisible();
-  // The turn's sign-off keeps the wait apart from its time.
-  await expect(conv.getByRole('button', { name: /^Took .*, waited \d+s for you/ })).toBeVisible();
   await conv
-    .getByRole('button', { name: /Show the activity of this turn$/ })
+    .getByRole('button', { name: /Show this turn's details$/ })
     .last()
     .click();
+  // The turn's details keep the wait apart from its time.
+  await expect(conv.getByText(/waiting on you \d+s/).last()).toBeVisible();
   await expect(conv.getByText('allowed when you switched to Allow all')).toBeVisible();
   // The request that waited while the picker was open says how long it waited for the owner.
   await expect(conv.getByText(/^waited \d+s for you · /).first()).toBeVisible();

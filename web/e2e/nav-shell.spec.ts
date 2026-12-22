@@ -40,7 +40,7 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
   await expect(conversation(page).getByText('scroll line 120', { exact: true })).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  const fold = conversation(page).getByRole('button', { name: /activity of this turn/ });
+  const fold = conversation(page).getByRole('button', { name: /Show this turn's details$/ });
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   await page

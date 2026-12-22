@@ -4,7 +4,7 @@ import type { ChildThread, ForkWake, Interaction, Item, Subagent, TurnPeer, Turn
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { gitLabCandidates, type GitLabOrigin } from '../../lib/gitlabRefs';
-import { checkReceipt, receipts, type Stamp } from '../../lib/receipts';
+import { receipts, type Stamp } from '../../lib/receipts';
 import type { IdentityTone } from '../../lib/subagents';
 import type { Entry } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
@@ -90,6 +90,8 @@ export interface TurnEnding {
   word: 'Failed' | 'Interrupted' | 'Stopped';
   sentence?: string;
   detail?: string;
+  /** Announce the sentence once (a failure not being retried: a countdown is not read out each second). */
+  alert?: boolean;
 }
 
 export const sameList = <T,>(a: readonly T[], b: readonly T[]) =>
@@ -169,11 +171,7 @@ export function stampsFor(reply: Item, items: Item[], delivered: readonly Item[]
     .join('|')}#${notes.map((i) => `${i.id}:${i.text?.length ?? 0}`).join('|')}`;
   const held = stampsOf.get(reply);
   if (held?.key === key) return held.stamps;
-  // A failed test run the sign-off already names (checkReceipt, which opens it) gets no second stamp under the reply.
-  const check = checkReceipt(items);
-  const stamps = receipts(reply.text ?? '', items, notes).filter(
-    (s) => check?.tone !== 'error' || s.itemId !== check.id,
-  );
+  const stamps = receipts(reply.text ?? '', items, notes);
   stampsOf.set(reply, { key, stamps });
   return stamps;
 }

@@ -56,8 +56,7 @@ const LAND_MARGIN = 16;
 
 /** A pinned view's scroll to its foot, only when the foot moved: setting the same offset still costs a scroll pass. */
 function follow(el: HTMLElement) {
-  const foot = el.scrollHeight - el.clientHeight;
-  if (Math.abs(el.scrollTop - foot) >= 1) el.scrollTop = foot;
+  if (el.scrollHeight - el.clientHeight - el.scrollTop >= 1) el.scrollTop = el.scrollHeight;
 }
 
 export function useTaskHistory({

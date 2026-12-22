@@ -37,7 +37,7 @@ test('a command runs as a live step with its output, then shows as a finished ro
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conv.getByRole('button', { name: /, running$/ })).toHaveCount(0);
   // The command that exited 3 counts as failed, as its step reads.
-  await conv.getByRole('button', { name: '1 command, 1 failed. Show the activity of this turn' }).click();
+  await conv.getByRole('button', { name: /Show this turn's details$/ }).click();
   const steps = conv.getByRole('list', { name: 'Steps' });
   await expect(steps.getByRole('button', { name: `Ran ${COUNT} , ok` })).toBeVisible();
   const failed = steps.getByRole('button', { name: /^Ran echo boom >&2; exit 3 , / });

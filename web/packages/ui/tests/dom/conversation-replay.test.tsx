@@ -88,7 +88,7 @@ test('an old decision stays inspectable through reload and cannot answer the nex
   });
   const card = within(await screen.findByRole('group', { name: next.title }));
   const deny = card.getByRole('button', { name: 'Deny' });
-  await user.click(log().getByRole('button', { name: /activity of this turn/ }));
+  await user.click(log().getByRole('button', { name: /Show this turn's details$/ }));
   expect(await log().findByText(/Answered .*Allow once/i)).toBeTruthy();
   expect(mock.received).toEqual([]);
   await user.click(deny);

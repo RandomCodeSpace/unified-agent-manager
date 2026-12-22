@@ -238,11 +238,11 @@ export function TaskConversation({
   const ending = useMemo<TurnEnding | undefined>(
     () =>
       failed
-        ? { word: 'Failed', sentence, detail: failureDetail || undefined }
+        ? { word: 'Failed', sentence, detail: failureDetail || undefined, alert: !retrying }
         : interrupted
           ? { word: 'Interrupted', sentence }
           : undefined,
-    [failed, interrupted, sentence, failureDetail],
+    [failed, interrupted, sentence, failureDetail, retrying],
   );
 
   return (

@@ -29,12 +29,13 @@ test('while the conversation compacts, the live line says so with the breathing 
   expect(screen.queryByRole('button')).toBeNull();
 });
 
-test("a Task compacting mid-turn says so once, on the strip's live line: not at the transcript foot, not in the header", async () => {
+test("a Task compacting mid-turn says so on its turn's live line, not in the header", async () => {
   const { openTask } = await import('./render');
   await openTask('t7');
-  await waitFor(() => expect(screen.getAllByText('Compacting the conversation')).toHaveLength(1));
+  // The live step moved from the strip to the end of the running turn (the strip's copy is the frame's to remove).
   const log = await screen.findByRole('log');
-  expect(log.textContent).not.toContain('Compacting the conversation');
+  await waitFor(() => expect(within(log).getAllByText('Compacting the conversation')).toHaveLength(1));
+  expect(within(log).getByText('Compacting the conversation').closest('[data-live-line]')).not.toBeNull();
   expect(log.textContent).not.toContain('Thinking…');
   // The header keeps Working, in blue.
   const header = screen.getByRole('group', { name: /^State: / });

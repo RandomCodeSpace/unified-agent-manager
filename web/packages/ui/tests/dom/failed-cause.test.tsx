@@ -1,5 +1,5 @@
-// A failed Thread reads as one plain sentence with raw detail behind a disclosure,
-// uses "Error" consistently, and offers the real fix before Resend for known causes.
+// A failed Thread reads as one plain sentence on its last turn's end line, with the raw detail in that turn's
+// details; it uses "Error" consistently and offers the real fix before Resend for known causes.
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { retryText } from '../../src/lib/failure';
@@ -16,6 +16,8 @@ function withFailed(change: (task: ReturnType<typeof data.seed>['tasks'][number]
 }
 
 const row = () => document.querySelector<HTMLElement>('nav[aria-label="Threads"] [data-task-row="t4"]')!;
+/** The failed turn's end line: its details hold what the provider said. */
+const endLine = () => log().getByRole('button', { name: /^Failed: .*Show this turn's details$/ });
 
 test('a rate limit reads as one plain sentence, folds raw detail into Details, and keeps Resend only', async () => {
   withFailed((t) => {
@@ -26,12 +28,14 @@ test('a rate limit reads as one plain sentence, folds raw detail into Details, a
   const { user } = await openTask('t4');
   const alert = await screen.findByRole('alert');
   expect(alert.textContent).toBe('Rate limit reached; wait a moment, then send your message again.');
+  // Said once: on the last turn's end line, no notice under it.
+  expect(alert.closest('[data-turn-end]')).toBeTruthy();
+  expect(log().getAllByText(/wait a moment/)).toHaveLength(1);
   expect(screen.queryByText(/^Turn failed/)).toBeNull();
-  const details = log().getByText('Details').closest('details')!;
-  expect(details.open).toBe(false);
-  await user.click(log().getByText('Details'));
-  expect(details.open).toBe(true);
-  expect(within(details).getByText('429 user_weekly_rate_limited')).toBeTruthy();
+  expect(log().queryByText('429 user_weekly_rate_limited')).toBeNull();
+  await user.click(endLine());
+  expect(endLine().getAttribute('aria-expanded')).toBe('true');
+  expect(log().getByText('429 user_weekly_rate_limited')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'Resend last prompt' })).toBeTruthy();
   // The header chip and the Thread's row say the cause on hover; the state stays "Error".
@@ -47,10 +51,11 @@ test('mock t4 (401 Bad credentials) shows one sentence, folds the raw notice int
   const { user } = await openTask('t4');
   const alert = await screen.findByRole('alert');
   expect(alert.textContent).toBe('Sign in to your account in Settings, then send your message again.');
-  // The raw provider notice is folded into Details rather than shown inline or deleted.
-  const details = log().getByText('Details').closest('details')!;
-  expect(details.open).toBe(false);
-  expect(within(details).getByText('Error: provider process exited (code 1).')).toBeTruthy();
+  // The failed command's text is not on the line: one red line for the one failure.
+  expect(log().queryByText(/HTTP 401 Bad credentials/)).toBeNull();
+  // The raw provider notice is in the turn's details rather than shown inline or deleted.
+  await user.click(endLine());
+  expect(log().getByText('Error: provider process exited (code 1).')).toBeTruthy();
   // Sign in again comes before Resend last prompt and opens Settings at GitHub Copilot.
   const signIn = screen.getByRole('button', { name: 'Sign in again' });
   const resend = screen.getByRole('button', { name: 'Resend last prompt' });
@@ -165,12 +170,12 @@ test('a failure with no known cause uses the Error vocabulary, folds detail into
     t.state_detail = 'Provider process exited (code 1)';
     t.items = t.items.filter((i) => i.kind === 'user');
   });
-  await openTask('t4');
+  const { user } = await openTask('t4');
   expect((await screen.findByRole('alert')).textContent).toBe('Stopped with an error.');
   expect(screen.queryByText(/^Turn failed/)).toBeNull();
-  const details = log().getByText('Details').closest('details')!;
-  expect(details.open).toBe(false);
-  expect(within(details).getByText('Provider process exited (code 1)')).toBeTruthy();
+  expect(log().queryByText('Provider process exited (code 1)')).toBeNull();
+  await user.click(endLine());
+  expect(log().getByText('Provider process exited (code 1)')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'Resend last prompt' })).toBeTruthy();
 });
@@ -184,6 +189,7 @@ test('a pending retry counts down in the failure notice instead of asking to sen
   });
   await openTask('t4');
   const notice = await log().findByText(/^Rate limit reached\. Retrying in 2m \(1 of 3\)\.$/);
+  expect(notice.closest('[data-turn-end]')).toBeTruthy();
   // No alert while it counts: the count is not read out each second.
   expect(notice.closest('[role="alert"]')).toBeNull();
   expect(screen.queryByText(/send your message again/)).toBeNull();

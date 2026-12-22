@@ -239,8 +239,8 @@ const LOOKS = [
   ['components/ui/reader.tsx', /\bborder-[bt]\b/, 'the anchored reader has no hairlines', false],
   [
     'components/transcript/question.tsx',
-    /pending \? '[^']*\bbg-raised\b[^']*' : 'bg-tint-well'/,
-    'a waiting question stays raised; only a settled one takes the darker tint-well',
+    /pending && 'flex w-fit flex-col gap-1\.5 rounded-md bg-raised px-3\.5 py-3 shadow-raised'/,
+    'a waiting question stays raised; a settled one is a quiet line without a box',
   ],
   [
     'components/transcript/question.tsx',
@@ -618,8 +618,8 @@ const LOOKS = [
   ],
   [
     'components/transcript/shared.tsx',
-    /<div className=\{cn\('[^']*\btext-stamp tabular-nums text-muted opacity-0 [^']*\bgroup-hover\/copy:opacity-100\b[^']*', side === 'left' \? 'mt-1 -mr-1 -mb-2 flex-row-reverse gap-2 pointer-coarse:gap-5'/,
-    'a user message reserves space for its muted time and copy controls even before hover',
+    /side === 'left'\s*\? cn\('absolute right-full bottom-0 mr-1 flex-row-reverse', !asides && 'pointer-coarse:hidden'\)/,
+    "a user message's controls take no room: beside the bubble until hover or focus, a long-press menu on touch",
   ],
   [
     'components/ui/blocks.tsx',
@@ -628,23 +628,23 @@ const LOOKS = [
   ],
   [
     'components/transcript/turnHead.tsx',
-    /const HEAD = '(?![^']*(\babsolute\b|opacity-0|whitespace-nowrap|\bh-6\b))[^']*\bflex-wrap\b/,
-    "a turn's head is in the flow, always in view, and wraps",
+    /^const END =\s*'(?![^']*(\babsolute\b|opacity-0|flex-wrap))[^']*\bh-6\b[^']*\bwhitespace-nowrap\b/m,
+    "a turn's end line is in the flow, always in view, and one row that never wraps",
   ],
   [
     'components/transcript/turnHead.tsx',
-    /<span data-outcome="" className="contents">/,
-    "a turn's outcome is part of its sign-off's own line",
+    /<span key="files" className="relative z-\[1\] flex shrink-0">/,
+    "the files part of a turn's end line sits above the button that opens the details",
   ],
   [
     'components/transcript/turnHead.tsx',
-    /^const SIGN =\s*'(?![^']*(\babsolute\b|opacity-0))[^']*\bflex-wrap\b[^']*\bselect-none\b/m,
-    "a turn's sign-off is in the flow, always in view, wraps, and stays out of a copied selection",
+    /opacity-0 transition-opacity duration-100 group-hover\/turn:opacity-100 focus-within:opacity-100 has-\[\[aria-expanded=true\]\]:opacity-100 pointer-coarse:opacity-100/,
+    "a turn's copy and menu end its line on hover, on focus and on touch",
   ],
   [
     'index.css',
-    /\.md > p:has\(\+ \.md-sign:not\(:empty\)\) \{\s*display: inline;/,
-    "a turn's sign-off follows the last paragraph's last words",
+    /\.md-callout \{[^}]*border-left: 2px solid var\(--callout-tone\);[^}]*background: color-mix/,
+    'a callout is a tinted left rule with its text, not a box',
   ],
   [
     'components/Receipts.tsx',
@@ -673,8 +673,8 @@ const LOOKS = [
   ],
   [
     'components/transcript/turnHead.tsx',
-    /failures\.map\(\(p\) => \(?<span className="[^"]*\btext-error"/,
-    "a running turn's failures on its head are in the error tone",
+    /p\.tone === 'error' && 'text-error'/,
+    "a turn's failures in its details are in the error tone",
   ],
   ['components/common/status.tsx', /Error: \{ icon: TriangleAlert, tone: 'text-error', rung: 'bad' \}/, 'Error is red'],
   [

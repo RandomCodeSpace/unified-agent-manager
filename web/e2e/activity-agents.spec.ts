@@ -411,7 +411,7 @@ test('autopilot keeps working without a new message until the agent marks the ta
   const progress = log.getByText('Step one done.', { exact: true });
   await expect(progress).toBeHidden();
   await log
-    .getByRole('button', { name: /Show the activity of this turn/ })
+    .getByRole('button', { name: /Show this turn's details$/ })
     .last()
     .click();
   await expect(progress).toBeVisible();

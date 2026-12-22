@@ -1,5 +1,5 @@
 import { ChevronRight, ChevronUp } from 'lucide-react';
-import { memo, useCallback, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { checkReceipt, type Stamp } from '../../lib/receipts';
@@ -18,7 +18,7 @@ import { dateTime } from '../common';
 import { DetailVisibility, useDisclosure } from '../Details';
 import { NoRecord, Receipts, useReceipts } from '../Receipts';
 import { useReferenceLedger } from '../References';
-import { SubagentChip, useLocateItem } from '../Subagents';
+import { SubagentChip, useFusionRoute, useLocateItem } from '../Subagents';
 import { TurnWaybill } from '../TurnWaybill';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
@@ -180,8 +180,17 @@ export const TurnHead = memo(
     const outcome = useTurnOutcome({ reply, end, edits, gitlab, replyActions: ctx.replyActions, anchorRef: lineRef });
     const { contradicted, unrecorded } = useReceipts(stamps);
     const locate = useLocateItem();
-    const check = !working && end && !agentId ? checkReceipt(entries.flatMap((e) => (e.item ? [e.item] : []))) : null;
+    const lastCheck =
+      !working && end && !agentId ? checkReceipt(entries.flatMap((e) => (e.item ? [e.item] : []))) : null;
+    // A failed test run a contradicted claim already stamps is said once, by the stamp, which opens it too.
+    const check =
+      lastCheck && !(lastCheck.tone === 'error' && contradicted.some((s) => s.itemId === lastCheck.id))
+        ? lastCheck
+        : null;
     const domId = `${scope}-${scopedId}`;
+    // How Fusion runs the turn, while it runs: in its details, which the live line opens.
+    const fusion = useFusionRoute();
+    const route = working && !agentId ? fusion : undefined;
     const timelineId = `${domId}-timeline`;
     const toggle = () => {
       setOpened(true);
@@ -195,8 +204,18 @@ export const TurnHead = memo(
       toggleButton.current?.focus({ preventScroll: true });
       setOpen(false);
     };
+    // The live line gives way to the end line when the turn ends: keep keyboard focus with the line when the reader
+    // was on it, without moving the viewport.
+    const restoreFocus = useRef(false);
     const attach = useCallback((button: HTMLButtonElement | null) => {
+      const previous = toggleButton.current;
       toggleButton.current = button;
+      if (!button) {
+        restoreFocus.current = !!previous && previous.ownerDocument.activeElement === previous;
+      } else if (restoreFocus.current) {
+        restoreFocus.current = false;
+        if (button.ownerDocument.activeElement === button.ownerDocument.body) button.focus({ preventScroll: true });
+      }
     }, []);
 
     const elapsed = working ? null : lineDuration(timing);
@@ -209,6 +228,7 @@ export const TurnHead = memo(
       contradicted.length + unrecorded.length > 0 ||
       !!outcome.chips ||
       !!timing?.output_tokens ||
+      !!timing?.budget_wrap_at ||
       !!ending?.detail;
     const said = [
       early && `${early.word}${early.sentence ? `: ${early.sentence}` : ''}`,
@@ -221,23 +241,26 @@ export const TurnHead = memo(
     let line: ReactNode = null;
     if (working) {
       line = (
-        <LiveLine
-          ref={attach}
-          timing={timing}
-          agent={!!agentId}
-          open={open}
-          controls={opened ? timelineId : undefined}
-          onToggle={toggle}
-        />
+        <div
+          id={domId}
+          data-history-anchor={`turn-head-${id}`}
+          data-history-items={JSON.stringify(entries.flatMap((entry) => (entry.item ? [entry.item.id] : [])))}
+          className="flex min-w-0"
+        >
+          <LiveLine
+            ref={attach}
+            timing={timing}
+            agent={!!agentId}
+            open={open}
+            controls={opened ? timelineId : undefined}
+            onToggle={toggle}
+          />
+        </div>
       );
-    } else if (said.length > 0 || details) {
+    } else if (said.length > 0 || details || outcome.actions) {
+      // A turn with nothing to say still ends in its row when it has actions: copy and the menu show there on hover.
       const parts: ReactNode[] = [
-        early && (
-          <span key="early" className={cn('min-w-0 truncate', EARLY_TONE[early.word])} title={early.sentence}>
-            {early.word}
-            {early.sentence && `: ${early.sentence}`}
-          </span>
-        ),
+        early && <Early key="early" early={early} />,
         elapsed && (
           <span key="time" className="shrink-0" title={at ? `Ended ${dateTime(at)}` : undefined}>
             {elapsed}
@@ -318,6 +341,9 @@ export const TurnHead = memo(
           <Collapse open={open} appear className="-mt-3" inner="pt-2">
             <DetailVisibility open={open}>
               <div data-turn-details="" className="flex flex-col gap-2 pb-2 text-caption text-muted">
+                {route && <p title={route.hint}>{route.text}</p>}
+                {/* While the turn runs its files are not on a line yet: they open from here. */}
+                {working && outcome.files && <p className="flex items-center gap-1.5">{outcome.files}</p>}
                 {ending && (ending.sentence || ending.detail) && (
                   <div className="flex flex-col gap-1">
                     {ending.sentence && <p className={EARLY_TONE[ending.word]}>{ending.sentence}</p>}
@@ -467,15 +493,39 @@ function TurnFacts({
         </p>
       )}
       {time && <p className="tabular-nums">{time[0].toUpperCase() + time.slice(1)}</p>}
+      {/* The agent was told to wrap up near the budget: the reply's early stop has its reason here. */}
+      {!agent && timing?.budget_wrap_at && (
+        <p
+          className="text-warning"
+          title="uam told the agent to wrap up near the Thread's budget. Change it in Tools > Usage."
+        >
+          {`Budget: wrap-up at ${timing.budget_wrap_at}%`}
+        </p>
+      )}
       {!agent && timing?.output_tokens ? <TurnWaybill timing={timing} /> : null}
     </>
   );
 }
 
+/** An early end on the end line, in its tone: "Failed: <the cause and what to do>". A failure that is not retried is announced. */
+function Early({ early }: Readonly<{ early: TurnEnding }>) {
+  return (
+    <span className={cn('min-w-0 truncate', EARLY_TONE[early.word])} title={early.sentence}>
+      {early.word}
+      {early.sentence && (
+        <>
+          {': '}
+          <span role={early.alert ? 'alert' : undefined}>{early.sentence}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 /**
- * The line of a turn with nothing in it (DESIGN.md turn end): while it runs its live line ("Working" for a subagent); ended, its time and, when it
- * ended without a reply, "No reply". An early end says so. Without a recorded duration it says "No reply" alone, or
- * nothing.
+ * The line of a turn with nothing in it (DESIGN.md turn end): while it runs its live line ("Working" for a subagent);
+ * ended, its time and, when it ended without a reply, "No reply". An early end says so, and what the provider said
+ * waits in its details. Without a recorded duration it says "No reply" alone, or nothing.
  */
 export function TurnStatus({
   working = false,
@@ -490,16 +540,13 @@ export function TurnStatus({
   /** The turn ended without a reply, a thought or a call. */ empty?: boolean;
   ending?: TurnEnding;
 }>) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
   if (working) return <LiveLine timing={timing} agent={!main} open={false} />;
   const elapsed = lineDuration(timing);
   const early = earlyEnd(timing, ending);
   const parts = [
-    early && (
-      <span key="early" className={cn('min-w-0 truncate', EARLY_TONE[early.word])} title={early.sentence}>
-        {early.word}
-        {early.sentence && `: ${early.sentence}`}
-      </span>
-    ),
+    early && <Early key="early" early={early} />,
     elapsed && (
       <span key="time" className="shrink-0">
         {elapsed}
@@ -512,16 +559,49 @@ export function TurnStatus({
     ),
   ].filter(Boolean);
   if (!parts.length) return null;
+  const said = [early && `${early.word}${early.sentence ? `: ${early.sentence}` : ''}`, elapsed, empty && 'No reply']
+    .filter(Boolean)
+    .join(', ');
+  const detail = ending?.detail;
   return (
-    <div data-turn-end="" className={cn(END, 'animate-fade-in')}>
-      {parts.flatMap((part, i) => [
-        i > 0 && (
-          <span key={`dot-${i}`} aria-hidden="true" className="text-faint">
-            ·
-          </span>
-        ),
-        part,
-      ])}
+    <div className="flex min-w-0 flex-col">
+      <div data-turn-end="" className={cn(END, 'animate-fade-in')}>
+        <span className="group/line relative flex min-w-0 items-center gap-1.5">
+          {detail && (
+            <button
+              type="button"
+              data-turn-steps=""
+              aria-expanded={open}
+              aria-controls={open ? id : undefined}
+              aria-label={`${said}. Show this turn's details`}
+              className="absolute -inset-x-1 inset-y-0 rounded-sm pointer-coarse:-inset-y-2.5"
+              onClick={() => setOpen((o) => !o)}
+            />
+          )}
+          {parts.flatMap((part, i) => [
+            i > 0 && (
+              <span key={`dot-${i}`} aria-hidden="true" className="pointer-events-none text-faint">
+                ·
+              </span>
+            ),
+            part,
+          ])}
+          {detail && (
+            <ChevronRight
+              aria-hidden="true"
+              className={cn(
+                'pointer-events-none size-3 shrink-0 text-faint transition-transform duration-120 ease-app group-hover/line:text-ink',
+                open && 'rotate-z-90',
+              )}
+            />
+          )}
+        </span>
+      </div>
+      {open && (
+        <p id={id} className="m-0 pt-1 text-caption break-words whitespace-pre-wrap text-muted">
+          {detail}
+        </p>
+      )}
     </div>
   );
 }

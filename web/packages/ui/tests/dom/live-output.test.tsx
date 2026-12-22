@@ -18,7 +18,7 @@ const running: Item = {
 };
 const outputs = (view: ReturnType<typeof render>) => view.queryAllByRole('group', { name: 'Live output, last lines' });
 
-test("the live step is the running call's row alone, expanded or not: its output is the strip's peek", () => {
+test('a running call is the live line alone, with no row and no output; the line opens the steps so far, its running step with its tail', () => {
   const items: Item[] = [{ id: 'u1', kind: 'user', time: at(0), text: 'Build it' }, running];
   const view = render(
     <Transcript
@@ -34,11 +34,15 @@ test("the live step is the running call's row alone, expanded or not: its output
       liveCard
     />,
   );
-  const row = view.getByRole('button', { name: /^bash make/ });
-  expect(outputs(view)).toHaveLength(0);
-  expect(row.closest('.animate-rise')?.textContent).not.toContain('out-1');
-  fireEvent.click(row);
-  expect(outputs(view)).toHaveLength(0);
+  expect(view.queryByRole('button', { name: /^bash make/ })).toBeNull();
+  expect(view.container.textContent).not.toContain('out-1');
+  const line = view.getByRole('button', { name: /Show the steps so far$/ });
+  expect(line.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(line);
+  expect(line.getAttribute('aria-expanded')).toBe('true');
+  // The call is a step of the timeline, the open one: its newest lines show there, once, as the timeline's own row shows them.
+  expect(view.getByRole('button', { name: 'Running make' })).toBeTruthy();
+  expect(outputs(view)).toHaveLength(1);
 });
 
 test('an expanded running tool row in the timeline shows the tail until the call ends, stderr marked in words, not as a live region', () => {

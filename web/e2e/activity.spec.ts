@@ -27,7 +27,9 @@ test('Allow once runs the shell command and shows its output', async ({ page, pr
   expect(fs.readFileSync(path.join(workdir, 'ran.txt'), 'utf8')).toBe('ran');
   expect(toolResult(model, 'call_allow')).toContain('wrote-marker');
 
-  await conversation(page).getByRole('button', { name: '1 command. Show the activity of this turn' }).click();
+  await conversation(page)
+    .getByRole('button', { name: /Show this turn's details$/ })
+    .click();
   await expect(conversation(page).getByText('wrote-marker')).toBeVisible();
 });
 
@@ -101,19 +103,20 @@ test('the turn line under a question keeps its words and its gap', async ({ page
   await startThread(page, project, 'read then ask');
   await conversation(page).getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  // Alone on the line while the question waits, the counts once lost 8px to their own margins and ended in an ellipsis.
-  const counts = conversation(page).locator('button[data-turn-steps] > span');
+  // While the question waits the turn ends in its live line: one row, its words never cut to an ellipsis.
+  const counts = conversation(page).locator('[data-live-line]');
   await expect(counts).toBeVisible();
   expect(await counts.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 
   await page.getByRole('radio', { name: 'Spaces (Recommended)' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   const question = conversation(page).getByRole('region', { name: 'Question' });
-  await expect(question).toContainText('You chose');
+  // The settled question is one quiet line: the question, then the answer.
+  await expect(question).toContainText('Spaces (Recommended)');
   await expect(page.locator('[data-live-progress]')).toBeVisible();
   await expect(conversation(page).getByText(/^Working/)).toHaveCount(0);
   await expect(conversation(page).getByText('Spaces then.')).toBeHidden();
-  // The activity counts remain below the card while the strip owns the clock.
+  // The live line stays below the question.
   await expect(counts).toBeVisible();
   const card = (await question.boundingBox())!;
   const line = (await counts.boundingBox())!;

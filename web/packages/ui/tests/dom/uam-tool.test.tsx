@@ -109,9 +109,10 @@ test('parallel UAM calls move independently into Activity, with a pending approv
   expect(tools()).toEqual(['uam_repo']);
   view.rerender(show([project, running(repo)], true));
   expect(tools()).toEqual(['uam_repo']);
-  const activity = view.getByRole('button', { name: /Show the activity of this turn/ });
-  expect(activity.querySelector('svg[fill="currentColor"]')).toBeTruthy();
+  // The running turn's live line opens its steps; their counts carry the UAM mark for the finished UAM call.
+  const activity = view.getByRole('button', { name: /Show the steps so far$/ });
   fireEvent.click(activity);
+  expect(view.container.querySelector('[data-turn-details] svg[fill="currentColor"]')).toBeTruthy();
   // An open timeline should not draw the still-running call a second time.
   expect(tools().sort()).toEqual(['uam_add_project', 'uam_repo']);
   view.rerender(show([project, repo], false));

@@ -1,8 +1,9 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
+import * as mockData from '../../src/mock/data';
 import { headerRoom } from '../../src/components/Task';
-import { composer, openMenu, openTask, renderApp, sidebar, type User } from './render';
+import { composer, openMenu, openSubagentIndex, openTask, renderApp, sidebar, type User } from './render';
 
 describe('changes', () => {
   type Sheet = ReturnType<typeof within>;
@@ -259,9 +260,17 @@ describe('changes', () => {
     }
   });
 
-  test("a turn's Changed chip opens the same sheet on that turn's file, and focus comes back to it", async () => {
-    const { user } = await openTask('t1');
-    const latest = screen.getAllByRole('button', { name: /^Changed \d+ files?$/ }).at(-1)!;
+  test("a turn's files part opens the same sheet on that turn's file, and focus comes back to it", async () => {
+    // An ended turn without a captured change (the running turn has no end line): its edit of one file opens Changes.
+    const state = mockData.seed();
+    const t20 = state.tasks.find((t) => t.id === 't20')!;
+    delete t20.turn_timings![0].changes;
+    t20.items = t20.items.filter((item) => !item.tool?.path?.endsWith('redraw_test.go'));
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { user } = await openTask('t20');
+    // The files part of a turn's end line: "Changed 1 file", with "+52 −3" when its counts are known.
+    const latest = screen.getAllByRole('button', { name: /^Changed \d+ files?(?: \+\d+ −\d+)?$/ }).at(-1)!;
     await user.click(latest);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     // That file is open in the list's place.
@@ -678,8 +687,16 @@ describe('changes', () => {
 
 describe('one working ring per place', () => {
   const rings = (root: ParentNode) => [...root.querySelectorAll('[data-spinner]')];
+  // A subagent opens from the strip's sheet (the live rows left the transcript for the work column).
+  const openSubagent = async (user: User, name: RegExp) => {
+    const index = await openSubagentIndex(user);
+    const all = index.queryByRole('button', { name: /^All \d/ });
+    if (all && all.getAttribute('aria-pressed') !== 'true') await user.click(all);
+    await user.click(index.getByRole('button', { name }));
+    await user.click(await screen.findByRole('button', { name: 'Open as conversation' }));
+  };
 
-  test("while subagents run, only the live line's mark moves: the header, their rows, the strip's subagent blocks and the Changes dot are still", async () => {
+  test("while subagents run, only the live line's mark moves: the header, the strip's subagent blocks and the Changes dot are still", async () => {
     await openTask('t8');
     const pane = document.querySelector('main')!;
     const header = pane.querySelector('header')!;
@@ -693,12 +710,6 @@ describe('one working ring per place', () => {
     const strip = screen.getByRole('button', { name: /Subagents: 5, 1 failed, 3 running, 1 done/ });
     expect(strip.querySelector<HTMLElement>('[title="3 running"]')!.dataset.tone).toBe('accent');
     expect(rings(strip)).toHaveLength(0);
-    // The live rows of the running ones: the step dots (no ring), "running" in their names.
-    const live = screen.getByRole('region', { name: 'Subagents at work' });
-    expect(rings(live)).toHaveLength(0);
-    const running = within(live).getAllByRole('button', { name: /, running/ });
-    expect(running.length).toBeGreaterThanOrEqual(2);
-    expect(running.every((row) => row.querySelector('[data-step-mark]'))).toBe(true);
     // Their `task` calls are no step at the foot in Compact (the live set shows them), so the conversation does not turn.
     expect(rings(screen.getByRole('region', { name: 'Conversation' }))).toHaveLength(0);
     // Changed files keep a steady amber dot (once the changes load), and the status line's dot is still: nothing in the pane pulses.
@@ -713,8 +724,7 @@ describe('one working ring per place', () => {
 
   test('a running subagent\'s step turns no ring: its running call carries the step dots, its thought streams unlabelled; its bar says "Running"', async () => {
     const { user } = await openTask('t8');
-    const live = within(screen.getByRole('region', { name: 'Subagents at work' }));
-    await user.click(live.getByRole('button', { name: /^Survey templates for missing alt text and labels, running/ }));
+    await openSubagent(user, /^Survey templates for missing alt text and labels, running/);
     const transcript = await screen.findByRole('region', {
       name: 'Transcript of Survey templates for missing alt text and labels',
     });
@@ -725,15 +735,17 @@ describe('one working ring per place', () => {
     expect(rings(transcript)).toHaveLength(0);
     expect(rings(bar)).toHaveLength(0);
     expect(transcript.querySelectorAll('[data-step-mark]').length).toBeLessThanOrEqual(1);
-    // Then a thought streams (the mock's): the foot has no "Thinking…" label and no step mark.
-    await waitFor(() => expect(transcript.querySelector('[data-step-mark]')).toBeNull(), { timeout: 3000 });
+    // Its live line ("Working") is the one mark at its foot, through its calls and the thought the mock streams: no
+    // "Thinking…" label, no second mark.
+    await waitFor(() => expect(transcript.querySelector('[data-live-line] [data-step-mark]')).not.toBeNull());
+    expect(transcript.querySelectorAll('[data-step-mark]')).toHaveLength(1);
     expect(within(transcript).queryByText('Thinking…')).toBeNull();
   });
-  test("between steps a subagent's foot is blank: no filler verb, no mark", async () => {
+  test("between steps a subagent's foot is its live line: Working, no filler verb, no ring", async () => {
     const { user } = await openTask('t8');
-    const live = within(screen.getByRole('region', { name: 'Subagents at work' }));
-    await user.click(live.getByRole('button', { name: /^Verify store callers, running/ }));
+    await openSubagent(user, /^Verify store callers, running/);
     const transcript = await screen.findByRole('region', { name: /^Transcript of / });
+    await waitFor(() => expect(transcript.querySelector('[data-live-line]')?.textContent).toMatch(/^Working/));
     expect(within(transcript).queryByText(/…$/, { ignore: '.sr-only, textarea, input' })).toBeNull();
     expect(rings(transcript)).toHaveLength(0);
   });

@@ -44,7 +44,7 @@ test('a Markdown preview renders and toggles to source, reloads in place when a 
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   // A file tool's row opens what it wrote.
-  await conv.getByRole('button', { name: '1 file changed. Show the activity of this turn' }).click();
+  await conv.getByRole('button', { name: /Show this turn's details$/ }).click();
   await conv.getByRole('button', { name: /^Actions for create / }).click();
   await page.getByRole('menuitem', { name: 'Open notes.md' }).click();
   const preview = page.getByRole('complementary', { name: 'Preview notes.md' });

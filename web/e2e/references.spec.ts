@@ -14,7 +14,7 @@ const FOUND = [
 ].join('\n');
 const STATUS = 'Issues 4, 8, 9 and 17 are still open; 5 and 6 are closed. Issue 31 came up last week.';
 
-test('the sign-off lists the numbered issues a reply cites and each jumps to its definition', async ({
+test("the turn's details list the numbered issues a reply cites and each jumps to its definition", async ({
   page,
   project,
   model,
@@ -28,7 +28,11 @@ test('the sign-off lists the numbered issues a reply cites and each jumps to its
   await expect(conversation(page).getByText(/Issue\s+31 came up last week/)).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  // One disclosure on the sign-off: 7 cited; 4, 5, 8, 9 and 17 recorded Open, 6 Closed; 31 is nowhere in the Thread.
+  // One disclosure in the turn's details: 7 cited; 4, 5, 8, 9 and 17 recorded Open, 6 Closed; 31 is nowhere in the Thread.
+  await conversation(page)
+    .getByRole('button', { name: /Show this turn's details$/ })
+    .last()
+    .click();
   const ledger = conversation(page).getByRole('button', {
     name: /^7 issues, 5 open, 1 closed, 1 unknown\. Show the references this reply cites$/,
   });

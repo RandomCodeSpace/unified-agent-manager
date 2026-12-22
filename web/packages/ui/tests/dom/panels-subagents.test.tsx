@@ -9,7 +9,21 @@ describe('subagents', () => {
   const BACKDROP = '[role="presentation"][data-open]:not([data-side])';
   // The strip's sheet: one box for the subagents.
   const sheet = async () => within(await screen.findByRole('dialog', { name: 'Agents and commands' }));
-  const live = () => within(screen.getByRole('region', { name: 'Subagents at work' }));
+  // The turns' details hold their replies' chips (the live rows left the transcript for the work column).
+  const chip = async (user: User, name: RegExp) =>
+    waitFor(async () => {
+      for (const button of document.querySelectorAll<HTMLElement>('[role="log"] [data-turn-steps]'))
+        if (button.getAttribute('aria-expanded') !== 'true') await user.click(button);
+      return log().getByRole('button', { name });
+    });
+  // A subagent opens from the strip's sheet: its row's reader, then "Open as conversation".
+  const open = async (user: User, row: RegExp) => {
+    const index = await openSubagentIndex(user);
+    const all = index.queryByRole('button', { name: /^All \d/ });
+    if (all && all.getAttribute('aria-pressed') !== 'true') await user.click(all);
+    await user.click(index.getByRole('button', { name: row }));
+    await asConversation(user);
+  };
   const flashed = () => document.querySelector<HTMLElement>('.animate-flash');
   // A subagent opens in the Conversation pane: its transcript, under the header's bar.
   const view = async (name: string) => screen.findByRole('region', { name: `Transcript of ${name}` });
@@ -214,7 +228,7 @@ describe('subagents', () => {
     );
     vi.restoreAllMocks();
   });
-  test("a row opens the subagent in the pane; the strip and the reply's chip open the same sheet, on the list and on the reply's list", async () => {
+  test("a subagent opens in the pane; the strip and the reply's chip in the turn's details open the same sheet, on the list and on the reply's list", async () => {
     const { user } = await openTask('t8');
     const opened = async () => {
       const dialog = await screen.findByRole('dialog', { name: 'Agents and commands' });
@@ -231,10 +245,10 @@ describe('subagents', () => {
       await user.keyboard('{Escape}');
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     };
-    // A row: the subagent in the Conversation pane, no sheet; Esc goes back to the Thread, as Back does.
-    await user.click(live().getByRole('button', { name: /^Check contrast of the theme tokens, running/ }));
+    // A subagent opened in the Conversation pane: Esc goes back to the Thread, as Back does.
+    await open(user, /^Check contrast of the theme tokens, running/);
     const transcript = await view('Check contrast of the theme tokens');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('region', { name: 'Conversation' }).hasAttribute('inert')).toBe(true);
     await waitFor(() => expect(document.activeElement).toBe(transcript));
     await user.keyboard('{Escape}');
@@ -251,10 +265,8 @@ describe('subagents', () => {
     ).toBe('Search 5 subagents');
     expect(within(fromStrip).queryByRole('button', { name: /^From / })).toBeNull();
     await closed();
-    // The chip: the same sheet on the list filtered to its reply, until "From … ×" lifts it.
-    await user.click(
-      live().getByRole('button', { name: /^5 subagents · [\d.]+M tokens · 1 done · 1 failed · 3 running/ }),
-    );
+    // The chip, in the turn's details: the same sheet on the list filtered to its reply, until "From … ×" lifts it.
+    await user.click(await chip(user, /^5 subagents · [\d.]+M tokens · 1 done · 1 failed · 3 running/));
     const fromChip = await opened();
     expect(fromChip.id).toBe(fromStrip.id);
     const filter = within(fromChip).getByRole('button', { name: /^From .*show every message's subagents$/ });
@@ -338,32 +350,11 @@ describe('subagents', () => {
     expect(line.getAttribute('aria-expanded')).toBe('false');
   });
 
-  test("a reply's chip waits while the live rows show all its subagents under their own", async () => {
-    await openTask('t8');
-    const chips = log().getAllByRole('button', { name: /^5 subagents/ });
-    expect(chips).toHaveLength(1);
-    expect(chips[0].closest('[aria-label="Subagents at work"]')).toBeTruthy();
-  });
-
-  test("subagents at work are plain one-line rows in one column: glyph, name and caption, a failed one's error as its caption", async () => {
-    await openTask('t8');
-    const list = screen.getByRole('region', { name: 'Subagents at work' }).querySelector('ul')!;
-    // One column (css.test.ts).
-    expect(list.children.length).toBeGreaterThan(0);
-    // No card: no head line of its own, no progress bar, no description beside the name.
-    const row = live().getByRole('button', {
-      name: 'Run the accessibility linter, failed: axe-core is not installed in this project.',
-    });
-    expect(row.textContent).toContain('axe-core is not installed in this project.');
-    expect(row.textContent).not.toContain('Run axe on the rendered post page');
-    expect(within(row).getByText('axe-core is not installed in this project.')).toBeTruthy();
-  });
-
   test("an earlier reply's chip opens the sheet on its list; a row opens the subagent, whose Thread crumb leads to where it was spawned", async () => {
     const { user } = await openTask('t22');
-    const chip = log().getByRole('button', { name: /^12 subagents · [\d.]+M tokens · 11 done · 1 running/ });
-    expect(chip.getAttribute('aria-expanded')).toBeNull();
-    await user.click(chip);
+    const held = await chip(user, /^12 subagents · [\d.]+M tokens · 11 done · 1 running/);
+    expect(held.getAttribute('aria-expanded')).toBeNull();
+    await user.click(held);
     const list = await sheet();
     // It opens on the running one; All shows that reply's rows alone, all of them: the running one first.
     expect(list.getAllByRole('button', { name: /^Audit package / })).toHaveLength(1);
@@ -387,11 +378,11 @@ describe('subagents', () => {
     await user.click(within(bar()).getByRole('button', { name: /^Back to / }));
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Transcript of / })).toBeNull());
     // Its reply has no rows of its own on the page: it lands on the chip that holds its call.
-    await waitFor(() => expect(flashed()).toBe(chip));
+    await waitFor(() => expect(flashed()).toBe(held));
   });
   test('Stop on the bar is confirmed; a failed stop says so, an accepted one waits for the run to end', async () => {
     const { user } = await openTask('t8');
-    await user.click(live().getByRole('button', { name: /^Check contrast of the theme tokens, running/ }));
+    await open(user, /^Check contrast of the theme tokens, running/);
     const transcript = within(await view('Check contrast of the theme tokens'));
     expect(await transcript.findByText(/is 2\.85:1, below AA/)).toBeTruthy();
     const refused = vi.spyOn(api, 'cancelSubagent').mockRejectedValueOnce(new Error('the provider did not answer'));
@@ -400,20 +391,27 @@ describe('subagents', () => {
       name: 'Stop subagent “Check contrast of the theme tokens”?',
     });
     await user.click(within(confirm).getByRole('button', { name: 'Stop subagent' }));
+    // The failure stands on the subagent's row: in the strip's sheet, now the live rows are the work column's.
+    await openSubagentIndex(user);
     await waitFor(() =>
-      expect(document.querySelector('[data-subagent-row] [role="alert"]')?.textContent).toBe(
+      expect(document.querySelector('[role="dialog"] [data-subagent-row] [role="alert"]')?.textContent).toBe(
         'Could not stop it: the provider did not answer',
       ),
     );
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     refused.mockRestore();
     await user.click(within(bar()).getByRole('button', { name: 'Stop subagent Check contrast of the theme tokens' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop subagent' }));
     // Stopped, it stays open where it was read and says why; the bar has nothing left to stop.
     expect(await transcript.findByText('Stopped by you.')).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Check contrast of the theme tokens, stopped, 2 runs: Stopped by you.' }),
-    ).toBeTruthy();
     expect(within(bar()).queryByRole('button', { name: /^Stop subagent/ })).toBeNull();
+    const index = await openSubagentIndex(user);
+    const all = index.queryByRole('button', { name: /^All \d/ });
+    if (all && all.getAttribute('aria-pressed') !== 'true') await user.click(all);
+    expect(
+      index.getByRole('button', { name: 'Check contrast of the theme tokens, stopped, 2 runs: Stopped by you.' }),
+    ).toBeTruthy();
   });
 
   test('the Stop confirmation names a subagent as its row does: its Utility name when it has one', async () => {
@@ -423,9 +421,7 @@ describe('subagents', () => {
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t8');
-    await user.click(
-      live().getByRole('button', { name: /^Contrast Check \(Check contrast of the theme tokens\), running/ }),
-    );
+    await open(user, /^Contrast Check \(Check contrast of the theme tokens\), running/);
     await view('Contrast Check');
     await user.click(within(bar()).getByRole('button', { name: /^Stop subagent / }));
     expect(await screen.findByRole('alertdialog', { name: 'Stop subagent “Contrast Check”?' })).toBeTruthy();
@@ -458,7 +454,7 @@ describe('subagents', () => {
 
   test('picking a run never calls it gone while the transcript can still show it: the first run is the start, a fresh running run the end', async () => {
     const { user } = await openTask('t8');
-    await user.click(live().getByRole('button', { name: /^Check contrast of the theme tokens, running/ }));
+    await open(user, /^Check contrast of the theme tokens, running/);
     const transcript = await view('Check contrast of the theme tokens');
     await within(transcript).findByText(/is 2\.85:1, below AA/);
     const pick = async (run: RegExp) => {
@@ -478,11 +474,7 @@ describe('subagents', () => {
   });
   test('a subagent another spawned sits under it; its trail leads back up a level', async () => {
     const { user } = await openTask('t8');
-    const names = live()
-      .getAllByRole('button', { name: /, (failed|running|completed)/ })
-      .map((b) => b.getAttribute('aria-label')?.split(',')[0]);
-    expect(names.indexOf('Verify store callers')).toBe(names.indexOf('Check contrast of the theme tokens') + 1);
-    await user.click(live().getByRole('button', { name: /^Verify store callers, running/ }));
+    await open(user, /^Verify store callers, running/);
     await view('Verify store callers');
     // The trail: the Thread, the subagent that spawned it, then this one, current; its type beside the time.
     const trail = within(screen.getByRole('navigation', { name: 'Trail' }));
@@ -533,29 +525,6 @@ describe('subagents', () => {
     const alert = said.map((node) => node.closest<HTMLElement>('div[role="alert"]')).find(Boolean);
     await waitFor(() => expect(document.activeElement).toBe(alert));
   });
-  test('the live rows list every subagent at work, running then failed first, with their tokens', async () => {
-    await openTask('t22');
-    expect(live().getByRole('button', { name: /^7 subagents · [\d.]+M tokens/ })).toBeTruthy();
-    const rows = live()
-      .getAllByRole('button', { name: /^Audit package .*, (failed|running|completed|stopped)/ })
-      .map((b) => b.getAttribute('aria-label') ?? '');
-    expect(rows).toHaveLength(7);
-    expect(rows.slice(0, 3).every((name) => /, running/.test(name))).toBe(true);
-    expect(rows[3]).toMatch(/^Audit package cmd\/tool15, failed/);
-  });
-
-  test('a subagent run again in the latest reply is a reference row there, running on its own clock; a press lands on the reply that spawned it', async () => {
-    const { user } = await openTask('t22');
-    const ref = live().getByRole('button', {
-      name: 'Follow-up to Audit package internal/store, from turn 1, running: show where it started',
-    });
-    expect(ref.textContent).toMatch(/^↪Follow-up toAudit package internal\/store· from turn 1\d+m \d+s$/);
-    // Not a moved row: turn 1 keeps its chip, which holds it.
-    const chip = log().getByRole('button', { name: /^12 subagents · [\d.]+M tokens · 11 done · 1 running/ });
-    await user.click(ref);
-    await waitFor(() => expect(flashed()).toBe(chip));
-  });
-
   test('the sheet lists a reused subagent once, in its first turn, with its runs; each later turn points back to it', async () => {
     const { user } = await openTask('t22');
     const index = await openSubagentIndex(user);
@@ -581,18 +550,9 @@ describe('subagents', () => {
     expect(screen.getByRole('dialog', { name: 'Agents and commands' })).toBeTruthy();
   });
 
-  test("a running subagent's row says what it is doing now, not what it was asked", async () => {
-    await openTask('t22');
-    const row = live().getByRole('button', {
-      name: /^Audit package web\/src\/lib, running: Reading transcript\.ts · step 4/,
-    });
-    expect(row.textContent).toContain('Reading transcript.ts · step 4');
-    expect(row.textContent).not.toContain('List the exported symbols');
-  });
-
   test("a long reply's list takes a search by name or result; no subagent takes a follow-up", async () => {
     const { user } = await openTask('t22');
-    await user.click(log().getByRole('button', { name: /^22 subagents · [\d.]+M tokens · 20 done · 2 failed/ }));
+    await user.click(await chip(user, /^22 subagents · [\d.]+M tokens · 20 done · 2 failed/));
     const list = await sheet();
     await user.type(list.getByRole('searchbox', { name: 'Search agents and commands' }), 'TOOL9');
     const idle = await list.findByRole('button', { name: /^Audit package cmd\/tool9, idle/ });
@@ -619,7 +579,7 @@ describe('subagents', () => {
 
   test("with a subagent open, the strip's list switches to another one", async () => {
     const { user } = await openTask('t8');
-    await user.click(live().getByRole('button', { name: /^Run the accessibility linter, failed/ }));
+    await open(user, /^Run the accessibility linter, failed/);
     await view('Run the accessibility linter');
     const index = await openSubagentIndex(user);
     await user.click(index.getByRole('button', { name: /^Survey templates for missing alt text and labels/ }));
@@ -629,7 +589,7 @@ describe('subagents', () => {
   });
   test("a reply's list offers no older subagents (they would join no reply); the whole list does", async () => {
     const { user } = await openTask('t15');
-    await user.click(await screen.findByRole('button', { name: /^1 subagent · [\d.]+M tokens · 1 done/ }));
+    await user.click(await chip(user, /^1 subagent · [\d.]+M tokens · 1 done/));
     const list = await sheet();
     expect(await list.findByRole('button', { name: /^From .*show every message's subagents$/ })).toBeTruthy();
     // Nothing runs: it opens on All.
@@ -649,13 +609,6 @@ describe('subagents', () => {
     const first = within(index.getByRole('region', { name: /^“Yes, run the rest/ }));
     expect(first.getAllByRole('button', { name: /^Audit package cmd\/tool/ }).length).toBeGreaterThan(4);
     expect(first.queryByRole('button', { name: /more · Show all/ })).toBeNull();
-  });
-
-  test('hovering a row opens nothing: no peek, the sheet opens only on a press', async () => {
-    const { user } = await openTask('t8');
-    await user.hover(live().getByRole('button', { name: /^Run the accessibility linter, failed/ }));
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

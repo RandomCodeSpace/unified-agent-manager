@@ -1,5 +1,5 @@
 // What a message offers: Copy message, links that leave the app, rich blocks from exact Markdown shapes,
-// the turn's steps (thoughts and tool calls) under its sign-off, and a message too long to keep whole.
+// the turn's steps (thoughts and tool calls) in the details under its end line, and a message too long to keep whole.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
@@ -31,8 +31,8 @@ test('Copy message copies a message and the reply as written, and a link opens o
   await expect(conv.getByRole('button', { name: 'Copied' })).toHaveCount(1);
   expect(await clipboard(page)).toBe('copy **this** prompt');
 
-  // The sign-off copies the reply that ends the turn, its Markdown as written.
-  const took = conv.getByRole('button', { name: /^Took \S+\. Show this turn's waybill$/ });
+  // The end line copies the reply that ends the turn, its Markdown as written.
+  const took = conv.locator('[data-turn-end]').last();
   await took.hover();
   const copyReply = conv.getByRole('button', { name: 'Copy message' }).last();
   await copyReply.click();
@@ -254,7 +254,7 @@ test('the turn line counts thoughts and calls; each step is one line with its re
   await expect(conv.getByText(/I should count first/)).toHaveCount(0);
 
   // ls of a missing folder exits 2: the turn line counts it failed, as its step reads.
-  const counts = conv.getByRole('button', { name: '2 thoughts, 1 command, 1 failed. Show the activity of this turn' });
+  const counts = conv.getByRole('button', { name: /Show this turn's details$/ });
   await expect(counts).toHaveAttribute('aria-expanded', 'false');
   await counts.click();
   await expect(counts).toHaveAttribute('aria-expanded', 'true');
@@ -314,7 +314,7 @@ test('a reply too long to keep whole shows its start and Show full message, whic
   await expect(conv.getByText('The very end.')).toHaveCount(0);
 
   // Copy reads the whole text first.
-  await conv.getByRole('button', { name: /^Took \S+\. Show this turn's waybill$/ }).hover();
+  await conv.locator('[data-turn-end]').last().hover();
   await conv.getByRole('button', { name: 'Copy message' }).last().click();
   await expect(conv.getByRole('button', { name: 'Copied' })).toBeVisible();
   const copied = await clipboard(page);

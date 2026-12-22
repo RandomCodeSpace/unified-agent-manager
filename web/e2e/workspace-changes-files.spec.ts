@@ -264,7 +264,7 @@ test("an edit call's recorded diff in the transcript shows 400 rows until Show a
   const conv = conversation(page);
   await expect(conv.getByText('Long file created.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await conv.getByRole('button', { name: '1 file changed. Show the activity of this turn' }).click();
+  await conv.getByRole('button', { name: /Show this turn's details$/ }).click();
   await conv.getByRole('button', { name: /^Created long\.txt , \+500 −0/ }).click();
   await conv.getByRole('button', { name: `${file} +500 −0 create diff` }).click();
   const diff = conv.getByRole('region', { name: `Diff for ${file} +500 −0` });
