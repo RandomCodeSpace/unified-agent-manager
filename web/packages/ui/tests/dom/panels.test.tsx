@@ -775,6 +775,38 @@ describe('one working ring per place', () => {
 });
 
 describe('the Task header', () => {
+  test('the menu opens the newest open merge request on the web and the published pages in the panel', async () => {
+    wide();
+    const state = mockData.seed();
+    state.tasks.find((t) => t.id === 't20')!.artifacts = 2;
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    const mr = (iid: number, state: string) => ({
+      iid,
+      title: `Change ${iid}`,
+      state,
+      draft: false,
+      web_url: `https://gitlab.example.com/g/r/-/merge_requests/${iid}`,
+    });
+    vi.spyOn(api, 'gitlabPipeline').mockResolvedValue({
+      supported: true,
+      auto_investigate: false,
+      can_investigate: false,
+      origin: { host: 'gitlab.example.com', path: 'g/r' },
+      merge_requests: [mr(5, 'merged'), mr(6, 'opened'), mr(4, 'opened')],
+    });
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { user } = await openTask('t20');
+    await screen.findByRole('link', { name: 'Merge request !6: open' });
+    await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Open merge request !6' }));
+    expect(open).toHaveBeenCalledWith(
+      'https://gitlab.example.com/g/r/-/merge_requests/6',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Published pages, 2' }));
+    expect(await screen.findByRole('complementary', { name: 'Published pages' })).toBeTruthy();
+  });
   test('it holds the title, the state, the work column button, Terminal and the menu; the menu reaches Changes, the branch, charts and pages', async () => {
     wide();
     const { user } = await openTask('t20');
