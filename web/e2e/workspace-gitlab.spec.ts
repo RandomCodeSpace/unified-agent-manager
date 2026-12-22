@@ -223,11 +223,11 @@ test("a branch's HEAD pipeline and merge request show in the Thread header as di
     expect(state.commit).toMatchObject({ sha: head, source: 'head' });
     await page.reload();
 
-    const header = page.getByRole('group', { name: /^State: / });
-    const mr = header.locator('#branch-gitlab');
+    const column = page.getByRole('complementary', { name: 'Work' });
+    const mr = column.getByRole('link', { name: new RegExp(`^Merge request !${MR_IID}: `) });
     await expect(mr).toHaveAttribute('href', `${WEB}/merge_requests/${MR_IID}`);
     await expect(mr).toHaveAttribute('target', '_blank');
-    await header.getByRole('button', { name: `Pipeline #${PIPELINE_ID}: failed` }).click();
+    await column.getByRole('button', { name: `Pipeline #${PIPELINE_ID}: failed` }).click();
     const panel = page.getByRole('dialog', { name: `Pipeline #${PIPELINE_ID}` });
     await expect(panel.getByRole('link', { name: `Pipeline #${PIPELINE_ID}` })).toHaveAttribute(
       'href',

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { PHONE } from '../../src/components/ui/dialog';
-import { renderApp, sidebar } from './render';
+import { renderApp, sidebar, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -57,11 +57,10 @@ test('on a phone the trail folds the levels above into "…"', async () => {
   ]);
 });
 
-test("the strip keeps the subagents as in the Thread, without the Thread's todo list", async () => {
+test("the count line keeps the Thread's work as in the Thread", async () => {
   renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
-  expect(screen.getByRole('button', { name: /Show the subagents$/ })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Show the list$/ })).toBeNull();
+  expect(screen.getByRole('button', { name: /^Agents, .*Show them$/ })).toBeTruthy();
   expect(screen.queryByRole('group', { name: 'Subagents' })).toBeNull();
   // The bar's state is its fill and name, not a tooltip over the crumbs.
   expect(screen.getByRole('group', { name: 'State: Running' }).hasAttribute('title')).toBe(false);
@@ -146,9 +145,12 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
 });
 
 test("a todo row's subagent is a button that shows it", async () => {
+  wide();
   const { user } = renderApp('#task=t8');
-  await user.click(await screen.findByRole('button', { name: /^Todo .*Show the list$/ }));
-  const reader = await screen.findByRole('dialog', { name: 'Todo' });
+  await user.click(
+    await screen.findByRole('button', { name: /^Check contrast of the theme tokens.*Show its detail$/ }),
+  );
+  const reader = await screen.findByRole('dialog', { name: 'Todos' });
   await within(reader).findByRole('region', { name: /^Turn 4/ });
   await user.click(within(reader).getByRole('button', { name: 'Open subagent Run the accessibility linter' }));
   await waitFor(() => expect(window.location.hash).toBe('#task=t8&agent=a3'));

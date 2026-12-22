@@ -170,19 +170,6 @@ test('a phone stacks a facts grid, label over value, so values get the width', (
   );
 });
 
-test('the status strip compacts by its own width: each full copy and its compact copy switch at one container width', () => {
-  assert.match(
-    flat('components/StatusLine.tsx'),
-    /<div ref=\{row\} className="@container\/strip flex /,
-    'the strip row is the container its counts query',
-  );
-  for (const width of ['760px', '560px', '400px']) {
-    const css = styles.build([`@max-[${width}]/strip:hidden`, `@min-[${width}]/strip:hidden`]);
-    assert.match(css, new RegExp(`@container strip \\(width < ${width}\\)`), `under ${width} of strip`);
-    assert.match(css, new RegExp(`@container strip \\(width >= ${width}\\)`), `from ${width} of strip`);
-  }
-});
-
 test("the chosen Usage period's fill replaces the ghost tint instead of losing to it", async () => {
   const { cn } = await import('../src/lib/cn.ts');
   const ghost = source('components/ui/button.tsx').match(/ghost:\s*'([^']*)'/)[1];
@@ -359,21 +346,6 @@ const LOOKS = [
     'a live, done or bad state colours its word',
   ],
   [
-    'components/StatusLine.tsx',
-    /\{elapsed && \(\s*<span className=\{cn\('shrink-0 tabular-nums', !you && 'text-muted'\)\}>/,
-    "the live line's elapsed stays at every width",
-  ],
-  [
-    'components/StatusLine.tsx',
-    /you \? 'text-attention' : 'text-body'/,
-    'the live line waiting on the owner is in the attention tone',
-  ],
-  [
-    'components/StatusLine.tsx',
-    /you \? 'font-semibold' : waited \? 'text-muted' : 'text-activity'/,
-    'a model call past the wait threshold reads in muted words',
-  ],
-  [
     'components/PlacePicker.tsx',
     /data-place="" className="(?![^"]*\bflex-1\b)[^"]*\bmin-w-0\b/,
     'the place on the composer row shrinks and never grows to fill it',
@@ -405,11 +377,6 @@ const LOOKS = [
     false,
   ],
   [
-    'components/StatusLine.tsx',
-    /<span className="text-body"><span className="@max-\[760px\]\/strip:hidden">\{`\$\{tally\.done\} of \$\{tally\.total\} done`\}<\/span><span className="@min-\[760px\]\/strip:hidden">\{`\$\{tally\.done\}\/\$\{tally\.total\}`\}<\/span><\/span>\s*\{working > 0 && <span className="@max-\[760px\]\/strip:hidden">[\s\S]*?<span className="@max-\[400px\]\/strip:hidden">\{' · '\}<span className="text-warning">\{`\$\{blocked\} blocked`\}<\/span><\/span><span className="[^"]*\btext-warning @min-\[400px\]\/strip:hidden"><Ban /,
-    'the todo button by the strip\'s width: "3 of 6 done · 1 in progress · 1 blocked", under 760px "3/6 · 1 blocked", under 400px "3/6 ⊘1"',
-  ],
-  [
     'components/ComposerUsage.tsx',
     /className=\{cn\('text-caption tabular-nums in-data-\[fold~=model\]:hidden max-sm:hidden'/,
     'the Tools button: a phone or a folded row keeps the context bar without its number',
@@ -420,26 +387,6 @@ const LOOKS = [
     'the shells chip: "1 shell" on a wide screen, the number on a phone',
   ],
   [
-    'components/StatusLine.tsx',
-    /<span className="@max-\[760px\]\/strip:hidden">\{`Todo history \(\$\{turns\.length\}\)`\}<\/span>\s*<span className="@min-\[760px\]\/strip:hidden @max-\[400px\]\/strip:hidden">\{turns\.length\}<\/span>/,
-    'the history button by the strip\'s width: "Todo history (1)", under 760px "1", under 400px the glyph alone',
-  ],
-  [
-    'components/StatusLine.tsx',
-    /items=\{subagentBlocks\(subagents\)\} className=\{cn\(running > 0 && '@max-\[560px\]\/strip:hidden'\)\} \/>\s*\{running > 0 && \(<><Blocks aria-hidden="true" items=\{subagentBlocks\(subagents\)\.filter\(\(b\) => b\.key === 'failed'\)\} className="@min-\[560px\]\/strip:hidden"\s*\/>\s*<span aria-hidden="true" className="[^"]*@min-\[560px\]\/strip:hidden"/,
-    'the subagents button: every block on a wide strip and once none run; while some run a strip under 560px keeps the failed one and "3/5"',
-  ],
-  [
-    'components/StatusLine.tsx',
-    /list\?\.kind === 'carried' && 'opacity-55'/,
-    "the last turn's list, not touched yet, is dimmed on the strip",
-  ],
-  [
-    'components/StatusLine.tsx',
-    /\{r\.removed && <span className="text-muted"> · removed from the list since<\/span>\}/,
-    'a row since removed says so in muted words',
-  ],
-  [
     'components/Todos.tsx',
     /\{now && <span className="[^"]*\btext-activity">now<\/span>\}/,
     'the row the work is at is marked "now" in the activity blue',
@@ -448,11 +395,6 @@ const LOOKS = [
     'components/Changes.tsx',
     /<p className="[^"]*\bbreak-all\b[^"]*\btext-file-link\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\bfont-semibold\b[^"]*">\{name\}<\/span>/,
     'the open file shows its whole path as a reference, wrapping rather than clipping',
-  ],
-  [
-    'components/Changes.tsx',
-    /<span className="line-clamp-2 (?![^"]*\btruncate\b)[^"]*">\s*<span className="whitespace-nowrap">\s*\{files\.length\}[\s\S]*?<span className="whitespace-nowrap">\s*<span aria-hidden="true">· <\/span>\s*<span>\s*\{viewedCount\} of \{files\.length\} viewed\s*<\/span>\s*<\/span>/,
-    'the Changes head count wraps to two lines rather than clips, each fact whole with its leading dot',
   ],
   [
     'components/Subagents.tsx',
@@ -688,16 +630,6 @@ const LOOKS = [
     "the conversation's focus mark shows only for keyboard focus, as a 1px line inside its box, so the header and the pane edge do not clip it",
   ],
   [
-    'components/StatusLine.tsx',
-    /'min-w-0 truncate @max-\[400px\]\/strip:line-clamp-2 @max-\[400px\]\/strip:whitespace-normal /,
-    'on a phone strip the live phase wraps to two lines instead of being cut to "Wa…"',
-  ],
-  [
-    'components/StatusLine.tsx',
-    /const STRIP =\s*'[^']*@max-\[400px\]\/strip:gap-1\.5 @max-\[400px\]\/strip:px-1\.5'/,
-    'a phone strip tightens its buttons so the live line keeps its room',
-  ],
-  [
     'components/WorktreesSettings.tsx',
     /const card = '(?![^']*(?:bg-raised|shadow-|border))[^']*'/,
     'Projects & worktrees draws no card of its own inside the dialog, as the other Settings pages',
@@ -767,6 +699,32 @@ const LOOKS = [
     'components/Changes.tsx',
     /<mark\s+key=\{i\}\s+className=\{cn\(\s+'rounded-xs text-inherit underline decoration-2 underline-offset-3',/,
     "a changed word in a diff line is underlined in the line's colour as well as tinted",
+  ],
+  [
+    'components/WorkColumn.tsx',
+    /aria-label="Work"\s+hidden=\{hidden\}\s+data-work-column=""\s+className="relative w-78 shrink-0 [^"]*\bborder-l border-hairline\b/,
+    'the work column is 312px wide, parted from the conversation by one hairline and no box',
+  ],
+  [
+    'components/WorkColumn.tsx',
+    /current \? 'font-semibold text-ink' : t\.status === 'done' \? 'text-muted' : 'text-body'/,
+    'the todo the work is at is in ink at weight 600; done rows are muted',
+  ],
+  [
+    'components/WorkColumn.tsx',
+    /\b(?:shadow-|bg-raised|rounded-lg)/,
+    'the work column is flat: no card, raised surface or shadow',
+    false,
+  ],
+  [
+    'components/Changes.tsx',
+    /<span className="min-w-0 flex-1 truncate text-caption tabular-nums text-muted">\s*\{files\.length\}/,
+    'the Changes head count stays on one line, its later facts leaving first in a narrow panel',
+  ],
+  [
+    'components/Changes.tsx',
+    /className="mx-3 mb-2 self-start whitespace-nowrap /,
+    "the file filter's labels never wrap to a second line",
   ],
 ];
 

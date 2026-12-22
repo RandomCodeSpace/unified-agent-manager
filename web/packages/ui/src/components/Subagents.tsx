@@ -40,18 +40,13 @@ import { isRealUserTurn } from '../lib/turnState';
 import { formatCount } from '../lib/cost';
 import {
   IDENTITY_LIMIT,
-  PAGE_ROWS,
   RUNS_KEPT,
   backgroundCommands,
-  commandNoun,
   commandRunning,
   countParts,
   countSubagents,
-  families,
-  liveCommands,
   type BackgroundCommand,
   followUps,
-  liveSet,
   mergeOutline,
   ms,
   parentMap,
@@ -62,13 +57,12 @@ import {
   type CountPart,
   type FollowUp,
   type IdentityTone,
-  type LiveSubagent,
   type Replies,
   type SubagentCounts,
 } from '../lib/subagents';
 import type { AgentTranscript } from '../state';
 import { Num, StepDots, SubagentIdleIcon, clockTime, useApp } from './common';
-import { SubagentRetry, liveLine } from './StatusLine';
+import { SubagentRetry } from './StatusLine';
 import { Blocks } from './ui/blocks';
 import { Button, rowClass } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
@@ -121,13 +115,13 @@ export const clock = (iso?: string) => {
 };
 
 /**
- * Where the strip's sheet opens (DESIGN.md subagent sheet): the list, filtered to one reply's
+ * Where the agents sheet opens (DESIGN.md subagent sheet): the list, filtered to one reply's
  * subagents with `reply` (its message's id, "start" before any). A subagent opens in the
  * Conversation pane instead (`show`).
  */
 export type SheetTo = { reply?: string };
 
-/** The last request to open the strip's sheet (`to`) or close it (null); `n` counts them, so asking twice still opens it. */
+/** The last request to open the agents sheet (`to`) or close it (null); `n` counts them, so asking twice still opens it. */
 export interface SheetRequest {
   to: SheetTo | null;
   n: number;
@@ -173,17 +167,10 @@ interface ScopeData {
   replies: Replies;
   /** Each reply's follow-ups (lib/subagents `followUps`). */
   follow: ReadonlyMap<string, FollowUp[]>;
-  /** The live set; empty while nothing is at work. */
-  live: LiveSubagent[];
-  /** The background commands the live rows show beside it (lib/subagents `liveCommands`); empty while nothing is at work. */
-  commands: readonly BackgroundCommand[];
   /** How Copilot Fusion runs the turn, while it does. */
   fusion?: Fusion;
-  /** The local tool already named above the composer. */
-  stripTool?: string;
   /** Every background command the provider reports, for the list. */
   background: readonly BackgroundCommand[];
-  liveIds: ReadonlySet<string>;
   stops: Record<string, StopState>;
   sheet: SheetRequest | null;
   /** A stop waits for its confirmation: a press there is not a press away from the sheet. */
@@ -200,7 +187,7 @@ interface ScopeActions {
   jumpToReply: (key: string) => void;
   /** Asks to confirm, then stops. */
   stop: (s: Subagent) => void;
-  /** Opens the strip's sheet on the list. */
+  /** Opens the agents sheet on the list. */
   open: (to: SheetTo) => void;
   /** Shows a subagent in the Conversation pane, in the Thread's place; the sheet makes way. */
   show: (agentId: string) => void;
@@ -261,17 +248,35 @@ export function useFusionRoute(): { text: string; hint?: string } | undefined {
 
 /** The replies of the Task and the subagents each spawned (lib/subagents `replyIndex`); undefined outside a Task. */
 export const useSubagentReplies = () => useScope((d) => d.replies);
-/** The subagents the live set shows, while it shows. */
-export const useLiveSubagentIds = () => useScope((d) => d.liveIds);
-/** The last request to open or close the strip's sheet; undefined outside a Thread. */
+/** The last request to open or close the agents sheet; undefined outside a Thread. */
 export const useSheetRequest = () => useScope((d) => d.sheet);
 /** A stop confirmation is open over the sheet. */
 export const useStopConfirming = () => useScope((d) => d.confirming) ?? false;
 
 export const NO_COMMANDS: readonly BackgroundCommand[] = [];
 
+/** Says once, politely, that a subagent that ran here failed; the column that shows it can be closed. */
+function FailuresSaid({ subagents }: Readonly<{ subagents: readonly Subagent[] }>) {
+  const running = subagents
+    .filter((s) => s.status === 'running')
+    .map((s) => s.id)
+    .join(',');
+  const [ran, setRan] = useState(running);
+  const [said, setSaid] = useState('');
+  if (running !== ran) {
+    const failed = subagents.find((s) => s.status === 'failed' && ran.split(',').includes(s.id));
+    setRan(running);
+    if (failed) setSaid(`Subagent ${subagentName(failed)} failed.`);
+  }
+  return (
+    <p role="status" className="sr-only">
+      {said}
+    </p>
+  );
+}
+
 /**
- * The Task's subagents for everything that draws them (the reply chips, the live rows, the strip's
+ * The Task's subagents for everything that draws them (the reply chips, the work column, the agents
  * sheet): the session, the transcripts held, the requests to open the sheet, stop requests and their
  * one confirmation, and `locate`.
  */
@@ -327,21 +332,8 @@ export function SubagentScope({
     [id, provider, workdir, interactions, stage, state],
   );
   const follow = useMemo(() => followUps(replies), [replies]);
-  const since = session.turn_timings?.at(-1)?.started_at;
-  const turnCommands = useMemo(() => liveCommands(session.background_tasks, since), [session.background_tasks, since]);
-  const commandsRun = turnCommands.some(commandRunning);
-  const live = useMemo(
-    () => liveSet(replies.list.at(-1), session.subagents, undefined, follow, commandsRun),
-    [replies, session.subagents, follow, commandsRun],
-  );
-  // The commands show while anything of the rows is at work.
-  const commands = commandsRun || live.length ? turnCommands : NO_COMMANDS;
   const fusion = session.turn_activity?.fusion;
-  const phase = session.turn_activity?.phase;
-  const stripTool = phase?.kind === 'local' ? liveLine(session, !!session.compacting)?.item?.id : undefined;
   const background = useMemo(() => backgroundCommands(session.background_tasks), [session.background_tasks]);
-  // A reference row is not the subagent's row: its reply's chip stays.
-  const liveIds = useMemo(() => new Set(live.flatMap((x) => (x.ref ? [] : [x.subagent.id]))), [live]);
   const confirming = stopConfirm.target !== null;
   const data = useMemo<ScopeData>(
     () => ({
@@ -355,12 +347,8 @@ export function SubagentScope({
       messages,
       replies,
       follow,
-      live,
-      commands,
       fusion,
-      stripTool,
       background,
-      liveIds,
       stops,
       sheet,
       confirming,
@@ -377,12 +365,8 @@ export function SubagentScope({
       messages,
       replies,
       follow,
-      live,
-      commands,
       fusion,
-      stripTool,
       background,
-      liveIds,
       stops,
       sheet,
       confirming,
@@ -427,6 +411,7 @@ export function SubagentScope({
   return (
     <SubagentContext.Provider value={value}>
       {children}
+      <FailuresSaid subagents={session.subagents} />
       <AlertDialog
         {...stopConfirm.props}
         title={`Stop subagent ${stopName}?`}
@@ -620,36 +605,25 @@ export function Took({
 /**
  * A reply's subagents (DESIGN.md subagent chip): identity dots (the `Workflow` glyph past five
  * calls), then "3 subagents · 1.2M tokens · 2 done · 1 failed", and "2 of 3 loaded" while some of
- * the reply's calls have no subagent here yet. It opens the strip's sheet on their list, filtered
+ * the reply's calls have no subagent here yet. It opens the agents sheet on their list, filtered
  * to the reply (`reply`; the whole list without one).
  */
 export function SubagentChip({
   subagents,
-  commands = NO_COMMANDS,
   calls,
   tones,
   reply,
 }: Readonly<{
   subagents: Subagent[];
-  /** The live rows' background commands, counted beside them. */ commands?: readonly BackgroundCommand[];
   /** The reply's `task` calls, loaded or not. */ calls: number;
   tones: ReadonlyMap<string, IdentityTone>;
   reply?: string;
 }>) {
   const actions = useActions();
-  const c = countSubagents([
-    ...subagents,
-    ...commands.map((x) => ({ status: commandRunning(x) ? ('running' as const) : (x.status as SubagentStatus) })),
-  ]);
+  const c = countSubagents(subagents);
   const total = Math.max(calls, subagents.length);
   const tokens = totalTokens(subagents);
-  const lead = [
-    subagentNoun(total),
-    commands.length ? commandNoun(commands.length) : '',
-    tokens ? `${formatCount(tokens)} tokens` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const lead = [subagentNoun(total), tokens ? `${formatCount(tokens)} tokens` : ''].filter(Boolean).join(' · ');
   const partial = subagents.length < total ? `${subagents.length} of ${total} loaded` : '';
   return (
     <Button
@@ -703,26 +677,23 @@ const sameName = (name: string) =>
 const UNDER_NAME = 'pl-[calc(var(--spacing)*(8+var(--depth)*4.5))]';
 
 /**
- * One subagent (DESIGN.md subagent row), the same in the transcript and the sheet's list: its state
+ * One subagent (DESIGN.md subagent row) in the sheet's list: its state
  * glyph, identity dot (while its reply has at most five), name, caption (what it is doing now, the
  * first line of its result, or its error, in `error`), duration and tokens; on a phone the caption
  * takes a second line. One spawned by another is indented under it. A press opens it in the
- * Conversation pane, or with `onOpen` (the sheet's list) its reader, `open` while it shows. With
- * `anchor` it carries its `task` call's id, so `locate` lands on it.
+ * Conversation pane, or with `onOpen` (the sheet's list) its reader, `open` while it shows.
  * Memoised: it renders again only when what it shows changes.
  */
 export const SubagentRow = memo(function SubagentRow({
   subagent: s,
   tone,
   depth = 0,
-  anchor = false,
   onOpen,
   open = false,
 }: {
   subagent: Subagent;
   tone?: IdentityTone;
   depth?: number;
-  anchor?: boolean;
   onOpen?: (s: Subagent, row: HTMLElement) => void;
   open?: boolean;
 }) {
@@ -732,18 +703,12 @@ export const SubagentRow = memo(function SubagentRow({
   if (!actions) return null;
   const name = subagentName(s);
   const text = caption || (s.status === 'cancelled' ? 'Stopped' : '');
-  const parentId = s.parent_tool_call_id;
   const runs = (s.runs?.length ?? 0) > 1 ? `${s.runs!.length}${s.runs!.length >= RUNS_KEPT ? '+' : ''} runs` : '';
   // Its own name beside the Utility name, unless they say the same apart from case, spaces, hyphens and underscores.
   const own = s.label && s.name && sameName(s.name) !== sameName(s.label) ? s.name : '';
   return (
     // `--depth` indents the row 18px a level; its notes start under its name, 24px further in.
-    <div
-      id={anchor && parentId ? `item-${parentId}` : undefined}
-      data-subagent-row={s.id}
-      className="flex flex-col"
-      style={{ '--depth': depth } as CSSProperties}
-    >
+    <div data-subagent-row={s.id} className="flex flex-col" style={{ '--depth': depth } as CSSProperties}>
       <button
         type="button"
         data-subagent-toggle=""
@@ -843,7 +808,7 @@ export function FollowUpRow({ f, onShow }: Readonly<{ f: FollowUp; onShow: (f: F
 }
 
 /**
- * A background command in the live rows (DESIGN.md live subagents), read like a subagent row: its
+ * A background command in the sheet's list, read like a subagent row: its
  * state glyph, the `Terminal` glyph in the identity dot's place, the command in mono and
  * "background", its description, and how long it ran; no tokens. A press opens its output in the
  * command output panel, unless the provider keeps none.
@@ -916,16 +881,16 @@ export function CommandRow({ command: c }: Readonly<{ command: BackgroundCommand
 }
 
 /**
- * A Copilot Fusion phase in the live rows (DESIGN.md live subagents), read like a subagent row: its
+ * A Copilot Fusion phase in the sheet's list, read like a subagent row: its
  * state glyph, the `Diamond` glyph in the identity dot's place, the phase and its model and effort in
  * mono, what it does or its verdict, how long it ran and its tokens. A planned phase is faint, with no
- * glyph or time. In the live rows it opens nothing; in the sheet's list (`onOpen`) it opens its reader.
+ * glyph or time. It opens its reader.
  */
 export function FusionPhaseRow({
   phase: p,
   onOpen,
   open = false,
-}: Readonly<{ phase: FusionPhase; onOpen?: (row: HTMLElement) => void; open?: boolean }>) {
+}: Readonly<{ phase: FusionPhase; onOpen: (row: HTMLElement) => void; open?: boolean }>) {
   const provider = useScope((d) => d.task.provider) ?? '';
   const { meta } = useApp();
   const mark = phaseStatus(p);
@@ -967,12 +932,6 @@ export function FusionPhaseRow({
       </span>
     </>
   );
-  if (!onOpen)
-    return (
-      <div role="group" aria-label={label} className={row}>
-        {body}
-      </div>
-    );
   return (
     <button
       type="button"
@@ -992,102 +951,6 @@ export function FusionPhaseRow({
 export function sameText(a: string, b: string): boolean {
   const flat = (t: string) => t.replace(/\s+/g, ' ').trim();
   return flat(a) === flat(b);
-}
-
-const NO_LIVE: LiveSubagent[] = [];
-
-/**
- * The subagents at work (DESIGN.md subagent rows), at the conversation's foot while one of them
- * runs: the latest reply's subagents and any earlier one still or again running, under their chip,
- * as plain rows, running first, then the turn's background commands while any of them runs. No card
- * of their own: they read as the reply's list. A subagent
- * failing is said once, politely.
- */
-export function LiveSubagents() {
-  const set = useScope((d) => d.live) ?? NO_LIVE;
-  const commands = useScope((d) => d.commands) ?? NO_COMMANDS;
-  const fusion = useScope((d) => d.fusion);
-  // One model's route is the head's alone; with more, each phase is a row.
-  const phases = fusion && fusion.pattern !== 'single' ? fusion.phases : [];
-  const replies = useScope((d) => d.replies);
-  const actions = useActions();
-  const [limit, setLimit] = useState(PAGE_ROWS);
-  const rows = useMemo(() => families(set.flatMap((x) => (x.ref ? [] : [x.subagent]))).flatMap((f) => f.rows), [set]);
-  // Failures said aloud: the ones seen failed already, and the last sentence.
-  const failedNow = set
-    .filter((x) => x.subagent.status === 'failed')
-    .map((x) => x.subagent.id)
-    .join(',');
-  const [failedSeen, setFailedSeen] = useState(failedNow);
-  const [announced, setAnnounced] = useState('');
-  if (failedNow !== failedSeen) {
-    const fresh = set.find((x) => x.subagent.status === 'failed' && !failedSeen.split(',').includes(x.subagent.id));
-    setFailedSeen(failedNow);
-    if (fresh) setAnnounced(`Subagent ${subagentName(fresh.subagent)} failed.`);
-  }
-  // The set left: it comes back at its first page.
-  if (!set.length && limit !== PAGE_ROWS) setLimit(PAGE_ROWS);
-  const status = (
-    <p role="status" className="sr-only">
-      {announced}
-    </p>
-  );
-  if ((!set.length && !commands.length && !phases.length) || !replies) return status;
-  const subagents = set.flatMap((x) => (x.ref ? [] : [x.subagent]));
-  const refs = set.flatMap((x) => (x.ref ? [x.ref] : []));
-  // Only the latest reply's: the chip opens its list; with earlier ones running too, the whole list.
-  const latest = set.some((x) => x.earlier && !x.ref) ? undefined : replies.list.at(-1);
-  return (
-    <>
-      {status}
-      <section
-        aria-label={set.length ? 'Subagents at work' : phases.length ? 'Fusion at work' : 'Background commands at work'}
-        className="flex flex-col gap-1"
-      >
-        {subagents.length > 0 && (
-          <div className="flex px-2">
-            <SubagentChip
-              subagents={subagents}
-              commands={commands}
-              calls={latest?.calls.length ?? subagents.length}
-              tones={replies.tones}
-              reply={latest?.key}
-            />
-          </div>
-        )}
-        <ul className="flex min-w-0 flex-col">
-          {phases.map((p, i) => (
-            <li key={`phase-${p.id || i}`}>
-              <FusionPhaseRow phase={p} />
-            </li>
-          ))}
-          {refs.map((f) => (
-            <li key={`ref-${f.subagent.id}`}>
-              <FollowUpRow
-                f={f}
-                onShow={(x) => x.subagent.parent_tool_call_id && actions?.locate(x.subagent.parent_tool_call_id)}
-              />
-            </li>
-          ))}
-          {rows.slice(0, limit).map(({ subagent, depth }) => (
-            <li key={subagent.id}>
-              <SubagentRow subagent={subagent} tone={replies.tones.get(subagent.id)} depth={depth} anchor />
-            </li>
-          ))}
-          {commands.map((c) => (
-            <li key={`command-${c.id}`}>
-              <CommandRow command={c} />
-            </li>
-          ))}
-        </ul>
-        {rows.length > limit && (
-          <Button variant="link" className="h-7 w-fit px-2" onClick={() => setLimit(limit + PAGE_ROWS)}>
-            Show {Math.min(PAGE_ROWS, rows.length - limit)} more
-          </Button>
-        )}
-      </section>
-    </>
-  );
 }
 
 /** The Thread's subagents for the status strip: the list, whether older ones wait in the record; undefined outside a Thread. */

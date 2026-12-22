@@ -1,7 +1,6 @@
 import { useApi } from '../ApiContext';
 import {
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   ChevronUp,
   Copy,
@@ -344,12 +343,14 @@ export function ChangesSheet({
   }, [tick]);
   const reread = useCallback(() => setTick((t) => t + 1), []);
 
-  // An expanded review keeps the list beside the open diff.
+  // The list stays on top (beside the diff when expanded) and one change is always open under it: the file chosen,
+  // else the first listed.
   const [opened, setOpened] = useState<{ id: string; path: string } | null>(null);
-  const at = opened?.id === session.id ? listed.findIndex((f) => f.path === opened.path) : -1;
+  const chosen = opened?.id === session.id ? listed.findIndex((f) => f.path === opened.path) : -1;
+  const at = chosen >= 0 ? chosen : listed.length ? 0 : -1;
   const openFile = at >= 0 ? listed[at] : null;
-  // A file that left the list is closed for good: it does not take the panel back when it changes again.
-  if (opened && (opened.id !== session.id || (data && at < 0))) setOpened(null);
+  // A file that left the list is let go: the first listed opens in its place.
+  if (opened && (opened.id !== session.id || (data && chosen < 0))) setOpened(null);
   const show = (path: string) => {
     if (!listed.some((f) => f.path === path)) setFilter('all');
     setOpened({ id: session.id, path });
@@ -371,7 +372,6 @@ export function ChangesSheet({
     setOpened({ id: session.id, path: target });
   }
   const body = useRef<HTMLDivElement>(null);
-  const backRef = useRef<HTMLButtonElement>(null);
   const [left] = useState(() => (turn ? null : (memory?.current ?? null)));
   const scrolled = useRef(left?.scrollTop ?? 0);
   useEffect(
@@ -380,46 +380,14 @@ export function ChangesSheet({
     },
     [memory],
   );
-  // Back on the list: it is where it was left. Focus the open file held goes to its row, or to the first row
-  // when the file is gone (reverted, say); focus elsewhere on the page stays where it is.
-  const closed = useRef<string | null>(null);
-  const wasOpen = useRef(false);
   const filePath = openFile?.path;
-  const fileShown = !!openFile;
-  const listShown = !fileShown || expanded;
   useLayoutEffect(() => {
-    if (!listShown) {
-      wasOpen.current = true;
-      return;
-    }
     const el = body.current;
-    if (!el) return;
-    if (wasOpen.current) {
-      wasOpen.current = false;
-      const from = closed.current;
-      closed.current = null;
-      const active = el.ownerDocument.activeElement;
-      if (!active || active === el.ownerDocument.body) {
-        const row =
-          (from && el.querySelector<HTMLElement>(`[data-change-file="${CSS.escape(from)}"]`)) ||
-          el.querySelector<HTMLElement>('[data-change-file]');
-        (row ?? closeRef.current)?.focus({ preventScroll: true });
-      }
-    }
-    if (files.length) return restoreScroll(el, scrolled.current);
-  }, [listShown, files.length]);
+    if (el && files.length) return restoreScroll(el, scrolled.current);
+  }, [files.length]);
   useLayoutEffect(() => {
-    if (expanded && filePath)
-      body.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [expanded, filePath]);
-  useEffect(() => {
-    if (fileShown) backRef.current?.focus({ preventScroll: true });
-  }, [fileShown]);
-  const toList = () => {
-    closed.current = openFile?.path ?? null;
-    setOpened(null);
-    used();
-  };
+    if (filePath) body.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [filePath]);
   // At an end of the list a step button reads disabled and keeps its tip and its focus.
   const step = (by: number) => {
     if (listed[at + by]) show(listed[at + by].path);
@@ -460,98 +428,66 @@ export function ChangesSheet({
       label="Changes"
       focusSheet
     >
-      <PanelHeader className="@container/changes h-auto min-h-header flex-wrap gap-x-1 gap-y-0">
-        {openFile ? (
-          <>
-            <Tip label="All changed files">
-              <Button
-                ref={backRef}
-                size="icon-md"
-                aria-label="All changed files"
-                className="-ml-1.5 text-muted"
-                onClick={toList}
-              >
-                <ChevronLeft />
-              </Button>
-            </Tip>
-            <span className="min-w-0 truncate text-title text-ink pointer-fine:@max-[370px]/changes:sr-only">
-              Changes
-            </span>
-            {expanded && (
-              <span className="text-caption text-muted tabular-nums">
-                {viewedCount} of {files.length} viewed
-              </span>
+      <PanelHeader className="@container/changes gap-1">
+        <FileDiff aria-hidden="true" className="size-4 shrink-0 text-muted" />
+        <span className="shrink-0 text-title text-ink">Changes</span>
+        {data?.supported ? (
+          <span className="min-w-0 flex-1 truncate text-caption tabular-nums text-muted">
+            {files.length} {files.length === 1 ? 'file' : 'files'}
+            {countsKnown && (adds > 0 || dels > 0) && (
+              <>
+                {' '}
+                · <LineCounts additions={adds} deletions={dels} />
+              </>
             )}
-            <span className="flex-1" />
-            <span className="flex min-w-0 items-center gap-1 pointer-coarse:@max-[420px]/changes:order-last pointer-coarse:@max-[420px]/changes:basis-full pointer-coarse:@max-[420px]/changes:justify-end">
-              <span className="truncate px-1 text-caption tabular-nums text-muted">
-                {at + 1} of {listed.length}
-              </span>
-              <Tip label="Previous file">
-                <Button
-                  size="icon-md"
-                  aria-label="Previous file"
-                  className="text-muted"
-                  aria-disabled={at === 0 || undefined}
-                  onClick={() => step(-1)}
-                >
-                  <ChevronUp />
-                </Button>
-              </Tip>
-              <Tip label="Next file">
-                <Button
-                  size="icon-md"
-                  aria-label="Next file"
-                  className="text-muted"
-                  aria-disabled={at === listed.length - 1 || undefined}
-                  onClick={() => step(1)}
-                >
-                  <ChevronDown />
-                </Button>
-              </Tip>
-            </span>
-          </>
-        ) : (
-          <>
-            <FileDiff aria-hidden="true" className="size-4 shrink-0 text-muted" />
-            <span className="text-title text-ink">Changes</span>
-            {data?.supported && (
-              <span className="line-clamp-2 min-w-0 flex-1 text-caption leading-tight tabular-nums text-muted @max-[480px]/changes:order-last @max-[480px]/changes:basis-full @max-[480px]/changes:pb-2">
-                <span className="whitespace-nowrap">
-                  {files.length} {files.length === 1 ? 'file' : 'files'} by this thread
-                  {countsKnown && (adds > 0 || dels > 0) && (
-                    <>
-                      {' '}
-                      · <LineCounts additions={adds} deletions={dels} />
-                    </>
-                  )}
+            {committedCount > 0 && <span className="@max-[520px]/changes:sr-only"> · {committedCount} committed</span>}
+            {files.length > 0 && (
+              <span className="@max-[440px]/changes:sr-only">
+                {' '}
+                ·{' '}
+                <span>
+                  {viewedCount} of {files.length} viewed
                 </span>
-                {committedCount > 0 && (
-                  <>
-                    {' '}
-                    <span className="whitespace-nowrap @max-[480px]/changes:sr-only">· {committedCount} committed</span>
-                  </>
-                )}
-                {files.length > 0 && (
-                  <>
-                    {' '}
-                    <span className="whitespace-nowrap">
-                      <span aria-hidden="true">· </span>
-                      <span>
-                        {viewedCount} of {files.length} viewed
-                      </span>
-                    </span>
-                  </>
-                )}
               </span>
             )}
-            <Tip label="Refresh">
-              <Button size="icon-md" aria-label="Refresh" className="ml-auto text-muted" onClick={reread}>
-                <RefreshCw />
+          </span>
+        ) : (
+          <span className="flex-1" />
+        )}
+        {openFile && listed.length > 1 && (
+          <span className="flex shrink-0 items-center">
+            <span className="px-1 text-caption whitespace-nowrap tabular-nums text-muted @max-[400px]/changes:sr-only">
+              {at + 1} of {listed.length}
+            </span>
+            <Tip label="Previous file">
+              <Button
+                size="icon-md"
+                aria-label="Previous file"
+                className="text-muted"
+                aria-disabled={at === 0 || undefined}
+                onClick={() => step(-1)}
+              >
+                <ChevronUp />
               </Button>
             </Tip>
-          </>
+            <Tip label="Next file">
+              <Button
+                size="icon-md"
+                aria-label="Next file"
+                className="text-muted"
+                aria-disabled={at === listed.length - 1 || undefined}
+                onClick={() => step(1)}
+              >
+                <ChevronDown />
+              </Button>
+            </Tip>
+          </span>
         )}
+        <Tip label="Refresh">
+          <Button size="icon-md" aria-label="Refresh" className="text-muted" onClick={reread}>
+            <RefreshCw />
+          </Button>
+        </Tip>
         <PanelWidthButton />
         {onExpand && (
           <Button
@@ -579,141 +515,141 @@ export function ChangesSheet({
           {revertError}
         </Note>
       )}
-      <div className="flex min-h-0 flex-1">
-        {listShown && (
+      <div className={cn('flex min-h-0 flex-1', !expanded && 'flex-col')}>
+        <div
+          className={cn(
+            '@container/files flex min-h-0 min-w-0 flex-col',
+            !openFile
+              ? 'flex-1'
+              : expanded
+                ? 'w-[28%] min-w-80 bg-rail pt-2'
+                : 'max-h-[40%] shrink-0 border-b border-hairline',
+          )}
+        >
+          {/* The evidence is the last turn's: an older turn's files show without it. */}
+          {(!turn || turn.latest) && evidence}
+          {data?.supported && data.reason && (
+            <Note tone="warn" className="shrink-0 px-3 pb-1">
+              {data.reason.charAt(0).toUpperCase() + data.reason.slice(1)}.
+            </Note>
+          )}
+          {countsKnown && adds + dels > LARGE_CHANGE && (
+            <Note tone="warn" className="shrink-0 px-3 pb-1">
+              Large change: {adds + dels} lines. Reviews catch the most under about {LARGE_CHANGE} lines, so go file by
+              file and mark each one viewed.
+            </Note>
+          )}
+          {committedCount > 0 && (
+            <Segmented
+              size="sm"
+              aria-label="Show files"
+              className="mx-3 mb-2 self-start whitespace-nowrap @max-[420px]/files:[&_[role=radio]]:px-1.5"
+              value={filter}
+              onValueChange={(v) => setFilter(v as typeof filter)}
+              items={[
+                {
+                  value: 'all',
+                  label: (
+                    <>
+                      All{' '}
+                      <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">{files.length}</span>
+                    </>
+                  ),
+                },
+                {
+                  value: 'open',
+                  label: (
+                    <>
+                      Not committed{' '}
+                      <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">
+                        {files.length - committedCount}
+                      </span>
+                    </>
+                  ),
+                  disabled: files.length === committedCount,
+                },
+                {
+                  value: 'committed',
+                  label: (
+                    <>
+                      Committed{' '}
+                      <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">{committedCount}</span>
+                    </>
+                  ),
+                },
+              ]}
+            />
+          )}
           <div
-            className={cn(
-              '@container/files flex min-h-0 min-w-0 flex-col',
-              openFile ? 'w-[28%] min-w-80 bg-rail pt-2' : 'flex-1',
-            )}
+            ref={body}
+            className="min-h-40 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3"
+            aria-busy={!data && !error ? true : undefined}
+            onScroll={(e) => {
+              scrolled.current = e.currentTarget.scrollTop;
+            }}
           >
-            {/* The evidence is the last turn's: an older turn's files show without it. */}
-            {!openFile && (!turn || turn.latest) && evidence}
-            {!openFile && data?.supported && data.reason && (
-              <Note tone="warn" className="shrink-0 px-3 pb-1">
-                {data.reason.charAt(0).toUpperCase() + data.reason.slice(1)}.
+            {error && (
+              <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1">Could not load the changes: {error}</span>
+                <Button size="sm" variant="secondary" onClick={reread}>
+                  Retry
+                </Button>
               </Note>
             )}
-            {!openFile && countsKnown && adds + dels > LARGE_CHANGE && (
-              <Note tone="warn" className="shrink-0 px-3 pb-1">
-                Large change: {adds + dels} lines. Reviews catch the most under about {LARGE_CHANGE} lines, so go file
-                by file and mark each one viewed.
+            {!data && !error && (
+              <Skeleton label="Loading the changes…" rows={3} className="gap-2" rowClassName="h-6 w-full" />
+            )}
+            {data && !data.supported && <Note>{data.reason || 'Not available for this thread.'}</Note>}
+            {data?.supported && files.length === 0 && (
+              <Note>
+                No changes attributed to this thread: no file its edit tools touched or its session tracking listed
+                still differs from how it was when the thread started.
               </Note>
             )}
-            {committedCount > 0 && (
-              <Segmented
-                size="sm"
-                aria-label="Show files"
-                className="mx-3 mb-2 self-start @max-[420px]/files:h-11 @max-[420px]/files:self-stretch @max-[420px]/files:[&_[role=radio]]:px-1 @max-[420px]/files:[&_[role=radio]]:whitespace-normal"
-                value={filter}
-                onValueChange={(v) => setFilter(v as typeof filter)}
-                items={[
-                  {
-                    value: 'all',
-                    label: (
-                      <>
-                        All{' '}
-                        <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">{files.length}</span>
-                      </>
-                    ),
-                  },
-                  {
-                    value: 'open',
-                    label: (
-                      <>
-                        Not committed{' '}
-                        <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">
-                          {files.length - committedCount}
-                        </span>
-                      </>
-                    ),
-                    disabled: files.length === committedCount,
-                  },
-                  {
-                    value: 'committed',
-                    label: (
-                      <>
-                        Committed{' '}
-                        <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">
-                          {committedCount}
-                        </span>
-                      </>
-                    ),
-                  },
-                ]}
-              />
+            {listed.length > 0 && (
+              <nav aria-label="Changed files" className="-mx-2 flex flex-col gap-2">
+                {groups.map((g) => (
+                  <div key={g.key} className="flex flex-col">
+                    {g.key !== 'all' && (
+                      <GroupHead
+                        group={g.key}
+                        files={g.files}
+                        commits={g.key === 'committed' ? data?.commits : undefined}
+                      />
+                    )}
+                    {byFolder(g.files).map((folder) => (
+                      <Fragment key={folder.dir}>
+                        {folder.dir && (
+                          <p
+                            className="truncate px-2 pt-1.5 pb-0.5 font-mono text-code-sm text-muted"
+                            translate="no"
+                            title={folder.dir}
+                          >
+                            {folder.dir}
+                          </p>
+                        )}
+                        <ul className="flex flex-col">
+                          {folder.files.map((f) => (
+                            <FileRow
+                              key={f.path}
+                              file={f}
+                              current={openFile?.path === f.path}
+                              viewed={viewState(review, f)}
+                              comments={comments.filter((c) => c.path === f.path).length}
+                              onOpen={() => show(f.path)}
+                              onViewed={(v) => toggleViewed(f, v)}
+                            />
+                          ))}
+                        </ul>
+                      </Fragment>
+                    ))}
+                  </div>
+                ))}
+              </nav>
             )}
-            <div
-              ref={body}
-              className="min-h-40 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3"
-              aria-busy={!data && !error ? true : undefined}
-              onScroll={(e) => {
-                scrolled.current = e.currentTarget.scrollTop;
-              }}
-            >
-              {error && (
-                <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1">Could not load the changes: {error}</span>
-                  <Button size="sm" variant="secondary" onClick={reread}>
-                    Retry
-                  </Button>
-                </Note>
-              )}
-              {!data && !error && (
-                <Skeleton label="Loading the changes…" rows={3} className="gap-2" rowClassName="h-6 w-full" />
-              )}
-              {data && !data.supported && <Note>{data.reason || 'Not available for this thread.'}</Note>}
-              {data?.supported && files.length === 0 && (
-                <Note>
-                  No changes attributed to this thread: no file its edit tools touched or its session tracking listed
-                  still differs from how it was when the thread started.
-                </Note>
-              )}
-              {listed.length > 0 && (
-                <nav aria-label="Changed files" className="-mx-2 flex flex-col gap-2">
-                  {groups.map((g) => (
-                    <div key={g.key} className="flex flex-col">
-                      {g.key !== 'all' && (
-                        <GroupHead
-                          group={g.key}
-                          files={g.files}
-                          commits={g.key === 'committed' ? data?.commits : undefined}
-                        />
-                      )}
-                      {byFolder(g.files).map((folder) => (
-                        <Fragment key={folder.dir}>
-                          {folder.dir && (
-                            <p
-                              className="truncate px-2 pt-1.5 pb-0.5 font-mono text-code-sm text-muted"
-                              translate="no"
-                              title={folder.dir}
-                            >
-                              {folder.dir}
-                            </p>
-                          )}
-                          <ul className="flex flex-col">
-                            {folder.files.map((f) => (
-                              <FileRow
-                                key={f.path}
-                                file={f}
-                                current={openFile?.path === f.path}
-                                viewed={viewState(review, f)}
-                                comments={comments.filter((c) => c.path === f.path).length}
-                                onOpen={() => show(f.path)}
-                                onViewed={(v) => toggleViewed(f, v)}
-                              />
-                            ))}
-                          </ul>
-                        </Fragment>
-                      ))}
-                    </div>
-                  ))}
-                </nav>
-              )}
-              {data?.supported && !!data.others?.length && <OtherFiles files={data.others} />}
-            </div>
+            {data?.supported && !!data.others?.length && <OtherFiles files={data.others} />}
           </div>
-        )}
+        </div>
         {openFile && (
           <OpenFile
             key={openFile.path}

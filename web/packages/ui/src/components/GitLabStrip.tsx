@@ -42,7 +42,6 @@ import {
 import { Note, Skeleton } from './common/primitives';
 import { useBodyRead } from './Details';
 import { useTaskActions } from './taskActions';
-import type { Block, BlockTone } from './ui/blocks';
 import { Button, buttonVariants } from './ui/button';
 import { Chip } from './ui/chip';
 import { PanelSection } from './ui/panel';
@@ -177,22 +176,6 @@ export function itemLabel(r: GitLabRef, long = false): string {
   return long ? `${KIND_WORD[r.kind] ?? 'Issue'} ${refText(r)}` : refText(r);
 }
 
-const BLOCK_TONE: Record<ReturnType<typeof statusTone>, BlockTone> = {
-  success: 'success',
-  error: 'error',
-  activity: 'accent',
-  warning: 'warning',
-  attention: 'attention',
-  muted: 'none',
-};
-export const blockTone = (status: string): BlockTone => BLOCK_TONE[statusTone(status)];
-
-/** A merge request's state as a block: its state word, "draft" for an open draft. */
-export function stateBlocks(mr: Readonly<{ state: string; draft?: boolean }>): Block[] {
-  const word = mr.draft && mr.state === 'opened' ? 'draft' : statusLabel(mr.state).toLowerCase();
-  return [{ key: 'state', tone: blockTone(mr.draft ? 'draft' : mr.state), label: word, title: word }];
-}
-
 /* ---------- the whole calls a strip reads ---------- */
 
 // The compact view holds a call's output back; a strip reads the whole call once (DESIGN.md
@@ -318,39 +301,6 @@ export function TurnStrip({ items: calls }: Readonly<{ items: Item[] }>) {
 const external = { target: '_blank', rel: 'noopener noreferrer' } as const;
 const LINK = 'text-file-link hover:underline';
 
-/** The header's pipeline chip: it opens the pipeline's jobs, a failed job's log, Refresh and Investigate. */
-export function PipelineChip({ compact }: Readonly<{ compact: boolean }>) {
-  const gl = useContext(GitLabItemsContext);
-  const p = gl?.state.pipeline;
-  if (!gl || !p) return null;
-  return (
-    <Popover.Root>
-      <Popover.Trigger
-        render={
-          <Button
-            id="branch-pipeline"
-            size="xs"
-            aria-label={`Pipeline #${p.id}: ${statusLabel(p.status).toLowerCase()}`}
-            className={cn(CHIP_CLASS, 'shrink-0', compact && 'px-1.5')}
-          />
-        }
-      >
-        <KindGlyph r={{ kind: 'pipeline', id: p.id }} state={p.status} className="size-3" />
-        {!compact && <span>#{p.id}</span>}
-      </Popover.Trigger>
-      <Popover.Content
-        aria-label={`Pipeline #${p.id}`}
-        side="bottom"
-        align="end"
-        sideOffset={4}
-        className="max-h-(--available-height) w-md gap-3 overflow-y-auto p-3"
-      >
-        <PipelineView gl={gl} />
-      </Popover.Content>
-    </Popover.Root>
-  );
-}
-
 /**
  * The service's notes on why a GitLab Thread has no pipeline to show that the owner can act on (gitLabSelection in
  * internal/web/gitlab_monitor.go). A Thread without GitLab and a branch with no commit yet get no note.
@@ -387,7 +337,7 @@ export function PipelineNote() {
   );
 }
 
-function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
+export function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
   const api = useApi();
   const tasks = useTaskActions();
   const { state, sessionId, origin } = gl;

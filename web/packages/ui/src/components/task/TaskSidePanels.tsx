@@ -207,15 +207,8 @@ export function useTaskSidePanels({
   };
   if (!preview.selection && lastPreview && (!active || sheetOpen)) previewClosed();
   // Inline, a panel replaced by another leaves at once (no slide-out), so the column takes one width step; not while the incoming one's first render suspends, which would widen the column to full.
-  if (
-    sidePanelInline &&
-    ((sheetOpen && lazyShown.has('changes')) ||
-      (chartsOpen && lazyShown.has('charts')) ||
-      (artifactsOpen && lazyShown.has('artifacts')) ||
-      (specOpen && lazyShown.has('spec')) ||
-      output ||
-      preview.selection)
-  )
+  // A closed panel that is still sliding out leaves at once.
+  const dropClosed = () => {
     for (const [presence, open] of [
       [sheetPresence, sheetOpen],
       [chartsPresence, chartsOpen],
@@ -225,6 +218,17 @@ export function useTaskSidePanels({
       [{ mounted: previewPresence.mounted, onClosed: previewClosed }, !!preview.selection],
     ] as const)
       if (presence.mounted && !open) presence.onClosed();
+  };
+  if (
+    sidePanelInline &&
+    ((sheetOpen && lazyShown.has('changes')) ||
+      (chartsOpen && lazyShown.has('charts')) ||
+      (artifactsOpen && lazyShown.has('artifacts')) ||
+      (specOpen && lazyShown.has('spec')) ||
+      output ||
+      preview.selection)
+  )
+    dropClosed();
 
   // A turn's "View changes" opens Changes on that turn's edits; the header's button opens it where this Thread left it.
   const [changesTurn, setChangesTurn] = useState<ChangesTurn | null>(null);
@@ -257,6 +261,11 @@ export function useTaskSidePanels({
       setChangesTurn({ ...turn, at: Date.now() });
     },
     [openChanges],
+  );
+  // The work column opens Changes on one of its files, or (no file) on the first.
+  const openChangesAt = useCallback(
+    (path?: string) => (path ? openTurnChanges({ files: [path], latest: true }) : openChanges()),
+    [openChanges, openTurnChanges],
   );
   // A changed file opens whole in the file viewer, its changes marked (Lens); it replaces Changes. A file of the
   // Project's specs repo (`specs`, its folder's label) opens from there, named as outside the Thread's folder, with no
@@ -417,7 +426,22 @@ export function useTaskSidePanels({
     return () => window.clearTimeout(timer);
   }, []);
 
+  // A panel open at the conversation's right holds the work column's place.
+  const anyOpen = sheetOpen || chartsOpen || artifactsOpen || specOpen || !!output || !!preview.selection;
+  const anyMounted =
+    sheetPresence.mounted ||
+    chartsPresence.mounted ||
+    artifactsPresence.mounted ||
+    specPresence.mounted ||
+    outputPresence.mounted ||
+    previewPresence.mounted;
+
   return {
+    anyOpen,
+    anyMounted,
+    dropClosed,
+    closeSidePanels,
+    openChangesAt,
     changes,
     setChanges,
     changesError,

@@ -14,12 +14,12 @@ import {
   type TurnTiming,
 } from '../../src/api';
 import { MessageOutcomesContext, MessagePairsContext } from '../../src/components/Messages';
-import { StatusLine } from '../../src/components/StatusLine';
+import { LinksSection } from '../../src/components/WorkColumn';
 import { peerText } from '../../src/lib/transcript';
 import { Transcript } from '../../src/components/Transcript';
 import { TaskList } from '../../src/components/taskActions';
 import { initialState, reducer } from '../../src/state';
-import { openTask } from './render';
+import { openTask, wide } from './render';
 
 const thread = (id: string, name: string, extra: Partial<SessionSummary> = {}) =>
   ({ id, name, mode: 'safe', ...extra }) as unknown as SessionSummary;
@@ -35,7 +35,9 @@ const held: MessagePair = {
   held: { id: 'm1', from: 'a', to: 'b', text: 'what is your folder?', reason: 'first', at: '2026-11-06T00:00:00Z' },
 };
 
-/** The strip of Thread `self` (idle unless `detail` says otherwise) over the pairs and outcomes, with the API's message calls spied on. */
+const noop = () => {};
+
+/** The work column's links of Thread `self` (idle unless `detail` says otherwise) over the pairs and outcomes, with the API's message calls spied on. */
 function renderStrip(
   pairs: MessagePair[],
   sessions: SessionSummary[],
@@ -69,7 +71,11 @@ function renderStrip(
       >
         <MessagePairsContext.Provider value={pairs}>
           <MessageOutcomesContext.Provider value={outcomes}>
-            <StatusLine line={null} session={session} hidden={false} jump={false} onJump={() => {}} />
+            <LinksSection
+              session={session}
+              links={{ pages: 0, charts: 0 }}
+              actions={{ openChanges: noop, toggleArtifacts: noop, toggleCharts: noop, toggleSpec: noop }}
+            />
           </MessageOutcomesContext.Provider>
         </MessagePairsContext.Provider>
       </TaskList.Provider>
@@ -78,13 +84,13 @@ function renderStrip(
   return { ...calls, unmount };
 }
 
-/** Opens the linked threads reader from the strip's badge. */
+/** Opens the linked threads reader from the work column's row. */
 async function openLinks(name: string | RegExp = /^Linked threads, /) {
   await userEvent.click(screen.getByRole('button', { name }));
   return within(await screen.findByRole('dialog', { name: 'Linked threads' }));
 }
 
-test('the badge counts the pairs and undelivered messages, says how many wait, and shows on an idle strip', async () => {
+test('the badge counts the pairs and undelivered messages, says how many wait, and shows on an idle Thread', async () => {
   const outcome: PeerMessage = {
     id: 'm5',
     from: 'b',
@@ -117,7 +123,7 @@ test('the badge counts the pairs and undelivered messages, says how many wait, a
   expect(reader.getByText('A message and its reply each use one delivery.')).toBeTruthy();
 });
 
-test('no pairs and no outcomes: no badge and no strip', () => {
+test('no pairs and no outcomes: no row', () => {
   renderStrip([{ ...held, held: undefined }], [thread('a', 'Sender'), thread('b', 'Receiver')], 'b');
   expect(screen.queryByRole('button', { name: /^Linked threads/ })).toBeNull();
 });
@@ -460,7 +466,8 @@ test('the messages API sends the limit only when given, and steers a queued prom
   }
 });
 
-test('the mock Thread with linked threads keeps them on the strip, not in the conversation', async () => {
+test('the mock Thread with linked threads keeps them in the work column, not in the conversation', async () => {
+  wide();
   const { user } = await openTask('t7');
   const badge = await screen.findByRole('button', { name: 'Linked threads, 3, 1 waiting' });
   expect(screen.getByRole('log').textContent).not.toMatch(/Message waiting|Messages with/);

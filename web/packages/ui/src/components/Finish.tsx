@@ -88,6 +88,19 @@ function checkRows(checks: readonly EvidenceCheck[]): EvidenceCheck[][] {
   return [...rows.values()].sort((a, b) => Number(b[0].outcome === 'fail') - Number(a[0].outcome === 'fail'));
 }
 
+/** The finished turn's checks in two words for the work column ("Tests passed", "Checks failed"): the worst outcome, never a failing run shown as passed; null without checks. */
+export function checksResult(
+  evidence: Pick<TurnEvidence, 'checks'> | null,
+): { outcome: EvidenceCheck['outcome']; words: string } | null {
+  const checks = evidence?.checks ?? [];
+  if (!checks.length) return null;
+  const rank: EvidenceCheck['outcome'][] = ['fail', 'unclear', 'running', 'pass'];
+  const outcome = rank.find((o) => checks.some((c) => c.outcome === o))!;
+  const what = checks.every((c) => c.kinds.every((k) => k === 'test')) ? 'Tests' : 'Checks';
+  const word = { pass: 'passed', fail: 'failed', unclear: 'unclear', running: 'running' }[outcome];
+  return { outcome, words: `${what} ${word}` };
+}
+
 const MARK = {
   pass: <CheckCircle2 aria-label="Passed" className="mt-0.5 size-4 shrink-0 text-success" />,
   fail: <CircleX aria-label="Failed" className="mt-0.5 size-4 shrink-0 text-error" />,
@@ -132,49 +145,7 @@ export function useTurnEvidence(session: SessionDetail, changes: Changes | null,
   }, [session.id, session.history, key, tree.version, finished, api]);
   const evidence = finished && result?.key === key ? result.evidence : null;
   const error = finished && result?.key === key ? result.error : '';
-  const available =
-    !!evidence && (evidence.checks.length > 0 || evidence.claims.length > 0 || evidence.files.length > 0);
-  return { evidence, error, available };
-}
-
-/** One button always opens Changes, with its evidence in the same panel; the branch is under the composer. */
-export function ChangesButton({
-  label,
-  compact,
-  sheetOpen,
-  changes,
-  evidenceAvailable,
-  onOpen,
-}: Readonly<{
-  label: boolean;
-  /** A narrower header: the button drops its word. */
-  compact?: boolean;
-  sheetOpen: boolean;
-  /** This Thread's own changes: the count is the sidebar row's too. */
-  changes: Changes | null;
-  evidenceAvailable: boolean;
-  onOpen: () => void;
-}>) {
-  const fileCount = changes?.supported ? changes.files.length : null;
-  const needsReview = evidenceAvailable || (fileCount ?? 0) > 0;
-  return (
-    <Button
-      id="changes-link"
-      size="md"
-      className="px-2 text-muted"
-      aria-label={`Open changes${fileCount === null ? '' : `, ${fileCount} ${fileCount === 1 ? 'file' : 'files'}`}${evidenceAvailable ? ', evidence available' : ''}`}
-      aria-pressed={sheetOpen}
-      onClick={onOpen}
-    >
-      <FileDiff aria-hidden="true" />
-      {label && !compact && <span>Changes</span>}
-      {fileCount !== null && <span className="tabular-nums text-ink">{fileCount}</span>}
-      {/* A dot only when there is something to review: its presence, not its colour, carries the state. */}
-      {needsReview && (
-        <span aria-hidden="true" data-tone="warning" className="size-1.5 shrink-0 rounded-full bg-warning" />
-      )}
-    </Button>
-  );
+  return { evidence, error };
 }
 
 /** Checks, claims and edited files inside Changes. Output opens the existing output panel. */

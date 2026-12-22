@@ -22,9 +22,10 @@ test('panel width still changes when the browser blocks storage', () => {
   });
   render(panel());
   const handle = screen.getByRole('separator');
-  expect(handle.getAttribute('aria-valuenow')).toBe('320');
+  // About half of the pane (1280px before it is measured): 52%, the conversation keeping its least room.
+  expect(handle.getAttribute('aria-valuenow')).toBe('666');
   fireEvent.keyDown(handle, { key: 'ArrowLeft' });
-  expect(handle.getAttribute('aria-valuenow')).toBe('336');
+  expect(handle.getAttribute('aria-valuenow')).toBe('682');
 });
 
 test('removing the drag handle releases the page cursor and selection', () => {
@@ -67,7 +68,7 @@ test('widen and restore are temporary, and a divider edit takes over while wide'
   expect(localStorage.getItem(key)).toBe(String(width()));
   expect(screen.getByRole('button', { name: 'Widen details' })).toBe(button);
   fireEvent.doubleClick(handle);
-  expect(width()).toBe(320);
+  expect(width()).toBe(666);
   rerender(panel(false));
   expect(screen.queryByRole('button', { name: 'Widen details' })).toBeNull();
 });
@@ -86,5 +87,12 @@ test('a divider click and a switch to a sheet keep the temporary width', () => {
   rerender(panel());
   expect(screen.getByRole('complementary').style.getPropertyValue('--panel-w')).toBe(`${width}px`);
   fireEvent.click(screen.getByRole('button', { name: 'Restore details width' }));
-  expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('320');
+  expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('666');
+});
+
+test('a panel can grow until the conversation keeps 380px, and shrink to 320px', () => {
+  render(panel());
+  const handle = screen.getByRole('separator');
+  expect(handle.getAttribute('aria-valuemax')).toBe(String(1280 - 380));
+  expect(handle.getAttribute('aria-valuemin')).toBe('320');
 });

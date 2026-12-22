@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import * as data from '../../src/mock/data';
-import { openTask, renderApp, sidebar } from './render';
+import { openTask, renderApp, sidebar, wide } from './render';
 
 const row = (id: string) => document.querySelector<HTMLElement>(`nav[aria-label="Threads"] [data-task-row="${id}"]`)!;
 
@@ -31,8 +31,9 @@ describe("a Thread's own changes", () => {
     expect(document.querySelector('nav[aria-label="Threads"]')!.textContent).not.toMatch(/not committed|not pushed/);
   });
 
-  test("the header Changes count is the Thread's own changed files", async () => {
+  test("the work column's Changes count is the Thread's own changed files", async () => {
+    wide();
     await openTask(inP1.id);
-    expect(await screen.findByRole('button', { name: new RegExp(`^Open changes, ${mine} files?`) })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: new RegExp(`^Open changes, ${mine} files?$`) })).toBeTruthy();
   });
 });

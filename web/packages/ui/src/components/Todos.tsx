@@ -18,44 +18,17 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { flushSync } from 'react-dom';
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-  type RefObject,
-} from 'react';
-import { useApi } from '../ApiContext';
-import {
-  describeError,
-  isStatus,
-  type Todo,
-  type TodoCounts,
-  type TodoHistory,
-  type TodoStatus,
-  type TodoView,
-  type TurnTiming,
-  type TurnTodos,
-} from '../api';
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
+import { type Todo, type TodoCounts, type TodoHistory, type TodoStatus, type TurnTiming } from '../api';
 import { cn } from '../lib/cn';
-import { subagentName } from '../lib/subagents';
 import {
   DONE_ROWS,
   METER_ROWS,
   changedTurns,
   firstLine,
-  keepSnapshot,
-  recallSnapshot,
-  tallyWords,
   todoDetail,
   todoLinks,
   todoOrigins,
-  todoTally,
   todoWord,
   turnSections,
   turnTally,
@@ -65,8 +38,7 @@ import {
   type TurnOrigin,
   type TurnSection,
 } from '../lib/todos';
-import { SessionContext, clockTime } from './common';
-import { useDisclosure } from './Details';
+import { clockTime } from './common';
 import { Key } from './InlinePicker';
 import { SubagentTag, useActions, useScope } from './Subagents';
 import { plural } from './TimeSplit';
@@ -441,6 +413,7 @@ export interface ReaderParts {
   history?: TodoHistory | null;
   timings?: readonly TurnTiming[];
   /** The kept records are still being read: the list waits for them, so it opens grouped once instead of by stage first. */ pending?: boolean;
+  /** The row whose detail is open as the reader opens (the work column's row that opened it). */ open?: string;
 }
 
 /** One stage's section; Done shows its newest `DONE_ROWS` rows until "Show all". */
@@ -580,7 +553,7 @@ function TodoBody({
   const messages = useScope((d) => d.messages);
   const body = useRef<HTMLDivElement>(null);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
-  const [openRow, setOpenRow] = useState<string | null>(null);
+  const [openRow, setOpenRow] = useState<string | null>(parts.open ?? null);
   const [focus, setFocus] = useState<number | null>(null);
   const origin = parts.history ? todoOrigins(parts.history, parts.timings ?? []) : null;
   const turns = origin
@@ -591,7 +564,11 @@ function TodoBody({
     : null;
   const open = parts.sections.filter((s) => s.status !== 'done');
   const openRows = open.flatMap((s) => s.todos);
-  const shownTurns = turns?.filter((s) => !s.folded || unfolded.has(s.key));
+  // The turn holding the row the reader opened on shows unfolded.
+  const [pinned, setPinned] = useState(!!parts.open);
+  const opens = (s: TurnSection) =>
+    unfolded.has(s.key) || (pinned && !!parts.open && s.todos.some((t) => t.id === parts.open));
+  const shownTurns = turns?.filter((s) => !s.folded || opens(s));
   // Rails link open rows only, as the stages do: a wait on a done row is met.
   const railRows = shownTurns?.flatMap((s) => s.todos.filter((t) => t.status !== 'done')) ?? openRows;
   const rails = parts.rows ? todoLinks(railRows) : null;
@@ -675,14 +652,17 @@ function TodoBody({
       section={s}
       prompt={prompt(s)}
       onTurn={goTo(s)}
-      unfolded={unfolded.has(s.key)}
-      onFold={() =>
+      unfolded={opens(s)}
+      onFold={() => {
+        const was = opens(s);
+        setPinned(false);
         setUnfolded((u) => {
           const next = new Set(u);
-          if (!next.delete(s.key)) next.add(s.key);
+          if (was) next.delete(s.key);
+          else next.add(s.key);
           return next;
-        })
-      }
+        });
+      }}
       row={row}
     />
   ));
@@ -770,7 +750,7 @@ export function Reader({
   open: boolean;
   phone: boolean;
   anchor: HTMLElement | null;
-  side: 'top' | 'bottom';
+  side: 'top' | 'bottom' | 'left';
   label: string;
   title?: string;
   parts: ReaderParts;
@@ -797,236 +777,5 @@ export function Reader({
         <TodoBody title={title} parts={parts} sheet={sheet} heading={heading} close={close} onClose={onClose} />
       )}
     </AnchoredReader>
-  );
-}
-
-/**
- * The live list's rows a working turn shows: the ones added or moved since its prompt started, as uam keeps them
- * when it ends (turn_todos.go snapshotTodosLocked). An open row an earlier turn left is not this turn's.
- */
-function turnRows(todos: readonly Todo[], since: string): Todo[] {
-  const from = Date.parse(since);
-  return todos.filter((t) => !!t.changed_at && Date.parse(t.changed_at) >= from);
-}
-
-function rowCounts(rows: readonly Todo[]): TodoCounts {
-  const n = (status: TodoStatus) => rows.filter((t) => t.status === status).length;
-  const in_progress = n('in_progress'),
-    pending = n('pending');
-  return {
-    total: rows.length,
-    done: n('done'),
-    blocked: n('blocked'),
-    in_progress,
-    pending,
-    open: in_progress + pending,
-  };
-}
-
-export const LiveTodosContext = createContext<TodoView | undefined>(undefined);
-
-/**
- * A turn's todo card beside its activity: while the turn works, the rows it changed, live
- * from the list the strip reads; once it ended, the rows as uam kept them when the turn ended (a list read
- * stays in a memory cache). Open work stays visible by default. Read a finished list only on demand.
- */
-export function TurnTodoCard({
-  timing,
-  last = timing,
-  working: runs,
-}: Readonly<{
-  timing?: TurnTiming;
-  /** The turn's latest timing that works or kept a list (`todoTimingForTurn`): the list as the whole turn left it. */
-  last?: TurnTiming;
-  working: boolean;
-}>) {
-  // Live until the turn's end lands with its kept counts, so the card never drops out between the two.
-  const working = runs || last?.state === 'working';
-  const api = useApi();
-  const sessionId = useContext(SessionContext);
-  const live = useContext(LiveTodosContext);
-  const id = useId();
-  const liveAgents = useScope((d) => (working && live?.known ? d.subagents : undefined));
-  const disclosure = JSON.stringify([sessionId, timing?.id]);
-  const [folded, setFolded] = useDisclosure(`todo-folded:${disclosure}`);
-  const [showAll, setShowAll] = useDisclosure(`todo-all:${disclosure}`);
-  const [read, setRead] = useState<{ key: string; snap: TurnTodos | { error: string } } | null>(null);
-  // Not gated on `touched`: a part the provider began on its own after the prompt starts untouched, and the card
-  // still shows the rows the whole turn changed since its prompt.
-  const liveRows = working && timing && live?.known ? turnRows(live.todos, timing.started_at) : [];
-  const kept = !working && last?.todo?.total ? last.todo : undefined;
-  const keptId = sessionId && kept ? last?.id : undefined;
-  const key = keptId ? `${sessionId}\n${keptId}` : '';
-  const recalled = sessionId && keptId ? recallSnapshot(sessionId, keptId) : undefined;
-  const snap = read?.key === key ? read.snap : (recalled ?? null);
-  const counts = kept ?? rowCounts(liveRows);
-  const { done = 0, total = 0, blocked = 0, in_progress = 0 } = counts;
-  const complete = total > 0 && done === total && !blocked && !in_progress && !counts.pending && !counts.open;
-  const open = complete ? showAll : working || !folded;
-  const due = !!keptId && open && !snap;
-  useEffect(() => {
-    if (!due || !sessionId || !keptId) return;
-    const controller = new AbortController();
-    api.turnTodos(sessionId, keptId, controller.signal).then(
-      (s) => {
-        keepSnapshot(sessionId, keptId, s);
-        setRead({ key, snap: s });
-      },
-      (err: unknown) => {
-        if (!controller.signal.aborted)
-          setRead({
-            key,
-            snap: { error: isStatus(err, 404) ? 'This turn’s list is no longer kept' : describeError(err) },
-          });
-      },
-    );
-    return () => controller.abort();
-  }, [due, api, sessionId, keptId, key]);
-  if (!sessionId || !timing || !last || (!liveRows.length && !kept)) return null;
-  const toggle = () => (complete ? setShowAll(!showAll) : setFolded(!folded));
-  // uam keeps a turn's rows by stage, newest change first; the card reads them in the order they were added and worked, as the live card showed them.
-  const keptRows =
-    snap && 'todos' in snap
-      ? [...snap.todos].sort(
-          (a, b) =>
-            (a.created_at ?? '').localeCompare(b.created_at ?? '') ||
-            (a.changed_at ?? '').localeCompare(b.changed_at ?? ''),
-        )
-      : null;
-  const rows: (Todo & { agent?: string })[] | null = working ? liveRows : keptRows;
-  const agents = new Map(liveAgents?.map((agent) => [agent.id, subagentName(agent)]));
-  // Resolve dependencies only against this list. A live dependency can belong to
-  // an earlier turn. Never use the current list to fill a gap in a saved snapshot.
-  const byId = new Map((working ? live?.todos : rows)?.map((row) => [row.id, row]));
-  const dependencies = (row: Todo) => {
-    if (row.status === 'done') return;
-    const names = [...new Set(row.depends_on)].flatMap((id) => {
-      const before = byId.get(id);
-      return before && id !== row.id && before.status !== 'done' ? [before.title] : [];
-    });
-    return names.length ? `Depends on ${names.join(', ')}` : undefined;
-  };
-  const doneHere = rows?.filter((t) => t.status === 'done').length ?? 0;
-  // A long queue must not push a blocker or the current work off screen.
-  // A single completed row costs the same space as the control to reveal it.
-  const queue = rows?.filter((t) => t.status === 'pending') ?? [];
-  const later = new Set(queue.slice(4));
-  const foldDone = !complete && (doneHere > 1 || later.size > 0);
-  const hidden = later.size + (foldDone ? doneHere : 0);
-  const visible = showAll || !hidden ? rows : rows?.filter((t) => t.status !== 'done' && !later.has(t));
-  const words = tallyWords(todoTally(counts), 'left open');
-  // The row the work is at, as the strip and the reader name it; else the first in progress.
-  const now = working
-    ? (
-        rows?.find((t) => t.id === live?.now && t.status === 'in_progress') ??
-        rows?.find((t) => t.status === 'in_progress')
-      )?.id
-    : undefined;
-  const share = (n: number) => `${total ? (n / total) * 100 : 0}%`;
-  const head = (
-    <>
-      {(!working || complete) && (
-        <ChevronRight
-          aria-hidden="true"
-          className={cn('size-3 shrink-0 text-faint transition-transform duration-120 ease-app', open && 'rotate-z-90')}
-        />
-      )}
-      <ListChecks aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
-      <span className="font-medium text-ink">Todo</span>
-      {working && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-activity" />}
-      <span className="ml-auto text-caption tabular-nums text-muted">
-        <span className="font-medium text-ink">
-          {done} of {total}
-        </span>{' '}
-        done
-        {blocked > 0 && <span className="text-warning"> · {blocked} blocked</span>}
-      </span>
-    </>
-  );
-  const HEAD = 'flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-1.5 text-ui pointer-coarse:min-h-11';
-  return (
-    <section
-      aria-label={working ? 'Todo for this turn' : 'Todo at the end of this turn'}
-      data-turn-todo={working ? 'live' : 'kept'}
-      className={cn(
-        'min-w-0 max-w-full rounded-sm',
-        open ? 'w-full max-w-lg border border-hairline bg-raised' : 'w-fit',
-      )}
-    >
-      {working && !complete ? (
-        <div role="group" aria-label={`Todo, live: ${words}`} className={HEAD}>
-          {head}
-        </div>
-      ) : (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={open ? id : undefined}
-          aria-label={`Todo: ${words}`}
-          className={cn(rowClass, HEAD, 'h-auto', !open && 'px-0 text-caption')}
-          onClick={toggle}
-        >
-          {head}
-        </button>
-      )}
-      {/* One bar for the whole list: done, then in progress, then blocked; the rest is to do. A 2px gap parts the segments where colour alone does not. */}
-      {open && !complete && (
-        <div
-          aria-hidden="true"
-          data-todo-bar=""
-          className="flex h-[3px] w-full gap-0.5 bg-[var(--color-viz-track,var(--color-sunken))]"
-        >
-          {done > 0 && <span className="bg-success" style={{ width: share(done) }} />}
-          {in_progress > 0 && <span className="bg-activity" style={{ width: share(in_progress) }} />}
-          {blocked > 0 && <span className="bg-warning" style={{ width: share(blocked) }} />}
-        </div>
-      )}
-      {open && (
-        <div id={id}>
-          {visible ? (
-            <>
-              <ul className="divide-y divide-hairline">
-                {visible.map((t) => (
-                  <TodoRow
-                    key={t.id}
-                    todo={t}
-                    name={working ? agents.get(t.agent_id ?? '') : t.agent}
-                    quietName
-                    now={t.id === now}
-                    stamp={dependencies(t)}
-                    className={cn('px-3 py-1.5 wrap-anywhere', t.id === now && 'bg-activity-wash')}
-                  />
-                ))}
-              </ul>
-              {hidden > 0 && (
-                <button
-                  type="button"
-                  className={cn(rowClass, 'w-full px-3 py-1.5 text-caption text-muted pointer-coarse:min-h-11')}
-                  aria-expanded={showAll}
-                  onClick={() => setShowAll(!showAll)}
-                >
-                  <ChevronRight aria-hidden="true" className={cn('size-3.5', showAll && 'rotate-90')} />
-                  {later.size
-                    ? showAll
-                      ? 'Show fewer'
-                      : `Show ${hidden} more`
-                    : `${showAll ? 'Hide' : 'Show'} ${hidden} completed`}
-                </button>
-              )}
-              {working && !!live?.omitted && (
-                <p className="px-3 py-1.5 text-caption text-muted">Only the available rows are counted.</p>
-              )}
-              {!!counts.omitted && (
-                <p className="px-3 py-1.5 text-caption text-muted">{counts.omitted} more not kept</p>
-              )}
-            </>
-          ) : (
-            <p className="px-3 py-2 text-caption text-muted">
-              {snap && 'error' in snap ? snap.error : 'Loading the list…'}
-            </p>
-          )}
-        </div>
-      )}
-    </section>
   );
 }

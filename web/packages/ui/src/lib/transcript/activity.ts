@@ -82,19 +82,6 @@ export function timingForTurn(timings: TurnTiming[], userItemId: string | undefi
 /** A wake, pipeline delivery or peer starts its own turn, even before its prompt arrives. */
 const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !t.uam_prompt;
 
-/**
- * The timing a turn's todo card reads: the turn's own, or the latest one the provider began on its
- * own after it (a background subagent's result, an autopilot continuation; no user message, so the
- * same visible turn) that still works or kept a list. That one holds the turn's list as it stands.
- */
-export function todoTimingForTurn(timings: TurnTiming[], timing: TurnTiming | undefined): TurnTiming | undefined {
-  let out = timing;
-  const from = timing ? timings.indexOf(timing) : -1;
-  for (let i = from + 1; from >= 0 && i < timings.length && followUp(timings[i]); i++)
-    if (timings[i].state === 'working' || timings[i].todo?.total) out = timings[i];
-  return out;
-}
-
 const folded = new WeakMap<TurnTiming, { tail: TurnTiming[]; out: TurnTiming }>();
 const sum = (
   parts: TurnTiming[],

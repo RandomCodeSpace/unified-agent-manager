@@ -5,7 +5,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, DEFAULT_SDD_FIRST, type Item, type SpecOrgKind, type SpecState } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import * as mockData from '../../src/mock/data';
-import { withUam, composer, fill, log, renderApp } from './render';
+import { withUam, composer, fill, log, renderApp, openFromMenu } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -123,7 +123,7 @@ describe('warnings', () => {
     // The header's button opens the same panel.
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('region', { name: "The feature's steps" })).toBeNull());
-    await user.click(screen.getByRole('button', { name: 'Spec Kit: Clarify · 3/8' }));
+    await openFromMenu(user, 'Spec Kit: Clarify · 3/8');
     await screen.findByRole('region', { name: "The feature's steps" });
   });
 
@@ -876,7 +876,7 @@ describe('the steps', () => {
     expect(opener.getAttribute('aria-pressed')).toBe('true');
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('region', { name: "The feature's steps" })).toBeNull());
-    await user.click(screen.getByRole('button', { name: 'Spec Kit: Clarify · 3/8' }));
+    await openFromMenu(user, 'Spec Kit: Clarify · 3/8');
     const panel = within(await screen.findByRole('region', { name: "The feature's steps" }));
     expect(panel.getByText('Which date format does the file use?')).toBeTruthy();
     expect(panel.getByText('Are archived reports included?')).toBeTruthy();
@@ -918,7 +918,7 @@ describe('the steps', () => {
     const { user, mock } = await openSpec('#task=t3', 'openspec-apply');
     const steps = await row('Spec steps');
     expect(steps.queryByRole('button', { name: /^Skip/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'OpenSpec: Apply · 5/9' }));
+    await openFromMenu(user, 'OpenSpec: Apply · 5/9');
     const foot = (await screen.findByText('step 5 of 6')).parentElement!;
     await fill(user, composer(), 'Start with the endpoint');
     await user.click(within(foot).getByRole('button', { name: 'Run Apply' }));
@@ -931,7 +931,7 @@ describe('the steps', () => {
     stepNotRunning();
     const { user, mock } = await openSpec('#task=t16', 'clarify', false);
     await row('Spec steps');
-    await user.click(screen.getByRole('button', { name: 'Spec Kit: Clarify · 3/8' }));
+    await openFromMenu(user, 'Spec Kit: Clarify · 3/8');
     const foot = (await screen.findByText('step 3 of 8')).parentElement!;
     await fill(user, composer(), 'ISO dates');
     const run = within(foot).getByRole('button', { name: 'Run Clarify' }) as HTMLButtonElement;
@@ -959,7 +959,7 @@ describe('the steps', () => {
   test('Run and Skip wait while the Thread works after its turn, with or without a step running', async () => {
     const { user, mock } = await openSpec('#task=t3', 'clarify');
     const steps = await row('Spec steps');
-    await user.click(screen.getByRole('button', { name: 'Spec Kit: Clarify · 3/8' }));
+    await openFromMenu(user, 'Spec Kit: Clarify · 3/8');
     const foot = (await screen.findByText('step 3 of 8')).parentElement!;
     const buttons = () =>
       [
@@ -1012,14 +1012,11 @@ describe('the steps', () => {
 
   test('a file in the panel opens in the Files preview, which takes the panel’s place', async () => {
     const { user } = await openSpec('#task=t3', 'clarify');
-    await user.click(await screen.findByRole('button', { name: 'Spec Kit: Clarify · 3/8' }));
+    await openFromMenu(user, 'Spec Kit: Clarify · 3/8');
     const panel = within(await screen.findByRole('region', { name: "The feature's steps" }));
     await user.click(panel.getAllByRole('button', { name: 'spec.md' })[0]);
     await waitFor(() => expect(screen.queryByRole('region', { name: "The feature's steps" })).toBeNull());
     expect(await screen.findByRole('dialog', { name: 'Preview spec.md' })).toBeTruthy();
-    // Below 1280px the preview is a modal sheet, which hides the header from the accessibility tree once it opens.
-    const header = screen.getByRole('button', { name: 'Spec Kit: Clarify · 3/8', hidden: true });
-    expect(header.getAttribute('aria-pressed')).toBe('false');
   });
 
   test('a running step says so and holds its next step until the turn ends', async () => {
@@ -1035,7 +1032,7 @@ describe('the steps', () => {
     const { user } = await openSpec('#task=t3', 'implement');
     const steps = await row('Spec steps');
     expect(steps.getByText(/14 of 32 tasks/)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Spec Kit: Implement · 14/32' }));
+    await openFromMenu(user, 'Spec Kit: Implement · 14/32');
     const groups = within(await screen.findByRole('list', { name: 'Implement task groups' }));
     expect(groups.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       'Setup3 / 3',
@@ -1048,7 +1045,7 @@ describe('the steps', () => {
 
   test('an OpenSpec change lists its deltas and its running Apply', async () => {
     const { user } = await openSpec('#task=t3', 'openspec-apply');
-    await user.click(await screen.findByRole('button', { name: 'OpenSpec: Apply · 5/9' }));
+    await openFromMenu(user, 'OpenSpec: Apply · 5/9');
     const panel = within(await screen.findByRole('region', { name: "The change's steps" }));
     expect(panel.getByText('+1 ADDED')).toBeTruthy();
     expect(panel.getByText('~1 MODIFIED')).toBeTruthy();

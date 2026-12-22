@@ -160,7 +160,7 @@ export const TurnHead = memo(
     summary: TurnSummary;
     entries: Entry[];
     ctx: RenderContext;
-    /** The subagents the reply spawned: a chip in the details that opens their list in the strip's sheet. */ subagents?: Subagent[];
+    /** The subagents the reply spawned: a chip in the details that opens their list in the agents sheet. */ subagents?: Subagent[];
     /** The reply's `task` calls, loaded or not. */ calls?: number;
     /** The reply's key (its message's id, "start" before any): the chip opens the sheet's list filtered to it. */ replyKey?: string;
     tones?: ReadonlyMap<string, IdentityTone>;

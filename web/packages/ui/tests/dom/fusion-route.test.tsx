@@ -1,7 +1,6 @@
 // A Copilot Fusion turn shows its route in the running turn's details (a Standard turn, the model it picked), which its live
-// line opens, and the reviewing phase on its
-// live line and on the strip (mock t8, a working Thread, given the route of a recorded Critique turn). A row per phase is the
-// work column's now: the transcript draws none.
+// line opens, the reviewing phase on its live line, and a row per phase in the work column's Agents (mock t8, a working
+// Thread, given the route of a recorded Critique turn). The transcript draws no phase rows.
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
@@ -11,7 +10,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
 
-test('a Critique turn names its route in its details and its reviewing phase on its live line, with no phase rows in the transcript', async () => {
+test('a Critique turn names its route in its details, its reviewing phase on its live line and a row per phase in the work column', async () => {
   const state = data.seed();
   const task = state.tasks.find((t) => t.id === 't8')!;
   task.turn_activity = {
@@ -52,7 +51,6 @@ test('a Critique turn names its route in its details and its reviewing phase on 
   expect(route.getAttribute('title')).toMatch(/^Using Critique/);
   expect(screen.queryByRole('region', { name: /at work$/ })).toBeNull();
   await waitFor(() => expect(log().getByText('Critic reviewing').closest('[data-live-line]')).not.toBeNull());
-  await waitFor(() => expect(screen.getByText(/^Critic reviewing, /, { selector: '.sr-only' })).toBeTruthy());
 });
 
 test('a Fusion Standard turn names the model it picked and why in its details, with no phase rows', async () => {

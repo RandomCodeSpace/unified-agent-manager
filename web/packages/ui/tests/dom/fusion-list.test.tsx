@@ -89,14 +89,13 @@ test('the list shows Fusion phases and commands with the subagents, filters them
   expect(reader.getByRole('button', { name: 'Show in conversation' })).toBeTruthy();
 });
 
-test('a Thread with commands and no subagent opens the list from the strip and keeps it open', async () => {
+test('a Thread with commands and no subagent opens the list from the work column and keeps it open', async () => {
   const state = data.seed();
   const task = state.tasks.find((t) => t.id === 't1')!;
   task.subagents = [];
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user } = await openTask('t1');
-  await user.click(await screen.findByRole('button', { name: 'Show the agents and commands' }));
-  const list = within(await screen.findByRole('dialog', { name: 'Agents and commands' }));
+  const list = await openSubagentIndex(user);
   expect(
     await list.findByRole('button', { name: 'Background command Repeat the redraw tests, running: show its output' }),
   ).toBeTruthy();

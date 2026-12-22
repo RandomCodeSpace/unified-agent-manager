@@ -11,12 +11,10 @@ import {
   type SessionSummary,
   type SnapshotData,
   type Todo,
-  type TodoView,
   type TurnTiming,
   type TurnTodos,
 } from '../../src/api';
 import { Markdown } from '../../src/components/common';
-import { LiveTodosContext } from '../../src/components/Todos';
 import { LiveNowContext, type LiveNow } from '../../src/components/transcript/liveLine';
 import { EChart } from '../../src/components/EChart';
 import { chartOption } from '../../src/lib/chart';
@@ -726,28 +724,26 @@ describe('messages', () => {
       counts: timing.todo!,
       todos: rows,
     }));
-    const draw = (timings: TurnTiming[], todos?: TodoView) => {
+    const draw = (timings: TurnTiming[]) => {
       const runs = timings[0]?.state === 'working';
       return (
         <ApiContext.Provider value={{ ...api, turnTodos }}>
-          <LiveTodosContext.Provider value={todos}>
-            <Transcript
-              sessionId="todo-task"
-              items={items}
-              turnTimings={timings}
-              interactions={[]}
-              subagents={[]}
-              live={runs}
-              working={runs}
-              provider="copilot"
-              workdir="/w"
-              liveCard
-            />
-          </LiveTodosContext.Provider>
+          <Transcript
+            sessionId="todo-task"
+            items={items}
+            turnTimings={timings}
+            interactions={[]}
+            subagents={[]}
+            live={runs}
+            working={runs}
+            provider="copilot"
+            workdir="/w"
+            liveCard
+          />
         </ApiContext.Provider>
       );
     };
-    const view = render(draw([working], { known: true, touched: true, todos: rows, counts: {} }));
+    const view = render(draw([working]));
     expect(screen.queryByRole('region', { name: /^Todo/ })).toBeNull();
     expect(view.container.textContent).not.toContain('Build the index page');
     view.rerender(draw([timing]));
@@ -2717,7 +2713,7 @@ describe('turn card', () => {
     expect(view.getByText('go vet ./...', { exact: false })).toBeTruthy();
   });
 
-  test('the strip owns live status across turn changes, even when timing and state arrive separately', async () => {
+  test('the live status follows turn changes, even when timing and state arrive separately', async () => {
     renderApp('#task=t3');
     const Source = window.EventSource;
     onTestFinished(() => {
@@ -2757,7 +2753,8 @@ describe('turn card', () => {
       );
     const working = () => {
       expect(log().queryAllByText('Working')).toHaveLength(0);
-      return document.querySelector('[data-progress-words]')?.textContent;
+      // The live step is the transcript's; the composer's Stop says the turn runs.
+      return screen.queryByRole('button', { name: 'Stop turn' }) ? 'Working' : '';
     };
     const prior = base.turn_timings ?? [];
     // The start can precede the new turn's timing.

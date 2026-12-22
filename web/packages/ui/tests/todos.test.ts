@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  KEPT_SNAPSHOTS,
   MAX_LANES,
   METER_ROWS,
   firstLine,
-  keepSnapshot,
   ledgerSections,
   ledgerStamp,
-  recallSnapshot,
   stampAt,
   tallyWords,
   todoCue,
@@ -193,19 +190,6 @@ test("the live reader's sections: In progress (the Now row first), Blocked, To d
     'To do',
     'Done',
   ]);
-});
-
-test('kept lists stay in memory up to a few, the least recently read going first', () => {
-  const snap = (id) => ({ timing_id: id, ended_at: '', todos: [], counts: {} });
-  for (let i = 0; i < KEPT_SNAPSHOTS; i++) keepSnapshot('task', `t${i}`, snap(`t${i}`));
-  // Reading t0 makes t1 the oldest.
-  assert.equal(recallSnapshot('task', 't0')?.timing_id, 't0');
-  keepSnapshot('task', 'new', snap('new'));
-  assert.equal(recallSnapshot('task', 't1'), undefined);
-  assert.equal(recallSnapshot('task', 't0')?.timing_id, 't0');
-  assert.equal(recallSnapshot('task', 'new')?.timing_id, 'new');
-  // Keyed by Task too.
-  assert.equal(recallSnapshot('other', 'new'), undefined);
 });
 
 test('the ledger merges every row the turns kept by id: the latest state wins, the stamp is the turn that changed its status, the live list is newest, and its missing rows read as removed', () => {

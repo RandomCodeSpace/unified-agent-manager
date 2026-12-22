@@ -69,15 +69,72 @@ export async function openTask(id: string) {
   return rendered;
 }
 
+/**
+ * A desktop wide enough for the work column beside the conversation (and side panels in its place); the default
+ * 1024px window shows the count line and opens the column as a sheet. setup.ts restores the default after each test.
+ */
+export function wide(width = 1440, height = 900) {
+  // happy-dom keeps a width a test once set on `window` over its viewport's, so both are set.
+  Object.assign(window, { innerWidth: width, innerHeight: height });
+  (
+    window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }
+  ).happyDOM.setViewport({
+    width,
+    height,
+  });
+}
+
+/** The work column beside the conversation (`wide`), or its sheet once the count line opened it. */
+export const workColumn = () =>
+  within(
+    document.querySelector<HTMLElement>('[data-work-column]') ??
+      (() => {
+        throw new Error('no work column on screen');
+      })(),
+  );
+
+/**
+ * Opens Changes from the work column's head (`name`): the column beside the conversation when `wide`, else the
+ * column's sheet that the count line opens.
+ */
+export async function openChanges(user: User, name: RegExp = /^Open changes/) {
+  const first = await screen.findByRole('button', {
+    name: (label) => name.test(label) || /^Changes, .*Show them$/.test(label),
+  });
+  if (name.test(first.getAttribute('aria-label') ?? '')) return user.click(first);
+  await user.click(first);
+  await user.click(await screen.findByRole('button', { name }));
+}
+
+/** Picks `item` in the Thread's actions menu, which also reaches what the work column holds (Changes, charts, pages, the spec). */
+export async function openFromMenu(user: User, item: string | RegExp) {
+  await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: item }));
+}
+
+/** Opens the work column's sheet from the count line at `section` (the default 1024px window cannot show it beside the conversation). */
+export async function openWork(
+  user: User,
+  section: RegExp = /^(Todos|Agents|Changes|Linked threads|Checks and links)\b.*Show them$/,
+) {
+  await user.click((await screen.findAllByRole('button', { name: section }))[0]);
+  return within(await waitFor(() => document.querySelector<HTMLElement>('[data-work-column]')!));
+}
+
 /** The composer's message box (a combobox while the `/`, `$` or `@` picker is open). */
 export const composer = () => document.getElementById('composer-text') as HTMLTextAreaElement;
 
 /** The transcript's log region. */
 export const log = () => within(document.querySelector<HTMLElement>('[role="log"]') ?? screen.getByRole('log'));
 
-/** Opens the status strip's reader on its Subagents tab (the subagent index) and returns the reader. */
+/** Opens the agents sheet (the subagent index) from the work column's Agents head and returns it. */
 export async function openSubagentIndex(user: User) {
-  await user.click(await screen.findByRole('button', { name: /^Subagents: \d+.*Show the subagents$/ }));
+  // The work column's Agents head; at the default 1024px window, in the column's sheet the count line opens.
+  const head = await screen.findByRole('button', {
+    name: (label) => /Show the subagents$/.test(label) || /^Agents, .*Show them$/.test(label),
+  });
+  await user.click(head);
+  if (!/Show the subagents$/.test(head.getAttribute('aria-label') ?? ''))
+    await user.click(await screen.findByRole('button', { name: /Show the subagents$/ }));
   const el = await waitFor(() => {
     const found = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Agents and commands"]');
     expect(found).not.toBeNull();

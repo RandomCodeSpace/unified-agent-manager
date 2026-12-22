@@ -436,32 +436,3 @@ function rings(next: readonly number[][]): number[] {
   next.forEach((_, v) => index[v] === undefined && visit(v));
   return ring;
 }
-
-/**
- * How many turn lists stay in memory: one never changes once its turn ended, and none is kept anywhere else.
- * Every ended turn's card shows its list, so a Thread's recent turns come back without reading them again.
- */
-export const KEPT_SNAPSHOTS = 64;
-const snapshots = new Map<string, TurnTodos>();
-
-/** A turn's list read before, now the most recently used. */
-export function recallSnapshot(task: string, timing: string): TurnTodos | undefined {
-  const key = `${task}\n${timing}`;
-  const snap = snapshots.get(key);
-  if (snap) {
-    snapshots.delete(key);
-    snapshots.set(key, snap);
-  }
-  return snap;
-}
-
-/** Keeps a turn's list read, dropping the least recently used past `KEPT_SNAPSHOTS`. */
-export function keepSnapshot(task: string, timing: string, snap: TurnTodos): void {
-  const key = `${task}\n${timing}`;
-  snapshots.delete(key);
-  snapshots.set(key, snap);
-  for (const old of snapshots.keys()) {
-    if (snapshots.size <= KEPT_SNAPSHOTS) break;
-    snapshots.delete(old);
-  }
-}

@@ -254,10 +254,8 @@ test("Finish evidence: Changes opens with the checks, the claims and what nothin
   await yolo(page, uam.api);
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  const changes = page
-    .getByRole('group', { name: 'Version control' })
-    .getByRole('button', { name: /^Open changes.+evidence available/ });
-  await changes.click();
+  // The work column says how the checks went; the row opens Changes, where the evidence is.
+  await page.getByRole('button', { name: /^Checks failed\. Show the evidence$/ }).click();
   const card = page.getByRole('region', { name: 'Finished — check the evidence' });
   await expect(card).toContainText('2 claims not verified');
   const rows = card.getByRole('listitem');

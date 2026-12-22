@@ -99,11 +99,13 @@ test("the todo reader counts the turns that changed the list, as the strip does,
   await expect(conv.getByText('Read it.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   // Both turns changed the list; only the first added rows, so the reader draws one turn section.
-  await expect(
-    page.getByRole('button', { name: 'Todo history: 2 turns changed the list. Show the history' }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: /^Todo .*Show the list$/ }).click();
-  const reader = page.getByRole('dialog', { name: 'Todo' });
+  const todos = page.getByRole('region', { name: 'Todos' });
+  await expect(todos.getByRole('button', { name: /^Earlier turns/ })).toHaveText('Earlier turns1 list');
+  await todos
+    .getByRole('button', { name: /Show its detail$/ })
+    .first()
+    .click();
+  const reader = page.getByRole('dialog', { name: 'Todos' });
   await expect(reader.getByRole('region', { name: /^Turn 1/ })).toContainText('“plan two rows”');
   await expect(reader.getByText(/^As the last turn left it, .* · 2 turns$/)).toBeVisible();
 });

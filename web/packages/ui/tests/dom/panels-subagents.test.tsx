@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as mockData from '../../src/mock/data';
-import { log, openSubagentIndex, openTask, type User } from './render';
+import { log, openSubagentIndex, openTask, wide, type User } from './render';
 
 describe('subagents', () => {
   // An open dimming layer: a dialog's backdrop, not a popover's anchored positioner.
@@ -72,8 +72,8 @@ describe('subagents', () => {
     expect(error.textContent).toContain('axe-core is not installed in this project.');
     expect(error.textContent).toContain('to Accessibility pass on the post template');
     expect(within(transcript).queryByRole('region', { name: 'Result' })).toBeNull();
-    // The strip keeps its subagents, as in the Thread; no switcher of its own.
-    expect(screen.getByRole('button', { name: /^Subagents: .*Show the subagents$/ })).toBeTruthy();
+    // The count line keeps the Thread's agents, as in the Thread; no switcher of its own.
+    expect(screen.getByRole('button', { name: /^Agents, .*Show them$/ })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Subagents' })).toBeNull();
   });
   // The sheet's box at a wide desktop: 900px of room left of it, so a row's reader opens beside it.
@@ -90,8 +90,9 @@ describe('subagents', () => {
   };
   test("the sheet opens on its first row: the arrows move at once, a row's reader beside it adds no dim and closes back to that row, and the sheet back to its button", async () => {
     roomBeside();
+    wide();
     const { user } = await openTask('t8');
-    const button = screen.getByRole('button', { name: /^Subagents: .*Show the subagents$/ });
+    const button = await screen.findByRole('button', { name: /Show the subagents$/ });
     const index = await openSubagentIndex(user);
     const rows = index.getAllByRole('button', { name: /, (running|failed|completed|idle|stopped)/ });
     await waitFor(() => expect(document.activeElement).toBe(rows[0]));
@@ -228,16 +229,11 @@ describe('subagents', () => {
     );
     vi.restoreAllMocks();
   });
-  test("a subagent opens in the pane; the strip and the reply's chip in the turn's details open the same sheet, on the list and on the reply's list", async () => {
+  test("a row opens the subagent in the pane; the work column's Agents head and the chip in the turn's details open the same sheet, on the list and on the reply's list", async () => {
+    wide();
     const { user } = await openTask('t8');
     const opened = async () => {
       const dialog = await screen.findByRole('dialog', { name: 'Agents and commands' });
-      // The strip's own sheet: its subagents button controls it.
-      expect(
-        screen
-          .getByRole('button', { name: /^Subagents: .*Show the subagents$/, hidden: true })
-          .getAttribute('aria-controls'),
-      ).toBe(dialog.id);
       expect(within(dialog).getByRole('heading', { name: 'Agents and commands' })).toBeTruthy();
       return dialog;
     };
@@ -257,8 +253,8 @@ describe('subagents', () => {
     );
     expect(screen.getByRole('region', { name: 'Conversation' }).hasAttribute('inert')).toBe(false);
     expect(window.location.hash).toBe('#task=t8');
-    // The strip: the sheet on the whole list.
-    await user.click(screen.getByRole('button', { name: /^Subagents: .*Show the subagents$/ }));
+    // The column's Agents head: the sheet on the whole list.
+    await user.click(screen.getByRole('button', { name: /Show the subagents$/ }));
     const fromStrip = await opened();
     expect(
       within(fromStrip).getByRole('searchbox', { name: 'Search agents and commands' }).getAttribute('placeholder'),
@@ -275,81 +271,6 @@ describe('subagents', () => {
     await user.click(filter);
     expect(within(fromChip).queryByRole('button', { name: /^From / })).toBeNull();
   });
-  test('the strip is three sections, the list, the progress line and the subagents, whose button opens the sheet without a Todo tab', async () => {
-    const { user } = await openTask('t8');
-    // The todo list and the subagents are buttons of their own; the progress line between them opens the turn details.
-    const strip = screen.getByRole('button', { name: /Show the list$/ });
-    const subagents = screen.getByRole('button', {
-      name: 'Subagents: 5, 1 failed, 3 running, 1 done. Show the subagents',
-    });
-    const progress = screen.getByText(/^Waiting for the model, /, { selector: '.sr-only' }).parentElement!;
-    expect(progress.tagName).toBe('BUTTON');
-    expect(progress.getAttribute('aria-haspopup')).toBe('dialog');
-    expect(strip.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(progress.compareDocumentPosition(subagents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Wide strips say the sentence, narrow ones the fraction (container queries pick one).
-    expect(within(strip).getByText('3 of 8 done')).toBeTruthy();
-    expect(within(strip).getByText('3/8')).toBeTruthy();
-    // ✗ failed, ● running, ✓ done: each its number behind its glyph, in its tone; none stopped, so no block for it.
-    // The wide screen's blocks, then the phone's (css.test.ts).
-    const [wide, phone] = [...new Set([...subagents.querySelectorAll('[title]')].map((b) => b.parentElement!))];
-    const cells = (blocks: Element) =>
-      [...blocks.querySelectorAll('[title]')].map((b) => [
-        b.getAttribute('title'),
-        (b as HTMLElement).dataset.tone,
-        !!b.querySelector('svg'),
-      ]);
-    expect(cells(wide)).toEqual([
-      ['1 failed', 'error', true],
-      ['3 running', 'accent', true],
-      ['1 done', 'success', true],
-    ]);
-    // A phone keeps the failed cell and "3/5", running of all, so the progress line keeps its room.
-    expect(cells(phone)).toEqual([['1 failed', 'error', true]]);
-    expect(within(subagents).getByText('3/5')).toBeTruthy();
-    // The subagents open the sheet: no tabs, the list under its head; ← and → do nothing there.
-    await user.click(subagents);
-    const reader = await screen.findByRole('dialog', { name: 'Agents and commands' });
-    expect(within(reader).queryByRole('tab')).toBeNull();
-    expect(within(reader).queryByText('Todo')).toBeNull();
-    const search = await within(reader).findByRole('searchbox', { name: 'Search agents and commands' });
-    within(reader).getByRole('button', { name: 'Close' }).focus();
-    await user.keyboard('{ArrowRight}');
-    await user.keyboard('{ArrowLeft}');
-    expect(search.isConnected).toBe(true);
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.activeElement).toBe(subagents);
-    // The list opens its own reader: the rows by the turn that added them, the rails beside the open ones, "now" at the row
-    // the work is at (the contrast ⇄ tokens loop is met: tokens is done).
-    await user.click(strip);
-    const todo = await screen.findByRole('dialog', { name: 'Todo' });
-    await waitFor(() =>
-      expect(
-        within(todo)
-          .getAllByRole('region')
-          .map((r) => r.getAttribute('aria-label')!.replace(/ · .*/, '')),
-      ).toEqual(['Turn 4', 'Turn 2', 'Turn 1']),
-    );
-    expect(within(todo).getAllByRole('listitem')).toHaveLength(8);
-    expect(within(todo).queryByText(/loop/)).toBeNull();
-    expect(within(todo).getByText('now').parentElement!.textContent).toContain('Check contrast of the theme tokens');
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.activeElement).toBe(strip);
-  });
-
-  test('opening the subagents leaves the line alone: only the button pressed is expanded and lifted', async () => {
-    const { user } = await openTask('t8');
-    const line = screen.getByRole('button', { name: /Show the list$/ });
-    const subagents = screen.getByRole('button', { name: /^Subagents: .*Show the subagents$/ });
-    expect(line.contains(subagents)).toBe(false);
-    await user.click(subagents);
-    await screen.findByRole('dialog', { name: 'Agents and commands' });
-    expect(subagents.getAttribute('aria-expanded')).toBe('true');
-    expect(line.getAttribute('aria-expanded')).toBe('false');
-  });
-
   test("an earlier reply's chip opens the sheet on its list; a row opens the subagent, whose Thread crumb leads to where it was spawned", async () => {
     const { user } = await openTask('t22');
     const held = await chip(user, /^12 subagents · [\d.]+M tokens · 11 done · 1 running/);

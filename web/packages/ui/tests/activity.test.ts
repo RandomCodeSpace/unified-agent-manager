@@ -13,7 +13,6 @@ import {
   scratchPlan,
   summarizeTurn,
   timelineRows,
-  todoTimingForTurn,
   toolKind,
 } from '../src/lib/transcript.ts';
 import { DECLINED_OUTPUT } from '../src/lib/transcript.ts';
@@ -693,13 +692,4 @@ test('a failed launch without a subagent and a failed todo update keep their evi
     timelineRows(turn, { live: false }).map((r) => r.key),
     ['task', 'todo'],
   );
-});
-
-test('a separately delivered message is not a todo continuation before its owner item arrives', () => {
-  const first = { id: 'first', user_item_id: 'u', state: 'completed', todo: { total: 4, done: 4 } };
-  const follow = { id: 'follow', state: 'working' };
-  assert.equal(todoTimingForTurn([first, follow], first), follow);
-  for (const boundary of [{ peer: {} }, { woke: [] }, { uam_prompt: 'resume' }, { ci: {} }]) {
-    assert.equal(todoTimingForTurn([first, { ...follow, ...boundary }], first), first);
-  }
 });

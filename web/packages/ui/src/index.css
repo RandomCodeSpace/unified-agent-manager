@@ -651,18 +651,6 @@
     flex: none;
     background: linear-gradient(to right, transparent, var(--color-hairline-strong) 18%, var(--color-hairline-strong) 82%, transparent);
   }
-  /* The right margin stays in place while details open or close. A manual
-     resize takes the left margin first, then narrows the conversation. */
-  .task-columns > .task-chat {
-    margin-left: auto;
-    max-width: calc(100% - var(--details-slot, 320px) - clamp(0px, 26.8% - 249px, 226px));
-  }
-  .task-columns:not(:has(> aside))::after {
-    content: '';
-    flex: none;
-    width: var(--details-slot, 320px);
-  }
-
   /* The sidebar's seam: the rail colour step and a full-height hairline at its right edge. */
   .rail-edge {
     contain: layout paint;

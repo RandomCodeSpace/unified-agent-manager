@@ -4,7 +4,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, type SpecExtensionResult, type SpecExtensions } from '../../src/api';
-import { openMenu, renderApp } from './render';
+import { openMenu, renderApp, openFromMenu } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -381,7 +381,7 @@ describe('links into SDD', () => {
     history.replaceState(null, '', '/?spec=extensions#task=t3');
     onTestFinished(() => history.replaceState(null, '', '/'));
     const { user } = renderApp();
-    await user.click(await screen.findByRole('button', { name: /^Spec Kit: Analyze · 6\/8/ }));
+    await openFromMenu(user, /^Spec Kit: Analyze · 6\/8/);
     const footer = () =>
       within(screen.getByRole('region', { name: 'Extensions in unified-agent-manager', hidden: true }));
     await screen.findByRole('region', { name: 'Extensions in unified-agent-manager' });
@@ -402,7 +402,7 @@ describe('links into SDD', () => {
     history.replaceState(null, '', '/?spec=extensions#task=t3');
     onTestFinished(() => history.replaceState(null, '', '/'));
     const { user } = renderApp();
-    await user.click(await screen.findByRole('button', { name: /^Spec Kit: Analyze · 6\/8/ }));
+    await openFromMenu(user, /^Spec Kit: Analyze · 6\/8/);
     const footer = within(await screen.findByRole('region', { name: 'Extensions in unified-agent-manager' }));
     expect(footer.getByRole('heading', { name: 'Extensions in unified-agent-manager' })).toBeTruthy();
     expect(footer.getByText('3')).toBeTruthy();
@@ -421,7 +421,7 @@ describe('links into SDD', () => {
     history.replaceState(null, '', '/?spec=extensions#task=t3');
     onTestFinished(() => history.replaceState(null, '', '/'));
     const { user } = renderApp();
-    await user.click(await screen.findByRole('button', { name: /^Spec Kit: Analyze · 6\/8/ }));
+    await openFromMenu(user, /^Spec Kit: Analyze · 6\/8/);
     const region = await screen.findByRole('region', { name: 'Extensions in unified-agent-manager' });
     expect(region.textContent).toBe('Extensions in unified-agent-managerManage');
   });
@@ -430,8 +430,9 @@ describe('links into SDD', () => {
     history.replaceState(null, '', '/?spec=extensions#task=t3');
     onTestFinished(() => history.replaceState(null, '', '/'));
     const { user } = renderApp();
-    await screen.findByRole('button', { name: /^Spec Kit: Analyze/ });
+    await screen.findByRole('region', { name: 'Conversation' });
     const menu = await openMenu(user, 'Thread actions');
+    expect(await menu.findByRole('menuitem', { name: /^Spec Kit: Analyze/ })).toBeTruthy();
     await user.click(menu.getByRole('menuitem', { name: 'Project settings…' }));
     const row = within(await screen.findByRole('region', { name: 'Spec Kit extensions' }));
     expect(row.getByText('3 installed: Git Branching Workflow, Corp Security Review, Corp Jira Sync')).toBeTruthy();

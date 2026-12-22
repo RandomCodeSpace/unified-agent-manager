@@ -5,7 +5,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type Chart, type PinnedChart, type Project } from '../../src/api';
 import { ChartCard, PinnedChartsPanel } from '../../src/components/Chart';
 import * as data from '../../src/mock/data';
-import { openTask } from './render';
+import { openFromMenu, openTask, wide } from './render';
 
 describe('charts', () => {
   test('one header tool button opens by touch, hover and keyboard without redrawing or fetching', async () => {
@@ -342,6 +342,7 @@ describe('charts', () => {
   });
 
   test('a chart call shows its card; pinning asks with the command, then the header counts it', async () => {
+    wide();
     const { user } = await openTask('t-chart');
     const card = within(await screen.findByRole('figure', { name: 'Chart: Lines of code per file type' }));
     expect(card.getByText(/6 rows ·/)).toBeTruthy();
@@ -368,6 +369,7 @@ describe('charts', () => {
   });
 
   test('a pin or unpin by an agent changes what the chart tools offer, without a reload', async () => {
+    wide();
     const read = vi.spyOn(api, 'chart');
     onTestFinished(() => read.mockRestore());
     const { user, mock } = await openTask('t-chart');
@@ -393,7 +395,7 @@ describe('charts', () => {
 
   test('the pinned charts panel shows each chart, refreshes on demand and unpins', async () => {
     const { user } = await openTask('t-chart');
-    await user.click(await screen.findByRole('button', { name: 'Pinned charts, 2' }));
+    await openFromMenu(user, 'Pinned charts, 2');
     const panel = within(await screen.findByRole('region', { name: 'Charts pinned to unified-agent-manager' }));
     const commits = within(await panel.findByRole('region', { name: 'Commits per day, September' }));
     expect(commits.getByText('5')).toBeTruthy();

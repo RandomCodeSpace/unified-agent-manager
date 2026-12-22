@@ -327,7 +327,8 @@ The transcript shows each step message as a badge, such as
 **Spec Kit · Clarify**, followed by your words. Copying the message keeps
 the command.
 
-Select the row, or the step button in the Thread's header, to open the
+Select the row, the feature in the work column, or the Thread menu item,
+to open the
 **Feature** panel (**Change** for OpenSpec). It lists every step with its
 files, open questions, task groups and spec changes. Selecting a file opens
 it in the file preview.

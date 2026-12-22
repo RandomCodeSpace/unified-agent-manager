@@ -20,12 +20,17 @@ import { Tip } from './tooltip';
 const Room = createContext(1280);
 const WidthControl = createContext<ReactNode>(null);
 
-// Measure the row after the adjustable sidebar. The empty slot and the panel use
-// the same width, including while the code for a new panel is still loading.
-function slot(room: number) {
-  return Math.min(320, Math.max(288, Math.round(room * 0.265)));
+/** The conversation keeps at least this much room beside an inline panel. */
+export const CONVERSATION_MIN = 380;
+/** The narrowest inline panel. */
+const PANEL_MIN = 320;
+
+// A panel's default width: about half of the pane, the conversation keeping its least room.
+function panelWidth(room: number) {
+  return Math.max(PANEL_MIN, Math.min(Math.round(room * 0.52), room - CONVERSATION_MIN));
 }
 
+/** The pane's row: the conversation, then at its right the work column or one panel in its place. */
 export function TaskColumns({ inline, children }: Readonly<{ inline: boolean; children: ReactNode }>) {
   const row = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(1280);
@@ -35,7 +40,7 @@ export function TaskColumns({ inline, children }: Readonly<{ inline: boolean; ch
     const measure = () => {
       const w = node.clientWidth;
       if (!w) return;
-      node.style.setProperty('--details-slot', `${slot(w)}px`);
+      node.style.setProperty('--details-slot', `${panelWidth(w)}px`);
       setRoom(w);
     };
     measure();
@@ -46,7 +51,7 @@ export function TaskColumns({ inline, children }: Readonly<{ inline: boolean; ch
   }, [inline]);
   return (
     <Room.Provider value={room}>
-      <div ref={row} className={cn('flex min-h-0 flex-1', inline && 'task-columns')}>
+      <div ref={row} className="flex min-h-0 flex-1">
         {children}
       </div>
     </Room.Provider>
@@ -58,7 +63,7 @@ export function PanelWidthButton() {
 }
 
 /**
- * Inline when the sidebar leaves enough room on desktop. Otherwise a sheet slides
+ * Inline (at the work column's place, about half of the pane) when the sidebar leaves enough room on desktop. Otherwise a sheet slides
  * over the conversation, filling the screen below 960px. The sheet traps focus.
  * After the exit animation, `onClosed` lets the owner unmount the panel.
  */
@@ -88,8 +93,8 @@ export function SidePanel({
 }>) {
   const { narrow } = useApp();
   const room = useContext(Room);
-  const base = slot(room);
-  const { panelRef, handleProps, width, max, wide, toggleWide } = useResizable(id, base, base, 'x', room);
+  const base = panelWidth(room);
+  const { panelRef, handleProps, width, max, wide, toggleWide } = useResizable(id, base, PANEL_MIN, 'x', room);
   // The slide starts one frame after mount, so the first paint is off-screen.
   const [shown, setShown] = useState(false);
   useEffect(() => {

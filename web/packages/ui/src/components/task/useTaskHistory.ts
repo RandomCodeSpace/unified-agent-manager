@@ -502,7 +502,7 @@ export function useTaskHistory({
       );
       return row?.closest('[inert]') ? null : row;
     };
-    // Its row (the live rows at the foot), else what folds the call: the reply's subagent chip, else the turn's activity, opened.
+    // Its row, else what folds the call: the reply's subagent chip, else the turn's activity, opened.
     let fold: HTMLElement | undefined;
     if (!own()) {
       const root = log.current;

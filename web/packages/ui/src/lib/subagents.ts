@@ -3,7 +3,7 @@ import { duration, toolKind } from './transcript.ts';
 import { isRealUserTurn } from './turnState.ts';
 
 // Subagents in the conversation (DESIGN.md Subagents): which reply spawned which, their identity
-// tones, the live rows' set, a list's families and the strip sheet's groups.
+// tones, a list's families and the agents sheet's groups.
 
 /** Identity tones in spawn order: badge tones that never stand for a state (no red, green or blue) and no purple. */
 export const IDENTITY_TONES = ['lime', 'pink', 'cyan', 'amber', 'teal'] as const;
@@ -11,8 +11,6 @@ export type IdentityTone = (typeof IDENTITY_TONES)[number];
 
 /** A reply with more subagents than this draws them neutral: past five, colours stop telling them apart. */
 export const IDENTITY_LIMIT = 5;
-/** Rows the live rows render at a time; "Show 50 more" adds the next. */
-export const PAGE_ROWS = 50;
 
 export const isDone = (s: Pick<Subagent, 'status'>) => s.status === 'completed' || s.status === 'idle';
 
@@ -235,58 +233,11 @@ export function followUps(replies: Replies): ReadonlyMap<string, FollowUp[]> {
   return out;
 }
 
-export interface LiveSubagent {
-  subagent: Subagent;
-  /** Spawned by an earlier reply: still running from it, or running again. */
-  earlier: boolean;
-  /** Spawned by an earlier reply and run again since: it shows as a reference row, never as a moved row. */
-  ref?: FollowUp;
-}
-
-/**
- * The live rows' set: the subagents the latest reply spawned, its follow-ups (`follow`, lib `followUps`)
- * and every running one an earlier reply spawned, a resumed one as the reference of its newest run.
- * Empty once none of them runs and no row of the card is open (`keep`, which stays in the set while
- * it is open even after it has stopped), unless `held`: a background command still runs beside them.
- */
-export function liveSet(
-  latest: Reply | undefined,
-  subagents: readonly Subagent[],
-  keep?: string,
-  follow: ReadonlyMap<string, FollowUp[]> = new Map(),
-  held = false,
-): LiveSubagent[] {
-  const mine = latest?.subagents ?? [];
-  const own = new Set(mine.map((s) => s.id));
-  const refs = new Map((latest ? (follow.get(latest.key) ?? []) : []).map((f) => [f.subagent.id, f]));
-  const newest = new Map(
-    [...follow.values()]
-      .flat()
-      .filter((f) => f.run === f.subagent.runs?.at(-1))
-      .map((f) => [f.subagent.id, f]),
-  );
-  const set: LiveSubagent[] = [
-    ...mine.map((subagent) => ({ subagent, earlier: false })),
-    ...subagents
-      .filter((s) => !own.has(s.id) && (refs.has(s.id) || s.status === 'running' || s.id === keep))
-      .map((subagent) => ({ subagent, earlier: true, ref: refs.get(subagent.id) ?? newest.get(subagent.id) })),
-  ];
-  return held || set.some((x) => x.subagent.status === 'running' || x.subagent.id === keep) ? set : [];
-}
-
 export type BackgroundCommand = BackgroundTasks['tasks'][number];
 
 /** A background shell still runs until it ends: the service counts an idle one as running too. */
 export const commandRunning = (c: Pick<BackgroundCommand, 'status'>) =>
   c.status !== 'completed' && c.status !== 'failed' && c.status !== 'cancelled';
-
-/**
- * The live rows' background commands: every running one, and the rest of those the latest turn
- * (from `since`) started. None while their status is unknown.
- */
-export function liveCommands(tasks: BackgroundTasks | undefined, since: string | undefined): BackgroundCommand[] {
-  return backgroundCommands(tasks).filter((c) => commandRunning(c) || (!!since && ms(c.started_at) >= ms(since)));
-}
 
 /** The background commands among the provider's shells, leaving out the ones an agent waits on; none while unknown. */
 export const backgroundCommands = (tasks: BackgroundTasks | undefined): BackgroundCommand[] =>

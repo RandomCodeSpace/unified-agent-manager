@@ -6,8 +6,8 @@ export function useChangesSheet(narrow: boolean) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   if (expanded && (!sheetOpen || narrow)) setExpanded(false);
-  // What had focus when Changes opened (the header button, a turn's "View changes"); focus goes back there on
-  // close, or to the header button once that is gone.
+  // What had focus when Changes opened (the work column's head, a turn's "View changes"); focus goes back there on
+  // close, or, once it is gone (the column's sheet closed), to the count line's Changes.
   const changesOpener = useRef<Element | null>(null);
   const focusChangesOpener = () => {
     const opener = changesOpener.current;
@@ -16,7 +16,9 @@ export function useChangesSheet(narrow: boolean) {
       opener instanceof HTMLElement && opener.isConnected && opener !== document.body
         ? opener
         : document.getElementById('changes-link');
-    back?.focus();
+    // The work column, whose head opened it, is hidden under the panel until the panel's place is given back.
+    if (back?.closest('[hidden]')) requestAnimationFrame(() => back.focus());
+    else back?.focus();
   };
 
   // Esc closes the Changes sheet when no popup owns the key (popups and the drawer handle their own), and only

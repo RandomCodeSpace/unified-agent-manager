@@ -77,7 +77,7 @@ test('a subagent shows inline while it works, opens its own transcript, and its 
   const row = atWork.getByRole('button', { name: 'counter in the background, running: Running: bash sleep 4; echo 3' });
   await expect(row).toBeVisible();
   await expect(atWork.getByRole('button', { name: /^1 subagent · .* · 1 running$/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Subagents: 1, 1 running. Show the subagents' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Agents, 1 running. Show the subagents' })).toBeVisible();
   await row.click();
 
   await expect(page).toHaveURL(/&agent=/);
@@ -191,12 +191,9 @@ test('the todo list counts each stage live on the status line, and the turn keep
   await expect(reader).toContainText('Write fix');
   await page.keyboard.press('Escape');
   await expect(reader).toBeHidden();
-  // The strip above the composer says the counts in one sentence, not glyph counts; rows to do are the rest of the total.
-  // innerText: the strip's compact copies (by its own width) are in the DOM, hidden.
-  await expect(page.getByRole('button', { name: /^Todo 1 of 3 done, 1 in progress, 1 to do/ })).toContainText(
-    '1 of 3 done · 1 in progress',
-    { useInnerText: true },
-  );
+  // The work column counts the list: done of all its rows.
+  // The work column counts the current list.
+  await expect(page.getByRole('region', { name: 'Todos' }).getByRole('heading')).toHaveText('Todos1 of 3');
   await expect(turn.getByRole('group', { name: /^Todo, live: 1 of 3 done/ })).toBeVisible();
   await expect(conv.getByText('Paused on the test.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -212,7 +209,7 @@ test('the todo list counts each stage live on the status line, and the turn keep
   await expect(card.getByRole('listitem').filter({ hasText: 'Read code' })).toContainText('Done');
 });
 
-test('the status strip compacts by its own width: Changes open at 1366 and a phone keep the live line whole', async ({
+test('the work column holds the counts beside the conversation; a panel or a phone leaves them to the count line', async ({
   page,
   project,
   model,
@@ -230,29 +227,22 @@ test('the status strip compacts by its own width: Changes open at 1366 and a pho
   ]);
   await page.setViewportSize({ width: 1600, height: 900 });
   await startYoloThread(page, project, 'narrow strip');
-  // What the todo button shows; its name is the whole sentence at every width.
-  const todo = page.getByRole('button', { name: /^Todo 0 of 3 done/ }).locator(':scope > [aria-hidden="true"]');
-  const live = page.locator('[data-live-progress]');
-  await expect(live).toContainText('Running sleep 40');
-  // Wide, the strip says the whole sentence.
-  await expect(todo).toHaveText('0 of 3 done · 1 in progress · 1 blocked', { useInnerText: true });
-  // At 1366 the strip already leaves space for Changes. Opening it keeps the same counts.
+  const column = page.getByRole('complementary', { name: 'Work' });
+  const count = page.getByRole('button', { name: /^Todos, 0 of 3 done\. Show them$/ });
+  // Wide, the column counts the list and the count line repeats nothing.
+  await expect(column.getByRole('region', { name: 'Todos' }).getByRole('heading')).toHaveText('Todos0 of 3');
+  await expect(count).toHaveCount(0);
+  // Changes takes the column's place: the count line keeps the counts.
   await page.setViewportSize({ width: 1366, height: 768 });
-  await expect(todo).toHaveText('0/3 · 1 blocked', { useInnerText: true });
-  await page
-    .getByRole('main')
-    .getByRole('button', { name: /^Open changes/ })
-    .click();
+  await column.getByRole('button', { name: /^Open changes/ }).click();
   await expect(page.getByRole('complementary', { name: 'Changes' })).toBeVisible();
-  await expect(todo).toHaveText('0/3 · 1 blocked', { useInnerText: true });
-  await expect(live).toContainText('Running sleep 40', { useInnerText: true });
-  // Below 1280px Changes is a sheet over the pane: closed, a phone shows the strip.
+  await expect(count).toHaveText('Todos 0 of 3');
   await page.getByRole('button', { name: 'Close changes' }).click();
+  await expect(count).toHaveCount(0);
+  // A phone has no room for the column: the count line opens it as a sheet at the section.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(todo).toHaveText(/^0\/3\s*1$/, { useInnerText: true });
-  // A phone keeps the elapsed time.
-  // A phone wraps the live line to two lines rather than cut it; the elapsed time stays.
-  await expect(live).toHaveText(/Running sleep.*\b\d+s$/s, { useInnerText: true });
+  await count.click();
+  await expect(page.getByRole('dialog', { name: 'Work' }).getByRole('region', { name: 'Todos' })).toBeVisible();
 });
 
 test("a later turn's live todo card counts only the rows it changes, as its kept card does", async ({

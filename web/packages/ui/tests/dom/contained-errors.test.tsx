@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import type * as ChangesModule from '../../src/components/Changes';
 import type * as Common from '../../src/components/common';
-import { composer, log, openTask, sidebar, withUam } from './render';
+import { composer, log, openChanges, openFromMenu, openTask, sidebar, withUam } from './render';
 
 // One reply's markdown throws while it renders; every other reply renders as usual.
 vi.mock('../../src/components/common', async (original) => {
@@ -65,7 +65,7 @@ test('a side panel that throws is one muted line in its place; the conversation 
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   panelThrows = true;
   const { user } = await openTask('t1');
-  await user.click(await screen.findByRole('button', { name: /^Open changes, 3 files$/ }));
+  await openChanges(user, /^Open changes, 3 files$/);
   expect(await screen.findByText('This panel could not be shown.')).toBeTruthy();
   expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
   expect(log().getAllByText(/./).length).toBeGreaterThan(0);
@@ -77,7 +77,7 @@ test('a side panel that throws is one muted line in its place; the conversation 
   window.location.hash = '#task=t3';
   await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).not.toBe(title));
   await waitFor(() => expect(screen.queryByText('This panel could not be shown.')).toBeNull());
-  await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
+  await openFromMenu(user, /^Changes/);
   expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
   expect(screen.queryByText('This panel could not be shown.')).toBeNull();
   quiet.mockRestore();
@@ -87,14 +87,12 @@ test('a Changes panel that throws closes from its failure line, and opening it a
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   panelThrows = true;
   const { user } = await openTask('t1');
-  const open = await screen.findByRole('button', { name: /^Open changes, 3 files$/ });
-  await user.click(open);
+  await openFromMenu(user, /^Changes, 3 files$/);
   expect(await screen.findByText('This panel could not be shown.')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Close changes' }));
   await waitFor(() => expect(screen.queryByText('This panel could not be shown.')).toBeNull());
-  expect(open.getAttribute('aria-pressed')).toBe('false');
   panelThrows = false;
-  await user.click(open);
+  await openFromMenu(user, /^Changes, 3 files$/);
   expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
   quiet.mockRestore();
 });

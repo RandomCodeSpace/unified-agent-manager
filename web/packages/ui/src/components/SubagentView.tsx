@@ -137,7 +137,7 @@ export function SubagentBar({
         </nav>
         {!phone && (
           <span className="flex shrink-0 items-center gap-2 pr-1 text-caption text-muted">
-            {/* Its state in a word: the mark and the word the strip's sheet uses. */}
+            {/* Its state in a word: the mark and the word the agents sheet uses. */}
             <span className="flex items-center gap-1">
               <span className="flex size-4 items-center justify-center">
                 <SubagentMark status={s.status} />

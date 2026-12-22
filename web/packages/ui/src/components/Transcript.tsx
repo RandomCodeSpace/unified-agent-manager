@@ -136,7 +136,7 @@ function useArrivals(ids: string[], historyItemSeq?: Record<string, number>) {
  * while prose and answered questions stay in the answer. A decided request without a
  * tool row joins the timeline at its time. The subagents a reply spawned
  * are a chip on its turn line, and plain rows at the foot while one runs;
- * the chip and each row open the strip's sheet.
+ * the chip and each row open the agents sheet.
  */
 export const Transcript = memo(function Transcript({
   sessionId,

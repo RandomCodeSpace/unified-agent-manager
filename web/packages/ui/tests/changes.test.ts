@@ -365,7 +365,6 @@ test('in a subfolder Project, Open strips the folder from repository paths and i
       .find((r) => r.props.file.path === path)
       .props.onOpen();
     const [shown] = all(await sheet.flush(), OpenFile);
-    labelled(await sheet.flush(), 'All changed files').props.onClick();
     return shown;
   };
   (await file('sub/a.go')).props.onOpenFile('opener');
@@ -374,7 +373,7 @@ test('in a subfolder Project, Open strips the folder from repository paths and i
   sheet.close();
 });
 
-test('the list is the panel until a file opens in its place; Previous and Next step through the rest, and a file that leaves the list closes', async () => {
+test('the list stays on top with one change open under it, the first file until another is chosen; Previous and Next step through the rest, and a file that leaves the list gives way to the first', async () => {
   const files = (...paths) => ({
     supported: true,
     files: paths.map((path) => ({ path, status: 'modified', additions: 1, deletions: 0, digest: path })),
@@ -396,10 +395,11 @@ test('the list is the panel until a file opens in its place; Previous and Next s
     ['README.md', 'web/a.ts', 'web/b.ts'],
     'by folder, then name',
   );
-  assert.equal(all(tree, OpenFile).length, 0);
+  assert.equal(all(tree, OpenFile)[0].props.file.path, 'README.md', 'a change is always open: the first file');
+  assert.equal(all(tree, FileRow)[0].props.current, true);
   all(tree, FileRow)[1].props.onOpen();
   tree = await sheet.flush();
-  assert.equal(all(tree, FileRow).length, 0, "the file takes the list's place");
+  assert.equal(all(tree, FileRow).length, 3, 'the list stays above the change');
   assert.equal(all(tree, OpenFile)[0].props.file.path, 'web/a.ts');
   assert.match(JSON.stringify(tree), /\[2," of ",3\]/);
   labelled(tree, 'Next file').props.onClick();
@@ -413,15 +413,17 @@ test('the list is the panel until a file opens in its place; Previous and Next s
   tree = await sheet.flush();
   assert.equal(all(tree, OpenFile)[0].props.file.path, 'README.md');
   assert.equal(labelled(tree, 'Previous file').props['aria-disabled'], true);
-  // The open file is reverted elsewhere: the list comes back.
-  sheet.update({ ...props, changes: files('web/a.ts', 'web/b.ts') });
+  all(tree, FileRow)[2].props.onOpen();
+  await sheet.flush();
+  // The open file is reverted elsewhere: the first listed opens in its place.
+  sheet.update({ ...props, changes: files('README.md', 'web/a.ts') });
   tree = await sheet.flush();
-  assert.equal(all(tree, OpenFile).length, 0);
+  assert.equal(all(tree, OpenFile)[0].props.file.path, 'README.md');
   assert.equal(all(tree, FileRow).length, 2);
   // Changed again later, it is a row like the rest: it does not take the panel back.
   sheet.update(props);
   tree = await sheet.flush();
-  assert.equal(all(tree, OpenFile).length, 0);
+  assert.equal(all(tree, OpenFile)[0].props.file.path, 'README.md');
   assert.equal(all(tree, FileRow).length, 3);
   sheet.close();
 });
@@ -443,7 +445,7 @@ test("a turn's ask opens its file with the comment box on its line, once: leavin
     turn: { files: ['/repo/b.go'], latest: true, at: 1, line: 7 },
   });
   let tree = await sheet.flush();
-  assert.equal(all(tree, FileRow).length, 0);
+  assert.equal(all(tree, FileRow).length, 2);
   assert.deepEqual([all(tree, OpenFile)[0].props.file.path, all(tree, OpenFile)[0].props.draftLine], ['b.go', 7]);
   labelled(tree, 'Previous file').props.onClick();
   labelled(await sheet.flush(), 'Next file').props.onClick();

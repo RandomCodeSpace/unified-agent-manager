@@ -90,11 +90,31 @@ Before the first send, only the new draft's text is kept.
 
 ## Status line
 
-Check elapsed time, retries and todo progress while a turn runs. The
-current step is on the turn's live line in the conversation; select it
-for the steps so far. A finished turn's details show reported token
-counts when available. After a stop, read the reason before
-retrying. A time or credit limit may still apply.
+The work column sits at the right of the conversation on a wide screen.
+It shows the Thread's **Todos**, **Agents** and **Changes**, then the
+checks and links: the finished turn's checks, the merge request,
+pipeline, issue, branch on the web, published pages, pinned charts, the
+spec feature and linked threads. A section shows only when it has
+something.
+
+- Select a todo to read it in the list with its detail. Done items and
+  the lists of earlier turns are folded.
+- Select an agent to open it, or a background command to see its
+  output. Select **Agents** to see every agent and command. Stop a
+  subagent from its view or from that list.
+- Select **Changes** to open the first changed file, or a file to open
+  its change.
+
+Use the panel button in the header to close or open the column. The
+browser keeps your choice. With the column closed, on a narrow screen or
+on a phone, the line above the composer counts the same things, such as
+**Todos 3 of 6**. Select a count to open the column at that section.
+
+The line above the composer also says why a turn stopped, that Autopilot
+paused, that a model call is retried, and that background work ended.
+After a stop, read the reason before retrying. A time or credit limit
+may still apply. The current step and the turn's time are at the end of
+the running turn.
 
 If Copilot doesn't confirm a stop, UAM can close the conversation and
 mark it stopped. Check for continuing work before sending another prompt.
@@ -113,11 +133,12 @@ live line to see individual steps.
 
 ## Each turn's todo list
 
-Open the live list to see what's done, in progress, waiting on another
-item or blocked. A finished turn's **Todo** card stays open with every item
-that turn left open or changed, up to 50 rows. Select its counts line to
-fold it. An item left “in progress” there describes the past turn. Use the
-turn history to trace changes and removed items.
+Find the current list in the **Todos** section of the work column. The
+item the work is at comes first, then the open and blocked items. A
+blocked item says why. Open **N done** for the finished items and
+**Earlier turns** for the lists earlier turns kept. Select an item to see
+what it waits on, its history and the agent that wrote it. Use the
+history to trace changes and removed items.
 
 ## Diagrams and code
 
@@ -458,16 +479,20 @@ Open **Changes → Finished — check the evidence** after a turn.
 
 ## Side panels
 
-On a wide screen, UAM reserves space to the right of the conversation.
-Opening or closing a panel at its default width keeps the messages and
-composer in place. Choose **Widen details** for more room, then
-**Restore details width** to return to the previous width.
+On a wide screen, Changes, a file, a preview, a command's output, pinned
+charts, published pages and the spec panel open at the right, in the
+work column's place, at about half of the pane. Close the panel to bring
+the column back. In Changes the file list is on top and the selected
+change is under it.
 
 To save a width for a panel, drag its divider or focus the divider and
-use the arrow keys. Double-click the divider or press Enter to reset it.
-On a smaller screen, the panel opens over the conversation.
+use the arrow keys. The conversation keeps at least 380 pixels. Double-
+click the divider or press Enter to reset it. Choose **Widen details**
+for more room, then **Restore details width** to return. On a smaller
+screen, the panel opens over the conversation.
 
-Opening Changes, a pinned chart, published page, command output or a file
-preview replaces the previous panel. If Escape leaves an interactive
-preview open, use **Close preview**. Look in the Thread menu for Charts
-or Terminal when the header has limited space.
+Opening one panel replaces the previous one. If Escape leaves an
+interactive preview open, use **Close preview**. The Thread menu also
+opens Changes, the branch, the merge request, pinned charts, published
+pages and the spec, so they stay one click away with the column closed.
+On a phone, the menu also holds Terminal.

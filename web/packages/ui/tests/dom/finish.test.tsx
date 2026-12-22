@@ -6,7 +6,10 @@ import { UamApp } from '@uam/ui';
 import { api, newRequestId, type TurnEvidence } from '../../src/api';
 import { install } from '../../src/mock/install';
 import * as data from '../../src/mock/data';
-import { composer, log, openTask, sidebar } from './render';
+import { composer, log, openChanges, openFromMenu, openTask, sidebar, wide } from './render';
+
+/** The finished turn's checks in the work column (`wide`): they say the evidence has come. */
+const checks = () => screen.findByRole('button', { name: /Show the evidence$/ });
 
 const before = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString();
 /** Marks t20 as last looked at `minutes` ago, as an earlier visit would have. */
@@ -102,8 +105,9 @@ describe('since you left', () => {
     // The Task last changed 42 minutes ago; the owner watched it until 30 minutes ago.
     localStorage.setItem('uam.viewed', JSON.stringify({ t20: before(69.5) }));
     seen(30);
+    wide();
     await openTask('t20');
-    await screen.findByRole('button', { name: /evidence available/ });
+    await checks();
     expect(screen.queryByText(/^Since you left/)).toBeNull();
   });
 
@@ -121,8 +125,9 @@ describe('since you left', () => {
   });
 
   test('a Task never opened in this browser has no strip', async () => {
+    wide();
     await openTask('t20');
-    await screen.findByRole('button', { name: /evidence available/ });
+    await checks();
     expect(screen.queryByText(/^Since you left/)).toBeNull();
   });
 
@@ -151,19 +156,15 @@ describe('since you left', () => {
 
 describe('evidence inside Changes', () => {
   test('shows the checks before the claims and marks what nothing backs', async () => {
-    const { user } = await openTask('t20');
-    const trigger = await screen.findByRole('button', { name: /Open changes.+evidence available/ });
-    expect(trigger.closest('header')).not.toBeNull();
-    const vcs = within(screen.getByRole('group', { name: 'Version control' }));
-    const changes = vcs.getByRole('button');
-    // The branch is under the composer, not on Changes.
-    expect(changes.textContent).not.toContain('feat/web-project-defaults-and-sidebar');
-    expect(changes).toBe(trigger);
-    expect(vcs.getAllByRole('button')).toHaveLength(1);
+    const user = userEvent.setup();
+    // The work column says how the turn's checks went; they open Changes, where the evidence is.
+    wide();
+    await openTask('t20');
+    const row = await checks();
+    expect(row.getAttribute('aria-label')).toBe('Checks unclear. Show the evidence');
     expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
     expect(log().queryByText('Ran the tests')).toBeNull();
-    expect(trigger.querySelector('[data-tone="warning"]')).not.toBeNull();
-    await user.click(trigger);
+    await user.click(row);
     const card = within(await screen.findByRole('region', { name: 'Finished — check the evidence' }));
     expect(card.queryByRole('region', { name: 'Commit' })).toBeNull();
     expect(card.queryByRole('textbox', { name: 'Commit message' })).toBeNull();
@@ -187,7 +188,7 @@ describe('evidence inside Changes', () => {
 
     expect(card.queryByRole('button', { name: 'Ask for changes' })).toBeNull();
     expect(card.queryByRole('button', { name: 'Review changes' })).toBeNull();
-    const panel = await screen.findByRole('dialog', { name: 'Changes' });
+    const panel = await screen.findByRole('complementary', { name: 'Changes' });
     expect(within(panel).getByRole('region', { name: 'Finished — check the evidence' })).toBeTruthy();
     // Commit, Push and Pull are the conversation's to ask for, not Changes'.
     expect(within(panel).queryByRole('region', { name: 'Commit' })).toBeNull();
@@ -219,7 +220,7 @@ describe('evidence inside Changes', () => {
       vi.restoreAllMocks();
     });
     const { user } = await openTask('t20');
-    await user.click(await screen.findByRole('button', { name: /evidence available/ }));
+    await openChanges(user);
     const card = within(await screen.findByRole('region', { name: 'Finished — check the evidence' }));
     const rows = within(card.getAllByRole('list')[0])
       .getAllByRole('listitem')
@@ -276,7 +277,7 @@ describe('evidence inside Changes', () => {
       vi.restoreAllMocks();
     });
     const { user } = await openTask('t20');
-    await user.click(await screen.findByRole('button', { name: /evidence available/ }));
+    await openChanges(user);
     const card = within(await screen.findByRole('region', { name: 'Finished — check the evidence' }));
     const tests = card.getByText('Ran the tests').closest('li')!;
     expect(tests.textContent).toContain('go test ./... · exit 0 · by subagent tester');
@@ -288,11 +289,11 @@ describe('evidence inside Changes', () => {
     await waitFor(() => expect(body).toHaveBeenCalledWith('t20', 's1', 'sa', expect.anything()));
   });
 
-  test('keyboard and close button dismiss Changes and restore branch focus', async () => {
+  test('Escape and the close button dismiss Changes and give focus back to what opened it', async () => {
     const { user } = await openTask('t20');
-    const trigger = await screen.findByRole('button', { name: /evidence available/ });
-    trigger.focus();
-    await user.keyboard('{Enter}');
+    await openChanges(user);
+    // From the column's sheet, which closed as Changes opened: focus goes back to the count line's Changes.
+    const trigger = document.getElementById('changes-link')!;
     const dialog = await screen.findByRole('dialog', { name: 'Changes' });
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     // The sheet focuses Refresh, whose tooltip owns Escape. Move to Close first.
@@ -300,15 +301,15 @@ describe('evidence inside Changes', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));
-    await user.click(trigger);
+    await openChanges(user);
     await user.click(await screen.findByRole('button', { name: 'Close changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById('changes-link')));
   });
 
   test('Show output opens the check’s whole output', async () => {
     const { user } = await openTask('t20');
-    await user.click(await screen.findByRole('button', { name: /evidence available/ }));
+    await openChanges(user);
     const tests = (await screen.findByText('Ran the tests')).closest('li')!;
     await user.click(within(tests).getByRole('button', { name: 'Show output' }));
     const output = await screen.findByRole('region', { name: 'Output of go test ./internal/vterm/... -run Redraw' });
@@ -316,7 +317,7 @@ describe('evidence inside Changes', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
   });
 
-  test('a chat-only turn has no review dot and opens Changes directly', async () => {
+  test('a chat-only turn has no checks row and opens Changes from the menu', async () => {
     const evidence = vi.spyOn(api, 'evidence');
     const { user } = await openTask('t-chart');
     await waitFor(() => expect(evidence).toHaveBeenCalled());
@@ -326,19 +327,17 @@ describe('evidence inside Changes', () => {
     });
     expect(log().getByText(/September had/)).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /evidence available/ })).toBeNull();
     expect(screen.queryByText('No tests, builds or linters ran in this turn.')).toBeNull();
-    const trigger = within(screen.getByRole('group', { name: 'Version control' })).getByRole('button');
-    // Nothing to review is no dot at all, not a grey one: the state never rests on colour alone.
-    expect(trigger.querySelector('[data-tone]')).toBeNull();
-    await user.click(trigger);
+    // No checks, no row for them; Changes still opens from the Thread's menu.
+    expect(screen.queryByRole('button', { name: /Show the evidence$/ })).toBeNull();
+    await openFromMenu(user, /^Changes/);
     expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
     evidence.mockRestore();
   });
 
   test('claims with no checks show the claims and one line saying nothing ran, and no empty rows', async () => {
     const { user } = await openTask('t3');
-    await user.click(await screen.findByRole('button', { name: /evidence available/ }));
+    await openFromMenu(user, /^Changes/);
     const section = await screen.findByRole('region', { name: 'Finished — check the evidence' });
     const card = within(section);
     expect(card.getByText('1 claim not verified')).toBeTruthy();
@@ -358,7 +357,7 @@ describe('evidence inside Changes', () => {
     install();
     // Without StrictMode's development double mount: the reads a production page makes.
     render(<UamApp />);
-    await screen.findByRole('button', { name: /evidence available/ });
+    await waitFor(() => expect(evidence.mock.calls.filter(([id, look]) => id === 't20' && !look)).toHaveLength(1));
     await new Promise((r) => setTimeout(r, 300));
     expect(evidence.mock.calls.filter(([id, look]) => id === 't20' && !look)).toHaveLength(1);
     evidence.mockRestore();
@@ -370,13 +369,13 @@ describe('evidence inside Changes', () => {
     install();
     render(<UamApp />);
     const user = userEvent.setup();
-    await screen.findByRole('button', { name: /evidence available/ });
+    await waitFor(() => expect(evidence.mock.calls.some(([id, look]) => id === 't20' && !look)).toBe(true));
     const aside = await sidebar();
     await user.click(aside.getByRole('button', { name: /Fix re-attach redraw regression/ }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: /evidence available/ })).toBeNull());
+    await screen.findByRole('heading', { level: 1, name: 'Fix re-attach redraw regression' });
     evidence.mockClear();
     await user.click(aside.getAllByRole('button', { name: /Replay focus events on re-attach/ })[0]);
-    await screen.findByRole('button', { name: /evidence available/ });
+    await screen.findByRole('heading', { level: 1, name: 'Replay focus events on re-attach' });
     await new Promise((r) => setTimeout(r, 300));
     // The other read of the same route is "Since you left" (`since`/`until`), from the look that ended on leaving.
     expect(evidence.mock.calls.filter(([id, look]) => id === 't20' && !look)).toHaveLength(1);
@@ -427,14 +426,14 @@ describe('evidence inside Changes', () => {
     const evidence = vi.spyOn(api, 'evidence');
     render(<UamApp />);
     const user = userEvent.setup();
-    await screen.findByRole('button', { name: /evidence available/ });
+    await waitFor(() => expect(evidence.mock.calls.some(([id, look]) => id === 't20' && !look)).toBe(true));
     const aside = await sidebar();
     await user.click(aside.getByRole('button', { name: /Fix re-attach redraw regression/ }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: /evidence available/ })).toBeNull());
+    await screen.findByRole('heading', { level: 1, name: 'Fix re-attach redraw regression' });
     await new Promise((r) => setTimeout(r, 300));
     evidence.mockClear();
     await user.click(aside.getAllByRole('button', { name: /Replay focus events on re-attach/ })[0]);
-    await screen.findByRole('button', { name: /evidence available/ });
+    await screen.findByRole('heading', { level: 1, name: 'Replay focus events on re-attach' });
     await new Promise((r) => setTimeout(r, 300));
     // The kept Task is on screen at once and its fresh detail replaces it in place: one view, one read of each.
     expect(evidence.mock.calls.filter(([id, look]) => id === 't20' && !look)).toHaveLength(1);
@@ -454,25 +453,26 @@ describe('evidence inside Changes', () => {
             });
           }),
     );
+    wide();
     await openTask('t20');
     await waitFor(() => expect(held.length).toBeGreaterThan(0));
     expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /evidence available/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Show the evidence$/ })).toBeNull();
     released = true;
     for (const release of held) release();
-    expect(await screen.findByRole('button', { name: /evidence available/ })).toBeTruthy();
+    expect(await checks()).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
     evidence.mockRestore();
   });
 
-  test('while the Task works, changed files show a steady amber dot and open Changes without an evidence popover', async () => {
+  test('while the Task works, its changed files are in the work column with no checks row, and the head opens Changes', async () => {
+    wide();
     const { user } = await openTask('t1');
-    expect(screen.queryByRole('button', { name: /evidence available/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
-    // The count is the Thread's own changed files, never its folder's; the dot is that there is something to look at.
-    const trigger = await screen.findByRole('button', { name: /^Open changes, \d+ files?$/ });
-    await waitFor(() => expect(trigger.querySelector('[data-tone="warning"]')).not.toBeNull());
-    await user.click(trigger);
-    expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
+    // The count is the Thread's own changed files, never its folder's.
+    const head = await screen.findByRole('button', { name: /^Open changes, \d+ files?$/ });
+    expect(screen.queryByRole('button', { name: /Show the evidence$/ })).toBeNull();
+    await user.click(head);
+    expect(await screen.findByRole('complementary', { name: 'Changes' })).toBeTruthy();
   });
 });

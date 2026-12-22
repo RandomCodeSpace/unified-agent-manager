@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
-import { StatusLine, statusLine } from '../../src/components/StatusLine';
+import { CountLine, liveLine, statusLine } from '../../src/components/StatusLine';
 import type { SessionDetail } from '../../src/api';
 
 test('while the conversation compacts, the live line says so with the breathing dot', () => {
@@ -12,21 +12,9 @@ test('while the conversation compacts, the live line says so with the breathing 
     interactions: [],
     subagents: [],
   } as unknown as SessionDetail;
-  const { container } = render(
-    <StatusLine
-      line={statusLine(session, true, true)}
-      session={session}
-      hidden={false}
-      jump={false}
-      onJump={() => {}}
-    />,
-  );
-  expect(container.textContent).toContain('Compacting the conversation');
-  // The breathing dot is the live slot's mark: the line is not the activity-coloured compacting words.
-  expect(container.querySelector('[data-breathing-dot]')).not.toBeNull();
-  // Plain words, not a button: nothing to peek at.
-  expect(screen.getByText('Compacting the conversation', { selector: '.sr-only' })).toBeTruthy();
-  expect(screen.queryByRole('button')).toBeNull();
+  expect(statusLine(session, true, true)).toMatchObject({ kind: 'working', lead: 'Compacting the conversation' });
+  // The breathing dot is the live step's mark (the transcript draws it).
+  expect(liveLine(session, true)).toEqual({ mark: 'dot', phase: 'Compacting the conversation', since: undefined });
 });
 
 test("a Task compacting mid-turn says so on its turn's live line, not in the header", async () => {
@@ -42,9 +30,10 @@ test("a Task compacting mid-turn says so on its turn's live line, not in the hea
   expect(header.getAttribute('aria-label')).toBe('State: Working');
   expect(within(header).getByText('Working').getAttribute('data-rung')).toBe('live');
   expect(header.textContent).not.toContain('Compacting');
+  expect(document.querySelector('[data-count-line]')?.textContent ?? '').not.toContain('Compacting');
 });
 
-test('automatic compaction beside the turn is a quiet note on a working line, not a Compacting state', () => {
+test('automatic compaction beside the turn is a quiet note on the count line, not a Compacting state', () => {
   const session = {
     id: 't',
     state: 'working',
@@ -55,19 +44,20 @@ test('automatic compaction beside the turn is a quiet note on a working line, no
     subagents: [],
   } as unknown as SessionDetail;
   const { container } = render(
-    <StatusLine
+    <CountLine
       line={statusLine(session, true, false)}
       session={session}
+      counts={{}}
+      showCounts
       hidden={false}
       jump={false}
       onJump={() => {}}
+      onOpen={() => {}}
     />,
   );
-  expect(container.textContent).toContain('Reading the files');
-  expect(container.textContent).toContain('Compacting in background');
+  // The intent is the transcript's live step: the line has the note alone, in words.
+  expect(container.textContent).not.toContain('Reading the files');
   expect(container.textContent).not.toContain('Compacting the conversation');
-  expect(screen.getByText('Reading the files. Compacting in background', { selector: '.sr-only' })).toBeTruthy();
-  // Words only, in the line's muted caption (css.test.ts): no ring.
-  expect(screen.getByText('Compacting in background')).toBeTruthy();
+  expect(screen.getByText('Compacting in background', { selector: '.sr-only' })).toBeTruthy();
   expect(container.querySelector('[data-spinner]')).toBeNull();
 });

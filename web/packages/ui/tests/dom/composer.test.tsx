@@ -3,7 +3,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import * as mockData from '../../src/mock/data';
 import { PHONE } from '../../src/components/ui/dialog';
-import { composer, fill, log, openMenu, openTask } from './render';
+import { composer, fill, log, openFromMenu, openMenu, openTask } from './render';
 
 const box = () => within(composer().form!);
 const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
@@ -425,7 +425,7 @@ describe('pickers', () => {
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Output of /context' })).toBeNull());
       expect(document.activeElement).toBe(composer());
       await run();
-      await user.click(screen.getByRole('button', { name: /^Open changes/ }));
+      await openFromMenu(user, /^Changes/);
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Output of /context' })).toBeNull());
       expect(await screen.findByRole('complementary', { name: 'Changes' })).toBeTruthy();
     } finally {

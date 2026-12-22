@@ -7,8 +7,6 @@ import {
   followUps,
   indexGroups,
   inFilter,
-  liveCommands,
-  liveSet,
   mainCall,
   matches,
   mergeOutline,
@@ -128,81 +126,6 @@ test('identity tones follow the call order within a reply of at most five calls;
   // Six calls with only two loaded: the full count decides, so no colours.
   const six = [user('u', 0), ...Array.from({ length: 6 }, (_, n) => call(`g${n}`, n + 1))];
   assert.equal(replyIndex(six, [agent('h0', 'g0'), agent('h1', 'g1')]).tones.size, 0);
-});
-
-test("the live set is the latest reply's subagents plus earlier running ones; empty once none runs, unless a row is open", () => {
-  const index = [user('u1', 0), call('c0', 1), call('c1', 2), user('u2', 10), call('c3', 11), call('c4', 12)];
-  const subagents = [
-    agent('old', 'c1', 'running'),
-    agent('older', 'c0'),
-    agent('new', 'c3', 'running'),
-    agent('done', 'c4', 'failed'),
-  ];
-  const latest = replyIndex(index, subagents).list.at(-1);
-  assert.deepEqual(
-    liveSet(latest, subagents).map((x) => [x.subagent.id, x.earlier]),
-    [
-      ['new', false],
-      ['done', false],
-      ['old', true],
-    ],
-  );
-  // Nothing running: the card goes, even with the latest reply's settled subagents.
-  const settled = [agent('new', 'c3'), agent('done', 'c4', 'failed')];
-  assert.deepEqual(liveSet(replyIndex(index, settled).list.at(-1), settled), []);
-  // An earlier one alone keeps it up.
-  const alone = [agent('old', 'c1', 'running')];
-  assert.deepEqual(
-    liveSet(replyIndex(index, alone).list.at(-1), alone).map((x) => x.earlier),
-    [true],
-  );
-  // The open row keeps the card (and itself) after the last one finished.
-  const after = [agent('old', 'c1'), agent('new', 'c3'), agent('done', 'c4', 'failed')];
-  const kept = liveSet(replyIndex(index, after).list.at(-1), after, 'old');
-  assert.deepEqual(
-    kept.map((x) => [x.subagent.id, x.earlier]),
-    [
-      ['new', false],
-      ['done', false],
-      ['old', true],
-    ],
-  );
-  assert.deepEqual(
-    liveSet(replyIndex(index, after).list.at(-1), after, 'new').map((x) => x.subagent.id),
-    ['new', 'done'],
-  );
-});
-
-test("the live rows hold every running background command and the ones the latest turn started; a running one keeps the latest reply's settled subagents up", () => {
-  const shell = (id, status, m) => ({ id, command: `cmd ${id}`, status, started_at: at(m) });
-  const tasks = {
-    known: true,
-    tasks: [
-      shell('old-done', 'completed', 1),
-      shell('old-server', 'running', 2),
-      shell('idle', 'idle', 3),
-      shell('new-done', 'failed', 11),
-    ],
-  };
-  assert.deepEqual(
-    liveCommands(tasks, at(10)).map((c) => c.id),
-    ['old-server', 'idle', 'new-done'],
-  );
-  // Before any turn only the running ones; none while their status is unknown.
-  assert.deepEqual(
-    liveCommands(tasks, undefined).map((c) => c.id),
-    ['old-server', 'idle'],
-  );
-  assert.deepEqual(liveCommands({ ...tasks, known: false }, at(10)), []);
-  // A shell its agent waits on (a subagent's ordinary command) is no background command.
-  assert.deepEqual(liveCommands({ known: true, tasks: [{ ...shell('sub', 'running', 12), sync: true }] }, at(10)), []);
-  assert.deepEqual(liveCommands(undefined, at(10)), []);
-  const index = [user('u1', 0), call('c3', 1)];
-  const settled = [agent('new', 'c3')];
-  assert.deepEqual(
-    liveSet(replyIndex(index, settled).list.at(-1), settled, undefined, undefined, true).map((x) => x.subagent.id),
-    ['new'],
-  );
 });
 
 test('background commands join the reply whose span holds their start, Fusion turns the message they routed; one without a start, the last group', () => {
@@ -509,58 +432,6 @@ test('a later run belongs to the reply whose span holds its start; the spawn run
   // A run before the first message, with only a reply after it, still lands nowhere.
   const early = [agent('b', 'c1', 'completed', { runs: [run(2, 'spawn'), run(0)] })];
   assert.equal(followUps(replyIndex(index, early)).size, 0);
-});
-
-test('a resumed running subagent stays a reference in the live rows, never a moved row; one still running from its spawn keeps its row', () => {
-  const index = [
-    user('u1', 0),
-    call('c1', 1),
-    call('c2', 2),
-    call('c0', 3),
-    user('u2', 10),
-    user('u3', 20),
-    call('c3', 21),
-  ];
-  const resumed = agent('back', 'c1', 'running', {
-    runs: [
-      { started_at: at(1), ended_at: at(3), status: 'completed', trigger: 'spawn' },
-      { started_at: at(22), status: 'running', trigger: 'user' },
-    ],
-  });
-  const between = agent('mid', 'c2', 'running', {
-    runs: [
-      { started_at: at(2), ended_at: at(4), status: 'completed', trigger: 'spawn' },
-      { started_at: at(11), status: 'running', trigger: 'agent' },
-    ],
-  });
-  const subagents = [resumed, between, agent('long', 'c0', 'running'), agent('new', 'c3', 'completed')];
-  const timings = ['u1', 'u2', 'u3'].map((u) => ({ id: `t-${u}`, user_item_id: u }));
-  const replies = replyIndex(index, subagents, timings);
-  const set = liveSet(replies.list.at(-1), subagents, undefined, followUps(replies));
-  assert.deepEqual(
-    set.map((x) => [x.subagent.id, x.earlier, x.ref?.turn, x.ref?.run.started_at]),
-    [
-      ['new', false, undefined, undefined],
-      ['back', true, 1, at(22)],
-      ['mid', true, 1, at(11)],
-      ['long', true, undefined, undefined],
-    ],
-  );
-  // Its run in the latest reply ended: still that reply's reference while another works.
-  const done = {
-    ...resumed,
-    status: 'completed',
-    runs: [resumed.runs[0], { ...resumed.runs[1], ended_at: at(23), status: 'completed' }],
-  };
-  const after = [done, agent('new', 'c3', 'running')];
-  const r2 = replyIndex(index, after);
-  assert.deepEqual(
-    liveSet(r2.list.at(-1), after, undefined, followUps(r2)).map((x) => [x.subagent.id, !!x.ref]),
-    [
-      ['new', false],
-      ['back', true],
-    ],
-  );
 });
 
 test("a reply's follow-ups join its index group, and open one for a reply that spawned none", () => {
