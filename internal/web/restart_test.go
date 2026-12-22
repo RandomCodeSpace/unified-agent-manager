@@ -406,6 +406,10 @@ func TestRestartNowWaitsForACLIUpdate(t *testing.T) {
 // is pending.
 func TestCancelRestartClearsPending(t *testing.T) {
 	path, w, _ := fakeBinary(t, "v1.0.0")
+	// Stage the replacement before the manager starts child processes. A fork
+	// during the write can hold the script open and cause ETXTBSY on exec.
+	next := path + ".next"
+	installBinary(t, next, "echo v1.1.0")
 	m, prov, ts, auth := restartManager(t, w)
 	_, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -433,7 +437,7 @@ func TestCancelRestartClearsPending(t *testing.T) {
 
 	// Newer-version pending restart cancelled back to available.
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	installBinary(t, path, "echo v1.1.0")
+	noErr(t, os.Rename(next, path))
 	code, st, body = serviceCall(t, ts, auth, http.MethodPost, "/api/service/restart")
 	if code != http.StatusOK || st.Restart != restartPending {
 		t.Fatalf("POST newer while working = %d %s", code, body)
