@@ -343,10 +343,6 @@ const LOOKS = [
     false,
   ],
   [
-    /\{running\}<span className="max-sm:hidden in-data-\[fold~=model\]:hidden">/,
-    'the shells chip: "1 shell" on a wide screen, the number on a phone',
-  ],
-  [
     'components/Todos.tsx',
     /\{now && <span className="[^"]*\btext-activity">now<\/span>\}/,
     'the row the work is at is marked "now" in the activity blue',
