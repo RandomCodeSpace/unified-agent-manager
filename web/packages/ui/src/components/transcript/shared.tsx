@@ -82,13 +82,15 @@ export const NO_STEERED: { id: string; peer: TurnPeer }[] = [];
 /** The started Threads that have a card: their `uam thread:` notes are not drawn as lines. */
 export const CardedThreads = createContext(NO_CARDS);
 
-/** Where the turn's head puts its slot for the reply's "no record" line (`NoRecordSlot`). */
-export const NoRecordSlotRef = createContext<((slot: HTMLElement | null) => void) | undefined>(undefined);
-
-/** Where the reply that ends a turn puts its slot for the turn's sign-off (`TurnHead`). */
-export const SignOffSlotRef = createContext<((slot: HTMLElement | null) => void) | undefined>(undefined);
-/** The slot itself: the sign-off renders into it, else in place at the turn's foot. */
-export const SignOffSlot = createContext<HTMLElement | null>(null);
+/**
+ * How the Thread's last turn ended early, said once, on its end line: the word in its tone, the cause and what to do
+ * in plain words (`sentence`), and what the provider said (`detail`), in the turn's details.
+ */
+export interface TurnEnding {
+  word: 'Failed' | 'Interrupted' | 'Stopped';
+  sentence?: string;
+  detail?: string;
+}
 
 export const sameList = <T,>(a: readonly T[], b: readonly T[]) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
@@ -312,6 +314,7 @@ export function Copyable({
   return (
     <div
       data-foot={foot ? '' : undefined}
+      title={side === 'left' && at ? `Sent ${dateTime(at)}` : undefined}
       className={cn(
         'group/copy relative flex flex-col',
         side === 'left' ? 'items-end' : foot && 'not-last:mb-3',
@@ -320,21 +323,27 @@ export function Copyable({
       {...(items.length ? context.shell : undefined)}
     >
       {children}
-      {/* Keep the actions in flow on hover. Below a narrow bubble they share 8px of the gap. */}
+      {/* The actions take no room while hidden: beside the owner's bubble, at its last line; under a reply's block. On
+          touch a long press opens them as a menu, so no row stands there for them. */}
       {foot && (
         <div
+          data-message-actions=""
           className={cn(
-            'z-[1] flex h-6 items-center gap-1 text-stamp tabular-nums text-muted opacity-0 transition-opacity duration-100 group-hover/copy:opacity-100 group-focus-within/copy:opacity-100 pointer-coarse:opacity-100',
+            'z-[1] flex h-6 items-center gap-1 text-stamp tabular-nums text-muted opacity-0 transition-opacity duration-100 group-hover/copy:opacity-100 group-focus-within/copy:opacity-100',
             side === 'left'
-              ? 'mt-1 -mr-1 -mb-2 flex-row-reverse gap-2 pointer-coarse:gap-5'
-              : 'absolute top-full left-0 -mt-1 -ml-1',
+              ? cn('absolute right-full bottom-0 mr-1 flex-row-reverse', !asides && 'pointer-coarse:hidden')
+              : 'absolute top-full left-0 -mt-1 -ml-1 pointer-coarse:opacity-100',
             (copied || asides) && 'opacity-100',
           )}
         >
           {action}
           {text && <CopyButton label={label} copied={copied} onClick={run} />}
           {at && (
-            <time dateTime={at} title={dateTime(at)} className="whitespace-nowrap">
+            <time
+              dateTime={at}
+              title={dateTime(at)}
+              className={cn('whitespace-nowrap', side === 'left' && 'hidden @4xl:inline')}
+            >
               {clockTime(at)}
             </time>
           )}

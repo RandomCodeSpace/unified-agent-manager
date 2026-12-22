@@ -651,24 +651,6 @@
     flex: none;
     background: linear-gradient(to right, transparent, var(--color-hairline-strong) 18%, var(--color-hairline-strong) 82%, transparent);
   }
-  /* A turn's sign-off after the reply that ends it (DESIGN.md turn sign-off): on the last paragraph's last
-     line, else on its own line under the reply's last block. Empty, it takes no room. */
-  .md > p:has(+ .md-sign:not(:empty)) {
-    display: inline;
-  }
-  .md > :has(+ .md-sign:not(:empty)) {
-    margin-bottom: 6px;
-  }
-  .md > :has(+ .md-sign:empty) {
-    margin-bottom: 0;
-  }
-  .md-sign:empty {
-    display: none;
-  }
-  :not(.md) > .md-sign {
-    display: block;
-    margin-top: 6px;
-  }
   /* The right margin stays in place while details open or close. A manual
      resize takes the left margin first, then narrows the conversation. */
   .task-columns > .task-chat {
@@ -882,18 +864,15 @@
       background: var(--color-faint);
     }
   }
-  /* Running text, the row lists and the facts grid fill the pane at any width (owner 2026-12-14: full width is the
-     default). Only these blocks, like cards, code and tables, fit their content, never wider than the pane. */
-  .transcript .md :is(.md-callout, .md-outline, blockquote, .md-steps) {
-    width: fit-content;
-    max-width: 100%;
-  }
+  /* Every block a reply holds (callouts, quotes, outlines, steps, code, tables, diagrams, cards) fills the pane's width
+     from one left edge, so no reply mixes widths (owner 2026-12-14: full width is the default). A callout is a tinted
+     left rule with its text, its title in its tone and in the text's size; a quote is the same rule without a tone. */
   .md-callout {
+    --callout-tone: var(--color-accent);
     margin: 10px 0;
-    padding: 9px 12px 10px;
-    border: 1px solid var(--color-hairline);
-    border-radius: var(--radius-md);
-    background: var(--color-raised);
+    padding: 6px 12px 7px;
+    border-left: 2px solid var(--callout-tone);
+    background: color-mix(in srgb, var(--callout-tone) 7%, transparent);
   }
   .md-callout > :last-child {
     margin-bottom: 0;
@@ -902,15 +881,9 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 3px;
-    font-size: var(--text-eyebrow);
+    margin-bottom: 2px;
     font-weight: 600;
-    letter-spacing: 0.66px;
-    text-transform: uppercase;
     color: var(--callout-tone);
-  }
-  .md-callout:is([data-callout='warning'], [data-callout='caution'], [data-callout='question'], [data-callout='blocker']) {
-    border-color: color-mix(in srgb, var(--callout-tone) 35%, var(--color-hairline));
   }
   .md-callout[data-callout='note'],
   .md-callout[data-callout='important'],
@@ -1204,9 +1177,9 @@
   .md-outline {
     margin: 0 0 12px;
     padding: 10px 14px;
-    border: 1px solid var(--color-hairline);
     border-radius: var(--radius-md);
     background: var(--color-raised);
+    box-shadow: var(--shadow-raised);
   }
   .md .md-outline h1 {
     margin: 0 0 6px;
@@ -1316,7 +1289,7 @@
     overflow-wrap: anywhere;
     border-radius: var(--radius-md);
     background: var(--color-code-bg);
-    box-shadow: var(--shadow-well);
+    box-shadow: var(--shadow-raised);
     font-size: 14px;
     line-height: 1.55;
   }
@@ -1327,9 +1300,8 @@
   }
   .md blockquote {
     margin: 10px 0;
-    padding: 6px 12px;
-    border-radius: var(--radius-sm);
-    background: var(--color-sunken);
+    padding: 2px 12px;
+    border-left: 2px solid var(--color-hairline-strong);
     color: var(--color-muted);
   }
   .md table {
@@ -1654,4 +1626,12 @@
 }
 .md-math-block .katex-display > .katex {
   text-align: left;
+}
+
+/* A reply's boxed blocks share one border, the raised ring of its cards and tables: a code block (not its sunken well)
+   and a drawn diagram (not its top and bottom rules) too. Outside the layers, so it holds over their utilities. */
+.transcript .md [class~='group/code'] {
+  border-width: 0;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
 }

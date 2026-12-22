@@ -1,36 +1,32 @@
 import { ChevronRight, ChevronUp } from 'lucide-react';
-import { Fragment, Suspense, lazy, memo, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { memo, useCallback, useRef, useState, type ReactNode } from 'react';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
-import { checkReceipt } from '../../lib/receipts';
+import { checkReceipt, type Stamp } from '../../lib/receipts';
 import type { IdentityTone } from '../../lib/subagents';
 import {
   completedDuration,
-  activeCalls,
   formatMs,
   isUamCall,
   localToolMs,
-  todoSql,
   type Entry,
+  type SummaryPart,
   type TurnSummary,
 } from '../../lib/transcript';
-import { clockTime, dateTime } from '../common';
+import { openCall } from '../../lib/turnState';
+import { dateTime } from '../common';
 import { DetailVisibility, useDisclosure } from '../Details';
-import { NoRecordSlot } from '../Receipts';
+import { NoRecord, Receipts, useReceipts } from '../Receipts';
 import { useReferenceLedger } from '../References';
-import { SubagentChip, useFusionRoute, useLocateItem, useScope } from '../Subagents';
+import { SubagentChip, useLocateItem } from '../Subagents';
+import { TurnWaybill } from '../TurnWaybill';
 import { Button } from '../ui/button';
-import { UamMark } from '../ui/uam';
 import { Collapse } from '../ui/collapse';
-import { PHONE } from '../ui/dialog';
+import { UamMark } from '../ui/uam';
+import { LiveLine } from './liveLine';
 import {
   NO_SUBAGENTS,
   NO_TONES,
-  NoRecordSlotRef,
-  SignOffSlot,
-  SignOffSlotRef,
-  dotted,
   sameEntries,
   sameList,
   sameTones,
@@ -38,57 +34,69 @@ import {
   type RenderContext,
   type ReplyEnd,
   type TurnChange,
+  type TurnEnding,
 } from './shared';
-import { LiveStep, WorkingTail, ownsProduct, toolProgress } from './tools';
 import { Timeline } from './timeline';
 import { useTurnOutcome } from './turnOutcome';
-import { openCall } from '../../lib/turnState';
 
-const TurnWaybill = lazy(() => import('../TurnWaybill').then((m) => ({ default: m.TurnWaybill })));
+const NO_STAMPS: Stamp[] = [];
 
 /**
- * One turn: what stands in the answer, then its sign-off. The reply that ends the turn holds the
- * sign-off's slot after its last words; the sign-off holds the slot for the reply's "no record" line (Receipts).
+ * One turn: what stands in the answer, then its end line (or, while it runs, its live line). The words and the line
+ * are one group: the shell's 12px gap holds them together.
  */
 export function TurnShell({
   replyKey,
   live,
-  progress,
   head,
   children,
-}: Readonly<{ replyKey: string; live: boolean; progress: ReactNode; head: ReactNode; children: ReactNode }>) {
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const [sign, setSign] = useState<HTMLElement | null>(null);
+}: Readonly<{ replyKey: string; live: boolean; head: ReactNode; children: ReactNode }>) {
   return (
     <div data-reply={replyKey} className="group/turn flex flex-col gap-3">
-      <SignOffSlotRef.Provider value={setSign}>
-        <NoRecordSlot.Provider value={slot}>{children}</NoRecordSlot.Provider>
-      </SignOffSlotRef.Provider>
+      {children}
       <div
         data-turn-progress={live ? replyKey : undefined}
         className={live ? 'flex min-w-0 flex-col gap-2 empty:hidden' : 'contents'}
       >
-        {progress}
-        <NoRecordSlotRef.Provider value={setSlot}>
-          <SignOffSlot.Provider value={sign}>{head}</SignOffSlot.Provider>
-        </NoRecordSlotRef.Provider>
+        {head}
       </div>
     </div>
   );
 }
 
-/** The turn sign-off (DESIGN.md turn sign-off): one quiet caption row beneath the reply on desktop; on narrow screens it wraps whole onto the next line, then within itself. */
-const SIGN =
-  'inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 align-baseline text-caption tabular-nums text-muted select-none sm:flex sm:min-h-6';
-/** A ghost `xs` Button on the sign-off, kept to the caption line's 20px: its hit area reaches past the line. Its width may pass the line's by the 8px its margins take back, or a button alone on the line is clipped. */
-const SIGN_BUTTON =
-  '-mx-1 flex h-5 min-w-0 max-w-[calc(100%+--spacing(2))] justify-start gap-1 px-1 text-left font-normal pointer-coarse:after:-inset-y-3 [&_svg]:size-3';
-/** The status row a turn shows before any of it lands: "Working 8s", then "Took 12s" when it ends without one. */
-const HEAD = 'flex min-h-7 flex-wrap items-center gap-x-2 gap-y-0.5 py-0.5 text-ui tabular-nums text-muted';
+/** The end line's row (DESIGN.md turn end): one caption row, never wrapped; what does not fit is cut, never moved. */
+const END = 'flex h-6 min-w-0 max-w-full items-center gap-2 text-caption tabular-nums text-muted whitespace-nowrap';
+/** A ghost `xs` Button inside the end line, kept to the caption line's 20px; its hit area reaches past the line. */
+const LINE_BUTTON =
+  '-mx-1 h-5 min-w-0 gap-1 px-1 font-normal text-muted hover:text-ink aria-expanded:text-ink pointer-coarse:after:-inset-y-3 [&_svg]:size-3';
 
-/** The tip on a turn's duration slot: whether the time shown was recorded. */
-const durationTitle = (elapsed: string | null) =>
-  elapsed ? 'Recorded foreground turn duration' : 'Turn duration was not recorded.';
+/** A turn's length for its end line: "12s", "4m 10s", then whole minutes from ten minutes on ("28m"). */
+export function lineDuration(timing: TurnTiming | undefined): string | null {
+  const full = completedDuration(timing);
+  if (!full) return null;
+  return /^(?:[1-9]\d+)m \d+s$/.test(full) ? full.replace(/ \d+s$/, '') : full;
+}
+
+/** The word for a turn that ended early, and its tone: the owner's stop, uam's restart, the provider's failure. */
+function earlyEnd(timing: TurnTiming | undefined, ending: TurnEnding | undefined) {
+  if (ending) return ending;
+  if (timing?.state === 'cancelled') return { word: 'Stopped' as const };
+  if (timing?.state === 'failed') return { word: 'Failed' as const };
+  return undefined;
+}
+const EARLY_TONE = { Stopped: 'text-ink', Interrupted: 'text-warning', Failed: 'text-error' } as const;
+
+/**
+ * Text uam writes for the agent ("uam budget: …", "uam fuse: …") is not an error of the owner's: say what happened in
+ * plain words, or nothing.
+ */
+export function ownerReason(reason: string | undefined): string | undefined {
+  if (!reason) return undefined;
+  if (/^uam budget:/i.test(reason)) return 'the Thread reached its budget, so uam held the call';
+  const fuse = /^uam fuse: (\S+) refused (\d{3})\b[^;]*;\s*reopens (.+)$/i.exec(reason);
+  if (fuse) return `uam paused calls to ${fuse[1]} after it refused them (${fuse[2]}); they open again at ${fuse[3]}`;
+  return /^uam [\w-]+:/i.test(reason) ? undefined : reason;
+}
 
 /** The ended turn's time split, "model 41s · local 3s · waiting on you 5m", each part only when recorded. */
 function timeSplit(timing: TurnTiming, entries: Entry[]): string {
@@ -103,83 +111,21 @@ function timeSplit(timing: TurnTiming, entries: Entry[]): string {
     .join(' · ');
 }
 
-const agentWorking = <span className="font-medium text-activity">Working</span>;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The sign-off's time: "Took 6s", a button to the turn's waybill once its tokens were counted.
- * When the turn ended and how its time split are its tip; with no recorded duration it says when the turn ended.
- */
-function TurnTook({ timing, at, entries }: Readonly<{ timing?: TurnTiming; at?: string; entries: Entry[] }>) {
-  const [button, setButton] = useState<HTMLButtonElement | null>(null);
-  const [reader, setReader] = useState<{ open: boolean; phone: boolean } | null>(null);
-  const elapsed = completedDuration(timing);
-  if (!elapsed && !at) return null;
-  const split = elapsed && timing ? timeSplit(timing, entries) : '';
-  const title = [at ? `Ended ${dateTime(at)}` : '', elapsed ? split : durationTitle(null)].filter(Boolean).join(' · ');
-  // A turn the owner stopped says so: it did not finish.
-  const lead = timing?.state === 'cancelled' ? 'Stopped after' : 'Took';
-  // The time the turn waited for the owner is not in Took: said beside it, so the two add up to the wall time.
-  const waited = (timing?.paused_ms ?? 0) >= 1000 ? formatMs(timing!.paused_ms!) : null;
-  const words = elapsed ? (
-    <>
-      {lead} <span className="font-medium text-muted">{elapsed}</span>
-      {waited && <> · waited {waited} for you</>}
-    </>
-  ) : (
-    <time dateTime={at}>{clockTime(at!)}</time>
-  );
-  if (!elapsed || !timing?.output_tokens)
-    return (
-      <span title={title} className="whitespace-nowrap">
-        {words}
-      </span>
-    );
-  return (
-    <>
-      <Button
-        ref={setButton}
-        data-turn-waybill=""
-        variant="ghost"
-        size="xs"
-        aria-haspopup="dialog"
-        aria-expanded={!!reader?.open}
-        aria-label={`${lead} ${elapsed}${waited ? `, waited ${waited} for you` : ''}. Show this turn's waybill`}
-        title={title}
-        className={cn(SIGN_BUTTON, 'text-muted aria-expanded:bg-fill-strong aria-expanded:text-ink')}
-        onClick={() => setReader({ open: true, phone: window.matchMedia(PHONE).matches })}
-      >
-        {words}
-      </Button>
-      {reader && (
-        <Suspense fallback={null}>
-          <TurnWaybill
-            timing={timing}
-            anchor={button}
-            phone={reader.phone}
-            open={reader.open}
-            onClose={() => setReader((r) => r && { ...r, open: false })}
-            onClosed={() => setReader(null)}
-          />
-        </Suspense>
-      )}
-    </>
-  );
-}
-
-/**
- * A turn's sign-off (DESIGN.md turn sign-off): after the last words of the reply that ends the turn,
- * else on its own line at the turn's foot. Ended: "Took 6s" (`TurnTook`), the failures in `error`,
- * the counts, "1 thought · 2 commands ›", a button that opens the turn's steps under the line
- * (mounted on the first open only), the subagent chip, the outcome chips and, on hover or focus,
- * copy and the turn's menu. During a turn the strip owns progress and timing. The counts
- * still open the timeline, including the current tool before any counts have landed.
+ * A turn's end (DESIGN.md turn end), or while it runs its live line (`LiveLine`). Ended, one row: "28m · 2 files +52 −3 ›".
+ * The time, without "Took"; the files only when the turn changed files, opening the turn's changes; then, only because
+ * the owner must know, the claims the record contradicts and an early end ("Stopped", "Interrupted", "Failed"). The rest
+ * of the line opens the details under it: the activity counts and timeline, the time and token split, the test result,
+ * the claims, the side questions, the subagents and the links. Copy and the turn's menu end the row on hover, on
+ * focus and on touch.
  */
 export const TurnHead = memo(
   function TurnHead({
     id,
     agentId,
     working,
-    compacting,
     timing,
     at,
     summary,
@@ -187,32 +133,35 @@ export const TurnHead = memo(
     ctx,
     subagents = NO_SUBAGENTS,
     calls = subagents.length,
-    chip = true,
     replyKey,
     tones = NO_TONES,
     reply,
+    noReply = false,
     caption,
     end,
     edits,
     gitlab,
+    stamps = NO_STAMPS,
+    ending,
   }: Readonly<{
-    /** The reply that ends the turn: the sign-off copies it. */ reply?: Item;
+    /** The reply that ends the turn: the line copies it. */ reply?: Item;
+    /** The turn ended without a reply of the main agent's. */ noReply?: boolean;
     /** A visual's short caption stays available in the turn's activity. */ caption?: boolean;
     /** The turn's end, once a reply ends it: its outcome and menu. */ end?: ReplyEnd;
     /** The files the turn's edit calls named. */ edits?: TurnChange;
     /** The turn's items that can name GitLab items. */ gitlab?: Item[];
+    /** The final reply's claims against the turn's record. */ stamps?: Stamp[];
+    /** How the Thread's last turn ended early, said once: on this line. */ ending?: TurnEnding;
     id: string;
     agentId?: string;
     working: boolean;
-    compacting: boolean;
     timing?: TurnTiming;
     /** When the turn ended: its recorded end, else its last reply's time. */ at?: string;
     summary: TurnSummary;
     entries: Entry[];
     ctx: RenderContext;
-    /** The subagents the reply spawned: a chip beside the counts that opens their list in the strip's sheet. */ subagents?: Subagent[];
+    /** The subagents the reply spawned: a chip in the details that opens their list in the strip's sheet. */ subagents?: Subagent[];
     /** The reply's `task` calls, loaded or not. */ calls?: number;
-    /** False while the live rows at the foot show the same subagents under their own chip. */ chip?: boolean;
     /** The reply's key (its message's id, "start" before any): the chip opens the sheet's list filtered to it. */ replyKey?: string;
     tones?: ReadonlyMap<string, IdentityTone>;
   }>) {
@@ -221,249 +170,213 @@ export const TurnHead = memo(
     const scopedId = agentId ? encodeURIComponent(JSON.stringify([agentId, id])) : id;
     const [open, setOpen] = useDisclosure(`${scope}:${scopedId}`);
     const [opened, setOpened] = useState(open);
-    const cardRef = useRef<HTMLSpanElement>(null);
+    const lineRef = useRef<HTMLDivElement>(null);
     const ledger = useReferenceLedger({
       id: `${scope}-${scopedId}`,
       sessionId: agentId ? undefined : ctx.sessionId,
       reply,
       end: end?.at,
     });
-    const outcome = useTurnOutcome({ reply, end, edits, gitlab, replyActions: ctx.replyActions, anchorRef: cardRef });
+    const outcome = useTurnOutcome({ reply, end, edits, gitlab, replyActions: ctx.replyActions, anchorRef: lineRef });
+    const { contradicted, unrecorded } = useReceipts(stamps);
     const locate = useLocateItem();
-    const lastCheck = !agentId && checkReceipt(entries.flatMap((e) => (e.item ? [e.item] : [])));
-    // A structured failing test tally belongs here even before the final reply.
-    // A new pending test run supersedes it. Other live failures already have a line.
-    const liveFailure =
-      lastCheck &&
-      lastCheck.tone === 'error' &&
-      entries.some(
-        ({ item }) => item?.id === lastCheck.id && item.tool?.status === 'completed' && item.tool.tests?.failed,
-      );
-    const check = (!working && end) || liveFailure ? lastCheck : null;
-    const noRecord = useContext(NoRecordSlotRef);
-    const slot = useContext(SignOffSlot);
-    const failures = summary.parts.filter((p) => p.tone === 'error');
-    // The change chip states the files changed, with their lines: the counts leave them out then, unless nothing else would open the steps.
-    const others = summary.parts.filter((p) => p.tone !== 'error' && !(outcome.changed && p.kind === 'changed'));
-    const counts = others.length ? others : summary.parts.filter((p) => p.tone !== 'error');
-    const text = summary.parts
-      .filter((p) => counts.includes(p) || p.tone === 'error')
-      .map((p) => p.text)
-      .join(' · ');
+    const check = !working && end && !agentId ? checkReceipt(entries.flatMap((e) => (e.item ? [e.item] : []))) : null;
     const domId = `${scope}-${scopedId}`;
     const timelineId = `${domId}-timeline`;
     const toggle = () => {
       setOpened(true);
       setOpen((o) => !o);
     };
-    const headButton = useRef<HTMLButtonElement>(null);
-    // Moving into the sign-off portal replaces the button. Keep keyboard focus
-    // with it only when the reader was using it, without moving the viewport.
-    const restoreFocus = useRef(false);
-    const attachButton = useCallback((button: HTMLButtonElement | null) => {
-      const previous = headButton.current;
-      headButton.current = button;
-      if (!button) {
-        restoreFocus.current = !!previous && previous.ownerDocument.activeElement === previous;
-      } else if (restoreFocus.current) {
-        restoreFocus.current = false;
-        if (button.ownerDocument.activeElement === button.ownerDocument.body) button.focus({ preventScroll: true });
-      }
-    }, []);
-    // The foot of open steps folds them too: the sign-off comes back into view, so a long list
-    // never has to be scrolled back up to close, and focus returns to the counts.
+    const toggleButton = useRef<HTMLButtonElement>(null);
+    // The foot of open details folds them too: the line comes back into view, so a long list never has to be
+    // scrolled back up to close, and focus returns to the line.
     const collapse = () => {
-      headButton.current?.scrollIntoView({ block: 'nearest' });
-      headButton.current?.focus({ preventScroll: true });
+      toggleButton.current?.scrollIntoView({ block: 'nearest' });
+      toggleButton.current?.focus({ preventScroll: true });
       setOpen(false);
     };
-    const route = useFusionRoute();
-    const stripTool = useScope((d) => (working && !agentId ? d.stripTool : undefined));
-    // The strip already names its command. A background shell or an agent also has
-    // its own row. Keep the latest other open call in the same slot across frames.
-    const commands = useScope((d) => (working && !agentId ? d.commands : undefined));
-    const { current, count } =
-      working && !compacting
-        ? activeCalls(
-            entries,
-            ctx,
-            stripTool,
-            (item) => ownsProduct(item) || !!commands?.some((c) => c.id === item.tool?.shell_id),
-          )
-        : { current: undefined, count: 0 };
-    const activityOnly =
-      !summary.parts.length &&
-      (count > 1 ||
-        (!!current && current.id === stripTool) ||
-        open ||
-        entries.some(({ item }) => item && todoSql(item)));
-    const step =
-      !open &&
-      current &&
-      (current.id === stripTool ? (
-        toolProgress(current.tool)
-      ) : (
-        <LiveStep
-          key={current.id}
-          item={current}
-          live
-          sessionId={ctx.sessionId!}
-          approvals={ctx.approvals.get(current.id)}
+    const attach = useCallback((button: HTMLButtonElement | null) => {
+      toggleButton.current = button;
+    }, []);
+
+    const elapsed = working ? null : lineDuration(timing);
+    const early = working ? undefined : earlyEnd(timing, ending);
+    const details =
+      summary.count > 0 ||
+      subagents.length > 0 ||
+      !!check ||
+      !!ledger.summary ||
+      contradicted.length + unrecorded.length > 0 ||
+      !!outcome.chips ||
+      !!timing?.output_tokens ||
+      !!ending?.detail;
+    const said = [
+      early && `${early.word}${early.sentence ? `: ${early.sentence}` : ''}`,
+      elapsed,
+      outcome.files && outcome.filesLabel,
+      contradicted.length > 0 && `${plural(contradicted.length, 'claim')} contradicted`,
+      noReply && 'No reply',
+    ].filter(Boolean) as string[];
+
+    let line: ReactNode = null;
+    if (working) {
+      line = (
+        <LiveLine
+          ref={attach}
+          timing={timing}
+          agent={!!agentId}
+          open={open}
+          controls={opened ? timelineId : undefined}
+          onToggle={toggle}
         />
-      ));
-    const took = !working && !!(completedDuration(timing) || at);
-    const facts = [
-      working && agentId && agentWorking,
-      count > 1 && <span>{count} open calls</span>,
-      working && !agentId && route && <span title={route.hint}>{route.text}</span>,
-      took && <TurnTook timing={timing} at={at} entries={entries} />,
-      // The agent was told to wrap up near the budget: the reply's early stop has its reason in the turn.
-      !working && !agentId && timing?.budget_wrap_at && (
-        <span
-          className="whitespace-nowrap text-warning"
-          title="uam told the agent to wrap up near the Thread's budget. Change it in Tools > Usage."
+      );
+    } else if (said.length > 0 || details) {
+      const parts: ReactNode[] = [
+        early && (
+          <span key="early" className={cn('min-w-0 truncate', EARLY_TONE[early.word])} title={early.sentence}>
+            {early.word}
+            {early.sentence && `: ${early.sentence}`}
+          </span>
+        ),
+        elapsed && (
+          <span key="time" className="shrink-0" title={at ? `Ended ${dateTime(at)}` : undefined}>
+            {elapsed}
+          </span>
+        ),
+        outcome.files && (
+          <span key="files" className="relative z-[1] flex shrink-0">
+            {outcome.files}
+          </span>
+        ),
+        contradicted.length > 0 && (
+          <span
+            key="claims"
+            className="shrink-0 text-error"
+          >{`${plural(contradicted.length, 'claim')} contradicted`}</span>
+        ),
+        noReply && (
+          <span key="none" className="shrink-0">
+            No reply
+          </span>
+        ),
+      ].filter(Boolean);
+      line = (
+        <div
+          ref={lineRef}
+          id={domId}
+          data-turn-end=""
+          data-history-anchor={`turn-head-${id}`}
+          data-history-items={JSON.stringify(entries.flatMap((entry) => (entry.item ? [entry.item.id] : [])))}
+          className={END}
         >
-          {`Budget: wrap-up at ${timing.budget_wrap_at}%`}
-        </span>
-      ),
-      ...failures.map((p) => (
-        <span className="min-w-0 max-w-full truncate whitespace-nowrap text-error" title={p.reason}>
-          {p.reason ? `${p.text}: ${p.reason}` : p.text}
-        </span>
-      )),
-    ].filter(Boolean);
-    const tail = <WorkingTail working={working} turnId={replyKey ?? id} current={step} />;
-    const showLine =
-      !working || facts.length > 0 || counts.length > 0 || activityOnly || (subagents.length > 0 && chip) || !!edits;
-    // A live call is either a timeline step or the foot row. Never mount both DOM targets.
-    const mountSteps = opened && (open || !current);
-    const line = (
-      <span
-        ref={cardRef}
-        id={domId}
-        data-history-anchor={`turn-head-${id}`}
-        data-history-items={JSON.stringify(entries.flatMap((entry) => (entry.item ? [entry.item.id] : [])))}
-        className={SIGN}
-      >
-        {dotted(facts)}
-        {facts.length > 0 && (activityOnly || counts.length > 0) && (
-          <span aria-hidden="true" className="text-faint">
-            ·
+          <span className="group/line relative flex min-w-0 items-center gap-1.5">
+            {details && (
+              <button
+                ref={attach}
+                type="button"
+                data-turn-steps=""
+                aria-expanded={open}
+                aria-controls={opened ? timelineId : undefined}
+                aria-label={`${said.join(', ')}${said.length ? '. ' : ''}Show this turn's details`}
+                className="absolute -inset-x-1 inset-y-0 rounded-sm pointer-coarse:-inset-y-2.5"
+                onClick={toggle}
+              />
+            )}
+            {parts.flatMap((part, i) => [
+              i > 0 && (
+                <span key={`dot-${i}`} aria-hidden="true" className="pointer-events-none text-faint">
+                  ·
+                </span>
+              ),
+              part,
+            ])}
+            {details && (
+              <ChevronRight
+                aria-hidden="true"
+                className={cn(
+                  'pointer-events-none size-3 shrink-0 text-faint transition-transform duration-120 ease-app group-hover/line:text-ink',
+                  open && 'rotate-z-90',
+                )}
+              />
+            )}
           </span>
-        )}
-        {(activityOnly || counts.length + failures.length > 0) && (
-          <Button
-            ref={attachButton}
-            data-turn-steps=""
-            variant="ghost"
-            size="xs"
-            aria-expanded={open}
-            aria-controls={mountSteps ? timelineId : undefined}
-            title={text}
-            aria-label={
-              activityOnly
-                ? 'Show the activity of this turn'
-                : `${[...counts, ...failures].map((p) => p.text).join(', ')}. Show the activity of this turn`
-            }
-            className={cn(
-              SIGN_BUTTON,
-              summary.tone === 'attention' ? 'text-attention' : 'text-muted aria-expanded:text-ink',
-            )}
-            onClick={toggle}
-          >
-            {!open && entries.some(({ item }) => item?.tool && !openCall(item.tool.status) && isUamCall(item.tool)) && (
-              <UamMark mono className="size-3.5" />
-            )}
-            {activityOnly && 'Activity'}
-            {counts.length > 0 && (
-              <span className="min-w-0 truncate">
-                {counts.map((p, k) => (
-                  <Fragment key={k}>
-                    {k > 0 && (
-                      <span aria-hidden="true" className="mx-1.5 text-faint">
-                        ·
-                      </span>
-                    )}
-                    <span>{p.text}</span>
-                  </Fragment>
-                ))}
-              </span>
-            )}
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                'size-3 shrink-0 text-faint transition-transform duration-120 ease-app',
-                open && 'rotate-z-90',
-              )}
-            />
-          </Button>
-        )}
-        {ledger.summary && (
-          <Button
-            data-turn-references=""
-            variant="ghost"
-            size="xs"
-            aria-expanded={ledger.open}
-            aria-controls={ledger.opened ? ledger.listId : undefined}
-            title={ledger.summary}
-            aria-label={`${ledger.summary.replaceAll(' · ', ', ')}. Show the references this reply cites`}
-            className={cn(SIGN_BUTTON, 'text-muted aria-expanded:text-ink')}
-            onClick={ledger.toggle}
-          >
-            <span className="min-w-0 truncate">{ledger.summary}</span>
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                'size-3 shrink-0 text-faint transition-transform duration-120 ease-app',
-                ledger.open && 'rotate-z-90',
-              )}
-            />
-          </Button>
-        )}
-        {subagents.length > 0 && chip && (
-          <SubagentChip subagents={subagents} calls={calls} tones={tones} reply={replyKey} />
-        )}
-        {/* What the turn left follows the counts; the reply's "no record" line (Receipts) lands in its slot once the turn ended. */}
-        <span data-outcome="" className="contents">
-          {check && (
-            <Button
-              variant="ghost"
-              size="xs"
-              className={cn(SIGN_BUTTON, {
-                'text-success': check.tone === 'success',
-                'text-error': check.tone === 'error',
-                'text-warning': check.tone === 'warning',
-                'text-muted': check.tone === 'muted',
-              })}
-              onClick={locate ? () => void locate(check.id) : toggle}
-              aria-label={`${check.text}. Show the command`}
-            >
-              {check.text}
-            </Button>
+          {outcome.actions && (
+            <span className="flex shrink-0 opacity-0 transition-opacity duration-100 group-hover/turn:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100">
+              {outcome.actions}
+            </span>
           )}
-          {outcome.chips}
-        </span>
-        {!working && <span ref={noRecord} data-no-record="" className="contents" />}
-        {outcome.actions && (
-          <span className="opacity-0 transition-opacity duration-100 group-hover/turn:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100">
-            {outcome.actions}
-          </span>
-        )}
-      </span>
-    );
+        </div>
+      );
+    }
+    // The open call's step is the timeline's while it runs; the details mount on the first open only.
+    const mountSteps = opened;
     return (
       <>
-        {showLine &&
-          (slot ? (
-            createPortal(line, slot)
-          ) : (
-            <div className="not-first:-mt-1 [[aria-label=Question]+&]:mt-0">{line}</div>
-          ))}
+        {line}
         {outcome.reader}
         {mountSteps && (
           <Collapse open={open} appear className="-mt-3" inner="pt-2">
-            <div aria-hidden="true" className="fade-rule" />
             <DetailVisibility open={open}>
+              <div data-turn-details="" className="flex flex-col gap-2 pb-2 text-caption text-muted">
+                {ending && (ending.sentence || ending.detail) && (
+                  <div className="flex flex-col gap-1">
+                    {ending.sentence && <p className={EARLY_TONE[ending.word]}>{ending.sentence}</p>}
+                    {ending.detail && <p className="m-0 break-words whitespace-pre-wrap">{ending.detail}</p>}
+                  </div>
+                )}
+                <TurnFacts
+                  summary={summary}
+                  timing={working ? undefined : timing}
+                  at={working ? undefined : at}
+                  entries={entries}
+                  agent={!!agentId}
+                />
+                {(check || ledger.summary || subagents.length > 0 || outcome.chips) && (
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                    {check && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className={cn(LINE_BUTTON, {
+                          'text-success': check.tone === 'success',
+                          'text-error': check.tone === 'error',
+                          'text-warning': check.tone === 'warning',
+                        })}
+                        onClick={locate ? () => void locate(check.id) : undefined}
+                        aria-label={`${check.text}. Show the command`}
+                      >
+                        {check.text}
+                      </Button>
+                    )}
+                    {subagents.length > 0 && (
+                      <SubagentChip subagents={subagents} calls={calls} tones={tones} reply={replyKey} />
+                    )}
+                    {ledger.summary && (
+                      <Button
+                        data-turn-references=""
+                        variant="ghost"
+                        size="xs"
+                        aria-expanded={ledger.open}
+                        aria-controls={ledger.opened ? ledger.listId : undefined}
+                        title={ledger.summary}
+                        aria-label={`${ledger.summary.replaceAll(' · ', ', ')}. Show the references this reply cites`}
+                        className={LINE_BUTTON}
+                        onClick={ledger.toggle}
+                      >
+                        <span className="min-w-0 truncate">{ledger.summary}</span>
+                        <ChevronRight
+                          aria-hidden="true"
+                          className={cn('size-3 shrink-0 text-faint', ledger.open && 'rotate-z-90')}
+                        />
+                      </Button>
+                    )}
+                    {outcome.chips}
+                  </div>
+                )}
+                {ledger.list}
+                <Receipts stamps={contradicted} />
+                {unrecorded.length > 0 && <NoRecord stamps={unrecorded} />}
+              </div>
               <Timeline id={timelineId} entries={entries} ctx={ctx} agentId={agentId} />
               {caption && reply && (
                 <p data-history-anchor={reply.id} className="pb-2 text-caption text-muted">
@@ -483,8 +396,6 @@ export const TurnHead = memo(
             </Button>
           </Collapse>
         )}
-        {ledger.list}
-        {tail}
       </>
     );
   },
@@ -494,13 +405,11 @@ export const TurnHead = memo(
       a.id === b.id &&
       a.agentId === b.agentId &&
       a.working === b.working &&
-      a.compacting === b.compacting &&
       Object.is(a.ctx.liveSince, b.ctx.liveSince) &&
       a.timing === b.timing &&
       a.at === b.at &&
       sameList(a.subagents ?? NO_SUBAGENTS, b.subagents ?? NO_SUBAGENTS) &&
       a.calls === b.calls &&
-      a.chip === b.chip &&
       a.replyKey === b.replyKey &&
       sameTones(a.tones ?? NO_TONES, b.tones ?? NO_TONES, b.subagents ?? NO_SUBAGENTS) &&
       a.ctx.live === b.ctx.live &&
@@ -512,43 +421,107 @@ export const TurnHead = memo(
       sameEntries(a.entries, b.entries) &&
       a.entries.every((e) => !e.item || a.ctx.subagentOf?.(e.item) === b.ctx.subagentOf?.(e.item)) &&
       a.reply === b.reply &&
+      a.noReply === b.noReply &&
       a.caption === b.caption &&
       a.end === b.end &&
       a.edits === b.edits &&
-      a.gitlab === b.gitlab
+      a.gitlab === b.gitlab &&
+      a.stamps === b.stamps &&
+      a.ending === b.ending
     );
   },
 );
 
 /**
- * The status row of a turn with nothing in it yet (DESIGN.md turn status), gone once its first
- * entry lands: "Working" for a subagent, "Took 12s" once it
- * ended, "Took 3s · No reply" when it ended with no reply, thought or call. Without a recorded
- * duration an ended turn keeps its slot, blank, with no card.
+ * The details' facts: what the turn did ("1 thought · 4 commands · 1 question answered", the failures in plain words),
+ * then its time split and its waybill (tokens, model, cost, steps).
+ */
+function TurnFacts({
+  summary,
+  timing,
+  at,
+  entries,
+  agent,
+}: Readonly<{ summary: TurnSummary; timing?: TurnTiming; at?: string; entries: Entry[]; agent: boolean }>) {
+  const uam = entries.some(({ item }) => item?.tool && !openCall(item.tool.status) && isUamCall(item.tool));
+  const split = timing && completedDuration(timing) ? timeSplit(timing, entries) : '';
+  const time = [split, at ? `ended ${dateTime(at)}` : ''].filter(Boolean).join(' · ');
+  return (
+    <>
+      {summary.parts.length > 0 && (
+        <p className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+          {uam && <UamMark mono className="size-3.5" />}
+          {summary.parts.map((p: SummaryPart, k) => {
+            const reason = p.tone === 'error' ? ownerReason(p.reason) : undefined;
+            return (
+              <span key={k} className={cn(p.tone === 'error' && 'text-error')}>
+                {k > 0 && (
+                  <span aria-hidden="true" className="mr-1.5 text-faint">
+                    ·
+                  </span>
+                )}
+                {reason ? `${p.text}: ${reason}` : p.text}
+              </span>
+            );
+          })}
+        </p>
+      )}
+      {time && <p className="tabular-nums">{time[0].toUpperCase() + time.slice(1)}</p>}
+      {!agent && timing?.output_tokens ? <TurnWaybill timing={timing} /> : null}
+    </>
+  );
+}
+
+/**
+ * The line of a turn with nothing in it (DESIGN.md turn end): while it runs its live line ("Working" for a subagent); ended, its time and, when it
+ * ended without a reply, "No reply". An early end says so. Without a recorded duration it says "No reply" alone, or
+ * nothing.
  */
 export function TurnStatus({
   working = false,
+  main = false,
   timing,
   empty = false,
+  ending,
 }: Readonly<{
   working?: boolean;
+  /** The Thread's own running turn, before anything of it landed: its live line, with the live step. */ main?: boolean;
   timing?: TurnTiming;
-  /** The turn ended without a reply, a thought or a call: say so after its duration. */ empty?: boolean;
+  /** The turn ended without a reply, a thought or a call. */ empty?: boolean;
+  ending?: TurnEnding;
 }>) {
-  const elapsed = working ? null : completedDuration(timing);
-  if (!working && !elapsed) return <div className="min-h-7" title={durationTitle(null)} />;
+  if (working) return <LiveLine timing={timing} agent={!main} open={false} />;
+  const elapsed = lineDuration(timing);
+  const early = earlyEnd(timing, ending);
+  const parts = [
+    early && (
+      <span key="early" className={cn('min-w-0 truncate', EARLY_TONE[early.word])} title={early.sentence}>
+        {early.word}
+        {early.sentence && `: ${early.sentence}`}
+      </span>
+    ),
+    elapsed && (
+      <span key="time" className="shrink-0">
+        {elapsed}
+      </span>
+    ),
+    empty && (
+      <span key="none" className="shrink-0">
+        No reply
+      </span>
+    ),
+  ].filter(Boolean);
+  if (!parts.length) return null;
   return (
-    <div className="flex flex-col">
-      <div className={HEAD} title={working ? undefined : durationTitle(elapsed)}>
-        {working ? (
-          agentWorking
-        ) : (
-          <span className="animate-fade-in">
-            {timing?.state === 'cancelled' ? 'Stopped after' : 'Took'} {elapsed}
-            {empty && ' · No reply'}
+    <div data-turn-end="" className={cn(END, 'animate-fade-in')}>
+      {parts.flatMap((part, i) => [
+        i > 0 && (
+          <span key={`dot-${i}`} aria-hidden="true" className="text-faint">
+            ·
           </span>
-        )}
-      </div>
+        ),
+        part,
+      ])}
     </div>
   );
 }

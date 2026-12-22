@@ -10,14 +10,14 @@ import {
   scratchPlan,
   showTurnEnd,
   timingForTurn,
-  todoTimingForTurn,
   turnWithFollowUps,
   type Entry,
 } from '../lib/transcript';
+import { cn } from '../lib/cn';
 import { ACTION_PREFIX } from '../lib/surface';
 import { isRealUserTurn, turnState } from '../lib/turnState';
 import { SessionContext, WorkdirContext } from './common';
-import { LiveSubagents, useLiveSubagentIds, useScope, useSubagentReplies } from './Subagents';
+import { useSubagentReplies } from './Subagents';
 import {
   CHECK_GATE_PROMPT,
   CICaption,
@@ -47,6 +47,7 @@ import {
   thoughtEnds,
   useSameList,
   type BranchReply,
+  type TurnEnding,
   type Wake,
 } from './transcript/shared';
 import { ToolDetails, ToolMark, ToolRow } from './transcript/tools';
@@ -87,8 +88,10 @@ interface Props {
   provider: string;
   /** The Task's directory, for links to its files. */
   workdir: string;
-  /** The window ends at the live tail: the live subagent rows sit at its foot. */
+  /** The window ends at the live tail: its last turn is the Thread's latest. */
   liveCard?: boolean;
+  /** How the Thread's last turn ended early: said once, on that turn's end line. */
+  ending?: TurnEnding;
   /** Open the Changes sheet on a turn's edits, from its "Changed n files" line; `latest` when it is the Task's latest turn. */
   onOpenChanges?: (turn: { files: string[]; latest: boolean }) => void;
   /** Keep a compact turn's "Changed n files" line; off where the Task's folder has no Changes view (no Git). */
@@ -97,8 +100,6 @@ interface Props {
   onOpenThreadChanges?: () => void;
   readersActive?: boolean;
   readerGeneration?: string;
-  /** The conversation is being compacted: the foot shows no step (the strip says so). */
-  compacting?: boolean;
   /** Branch the exact owner message at the final reply's stable foot. */
   onBranch?: BranchReply;
   /** Rewind to before the exact owner message of a finished reply. */
@@ -108,6 +109,12 @@ interface Props {
   /** Why no message can be edited now ('' when one can): Edit stays on each message, dimmed, and says this. */
   editBlocked?: string;
 }
+
+/**
+ * A turn is one group: 14px (the log's gap) from the owner's message to the reply, 34px from a turn's end to the next
+ * message. The next turn's first row takes the difference.
+ */
+const TURN_START = 'not-first:mt-5';
 
 /** Rows that arrive after mount rise in; rows present at mount appear at once. Stable, so memoised rows hold. */
 function useArrivals(ids: string[], historyItemSeq?: Record<string, number>) {
@@ -156,8 +163,8 @@ export const Transcript = memo(function Transcript({
   readersActive = true,
   readerGeneration = '',
   changedLine = true,
-  compacting = false,
   liveCard = false,
+  ending,
   onBranch,
   onRewind,
   onEdit,
@@ -168,8 +175,6 @@ export const Transcript = memo(function Transcript({
   const byParent = parentMap(subagents);
   // Only the main transcript draws subagents; a subagent's own has none.
   const inline = !agentId && subagents.length > 0;
-  // Background commands or Fusion's phases at work bring the live rows up without a subagent.
-  const liveWork = useScope((d) => d.commands.length > 0 || !!d.fusion) ?? false;
   // Which reply spawned which subagent comes from the identity index (the Task's `SubagentScope`), never from the window.
   const scoped = useSubagentReplies();
   const unscoped = useMemo(
@@ -178,9 +183,6 @@ export const Transcript = memo(function Transcript({
   );
   const replies = scoped ?? unscoped;
   const tones = replies?.tones ?? NO_TONES;
-  const liveIds = useLiveSubagentIds();
-  const showAgents = !agentId && liveCard && (inline || liveWork);
-  let agentsInTurn = false;
   const { linked, loose, questions } = linkInteractions(items, interactions, agentId);
   const groupItems = useIdentityEntries(identityItems, loose, questions);
   const turnIds = useGroupIdentities(groupItems);
@@ -259,6 +261,8 @@ export const Transcript = memo(function Transcript({
   // The turn's message is in this window, so all of its reply would be too (the last one only when the window reaches the live tail).
   let ownMessage = false;
   let ownerQuestion: string | undefined;
+  // The owner's last bubble and where it stands in `out`.
+  let bubble: { at: number; item: Item } | undefined;
   const flush = (last = false, boundary = true) => {
     const own = timingForTurn(turnTimings, userItemId);
     // The turn with the ones the provider began on its own after it: its end is the last of theirs, and their rows are its own.
@@ -269,21 +273,30 @@ export const Transcript = memo(function Transcript({
     const turn = turnState(timing, connected);
     const cut = turn === 'cut';
     const end = cut ? turnTimings[turnTimings.indexOf(own!) + 1]?.started_at : timing?.ended_at;
-    const ended = end ? Date.parse(end) : cut ? Infinity : Number.NaN;
-    const begunSince = (entry: Entry) => !!entry.item && !(Date.parse(entry.item.time) < ended);
+    const endedAt = end ? Date.parse(end) : cut ? Infinity : Number.NaN;
+    const begunSince = (entry: Entry) => !!entry.item && !(Date.parse(entry.item.time) < endedAt);
     const open = turn === 'idle' || turn === 'running' || group.some(begunSince);
     const showEnd = showTurnEnd(timing, { hasContent: group.length > 0, boundary, last, live: live && open });
+    const runs = last && working && open;
+    if (runs) showedWorking = true;
+    // The Thread's last turn carries how it ended early; an earlier one says so from its own timing.
+    const ended = last && liveCard && !runs ? ending : undefined;
     if (!group.length) {
-      if (showEnd)
-        out.push(<TurnStatus key={`end-${timing!.id}`} timing={timing} empty={ownMessage && (!last || liveCard)} />);
+      if (runs && !agentId) out.push(<TurnStatus key={`live-${userItemId ?? 'start'}`} working timing={timing} main />);
+      else if (showEnd || ended)
+        out.push(
+          <TurnStatus
+            key={`end-${timing?.id ?? userItemId ?? 'start'}`}
+            timing={timing}
+            empty={ownMessage && (!last || liveCard)}
+            ending={ended}
+          />,
+        );
       return;
     }
     const groupLive = live && group.some((entry) => entry.item && foreground.has(entry.item.id) && begunSince(entry));
-    if (last) agentsInTurn = showAgents;
-    const runs = last && working && open;
-    if (runs) showedWorking = true;
-    // What the turn left sits in its card's head: the reply that ends it brings copy, the turn's
-    // menu and its outcome chips; a turn without one (still working, or ended without a reply) has its edits' chip alone.
+    // What the turn left sits on its end line: the reply that ends it brings copy, the turn's
+    // menu and its outcome; a turn without one (still working, or ended without a reply) has its files alone.
     const lastReply = group
       .map((e) => e.item)
       .filter((i): i is Item => !!i && !i.agent_id && i.kind === 'assistant')
@@ -292,15 +305,6 @@ export const Transcript = memo(function Transcript({
     const id = (first && turnIds.get(first)) ?? userItemId ?? 'start';
     const reply = inline ? replies?.byKey.get(userItemId ?? 'start') : undefined;
     const spawned = reply?.subagents ?? NO_SUBAGENTS;
-    // The live rows show every one of them under their own chip: its chip waits until they leave. Every call has spawned one
-    // they show (a nested subagent's call may or may not be among the reply's: it is in its parent's transcript).
-    const covered = !!(
-      liveCard &&
-      liveIds &&
-      reply &&
-      spawned.every((s) => liveIds.has(s.id)) &&
-      reply.calls.every((call) => spawned.some((s) => s.parent_tool_call_id === call))
-    );
     out.push(
       <SettledTurn
         key={`turn-${id}`}
@@ -312,14 +316,11 @@ export const Transcript = memo(function Transcript({
         planVersion={planVersion}
         planAvailable={planAvailable}
         timing={timing}
-        todoTiming={agentId ? undefined : todoTimingForTurn(turnTimings, own)}
         open={open}
         runs={runs}
         showEnd={showEnd}
         live={groupLive}
-        liveSince={ended}
-        compacting={compacting}
-        showAgents={last && showAgents}
+        liveSince={endedAt}
         streamingId={groupLive ? streamingId : undefined}
         replyKey={userItemId ?? 'start'}
         lastReply={lastReply}
@@ -337,8 +338,8 @@ export const Transcript = memo(function Transcript({
         onOpenChanges={onOpenChanges}
         spawned={spawned}
         calls={reply?.calls.length}
-        chip={!covered}
         tones={tones}
+        ending={ended}
       />,
     );
     // The Threads the turn started, at the "Started …" point.
@@ -400,20 +401,27 @@ export const Transcript = memo(function Transcript({
         );
         return;
       }
-      const className = arrival(entry.item.id);
+      const className = cn(arrival(entry.item.id), TURN_START);
       out.push(<UamPromptCaption key={`uam-${uam.id}`} turns={[turn]} className={className} />);
       restarts = restart ? { at: out.length - 1, turns: [turn], className } : undefined;
       return;
     }
     const woke = wakes.get(entry.item.id);
     if (woke) {
-      out.push(<WakeCaption key={`wake-${entry.item.id}`} timing={woke} className={arrival(entry.item.id)} />);
+      out.push(
+        <WakeCaption key={`wake-${entry.item.id}`} timing={woke} className={cn(arrival(entry.item.id), TURN_START)} />,
+      );
       return;
     }
     const ci = ciTurns.get(entry.item.id);
     if (ci) {
       out.push(
-        <CICaption key={`ci-${entry.item.id}`} timing={ci} text={entry.item.text} className={arrival(entry.item.id)} />,
+        <CICaption
+          key={`ci-${entry.item.id}`}
+          timing={ci}
+          text={entry.item.text}
+          className={cn(arrival(entry.item.id), TURN_START)}
+        />,
       );
       return;
     }
@@ -430,21 +438,34 @@ export const Transcript = memo(function Transcript({
       !entry.item.text?.startsWith(ACTION_PREFIX)
     )
       ownerQuestion = entry.item.text;
-    out.push(
-      contained(
-        entry.item,
-        <UserBubble
-          item={entry.item}
-          sessionId={sessionId}
-          className={arrival(entry.item.id)}
-          asideTurn={!agentId && !replied.has(entry.item.id) ? entry.item.id : undefined}
-          peer={agentId ? undefined : peers.get(entry.item.id)}
-          onEdit={agentId ? undefined : onEdit}
-          editBlocked={editBlocked}
-          specAuto={specTurns.get(entry.item.id)?.spec_auto}
-        />,
-      ),
+    // A message of attachments alone and the owner's message next to it, with nothing between them, are one bubble:
+    // the first one's (its Edit rewinds to before both).
+    const prev = bubble?.at === out.length - 1 ? bubble.item : undefined;
+    const item =
+      prev && (attachmentsOnly(prev) || attachmentsOnly(entry.item)) && !peers.has(prev.id) && !peers.has(entry.item.id)
+        ? {
+            ...prev,
+            text: prev.text || entry.item.text,
+            clipped: prev.clipped || entry.item.clipped,
+            attachments: [...(prev.attachments ?? []), ...(entry.item.attachments ?? [])],
+          }
+        : entry.item;
+    const node = contained(
+      item,
+      <UserBubble
+        item={item}
+        sessionId={sessionId}
+        className={cn(arrival(item.id), TURN_START)}
+        asideTurn={!agentId && !replied.has(entry.item.id) ? entry.item.id : undefined}
+        peer={agentId ? undefined : peers.get(item.id)}
+        onEdit={agentId ? undefined : onEdit}
+        editBlocked={editBlocked}
+        specAuto={specTurns.get(entry.item.id)?.spec_auto}
+      />,
     );
+    if (item !== entry.item) out[out.length - 1] = node;
+    else out.push(node);
+    bubble = { at: out.length - 1, item };
   });
   flush(true);
   return (
@@ -454,12 +475,13 @@ export const Transcript = memo(function Transcript({
         {agentId && working && !showedWorking && (
           <TurnStatus working timing={turnTimings.at(-1)?.state === 'working' ? turnTimings.at(-1) : undefined} />
         )}
-        {/* A background command may outlive the turn, even before the next reply has any entries. */}
-        {showAgents && !agentsInTurn && <LiveSubagents />}
       </WorkdirContext.Provider>
     </SessionContext.Provider>
   );
 });
+
+/** An owner's message of attachments alone, no words. */
+const attachmentsOnly = (item: Item) => !item.text && !item.clipped && !!item.attachments?.length;
 
 /** An automatic continuation with nothing of its own: the provider's note, or an older record's empty autopilot message. */
 function bareContinuation(item: Item): boolean {
@@ -514,7 +536,7 @@ export function AgentItems({
   live: boolean;
 }>) {
   return (
-    <div className="transcript @container flex flex-col gap-4">
+    <div className="transcript @container flex flex-col gap-3.5">
       <Transcript
         sessionId={sessionId}
         agentId={agentId}

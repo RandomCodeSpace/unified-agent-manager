@@ -444,27 +444,6 @@ export function currentStep(items: readonly Item[], ctx: ActivityContext, own?: 
   };
 }
 
-/** One current call and the number still open, including calls that started in
- * parallel and outlasted a newer reply. Keep the strip's own call only as a
- * fallback for its extra progress text. Never match a call by its label. */
-export function activeCalls(
-  entries: readonly Entry[],
-  ctx: ActivityContext,
-  stripTool?: string,
-  represented?: (item: Item) => boolean,
-): { current?: Item; count: number } {
-  let current: Item | undefined;
-  let count = 0;
-  if (ctx.live)
-    for (const { item } of entries) {
-      if (!item || item.kind !== 'tool' || !openCall(item.tool?.status) || !itemLive(item, ctx)) continue;
-      if (isUamCall(item.tool) || todoSql(item) || represented?.(item) || !currentStep([item], ctx)?.item) continue;
-      if (!current || item.id !== stripTool) current = item;
-      count++;
-    }
-  return { current, count };
-}
-
 /**
  * Whether an entry stands in the answer at its place (DESIGN.md promotion) rather than folding
  * into the turn line: prose, notices and steer bubbles always; a question that no longer waits;

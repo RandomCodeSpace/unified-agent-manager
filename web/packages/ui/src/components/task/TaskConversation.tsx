@@ -1,6 +1,7 @@
 import {
   Suspense,
   useEffect,
+  useMemo,
   useState,
   lazy,
   type KeyboardEvent,
@@ -32,11 +33,12 @@ import { HistoryStatus } from '../PreviousSessions';
 import { RewindHold, RewindPanel } from '../Rewind';
 import { Transcript } from '../Transcript';
 import { Contained } from '../VisualBoundary';
-import { INTERRUPTED_TEXT, Note, Spinner, Summary, TranscriptSkeleton } from '../common';
+import { INTERRUPTED_TEXT, Note, Spinner, TranscriptSkeleton } from '../common';
+import { LiveNowContext, liveNow, sameLiveNow, type LiveNow } from '../transcript/liveLine';
+import type { TurnEnding } from '../transcript/shared';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
-import { uamText } from '../ui/uam';
 
 const ForkPicker = lazy(() => import('../Fork').then((m) => ({ default: m.ForkPicker })));
 const NO_SURFACES: Readonly<Record<string, number>> = {};
@@ -220,6 +222,28 @@ export function TaskConversation({
   const newer = historyRequest?.direction === 'newer' ? historyRequest : null;
   const older = newer ? null : historyRequest;
   const loadCall = (itemId: string) => api.itemBody(session.id, itemId, '').then((body) => body.item);
+  const step = useLiveStep(working && !turnOver && !session.history_after ? liveNow(session, compacting) : null);
+  const retrying = useRetryWords(session.state === 'failed' ? session.retry : undefined);
+  // A failure or a restart is said once: on the last turn's end line, with its cause and what to do, the provider's
+  // own words in that turn's details. A cut call keeps its card, which says it and offers to run it again.
+  const failed = session.state === 'failed';
+  const interrupted = session.state === 'interrupted' && !cutCall;
+  const sentence = failed
+    ? retrying
+      ? `${why?.cause ?? 'Stopped with an error'}. ${retrying}.`
+      : (why?.sentence ?? UNKNOWN_FAILURE_SENTENCE)
+    : interrupted
+      ? INTERRUPTED_TEXT
+      : '';
+  const ending = useMemo<TurnEnding | undefined>(
+    () =>
+      failed
+        ? { word: 'Failed', sentence, detail: failureDetail || undefined }
+        : interrupted
+          ? { word: 'Interrupted', sentence }
+          : undefined,
+    [failed, interrupted, sentence, failureDetail],
+  );
 
   return (
     /* Its scroll padding clears the dock's 40px overlap, so a row focused near the foot scrolls out from under the composer's fade. Its opaque canvas lets Chrome composite the scroll at 1x (LCD text) instead of repainting every frame. */
@@ -317,74 +341,76 @@ export function TaskConversation({
           itemIds={compactWindow ? visibleItems.map((item) => item.id) : undefined}
           knownIds={knownIds}
           resetKey={`${session.epoch}:${historyGeneration}:${windowReset}`}
-          className="flex flex-col gap-4"
+          className="flex flex-col gap-3.5"
         >
           <Contained what="This conversation" of={session.id}>
             <SurfaceScope
               versions={session.surface_versions ?? NO_SURFACES}
               refresh={`${session.epoch}:${historyGeneration}`}
             >
-              <Transcript
-                sessionId={session.id}
-                planVersion={session.plan_version}
-                planPath={session.plan_path}
-                planAvailable={session.open}
-                items={transcriptItems}
-                identityItems={session.history_index}
-                liveItems={liveItems}
-                historyItemSeq={historyItemSeq}
-                turnTimings={session.turn_timings}
-                steeredPeers={session.steered_peers}
-                childThreads={session.child_threads}
-                forkWakes={session.fork_wakes}
-                interactions={visibleInteractions}
-                subagents={session.subagents}
-                liveCard={!session.history_after}
-                live={live && !session.history_after}
-                working={working && !turnOver && !session.history_after}
-                connected={connected}
-                provider={session.provider}
-                workdir={session.workdir}
-                compacting={compacting}
-                onOpenChanges={onOpenTurnChanges}
-                onOpenThreadChanges={noGit ? undefined : onOpenChanges}
-                readersActive={active && connected}
-                readerGeneration={`${session.epoch}:${snapshotSeq}:${historyGeneration}`}
-                changedLine={!noGit}
-                onBranch={
-                  session.capabilities.fork &&
-                  active &&
-                  connected &&
-                  !live &&
-                  !session.pending &&
-                  !session.queued &&
-                  !session.subagents_running &&
-                  !session.background_tasks_running
-                    ? chooseFork
-                    : undefined
-                }
-                onRewind={
-                  session.capabilities.rewind &&
-                  session.open &&
-                  !readOnly(session) &&
-                  !session.rewind &&
-                  active &&
-                  connected &&
-                  !live &&
-                  !session.pending &&
-                  !session.queued &&
-                  !session.subagents_running &&
-                  !session.background_tasks_running
-                    ? chooseRewind
-                    : undefined
-                }
-                onEdit={chooseEdit}
-                editBlocked={editBlocked(session, {
-                  live,
-                  answering,
-                  connected: active && connected,
-                })}
-              />
+              <LiveNowContext value={step}>
+                <Transcript
+                  sessionId={session.id}
+                  planVersion={session.plan_version}
+                  planPath={session.plan_path}
+                  planAvailable={session.open}
+                  items={transcriptItems}
+                  identityItems={session.history_index}
+                  liveItems={liveItems}
+                  historyItemSeq={historyItemSeq}
+                  turnTimings={session.turn_timings}
+                  steeredPeers={session.steered_peers}
+                  childThreads={session.child_threads}
+                  forkWakes={session.fork_wakes}
+                  interactions={visibleInteractions}
+                  subagents={session.subagents}
+                  liveCard={!session.history_after}
+                  live={live && !session.history_after}
+                  working={working && !turnOver && !session.history_after}
+                  connected={connected}
+                  provider={session.provider}
+                  workdir={session.workdir}
+                  ending={ending}
+                  onOpenChanges={onOpenTurnChanges}
+                  onOpenThreadChanges={noGit ? undefined : onOpenChanges}
+                  readersActive={active && connected}
+                  readerGeneration={`${session.epoch}:${snapshotSeq}:${historyGeneration}`}
+                  changedLine={!noGit}
+                  onBranch={
+                    session.capabilities.fork &&
+                    active &&
+                    connected &&
+                    !live &&
+                    !session.pending &&
+                    !session.queued &&
+                    !session.subagents_running &&
+                    !session.background_tasks_running
+                      ? chooseFork
+                      : undefined
+                  }
+                  onRewind={
+                    session.capabilities.rewind &&
+                    session.open &&
+                    !readOnly(session) &&
+                    !session.rewind &&
+                    active &&
+                    connected &&
+                    !live &&
+                    !session.pending &&
+                    !session.queued &&
+                    !session.subagents_running &&
+                    !session.background_tasks_running
+                      ? chooseRewind
+                      : undefined
+                  }
+                  onEdit={chooseEdit}
+                  editBlocked={editBlocked(session, {
+                    live,
+                    answering,
+                    connected: active && connected,
+                  })}
+                />
+              </LiveNowContext>
             </SurfaceScope>
           </Contained>
         </HistoryAnchor>
@@ -446,7 +472,7 @@ export function TaskConversation({
         {session.denied && session.state === 'completed' && !session.history_after && !viewed && (
           <DeniedLine denied={session.denied} onExplain={onExplain} />
         )}
-        {cutCall && !session.history_after ? (
+        {cutCall && !session.history_after && (
           <InterruptedCard
             lead={INTERRUPTED_TEXT}
             call={cutCall}
@@ -462,8 +488,6 @@ export function TaskConversation({
             }
             blocked={session.budget?.reached ? 'The budget is reached; raise it in Tools → Usage to run it again.' : ''}
           />
-        ) : (
-          session.state === 'interrupted' && <Note tone="warn">{uamText(INTERRUPTED_TEXT)}</Note>
         )}
         {session.handoff && !live && !session.history_after && (
           <HandoffCard
@@ -472,40 +496,28 @@ export function TaskConversation({
             onContinue={actions.continueFrom ? (text) => actions.continueFrom?.(session.project_id, text) : undefined}
           />
         )}
-        {session.state === 'failed' && (
-          <div className="flex flex-col gap-1">
-            {/* While UAM waits to continue the turn, the notice counts down instead of asking you to send again; it is no alert then, so the count is not read out each second. */}
-            {session.retry ? (
-              <Note tone="error">
-                {`${why?.cause ?? 'Stopped with an error'}. `}
-                <RetryCountdown retry={session.retry} />
-              </Note>
-            ) : (
-              <Note tone="error" role="alert">
-                {why?.sentence ?? UNKNOWN_FAILURE_SENTENCE}
-              </Note>
-            )}
-            {failureDetail && (
-              <details className="text-caption text-muted">
-                <Summary>Details</Summary>
-                <p className="m-0 mt-1 break-words whitespace-pre-wrap">{failureDetail}</p>
-              </details>
-            )}
-          </div>
-        )}
       </div>
     </section>
   );
 }
 
-/** "Retrying in 28s (1 of 3)", counted down each second. */
-function RetryCountdown({ retry }: Readonly<{ retry: NonNullable<SessionDetail['retry']> }>) {
+/** "Retrying in 28s (1 of 3)", counted down each second while a retry waits; "" without one. */
+function useRetryWords(retry: SessionDetail['retry']): string {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
+    if (!retry) return;
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, []);
-  return <>{retryText(retry, now)}.</>;
+  }, [retry]);
+  return retry ? retryText(retry, now) : '';
+}
+
+/** The live step, the same object while a frame changes nothing it shows, so the line alone draws again. */
+function useLiveStep(next: LiveNow | null): LiveNow | null {
+  const [held, setHeld] = useState(next);
+  if (sameLiveNow(held, next)) return held;
+  setHeld(next);
+  return next;
 }
 
 /**

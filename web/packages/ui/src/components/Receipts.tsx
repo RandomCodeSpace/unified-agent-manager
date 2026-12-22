@@ -1,5 +1,4 @@
-import { createContext, useContext, useEffect, useId, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useId, useState } from 'react';
 import { ChevronRight, CircleDashed, X } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { useApi } from '../ApiContext';
@@ -11,18 +10,15 @@ import { useActions, useLocateItem, useScope } from './Subagents';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
 
-// Receipts (DESIGN.md Receipts): under a turn's last reply, the claims its record proves wrong,
+// Receipts (DESIGN.md Receipts): the claims of a turn's last reply that its record proves wrong,
 // each stamped with what the record shows. Silent otherwise: a claim that holds, or one the turn
-// did not touch, says nothing. A stamp opens the call that is the evidence. A stamp waiting on a
-// call's whole output reads it here and settles, showing only if it settles contradicted; the
-// first MAX_STAMPS show, the rest on request. A claim the main agent's calls leave unseen is
-// judged again once the turn's subagents' transcripts are read; its stamp opens that subagent.
-// Once every stamp has settled, one collapsed line counts the claims the turn's record does not
-// show (a reply often restates earlier turns' work, so it says "no record", never "false"). That line
-// is part of the turn's outcome: it stands on the turn's head (`NoRecordSlot`), its claims on a line under it.
-
-/** The place on a turn's head for its reply's "no record" line; without one the line stays under the stamps. */
-export const NoRecordSlot = createContext<HTMLElement | null>(null);
+// did not touch, says nothing. The turn's end line counts the contradicted claims in the error tone;
+// the stamps themselves are in the turn's details, where a stamp opens the call that is the evidence.
+// A stamp waiting on a call's whole output reads it here and settles, counting only if it settles
+// contradicted; the first MAX_STAMPS show, the rest on request. A claim the main agent's calls leave
+// unseen is judged again once the turn's subagents' transcripts are read; its stamp opens that subagent.
+// Once every stamp has settled, one collapsed line in the details counts the claims the turn's record
+// does not show (a reply often restates earlier turns' work, so it says "no record", never "false").
 
 /** `stamps`, those that ask for it judged again against the calls of the subagents the turn started, once read; as given until then, or outside a Thread. Second: whether that judgement is in (or there is none to wait for). */
 function useSubagentEvidence(stamps: readonly Stamp[]): [readonly Stamp[], boolean] {
@@ -65,15 +61,12 @@ function useSubagentEvidence(stamps: readonly Stamp[]): [readonly Stamp[], boole
   return [done ? judged.stamps : stamps, done || !sessionId || !spawned];
 }
 
-export function Receipts({ stamps: given }: Readonly<{ stamps: readonly Stamp[] }>) {
+/** The settled verdicts of a reply's stamps: the claims the record contradicts, and (once nothing is pending) those it does not show. */
+export function useReceipts(given: readonly Stamp[]): { contradicted: Stamp[]; unrecorded: Stamp[] } {
   const [stamps, judged] = useSubagentEvidence(given);
-  const locate = useLocateItem();
-  const show = useActions()?.show;
   const read = useBodyRead();
   // Pending stamps by what they settled to, keyed by the pending stamp itself (stamps keep their identity while the turn's calls are unchanged).
   const [settled, setSettled] = useState<ReadonlyMap<Stamp, Stamp>>(new Map());
-  const [all, setAll] = useState(false);
-  const slot = useContext(NoRecordSlot);
   useEffect(() => {
     let alive = true;
     for (const stamp of stamps) {
@@ -100,93 +93,90 @@ export function Receipts({ stamps: given }: Readonly<{ stamps: readonly Stamp[] 
     };
   }, [stamps, read]);
   const now = stamps.map((s) => settled.get(s) ?? s);
-  const shown = now.filter((s) => s.verdict === 'contradicted');
   // Only once nothing is pending, so the line never shows and then leaves.
   const unrecorded = judged && !now.some((s) => s.verdict === 'pending') ? noRecord(now) : [];
-  if (!shown.length && !unrecorded.length) return null;
+  return { contradicted: now.filter((s) => s.verdict === 'contradicted'), unrecorded };
+}
+
+/** The contradicted claims, each stamped with what the record shows and opening its evidence; the first MAX_STAMPS, the rest on request. */
+export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Stamp[] }>) {
+  const locate = useLocateItem();
+  const show = useActions()?.show;
+  const [all, setAll] = useState(false);
+  if (!shown.length) return null;
   const more = all ? 0 : Math.max(0, shown.length - MAX_STAMPS);
   return (
-    <>
-      {shown.length > 0 && (
-        <ul aria-label="Receipts" className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-          {(more ? shown.slice(0, MAX_STAMPS) : shown).map((s) => {
-            const note = s.by ? `${s.note} · by ${s.by.name}` : s.note;
-            // A test claim's stamp says what the record shows ("1 failed of 404 · exit 1"), not the reply's words beside a cross.
-            const body =
-              s.kind === 'tests' ? (
-                <>
-                  <X aria-hidden="true" className="size-3 shrink-0 text-error" strokeWidth={2.5} />
-                  <span className="min-w-0 truncate">{note}</span>
-                </>
-              ) : (
-                <>
-                  <X aria-hidden="true" className="size-3 shrink-0 text-error" strokeWidth={2.5} />
-                  <span className="min-w-0 truncate font-mono text-code-sm">{s.claim}</span>
-                  <span className="shrink-0 text-muted">{note}</span>
-                </>
-              );
-            const className =
-              'flex h-6 max-w-full items-center gap-1.5 rounded-sm bg-error-tint px-1.5 text-meta tabular-nums text-error';
-            return (
-              <li key={`${s.kind}:${s.claim}`} className="min-w-0 max-w-full">
-                {s.by && show ? (
-                  <Tip label="Contradicted by the record. Show the subagent.">
-                    <Button
-                      variant="danger"
-                      size="xs"
-                      className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
-                      onClick={() => show(s.by!.agentId)}
-                    >
-                      {body}
-                    </Button>
-                  </Tip>
-                ) : s.itemId && locate ? (
-                  <Tip label="Contradicted by the record. Show the call.">
-                    <Button
-                      variant="danger"
-                      size="xs"
-                      className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
-                      onClick={() => void locate(s.itemId!)}
-                    >
-                      {body}
-                    </Button>
-                  </Tip>
-                ) : (
-                  // Nothing to open: a press only shows the reason, so it reaches a touch screen and the keyboard too.
-                  <Tip label="Contradicted by the record" openOnClick>
-                    <Button
-                      variant="danger"
-                      size="xs"
-                      className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
-                    >
-                      {body}
-                    </Button>
-                  </Tip>
-                )}
-              </li>
-            );
-          })}
-          {more > 0 && (
-            <li>
-              <Button variant="link" className="px-1.5 text-meta" onClick={() => setAll(true)}>
-                {`Show ${more} more`}
-              </Button>
-            </li>
-          )}
-        </ul>
+    <ul aria-label="Receipts" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {(more ? shown.slice(0, MAX_STAMPS) : shown).map((s) => {
+        const note = s.by ? `${s.note} · by ${s.by.name}` : s.note;
+        // A test claim's stamp says what the record shows ("1 failed of 404 · exit 1"), not the reply's words beside a cross.
+        const body =
+          s.kind === 'tests' ? (
+            <>
+              <X aria-hidden="true" className="size-3 shrink-0 text-error" strokeWidth={2.5} />
+              <span className="min-w-0 truncate">{note}</span>
+            </>
+          ) : (
+            <>
+              <X aria-hidden="true" className="size-3 shrink-0 text-error" strokeWidth={2.5} />
+              <span className="min-w-0 truncate font-mono text-code-sm">{s.claim}</span>
+              <span className="shrink-0 text-muted">{note}</span>
+            </>
+          );
+        const className =
+          'flex h-6 max-w-full items-center gap-1.5 rounded-sm bg-error-tint px-1.5 text-meta tabular-nums text-error';
+        return (
+          <li key={`${s.kind}:${s.claim}`} className="min-w-0 max-w-full">
+            {s.by && show ? (
+              <Tip label="Contradicted by the record. Show the subagent.">
+                <Button
+                  variant="danger"
+                  size="xs"
+                  className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
+                  onClick={() => show(s.by!.agentId)}
+                >
+                  {body}
+                </Button>
+              </Tip>
+            ) : s.itemId && locate ? (
+              <Tip label="Contradicted by the record. Show the call.">
+                <Button
+                  variant="danger"
+                  size="xs"
+                  className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
+                  onClick={() => void locate(s.itemId!)}
+                >
+                  {body}
+                </Button>
+              </Tip>
+            ) : (
+              // Nothing to open: a press only shows the reason, so it reaches a touch screen and the keyboard too.
+              <Tip label="Contradicted by the record" openOnClick>
+                <Button
+                  variant="danger"
+                  size="xs"
+                  className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
+                >
+                  {body}
+                </Button>
+              </Tip>
+            )}
+          </li>
+        );
+      })}
+      {more > 0 && (
+        <li>
+          <Button variant="link" className="px-1.5 text-meta" onClick={() => setAll(true)}>
+            {`Show ${more} more`}
+          </Button>
+        </li>
       )}
-      {unrecorded.length > 0 &&
-        (slot ? (
-          createPortal(<NoRecord stamps={unrecorded} className="contents" />, slot)
-        ) : (
-          <NoRecord stamps={unrecorded} className={shown.length ? 'mt-1' : 'mt-2'} />
-        ))}
-    </>
+    </ul>
   );
 }
 
-/** The claims the turn's record does not show, behind one closed line. On a turn's head (`contents`) the line is one of the head's items and its claims take a line of their own under them. */
-function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Stamp[]; className: string }>) {
+/** The claims the turn's record does not show, behind one closed line. */
+export function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Stamp[]; className?: string }>) {
   const locate = useLocateItem();
   const [open, setOpen] = useState(false);
   const id = useId();

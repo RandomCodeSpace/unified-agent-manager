@@ -1,8 +1,7 @@
 import { ChevronRight, FastForward, Pencil, Sparkles } from 'lucide-react';
-import { memo, useContext, useState, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import type { Item, TurnPeer, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
-import type { Stamp } from '../../lib/receipts';
 import { issueStart, specCommand, splitAgentLines, stepWord } from '../../lib/spec';
 import { parseActionLine } from '../../lib/surface';
 import { duration, peerText, rerunShown } from '../../lib/transcript';
@@ -10,16 +9,16 @@ import { ItemAttachments } from '../Attachments';
 import { Markdown, PlainText, Summary, clockTime } from '../common';
 import { BodyNotice, HELD_PREVIEW, useItemBody, useWholeText, type WholeText } from '../Details';
 import { PlanNotice } from '../Plan';
-import { Receipts } from '../Receipts';
 import { ReferenceProse } from '../ReferenceCite';
 import { IssueStartMessage, SpecAgentLines, SpecMessageBadge } from '../spec/SpecRow';
 import { SurfaceActionChip } from '../SurfaceActionChip';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
+import type { ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
 import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UAM_NOTES, UamNotes } from './childThread';
-import { Copyable, SignOffSlotRef, type BranchReply } from './shared';
+import { Copyable, type BranchReply } from './shared';
 import { ToolRow } from './tools';
 import { uamText } from '../ui/uam';
 
@@ -51,14 +50,30 @@ export const UserBubble = memo(function UserBubble({
   const rerun = item.clipped ? null : rerunShown(item.text ?? '');
   if (rerun !== null) return <RanAgain id={item.id} at={item.time} call={rerun} className={className} />;
   // The owner's own words that started a turn: not a card's Button press, and an ID the rewind can name.
-  const edit =
-    onEdit && item.id.length <= 256 && !parseActionLine(item.text ?? '') ? (
-      <EditMessage id={item.id} blocked={editBlocked} onEdit={onEdit} />
-    ) : undefined;
+  const editable = !!onEdit && item.id.length <= 256 && !parseActionLine(item.text ?? '');
+  const edit = editable ? <EditMessage id={item.id} blocked={editBlocked} onEdit={onEdit} /> : undefined;
+  // On touch the hover row is not there: a long press opens the same actions as a menu.
+  const editItem: ActionItem | undefined = editable
+    ? {
+        key: 'edit',
+        label: 'Edit message',
+        icon: <Pencil />,
+        disabled: !!editBlocked,
+        reason: editBlocked || undefined,
+        onSelect: () => onEdit(item.id, null),
+      }
+    : undefined;
   return item.clipped ? (
-    <ClippedMessage item={item} sessionId={sessionId} className={className} asideTurn={asideTurn} edit={edit} />
+    <ClippedMessage
+      item={item}
+      sessionId={sessionId}
+      className={className}
+      asideTurn={asideTurn}
+      edit={edit}
+      editItem={editItem}
+    />
   ) : (
-    userBubble({ item, text: item.text ?? '', sessionId, className, asideTurn, edit, specAuto })
+    userBubble({ item, text: item.text ?? '', sessionId, className, asideTurn, edit, editItem, specAuto })
   );
 });
 
@@ -198,17 +213,14 @@ interface MessageParts {
   className?: string;
   whole?: WholeText;
   /** A process note: an ended turn's earlier reply of prose alone. */ note?: boolean;
-  /** The reply's claims against its turn's record, when it ends the turn. */ stamps?: Stamp[];
-  /** Takes the slot for the turn's sign-off, when the reply ends the turn. */ signOff?: (
-    slot: HTMLElement | null,
-  ) => void;
   asideTurn?: string;
   /** The owner's Edit, in the message's foot. */ edit?: ReactNode;
+  /** The same Edit in the message's menu (a long press on touch). */ editItem?: ActionItem;
   /** A receipt whose summary is the reply above it (an older uam sends both): no fold repeats it. */ replied?: boolean;
   specAuto?: TurnTiming['spec_auto'];
 }
 
-function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, specAuto }: MessageParts) {
+function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, editItem, specAuto }: MessageParts) {
   const attachments = item.attachments ?? [];
   const chips = attachments.length > 0 && !!sessionId;
   const accepted = item.steer_status === 'accepted';
@@ -287,6 +299,7 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, 
           className={width}
           asideTurn={asideTurn}
           action={edit}
+          extra={editItem ? [editItem] : undefined}
         >
           {bubble}
         </Copyable>
@@ -298,22 +311,8 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, 
   );
 }
 
-function assistantMessage({
-  item,
-  text,
-  sessionId,
-  streaming = false,
-  className,
-  whole,
-  stamps,
-  note,
-  signOff,
-}: MessageParts) {
-  // A reply has no foot: the turn's sign-off copies the reply that ends the turn, and any reply copies from its right-click menu.
-  // On desktop the sign-off takes its own quiet row beneath the reply; on narrow screens it follows the last paragraph's words.
-  const sign = signOff && <span ref={signOff} className="md-sign sm:[&:not(:empty)]:mt-2 sm:[&:not(:empty)]:block" />;
-  const inline = sign && !whole;
-  const after = inline ? <> {sign}</> : undefined;
+function assistantMessage({ item, text, sessionId, streaming = false, className, whole, note }: MessageParts) {
+  // A reply has no foot: the turn's end line copies the reply that ends the turn, and any reply copies from its right-click menu.
   return (
     <Copyable
       text={text}
@@ -333,21 +332,9 @@ function assistantMessage({
       >
         {/* A reply that ends its turn: each number it cites opens the turn's references (`sessionId` is given only then). */}
         <ReferenceProse sessionId={sessionId} reply={item}>
-          {whole?.status === 'whole' ? (
-            plainText(text)
-          ) : (
-            <Markdown
-              text={text}
-              streaming={streaming}
-              after={after}
-              uam
-              className="sm:[&>p:not(.md-head,.md-progress):has(+.md-sign:not(:empty))]:block"
-            />
-          )}
+          {whole?.status === 'whole' ? plainText(text) : <Markdown text={text} streaming={streaming} uam />}
         </ReferenceProse>
         {whole && <WholeNote whole={whole} />}
-        {stamps && <Receipts stamps={stamps} />}
-        {!inline && sign}
       </div>
     </Copyable>
   );
@@ -444,24 +431,21 @@ export const Turn = memo(function Turn({
   streaming,
   endedAt,
   className,
-  stamps,
   note,
   ends = false,
   replied,
 }: {
   /** A receipt whose summary is the reply above it. */ replied?: boolean;
   /** Drawn as a process note (DESIGN.md process notes). */ note?: boolean;
-  /** The reply ends its turn: it holds the turn's sign-off after its last words. */ ends?: boolean;
+  /** The reply ends its turn: its cited references open the turn's ledger. */ ends?: boolean;
   item: Item;
   sessionId?: string;
   planVersion?: number;
   planAvailable?: boolean;
   streaming: boolean;
   endedAt?: string;
-  /** The reply's receipts, when it ends its turn. */ stamps?: Stamp[];
   className?: string;
 }) {
-  const signOff = useContext(SignOffSlotRef);
   switch (item.kind) {
     case 'user':
       return <UserBubble item={item} sessionId={sessionId} className={className} />;
@@ -485,9 +469,7 @@ export const Turn = memo(function Turn({
             sessionId={ends ? sessionId : undefined}
             streaming={streaming}
             className={className}
-            stamps={stamps}
             note={note}
-            signOff={ends ? signOff : undefined}
             replied={replied}
           />
         );
@@ -504,9 +486,7 @@ export const Turn = memo(function Turn({
             sessionId: ends ? sessionId : undefined,
             streaming,
             className,
-            stamps,
             note,
-            signOff: ends ? signOff : undefined,
           })
         : noticeRow({ item, text: item.text ?? '', className, replied });
     case 'reasoning':

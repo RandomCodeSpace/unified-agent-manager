@@ -69,7 +69,6 @@ export {
 } from './transcript/interactions.ts';
 
 export {
-  activeCalls,
   callTook,
   changedFiles,
   completedDuration,

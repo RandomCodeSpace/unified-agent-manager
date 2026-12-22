@@ -18,8 +18,7 @@ import {
 } from '../../lib/transcript';
 import { SubagentLinkContext, Summary } from '../common';
 import { GitLabItemsContext } from '../GitLabStrip';
-import { LiveSubagents, SubagentTag } from '../Subagents';
-import { TurnTodoCard } from '../Todos';
+import { SubagentTag } from '../Subagents';
 import { Turn, UserBubble } from './messages';
 import { QuestionBlock } from './question';
 import {
@@ -34,6 +33,7 @@ import {
   type RenderContext,
   type ReplyActions,
   type ReplyEnd,
+  type TurnEnding,
 } from './shared';
 import { CallProduct, ToolRow, ownsProduct } from './tools';
 import { TurnHead, TurnShell } from './turnHead';
@@ -191,7 +191,7 @@ function renderCompact(
             item,
             <details className="text-caption text-muted">
               <Summary>Reply to {replyTo}</Summary>
-              <Turn item={item} sessionId={ctx.sessionId} streaming={false} stamps={ctx.receipts?.get(item.id)} ends />
+              <Turn item={item} sessionId={ctx.sessionId} streaming={false} ends />
             </details>,
           ),
         );
@@ -207,7 +207,6 @@ function renderCompact(
             planAvailable={ctx.planAvailable}
             streaming={item.id === ctx.streamingId && !!item.partial}
             endedAt={ctx.thoughtEnd.get(item.id)}
-            stamps={ctx.receipts?.get(item.id)}
             ends={item.id === final}
             replied={!!item.completion?.summary && entries.some((e) => e.item?.id === `completion-reply:${item.id}`)}
             className={ctx.arrival(item.id)}
@@ -265,8 +264,6 @@ export interface SettledTurnProps {
   planVersion?: number;
   planAvailable?: boolean;
   timing?: TurnTiming;
-  /** The timing the turn's todo card reads its kept list from (`todoTimingForTurn`). */
-  todoTiming?: TurnTiming;
   /** The turn has not ended: its reply has no receipts yet. */
   open: boolean;
   /** The Thread's running turn: its head says it works. */
@@ -274,8 +271,6 @@ export interface SettledTurnProps {
   showEnd: boolean;
   live: boolean;
   liveSince: number;
-  compacting: boolean;
-  showAgents: boolean;
   streamingId?: string;
   replyKey: string;
   /** The main agent's last reply in the turn. */
@@ -298,8 +293,9 @@ export interface SettledTurnProps {
   onOpenChanges?: (turn: { files: string[]; latest: boolean }) => void;
   spawned: Subagent[];
   calls?: number;
-  chip: boolean;
   tones: ReadonlyMap<string, IdentityTone>;
+  /** How the Thread's last turn ended early, when it did. */
+  ending?: TurnEnding;
 }
 
 /**
@@ -316,14 +312,11 @@ export const SettledTurn = memo(
     planVersion,
     planAvailable,
     timing,
-    todoTiming,
     open,
     runs,
     showEnd,
     live,
     liveSince,
-    compacting,
-    showAgents,
     streamingId,
     replyKey,
     lastReply,
@@ -341,8 +334,8 @@ export const SettledTurn = memo(
     onOpenChanges,
     spawned,
     calls,
-    chip,
     tones,
+    ending,
   }: Readonly<SettledTurnProps>) {
     const gitlab = useContext(GitLabItemsContext);
     // Spec Kit's hook blocks leave the replies for the timeline (Settings → SDD); the raw items are unchanged.
@@ -421,25 +414,17 @@ export const SettledTurn = memo(
         ? timing.peer.from_name || 'another thread'
         : undefined;
     const body = renderCompact(caption ? shown.slice(0, -1) : shown, ctx, product, ownsProduct, final, replyTo);
-    // The live rows share one place after the answer. Keep the controls mounted when
-    // the turn settles, including an Activity timeline the owner already opened.
+    const noReply = !agentId && !open && !lastReply;
     return (
       <TurnShell
         replyKey={replyKey}
         live={live || runs}
-        progress={
-          <>
-            {!agentId && timing && <TurnTodoCard key={timing.id} timing={timing} last={todoTiming} working={runs} />}
-            {showAgents && <LiveSubagents />}
-          </>
-        }
         head={
-          runs || showEnd || summary.count > 0 || spawned.length > 0 || end || edits ? (
+          runs || showEnd || summary.count > 0 || spawned.length > 0 || end || edits || noReply || ending ? (
             <TurnHead
               id={id}
               agentId={agentId}
               working={runs}
-              compacting={compacting}
               timing={timing}
               at={timing?.ended_at ?? end?.at}
               summary={summary}
@@ -447,14 +432,16 @@ export const SettledTurn = memo(
               ctx={ctx}
               subagents={spawned}
               calls={calls}
-              chip={chip}
               replyKey={replyKey}
               tones={tones}
               reply={end ? lastReply : undefined}
+              noReply={noReply}
               caption={caption}
               end={end}
               edits={edits}
               gitlab={refs}
+              stamps={lastReply ? receipts.get(lastReply.id) : undefined}
+              ending={ending}
             />
           ) : null
         }

@@ -24,6 +24,9 @@ import { readJSON } from './storage';
 /** An event stream with no snapshot after this long never answered (a proxy holding it, a stalled connection): it is reopened. */
 const STREAM_STALL_MS = 20_000;
 
+/** Streamed text and command output land at most this often (about four times a second); other frames at once. */
+export const STREAM_BATCH_MS = 250;
+
 /** Hoisted: the stream's retry timer sits five functions deep, and its updater would be a sixth. */
 export const increment = (n: number) => n + 1;
 
@@ -190,12 +193,19 @@ export function useEventStream({
       });
     };
     // Transcript updates wait for the next animation frame and land in one dispatch; any other
-    // frame (and a snapshot) flushes them first, so the order on the wire is kept.
+    // frame (and a snapshot) flushes them first, so the order on the wire is kept. Streamed text and
+    // output land at most every STREAM_BATCH_MS: over a remote display each batch repaints the column,
+    // so a reply grows in a few steps a second, and its last words come at once with the item that ends it.
     let queue: UpdateData[] = [];
     let frame = 0;
+    let batch = 0;
+    let flushed = 0;
     const flush = () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(batch);
       frame = 0;
+      batch = 0;
+      flushed = performance.now();
       if (!queue.length) return;
       const data = queue;
       queue = [];
@@ -331,7 +341,16 @@ export function useEventStream({
         )
           confirmedDetail.current = null;
         // A hidden tab gets no animation frames: apply at once there.
-        if ((data.name === 'delta' || data.name === 'tool_output' || data.name === 'item') && !document.hidden) {
+        if ((data.name === 'delta' || data.name === 'tool_output') && !document.hidden) {
+          queue.push(data);
+          if (!frame && !batch) {
+            const wait = flushed + STREAM_BATCH_MS - performance.now();
+            if (wait <= 0) frame = requestAnimationFrame(flush);
+            else batch = window.setTimeout(() => (frame ||= requestAnimationFrame(flush)), wait);
+          }
+          return;
+        }
+        if (data.name === 'item' && !document.hidden) {
           queue.push(data);
           frame ||= requestAnimationFrame(flush);
           return;
@@ -360,6 +379,7 @@ export function useEventStream({
       window.clearTimeout(stalled);
       // Deltas still queued belong to this stream; the next one starts with a snapshot.
       cancelAnimationFrame(frame);
+      window.clearTimeout(batch);
     };
   }, [
     auth,

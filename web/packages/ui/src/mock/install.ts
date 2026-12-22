@@ -708,7 +708,17 @@ export function install(): {
     const i = list.findIndex((x) => x.id === item.id);
     if (i < 0) list.push(item);
     else list[i] = item;
-    broadcast('item', { session_id: t.id, item, ...(item.agent_id ? { agent_id: item.agent_id } : {}) }, t.id);
+    // A new item is appended, as the service marks it: a compact Thread's window takes only those at its tail.
+    broadcast(
+      'item',
+      {
+        session_id: t.id,
+        item,
+        ...(item.agent_id ? { agent_id: item.agent_id } : {}),
+        ...(i < 0 ? { append: true } : {}),
+      },
+      t.id,
+    );
   };
   const delta = (
     t: MockTask,
@@ -720,7 +730,12 @@ export function install(): {
     const list = agentId ? (t.agentItems[agentId] ??= []) : t.items;
     const it = list.find((x) => x.id === itemId);
     if (it) it.text = (it.text ?? '') + text;
-    else list.push({ id: itemId, kind, text, time: now(), ...(agentId ? { agent_id: agentId } : {}) });
+    else {
+      // As the service does, the first delta of an item creates it: an appended item frame, not a delta a compact
+      // Thread would drop for an item it does not hold.
+      pushItem(t, { id: itemId, kind, text, time: now(), ...(agentId ? { agent_id: agentId } : {}) });
+      return;
+    }
     broadcast(
       'delta',
       { session_id: t.id, item_id: itemId, kind, text, ...(agentId ? { agent_id: agentId } : {}) },

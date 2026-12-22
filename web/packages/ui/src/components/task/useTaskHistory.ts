@@ -54,6 +54,12 @@ const TOUCH_WEBKIT = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-c
 /** The gap left above a row the view lands on. */
 const LAND_MARGIN = 16;
 
+/** A pinned view's scroll to its foot, only when the foot moved: setting the same offset still costs a scroll pass. */
+function follow(el: HTMLElement) {
+  const foot = el.scrollHeight - el.clientHeight;
+  if (Math.abs(el.scrollTop - foot) >= 1) el.scrollTop = foot;
+}
+
 export function useTaskHistory({
   session,
   compactWindow,
@@ -359,11 +365,12 @@ export function useTaskHistory({
     [scrollerRef],
   );
 
-  // Follow new content only while the reader is at the bottom; otherwise offer a way back.
+  // Follow new content only while the reader is at the bottom; otherwise offer a way back. A frame that left the
+  // height alone (a streamed word that fit the line) moves nothing.
   useLayoutEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
-    if (atBottom.current && !session.history_after) el.scrollTop = el.scrollHeight;
+    if (atBottom.current && !session.history_after) follow(el);
     else if (session.history_after || el.scrollHeight - el.scrollTop - el.clientHeight > BOTTOM_SLACK) {
       jumpShown.current = true;
       setJump(true);
@@ -384,7 +391,7 @@ export function useTaskHistory({
       content = log.current;
     if (!el || !content) return;
     const observer = new ResizeObserver(() => {
-      if (atBottom.current) el.scrollTop = el.scrollHeight;
+      if (atBottom.current) follow(el);
     });
     observer.observe(content);
     observer.observe(el);
