@@ -48,7 +48,7 @@ test('an unpushed branch opens the default branch and says so', async () => {
 test('a Project without a branch link has no branch link', async () => {
   const { user } = await openTask('t6');
   const menu = await openMenu(user, 'Thread actions');
-  expect(menu.queryByRole('menuitem', { name: /^Open \S+ on the web|is not pushed/ })).toBeNull();
+  expect(menu.queryByRole('menuitem', { name: /^(?:Open \S+ on the web|.*is not pushed)/ })).toBeNull();
 });
 
 test('a self-hosted GitLab project keeps its mark in Search and the Thread menu', async () => {

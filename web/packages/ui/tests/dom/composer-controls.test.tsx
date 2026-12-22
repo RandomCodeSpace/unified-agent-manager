@@ -217,7 +217,7 @@ describe('settings in the toolbar', () => {
       expect.stringMatching(/^Attach files/),
       expect.stringMatching(/^Model: Fusion/),
       'Settings: Default · Safe',
-      expect.stringMatching(/^Branch|feat\//),
+      expect.stringMatching(/^(?:Branch|.*feat\/)/),
       'Stop turn',
       'Send now',
     ]);
