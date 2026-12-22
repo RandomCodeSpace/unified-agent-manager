@@ -1,10 +1,11 @@
 // The work column (DESIGN.md Work column): Todos with open work first and the done rows and earlier turns folded, the
 // rows opening the list's reader on their detail; Agents, Changes and the checks and links, each only when it has
 // something; and each section rendering on its own.
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
+import * as mockData from '../../src/mock/data';
 import {
   api,
   type Changes,
@@ -417,4 +418,26 @@ test("a background command opens its output, and the count line opens the column
   await waitFor(() => expect(output.isConnected).toBe(false));
   await openChanges(user);
   expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
+});
+
+test('a subagent that fails is said once in a live region, also while the work column is closed', async () => {
+  wide();
+  localStorage.setItem('uam.workColumn', 'false');
+  const { mock } = await openTask('t8');
+  expect(document.querySelector('aside[data-work-column]')).toBeNull();
+  const seeded = mockData
+    .seed()
+    .tasks.find((t) => t.id === 't8')!
+    .subagents.find((s) => s.id === 'a1')!;
+  const said = 'Subagent Survey templates for missing alt text and labels failed.';
+  act(() =>
+    mock.broadcast('subagent', { session_id: 't8', subagent: { ...seeded, status: 'failed', error: 'It broke.' } }),
+  );
+  const region = await screen.findByText(said);
+  expect(region.getAttribute('role')).toBe('status');
+  // Another frame about the same subagent says nothing new.
+  act(() =>
+    mock.broadcast('subagent', { session_id: 't8', subagent: { ...seeded, status: 'failed', error: 'It broke.' } }),
+  );
+  expect(screen.getAllByText(said)).toHaveLength(1);
 });
