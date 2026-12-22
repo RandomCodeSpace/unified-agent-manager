@@ -18,7 +18,11 @@ test('a Markdown preview renders and toggles to source, reloads in place when a 
       {
         id: 'call_md',
         name: 'create',
-        arguments: { path: file, file_text: '# Notes title\n\n- first point\n- second point\n' },
+        arguments: {
+          path: file,
+          file_text:
+            '# Notes title\n\n- first point\n- second point\n\n| Run | Time |\n|---|---|\n| A | 12 s |\n| B | 26 s |\n',
+        },
       },
     ],
     'Wrote the notes.',
@@ -47,6 +51,9 @@ test('a Markdown preview renders and toggles to source, reloads in place when a 
   await expect(preview.getByRole('heading', { level: 1, name: 'Notes title' })).toBeVisible();
   await expect(preview.getByRole('listitem')).toHaveText(['first point', 'second point']);
   await expect(preview).not.toContainText('# Notes title');
+  const comparison = preview.locator('[data-comparison]');
+  await expect(comparison.locator('.table-track').first()).toBeVisible();
+  expect(await comparison.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 
   const as = preview.getByRole('radiogroup', { name: 'Show the file as' });
   await expect(as.getByRole('radio', { name: 'Preview' })).toBeChecked();
@@ -135,6 +142,9 @@ test('a page built from several files runs in the preview, reloads when its styl
   await expect(conv.getByText('Recoloured the title.')).toBeVisible();
   await expect.poll(colour).toBe('rgb(0, 0, 200)');
 
+  await expect(preview.getByRole('radio', { name: 'Fit panel' })).toBeChecked();
+  expect((await preview.boundingBox())!.width).toBe(288);
+  await preview.getByRole('button', { name: 'Widen details' }).click();
   await preview.getByRole('radio', { name: 'Phone' }).click();
   await expect.poll(async () => (await preview.locator('iframe').boundingBox())?.width).toBe(390);
   await preview.getByRole('radio', { name: 'Source' }).click();

@@ -18,7 +18,7 @@ import { Button } from '../ui/button';
 import { useApp } from '../common';
 import { Meter } from '../ui/meter';
 import { PanelFoot } from '../ui/panel';
-import { PanelHeader, SidePanel } from '../ui/side-panel';
+import { PanelHeader, PanelWidthButton, SidePanel } from '../ui/side-panel';
 import { ChangeDialog, type Change } from './ExtensionChange';
 import { IssueLink } from './FromIssue';
 import { MoreSteps } from './MoreSteps';
@@ -70,18 +70,11 @@ export function FeaturePanel({
       ? feature.current
       : undefined;
   return (
-    <SidePanel
-      id="spec"
-      inline={inline}
-      open={open}
-      onClose={onClose}
-      onClosed={onClosed}
-      label={noun}
-      defaultWidth={380}
-    >
+    <SidePanel id="spec" inline={inline} open={open} onClose={onClose} onClosed={onClosed} label={noun}>
       <PanelHeader>
         <ToolBadge tool={tool} />
         <h2 className="min-w-0 flex-1 truncate text-title text-ink">{noun}</h2>
+        <PanelWidthButton />
         <Button size="icon-md" aria-label={`Close ${noun.toLowerCase()}`} className="text-muted" onClick={onClose}>
           <X />
         </Button>

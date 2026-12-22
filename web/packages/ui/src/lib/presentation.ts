@@ -8,13 +8,10 @@ import type { ConnectedData, ExplicitView } from './connected.ts';
 
 export type ViewKind = 'inline' | 'timeline' | 'flow';
 export const VIEW_ORDER: readonly ViewKind[] = ['inline', 'timeline', 'flow'];
-/** A view, or `list`: the authored list as drawn, the text alternative. */
-export type ShownView = ViewKind | 'list';
-export const VIEW_LABEL: Record<ShownView, string> = {
+export const VIEW_LABEL: Record<ViewKind, string> = {
   inline: 'Inline',
   timeline: 'Timeline',
   flow: 'Flow',
-  list: 'List',
 };
 
 export interface PresentationAsk {
@@ -98,20 +95,23 @@ export function choosePresentation(
   const none: Presentation = { primary: 'prose', alternatives: [], graph: false };
   if (!possible.length || asked === 'prose') return none;
   const can = (v: ViewKind | 'prose' | undefined): v is ViewKind => !!v && v !== 'prose' && possible.includes(v);
-  const table = asked === 'table' || (asked === undefined && (ask.view ?? data.view) === 'table');
-  let primary: ViewKind | undefined = [asView(asked), asView(ask.view ?? data.view)].find(can);
+  const pipeline = data.timed && data.graph;
+  const hint = ask.view ?? data.view;
+  // Earlier pipeline cards stored Inline as their default. Only an explicit request
+  // for a chart or table should add a third view to a timed pipeline.
+  const preferred = pipeline && hint === 'inline' ? undefined : hint;
+  const table = asked === 'table' || (asked === undefined && preferred === 'table');
+  let primary: ViewKind | undefined = [asView(asked), asView(preferred)].find(can);
   if (!primary) {
     const { timing, depends } = questionIntent(ask.question);
     if (timing && !depends && can('timeline')) primary = 'timeline';
     else if (depends && !timing && can('flow')) primary = 'flow';
   }
-  if (!primary) {
-    if (data.measured) primary = data.timed && !data.graph ? 'timeline' : 'inline';
-    else primary = possible[0];
-  }
+  primary ??= data.timed ? 'timeline' : possible[0];
+  // A timed pipeline already has exact values in Flow. Keep Inline for an explicit table or chart.
   return {
     primary,
-    alternatives: possible.filter((v) => v !== primary),
-    graph: possible.includes('inline') && data.graph && !table,
+    alternatives: possible.filter((v) => v !== primary && !(pipeline && v === 'inline')),
+    graph: primary === 'inline' && data.graph && !table,
   };
 }

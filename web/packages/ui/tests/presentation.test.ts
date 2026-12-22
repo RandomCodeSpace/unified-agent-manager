@@ -22,8 +22,8 @@ test('possible views come from the data alone', () => {
   assert.deepEqual(possibleViews(data({ measured: true, timed: true, graph: true }, 1)), [], 'one row is prose');
 });
 
-test('defaults: timing and routes → Inline with its graph; timing → Timeline; durations → Inline; routes → Flow', () => {
-  assert.deepEqual(choosePresentation(all), { primary: 'inline', alternatives: ['timeline', 'flow'], graph: true });
+test('defaults: timing and routes → Timeline and Flow; timing → Timeline; durations → Inline; routes → Flow', () => {
+  assert.deepEqual(choosePresentation(all), { primary: 'timeline', alternatives: ['flow'], graph: false });
   assert.deepEqual(choosePresentation(data({ measured: true, timed: true })), {
     primary: 'timeline',
     alternatives: ['inline'],
@@ -36,7 +36,11 @@ test('defaults: timing and routes → Inline with its graph; timing → Timeline
 
 test('an explicit format in the question wins when the data supports it', () => {
   assert.equal(choosePresentation(all, { question: 'Show the run as a timeline' }).primary, 'timeline');
-  assert.equal(choosePresentation(all, { question: 'Can you draw the flow?' }).primary, 'flow');
+  assert.deepEqual(choosePresentation(all, { question: 'Can you draw the flow?' }), {
+    primary: 'flow',
+    alternatives: ['timeline'],
+    graph: false,
+  });
   const table = choosePresentation(all, { question: 'Give me a table of the stages' });
   assert.equal(table.primary, 'inline');
   assert.equal(table.graph, false, 'a table, without the small graph');
@@ -64,14 +68,22 @@ test("the agent's uam_view.view counts after the question's own format", () => {
   assert.equal(choosePresentation({ ...all, view: 'table' }).graph, false);
 });
 
+test('an old inline hint keeps timed pipelines on Timeline and Flow unless the owner asks for a chart or table', () => {
+  const legacy = { ...all, view: 'inline' as const };
+  assert.deepEqual(choosePresentation(legacy), { primary: 'timeline', alternatives: ['flow'], graph: false });
+  assert.equal(choosePresentation(legacy, { question: 'What blocks Publish?' }).primary, 'flow');
+  assert.equal(choosePresentation(legacy, { question: 'Show a bar chart' }).primary, 'inline');
+  assert.equal(choosePresentation(legacy, { question: 'Give me a table' }).primary, 'inline');
+});
+
 test('timing or dependency words choose among possible views', () => {
   assert.deepEqual(questionIntent('Where did the time go?'), { timing: true, depends: false });
   assert.equal(choosePresentation(all, { question: 'Where did the time go?' }).primary, 'timeline');
   assert.equal(choosePresentation(all, { question: 'What does Publish depend on?' }).primary, 'flow');
   assert.equal(
     choosePresentation(all, { question: 'When does it publish, and what blocks it?' }).primary,
-    'inline',
-    'both: the view that shows both',
+    'timeline',
+    'both: open the timeline with its branch summary',
   );
   assert.equal(choosePresentation(data({ measured: true }), { question: 'when?' }).primary, 'inline');
 });

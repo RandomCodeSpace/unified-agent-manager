@@ -139,7 +139,7 @@ describe('uam_surface', () => {
       version: 1,
     });
     expect(screen.getByRole('dialog')).toBeTruthy();
-    expect(within(dialog).getByText('Card from the agent')).toBeTruthy();
+    expect(within(dialog).queryByText('Card from the agent')).toBeNull();
     expect(within(dialog).getByText('Sent to the agent')).toBeTruthy();
   });
 });
@@ -360,9 +360,9 @@ describe('the review fixes', () => {
     expect(screen.getByText('row 99')).toBeTruthy();
   });
 
-  test("every card and its dialogs carry uam's own line first, and a row of buttons never sits at the end like uam's prompts", () => {
-    const { container } = draw(build(review.create));
-    expect(container.querySelector('section')!.firstElementChild!.textContent).toBe('Card from the agent');
+  test("cards omit the repeated attribution and keep actions distinct from UAM's prompts", () => {
+    draw(build(review.create));
+    expect(screen.queryByText('Card from the agent')).toBeNull();
     const foot = screen.getByRole('button', { name: 'Send decisions' }).closest('div.flex-row')!;
     expect(foot.className).not.toMatch(/justify-(end|between)/);
   });
@@ -1312,18 +1312,19 @@ describe("rows keep their identity through the agent's changes", () => {
     expect(await screen.findByText('Total 101 s')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Test, Failed/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Publish, Skipped' })).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'View' })).getByText('List'));
-    const authored = within(screen.getByText('Install').closest<HTMLElement>('[role="list"]')!);
-    expect(authored.getAllByRole('listitem').map((r) => r.textContent)).toEqual([
-      'Installpassed',
-      'Lintpassed',
-      'Buildpassed',
-      'Testfailed',
-      'Publishskipped',
+    expect(screen.queryByRole('radio', { name: 'List' })).toBeNull();
+    const stages = screen.getAllByRole('button').filter((button) => button.hasAttribute('data-row-button'));
+    expect(stages.map((button) => button.querySelector('.cr-name')?.textContent)).toEqual([
+      'Install',
+      'Lint',
+      'Build',
+      'Test',
+      'Publish',
     ]);
-    // Failed is the circled cross UAM's pipeline marks use; skipped is a word, never a zero.
-    expect(row('Test').querySelector('.lucide-circle-x')).toBeTruthy();
-    expect(within(row('Publish')).getByText('skipped')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Test, Failed/ }).querySelector('.lucide-circle-x')).toBeTruthy();
+    expect(
+      within(screen.getByRole('button', { name: 'Publish, Skipped' }).closest('tr')!).getByText('Skipped'),
+    ).toBeTruthy();
     expect(screen.getByText(/Test failed after 64 s, so Publish was skipped/)).toBeTruthy();
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Note for the retry' }).value).toBe('flaky runner');
     fireEvent.click(screen.getByRole('button', { name: 'Retry failed jobs' }));

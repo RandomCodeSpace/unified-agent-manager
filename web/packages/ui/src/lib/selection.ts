@@ -7,13 +7,13 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { durationOf, type ConnectedRecord } from './connected.ts';
-import type { ShownView } from './presentation.ts';
+import type { ViewKind } from './presentation.ts';
 
 export type SortKey = 'source' | 'duration';
 export interface ResultState {
   /** undefined: the owner has not picked; null: cleared. */
   picked?: string | null;
-  view?: ShownView;
+  view?: ViewKind;
   sort?: SortKey;
 }
 
@@ -69,7 +69,7 @@ export function useResultSelection(key: string, rows: readonly ConnectedRecord[]
   }, [key, state]);
   const selectedId = useMemo(() => resolveSelection(state.picked, rows), [state.picked, rows]);
   const onSelect = useCallback((id: string) => update({ picked: id }), [update]);
-  const setView = useCallback((view: ShownView) => update({ view }), [update]);
+  const setView = useCallback((view: ViewKind) => update({ view }), [update]);
   const setSort = useCallback((sort: SortKey) => update({ sort }), [update]);
   return {
     selectedId,

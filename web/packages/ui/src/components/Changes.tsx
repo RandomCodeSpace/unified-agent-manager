@@ -65,7 +65,7 @@ import {
 import { Highlighted, LineCounts, Note, Skeleton } from './common';
 import { lineCountsText } from '../lib/cost';
 import { FileIcon } from './FileIcon';
-import { PanelHeader, SidePanel } from './ui/side-panel';
+import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button, rowClass } from './ui/button';
 import { Checkbox } from './ui/checkbox';
 import { AlertDialog, useConfirm } from './ui/dialog';
@@ -458,10 +458,9 @@ export function ChangesSheet({
       onClose={expanded && onExpand ? () => onExpand(false) : onClose}
       onClosed={onClosed}
       label="Changes"
-      defaultWidth={560}
       focusSheet
     >
-      <PanelHeader>
+      <PanelHeader className="@container/changes h-auto min-h-header flex-wrap gap-x-1 gap-y-0">
         {openFile ? (
           <>
             <Tip label="All changed files">
@@ -475,45 +474,49 @@ export function ChangesSheet({
                 <ChevronLeft />
               </Button>
             </Tip>
-            <span className="text-title text-ink">Changes</span>
+            <span className="min-w-0 truncate text-title text-ink pointer-fine:@max-[370px]/changes:sr-only">
+              Changes
+            </span>
             {expanded && (
               <span className="text-caption text-muted tabular-nums">
                 {viewedCount} of {files.length} viewed
               </span>
             )}
             <span className="flex-1" />
-            <span className="shrink-0 px-1 text-caption tabular-nums text-muted">
-              {at + 1} of {listed.length}
+            <span className="flex min-w-0 items-center gap-1 pointer-coarse:@max-[420px]/changes:order-last pointer-coarse:@max-[420px]/changes:basis-full pointer-coarse:@max-[420px]/changes:justify-end">
+              <span className="truncate px-1 text-caption tabular-nums text-muted">
+                {at + 1} of {listed.length}
+              </span>
+              <Tip label="Previous file">
+                <Button
+                  size="icon-md"
+                  aria-label="Previous file"
+                  className="text-muted"
+                  aria-disabled={at === 0 || undefined}
+                  onClick={() => step(-1)}
+                >
+                  <ChevronUp />
+                </Button>
+              </Tip>
+              <Tip label="Next file">
+                <Button
+                  size="icon-md"
+                  aria-label="Next file"
+                  className="text-muted"
+                  aria-disabled={at === listed.length - 1 || undefined}
+                  onClick={() => step(1)}
+                >
+                  <ChevronDown />
+                </Button>
+              </Tip>
             </span>
-            <Tip label="Previous file">
-              <Button
-                size="icon-md"
-                aria-label="Previous file"
-                className="text-muted"
-                aria-disabled={at === 0 || undefined}
-                onClick={() => step(-1)}
-              >
-                <ChevronUp />
-              </Button>
-            </Tip>
-            <Tip label="Next file">
-              <Button
-                size="icon-md"
-                aria-label="Next file"
-                className="text-muted"
-                aria-disabled={at === listed.length - 1 || undefined}
-                onClick={() => step(1)}
-              >
-                <ChevronDown />
-              </Button>
-            </Tip>
           </>
         ) : (
           <>
             <FileDiff aria-hidden="true" className="size-4 shrink-0 text-muted" />
             <span className="text-title text-ink">Changes</span>
             {data?.supported && (
-              <span className="line-clamp-2 min-w-0 text-caption leading-tight tabular-nums text-muted">
+              <span className="line-clamp-2 min-w-0 flex-1 text-caption leading-tight tabular-nums text-muted @max-[480px]/changes:order-last @max-[480px]/changes:basis-full @max-[480px]/changes:pb-2">
                 <span className="whitespace-nowrap">
                   {files.length} {files.length === 1 ? 'file' : 'files'} by this thread
                   {countsKnown && (adds > 0 || dels > 0) && (
@@ -526,7 +529,7 @@ export function ChangesSheet({
                 {committedCount > 0 && (
                   <>
                     {' '}
-                    <span className="whitespace-nowrap">· {committedCount} committed</span>
+                    <span className="whitespace-nowrap @max-[480px]/changes:sr-only">· {committedCount} committed</span>
                   </>
                 )}
                 {files.length > 0 && (
@@ -542,14 +545,14 @@ export function ChangesSheet({
                 )}
               </span>
             )}
-            <span className="flex-1" />
             <Tip label="Refresh">
-              <Button size="icon-md" aria-label="Refresh" className="text-muted" onClick={reread}>
+              <Button size="icon-md" aria-label="Refresh" className="ml-auto text-muted" onClick={reread}>
                 <RefreshCw />
               </Button>
             </Tip>
           </>
         )}
+        <PanelWidthButton />
         {onExpand && (
           <Button
             size={expanded ? 'md' : 'icon-md'}
@@ -578,7 +581,12 @@ export function ChangesSheet({
       )}
       <div className="flex min-h-0 flex-1">
         {listShown && (
-          <div className={cn('flex min-h-0 min-w-0 flex-col', openFile ? 'w-[28%] min-w-80 bg-rail pt-2' : 'flex-1')}>
+          <div
+            className={cn(
+              '@container/files flex min-h-0 min-w-0 flex-col',
+              openFile ? 'w-[28%] min-w-80 bg-rail pt-2' : 'flex-1',
+            )}
+          >
             {/* The evidence is the last turn's: an older turn's files show without it. */}
             {!openFile && (!turn || turn.latest) && evidence}
             {!openFile && data?.supported && data.reason && (
@@ -596,7 +604,7 @@ export function ChangesSheet({
               <Segmented
                 size="sm"
                 aria-label="Show files"
-                className="mx-3 mb-2 self-start"
+                className="mx-3 mb-2 self-start @max-[420px]/files:h-11 @max-[420px]/files:self-stretch @max-[420px]/files:[&_[role=radio]]:px-1 @max-[420px]/files:[&_[role=radio]]:whitespace-normal"
                 value={filter}
                 onValueChange={(v) => setFilter(v as typeof filter)}
                 items={[
@@ -604,7 +612,8 @@ export function ChangesSheet({
                     value: 'all',
                     label: (
                       <>
-                        All <span className="ml-1 text-muted tabular-nums">{files.length}</span>
+                        All{' '}
+                        <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">{files.length}</span>
                       </>
                     ),
                   },
@@ -613,7 +622,9 @@ export function ChangesSheet({
                     label: (
                       <>
                         Not committed{' '}
-                        <span className="ml-1 text-muted tabular-nums">{files.length - committedCount}</span>
+                        <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">
+                          {files.length - committedCount}
+                        </span>
                       </>
                     ),
                     disabled: files.length === committedCount,
@@ -622,7 +633,10 @@ export function ChangesSheet({
                     value: 'committed',
                     label: (
                       <>
-                        Committed <span className="ml-1 text-muted tabular-nums">{committedCount}</span>
+                        Committed{' '}
+                        <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">
+                          {committedCount}
+                        </span>
                       </>
                     ),
                   },

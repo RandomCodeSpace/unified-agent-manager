@@ -28,7 +28,7 @@ import { lensChanges, runText, type Hunk, type LensChange } from '../lib/lens';
 import { lensFile } from '../lib/review';
 import { useFileVersion } from './FileReferences';
 import { isMarkdown, MarkdownFile } from './MarkdownFile';
-import { PanelHeader, SidePanel } from './ui/side-panel';
+import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button, buttonVariants, rowClass } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
 import { Segmented } from './ui/segmented';
@@ -279,7 +279,7 @@ export function FilePreview({
   }, [selection.target, dir]);
   // A page shows rendered or as its source, at the panel's width or a phone's.
   const [view, setView] = useState('preview');
-  const [viewport, setViewport] = useState('desktop');
+  const [viewport, setViewport] = useState('panel');
   const framed = file?.kind === 'html' && target.frameable;
   const sourceKey = framed && view === 'source' && target.url ? `${target.url}#${selection.revision ?? 0}` : '';
   const [source, setSource] = useState<{ key: string; text?: string; truncated?: boolean; error?: string } | null>(
@@ -458,7 +458,7 @@ export function FilePreview({
               value={viewport}
               onValueChange={setViewport}
               items={[
-                { value: 'desktop', label: 'Desktop' },
+                { value: 'panel', label: 'Fit panel' },
                 { value: 'phone', label: 'Phone' },
               ]}
             />
@@ -485,7 +485,6 @@ export function FilePreview({
       onClose={onClose}
       onClosed={onClosed}
       label={`Preview ${name}`}
-      preferWidth={framed && view === 'preview' && viewport === 'desktop' ? 760 : 0}
     >
       <PanelHeader>
         {lens && onChanges && (
@@ -531,6 +530,7 @@ export function FilePreview({
             </span>
           )}
         </h2>
+        <PanelWidthButton />
         <Button ref={closeButton} size="icon" className="text-muted" aria-label="Close preview" onClick={onClose}>
           <X />
         </Button>

@@ -89,8 +89,8 @@ afterEach(() => {
 });
 
 describe('connected result in a uam_surface card', () => {
-  test('the passed run opens Inline: exact values, shares of the given 113 s, the longest row selected, the small graph', async () => {
-    draw(v1);
+  test('an explicit bar chart opens Inline: exact values, shares of the given 113 s, the longest row selected, the small graph', async () => {
+    draw(v1, 'Show a bar chart');
     expect(await viewOf()).toBe('inline');
     const table = screen.getByRole('table', { name: 'Duration by row' });
     expect(
@@ -147,7 +147,7 @@ describe('connected result in a uam_surface card', () => {
 
   test('touch: a press anywhere on a row, on a graph node or on the strip selects the same record', async () => {
     const user = userEvent.setup();
-    const { onAction } = draw(v1);
+    const { onAction } = draw(v1, 'Show a bar chart');
     await viewOf();
     await user.pointer({ keys: '[TouchA]', target: row('install').querySelector('.cr-time')! });
     expect(pressed()).toEqual(['install']);
@@ -166,7 +166,7 @@ describe('connected result in a uam_surface card', () => {
 
   test('selection survives sorting and view changes; each view keeps the exact values', async () => {
     const user = userEvent.setup();
-    draw(v1);
+    draw(v1, 'Show a table');
     await viewOf();
     await user.click(rowButton(/^Build,/));
     const sort = screen.getByRole('button', { name: 'Duration' });
@@ -213,7 +213,7 @@ describe('connected result in a uam_surface card', () => {
 
   test('updates: Test fails, Publish is skipped (never 0), 101 s; a reorder and a rename keep the pick', async () => {
     const user = userEvent.setup();
-    const { update } = draw(v1);
+    const { update } = draw(v1, 'Show a bar chart');
     await viewOf();
     await user.click(rowButton(/^Build,/));
     update(v2);
@@ -265,21 +265,18 @@ describe('connected result in a uam_surface card', () => {
     expect(pressed()).toEqual([]);
   });
 
-  test('List is the text alternative: the authored list as drawn, and every route as text', async () => {
+  test('a timed pipeline offers just Timeline and Flow and keeps every route as accessible text', async () => {
     draw(v2);
-    await viewOf();
-    chooseView('List');
-    expect(await viewOf()).toBe('list');
-    const items = [...document.querySelectorAll('div[role="list"] > [role="listitem"]')];
-    expect(items.map((li) => li.textContent)).toEqual([
-      'Installpassed8',
-      'Buildpassed29',
-      'Testfailed64',
-      'Publishskipped',
-      'Stop',
-    ]);
-    const routes = document.querySelector('[data-connected-routes]')!;
-    expect(routes.className).toBe('cr-routes');
+    expect(await viewOf()).toBe('timeline');
+    const views = screen.getByRole('radiogroup', { name: 'View' });
+    expect(
+      within(views)
+        .getAllByRole('radio')
+        .map((button) => button.textContent),
+    ).toEqual(['Timeline', 'Flow']);
+    expect(document.querySelector('div[role="list"]')).toBeNull();
+    const routes = screen.getByRole('list', { name: 'Routes' });
+    expect(routes.classList.contains('sr-only')).toBe(true);
     expect([...routes.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
       'Install → Build: Taken',
       'Build → Test: Taken',
@@ -293,11 +290,11 @@ describe('connected result in a uam_surface card', () => {
     const first = draw(v1);
     await viewOf();
     await user.click(rowButton(/^Install,/));
-    chooseView('Timeline');
-    expect(await viewOf()).toBe('timeline');
+    chooseView('Flow');
+    expect(await viewOf()).toBe('flow');
     first.unmount();
     draw(v1);
-    expect(await viewOf()).toBe('timeline');
+    expect(await viewOf()).toBe('flow');
     expect(pressed()).toEqual(['install']);
   });
 
@@ -330,7 +327,7 @@ describe('connected result in a uam_surface card', () => {
   });
 
   test('an asynchronous layout failure shows the routes and a new version can draw again', async () => {
-    const { update } = draw(v1);
+    const { update } = draw(v1, 'Draw the flow');
     await waitFor(() => expect(graphs.at(-1)?.onUnavailable).toBeDefined());
     act(() => graphs.at(-1)!.onUnavailable!('unreadable'));
     expect(document.querySelector('.cr-routes[aria-hidden="true"]')!.textContent).toContain('Test → Publish');
@@ -361,7 +358,7 @@ describe('connected result in a uam_surface card', () => {
 
   test('a view that cannot draw falls back to the authored list', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-    draw(v1);
+    draw(v1, 'Draw the flow');
     await viewOf();
     // The timeline's clock labels pad their seconds: make that throw, so the view's own drawing fails.
     const spy = vi.spyOn(String.prototype, 'padStart').mockImplementation(() => {

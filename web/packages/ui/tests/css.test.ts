@@ -339,7 +339,7 @@ const LOOKS = [
   ],
   [
     'index.css',
-    /\.data-table \.table-track \{[^}]*top: calc\(1lh \+ 2px\);[^}]*height: 3px;[^}]*--color-viz-track[\s\S]*?padding-inline-start: calc\(var\(--lane\) \+ 20px\);[\s\S]*?\[data-compare\] \.table-track \{[^}]*width: var\(--lane\);/,
+    /\.data-table \.table-track \{[^}]*bottom: 3px;[^}]*height: 3px;[^}]*--color-viz-track[\s\S]*?padding-inline-start: calc\(var\(--lane\) \+ 28px\);[\s\S]*?\[data-compare\] \.table-track \{[^}]*width: var\(--lane\);/,
     'dense tracks sit below figures and short comparisons reserve a separate lane beside them',
   ],
   [
@@ -481,7 +481,7 @@ const LOOKS = [
   ],
   [
     'components/DataTable.tsx',
-    /<section aria-label="Table" [^>]*className="(?![^"]*overflow-x-hidden)[^"]*\boverflow-auto\b[^"]*"><table className="[^"]*\bw-full\b/,
+    /<section aria-label="Table" [^>]*className="(?![^"]*overflow-x-hidden)[^"]*\boverflow-auto\b[^"]*"\s*><table className="[^"]*\bw-full\b/,
     'a streaming table scrolls in its own box, down and sideways, at least as wide as the message',
   ],
   [
@@ -618,7 +618,7 @@ const LOOKS = [
   ],
   [
     'components/transcript/shared.tsx',
-    /<div className=\{cn\('[^']*\btext-stamp tabular-nums text-muted opacity-0 [^']*\bgroup-hover\/copy:opacity-100\b[^']*', side === 'left' \? 'mt-1 -mr-1 -mb-2 flex-row-reverse'/,
+    /<div className=\{cn\('[^']*\btext-stamp tabular-nums text-muted opacity-0 [^']*\bgroup-hover\/copy:opacity-100\b[^']*', side === 'left' \? 'mt-1 -mr-1 -mb-2 flex-row-reverse gap-2 pointer-coarse:gap-5'/,
     'a user message reserves space for its muted time and copy controls even before hover',
   ],
   [

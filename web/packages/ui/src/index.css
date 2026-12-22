@@ -665,6 +665,18 @@
     display: block;
     margin-top: 6px;
   }
+  /* The right margin stays in place while details open or close. A manual
+     resize takes the left margin first, then narrows the conversation. */
+  .task-columns > .task-chat {
+    margin-left: auto;
+    max-width: calc(100% - var(--details-slot, 320px) - clamp(0px, 26.8% - 249px, 226px));
+  }
+  .task-columns:not(:has(> aside))::after {
+    content: '';
+    flex: none;
+    width: var(--details-slot, 320px);
+  }
+
   /* The sidebar's seam: the rail colour step and a full-height hairline at its right edge. */
   .rail-edge {
     contain: layout paint;
@@ -1321,7 +1333,7 @@
     border-collapse: collapse;
     font-size: 14px;
   }
-  /* Every table row is 28px for one line (3 + 21 + 3 + its rule); a wrapped cell keeps the 21px leading (owner, 2026-11-09). */
+  /* Basic Markdown tables keep compact rows. Data tables reserve more space for controls and measurements. */
   .md th,
   .md td {
     padding: 3px 14px 3px 0;
@@ -1336,6 +1348,8 @@
   }
   /* Subtle horizontal scroll edge fades on wide tables (DataTable.tsx). */
   .table-scroll-wrap {
+    /* Size comparison bars against the actual table, including in a narrow file preview. */
+    container-type: inline-size;
     position: relative;
     &::before,
     &::after {
@@ -1370,7 +1384,7 @@
   }
   .data-table :is(th, td),
   .md .data-table :is(th, td) {
-    padding: 3px 10px;
+    padding: 6px 14px;
     line-height: 21px;
     border-bottom: 1px solid var(--color-hairline);
     vertical-align: top;
@@ -1382,42 +1396,50 @@
     position: sticky;
     top: 0;
     z-index: 1;
-    border-bottom-color: var(--color-hairline-strong);
-    background: var(--color-canvas);
-    /* Caption in muted, so the figures lead. */
+    padding-block: 8px;
+    vertical-align: middle;
+    background: var(--color-surface);
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
     color: var(--color-muted);
   }
-  .data-table tbody th { font-weight: 550; color: var(--color-ink); }
+  .data-table tbody th,
+  .data-table tbody td:first-child:not([data-prose]) { font-weight: 550; color: var(--color-ink); }
+  /* Short results use the same row rhythm as the pipeline. Long tables keep their density. */
+  section:not([data-fold]) > .data-table:not(.table-stream) tbody tr:not([data-group]) > :is(th, td) {
+    height: 44px;
+    vertical-align: middle;
+  }
   .data-table td[data-figures] { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .data-table.table-stream thead th { padding-right: 36px; }
   .data-table .table-track {
     position: absolute;
     pointer-events: none;
-    inset-inline-start: 10px;
-    top: calc(1lh + 2px);
-    width: min(calc(100% - 1.25rem), 9rem);
+    inset-inline-start: 14px;
+    bottom: 3px;
+    width: min(calc(100% - 1.75rem), 9rem);
     height: 3px;
     border-radius: 3px;
     background: var(--color-viz-track, var(--color-fill));
     fill: var(--color-viz-neutral, var(--color-muted));
   }
   /* Short comparisons share one zero and one scale. Keep a separate lane for the exact text. */
-  [data-comparison] .data-table { --lane: clamp(3rem, 13vw, 9rem); }
-  [data-comparison] .data-table tbody tr:not([data-group]) > :is(th, td) {
-    vertical-align: middle;
-    height: 36px;
+  [data-comparison] .data-table { --lane: clamp(3rem, 36cqi, 40rem); }
+  @container (max-width: 640px) {
+    [data-comparison] .data-table { --lane: clamp(3rem, 14cqi, 5rem); }
   }
+  .data-table th[data-compare],
+  .data-table th[data-figures]:first-child:not(:last-child) { width: 1%; }
   [data-comparison] .data-table tbody :is(th, td)[data-compare] {
-    padding-inline-start: calc(var(--lane) + 20px);
+    padding-inline-start: calc(var(--lane) + 28px);
     color: var(--color-ink);
     font-weight: 550;
   }
   .data-table [data-compare] .table-track {
-    top: calc(50% - 4px);
-    height: 8px;
+    bottom: calc(50% - 5px);
+    height: 10px;
     width: var(--lane);
+    fill: var(--color-viz-accent, var(--color-badge-teal));
   }
   .data-table .table-select {
     width: 100%;
@@ -1448,6 +1470,7 @@
     /* A column of figures takes only its content's width, and cells keep a narrower gutter: the spare width goes to the text beside them. */
     :is(.data-table, .md .data-table) :is(th, td) { padding-inline: 6px; }
     .data-table th[data-figures]:not([data-compare]) { width: 1%; }
+    [data-comparison] .data-table tbody :is(th, td)[data-compare] { padding-inline-start: calc(var(--lane) + 14px); }
     .data-table .table-track { inset-inline-start: 6px; }
     /* A column of plain-text paths wraps after a separator (DataTable breakPaths); a name stays whole. */
     .data-table .path-break { display: inline; }

@@ -34,7 +34,7 @@ import { useScheme } from '../lib/theme';
 import { cn } from '../lib/cn';
 import { EChart } from './EChart';
 import { Note, Skeleton, Spinner, timeAgo, useMedia } from './common';
-import { PanelHeader, SidePanel } from './ui/side-panel';
+import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button, corner } from './ui/button';
 import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
 import { Popover } from './ui/popover';
@@ -487,15 +487,13 @@ function ChartSnapshot({ sessionId, callId }: ChartSource) {
         </div>
       )}
       <p className="flex flex-wrap items-center gap-x-1 gap-y-1 border-t border-hairline px-5 py-2.5 text-meta text-muted">
-        <span>
-          {chart.command ? 'From a command' : advanced ? 'From data the agent gave' : 'From rows the agent gave'},{' '}
-          {timeAgo(chart.at)}
-        </span>
+        {chart.command && <span>From a command ·</span>}
         {!advanced && (
           <span>
-            · Drawn from {rows} {rows === 1 ? 'row' : 'rows'}
+            {rows} {rows === 1 ? 'row' : 'rows'} ·
           </span>
         )}
+        <span>{timeAgo(chart.at)}</span>
       </p>
     </figure>
   );
@@ -687,12 +685,12 @@ export function PinnedChartsPanel({
       onClose={onClose}
       onClosed={onClosed}
       label="Pinned charts"
-      defaultWidth={380}
     >
       <PanelHeader>
         <Pin aria-hidden="true" className="size-4 shrink-0 text-muted" />
         <span className="min-w-0 truncate text-title text-ink">Pinned for {project.name}</span>
         <span className="flex-1" />
+        <PanelWidthButton />
         <Button size="icon-md" aria-label="Close pinned charts" className="text-muted" onClick={onClose}>
           <X />
         </Button>

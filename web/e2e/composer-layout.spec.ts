@@ -7,7 +7,7 @@ test('the toolbar folds its labels as the window narrows, never overflows, and m
   model,
 }) => {
   model.reply('fold check', 'Folding reply.');
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 900 });
   await startThread(page, project, 'fold check');
   await expect(conversation(page).getByText('Folding reply.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -32,11 +32,14 @@ test('the toolbar folds its labels as the window narrows, never overflows, and m
   await expect(more).toBeHidden();
   await fits();
 
-  // The execution word goes first; the model's name stays.
-  await page.setViewportSize({ width: 700, height: 900 });
-  await expect(run).toHaveText('Safe', { useInnerText: true });
-  await expect(modelButton).toHaveText('Mock', { useInnerText: true });
-  await fits();
+  // The execution word goes first, both beside reserved details and in a narrow window.
+  for (const width of [1400, 700]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(run).toHaveText('Safe', { useInnerText: true });
+    await expect(modelButton).toHaveText('Mock', { useInnerText: true });
+    await expect(more).toBeHidden();
+    await fits();
+  }
 
   // A phone puts the pickers in More and the model in a bottom sheet.
   await page.setViewportSize({ width: 390, height: 844 });

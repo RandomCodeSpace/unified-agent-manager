@@ -214,7 +214,7 @@ test('the original turn can request a timeline over an authored Inline view', as
 });
 
 test('selection follows the saved ID through sort, a new run, a rename and a view change', async () => {
-  const { user, stages, update, checkLocal } = await openPipeline('completed-run');
+  const { user, stages, update, checkLocal } = await openPipeline('completed-run', 'Show the stages as a table.');
   expect(log().getByRole('table', { name: 'Duration by row' })).toBeTruthy();
   const table = () => within(log().getByRole('table'));
   const selected = (name: RegExp) => table().getByRole('button', { name, pressed: true });
@@ -245,6 +245,8 @@ test('selection follows the saved ID through sort, a new run, a rename and a vie
 
 test('missing timing and route evidence stays unknown when a result updates', async () => {
   const { stages, update, checkLocal } = await openPipeline('partial-run');
+  expect(log().getByRole('radio', { name: 'Timeline', checked: true })).toBeTruthy();
+  expect(log().queryByRole('radio', { name: 'Inline' })).toBeNull();
   const [install, build] = stages;
   update([
     install,

@@ -114,18 +114,21 @@ function RanAgain({ id, at, call, className }: Readonly<{ id: string; at: string
 function EditMessage({ id, blocked, onEdit }: Readonly<{ id: string; blocked: string; onEdit: BranchReply }>) {
   const label = blocked ? `Edit message. ${blocked}` : 'Edit message';
   return (
-    <Tip label={blocked || 'Edit message'} openOnClick={!!blocked}>
+    <Tip label={blocked} disabled={!blocked} openOnClick={!!blocked}>
       <Button
         size="icon-sm"
         variant="ghost"
         aria-label={label}
         aria-disabled={blocked ? true : undefined}
-        className="text-faint transition-colors duration-100 not-aria-disabled:hover:text-ink focus-visible:text-ink"
+        className="text-faint transition-colors duration-100 not-aria-disabled:hover:text-ink focus-visible:text-ink @xl:w-14 @xl:gap-1 @xl:text-stamp"
         onClick={(e) => {
           if (!blocked) onEdit(id, e.currentTarget);
         }}
       >
         <Pencil />
+        <span aria-hidden="true" className="hidden @xl:inline">
+          Edit
+        </span>
       </Button>
     </Tip>
   );
@@ -209,7 +212,7 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, 
   const attachments = item.attachments ?? [];
   const chips = attachments.length > 0 && !!sessionId;
   const accepted = item.steer_status === 'accepted';
-  const width = 'min-w-0 max-w-[min(88%,720px)] max-sm:max-w-[88%]';
+  const width = 'min-w-0 max-w-[min(88%,720px)] max-sm:max-w-[88%] @xl:max-w-[min(88%,84ch)]';
   // A card's Button press is stored and copied as the line the model reads, and shown as a chip.
   const action = parseActionLine(text);
   // A spec step's command shows as its badge, the owner's words after it, also in a shortened message; Copy and the

@@ -76,6 +76,25 @@ test("a detector that throws leaves today's plain table", () => {
   }
 });
 
+test('a two-run comparison draws bars beside durations and matches pipeline status marks', () => {
+  const text = '| Run | Result | Total (seconds) |\n|---:|---|---:|\n|184|PASSED|113|\n|185|FAILED|101|';
+  const view = render(<Markdown text={text} />);
+  expect(cells(view.getByRole('table'))).toEqual([
+    [
+      ['184', null],
+      ['PASSED', null],
+      ['113', '100%'],
+    ],
+    [
+      ['185', null],
+      ['FAILED', null],
+      ['101', `${(101 / 113) * 100}%`],
+    ],
+  ]);
+  expect(view.getByRole('cell', { name: 'PASSED' }).querySelector('.lucide-circle-check')).toBeTruthy();
+  expect(view.getByRole('cell', { name: 'FAILED' }).querySelector('.lucide-circle-x')).toBeTruthy();
+});
+
 test('short comparisons keep the same layout and scroll region through settlement', () => {
   const text =
     '| Stage | Time | Share |\n|---|---|---|\n| Install | 8 s | 7% |\n| Build | 29 s | 26% |\n| Test | 64 s | 57% |\n| Publish | 12 s | 11% |';

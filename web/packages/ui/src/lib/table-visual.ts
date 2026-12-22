@@ -57,7 +57,7 @@ function unit(v: Value): string {
 const LABEL_HEADER =
   /(?:^|[^a-z])(?:ids?|uuid|code|zip|postal|port|pid|line|year|version|date|timestamp|serial|sku|ticket|rank|index)(?:$|[^a-z])|#/i;
 export function isIdentifier(name: string): boolean {
-  return LABEL_HEADER.test(name.replace(/([a-z])([A-Z])/g, '$1 $2'));
+  return /^run$/i.test(name.trim()) || LABEL_HEADER.test(name.replace(/([a-z])([A-Z])/g, '$1 $2'));
 }
 
 export function missing(v: Value): boolean {
@@ -65,14 +65,16 @@ export function missing(v: Value): boolean {
 }
 const MAX_ROWS = 500;
 const MAX_COLUMNS = 12;
-const MIN_ROWS = 4;
+// A short comparison needs evidence that these are measurements, not arbitrary row labels.
+const MEASURE_HEADER = /\b(?:duration|latency|elapsed|milliseconds?|seconds?|minutes?|hours?|ms|[KMGT]i?B|bytes?)\b/i;
 
 /**
  * Each column's largest value when its cells read as one quantity, else null: every non-empty cell
- * numeric and ≥ 0, at least 4 of them, one unit (the same currency symbol and percent sign, or
+ * numeric and ≥ 0, one unit (the same currency symbol and percent sign, or
  * none), not a label header, not all years (1900–2100 integers), not the row numbers 1..n, not all
  * plain whole numbers of one or two digits (small counts read as text), and a largest value above 0.
- * Known chart measures only need two finite nonnegative numbers. Tables past 500 rows or 12 columns get no bars.
+ * Chart measures and values with known units need two numbers. Unlabelled numbers need four.
+ * Tables past 500 rows or 12 columns get no bars.
  */
 export function barColumns(
   columns: readonly { name: string; category?: boolean; measure?: boolean }[],
@@ -82,26 +84,31 @@ export function barColumns(
   return columns.map((column, index) => {
     if (column.category || isIdentifier(column.name)) return null;
     const cells = rows.map((row) => row.values[index]).filter((v) => !missing(v));
-    const measure = column.measure && cells.every((value) => typeof value === 'number');
-    if (cells.length < (measure ? 2 : MIN_ROWS)) return null;
+    if (cells.length < 2) return null;
     // Every cell a figure of one unit family ("41 s", "812 ms"), or every cell a plain number in one unit.
     const figures = cells.map(unitFigure);
     if (figures.every((f) => f && f.family === figures[0]!.family)) {
       const max = Math.max(...figures.map((f) => f!.n));
       return max > 0 ? max : null;
     }
-    if (cells.some((v) => unit(v) !== unit(cells[0]))) return null;
+    const suffix = unit(cells[0]);
+    if (cells.some((v) => unit(v) !== suffix)) return null;
+    const measure =
+      (column.measure && cells.every((value) => typeof value === 'number')) ||
+      MEASURE_HEADER.test(column.name) ||
+      !!suffix;
+    if (!measure && cells.length < 4) return null;
     const values: number[] = [];
     for (const cell of cells) {
       const n = numeric(cell);
       if (n === null || n < 0) return null;
       values.push(n);
     }
-    if (!unit(cells[0]) && values.every((n) => /^(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(String(n))))
+    if (!suffix && values.every((n) => /^(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(String(n))))
       return null;
     if (values.every((n) => Number.isInteger(n) && n >= 1900 && n <= 2100)) return null;
     if (!measure && values.every((n, i) => n === i + 1)) return null;
-    if (!measure && !unit(cells[0]) && values.every((n) => Number.isInteger(n) && n < 100)) return null;
+    if (!measure && values.every((n) => Number.isInteger(n) && n < 100)) return null;
     const max = Math.max(...values);
     return max > 0 ? max : null;
   });

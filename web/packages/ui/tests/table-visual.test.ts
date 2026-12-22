@@ -83,7 +83,17 @@ test('figures with one unit family get bars scaled within it; mixed families and
   assert.equal(magnitude('v24'), null);
 });
 
-test('fewer than 4 numbers, more than 500 rows or more than 12 columns get no bars', () => {
+test('two measurements can be compared without mistaking a run number for a measure', () => {
+  assert.deepEqual(bars(['Run', 'Total (seconds)'], ['184', '113'], ['185', '101']), [null, 113]);
+  assert.deepEqual(bars(['Run'], ['184'], ['185'], ['186'], ['187']), [null]);
+  assert.deepEqual(bars(['Time'], ['800 ms'], ['1 s']), [1]);
+  assert.deepEqual(bars(['Latency'], ['3'], ['8']), [8]);
+  assert.deepEqual(bars(['Cost', 'Share'], ['$7', '2%'], ['$9', '7%']), [9, 7]);
+  assert.deepEqual(bars(['Time'], ['800 ms'], ['1 GB']), [null]);
+  assert.deepEqual(bars(['Time'], ['8 s'], ['—']), [null]);
+});
+
+test('fewer than 4 unlabelled numbers, more than 500 rows or more than 12 columns get no bars', () => {
   assert.deepEqual(bars(['count'], ['500'], ['700'], ['900']), [null]);
   assert.deepEqual(bars(['count'], ['500'], [''], ['700'], ['900']), [null]);
   const many = Array.from({ length: 600 }, (_, i) => [String(((i * 7) % 600) + 3)]);

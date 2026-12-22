@@ -29,8 +29,9 @@ test('one saved surface connects a timeline, a flow and the updated rows without
   await expect(result.locator('.react-flow__node[data-id="build"] .is-selected')).toBeVisible();
   await result.locator('.react-flow__node[data-id="test"]').click();
   await expect(result.getByRole('button', { name: /^Test, Passed,/, pressed: true })).toBeVisible();
-  await result.getByRole('radio', { name: 'Inline' }).click();
-  await result.getByRole('button', { name: 'Duration' }).click();
+  await expect(result.getByRole('radio')).toHaveText(['Timeline', 'Flow']);
+  await result.getByRole('radio', { name: 'Timeline' }).click();
+  await expect(result.getByRole('button', { name: /^Test, Passed,/, pressed: true })).toBeVisible();
   await result.getByRole('button', { name: /^Build,/ }).click();
   expect(model.served()).toHaveLength(before);
 

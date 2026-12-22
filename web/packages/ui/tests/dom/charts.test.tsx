@@ -344,7 +344,8 @@ describe('charts', () => {
   test('a chart call shows its card; pinning asks with the command, then the header counts it', async () => {
     const { user } = await openTask('t-chart');
     const card = within(await screen.findByRole('figure', { name: 'Chart: Lines of code per file type' }));
-    expect(card.getByText(/Drawn from 6 rows/)).toBeTruthy();
+    expect(card.getByText(/6 rows ·/)).toBeTruthy();
+    expect(card.queryByText(/the agent gave/)).toBeNull();
     // No code under the chart: the command shows when pinning.
     expect(card.queryByText(/git ls-files/)).toBeNull();
     expect(card.getByText(/From a command/)).toBeTruthy();

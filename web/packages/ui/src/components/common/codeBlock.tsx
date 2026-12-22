@@ -343,7 +343,7 @@ export function DataFence({
       </CodeBlock>
     );
   return (
-    <div className="min-w-0 max-w-full in-[.transcript]:w-fit">
+    <div className="min-w-0 max-w-full">
       <VisualBoundary fallback={<DataTable {...data} />}>
         <DataTable {...data} visual />
       </VisualBoundary>

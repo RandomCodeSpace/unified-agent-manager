@@ -1,16 +1,66 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { ChevronsLeftRight, ChevronsRightLeft } from 'lucide-react';
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { cn } from '../../lib/cn';
 import { useResizable } from '../../lib/useResizable';
 import { useApp } from '../common';
 import { EXIT_MS } from './collapse';
 import { Sheet } from './dialog';
+import { Button } from './button';
+import { Tip } from './tooltip';
+
+const Room = createContext(1280);
+const WidthControl = createContext<ReactNode>(null);
+
+// Measure the row after the adjustable sidebar. The empty slot and the panel use
+// the same width, including while the code for a new panel is still loading.
+function slot(room: number) {
+  return Math.min(320, Math.max(288, Math.round(room * 0.265)));
+}
+
+export function TaskColumns({ inline, children }: Readonly<{ inline: boolean; children: ReactNode }>) {
+  const row = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(1280);
+  useLayoutEffect(() => {
+    const node = row.current;
+    if (!inline || !node) return;
+    const measure = () => {
+      const w = node.clientWidth;
+      if (!w) return;
+      node.style.setProperty('--details-slot', `${slot(w)}px`);
+      setRoom(w);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [inline]);
+  return (
+    <Room.Provider value={room}>
+      <div ref={row} className={cn('flex min-h-0 flex-1', inline && 'task-columns')}>
+        {children}
+      </div>
+    </Room.Provider>
+  );
+}
+
+export function PanelWidthButton() {
+  return useContext(WidthControl);
+}
 
 /**
- * A side panel: inline beside the column at ≥1280px with a draggable inner edge (width
- * remembered per panel), an overlay sheet from the right at 960–1279, a full-screen sheet
- * below. The overlay is a Base UI dialog (focus trap, Esc, backdrop) that slides in and
- * out. Inline, the column commits its width at once and the panel slides over the space it
- * left; closing slides it out, then `onClosed` lets the owner unmount it.
+ * Inline when the sidebar leaves enough room on desktop. Otherwise a sheet slides
+ * over the conversation, filling the screen below 960px. The sheet traps focus.
+ * After the exit animation, `onClosed` lets the owner unmount the panel.
  */
 export function SidePanel({
   id,
@@ -22,8 +72,6 @@ export function SidePanel({
   label,
   children,
   className,
-  defaultWidth = 440,
-  preferWidth = 0,
   focusSheet = false,
 }: Readonly<{
   id: string;
@@ -35,13 +83,13 @@ export function SidePanel({
   label: string;
   children: ReactNode;
   className?: string;
-  defaultWidth?: number;
-  /** Widens the inline panel to at least this much while set, as far as the row allows (a wide view inside it). */ preferWidth?: number;
   /** As a sheet, it takes focus itself as it opens, not its first button, whose tip would cover the content. */
   focusSheet?: boolean;
 }>) {
   const { narrow } = useApp();
-  const { panelRef, handleProps } = useResizable(id, defaultWidth, undefined, undefined, preferWidth);
+  const room = useContext(Room);
+  const base = slot(room);
+  const { panelRef, handleProps, width, max, wide, toggleWide } = useResizable(id, base, base, 'x', room);
   // The slide starts one frame after mount, so the first paint is off-screen.
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -82,11 +130,19 @@ export function SidePanel({
       </Sheet>
     );
   }
+  const resizeLabel = wide ? 'Restore details width' : 'Widen details';
+  const control = !expanded && (wide || width < max) && (
+    <Tip label={resizeLabel}>
+      <Button size="icon-md" aria-label={resizeLabel} className="text-muted" onClick={toggleWide}>
+        {wide ? <ChevronsRightLeft /> : <ChevronsLeftRight />}
+      </Button>
+    </Tip>
+  );
   return (
     <aside
       ref={panelRef}
       aria-label={label}
-      className={cn('relative flex w-(--panel-w) shrink-0 flex-col bg-canvas', className)}
+      className={cn('relative flex w-[var(--panel-w,var(--details-slot))] shrink-0 flex-col bg-canvas', className)}
     >
       <div
         className={cn(
@@ -109,7 +165,7 @@ export function SidePanel({
             className="fade-rule-y h-full w-px flex-none transition-[background-color,scale] duration-100 group-hover/handle:scale-x-200 group-hover/handle:bg-accent group-hover/handle:bg-none group-focus-visible/handle:scale-x-200 group-focus-visible/handle:bg-accent group-focus-visible/handle:bg-none group-active/handle:bg-accent group-active/handle:bg-none"
           />
         </div>
-        {children}
+        <WidthControl.Provider value={control}>{children}</WidthControl.Provider>
       </div>
     </aside>
   );

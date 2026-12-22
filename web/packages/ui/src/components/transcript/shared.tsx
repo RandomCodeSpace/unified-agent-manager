@@ -13,7 +13,6 @@ import { SessionContext, clockTime, dateTime } from '../common';
 import { Contained } from '../VisualBoundary';
 import { Button } from '../ui/button';
 import { ContextMenu, useLazyContextMenu, type ActionItem } from '../ui/menu';
-import { Tip } from '../ui/tooltip';
 import type { TurnHooks } from '../../lib/specHooks';
 
 export type BranchReply = (userItemId: string, anchor: HTMLElement | null) => void;
@@ -249,6 +248,31 @@ export function turnChangeFor(
   return change;
 }
 
+/** Keep the hint in the action row so it cannot cover the last line or a table. */
+export function CopyButton({
+  label,
+  copied,
+  onClick,
+}: Readonly<{ label: string; copied: boolean; onClick: () => void }>) {
+  return (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      aria-label={copied ? 'Copied' : label}
+      className={cn(
+        'text-faint transition-colors duration-100 hover:text-ink focus-visible:text-ink @xl:w-18 @xl:gap-1 @xl:text-stamp',
+        copied && 'text-success',
+      )}
+      onClick={onClick}
+    >
+      {copied ? <Check className="animate-glyph-in" /> : <Copy />}
+      <span aria-hidden="true" className="hidden @xl:inline">
+        {copied ? 'Copied' : 'Copy'}
+      </span>
+    </Button>
+  );
+}
+
 /** A hover copy button plus a right-click menu around any block of provider or user text; a reply that ends its turn has its copy in the turn card's head (DESIGN.md turn card). */
 export function Copyable({
   text,
@@ -269,9 +293,7 @@ export function Copyable({
   /** Reads the text to copy when `text` is only part of it. */ read?: () => Promise<string>;
   label: string;
   className?: string;
-  /** Where the button sits: over the block's top-right corner, or outside it to the left (the user bubble, so it never covers the text). */ side?:
-    | 'right'
-    | 'left';
+  /** The user bubble ('left') keeps its actions below the bubble, clear of the message. */ side?: 'right' | 'left';
   /** When the message began: the user's clock time in the foot under the block, the full date in its tooltip. */ at?: string;
   /** Whether the block has a foot at all; without one, copying is in the right-click menu alone. */ foot?: boolean;
   children: ReactNode;
@@ -298,33 +320,19 @@ export function Copyable({
       {...(items.length ? context.shell : undefined)}
     >
       {children}
-      {/* Keep the user's actions in flow even while hidden. The last 8px share the
-          transcript's 12–16px gap, leaving clearance above the next block. */}
+      {/* Keep the actions in flow on hover. Below a narrow bubble they share 8px of the gap. */}
       {foot && (
         <div
           className={cn(
             'z-[1] flex h-6 items-center gap-1 text-stamp tabular-nums text-muted opacity-0 transition-opacity duration-100 group-hover/copy:opacity-100 group-focus-within/copy:opacity-100 pointer-coarse:opacity-100',
-            side === 'left' ? 'mt-1 -mr-1 -mb-2 flex-row-reverse' : 'absolute top-full left-0 -mt-1 -ml-1',
+            side === 'left'
+              ? 'mt-1 -mr-1 -mb-2 flex-row-reverse gap-2 pointer-coarse:gap-5'
+              : 'absolute top-full left-0 -mt-1 -ml-1',
             (copied || asides) && 'opacity-100',
           )}
         >
           {action}
-          {text && (
-            <Tip label={copied ? 'Copied' : label}>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label={copied ? 'Copied' : label}
-                className={cn(
-                  'text-faint transition-colors duration-100 hover:text-ink focus-visible:text-ink',
-                  copied && 'text-success',
-                )}
-                onClick={run}
-              >
-                {copied ? <Check className="animate-glyph-in" /> : <Copy />}
-              </Button>
-            </Tip>
-          )}
+          {text && <CopyButton label={label} copied={copied} onClick={run} />}
           {at && (
             <time dateTime={at} title={dateTime(at)} className="whitespace-nowrap">
               {clockTime(at)}

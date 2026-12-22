@@ -1,8 +1,7 @@
-import { Check, Copy, Ellipsis, FileDiff, GitBranch, RotateCcw } from 'lucide-react';
+import { Ellipsis, FileDiff, GitBranch, RotateCcw } from 'lucide-react';
 import { Suspense, lazy, useContext, useState, type RefObject } from 'react';
 import type { Item } from '../../api';
 import { useCopied } from '../../lib/clipboard';
-import { cn } from '../../lib/cn';
 import { lineCountsText } from '../../lib/cost';
 import { AsideChip, useTurnHasAsides } from '../AskAside';
 import { LineCounts, SessionContext } from '../common';
@@ -11,8 +10,7 @@ import { TurnStrip } from '../GitLabStrip';
 import { Button } from '../ui/button';
 import { PHONE } from '../ui/dialog';
 import { Menu, type ActionItem } from '../ui/menu';
-import { Tip } from '../ui/tooltip';
-import type { ReplyActions, ReplyEnd, TurnChange } from './shared';
+import { CopyButton, type ReplyActions, type ReplyEnd, type TurnChange } from './shared';
 
 const TurnChangesReader = lazy(() => import('../TurnChanges').then((m) => ({ default: m.TurnChangesReader })));
 
@@ -79,22 +77,7 @@ function ReplyCopy({ reply }: Readonly<{ reply: Item }>) {
     if (reply.clipped) void whole.read().then(copy, () => {});
     else copy(reply.text ?? '');
   };
-  return (
-    <Tip label={copied ? 'Copied' : 'Copy message'}>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label={copied ? 'Copied' : 'Copy message'}
-        className={cn(
-          'text-faint transition-colors duration-100 hover:text-ink focus-visible:text-ink',
-          copied && 'text-success',
-        )}
-        onClick={run}
-      >
-        {copied ? <Check className="animate-glyph-in" /> : <Copy />}
-      </Button>
-    </Tip>
-  );
+  return <CopyButton label="Copy message" copied={copied} onClick={run} />;
 }
 
 /**
@@ -209,7 +192,7 @@ export function useTurnOutcome({
   const hasMenu = !!(end && (changes || (end.userItemId && (replyActions?.branch || replyActions?.rewind))));
   // Its row shows only when something is in it; the GitLab chips may still be loading, so an empty row hides itself.
   const actions = end && (
-    <span className="-mr-1.5 flex shrink-0 items-center gap-0.5">
+    <span className="-mr-1.5 flex shrink-0 items-center gap-2 pointer-coarse:gap-5">
       {reply?.text && <ReplyCopy reply={reply} />}
       {hasMenu && (
         <Menu.Root>
