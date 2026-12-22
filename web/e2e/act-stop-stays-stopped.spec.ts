@@ -1,6 +1,7 @@
 // A Thread the owner stopped stays stopped: a detached shell that outlives the stopped turn cannot
 // wake it, and uam says plainly that it cannot stop that shell. A call the stop cut reads as stopped.
 import { conversation, expect, send, test, threadState } from './harness';
+import { agentsSection } from './activity-helpers';
 import { startYoloThread } from './workspace-helpers';
 
 const slow = (word: string) => Array.from({ length: 60 }, (_, i) => `${word} line ${i + 1}`).join('\n\n');
@@ -39,7 +40,9 @@ test('a detached shell that ends after Stop does not restart the thread, and Sto
   );
   await startYoloThread(page, project, 'start a detached shell');
   await expect(conversation(page).getByText('essay line 1', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Background tasks: 1 running' })).toBeVisible();
+  const agents = agentsSection(page);
+  const shell = agents.getByRole('button', { name: /^Background command Wait detached, running: show its output$/ });
+  await expect(shell).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
@@ -51,16 +54,11 @@ test('a detached shell that ends after Stop does not restart the thread, and Sto
       /UAM cannot stop this shell: Copilot refused the stop and still lists it as running, so it keeps running until it ends\./,
     ),
   ).toBeVisible();
-  const chip = page.getByRole('button', { name: 'Background tasks: 0 running · 1 UAM cannot stop' });
-  await expect(chip).toBeVisible();
+  // Its row in Agents says so, and offers no Stop.
+  await expect(shell).toHaveAccessibleDescription('UAM cannot stop it. It runs until it ends.');
+  await expect(agents.getByText('cannot stop it. It runs until it ends.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stop thread' })).toBeHidden();
-  await chip.click();
-  const tasks = page.getByRole('dialog', { name: 'Background tasks' });
-  await expect(
-    tasks.getByText('UAM cannot stop this shell: Copilot refused the stop. It runs until it ends by itself.'),
-  ).toBeVisible();
-  await expect(tasks.getByRole('button', { name: /^Stop background task/ })).toBeHidden();
-  await page.keyboard.press('Escape');
+  await expect(agents.getByRole('button', { name: /^Stop background command/ })).toHaveCount(0);
 
   // The shell ends: the turn Copilot starts for it is stopped at once, with a notice.
   await expect(
@@ -89,10 +87,15 @@ test('a command the stop cut reads as stopped, not as a call without a result', 
   );
   await startYoloThread(page, project, 'run a long command');
   await expect(threadState(page, 'Working')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Running sleep 120,/ })).toBeVisible();
+  // The turn's live line names the command it runs.
+  await expect(conversation(page).getByRole('button', { name: /^Running sleep 120\b/ })).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
+  // The turn's details count the cut call as stopped.
+  await conversation(page)
+    .getByRole('button', { name: /Show this turn's details$/ })
+    .click({ position: { x: 4, y: 8 } });
   await expect(conversation(page).getByText(/1 stopped/)).toBeVisible();
   await expect(conversation(page).getByText(/without a result/)).toBeHidden();
 });

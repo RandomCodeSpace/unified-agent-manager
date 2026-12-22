@@ -213,10 +213,11 @@ test('switching to yolo allows the waiting request; later requests run with no c
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(fs.readFileSync(path.join(workdir, 'two.txt'), 'utf8')).toBe('two');
   expect(await page.evaluate(() => (window as unknown as { cardsSeen: number }).cardsSeen)).toBe(0);
+  // The changes button sits on the same line: press the details at its left edge.
   await conversation(page)
     .getByRole('button', { name: /Show this turn's details$/ })
     .last()
-    .click();
+    .click({ position: { x: 4, y: 8 } });
   await expect(
     conversation(page).getByRole('button', { name: 'Ran printf two > two.txt , ok , auto-approved' }),
   ).toBeVisible();

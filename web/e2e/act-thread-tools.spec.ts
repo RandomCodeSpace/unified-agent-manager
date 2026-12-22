@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
-import { delegate, pickMode, script, subagentAsked } from './activity-helpers';
+import { agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
 import { openTool, systemText, useMockUtility } from './composer-helpers';
 
 test('todo dependencies draw as rails beside the list: a row to do with a rail waits on an open row, one without is ready, and a row opens to read its description', async ({
@@ -24,20 +24,14 @@ test('todo dependencies draw as rails beside the list: a row to do with a rail w
   const url = await startThread(page, project, 'plan with dependencies');
   const conv = conversation(page);
   await expect(conv.getByText('Planned with dependencies.')).toBeVisible();
-  const card = conv.getByRole('region', { name: 'Todo at the end of this turn' });
-  // Open by itself once the turn ended.
-  await expect(card.getByRole('button', { name: 'Todo: 1 of 5 done, 1 in progress, 3 to do' })).toHaveAttribute(
-    'aria-expanded',
-    'true',
-  );
-  // A title can also occur in another row's dependency text.
-  const kept = (title: string) => card.getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) });
+  // The work column keeps the list once the turn ended: the open rows, and the done one under its fold.
+  const todos = page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Todos' });
+  await expect(todos.getByRole('heading', { name: 'Todos 1 of 5' })).toBeVisible();
+  const kept = (title: string) => todos.getByRole('button', { name: new RegExp(`^${title} ?, .*Show its detail$`) });
+  await todos.getByRole('button', { name: '1 done' }).click();
   for (const title of ['Read code', 'Write fix', 'Test fix', 'Ship fix', 'Write notes']) {
     await expect(kept(title)).toBeVisible();
   }
-  await expect(kept('Test fix')).toContainText('Depends on Write fix');
-  await expect(kept('Ship fix')).toContainText('Depends on Test fix');
-  await expect(kept('Write notes')).not.toContainText('Depends on');
   await page.getByRole('button', { name: 'Todo history: 1 turn changed the list. Show the history' }).click();
   const reader = page.getByRole('dialog', { name: 'Todo history' });
   const item = (title: string) =>
@@ -148,7 +142,7 @@ test('/compact reads Compacting the conversation on the status line of a working
   await expect(conversation(page).getByText('Still here.')).toBeVisible();
 });
 
-test('automatic compaction beside a turn is a quiet note on the working line, and does not hold the turn', async ({
+test('automatic compaction beside a turn is a quiet note on the line above the composer, and does not hold the turn', async ({
   page,
   project,
   model,
@@ -179,7 +173,10 @@ test('automatic compaction beside a turn is a quiet note on the working line, an
     await expect(threadState(page, 'Finished')).toBeVisible({ timeout: 60_000 });
 
     await send(page, 'work beside it');
-    await expect(page.getByRole('main').getByText('Compacting in background', { exact: true })).toBeVisible();
+    // Drawn on the count line (its words also go to screen readers apart).
+    await expect(
+      page.locator('[data-count-line] [aria-hidden="true"]').getByText('Compacting in background', { exact: true }),
+    ).toBeVisible();
     await expect(threadState(page, 'Working')).toBeVisible();
     const conv = conversation(page);
     await expect(conv.getByText('Worked beside it.')).toBeVisible();
@@ -288,7 +285,7 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
     await expect(conversation(page).getByText('Tally back.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     // Check the saved name even when the subagent finishes before the naming call.
-    await page.getByRole('button', { name: /^Subagents: 1, 1 done/ }).click();
+    await agentsSection(page).getByRole('button', { name: 'Agents, 1 agent. Show the subagents' }).click();
     await expect(
       page
         .getByRole('dialog', { name: 'Agents and commands' })

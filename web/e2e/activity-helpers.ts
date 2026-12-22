@@ -81,3 +81,15 @@ export async function pickMode(page: Page, item: string) {
   // A choice closes the menu, as the Model menu does, so it does not cover the conversation.
   await expect(page.getByRole('menu', { name: /^Settings:/ })).toBeHidden();
 }
+
+/** The work column's Agents section: a row per subagent and background command, running first, ended ones folded. */
+export const agentsSection = (page: Page) =>
+  page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Agents' });
+
+/** A subagent's row in the Agents section; `status` is a word or a pattern ("running", /^(completed|stopped)$/). */
+export const agentRow = (page: Page, name: string, status: string | RegExp = /\w+/) =>
+  agentsSection(page).getByRole('button', {
+    name: new RegExp(
+      `^${name}, ${typeof status === 'string' ? status : `(?:${status.source.replace(/^\^|\$$/g, '')})`}\\. Show it$`,
+    ),
+  });

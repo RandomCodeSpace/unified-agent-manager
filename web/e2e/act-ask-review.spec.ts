@@ -168,10 +168,11 @@ test('Allow all names the request it also allows; session grants are listed in t
   await page.getByRole('button', { name: /^Settings:/ }).click();
   await page.getByRole('menuitemradio', { name: /^Allow all/ }).click();
   await expect(conv.getByText('All done.')).toBeVisible();
+  // The changes button sits on the same line: press the details at its left edge.
   await conv
     .getByRole('button', { name: /Show this turn's details$/ })
     .last()
-    .click();
+    .click({ position: { x: 4, y: 8 } });
   // The turn's details keep the wait apart from its time.
   await expect(conv.getByText(/waiting on you \d+s/).last()).toBeVisible();
   await expect(conv.getByText('allowed when you switched to Allow all')).toBeVisible();
@@ -219,7 +220,11 @@ test('a turn a Deny ended says Stopped by you, names the command under the turn 
   await expect(row(page, project.name, 'Tree check').getByText('Finished')).toHaveCount(0);
   const conv = conversation(page);
   await expect(conv.getByText('Stopped: you denied')).toBeVisible();
-  // The denied call is a decided request, not a failure.
+  // The denied call is a decided request, not a failure: the turn's details count it.
+  await conv
+    .getByRole('button', { name: /Show this turn's details$/ })
+    .last()
+    .click({ position: { x: 4, y: 8 } });
   await expect(conv).toContainText('1 request decided');
   await expect(conv).not.toContainText(/\b1 failed\b/);
   await conv.getByRole('button', { name: 'Tell the agent why' }).click();
