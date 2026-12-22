@@ -51,6 +51,8 @@ describe('custom agent', () => {
         },
         { timeout: 10000 },
       );
+    // Wait for the created Task's own composer, its turn running, before opening its Tools.
+    await screen.findByRole('button', { name: 'Stop turn' });
     await shown((p) => expect(p.getByText('The agent changes between turns.', { selector: 'p' })).toBeTruthy());
     await close(user);
     await shown((p) => expect(p.queryByText('The agent changes between turns.', { selector: 'p' })).toBeNull());
