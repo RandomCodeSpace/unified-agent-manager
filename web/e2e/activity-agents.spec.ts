@@ -178,6 +178,8 @@ test('the todo list counts each stage live on the status line, and the turn keep
     sql('call_block', "UPDATE todos SET status='blocked', description='needs input' WHERE id='c';"),
     'Paused on the test.',
   ]);
+  // Leave room for the full status sentence beside the reserved details area.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await startYoloThread(page, project, 'plan the steps');
   const conv = conversation(page);
   const turn = conv.getByRole('region', { name: 'Todo for this turn' });
@@ -226,7 +228,7 @@ test('the status strip compacts by its own width: Changes open at 1366 and a pho
     [{ id: 'call_wait', name: 'bash', arguments: { command: 'sleep 40', description: 'Wait' } }],
     'Done waiting.',
   ]);
-  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.setViewportSize({ width: 1600, height: 900 });
   await startYoloThread(page, project, 'narrow strip');
   // What the todo button shows; its name is the whole sentence at every width.
   const todo = page.getByRole('button', { name: /^Todo 0 of 3 done/ }).locator(':scope > [aria-hidden="true"]');
@@ -234,12 +236,14 @@ test('the status strip compacts by its own width: Changes open at 1366 and a pho
   await expect(live).toContainText('Running sleep 40');
   // Wide, the strip says the whole sentence.
   await expect(todo).toHaveText('0 of 3 done · 1 in progress · 1 blocked', { useInnerText: true });
+  // At 1366 the strip already leaves space for Changes. Opening it keeps the same counts.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(todo).toHaveText('0/3 · 1 blocked', { useInnerText: true });
   await page
     .getByRole('main')
     .getByRole('button', { name: /^Open changes/ })
     .click();
   await expect(page.getByRole('complementary', { name: 'Changes' })).toBeVisible();
-  // The Changes panel narrows the strip on a wide screen: the counts compact and the live line keeps the command.
   await expect(todo).toHaveText('0/3 · 1 blocked', { useInnerText: true });
   await expect(live).toContainText('Running sleep 40', { useInnerText: true });
   // Below 1280px Changes is a sheet over the pane: closed, a phone shows the strip.

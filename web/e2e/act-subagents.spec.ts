@@ -106,6 +106,8 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
     {},
     'sleeper',
   );
+  // The sheet opens at the end of the chat column. Leave room for its reader on the left.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await openHome(page);
   await newThread(page, project);
   await pickMode(page, 'Allow all');
@@ -145,15 +147,17 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
   await reader.getByRole('button', { name: 'Close' }).click();
   await expect(reader).toBeHidden();
 
-  // Narrow: it takes the list's place, behind Back.
-  await page.setViewportSize({ width: 600, height: 900 });
-  await group.getByRole('button', { name: /^quick in the background, / }).click();
-  const inPlace = sheet.getByRole('region', { name: 'quick' });
-  await expect(inPlace).toContainText('Quick result here.');
-  await expect(group).toHaveCount(0);
-  await sheet.getByRole('button', { name: 'Back to the list' }).click();
-  await expect(group.getByRole('button', { name: /^quick in the background, / })).toBeVisible();
-  await expect(inPlace).toHaveCount(0);
+  // At 1280px and on a phone the reader takes the list's place, behind Back.
+  for (const width of [1280, 600]) {
+    await page.setViewportSize({ width, height: 900 });
+    await group.getByRole('button', { name: /^quick in the background, / }).click();
+    const inPlace = sheet.getByRole('region', { name: 'quick' });
+    await expect(inPlace).toContainText('Quick result here.');
+    await expect(group).toHaveCount(0);
+    await sheet.getByRole('button', { name: 'Back to the list' }).click();
+    await expect(group.getByRole('button', { name: /^quick in the background, / })).toBeVisible();
+    await expect(inPlace).toHaveCount(0);
+  }
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await sheet.getByRole('button', { name: 'Close' }).click();

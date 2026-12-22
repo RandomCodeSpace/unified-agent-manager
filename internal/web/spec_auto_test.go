@@ -139,9 +139,17 @@ func TestSpecAutoRunAllowAll(t *testing.T) {
 	if countOf(m, "spec_auto_steps") != 1 {
 		t.Fatal("not counted")
 	}
-	// A later step's load answers the wait.
-	ownerStep(t, m, sum, conv, "/speckit-plan", "speckit-plan", "Planned.")
-	waitSpec(t, m, sum.ID, "the wait's end", func(s *store.WebSpec) bool { return s.Wait == nil || s.Wait.Next != "clarify" })
+	// Loading Plan clears the previous wait. Check it before the turn ends.
+	loadStep(t, m, sum, conv, "/speckit-plan", "speckit-plan", "plan")
+	if w := threadSpec(m, sum.ID).Wait; w != nil {
+		t.Fatalf("wait after loading Plan = %+v", w)
+	}
+	// The fixture still has two open clarifications, so finishing Plan holds again.
+	endStep(conv, "Planned.")
+	spec = waitSpec(t, m, sum.ID, "the hold after Plan", func(s *store.WebSpec) bool { return s.Wait != nil })
+	if w := spec.Wait; w.Kind != specWaitHeld || w.After != "plan" || w.Next != "clarify" {
+		t.Fatalf("wait after finishing Plan = %+v", w)
+	}
 }
 
 // Safe, the switch off, Hold, a failed turn and a turn with no step send

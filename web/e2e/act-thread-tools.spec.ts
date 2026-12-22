@@ -275,7 +275,7 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
       model,
       subagentAsked('Tally for the log'),
       [
-        [{ id: 'call_sub_tally', name: 'bash', arguments: { command: 'sleep 8; echo 3', description: 'Count' } }],
+        [{ id: 'call_sub_tally', name: 'bash', arguments: { command: 'echo 3', description: 'Count' } }],
         'There are 3 files.',
       ],
       {},
@@ -286,13 +286,15 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
     await newThread(page, project);
     await pickMode(page, 'Allow all');
     await send(page, 'delegate the tally for the log');
-    await expect(
-      page
-        .getByRole('region', { name: 'Subagents at work' })
-        .getByRole('button', { name: /^Tallier \(counter\) in the background, running/ }),
-    ).toBeVisible();
     await expect(conversation(page).getByText('Tally back.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
+    // Check the saved name even when the subagent finishes before the naming call.
+    await page.getByRole('button', { name: /^Subagents: 1, 1 done/ }).click();
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Agents and commands' })
+        .getByRole('button', { name: /^Tallier \(counter\) in the background, / }),
+    ).toContainText('There are 3 files.');
     const id = page.url().split('#task=')[1];
 
     await page.goto('/#settings');
