@@ -865,14 +865,13 @@
     }
   }
   /* Every block a reply holds (callouts, quotes, outlines, steps, code, tables, diagrams, cards) fills the pane's width
-     from one left edge, so no reply mixes widths (owner 2026-12-14: full width is the default). A callout is a tinted
+     from one left edge, so no reply mixes widths (owner 2026-12-14: full width is the default). A callout is a coloured
      left rule with its text, its title in its tone and in the text's size; a quote is the same rule without a tone. */
   .md-callout {
     --callout-tone: var(--color-accent);
     margin: 10px 0;
-    padding: 6px 12px 7px;
+    padding: 1px 12px 2px;
     border-left: 2px solid var(--callout-tone);
-    background: color-mix(in srgb, var(--callout-tone) 7%, transparent);
   }
   .md-callout > :last-child {
     margin-bottom: 0;

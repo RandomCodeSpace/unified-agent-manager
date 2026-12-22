@@ -471,8 +471,8 @@ const LOOKS = [
   ],
   [
     'components/common/status.tsx',
-    /<span className="text-success">\s*\+<Num value=\{additions\} \/>\s*<\/span>(?:\{' '\}|\s)*<span className="text-error">\s*−<Num value=\{deletions\} \/>\s*<\/span>/,
-    'line counts: added in the success tone, removed in the error tone',
+    /<span className="text-diff-add-text">\s*\+<Num value=\{additions\} \/>\s*<\/span>(?:\{' '\}|\s)*<span className="text-diff-del-text">\s*−<Num value=\{deletions\} \/>\s*<\/span>/,
+    'line counts: added and removed in the text colours of a diff',
   ],
   [
     'components/DataTable.tsx',
@@ -643,8 +643,8 @@ const LOOKS = [
   ],
   [
     'index.css',
-    /\.md-callout \{[^}]*border-left: 2px solid var\(--callout-tone\);[^}]*background: color-mix/,
-    'a callout is a tinted left rule with its text, not a box',
+    /\.md-callout \{(?![^}]*background)[^}]*border-left: 2px solid var\(--callout-tone\);/,
+    'a callout is a coloured left rule with its text, not a filled box',
   ],
   [
     'components/Receipts.tsx',

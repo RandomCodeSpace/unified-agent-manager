@@ -74,7 +74,7 @@ const LINE_BUTTON =
 export function lineDuration(timing: TurnTiming | undefined): string | null {
   const full = completedDuration(timing);
   if (!full) return null;
-  return /^(?:[1-9]\d+)m \d+s$/.test(full) ? full.replace(/ \d+s$/, '') : full;
+  return /^[1-9]\d+m \d+s$/.test(full) ? full.replace(/ \d+s$/, '') : full.replace(/m 0s$/, 'm');
 }
 
 /** The word for a turn that ended early, and its tone: the owner's stop, uam's restart, the provider's failure. */
@@ -283,6 +283,8 @@ export const TurnHead = memo(
           </span>
         ),
       ].filter(Boolean);
+      // Nothing to say, but steps to open: a chevron alone would not say what it opens.
+      if (!parts.length && details) parts.push(<span key="steps">Steps</span>);
       line = (
         <div
           ref={lineRef}

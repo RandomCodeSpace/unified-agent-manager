@@ -354,10 +354,10 @@ export function Num({ value, format = formatCount }: Readonly<{ value: number; f
 export function LineCounts({ additions, deletions }: Readonly<{ additions: number; deletions: number }>) {
   return (
     <>
-      <span className="text-success">
+      <span className="text-diff-add-text">
         +<Num value={additions} />
       </span>{' '}
-      <span className="text-error">
+      <span className="text-diff-del-text">
         −<Num value={deletions} />
       </span>
     </>
