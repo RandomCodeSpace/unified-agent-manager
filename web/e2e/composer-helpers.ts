@@ -93,6 +93,9 @@ export async function attach(page: Page, files: Upload[]) {
   await (await chooser).setFiles(files);
 }
 
+/** The chosen files are stored: Enter sends nothing while one uploads. Their chips show first. */
+export const uploadsDone = (page: Page) => expect(page.getByText(/^Uploading…/)).toHaveCount(0);
+
 /** The sidebar row of the unsettled Thread titled `title`. */
 export const sidebarRow = (page: Page, title: string) =>
   page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button').filter({ hasText: title });
