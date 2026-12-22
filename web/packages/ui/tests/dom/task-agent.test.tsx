@@ -1,16 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { composer, renderApp, sidebar, type User } from './render';
+import { composer, openMenu, openTool, renderApp, sidebar, type User } from './render';
 
-/** Opens Tools on its Agent tab and returns the panel. */
+/** Opens Tools on its Agent tab, from the settings menu, and returns the panel. */
 async function agentTab(user: User) {
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
-  await user.click(await screen.findByRole('button', { name: /^Tools/ }));
-  const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
-  const tab = panel.getByRole('tab', { name: 'Agent' });
-  if (tab.getAttribute('aria-selected') !== 'true') await user.click(tab);
-  return panel;
+  return openTool(user, 'Agent');
 }
 
 async function close(user: User) {
@@ -49,8 +45,7 @@ describe('custom agent', () => {
     const shown = async (check: (p: ReturnType<typeof within>) => void) =>
       waitFor(
         async () => {
-          if (!screen.queryByRole('dialog', { name: 'Tools' }))
-            await user.click(screen.getByRole('button', { name: /^Tools/ }));
+          if (!screen.queryByRole('dialog', { name: 'Tools' })) await openTool(user, 'Agent');
           const p = within(screen.getByRole('dialog', { name: 'Tools' }));
           check(p);
         },
@@ -68,17 +63,22 @@ describe('custom agent', () => {
     );
   });
 
-  test('a task whose provider cannot select agents has no Agent tab, and one with no tools has no Tools button', async () => {
-    const { user } = renderApp('#task=t2');
+  test('a task whose provider cannot select agents has no Agent row, and one with no tools has no Tools rows', async () => {
+    const { user } = renderApp('#task=t4');
     await screen.findByRole('region', { name: 'Conversation' });
-    // t2 offers none of the tools: no context report, native usage or custom agents.
-    expect(screen.queryByRole('button', { name: /^Tools/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Agent:/ })).toBeNull();
+    // t4 offers none of the tools: no context report, native usage or custom agents.
+    const none = await openMenu(user, /^Settings:/);
+    expect(none.queryAllByRole('menuitem')).toEqual([]);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     history.pushState(null, '', '/#task=t7');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    // t7 reports its context but cannot select agents: Tools shows Context alone.
-    await user.click(await screen.findByRole('button', { name: /^Tools\. Context .*%/ }));
-    const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
-    expect(panel.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Context']);
+    // t7 reports its context but cannot select agents: the menu has the Context row alone.
+    // t7's turn runs: its composer is the one that guides it.
+    await waitFor(() => expect(composer().placeholder).toBe('Guide this turn…'));
+    const menu = await openMenu(user, /^Settings:/);
+    expect(menu.getAllByRole('menuitem').map((i) => i.getAttribute('aria-label') ?? i.textContent)).toEqual([
+      expect.stringMatching(/^Context \d+% used/),
+    ]);
   });
 });

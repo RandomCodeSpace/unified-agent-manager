@@ -33,7 +33,7 @@ test('not offered, Send is the plain round Send with no menu and sends no compac
   expect(promptBodies(mock)[0]).not.toHaveProperty('compact_first');
 });
 
-test('Send turns into Compact & send when the cache expires while the composer is open, with no switch row', async () => {
+test('Send turns into Compact and send when the cache expires while the composer is open, with no switch row', async () => {
   const state = mockData.seed();
   const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
   onTestFinished(() => spy.mockRestore());
@@ -46,8 +46,10 @@ test('Send turns into Compact & send when the cache expires while the composer i
   expect(compactSend()).toBeNull();
   const main = await within(composer().form!).findByRole('button', { name: /^Compact and send/ });
   expect(Date.now()).toBeGreaterThanOrEqual(Date.parse(task.compact_first_at));
-  expect(main.textContent).toContain('Compact & send');
-  expect(moreOptions()).toBeTruthy();
+  // One round Send, named for what it does; its menu comes with text to send.
+  expect(main.textContent).toBe('');
+  expect(main.classList.contains('rounded-full')).toBe(true);
+  expect(moreOptions()).toBeNull();
   expect(within(composer().form!).queryByRole('button', { name: /^Send/ })).toBeNull();
   expect(toggle()).toBeNull();
 });
@@ -76,15 +78,18 @@ test('Enter does what the main part does: compact, then send', async () => {
   expect(promptBodies(mock)[0]).toMatchObject({ text: 'by the key', mode: 'send', compact_first: true });
 });
 
-test('the menu holds Send without compacting alone; it skips the compaction for that message only', async () => {
+test('the menu names Compact first and Send without compacting; the second skips the compaction for that message only', async () => {
   const { user, mock } = await openWithCache(-60_000);
   await waitFor(() => expect(compactSend()).toBeTruthy());
   await fill(user, composer(), 'the whole conversation');
   const menu = await openMenu(user, 'More send options');
   const items = menu.getAllByRole('menuitem');
-  expect(items.map((it) => it.getAttribute('aria-label') ?? it.textContent)).toEqual(['Send without compacting']);
-  expect(items[0].textContent).toContain('Sends the whole conversation again');
-  await user.click(items[0]);
+  expect(items.map((it) => it.getAttribute('aria-label') ?? it.textContent)).toEqual([
+    'Compact first↵',
+    'Send without compacting',
+  ]);
+  expect(items[1].textContent).toContain('Sends the whole conversation again');
+  await user.click(items[1]);
   await waitFor(() => expect(promptBodies(mock)).toHaveLength(1));
   expect(promptBodies(mock)[0]).toMatchObject({ text: 'the whole conversation', mode: 'send' });
   expect(promptBodies(mock)[0]).not.toHaveProperty('compact_first');
@@ -98,18 +103,18 @@ test('the menu holds Send without compacting alone; it skips the compaction for 
   expect(promptBodies(mock)[1]).toMatchObject({ text: 'by the main part', compact_first: true });
 });
 
-test('Compact & send is the green Send and the arrow a separate quiet button, each with the Button corners', async () => {
-  await openWithCache(-60_000);
+test('Compact and send is the primary Send; with text, a chevron joined to it opens the menu', async () => {
+  const { user } = await openWithCache(-60_000);
   const main = (await waitFor(() => compactSend()))!;
+  expect(main.classList.contains('bg-accent-fill')).toBe(true);
+  await fill(user, composer(), 'a message');
   const more = moreOptions()!;
-  expect(main.classList.contains('bg-positive')).toBe(true);
-  expect(more.classList.contains('bg-fill')).toBe(true);
-  for (const part of [main, more])
-    for (const joined of ['rounded-full', 'rounded-l-none', 'rounded-r-none'])
-      expect(part.classList.contains(joined)).toBe(false);
+  expect(more.classList.contains('bg-accent-fill')).toBe(true);
+  expect(compactSend()!.classList.contains('rounded-r-none')).toBe(true);
+  expect(more.classList.contains('rounded-l-none')).toBe(true);
 });
 
-test('on a phone the main part is the arrow alone, named Compact and send', async () => {
+test('on a phone the Send is the arrow alone, named Compact and send', async () => {
   const original = window.matchMedia.bind(window);
   const media = vi
     .spyOn(window, 'matchMedia')
@@ -119,10 +124,11 @@ test('on a phone the main part is the arrow alone, named Compact and send', asyn
         : original(query),
     );
   onTestFinished(() => media.mockRestore());
-  await openWithCache(-60_000);
+  const { user } = await openWithCache(-60_000);
   const main = await within(composer().form!).findByRole('button', { name: 'Compact and send' });
   expect(main.textContent).toBe('');
   expect(main.querySelector('svg')).toBeTruthy();
+  await fill(user, composer(), 'a message');
   expect(moreOptions()).toBeTruthy();
 });
 

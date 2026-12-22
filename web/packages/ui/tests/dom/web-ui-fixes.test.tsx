@@ -50,10 +50,10 @@ describe('buttons', () => {
 describe('tooltips', () => {
   test('a tip never takes the pointer: the permissions tip over the message box lets a press through to it', async () => {
     const { user } = await openTask('t3');
-    await user.hover(screen.getByRole('button', { name: /^Permissions and execution/ }));
+    await user.hover(screen.getByRole('button', { name: /^Settings:/ }));
     await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')).not.toBeNull());
     const tip = document.querySelector<HTMLElement>('[data-popup="tooltip"]')!;
-    expect(tip.textContent).toContain('Permissions and execution');
+    expect(tip.textContent).toContain('Effort, permissions and context');
     expect(tip.closest('.pointer-events-none')).not.toBeNull();
   });
 });

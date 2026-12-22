@@ -1142,7 +1142,7 @@ function CommentBatch({
           </Note>
         )}
         {n > 0 && (
-          <Button variant="positive" size="md" loading={sending} onClick={onSend}>
+          <Button variant="primary" size="md" loading={sending} onClick={onSend}>
             Send {n} {n === 1 ? 'comment' : 'comments'} to the thread
           </Button>
         )}
@@ -1716,7 +1716,7 @@ function CommentBox({
         <Button size="sm" variant="subtle" onClick={onCancel}>
           Cancel
         </Button>
-        <Button size="sm" variant="positive" type="submit">
+        <Button size="sm" variant="primary" type="submit">
           Add comment
         </Button>
       </span>

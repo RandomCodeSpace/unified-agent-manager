@@ -201,7 +201,10 @@ test("a composer question's choices show inline code as code, and a short viewpo
   const row = screen.getByRole('radio', { name: 'Delete only `w1-probe.txt`' }).closest('label')!;
   expect(row.querySelector('code')?.textContent).toBe('w1-probe.txt');
   expect(row.textContent).not.toContain('`');
-  expect(container.querySelector('.overflow-y-auto')!.className).toContain('max-h-[min(240px,30dvh)]');
+  // The block takes at most 40% of the window (half on a phone), its answer row included; the options scroll inside.
+  expect(container.firstElementChild!.className).toContain('max-h-[calc(40dvh-3.5rem)]');
+  expect(container.firstElementChild!.className).toContain('max-sm:max-h-[calc(50dvh-3.5rem)]');
+  expect(container.querySelector('.overflow-y-auto')).not.toBeNull();
   // The header and the Thread row say Needs answer; the card does not repeat it.
   expect(screen.queryByText('Needs answer')).toBeNull();
 });
@@ -218,9 +221,9 @@ const read: Interaction = { ...write, id: 'r', title: 'Read file', detail: 'repo
 const footer = () =>
   screen.getAllByRole('button').map((b) => ({ name: b.textContent, variant: variantOf(b.className) }));
 const variantOf = (cls: string) =>
-  cls.includes('bg-positive') ? 'positive' : cls.includes('bg-warning-wash') ? 'warning' : 'neutral';
+  cls.includes('bg-accent-fill') ? 'primary' : cls.includes('bg-warning-wash') ? 'warning' : 'neutral';
 
-test('Allow once stays the green primary, last, even when the provider lists the session grant first', () => {
+test('Allow once stays the primary, last, even when the provider lists the session grant first', () => {
   // Older requests may still list the session grant first.
   for (const order of [
     [once, sessionWide, deny],
@@ -232,7 +235,7 @@ test('Allow once stays the green primary, last, even when the provider lists the
     expect(footer()).toEqual([
       { name: 'Deny', variant: 'neutral' },
       { name: 'Allow for this session', variant: 'warning' },
-      { name: 'Allow once', variant: 'positive' },
+      { name: 'Allow once', variant: 'primary' },
     ]);
     unmount();
   }
@@ -257,7 +260,7 @@ test('without a wider grant there is no scope note; Deny is neutral, not red', (
   expect(screen.queryByText(/applies to this request only/)).toBeNull();
   expect(footer()).toEqual([
     { name: 'Deny', variant: 'neutral' },
-    { name: 'Allow once', variant: 'positive' },
+    { name: 'Allow once', variant: 'primary' },
   ]);
   expect(container.querySelector('.bg-error-tint')).toBeNull();
 });
@@ -287,7 +290,7 @@ test('a path request raised by a risky shell command warns as a shell request do
   };
   const plain = render(<InteractionCard session={session} interaction={paths} onUpdate={() => {}} />);
   expect(screen.queryByText(/Outside the project/)).toBeNull();
-  expect(footer().at(-1)).toEqual({ name: 'Allow once', variant: 'positive' });
+  expect(footer().at(-1)).toEqual({ name: 'Allow once', variant: 'primary' });
   plain.unmount();
   // Only the command is checked: a safe command keeps the outside paths above it from counting.
   const safe = render(
@@ -298,7 +301,7 @@ test('a path request raised by a risky shell command warns as a shell request do
     />,
   );
   expect(screen.queryByText(/Outside the project/)).toBeNull();
-  expect(footer().at(-1)).toEqual({ name: 'Allow once', variant: 'positive' });
+  expect(footer().at(-1)).toEqual({ name: 'Allow once', variant: 'primary' });
   safe.unmount();
   render(
     <InteractionCard

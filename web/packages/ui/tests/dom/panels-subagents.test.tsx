@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as mockData from '../../src/mock/data';
-import { log, openSubagentIndex, openTask, wide, type User } from './render';
+import { log, openSubagentIndex, openTask, openTool, wide, type User } from './render';
 
 describe('subagents', () => {
   // An open dimming layer: a dialog's backdrop, not a popover's anchored positioner.
@@ -355,8 +355,7 @@ describe('subagents', () => {
     );
     await asConversation(user);
     await view('Audit package internal/store');
-    await user.click(screen.getByRole('button', { name: 'Tools for this subagent, read only' }));
-    const tools = within(await screen.findByRole('dialog', { name: 'Tools' }));
+    const tools = await openTool(user, 'Usage');
     expect(tools.getByText(/^Read only · Audit package internal\/store/)).toBeTruthy();
     expect(tools.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Usage', 'Agent']);
     expect(tools.getByText('Runs').nextElementSibling?.textContent).toBe('3');
@@ -379,9 +378,7 @@ describe('subagents', () => {
     const transcript = await view('Check contrast of the theme tokens');
     await within(transcript).findByText(/is 2\.85:1, below AA/);
     const pick = async (run: RegExp) => {
-      await user.click(screen.getByRole('button', { name: 'Tools for this subagent, read only' }));
-      const tools = within(await screen.findByRole('dialog', { name: 'Tools' }));
-      await user.click(tools.getByRole('tab', { name: 'Agent' }));
+      const tools = await openTool(user, 'Agent');
       await user.click(tools.getByRole('button', { name: run }));
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
     };

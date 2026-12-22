@@ -1,6 +1,7 @@
 // Messages sent while a turn runs: Send now (steer), After this turn (queue) and the paused queue.
 import path from 'node:path';
 import type { Page } from '@playwright/test';
+import { sendBy } from './composer-helpers';
 import { conversation, expect, send, startThread, test, threadState, type Model } from './harness';
 
 /**
@@ -29,10 +30,10 @@ function heldTurn(model: Model, workdir: string, prompt: string, id: string, the
 const allow = (page: Page) =>
   conversation(page).getByRole('group', { name: 'Write file' }).getByRole('button', { name: 'Allow once' });
 
-/** Sends `text` for after this turn with the composer's Queue button, beside Send now. */
+/** Sends `text` for after this turn from Send's menu, which names both ways. */
 async function sendAfterThisTurn(page: Page, text: string) {
   await page.getByRole('textbox', { name: 'Message' }).fill(text);
-  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await sendBy(page, 'After this turn');
 }
 
 test('Send now: the steer reads accepted in bold italic, then delivered in normal text, and the agent takes it in; stopped first, it reads Not delivered', async ({
@@ -94,14 +95,8 @@ test('After this turn: a queued message is sent when the turn ends; a stop or a 
 
   await sendAfterThisTurn(page, 'queued follow-up');
   await expect(page.getByText('1 waiting')).toBeVisible();
-  await expect(page.getByText('Sent after this turn')).toBeVisible();
-  // The press closed the Queue tip; it stays closed while the pointer rests on the button (hover opens one after 400 ms).
-  const pressed = Date.now();
-  await expect
-    .poll(async () => Date.now() - pressed > 1000 && (await page.getByRole('tooltip').count()) === 0, {
-      intervals: [250],
-    })
-    .toBe(true);
+  // One line above the text: the first waiting message and the count.
+  await expect(page.getByTitle('queued follow-up')).toBeVisible();
   // It is held until the turn completes.
   expect(sent('queued follow-up')).toBe(false);
   await allow(page).click();

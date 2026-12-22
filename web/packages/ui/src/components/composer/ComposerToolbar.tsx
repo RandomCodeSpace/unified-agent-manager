@@ -1,20 +1,15 @@
 import {
   Archive,
   ArchiveRestore,
-  ArrowUp,
   ChevronDown,
   Cpu,
   Ellipsis,
-  Gauge,
-  ListEnd,
-  Lock,
   Paperclip,
   Square,
   Star,
   TriangleAlert,
-  Undo2,
 } from 'lucide-react';
-import { memo, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { memo, useState, type ReactNode, type RefObject } from 'react';
 import {
   describeError,
   modelName,
@@ -33,15 +28,13 @@ import {
 import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { effortLabel } from '../../lib/composer';
-import { estimateTurnCost, formatCount, formatCredits } from '../../lib/cost';
+import { estimateTurnCost, formatCount, formatCredits, ringFraction, ringTone } from '../../lib/cost';
 import { hintPath } from '../../lib/fileReferences';
-import { foldToFit } from '../../lib/toolbarFold';
 import { awaitsUser, sessionGrants, type SessionGrant } from '../../lib/transcript';
 import { ASIDE_COMMAND } from '../AskAside';
-import { BackgroundTasks } from '../BackgroundTasks';
-import { type CommandOutput } from '../CommandOutput';
 import { secretAction } from '../ComposerSecret';
-import { ComposerTools, type ToolsHandle } from '../ComposerTools';
+import { ComposerTools, TOOL_LABEL, type Tool, type ToolsHandle, type ToolsTrigger } from '../ComposerTools';
+import { contextShown } from '../ComposerUsage';
 import { ExecutionItems } from '../ExecutionStatus';
 import { ModelIcon } from '../ModelIcon';
 import { PlaceFoot } from '../PlacePicker';
@@ -59,7 +52,6 @@ import {
   CHOICE_ICON,
   CHOICE_LABEL,
   LIMITS_TEXT,
-  MODE_TEXT,
   MODIFIED_KEY,
   PERMISSION_LABEL,
   PHONE_PICKER,
@@ -75,12 +67,14 @@ import {
   type NewTask,
 } from './shared';
 
-/** The turn-time actions in words on a desktop: what each button says. */
-const PAIR_LABEL = { steer: 'Send now', queue: 'Queue' } as const;
-const MAC = MODIFIED_KEY.startsWith('⌘');
-/** The key a turn-time button shows, and the same key for assistive technology. */
-const KEY_TEXT = { enter: '↵', modified: MAC ? '⌘↵' : 'Ctrl ↵' } as const;
-const KEY_ARIA = { enter: 'Enter', modified: MAC ? 'Meta+Enter' : 'Control+Enter' } as const;
+/** One quiet line per permission in the settings menu; the chip's tip and the risk line say the rest. */
+const MODE_LINE = {
+  safe: 'Asks before risky actions.',
+  assisted: 'gpt-6-luna allows what it approves; the rest ask you.',
+  yolo: 'Approves eligible requests by itself.',
+} as const;
+/** The context share from which the settings chip names it (lib/cost ringTone's `attention`). */
+const CONTEXT_FULL = 0.8;
 
 /** Memoized: a keystroke changes only the text box, and the composer keeps every other prop the same. */
 export const ComposerToolbar = memo(ComposerToolbarView);
@@ -137,7 +131,6 @@ function ComposerToolbarView({
   onExecutionOpenChange,
   onChooseMode,
   onChooseExecution,
-  onCommandOutput,
   stopButton,
   onStop,
   onDecline,
@@ -210,7 +203,6 @@ function ComposerToolbarView({
   onExecutionOpenChange: (open: boolean) => void;
   onChooseMode: (next: PermissionMode) => void;
   onChooseExecution: (next: 'interactive' | 'autopilot') => void;
-  onCommandOutput?: (output: CommandOutput) => void;
   stopButton: RefObject<HTMLButtonElement | null>;
   onStop: () => void;
   onDecline: (how?: 'decline' | 'cancel') => void;
@@ -230,44 +222,16 @@ function ComposerToolbarView({
   onSendPress: () => void;
   /** Compact first is offered (docs/guide/usage-and-budgets.md "Compact first"): Send compacts, then sends, with a menu to send without. */
   compactOffered: boolean;
-  /** The Send menu's one item while Compact first is offered: sends this message at once, without compacting. */
+  /** The Send menu's other item while Compact first is offered: sends this message at once, without compacting. */
   onSendWithoutCompacting: () => void;
 }>) {
-  // The control row folds to fit its width (lib/toolbarFold) whenever that or its contents change. Folding writes one
-  // attribute on the row, never state, so a resize does not render the composer. The row renders with no folds, so
-  // a row with room is never written to, and opening a Task forces no layout here.
-  const toolbar = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const row = toolbar.current;
-    if (!row) return;
-    const fit = () => void foldToFit(row);
-    fit();
-    void document.fonts?.ready?.then(fit);
-    if (typeof ResizeObserver === 'undefined') return;
-    const resized = new ResizeObserver(fit);
-    resized.observe(row);
-    const changed = new MutationObserver(fit);
-    changed.observe(row, { childList: true, characterData: true, subtree: true });
-    return () => {
-      resized.disconnect();
-      changed.disconnect();
-    };
-  }, []);
-
-  const effort = selection.effort;
+  const effort = subagent ? (subagent.effort ?? '') : selection.effort;
   const contextSize = selection.context_size;
   const sizes = selectedModel?.context_sizes ?? [];
-  const selectedSize = sizes.find((s) => s.id === contextSize);
-  const contextLabel = selectedSize?.tokens ? formatCount(selectedSize.tokens) : sizeLabel(contextSize);
   // A level removed from a custom model can still be reset to Default.
-  const noEffort = effort ? '' : effortReason(selectedModel);
+  const modelEffort = effortReason(selectedModel);
+  const noEffort = subagent ? !subagent.effort : !effort && !!modelEffort;
   const noContext = contextReason(selectedModel, !!session.capabilities.context_size);
-  // Neither can change (a model with no efforts and one context size): the picker shows one word and says why, instead of "Default · Default".
-  const fixedTuning = !!noEffort && !!noContext;
-  const tuningLabel = fixedTuning
-    ? 'Default'
-    : [noEffort ? '' : effortLabel(effort), noContext ? '' : contextLabel].filter(Boolean).join(' · ');
-  const PrimaryIcon = CHOICE_ICON[primary];
   const phone = useMedia(PHONE);
   // The Model picker: prices in aligned columns under one unit, where the provider reports usage. The
   // model new Threads start on (Settings, New threads) is the favourite: it leads the list with a star. No new setting.
@@ -297,8 +261,9 @@ function ComposerToolbarView({
     if (busy === enter) return 'Submitting…';
     if (cmd?.name === ASIDE_COMMAND) return cmd.args ? 'Ask aside' : 'Show asides';
     if (cmd) return `Run /${cmd.name}`;
+    if (compactOffered) return 'Compact and send';
     if (!live) return 'Send';
-    return enter === 'steer' ? 'Steer' : 'Queue';
+    return CHOICE_LABEL[primary];
   }
   const sendLabel = describeSend();
 
@@ -311,7 +276,7 @@ function ComposerToolbarView({
         );
   const yoloDescription = allowedOnSwitch.length ? (
     <>
-      {MODE_TEXT.yolo}
+      {MODE_LINE.yolo}
       <span className="mt-1 flex items-start gap-1 text-warning">
         <TriangleAlert aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
         Also allows {allowedOnSwitch.length === 1 ? '1 waiting request' : `${allowedOnSwitch.length} waiting requests`}
@@ -323,150 +288,81 @@ function ComposerToolbarView({
       ))}
     </>
   ) : (
-    MODE_TEXT.yolo
+    MODE_LINE.yolo
   );
   // "Allow for this session" grants bypass Safe and Assisted; in Allow all they allow nothing more, so they are not listed.
   const grants =
     newTask || subagent || mode === 'yolo' ? [] : sessionGrants(session.interactions, session.grants_cleared_at);
   const modeChoices: Choice[] = [
-    { value: 'safe', label: 'Safe', description: MODE_TEXT.safe },
+    { value: 'safe', label: 'Safe', description: MODE_LINE.safe },
     // Opt-in where the provider supports it; a Task already in it keeps showing it. A runtime that refused it shows why, disabled.
     ...(session.capabilities.assisted_permissions || mode === 'assisted' || session.capabilities.assisted_unavailable
       ? [
           {
             value: 'assisted',
             label: 'Assisted',
-            description: session.capabilities.assisted_unavailable ?? MODE_TEXT.assisted,
+            description: session.capabilities.assisted_unavailable ?? MODE_LINE.assisted,
             disabled: !!session.capabilities.assisted_unavailable && mode !== 'assisted',
           },
         ]
       : []),
     { value: 'yolo', label: 'Allow all', description: yoloDescription },
   ];
-  // The permission group, shared by the toolbar's permissions and execution menu and the phone's More menu.
-  const permissionItems = (
-    <Menu.RadioGroup value={modeUnknown ? '' : mode} onValueChange={(v) => onChooseMode(v as PermissionMode)}>
-      <Menu.Label>Permissions</Menu.Label>
-      {modeChoices.map((c) => (
-        <Menu.RadioItem
-          key={c.value}
-          value={c.value}
-          description={c.description}
-          disabled={!!busy || c.disabled}
-          closeOnClick
-        >
-          {c.label}
-        </Menu.RadioItem>
-      ))}
-    </Menu.RadioGroup>
-  );
-  const grantItems = grants.length > 0 && (
-    <>
-      <Menu.Separator />
-      <SessionGrantItems sessionId={session.id} folders={[session.workdir, session.real_workdir]} grants={grants} />
-    </>
-  );
   // A draft offers the same group; its choice is held for the launch.
   const executionSupported = !!session.capabilities.execution_modes;
   // The execution choice shows only while Autopilot is offered; a Thread still in Autopilot keeps it, to leave.
   const executionChoice = executionSupported && (autopilotOffered || autopilot);
   const executionKnown = executionSupported && session.execution?.known === true && !!session.execution.mode;
-  const executionMode = executionKnown ? session.execution!.mode! : '';
   const permission = modeUnknown ? 'Permissions unknown' : PERMISSION_LABEL[mode];
-  // A reading that is no longer current says so wherever the mode can be chosen: the glyph still rates the last reported mode, and the label must not read as plain permissions beside it.
+  // A reading that is no longer current says so: the chip must not read as plain permissions beside it.
   // A mode unread only because this page lost its connection is still the service's: it is shown as it was read.
   const lastMode = session.execution?.mode ?? '';
   const capital = (m: string) => m.charAt(0).toUpperCase() + m.slice(1);
-  const execution =
-    executionChoice && session.execution && !executionKnown
-      ? lastMode
-        ? `${session.execution.disconnected ? '' : 'was '}${capital(lastMode)}`
-        : 'Execution unknown'
-      : capital(executionMode);
-  const allowed = grants.length ? `${grants.length} allowed` : '';
-  const runLabel = [permission, execution, allowed].filter(Boolean).join(' · ');
-  // The toolbar's folds shorten it to the permission, then to the glyph alone.
-  const runFace = (
-    <span className="max-w-56 truncate in-data-[fold~=permissions]:hidden">
-      {permission}
-      {execution && <span className="in-data-[fold~=execution]:hidden"> · {execution}</span>}
-      {allowed && <span className="in-data-[fold~=execution]:hidden"> · {allowed}</span>}
-    </span>
-  );
+  const stale = executionChoice && !!session.execution && !executionKnown;
+  // Interactive goes without saying and Autopilot has its own word; another known mode (Plan) is named.
+  const known = executionKnown ? session.execution!.mode! : '';
+  const execution = stale
+    ? lastMode
+      ? `${session.execution!.disconnected ? '' : 'was '}${capital(lastMode)}`
+      : 'Execution unknown'
+    : known && known !== 'interactive' && known !== 'autopilot'
+      ? capital(known)
+      : '';
   const risk = modeUnknown
     ? UNKNOWN_RISK
     : mode === 'assisted'
       ? ASSISTED_RISKS[autopilot ? 1 : 0]
       : RISKS[(mode === 'yolo' ? 2 : 0) + (autopilot ? 1 : 0)];
-  const runIcon = <risk.Icon aria-hidden="true" className={risk.tone} />;
-  // Both menus that choose permissions end with the execution choice, when it is offered.
-  const executionItems = executionChoice && (
-    <>
-      <Menu.Separator />
-      <ExecutionItems
-        execution={session.execution}
-        autopilotOffered={autopilotOffered}
-        reason={executionReason}
-        busy={!!busy}
-        onChange={onChooseExecution}
-        onRetry={commandsError ? onRetryCommands : undefined}
-      />
-    </>
-  );
-  const riskLine = (
-    <p className={cn('flex max-w-72 items-start gap-2 px-2 py-1 text-caption', risk.tone)}>
-      <risk.Icon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-      {risk.text}
-    </p>
-  );
-  // The effort and context groups, shared by the toolbar picker and the phone's More menu.
-  const tuningItems = (
-    <>
-      <Menu.Group>
-        <Menu.Label>Effort</Menu.Label>
-        {noEffort ? (
-          <p className="max-w-64 px-2 py-1 text-caption text-muted">{noEffort}</p>
-        ) : (
-          <Menu.RadioGroup value={effort} onValueChange={(v) => onSettings({ effort: v as string })}>
-            <Menu.RadioItem value="">Default</Menu.RadioItem>
-            {(selectedModel?.efforts ?? []).map((e) => (
-              <Menu.RadioItem key={e} value={e}>
-                {effortLabel(e)}
-              </Menu.RadioItem>
-            ))}
-            {(selectedModel?.unavailable_efforts ?? []).map((u) => (
-              <Menu.RadioItem key={u.effort} value={u.effort} disabled description={u.reason}>
-                {effortLabel(u.effort)}
-              </Menu.RadioItem>
-            ))}
-          </Menu.RadioGroup>
-        )}
-      </Menu.Group>
-      <Menu.Separator />
-      <Menu.Group>
-        <Menu.Label>Context size</Menu.Label>
-        {noContext ? (
-          <p className="max-w-64 px-2 py-1 text-caption text-muted">{noContext}</p>
-        ) : (
-          <Menu.RadioGroup value={contextSize} onValueChange={(v) => onSettings({ context_size: v as string })}>
-            {!sizes.some((s) => s.id === 'default') && <Menu.RadioItem value="default">Default</Menu.RadioItem>}
-            {sizes.map((s) => (
-              <Menu.RadioItem
-                key={s.id}
-                value={s.id}
-                description={s.id === 'long_context' ? 'May cost more' : undefined}
-              >
-                {sizeLabel(s.id)} · {formatCount(s.tokens)}
-              </Menu.RadioItem>
-            ))}
-          </Menu.RadioGroup>
-        )}
-      </Menu.Group>
-    </>
-  );
-  const tuningReason = busy ? 'Wait for the current action to finish.' : 'Model default.';
-  const objectiveSuffix =
-    executionKnown && session.execution?.objective ? ` · ${session.execution.objective.status}` : '';
+  const context = session.context;
+  const contextFraction = !subagent && context && context.limit > 0 ? ringFraction(context) : 0;
+  const contextPct = Math.round(contextFraction * 100);
+  // The chip's words: the effort and the permission at rest; the risky ones (Allow all, Autopilot, an unread mode,
+  // a nearly full context) in their tone, and a phone keeps only those.
+  const face: { text: string; tone?: string }[] = [
+    ...(noEffort ? [] : [{ text: effortLabel(effort) }]),
+    { text: permission, tone: modeUnknown ? 'text-warning' : mode === 'yolo' ? 'text-attention' : undefined },
+    // A stale reading says "was Autopilot" in its place.
+    ...(autopilot && !execution ? [{ text: 'Autopilot', tone: 'text-attention' }] : []),
+    ...(execution ? [{ text: execution, tone: stale ? 'text-warning' : undefined }] : []),
+    ...(grants.length ? [{ text: `${grants.length} allowed` }] : []),
+    ...(contextFraction >= CONTEXT_FULL
+      ? [
+          {
+            text: `Context ${contextPct}%`,
+            tone: ringTone(contextFraction) === 'danger' ? 'text-error' : 'text-attention',
+          },
+        ]
+      : []),
+  ];
+  const faceText = face.map((p) => p.text).join(' · ');
+  const firstRisk = face.find((p) => p.tone);
+  const risky = !!firstRisk;
+  /** Why the settings show as values only: a subagent's are its own, a settled Thread's are read-only. */
+  const valuesOnly = subagent
+    ? `${SPAWNED} Permissions come from the Thread.`
+    : settledRow
+      ? 'This thread is read-only.'
+      : '';
 
   /** The send button's tip: why it is blocked, or what Enter and Ctrl+Enter do. */
   function describeSendTip(): ReactNode {
@@ -477,84 +373,399 @@ function ComposerToolbarView({
       return answering ? 'Choose an option or type an answer first.' : 'Type a message or attach a file first.';
     if (sendOff && settingsSteerReason) return settingsSteerReason;
     if (secret) return secret.input === 'confirm' ? secretAction(secret) : `${secretAction(secret)} (Enter)`;
-    if (answering) {
+    if (twoChoices) {
+      if (primary === 'steer' && steerBlocked) return steerBlocked;
       return (
         <>
-          Answer (Enter)
-          <span className="block text-on-primary/70">Shift+Enter adds a line</span>
+          {primary === 'steer'
+            ? 'Send now: the agent reads it before its next step (Enter)'
+            : 'After this turn: sent when the current turn ends (Enter)'}
+          <span className="block text-on-primary/70">
+            {MODIFIED_KEY}: {CHOICE_LABEL[other].toLowerCase()} · Shift+Enter adds a line
+          </span>
         </>
       );
     }
     return (
       <>
-        {cmd?.name === ASIDE_COMMAND
-          ? cmd.args
-            ? 'Ask aside (Enter): never sent to the agent'
-            : 'Show this Thread’s asides (Enter)'
-          : cmd
-            ? `Run /${cmd.name} (Enter)`
-            : compactOffered
-              ? 'Compact the conversation, then send (Enter)'
-              : 'Send (Enter)'}
+        {answering
+          ? 'Answer (Enter)'
+          : cmd?.name === ASIDE_COMMAND
+            ? cmd.args
+              ? 'Ask aside (Enter): never sent to the agent'
+              : 'Show this Thread’s asides (Enter)'
+            : cmd
+              ? `Run /${cmd.name} (Enter)`
+              : compactOffered
+                ? 'Compact the conversation, then send (Enter)'
+                : 'Send (Enter)'}
         <span className="block text-on-primary/70">Shift+Enter adds a line</span>
       </>
     );
   }
-  /** A turn-time action's tip: what it does and its key, or why Send now cannot. */
-  function describeChoiceTip(choiceMode: 'queue' | 'steer'): ReactNode {
-    if (blocked) return blocked;
-    if (choiceMode === 'steer' && steerBlocked) return steerBlocked;
-    const shortcut = choiceMode === enter ? 'Enter' : modified === choiceMode ? MODIFIED_KEY : '';
+  // Send's menu names both ways while there are two: the turn-time pair, or Compact first and its skip.
+  const steerItem = (choice: 'steer' | 'queue'): ActionItem => {
+    const off = choice === 'steer' ? steerBlocked : '';
+    return {
+      key: choice,
+      label: CHOICE_LABEL[choice],
+      hint: off ? undefined : choice === enter ? '↵' : choice === modified ? MODIFIED_KEY : undefined,
+      disabled: !!off,
+      reason: off,
+      takesFocus: true,
+      onSelect: () => onSend(choice),
+    };
+  };
+  const sendItems: ActionItem[] | null =
+    !hasText || cannotSubmit
+      ? null
+      : twoChoices
+        ? [steerItem(primary), steerItem(other)]
+        : compactOffered
+          ? [
+              { key: 'compact', label: 'Compact first', hint: '↵', takesFocus: true, onSelect: () => onSend('send') },
+              {
+                key: 'plain',
+                label: 'Send without compacting',
+                detail: 'Sends the whole conversation again',
+                takesFocus: true,
+                onSelect: onSendWithoutCompacting,
+              },
+            ]
+          : null;
+  const SendIcon = twoChoices ? CHOICE_ICON[primary] : CHOICE_ICON.steer;
+  const loadingSend = busy === (answering ? 'answer' : twoChoices ? primary : enter);
+
+  const fileControl = !locked && (
+    <>
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        accept={answerImages?.mime_types.join(',')}
+        onChange={(e) => {
+          onAddFiles(Array.from(e.target.files ?? []));
+          e.target.value = '';
+        }}
+      />
+      {(!answering || answerImages) && (
+        <Tip
+          label={
+            attachReason || (
+              <>
+                Attach files
+                {gateNote && <span className="block text-on-primary/70">{gateNote}</span>}
+                <span className="block text-on-primary/70">{LIMITS_TEXT}. Paste or drop works too.</span>
+                {newTask && <span className="block text-on-primary/70">Kept until you leave this new thread.</span>}
+              </>
+            )
+          }
+        >
+          <Button
+            size="icon"
+            variant="subtle"
+            aria-label={['Attach files', attachReason || gateNote].filter(Boolean).join('. ')}
+            aria-disabled={attachReason ? 'true' : undefined}
+            className="shrink-0 text-muted pointer-coarse:size-11"
+            onClick={() => !attachReason && fileInput.current?.click()}
+          >
+            <Paperclip />
+          </Button>
+        </Tip>
+      )}
+    </>
+  );
+
+  const settingsMenu = (trigger: ToolsTrigger) => {
+    const toolRow = (tool: Tool): ActionItem => ({
+      key: tool,
+      label:
+        tool === 'context' && contextShown(session) && context && context.limit > 0
+          ? `Context ${contextPct}% used`
+          : TOOL_LABEL[tool],
+      detail:
+        tool === 'context' && context && context.limit > 0
+          ? `${formatCount(context.used)} of ${formatCount(context.limit)} tokens`
+          : undefined,
+      takesFocus: true,
+      onSelect: () => trigger.open(tool),
+    });
+    const segment = (value: string, label: string, disabled?: boolean) => (
+      <Menu.RadioItem
+        key={value}
+        value={value}
+        disabled={disabled}
+        className="w-auto min-w-0 flex-none px-2 aria-checked:bg-fill aria-checked:font-medium aria-checked:text-ink [&_svg]:hidden"
+      >
+        {label}
+      </Menu.RadioItem>
+    );
+    const unavailable = subagent ? [] : (selectedModel?.unavailable_efforts ?? []);
+    const values = (label: string, value: string, tone?: string) => (
+      <p className="flex items-baseline gap-3 px-2 py-1 text-ui">
+        <span className="w-24 shrink-0 text-caption text-muted">{label}</span>
+        <span className={cn('min-w-0 text-body', tone)}>{value}</span>
+      </p>
+    );
     return (
-      <>
-        {choiceMode === 'steer'
-          ? 'Send now: the agent reads it before its next step'
-          : 'Queue: sent when the current turn ends'}
-        {shortcut && <span className="block text-on-primary/70">{shortcut} · Shift+Enter adds a line</span>}
-      </>
+      <Menu.Root modal={false} onOpenChange={onExecutionOpenChange}>
+        <Tip
+          label={
+            <>
+              Effort, permissions and context: {faceText}
+              <span className="block text-on-primary/70">{valuesOnly || risk.text}</span>
+            </>
+          }
+        >
+          <Menu.Trigger
+            ref={trigger.anchor}
+            render={
+              <Button
+                id="composer-settings"
+                size="sm"
+                variant="subtle"
+                aria-label={`Settings: ${faceText}`}
+                aria-busy={!!busy}
+                className="min-w-0 shrink text-muted pointer-coarse:min-w-11"
+              />
+            }
+          >
+            <span className="min-w-0 truncate">
+              {face.map((p, i) => (
+                <span key={p.text} className={p.tone ?? 'max-sm:hidden'}>
+                  {/* A phone shows the risky words alone: the first of them has no separator there. */}
+                  {i > 0 && <span className={cn('text-faint', p.tone && p === firstRisk && 'max-sm:hidden')}> · </span>}
+                  {p.text}
+                </span>
+              ))}
+            </span>
+            {!risky && <Ellipsis aria-hidden="true" className="sm:hidden" />}
+            <ChevronDown aria-hidden="true" className="!size-3 text-faint max-sm:hidden" />
+          </Menu.Trigger>
+        </Tip>
+        <Menu.Content side="top" align="start" className={cn('w-80', PHONE_PICKER)}>
+          {valuesOnly ? (
+            <>
+              {values('Effort', noEffort ? 'Model default' : effortLabel(effort))}
+              {values('Permissions', permission, risk.tone)}
+              {executionChoice && values('Execution', autopilot ? 'Autopilot' : execution || 'Interactive')}
+              {!subagent && values('Context size', sizeLabel(contextSize))}
+              <p className="max-w-72 px-2 py-1 text-caption text-muted">{valuesOnly}</p>
+            </>
+          ) : (
+            <>
+              <Menu.Group>
+                <Menu.Label>Effort</Menu.Label>
+                {noEffort ? (
+                  <p className="px-2 py-1 text-caption text-muted">Model default</p>
+                ) : (
+                  <Menu.RadioGroup
+                    value={effort}
+                    disabled={settingsLocked}
+                    onValueChange={(v) => onSettings({ effort: v as string })}
+                    className="flex flex-wrap gap-0.5 px-1"
+                  >
+                    {segment('', 'Default', settingsLocked)}
+                    {(selectedModel?.efforts ?? []).map((e) => segment(e, effortLabel(e), settingsLocked))}
+                    {unavailable.map((u) => segment(u.effort, effortLabel(u.effort), true))}
+                  </Menu.RadioGroup>
+                )}
+                {unavailable.map((u) => (
+                  <p key={u.effort} className="px-2 py-0.5 text-caption text-muted">
+                    {effortLabel(u.effort)}: {u.reason}
+                  </p>
+                ))}
+              </Menu.Group>
+              <Menu.Separator />
+              <Menu.RadioGroup value={modeUnknown ? '' : mode} onValueChange={(v) => onChooseMode(v as PermissionMode)}>
+                <Menu.Label>Permissions</Menu.Label>
+                {modeChoices.map((c) => (
+                  <Menu.RadioItem
+                    key={c.value}
+                    value={c.value}
+                    description={c.description}
+                    disabled={!!busy || c.disabled}
+                    className={cn(c.value === 'yolo' && mode === 'yolo' && 'text-attention')}
+                    closeOnClick
+                  >
+                    {c.label}
+                  </Menu.RadioItem>
+                ))}
+              </Menu.RadioGroup>
+              {modeUnknown && <p className="max-w-72 px-2 py-1 text-caption text-warning">{UNKNOWN_RISK.text}</p>}
+              {grants.length > 0 && (
+                <SessionGrantItems
+                  sessionId={session.id}
+                  folders={[session.workdir, session.real_workdir]}
+                  grants={grants}
+                />
+              )}
+              {executionChoice && (
+                <>
+                  <Menu.Separator />
+                  <ExecutionItems
+                    execution={session.execution}
+                    autopilotOffered={autopilotOffered}
+                    reason={executionReason}
+                    busy={!!busy}
+                    onChange={onChooseExecution}
+                    onRetry={commandsError ? onRetryCommands : undefined}
+                  />
+                </>
+              )}
+              <Menu.Separator />
+              <Menu.Group>
+                <Menu.Label>Context size</Menu.Label>
+                {noContext ? (
+                  <p className="max-w-72 px-2 py-1 text-caption text-muted">{noContext}</p>
+                ) : (
+                  <Menu.RadioGroup
+                    value={contextSize}
+                    disabled={settingsLocked}
+                    onValueChange={(v) => onSettings({ context_size: v as string })}
+                    className="flex flex-wrap gap-0.5 px-1"
+                  >
+                    {!sizes.some((s) => s.id === 'default') && segment('default', 'Default', settingsLocked)}
+                    {sizes.map((s) => segment(s.id, `${sizeLabel(s.id)} · ${formatCount(s.tokens)}`, settingsLocked))}
+                  </Menu.RadioGroup>
+                )}
+                {sizes.some((s) => s.id === 'long_context') && !noContext && (
+                  <p className="px-2 py-0.5 text-caption text-muted">Long context may cost more.</p>
+                )}
+              </Menu.Group>
+            </>
+          )}
+          {trigger.tools.length > 0 && (
+            <>
+              <Menu.Separator />
+              <Menu.Actions items={trigger.tools.map(toolRow)} />
+            </>
+          )}
+        </Menu.Content>
+      </Menu.Root>
+    );
+  };
+  // The settings chip with the Tools panel its rows open; the panel answers the composer's `/context` through `tools`.
+  const settingsChip = (
+    <ComposerTools
+      ref={tools}
+      session={session}
+      model={catalog.find((m) => m.id === session.model)}
+      agentReason={locked ? 'This thread is read-only.' : live || busy ? 'The agent changes between turns.' : undefined}
+      subagent={subagent}
+      onAgent={onChooseAgent}
+      onStyle={subagent ? undefined : onChooseStyle}
+      onSkills={subagent ? undefined : onChooseSkills}
+      onBudget={newTask && !subagent ? onChooseBudget : undefined}
+      styleReason={newTask ? undefined : 'Fixed when the Thread started.'}
+    >
+      {settingsMenu}
+    </ComposerTools>
+  );
+
+  // A question, a plan or a secret: its buttons sit at the right of the answer's text field (the composer's row).
+  if (answering) {
+    const question = answering.kind === 'question';
+    return (
+      <div className={cn('ml-auto flex shrink-0 items-center gap-1.5', secret && 'pt-2')}>
+        {fileControl}
+        {/* The risk stays in sight while the owner answers: the chip comes onto this row when it has a word to say. */}
+        {risky && settingsChip}
+        {/* No Stop beside Decline and Answer, where a slip would stop the turn: it waits in this menu. */}
+        {stopShown && (
+          <Menu.Root modal={false}>
+            <Tip label="More actions">
+              <Menu.Trigger
+                render={
+                  <Button
+                    size="icon-md"
+                    variant="subtle"
+                    aria-label="More actions"
+                    className="text-muted"
+                    disabled={locked}
+                  />
+                }
+              >
+                <Ellipsis />
+              </Menu.Trigger>
+            </Tip>
+            <Menu.Content side="top" align="end">
+              <Menu.Actions
+                items={[
+                  {
+                    key: 'stop',
+                    label: !live && backgroundRunning ? 'Stop thread' : autopilot ? 'Stop autopilot' : 'Stop turn',
+                    danger: true,
+                    disabled: !!busy || !session.capabilities.cancel,
+                    reason: session.capabilities.cancel ? undefined : 'This provider cannot cancel a turn',
+                    onSelect: onStop,
+                  },
+                ]}
+              />
+            </Menu.Content>
+          </Menu.Root>
+        )}
+        {(busy === 'stop' || stopping) && <output className="text-caption text-muted">Stopping…</output>}
+        {question && answering.interaction.elicitation && (
+          <Tip label="Dismiss this form without declining it">
+            <Button
+              size="md"
+              variant="ghost"
+              aria-label="Cancel"
+              loading={busy === 'cancel'}
+              disabled={!!busy || locked}
+              onClick={() => onDecline('cancel')}
+            >
+              Cancel
+            </Button>
+          </Tip>
+        )}
+        {question && (
+          // Neutral and in words: declining is an answer, not an alarm, and an X would read as closing the card.
+          <Tip label={secret ? 'Give no value: the command fails' : 'Decline to answer this question'}>
+            <Button
+              size="md"
+              variant="secondary"
+              aria-label="Decline"
+              loading={busy === 'decline'}
+              disabled={!!busy || locked}
+              onClick={() => onDecline()}
+            >
+              Decline
+            </Button>
+          </Tip>
+        )}
+        <Tip label={describeSendTip()}>
+          <Button
+            type="submit"
+            size="md"
+            variant="primary"
+            aria-label={blocked ? `${sendLabel}. ${blocked}` : sendLabel}
+            aria-keyshortcuts={secret?.input === 'confirm' ? undefined : 'Enter'}
+            className="px-3"
+            loading={loadingSend}
+            aria-disabled={sendOff || undefined}
+            onClick={(e) => {
+              onSendPress();
+              if (sendOff) e.preventDefault();
+            }}
+          >
+            {/* The name in words, so Answer never reads as another Send; Enter is its key. */}
+            <span>{sendLabel}</span>
+            {!phone && secret?.input !== 'confirm' && (
+              <kbd aria-hidden="true" className="font-sans text-caption opacity-70">
+                ↵
+              </kbd>
+            )}
+          </Button>
+        </Tip>
+      </div>
     );
   }
-  // The menu's one item: the action Enter does not, dimmed with its reason when a steer is impossible.
-  const otherBlocked = other === 'steer' ? steerBlocked : '';
-  const otherAction: ActionItem = {
-    key: other,
-    label: CHOICE_LABEL[other],
-    hint: otherBlocked ? undefined : MODIFIED_KEY,
-    disabled: !!otherBlocked,
-    reason: otherBlocked,
-    takesFocus: true,
-    onSelect: () => onSend(other),
-  };
-  /** The key a turn-time action answers to, shown on its button: Enter for the setting's, the modifier for the other. */
-  function shortcutFor(choice: 'queue' | 'steer'): 'enter' | 'modified' | '' {
-    if (choice === 'steer' && steerBlocked) return '';
-    if (choice === enter) return 'enter';
-    return choice === modified ? 'modified' : '';
-  }
-  // While Compact first is offered, Send's menu has the one action Send does not: it sends this message at once, uncompacted.
-  const skipCompact: ActionItem = {
-    key: 'plain',
-    label: 'Send without compacting',
-    detail: 'Sends the whole conversation again',
-    takesFocus: true,
-    onSelect: onSendWithoutCompacting,
-  };
-  // A phone's one split Send takes the colour of what Enter does: green when it goes now, amber when it waits.
-  const pillVariant = primary === 'steer' ? 'positive' : 'warning';
-  // A question's Answer reads in words beside Decline on a desktop; a plain Send and a phone keep the round glyph.
-  // A secret names its receiver on a phone too.
-  const wordedSend = (!phone || !!secret) && answering?.kind === 'question';
 
   return (
-    <div
-      ref={toolbar}
-      data-fold=""
-      className={cn(
-        'flex items-center data-[fold~=wrap]:flex-wrap data-[fold~=wrap]:gap-y-1',
-        settledRow ? 'min-h-11 gap-1.5 pr-3 pl-3.5 data-[fold~=wrap]:py-1.5' : 'gap-0.5 px-2 pt-1 pb-2',
-        twoChoices && 'max-sm:flex-wrap max-sm:gap-y-1',
-      )}
-    >
+    <div className={cn('flex min-w-0 items-center gap-1', settledRow ? 'min-h-11 pr-3 pl-3.5' : 'px-2 pt-1 pb-2')}>
       {settledRow && (
         <>
           <span className="mr-1.5 flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink">
@@ -565,51 +776,15 @@ function ComposerToolbarView({
             <ArchiveRestore />
             {session.stage === 'settled' ? 'Reopen' : 'Unarchive'}
           </Button>
-          {session.stage === 'archived' && <span className="text-caption text-muted">This thread is read-only.</span>}
-          <span className="flex-1" />
+          {session.stage === 'archived' && (
+            <span className="shrink-0 text-caption text-muted max-sm:sr-only">This thread is read-only.</span>
+          )}
         </>
       )}
-      {!locked && (
-        <>
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            hidden
-            accept={answerImages?.mime_types.join(',')}
-            onChange={(e) => {
-              onAddFiles(Array.from(e.target.files ?? []));
-              e.target.value = '';
-            }}
-          />
-          <Tip
-            label={
-              attachReason || (
-                <>
-                  Attach files
-                  {gateNote && <span className="block text-on-primary/70">{gateNote}</span>}
-                  <span className="block text-on-primary/70">{LIMITS_TEXT}. Paste or drop works too.</span>
-                  {newTask && <span className="block text-on-primary/70">Kept until you leave this new thread.</span>}
-                </>
-              )
-            }
-          >
-            <Button
-              size="icon"
-              variant="subtle"
-              aria-label={['Attach files', attachReason || gateNote].filter(Boolean).join('. ')}
-              aria-disabled={attachReason ? 'true' : undefined}
-              className="text-muted"
-              onClick={() => !attachReason && fileInput.current?.click()}
-            >
-              <Paperclip />
-            </Button>
-          </Tip>
-        </>
-      )}
+      {fileControl}
       {catalogPending ? (
-        // One bar in the pickers' 28px height with the delayed Loading line over it, so the row keeps its height and
-        // the composer does not move when the catalogs land. It grows from no width to 192px, so it never folds or wraps the row.
+        // One bar in the chips' 28px height with the delayed Loading line over it, so the row keeps its height and
+        // the composer does not move when the catalogs land.
         <div className="relative flex h-7 max-w-48 grow basis-0 items-center overflow-hidden">
           <div aria-hidden="true" className="h-5 w-full rounded-sm bg-sunken" />
           <Loading label="Loading the model catalog…" className="absolute inset-0 min-h-0 px-2 whitespace-nowrap" />
@@ -617,27 +792,15 @@ function ComposerToolbarView({
       ) : (
         <>
           {settledRow ? (
-            // Values, not controls: text in `muted`, the whole of it in the tip and the name.
-            <Tip
-              openOnClick
-              label={
-                <>
-                  Model: {modelLabel}
-                  {routed && <span className="block text-on-primary/70">Latest turn ran on {routed}</span>}
-                  <span className="block">Effort and context size: {tuningLabel}</span>
-                  <span className="block">Permissions and execution: {runLabel}</span>
-                  <span className="block text-on-primary/70">This thread is read-only.</span>
-                </>
-              }
-            >
+            // A value, not a control: a settled Thread's model cannot change.
+            <Tip openOnClick label={`Model: ${modelLabel}. This thread is read-only.`}>
               <button
                 type="button"
-                aria-label={`Model: ${modelLabel}. Effort and context size: ${tuningLabel}. Permissions and execution: ${runLabel}. This thread is read-only.`}
-                className="relative flex h-7 min-w-0 cursor-default items-center rounded-sm text-caption text-muted after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] pointer-coarse:after:-inset-y-2"
+                aria-label={`Model: ${modelLabel}. This thread is read-only.`}
+                className="relative flex h-7 min-w-0 cursor-default items-center gap-1.5 rounded-sm px-1 text-ui text-muted after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] pointer-coarse:after:-inset-y-2 [&_svg]:size-4"
               >
-                <span data-squeeze="" className="truncate">
-                  {modelLabel} · {tuningLabel} · {runLabel}
-                </span>
+                <ModelIcon model={selection.model} fallback={<Cpu aria-hidden="true" className="text-faint" />} />
+                <span className="truncate">{modelLabel}</span>
               </button>
             </Tip>
           ) : (
@@ -705,8 +868,7 @@ function ComposerToolbarView({
                   : undefined
               }
               disabled={settingsLocked}
-              // On a phone it wraps the row by its 44px target, not its label, and grows back to the label where there is room.
-              className="pointer-coarse:min-w-11 max-sm:min-w-11 max-sm:max-w-max max-sm:grow max-sm:basis-11"
+              className="pointer-coarse:min-w-11"
               reason={subagent ? SPAWNED : undefined}
               hint={routed && !subagent ? `Latest turn ran on ${routed}` : undefined}
               lock={!!subagent}
@@ -714,442 +876,114 @@ function ComposerToolbarView({
             />
           )}
           {hiddenModel && (
-            <span className="min-w-0 truncate text-caption text-muted max-sm:hidden">Hidden in Settings</span>
+            <span className="min-w-0 shrink truncate text-caption text-muted max-sm:hidden">Hidden in Settings</span>
           )}
-          <ComposerTools
-            ref={tools}
-            session={session}
-            model={catalog.find((m) => m.id === session.model)}
-            agentReason={
-              locked ? 'This thread is read-only.' : live || busy ? 'The agent changes between turns.' : undefined
-            }
-            subagent={subagent}
-            onAgent={onChooseAgent}
-            onStyle={subagent ? undefined : onChooseStyle}
-            onSkills={subagent ? undefined : onChooseSkills}
-            onBudget={newTask && !subagent ? onChooseBudget : undefined}
-            styleReason={newTask ? undefined : 'Fixed when the Thread started.'}
-          />
-          {!settledRow && (
-            <span
-              aria-hidden="true"
-              className={cn('mx-1 h-4 w-px bg-hairline-strong max-sm:hidden', !locked && 'in-data-[fold~=more]:hidden')}
-            />
-          )}
-          {!settledRow &&
-            (subagent ? (
-              <Tip
-                label={
-                  <>
-                    {`Effort: ${effortLabel(subagent.effort)}`}
-                    <span className="block text-on-primary/70">{SPAWNED}</span>
-                  </>
-                }
-              >
-                <Button
-                  id="composer-effort-context"
-                  size="sm"
-                  variant="subtle"
-                  aria-disabled="true"
-                  aria-label={`Effort: ${effortLabel(subagent.effort)}. Locked. ${SPAWNED}`}
-                  className="text-body aria-disabled:cursor-default aria-disabled:opacity-100 max-sm:hidden"
-                >
-                  <Gauge aria-hidden="true" className="text-faint" />
-                  <span className="in-data-[fold~=tuning]:hidden">{effortLabel(subagent.effort)}</span>
-                  <Lock aria-hidden="true" className="!size-3 text-faint" />
-                </Button>
-              </Tip>
-            ) : settingsLocked || fixedTuning ? (
-              <Tip
-                label={
-                  <>
-                    {`Effort and context size: ${tuningLabel}`}
-                    <span className="block text-on-primary/70">{tuningReason}</span>
-                  </>
-                }
-              >
-                <Button
-                  id="composer-effort-context"
-                  size="sm"
-                  variant="subtle"
-                  aria-disabled="true"
-                  aria-label={`Effort and context size: ${tuningLabel}. ${tuningReason}`}
-                  className="text-muted max-sm:hidden in-data-[fold~=more]:hidden"
-                >
-                  <Gauge aria-hidden="true" className="text-faint" />
-                  <span className="in-data-[fold~=tuning]:hidden">{tuningLabel}</span>
-                  <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
-                </Button>
-              </Tip>
-            ) : (
-              <Menu.Root modal={false}>
-                <Tip label={`Effort and context size: ${tuningLabel}`}>
-                  <Menu.Trigger
-                    render={
-                      <Button
-                        id="composer-effort-context"
-                        size="sm"
-                        variant="subtle"
-                        aria-label={`Effort and context size: ${tuningLabel}`}
-                        className="max-sm:hidden in-data-[fold~=more]:hidden"
-                      />
-                    }
-                  >
-                    <Gauge aria-hidden="true" className="text-faint" />
-                    <span className="in-data-[fold~=tuning]:hidden">{tuningLabel}</span>
-                    <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
-                  </Menu.Trigger>
-                </Tip>
-                <Menu.Content side="top" align="start" className={PHONE_PICKER}>
-                  {tuningItems}
-                </Menu.Content>
-              </Menu.Root>
-            ))}
-          <span
-            aria-hidden="true"
-            className={cn('mx-1 h-4 w-px bg-hairline-strong max-sm:hidden', !locked && 'in-data-[fold~=more]:hidden')}
-          />
-          {/* Permissions and execution: one menu, since both say how freely the agent acts; its glyph follows both. */}
-          {subagent ? (
-            <Tip
-              label={
-                <>
-                  {`Permissions and execution: ${runLabel}`}
-                  <span className="block text-on-primary/70">
-                    Inherited from the Thread. Change it in the Thread&rsquo;s composer.
-                  </span>
-                </>
-              }
-            >
-              <Button
-                id="composer-mode"
-                size="sm"
-                variant="subtle"
-                aria-disabled="true"
-                aria-label={`Permissions and execution: ${runLabel}, inherited from the Thread. Locked.`}
-                className="text-body aria-disabled:cursor-default aria-disabled:opacity-100 max-sm:hidden"
-              >
-                {runIcon}
-                {runFace}
-                <span className="font-normal text-muted max-md:hidden in-data-[fold~=permissions]:hidden">
-                  inherited from the Thread
-                </span>
-                <Lock aria-hidden="true" className="!size-3 text-faint" />
-              </Button>
-            </Tip>
-          ) : (
-            !settledRow && (
-              <Menu.Root modal={false} onOpenChange={onExecutionOpenChange}>
-                <Tip
-                  label={
-                    <>
-                      {`Permissions and execution: ${runLabel}${objectiveSuffix}`}
-                      <span className="block text-on-primary/70">{risk.text}</span>
-                    </>
-                  }
-                >
-                  <Menu.Trigger
-                    render={
-                      <Button
-                        id="composer-mode"
-                        size="sm"
-                        variant="subtle"
-                        aria-label={`Permissions and execution: ${runLabel}`}
-                        aria-busy={!!busy}
-                        className={cn('max-sm:hidden in-data-[fold~=more]:hidden', risk.tone)}
-                      />
-                    }
-                  >
-                    {runIcon}
-                    {runFace}
-                    <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
-                  </Menu.Trigger>
-                </Tip>
-                <Menu.Content side="top" align="start" className={cn('max-w-80', PHONE_PICKER)}>
-                  {riskLine}
-                  <Menu.Separator />
-                  {permissionItems}
-                  {grantItems}
-                  {executionItems}
-                </Menu.Content>
-              </Menu.Root>
-            )
-          )}
-          {!newTask && !subagent && (
-            <BackgroundTasks
-              key={session.id}
-              sessionId={session.id}
-              snapshot={session.background_tasks}
-              locked={locked}
-              onOutput={onCommandOutput}
-            />
-          )}
-          {!locked && (
-            <Menu.Root modal={false} onOpenChange={onExecutionOpenChange}>
-              <Tip label="Effort, context, permissions and execution">
-                <Menu.Trigger
-                  render={
-                    <Button
-                      id="composer-more"
-                      size="icon"
-                      variant="subtle"
-                      aria-label="More settings: effort, context, permissions and execution"
-                      className="text-muted sm:hidden sm:in-data-[fold~=more]:inline-flex"
-                    />
-                  }
-                >
-                  <Ellipsis />
-                </Menu.Trigger>
-              </Tip>
-              <Menu.Content side="top" align="start" className={cn('max-w-80', PHONE_PICKER)}>
-                {settingsLocked ? (
-                  <p className="max-w-64 px-2 py-1 text-caption text-muted">Effort and context cannot change now.</p>
-                ) : (
-                  tuningItems
-                )}
-                <Menu.Separator />
-                {riskLine}
-                {permissionItems}
-                {grantItems}
-                {executionItems}
-              </Menu.Content>
-            </Menu.Root>
-          )}
+          {settingsChip}
         </>
       )}
-      {/* The actions: the send button keeps the far right, so Stop and Decline rise in beside it and nothing else moves. */}
-      {/* The branch rides with them; once the row has wrapped, it takes the last row of its own and the actions keep the
-          right of the first, so Send never leaves a gap above it (owner, 2026-11-18, on a phone). */}
-      <span className="ml-auto flex shrink-0 items-center gap-0.5 in-data-[fold~=wrap]:contents">
+      {/* The actions keep the far right, so Stop rises in beside Send and nothing else moves; the branch rides with them. */}
+      <span className="ml-auto flex min-w-0 shrink items-center gap-1">
         {project && !newTask && (
+          // On a phone the branch keeps its glyph and its name for screen readers: the row has room for the actions.
           <span
             data-composer-foot=""
-            className="flex min-w-0 items-center gap-1 empty:hidden *:data-place:max-w-48 in-data-[fold~=wrap]:order-last in-data-[fold~=wrap]:basis-full"
+            className="flex min-w-0 items-center empty:hidden *:data-place:max-w-48 max-sm:[&_.truncate]:sr-only"
           >
             <PlaceFoot session={session} project={project} />
           </span>
         )}
-        <span className="flex shrink-0 items-center gap-0.5 in-data-[fold~=wrap]:ml-auto">
-          {/* Saving a setting is words: the Task's state glyph is the one ring. */}
-          {busy === 'settings' && <output className="mr-1 text-caption text-muted">Saving…</output>}
-          {/* The /btw mode cue, drawn with the text that names it: Send's icon alone does not say it asks aside. */}
-          {cmd?.name === ASIDE_COMMAND && asideOK && (
-            <Chip tone="accent" className="mr-1">
-              Aside · not sent to the agent
-            </Chip>
-          )}
-          {(busy === 'stop' || stopping) && <output className="mr-1 text-caption text-muted">Stopping…</output>}
-          {/* A phone answering a question keeps Stop away from Decline and Answer: a slip there would stop the turn. */}
-          <Appear show={stopShown && !(phone && answering?.kind === 'question')}>
-            <Tip
-              label={
-                !session.capabilities.cancel
-                  ? 'This provider cannot cancel a turn'
-                  : !live && backgroundRunning
-                    ? 'Stop this thread’s background work and the threads it started'
-                    : 'Stop the turn and the agent’s attached background shells, and hold the waiting messages'
-              }
+        {/* Saving a setting is words: the Task's state glyph is the one ring. */}
+        {busy === 'settings' && <output className="shrink-0 text-caption text-muted">Saving…</output>}
+        {/* The /btw mode cue, drawn with the text that names it: Send's icon alone does not say it asks aside. */}
+        {cmd?.name === ASIDE_COMMAND && asideOK && (
+          <Chip tone="accent" className="shrink-0">
+            Aside · not sent to the agent
+          </Chip>
+        )}
+        {(busy === 'stop' || stopping) && <output className="shrink-0 text-caption text-muted">Stopping…</output>}
+        <Appear show={stopShown} className="shrink-0">
+          <Tip
+            label={
+              !session.capabilities.cancel
+                ? 'This provider cannot cancel a turn'
+                : !live && backgroundRunning
+                  ? 'Stop this thread’s background work and the threads it started'
+                  : 'Stop the turn and the agent’s attached background shells, and hold the waiting messages'
+            }
+          >
+            <Button
+              ref={stopButton}
+              size="icon-md"
+              variant="danger"
+              aria-label={!live && backgroundRunning ? 'Stop thread' : autopilot ? 'Stop autopilot' : 'Stop turn'}
+              className="rounded-full"
+              loading={busy === 'stop'}
+              disabled={!!busy || locked || !session.capabilities.cancel}
+              onClick={onStop}
             >
-              <Button
-                ref={stopButton}
-                size="icon-md"
-                variant="danger"
-                aria-label={!live && backgroundRunning ? 'Stop thread' : autopilot ? 'Stop autopilot' : 'Stop turn'}
-                className="rounded-full"
-                loading={busy === 'stop'}
-                disabled={!!busy || locked || !session.capabilities.cancel}
-                onClick={onStop}
-              >
-                <Square className="!size-3" fill="currentColor" />
-              </Button>
-            </Tip>
-          </Appear>
-          <Appear show={answering?.kind === 'question' && !!answering.interaction.elicitation}>
-            <Tip label="Dismiss this form without declining it">
-              <Button
-                size="icon-md"
-                variant="secondary"
-                aria-label="Cancel"
-                className="ml-1 rounded-full"
-                loading={busy === 'cancel'}
-                disabled={!!busy || locked}
-                onClick={() => onDecline('cancel')}
-              >
-                <Undo2 aria-hidden="true" strokeWidth={2.25} />
-              </Button>
-            </Tip>
-          </Appear>
-          <Appear show={answering?.kind === 'question'}>
-            {/* Neutral and in words, on a phone too: declining is an answer, not an alarm, and an X would read as closing the card. */}
-            <Tip label={secret ? 'Give no value: the command fails' : 'Decline to answer this question'}>
-              <Button
-                size="md"
-                variant={phone ? 'secondary' : 'ghost'}
-                aria-label="Decline"
-                className="ml-1"
-                loading={busy === 'decline'}
-                disabled={!!busy || locked}
-                onClick={() => onDecline()}
-              >
-                Decline
-              </Button>
-            </Tip>
-          </Appear>
-          {/* While a turn runs, Queue and Send now side by side in words, each with its key; a phone keeps
-              one Send named and drawn for Enter's action, and a menu beside it holding the other. */}
-          {twoChoices && !phone ? (
-            <span className="ml-1 flex items-center gap-1">
-              {(['queue', 'steer'] as const).map((choice) => {
-                const Icon = choice === 'steer' ? ArrowUp : ListEnd;
-                const off = cannotSubmit || (choice === 'steer' && !!steerBlocked);
-                const reason = blocked || (choice === 'steer' ? steerBlocked : '');
-                const key = shortcutFor(choice);
-                return (
-                  <Tip key={choice} label={describeChoiceTip(choice)}>
-                    <Button
-                      size="md"
-                      variant={choice === 'steer' ? 'positive' : 'warning'}
-                      aria-label={reason ? `${PAIR_LABEL[choice]}. ${reason}` : PAIR_LABEL[choice]}
-                      aria-keyshortcuts={key ? KEY_ARIA[key] : undefined}
-                      className="px-3 in-data-[fold~=model]:px-2.5"
-                      loading={busy === choice}
-                      aria-disabled={off || undefined}
-                      onClick={() => !off && onSend(choice)}
-                    >
-                      <Icon aria-hidden="true" strokeWidth={2.25} />
-                      <span className="in-data-[fold~=model]:hidden">{PAIR_LABEL[choice]}</span>
-                      {key && (
-                        <kbd
-                          aria-hidden="true"
-                          className="font-sans text-caption opacity-70 in-data-[fold~=model]:hidden"
-                        >
-                          {KEY_TEXT[key]}
-                        </kbd>
-                      )}
-                    </Button>
-                  </Tip>
-                );
-              })}
-            </span>
-          ) : twoChoices ? (
-            <span className="ml-1 flex items-center max-sm:ml-0.5">
-              <Tip label={describeChoiceTip(primary)}>
+              <Square className="!size-3" fill="currentColor" />
+            </Button>
+          </Tip>
+        </Appear>
+        {subagent ? (
+          <Tip label="Subagents take no messages">
+            <Button
+              size="icon-md"
+              variant="primary"
+              aria-disabled="true"
+              aria-label="Send. Subagents take no messages"
+              className="shrink-0 rounded-full aria-disabled:opacity-30"
+            >
+              <CHOICE_ICON.steer aria-hidden="true" strokeWidth={2.25} />
+            </Button>
+          </Tip>
+        ) : (
+          !locked && (
+            // One Send for what Enter does; a chevron beside it names both ways while there are two.
+            <span className="flex shrink-0 items-center">
+              <Tip label={describeSendTip()}>
                 <Button
+                  type="submit"
                   size="icon-md"
-                  variant={pillVariant}
-                  aria-label={blocked ? `${CHOICE_LABEL[primary]}. ${blocked}` : CHOICE_LABEL[primary]}
-                  className="rounded-l-full rounded-r-none"
-                  loading={busy === primary}
-                  aria-disabled={cannotSubmit || undefined}
-                  onClick={() => onSend(primary)}
-                >
-                  <PrimaryIcon aria-hidden="true" strokeWidth={2.25} />
-                </Button>
-              </Tip>
-              <Menu.Root modal={false}>
-                <Tip label="More send options">
-                  <Menu.Trigger
-                    render={
-                      <Button
-                        size="icon-md"
-                        variant={pillVariant}
-                        aria-label="More send options"
-                        className="rounded-l-none rounded-r-full border-l border-current/25"
-                        loading={busy === other}
-                        disabled={cannotSubmit}
-                      />
-                    }
-                  >
-                    <ChevronDown aria-hidden="true" strokeWidth={2.25} />
-                  </Menu.Trigger>
-                </Tip>
-                <Menu.Content side="top" align="end">
-                  <Menu.Actions items={[otherAction]} />
-                </Menu.Content>
-              </Menu.Root>
-            </span>
-          ) : subagent ? (
-            <Tip label="Subagents take no messages">
-              <Button
-                size="icon-md"
-                variant="positive"
-                aria-disabled="true"
-                aria-label="Send. Subagents take no messages"
-                className="ml-1 rounded-full aria-disabled:opacity-30"
-              >
-                <ArrowUp aria-hidden="true" strokeWidth={2.25} />
-              </Button>
-            </Tip>
-          ) : compactOffered ? (
-            // Compact first is offered: Send compacts, then sends, as Enter does; the quiet arrow beside it can send without.
-            <span className="ml-1 flex items-center gap-[3px] max-sm:ml-0.5">
-              <Tip label={describeSendTip()}>
-                <Button
-                  type="submit"
-                  size={phone ? 'icon-md' : 'md'}
-                  variant="positive"
-                  aria-label={blocked ? `Compact and send. ${blocked}` : 'Compact and send'}
-                  className={cn(!phone && 'pr-2.5 pl-3 in-data-[fold~=model]:px-2.5')}
-                  loading={busy === 'send'}
-                  aria-disabled={sendOff || undefined}
-                  onClick={(e) => {
-                    onSendPress();
-                    if (sendOff) e.preventDefault();
-                  }}
-                >
-                  {!phone && <span className="in-data-[fold~=model]:hidden">Compact &amp; send</span>}
-                  <ArrowUp aria-hidden="true" strokeWidth={2.25} />
-                </Button>
-              </Tip>
-              <Menu.Root modal={false}>
-                <Tip label="More send options">
-                  <Menu.Trigger
-                    render={
-                      <Button size="icon-md" variant="secondary" aria-label="More send options" disabled={sendOff} />
-                    }
-                  >
-                    <ChevronDown aria-hidden="true" strokeWidth={2.25} />
-                  </Menu.Trigger>
-                </Tip>
-                <Menu.Content side="top" align="end">
-                  <Menu.Actions items={[skipCompact]} />
-                </Menu.Content>
-              </Menu.Root>
-            </span>
-          ) : (
-            !locked && (
-              <Tip label={describeSendTip()}>
-                <Button
-                  type="submit"
-                  size={wordedSend ? 'md' : 'icon-md'}
-                  variant="positive"
+                  variant="primary"
                   aria-label={blocked ? `${sendLabel}. ${blocked}` : sendLabel}
-                  className={cn('ml-1', wordedSend ? 'px-3' : 'rounded-full')}
-                  loading={busy === (answering ? 'answer' : enter)}
+                  aria-keyshortcuts="Enter"
+                  className={sendItems ? 'rounded-l-full rounded-r-none' : 'rounded-full'}
+                  loading={loadingSend}
                   aria-disabled={sendOff || undefined}
                   onClick={(e) => {
                     onSendPress();
                     if (sendOff) e.preventDefault();
                   }}
                 >
-                  {wordedSend ? (
-                    <>
-                      {/* The name in words, so Answer never reads as another Send; Enter is its key. */}
-                      <span>{sendLabel}</span>
-                      {!phone && secret?.input !== 'confirm' && (
-                        <kbd aria-hidden="true" className="font-sans text-caption opacity-70">
-                          ↵
-                        </kbd>
-                      )}
-                    </>
-                  ) : (
-                    <ArrowUp aria-hidden="true" strokeWidth={2.25} />
-                  )}
+                  <SendIcon aria-hidden="true" strokeWidth={2.25} />
                 </Button>
               </Tip>
-            )
-          )}
-        </span>
+              {sendItems && (
+                <Menu.Root modal={false}>
+                  <Tip label="More send options">
+                    <Menu.Trigger
+                      render={
+                        <Button
+                          size="icon-md"
+                          variant="primary"
+                          aria-label="More send options"
+                          className="w-6 rounded-l-none rounded-r-full border-l border-current/25 pointer-coarse:w-8"
+                          loading={busy === other}
+                        />
+                      }
+                    >
+                      <ChevronDown aria-hidden="true" strokeWidth={2.25} />
+                    </Menu.Trigger>
+                  </Tip>
+                  <Menu.Content side="top" align="end">
+                    <Menu.Actions items={sendItems} />
+                  </Menu.Content>
+                </Menu.Root>
+              )}
+            </span>
+          )
+        )}
       </span>
     </div>
   );

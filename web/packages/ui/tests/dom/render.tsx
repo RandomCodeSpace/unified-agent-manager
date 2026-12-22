@@ -173,11 +173,16 @@ export async function fill(user: User, el: HTMLElement, text: string) {
   await user.paste(text);
 }
 
+/** Opens the composer's Tools panel from its row in the settings chip's menu; returns the panel. */
+export async function openTool(user: User, row: string | RegExp) {
+  const menu = await openMenu(user, /^Settings:/);
+  await user.click(await menu.findByRole('menuitem', { name: row }));
+  return within(await screen.findByRole('dialog', { name: 'Tools' }));
+}
+
 /** Opens the composer's Tools on Usage and saves a budget of `credits` AI credits from its form; returns the Budget region. */
 export async function setBudget(user: User, credits: string) {
-  await user.click(screen.getByRole('button', { name: /^Tools/ }));
-  const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
-  await user.click(panel.getByRole('tab', { name: 'Usage' }));
+  const panel = await openTool(user, 'Usage');
   const budget = within(panel.getByRole('region', { name: 'Budget' }));
   await user.click(budget.getByRole('button', { name: 'Set a budget' }));
   await user.type(budget.getByLabelText('Stop after'), credits);

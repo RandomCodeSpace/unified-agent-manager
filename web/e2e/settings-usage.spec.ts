@@ -1,6 +1,7 @@
 // Token usage: the Usage popover in the sidebar and a Thread's Tools → Usage tab, with the scripted token counts.
 import { type Page } from '@playwright/test';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
+import { openTool } from './composer-helpers';
 import { keepSettings, quietBackground, readSettings, threadId, withUsage } from './settings-helpers';
 
 /** The Usage popover's opener in the sidebar. */
@@ -136,8 +137,7 @@ test("a Thread's Tools → Usage tab counts its turns, and still does once the T
       await expect(usage.getByText(/^2 calls · /)).toBeVisible();
     };
     const openUsage = async () => {
-      await page.getByRole('button', { name: /^Tools\. / }).click();
-      await tools.getByRole('tab', { name: 'Usage' }).click();
+      await openTool(page, 'Usage');
     };
     await openUsage();
     await expectCounts();

@@ -199,7 +199,7 @@ test('a key from an environment variable that is set: the provider says where it
     await openHome(page);
     await newThread(page, own.project);
     await pickModel(page, 'envset-1', name);
-    await page.getByRole('button', { name: 'Effort and context size: Default', exact: true }).click();
+    await page.getByRole('button', { name: /^Settings: Default/ }).click();
     await page.getByRole('menuitemradio', { name: 'Extra high' }).click();
     await send(page, 'use the variable key');
     await expect(conversation(page).getByText('Answered with the variable key.')).toBeVisible();

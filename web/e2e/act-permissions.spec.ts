@@ -197,8 +197,8 @@ test('switching to yolo allows the waiting request; later requests run with no c
   const cards = conversation(page).getByRole('group', { name: 'Run shell command' });
   await expect(cards).toBeVisible();
   await expect(threadState(page, 'Needs permission')).toBeVisible();
-  // With a pending request at 1280px, More holds the same permission controls.
-  await page.getByRole('button', { name: 'More settings: effort, context, permissions and execution' }).click();
+  // With a pending request, the settings chip holds the permission controls.
+  await page.getByRole('button', { name: /^Settings:/ }).click();
   const allowAll = page.getByRole('menuitemradio', { name: /^Allow all/ });
   await expect(allowAll).toContainText('Also allows 1 waiting request');
   await expect(allowAll).toContainText('printf one > one.txt');
@@ -250,7 +250,7 @@ test('Assisted is refused with the reason while its reviewer model is not offere
   await expect(
     page.getByRole('alert').filter({ hasText: /^GitHub Copilot is signed out; sign in to use the .+ reviewer model$/ }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Permissions and execution: Safe · Interactive' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Settings: (.+ · )?Safe$/ })).toBeVisible();
 
   await send(page, 'still asks me');
   const card = conversation(page).getByRole('group', { name: 'Run shell command' });

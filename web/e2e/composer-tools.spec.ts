@@ -19,13 +19,17 @@ import {
 import { mockMcpServer, openSettings, readSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
 
-const toolsButton = (page: Page) => page.getByRole('button', { name: /^Tools/ });
+/** The settings chip, whose menu ends with a row for each Tools tab. */
+const settingsChip = (page: Page) => page.getByRole('button', { name: /^Settings:/ });
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Tools' });
+/** The settings menu's row for a Tools tab; Context names the share used. */
+const toolRow = (page: Page, tab: string) =>
+  page.getByRole('menuitem', tab === 'Context' ? { name: /^Context( \d+% used)?$/ } : { name: tab, exact: true });
 
-/** Opens Tools on the tab named `tab`. */
+/** Opens Tools on the tab named `tab`, from its row in the settings menu. */
 async function openTools(page: Page, tab: string) {
-  await toolsButton(page).click();
-  await panel(page).getByRole('tab', { name: tab, exact: true }).click();
+  await settingsChip(page).click();
+  await toolRow(page, tab).click();
   await expect(panel(page).getByRole('tabpanel', { name: tab })).toBeVisible();
 }
 
@@ -42,7 +46,7 @@ const writeAgent = (dir: string) => {
   );
 };
 
-test('Tools opens one panel of tabs that the arrow keys switch and Esc closes; the context bar, its share and the Context tab follow the usage', async ({
+test('the settings menu opens one Tools panel of tabs that the arrow keys switch and Esc closes; the Context row and tab follow the usage', async ({
   page,
   project,
   model,
@@ -54,38 +58,33 @@ test('Tools opens one panel of tabs that the arrow keys switch and Esc closes; t
   await startThread(page, project, 'small start');
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  // The bar is the button's drawing of the share its name states, with the share in words beside it; the mark stands at the
-  // compaction threshold (80%). No ring: the Working mark is the only one.
-  const button = toolsButton(page);
+  // The settings menu's Context row names the share used, with the tokens under it.
+  const button = settingsChip(page);
   const share = async () => {
-    const name = (await button.getAttribute('aria-label')) ?? '';
-    const m = /^Tools\. Context ([\d.]+K?) of 128K tokens · (\d+)%$/.exec(name);
+    await button.click();
+    const row = toolRow(page, 'Context');
+    const name = (await row.getAttribute('aria-label')) ?? '';
+    const m = /^Context (\d+)% used$/.exec(name);
     expect(m, name).not.toBeNull();
-    return { used: m![1], percent: Number(m![2]) };
+    await expect(row).toContainText(/[\d.]+K? of 128K tokens/);
+    await page.keyboard.press('Escape');
+    await expect(row).toBeHidden();
+    return { percent: Number(m![1]) };
   };
-  const mark = button.locator('[data-compact-mark]');
-  const barFill = async () =>
-    Number(
-      /width: ([\d.]+)%/.exec(
-        (await mark.locator('xpath=preceding-sibling::span[1]').getAttribute('style')) ?? '',
-      )?.[1],
-    );
-  await expect(button).toHaveAccessibleName(/^Tools\. Context .* of 128K tokens · \d+%$/);
   const before = await share();
   expect(before.percent).toBeGreaterThan(0);
-  expect(Math.abs((await barFill()) - before.percent)).toBeLessThanOrEqual(1);
-  await expect(button).toContainText(`${before.percent}%`);
-  await expect(mark).toHaveAttribute('style', /left: 80%/);
-  await expect(button.locator('circle')).toHaveCount(0);
+  // Under 80% the chip itself says nothing of the context.
+  await expect(button).not.toHaveAccessibleName(/Context/);
 
   await button.click();
+  await toolRow(page, 'Context').click();
   const tools = panel(page);
   const tabs = tools.getByRole('tablist', { name: 'Tool' }).getByRole('tab');
   await expect(tabs).toHaveText(['Context', 'Usage', 'Agent', 'Style', 'Folders']);
   await expect(tools.getByRole('tab', { name: 'Context' })).toHaveAttribute('aria-selected', 'true');
   await expect(tools.getByRole('tab', { name: 'Context' })).toBeFocused();
   const context = tools.getByRole('tabpanel', { name: 'Context' });
-  // The tab counts the conversation afresh, so its total can differ a little from the bar's last report.
+  // The tab counts the conversation afresh, so its total can differ a little from the row's last report.
   const total = async () => Number(/([\d.]+)K of 128K tokens/.exec(await context.innerText())?.[1]);
   await expect(context).toContainText(/[\d.]+K of 128K tokens/);
   const totalBefore = await total();
@@ -120,18 +119,13 @@ test('Tools opens one panel of tabs that the arrow keys switch and Esc closes; t
   await expect(tools).toBeHidden();
   await expect(button).toBeFocused();
 
-  // A long message fills the context: the bar, the button's name and the tab's counts all move with it.
+  // A long message fills the context: the row's share and the tab's counts move with it.
   await send(page, `grow the context ${'lorem ipsum dolor sit amet '.repeat(1500)}`);
   await expect(conversation(page).getByText('Grown.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect.poll(async () => (await share()).percent).toBeGreaterThan(before.percent + 3);
-  const after = await share();
-  expect(Math.abs((await barFill()) - after.percent)).toBeLessThanOrEqual(1);
-  await expect(button).toContainText(`${after.percent}%`);
-  await button.click();
-  // It opens on the tab last shown.
-  await expect(tools.getByRole('tab', { name: 'Style', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await tools.getByRole('tab', { name: 'Context', exact: true }).click();
+  // Each row opens its own tab, whichever was shown last.
+  await openTools(page, 'Context');
   await expect.poll(total).toBeGreaterThan(totalBefore + 3);
   await expect.poll(() => count('Messages')).toBeGreaterThan(messages + 3000);
   await closeTools(page);
@@ -619,7 +613,7 @@ test('the Agent tab picks a Project custom agent between turns only, and lists t
   );
 
   await uam.api('PATCH', `/api/sessions/${id}`, { mode: 'yolo' });
-  await expect(page.getByRole('button', { name: /^Permissions and execution: Allow all/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Settings: (.+ · )?Allow all/ })).toBeVisible();
   await send(page, 'load the skill');
   await expect(conv.getByText('Skill loaded.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();

@@ -39,7 +39,11 @@ For a question, check the preselected recommendation before pressing
 Enter or **Answer**. You can select an option, tick multiple choices
 when offered, or type your own answer. Typing replaces your selection
 and selecting replaces your text. Double-clicking an option confirms it,
-as **Answer** does. **Decline** dismisses the question.
+as **Answer** does. **Decline** dismisses the question. Each option is one
+line: its name, then what it does in muted text. A recommended option
+says **Recommended** there. The question takes at most 40% of the
+window (half on a phone); more options scroll inside it. While a question
+waits, **Stop** is in the **More actions** menu beside **Decline**.
 Your previous draft returns when the question is settled. When Copilot
 accepts images for the question, you can attach images to your answer or
 send images alone as the answer. Attach other files afterwards.

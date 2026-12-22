@@ -76,8 +76,8 @@ export function delegate(model: Model, match: FixtureMatch, steps: Step[], name:
 
 /** Picks an item of the composer's Permissions and execution menu ("Yolo", "Autopilot", ...). */
 export async function pickMode(page: Page, item: string) {
-  await page.getByRole('button', { name: /^Permissions and execution/ }).click();
+  await page.getByRole('button', { name: /^Settings:/ }).click();
   await page.getByRole('menuitemradio', { name: new RegExp(`^${item} `) }).click();
   // A choice closes the menu, as the Model menu does, so it does not cover the conversation.
-  await expect(page.getByRole('menu', { name: /^Permissions and execution/ })).toBeHidden();
+  await expect(page.getByRole('menu', { name: /^Settings:/ })).toBeHidden();
 }

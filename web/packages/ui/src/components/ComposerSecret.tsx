@@ -44,11 +44,11 @@ export function ComposerSecret({
   }, []);
   const label = secret.name || (masked ? 'Password' : 'Answer');
   return (
-    <div className="flex flex-col gap-2.5 px-3.5 pt-3 pb-1.5">
-      <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2 px-3.5 pt-3">
+      <div className="flex flex-col gap-0.5">
         <span className="text-caption text-muted">{secret.program ? `${secret.program} asks` : 'The agent asks'}</span>
         {/* A program's prompt and the agent's reason: plain text, never markdown. */}
-        <p className="max-h-24 overflow-y-auto text-ui whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">
+        <p className="max-h-24 overflow-y-auto text-title whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">
           {interaction.questions?.[0]?.text || interaction.title}
         </p>
       </div>

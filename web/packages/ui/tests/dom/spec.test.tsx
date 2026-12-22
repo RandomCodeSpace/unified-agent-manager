@@ -5,7 +5,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, DEFAULT_SDD_FIRST, type Item, type SpecOrgKind, type SpecState } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import * as mockData from '../../src/mock/data';
-import { withUam, composer, fill, log, renderApp, openFromMenu } from './render';
+import { withUam, composer, fill, log, openFromMenu, openMenu, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -620,14 +620,16 @@ describe('a draft’s answer', () => {
   });
 });
 
-/** Opens the composer's Tools on its Agent tab; null when the Agent tab is not there. */
+/** Opens the composer's Tools on its Agent tab from the settings menu; null when the menu has no Agent row. */
 async function agentTab(user: ReturnType<typeof renderApp>['user']) {
-  await user.click(document.getElementById('composer-tools')!);
-  const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
-  const tab = panel.queryByRole('tab', { name: 'Agent' });
-  if (!tab) return null;
-  await user.click(tab);
-  return panel;
+  const menu = await openMenu(user, /^Settings:/);
+  const row = menu.queryByRole('menuitem', { name: 'Agent' });
+  if (!row) {
+    await user.keyboard('{Escape}');
+    return null;
+  }
+  await user.click(row);
+  return within(await screen.findByRole('dialog', { name: 'Tools' }));
 }
 
 const offers = (panel: ReturnType<typeof within>) => panel.queryByRole('region', { name: 'Spec Kit and OpenSpec' });
@@ -757,7 +759,7 @@ describe('offering again: focus, both rows and read-only Threads', () => {
 
   test('a settled Thread shows no Offer again', async () => {
     const { user } = await openSpec('#task=t11', 'setup', false);
-    await waitFor(() => expect(document.getElementById('composer-tools')).toBeTruthy());
+    await waitFor(() => expect(document.getElementById('composer-settings')).toBeTruthy());
     await api.specAction('t11', { action: 'decline' });
     await api.dismissSpecSetup('p1');
     // Away and back, so the Thread reads its state again.

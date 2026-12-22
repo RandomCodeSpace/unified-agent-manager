@@ -75,12 +75,12 @@ test('shadows and tints are ink from the tokens: the old cool ink is gone', () =
 });
 
 test('every native disclosure draws the app chevron', () => {
-  // A summary is the shared Summary (common.tsx) or holds a chevron of its own; the queue strip's summary is a toolbar row.
+  // A summary is the shared Summary (common.tsx) or holds a chevron of its own.
   const bare = [];
   for (const [file, text] of sources()) {
     for (const m of text.matchAll(/<summary\b[\s\S]{0,400}/g)) if (!m[0].includes('Chevron')) bare.push(file);
   }
-  assert.deepEqual(bare, ['components/composer/ComposerQueue.tsx']);
+  assert.deepEqual(bare, []);
 });
 
 test("a page heading is `title` in a view's bar or `display-md` on an empty state, and every view header is the shared bar", () => {

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
 import { delegate, pickMode, script, subagentAsked } from './activity-helpers';
-import { systemText, useMockUtility } from './composer-helpers';
+import { openTool, systemText, useMockUtility } from './composer-helpers';
 
 test('todo dependencies draw as rails beside the list: a row to do with a rail waits on an open row, one without is ready, and a row opens to read its description', async ({
   page,
@@ -210,9 +210,7 @@ test("the Agent tab lists the Project's custom agents, holds the choice during a
   model.reply('review this please', 'Reviewed.');
   await startThread(page, project, 'slow turn first');
   await expect(conversation(page).getByText('agent line 1', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /^Tools\./ }).click();
-  const tools = page.getByRole('dialog', { name: 'Tools' });
-  await tools.getByRole('tab', { name: 'Agent' }).click();
+  const tools = await openTool(page, 'Agent');
   const agents = tools.getByRole('radiogroup', { name: 'Agent' });
   await expect(agents.getByRole('radio', { name: 'Default' })).toBeChecked();
   const reviewer = agents.getByRole('radio', { name: 'reviewer Reviews code carefully' });
@@ -222,8 +220,7 @@ test("the Agent tab lists the Project's custom agents, holds the choice during a
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 
-  await page.getByRole('button', { name: /^Tools\./ }).click();
-  await tools.getByRole('tab', { name: 'Agent' }).click();
+  await openTool(page, 'Agent');
   await expect(reviewer).toBeEnabled();
   await reviewer.click();
   await expect(reviewer).toBeChecked();

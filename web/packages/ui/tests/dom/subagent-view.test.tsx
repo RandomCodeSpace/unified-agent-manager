@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { PHONE } from '../../src/components/ui/dialog';
-import { renderApp, sidebar, wide } from './render';
+import { openMenu, openTool, renderApp, sidebar, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -25,10 +25,11 @@ test('a subagent has an address: the URL opens it, and its composer stays, locke
       .getByRole('button', { name: /^Model: Claude Haiku 4\.5\. Set when the Thread spawned it/ })
       .getAttribute('aria-disabled'),
   ).toBe('true');
-  expect(screen.getByRole('button', { name: /^Effort: Medium\. Locked\./ })).toBeTruthy();
-  expect(
-    screen.getByRole('button', { name: /^Permissions and execution: Safe.*, inherited from the Thread\. Locked\.$/ }),
-  ).toBeTruthy();
+  // Its effort and the Thread's permissions are values in the settings menu, with why they cannot change.
+  const menu = await openMenu(user, 'Settings: Medium · Safe');
+  expect(menu.queryByRole('menuitemradio')).toBeNull();
+  expect(menu.getByText(/Permissions come from the Thread\./)).toBeTruthy();
+  await user.keyboard('{Escape}');
   expect(screen.getByRole('button', { name: 'Send. Subagents take no messages' }).getAttribute('aria-disabled')).toBe(
     'true',
   );
@@ -96,9 +97,7 @@ test('a subagent waiting on the owner reads as the Thread does: Needs permission
 test('Tools → Agent copies the agent ID', async () => {
   const { user } = renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
-  await user.click(screen.getByRole('button', { name: 'Tools for this subagent, read only' }));
-  const tools = within(await screen.findByRole('dialog', { name: 'Tools' }));
-  await user.click(tools.getByRole('tab', { name: 'Agent' }));
+  const tools = await openTool(user, 'Agent');
   await user.click(tools.getByRole('button', { name: 'Copy agent ID' }));
   expect(await tools.findByRole('button', { name: 'Copied' })).toBeTruthy();
   expect(await navigator.clipboard.readText()).toBe('a1');

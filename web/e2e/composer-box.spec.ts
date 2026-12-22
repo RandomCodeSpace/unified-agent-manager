@@ -167,8 +167,8 @@ test('with the send default After this turn, Enter queues and Ctrl+Enter sends n
     await expect(allow).toBeVisible();
 
     const box = page.getByRole('textbox', { name: 'Message' });
-    // Queue and Send now sit side by side (owner pick 5A); Enter goes to the setting's default.
-    await expect(page.getByRole('button', { name: 'Queue', exact: true })).toHaveAttribute(
+    // One Send for the setting's default, which Enter does; Send's menu names the other way and its key.
+    await expect(page.getByRole('button', { name: 'After this turn', exact: true })).toHaveAttribute(
       'aria-keyshortcuts',
       'Enter',
     );
@@ -179,10 +179,9 @@ test('with the send default After this turn, Enter queues and Ctrl+Enter sends n
     await expect(conversation(page).getByText('queued by enter')).toHaveCount(0);
 
     await box.fill('steer this in');
-    await expect(page.getByRole('button', { name: 'Send now', exact: true })).toHaveAttribute(
-      'aria-keyshortcuts',
-      'Control+Enter',
-    );
+    await page.getByRole('button', { name: 'More send options' }).click();
+    await expect(page.getByRole('menuitem', { name: /^Send now/ })).toContainText(/(Ctrl|⌘)\+Enter$/);
+    await page.keyboard.press('Escape');
     await box.press('Control+Enter');
     await expect(box).toHaveValue('');
     await expect(conversation(page).getByText('steer this in')).toBeVisible();

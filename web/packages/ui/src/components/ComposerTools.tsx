@@ -1,5 +1,5 @@
 import { Tabs } from '@base-ui/react/tabs';
-import { ChevronDown, Copy, Lock, SlidersHorizontal } from 'lucide-react';
+import { Copy, Lock, SlidersHorizontal } from 'lucide-react';
 import { useContext, useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
@@ -9,7 +9,7 @@ import { useCopied } from '../lib/clipboard';
 import { specTurnedOff } from '../lib/spec';
 import { runLines } from '../lib/subagents';
 import { duration } from '../lib/transcript';
-import { contextLabel, ContextMeter, ContextReport, contextShown } from './ComposerUsage';
+import { ContextReport, contextShown } from './ComposerUsage';
 import { ContextTab } from './Context';
 import { Key } from './InlinePicker';
 import { AgentChoices, LoadedSkills, sandboxLine, useTaskAgents } from './TaskAgent';
@@ -23,15 +23,21 @@ import { Button } from './ui/button';
 import { PHONE } from './ui/dialog';
 import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
-import { Tip } from './ui/tooltip';
 
 export type Tool = 'context' | 'usage' | 'agent' | 'style' | 'skills' | 'folders';
+/** What the panel's opener gets: the tabs the Task has, a way to open one, and where the panel anchors. */
+export interface ToolsTrigger {
+  tools: Tool[];
+  /** Opens the panel on `tool`, or on the tab it showed last. */
+  open: (tool?: Tool) => void;
+  anchor: (element: HTMLElement | null) => void;
+}
 /** Opens the panel on a tab (the `/context` action); false when the Task has no such tab. */
 export interface ToolsHandle {
   open: (tool: Tool) => boolean;
 }
 
-const LABEL: Record<Tool, string> = {
+export const TOOL_LABEL: Record<Tool, string> = {
   context: 'Context',
   usage: 'Usage',
   agent: 'Agent',
@@ -41,12 +47,11 @@ const LABEL: Record<Tool, string> = {
 };
 
 /**
- * The composer's Tools: one button for the Task's context, usage and custom agent, opening one
- * anchored reader (a bottom sheet on phones) with a tab per tool. A tool the Task cannot show has no
+ * The composer's Tools: the Task's context, usage and custom agent in one anchored reader (a bottom sheet on phones)
+ * with a tab per tool, opened from a row of the settings chip's menu (`children`). A tool the Task cannot show has no
  * tab (Agent shows only when the Project has a custom agent, the Task names one, the Thread
  * loaded skills, its sandbox is on or turned off for it, or a Spec Kit or OpenSpec offer is turned off for the
- * Thread or its Project), and a Task with none has no button. The button carries the context bar and share, the one live value worth keeping on
- * the toolbar. Each tab mounts its body only while shown, so a native read happens on open, again when
+ * Thread or its Project), and a Task with none has no row. Each tab mounts its body only while shown, so a native read happens on open, again when
  * the Task's pushed counts change, and is aborted on close; a change of Task, conversation,
  * selection or stage, or of the owning API, closes the panel; a Thread closing or opening does not. With `subagent` (one
  * shown in the Conversation pane) it is read-only and scoped to it: Usage (tokens, tool calls,
@@ -63,6 +68,7 @@ export function ComposerTools({
   onBudget,
   subagent,
   ref,
+  children,
 }: Readonly<{
   session: SessionDetail;
   model?: Model;
@@ -79,10 +85,12 @@ export function ComposerTools({
   onBudget?: (budget: { credits: number; quota_percent: number }) => void;
   subagent?: Subagent;
   ref?: Ref<ToolsHandle>;
+  /** What opens the panel (the composer's settings chip): its rows, its trigger as the panel's anchor. */
+  children: (trigger: ToolsTrigger) => ReactNode;
 }>) {
   const api = useApi();
   const id = useId();
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const activeTab = useRef<HTMLButtonElement>(null);
   const scope = [
     session.id,
@@ -159,16 +167,9 @@ export function ComposerTools({
       return true;
     },
   }));
-  if (!tab) return null;
   const close = () => setReader((r) => r && { ...r, open: false });
   const closed = () => setReader(null);
   const sheet = !!reader?.phone || !anchor;
-  const reported = !subagent && !!(session.context && session.context.limit > 0);
-  const label = subagent
-    ? 'Tools for this subagent, read only'
-    : reported
-      ? `Tools. Context ${contextLabel(session)}`
-      : 'Tools';
 
   const body = (closeButton: ReactNode) => (
     <Tabs.Root value={tab} onValueChange={(v) => setChosen(v as Tool)} className="flex min-h-0 flex-1 flex-col">
@@ -192,7 +193,7 @@ export function ComposerTools({
               ref={t === tab ? activeTab : undefined}
               className="flex h-7 items-center rounded-sm px-2 text-ui whitespace-nowrap text-muted hover:text-ink focus-visible:-outline-offset-2 data-active:bg-tint-selected data-active:text-ink pointer-coarse:h-11"
             >
-              {LABEL[t]}
+              {TOOL_LABEL[t]}
             </Tabs.Tab>
           ))}
         </Tabs.List>
@@ -290,34 +291,8 @@ export function ComposerTools({
 
   return (
     <>
-      <Tip
-        label={
-          <>
-            Tools: {tools.map((t) => LABEL[t].toLowerCase()).join(', ')}
-            {reported && <span className="block text-on-primary/70">{contextLabel(session)}</span>}
-            {subagent && <span className="block text-on-primary/70">Read only · this subagent</span>}
-          </>
-        }
-      >
-        <Button
-          ref={setAnchor}
-          id="composer-tools"
-          size="sm"
-          variant="subtle"
-          aria-label={label}
-          aria-haspopup="dialog"
-          aria-expanded={!!reader?.open}
-          aria-controls={reader?.open ? id : undefined}
-          className="text-body pointer-coarse:min-w-11"
-          onClick={() => show()}
-        >
-          <SlidersHorizontal aria-hidden="true" className="text-faint" />
-          <span className="in-data-[fold~=model]:hidden">Tools</span>
-          {reported && <ContextMeter session={session} />}
-          <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
-        </Button>
-      </Tip>
-      {reader && (
+      {children({ tools, open: show, anchor: setAnchor })}
+      {reader && tab && (
         <AnchoredReader
           id={id}
           open={reader.open}

@@ -42,7 +42,7 @@ async function largeThread(browser: Browser, mockURL: string, workdir: string, m
   return own;
 }
 
-test('Send becomes Compact & send when the prompt cache expires, with no reload; it compacts and then sends, and a reload meanwhile keeps the waiting message', async ({
+test('Send becomes Compact and send when the prompt cache expires, with no reload; it compacts and then sends, and a reload meanwhile keeps the waiting message', async ({
   browser,
   uam,
   workdir,

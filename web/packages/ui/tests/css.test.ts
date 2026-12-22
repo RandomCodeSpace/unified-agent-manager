@@ -32,15 +32,6 @@ test('dark: follows the page scheme (data-theme), not the OS colour scheme, and 
   assert.equal(cn('bg-attention', 'dark:bg-attention-wash'), 'bg-attention dark:bg-attention-wash');
 });
 
-test('the composer toolbar folds (lib/toolbarFold) match the row attribute, and the More fold wins over sm:hidden', () => {
-  const css = styles.build(['sm:hidden', 'sm:in-data-[fold~=more]:inline-flex', 'in-data-[fold~=model]:hidden']);
-  assert.match(css, /:where\(\[data-fold~="model"\]\) \.in-data-\\\[fold\\~\\=model\\\]\\:hidden\s*\{\s*display: none/);
-  // Same specificity, so the later rule decides.
-  const hidden = css.indexOf('.sm\\:hidden {');
-  const shown = css.indexOf(':where([data-fold~="more"]) .sm\\:in-data-');
-  assert.ok(hidden >= 0 && shown > hidden, 'the More fold comes after sm:hidden');
-});
-
 test('only the activity ring and dots loop, with continuous timing even at low refresh rates', () => {
   const source = readFileSync(`${base}/index.css`, 'utf8');
   const endless = source.split('\n').filter((line) => /\binfinite\b/.test(line));
@@ -286,43 +277,18 @@ const LOOKS = [
   ],
   [
     'components/composer/ComposerToolbar.tsx',
-    /<span className="in-data-\[fold~=execution\]:hidden"> · \{execution\}/,
-    "the execution fold drops the mode's execution word",
+    /<span key=\{p\.text\} className=\{p\.tone \?\? 'max-sm:hidden'\}>/,
+    'on a phone the settings chip keeps only its risky words (Allow all, Autopilot, a nearly full context)',
   ],
   [
     'components/composer/ComposerToolbar.tsx',
-    /in-data-\[fold~=permissions\]:hidden">\s*\{permission\}/,
-    "the permissions fold drops the mode's label",
+    /\{!risky && <Ellipsis aria-hidden="true" className="sm:hidden" \/>\}/,
+    'on a phone a settings chip with nothing risky to say reads …',
   ],
   [
     'components/composer/ComposerToolbar.tsx',
-    /id="composer-mode" [^>]*className=\{cn\('[^']*\bin-data-\[fold~=more\]:hidden\b/,
-    'the More fold moves the mode into More',
-  ],
-  [
-    'components/composer/ComposerToolbar.tsx',
-    /<span className="in-data-\[fold~=tuning\]:hidden">\{tuningLabel\}/,
-    'the tuning fold drops the effort and context label',
-  ],
-  [
-    'components/composer/ComposerToolbar.tsx',
-    /id="composer-effort-context" [^>]*className="[^"]*\bin-data-\[fold~=more\]:hidden\b/,
-    'the More fold moves effort and context into More',
-  ],
-  [
-    'components/composer/ComposerToolbar.tsx',
-    /id="composer-more" [^>]*className="[^"]*\bsm:in-data-\[fold~=more\]:inline-flex\b/,
-    'the More fold shows More on a wide screen',
-  ],
-  [
-    'components/composer/Picker.tsx',
-    /data-squeeze="" className="[^"]*\bin-data-\[fold~=model\]:hidden\b/,
-    "the model fold drops the model's name last",
-  ],
-  [
-    'components/composer/ComposerToolbar.tsx',
-    /data-fold="" className=\{cn\('[^']*\bdata-\[fold~=wrap\]:flex-wrap\b/,
-    'the wrap fold wraps the toolbar',
+    /data-composer-foot=""\s+className="[^"]*\bmax-sm:\[&_\.truncate\]:sr-only\b/,
+    'on a phone the branch keeps its glyph; its name stays for screen readers',
   ],
   [
     'index.css',
@@ -377,11 +343,6 @@ const LOOKS = [
     false,
   ],
   [
-    'components/ComposerUsage.tsx',
-    /className=\{cn\('text-caption tabular-nums in-data-\[fold~=model\]:hidden max-sm:hidden'/,
-    'the Tools button: a phone or a folded row keeps the context bar without its number',
-  ],
-  [
     'components/BackgroundTasks.tsx',
     /\{running\}<span className="max-sm:hidden in-data-\[fold~=model\]:hidden">/,
     'the shells chip: "1 shell" on a wide screen, the number on a phone',
@@ -395,11 +356,6 @@ const LOOKS = [
     'components/Changes.tsx',
     /<p className="[^"]*\bbreak-all\b[^"]*\btext-file-link\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\bfont-semibold\b[^"]*">\{name\}<\/span>/,
     'the open file shows its whole path as a reference, wrapping rather than clipping',
-  ],
-  [
-    'components/Subagents.tsx',
-    /<ul className="flex min-w-0 flex-col">\s*\{phases\.map/,
-    'subagents at work use one column that fits the conversation pane',
   ],
   [
     'components/Subagents.tsx',
@@ -506,11 +462,6 @@ const LOOKS = [
     'components/SettingsNav.tsx',
     /className="pointer-events-none sticky -bottom-6 -mt-2 -mb-6 flex h-6 shrink-0 items-end justify-end bg-linear-to-t from-canvas text-caption text-muted"/,
     'the Settings rail fades at its foot while pages are below, and the fade rests in the bottom padding at the end',
-  ],
-  [
-    'components/composer/Picker.tsx',
-    /const SHRINK =\s*'[^']*\bin-data-\[fold~=model\]:shrink-0!'/,
-    'the icon-only Model picker never shrinks, so the row takes the wrap fold instead',
   ],
   [
     'components/ui/menu.tsx',

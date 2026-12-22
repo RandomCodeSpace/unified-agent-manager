@@ -85,7 +85,7 @@ describe('Assisted as the New threads default', () => {
   test('a new thread opens in Assisted from the default', async () => {
     fixture('assisted');
     await newThread();
-    expect(await screen.findByRole('button', { name: /^Permissions and execution: Assisted/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Assisted/ })).toBeTruthy();
     expect(screen.queryByText(/so this thread starts in Safe/)).toBeNull();
   });
 
@@ -121,7 +121,7 @@ describe('Assisted as the New threads default', () => {
   test('a new thread whose provider cannot offer Assisted opens in Safe and says why, never Allow all', async () => {
     fixture('assisted', { assisted_unavailable: 'this account does not offer the gpt-6-luna reviewer model' });
     await newThread();
-    expect(await screen.findByRole('button', { name: /^Permissions and execution: Safe/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Safe/ })).toBeTruthy();
     expect(
       screen.getByText(
         'Assisted is unavailable (this account does not offer the gpt-6-luna reviewer model), so this thread starts in Safe.',

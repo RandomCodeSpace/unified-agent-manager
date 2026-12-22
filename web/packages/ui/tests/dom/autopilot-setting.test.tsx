@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { api, type PlanReview, type SessionDetail } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { composer, openMenu, openTask, renderApp } from './render';
+import { composer, openMenu, openTask, openTool, renderApp } from './render';
 
 /** The mock's state with the Autopilot setting as given, and `change` applied to task `id`. */
 function fixture(autopilot: boolean, id = 't1', change: (task: SessionDetail) => void = () => {}) {
@@ -48,7 +48,7 @@ describe('the Autopilot setting, off', () => {
   test('a thread offers no Autopilot: not in its menu, not among its commands, and a typed one is refused', async () => {
     fixture(false);
     const { user } = await openTask('t1');
-    const menu = await openMenu(user, 'Permissions and execution: Safe · Interactive');
+    const menu = await openMenu(user, /^Settings: (.+ · )?Safe$/);
     expect(menu.getByRole('menuitemradio', { name: /^Allow all/ })).toBeTruthy();
     expect(menu.queryByText('Execution mode')).toBeNull();
     expect(menu.queryByRole('menuitemradio', { name: /^Autopilot/ })).toBeNull();
@@ -64,7 +64,7 @@ describe('the Autopilot setting, off', () => {
         /^Autopilot is off\. Turn it on in Settings → Features → Autopilot\. Nothing will be retried automatically\./,
       ),
     ).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Permissions and execution: Safe · Interactive' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Settings: (.+ · )?Safe$/ })).toBeTruthy();
   });
 
   test('in Allow all a typed Autopilot command is refused at once, with no question about a pair that cannot be entered', async () => {
@@ -72,7 +72,7 @@ describe('the Autopilot setting, off', () => {
       task.mode = 'yolo';
     });
     const { user } = await openTask('t1');
-    await screen.findByRole('button', { name: 'Permissions and execution: Allow all · Interactive' });
+    await screen.findByRole('button', { name: /^Settings: (.+ · )?Allow all$/ });
     await user.type(composer(), '/goal on');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Run /autopilot' })).toBeTruthy());
     await user.keyboard('{Enter}');
@@ -85,7 +85,7 @@ describe('the Autopilot setting, off', () => {
       task.execution = { known: false, mode: 'autopilot' };
     });
     const { user } = await openTask('t1');
-    const menu = await openMenu(user, /^Permissions and execution: Safe · was Autopilot/);
+    const menu = await openMenu(user, /^Settings: (.+ · )?Safe · was Autopilot/);
     const interactive = await menu.findByRole('menuitemradio', { name: /^Interactive/ });
     await waitFor(() => expect(interactive.hasAttribute('aria-disabled')).toBe(false));
     const autopilot = menu.getByRole('menuitemradio', { name: /^Autopilot/ });
@@ -98,13 +98,13 @@ describe('the Autopilot setting, off', () => {
       task.execution = { known: true, mode: 'autopilot' };
     });
     const { user } = await openTask('t1');
-    const menu = await openMenu(user, 'Permissions and execution: Safe · Autopilot');
+    const menu = await openMenu(user, /^Settings: (.+ · )?Safe · Autopilot$/);
     const interactive = await menu.findByRole('menuitemradio', { name: /^Interactive/ });
     await waitFor(() => expect(interactive.hasAttribute('aria-disabled')).toBe(false));
     // Autopilot shows as the current mode and cannot be chosen.
     expect(menu.getByRole('menuitemradio', { name: /^Autopilot/ }).getAttribute('aria-disabled')).toBe('true');
     await user.click(interactive);
-    expect(await screen.findByRole('button', { name: 'Permissions and execution: Safe · Interactive' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Safe$/ })).toBeTruthy();
     // Left: there is nothing to choose any more.
     await waitFor(() => expect(screen.queryByRole('menuitemradio', { name: /^Autopilot/ })).toBeNull());
   });
@@ -185,7 +185,7 @@ describe('the Autopilot setting, on: Allow all with Autopilot is confirmed on ev
       allow_during_turn: true,
     });
     const { user } = await openTask('t1');
-    await screen.findByRole('button', { name: 'Permissions and execution: Safe · Autopilot' });
+    await screen.findByRole('button', { name: /^Settings: (.+ · )?Safe · Autopilot$/ });
     for (const arg of ['on', 'allow-all']) {
       await user.clear(composer());
       await user.type(composer(), `/permissions ${arg}`);
@@ -195,19 +195,17 @@ describe('the Autopilot setting, on: Allow all with Autopilot is confirmed on ev
       await user.click(confirm.getByRole('button', { name: 'Cancel' }));
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     }
-    expect(screen.getByRole('button', { name: 'Permissions and execution: Safe · Autopilot' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Settings: (.+ · )?Safe · Autopilot$/ })).toBeTruthy();
   });
 });
 
-test('a stale execution reading says so in the label, beside the glyph that still rates it', async () => {
+test('a stale execution reading says so on the settings chip', async () => {
   fixture(true, 't1', (task) => {
     task.mode = 'yolo';
     task.execution = { known: false, mode: 'autopilot' };
   });
   await openTask('t1');
-  expect(
-    await screen.findByRole('button', { name: /^Permissions and execution: Allow all · was Autopilot/ }),
-  ).toBeTruthy();
+  expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Allow all · was Autopilot/ })).toBeTruthy();
 });
 
 test('a reading unread only because the page lost its connection keeps its mode, with no "was" (F-08)', async () => {
@@ -215,7 +213,7 @@ test('a reading unread only because the page lost its connection keeps its mode,
     task.execution = { known: false, mode: 'interactive', disconnected: true };
   });
   await openTask('t1');
-  expect(await screen.findByRole('button', { name: /^Permissions and execution: Safe · Interactive/ })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Safe · Interactive/ })).toBeTruthy();
 });
 
 test('the mock, as the service, takes any word but off as an objective: refused while the setting is off', async () => {
@@ -246,14 +244,12 @@ describe('a new thread draft', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
     await screen.findByText('New thread in notes-site');
 
-    const menu = await openMenu(user, 'Permissions and execution: Safe · Interactive');
+    const menu = await openMenu(user, /^Settings: (.+ · )?Safe$/);
     expect(menu.getByText('Execution mode')).toBeTruthy();
     await user.click(menu.getByRole('menuitemradio', { name: /^Autopilot/ }));
-    expect(await screen.findByRole('button', { name: 'Permissions and execution: Safe · Autopilot' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Safe · Autopilot$/ })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: /^Tools/ }));
-    const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
-    await user.click(panel.getByRole('tab', { name: 'Usage' }));
+    const panel = await openTool(user, 'Usage');
     const budget = within(panel.getByRole('region', { name: 'Budget' }));
     expect(budget.getByText('Starts with the first message')).toBeTruthy();
     await user.click(budget.getByRole('button', { name: 'Set a budget' }));

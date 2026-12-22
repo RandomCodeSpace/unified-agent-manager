@@ -76,10 +76,18 @@ the newest prompt or Escape returns to your draft. Editing recalled text
 makes it your draft. Review the selected files and uploads separately,
 since recalling a prompt changes only the text.
 
-Choose the model, effort, context size and permissions before sending.
-Look in **More** for controls that don't fit. An unknown price means UAM
-has no price for that model. **Tools** opens context, usage, budget and
-agent details where available. Model and agent usage can describe the
+The row under the text has the same controls in every Thread: attach,
+the model, and one settings chip such as **High · Safe**. At the right
+are the branch, **Stop** while a turn runs, and Send. An unknown price
+means UAM has no price for that model.
+
+The settings chip opens one menu for effort, permissions, execution mode
+(when Autopilot is on in Settings) and context size. Its last rows open
+the **Tools** panel: **Context 42% used**, **Usage**, **Agent** and the
+other tabs the Thread has. The chip shows **Allow all** and **Autopilot**
+in the attention colour. When the context is 80% full or more, it also
+shows the share, for example **Context 91%**. On a phone the chip shows
+only these warnings, or **…**. Model and agent usage can describe the
 same requests, so avoid adding those totals together. See
 [[guide/usage-and-budgets]].
 
@@ -296,16 +304,18 @@ after its current assignment.
   background. An accepted steer cannot be withdrawn. Check for delivery.
   If the turn ends first, the message may start a new turn or show
   **Not delivered** after a failure or stop.
-- **Queue** saves a separate prompt for the next turn. Up to 20 messages
-  run one at a time, oldest first. Each keeps its model, effort, context
-  size, files and attachments. A single waiting message appears above
-  the composer. When two or more are waiting, select the count to open
-  the queue in a popup. Edit the text of your own waiting prompt
-  and choose **Save** to keep its place, or cancel it before dispatch.
+- **After this turn** queues a separate prompt for the next turn. Up to
+  20 messages run one at a time, oldest first. Each keeps its model,
+  effort, context size, files and attachments. One line above the
+  composer shows the first waiting message and the count, for example
+  **2 waiting**. Select the count to open the queue. Edit the text of
+  your own waiting prompt and choose **Save** to keep its place, or
+  cancel it before dispatch.
 
 In **Settings → Conversation**, choose **Send now** (default) or **After
 this turn** for Enter. Ctrl+Enter (Cmd+Enter on Mac) takes the other
-action. Steering requires support from the provider and the running
+action. Send does what Enter does. When you have typed a message, the
+arrow beside Send opens a menu with both actions and their keys. Steering requires support from the provider and the running
 turn's model settings. If the first attempt fails, check the draft and
 choose **After this turn** to queue it.
 
