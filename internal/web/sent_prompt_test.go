@@ -361,6 +361,37 @@ func TestAMessageUAMCannotSendByItselfIsKept(t *testing.T) {
 	}
 }
 
+// Between the look at the queue and the send the owner can clear it, put
+// another message first or stop the Thread: uam sends nothing then.
+func TestResendLooksAtTheQueueAgain(t *testing.T) {
+	t.Parallel()
+	for _, now := range []string{"another message", "stopped", "cleared"} {
+		t.Run(now, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _ := newTestManager(t)
+			sum, conv := createSession(t, m, prov)
+			s := mustLookup(t, m, sum.ID)
+			p := &sentPrompt{QueuedPrompt: QueuedPrompt{RequestID: mustUUID(t), Text: "B"}, back: true}
+			m.mu.Lock()
+			m.settings.ResumeTurns = store.ResumeAlways
+			s.setBase(StateInterrupted, interruptedDetail)
+			s.queuePaused = true
+			switch now {
+			case "another message":
+				s.queue = []QueuedPrompt{{RequestID: mustUUID(t), Text: "C"}}
+			case "stopped":
+				s.queue, s.ownerStop = []QueuedPrompt{p.QueuedPrompt}, 1
+			}
+			r, waiting := interruptedTurn{s: s, state: StateWorking, seq: s.turnSeq, sent: p}, len(s.queue)
+			m.mu.Unlock()
+			m.resend(r)
+			if d := detail(t, m, sum.ID); len(conv.Sends()) != 0 || len(d.Queue) != waiting || d.State != StateInterrupted {
+				t.Fatalf("sends %q, queue %q, state %s", conv.Sends(), queueTexts(d), d.State)
+			}
+		})
+	}
+}
+
 // The owner can remove or stop the message before uam gets to it: then only
 // a turn that was cut goes on.
 func TestAMessageTheOwnerTookBackIsNotSentByItself(t *testing.T) {

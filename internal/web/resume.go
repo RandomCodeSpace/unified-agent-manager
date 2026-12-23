@@ -60,6 +60,12 @@ func (r interruptedTurn) prompt() string {
 	}
 }
 
+// sentLeads reports whether r's message is the first in the queue. The caller
+// holds mu.
+func (r interruptedTurn) sentLeads() bool {
+	return len(r.s.queue) != 0 && r.s.queue[0].RequestID == r.sent.RequestID
+}
+
 // note is what the agent is told beside the owner's message uam sends again
 // (resend): what the restart cut. "" when it cut nothing else.
 func (r interruptedTurn) note() string {
@@ -305,7 +311,7 @@ func (m *Manager) resumeTurn(r interruptedTurn) {
 	m.mu.Lock()
 	ok := m.canResumeLocked(&r)
 	back := r.sent != nil && r.sent.back
-	resend := back && len(s.queue) != 0 && s.queue[0].RequestID == r.sent.RequestID
+	resend := back && r.sentLeads()
 	if back && !resend && !r.sent.Steer {
 		// The owner took the message back, and it never began the turn:
 		// only the work stopped.

@@ -116,6 +116,10 @@ func (p *sentPrompt) recordedIn(h agentapi.History) (found, known bool) {
 func (m *Manager) resend(r interruptedTurn) {
 	s, p := r.s, r.sent
 	m.mu.Lock()
+	if !m.canResumeLocked(&r) || !r.sentLeads() {
+		m.mu.Unlock() // the owner was here first
+		return
+	}
 	before := m.summaryLocked(s)
 	p.QueuedPrompt = s.queue[0] // the owner can have edited it
 	s.queue = slices.Delete(s.queue, 0, 1)
