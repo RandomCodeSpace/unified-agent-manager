@@ -26,7 +26,8 @@ async function usable(page: Page, root: Locator): Promise<number> {
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
   // A control that still slides in or fades is measured once it stands. A popup that has just come is smaller and unseen
   // for a frame before its animation begins; Base UI marks it until then. A line that has just come (ui/collapse.tsx)
-  // stands closed for that frame, round content that is not hidden.
+  // stands closed for that frame, round content that is not hidden. A part that still loads is marked busy: its controls
+  // are to come.
   await expect(root).toBeVisible();
   await expect
     .poll(() =>
@@ -34,6 +35,11 @@ async function usable(page: Page, root: Locator): Promise<number> {
         () =>
           document.querySelectorAll(
             '[data-starting-style], [data-ending-style], [data-state="closing"], [data-state="closed"] > [aria-hidden="false"]',
+          ).length +
+          [...document.querySelectorAll('[aria-busy="true"]')].filter(
+            (e) =>
+              e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+              !e.closest('[inert], [aria-hidden="true"]'),
           ).length +
           document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).length,
       ),
