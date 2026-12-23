@@ -1,4 +1,6 @@
-package web
+// Package terminal runs the owner's commands in a Project's folder, while
+// Settings → Terminal is on.
+package terminal
 
 import (
 	"context"
@@ -45,7 +47,88 @@ const (
 	cwdTrap = "trap 'pwd >&3 2>/dev/null' EXIT\n"
 )
 
-var errTerminalOff = newError(http.StatusNotFound, "the terminal is turned off in Settings")
+var errTerminalOff = feature.Errorf(http.StatusNotFound, "the terminal is turned off in Settings")
+
+// Core is what the Terminal needs of the service.
+type Core interface {
+	// TerminalOn is the setting, as last saved.
+	TerminalOn() bool
+	// ProjectDir is the folder of a Project; any other is not found.
+	ProjectDir(id string) (string, error)
+	// Thread is a Thread uam has; any other is not found.
+	Thread(id string) (feature.Thread, error)
+	// HoldFolder keeps the worktree a folder is in until release runs. claim
+	// checks the folder and names it, while no worktree is being removed; its
+	// error holds nothing and is returned.
+	HoldFolder(claim func() (dir string, err error)) (release func(), err error)
+	// Count adds one to a number of the service's statistics.
+	Count(name string)
+}
+
+// Feature runs commands.
+type Feature struct {
+	core Core
+	// heartbeat is how often a run's stream says that it is alive.
+	heartbeat time.Duration
+
+	// mu guards what follows. It can be held across a call of core.
+	mu sync.Mutex
+	// stopped is set once the service stops: no command starts any more.
+	stopped bool
+	// runs are the running commands by run ID; running counts them until
+	// they end, for Wait.
+	runs    map[string]*commandRun
+	running sync.WaitGroup
+	// cwds are directories outside a Project that an earlier command ended in.
+	cwds map[string]struct{}
+}
+
+// New builds the Terminal over core.
+func New(core Core) *Feature {
+	return &Feature{core: core, heartbeat: feature.Heartbeat, runs: map[string]*commandRun{}, cwds: map[string]struct{}{}}
+}
+
+// Routes registers the Terminal's HTTP routes.
+func (f *Feature) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/projects/{id}/terminal/run", f.handleRun)
+	mux.HandleFunc("POST /api/projects/{id}/terminal/cancel", f.handleCancel)
+}
+
+// SettingsChanged ends the running commands once the Terminal is off. The
+// service calls it after each save of the settings, in the order of the saves.
+func (f *Feature) SettingsChanged(on bool) {
+	if !on {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.cancelLocked(errTerminalOff)
+	}
+}
+
+// Stop ends the running commands for the stop of the service, and starts none
+// any more. It does not wait for their end (Wait).
+func (f *Feature) Stop() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopped = true
+	f.cancelLocked(feature.ErrShuttingDown)
+}
+
+// Wait waits, after Stop, until the commands have ended or ctx does.
+func (f *Feature) Wait(ctx context.Context) {
+	ended := make(chan struct{})
+	go func() { f.running.Wait(); close(ended) }()
+	select {
+	case <-ended:
+	case <-ctx.Done():
+	}
+}
+
+// cancelLocked ends every running command for reason.
+func (f *Feature) cancelLocked(reason error) {
+	for _, r := range f.runs {
+		r.cancel(reason)
+	}
+}
 
 // commandRun is one running command. ctx ends, with the reason as its cause,
 // when the request goes away, its sign-in ends, the command is cancelled, the
@@ -54,125 +137,122 @@ type commandRun struct {
 	id, projectID, dir string
 	ctx                context.Context
 	cancel             context.CancelCauseFunc
+	// release lets the worktree the command runs in be removed again.
+	release func()
 }
 
-// startCommandRun reserves one of maxCommandRuns for a Project, in cwd when
-// one is given, else in the folder of its Thread taskID when one is named (a
-// worktree), else in the Project's; finishCommandRun must follow. The run
-// ends with ctx.
-func (m *Manager) startCommandRun(ctx context.Context, projectID, taskID, cwd, runID string) (*commandRun, error) {
-	m.mu.Lock()
-	on, p := m.settings.Terminal, m.projects[projectID]
-	var dir string
-	if p != nil {
-		dir = p.Dir
-	}
-	s := m.sessions[taskID]
-	if s != nil && s.projectID == projectID {
-		dir = s.workdir
-	}
-	m.mu.Unlock()
-	switch {
-	case !on:
+// start reserves one of maxCommandRuns for a Project, in cwd when one is
+// given, else in the folder of its Thread taskID when one is named (a
+// worktree), else in the Project's; finish must follow. The run ends with ctx.
+func (f *Feature) start(ctx context.Context, projectID, taskID, cwd, runID string) (*commandRun, error) {
+	if !f.core.TerminalOn() {
 		return nil, errTerminalOff
-	case p == nil:
-		return nil, errProjectNotFound
-	case taskID != "" && (s == nil || s.projectID != projectID):
-		return nil, newError(http.StatusNotFound, msgSessionNotFound)
-	case cwd != "" && (!filepath.IsAbs(cwd) || filepath.Clean(cwd) != cwd):
-		return nil, newError(http.StatusConflict, "cwd must be an absolute, clean path")
 	}
-	// Order the directory check and reservation together with worktree removal.
-	m.worktrees.ops.Lock()
-	defer m.worktrees.ops.Unlock()
-	resolvedDir, ok := m.resolveCommandDir(dir, cwd)
-	if !ok {
-		missing := dir
-		if cwd != "" {
-			missing = cwd
+	dir, err := f.core.ProjectDir(projectID)
+	if err != nil {
+		return nil, err
+	}
+	if taskID != "" {
+		t, err := f.core.Thread(taskID)
+		if err != nil {
+			return nil, err
 		}
-		return nil, newError(http.StatusConflict, "the directory %s no longer exists", missing)
+		if t.ProjectID != projectID {
+			return nil, feature.Errorf(http.StatusNotFound, "session not found")
+		}
+		dir = t.Workdir
 	}
-	dir = resolvedDir
+	if cwd != "" && (!filepath.IsAbs(cwd) || filepath.Clean(cwd) != cwd) {
+		return nil, feature.Errorf(http.StatusConflict, "cwd must be an absolute, clean path")
+	}
 	if runID == "" {
 		runID = uuid.NewString()
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	switch {
-	case m.closed:
-		return nil, errShuttingDown
-	case !m.settings.Terminal:
-		return nil, errTerminalOff
-	case len(m.cmdRuns) >= maxCommandRuns:
-		return nil, newError(http.StatusTooManyRequests, "too many commands running")
-	case m.cmdRuns[runID] != nil:
-		return nil, newError(http.StatusConflict, "a command with this run_id is already running")
+	r := &commandRun{id: runID, projectID: projectID}
+	// The check of the folder and the reservation are one step for a removal
+	// of its worktree.
+	if r.release, err = f.core.HoldFolder(func() (string, error) {
+		resolved, ok := f.resolveDir(dir, cwd)
+		if !ok {
+			missing := dir
+			if cwd != "" {
+				missing = cwd
+			}
+			return "", feature.Errorf(http.StatusConflict, "the directory %s no longer exists", missing)
+		}
+		r.dir = resolved
+		return resolved, f.reserve(ctx, r)
+	}); err != nil {
+		return nil, err
 	}
-	r := &commandRun{id: runID, projectID: projectID, dir: dir}
-	r.ctx, r.cancel = context.WithCancelCause(ctx)
-	if m.cmdRuns == nil {
-		m.cmdRuns = make(map[string]*commandRun)
-	}
-	m.cmdRuns[runID] = r
-	m.sharedSetupLocked(dir)
-	m.cmdRunWG.Add(1)
-	m.count("terminal_opens")
+	f.core.Count("terminal_opens")
 	return r, nil
 }
 
-func (m *Manager) finishCommandRun(r *commandRun) {
-	r.cancel(nil)
-	m.mu.Lock()
-	delete(m.cmdRuns, r.id)
-	m.mu.Unlock()
-	m.cmdRunWG.Done()
+// reserve lists r among the running commands.
+func (f *Feature) reserve(ctx context.Context, r *commandRun) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.stopped:
+		return feature.ErrShuttingDown
+	case !f.core.TerminalOn(): // SettingsChanged ends what is listed before the save.
+		return errTerminalOff
+	case len(f.runs) >= maxCommandRuns:
+		return feature.Errorf(http.StatusTooManyRequests, "too many commands running")
+	case f.runs[r.id] != nil:
+		return feature.Errorf(http.StatusConflict, "a command with this run_id is already running")
+	}
+	r.ctx, r.cancel = context.WithCancelCause(ctx)
+	f.runs[r.id] = r
+	f.running.Add(1)
+	return nil
 }
 
-// cancelCommandRun ends the running command runID of a Project.
-func (m *Manager) cancelCommandRun(projectID, runID string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	r := m.cmdRuns[runID]
+func (f *Feature) finish(r *commandRun) {
+	r.cancel(nil)
+	f.mu.Lock()
+	delete(f.runs, r.id)
+	f.mu.Unlock()
+	r.release()
+	f.running.Done()
+}
+
+// cancel ends the running command runID of a Project.
+func (f *Feature) cancel(projectID, runID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.runs[runID]
 	if r == nil || r.projectID != projectID {
-		return newError(http.StatusNotFound, "command not found")
+		return feature.Errorf(http.StatusNotFound, "command not found")
 	}
 	r.cancel(context.Canceled)
 	return nil
 }
 
-// cancelCommandRunsLocked ends every running command for reason.
-func (m *Manager) cancelCommandRunsLocked(reason error) {
-	for _, r := range m.cmdRuns {
-		r.cancel(reason)
-	}
-}
-
 const maxCommandCwds = 64
 
-// recordCommandCwd remembers a directory a shell actually ended in (from fd 3)
-// so a later command can continue there even when outside the Project folder.
-func (m *Manager) recordCommandCwd(dir string) {
+// recordCwd remembers a directory a shell actually ended in (from fd 3) so a
+// later command can continue there even when outside the Project folder.
+func (f *Feature) recordCwd(dir string) {
 	if dir == "" {
 		return
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.cmdCwds == nil {
-		m.cmdCwds = make(map[string]struct{})
-	} else if len(m.cmdCwds) >= maxCommandCwds {
-		clear(m.cmdCwds)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.cwds) >= maxCommandCwds {
+		clear(f.cwds)
 	}
-	m.cmdCwds[dir] = struct{}{}
+	f.cwds[dir] = struct{}{}
 }
 
-// resolveCommandDir verifies the directory a command runs in without passing
+// resolveDir verifies the directory a command runs in without passing
 // untrusted HTTP paths directly to os.Stat: empty cwd checks baseDir; a cwd
 // inside baseDir is verified through os.OpenRoot(baseDir); a cwd outside
 // baseDir must match a directory recorded from an earlier command's fd 3.
-func (m *Manager) resolveCommandDir(baseDir, cwd string) (string, bool) {
+func (f *Feature) resolveDir(baseDir, cwd string) (string, bool) {
 	if cwd == "" {
-		return baseDir, isDir(baseDir)
+		return baseDir, feature.IsDir(baseDir)
 	}
 	if rel, err := filepath.Rel(baseDir, cwd); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		root, err := os.OpenRoot(baseDir)
@@ -186,78 +266,72 @@ func (m *Manager) resolveCommandDir(baseDir, cwd string) (string, bool) {
 		}
 		return filepath.Join(baseDir, rel), true
 	}
-	m.mu.Lock()
+	f.mu.Lock()
 	var known string
-	for d := range m.cmdCwds {
+	for d := range f.cwds {
 		if d == cwd {
 			known = d
 			break
 		}
 	}
-	m.mu.Unlock()
+	f.mu.Unlock()
 	if known == "" {
 		return "", false
 	}
-	return known, isDir(known)
+	return known, feature.IsDir(known)
 }
 
-// isDir reports whether a server-known dir is an existing directory.
-func isDir(dir string) bool {
-	info, err := os.Stat(dir) // #nosec G703 -- dir is a server-known project/worktree directory or a directory reported by the shell on fd 3.
-	return err == nil && info.IsDir()
-}
-
-// handleRunCommand runs one command and streams it: a start event, output
+// handleRun runs one command and streams it: a start event, output
 // events as the command prints, and a done event with how it ended.
-func (s *Server) handleRunCommand(w http.ResponseWriter, r *http.Request) {
+func (f *Feature) handleRun(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Command string `json:"command"`
 		Cwd     string `json:"cwd"`
 		TaskID  string `json:"task_id"`
 		RunID   string `json:"run_id"`
 	}
-	if !decodeBody(w, r, &body) {
+	if !feature.DecodeBody(w, r, &body) {
 		return
 	}
 	switch {
 	case strings.TrimSpace(body.Command) == "":
-		writeError(w, http.StatusBadRequest, "command is required")
+		feature.WriteError(w, http.StatusBadRequest, "command is required")
 		return
 	case len(body.Command) > maxCommandBytes:
-		writeError(w, http.StatusBadRequest, "command is too long")
+		feature.WriteError(w, http.StatusBadRequest, "command is too long")
 		return
 	case len(body.RunID) > maxRunIDBytes:
-		writeError(w, http.StatusBadRequest, "run_id is too long")
+		feature.WriteError(w, http.StatusBadRequest, "run_id is too long")
 		return
 	}
-	run, err := s.m.startCommandRun(r.Context(), r.PathValue("id"), body.TaskID, body.Cwd, body.RunID)
+	run, err := f.start(r.Context(), r.PathValue("id"), body.TaskID, body.Cwd, body.RunID)
 	if err != nil {
-		writeFailure(w, err)
+		feature.WriteFailure(w, err)
 		return
 	}
-	defer s.m.finishCommandRun(run)
+	defer f.finish(run)
 	h := w.Header()
-	h.Set(headerContentType, "text/event-stream")
+	h.Set("Content-Type", "text/event-stream")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	out := &commandStream{w: w, rc: http.NewResponseController(w), gone: func() { run.cancel(context.Canceled) }}
 	out.send("start", map[string]string{"run_id": run.id, "cwd": run.dir})
-	done := run.exec(body.Command, out, s.heartbeat)
+	done := run.exec(body.Command, out, f.heartbeat)
 	if done.Cwd != "" && done.Cwd != run.dir {
-		s.m.recordCommandCwd(done.Cwd)
+		f.recordCwd(done.Cwd)
 	}
 	out.send("done", done)
 }
 
-func (s *Server) handleCancelCommand(w http.ResponseWriter, r *http.Request) {
+func (f *Feature) handleCancel(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		RunID string `json:"run_id"`
 	}
-	if !decodeBody(w, r, &body) {
+	if !feature.DecodeBody(w, r, &body) {
 		return
 	}
-	if err := s.m.cancelCommandRun(r.PathValue("id"), body.RunID); err != nil {
-		writeFailure(w, err)
+	if err := f.cancel(r.PathValue("id"), body.RunID); err != nil {
+		feature.WriteFailure(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -289,7 +363,7 @@ func (c *commandStream) write(frame []byte) {
 	if c.failed {
 		return
 	}
-	_ = c.rc.SetWriteDeadline(time.Now().Add(streamWriteWait))
+	_ = c.rc.SetWriteDeadline(time.Now().Add(feature.StreamWriteWait))
 	if _, err := c.w.Write(frame); err != nil || c.rc.Flush() != nil { // #nosec G705 -- text/event-stream contains JSON-escaped data and fixed event names, never HTML.
 		c.failed = true
 		c.gone()
@@ -318,10 +392,10 @@ func (r *commandRun) exec(command string, out *commandStream, heartbeat time.Dur
 		done.Error = msg
 		return done
 	}
-	shell, err := terminalShell()
+	shell, err := feature.Shell()
 	// Only the terminal prepends cwdTrap. Checks and charts can use other shells.
-	if err == nil && !slices.Contains(shellNames, filepath.Base(shell)) {
-		shell, err = fallbackShell()
+	if err == nil && !slices.Contains(feature.ShellNames, filepath.Base(shell)) {
+		shell, err = feature.FallbackShell()
 	}
 	if err != nil {
 		return fail("no shell found", err)
@@ -341,7 +415,7 @@ func (r *commandRun) exec(command string, out *commandStream, heartbeat time.Dur
 	}
 	cmd := exec.Command(shell, "-c", cwdTrap+command) // #nosec G204 G702 -- the signed-in owner's command, which Settings → Terminal allows, in the service user's own absolute $SHELL, or bash or sh from fixed system directories.
 	cmd.Dir = r.dir
-	cmd.Env = commandEnv()
+	cmd.Env = feature.Environ()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout, cmd.Stderr, cmd.ExtraFiles = wr[0], wr[1], []*os.File{wr[2]}
 	// canceled says why the run ended before its shell did.
@@ -389,7 +463,7 @@ func (r *commandRun) exec(command string, out *commandStream, heartbeat time.Dur
 			canceled()
 			endGroup(pid, exited)
 		case <-ticker.C:
-			out.write(keepAliveFrame)
+			out.write(feature.KeepAliveFrame)
 		}
 	}
 	done.DurationMS = time.Since(started).Milliseconds()
@@ -409,12 +483,12 @@ func (r *commandRun) exec(command string, out *commandStream, heartbeat time.Dur
 		_ = rd[1].Close()
 		<-drained
 	}
-	done.ExitCode = exitCode(cmd.ProcessState)
+	done.ExitCode = feature.ExitCode(cmd.ProcessState)
 	// The trap has written by now, if it ran at all: one read, not to EOF.
 	_ = rd[2].SetReadDeadline(time.Now().Add(commandDrainWait))
 	buf := make([]byte, 4096)
 	n, _ := rd[2].Read(buf)
-	if dir := strings.TrimSuffix(string(buf[:n]), "\n"); filepath.IsAbs(dir) && isDir(dir) {
+	if dir := strings.TrimSuffix(string(buf[:n]), "\n"); filepath.IsAbs(dir) && feature.IsDir(dir) {
 		done.Cwd = dir
 	}
 	log.Info("web command ended", "project", r.projectID, "pid", pid, "code", done.ExitCode, "canceled", done.Canceled, "duration", (time.Duration(done.DurationMS) * time.Millisecond).String())
@@ -456,16 +530,6 @@ func fullRunes(b []byte) int {
 	return len(b)
 }
 
-func terminalShell() (string, error) { return feature.Shell() }
-
-func fallbackShell() (string, error) { return feature.FallbackShell() }
-
-// commandEnv is the environment of the Terminal's commands.
-func commandEnv() []string { return feature.Environ() }
-
-// chartEnv is the environment of the check, secret and chart commands.
-func chartEnv() []string { return feature.CommandEnv() }
-
 // endGroup sends SIGTERM to the shell's process group, and SIGKILL when the
 // shell has not exited within commandKillWait, then waits until the shell is
 // reaped.
@@ -486,5 +550,3 @@ func endGroup(pid int, exited <-chan struct{}) {
 	signal(syscall.SIGKILL)
 	<-exited
 }
-
-func exitCode(state *os.ProcessState) int { return feature.ExitCode(state) }

@@ -11,6 +11,7 @@ covers:
   - internal/web/search/
   - internal/web/cards/
   - internal/web/alerts/
+  - internal/web/terminal/
 ---
 
 # ADR 0008: Feature packages and one declaration per setting
@@ -65,12 +66,13 @@ The first feature needs only `Routes`. Each other part arrives with the first fe
 
 | Part | Go type | First user |
 |---|---|---|
-| Stop | `Stop(ctx context.Context)`, called in `shutdown` before the providers stop (`manager.go:712`) | Terminal |
-| Settings | `SettingsChanged(on bool)`, called after the save, without `m.mu` | Terminal |
-| Folder claim | `Core.HoldFolder(dir string) (release func(), err error)` | Terminal |
-| Browser event | `Core.ThreadWritten(id string, frames ...feature.Frame)` for a Thread's pages, `Core.Broadcast(frame feature.Frame)` for all; the core sets the number | Cards, Backups |
+| Stop | `Stop()`, called before the HTTP server waits for its requests: it ends what they wait for and starts nothing new | Alerts, Terminal |
+| Wait | `Wait(ctx context.Context)`, called in `shutdown` before the providers stop | Terminal |
+| Settings | `SettingsChanged(on bool)`, called after each save, in the order of the saves, without `m.mu` | Terminal |
+| Folder claim | `Core.HoldFolder(claim func() (dir string, err error)) (release func(), err error)`: `claim` checks the folder while no worktree is being removed; it runs without `m.mu` | Terminal |
+| Browser event | `Core.ThreadWritten(id string, frames ...feature.Frame)` for a Thread's pages; the core sets the number | Cards |
 | Notice | `Notify(n feature.Notice)`, called for each notice of a Thread, under `m.mu` (rule 3) | Alerts |
-| Loop and stop | `Run()` in the Manager's loops; `Stop()`, called before the HTTP server waits for its requests | Alerts |
+| Loop | `Run()` in the Manager's loops | Alerts |
 | Saved state | `Core.ChangeAlerts(change func(*store.WebAlerts) error) error`: one part of the file | Alerts |
 | Saved state | `Core.ChangePins(project string, change func(*[]store.WebChart) error) error`: one part of the file, never the file; `change` runs without `m.mu` | Charts |
 
@@ -82,8 +84,8 @@ The first feature needs only `Routes`. Each other part arrives with the first fe
    `routineState` already has this rule (`routines.go:70`). `Notify` is the one exception, because the notices
    must keep their order: it only puts the notice in a bounded queue, under a lock that the feature never holds
    while it calls the core.
-4. A feature tells the core what the core must know. The core does not ask. Today worktree removal reads the
-   Terminal's runs under `m.mu` (`worktree_cleanup.go:373`). `HoldFolder` replaces that read.
+4. A feature tells the core what the core must know. The core does not ask. A worktree removal knows the folders
+   of the Terminal's commands from `HoldFolder`; it does not read the runs.
 
 **Read a Thread:** a feature calls `Threads` and gets copies. `feature.Thread` gets a field when a feature
 reads it. **Change a Thread:** a feature asks for a whole action, such as create, send or cancel. The core
@@ -102,7 +104,7 @@ of `webSession` fields that it uses.
 |---|---|---|---|---|---|
 | Search | 254 | 2 | 3 | 9 | Leaves first. Smallest, one route, one agent tool |
 | Terminal | 496 | 6 | 2 | 9 | Leaves. Smallest one with a stop and a setting |
-| Backups | 1,944 | 40 | 1 | 14 | Leaves. Best gain: it takes `m.mu` mostly for its own state |
+| Backups | 1,944 | 40 | 1 | 14 | Stays. See "Step 5" |
 | GitLab and `gh` clients | 1,694 | 12 | 0 | 76 | Leaves as a library. It has no Thread state |
 | Charts | 1,240 | 15 | 2 | 16 | Leaves. No test uses its internals |
 | Spec set-up, extensions, issue | 2,092 | 21 | 8 | 13 | Leaves. 8 of the 13 are HTTP handlers |
@@ -220,8 +222,8 @@ released. "Lines" is code plus tests.
 | 1 | Boundary and search | `features.go`, `feature/`, `search/` | +487 -270 | `TestSearchRoute`, `TestUAMSearch*`, `TestUAMReadSearch`, the route check | - |
 | 2 | 27 switches in one struct | `store.go`, `settings.go`, `types.go`, `server.go`, mock | -340, 60 test lines | all store tests, exact JSON in `TestGitHubMCPSetting` and `TestAutopilotSetting` | fixed defaults |
 | 3 | Rules for value settings | `settings.go`, `server.go` | 600 | settings, SDD, custom model and GitLab host tests | 2 |
-| 4 | Terminal | `terminal/`, `worktree_cleanup.go` | 496 + 517 | command runner and worktree clean-up tests | 1, 2, saved-data work |
-| 5 | Backups | `backups/`, `restart.go`, `daemon.go` | 1,944 + 1,484 | all backup and restart tests | 4 |
+| 4 | Terminal (done) | `terminal/`, `worktree_cleanup.go` | 496 + 517 | command runner and worktree clean-up tests | 1, 2, saved-data work |
+| 5 | Backups (stays, see "Step 5") | - | - | - | - |
 | 6 | GitLab and `gh` clients | `gitlab/` | 1,694 + 1,496 | GitLab client, auth, failure and backoff tests | 1, Ship |
 | 7 | `Provider.Configure` | `agentapi`, `provider_settings.go`, adapter | 250 | provider settings tests, adapter tests | 2 |
 | 8 | Other interface merges | `agentapi`, adapter, 12 callers | 400 | context, MCP, account and history tests | 7 |
@@ -231,12 +233,39 @@ released. "Lines" is code plus tests.
 | 12 | Agent cards (done) | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
 
 **In parallel.** After step 1 there are four lanes: settings (2, 3), provider (7, 8), types (9) and features
-(4, 5, 6, 10, 11, 12). Two builders can move different features at the same time. They meet only in single
+(4, 6, 10, 11, 12). Two builders can move different features at the same time. They meet only in single
 lines of `features.go`, the `Manager` struct and the route list. Steps 2 and 7 both change `settings.go`: do 2
 first. Do not start 2, 4, 6 or 10 before the open work on the same files is merged.
 
 **Where work can stop with a gain.** After 1: a new feature can start in its own package. After 2: one boolean
-needs four files. After 5: the largest separate state is out of `m.mu`. After 8: 32 interfaces.
+needs four files. After 8: 32 interfaces.
+
+## Step 5
+
+Backups stays in the core. No code moved: it needs about 15 methods of the core, and a `Core` of that size is a
+second Manager, not a boundary. The Terminal needs 5. Backups uses 54 objects of `internal/web`, and 23 files
+use 26 of its own.
+
+| Part | What it needs of the core | Proposal |
+|---|---|---|
+| Job gate (`beginChange`, `awaitChange`, `holdPromptLocked`, `turnWaitLocked`) | `m.mu`: a job starts only while no Thread works and nothing changes, in one step | Stays: 15 files ask it before they change data, some of them under `m.mu` |
+| Job and its progress | The gate, the running count, the stop, an event for all pages | Stays with the gate: they are one state |
+| Make a backup | A save of all state, the saved file, the conversations, the versions, the specs repos | Stays: it copies what each other part keeps |
+| Restore | The CLI update, the restart, the scratch folder, the bounds of the specs repos | Stays: it replaces the core's data and restarts the service |
+| Archive, passphrase, staging | Nothing | Is a package already: `internal/backup` |
+
+The 15 methods: `DataDir`, `Now`, `CopilotHome` and `Threads` are there. `Config`, `SaveState`, `HoldTurns`,
+`CanRestore`, `Restart`, `CLIVersion`, `Broadcast`, `UserHome`, `InScratch`, `SpecsBounds` and `RemoteURL` would be
+new, and only Backups would use them.
+
+The first table counted the lock: Backups takes `m.mu` mostly for its own state. That is true, but the gate is a
+part of this state, and the core reads it under the same lock.
+
+Look at this decision again when one of these is true:
+
+- The specs repos and the scratch folder are packages. Then their three methods are calls of a library.
+- The GitLab client of step 6 is a package and gives the address of a remote.
+- A second feature needs the gate. Then the gate gets its own type in the core, and `HoldTurns` has two users.
 
 ## Step 11
 
@@ -271,8 +300,9 @@ are not tried.
 
 ## Consequences
 
-- The steps move about 9,300 of 76,000 lines and 103 of 1,088 methods. The Manager stays large, but new
+- The steps move about 7,400 of 76,000 lines and 63 of 1,088 methods. The Manager stays large, but new
   features do not make it larger.
 - The compiler does not check rule 3 of the lock. A call to a feature under `m.mu` can stop the service. No
-  function with a name that ends in `Locked` may use `m.features`; step 4 adds a test for this.
+  function with a name that ends in `Locked` may use `m.features`, or call a function that does.
+  `TestLockedFunctionsCallNoFeature` checks this. `alert` is the one exception.
 - `core` can become a second Manager. A method stays in it only while a feature's `Core` names it.

@@ -7,7 +7,7 @@ topics: [approvals, safety, allow-all, assisted, autopilot, git-guard, terminal]
 covers:
   - internal/adapter/copilot/sandbox.go
   - internal/adapter/copilot/git_rules.go
-  - internal/web/command_runner.go
+  - internal/web/terminal/
   - web/e2e/act-permissions.spec.ts
   - web/e2e/act-autopilot-setting.spec.ts
   - web/e2e/workspace-terminal.spec.ts

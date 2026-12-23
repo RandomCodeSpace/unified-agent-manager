@@ -186,17 +186,11 @@ func TestWorktreeThreadFileRoutes(t *testing.T) {
 	})
 	t.Run("terminal", func(t *testing.T) {
 		setTerminal(t, ts.m, true)
-		run, err := ts.m.startCommandRun(context.Background(), project, sum.ID, "", "")
-		noErr(t, err)
-		dir := run.dir
-		ts.m.finishCommandRun(run)
-		if dir != wt {
-			t.Fatalf("terminal dir = %q, want %q", dir, wt)
+		if res := runCommand(t, ts, project, map[string]string{"command": "true", "task_id": sum.ID}); res.start.Cwd != wt {
+			t.Fatalf("terminal dir = %q, want %q", res.start.Cwd, wt)
 		}
 		other := addProject(t, ts.m, t.TempDir())
-		if _, err := ts.m.startCommandRun(context.Background(), other, sum.ID, "", ""); err == nil {
-			t.Fatal("a Thread of another Project opened the terminal")
-		}
+		ts.want(t, http.StatusNotFound, http.MethodPost, "/api/projects/"+other+"/terminal/run", `{"command":"true","task_id":"`+sum.ID+`"}`, auth)
 	})
 	// The Project's folder is untouched by all of it.
 	if out := gitOutput(t, repo, "status", "--porcelain"); out != "" {

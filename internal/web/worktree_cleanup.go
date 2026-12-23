@@ -125,6 +125,9 @@ type worktreeState struct {
 	// keep counts the Threads being made in each worktree (Run again);
 	// removal on settling leaves those.
 	keep map[string]int
+	// held counts the Terminal's commands by the folder they run in, which
+	// can be below a worktree (HoldFolder).
+	held map[string]int
 	// ports holds the first port of every range a worktree has
 	// (freePortsLocked).
 	ports map[int]bool
@@ -389,12 +392,40 @@ func (m *Manager) worktreeReservedLocked(path string) bool {
 	if m.worktrees.keep[path] > 0 {
 		return true
 	}
-	for _, r := range m.cmdRuns {
-		if withinDir(resolvedPath(path), resolvedPath(r.dir)) {
+	for dir := range m.worktrees.held {
+		if withinDir(resolvedPath(path), resolvedPath(dir)) {
 			return true
 		}
 	}
 	return false
+}
+
+// HoldFolder keeps the worktree that the folder claim names is in from being
+// removed until release runs. claim runs without mu, while no worktree is
+// being removed or made again: it checks the folder, and its error holds
+// nothing.
+func (c core) HoldFolder(claim func() (string, error)) (release func(), err error) {
+	m := c.m
+	m.worktrees.ops.Lock()
+	defer m.worktrees.ops.Unlock()
+	dir, err := claim()
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.worktrees.held == nil {
+		m.worktrees.held = map[string]int{}
+	}
+	m.worktrees.held[dir]++
+	m.sharedSetupLocked(dir)
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.worktrees.held[dir]--; m.worktrees.held[dir] == 0 {
+			delete(m.worktrees.held, dir)
+		}
+	}, nil
 }
 
 // worktreePending reads the branch of the worktree at dir, its files a

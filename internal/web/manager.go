@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +19,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Provider call bounds. Each derives from the service context, never from an
@@ -270,13 +270,6 @@ type Manager struct {
 	archive archiveCache
 	// Active Server registries; publication/removal is ordered by mu.
 	fileGrants map[*tempGrants]struct{}
-	// cmdRuns are the running web terminal commands by run ID
-	// (command_runner.go); cmdRunWG counts them until they end, and Shutdown
-	// waits for it. cmdCwds records directories outside a project that an
-	// earlier command ended in.
-	cmdRuns  map[string]*commandRun
-	cmdCwds  map[string]struct{}
-	cmdRunWG sync.WaitGroup
 	// secretRuns counts the uam_run_with_secret calls in progress; Shutdown
 	// stops them and waits, so no command keeps the value after the service.
 	secretRuns sync.WaitGroup
@@ -710,7 +703,7 @@ func (m *Manager) supervise(what string, loop func()) {
 	log.Supervise(m.ctx, what, loop, &m.mu)
 }
 
-var errShuttingDown = newError(http.StatusServiceUnavailable, "the uam web service is shutting down")
+var errShuttingDown = feature.ErrShuttingDown
 
 func (m *Manager) isClosed() bool {
 	m.mu.Lock()
@@ -814,13 +807,13 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 	for sub := range m.subs {
 		m.dropLocked(sub)
 	}
-	m.cancelCommandRunsLocked(errShuttingDown)
 	m.mu.Unlock()
 	// Abort in-flight opens, sends and utility jobs; their outcome is
 	// recorded as usual. Utility jobs delete their throwaway conversations
 	// before the providers stop.
 	m.cancel()
-	wait(ctx, &m.cmdRunWG)
+	m.features.terminal.Stop()
+	m.features.terminal.Wait(ctx)
 	wait(ctx, &m.secretRuns)
 	wait(ctx, &m.titles)
 	// The conversations close together, within the shutdown's time: one

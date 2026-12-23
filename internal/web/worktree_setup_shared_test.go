@@ -432,13 +432,15 @@ func TestTerminalBehindALinkCountsAsInTheWorktree(t *testing.T) {
 	}
 	submitText(t, ts.m, sum.ID, "first", SubmissionQueued)
 	setTerminal(t, ts.m, true)
-	ts.m.recordCommandCwd(resolved)
-	run, err := ts.m.startCommandRun(context.Background(), project, "", resolved, "")
-	noErr(t, err)
+	if res := runCommand(t, ts, project, map[string]string{"command": "cd '" + resolved + "'"}); res.done.Cwd != resolved {
+		t.Fatalf("cd = %+v", res)
+	}
+	live := startLiveCommand(t, ts, project, map[string]string{"command": jobCommand, "cwd": resolved})
+	live.pids(t)
 	ts.m.mu.Lock()
 	reserved := ts.m.worktreeReservedLocked(sum.Worktree.Path)
 	ts.m.mu.Unlock()
-	ts.m.finishCommandRun(run)
+	live.drop()
 	if !reserved {
 		t.Error("the worktree could be removed under the command")
 	}

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -16,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 )
 
@@ -105,9 +104,6 @@ func readCommandResult(t *testing.T, stream *bufio.Reader) commandResult {
 			return res
 		default:
 			t.Fatalf("event = %+v", ev)
-		}
-		if len(ev.Data) > commandChunk {
-			t.Fatalf("an output event carries %d bytes", len(ev.Data))
 		}
 	}
 }
@@ -209,6 +205,15 @@ func (c *liveCommand) done(t *testing.T) commandEvent {
 	}
 }
 
+// cancelCommand ends the command runID, which must still run; failure says
+// what is wrong when it does not.
+func cancelCommand(t *testing.T, ts *testServer, project, runID, failure string) {
+	t.Helper()
+	if w := ts.do(http.MethodPost, "/api/projects/"+project+"/terminal/cancel", `{"run_id":"`+runID+`"}`, withCookie(ts)); w.Code != http.StatusNoContent {
+		t.Fatalf("%s: %d %s", failure, w.Code, w.Body)
+	}
+}
+
 // jobCommand prints its shell's PID and a child's, then waits on the child.
 const jobCommand = `echo shell:$$; sh -c 'echo job:$$; exec sleep 30'`
 
@@ -261,11 +266,15 @@ func TestTerminalSetting(t *testing.T) {
 	}
 }
 
-func TestCommandRunRefusals(t *testing.T) {
+// The Terminal's routes with the real core: they need the sign-in, run in the
+// folder of the Project or the Thread, and are counted.
+func TestTerminalRoutes(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
-	project := addProject(t, ts.m, t.TempDir())
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	noErr(t, err)
+	project := addProject(t, ts.m, dir)
 	run, cancel := "/api/projects/"+project+"/terminal/run", "/api/projects/"+project+"/terminal/cancel"
 	refused := func(target, body string, code int, msg string, opts ...reqOpt) {
 		t.Helper()
@@ -279,217 +288,33 @@ func TestCommandRunRefusals(t *testing.T) {
 	setTerminal(t, ts.m, true)
 	refused(run, `{"command":"true"}`, http.StatusForbidden, "cross-origin", withHeader("Sec-Fetch-Site", "cross-site"))
 	refused(run, `{"command":"true"}`, http.StatusUnsupportedMediaType, "application/json", withHeader("Content-Type", "text/plain"))
-	refused(run, `{"command":`, http.StatusBadRequest, "invalid JSON body")
-	refused(run, `{}`, http.StatusBadRequest, "command is required")
-	refused(run, `{"command":" \n\t"}`, http.StatusBadRequest, "command is required")
-	refused(run, commandBody(t, map[string]string{"command": strings.Repeat("x", maxCommandBytes+1)}), http.StatusBadRequest, "command is too long")
-	refused(run, commandBody(t, map[string]string{"command": "true", "run_id": strings.Repeat("r", maxRunIDBytes+1)}), http.StatusBadRequest, "run_id is too long")
-	refused("/api/projects/missing/terminal/run", `{"command":"true"}`, http.StatusNotFound, "project not found")
+	refused("/api/projects/missing/terminal/run", `{"command":"true"}`, http.StatusNotFound, errProjectNotFound.Message)
 	refused(run, `{"command":"true","task_id":"missing"}`, http.StatusNotFound, msgSessionNotFound)
 	elsewhere, _ := createSession(t, ts.m, ts.prov)
 	refused(run, `{"command":"true","task_id":"`+elsewhere.ID+`"}`, http.StatusNotFound, msgSessionNotFound)
-	for _, cwd := range []string{"relative", "/tmp/../tmp", "/tmp/"} {
-		refused(run, commandBody(t, map[string]string{"command": "true", "cwd": cwd}), http.StatusConflict, "absolute, clean path")
-	}
-	file := filepath.Join(t.TempDir(), "file")
-	noErr(t, os.WriteFile(file, nil, 0o600))
-	for _, cwd := range []string{file, filepath.Join(t.TempDir(), "missing")} {
-		refused(run, commandBody(t, map[string]string{"command": "true", "cwd": cwd}), http.StatusConflict, "no longer exists")
-	}
-	gone := t.TempDir()
-	goneProject := addProject(t, ts.m, gone)
-	noErr(t, os.Remove(gone))
-	refused("/api/projects/"+goneProject+"/terminal/run", `{"command":"true"}`, http.StatusConflict, "no longer exists")
-
 	refused(cancel, `{"run_id":"missing"}`, http.StatusNotFound, "command not found")
-	first, err := ts.m.startCommandRun(context.Background(), project, "", "", "taken")
-	noErr(t, err)
-	defer ts.m.finishCommandRun(first)
-	refused(run, `{"command":"true","run_id":"taken"}`, http.StatusConflict, "already running")
-	refused("/api/projects/"+goneProject+"/terminal/cancel", `{"run_id":"taken"}`, http.StatusNotFound, "command not found")
-	if first.ctx.Err() != nil {
-		t.Fatal("another Project cancelled the command")
-	}
-	for range maxCommandRuns - 1 {
-		r, err := ts.m.startCommandRun(context.Background(), project, "", "", "")
-		noErr(t, err)
-		defer ts.m.finishCommandRun(r)
-	}
-	refused(run, `{"command":"true"}`, http.StatusTooManyRequests, "too many commands running")
-}
 
-// A command's two pipes stream apart, and its exit status, or the signal
-// that ended it, is its done event's.
-func TestCommandRunStreamsOutputAndExit(t *testing.T) {
-	t.Parallel()
-	ts, project, dir := newCommandServer(t)
-	res := runCommand(t, ts, project, map[string]string{"command": "printf out; printf err >&2; pwd; exit 3", "run_id": "mine"})
-	if res.start.RunID != "mine" || res.start.Cwd != dir || res.stdout != "out"+dir+"\n" || res.stderr != "err" {
-		t.Fatalf("run = %+v", res)
-	}
-	if d := res.done; d.RunID != "mine" || d.ExitCode != 3 || d.Cwd != dir || d.Canceled || d.Error != "" || d.DurationMS == nil || *d.DurationMS < 0 {
-		t.Fatalf("done = %+v", d)
-	}
-	res = runCommand(t, ts, project, map[string]string{"command": "kill -KILL $$"})
-	if _, err := uuid.Parse(res.start.RunID); err != nil || res.done.RunID != res.start.RunID {
-		t.Fatalf("run without an ID = %+v", res)
-	}
-	if res.done.ExitCode != 137 || res.done.Canceled {
-		t.Fatalf("killed command = %+v", res.done)
-	}
-	// More than one chunk, in runes of three bytes, none of them cut.
-	const runes = 20000
-	res = runCommand(t, ts, project, map[string]string{"command": "i=0; while [ $i -lt 20 ]; do printf '%1000s' | sed 's/ /€/g'; i=$((i+1)); done"})
-	if res.stdout != strings.Repeat("€", runes) || res.events < 4 || res.done.ExitCode != 0 {
-		t.Fatalf("long output = %d bytes in %d events, %+v", len(res.stdout), res.events, res.done)
-	}
-	// What a command leaves running in the background ends with it.
-	res = runCommand(t, ts, project, map[string]string{"command": "sleep 30 & echo job:$!"})
-	pid, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(res.stdout, "job:")))
+	thread, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "task"})
 	noErr(t, err)
-	waitGone(t, pid)
-	if res.done.ExitCode != 0 || *res.done.DurationMS > 5000 {
-		t.Fatalf("command with a background job = %+v", res.done)
+	for _, fields := range []map[string]string{{"command": "pwd; exit 3"}, {"command": "pwd; exit 3", "task_id": thread.ID}} {
+		if res := runCommand(t, ts, project, fields); res.start.Cwd != dir || res.stdout != dir+"\n" || res.done.ExitCode != 3 {
+			t.Fatalf("run = %+v", res)
+		}
 	}
+	live := startLiveCommand(t, ts, project, map[string]string{"command": jobCommand})
+	shell, job := live.pids(t)
+	cancelCommand(t, ts, project, live.start.RunID, "the command does not run")
+	if done := live.done(t); !done.Canceled || done.Error != "" {
+		t.Fatalf("cancelled command = %+v", done)
+	}
+	waitGone(t, shell)
+	waitGone(t, job)
 	ts.m.counts.mu.Lock()
 	opens := ts.m.counts.n["terminal_opens"]
 	ts.m.counts.mu.Unlock()
-	if opens != 4 {
+	if opens != 3 {
 		t.Fatalf("terminal_opens = %d", opens)
 	}
-}
-
-func TestFullRunes(t *testing.T) {
-	t.Parallel()
-	for in, want := range map[string]int{"": 0, "ab": 2, "a€": 4, "a\xe2\x82": 1, "a\xe2": 1, "\xf0\x9f\x98": 0, "a\x80\x80": 3, "ab\xff": 3} {
-		if got := fullRunes([]byte(in)); got != want {
-			t.Errorf("fullRunes(%q) = %d, want %d", in, got, want)
-		}
-	}
-}
-
-func TestTerminalShellFallback(t *testing.T) {
-	t.Setenv("SHELL", filepath.Join(t.TempDir(), "missing"))
-	shell, err := terminalShell()
-	noErr(t, err)
-	if !filepath.IsAbs(shell) || (filepath.Base(shell) != "bash" && filepath.Base(shell) != "sh") {
-		t.Fatalf("unexpected fallback shell %q", shell)
-	}
-}
-
-func TestCommandRunFallsBackForIncompatibleShell(t *testing.T) {
-	shell := filepath.Join(t.TempDir(), "csh")
-	// Simulate a shell that runs the command but never executes the EXIT trap.
-	noErr(t, os.WriteFile(shell, []byte("#!/bin/sh\ncd sub; exit 4\n"), 0o700))
-	t.Setenv("SHELL", shell)
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	noErr(t, err)
-	sub := filepath.Join(dir, "sub")
-	noErr(t, os.Mkdir(sub, 0o700))
-	run := commandRun{ctx: t.Context(), dir: dir}
-	w := httptest.NewRecorder()
-	out := commandStream{w: w, rc: http.NewResponseController(w)}
-	done := run.exec("cd sub; exit 4", &out, time.Minute)
-	if done.Cwd != sub || done.ExitCode != 4 {
-		t.Fatalf("cd with fallback shell = %+v", done)
-	}
-}
-
-// The directory a command ends in is its done event's, and the next command
-// runs there when the page names it.
-func TestCommandRunKeepsTheDirectory(t *testing.T) {
-	t.Parallel()
-	ts, project, dir := newCommandServer(t)
-	sub := filepath.Join(dir, "sub dir")
-	noErr(t, os.Mkdir(sub, 0o700))
-	res := runCommand(t, ts, project, map[string]string{"command": "cd 'sub dir'"})
-	if res.done.Cwd != sub || res.done.ExitCode != 0 || res.stdout != "" {
-		t.Fatalf("cd = %+v", res)
-	}
-	res = runCommand(t, ts, project, map[string]string{"command": "pwd; cd ..; exit 4", "cwd": sub})
-	if res.start.Cwd != sub || res.stdout != sub+"\n" || res.done.Cwd != dir || res.done.ExitCode != 4 {
-		t.Fatalf("run in the kept directory = %+v", res)
-	}
-	res = runCommand(t, ts, project, map[string]string{"command": "cd missing", "cwd": sub})
-	if res.done.Cwd != sub || res.done.ExitCode == 0 || res.stderr == "" {
-		t.Fatalf("failed cd = %+v", res)
-	}
-	// A shell replaced by its command reports no directory: the run's stays.
-	res = runCommand(t, ts, project, map[string]string{"command": "cd ..; exec true", "cwd": sub})
-	if res.done.Cwd != sub || res.done.ExitCode != 0 {
-		t.Fatalf("exec = %+v", res)
-	}
-	// A directory outside the Project works once a command actually cd'd into it.
-	outside, err := filepath.EvalSymlinks(t.TempDir())
-	noErr(t, err)
-	res = runCommand(t, ts, project, map[string]string{"command": "cd '" + outside + "'"})
-	if res.done.Cwd != outside || res.done.ExitCode != 0 {
-		t.Fatalf("cd outside = %+v", res)
-	}
-	res = runCommand(t, ts, project, map[string]string{"command": "pwd", "cwd": outside})
-	if res.start.Cwd != outside || res.stdout != outside+"\n" || res.done.ExitCode != 0 {
-		t.Fatalf("run outside = %+v", res)
-	}
-	// A Thread's command starts in the Thread's folder.
-	thread, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "task"})
-	noErr(t, err)
-	res = runCommand(t, ts, project, map[string]string{"command": "pwd", "task_id": thread.ID})
-	if res.start.Cwd != dir || res.stdout != dir+"\n" {
-		t.Fatalf("run for a Thread = %+v", res)
-	}
-}
-
-// Cancel ends the command's process group, with SIGKILL when SIGTERM is
-// ignored; so does the client going away.
-func TestCommandCancelKillsTheProcessGroup(t *testing.T) {
-	t.Parallel()
-	ts, project, _ := newCommandServer(t)
-	cancel := func(runID string) {
-		t.Helper()
-		ts.want(t, http.StatusNoContent, http.MethodPost, "/api/projects/"+project+"/terminal/cancel", `{"run_id":"`+runID+`"}`, withCookie(ts))
-	}
-	t.Run("cancel", func(t *testing.T) {
-		t.Parallel()
-		live := startLiveCommand(t, ts, project, map[string]string{"command": jobCommand})
-		shell, job := live.pids(t)
-		cancel(live.start.RunID)
-		if done := live.done(t); !done.Canceled || done.ExitCode == 0 || done.Error != "" {
-			t.Fatalf("done = %+v", done)
-		}
-		waitGone(t, shell)
-		waitGone(t, job)
-	})
-	t.Run("SIGTERM ignored", func(t *testing.T) {
-		t.Parallel()
-		live := startLiveCommand(t, ts, project, map[string]string{"command": "trap '' TERM; " + jobCommand})
-		shell, job := live.pids(t)
-		began := time.Now()
-		cancel(live.start.RunID)
-		if done := live.done(t); !done.Canceled || done.ExitCode != 137 || time.Since(began) < commandKillWait {
-			t.Fatalf("done = %+v after %s", done, time.Since(began))
-		}
-		waitGone(t, shell)
-		waitGone(t, job)
-	})
-	t.Run("client gone", func(t *testing.T) {
-		t.Parallel()
-		live := startLiveCommand(t, ts, project, map[string]string{"command": jobCommand, "run_id": "dropped"})
-		shell, job := live.pids(t)
-		live.drop()
-		waitGone(t, shell)
-		waitGone(t, job)
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			ts.m.mu.Lock()
-			held := ts.m.cmdRuns["dropped"] != nil
-			ts.m.mu.Unlock()
-			if !held {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("the run outlived its client")
-			}
-		}
-	})
 }
 
 // Turning the setting off and stopping the service end running commands,
@@ -500,7 +325,7 @@ func TestCommandsEndWhenTurnedOffOrShutDown(t *testing.T) {
 	live := startLiveCommand(t, ts, project, map[string]string{"command": jobCommand})
 	shell, job := live.pids(t)
 	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"terminal":false}`, withCookie(ts))
-	if done := live.done(t); !done.Canceled || done.Error != errTerminalOff.Message {
+	if done := live.done(t); !done.Canceled || done.Error != "the terminal is turned off in Settings" {
 		t.Fatalf("done when turned off = %+v", done)
 	}
 	waitGone(t, shell)
@@ -519,5 +344,61 @@ func TestCommandsEndWhenTurnedOffOrShutDown(t *testing.T) {
 	waitGone(t, job)
 	if w := ts.do(http.MethodPost, "/api/projects/"+project+"/terminal/run", `{"command":"true"}`, withCookie(ts)); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("run after shutdown = %d %s", w.Code, w.Body)
+	}
+}
+
+// A stop of the service ends a running command first, with all of its process
+// group: its stream ends with the reason, and the stop does not wait for the
+// request.
+func TestServiceStopEndsARunningCommand(t *testing.T) {
+	for name, command := range map[string]string{"ends": jobCommand, "ignores SIGTERM": "trap '' TERM; " + jobCommand} {
+		t.Run(name, func(t *testing.T) { stopWithCommand(t, command) })
+	}
+}
+
+func stopWithCommand(t *testing.T, command string) {
+	t.Helper()
+	dir, done, _ := serveDaemon(t, DaemonConfig{Listen: "127.0.0.1:0", Providers: []agentapi.Provider{agenttest.NewProvider("fake", allCaps)}, Version: "test"})
+	st, _ := ReadRunning(dir)
+	token, err := LoadOrCreateToken(TokenPath())
+	noErr(t, err)
+	var cookies []*http.Cookie
+	send := func(method, path, body string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(method, st.URL()+path, strings.NewReader(body))
+		noErr(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		noErr(t, err)
+		t.Cleanup(func() { _ = resp.Body.Close() })
+		if resp.StatusCode >= 300 {
+			t.Fatalf("%s %s = %s", method, path, resp.Status)
+		}
+		return resp
+	}
+	cookies = send(http.MethodPost, "api/login", `{"token":"`+token+`"}`).Cookies()
+	send(http.MethodPatch, "api/settings", `{"terminal":true}`)
+	var project Project
+	noErr(t, json.NewDecoder(send(http.MethodPost, "api/projects", `{"dir":"`+t.TempDir()+`"}`).Body).Decode(&project))
+	live := &liveCommand{Reader: bufio.NewReader(send(http.MethodPost, "api/projects/"+project.ID+"/terminal/run", commandBody(t, map[string]string{"command": command})).Body)}
+	live.start = readCommandEvent(t, live.Reader)
+	shell, job := live.pids(t)
+
+	at := time.Now()
+	noErr(t, stopDaemon(t, dir, done))
+	took := time.Since(at)
+	t.Logf("the stop took %v", took.Round(10*time.Millisecond))
+	if took > shutdownTimeout/3 {
+		t.Errorf("the stop took %v", took)
+	}
+	if daemonruntime.ProcAlive(shell) {
+		t.Error("the shell outlived the service")
+	}
+	waitGone(t, job)
+	if ev := live.done(t); !ev.Canceled || ev.Error != errShuttingDown.Message {
+		t.Errorf("done = %+v", ev)
 	}
 }

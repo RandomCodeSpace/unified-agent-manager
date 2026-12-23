@@ -40,8 +40,8 @@ const (
 	maxBodyBytes      = 1 << 20
 	maxLoginBytes     = 4 << 10
 	loginReadWait     = 10 * time.Second
-	heartbeatInterval = 15 * time.Second
-	streamWriteWait   = 15 * time.Second
+	heartbeatInterval = feature.Heartbeat
+	streamWriteWait   = feature.StreamWriteWait
 	maxLoggedValue    = 512
 	contentSecurity   = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 	// frameDocument is the only response with another policy: the document
@@ -301,8 +301,6 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/session-stats", s.handleSessionStats)
 	mux.HandleFunc("POST /api/worktrees/remove", s.handleRemoveWorktree)
 	mux.HandleFunc("GET /api/projects/{id}/previous", s.handlePrevious)
-	mux.HandleFunc("POST /api/projects/{id}/terminal/run", s.handleRunCommand)
-	mux.HandleFunc("POST /api/projects/{id}/terminal/cancel", s.handleCancelCommand)
 	mux.HandleFunc("GET /api/projects/{id}/agents", s.handleTaskAgents)
 	mux.HandleFunc("GET /api/projects/{id}/step-agents", s.handleStepAgents)
 	mux.HandleFunc("GET /api/step-agents", s.handleStepAgents)
@@ -1632,10 +1630,8 @@ func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// keepAliveFrame is the heartbeat of the main and detail streams: an event,
-// not a comment, so an EventSource in the browser sees it too and can tell a
-// silent stream (a half-open connection) from an idle one.
-var keepAliveFrame = []byte("event: keep-alive\ndata: {}\n\n")
+// keepAliveFrame is the heartbeat of the main and detail streams.
+var keepAliveFrame = feature.KeepAliveFrame
 
 // streamEvents sends queued updates and heartbeats after the handler has sent
 // its initial frames. The handler remains responsible for unsubscribing.
