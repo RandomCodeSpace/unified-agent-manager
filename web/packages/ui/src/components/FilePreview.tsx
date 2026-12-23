@@ -28,6 +28,7 @@ import { lensChanges, runText, type Hunk, type LensChange } from '../lib/lens';
 import { lensFile } from '../lib/review';
 import { useFileVersion } from './FileReferences';
 import { isMarkdown, MarkdownFile } from './MarkdownFile';
+import { PageFailure, PageFrame } from './PageFrame';
 import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button, buttonVariants, rowClass } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
@@ -257,7 +258,7 @@ export function FilePreview({
       });
   };
   // The agent changed the open file, or for a page any file in its folder: read it again.
-  const page = /\.html?$/i.test(target.path ?? '');
+  const page = /\.html?$/i.test(target.path ?? '') || /\/artifacts\//.test(target.url ?? '');
   const version = useFileVersion(target.path, page);
   const opened = useRef({ target, version });
   useEffect(() => {
@@ -368,7 +369,13 @@ export function FilePreview({
   let body: ReactNode;
   if (dir !== undefined)
     body = <FolderList sessionId={sessionId} dir={dir} onFolder={(next) => setBrowse({ target, dir: next })} />;
-  else if (error) body = <Note tone="error">{error}</Note>;
+  else if (error)
+    body =
+      page && onReload && target.url && !temporary ? (
+        <PageFailure reason={error} onRetry={onReload} />
+      ) : (
+        <Note tone="error">{error}</Note>
+      );
   else if (!file)
     body = (
       <output className="flex items-center gap-2 text-caption text-muted">
@@ -411,12 +418,12 @@ export function FilePreview({
     if (view !== 'source') {
       // White in either theme, as a browser tab shows a page: one that sets no colours stays readable when the theme changes.
       shown = (
-        <iframe
+        <PageFrame
           key={`${target.url}#${selection.revision ?? 0}`}
-          src={target.url}
+          url={target.url!}
+          name={temporary ? undefined : 'uam-page'}
           title={`Preview ${target.name}`}
           sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
-          referrerPolicy="no-referrer"
           className={cn(
             'min-h-64 flex-1 bg-[#fff]',
             inline ? 'rounded-sm' : 'rounded-none',

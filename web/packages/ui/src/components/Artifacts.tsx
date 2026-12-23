@@ -19,6 +19,7 @@ import {
   type PreviewTarget,
 } from '../lib/previewContext';
 import { Note, Skeleton, timeAgo } from './common';
+import { PageFrame } from './PageFrame';
 import { Tip } from './ui/tooltip';
 import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button, buttonVariants } from './ui/button';
@@ -77,18 +78,10 @@ function useArtifacts(sessionId: string, revision: number) {
   return { list, setList, error };
 }
 
-// The opaque sandbox cannot share an origin with the app. Accept only the
-// attached frame's own measurement and keep the height limits in UAM's CSS.
-function sizeInlineFrame(frame: HTMLIFrameElement | null) {
-  if (!frame) return;
-  const receive = (event: MessageEvent) => {
-    if (event.source !== frame.contentWindow || event.data?.type !== 'uam:page-height') return;
-    const { height } = event.data;
-    if (Number.isFinite(height) && height > 0) frame.style.height = `${height}px`;
-  };
-  window.addEventListener('message', receive);
-  return () => window.removeEventListener('message', receive);
-}
+// The height limits stay in UAM's CSS.
+const sizeInlineFrame = (height: number, frame: HTMLIFrameElement) => {
+  frame.style.height = `${height}px`;
+};
 
 /** Reserve space for the page immediately. Start scripts only near the reader, then keep
  * the frame mounted so scrolling away and back preserves local filters and form inputs. */
@@ -110,13 +103,12 @@ function InlinePage({ url, title }: Readonly<{ url: string; title: string }>) {
   return (
     <div ref={observe} className="border-t border-hairline empty:h-[min(48dvh,32rem)]">
       {ready && (
-        <iframe
-          ref={sizeInlineFrame}
+        <PageFrame
           name="uam-inline"
           title={title}
-          src={url}
+          url={url}
           sandbox="allow-scripts"
-          referrerPolicy="no-referrer"
+          onHeight={sizeInlineFrame}
           className="block h-[48dvh] max-h-[min(48dvh,32rem)] min-h-10 w-full"
         />
       )}

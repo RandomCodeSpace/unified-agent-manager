@@ -1,0 +1,109 @@
+import { useCallback, useState } from 'react';
+import { useApi } from '../ApiContext';
+import { describeError } from '../api';
+import { linkedPage } from '../lib/framedPage';
+import { Button } from './ui/button';
+
+/** A page that did not load, in one sentence, with the way to try again. */
+export function PageFailure({ reason, onRetry }: Readonly<{ reason: string; onRetry: () => void }>) {
+  return (
+    <p role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui text-muted">
+      <span className="min-w-0 [overflow-wrap:anywhere]">Could not load this page{reason ? `: ${reason}` : '.'}</span>
+      <Button size="sm" variant="secondary" onClick={onRetry}>
+        Try again
+      </Button>
+    </p>
+  );
+}
+
+/** The time a page's own message may come after the frame's load event: they take different ways. */
+const MESSAGE_MS = 1000;
+
+/**
+ * A page of the Thread in its sandboxed frame. The sandbox gives the page an origin of its own, so the app cannot look
+ * into it; the page's messages say that it runs, how high it is and which page of its folder a link opens. A page that
+ * does not answer is asked for once more, and what is wrong with it stands in the frame's place.
+ */
+export function PageFrame({
+  url,
+  name,
+  title,
+  sandbox,
+  className,
+  onHeight,
+}: Readonly<{
+  url: string;
+  /** Tells the page how it is shown; without a name it says nothing, as a temporary file does. */
+  name?: 'uam-inline' | 'uam-page';
+  title: string;
+  sandbox: string;
+  className?: string;
+  onHeight?: (height: number, frame: HTMLIFrameElement) => void;
+}>) {
+  const api = useApi();
+  const [address, setAddress] = useState(url);
+  const [failure, setFailure] = useState<string | null>(null);
+  const attach = useCallback(
+    (frame: HTMLIFrameElement | null) => {
+      if (!frame || !name) return;
+      const check = new AbortController();
+      let shown = address;
+      // True from the app's own request until the page answers: what the page itself opens later is not watched.
+      let waiting = true;
+      let timer = 0;
+      const receive = (event: MessageEvent) => {
+        if (event.source !== frame.contentWindow) return;
+        const { type, height, ...link } = (event.data ?? {}) as Record<string, unknown>;
+        if (type === 'uam:page-ready') waiting = false;
+        else if (type === 'uam:page-height' && typeof height === 'number' && Number.isFinite(height) && height > 0)
+          onHeight?.(height, frame);
+        else if (type === 'uam:page-link') {
+          const next = linkedPage(url, link);
+          if (!next) return;
+          shown = next;
+          waiting = true;
+          // Not through state: a page that the reader left with Back opens again from the same link.
+          frame.src = next;
+        }
+      };
+      const loaded = () => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          if (!waiting) return;
+          waiting = false;
+          const fail = (reason: string) => {
+            if (check.signal.aborted) return;
+            setAddress(shown);
+            setFailure(reason);
+          };
+          // A picture or a text file of the folder has no script that answers; a page has.
+          api.filePreview(shown, check.signal).then(
+            (file) => file.kind === 'html' && fail(''),
+            (error: unknown) => fail(describeError(error)),
+          );
+        }, MESSAGE_MS);
+      };
+      window.addEventListener('message', receive);
+      frame.addEventListener('load', loaded);
+      return () => {
+        window.removeEventListener('message', receive);
+        frame.removeEventListener('load', loaded);
+        window.clearTimeout(timer);
+        check.abort();
+      };
+    },
+    [api, url, name, address, onHeight],
+  );
+  if (failure !== null) return <PageFailure reason={failure} onRetry={() => setFailure(null)} />;
+  return (
+    <iframe
+      ref={attach}
+      name={name}
+      title={title}
+      src={address}
+      sandbox={sandbox}
+      referrerPolicy="no-referrer"
+      className={className}
+    />
+  );
+}
