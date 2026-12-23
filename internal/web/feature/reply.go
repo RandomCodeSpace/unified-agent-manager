@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"syscall"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -56,6 +57,9 @@ func ErrorStatus(err error) (int, string) {
 	var e *Error
 	if errors.As(err, &e) {
 		return e.Status, e.Message
+	}
+	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+		return http.StatusServiceUnavailable, "UAM could not save this: the disk has no space left. Free some space, then try again."
 	}
 	return http.StatusInternalServerError, "internal error"
 }
