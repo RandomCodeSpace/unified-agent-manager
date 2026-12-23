@@ -100,9 +100,8 @@ func TestShipLoopWakesAtATurnsEnd(t *testing.T) {
 	h.push("work.txt", "work\n")
 	h.ship(true)
 	<-h.m.review.wake // the click's own
-	h.m.review.first, h.m.review.every = 1<<40, 1<<40
 	h.m.wg.Add(1)
-	go h.m.supervise("test loop", h.m.githubLoop)
+	go h.m.supervise("test loop", func() { h.m.readHosts(1<<40, 1<<40) })
 	h.conv.EmitTurn(agentapi.TurnWorking, "")
 	if n := h.ran("pr view 12"); n != 0 {
 		t.Fatalf("%d reads before the turn ended", n)

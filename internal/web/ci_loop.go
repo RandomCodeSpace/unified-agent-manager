@@ -261,8 +261,13 @@ func (m *Manager) githubLoop() {
 		<-m.ctx.Done()
 		return
 	}
+	m.readHosts(m.review.first, m.review.every)
+}
+
+// readHosts is githubLoop with its times.
+func (m *Manager) readHosts(first, every time.Duration) {
 	pass := 0
-	timer := time.NewTimer(m.review.first)
+	timer := time.NewTimer(first)
 	defer timer.Stop()
 	for {
 		select {
@@ -275,7 +280,7 @@ func (m *Manager) githubLoop() {
 		}
 		pass++
 		m.gitHubTick(m.ctx, pass)
-		timer.Reset(m.review.every)
+		timer.Reset(every)
 	}
 }
 
