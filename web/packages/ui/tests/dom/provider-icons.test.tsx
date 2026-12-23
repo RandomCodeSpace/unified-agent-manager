@@ -45,7 +45,7 @@ describe('Show provider icons on threads', () => {
     const toggle = section.getByRole('switch', { name: 'Show provider icons on threads' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-      /2 providers whose models used the most AI units/,
+      /2 providers whose models used the most AI credits/,
     );
     const fetch = vi.spyOn(window, 'fetch');
     onTestFinished(() => fetch.mockRestore());
@@ -98,14 +98,16 @@ describe('Show provider icons on threads', () => {
     const { user } = await withIcons();
     // A click opens it without opening the Thread.
     await user.click(pill('t2')!);
-    expect((await screen.findByRole('tooltip')).textContent).toBe('Also usedGemini0.90 AI units');
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Also usedGemini0.90 AI credits');
     expect(location.hash).not.toContain('t2');
     await user.click(pill('t2')!);
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
     await user.unhover(pill('t2')!);
 
     await user.hover(pill('t8')!);
-    expect((await screen.findByRole('tooltip')).textContent).toBe('Also usedGemini1.8 AI unitsDeepSeek0.40 AI units');
+    expect((await screen.findByRole('tooltip')).textContent).toBe(
+      'Also usedGemini1.8 AI creditsDeepSeek0.40 AI credits',
+    );
     await user.unhover(pill('t8')!);
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
 

@@ -142,9 +142,9 @@ function ProviderStack({
   );
 }
 
-/** What a brand used, for the +N tip: AI units, or requests while it reports none. */
+/** What a brand used, for the +N tip: AI credits, or requests while it reports none. */
 function brandUseText(use: BrandUse) {
-  if (use.ai_units > 0) return `${formatCredits(use.ai_units)} AI units`;
+  if (use.ai_units > 0) return `${formatCredits(use.ai_units)} AI credits`;
   return `${use.requests} ${use.requests === 1 ? 'request' : 'requests'}`;
 }
 

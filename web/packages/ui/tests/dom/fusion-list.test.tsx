@@ -82,7 +82,7 @@ test('the list shows Fusion phases and commands with the subagents, filters them
   );
   // In the list's place: no room beside the sheet here.
   const reader = within(await screen.findByRole('region', { name: 'Critic · GPT-5.6 Luna' }));
-  expect(reader.getByText(/ · Fusion High critic · high · 300 tokens · 0\.07 AI units$/)).toBeTruthy();
+  expect(reader.getByText(/ · Fusion High critic · high · 300 tokens · 0\.07 AI credits$/)).toBeTruthy();
   expect(reader.getByText('Asked for changes')).toBeTruthy();
   expect(reader.getByText('Hit').tagName).toBe('STRONG');
   expect(reader.getByText('A hit after Close is counted.')).toBeTruthy();

@@ -121,7 +121,8 @@ tool** finds slow commands. Time that waits for you does not count.
 
 **Settings → Server → Session stats** counts messages, tools, failures and
 permissions over all Copilot sessions of the machine. It has no text, commands or
-paths, but names of models and tools. **Scan again** updates it.
+paths, but names of models and tools. **Scan again** updates it. Its cost units add up
+Copilot's price factor of each call's model. They are not AI credits.
 
 ## Background AI
 
@@ -135,7 +136,8 @@ UAM makes some model calls of its own. They cost credits too. Two models do them
 
 **Settings → Models & AI → Background AI** has both models and one daily limit.
 
-- The Utility model is **Cheapest** by default. **None** turns its calls off.
+- The Utility model is **Cheapest** by default. **None** turns its calls
+  off: a new Thread then keeps its first message as the title.
 - **Daily limit** is 400 calls. 0 turns Background AI off. An empty field means no
   limit: UAM only counts.
 - At the limit, new Threads keep their first message as the title. Work continues

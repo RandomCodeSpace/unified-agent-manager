@@ -215,7 +215,7 @@ export function ComposerPage({
         <SwitchRow
           id="provider-icons"
           label="Show provider icons on threads"
-          help="Each thread in the sidebar ends its title with the marks of the 2 providers whose models used the most AI units, then +N for the rest. Every Claude model counts as Claude."
+          help="Each thread in the sidebar ends its title with the marks of the 2 providers whose models used the most AI credits, then +N for the rest. Every Claude model counts as Claude."
           checked={!!settings.provider_icons}
           disabled={saving}
           onChange={(provider_icons) => void save({ provider_icons })}
