@@ -15,17 +15,26 @@ const EXCEPTIONS: [name: RegExp, why: string][] = [
   [/^button "Comment on (removed )?line \d+"$/, 'a diff line is as high as its text; the whole line takes the tap'],
 ];
 
+/** Makes the open page a phone's, and waits until the sidebar has gone into its drawer. */
+async function toPhone(page: Page) {
+  await page.setViewportSize(PHONE);
+  await expect(page.getByRole('button', { name: /^Show sidebar/ })).toBeVisible();
+}
+
 /** Holds what is on screen in `root` to 44px for a finger and an edge in forced colours. */
 async function usable(page: Page, root: Locator): Promise<number> {
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
   // A control that still slides in or fades is measured once it stands. A popup that has just come is smaller and unseen
-  // for a frame before its animation begins; Base UI marks it until then.
+  // for a frame before its animation begins; Base UI marks it until then. A line that has just come (ui/collapse.tsx)
+  // stands closed for that frame, round content that is not hidden.
   await expect(root).toBeVisible();
   await expect
     .poll(() =>
       page.evaluate(
         () =>
-          document.querySelectorAll('[data-starting-style], [data-ending-style]').length +
+          document.querySelectorAll(
+            '[data-starting-style], [data-ending-style], [data-state="closing"], [data-state="closed"] > [aria-hidden="false"]',
+          ).length +
           document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).length,
       ),
     )
@@ -99,7 +108,7 @@ test.describe('to a finger', () => {
     model.toolRound('set up payouts', [question], 'Using CSV.');
     await startThread(page, project, 'set up payouts');
     await expect(threadState(page, 'Needs answer')).toBeVisible();
-    await page.setViewportSize(PHONE);
+    await toPhone(page);
     await accessible(page, page.locator('body'));
 
     await openHome(page);
@@ -119,7 +128,7 @@ test.describe('to a finger', () => {
     workdir,
   }) => {
     await threadWithChanges(page, model, project, workdir);
-    await page.setViewportSize(PHONE);
+    await toPhone(page);
     await accessible(page, page.locator('body'));
     await page.getByRole('button', { name: 'Thread actions' }).tap();
     await usable(page, page.getByRole('menu'));
