@@ -29,6 +29,7 @@ jobs:
   verify:
     name: Verify release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read
@@ -139,6 +140,7 @@ jobs:
     needs: [verify, quality]
     if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.quality.result == 'success' || needs.quality.result == 'skipped') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       id-token: write
