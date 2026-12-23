@@ -42,11 +42,14 @@ const githubMCPServer = "github-mcp-server"
 // disabledMCPServers lists the servers a session opens without.
 var disabledMCPServers = []string{githubMCPServer}
 
-// turnOffGitHubMCP turns the server off in c again. mcpSwitchTimeout bounds
-// it, not ctx's cancellation.
-func (c *conversation) turnOffGitHubMCP(ctx context.Context) {
+// turnOffGitHubMCP turns the server off in c again, within mcpSwitchTimeout.
+func (c *conversation) turnOffGitHubMCP() {
 	defer log.Recover("copilot github mcp switch", &c.mu, &c.p.mu)
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mcpSwitchTimeout)
+	if !c.begin() {
+		return
+	}
+	defer c.acting.Done()
+	ctx, cancel := context.WithTimeout(c.ctx, mcpSwitchTimeout)
 	defer cancel()
 	if err := c.SetMCPServerEnabled(ctx, githubMCPServer, false); err != nil && !errors.Is(err, agentapi.ErrClosed) {
 		log.Warn("switch copilot github mcp server failed", "conversation", c.id, "error", err)
@@ -165,12 +168,13 @@ func (p *webProvider) shareMCPSignIn(from *conversation, name string) {
 	convs := slices.Collect(maps.Keys(p.convs))
 	p.mu.Unlock()
 	for _, c := range convs {
-		if c == from || !c.waitsForMCPSignIn(name) {
+		if c == from || !c.waitsForMCPSignIn(name) || !c.begin() {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), mcpSwitchTimeout)
+		ctx, cancel := context.WithTimeout(c.ctx, mcpSwitchTimeout)
 		url, err := c.MCPSignIn(ctx, name, false)
 		cancel()
+		c.acting.Done()
 		if err != nil || url != "" {
 			// No stored sign-in fits this session: its server keeps waiting.
 			log.Warn("copilot mcp sign-in not reused", "conversation", c.id, "error", err, "browser", url != "")

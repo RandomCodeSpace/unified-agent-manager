@@ -94,22 +94,22 @@ func (c *conversation) sendEndedLocked() {
 
 // abortStartedLocked aborts, once and on its own goroutine, the turn a
 // prompt started after a Stop overtook it: the Stop's own abort reached the
-// CLI before that turn did.
+// CLI before that turn did. An end of the conversation does not cut it short.
 func (c *conversation) abortStartedLocked() {
 	w := c.stopping
-	if w == nil || !w.send || !c.turnRunning || c.idles != w.idles {
+	if c.closed || w == nil || !w.send || !c.turnRunning || c.idles != w.idles {
 		return
 	}
 	w.send = false
 	sess := c.sess
-	go func() {
+	c.acting.Go(func() {
 		defer log.Recover("copilot abort", &c.mu, &c.p.mu)
 		ctx, cancel := context.WithTimeout(context.Background(), w.call)
 		defer cancel()
 		began := time.Now()
 		err := sess.Abort(ctx)
 		c.aborted(w, err, time.Since(began))
-	}()
+	})
 }
 
 // aborted records Abort's result for the stop check w.
@@ -145,6 +145,9 @@ func (c *conversation) leaveAutopilotLater(cause error) {
 		defer c.control.Unlock()
 		c.mu.Lock()
 		closed, chosen := c.closed, c.modeOps != ops || c.turnRunning && c.idles != idles
+		if !closed && !chosen {
+			c.acting.Add(1)
+		}
 		c.mu.Unlock()
 		switch {
 		case closed:
@@ -154,7 +157,8 @@ func (c *conversation) leaveAutopilotLater(cause error) {
 			log.Info("copilot stop: keeping the execution mode chosen after Stop", "conversation", c.id)
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), webStopTimeout)
+		defer c.acting.Done()
+		ctx, cancel := context.WithTimeout(c.ctx, webStopTimeout)
 		defer cancel()
 		if err := runtime.SetExecutionMode(ctx, rpc.SessionModeInteractive); err != nil {
 			log.Warn("copilot stop: resetting the execution mode failed", "conversation", c.id, "error", errText(err))

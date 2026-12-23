@@ -29,6 +29,13 @@ type conversation struct {
 	// for not saying why it asks (sendBareQuestionBack).
 	bareSentBack atomic.Bool
 
+	// ctx ends with the conversation (endLocked calls end): what uam does to
+	// the session by itself, and not for a caller, runs under it. acting counts
+	// those calls in flight, which the detach waits for (begin).
+	ctx    context.Context
+	end    context.CancelFunc
+	acting sync.WaitGroup
+
 	mu        sync.Mutex
 	closed    bool
 	pending   map[string]*interaction
@@ -228,6 +235,18 @@ func (c *conversation) isClosed() bool {
 	return c.closed
 }
 
+// begin reports whether the conversation is still open, for a goroutine about
+// to act on the session by itself. The session is not detached before that one
+// calls c.acting.Done, so nothing it does comes after Close.
+func (c *conversation) begin() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.closed {
+		c.acting.Add(1)
+	}
+	return !c.closed
+}
+
 func (c *conversation) emitLocked(e agentapi.Event) {
 	if e.Kind == agentapi.EventSubagent {
 		c.emitTodosLocked() // uam's row for it (subagentTodo)
@@ -269,8 +288,9 @@ func (c *conversation) Close(ctx context.Context) error {
 
 // release lets go of a conversation that has ended locally (endLocked): it is
 // no longer tracked, the permission requests perms are answered as
-// unavailable, and its SDK session detaches, all within webStopTimeout. detached, from detachStarted before the conversation
-// ended, is called once the detach returns.
+// unavailable, and its SDK session detaches once what uam does to it has ended
+// (begin), all within webStopTimeout. detached, from detachStarted before the
+// conversation ended, is called once the detach returns.
 func (c *conversation) release(ctx context.Context, perms []string, detached func()) error {
 	c.p.forget(c)
 	ctx, cancel := context.WithTimeout(ctx, webStopTimeout)
@@ -280,6 +300,7 @@ func (c *conversation) release(ctx context.Context, perms []string, detached fun
 	go func() {
 		defer log.Recover("copilot conversation release", &c.mu, &c.p.mu)
 		defer detached()
+		c.acting.Wait()
 		err := c.sess.Disconnect()
 		if err == nil {
 			if releaseErr := c.p.recordUsageSession(c.client, c.id, false); releaseErr != nil {
@@ -345,6 +366,9 @@ func (c *conversation) endLocked(exit *agentapi.Event) []string {
 	}
 	if c.aside != nil {
 		c.aside()
+	}
+	if c.end != nil {
+		c.end()
 	}
 	c.p.journals.closed(c.id)
 	c.closed = true
