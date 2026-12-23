@@ -316,6 +316,132 @@ func TestTwoPagesReopenAThreadAtOnce(t *testing.T) {
 	}
 }
 
+// Only the owner's message reopens a settled Thread: another Thread's is refused
+// at once. One that comes while the owner's message reopens it waits. When the
+// owner's does not go, the Thread is settled as it was, and the sender hears
+// that no answer comes: nothing waits in a settled Thread.
+func TestAMessageOfAThreadMeetsAReopen(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		// during has message called while the owner's message is on its way,
+		// which then fails with the cause, or goes without one.
+		during func(ts *testServer, message func())
+		cause  string
+	}{
+		"the agent does not start": {during: func(ts *testServer, message func()) {
+			ts.prov.SetOpenWait(func(context.Context, agentapi.OpenRequest) error {
+				message()
+				return errors.New("no runtime")
+			})
+		}, cause: "no runtime"},
+		"the agent refuses the owner's message": {during: func(ts *testServer, message func()) {
+			ts.prov.SetOpenHook(func(c *agenttest.Conversation) {
+				c.SetSendHook(func(context.Context, string) error {
+					message()
+					return errors.New("not signed in")
+				})
+			})
+		}, cause: "not signed in"},
+		"the owner's message goes": {during: func(ts *testServer, message func()) {
+			ts.prov.SetOpenWait(func(context.Context, agentapi.OpenRequest) error {
+				message()
+				return nil
+			})
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ts, _, was := settledThread(t)
+			messagesOn(t, ts.m)
+			sender, conv := createSession(t, ts.m, ts.prov)
+			setSession(ts.m, sender.ID, func(*webSession) { ts.m.settings.SendDefault = store.WebSendQueue })
+			if res := sendTo(t, conv, "c1", was.ID, "early"); !res.Failed || !strings.Contains(res.Text, "is settled") || len(outboxOf(ts.m, sender.ID)) != 0 {
+				t.Fatalf("a message to a settled thread = %+v, kept %+v", res, outboxOf(ts.m, sender.ID))
+			}
+			id := mustUUID(t)
+			wantAsSettled(t, ts.m, was, id)
+			tc.during(ts, func() {
+				if res := sendTo(t, conv, "c2", was.ID, "count the files"); res.Failed {
+					t.Errorf("a message to a thread that reopens = %+v", res)
+				}
+			})
+			_, err := ts.m.Submit(was.ID, PromptRequest{Text: "go on", RequestID: id, Reopen: true})
+			ts.prov.SetOpenWait(nil)
+			ts.prov.SetOpenHook(nil)
+			if tc.cause == "" {
+				noErr(t, err)
+				got := ts.prov.Last()
+				runTurn(got, "o1", "done")
+				if sends := waitSends(t, got, 2); sends[0] != "go on" || !strings.Contains(sends[1], "count the files") {
+					t.Fatalf("sent %q", sends)
+				}
+				runTurn(got, "p1", "42 files")
+				if sends := waitSends(t, conv, 1); !strings.Contains(sends[0], "42 files") {
+					t.Fatalf("the sender got %q", sends)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.cause) {
+				t.Fatalf("the owner's message = %v, want %q", err, tc.cause)
+			}
+			drainNow(ts.m, was.ID)
+			wantAsSettled(t, ts.m, was, id)
+			if queue := detail(t, ts.m, was.ID).Queue; len(queue) != 0 {
+				t.Errorf("in the settled thread waits %+v", queue)
+			}
+			if x := onlyMessage(t, ts.m); x.Status != peerUndelivered || x.Detail != "it was settled" {
+				t.Errorf("the message = %+v", x)
+			}
+			waitSends(t, conv, 1) // the note wakes the sender
+			if note := promptNotes(ts.m, sender.ID); strings.Count(note, "did not answer your message") != 1 || !strings.Contains(note, "it was settled") {
+				t.Errorf("note = %q", note)
+			}
+			waitUntil(t, "the worktree to go again", func() bool { return worktreeGone(was.Worktree.Path) })
+			// The owner's message opens it later, alone.
+			_, err = ts.m.Submit(was.ID, PromptRequest{Text: "go on", RequestID: id, Reopen: true})
+			noErr(t, err)
+			runTurn(ts.prov.Last(), "o1", "done")
+			drainNow(ts.m, was.ID)
+			if sends := ts.prov.Last().Sends(); len(sends) != 1 || sends[0] != "go on" {
+				t.Errorf("sent %q", sends)
+			}
+		})
+	}
+}
+
+// What uam itself queued in a Thread that reopens leaves with the message of
+// another Thread, when the service stops first: the note of its child stays for
+// the owner's next message, and the sender's next start tells of the message.
+func TestAStopDuringAReopenEndsWhatWaits(t *testing.T) {
+	t.Parallel()
+	ts, _, was := settledThread(t)
+	messagesOn(t, ts.m)
+	sender, conv := createSession(t, ts.m, ts.prov)
+	setSession(ts.m, was.ID, func(s *webSession) {
+		noErr(t, ts.m.reopenForPromptLocked(s))
+		ts.m.addChildNoteLocked(s, store.WebChildNote{Key: "k", Thread: "gone", Name: "Child", Text: "uam thread: it ended", Wake: true})
+		ts.m.backups.hold = make(chan struct{}) // nothing starts
+		ts.m.wakeCreatorLocked(s)
+	})
+	if res := sendTo(t, conv, "c1", was.ID, "count the files"); res.Failed {
+		t.Fatalf("send = %+v", res)
+	}
+	if queue := detail(t, ts.m, was.ID).Queue; len(queue) != 2 {
+		t.Fatalf("waiting = %+v", queue)
+	}
+	noErr(t, ts.m.Shutdown(t.Context()))
+	wantAsSettled(t, ts.m, was, "")
+	cfg, err := ts.m.store.Load()
+	noErr(t, err)
+	saved := cfg.Sessions[store.Key(ts.prov.Name(), was.ID)].Web
+	if saved.Stage != StageSettled || len(saved.Queue) != 0 || len(saved.ChildNotes) != 1 {
+		t.Errorf("saved %q, queue %s, notes %+v", saved.Stage, saved.Queue, saved.ChildNotes)
+	}
+	if web := cfg.Sessions[store.Key(ts.prov.Name(), sender.ID)].Web; len(web.SentMessages) != 1 || web.SentMessages[0].Status != peerUndelivered || len(web.ChildNotes) != 1 {
+		t.Errorf("the sender's messages %+v, notes %+v", web.SentMessages, web.ChildNotes)
+	}
+}
+
 // A message with a project file goes to a settled Thread whose worktree was
 // removed: the file is looked for once the worktree is back, and until then
 // the @ list reads the files of its branch.
