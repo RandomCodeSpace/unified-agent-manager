@@ -108,9 +108,10 @@ off by default and applies to the whole server.
 3. Choose **Send a test**. The page tells if the address took it.
 4. Turn on **Send alerts to a web address** and choose the notices.
 
-An alert has the Thread's title, its state and its address. It has no text from the
-conversation. **The title can repeat words of your first message.**
-[[guide/threads#Names and titles|Rename the Thread]] if that is a problem.
+UAM sends an alert also while a page shows the Thread. An alert has the Thread's title,
+its state and its address. It has no text from the conversation. **The title can repeat
+words of your first message.** [[guide/threads#Names and titles|Rename the Thread]] if
+that is a problem.
 
 **Plain JSON** looks like this. `kind` is `question`, `permission`, `failed`,
 `finished` or `test`. When UAM sends a notice again, `key` is the same.
@@ -428,4 +429,7 @@ grep '"msg":"web request"' ~/.cache/uam/uam.log
 
 The log has no bodies and hides the usual password headers. **Other headers and
 addresses can still have secrets.** Stop UAM and start it without the flag when you
-are done. If you set `UAM_CACHE_DIR` or `XDG_CACHE_HOME`, the log is there.
+are done.
+
+If you set `UAM_CACHE_DIR`, the log is `$UAM_CACHE_DIR/uam.log`. If you set only
+`XDG_CACHE_HOME`, it is `$XDG_CACHE_HOME/uam/uam.log`.

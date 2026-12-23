@@ -70,7 +70,8 @@ choose. **Settings → Threads → New threads** sets the model for new Threads.
 
 **Settings → Models & AI → Models** hides models from the menus. A Thread keeps a
 hidden model and can still spend with it. If you hide the model of your new
-Threads, they start on Fusion, and the **New threads** page says so.
+Threads, they start on Fusion, or on the first visible model if Fusion is hidden too.
+The **New threads** page tells which one.
 
 ## Effort
 
@@ -169,7 +170,7 @@ GitHub server starts off. Turn it on for one Thread as described below.
 For one Thread, open **MCP servers…** in its menu.
 
 - The switch of a server turns it on or off for this Thread, until the
-  conversation closes.
+  configuration loads again or the conversation closes.
 - **Show tools** lists its tools. **Restart** helps a failed one.
 - After you change the configuration, use **Apply current settings** while the
   Thread is idle.
@@ -178,3 +179,6 @@ For one Thread, open **MCP servers…** in its menu.
 computer, the last page goes to `127.0.0.1` or `localhost` and does not load. This
 is expected. Copy its whole address into the dialog and choose **Finish sign-in**.
 The address is a secret, and it works once within ten minutes.
+
+Copilot keeps the sign-in for all Threads and for the `copilot` command. **Sign in
+again** first removes it.
