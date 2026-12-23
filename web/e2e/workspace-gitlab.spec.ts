@@ -98,13 +98,19 @@ async function fakeGitLab(trace = TRACE) {
   await new Promise<void>((resolve) => server.listen(0, HOST, resolve));
   const port = (server.address() as AddressInfo).port;
   web = `http://${HOST}:${port}/group/proj`;
-  return { web, port, requests, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  // A sign-in is for the host with its port.
+  return {
+    web,
+    host: `${HOST}:${port}`,
+    requests,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
 }
 
 /** A service of the test's own whose Project's origin is the stand-in GitLab. */
 async function gitlabService(browser: Browser, mockURL: string, dir: string, trace?: string) {
   const gitlab = await fakeGitLab(trace);
-  git(dir, 'remote', 'add', 'origin', `http://${HOST}:${gitlab.port}/group/proj.git`);
+  git(dir, 'remote', 'add', 'origin', `${gitlab.web}.git`);
   git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   git(dir, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
   const own = await ownService(browser, mockURL, dir);
@@ -113,7 +119,7 @@ async function gitlabService(browser: Browser, mockURL: string, dir: string, tra
     expect(
       (
         await own.page.request.patch('/api/settings', {
-          data: { gitlab_hosts: [{ host: HOST, auth_source: 'pat', token: TOKEN }] },
+          data: { gitlab_hosts: [{ host: gitlab.host, auth_source: 'pat', token: TOKEN }] },
         })
       ).ok(),
     ).toBe(true);
@@ -138,20 +144,20 @@ test('Settings → GitLab saves a personal access token for a host, shows it onl
     const { page } = own;
     await openSettings(page, 'GitLab');
     await page.getByRole('button', { name: 'Add host' }).click();
-    await page.getByRole('textbox', { name: 'Host' }).fill(HOST);
+    await page.getByRole('textbox', { name: 'Host' }).fill(own.gitlab.host);
     await page.getByRole('combobox', { name: 'Sign in with' }).click();
     await page.getByRole('option', { name: 'Personal access token' }).click();
     const field = page.getByLabel('Personal access token');
     await expect(field).toHaveAttribute('type', 'password');
     await field.fill(TOKEN);
     await page.getByRole('button', { name: 'Save hosts' }).click();
-    const host = page.getByRole('region', { name: HOST });
+    const host = page.getByRole('region', { name: own.gitlab.host });
     await expect(host.getByText('Saved', { exact: true })).toBeVisible();
     await expect(host.locator('input[type="password"]')).toHaveCount(0);
     // The token goes to the server once and never comes back, to the page or the API.
     const settings = (await (await page.request.get('/api/settings')).json()) as { gitlab_hosts?: unknown[] };
     expect(settings.gitlab_hosts).toEqual([
-      expect.objectContaining({ host: HOST, auth_source: 'pat', token_present: true }),
+      expect.objectContaining({ host: own.gitlab.host, auth_source: 'pat', token_present: true }),
     ]);
     expect(JSON.stringify(settings)).not.toContain(TOKEN);
     expect(await page.content()).not.toContain(TOKEN);
