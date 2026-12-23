@@ -1,62 +1,20 @@
-import { useApi } from '../ApiContext';
+import { Fragment, useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronUp, FileDiff, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from 'react';
-import { LIVE, describeError, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
+import { LIVE, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
-import { LARGE_CHANGE, turnFile, viewState } from '../lib/review';
+import { LARGE_CHANGE, viewState } from '../lib/review';
 import { CommentBatch } from './changes/comments';
-import { splitPath } from './changes/fileFacts';
 import { FileRow, GroupHead, OtherFiles, byFolder } from './changes/files';
 import { OpenFile } from './changes/openFile';
 import { RevertDialog, useRevert } from './changes/revert';
+import { useChanges } from './changes/useChanges';
 import { useReview } from './changes/useReview';
+import { useShownFile, type ChangesPlace, type ChangesTurn } from './changes/useShownFile';
 import { LineCounts, Note, Skeleton } from './common';
 import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button } from './ui/button';
 import { Segmented } from './ui/segmented';
 import { Tip } from './ui/tooltip';
-
-/** What Changes opens on: a turn's edited files (its first one opened), or one file and line to comment on (Lens). */
-export interface ChangesTurn {
-  files: string[];
-  latest: boolean;
-  at: number;
-  /** A new-side line of the first file whose comment box opens. */
-  line?: number;
-}
-
-/** Where the list of Changes was left in a Thread: the next open from the header scrolls back to it. */
-export interface ChangesPlace {
-  scrollTop: number;
-}
-
-/** Scrolls `el` back to `top` while its content grows in over the next frames (diff slices, a late image), until it holds or the reader scrolls. */
-export function restoreScroll(el: HTMLElement, top: number): () => void {
-  let frame = 0,
-    tries = 0,
-    last = -1;
-  const apply = () => {
-    if (last >= 0 && el.scrollTop !== last) return;
-    el.scrollTop = top;
-    last = el.scrollTop;
-    if (last < top && tries++ < 30) frame = requestAnimationFrame(apply);
-  };
-  apply();
-  return () => cancelAnimationFrame(frame);
-}
-
-const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * This Thread's changes as a list of files by folder, one row each; a file opens in the list's place with its diff,
@@ -105,152 +63,30 @@ export function ChangesSheet({
   /** This Thread's last place in the list, written as the sheet leaves; a turn's ask opens its file instead. */
   memory?: RefObject<ChangesPlace | null>;
 }>) {
-  const api = useApi();
-  const [view, setView] = useState<{ sessionId: string; list: ChangesData | null; error: string | null } | null>(null);
-  const [tick, setTick] = useState(0);
-  const request = useRef<AbortController | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const current = view?.sessionId === session.id ? view : null;
-  const data = current?.list ?? changes;
-  const error = current ? current.error : changesError;
-  // By folder, then name: the list reads like the tree it came from.
-  const files = useMemo(
-    () =>
-      [...(data?.supported ? data.files : [])].sort(
-        (a, b) => cmp(splitPath(a.path).dir, splitPath(b.path).dir) || cmp(a.path, b.path),
-      ),
-    [data],
-  );
+  const { data, error, files, reread } = useChanges({
+    session,
+    changes,
+    changesError,
+    isDefaultPending,
+    open,
+    active,
+    onChanges,
+  });
   const countsKnown = files.every((f) => !f.counts_unknown);
   const adds = files.reduce((n, f) => n + f.additions, 0);
-  const committedCount = files.filter((f) => f.committed === 'committed').length;
-  // Files whose whole change is committed go below the rest, which still need a look; the filter narrows to one group.
-  const [filter, setFilter] = useState<'all' | 'open' | 'committed'>('all');
-  const groups = useMemo(() => {
-    if (!committedCount) return [{ key: 'all' as const, files }];
-    const pending = files.filter((f) => f.committed !== 'committed'),
-      done = files.filter((f) => f.committed === 'committed');
-    return [
-      ...(filter !== 'committed' && pending.length ? [{ key: 'open' as const, files: pending }] : []),
-      ...(filter !== 'open' && done.length ? [{ key: 'committed' as const, files: done }] : []),
-    ];
-  }, [files, committedCount, filter]);
-  const listed = useMemo(() => groups.flatMap((g) => g.files), [groups]);
   const dels = files.reduce((n, f) => n + f.deletions, 0);
-
   const { review, comments, toggleViewed, addComment, removeComment, sending, sendNote, sendComments } =
     useReview(session);
   const viewedCount = files.filter((f) => viewState(review, f) === 'viewed').length;
   const editable = !readOnly(session);
   const working = LIVE.includes(session.state);
-  const stop = useEffectEvent(() => {
-    request.current?.abort();
-    request.current = null;
-  });
-  const refresh = useEffectEvent(() => {
-    if (!open || !active || document.visibilityState !== 'visible' || request.current || isDefaultPending()) return;
-    const controller = new AbortController();
-    request.current = controller;
-    api
-      .changes(session.id, 'task', controller.signal)
-      .then((list) => {
-        if (controller.signal.aborted) return;
-        setView({ sessionId: session.id, list, error: null });
-        onChanges(list);
-      })
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted) setView({ sessionId: session.id, list: data, error: describeError(e) });
-      })
-      .finally(() => {
-        if (request.current === controller) request.current = null;
-      });
-  });
-  useEffect(() => {
-    if (!open || !active) return;
-    let timer: number | undefined;
-    const schedule = () => {
-      timer = window.setInterval(() => {
-        refresh();
-      }, 5000);
-    };
-    const visibility = () => {
-      window.clearInterval(timer);
-      timer = undefined;
-      if (document.visibilityState === 'visible') {
-        refresh();
-        schedule();
-      } else stop();
-    };
-    if (document.visibilityState === 'visible') schedule();
-    document.addEventListener('visibilitychange', visibility);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', visibility);
-      stop();
-    };
-  }, [session.id, open, active]);
-  useEffect(() => {
-    if (tick) {
-      stop();
-      refresh();
-    }
-  }, [tick]);
-  const reread = useCallback(() => setTick((t) => t + 1), []);
-
-  // The list stays on top (beside the diff when expanded) and one change is always open under it: the file chosen,
-  // else the first listed.
-  const [opened, setOpened] = useState<{ id: string; path: string } | null>(null);
-  const chosen = opened?.id === session.id ? listed.findIndex((f) => f.path === opened.path) : -1;
-  const at = chosen >= 0 ? chosen : listed.length ? 0 : -1;
-  const openFile = at >= 0 ? listed[at] : null;
-  // A file that left the list is let go: the first listed opens in its place.
-  if (opened && (opened.id !== session.id || (data && chosen < 0))) setOpened(null);
-  const show = (path: string) => {
-    if (!listed.some((f) => f.path === path)) setFilter('all');
-    setOpened({ id: session.id, path });
-    used();
-  };
-  // A turn's ask: its first listed file opens.
-  const target = turn
-    ? turnFile(
-        files.map((f) => f.path),
-        turn.files,
-      )
-    : null;
-  const [shown, setShown] = useState<{ at: number; path: string } | null>(null);
-  // Leaving the file ends the ask: its comment box does not open again on the next visit.
-  const used = () => setShown((s) => s && { ...s, path: '' });
-  if (turn && target && shown?.at !== turn.at) {
-    setShown({ at: turn.at, path: target });
-    setFilter('all');
-    setOpened({ id: session.id, path: target });
-  }
-  const body = useRef<HTMLDivElement>(null);
-  const [left] = useState(() => (turn ? null : (memory?.current ?? null)));
-  const scrolled = useRef(left?.scrollTop ?? 0);
-  useEffect(
-    () => () => {
-      if (memory) memory.current = { scrollTop: scrolled.current };
-    },
-    [memory],
-  );
-  const filePath = openFile?.path;
-  useLayoutEffect(() => {
-    const el = body.current;
-    if (el && files.length) return restoreScroll(el, scrolled.current);
-  }, [files.length]);
-  useLayoutEffect(() => {
-    if (filePath) body.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' });
-  }, [filePath]);
-  // At an end of the list a step button reads disabled and keeps its tip and its focus.
-  const step = (by: number) => {
-    if (listed[at + by]) show(listed[at + by].path);
-  };
-
+  const { filter, setFilter, groups, listed, committedCount, at, openFile, show, step, draftLine, body, keepPlace } =
+    useShownFile({ session, loaded: !!data, files, turn, memory });
   const { revertible, revert, revertError, confirm, reverting, revertFile } = useRevert(session, reread);
 
   return (
@@ -420,9 +256,7 @@ export function ChangesSheet({
             ref={body}
             className="min-h-40 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3"
             aria-busy={!data && !error ? true : undefined}
-            onScroll={(e) => {
-              scrolled.current = e.currentTarget.scrollTop;
-            }}
+            onScroll={keepPlace}
           >
             {error && (
               <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
@@ -505,9 +339,7 @@ export function ChangesSheet({
             // Session tracking does not prove who wrote a file, so only edit-tool changes revert, and only those the service will.
             onRevert={revertible(openFile) ? (hunk) => revert(openFile.path, hunk) : undefined}
             onRevertFile={revertible(openFile) ? () => confirm.ask(openFile) : undefined}
-            draftLine={
-              turn?.line !== undefined && shown?.at === turn.at && shown.path === openFile.path ? turn.line : undefined
-            }
+            draftLine={draftLine}
           />
         )}
       </div>

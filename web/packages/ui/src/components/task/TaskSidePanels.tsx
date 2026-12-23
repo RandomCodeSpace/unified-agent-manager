@@ -25,7 +25,7 @@ import { registerRealWorkdir } from '../../lib/markdown';
 import { completedChanges } from '../../lib/transcript';
 import { useFilePreview } from '../../lib/useFilePreview';
 import { specRow } from '../../lib/spec';
-import type { ChangesPlace, ChangesTurn } from '../Changes';
+import type { ChangesPlace, ChangesTurn } from '../changes/useShownFile';
 import { CommandOutputPanel, type CommandOutput } from '../CommandOutput';
 import { markNextFeature, useSpec, type SpecControl } from '../spec/useSpec';
 import { useTaskActions } from '../taskActions';
