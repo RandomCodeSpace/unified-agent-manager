@@ -28,8 +28,8 @@ you limit it.
 - **To see how full the conversation is**, open **Tools → Context**.
 - **To limit UAM's own model calls**, see [[#Background AI]].
 
-The **Tools** panel opens from the last rows of the settings chip below the
-message box.
+The **Tools** panel opens from the ring below the message box, or from **…** there
+before Copilot reports the context.
 
 ## Context usage
 
@@ -149,6 +149,11 @@ UAM makes some model calls of its own. They cost credits too. Two models do them
 **Usage** beside Settings compares tokens and cost over time and by model. It
 includes UAM and the local records of Copilot, Claude Code, Codex and OpenCode on
 this machine. Deleting a Thread does not change the totals.
+
+UAM reads these records when you open **Usage**, then at most once a minute while it
+stays open, and else once a day. The page shows the last totals at once, and
+**Updated** tells how old they are. The first reading of a long history can take some
+minutes, because your Threads go first.
 
 **The cost is an estimate, not a bill.** It uses the prices of today, also for the
 past. Models without a price are missing from it. Set prices in **Settings → Models

@@ -18,8 +18,8 @@ covers:
 Part of [[guide/index]].
 
 Copilot works with the rights of your user account. The permission mode decides
-who approves what it wants to do. You choose the mode in the settings chip below
-the message box, and for new Threads in **Settings → Threads → New threads**.
+who approves what it wants to do. You choose the mode with the shield below the
+message box, and for new Threads in **Settings → Threads → New threads**.
 
 | Mode | Who approves | Use it when |
 |---|---|---|
@@ -41,7 +41,8 @@ A Thread that waits shows **Permission** or **Answer** in the sidebar.
 
 **A permission.** Read the command, the path or the address, and the reason. Then
 choose **Allow once** or **Deny**. **Allow for this session** also covers later
-actions: read what it covers first. In Assisted, a model can write the summary
+actions: read what it covers first. The menu of the shield lists what you allowed in
+this way. **Revoke** there ends all of it. In Assisted, a model can write the summary
 of a command, so read the command itself.
 
 **A question.** Select an option or type your own answer, then choose **Answer**.
@@ -99,8 +100,10 @@ The plan keeps the Thread's permission mode. **Implement in autopilot** and
 Linux account, files and credentials.** They can run commands, change files, read
 outside the Project and open web pages without asking.
 
-- In a Thread that you started, the main agent can also work in other Projects,
-  add Projects and make folders. Child Threads and routines stay in their own
+- **It does more than its line in the menu says.** In a Thread that you started, the
+  main agent can also work and use Git in other Projects, add Projects, make folders,
+  and [[#Launch confirmations|start Threads]], also outside your home folder. Its
+  subagents can read there, but not write. Child Threads and routines stay in their own
   Project.
 - **When you switch to Allow all, UAM can approve waiting requests at once**, also
   those under [[#Never automatic]] and [[#Leaving the sandbox]]. Answer or deny
@@ -175,18 +178,25 @@ is on, an agent can ask to work outside it.
 
 The execution mode decides whether Copilot stops after its reply.
 
-- **Interactive** stops after each turn. This is the usual mode.
+- **Interactive** stops after each turn. This is the usual mode, so the shield does not
+  name it.
 - **Plan** makes a plan first. See [[#Native planning]].
 - **Autopilot** continues turn after turn until the work is done or a limit
-  stops it. In Safe, it still waits for your permissions.
+  stops it. In Safe, it still waits for your permissions. UAM also ends a run when
+  Copilot continues without a reply and without a tool call.
 
-**Allow all · Autopilot** works without any question, so UAM asks you to confirm
-it. **Execution unknown** means that UAM could not read the mode.
+The shield shows the mode after the permission, such as **Safe · Autopilot**.
+**was Autopilot** means that UAM read the mode before the conversation closed.
+**Execution unknown** means that UAM could not read it. **Allow all · Autopilot** works
+without any question, so UAM asks you to confirm it.
 
 ## Autopilot is a high-risk setting, off by default
 
-Turn it on with **Settings → Features → Autopilot**. Then select it in the
-settings chip. When it is off, UAM refuses `/autopilot` and `/goal`.
+1. Turn on **Settings → Features → Autopilot**. When this is off, UAM refuses
+   `/autopilot` and `/goal`.
+2. Select the shield and turn on **Autopilot** under the permissions. In a new Thread,
+   it starts with the first message. If you cannot change the switch, its line tells
+   why.
 
 **Autopilot can spend many credits.** Set a
 [[guide/usage-and-budgets#Budget|budget]] first. **Stop** ends a run at once and

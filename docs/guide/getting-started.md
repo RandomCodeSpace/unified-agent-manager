@@ -135,8 +135,8 @@ next one. Then use that port in the steps below.
 On the same machine, also through Citrix, open `http://127.0.0.1:8260/`.
 Enter the access token. This browser stays signed in for 30 days.
 
-Too many wrong tokens block sign-in for up to ten minutes. Wait, then try
-again.
+Too many wrong tokens block sign-in for up to ten minutes. Wait a few
+minutes, then try again.
 
 ### Connect from Windows
 
@@ -182,7 +182,7 @@ gives the Thread an empty folder of its own.
 A Thread is one conversation with Copilot in a Project.
 
 1. Choose **New thread**. Select your Project.
-2. Keep the model. Keep **Default · Safe**.
+2. Keep the model and **Safe**.
 3. Type "Explain what this project does" and press Enter.
 
 The answer appears in the conversation. You can close the browser while

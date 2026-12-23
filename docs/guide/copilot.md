@@ -68,23 +68,28 @@ choose. **Settings → Threads → New threads** sets the model for new Threads.
 
 ## Model visibility
 
-**Settings → Models & AI → Models** hides models from the menus. A Thread keeps a
-hidden model and can still spend with it. **You hid this model** beside its model opens
-this page. If you hide the model of your new Threads, they start on Fusion, or on the
-first visible model if Fusion is hidden too. The **New threads** page tells which one.
+**Settings → Models & AI → Models** hides models from the menus. A Thread keeps a hidden
+model and can still spend with it. The top of its model menu then says **You hid this
+model** and opens this page. If you hide the model of your new Threads, they start on
+Fusion, or on the first visible model if Fusion is hidden too. The **New threads** page
+tells which one.
 
 ## Effort
 
-The effort is how long a model thinks. It is in the settings chip. **Default**
-leaves it to Copilot. A higher effort costs more. The
-[[guide/usage-and-budgets#Usage and credits|estimate]] in the model menu helps you
-to compare.
+The effort is how long a model thinks. A higher effort costs more. The
+[[guide/usage-and-budgets#Usage and credits|estimate]] in the model menu helps you to
+compare.
+
+Open the model menu. The track under the list has one stop for each level of the
+chosen model, from **Faster** to **More thorough**. Select a stop. **Default** takes
+your choice back and leaves the level to Copilot. If your plan does not have a level,
+the menu tells why.
 
 ## Context size
 
-Some models can read a longer conversation. Choose it in the settings chip. **Long
-context can cost more.** A change of the model sets the effort and the size back
-to **Default** when the new model does not have them.
+Some models can read a longer conversation. Choose this under the effort in the model
+menu. **Long context can cost more.** A change of the model sets the effort and the size
+back to **Default** when the new model does not have them.
 
 ## Agent
 

@@ -46,35 +46,34 @@ message** opens a shortened one.
 
 ## Composer layout
 
-Enter sends when idle. Shift+Enter adds a line. Prompt text can be up to
-256 KiB. On the first line, press Up to recall earlier prompts. Down past
-the newest prompt or Escape returns to your draft. Editing recalled text
-makes it your draft. Review the selected files and uploads separately,
-since recalling a prompt changes only the text.
+The row under the text has the same buttons in each Thread. Each button has one
+subject.
 
-The row under the text has the same controls in every Thread: attach,
-the model, and one settings chip such as **High · Safe**. At the right
-are the branch, **Stop** while a turn runs, and Send. An unknown price
-means UAM has no price for that model.
+| Button | What you do there |
+|---|---|
+| **Attach**, the paper clip | Add files. |
+| **The model**, such as **GPT-6 Luna Low** | Choose who works and how hard: the [[guide/copilot#Models|model]], its [[guide/copilot#Effort|effort]] and, if the model has a choice, the [[guide/copilot#Context size|context size]]. |
+| **The shield**, such as **Safe** | Choose what the agent may do: the [[guide/approvals-and-safety|permission]] and, if it is on in Settings, **Autopilot**. |
+| **The ring**, such as **42%** | See how full the context is. It opens the **Tools** panel: context, usage, agent, style, skills and folders. |
 
-The settings chip opens one menu for effort, permissions, execution mode
-(when Autopilot is on in Settings) and context size. Its last rows open
-the **Tools** panel: **Context 42% used**, **Usage**, **Agent** and the
-other tabs the Thread has. The chip shows **Allow all** and **Autopilot**
-in the attention colour. When the context is 80% full or more, it also
-shows the share, for example **Context 91%**. On a phone the chip shows
-only these warnings, or **…**. Model and agent usage can describe the
-same requests, so avoid adding those totals together. See
-[[guide/usage-and-budgets]].
+At the right are the branch, **Stop** while a turn runs, and Send.
 
-In a new Thread, also choose
-[[guide/git-and-gitlab#Branches and worktrees|where the work runs]].
-In an existing Thread, a draft and uploaded files can survive a reload.
-Before the first send, only the new draft's text is kept.
+- **Two colours warn you.** **Allow all** and **Autopilot** have the attention colour.
+  The ring changes its colour from 80%.
+- No word for the effort means that the model uses its default.
+- Before Copilot reports the context, **…** opens the **Tools** panel. An
+  [[guide/copilot#Agent|agent of your own]] shows its name beside the ring.
+- **On a phone or in a narrow window**, the branch goes first, then the effort and a
+  part of the model's name. **Safe** is only the shield, and Autopilot beside
+  **Allow all** is a sign with two arrows. While a turn runs and you type on a very
+  small phone, the ring comes back after you send.
+- A settled or archived Thread is read-only. Its row shows the state and **Reopen** or
+  **Unarchive**. In a narrow row, one button shows its model, permission and branch.
 
-You can type as soon as you choose a Thread. The text goes to that
-Thread, after the draft it holds, also while the Thread still loads. Send
-waits until it has loaded.
+A message can have 256 KiB. On the first line, Up brings back earlier messages,
+without their files. Escape returns to your draft. UAM keeps the draft of a
+Thread, with uploaded files, when you reload the page. You can type while a Thread
+still loads. Send waits until it has loaded.
 
 ## Work column
 
