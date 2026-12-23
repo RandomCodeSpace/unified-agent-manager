@@ -29,21 +29,24 @@ Open **Settings → Server → Health** when something does not work. Each line
 is one check: **OK**, look at this, or **broken**, with what UAM found. A
 line that is not OK names the next step, or has a button for the Settings
 page that takes it. The checks run when the page opens and when you choose
-**Check again**, never by themselves. A check that has not answered after
-10 seconds says so.
+**Check again**, never by themselves. They only read: a look at the page
+starts and restarts nothing. A check that has not answered after 10 seconds
+says so.
 
 - **UAM**, its version and whether an installed one waits for a restart.
 - **GitHub Copilot**: the CLI against the oldest release UAM accepts, the
-  sign-in, the runtime, and Node.js when the CLI needs it.
+  sign-in, the runtime, and Node.js when the CLI needs it. While Copilot does
+  not run, the sign-in is the one UAM knew last.
 - **Git**, **GitHub CLI** and **GitLab**, one line for each GitLab host your
   Projects use. A missing GitHub CLI needs a look only while a feature that
   uses it is on.
-- **Proxy and certificates**: which of the known variables are set, by name
-  only, and which of them a start at boot does not get. The boot service
-  does not take them from your shell. Put them as `NAME=value` lines in
-  `~/.config/environment.d/uam.conf`.
+- **Proxy and certificates**: which of the
+  [[#Proxy and certificates|variables]] the running service has, by name only,
+  and which of them a start at boot does not get.
 - **Boot service**: whether UAM starts at boot.
-- **Disk**, the newest **Backup** (a look after 30 days without one), the
+- **Disk**: the free space for the settings and the worktrees, and whether UAM
+  can write there.
+- The newest **Backup** (a look after 30 days without one), the
   size of the data and the log, and the **Last error** in the log.
 
 The Settings icon has a red mark while UAM knows, without a check, that

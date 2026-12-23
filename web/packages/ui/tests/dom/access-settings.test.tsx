@@ -38,8 +38,13 @@ describe('Settings → UAM and access → Access', () => {
     subscribed('https://push.example/this');
     const signOutOthers = vi.fn(async () => {});
     const { user, onLogout } = show({ signOutOthers });
+    // Red is for the confirm step only.
+    const red = (el: HTMLElement) => /(^|\s)(bg|text)-(error|destructive|danger)/.test(el.className);
+    for (const name of ['Sign out all other browsers', 'Make a new access token'])
+      expect(red(screen.getByRole('button', { name }))).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Sign out all other browsers' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Sign out all other browsers?' });
+    expect(red(within(ask).getByRole('button', { name: 'Sign out others' }))).toBe(true);
     expect(signOutOthers).not.toHaveBeenCalled();
     await user.click(within(ask).getByRole('button', { name: 'Sign out others' }));
     expect(await screen.findByText('All other browsers are signed out.')).toBeTruthy();

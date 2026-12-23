@@ -50,6 +50,8 @@ describe('Settings → Health', () => {
     const { user, onOpenPage } = show({ health: read });
     const uam = await row('UAM');
     expect(uam.getByText('OK')).toBeTruthy();
+    // UAM is a word here, not the mark.
+    expect(screen.getByRole('list', { name: 'Checks' }).querySelector('[data-uam-name]')).toBeNull();
     expect(uam.getByText('v1.2.3 is running.')).toBeTruthy();
     expect(uam.queryByRole('button')).toBeNull();
     const signIn = await row('GitHub Copilot sign-in');
