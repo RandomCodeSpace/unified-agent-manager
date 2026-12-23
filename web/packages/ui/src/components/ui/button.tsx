@@ -33,9 +33,9 @@ export const rowClass = `relative flex w-full min-w-0 items-center gap-2 ${corne
 
 /**
  * DESIGN.md buttons (Tactile): 8px continuous rectangles at every size, `ui` 13/500. Primary is the `accent-fill`
- * with a top highlight; `ink` is the neutral strong fill; secondary is the grey tonal `fill`
- * under the tonal highlight; `tinted` and `danger` are the accent and error tints; ghost and subtle have no fill at
- * rest. Each steps up its own ramp on hover and press, at once (fills never transition). Red (`destructive`, `danger`)
+ * with a top highlight, for the one main action of a place; secondary is the grey tonal `fill` under the tonal
+ * highlight, also for the action each row of a list has; `tinted` and `danger` are the accent and error tints; ghost and
+ * subtle have no fill at rest. Each steps up its own ramp on hover and press, at once (fills never transition). Red (`destructive`, `danger`)
  * is a confirm step's own button and Stop's; a button that opens one, or that removes a thing, looks as those beside it
  * or quieter (ghost), as in Settings.
  * Every button answers a press on its scale: 0.97, an icon button 0.92, in over `fast` and back out on the spring.
@@ -60,7 +60,6 @@ export const buttonVariants = cva(
         warning: 'bg-warning-wash text-warning not-aria-disabled:hover:underline not-aria-disabled:active:underline',
         destructive:
           'bg-destructive text-on-destructive shadow-highlight not-aria-disabled:hover:underline not-aria-disabled:active:underline',
-        ink: 'bg-primary text-on-primary shadow-highlight not-aria-disabled:hover:bg-body not-aria-disabled:active:bg-ink',
         secondary:
           'bg-fill text-ink shadow-highlight-tonal not-aria-disabled:hover:bg-fill-strong not-aria-disabled:active:bg-fill-press',
         // The quieter call to action beside a primary ("Open diff", a popover's "Compact").

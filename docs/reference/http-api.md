@@ -77,7 +77,7 @@ value is not a switch: add it to `store.WebSettings`, `Settings` and
 `GET /api/alerts` answers `{"on","host","format","notices"}`. The saved address
 is never in an answer. `error` says why it cannot be used. `PATCH /api/alerts`
 takes `on`, `url`, `format` (`json`, `text` or `ntfy`) and `notices`, the kinds
-to send (`question`, `permission`, `failed`, `finished`). An empty `url` removes
+to send (`question`, `permission`, `failed`, `finished`, `disk`). An empty `url` removes
 the address and turns alerts off. `POST /api/alerts/test` sends one alert to
 the saved address and answers `{"ok","text"}`. These settings are not in
 `GET /api/settings`. See [[guide/running-the-service#Alerts to a web address]].

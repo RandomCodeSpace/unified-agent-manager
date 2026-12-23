@@ -33,8 +33,8 @@ function fakeNotifications(answer: NotificationPermission) {
 
 async function notifySwitch() {
   const { user } = renderApp('#settings');
-  await user.click(await screen.findByRole('button', { name: 'Appearance & alerts', exact: true }));
-  const card = within(await screen.findByRole('region', { name: 'Appearance & alerts' }));
+  await user.click(await screen.findByRole('button', { name: 'Appearance & notifications', exact: true }));
+  const card = within(await screen.findByRole('region', { name: 'Appearance & notifications' }));
   return { card, toggle: card.getByRole('switch', { name: 'Notify me when a thread needs me or finishes' }) };
 }
 

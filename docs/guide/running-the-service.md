@@ -83,7 +83,7 @@ paths, hosts, accounts, prompts, addresses, keys and values of variables.
 
 ## Notifications
 
-In **Settings → This browser → Appearance & alerts**, turn on **Notify me
+In **Settings → This browser → Appearance & notifications**, turn on **Notify me
 when a thread needs me or finishes** and allow notifications. On iPhone
 or iPad, [[guide/getting-started#Install as an app|add UAM to the Home Screen]],
 then sign in and enable notifications there.
@@ -113,7 +113,7 @@ notifications do not reach you on each computer. The address can be an ntfy
 topic, a Slack or Teams webhook, or a script of yours. This is off by default
 and applies to the server, not to one browser.
 
-1. Open **Settings → Server → Alerts**, enter the **Address** and choose
+1. Open **Settings → Server → Alerts to a web address**, enter the **Address** and choose
    **Save**. It must start with `https://`. `http://` works only for the
    computer that UAM runs on, such as `http://localhost:9000/`.
 2. Choose the **Format**. **Slack/Teams text** sends JSON with one field,
@@ -128,8 +128,8 @@ from the conversation, no file names and no prompt. But a title can repeat
 words of your first message. [[guide/threads#Names and titles|Rename the Thread]]
 if that is a problem. An alert is sent also while a page shows the Thread.
 
-**Plain JSON** has these fields. `kind` is `question`, `permission`, `failed`
-or `finished`, and `test` for a test. `key` is the same if UAM sends one notice again.
+**Plain JSON** has these fields. `kind` is `question`, `permission`, `failed`,
+`finished` or `disk`, and `test` for a test. `key` is the same if UAM sends one notice again.
 
 ```json
 {
@@ -179,7 +179,8 @@ of the worktrees has 1.8 GB left". **Remove old worktrees** opens
 **Settings → Threads → Projects & worktrees**. Below 100 MB the line turns
 red, and browsers with [[#Notifications]] on get one alert for this disk
 until it has space again. While a UAM page is visible on any of your
-devices, its line is enough and no alert goes. UAM stops and holds nothing.
+devices, its line is enough and no browser gets one. The
+[[#Alerts to a web address|web address for alerts]] gets one each time. UAM stops and holds nothing.
 
 The line goes from 12% or 12 GB free. If you close it, it comes back in this
 browser only when less than 100 MB is left, or after there was space again.

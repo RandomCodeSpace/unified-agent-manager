@@ -426,7 +426,7 @@ export function EChart({
                   index={index}
                   aria-label={`${index === 0 ? 'Start' : 'End'} of chart range${menuRanges.length > 1 ? ` ${i + 1}` : ''}`}
                   aria-valuetext={value}
-                  className="size-4 rounded-full border-2 border-accent bg-raised shadow-thumb outline-hidden focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-focus pointer-coarse:size-5"
+                  className="size-4 rounded-full border-2 border-accent bg-raised shadow-thumb focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-focus pointer-coarse:size-5"
                 />
               ))}
             </Slider.Control>

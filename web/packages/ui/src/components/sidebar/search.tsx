@@ -230,7 +230,7 @@ export function SearchDialog({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={searchKeys}
-          className="h-11 min-w-0 w-full bg-transparent text-ui text-ink outline-none placeholder:text-muted forced-edge"
+          className="text-ellipsis h-11 min-w-0 w-full bg-transparent text-ui text-ink outline-none placeholder:text-muted forced-edge"
         />
       </div>
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this relays arrow keys and closes the search once one opens its Thread. */}

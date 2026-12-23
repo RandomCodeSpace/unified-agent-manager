@@ -300,7 +300,7 @@ export function TaskDefaultsFields({
           {hiddenDefault && (
             <div className="mt-1.5 flex flex-col gap-1">
               <Note tone="warn" className="rounded-r-sm border-l-2 border-warning/60 bg-warning-wash px-2.5 py-1.5">
-                {`Your default, ${hiddenDefault.name}, is hidden in Settings › Models, so new threads start on ${model?.name ?? value.model}.`}
+                {`You hid your default model, ${hiddenDefault.name}, from the menus. New threads start on ${model?.name ?? value.model} until you show it again or pick another.`}
               </Note>
               <div className="flex flex-wrap gap-x-3">
                 <Button variant="link" disabled={disabled} onClick={hiddenDefault.onShow}>

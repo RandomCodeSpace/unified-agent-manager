@@ -146,13 +146,11 @@ export function SidebarRail({
           side="right"
           onSuggestSettle={actions.onSuggestSettle}
         />
-        <div className="relative flex w-rail-collapsed justify-center">
-          <NewTaskButton actions={actions} side="right" />
-          <CanSettleButton sessions={sessions} rail />
-        </div>
+        <NewTaskButton actions={actions} side="right" />
         <SearchButton actions={actions} project={filteredProject(projects, actions.filter)} rail />
         {anyProject && <NeedsYouButton count={count} actions={actions} rail />}
         {anyProject && <RailThreads selectedId={selectedId} activity={activity} />}
+        <CanSettleButton sessions={sessions} rail />
       </div>
       <div className="mt-auto flex shrink-0 flex-col items-center gap-[inherit]">
         <ConnectionMark connection={connection} side="right" />

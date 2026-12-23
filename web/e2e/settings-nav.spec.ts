@@ -24,8 +24,8 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
   await expect(pagesOf('Models & AI')).toHaveText(['Models', 'Background AI', 'Custom providers']);
   await expect(pagesOf('Accounts')).toHaveText(['GitHub Copilot', 'GitLab']);
   await expect(railPage(page, 'Features')).toBeVisible();
-  await expect(pagesOf('Server')).toHaveText(['UAM and access', 'Health', 'Alerts', 'Session stats']);
-  await expect(pagesOf('This browser')).toHaveText(['Appearance & alerts']);
+  await expect(pagesOf('Server')).toHaveText(['UAM and access', 'Health', 'Alerts to a web address', 'Session stats']);
+  await expect(pagesOf('This browser')).toHaveText(['Appearance & notifications']);
   // A wide screen opens on Features; a page not shown yet is not in the document.
   await expect(railPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('region', { name: 'Features' })).toBeVisible();
@@ -77,7 +77,7 @@ test('the rail is one tab stop on the open page: arrow keys, Home and End move b
   await page.keyboard.press('ArrowDown');
   await expect(railPage(page, 'New threads')).toBeFocused();
   await page.keyboard.press('End');
-  await expect(railPage(page, 'Appearance & alerts')).toBeFocused();
+  await expect(railPage(page, 'Appearance & notifications')).toBeFocused();
   await page.keyboard.press('Home');
   await expect(railPage(page, 'Features')).toBeFocused();
   // Moving opens nothing; one Tab leaves the rail.
@@ -102,7 +102,7 @@ test.describe('at phone width', () => {
       // A page with no state worth a line has its name alone.
       await expect(railPage(page, 'Archived')).toHaveAccessibleDescription('');
       await expect(railPage(page, 'UAM and access')).toHaveAccessibleDescription(/^Running \S+$/);
-      await expect(railPage(page, 'Appearance & alerts')).toHaveAccessibleDescription('Theme: Match system');
+      await expect(railPage(page, 'Appearance & notifications')).toHaveAccessibleDescription('Theme: Match system');
       await expect(railPage(page, 'Custom providers')).toHaveAccessibleDescription(/^mock · \d+ models?$/);
       await expect(railPage(page, 'GitHub Copilot')).toHaveAccessibleDescription(/^Signed out/);
       // The list is the whole view: no page beside it.
@@ -183,8 +183,8 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   uam,
 }) => {
   await page.emulateMedia({ colorScheme: 'light' });
-  await openSettings(page, 'Appearance & alerts');
-  const section = page.getByRole('region', { name: 'Appearance & alerts' });
+  await openSettings(page, 'Appearance & notifications');
+  const section = page.getByRole('region', { name: 'Appearance & notifications' });
   const theme = section.getByRole('radiogroup', { name: 'Theme' });
   const motion = section.getByRole('radiogroup', { name: 'Motion' });
   const root = page.locator('html');
@@ -213,7 +213,7 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   await page.reload();
   expect(await page.evaluate(() => (window as unknown as { early: string }).early)).toBe('dark');
   await expect(root).toHaveAttribute('data-theme', 'dark');
-  await openSettings(page, 'Appearance & alerts');
+  await openSettings(page, 'Appearance & notifications');
   await expect(theme.getByRole('radio', { name: 'Dark' })).toBeChecked();
   await expect(motion.getByRole('radio', { name: 'Match system' })).toBeChecked();
   await expect(root).toHaveAttribute('data-theme', 'dark');

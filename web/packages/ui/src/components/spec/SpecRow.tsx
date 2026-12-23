@@ -47,7 +47,7 @@ import {
   type SpecCommand,
   type SpecRow as Row,
 } from '../../lib/spec';
-import { Button } from '../ui/button';
+import { Button, coarseHit } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { Meter } from '../ui/meter';
 import { Spinner } from '../ui/spinner';
@@ -236,7 +236,7 @@ function Pill({ tone, children }: Readonly<{ tone: 'attention' | 'activity'; chi
   return (
     <span
       className={cn(
-        'inline-flex h-6 shrink-0 items-center rounded-full px-2 text-ui whitespace-nowrap',
+        'inline-flex h-6 shrink-0 items-center rounded-full px-2 text-ui whitespace-nowrap max-sm:px-1.5',
         tone === 'attention' ? 'bg-attention-wash text-attention' : 'bg-activity-wash text-activity',
       )}
     >
@@ -341,7 +341,7 @@ function RestartButton({ disabled, onError }: Readonly<{ disabled: boolean; onEr
   }
   return (
     <>
-      <Button ref={setAnchor} size="sm" variant="ink" disabled={disabled || pressing} onClick={() => void press()}>
+      <Button ref={setAnchor} size="sm" variant="primary" disabled={disabled || pressing} onClick={() => void press()}>
         Restart UAM
       </Button>
       {confirm && (
@@ -485,7 +485,7 @@ export function SpecTopRow({
             <Button size="sm" disabled={off} onClick={() => void control.answer('decline')}>
               Not now
             </Button>
-            <Button size="sm" variant="ink" disabled={off} onClick={() => void control.answer('accept')}>
+            <Button size="sm" variant="primary" disabled={off} onClick={() => void control.answer('accept')}>
               Use {name}
             </Button>
           </span>
@@ -506,13 +506,13 @@ export function SpecTopRow({
       else if (row.kind === 'warning' && row.problem === 'not_for_copilot' && row.tool.setup?.mode === 'add_copilot') {
         const t = row.tool;
         action = (
-          <Button size="sm" variant="ink" disabled={off} onClick={() => openSetup(t, 'add_copilot')}>
+          <Button size="sm" variant="primary" disabled={off} onClick={() => openSetup(t, 'add_copilot')}>
             Set up for Copilot
           </Button>
         );
       } else
         action = (
-          <Button size="sm" variant="ink" disabled={off} onClick={() => void control.check()}>
+          <Button size="sm" variant="primary" disabled={off} onClick={() => void control.check()}>
             Check again
           </Button>
         );
@@ -561,7 +561,7 @@ export function SpecTopRow({
               </>
             )}
           </p>
-          <span className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
+          <span className="flex max-w-full shrink-0 flex-wrap items-center gap-1 pointer-coarse:gap-y-4">
             <Button size="sm" disabled={off} onClick={() => void control.answer('decline')}>
               Not now
             </Button>
@@ -574,7 +574,7 @@ export function SpecTopRow({
                 Set up {second.label}…
               </Button>
             )}
-            <Button size="sm" variant="ink" disabled={off} onClick={() => openSetup(first, 'init')}>
+            <Button size="sm" variant="primary" disabled={off} onClick={() => openSetup(first, 'init')}>
               {second && <FileText />}
               Set up {first.label}…
             </Button>
@@ -625,7 +625,7 @@ export function SpecTopRow({
               {issueButton}
               <Button
                 size="sm"
-                variant="ink"
+                variant="primary"
                 disabled={off || !control.canRun}
                 onClick={() => control.run(row.command)}
               >
@@ -683,7 +683,7 @@ export function SpecTopRow({
               </Button>
             )}
             {control.startNext && (
-              <Button size="sm" variant="ink" onClick={control.startNext}>
+              <Button size="sm" variant="primary" onClick={control.startNext}>
                 Start next {WORK[row.tool].thing}
                 <ArrowRight />
               </Button>
@@ -702,7 +702,7 @@ export function SpecTopRow({
         aria-label={row.kind === 'step' || row.kind === 'done' || row.kind === 'start' ? 'Spec steps' : 'Spec tools'}
         data-spec-row={row.kind}
         className={cn(
-          'flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg px-2.5 py-2',
+          'flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg px-2.5 py-2 pointer-coarse:gap-y-4',
           tone === 'warning' && 'bg-warning-wash',
           tone === 'success' && 'bg-success-wash',
         )}
@@ -826,7 +826,10 @@ function StepRow({
           aria-pressed={!!control.panelOpen}
           aria-label={`${label}, ${place}. Show the steps`}
           title="Show the steps"
-          className="-my-1 -ml-1 flex min-w-0 items-center gap-2 rounded-md py-1 pr-1.5 pl-1 outline-hidden hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-focus"
+          className={cn(
+            "relative -my-1 -ml-1 flex min-w-0 items-center gap-2 rounded-md py-1 pr-1.5 pl-1 after:absolute after:content-[''] hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-focus",
+            coarseHit,
+          )}
           onClick={control.togglePanel}
         >
           {lead}
@@ -835,7 +838,7 @@ function StepRow({
         <span className="flex min-w-0 items-center gap-2">{lead}</span>
       )}
       <span className="min-w-2 flex-1" />
-      <span className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+      <span className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 pointer-coarse:gap-y-4">
         {answering ? (
           <Pill tone="attention">Waiting for you</Pill>
         ) : feature.running ? (
@@ -912,7 +915,7 @@ function StepRow({
                   </Button>
                 )}
                 {issue?.button}
-                <Button size="sm" variant="ink" disabled={off} onClick={() => control.run(next.command)}>
+                <Button size="sm" variant="primary" disabled={off} onClick={() => control.run(next.command)}>
                   {next.label}
                   {issue?.with}
                   <ArrowRight />
@@ -1106,7 +1109,7 @@ function SetupDialog({
             {orgError ? 'Nothing is written until every file is ready' : 'Review the new files in Changes'}
           </span>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button variant="ink" disabled={!setup || !!editing || !!specsProblem} onClick={onConfirm}>
+          <Button variant="primary" disabled={!setup || !!editing || !!specsProblem} onClick={onConfirm}>
             {orgError ? 'Try again' : mode === 'init' ? 'Set up and start' : 'Set up'}
           </Button>
         </>

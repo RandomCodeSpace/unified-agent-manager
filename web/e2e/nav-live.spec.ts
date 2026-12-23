@@ -201,7 +201,7 @@ test('notifications: permission is asked only when turned on; a Thread finishing
     await a.goto('/#settings');
     await a
       .getByRole('navigation', { name: 'Settings sections' })
-      .getByRole('button', { name: 'Appearance & alerts', exact: true })
+      .getByRole('button', { name: 'Appearance & notifications', exact: true })
       .click();
     const toggle = a.getByRole('switch', { name: 'Notify me when a thread needs me or finishes' });
     await expect(toggle).not.toBeChecked();
@@ -363,7 +363,7 @@ test('the app manifest is served and the service worker registers when notificat
 
     await page
       .getByRole('navigation', { name: 'Settings sections' })
-      .getByRole('button', { name: 'Appearance & alerts', exact: true })
+      .getByRole('button', { name: 'Appearance & notifications', exact: true })
       .click();
     const toggle = page.getByRole('switch', { name: 'Notify me when a thread needs me or finishes' });
     await toggle.click();

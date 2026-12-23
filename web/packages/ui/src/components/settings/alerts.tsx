@@ -10,7 +10,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Input } from '../ui/input';
 import { Segmented } from '../ui/segmented';
 import { Switch } from '../ui/switch';
-import { Section } from './parts';
+import { SETTINGS_SEGMENTS, Section } from './parts';
 
 const FORMATS: { value: AlertFormat; label: string }[] = [
   { value: 'json', label: 'Plain JSON' },
@@ -19,14 +19,15 @@ const FORMATS: { value: AlertFormat; label: string }[] = [
 ];
 
 const KINDS: { value: AlertKind; label: string }[] = [
-  { value: 'question', label: 'Needs an answer' },
-  { value: 'permission', label: 'Needs a permission' },
-  { value: 'failed', label: 'Failed' },
-  { value: 'finished', label: 'Finished' },
+  { value: 'question', label: 'A Thread needs an answer' },
+  { value: 'permission', label: 'A Thread needs a permission' },
+  { value: 'failed', label: 'A Thread failed' },
+  { value: 'finished', label: 'A Thread finished' },
+  { value: 'disk', label: 'A disk is nearly full' },
 ];
 
 /**
- * Settings → Server → Alerts: the notices UAM also sends to one web address. The address can hold a secret, so the
+ * Settings → Server → Alerts to a web address: the notices UAM also sends to one web address. The address can hold a secret, so the
  * server gives back its host only; it is typed again to change it.
  */
 export function AlertsSettings() {
@@ -178,7 +179,7 @@ export function AlertsSettings() {
         </span>
         <Segmented
           aria-labelledby={`${id}-format`}
-          className="w-fit max-w-full"
+          className={SETTINGS_SEGMENTS}
           disabled={saving}
           value={alerts.format}
           onValueChange={(format) => void save({ format: format as AlertFormat })}
@@ -186,7 +187,7 @@ export function AlertsSettings() {
         />
       </div>
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-ui font-medium text-ink">Send when a Thread</legend>
+        <legend className="mb-1.5 text-ui font-medium text-ink">Send when</legend>
         <div className="flex flex-wrap gap-x-5 gap-y-1">
           {KINDS.map(({ value, label }) => (
             <label key={value} className="flex min-h-6 items-center gap-2 text-ui text-body pointer-coarse:min-h-11">
@@ -230,7 +231,7 @@ export function AlertsSettings() {
 
 export function AlertsPage() {
   return (
-    <Section id="alerts" title="Alerts">
+    <Section id="alerts" title="Alerts to a web address">
       <AlertsSettings />
     </Section>
   );

@@ -92,10 +92,10 @@ export function TerminalDock({
     >
       <div
         {...handleProps}
-        className="group/handle absolute inset-x-0 -top-1 z-10 flex h-2 cursor-row-resize items-center outline-hidden focus-visible:outline-2 focus-visible:outline-focus"
+        className="group/handle absolute inset-x-0 -top-1 z-10 flex h-2 cursor-row-resize items-center focus-visible:outline-2 focus-visible:outline-focus"
         title="Drag to resize · double-click to reset"
       >
-        <div className="fade-rule w-full transition-[scale] duration-100 group-hover/handle:scale-y-200 group-hover/handle:bg-accent group-hover/handle:bg-none group-focus-visible/handle:scale-y-200 group-focus-visible/handle:bg-accent group-focus-visible/handle:bg-none group-active/handle:bg-accent group-active/handle:bg-none" />
+        <div className="fade-rule w-full transition-[scale] duration-100 group-hover/handle:scale-y-200 group-hover/handle:bg-accent group-hover/handle:bg-none group-active/handle:bg-accent group-active/handle:bg-none" />
       </div>
       {/* Clips the slide to the band, so the page never gains a scrollable overflow below it. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-clip">

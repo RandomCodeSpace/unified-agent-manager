@@ -98,11 +98,11 @@ describe('settings', () => {
       const { user } = await openSettings();
       const find = screen.getByRole('searchbox', { name: 'Find a setting' });
       await user.type(find, 'theme');
-      await waitFor(() => expect(page_('Appearance & alerts').getAttribute('aria-current')).toBe('page'));
+      await waitFor(() => expect(page_('Appearance & notifications').getAttribute('aria-current')).toBe('page'));
       await user.keyboard('{Enter}');
       expect(find).toHaveProperty('value', '');
-      await section('Appearance & alerts');
-      expect(page_('Appearance & alerts').getAttribute('aria-current')).toBe('page');
+      await section('Appearance & notifications');
+      expect(page_('Appearance & notifications').getAttribute('aria-current')).toBe('page');
       expect(page_('New threads').getAttribute('aria-current')).toBeNull();
     } finally {
       media.mockRestore();
@@ -190,7 +190,7 @@ describe('settings', () => {
     await user.keyboard('{ArrowUp}{ArrowUp}');
     expect(document.activeElement).toBe(page_('New threads'));
     await user.keyboard('{End}');
-    expect(document.activeElement).toBe(page_('Appearance & alerts'));
+    expect(document.activeElement).toBe(page_('Appearance & notifications'));
     await user.keyboard('{Home}');
     expect(document.activeElement).toBe(page_('Features'));
     // Moving does not open a page; the page last focused keeps the tab stop.
@@ -281,8 +281,8 @@ describe('settings', () => {
       const { user } = await openSettings();
       expect(document.getElementById('background-ai-title')).not.toBeNull();
       expect(document.getElementById('browser-title')).toBeNull();
-      await user.click(page_('Appearance & alerts'));
-      await section('Appearance & alerts');
+      await user.click(page_('Appearance & notifications'));
+      await section('Appearance & notifications');
       await user.click(page_('New threads'));
       await section('New threads');
       expect(document.getElementById('browser-title')).not.toBeNull();
@@ -713,10 +713,10 @@ describe('settings', () => {
     expect(screen.queryByRole('button', { name: 'Add provider' })).toBeNull();
     await user.click(page_('Custom providers'));
     expect((await section('Custom providers')).getByRole('button', { name: 'Add provider' })).toBeTruthy();
-    await user.click(page_('Appearance & alerts'));
+    await user.click(page_('Appearance & notifications'));
     // The rail's group says This browser; the page does not say it again.
     expect(screen.queryByText(/Saved in this browser/)).toBeNull();
-    expect(page_('Appearance & alerts').getAttribute('aria-current')).toBe('page');
+    expect(page_('Appearance & notifications').getAttribute('aria-current')).toBe('page');
   });
 
   test('Find a setting lists the pages that hold the words, with the way back to each', async () => {
@@ -728,10 +728,10 @@ describe('settings', () => {
     expect(screen.queryByRole('region', { name: 'New threads' })).toBeNull();
     await user.clear(rail.getByRole('searchbox', { name: 'Find a setting' }));
     await fill(user, rail.getByRole('searchbox', { name: 'Find a setting' }), 'dark theme');
-    expect(await section('Appearance & alerts')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: /This browser.*Appearance & alerts/ }));
+    expect(await section('Appearance & notifications')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /This browser.*Appearance & notifications/ }));
     expect((rail.getByRole('searchbox', { name: 'Find a setting' }) as HTMLInputElement).value).toBe('');
-    expect(page_('Appearance & alerts').getAttribute('aria-current')).toBe('page');
+    expect(page_('Appearance & notifications').getAttribute('aria-current')).toBe('page');
     await fill(user, rail.getByRole('searchbox', { name: 'Find a setting' }), 'nothing like this');
     expect(screen.getAllByText('No setting matches “nothing like this”.').length).toBeGreaterThan(0);
     await user.keyboard('{Escape}');
@@ -875,7 +875,7 @@ describe('settings', () => {
       expect(tasks.getByRole('combobox', { name: 'Model' }).textContent).toContain('Fusion');
       expect(
         tasks.getByText(
-          'Your default, Claude Haiku 4.5, is hidden in Settings › Models, so new threads start on Fusion.',
+          'You hid your default model, Claude Haiku 4.5, from the menus. New threads start on Fusion until you show it again or pick another.',
         ),
       ).toBeTruthy();
       for (const field of ['Effort', 'Context size']) {
@@ -897,7 +897,7 @@ describe('settings', () => {
       await waitFor(() =>
         expect(
           tasks.queryByText(
-            'Your default, Claude Haiku 4.5, is hidden in Settings › Models, so new threads start on Fusion.',
+            'You hid your default model, Claude Haiku 4.5, from the menus. New threads start on Fusion until you show it again or pick another.',
           ),
         ).toBeNull(),
       );
@@ -926,7 +926,7 @@ describe('settings', () => {
       await waitFor(() =>
         expect(
           tasks.queryByText(
-            'Your default, Claude Haiku 4.5, is hidden in Settings › Models, so new threads start on Fusion.',
+            'You hid your default model, Claude Haiku 4.5, from the menus. New threads start on Fusion until you show it again or pick another.',
           ),
         ).toBeNull(),
       );
@@ -1276,8 +1276,8 @@ describe('settings', () => {
     await user.click(terminal);
     await waitFor(() => expect(terminal.getAttribute('aria-checked')).toBe('false'));
     expect(screen.queryByRole('switch', { name: 'Terminal', hidden: true })).toBe(terminal);
-    await user.click(page_('Appearance & alerts'));
-    const browser = await section('Appearance & alerts');
+    await user.click(page_('Appearance & notifications'));
+    const browser = await section('Appearance & notifications');
     const theme = within(browser.getByRole('radiogroup', { name: 'Theme' }));
     expect(theme.getByRole('radio', { name: 'Match system' }).getAttribute('aria-checked')).toBe('true');
     await user.click(theme.getByRole('radio', { name: 'Dark' }));

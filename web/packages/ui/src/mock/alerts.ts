@@ -1,11 +1,11 @@
-// The in-browser fake's alerts (Settings → Server → Alerts): off, without an address, until the page sets one.
+// The in-browser fake's alerts (Settings → Server → Alerts to a web address): off, without an address, until the page sets one.
 import type { Alerts, AlertsChange } from '../api';
 
 let alerts: Alerts = {
   on: false,
   host: '',
   format: 'json',
-  notices: ['question', 'permission', 'failed', 'finished'],
+  notices: ['question', 'permission', 'failed', 'finished', 'disk'],
 };
 
 /** GET and PATCH /api/alerts. */

@@ -95,7 +95,7 @@ test('Settings pages have one frame, selects no wider than 320px, a rail fade wh
   expect(Math.abs(toggle.y + toggle.height / 2 - (label.y + label.height / 2))).toBeLessThan(8);
   await page.getByRole('button', { name: 'All settings' }).click();
 
-  await openSettings(page, 'Appearance & alerts');
+  await openSettings(page, 'Appearance & notifications');
   const motion = page.getByRole('radiogroup', { name: 'Motion' });
   const system = motion.getByRole('radio', { name: 'Match system' });
   // The short word shows; the full one stays the radio's name.
