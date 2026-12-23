@@ -289,7 +289,10 @@ export function FilePreview({
   const name = dir === undefined ? target.name : dir.split('/').pop() || top;
   const takesFocus = useContext(TakesFocus);
   useEffect(() => {
-    if (takesFocus) closeButton.current?.focus({ preventScroll: true });
+    if (!takesFocus) return;
+    // Another version of a page, chosen in the panel's own menu, leaves the focus there.
+    if (target.published && document.activeElement?.closest('[role="menu"], [aria-haspopup="menu"]')) return;
+    closeButton.current?.focus({ preventScroll: true });
   }, [target, takesFocus]);
   // A folder lists in the place of the one before it.
   const browse = (folder: string, from: HTMLElement) =>

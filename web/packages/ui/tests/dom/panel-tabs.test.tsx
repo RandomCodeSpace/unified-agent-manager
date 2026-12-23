@@ -315,6 +315,50 @@ function withPages() {
   onTestFinished(() => vi.restoreAllMocks());
 }
 
+test.each([
+  ['beside the conversation', undefined],
+  ['over it', 1000],
+])('the versions of a published page share one panel %s, which gives the focus back to its card', async (_, width) => {
+  wide(width);
+  withPages();
+  const version = (n: number) => ({
+    version: n,
+    at: '2026-11-26T10:00:00Z',
+    entry: 'index.html',
+    files: 1,
+    bytes: 9,
+    call_id: `publish-${n}`,
+  });
+  const site = { id: 'site', title: 'Demo site', source: 'site', versions: [version(1), version(2)] };
+  vi.spyOn(api, 'artifacts').mockResolvedValue([site]);
+  vi.spyOn(api, 'filePreview').mockResolvedValue({ kind: 'html', stamp: '1', size: 9 } as never);
+  const { mock, user } = await openTask('t1');
+  const tool = { name: 'uam_publish', status: 'completed' };
+  mock.broadcast('item', {
+    session_id: 't1',
+    append: true,
+    item: { id: 'publish-2', kind: 'tool', time: new Date().toISOString(), tool },
+  });
+  const open = await screen.findByRole('button', { name: 'Open Demo site, version 2' });
+  await user.click(open);
+  await user.click(await screen.findByRole('button', { name: 'Version 2, choose another' }));
+  await user.click(await screen.findByRole('menuitemradio', { name: /^Version 1/ }));
+  // The keyboard stays at the menu of the versions.
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Version 1, choose another' })),
+  );
+  expect((await screen.findByTitle('Preview Demo site')).getAttribute('src')).toMatch(/\/v\/1\/$/);
+  if (width === undefined) {
+    // Its tab has the title, and says which version it is.
+    await openFromMenu(user, 'Pinned charts, 2');
+    expect(tabs()).toEqual(['Demo site', 'Pinned charts']);
+    expect(screen.getByRole('tab', { name: 'Demo site' }).title).toBe('Demo site, version 1');
+    await user.click(screen.getByRole('tab', { name: 'Demo site' }));
+  }
+  await user.click(screen.getByRole('button', { name: /^Close (preview|all tabs)$/ }));
+  await waitFor(() => expect(document.activeElement).toBe(open));
+});
+
 test('Esc in the composer leaves every panel open; from inside one it closes them', async () => {
   wide();
   withPages();
