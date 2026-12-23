@@ -284,6 +284,39 @@ test('a turn that runs again under the same timing says its end again, and a com
   expect(region()).toBe('');
 });
 
+test('"Working" is said once in a turn: not again as its own timing comes or ends, but for the turn right after it', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(start);
+  const heard: string[] = [];
+  const show = (extra: Partial<SessionDetail>) => {
+    view.rerender(draw(task(extra)));
+    act(() => vi.advanceTimersByTime(10_000));
+    const text = screen.getByRole('status').textContent;
+    if (text) heard.push(text);
+  };
+  const second = { ...timing, id: 'second' };
+  const secondOver = { ...second, ended_at: ended.ended_at };
+  const third = { ...timing, id: 'third' };
+  const view = render(draw(task({ state: 'completed', turn_timings: [ended] })));
+  // The turn starts while the last timing is still that of the turn before.
+  show({ turn_timings: [ended] });
+  show({ turn_timings: [ended, second] });
+  expect(heard).toEqual(['Working']);
+  // Its timing ends a moment before the state does. A queued message then starts the next turn without a pause.
+  show({ turn_timings: [ended, secondOver] });
+  expect(heard).toEqual(['Working']);
+  show({ turn_timings: [ended, secondOver, third] });
+  expect(heard).toEqual(['Working', 'Working']);
+  // A stop ends it: the next turn is news again.
+  show({
+    state: 'cancelled',
+    stop_reason: 'owner',
+    turn_timings: [secondOver, { ...third, ended_at: ended.ended_at }],
+  });
+  show({ turn_timings: [secondOver, { ...third, ended_at: ended.ended_at }] });
+  expect(heard.filter((text) => text === 'Working')).toHaveLength(3);
+});
+
 test('a request and the end of the turn do not wait for the slot', () => {
   vi.useFakeTimers();
   vi.setSystemTime(start);

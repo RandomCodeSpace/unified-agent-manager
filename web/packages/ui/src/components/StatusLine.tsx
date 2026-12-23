@@ -781,14 +781,20 @@ export function SubagentRetry({
 /** At most one announcement this often, but for a request and the turn's end; the latest waits for the slot. */
 const CUE_MS = 5000;
 
-type Cue = [key: string, words: string];
+/** `same` is the key under which the same news may have been said already. */
+type Cue = [key: string, words: string, same?: string];
 
 function lineCue(line: Line | null, session: SessionDetail, turnId: string): Cue {
   if (line?.kind === 'working') {
     if (line.compacting) return [`compacting ${turnId}`, 'Compacting the conversation'];
     if (line.retry) return [`retry ${line.retry.count} ${line.retry.at}`, retryWords(line.retry).cue];
     if (line.cue) return [`${line.cue.key} ${turnId}`, line.cue.words];
-    return [`turn ${turnId}`, 'Working'];
+    // A turn's own timing comes a moment after it starts, and ends a moment before the turn does.
+    const last = session.turn_timings?.at(-1);
+    const before = session.turn_timings?.at(-2);
+    return last && !last.ended_at
+      ? [`turn ${last.id}`, 'Working', `after ${before?.id}`]
+      : [`after ${last?.id}`, 'Working', `turn ${last?.id}`];
   }
   if (line?.kind === 'stopped') return [`stop ${turnId}`, line.short];
   if (line?.kind === 'ended') return [`ended ${line.id}`, `${line.name} ${line.how}`];
@@ -821,11 +827,13 @@ function cuesOf(line: Line | null, session: SessionDetail, turnId: string): Cue[
  */
 function useCue(line: Line | null, session: SessionDetail, turnId: string): string {
   const cues = cuesOf(line, session, turnId);
-  const [key, words] = cues[0];
+  const [key, words, same] = cues[0];
   const finished = `finished ${turnId}`;
   const over = key === finished;
   // A turn runs, not the compaction or the background work after one.
-  const runs = line?.kind === 'working' && !line.compacting && LIVE.includes(session.state);
+  const live = LIVE.includes(session.state);
+  const runs = line?.kind === 'working' && !line.compacting && live;
+  const rests = line?.kind !== 'working' && !live;
   const spoken = useRef<Set<string> | null>(null);
   if (spoken.current === null) spoken.current = new Set(cues.map(([k]) => k));
   const last = useRef(0);
@@ -838,6 +846,13 @@ function useCue(line: Line | null, session: SessionDetail, turnId: string): stri
     if (over) for (const old of seen) if (old !== key) seen.delete(old);
     // A turn that runs again under the same timing ends again.
     if (runs) seen.delete(finished);
+    // Nothing runs: the next turn is news, also one after a stop or a failure.
+    if (rests) for (const old of seen) if (/^(turn|after) /.test(old)) seen.delete(old);
+    if (same && seen.has(same)) {
+      // Not for the end of a turn's timing: the turn after it is news, and has the same key until its own comes.
+      if (key.startsWith('turn ')) seen.add(key);
+      return;
+    }
     if (!key || seen.has(key)) return;
     const timer = window.setTimeout(
       () => {
@@ -848,6 +863,6 @@ function useCue(line: Line | null, session: SessionDetail, turnId: string): stri
       over || key.startsWith('asks ') ? 0 : Math.max(0, last.current + CUE_MS - Date.now()),
     );
     return () => window.clearTimeout(timer);
-  }, [key, words, over, runs, finished]);
+  }, [key, words, same, over, runs, rests, finished]);
   return said.text;
 }
