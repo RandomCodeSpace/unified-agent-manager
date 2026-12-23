@@ -210,7 +210,7 @@ type webSession struct {
 	resumeTurn    string // saved until its continuation is sent (markResumeLocked)
 	// work is the running background work, kept while unchanged
 	// (runningWork), and stoppedWork what uam's stop ended of it, saved
-	// as resumeTurn is.
+	// until the agent has the prompt that names it.
 	work, stoppedWork *store.WebWork
 	// reasked is set once a startup asked the agent to ask its unanswered
 	// question again, until another prompt or the owner's answer: a later

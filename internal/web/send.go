@@ -526,6 +526,10 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.recordSpecAgentsLocked(s, in.step)
 	prevReasked, prevResume, prevProvTurn := s.reasked, resumeMark{s.resumeTurn, s.stoppedWork, s.resuming}, s.provTurn
 	m.unmarkResumeLocked(s)
+	if cut := cmp.Or(in.resume, in.resend); cut != nil {
+		// Its prompt names the work that stopped: saved until the agent has it.
+		s.stoppedWork = prevResume.work
+	}
 	if reask := in.resume != nil && in.resume.state == StateAwaitingAnswer; reask != s.reasked {
 		s.reasked = reask
 		m.dirty[s.id] = struct{}{}
@@ -590,6 +594,12 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	if err == nil || errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		m.markUsed(s, uploads)
+	}
+	if prevResume.work != nil {
+		m.mu.Lock()
+		s.stoppedWork = nil // prevResume puts it back when nothing was sent
+		m.dirty[s.id] = struct{}{}
+		m.mu.Unlock()
 	}
 	if err == nil {
 		if plan != nil && !plan.afterReply || fallback != "" {
