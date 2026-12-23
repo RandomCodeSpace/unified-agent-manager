@@ -149,7 +149,7 @@ func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 		if s.askedLocked(ix) {
 			return false
 		}
-		if ix.Hold = m.usesUAMLocked(append([]string{ix.Command}, ix.URLs...)...); ix.Hold == "" && ix.LeavesSandbox && decision == "" {
+		if ix.Hold = m.usesUAMLocked(append([]string{ix.Command, ix.ToolArgs}, ix.URLs...)...); ix.Hold == "" && ix.LeavesSandbox && decision == "" {
 			ix.Hold = sandboxHold
 		}
 		if ix.Hold != "" {

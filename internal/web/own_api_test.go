@@ -93,6 +93,7 @@ func TestEachModeDecidesAboutUsingUAM(t *testing.T) {
 			own := map[string]func(*agentapi.Interaction){
 				"command": func(ix *agentapi.Interaction) { ix.Command = "uam thread start x" },
 				"fetch":   func(ix *agentapi.Interaction) { ix.URLs = []string{"http://localhost:8443/api/settings"} },
+				"tool":    func(ix *agentapi.Interaction) { ix.ToolArgs = "map[command:uam web stop]" },
 			}
 			for id, edit := range own {
 				ix := reviewed(id, "approve", assistedApprovalModel)
@@ -101,7 +102,7 @@ func TestEachModeDecidesAboutUsingUAM(t *testing.T) {
 			}
 			// The last request says that those before it were looked at.
 			other := reviewed("other", "approve", assistedApprovalModel)
-			other.Command = "go test ./..."
+			other.Command, other.ToolArgs = "go test ./...", "map[query:uam]"
 			conv.EmitInteraction(other)
 			waitUntil(t, "the last request", func() bool {
 				return (interactionOf(t, m, s.id, "other").State == agentapi.InteractionAnswered) == tc.reviews

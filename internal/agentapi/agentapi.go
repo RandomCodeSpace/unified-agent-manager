@@ -1864,10 +1864,12 @@ type Interaction struct {
 	PathAccess string `json:"path_access,omitempty"`
 	// Command is the command text of a shell request and Cwd the folder it
 	// runs in, when the provider says; URLs are the addresses a fetch request
-	// names: for the web service's own checks.
-	Command string   `json:"-"`
-	Cwd     string   `json:"-"`
-	URLs    []string `json:"-"`
+	// names, and ToolArgs is the text of the arguments of an MCP or custom tool:
+	// for the web service's own checks.
+	Command  string   `json:"-"`
+	Cwd      string   `json:"-"`
+	URLs     []string `json:"-"`
+	ToolArgs string   `json:"-"`
 	// LeavesSandbox is set on a request to run outside the provider's
 	// sandbox, so that one Assisted leaves to a person can say so.
 	LeavesSandbox bool `json:"-"`

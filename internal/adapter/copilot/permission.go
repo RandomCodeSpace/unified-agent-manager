@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -107,6 +108,10 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 		in.URLs = []string{r.URL}
 	case *rpc.PermissionRequestHook:
 		in.Command = hookShellCommand(r.ToolName, r.ToolArgs)
+	case *rpc.PermissionRequestMCP:
+		in.ToolArgs = fmt.Sprint(r.Args) // not JSON, which escapes the texts
+	case *rpc.PermissionRequestCustomTool:
+		in.ToolArgs = fmt.Sprint(r.Args)
 	}
 	switch r := d.PromptRequest.(type) {
 	case *rpc.PermissionPromptRequestPath:

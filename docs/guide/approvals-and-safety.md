@@ -156,6 +156,9 @@ cannot use Assisted.
 In Safe and Assisted, UAM always leaves them to you, also if the reviewer
 approves or if you allowed such commands for the session.
 
+In Assisted, this also applies to what an MCP tool gets. A tool that you allowed for
+the session does not ask again.
+
 UAM looks for these commands, its port and its public addresses in the text of the
 request. Thus it can also ask about a harmless command that has the same words or
 number, and it cannot predict all that a script does. If too many of these commands

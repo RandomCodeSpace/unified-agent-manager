@@ -120,6 +120,18 @@ func TestWebPermissionCarriesItsCommandAndAddresses(t *testing.T) {
 			}
 		})
 	}
+	// A request for a tool carries the texts of its arguments as they are.
+	args := map[string]any{"note": "first\nuam web stop", "to": []any{map[string]any{"port": 8443.0}}}
+	for name, request := range map[string]rpc.PermissionRequest{
+		"MCP tool":    &rpc.PermissionRequestMCP{ServerName: "s", ToolName: "t", Args: args},
+		"custom tool": &rpc.PermissionRequestCustomTool{ToolName: "t", Args: args},
+	} {
+		h := openWeb(t)
+		h.fs.onEvent(ev("request", &rpc.PermissionRequestedData{RequestID: "permission", PermissionRequest: request}))
+		if ix := h.sink.interaction("permission"); ix == nil || ix.Command != "" || !strings.Contains(ix.ToolArgs, "first\nuam web stop") || !strings.Contains(ix.ToolArgs, "port:8443]") {
+			t.Errorf("%s = %+v, want the texts of its arguments", name, ix)
+		}
+	}
 	// A shell request says the folder its command runs in.
 	h, cwd := openWeb(t), "/work/sub"
 	h.fs.onEvent(ev("request", &rpc.PermissionRequestedData{RequestID: "permission", PermissionRequest: &rpc.PermissionRequestShell{FullCommandText: "ls", ResolvedWorkingDirectory: &cwd}}))
