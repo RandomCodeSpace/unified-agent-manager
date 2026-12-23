@@ -702,6 +702,11 @@ const LOOKS = [
     false,
   ],
   [
+    'components/ui/menu.tsx',
+    /it\.detail && 'items-start \[&>svg\]:mt-0\.5'/,
+    'the icon of a menu item with two lines stands beside the first',
+  ],
+  [
     'components/workColumn/parts.tsx',
     /px-2 text-caption font-semibold pointer-coarse:h-11'/,
     'a head of the work column that opens something is 44px high on touch, as the rows under it',
@@ -715,6 +720,11 @@ const LOOKS = [
     'components/FolderPicker.tsx',
     /'max-w-full px-1 font-normal pointer-coarse:min-w-11'/,
     'a short folder of the path is 44px wide on touch',
+  ],
+  [
+    'components/StartPicker.tsx',
+    /after && 'min-w-0 shrink'/,
+    '"Start now" is never cut; only the name of a Thread to wait for gives way',
   ],
 ];
 
