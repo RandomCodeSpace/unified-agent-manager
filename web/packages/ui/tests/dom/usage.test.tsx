@@ -2,12 +2,13 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { AppContext, dateTime, timeAgo, type AppContextValue } from '../../src/components/common';
+import { AppProvider, dateTime, timeAgo, type AppContextValue } from '../../src/components/common';
 import { UsageButton } from '../../src/components/UsageButton';
 import { ModelRows } from '../../src/components/UsageModels';
 import { groupUsageModels } from '../../src/lib/token-usage';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
 import { composer, renderApp, sidebar } from './render';
+import type { AccountUsage } from '../../src/api';
 
 beforeEach(() => {
   vi.spyOn(api, 'tokenPrices').mockResolvedValue(tokenPriceFixture());
@@ -95,9 +96,9 @@ describe('Usage popover', () => {
       overage: 0,
     };
     const renderQuota = (stale: boolean) => (
-      <AppContext.Provider value={{ usage: { quotas: [quota], stale }, meta: null } as AppContextValue}>
+      <AppProvider value={{ meta: null } as AppContextValue} usage={{ quotas: [quota], stale } as AccountUsage}>
         <UsageButton />
-      </AppContext.Provider>
+      </AppProvider>
     );
     const view = render(renderQuota(false));
     const button = screen.getByRole('button', { name: /^Usage/ });
@@ -127,11 +128,9 @@ describe('Usage popover', () => {
       reset_at: '2026-11-01T00:00:00Z',
     };
     render(
-      <AppContext.Provider
-        value={{ usage: { quotas: [quota], stale: false }, meta: null } as unknown as AppContextValue}
-      >
+      <AppProvider value={{ meta: null } as AppContextValue} usage={{ quotas: [quota], stale: false } as AccountUsage}>
         <UsageButton />
-      </AppContext.Provider>,
+      </AppProvider>,
     );
     await userEvent.setup().click(screen.getByRole('button', { name: /^Usage/ }));
     const allowance = within(await screen.findByRole('region', { name: 'Allowance' }));
@@ -151,9 +150,9 @@ describe('Usage popover', () => {
       overage: 0,
     };
     const row = (quotas: (typeof quota)[]) => (
-      <AppContext.Provider value={{ usage: { quotas, stale: false }, meta: null } as AppContextValue}>
+      <AppProvider value={{ meta: null } as AppContextValue} usage={{ quotas, stale: false } as AccountUsage}>
         <UsageButton variant="chip" />
-      </AppContext.Provider>
+      </AppProvider>
     );
     const view = render(row([quota]));
     const button = screen.getByRole('button', { name: /^Usage/ });
@@ -496,9 +495,9 @@ describe('Usage popover', () => {
     const meta = { providers: [{ name: 'copilot', models: [{ id: 'claude-sonnet-5', name: 'Claude Sonnet 5' }] }] };
     const user = userEvent.setup();
     render(
-      <AppContext.Provider value={{ usage: { quotas: [] }, meta } as unknown as AppContextValue}>
+      <AppProvider value={{ meta } as AppContextValue} usage={{ quotas: [] } as AccountUsage}>
         <UsageButton />
-      </AppContext.Provider>,
+      </AppProvider>,
     );
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
     const overview = within(await screen.findByRole('figure'));

@@ -1,5 +1,5 @@
 import type { Item } from '../api';
-import { looksLikePath, taskFile } from './markdown.ts';
+import { looksLikePath, hintPath } from './filePaths.ts';
 import { isFileDeclaration } from './transcript.ts';
 
 export const FILE_CACHE_ENTRIES = 256;
@@ -13,10 +13,6 @@ const RETRY_MS = 2_000;
 const RETRY_MAX_MS = 30_000;
 const SCROLL_COALESCE_MS = 100;
 
-export function hintPath(path: string, workdir: string): string | undefined {
-  // Tool arguments are literal paths, unlike Markdown hrefs.
-  return taskFile(path.split('/').map(encodeURIComponent).join('/'), workdir)?.path;
-}
 export function localHints(item: Item, workdir: string): string[] {
   if (!item.tool || !localTools.has(item.tool.name)) return [];
   if (item.tool.name === 'uam_show_file' && !isFileDeclaration(item)) return [];

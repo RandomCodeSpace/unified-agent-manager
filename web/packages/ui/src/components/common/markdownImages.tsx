@@ -3,7 +3,7 @@ import { useContext, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { gitLabWebHost } from '../../lib/gitlabRefs';
-import { localPath, taskFile } from '../../lib/markdown';
+import { localPath, taskFile } from '../../lib/filePaths';
 import { tempFile } from '../../lib/preview';
 import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { Lightbox } from '../Attachments';
@@ -11,9 +11,10 @@ import { GitLabItemsContext } from '../GitLabStrip';
 import { buttonVariants } from '../ui/button';
 import { MdBaseContext, MdContext, SessionContext, WorkdirContext } from './codeBlock';
 import { TempFileAction } from './markdownLinks';
+import { keptMap } from '../../lib/kept';
 
 /** Natural sizes of local images that loaded, by URL, so a block parsed again reserves the same box before the bytes arrive. */
-const imageSizes = new Map<string, { width: number; height: number }>();
+const imageSizes = keptMap<{ width: number; height: number }>(500);
 
 const IMAGE_NOTE =
   'inline-flex max-w-full items-center gap-1.5 rounded-sm bg-sunken px-2 py-1 align-middle text-caption text-body';
@@ -135,8 +136,8 @@ function LocalImage({ sessionId, path, alt }: Readonly<{ sessionId: string; path
   );
 }
 
-/** Web images the owner chose to load: kept in memory for the page's lifetime, so a remounted row keeps them. */
-const loadedImages = new Set<string>();
+/** Web images the owner chose to load: kept in memory, so a remounted row keeps them. */
+const loadedImages = keptMap<true>(500);
 
 /** Whether a web image's address is this uam server or the Thread's GitLab host (exactly). */
 function trustedImage(url: URL, gitlabHost: string | undefined): boolean {
@@ -182,7 +183,7 @@ function RemoteImage({ src, alt }: Readonly<{ src: string; alt: string }>) {
           title="Images from other sites load only when you ask"
           className="shrink-0 rounded-xs text-link underline decoration-link/40 underline-offset-2 hover:decoration-current transition-[scale] duration-100 active:scale-[0.97]"
           onClick={() => {
-            loadedImages.add(src);
+            loadedImages.set(src, true);
             setLoaded(true);
           }}
         >

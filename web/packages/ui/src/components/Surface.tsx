@@ -121,10 +121,8 @@ export function SurfaceView({
   /** The Thread, so a connected list's view and selection are remembered per Thread. */
   sessionId?: string;
 }>) {
-  const { model, updated, byId, reads, write, act, sending, sent, failed, changed, invalid, blocked } = useSurface(
-    surface,
-    onAction,
-  );
+  const { model, updated, byId, reads, write, act, unsent, sending, sent, failed, changed, invalid, blocked } =
+    useSurface(surface, onAction);
   const count = useMemo(() => drawnCount(byId, model, NODE_BUDGET), [byId, model]);
   const title = cardTitle({ components: surface.components, data_model: model });
   const titleId = title && !isHeading(byId.get(title.id)) ? title.id : null;
@@ -140,6 +138,7 @@ export function SurfaceView({
     <section
       aria-label={title?.text || undefined}
       data-surface={surface.surface_id}
+      data-draft={unsent ? '' : undefined}
       className={cn(
         'flex min-w-0 max-w-full flex-col gap-3 rounded-lg bg-raised p-4 text-ui text-body tabular-nums shadow-raised sm:px-5',
         connected.size ? 'w-full' : 'w-fit',

@@ -1,6 +1,5 @@
 import { useApi } from './ApiContext';
 import { recentProjection } from './lib/historyState';
-import { DetailsProvider } from './components/Details';
 import { X } from 'lucide-react';
 import {
   Suspense,
@@ -27,14 +26,13 @@ import {
   type SessionSummary,
 } from './api';
 import { initialState, loggedIn, reducer, type Auth } from './state';
-import { AppContext, Dot, useMedia } from './components/common';
+import { useMedia, AppProvider } from './components/common/primitives';
+import { Dot } from './components/common/status';
 import { ModelCallsContext } from './components/ModelPhase';
-import { MessageOutcomesContext, MessagePairsContext } from './components/Messages';
 import { UamMark } from './components/ui/uam';
 import { Login } from './components/Login';
 import { Home } from './components/Home';
 import { NotifyOffer } from './components/NotifyOffer';
-import { NewTaskPalette } from './components/ProjectPicker';
 const AddProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.AddProjectDialog })));
 const EditProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.EditProjectDialog })));
 import { Sidebar } from './components/Sidebar';
@@ -55,15 +53,13 @@ import {
 } from './lib/tasks';
 import { setViewing, startNotifications } from './lib/notify';
 import { clearArchive, forgetArchive } from './lib/historyArchive';
+import { clearKept } from './lib/kept';
 import { RecentTasks } from './lib/recentTasks';
 import { TaskActionsContext, TaskList, type Renaming, type TaskActions } from './components/taskActions';
-import { TryModelDialog } from './components/Assist';
 import { saveBlob } from './lib/assist';
 import { Button, corner } from './components/ui/button';
 import { AlertDialog, CommandDialog, PHONE, Sheet } from './components/ui/dialog';
 import { CoveredContext } from './components/ui/reader';
-import { ShipDialog, useShipConfirm } from './components/ShipDialog';
-import { SettleGuard, useUnsavedGuard, type UnsavedTarget } from './components/SettleGuard';
 import { TooltipProvider } from './components/ui/tooltip';
 import { readJSON, writeJSON } from './lib/storage';
 import { useChangesSheet } from './lib/useChangesSheet';
@@ -85,7 +81,7 @@ import {
 } from './lib/useHashRoute';
 import { useDrawer, useSidebar, useSidebarWidth } from './lib/useSidebar';
 import { useThreadKeys } from './lib/useThreadKeys';
-import { useThreadViews } from './lib/useThreadViews';
+import { useDropWaiting, useThreadViews } from './lib/useThreadViews';
 import { COMPOSER_ID, useTypeToCompose } from './lib/useTypeToCompose';
 import { conversation, useViewFocus } from './lib/useViewFocus';
 import { DiskNotice } from './components/DiskNotice';
@@ -99,12 +95,14 @@ import {
   LoadingPane,
   LoadingVeil,
   PaneHeader,
-  TerminalDock,
   ViewLoading,
   WorkspacePane,
   usePaneLoad,
   useTerminalDock,
 } from './components/Panes';
+import { MessageOutcomesContext, MessagePairsContext } from './lib/messageContexts';
+import { useShipConfirm } from './lib/useShipConfirm';
+import { useUnsavedGuard, type UnsavedTarget } from './lib/useUnsavedGuard';
 
 export { keysTaken, popupOpen, sessionsUpdate, threadCovered } from './lib/overlays';
 
@@ -205,6 +203,7 @@ export default function App() {
   const [routinesFor, setRoutinesFor] = useState<string | null>(() => hashRoutines());
   const [newRoutineRequest, setNewRoutineRequest] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [tryModel, setTryModel] = useState<string | null>(null);
   // New task opens a draft for a Project on its defaults; nothing exists on the service until its first Send.
   // `tick` refocuses its composer when New task is chosen again.
   const [newTask, setNewTask] = useState<NewTaskDraft | null>(null);
@@ -238,18 +237,19 @@ export default function App() {
   useEffect(() => {
     if (auth !== 'in') recentTasks.clear();
   }, [auth, recentTasks]);
-  // Signed out for any reason (sign-out, a 401, sign-in required): no transcript stays in this browser.
+  // Signed out for any reason (sign-out, a 401, sign-in required): no transcript stays in this browser, nor what the page remembers of one.
   useEffect(() => {
     if (auth === 'out') {
       sweptMembership.current = null;
       clearArchive();
+      clearKept();
     }
   }, [auth]);
 
   // Any settings frame replaces the settings object: the custom models keep one array while their JSON is unchanged.
   const customModelsJSON = JSON.stringify(state.settings.custom_models ?? []);
   const customModels = useMemo<readonly CustomModel[]>(() => JSON.parse(customModelsJSON), [customModelsJSON]);
-  const { meta, metaError, checkVersion, refreshMeta, updated } = useMeta({
+  const { meta, metaError, checkVersion, refreshMeta, updated, replacePage } = useMeta({
     api,
     auth,
     customModels: state.loaded ? customModelsJSON : null,
@@ -278,10 +278,15 @@ export default function App() {
   const viewOpen = settingsOpen || !!routinesFor;
   const viewShown = useRef(false);
   const { markLooked, opened } = useLookedMarks({ selectedId: state.selectedId, viewOpen, viewShown, LOOKED_KEY });
+  const listed = useRef(state.sessions);
+  useLayoutEffect(() => {
+    listed.current = state.sessions;
+  }, [state.sessions]);
   const setStreamKey = useEventStream({
     api,
     auth,
     selectedId: state.selectedId,
+    listed,
     dispatch,
     recentTasks,
     sweptMembership,
@@ -312,14 +317,42 @@ export default function App() {
     });
   }, [phone, setDrawerOpen]);
 
+  const { guard, askUnsaved, askArchive, changesRequest, setChangesRequest, setUnsavedOpen } = useUnsavedGuard();
+  const { askShip, shipConfirm } = useShipConfirm();
+  const dialogWaits = paletteOpen || searchOpen || !!tryModel || guard.open || shipConfirm.open;
+  const viewWaits = state.selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask());
+  const setShipOpen = shipConfirm.onOpenChange;
+  const dropDialogs = useCallback(() => {
+    setPaletteOpen(false);
+    setSearchOpen(false);
+    setTryModel(null);
+    setUnsavedOpen(false);
+    setShipOpen(false);
+  }, [setUnsavedOpen, setShipOpen]);
+  const onCodeLost = useCallback(() => {
+    replacePage().catch((e: unknown) => setNotice(`Could not open this: ${describeError(e)}`));
+  }, [replacePage]);
+  // A dialog that waits for the code closes unseen, so that the next press asks for it again.
+  const onViewsLost = useCallback(() => {
+    dropDialogs();
+    onCodeLost();
+  }, [dropDialogs, onCodeLost]);
   const {
     views,
     failed: viewsFailed,
     retry: retryViews,
   } = useThreadViews({
-    wanted: state.selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask()),
+    wanted: viewWaits,
+    dialog: dialogWaits,
     loaded: state.loaded,
     connected: state.connection === 'connected',
+    onLost: onViewsLost,
+  });
+  useDropWaiting({
+    waits: dialogWaits,
+    here: !!views,
+    place: `${state.selectedId ?? newTask?.projectId ?? hashNewTask()} ${shownAgent} ${settingsOpen} ${routinesFor}`,
+    drop: dropDialogs,
   });
 
   // Focus the composer of a Task that was just created or chosen, once it is on screen; a read-only Task has nothing to type into,
@@ -350,6 +383,14 @@ export default function App() {
       onAuthLost();
     });
   }, [onAuthLost]);
+  const resetHistory = useCallback(
+    (id: string) => {
+      recentTasks.remove(id);
+      confirmedDetail.current = null;
+      setStreamKey((k) => k + 1);
+    },
+    [recentTasks, setStreamKey],
+  );
   const onSessionUpdate = useCallback((s: SessionSummary) => dispatch({ type: 'upsert_session', session: s }), []);
   const onInteractionUpdate = useCallback(
     (sessionId: string, interaction: Interaction) => dispatch({ type: 'upsert_interaction', sessionId, interaction }),
@@ -426,13 +467,21 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [shownAgent, viewOpen, showAgent, aside]);
-  const { noteOpener, closeView } = useViewFocus({
+  const { noteOpener: noteView, closeView } = useViewFocus({
     viewOpen,
     viewShown,
     pushView,
     setSettingsOpen,
     setRoutinesFor,
   });
+  // The view itself may come later, with its own code: a dialog that waits is dropped at the press.
+  const noteOpener = useCallback(
+    (el?: Element | null) => {
+      if (!views) dropDialogs();
+      noteView(el);
+    },
+    [views, dropDialogs, noteView],
+  );
   const taskList = useMemo(
     () => ({ sessions: state.sessions, projects: state.projects, filter, openTask }),
     [state.sessions, state.projects, filter, openTask],
@@ -526,7 +575,7 @@ export default function App() {
       setRoutinesFor(null);
     });
   };
-  const ctx = useMemo(
+  const app = useMemo(
     () => ({
       meta,
       metaError,
@@ -534,7 +583,6 @@ export default function App() {
       dispatch,
       narrow,
       settings: state.settings,
-      usage: state.usage,
       refreshMeta,
       openUsage,
       openAccount,
@@ -549,7 +597,6 @@ export default function App() {
       state.loaded,
       narrow,
       state.settings,
-      state.usage,
       refreshMeta,
       openUsage,
       openAccount,
@@ -663,7 +710,6 @@ export default function App() {
     }
   }, []);
 
-  const { guard, askUnsaved, askArchive, changesRequest, setChangesRequest, setUnsavedOpen } = useUnsavedGuard();
   /** This machine's Thread in the confirmation: its forced request, and Open Changes. */
   const localTarget = useCallback(
     (id: string, kind: UnsavedTarget['kind']) =>
@@ -709,8 +755,6 @@ export default function App() {
       ),
     [api, runTask, select],
   );
-  const [tryModel, setTryModel] = useState<string | null>(null);
-  const { askShip, shipConfirm } = useShipConfirm();
   const titleToast = useTitleToast(api, state.sessions);
   const { start: watchTitle, watched: titleWatched } = titleToast;
 
@@ -995,6 +1039,7 @@ export default function App() {
       version={meta?.version}
       count={needsYouTasks}
       progressive
+      SearchDialog={views?.SearchDialog}
       customModels={customModels}
       providerIcons={!!state.settings.provider_icons}
     />
@@ -1053,7 +1098,8 @@ export default function App() {
     );
   }
   let pane: React.ReactNode;
-  const { Task, NewTaskPane } = views ?? {};
+  const { Task, NewTaskPane, DetailsProvider, TerminalDock, TryModelDialog, NewTaskPalette, SettleGuard, ShipDialog } =
+    views ?? {};
   // The terminal dock shows under a Task only; elsewhere (and under a view) it is hidden, its shell kept.
   let taskPane = false;
   let skeletonPane = false;
@@ -1080,7 +1126,7 @@ export default function App() {
         leading={leading}
       />
     );
-  } else if (shown && Task) {
+  } else if (shown && Task && DetailsProvider) {
     taskPane = !view;
     pane = (
       <DetailsProvider
@@ -1105,11 +1151,7 @@ export default function App() {
           historyRequest={state.historyRequest}
           historyItemSeq={state.historyItemSeq}
           itemSeq={state.itemSeq}
-          onHistoryReset={() => {
-            recentTasks.remove(shown.id);
-            confirmedDetail.current = null;
-            setStreamKey((k) => k + 1);
-          }}
+          onHistoryReset={resetHistory}
           sheetOpen={sheetOpen}
           expanded={expanded}
           onExpand={narrow ? undefined : expand}
@@ -1121,13 +1163,8 @@ export default function App() {
           onSessionUpdate={onSessionUpdate}
           onInteractionUpdate={onInteractionUpdate}
           leading={leading}
-          spawnedBy={
-            spawner && {
-              id: spawner.id,
-              name: taskName(spawner),
-              badge: state.projects.find((p) => p.id === spawner.project_id)?.badge,
-            }
-          }
+          spawnerName={spawner && taskName(spawner)}
+          spawnerBadge={spawner && state.projects.find((p) => p.id === spawner.project_id)?.badge}
           since={opened.id === shown.id ? opened.mark : undefined}
           rerunOf={taskName(state.sessions.find((s) => s.id === shown.rerun_of) ?? { name: '', title: '' })}
           forkSourceLive={state.sessions.some((s) => s.id === shown.fork_of)}
@@ -1190,7 +1227,7 @@ export default function App() {
   }
 
   return (
-    <AppContext.Provider value={ctx}>
+    <AppProvider value={app} usage={state.usage} onCodeLost={onCodeLost}>
       <ModelCallsContext.Provider value={state.modelCalls}>
         <MessagePairsContext.Provider value={state.messagePairs}>
           <MessageOutcomesContext.Provider value={state.messageOutcomes}>
@@ -1432,7 +1469,7 @@ export default function App() {
                           show={loading && !skeletonPane && !settingsOpen && !mismatched && !routinesShown && !newTask}
                         />
                       </div>
-                      {terminalDock.mounted && docked && (
+                      {TerminalDock && terminalDock.mounted && docked && (
                         <TerminalDock
                           key={`${terminalOpens}:${docked.project.id}:${docked.task ?? ''}`}
                           project={docked.project}
@@ -1453,24 +1490,26 @@ export default function App() {
                       )}
                     </main>
 
-                    <NewTaskPalette
-                      open={paletteOpen && !mismatched}
-                      onOpenChange={setPaletteOpen}
-                      projects={state.projects}
-                      sessions={state.sessions}
-                      selectedId={state.selectedId}
-                      filter={filter}
-                      onPick={startTask}
-                      onAddProject={actions.onAddProject}
-                      onNewRoutine={() =>
-                        showRoutines(
-                          filteredProject(state.projects, filter)?.id ?? ALL_ROUTINES,
-                          true,
-                          sidebarOpener.current,
-                        )
-                      }
-                      onAllRoutines={() => showRoutines(ALL_ROUTINES, false, sidebarOpener.current)}
-                    />
+                    {NewTaskPalette && (
+                      <NewTaskPalette
+                        open={paletteOpen && !mismatched}
+                        onOpenChange={setPaletteOpen}
+                        projects={state.projects}
+                        sessions={state.sessions}
+                        selectedId={state.selectedId}
+                        filter={filter}
+                        onPick={startTask}
+                        onAddProject={actions.onAddProject}
+                        onNewRoutine={() =>
+                          showRoutines(
+                            filteredProject(state.projects, filter)?.id ?? ALL_ROUTINES,
+                            true,
+                            sidebarOpener.current,
+                          )
+                        }
+                        onAllRoutines={() => showRoutines(ALL_ROUTINES, false, sidebarOpener.current)}
+                      />
+                    )}
                     {dialog?.kind === 'add' && (
                       <Suspense fallback={null}>
                         <AddProjectDialog
@@ -1531,18 +1570,22 @@ export default function App() {
                       busy={dialogBusy}
                       onConfirm={() => void confirmTaskDialog()}
                     />
-                    <SettleGuard {...guard} />
-                    <ShipDialog
-                      {...shipConfirm}
-                      onShip={(id, merge) =>
-                        void runTask(id, () => api.ship(id, merge), 'ship the thread').catch(() => {})
-                      }
-                    />
-                    <TryModelDialog
-                      session={state.sessions.find((s) => s.id === tryModel) ?? null}
-                      onClose={() => setTryModel(null)}
-                      onRun={(model) => rerun(tryModel ?? '', model)}
-                    />
+                    {SettleGuard && <SettleGuard {...guard} />}
+                    {ShipDialog && (
+                      <ShipDialog
+                        {...shipConfirm}
+                        onShip={(id, merge) =>
+                          void runTask(id, () => api.ship(id, merge), 'ship the thread').catch(() => {})
+                        }
+                      />
+                    )}
+                    {TryModelDialog && (
+                      <TryModelDialog
+                        session={state.sessions.find((s) => s.id === tryModel) ?? null}
+                        onClose={() => setTryModel(null)}
+                        onRun={(model) => rerun(tryModel ?? '', model)}
+                      />
+                    )}
                   </div>
                 </TooltipProvider>
               </TaskActionsContext.Provider>
@@ -1550,6 +1593,6 @@ export default function App() {
           </MessageOutcomesContext.Provider>
         </MessagePairsContext.Provider>
       </ModelCallsContext.Provider>
-    </AppContext.Provider>
+    </AppProvider>
   );
 }

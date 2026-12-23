@@ -6,25 +6,16 @@ import { formatCredits, lineCountsText } from '../../lib/cost';
 import { MARKS } from '../../lib/modelMarks';
 import { brandUses, type BrandUse } from '../../lib/models';
 import { BUDGET_REACHED, needsYouNow, putAwayWork, taskStatus, WAITING } from '../../lib/tasks';
-import {
-  InlineName,
-  ProjectBadge,
-  Sep,
-  StateLabel,
-  TaskTitle,
-  WorkingMark,
-  dateTime,
-  relTime,
-  useOffScreen,
-} from '../common';
+import { InlineName, dateTime, relTime, useOffScreen } from '../common/primitives';
+import { ProjectBadge, Sep, StateLabel, TaskTitle, WorkingMark } from '../common/status';
 import type { StatusWord } from '../common/status';
 import { ModelIcon } from '../ModelIcon';
 import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
 import { Button, rowClass as baseRowClass } from '../ui/button';
-import { ContextMenu, useLazyContextMenu } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
 import { uamText } from '../ui/uam';
 import { NAV, navRows } from './keys';
+import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
 /** A shelf row's tip: the full title, its Project with the directory (none for No Project), and when the Task was created and settled. */
 function shelfTip(s: SessionSummary, project: Project) {
@@ -552,7 +543,7 @@ export const TaskRow = memo(function TaskRow({
   return (
     <div {...context.shell}>
       {row}
-      {context.menu(<ContextMenu.Actions items={items} />)}
+      {context.menu(<ContextActions items={items} />)}
     </div>
   );
 });

@@ -104,12 +104,14 @@ function CallRow({ call }: Readonly<{ call: UtilityCall }>) {
  * load page by page, so every call kept stays reachable.
  */
 export function BackgroundAI({
+  onScreen,
   limitSetting,
   saving,
   onSaveLimit,
   onPaused,
   onPausedPurposes,
 }: Readonly<{
+  /** Its page is the one Settings shows: only then is it read again and again. */ onScreen: boolean;
   /** The saved limit; a change of it reads today's count again. */ limitSetting?: number | null;
   saving: boolean;
   onSaveLimit: (limit: number | null) => Promise<unknown>;
@@ -164,12 +166,17 @@ export function BackgroundAI({
           if (current) setError(describeError(e));
         });
     void read();
-    const timer = window.setInterval(() => void read(), REFRESH_MS);
+    // Off screen (another page of Settings, a hidden tab) one read is enough, until it shows again.
+    if (!onScreen) return () => void (current = false);
+    const reread = () => document.visibilityState === 'visible' && void read();
+    const timer = window.setInterval(reread, REFRESH_MS);
+    document.addEventListener('visibilitychange', reread);
     return () => {
       current = false;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', reread);
     };
-  }, [apply, limitSetting, reads, open, api]);
+  }, [apply, limitSetting, reads, open, onScreen, api]);
 
   async function loadOlder() {
     if (next === undefined) return;
@@ -454,12 +461,14 @@ export function searchBackgroundAI(add: AddSetting, { settings, meta }: SearchSo
 }
 
 export function BackgroundAIPage({
+  onScreen,
   saving,
   save,
   onPaused,
   onPausedPurposes,
 }: Readonly<
   Pick<SettingsSave, 'saving' | 'save'> & {
+    onScreen: boolean;
     onPaused: (paused: boolean) => void;
     onPausedPurposes: (purposes: string[], resetsAt: string) => void;
   }
@@ -531,6 +540,7 @@ export function BackgroundAIPage({
         onChange={(retitle_threads) => void save({ retitle_threads })}
       />
       <BackgroundAI
+        onScreen={onScreen}
         limitSetting={settings.utility_daily_limit}
         saving={saving}
         onSaveLimit={(utility_daily_limit) => save({ utility_daily_limit })}

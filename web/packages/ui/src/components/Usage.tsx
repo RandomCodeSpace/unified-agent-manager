@@ -13,7 +13,7 @@ import {
 } from '../api';
 import { cn } from '../lib/cn';
 import { accountQuota, formatCount, planName, quotaBurn, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
-import { dateTime, Num, timeAgo, useApp } from './common';
+import { dateTime, Num, timeAgo, useApp, useUsage } from './common';
 import { aggregateUsageModels, estimateCacheSaving, groupUsageModels } from '../lib/token-usage';
 import { Count, costText, MODEL_COLORS, modelNames, ModelRows, TokenSplitValues } from './UsageModels';
 import { Button, rowClass } from './ui/button';
@@ -103,7 +103,8 @@ export function UsageContent({
   now,
 }: Readonly<{ onClose: () => void; onAddPrices?: () => void; now: number }>) {
   const api = useApi();
-  const { usage, meta } = useApp();
+  const usage = useUsage();
+  const { meta } = useApp();
   const quotas = (usage?.quotas ?? []).filter(
     (q, _i, all) => !q.unlimited || !all.some((other) => other.provider === q.provider && !other.unlimited),
   );

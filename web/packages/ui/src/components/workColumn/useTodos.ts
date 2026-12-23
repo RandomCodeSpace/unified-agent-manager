@@ -1,17 +1,35 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, type SessionDetail, type TodoHistory } from '../../api';
+import { describeError, type SessionDetail, type TodoHistory, type TurnTiming } from '../../api';
 import { subagentName } from '../../lib/subagents';
+import { sameData } from '../../lib/sameProps';
+import { keptMap } from '../../lib/kept';
 
-/** `next` while `key` changes, else the value kept with the last key: a list rebuilt on every frame stays one reference. */
-export function useSame<T>(next: T, key: string): T {
-  const [kept, setKept] = useState({ key, value: next });
-  if (kept.key !== key) {
-    setKept({ key, value: next });
-    return next;
-  }
-  return kept.value;
+/** `next`, or the value kept from before while it says the `same`: what is built on every frame stays one reference. */
+export function useSame<T>(next: T, same: (a: T, b: T) => boolean = sameData): T {
+  const [kept, setKept] = useState(() => next);
+  if (Object.is(kept, next) || same(kept, next)) return kept;
+  setKept(() => next);
+  return next;
 }
+
+/** The turns of a Thread by what the todo lists read of them: a turn's tokens and times of waiting change without them. */
+const sameTurns = (a: readonly TurnTiming[] = [], b: readonly TurnTiming[] = []) =>
+  a.length === b.length &&
+  a.every((t, i) => {
+    const u = b[i];
+    return (
+      t === u ||
+      (t.id === u.id &&
+        t.started_at === u.started_at &&
+        t.ended_at === u.ended_at &&
+        t.user_item_id === u.user_item_id &&
+        sameData(t.todo, u.todo))
+    );
+  });
+
+const sameNames = (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>) =>
+  a.size === b.size && [...a].every(([id, name]) => b.get(id) === name);
 
 /** The todo lists uam kept for a Thread (`todoHistory`): read when `want` changes to a non-empty key, and on `read()`; `reading` until those of `want` are here. */
 export function useTodoRecords(sessionId: string, want: string) {
@@ -45,8 +63,8 @@ export interface EarlierOpen {
   asked?: string;
 }
 
-/** Each Thread's, for the life of the page. */
-const earlierKept = new Map<string, EarlierOpen>();
+/** Each Thread's. */
+const earlierKept = keptMap<EarlierOpen>(100);
 
 function useEarlierOpen(sessionId: string): [EarlierOpen, (next: EarlierOpen) => void] {
   const [open, setOpen] = useState(() => earlierKept.get(sessionId) ?? { open: false });
@@ -67,12 +85,7 @@ function useEarlierOpen(sessionId: string): [EarlierOpen, (next: EarlierOpen) =>
 export function useCurrentTodos(session: Pick<SessionDetail, 'id' | 'turn_activity' | 'turn_timings' | 'subagents'>) {
   const live = session.turn_activity?.todos;
   const known = live?.known && live.counts.total ? live : undefined;
-  const timings = useSame(
-    session.turn_timings,
-    (session.turn_timings ?? [])
-      .map((t) => `${t.id} ${t.started_at} ${t.ended_at ?? ''} ${t.user_item_id ?? ''} ${JSON.stringify(t.todo ?? '')}`)
-      .join('\n'),
-  );
+  const timings = useSame(session.turn_timings, sameTurns);
   const turns = (timings ?? []).filter((t) => t.todo?.total).length;
   const [earlierOpen, onEarlierOpen] = useEarlierOpen(session.id);
   const records = useTodoRecords(
@@ -80,9 +93,10 @@ export function useCurrentTodos(session: Pick<SessionDetail, 'id' | 'turn_activi
     (!known || earlierOpen.open || earlierOpen.asked) && turns ? String(turns) : '',
   );
   const kept = records.kept?.data?.live;
+  const { subagents } = session;
   const names = useSame(
-    new Map(session.subagents.map((a) => [a.id, subagentName(a)])),
-    session.subagents.map((a) => `${a.id} ${subagentName(a)}`).join('\n'),
+    useMemo(() => new Map(subagents.map((a) => [a.id, subagentName(a)])), [subagents]),
+    sameNames,
   );
   return {
     view: known ?? (kept?.known && kept.counts.total ? kept : undefined),

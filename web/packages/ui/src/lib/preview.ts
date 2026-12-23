@@ -1,4 +1,4 @@
-import { localPath, taskFile } from './markdown.ts';
+import { localPath, taskFile } from './filePaths.ts';
 
 /** Both the response prefix and its decoded UTF-8 text stay within this budget. */
 export const PREVIEW_BYTES = 64 * 1024;

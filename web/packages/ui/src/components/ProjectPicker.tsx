@@ -5,13 +5,14 @@ import { useId, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Project, SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { newTaskProject, searchProjects } from '../lib/tasks';
-import { HostMark, ProjectBadge, Skeleton, useApp } from './common';
+import { HostMark, ProjectBadge } from './common/status';
+import { Skeleton, useApp } from './common/primitives';
 import { Key } from './InlinePicker';
 import { Button, buttonVariants } from './ui/button';
 import { CommandDialog } from './ui/dialog';
-import { itemClass, labelClass } from './ui/menu';
 import { Popover } from './ui/popover';
 import { Tip } from './ui/tooltip';
+import { itemClass, labelClass } from './ui/floating';
 
 const inputClass =
   'h-8 min-w-0 flex-1 bg-transparent text-ui text-ink outline-none placeholder:text-muted forced-edge pointer-coarse:h-11';

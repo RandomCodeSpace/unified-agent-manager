@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import type { Option, Question } from '../../api';
 import { fieldHint } from '../../lib/answer';
+import { sameData } from '../../lib/sameProps';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
@@ -77,7 +78,14 @@ export function ActionForm({
   }
 
   return (
-    <form ref={formRef} onSubmit={submit} noValidate data-uam-form className="mt-2 flex flex-col gap-3">
+    <form
+      ref={formRef}
+      onSubmit={submit}
+      noValidate
+      data-uam-form
+      data-draft={questions.some((q, i) => !sameData(values[i] ?? [], q.field?.default ?? [])) ? '' : undefined}
+      className="mt-2 flex flex-col gap-3"
+    >
       {questions.map((q, i) => {
         const f = q.field;
         const key = `${id}-${i}`;
@@ -261,7 +269,7 @@ export function QuestionForm({
   if (disabled && questions.length === 0) return null;
 
   return (
-    <form onSubmit={submit} className="mt-2">
+    <form onSubmit={submit} data-draft={answers.some((a) => a.length) ? '' : undefined} className="mt-2">
       {questions.map((q, qi) => (
         <ChoiceSet
           key={qi}

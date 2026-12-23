@@ -34,6 +34,7 @@ export function CommentBox({
         aria-label={label}
         placeholder="What should the agent change here?"
         className="min-h-0 px-2 py-1.5"
+        onInput={(e) => e.currentTarget.toggleAttribute('data-draft', !!e.currentTarget.value.trim())}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();

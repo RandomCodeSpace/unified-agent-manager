@@ -24,20 +24,19 @@ export function useChanges({
   onChanges: (changes: ChangesData) => void;
 }>) {
   const api = useApi();
-  const [view, setView] = useState<{ sessionId: string; list: ChangesData | null; error: string | null } | null>(null);
+  // Why the last read here failed, and the list it was to replace: a list that comes in is the answer to it.
+  const [failed, setFailed] = useState<{ changes: ChangesData | null; error: string } | null>(null);
   const [tick, setTick] = useState(0);
   const request = useRef<AbortController | null>(null);
 
-  const current = view?.sessionId === session.id ? view : null;
-  const data = current?.list ?? changes;
-  const error = current ? current.error : changesError;
+  const error = failed && failed.changes === changes ? failed.error : changesError;
   // By folder, then name: the list reads like the tree it came from.
   const files = useMemo(
     () =>
-      [...(data?.supported ? data.files : [])].sort(
+      [...(changes?.supported ? changes.files : [])].sort(
         (a, b) => cmp(splitPath(a.path).dir, splitPath(b.path).dir) || cmp(a.path, b.path),
       ),
-    [data],
+    [changes],
   );
 
   const stop = useEffectEvent(() => {
@@ -52,11 +51,11 @@ export function useChanges({
       .changes(session.id, 'task', controller.signal)
       .then((list) => {
         if (controller.signal.aborted) return;
-        setView({ sessionId: session.id, list, error: null });
+        setFailed(null);
         onChanges(list);
       })
       .catch((e: unknown) => {
-        if (!controller.signal.aborted) setView({ sessionId: session.id, list: data, error: describeError(e) });
+        if (!controller.signal.aborted) setFailed({ changes, error: describeError(e) });
       })
       .finally(() => {
         if (request.current === controller) request.current = null;
@@ -93,5 +92,5 @@ export function useChanges({
     }
   }, [tick]);
   const reread = useCallback(() => setTick((t) => t + 1), []);
-  return { data, error, files, reread };
+  return { data: changes, error, files, reread };
 }

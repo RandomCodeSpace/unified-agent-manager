@@ -30,10 +30,11 @@ import { Blocks } from '../ui/blocks';
 import { Button, rowClass } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Collapse } from '../ui/collapse';
-import { ContextMenu, Menu, useLazyContextMenu, type ActionItem } from '../ui/menu';
+import { Menu, type ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
 import { UamTool } from '../ui/uam';
 import { isDiff } from './shared';
+import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
 /** A chart card loads with the first chart shown, never with the app; meanwhile it stands as the card does while its rows load. */
 const ChartCard = lazy(() => import('../Chart').then((m) => ({ default: m.ChartCard })));
@@ -395,7 +396,7 @@ export const ToolRow = memo(function ToolRow({
           <Menu.Actions items={items} />
         </Menu.Content>
       </Menu.Root>
-      {context.menu(<ContextMenu.Actions items={items} />)}
+      {context.menu(<ContextActions items={items} />)}
     </div>
   );
 });

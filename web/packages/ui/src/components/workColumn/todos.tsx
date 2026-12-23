@@ -19,12 +19,13 @@ import {
 } from '../../lib/todos';
 import { clockTime } from '../common';
 import { useActions, useScope } from '../Subagents';
-import { plural } from '../TimeSplit';
 import { Reader, type ReaderParts } from '../Todos';
 import { Button } from '../ui/button';
 import { PHONE } from '../ui/dialog';
 import { SECTION, ROW, GLYPH, Head, Fold, KeptFold, showRow } from './parts';
 import type { TodoRecords, EarlierOpen } from './useTodos';
+import { plural } from '../../lib/plural';
+import { sameData, sameProps } from '../../lib/sameProps';
 
 const TODO_GLYPH = {
   in_progress: <CircleDot aria-hidden="true" className={cn(GLYPH, 'text-activity')} />,
@@ -364,8 +365,5 @@ export const TodosSection = memo(
       </section>
     );
   },
-  (a, b) =>
-    (Object.keys(a) as (keyof typeof a)[]).every(
-      (key) => a[key] === b[key] || (key === 'view' && JSON.stringify(a.view) === JSON.stringify(b.view)),
-    ),
+  (a, b) => sameProps(a, b, { view: sameData }),
 );

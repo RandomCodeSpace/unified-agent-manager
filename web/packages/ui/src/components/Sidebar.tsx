@@ -4,7 +4,8 @@ import type { CustomModel, Project, SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { filteredProject, needsYouNow, sidebarTasks, threadTree, type ThreadActivity } from '../lib/tasks';
 import type { Connection } from '../state';
-import { BAR_ROW, Dot, Skeleton, unclearBadges, useMinuteTick } from './common';
+import { BAR_ROW, Dot, unclearBadges } from './common/status';
+import { Skeleton, useMinuteTick } from './common/primitives';
 import { CONNECTION_TEXT, CONNECTION_TONE, ConnectionWords } from './sidebar/connection';
 import {
   CanSettleButton,
@@ -18,7 +19,7 @@ import {
 import { onListKeyDown } from './sidebar/keys';
 import { useSidebarGroups, type ListRow } from './sidebar/order';
 import { TaskRow } from './sidebar/row';
-import { SearchDialog } from './sidebar/search';
+import type { SearchDialog as Search } from './sidebar/search';
 import { Shelf, shelfKeys } from './sidebar/shelf';
 import { SidebarToggle } from './sidebar/toggle';
 import { ThreadLists } from './sidebar/tree';
@@ -54,6 +55,7 @@ export const Sidebar = memo(function Sidebar({
   version,
   count = 0,
   progressive = false,
+  SearchDialog,
   customModels,
   providerIcons = false,
 }: {
@@ -70,6 +72,8 @@ export const Sidebar = memo(function Sidebar({
   count?: number;
   /** Mount the list a batch of rows per frame, so no one commit sets up every row. */
   progressive?: boolean;
+  /** The search dialog's code, once the page has it (behindHome.ts); a press on Search asks for it at once. */
+  SearchDialog?: typeof Search;
   /** Settings' custom models, one array while they are unchanged so the memoized rows keep their props. */
   customModels: readonly CustomModel[];
   /** Settings' Show provider icons on Threads: each row ends its title line with the brands of the models it used. */
@@ -113,14 +117,17 @@ export const Sidebar = memo(function Sidebar({
   const [settledAll, setSettledAll] = useState(false);
   // A row settling out of the list flashes the closed shelf's header: where it went.
   const wasActive = useRef<ReadonlySet<string>>(new Set());
+  const flash = useRef<number>(undefined);
   useEffect(() => {
     const moved = !settledOpen && settled.some((r) => wasActive.current.has(r.key));
     wasActive.current = new Set(active.map((r) => r.key));
     const header = moved && list.current?.querySelector<HTMLElement>('[data-nav="shelf:Settled"]');
     if (!header) return;
+    window.clearTimeout(flash.current);
     header.classList.add('animate-flash');
-    window.setTimeout(() => header.classList.remove('animate-flash'), FLASH_MS);
-  });
+    flash.current = window.setTimeout(() => header.classList.remove('animate-flash'), FLASH_MS);
+  }, [active, settled, settledOpen]);
+  useEffect(() => () => window.clearTimeout(flash.current), []);
   // A progressive list first mounts the rows that fill the list, then a batch per frame while it is on screen: each
   // row's menu and tip set themselves up as it mounts, and the whole list at once is a long task (a phone, a cold
   // open beside a long Thread). Rows
@@ -268,15 +275,17 @@ export const Sidebar = memo(function Sidebar({
           </div>
         </div>
       </header>
-      <SearchDialog
-        projects={projects}
-        sessions={sessions}
-        context={context}
-        selectedId={selectedId}
-        actions={actions}
-        chosen={chosen}
-        renderThread={renderThread}
-      />
+      {SearchDialog && (
+        <SearchDialog
+          projects={projects}
+          sessions={sessions}
+          context={context}
+          selectedId={selectedId}
+          actions={actions}
+          chosen={chosen}
+          renderThread={renderThread}
+        />
+      )}
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this only relays arrow keys between them. */}
       <div
         ref={list}

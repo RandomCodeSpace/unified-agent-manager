@@ -77,6 +77,7 @@ import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { Sheet } from './ui/dialog';
 import { cn } from '../lib/cn';
+import { sameData, sameFacts } from '../lib/sameProps';
 
 const SubagentBar = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentBar })));
 const SubagentView = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentView })));
@@ -97,7 +98,7 @@ interface Props {
   historyItemSeq: Record<string, number>;
   /** The newest frame that changed the transcript's items (State.itemSeq): a page read ahead is used only if read after it. */
   itemSeq: number;
-  onHistoryReset: () => void;
+  onHistoryReset: (id: string) => void;
   sheetOpen: boolean;
   expanded: boolean;
   onExpand?: (expanded: boolean) => void;
@@ -114,7 +115,8 @@ interface Props {
   /** Leading header control (the drawer button on narrow screens). */
   leading?: ReactNode;
   /** The Thread that started this one (`spawned_by`), with its Project's badge; undefined when that Thread is gone. */
-  spawnedBy?: { id: string; name: string; badge?: Badge };
+  spawnerName?: string;
+  spawnerBadge?: Badge;
   /** When the owner last had the Task on screen, before this visit; "Since you left" counts from it. */
   since?: string;
   /** The name of the Task whose last message this one runs again (`rerun_of`); empty when that Task is gone or unnamed. */
@@ -154,7 +156,8 @@ export const Task = memo(
     onSessionUpdate,
     onInteractionUpdate,
     leading,
-    spawnedBy,
+    spawnerName,
+    spawnerBadge,
     since,
     rerunOf,
     forkSourceLive,
@@ -443,8 +446,8 @@ export const Task = memo(
       issue,
       ship: session.ship,
     };
-    const workLinks = useSame(nextLinks, JSON.stringify(nextLinks));
-    const linkSession = useSame(session, `${session.id} ${session.state} ${JSON.stringify(session.queue ?? [])}`);
+    const workLinks = useSame(nextLinks);
+    const linkSession = useSame(session, sameQueue);
     const gitlabShown = hasGitLab(gitlabState);
     const linksShown = hasLinks(workLinks, gitlabShown, links.available);
     const workShown = !!currentTodos || todoTurns.length > 0 || agentsShown || !!totals || linksShown;
@@ -599,8 +602,8 @@ export const Task = memo(
                                 </Suspense>
                               ) : (
                                 <TaskHeader
-                                  spawnerName={spawnedBy?.name}
-                                  spawnerBadge={spawnedBy?.badge}
+                                  spawnerName={spawnerName}
+                                  spawnerBadge={spawnerBadge}
                                   leading={leading}
                                   session={session}
                                   project={project}
@@ -838,8 +841,12 @@ export const Task = memo(
       </FileReferencesProvider>
     );
   },
-  (prev, next) => !!next.leaving && prev.session === next.session,
+  (prev, next) => (!!next.leaving && prev.session === next.session) || sameFacts(prev, next),
 );
+
+/** What the links section reads of the Thread itself. */
+const sameQueue = (a: SessionDetail, b: SessionDetail) =>
+  a.id === b.id && a.state === b.state && sameData(a.queue ?? [], b.queue ?? []);
 
 const NO_WAITING: Interaction[] = [];
 

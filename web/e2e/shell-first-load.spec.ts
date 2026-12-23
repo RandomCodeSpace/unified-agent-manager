@@ -1,4 +1,5 @@
 // What the page asks for before it shows, and a Thread opened before its code is there (web/packages/ui/src/App.tsx).
+import { gzipSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
 import {
   conversation,
@@ -14,9 +15,10 @@ import {
 } from './harness';
 
 /** The code of a Thread, open or new: Home shows none of it. */
-const THREAD_CODE = /\/assets\/Task-[\w-]+\.js$/;
+const THREAD_CODE = /\/assets\/behindHome-[\w-]+\.js$/;
 
-test('Home shows without the code of a Thread, which comes in once the page is idle', async ({ page }) => {
+/** Holds that code back until `answer`; `asked` resolves when the page asks for it. */
+async function hold(page: Page) {
   let ask = () => {};
   const asked = new Promise<void>((resolve) => (ask = resolve));
   let answer = () => {};
@@ -26,12 +28,34 @@ test('Home shows without the code of a Thread, which comes in once the page is i
     await answered;
     await route.continue();
   });
-  // Home is whole while the code is held back, and the page itself names none of it.
+  return { asked, answer };
+}
+
+test('Home shows without the code of a Thread, which comes in once the page is idle', async ({ page }) => {
+  const { asked, answer } = await hold(page);
+  // Home is whole while the code is held back.
   await openHome(page);
-  expect(await (await page.request.get('/')).text()).not.toMatch(/\/assets\/(?:Task|Composer|Interactions|SpecRow)-/);
   // Nobody opened a Thread: the page asked by itself.
   await asked;
   answer();
+});
+
+test('the page as it was built names all of its first load, under 270 KB of gzip and without the code of a Thread', async ({
+  page,
+}) => {
+  const html = await (await page.request.get('/')).text();
+  const files = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1]);
+  expect(files.filter((file) => THREAD_CODE.test(file))).toEqual([]);
+  let bytes = 0;
+  for (const file of files) {
+    const code = await (await page.request.get(file)).body();
+    bytes += gzipSync(code).length;
+    // What a file imports at once is named by the page too, so nothing of the first load is missing in the sum.
+    for (const [, name] of file.endsWith('.js') ? code.toString().matchAll(/(?:from|import)\s*"\.\/([^"]+\.js)"/g) : [])
+      expect(files).toContain(`/assets/${name}`);
+  }
+  expect(bytes).toBeGreaterThan(100_000);
+  expect(bytes).toBeLessThan(270_000);
 });
 
 test('a Thread opened before its code is there shows a skeleton, then its reply with the composer focused', async ({
@@ -43,12 +67,7 @@ test('a Thread opened before its code is there shows a skeleton, then its reply 
   const url = await startThread(page, project, 'say it');
   await expect(conversation(page).getByText('It is said.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  let answer = () => {};
-  const answered = new Promise<void>((resolve) => (answer = resolve));
-  await page.route(THREAD_CODE, async (route) => {
-    await answered;
-    await route.continue();
-  });
+  const { answer } = await hold(page);
   await openHome(page);
   await page.locator(`button[data-nav="${url.split('#task=')[1]}"]`).click();
   await expect(page.getByLabel('Loading conversation')).toBeVisible();
@@ -56,10 +75,21 @@ test('a Thread opened before its code is there shows a skeleton, then its reply 
   answer();
   await expect(conversation(page).getByText('It is said.')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
+});
 
-  // A new Thread's draft waits in the same way.
+test("a new Thread's draft on a page without its code waits for it, then takes the focus", async ({
+  page,
+  project,
+}) => {
   await openHome(page);
   await newThread(page, project);
+  const { asked, answer } = await hold(page);
+  await page.reload();
+  await asked;
+  await expect(page.getByLabel('Loading', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
+  answer();
+  await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
 });
 
@@ -139,4 +169,33 @@ test('with neither code nor detail a Thread says so, and opens by itself when th
   for (const connect of waiting) connect();
   await expect(conversation(page).getByText('Two is said.')).toBeVisible();
   expect(await same()).toBe(true);
+});
+
+test('a search whose code does not load loads the page anew once, and opens when its code is there', async ({
+  page,
+}) => {
+  // How often the page on screen asked for the code.
+  let asked = 0;
+  page.on('request', (request) => {
+    if (request.isNavigationRequest()) asked = 0;
+    else if (THREAD_CODE.test(request.url())) asked++;
+  });
+  await page.route(THREAD_CODE, (route) => route.abort());
+  await openHome(page);
+  const connected = page.getByRole('status').filter({ hasText: /^Connected$/ });
+  await expect(connected).toBeAttached();
+  const mark = () => page.evaluate(() => void ((window as unknown as { same: boolean }).same = true));
+  await mark();
+  const search = page.getByRole('button', { name: 'Search threads' });
+  await search.click();
+  await page.waitForFunction(() => !(window as unknown as { same?: boolean }).same);
+  // The new page asks for the code by itself, and again if the connection came after that. It gets none and stays:
+  // only a press loads a page anew.
+  await expect(connected).toBeAttached();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await mark();
+  await page.unroute(THREAD_CODE);
+  await search.click();
+  await expect(page.getByRole('dialog', { name: 'Search threads' })).toBeVisible();
+  expect(await page.evaluate(() => !!(window as unknown as { same?: boolean }).same)).toBe(true);
 });

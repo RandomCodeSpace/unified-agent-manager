@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_SDD_FIRST, type SddFirstField, type Settings, type SettingsPatch, type SpecTool } from '../../api';
 import { FIRST_KEY, specToolAvailable } from '../../lib/spec';
-import { useApp, Note } from '../common';
+import { Note, useSettings } from '../common';
 import { OrgSourceChip } from '../spec/OrgFiles';
 import { StepAgentsTable, stepAgentProvider, useStepAgentChoices } from '../spec/StepAgents';
 import { SddExtensions } from '../SddExtensions';
@@ -615,7 +615,7 @@ export function SddPage({
     project?: string;
   }
 >) {
-  const { settings } = useApp();
+  const settings = useSettings();
   return (
     <Section
       id="sdd"

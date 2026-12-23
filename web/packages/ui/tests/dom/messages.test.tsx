@@ -13,7 +13,7 @@ import {
   type SessionSummary,
   type TurnTiming,
 } from '../../src/api';
-import { MessageOutcomesContext, MessagePairsContext } from '../../src/components/Messages';
+import { MessageOutcomesContext, MessagePairsContext } from '../../src/lib/messageContexts';
 import { LinksSection } from '../../src/components/workColumn/links';
 import { peerText } from '../../src/lib/transcript';
 import { Transcript } from '../../src/components/Transcript';

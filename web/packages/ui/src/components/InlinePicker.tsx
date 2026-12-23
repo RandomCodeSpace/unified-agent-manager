@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
-import { Loading } from './common';
+import { Loading } from './common/primitives';
 import { rowClass } from './ui/button';
 
 export interface PickerItem {

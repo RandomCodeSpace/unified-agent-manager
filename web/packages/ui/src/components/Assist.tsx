@@ -4,16 +4,17 @@ import { useEffect, useState } from 'react';
 import { describeError, provider, type SessionDetail, type SessionSummary } from '../api';
 import { suggestionKey } from '../lib/assist';
 import { modelChoices } from '../lib/models';
-import { Note, useApp } from './common';
+import { Note, useApp, useSettings } from './common';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { Select } from './ui/select';
 import { Tip } from './ui/tooltip';
+import { keptMap } from '../lib/kept';
 
 /* ---------- Suggested replies ---------- */
 
 /** The replies fetched for each Task, by the item its transcript ended with, so a remount never asks again. */
-const suggested = new Map<string, { key: string; replies: string[] }>();
+const suggested = keptMap<{ key: string; replies: string[] }>(100);
 
 /**
  * The reply the owner would likely send next, once a turn has completed with an answer: the first of the
@@ -23,7 +24,7 @@ const suggested = new Map<string, { key: string; replies: string[] }>();
  */
 export function useSuggestion(session: SessionDetail, hidden: boolean): string {
   const api = useApi();
-  const { settings } = useApp();
+  const settings = useSettings();
   const key = settings.suggest_replies === false ? '' : suggestionKey(session, session.recent_items ?? session.items);
   const [, setFetched] = useState(0);
   useEffect(() => {

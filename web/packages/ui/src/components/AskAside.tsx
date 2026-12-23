@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useApi } from '../ApiContext';
-import { describeError, type ApiClient, type Aside, type AsideAnswer, type Command, type SessionDetail } from '../api';
+import { describeError, type ApiClient, type Aside, type Command, type SessionDetail } from '../api';
 import { asideQuestion, asideTurn } from '../lib/aside';
 import { cn } from '../lib/cn';
 import { Markdown, clockTime, dateTime } from './common';
@@ -22,6 +22,7 @@ import { Clamp, PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
 import { HelpTip } from './ui/tooltip';
 import { uamText } from './ui/uam';
+import { NONE, merged, readOf, subscribe, waits, write, type LocalAside, type TaskAsides } from '../lib/asides';
 
 /** `/btw <question>`: a question to the open conversation, answered by its current model, kept with the Task and never sent to the agent. A bare `/btw` shows the Task's asides. */
 export const ASIDE_COMMAND = 'btw';
@@ -49,70 +50,6 @@ export function withAside(commands: readonly Command[], open: boolean): Command[
   return open ? both.open : both.closed;
 }
 
-/** An aside this page asked that the Task has not kept: waiting, failed, or answered when keeping it failed. */
-export interface LocalAside {
-  question: string;
-  asked_at: string;
-  /** The turn it will belong to, as this page sees the transcript; the kept record's is the service's. */
-  turn: string;
-  working: boolean;
-  answer?: AsideAnswer;
-  error?: string;
-}
-
-/** A Task's kept asides, oldest first, read once per page (and again after the stream reconnects), and this page's own one. */
-interface TaskAsides {
-  kept: readonly Aside[];
-  read: 'no' | 'reading' | 'yes' | 'failed';
-  local: LocalAside | null;
-}
-
-const NONE: TaskAsides = { kept: [], read: 'no', local: null };
-let pages = new WeakMap<object, Map<string, TaskAsides>>();
-const listeners = new Set<() => void>();
-const subscribe = (fn: () => void) => {
-  listeners.add(fn);
-  return () => {
-    listeners.delete(fn);
-  };
-};
-const readOf = (owner: object, task: string) => pages.get(owner)?.get(task) ?? NONE;
-function write(owner: object, task: string, change: (t: TaskAsides) => TaskAsides) {
-  let page = pages.get(owner);
-  if (!page) pages.set(owner, (page = new Map()));
-  page.set(task, change(readOf(owner, task)));
-  listeners.forEach((fn) => fn());
-}
-/** Forgets every page's asides, as a reload does (tests start from an empty page). */
-export function forgetAsides() {
-  pages = new WeakMap();
-}
-
-const asked = (a: { asked_at: string }) => Date.parse(a.asked_at);
-/** `kept` with `more` it lacks, oldest first. Kept asides never change, so one seen twice is the same. */
-function merged(kept: readonly Aside[], more: readonly Aside[]): readonly Aside[] {
-  const ids = new Set(kept.map((a) => a.id));
-  const add = more.filter((a) => !ids.has(a.id));
-  return add.length ? [...kept, ...add].sort((a, b) => asked(a) - asked(b)) : kept;
-}
-
-/** A kept aside: the Task's `aside` event. It can come before the reply to this page's own question, which it then stands for. */
-export function keepAside(owner: ApiClient, task: string, aside: Aside) {
-  write(owner, task, (t) => ({
-    ...t,
-    kept: merged(t.kept, [aside]),
-    local: waits(t.local) && t.local?.question === aside.question ? null : t.local,
-  }));
-}
-
-/** The event stream reconnected and may have missed asides: each Task read is read again when next shown. */
-export function rereadAsides(owner: ApiClient) {
-  const page = pages.get(owner);
-  if (!page) return;
-  for (const [task, t] of page) if (t.read !== 'no') page.set(task, { ...t, read: 'no' });
-  listeners.forEach((fn) => fn());
-}
-
 /** Task `task`'s asides (none for ''). The view that `load`s them (the Task's composer) reads the kept ones from the service the first time. */
 export function useTaskAsides(task: string, load = false): TaskAsides {
   const api = useApi();
@@ -127,8 +64,6 @@ export function useTaskAsides(task: string, load = false): TaskAsides {
   }, [api, task, load, t.read]);
   return t;
 }
-
-const waits = (a: LocalAside | null) => !!a && !a.answer && a.error === undefined;
 
 /**
  * This Task's asides and the one question that may wait at a time. A new question carries the latest

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type Routine } from '../../src/api';
-import { AppContext, type AppContextValue } from '../../src/components/common';
+import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { RoutinesView } from '../../src/components/Routines';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
@@ -27,11 +27,10 @@ function Routines({
     settings: events ? { ...fixture.settings, routine_events: true } : fixture.settings,
     dispatch: () => {},
     narrow: false,
-    usage: null,
     refreshMeta: () => {},
   };
   return (
-    <AppContext.Provider value={context}>
+    <AppProvider value={context}>
       <RoutinesView
         projects={projects}
         scope={scope}
@@ -40,7 +39,7 @@ function Routines({
         onOpenTask={() => {}}
         onClose={() => {}}
       />
-    </AppContext.Provider>
+    </AppProvider>
   );
 }
 

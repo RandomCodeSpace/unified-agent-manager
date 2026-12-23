@@ -454,7 +454,7 @@ const LOOKS = [
     'the Settings rail fades at its foot while pages are below, and the fade rests in the bottom padding at the end',
   ],
   [
-    'components/ui/menu.tsx',
+    'components/ui/floating.ts',
     /'max-h-\(--available-height\) max-w-\[min\(var\(--available-width\),calc\(100vw-16px\)\)\] /,
     'a menu is no wider than the screen inside its collision padding',
   ],

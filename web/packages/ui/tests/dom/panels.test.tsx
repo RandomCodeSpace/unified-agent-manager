@@ -333,7 +333,10 @@ describe('changes', () => {
       await user.click(file.getByRole('checkbox', { name: 'Viewed ' + path }));
       await user.click((await file.findAllByRole('button', { name: /^Comment on line/ }))[0]);
       const draft = file.getByRole('textbox') as HTMLTextAreaElement;
+      // Unsent text, also without the focus: an update does not load the page anew over it.
+      expect(document.querySelector('[data-draft]')).toBeNull();
       await user.type(draft, 'Keep this draft');
+      expect(document.querySelector('[data-draft]')).toBe(draft);
       const diff = draft.closest<HTMLElement>('.overflow-y-auto')!;
       diff.scrollTop = 57;
       await user.click(sheet.getByRole('button', { name: 'Expand changes' }));

@@ -15,7 +15,7 @@ import {
   stepWord,
 } from '../../lib/spec';
 import { Button } from '../ui/button';
-import { useApp } from '../common';
+import { useApp, useSettings } from '../common';
 import { Meter } from '../ui/meter';
 import { PanelFoot } from '../ui/panel';
 import { PanelHeader, PanelWidthButton, SidePanel } from '../ui/side-panel';
@@ -52,7 +52,7 @@ export function FeaturePanel({
   onOpenFile: (path: string, opener: HTMLElement, specs?: string) => void;
 }>) {
   useInlineEscape(inline && open, onClose);
-  const { settings } = useApp();
+  const settings = useSettings();
   const thread = control.state?.thread;
   // The step row's held or auto state, as one line under the steps.
   const auto = autoRunWords(autoRunMode(settings, control.permission, thread), feature, thread);

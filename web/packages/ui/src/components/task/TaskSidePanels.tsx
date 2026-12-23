@@ -11,6 +11,7 @@ import {
   type PointerEvent,
   type ReactNode,
   type RefObject,
+  useEffectEvent,
 } from 'react';
 import { useApi } from '../../ApiContext';
 import {
@@ -21,7 +22,7 @@ import {
   type Project,
   type SessionDetail,
 } from '../../api';
-import { registerRealWorkdir } from '../../lib/markdown';
+import { registerRealWorkdir } from '../../lib/filePaths';
 import { completedChanges } from '../../lib/transcript';
 import { useFilePreview } from '../../lib/useFilePreview';
 import { specRow } from '../../lib/spec';
@@ -142,6 +143,11 @@ export function useTaskSidePanels({
   // also reports its refreshed default list; a tool completion during a badge read queues another.
   const fetching = useRef(false);
   const again = useRef(false);
+  const readFailed = useEffectEvent((e: unknown) => {
+    // The open sheet keeps the list it shows, under the error.
+    if (!sheetOpen) setChanges(null);
+    setChangesError(describeError(e));
+  });
   useEffect(() => {
     let mounted = true;
     fetching.current = true;
@@ -153,9 +159,7 @@ export function useTaskSidePanels({
         setChangesError(null);
       })
       .catch((e: unknown) => {
-        if (!mounted) return;
-        setChanges(null);
-        setChangesError(describeError(e));
+        if (mounted) readFailed(e);
       })
       .finally(() => {
         if (!mounted) return;

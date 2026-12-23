@@ -1,7 +1,7 @@
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
-import { useUnsavedGuard } from '../../src/components/SettleGuard';
+import { useUnsavedGuard } from '../../src/lib/useUnsavedGuard';
 import * as data from '../../src/mock/data';
 import { renderApp, sidebar } from './render';
 

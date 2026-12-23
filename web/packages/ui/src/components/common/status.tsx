@@ -33,7 +33,7 @@ import type { ShownState } from '../../lib/tasks';
 import type { BlockTone } from '../ui/blocks';
 import { chipVariants } from '../ui/chip';
 import { Spinner } from '../ui/spinner';
-import { useApp } from './primitives';
+import { useSettings } from './primitives';
 import { uamText } from '../ui/uam';
 
 export const STATE_LABELS: Record<ShownState, string> = {
@@ -442,7 +442,7 @@ export function GitHubMark({ className }: Readonly<{ className?: string }>) {
 
 /** The mark of the host a web link opens: GitHub's; GitLab's for a host Settings → GitLab names, or by its address (GitLab's tree paths have `/-/`); a plain external link otherwise. */
 export function HostMark({ href, branchLink }: Readonly<{ href: string; branchLink?: string }>) {
-  const hosts = useApp().settings.gitlab_hosts;
+  const hosts = useSettings().gitlab_hosts;
   if (href.startsWith('https://github.com/')) return <GitHubMark />;
   // A project's web URL omits the GitLab tree suffix, even on a self-hosted instance.
   if (branchLink === `${href}/-/tree/{branch}`) return <GitLabMark />;

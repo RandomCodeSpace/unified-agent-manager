@@ -29,9 +29,9 @@ import { pageAttention, pageSummary } from './settings/summary';
 import { UamPage, searchUam } from './settings/uam';
 import { WorktreesPage, searchWorktrees, useProjectFolder } from './settings/worktrees';
 import { FieldHelpProvider } from './TaskDefaults';
-import { restartOffered } from './UamService';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
+import { restartOffered } from '../lib/restart';
 
 /** Minimum Settings pane width for the rail beside the page (keeps >= 512px for cards beside the 256px rail). */
 const WIDE_PX = 768;
@@ -322,7 +322,13 @@ export function SettingsView({
     pipelines: <PipelinesPage saving={saving} save={save} />,
     models: <ModelsPage saving={saving} save={save} onScreen={visible.has('models')} />,
     'background-ai': (
-      <BackgroundAIPage saving={saving} save={save} onPaused={setUtilityPaused} onPausedPurposes={onPausedPurposes} />
+      <BackgroundAIPage
+        onScreen={visible.has('background-ai')}
+        saving={saving}
+        save={save}
+        onPaused={setUtilityPaused}
+        onPausedPurposes={onPausedPurposes}
+      />
     ),
     providers: <ProvidersPage saving={saving} saveList={saveList} />,
     copilot: <CopilotPage />,

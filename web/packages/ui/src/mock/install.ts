@@ -32,7 +32,7 @@ import {
   type TaskDefaults,
 } from '../api';
 import { itemCursor } from '../lib/historyWindow';
-import { stripInlineMarkdown } from '../lib/markdown';
+import { stripInlineMarkdown } from '../lib/words';
 import { gitMock } from './git';
 import { issuesMock } from './issues';
 import { worktreesMock } from './worktrees';

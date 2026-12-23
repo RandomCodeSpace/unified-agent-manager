@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { decodePath } from './markdown';
+import { decodePath } from './filePaths';
 import { onSheetsPopstate, settleSheets, writeView } from './sheetHistory';
 import { readJSON, writeJSON } from './storage';
 

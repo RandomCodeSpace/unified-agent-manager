@@ -1,8 +1,8 @@
 import { memo } from 'react';
 import type { Changes as ChangesData } from '../../api';
 import { cn } from '../../lib/cn';
-import { plural } from '../TimeSplit';
 import { SECTION, ROW, RIGHT, Head } from './parts';
+import { plural } from '../../lib/plural';
 
 /** "+31 −6", a side only when it has lines: green added, red removed. */
 export function Diff({ additions, deletions }: Readonly<{ additions: number; deletions: number }>) {

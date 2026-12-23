@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { AppContext, type AppContextValue } from '../../src/components/common';
+import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { UsageButton } from '../../src/components/UsageButton';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
+import type { AccountUsage } from '../../src/api';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -20,9 +21,9 @@ test('the popover code loads once the page is idle, so the first opening shows w
   vi.spyOn(api, 'tokenUsage').mockResolvedValue(tokenUsageFixture());
   vi.spyOn(api, 'tokenPrices').mockResolvedValue(tokenPriceFixture());
   render(
-    <AppContext.Provider value={{ usage: { quotas: [], stale: false }, meta: null } as unknown as AppContextValue}>
+    <AppProvider value={{ meta: null } as AppContextValue} usage={{ quotas: [], stale: false } as AccountUsage}>
       <UsageButton />
-    </AppContext.Provider>,
+    </AppProvider>,
   );
   expect(idle).toHaveBeenCalled();
   await import('../../src/components/Usage');

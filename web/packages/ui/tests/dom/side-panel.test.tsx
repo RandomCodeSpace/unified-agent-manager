@@ -1,18 +1,18 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { AppContext, type AppContextValue } from '../../src/components/common';
+import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { PanelWidthButton, SidePanel } from '../../src/components/ui/side-panel';
 
 afterEach(() => vi.restoreAllMocks());
 
 function panel(inline = true, open = true, onClosed = vi.fn()) {
   return (
-    <AppContext.Provider value={{ narrow: false } as AppContextValue}>
+    <AppProvider value={{ narrow: false } as AppContextValue}>
       <SidePanel id="changes" label="Changes" inline={inline} open={open} onClose={vi.fn()} onClosed={onClosed}>
         Changes
         <PanelWidthButton />
       </SidePanel>
-    </AppContext.Provider>
+    </AppProvider>
   );
 }
 

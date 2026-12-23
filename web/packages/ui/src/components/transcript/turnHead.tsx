@@ -14,7 +14,7 @@ import {
   type TurnSummary,
 } from '../../lib/transcript';
 import { openCall } from '../../lib/turnState';
-import { sameProps } from '../../lib/sameProps';
+import { sameData, sameProps } from '../../lib/sameProps';
 import { plural } from '../../lib/plural';
 import { dateTime, useSecond } from '../common';
 import { DetailVisibility, useDisclosure } from '../Details';
@@ -461,7 +461,7 @@ export const TurnHead = memo(
     sameProps(a, b, {
       entries: sameEntries,
       // What it says, whatever it was counted from.
-      summary: (x, y) => JSON.stringify(x) === JSON.stringify(y),
+      summary: sameData,
       subagents: (x = NO_SUBAGENTS, y = NO_SUBAGENTS) => sameList(x, y),
       ctx: (x, y) =>
         sameProps(x, y, {

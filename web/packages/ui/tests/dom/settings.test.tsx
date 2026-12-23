@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useCallback, useEffect, useState } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type Meta } from '../../src/api';
-import { AppContext, type AppContextValue } from '../../src/components/common';
+import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { SettingsView } from '../../src/components/Settings';
 import { TaskList } from '../../src/components/taskActions';
 import { seed } from '../../src/mock/data';
@@ -29,15 +29,14 @@ function Settings({ initialMeta }: Readonly<{ initialMeta: Meta }>) {
       if (a.type === 'settings') setSettings(a.settings);
     },
     narrow: false,
-    usage: null,
     refreshMeta,
   };
   return (
-    <AppContext.Provider value={context}>
+    <AppProvider value={context}>
       <TaskList.Provider value={{ sessions: [], projects: fixture.projects, openTask: () => {} }}>
         {open && <SettingsView onClose={() => setOpen(false)} />}
       </TaskList.Provider>
-    </AppContext.Provider>
+    </AppProvider>
   );
 }
 
@@ -499,15 +498,14 @@ describe('settings', () => {
       settings: fixture.settings,
       dispatch: vi.fn(),
       narrow: false,
-      usage: null,
       refreshMeta: vi.fn(),
     };
     const note = 'GPT-6 Luna, the cheapest model, is hidden in Settings, so Background AI uses GPT-5 mini.';
     context.meta!.providers.find((p) => p.name === 'copilot')!.utility_note = note;
     render(
-      <AppContext.Provider value={context}>
+      <AppProvider value={context}>
         <SettingsView onClose={() => {}} />
-      </AppContext.Provider>,
+      </AppProvider>,
     );
     await userEvent.setup().click(page_('Background AI'));
     const page = await section('Background AI');
@@ -524,13 +522,12 @@ describe('settings', () => {
       settings: fixture.settings,
       dispatch: vi.fn(),
       narrow: false,
-      usage: null,
       refreshMeta: vi.fn(),
     };
     render(
-      <AppContext.Provider value={context}>
+      <AppProvider value={context}>
         <SettingsView onClose={() => {}} />
-      </AppContext.Provider>,
+      </AppProvider>,
     );
     const user = userEvent.setup();
     await user.click(page_('Background AI'));
@@ -560,14 +557,13 @@ describe('settings', () => {
         settings: fixture.settings,
         dispatch: vi.fn(),
         narrow: false,
-        usage: null,
         refreshMeta: vi.fn(),
         ...change,
       };
       return render(
-        <AppContext.Provider value={context}>
+        <AppProvider value={context}>
           <SettingsView onClose={() => {}} focusAccount={focusAccount} />
-        </AppContext.Provider>,
+        </AppProvider>,
       );
     };
     const user = userEvent.setup();
@@ -601,7 +597,6 @@ describe('settings', () => {
       settings: fixture.settings,
       dispatch: vi.fn(),
       narrow: false,
-      usage: null,
       refreshMeta: vi.fn(),
     };
     context.settings.custom_models = [
@@ -619,9 +614,9 @@ describe('settings', () => {
       .models.push({ id: 'ollama/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' });
     change?.(context);
     render(
-      <AppContext.Provider value={context}>
+      <AppProvider value={context}>
         <SettingsView onClose={() => {}} />
-      </AppContext.Provider>,
+      </AppProvider>,
     );
     const user = userEvent.setup();
     await user.click(page_('Models'));
@@ -963,13 +958,12 @@ describe('settings', () => {
       settings: fixture.settings,
       dispatch: vi.fn(),
       narrow: false,
-      usage: null,
       refreshMeta: vi.fn(),
     };
     render(
-      <AppContext.Provider value={context}>
+      <AppProvider value={context}>
         <SettingsView onClose={() => {}} />
-      </AppContext.Provider>,
+      </AppProvider>,
     );
     await userEvent.setup().click(page_('New threads'));
     const tasks = await section('New threads');

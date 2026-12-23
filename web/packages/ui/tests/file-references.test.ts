@@ -5,9 +5,9 @@ import {
   FileReferences,
   FILE_CACHE_BYTES,
   fitsFileBatch,
-  hintPath,
   taskFileCache,
 } from '../src/lib/fileReferences.ts';
+import { hintPath } from '../src/lib/filePaths.ts';
 
 const tool = (name, file_paths, status = 'completed') => ({
   id: 'tool',

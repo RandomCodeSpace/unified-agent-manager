@@ -18,13 +18,17 @@ export type UpdateDecision = 'none' | 'reload' | 'offer';
 /** Checks the page makes on coming back into view are at least this far apart; a reconnect always checks. */
 export const CHECK_GAP_MS = 60_000;
 
+/** A page that has to give way: at once when nothing is lost by it, else when the owner says so. */
+export const reloadOrOffer = (blockers: UpdateBlockers): UpdateDecision =>
+  blockers.draft || blockers.popup ? 'offer' : 'reload';
+
 export function decideUpdate(
   loaded: string | undefined,
   latest: string | undefined,
   blockers: UpdateBlockers,
 ): UpdateDecision {
   if (!loaded || !latest || loaded === latest) return 'none';
-  return blockers.draft || blockers.popup ? 'offer' : 'reload';
+  return reloadOrOffer(blockers);
 }
 
 export function checkDue(lastAt: number, now: number, gap = CHECK_GAP_MS): boolean {

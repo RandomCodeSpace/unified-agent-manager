@@ -1,5 +1,5 @@
 import { MessagesSquare, Minus, Plus } from 'lucide-react';
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { useContext, useRef, useState, type ReactNode } from 'react';
 import {
   LIVE,
   describeError,
@@ -19,12 +19,7 @@ import { AlertDialog, useConfirm } from './ui/dialog';
 import { Meter } from './ui/meter';
 import { PanelHead } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
-
-/** The pairs of Threads that message each other (`message_pairs`), from the app state. */
-export const MessagePairsContext = createContext<MessagePair[]>([]);
-
-/** Messages that settling or archiving a Thread of their pair left undelivered (`message_outcomes`), from the app state. */
-export const MessageOutcomesContext = createContext<PeerMessage[]>([]);
+import { MessageOutcomesContext, MessagePairsContext } from '../lib/messageContexts';
 
 const reasons = (limit: number): Record<NonNullable<MessagePair['held']>['reason'], string> => ({
   first: 'The first message between these threads waits for you.',

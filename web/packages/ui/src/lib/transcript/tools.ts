@@ -1,5 +1,6 @@
 import { isSurfaceCall } from '../surface.ts';
 import type { Item, Subagent, ToolCall } from '../../api';
+import { FORM_TOOL, inputOf, parseObject } from './asked.ts';
 
 export const CHART_TOOL = 'uam_chart';
 
@@ -57,16 +58,6 @@ const MAX_ARG = 300;
 
 export const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, MAX_ARG);
 
-function parseObject(input: string | undefined): Record<string, unknown> | null {
-  if (!input?.startsWith('{')) return null;
-  try {
-    const v: unknown = JSON.parse(input);
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
-
 /** The text an input that is one JSON string holds (apply_patch's patch), escapes decoded; null for any other input. */
 function parseText(input: string): string | null {
   if (!input.startsWith('"')) return null;
@@ -76,17 +67,6 @@ function parseText(input: string): string | null {
   } catch {
     return null;
   }
-}
-
-/** A tool's input object, parsed once per tool call: streaming re-renders the turn many times a second. */
-const parsed = new WeakMap<ToolCall, Record<string, unknown> | null>();
-export function inputOf(tool: ToolCall): Record<string, unknown> | null {
-  let v = parsed.get(tool);
-  if (v === undefined) {
-    v = parseObject(tool.input);
-    parsed.set(tool, v);
-  }
-  return v;
 }
 
 /**
@@ -112,50 +92,6 @@ export function toolLabel(tool: ToolCall | undefined): { name: string; arg: stri
       : { name: title, arg };
   }
   return { name: 'Tool', arg };
-}
-
-/** UAM's own tools and the plain word their call rows show after the Direction mark; every other tool keeps its name. */
-export const UAM_TOOL_WORDS: Readonly<Record<string, string>> = {
-  uam: 'UAM',
-  uam_publish: 'Publish',
-  uam_chart: 'Chart',
-  uam_form: 'Form',
-  uam_surface: 'Card',
-  uam_show_file: 'Show file',
-  uam_repo: 'Repo check',
-  uam_send: 'Message thread',
-  uam_create_task: 'New thread',
-  uam_add_project: 'Add project',
-  uam_request_approval: 'Request approval',
-  uam_run_with_secret: 'Run with a secret',
-};
-
-/** The word a call of UAM's own tool shows after the Direction mark ("Publish" for `uam_publish`, "UAM guide" for a load of the `uam` skill), else ''. `arg`: the row's argument (`toolLabel`). */
-export function uamToolWord(name: string, arg = ''): string {
-  if (name === 'skill') return arg.trim() === 'uam' ? 'UAM guide' : '';
-  return Object.hasOwn(UAM_TOOL_WORDS, name) ? UAM_TOOL_WORDS[name] : '';
-}
-
-/** Only a call's recorded tool identity can claim the brand, never its title or output. */
-export function isUamCall(tool: ToolCall | undefined): boolean {
-  const name = tool?.name?.trim();
-  return !!name && Object.hasOwn(UAM_TOOL_WORDS, name);
-}
-
-/** A line that names a UAM tool's call after its lead ("Running: uam_publish x", "Needs permission: uam_send", "Run tool uam_form"), split for drawing it with the mark; null for any other line. */
-const UAM_CALL = /^(Running:? |Needs permission: |Run tool )(skill uam|uam_[a-z_]+|uam)(?![\w-])(.*)$/s;
-export function uamCallParts(text: string): { lead: string; name: string; word: string; rest: string } | null {
-  const m = UAM_CALL.exec(text);
-  if (!m) return null;
-  const name = m[2] === 'skill uam' ? 'skill' : m[2];
-  const word = uamToolWord(name, name === 'skill' ? 'uam' : '');
-  return word ? { lead: m[1], name, word, rest: m[3] } : null;
-}
-
-/** The line as a screen reader hears it: a UAM tool after its lead as "UAM Publish" (`uamCallParts`), any other line as it is. */
-export function uamCallText(text: string): string {
-  const p = uamCallParts(text);
-  return p ? `${p.lead}${p.word.startsWith('UAM') ? '' : 'UAM '}${p.word}${p.rest}` : text;
 }
 
 /** The main argument from a tool's input, or '' when the input says nothing. */
@@ -291,67 +227,6 @@ export function rerunShown(message: string): string | null {
 /** rerunText with the body `load` reads; a failed read names the call instead. */
 export async function rerunRequest(call: InterruptedCall, load: (id: string) => Promise<Item>): Promise<string> {
   return rerunText(call, await load(call.id).catch(() => null));
-}
-
-/** Copilot's question tool; its input and output stand in for the interaction when history has no interactions. */
-export const ASK_TOOL = 'ask_user';
-/** uam's former form tool: one question with fields and actions. Removed; Threads from before keep its rows. */
-export const FORM_TOOL = 'uam_form';
-
-/** The question text an `ask_user` call asked, from its input: legacy `question`, or the form's `message`. */
-export function askedText(tool: ToolCall | undefined): string {
-  const obj = (tool && inputOf(tool)) ?? {};
-  const text = typeof obj.question === 'string' ? obj.question : typeof obj.message === 'string' ? obj.message : '';
-  return text.trim();
-}
-
-/** One field of an `ask_user` form: its name, label, whether it takes several choices, and the choices it lists (value and label). */
-export interface AskField {
-  name: string;
-  title: string;
-  multiple: boolean;
-  choices: { value: string; label: string }[];
-}
-
-/**
- * The fields of an `ask_user` form call (the elicitation variant's `requestedSchema`), sorted by
- * name as UAM shows them; none for a legacy call.
- */
-export function askFields(tool: ToolCall | undefined): AskField[] {
-  const obj = (tool && inputOf(tool)) ?? {};
-  const schema = obj.requestedSchema as { properties?: unknown } | undefined;
-  const props = schema?.properties;
-  if (!props || typeof props !== 'object' || Array.isArray(props)) return [];
-  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-  const options = (p: Record<string, unknown>): { value: string; label: string }[] => {
-    const list = (Array.isArray(p.oneOf) ? p.oneOf : Array.isArray(p.anyOf) ? p.anyOf : null) as unknown[] | null;
-    if (list)
-      return list.flatMap((o) => {
-        const v = o && typeof o === 'object' ? (o as Record<string, unknown>) : {};
-        const value = text(v.const);
-        return value ? [{ value, label: text(v.title) || value }] : [];
-      });
-    if (Array.isArray(p.enum)) {
-      const names = Array.isArray(p.enumNames) ? p.enumNames : [];
-      return p.enum.flatMap((v, i) => (text(v) ? [{ value: text(v), label: text(names[i]) || text(v) }] : []));
-    }
-    return [];
-  };
-  return Object.entries(props as Record<string, unknown>)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([name, raw]) => {
-      const p = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-      const items = p.items && typeof p.items === 'object' ? (p.items as Record<string, unknown>) : null;
-      // A yes/no field lists Yes and No, as UAM shows it.
-      const choices =
-        p.type === 'boolean'
-          ? [
-              { value: 'true', label: 'Yes' },
-              { value: 'false', label: 'No' },
-            ]
-          : options(items ?? p);
-      return { name, title: text(p.title) || text(p.description) || name, multiple: p.type === 'array', choices };
-    });
 }
 
 /** The tools that write to the tree, by the names providers report; the Changes count follows their completions. */

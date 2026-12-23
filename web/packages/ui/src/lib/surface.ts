@@ -5,6 +5,7 @@
  */
 import { createContext, createElement, useSyncExternalStore, type ReactNode } from 'react';
 import type { Item, Surface, SurfaceComponent } from '../api';
+import { keptMap } from './kept.ts';
 
 type Model = Record<string, unknown>;
 
@@ -369,10 +370,10 @@ export function cardTitle(surface: Pick<Surface, 'components' | 'data_model'>): 
 }
 
 /** The surfaces the open cards loaded, by Thread and surface id, so an action line can name its button and card. */
-const known = new Map<string, Surface>();
+const known = keptMap<Surface>(200);
 const listeners = new Set<() => void>();
 export function rememberSurface(sessionId: string, surface: Surface) {
-  known.set(`${sessionId}\n${surface.surface_id}`, surface);
+  known.set(`${sessionId} ${surface.surface_id}`, surface);
   for (const l of listeners) l();
 }
 export function useKnownSurface(sessionId: string | undefined, surfaceId: string): Surface | undefined {
@@ -381,7 +382,7 @@ export function useKnownSurface(sessionId: string | undefined, surfaceId: string
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    () => known.get(`${sessionId}\n${surfaceId}`),
+    () => known.get(`${sessionId} ${surfaceId}`),
   );
 }
 

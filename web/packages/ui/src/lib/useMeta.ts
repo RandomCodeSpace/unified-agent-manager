@@ -2,8 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { describeError, type ApiClient, type Meta } from '../api';
 import type { Auth } from '../state';
 import { editing, popupOpen } from './overlays';
-import { checkDue, decideUpdate } from './update';
+import { checkDue, decideUpdate, reloadOrOffer, type UpdateBlockers, type UpdateDecision } from './update';
 import { increment } from './useEventStream';
+
+const blockers = (): UpdateBlockers => ({
+  draft: !!document.querySelector('[data-draft]') || editing(),
+  popup: popupOpen(),
+});
 
 /**
  * What the service offers (providers, models, capabilities) and its version: read once signed in, again on a Retry or
@@ -82,22 +87,26 @@ export function useMeta({
   }, [auth, checkVersion]);
   // A new version applies itself when nothing would be lost (no draft, no popup); otherwise the
   // snackbar over the pane offers Reload and the next check tries again.
+  const apply = useCallback((decision: UpdateDecision) => {
+    if (decision === 'reload') window.location.reload();
+    else if (decision === 'offer') setUpdated(true);
+  }, []);
   useEffect(() => {
     const version = meta?.version;
     if (!version) return;
     loadedVersion.current ??= version;
-    const decision = decideUpdate(loadedVersion.current, version, {
-      draft: !!document.querySelector('[data-draft]') || editing(),
-      popup: popupOpen(),
-    });
-    if (decision === 'reload') window.location.reload();
-    else if (decision === 'offer') setUpdated(true);
-  }, [meta]);
+    apply(decideUpdate(loadedVersion.current, version, blockers()));
+  }, [meta, apply]);
+  /**
+   * A file of this page did not come. A service that answers has other files by now, also under the same version (a local
+   * build), and the page gives way to them. Rejects when the service does not answer: a new page would show nothing.
+   */
+  const replacePage = useCallback(() => api.meta().then(() => apply(reloadOrOffer(blockers()))), [api, apply]);
 
   // A refresh with the catalogs on screen keeps them on a failure (checkVersion); without them it is a retry of the first read.
   const refreshMeta = useCallback(
     () => (meta ? checkVersion(true) : setMetaAttempt((n) => n + 1)),
     [meta, checkVersion],
   );
-  return { meta, metaError, checkVersion, refreshMeta, updated };
+  return { meta, metaError, checkVersion, refreshMeta, updated, replacePage };
 }

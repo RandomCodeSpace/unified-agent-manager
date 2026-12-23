@@ -5,21 +5,23 @@ import {
   type ApiClient,
   type Aside,
   type SessionDetail,
+  type SessionSummary,
   type SnapshotData,
   type ThreadData,
   type UpdateData,
 } from '../api';
 import { loggedIn, type Action, type Auth } from '../state';
-import { keepAside, rereadAsides } from '../components/AskAside';
-import { backupEventsFor } from './backups';
 import { draftKey, forgetDraft, staleDraftKeys, sweepsStale } from './drafts';
 import { openEventStream } from './eventStream';
 import { forgetArchive, retainArchive } from './historyArchive';
 import { handleNotice, streamOpened, type Notice } from './notify';
 import { sessionsUpdate } from './overlays';
 import type { RecentTasks } from './recentTasks';
-import { reviewKey, staleReviewKeys } from './review';
 import { readJSON } from './storage';
+import { keepAside, rereadAsides } from './asides';
+import { backupEventsFor } from './backupEvents';
+import { reviewKey, staleReviewKeys } from './reviewKeys';
+import { forgetThread } from './kept';
 
 /** An event stream with no snapshot after this long never answered (a proxy holding it, a stalled connection): it is reopened. */
 const STREAM_STALL_MS = 20_000;
@@ -41,6 +43,7 @@ export function useEventStream({
   api,
   auth,
   selectedId,
+  listed,
   dispatch,
   recentTasks,
   sweptMembership,
@@ -56,6 +59,8 @@ export function useEventStream({
   api: ApiClient;
   auth: Auth;
   selectedId: string | null;
+  /** The Threads on screen now: a removed Project does not name its own. */
+  listed: RefObject<readonly SessionSummary[]>;
   dispatch: Dispatch<Action>;
   recentTasks: RecentTasks;
   sweptMembership: RefObject<SweptMembership>;
@@ -309,6 +314,7 @@ export function useEventStream({
         if (data.name === 'session_removed' || data.name === 'project_removed') sweptMembership.current = null;
         if (data.name === 'session_removed') {
           forgetArchive(data.session_id);
+          forgetThread(data.session_id);
           // Its draft and review marks go with it, not at the next snapshot's sweep.
           forgetDraft(data.session_id);
           try {
@@ -318,6 +324,8 @@ export function useEventStream({
             // Storage unavailable: nothing to remove.
           }
         }
+        if (data.name === 'project_removed')
+          for (const s of listed.current) if (s.project_id === data.project_id) forgetThread(s.id);
         // A rewind may drop recorded events that cached archive pages still hold.
         if (data.name === 'session' && data.session.rewind) forgetArchive(data.session.id);
         // Invalidations precede React's commit. A click in between must not
@@ -383,6 +391,7 @@ export function useEventStream({
     checkVersion,
     recentTasks,
     api,
+    listed,
     FILTER_KEY,
     LOOKED_KEY,
     dispatch,

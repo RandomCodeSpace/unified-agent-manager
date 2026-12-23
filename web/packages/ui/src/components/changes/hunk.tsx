@@ -6,7 +6,7 @@ import type { ReviewComment } from '../../lib/review';
 import { Highlighted } from '../common';
 import { Button } from '../ui/button';
 import { CommentBox } from './comments';
-import { changedWords, numberedLines, type Anchor, type DiffHunk } from './patch';
+import { changedWords, numberedLines, type Anchor, type DiffHunk, numbersAt } from './patch';
 
 /** What the rows of a diff can do besides showing it: comments on their lines and Revert on each hunk. */
 export interface LineNotes {
@@ -43,18 +43,7 @@ export function renderHunk(
   highlight = false,
   prev?: DiffHunk,
 ) {
-  let oldNo = h.oldStart;
-  let newNo = h.newStart;
-  // The numbers the first shown line has, counted over the lines before it.
-  for (const line of h.lines.slice(0, from)) {
-    const sign = line[0] ?? ' ';
-    if (sign === '+') newNo++;
-    else if (sign === '-') oldNo++;
-    else if (sign !== '\\') {
-      oldNo++;
-      newNo++;
-    }
-  }
+  let [oldNo, newNo] = numbersAt(h, from);
   const rows: ReactNode[] = [];
   if (from === 0) {
     const first = notes?.open && numberedLines(h).find((l) => l.changed);

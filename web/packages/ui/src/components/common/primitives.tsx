@@ -15,7 +15,7 @@ import { DEFAULT_SETTINGS, type Action } from '../../state';
 import { Input } from '../ui/input';
 import { Spinner } from '../ui/spinner';
 
-/** Values shared by most of the tree; avoids threading meta/dispatch through every layer. */
+/** Values shared by most of the tree, each seldom new; avoids threading meta/dispatch through every layer. */
 export interface AppContextValue {
   /** The catalogs; null until GET /api/meta answers. `metaError` says why it did not, once it failed. */
   meta: Meta | null;
@@ -26,7 +26,6 @@ export interface AppContextValue {
   narrow: boolean;
   /** The service's settings (the send default the composer follows). */
   settings: Settings;
-  usage: AccountUsage | null;
   /** Opens the shared account Usage popover, revealing the sidebar on phones. */
   openUsage?: () => void;
   /** Opens Settings on a provider's account section (sign-in); `providers` opens Custom providers. */
@@ -43,18 +42,50 @@ export interface AppContextValue {
   refreshMeta: () => void;
 }
 
-export const AppContext = createContext<AppContextValue>({
+const AppContext = createContext<AppContextValue>({
   meta: null,
   metaError: null,
   loaded: false,
   dispatch: () => {},
   narrow: false,
   settings: DEFAULT_SETTINGS,
-  usage: null,
   refreshMeta: () => {},
 });
 
+const SettingsContext = createContext<Settings>(DEFAULT_SETTINGS);
+const UsageContext = createContext<AccountUsage | null>(null);
+const CodeLostContext = createContext<() => void>(() => {});
+
+/** Apart, so that new usage draws only what shows it, and a new catalog nothing that reads the settings alone. */
+export function AppProvider({
+  value,
+  usage = null,
+  onCodeLost = () => {},
+  children,
+}: Readonly<{
+  value: AppContextValue;
+  usage?: AccountUsage | null;
+  onCodeLost?: () => void;
+  children: ReactNode;
+}>) {
+  return (
+    <AppContext value={value}>
+      <SettingsContext value={value.settings}>
+        <UsageContext value={usage}>
+          <CodeLostContext value={onCodeLost}>{children}</CodeLostContext>
+        </UsageContext>
+      </SettingsContext>
+    </AppContext>
+  );
+}
+
+/** The catalogs, the app's actions and the settings. What reads the settings alone takes `useSettings`. */
 export const useApp = () => useContext(AppContext);
+export const useSettings = () => useContext(SettingsContext);
+/** The accounts' usage: read again and again while the page is open. */
+export const useUsage = () => useContext(UsageContext);
+/** What to call when code that a press waits for did not come: the page says so, or gives way to a new version's. */
+export const useCodeLost = () => useContext(CodeLostContext);
 
 /** True while the media query matches; follows changes. */
 export function useMedia(query: string): boolean {

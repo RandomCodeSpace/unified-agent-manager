@@ -4,7 +4,7 @@ import { useApi } from '../../ApiContext';
 import { describeError, taskName, type Project, type SearchResults, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { sidebarTasks, threadTree } from '../../lib/tasks';
-import { ProjectBadge } from '../common';
+import { ProjectBadge } from '../common/status';
 import { KeyHints, SearchProjects } from '../ProjectPicker';
 import { useTaskActions } from '../taskActions';
 import { Button, rowClass as baseRowClass } from '../ui/button';

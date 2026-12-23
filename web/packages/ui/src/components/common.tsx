@@ -27,7 +27,7 @@ export {
   unclearBadges,
 } from './common/status';
 export {
-  AppContext,
+  AppProvider,
   InlineName,
   Loading,
   Note,
@@ -39,6 +39,8 @@ export {
   relTime,
   timeAgo,
   useApp,
+  useSettings,
+  useUsage,
   useLate,
   useMedia,
   useMinuteTick,

@@ -1,7 +1,7 @@
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import type { ComponentProps } from 'react';
 import { cn } from '../../lib/cn';
-import { popupClass } from './menu';
+import { popupClass } from './floating';
 
 /**
  * A small non-modal popover on Base UI for a value a chip cannot carry in full (the context

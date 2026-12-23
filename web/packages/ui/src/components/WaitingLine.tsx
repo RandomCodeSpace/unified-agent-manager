@@ -1,5 +1,5 @@
 import type { Interaction, Subagent } from '../api';
-import { stripInlineMarkdown } from '../lib/markdown';
+import { stripInlineMarkdown } from '../lib/words';
 import { subagentName } from '../lib/subagents';
 import { Button } from './ui/button';
 

@@ -4,7 +4,7 @@ import { MessageCircleQuestion, ShieldQuestion, TriangleAlert } from 'lucide-rea
 import { lazy, Suspense, useId, useRef, useState } from 'react';
 import { describeError, isStatus, type Answer, type Interaction, type SessionDetail } from '../api';
 import { cn } from '../lib/cn';
-import { hintPath } from '../lib/fileReferences';
+import { hintPath } from '../lib/filePaths';
 import { useArrivalGuard } from '../lib/arrivalGuard';
 import { shellRisk } from '../lib/shellRisk';
 import { rememberFormAnswers } from '../lib/transcript';
@@ -74,7 +74,7 @@ export function InteractionCard({
     setNote(null);
     try {
       const next = await api.respond(session.id, interaction.id, answer);
-      rememberFormAnswers(interaction, answer.answers);
+      rememberFormAnswers(session.id, interaction, answer.answers);
       onUpdate(next);
     } catch (e) {
       if (isStatus(e, 409)) setNote('This request was already answered elsewhere.');

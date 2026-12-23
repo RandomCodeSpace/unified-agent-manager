@@ -113,7 +113,7 @@ async function components(api, environment = {}) {
     'AlertDialog',
   ];
   const lens = await import('../src/lib/lens.ts');
-  const review = await import('../src/lib/review.ts');
+  const review = { ...(await import('../src/lib/review.ts')), ...(await import('../src/lib/reviewKeys.ts')) };
   const { lineCountsText } = await import('../src/lib/cost.ts');
   const exports = await runModule(code, 'Changes.tsx', {
     jsx: { runtime: 'classic', pragma: 'jsxNode', pragmaFrag: 'Fragment' },

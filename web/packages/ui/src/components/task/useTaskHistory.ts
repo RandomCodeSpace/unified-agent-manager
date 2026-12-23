@@ -25,6 +25,7 @@ import { isRealUserTurn } from '../../lib/turnState';
 import { type Action, type HistoryRequest } from '../../state';
 import { historyRow, placeOf, showPlace, type Place } from '../HistoryAnchor';
 import { EXIT_MS, FLASH_MS } from '../ui/collapse';
+import { keptMap } from '../../lib/kept';
 
 /** Distance from the bottom, in px, under which the view counts as "at the bottom". */
 const BOTTOM_SLACK = 32;
@@ -56,8 +57,8 @@ const TOUCH_WEBKIT = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-c
 /** The gap left above a row the view lands on. */
 const LAND_MARGIN = 16;
 
-/** The place each Thread was left at, for the life of the page. One left at its end has none: it opens at its end. */
-const places = new Map<string, Place>();
+/** The place each Thread was left at. One left at its end has none: it opens at its end. */
+const places = keptMap<Place>(100);
 
 /** A pinned view's scroll to its foot, only when the foot moved: setting the same offset still costs a scroll pass. */
 function follow(el: HTMLElement) {
@@ -87,7 +88,7 @@ export function useTaskHistory({
   historyRequest: HistoryRequest | null;
   itemSeq: number;
   dispatch: (a: Action) => void;
-  onHistoryReset: () => void;
+  onHistoryReset: (id: string) => void;
   scrollerRef: RefObject<HTMLElement | null>;
   onClearSince: () => void;
 }) {
@@ -294,7 +295,7 @@ export function useTaskHistory({
         ));
       if (controller.signal.aborted) return null;
       if (session.epoch && page.epoch && session.epoch !== page.epoch) {
-        onHistoryReset();
+        onHistoryReset(session.id);
         return null;
       }
       if (TOUCH_WEBKIT && !synchronous) {
@@ -319,7 +320,7 @@ export function useTaskHistory({
         before,
         error: `${describeError(error)}. ${retry}`,
       });
-      if (isStatus(error, 409)) onHistoryReset();
+      if (isStatus(error, 409)) onHistoryReset(session.id);
       return null;
     } finally {
       window.clearTimeout(timeout);

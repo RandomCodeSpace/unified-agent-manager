@@ -1,5 +1,5 @@
 import type { Item } from '../api';
-import { decodePath } from './markdown.ts';
+import { decodePath } from './filePaths.ts';
 import { readableInput, toolKind } from './transcript.ts';
 
 // GitLab items a turn touched (DESIGN.md GitLab from the conversation): GitLab

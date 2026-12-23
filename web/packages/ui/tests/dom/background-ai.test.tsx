@@ -56,6 +56,28 @@ describe('Background AI', () => {
     expect(card.queryAllByRole('listitem')).toHaveLength(0);
   });
 
+  test('it is read again and again only while its page and the tab show', async () => {
+    const timers = vi.spyOn(window, 'setInterval');
+    const cleared = vi.spyOn(window, 'clearInterval');
+    const { user, reads } = await backgroundAI();
+    const at = timers.mock.calls.findLastIndex(([, ms]) => ms === 15_000);
+    const tick = timers.mock.calls[at][0] as () => void;
+    const timer = timers.mock.results[at].value as number;
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const before = reads.length;
+    tick();
+    expect(reads).toHaveLength(before);
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(reads).toHaveLength(before + 1);
+    const rail = within(screen.getByRole('navigation', { name: 'Settings sections' }));
+    timers.mockClear();
+    await user.click(rail.getByRole('button', { name: /^Conversation/ }));
+    expect(cleared).toHaveBeenCalledWith(timer);
+    expect(timers.mock.calls.filter(([, ms]) => ms === 15_000)).toHaveLength(0);
+    vi.restoreAllMocks();
+  });
+
   test('today against the limit and the log by day with totals', async () => {
     const { card, user } = await backgroundAI();
     await openLog(card, user);

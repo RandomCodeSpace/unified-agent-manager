@@ -406,7 +406,10 @@ describe('the review fixes', () => {
       <SurfaceView surface={surfaceOf(components, model, version)} onAction={onAction} media={media} />
     );
     const { rerender } = render(view({ name: 'a', note: 'x', status: 1 }, 1));
+    const unsent = () => !!document.querySelector('[data-draft]');
+    expect(unsent()).toBe(false);
     await user.type(screen.getByLabelText('Name'), 'b');
+    expect(unsent()).toBe(true);
     await user.type(screen.getByLabelText('Note'), 'y');
     rerender(view({ name: 'a', note: 'agent', status: 2 }, 2));
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('ab');

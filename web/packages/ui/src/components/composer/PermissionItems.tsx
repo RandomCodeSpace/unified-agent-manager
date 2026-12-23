@@ -3,12 +3,12 @@ import { useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type PermissionMode, type SessionDetail } from '../../api';
 import { cn } from '../../lib/cn';
-import { hintPath } from '../../lib/fileReferences';
 import { awaitsUser, type SessionGrant } from '../../lib/transcript';
 import { clockTime } from '../common';
 import { Menu } from '../ui/menu';
 import { MODE_TEXT, UNKNOWN_RISK, type Choice } from './shared';
 import type { NextSettings } from './useNextSettings';
+import { hintPath } from '../../lib/filePaths';
 
 /** The permission menu's choices, and under them what is allowed for this session. */
 export function PermissionItems({

@@ -3,7 +3,7 @@ import { Check, ChevronsUpDown } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { corner } from './button';
-import { itemClass, popupClass } from './menu';
+import { itemClass, popupClass } from './floating';
 
 export interface SelectOption {
   value: string;

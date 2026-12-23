@@ -9,7 +9,7 @@ import type {
   WaitingToStart,
 } from '../api';
 import { failureWords } from './failure.ts';
-import { stripInlineMarkdown } from './markdown.ts';
+import { stripInlineMarkdown } from './words.ts';
 import { SHIP_STUCK, shipStuck } from './ship.ts';
 import { stopWords } from './stop.ts';
 

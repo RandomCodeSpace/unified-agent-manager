@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject, useMemo } from 'react';
 import type { Project, SessionSummary } from '../../api';
 import { groupTasks } from '../../lib/tasks';
 
@@ -50,8 +50,9 @@ export function useSidebarGroups(rows: ListRow[], list: RefObject<HTMLDivElement
     shown.set(row.key, automatic ? (placements.get(row.key) ?? target) : target);
   }
   // New Tasks, resumed work, explicit stage changes and removed sources take effect in this render.
-  if (shown.size !== placements.size || [...shown].some(([key, value]) => !samePlacement(placements.get(key), value)))
-    setPlacements(shown);
+  const moved =
+    shown.size !== placements.size || [...shown].some(([key, value]) => !samePlacement(placements.get(key), value));
+  if (moved) setPlacements(shown);
   // A Thread listed twice (a snapshot racing an insert) renders once; holdOrder needs unique keys.
   const sorted = [...new Set(rows.map((row) => row.key))];
   const [order, setOrder] = useState<readonly string[]>(sorted);
@@ -113,9 +114,14 @@ export function useSidebarGroups(rows: ListRow[], list: RefObject<HTMLDivElement
       for (const event of events) node.removeEventListener(event, use, true);
     };
   }, [pending, list, placements, order]);
-  const grouped: Record<TaskGroup, ListRow[]> = { active: [], settled: [], archived: [] };
-  const byKey = new Map(rows.map((row) => [row.key, row]));
-  for (const key of shownOrder) grouped[shown.get(key)![0]].push(byKey.get(key)!);
-  grouped.settled.sort((a, b) => shown.get(b.key)![1].localeCompare(shown.get(a.key)![1]));
-  return grouped;
+  // The same groups while neither the rows nor their places change.
+  const placed = moved ? shown : placements;
+  const ordered = sameOrder(shownOrder, order) ? order : shownOrder;
+  return useMemo(() => {
+    const grouped: Record<TaskGroup, ListRow[]> = { active: [], settled: [], archived: [] };
+    const byKey = new Map(rows.map((row) => [row.key, row]));
+    for (const key of ordered) grouped[placed.get(key)![0]].push(byKey.get(key)!);
+    grouped.settled.sort((a, b) => placed.get(b.key)![1].localeCompare(placed.get(a.key)![1]));
+    return grouped;
+  }, [rows, placed, ordered]);
 }

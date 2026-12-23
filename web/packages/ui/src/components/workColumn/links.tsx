@@ -16,19 +16,12 @@ import { issueHost } from '../../lib/issues';
 import { shipStuck, shipWords } from '../../lib/ship';
 import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
 import { clockTime } from '../common';
-import {
-  GitLabItemsContext,
-  KindGlyph,
-  PipelineNote,
-  PipelineView,
-  hasGitLab,
-  pipelineNote,
-  statusLabel,
-} from '../GitLabStrip';
+import { GitLabItemsContext, KindGlyph, PipelineNote, PipelineView, hasGitLab, pipelineNote } from '../GitLabStrip';
 import { LinkedReader, useLinks } from '../Messages';
 import { PHONE } from '../ui/dialog';
 import { Popover } from '../ui/popover';
 import { SECTION, ROW, RIGHT, GLYPH } from './parts';
+import { statusLabel } from '../../lib/words';
 
 /** The rows of the checks and links section, each only when the Thread has it. */
 export interface WorkLinks {

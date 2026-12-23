@@ -1,19 +1,20 @@
 import type { Interaction, Item, Subagent, TurnTiming } from '../../api';
 import { plural } from '../plural.ts';
 import { isRealUserTurn, openCall } from '../turnState.ts';
-import { askedOn, awaitsUser, isWork, questionOf, todoSql, type AskedQuestion, type Entry } from './interactions.ts';
+import { askedOn, awaitsUser, isWork, todoSql, type Entry } from './interactions.ts';
 import {
   BUDGET_STOPPED,
   CHANGE_TOOLS,
   changePaths,
   firstErrorLine,
   isSubagentCall,
-  isUamCall,
   mainArgument,
   stepResult,
   toolKind,
   toolLabel,
 } from './tools.ts';
+import { questionOf, type AskedQuestion } from './asked.ts';
+import { isUamCall } from './uamCalls.ts';
 
 /** "12s", "1m 4s" or "<1s" between two ISO timestamps; null when they are not in order. */
 export function duration(from: string, to: string): string | null {

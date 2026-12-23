@@ -7,8 +7,8 @@ import {
   placeIdleSteerEchoes,
   TAIL_ITEMS,
 } from './historyWindow.ts';
-import { questionOf } from './transcript.ts';
 import { isRealUserTurn } from './turnState.ts';
+import { questionOf } from './transcript/asked.ts';
 
 /** Identity/grouping records survive page eviction; no deferred or chat text does. */
 export function indexItem(item: Item): Item {

@@ -47,6 +47,7 @@ import { Chip } from './ui/chip';
 import { PanelSection } from './ui/panel';
 import { Popover } from './ui/popover';
 import { uamText } from './ui/uam';
+import { statusLabel } from '../lib/words';
 
 // GitLab from the conversation (DESIGN.md outcome bar): each reply that ended a turn which touched
 // GitLab items carries them in its outcome bar, one chip per item that opens it in GitLab. The Thread
@@ -59,12 +60,6 @@ export function statusTone(status: string) {
   if (status === 'manual') return 'attention';
   if (['pending', 'waiting_for_resource', 'preparing', 'scheduled'].includes(status)) return 'warning';
   return 'muted';
-}
-
-export function statusLabel(status: string) {
-  if (status === 'opened') return 'Open';
-  const label = status.replaceAll('_', ' ');
-  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 /** What the Thread knows about its GitLab project. */
