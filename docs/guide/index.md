@@ -1,7 +1,7 @@
 ---
 id: guide/index
 kind: guide
-summary: Entry point and topic map for the uam web user guide.
+summary: What UAM is, the words it uses, and which page of the guide helps with a task.
 status: current
 topics: [web, guide, overview]
 covers:
@@ -11,34 +11,39 @@ covers:
 
 # Web interface
 
-UAM lets you start GitHub Copilot work on a Linux host, leave and come
-back to the same conversation from a browser. The service keeps working
-while you are away as long as the host keeps it running.
-See [[guide/limitations]] before relying on it across logout or restart.
+UAM runs GitHub Copilot on your Linux machine and shows the work in your
+browser. The work continues when you close the browser. Later you open the
+same conversation again, also from another computer or a phone.
 
-## Guide
+New here? Do the steps in [[guide/getting-started]]. They end with the first
+answer.
 
-1. [[guide/getting-started|Start UAM and connect]]. Sign in to
-   [[guide/copilot|Copilot]] and choose a model.
-2. [[guide/threads|Choose a Project and start a Thread]]. Threads can
-   share files. Use [[guide/git-and-gitlab#Branches and worktrees|a worktree]]
-   when changes need to stay separate.
-3. [[guide/conversation|Send a prompt]], attach context or use
-   [[reference/web-commands|a command]]. Choose whether a follow-up
-   should reach the current turn or wait.
-4. [[guide/approvals-and-safety|Review requests and control permissions]].
-   From **Needs you**, return to work waiting for your decision.
-5. [[guide/git-and-gitlab|Inspect changes]] and
-   [[guide/conversation#Receipts|check the evidence]]. When you are
-   done, [[guide/threads#Settle, archive, and delete|settle the Thread]].
+## The words
 
-## More ways to work
+| Word | Meaning |
+|---|---|
+| Project | One folder on the Linux machine. |
+| Thread | One conversation with Copilot in a Project. |
+| Turn | Copilot's work from your message to its reply. |
+| Safe, Assisted, Allow all | Who approves what Copilot wants to do: you, a reviewer model and you, or UAM. |
 
-- [[guide/agents-and-automation]] covers subagents, messages and routines.
-- [[guide/scripts]] starts and follows Threads from a shell, cron or CI.
-- [[guide/usage-and-budgets]] explains limits, credits and cost estimates.
-- [[guide/spec-tools]] guides a Thread through Spec Kit or OpenSpec steps.
-- [[guide/settings]] covers preferences.
-- [[guide/backups]] moves UAM to another machine or back to earlier data.
-- [[guide/running-the-service]] covers reconnecting, notifications, remote
-  access and upgrades.
+## What do you want to do?
+
+| Task | Page |
+|---|---|
+| Install UAM, get the first answer, use a phone, update, remove | [[guide/getting-started]] |
+| Add Projects, start, find, stop and put away Threads | [[guide/threads]] |
+| Write messages, attach files, queue, rewind, check a result | [[guide/conversation]] |
+| Decide what Copilot may do without you | [[guide/approvals-and-safety]] |
+| Work on branches and worktrees, review and revert changes, use GitLab and issues | [[guide/git-and-gitlab]] |
+| Split work between agents, run a prompt on a schedule, react to failed pipelines | [[guide/agents-and-automation]] |
+| Sign in to Copilot, choose models, add your own models, use MCP servers | [[guide/copilot]] |
+| See and limit what the work costs | [[guide/usage-and-budgets]] |
+| Get alerts, check the service, sign out a lost device, open UAM from other machines | [[guide/running-the-service]] |
+| Start Threads from a script, cron or CI | [[guide/scripts]] |
+| Work with Spec Kit or OpenSpec | [[guide/spec-tools]] |
+| Move UAM to another machine or go back to earlier data | [[guide/backups]] |
+| Find a setting | [[guide/settings]] |
+
+Read [[guide/limitations]] before you rely on UAM for work that must not stop.
+[[reference/web-commands]] lists the commands of the message box.
