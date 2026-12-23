@@ -237,6 +237,18 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	before := m.summaryLocked(s)
+	if s.heldForAnswer(&s.queue[0]) {
+		// The owner's message goes at once all the same, past what waits.
+		i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return !s.heldForAnswer(&q) && (q.Waits || !s.queuePaused) })
+		if i < 0 {
+			m.mu.Unlock()
+			return
+		}
+		q := s.queue[i]
+		s.queue = slices.Insert(slices.Delete(s.queue, i, i+1), 0, q)
+		s.queueChanged = true
+		m.changedLocked(s, before)
+	}
 	if s.ownerStop > s.queue[0].stopMark {
 		// The owner stopped the Thread: what was queued before that, and
 		// whatever uam or another Thread queued, waits, paused, until the
@@ -256,6 +268,7 @@ func (m *Manager) drain(s *webSession) {
 		s.queue = slices.Delete(s.queue, 0, 1)
 		s.queueChanged = true
 		m.changedLocked(s, before)
+		m.childEndOwedLocked(s)
 		m.kickDrainLocked(s)
 		m.mu.Unlock()
 		return
@@ -416,9 +429,8 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	if err != nil {
-		// Nothing was sent. Keep the head unless its message ended, or it is
-		// a wake and the budget was reached meanwhile (dropWakeLocked).
-		if head.From != nil && !m.peerOpenLocked(head.From) || head.wakes() && s.budget.Reached {
+		// Nothing was sent. Keep the head unless its message ended.
+		if head.From != nil && !m.peerOpenLocked(head.From) {
 			m.kickDrainLocked(s)
 			return
 		}
@@ -433,6 +445,9 @@ func (m *Manager) drain(s *webSession) {
 			wait := errors.Is(err, errTurnRunning) || errors.Is(err, errProviderBusy) || errors.Is(err, errBudgetReached) || errors.Is(err, errSettingUp)
 			if s.base == StateClosed || !wait {
 				m.pauseQueueLocked(s)
+			}
+			if s.budget.Reached {
+				m.dropAtBudgetLocked(s)
 			}
 			m.changedLocked(s, before)
 			if errors.Is(err, errSettingUp) {
@@ -711,6 +726,9 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 			} else if !busy(s.state()) {
 				m.pauseQueueLocked(s)
 			}
+			if s.budget.Reached {
+				m.dropAtBudgetLocked(s)
+			}
 		}
 		if errors.Is(err, agentapi.ErrUnsupported) {
 			return newError(http.StatusConflict, "this provider cannot steer a running turn")
@@ -768,6 +786,7 @@ func (m *Manager) removeQueued(id string, remove func() error) error {
 	if err != nil {
 		restore()
 	}
+	m.childEndOwedLocked(s) // the wake it waited for may be gone
 	m.specAutoEvaluateLocked(s)
 	m.startWaitingLocked()
 	if s.shipping() {
@@ -821,6 +840,9 @@ func (m *Manager) takeQueuedLocked(s *webSession, remove func() error) (restore 
 			s.placed, s.startAfter = placed, cmp.Or(s.startAfter, after)
 		}
 		m.lineUsed, s.queueChanged = true, true
+		if s.budget.Reached {
+			m.dropAtBudgetLocked(s) // it was reached meanwhile
+		}
 		m.persistLocked(s)
 		m.changedLocked(s, before)
 		if !busy(s.state()) {

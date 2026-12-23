@@ -249,6 +249,8 @@ const (
 	whyOwnerStopped = "the owner stopped it"
 )
 
+const whyBudgetReached = "its budget is reached"
+
 // declinedLocked reports whether the owner of an earlier uam declined
 // messages between the Threads a and b. The caller holds mu.
 func (m *Manager) declinedLocked(a, b string) bool {
@@ -436,11 +438,18 @@ func (m *Manager) steersPeersLocked(s *webSession) bool {
 // receiver s, must not be sent now, or "". The caller holds mu. Manager.send
 // checks it under mu as it arms the turn, the delivery's commit point: what
 // took mu first (a changed mode, the switch turned off, a Thread settled or
-// archived) stops the message; what comes after finds it sent.
+// archived) stops the message; what comes after finds it sent. One that ended
+// as a Thread was settled stays ended, also when that Thread is active again.
 func (m *Manager) peerBlockedLocked(s *webSession, from *store.TurnPeer) string {
 	sender := m.sessions[from.From]
-	if why := m.replyBlockedLocked(s, sender); why != "" || from.Reply {
+	why := m.replyBlockedLocked(s, sender)
+	switch {
+	case why != "":
 		return why
+	case !m.peerOpenLocked(from):
+		return "the message has ended"
+	case from.Reply:
+		return ""
 	}
 	return m.messageRefusalLocked(sender, s)
 }
@@ -595,52 +604,77 @@ func (m *Manager) peerStartedLocked(s *webSession) {
 	}
 }
 
+// owesAnswer reports whether s's turn ended without the answer to a message,
+// as subagents still run: the turn that follows them answers. The caller holds
+// mu.
+func (s *webSession) owesAnswer() bool {
+	return (s.peerTurn != nil && !s.peerTurn.Reply || len(s.peerSteered) > 0) && s.runningSubagents() > 0
+}
+
+// heldForAnswer reports whether q, a prompt of s's queue, waits until s
+// answered: a turn that starts first takes the message's place (armPeerLocked),
+// which only the owner may do. The caller holds mu.
+func (s *webSession) heldForAnswer(q *QueuedPrompt) bool {
+	return isPeerRequest(q.RequestID) && s.owesAnswer()
+}
+
+// triesAgain reports whether uam goes on with s's failed turn: it has not
+// ended. The caller holds mu.
+func (s *webSession) triesAgain() bool { return s.retry != nil && s.state() == StateFailed }
+
 // peerTurnEndLocked answers the message that started s's turn, which just
 // ended in state. A turn that completed with subagents still running has no
 // answer yet, only what it waits for: the message is answered when the turn
 // Copilot starts with their results ends, or when they end without one
-// (changedLocked). The caller holds mu.
+// (changedLocked). Neither has a failed turn that goes on. The caller holds mu.
 func (m *Manager) peerTurnEndLocked(s *webSession, state agentapi.TurnState) {
-	if state == agentapi.TurnCompleted && s.runningSubagents() > 0 {
+	if state == agentapi.TurnCompleted && s.runningSubagents() > 0 || state == agentapi.TurnFailed && s.triesAgain() {
 		return
 	}
 	why := "its turn ended without an answer"
 	switch {
 	case state == agentapi.TurnCompleted:
 	case s.budget.Reached:
-		why = "its budget is reached"
-	case state == agentapi.TurnCancelled && s.ownerStop != 0:
+		why = whyBudgetReached
+	case s.ownerStop != 0:
 		why = whyOwnerStopped
 	case state == agentapi.TurnCancelled:
 		why = "it was stopped"
 	default:
 		why = "its turn failed"
 	}
-	m.peerSteeredEndLocked(s, why)
-	t := cmp.Or(s.peerTurn, s.peerArm)
-	s.peerTurn, s.peerArm = nil, nil
-	if t == nil || t.Reply {
-		return
-	}
-	switch state {
+	switch t := cmp.Or(s.peerTurn, s.peerArm); state {
 	case agentapi.TurnCompleted:
-		m.replyLocked(s, t)
+		m.peerSteeredEndLocked(s, why)
+		s.peerTurn, s.peerArm = nil, nil
+		if t != nil && !t.Reply {
+			m.replyLocked(s, t)
+		}
 	case agentapi.TurnCancelled:
-		m.peerEndLocked(t, peerStopped, why)
+		m.endPeerTurnLocked(s, peerStopped, why)
 	default:
-		m.peerEndLocked(t, peerFailed, why)
+		m.endPeerTurnLocked(s, peerFailed, why)
 	}
 }
 
-// peerGoneLocked ends the peer turn of s, whose conversation ended. The
-// caller holds mu.
-func (m *Manager) peerGoneLocked(s *webSession) {
-	m.peerSteeredEndLocked(s, whyConversationEnded)
+// endPeerTurnLocked ends the messages s's turn was to answer, without an
+// answer. The caller holds mu.
+func (m *Manager) endPeerTurnLocked(s *webSession, status, why string) {
+	m.peerSteeredEndLocked(s, why)
 	t := cmp.Or(s.peerTurn, s.peerArm)
 	s.peerTurn, s.peerArm = nil, nil
 	if t != nil && !t.Reply {
-		m.peerEndLocked(t, peerInterrupted, whyConversationEnded)
+		m.peerEndLocked(t, status, why)
 	}
+}
+
+// peerGoneLocked ends the peer turn of s, whose conversation ended, unless its
+// failed turn goes on: that opens the conversation again. The caller holds mu.
+func (m *Manager) peerGoneLocked(s *webSession) {
+	if s.triesAgain() {
+		return
+	}
+	m.endPeerTurnLocked(s, peerInterrupted, whyConversationEnded)
 }
 
 const whyConversationEnded = "its conversation ended before it answered"
@@ -696,6 +730,7 @@ func lastReply(s *webSession) string {
 // caller holds mu.
 func (m *Manager) endMessagesLocked(s *webSession, what string) {
 	m.dropDeclinedLocked(func(p store.WebMessagePair) bool { return p.A == s.id || p.B == s.id })
+	s.peerTurn, s.peerArm, s.peerSteered = nil, nil, nil
 	for i, x := range s.outbox {
 		if openMessage(x) {
 			m.setSentLocked(s, i, peerUndelivered, "this thread was "+what)
@@ -704,7 +739,7 @@ func (m *Manager) endMessagesLocked(s *webSession, what string) {
 	for _, from := range m.sessions {
 		for i, x := range from.outbox {
 			if x.To == s.id && openMessage(x) {
-				m.unansweredLocked(from, m.setSentLocked(from, i, peerUndelivered, "it was "+what), false)
+				m.unansweredLocked(from, m.setSentLocked(from, i, peerUndelivered, "it was "+what), x.Status == peerReplying)
 			}
 		}
 	}
@@ -754,9 +789,14 @@ func (m *Manager) loadMessagesLocked(stored map[string]store.WebMessagePair) boo
 			if !openMessage(x) || x.Status == peerQueued && to != nil && slices.ContainsFunc(to.queue, func(q QueuedPrompt) bool { return q.From != nil && q.RequestID == peerRequestPrefix+x.ID }) {
 				continue
 			}
-			x = m.setSentLocked(s, i, peerInterrupted, "uam restarted before it answered; its history may have the answer")
+			answered := x.Status == peerReplying
+			why := "uam restarted before it answered; its history may have the answer"
+			if answered {
+				why = "uam restarted first; its history has the answer"
+			}
+			x = m.setSentLocked(s, i, peerInterrupted, why)
 			if s.stage == StageActive {
-				m.unansweredNoteLocked(s, x, false)
+				m.unansweredNoteLocked(s, x, answered)
 			}
 		}
 	}

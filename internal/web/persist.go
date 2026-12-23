@@ -76,7 +76,13 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 	m.childEndLocked(s, before, summary)
 	if before.SubagentsRunning > 0 && summary.SubagentsRunning == 0 && summary.State == StateCompleted {
 		// The subagents a completed turn waited for ended and no turn followed.
+		// The queue waited for the answer (heldForAnswer).
 		m.peerTurnEndLocked(s, agentapi.TurnCompleted)
+		m.kickDrainLocked(s)
+	}
+	if before.Retry != nil && !busy(summary.State) && !s.triesAgain() {
+		// The failed turn does not go on after all.
+		m.peerTurnEndLocked(s, agentapi.TurnFailed)
 	}
 	if busy(before.State) && !busy(summary.State) {
 		m.wakeCreatorLocked(s)

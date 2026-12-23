@@ -104,10 +104,11 @@ What counts:
 | [[#Background AI]] and [[guide/conversation#Ask aside (`/btw`)|asides]] | No |
 | Routines | They have their own **Budget for each run**. |
 
-At the limit, queued messages wait. UAM refuses new messages, commands that call a
-model, and `/btw`. **Change budget** raises or removes the limit. In an Allow all
-Thread that you started, the agent can ask you for more before that. The card shows the
-amount and the reason. An agent cannot raise or remove a limit itself.
+At the limit, your queued messages wait. A queued message from another Thread ends,
+and that Thread gets a note. UAM refuses new messages, commands that call a model, and
+`/btw`. **Change budget** raises or removes the limit. In an Allow all Thread that you
+started, the agent can ask you for more before that. The card shows the amount and the
+reason. An agent cannot raise or remove a limit itself.
 
 **Continue in a new thread** puts the handoff into a new draft. Read it before you
 send. In a shared folder, it can list commits of others.

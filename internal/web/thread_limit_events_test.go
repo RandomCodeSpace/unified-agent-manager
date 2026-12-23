@@ -108,6 +108,7 @@ func TestAContinuationThatDoesNotGoIsSaid(t *testing.T) {
 //	retry          sendRetry, and cancelRetryLocked's callers: summary (Retry)
 //	gate           startCheckGateLocked's end; endCheckGateLocked in a send (State), restageLocked (Stage) and forgetLocked
 //	resuming       resumeTurn; dropResumeLocked's callers: summary (queue)
+//	peerTurn, peerSteered: summary (SubagentsRunning), as they hold only with a subagent that runs
 //	subagents, backgroundTasks, execution: summary
 //	last, name, title: summary, or the durable key
 //	settings       UpdateSettings

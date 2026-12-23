@@ -628,7 +628,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 			// From here on the provider may have it: the Thread is active.
 			reopening, s.reopening = s.reopening, nil
 			// The turn's events can arrive before the send returns.
-			m.armPeerLocked(s, in.peer)
+			if in.retry == nil {
+				m.armPeerLocked(s, in.peer)
+			}
 			s.restartNote = ""
 			if in.resend != nil {
 				s.restartNote = in.resend.note()

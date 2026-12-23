@@ -106,13 +106,13 @@ func (s *webSession) lastTurnAt() time.Time {
 
 // inLineLocked reports whether s has a prompt that nothing but a place, the
 // Thread it starts after or its provider's sign-in holds. What anything else
-// holds (a pause, a Stop, a budget, a compaction, a backup) is not in the
-// line, and the next Thread starts. The caller holds mu.
+// holds (a pause, a Stop, a budget, a compaction, a backup, an answer that is
+// due) is not in the line, and the next Thread starts. The caller holds mu.
 func (m *Manager) inLineLocked(s *webSession) bool {
 	q := s.nextPrompt()
 	return q != nil && !m.closed && m.backups.hold == nil && !s.removed && s.stage == StageActive &&
 		(!s.queuePaused || q.Waits) && !s.takesPlace() && !busy(s.state()) && (!s.compacting || s.conv == nil) &&
-		(!s.refused || s.conv == nil) && !s.budget.Reached && s.ownerStop <= q.stopMark
+		(!s.refused || s.conv == nil) && !s.budget.Reached && s.ownerStop <= q.stopMark && !s.heldForAnswer(q)
 }
 
 // waitsLocked reports whether s waits to start. The caller holds mu.

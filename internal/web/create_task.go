@@ -864,8 +864,8 @@ func (s *webSession) asksCreator() bool {
 // when the answer it waited for does not come and nothing wakes it either. The
 // caller holds mu.
 func (m *Manager) childEndOwedLocked(s *webSession) {
-	if !s.endOwed || s.asksCreator() || busy(s.state()) || slices.ContainsFunc(s.queue, QueuedPrompt.wakes) {
-		return
+	if !s.endOwed || s.asksCreator() || busy(s.state()) || s.queueSaves > 0 || slices.ContainsFunc(s.queue, QueuedPrompt.wakes) {
+		return // removeQueued looks again once its removal is saved
 	}
 	if after := m.summaryLocked(s); after.State == StateCompleted {
 		m.tellChildEndLocked(s, after, "ended its turn: "+after.State, after.State, s.wakeCreator)
@@ -1348,13 +1348,28 @@ func clipLine(text string) string {
 }
 
 // takeChildNotes hands the waiting end notes of the Tasks s created to its
-// agent, once.
+// agent with a prompt, once. A wake turn names the Threads whose notes its
+// prompt does deliver: one may have ended since the turn was queued. The
+// provider reports the turn's start before the prompt or after it.
 func (m *Manager) takeChildNotes(s *webSession) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if woke := m.wokeLocked(s); len(woke) > 0 && !s.wokeTook && s.ownerStop == 0 {
+		if s.wokeArm != nil {
+			s.wokeArm, s.wokeTook = woke, true
+		} else if s.activeTiming >= 0 && s.turnTimings[s.activeTiming].Woke != nil {
+			timing := s.turnTimings[s.activeTiming]
+			timing.Woke, s.wokeTook = woke, true
+			s.turnTimings[s.activeTiming] = timing
+			m.publishTurnTimingLocked(s, timing)
+		}
+	}
 	return m.takeChildNotesLocked(s)
 }
 
+// takeChildNotesLocked is takeChildNotes for a tool call: what it delivers
+// came while the turn worked, so it is none of what woke it. The caller holds
+// mu.
 func (m *Manager) takeChildNotesLocked(s *webSession) string {
 	if s.ownerStop != 0 {
 		// A turn in a Thread the owner stopped is ending or being stopped:
@@ -1364,29 +1379,6 @@ func (m *Manager) takeChildNotesLocked(s *webSession) string {
 	texts := make([]string, len(s.childNotes))
 	for i, n := range s.childNotes {
 		texts[i] = n.Text
-	}
-	// A wake turn names the Threads whose notes it does deliver: one may
-	// have ended since the turn was queued.
-	if woke := m.wokeLocked(s); len(woke) > 0 {
-		add := func(to []store.TurnWoke) []store.TurnWoke {
-			to = slices.Clone(to)
-			for _, w := range woke {
-				if !slices.ContainsFunc(to, func(o store.TurnWoke) bool { return o.Thread == w.Thread }) {
-					to = append(to, w)
-				}
-			}
-			return to
-		}
-		if s.wokeArm != nil && !s.wokeTook {
-			s.wokeArm, s.wokeTook = woke, true
-		} else if s.wokeArm != nil {
-			s.wokeArm = add(s.wokeArm)
-		} else if s.activeTiming >= 0 && s.activeTiming < len(s.turnTimings) && s.turnTimings[s.activeTiming].Woke != nil {
-			timing := s.turnTimings[s.activeTiming]
-			timing.Woke = add(timing.Woke)
-			s.turnTimings[s.activeTiming] = timing
-			m.publishTurnTimingLocked(s, timing)
-		}
 	}
 	if len(s.childNotes) > 0 {
 		s.childNotes = nil
@@ -1430,20 +1422,34 @@ func hasWakeNote(s *webSession) bool {
 // wakes reports whether q is a creator's wake turn.
 func (q QueuedPrompt) wakes() bool { return strings.HasPrefix(q.RequestID, wakeRequestPrefix) }
 
-// dropWakeLocked takes a wake out of the queue of s, which reached its budget.
-// The note it was for keeps waiting. The caller holds mu and publishes the
-// change.
-func (m *Manager) dropWakeLocked(s *webSession) {
-	i := slices.IndexFunc(s.queue, QueuedPrompt.wakes)
-	if i < 0 {
+// dropAtBudgetLocked takes out of the queue of s, which reached its budget,
+// what would only wait there and keep s from being settled: its wake, whose
+// note keeps waiting, and the messages of other Threads, whose senders hear
+// that no answer comes. An answer s waits for stays, as the owner's messages
+// do. The caller holds mu and publishes the change.
+func (m *Manager) dropAtBudgetLocked(s *webSession) {
+	var gone []QueuedPrompt
+	for i := 0; i < len(s.queue); {
+		if q := s.queue[i]; q.wakes() || q.From != nil && !q.From.Reply {
+			gone, s.queue = append(gone, q), slices.Delete(s.queue, i, i+1)
+			if i == 0 {
+				m.forgetStartLocked(s)
+			}
+			continue
+		}
+		i++
+	}
+	if len(gone) == 0 {
 		return
 	}
-	s.queue = slices.Delete(s.queue, i, i+1)
 	s.queueChanged = true
 	s.queuePaused = s.queuePaused && len(s.queue) > 0
-	if i == 0 {
-		m.forgetStartLocked(s)
+	for _, q := range gone {
+		if q.From != nil {
+			m.peerEndLocked(q.From, peerFailed, whyBudgetReached)
+		}
 	}
+	m.childEndOwedLocked(s)
 }
 
 // wakeCreatorLocked queues a turn in s when an end note of a Thread started

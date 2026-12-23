@@ -118,12 +118,12 @@ func (m *Manager) forgetLocked(s *webSession) agentapi.Conversation {
 	s.stopPreviews()
 	s.textBuffers = nil
 	m.archive.forget(s.id)
+	m.endMessagesLocked(s, "deleted") // while the notes of it find its name
 	delete(m.sessions, s.id)
 	for grants := range m.fileGrants {
 		grants.revokeTask(s.id)
 	}
 	delete(m.dirty, s.id)
-	m.endMessagesLocked(s, "deleted")
 	m.broadcastLocked("session_removed", "", func(seq uint64) any { return sessionRemovedEvent{Seq: seq, SessionID: s.id} })
 	m.startWaitingLocked()
 	return conv

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -73,6 +74,18 @@ func waitSends(t *testing.T, conv *agenttest.Conversation, n int) []string {
 	return conv.Sends()
 }
 
+// drainNow runs a whole drain of each Thread before it returns. A drain looks at
+// everything again, so what the queue would have sent by itself is sent by
+// then, and a test can say that nothing was.
+func drainNow(m *Manager, ids ...string) {
+	for _, id := range ids {
+		m.mu.Lock()
+		s := m.sessions[id]
+		m.mu.Unlock()
+		m.drain(s)
+	}
+}
+
 func twoThreads(t *testing.T) (*Manager, *agenttest.Provider, *store.Store, SessionSummary, *agenttest.Conversation, SessionSummary, *agenttest.Conversation) {
 	t.Helper()
 	m, prov, st := newTestManager(t)
@@ -107,7 +120,7 @@ func TestReplyWaitsForRunningSubagents(t *testing.T) {
 	t.Parallel()
 	for _, next := range []string{"wake", "none", "owner", "reservation failure"} {
 		t.Run(next, func(t *testing.T) {
-			m, _, st, _, ca, b, cb := twoThreads(t)
+			m, _, st, a, ca, b, cb := twoThreads(t)
 			sendTo(t, ca, "c1", b.ID, "count the files")
 			waitSends(t, cb, 1)
 			cb.EmitTurn(agentapi.TurnWorking, "")
@@ -115,7 +128,7 @@ func TestReplyWaitsForRunningSubagents(t *testing.T) {
 			cb.EmitItem(agentapi.Item{ID: "w", Kind: agentapi.ItemAssistant, Text: "A subagent is counting."})
 			cb.EmitTurn(agentapi.TurnCompleted, "")
 			waitUntil(t, "the turn's end", func() bool { s, _ := m.Summary(b.ID); return s.State == StateCompleted })
-			time.Sleep(20 * time.Millisecond)
+			drainNow(m, a.ID)
 			if len(ca.Sends()) != 0 {
 				t.Fatalf("answered while a subagent runs: %q", ca.Sends())
 			}
@@ -153,7 +166,7 @@ func TestReplyWaitsForRunningSubagents(t *testing.T) {
 			if reply := waitSends(t, ca, 1)[0]; !strings.HasSuffix(reply, "\n\n> "+want) {
 				t.Fatalf("reply = %q, want %q", reply, want)
 			}
-			time.Sleep(20 * time.Millisecond)
+			drainNow(m, a.ID)
 			if len(ca.Sends()) != 1 {
 				t.Fatalf("answered twice: %q", ca.Sends())
 			}
@@ -234,7 +247,7 @@ func TestNoReplyAfterAStopOrACancel(t *testing.T) {
 	if sent := outboxOf(m, a.ID); sent[1].Status != peerCancelled {
 		t.Fatalf("after cancel = %+v", sent)
 	}
-	time.Sleep(20 * time.Millisecond)
+	drainNow(m, a.ID)
 	if len(ca.Sends()) != 1 {
 		t.Fatalf("what the owner removed woke the sender: %q", ca.Sends())
 	}
@@ -388,7 +401,7 @@ func TestUncertainDeliveryThatRuns(t *testing.T) {
 // that turn is not answered.
 func TestUncertainDeliveryThatNeverRuns(t *testing.T) {
 	t.Parallel()
-	m, _, _, _, ca, b, cb := twoThreads(t)
+	m, _, _, a, ca, b, cb := twoThreads(t)
 	uncertainDelivery(t, m, ca, cb, b)
 	if _, err := m.Submit(b.ID, PromptRequest{Text: "owner prompt", RequestID: mustUUID(t)}); err != nil {
 		t.Fatal(err)
@@ -398,7 +411,7 @@ func TestUncertainDeliveryThatNeverRuns(t *testing.T) {
 		t.Fatalf("after the next send = %+v", p)
 	}
 	runTurn(cb, "b1", "owner answer")
-	time.Sleep(20 * time.Millisecond)
+	drainNow(m, a.ID)
 	if got := ca.Sends(); len(got) != 1 || !strings.HasPrefix(got[0], wakePrompt) {
 		t.Fatalf("the owner's turn was routed as a reply: %q", got)
 	}
@@ -462,7 +475,7 @@ func TestDefaultSteersPeerMessageIntoARunningTurn(t *testing.T) {
 	}
 	cb.EmitTurn(agentapi.TurnCompleted, "")
 	runTurn(ca, "a1", "thanks")
-	time.Sleep(20 * time.Millisecond)
+	drainNow(m, a.ID, b.ID)
 	if p := onlyMessage(t, m); p.Status != peerReplied || len(cb.Sends()) != 0 || len(ca.Sends()) != 1 {
 		t.Fatalf("after both turns = %+v, sends %q %q", p, ca.Sends(), cb.Sends())
 	}
@@ -771,7 +784,7 @@ func TestMessageRoundTrip(t *testing.T) {
 		t.Fatalf("after reply = %+v", p)
 	}
 	runTurn(ca, "a1", "thanks")
-	time.Sleep(20 * time.Millisecond)
+	drainNow(m, b.ID)
 	if len(cb.Sends()) != 1 {
 		t.Fatalf("a reply turn was answered: %q", cb.Sends())
 	}
@@ -898,7 +911,7 @@ func TestDeliveryJudgesAgain(t *testing.T) {
 				waitSends(t, ca, 1)
 				return
 			}
-			time.Sleep(20 * time.Millisecond)
+			drainNow(m, a.ID)
 			if note := promptNotes(m, a.ID); len(ca.Sends()) != 0 || !strings.Contains(note, c.want) {
 				t.Fatalf("note = %q, sends %q", note, ca.Sends())
 			}
@@ -974,12 +987,12 @@ func TestNoMessageJoinsAShipsTurn(t *testing.T) {
 		s.originArm = turnShip
 	})
 	sendTo(t, ca, "c1", b.ID, "one")
-	time.Sleep(20 * time.Millisecond)
+	drainNow(m, b.ID)
 	if len(cb.Steers()) != 0 || onlyMessage(t, m).Status != peerQueued {
 		t.Fatalf("a message joined the Ship before its turn started: %q", cb.Steers())
 	}
 	cb.EmitTurn(agentapi.TurnWorking, "")
-	time.Sleep(20 * time.Millisecond)
+	drainNow(m, b.ID)
 	if err := m.SteerQueued(b.ID, peerRequestPrefix+onlyMessage(t, m).ID); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "Ship") {
 		t.Fatalf("Send now into a Ship's turn = %v", err)
 	}
@@ -1029,48 +1042,96 @@ func TestKeptMessagesAreBounded(t *testing.T) {
 }
 
 // Settling, archiving or deleting the receiver ends a message without an
-// answer, and the sender hears it; settling the sender takes the message
-// out of the receiver's way.
+// answer, and one whose answer still waits for the sender: the sender hears
+// which of the two it was, with the Thread's name. Settling the sender takes
+// the message out of the receiver's way.
 func TestALeavingThreadEndsItsMessages(t *testing.T) {
 	t.Parallel()
-	for name, leave := range map[string]func(*testing.T, *Manager, string){
-		"settled":  func(t *testing.T, m *Manager, id string) { _, err := m.Settle(id); noErr(t, err) },
-		"archived": func(t *testing.T, m *Manager, id string) { _, err := m.Archive(id); noErr(t, err) },
-		"deleted": func(t *testing.T, m *Manager, id string) {
-			m.mu.Lock()
-			defer m.mu.Unlock()
-			s := m.sessions[id]
-			delete(m.sessions, id)
-			m.endMessagesLocked(s, "deleted")
+	for name, leave := range map[string]func(*Manager, string) error{
+		"settled":  func(m *Manager, id string) error { _, err := m.Settle(id); return err },
+		"archived": func(m *Manager, id string) error { _, err := m.Archive(id); return err },
+		// As the sweep deletes a Thread whose folder is gone, in any stage.
+		// It does not wait for a Thread that is busy, but tries again later.
+		"deleted": func(m *Manager, id string) (err error) {
+			for range 1000 {
+				if err = m.deleteTask(id, true); statusOf(err) != http.StatusConflict {
+					break
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			return err
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			m, _, _, a, ca, b, _ := twoThreads(t)
-			setSession(m, b.ID, func(s *webSession) { s.queuePaused = true })
-			sendTo(t, ca, "c1", b.ID, "one")
-			// A queue must be empty before its Thread can leave.
-			setSession(m, b.ID, func(s *webSession) { s.queue = nil })
-			leave(t, m, b.ID)
-			if p := onlyMessage(t, m); p.Status != peerUndelivered || p.Detail != "it was "+name {
-				t.Fatalf("message = %+v", p)
-			}
-			waitSends(t, ca, 1)
-			if note := promptNotes(m, a.ID); !strings.Contains(note, "did not answer your message") || !strings.Contains(note, "it was "+name) {
-				t.Fatalf("note = %q", note)
-			}
-		})
+		for answer, want := range map[string]string{
+			"no answer": `did not answer your message`,
+			"an answer": `but its answer did not arrive: it was ` + name,
+		} {
+			t.Run(name+" with "+answer, func(t *testing.T) {
+				t.Parallel()
+				m, _, _, a, ca, b, cb := twoThreads(t)
+				_, err := m.Rename(b.ID, "Receiver")
+				noErr(t, err)
+				setSession(m, a.ID, func(s *webSession) { s.queuePaused = true })
+				sendTo(t, ca, "c1", b.ID, "one")
+				waitSends(t, cb, 1)
+				if answer == "an answer" {
+					runTurn(cb, "b1", "yes")
+					waitUntil(t, "the answer to wait", func() bool { return len(detail(t, m, a.ID).Queue) == 1 })
+				} else {
+					// It waits to try its turn again.
+					failTurn(cb, agentapi.ErrorRateLimit)
+				}
+				noErr(t, leave(m, b.ID))
+				if p := onlyMessage(t, m); p.Status != peerUndelivered || p.Detail != "it was "+name {
+					t.Fatalf("message = %+v", p)
+				}
+				if note := promptNotes(m, a.ID); !strings.Contains(note, `Thread "Receiver" (`+b.ID+`)`) || !strings.Contains(note, want) {
+					t.Fatalf("note = %q", note)
+				}
+				noErr(t, m.ResumeQueue(a.ID))
+				waitUntil(t, "the queue to drop the answer", func() bool { return len(detail(t, m, a.ID).Queue) == 0 })
+				if slices.ContainsFunc(ca.Sends(), func(p string) bool { return strings.Contains(p, "Reply from thread") }) {
+					t.Fatalf("the sender got %q", ca.Sends())
+				}
+			})
+		}
 	}
+	// Deleting an archived Thread adds nothing to what its archive said.
 	m, _, _, a, ca, b, cb := twoThreads(t)
-	queuedMessage(t, m, ca, b)
-	_, err := m.Archive(a.ID)
+	setSession(m, a.ID, func(s *webSession) { s.queuePaused = true })
+	sendTo(t, ca, "c1", b.ID, "one")
+	waitSends(t, cb, 1)
+	runTurn(cb, "b1", "yes")
+	_, err := m.Archive(b.ID)
 	noErr(t, err)
-	if p := onlyMessage(t, m); p.Status != peerUndelivered || p.Detail != "this thread was archived" {
-		t.Fatalf("the sender's own = %+v", p)
+	noErr(t, m.Delete(b.ID))
+	if note := promptNotes(m, a.ID); strings.Count(note, "uam thread:") != 1 || !strings.Contains(note, `Thread "task"`) || !strings.Contains(note, "it was archived") {
+		t.Fatalf("notes = %q", note)
 	}
-	noErr(t, m.ResumeQueue(b.ID))
-	waitUntil(t, "the queue to drop it", func() bool { return len(detail(t, m, b.ID).Queue) == 0 })
-	if len(cb.Sends()) != 0 {
-		t.Fatalf("the receiver got %q", cb.Sends())
+}
+
+// Settling the sender takes its message out of the receiver's way, also when
+// the sender is active again before the receiver's queue goes on.
+func TestALeavingSenderTakesItsMessageBack(t *testing.T) {
+	t.Parallel()
+	for _, reopened := range []bool{false, true} {
+		m, _, _, a, ca, b, cb := twoThreads(t)
+		queuedMessage(t, m, ca, b)
+		_, err := m.Settle(a.ID)
+		noErr(t, err)
+		if reopened {
+			_, err = m.Reopen(a.ID)
+			noErr(t, err)
+			if err := m.SteerQueued(b.ID, peerRequestPrefix+onlyMessage(t, m).ID); statusOf(err) != http.StatusConflict {
+				t.Fatalf("Send now of an ended message = %v", err)
+			}
+		}
+		noErr(t, m.ResumeQueue(b.ID))
+		waitUntil(t, "the queue to drop it", func() bool { return len(detail(t, m, b.ID).Queue) == 0 })
+		drainNow(m, b.ID)
+		if p := onlyMessage(t, m); len(cb.Sends()) != 0 || p.Status != peerUndelivered || p.Detail != "this thread was settled" {
+			t.Fatalf("reopened %v: message = %+v, the receiver got %q", reopened, p, cb.Sends())
+		}
 	}
 }
 
@@ -1090,6 +1151,25 @@ func TestMessagesAcrossARestart(t *testing.T) {
 		t.Fatal("a queued message survived the restart")
 	}
 	wokenConv(t, prov2, a.ID)
+}
+
+// An answer that waits as uam stops was made: the sender reads that it did not
+// arrive, not that there was none.
+func TestAnAnswerARestartLosesIsTold(t *testing.T) {
+	t.Parallel()
+	m, _, st, a, ca, b, cb := twoThreads(t)
+	setSession(m, a.ID, func(s *webSession) { s.queuePaused = true })
+	sendTo(t, ca, "c1", b.ID, "one")
+	waitSends(t, cb, 1)
+	runTurn(cb, "b1", "yes")
+	waitUntil(t, "the answer to wait", func() bool { return onlyMessage(t, m).Status == peerReplying })
+	noErr(t, m.Shutdown(context.Background()))
+	prov2 := agenttest.NewProvider("fake", allCaps)
+	m2 := startManager(t, st, prov2)
+	wokenConv(t, prov2, a.ID)
+	if note := promptNotes(m2, a.ID); !strings.Contains(note, "answered your message") || !strings.Contains(note, "but its answer did not arrive: uam restarted") || strings.Contains(note, "before it answered") {
+		t.Fatalf("note = %q", note)
+	}
 }
 
 // Of an earlier uam's pairs only what the owner declined stays, until one of
@@ -1260,5 +1340,300 @@ func TestAChildReadsWhereItsQuestionGoes(t *testing.T) {
 	}
 	if r := cb.Request().CallTool(t.Context(), agentapi.HostToolCall{TaskID: cb.Request().SessionID, Name: sendToolName, AgentID: "sub"}); !r.Failed || !strings.Contains(r.Text, "subagent") {
 		t.Fatalf("subagent send: %+v", r)
+	}
+}
+
+// At its budget a Thread starts no turn, so the messages that wait there end,
+// their senders hear why, and the Thread can be settled. An answer it waits
+// for stays for the owner's new limit.
+func TestAReachedBudgetEndsWaitingMessages(t *testing.T) {
+	t.Parallel()
+	reach := func(m *Manager, id string) {
+		setSession(m, id, func(s *webSession) {
+			before := m.summaryLocked(s)
+			s.budget = store.Budget{Credits: 1, Reached: true}
+			m.checkBudgetLocked(s)
+			m.changedLocked(s, before)
+		})
+	}
+	told := func(t *testing.T, m *Manager, ca *agenttest.Conversation, a string) {
+		t.Helper()
+		waitUntil(t, "the message to end", func() bool { return outboxOf(m, a)[0].Status == peerFailed })
+		waitSends(t, ca, 1)
+		if note := promptNotes(m, a); !strings.Contains(note, "did not answer your message") || !strings.Contains(note, "its budget is reached") {
+			t.Fatalf("note = %q", note)
+		}
+	}
+	t.Run("in the queue", func(t *testing.T) {
+		t.Parallel()
+		m, _, _, a, ca, b, _ := twoThreads(t)
+		queuedMessage(t, m, ca, b)
+		reach(m, b.ID)
+		told(t, m, ca, a.ID)
+		_, err := m.Settle(b.ID)
+		noErr(t, err)
+	})
+	t.Run("as a turn refuses it", func(t *testing.T) {
+		t.Parallel()
+		m, _, _, a, ca, b, cb := twoThreads(t)
+		cb.SetSteerHook(func(context.Context, string) error {
+			reach(m, b.ID)
+			return errors.New("the turn is over")
+		})
+		cb.EmitTurn(agentapi.TurnWorking, "")
+		sendTo(t, ca, "c1", b.ID, "one")
+		told(t, m, ca, a.ID)
+		if q := detail(t, m, b.ID).Queue; len(q) != 0 {
+			t.Fatalf("queue = %+v", q)
+		}
+	})
+	t.Run("beside an answer", func(t *testing.T) {
+		t.Parallel()
+		m, _, _, a, ca, b, cb := twoThreads(t)
+		sendTo(t, cb, "b1", a.ID, "a question of its own")
+		waitSends(t, ca, 1)
+		setSession(m, b.ID, func(s *webSession) { s.queuePaused = true })
+		runTurn(ca, "a1", "the answer")
+		waitUntil(t, "the answer to wait", func() bool { return len(detail(t, m, b.ID).Queue) == 1 })
+		sendTo(t, ca, "c1", b.ID, "one")
+		reach(m, b.ID)
+		waitUntil(t, "the message to end", func() bool { return outboxOf(m, a.ID)[0].Status == peerFailed })
+		if q := detail(t, m, b.ID).Queue; len(q) != 1 || !q[0].From.Reply {
+			t.Fatalf("queue = %+v", q)
+		}
+	})
+	t.Run("on its way", func(t *testing.T) {
+		t.Parallel()
+		prov := newScripted("fake")
+		m := startManager(t, openTestStore(t), prov)
+		messagesOn(t, m)
+		a, ca := createSession(t, m, prov.Provider)
+		b, _ := createSession(t, m, prov.Provider)
+		_, err := m.Close(b.ID)
+		noErr(t, err)
+		opening, release := make(chan struct{}), make(chan error)
+		prov.script(func(p *scriptedProvider) {
+			p.onOpen = func(r agentapi.OpenRequest) error {
+				if r.SessionID == b.ID {
+					opening <- struct{}{}
+					return <-release
+				}
+				return nil
+			}
+		})
+		sendTo(t, ca, "c1", b.ID, "one")
+		select {
+		case <-opening:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the delivery never opened the conversation")
+		}
+		reach(m, b.ID)
+		release <- nil
+		told(t, m, ca, a.ID)
+		if q := detail(t, m, b.ID).Queue; len(q) != 0 {
+			t.Fatalf("queue = %+v", q)
+		}
+	})
+}
+
+// While a message still waits for the answer of a turn whose subagents run,
+// nothing that uam or another Thread sent starts a turn there: it would take
+// the message's place. The owner's message does, also from behind them.
+func TestTheQueueWaitsForAnAnswerOfSubagents(t *testing.T) {
+	t.Parallel()
+	for _, next := range []string{"wake", "none", "owner"} {
+		t.Run(next, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _, a, ca, b, cb := twoThreads(t)
+			c, cc := createSession(t, m, prov)
+			setSession(m, a.ID, func(*webSession) { m.settings.SendDefault = store.WebSendQueue })
+			sendTo(t, ca, "c1", b.ID, "count the files")
+			waitSends(t, cb, 1)
+			sendTo(t, cc, "c2", b.ID, "count the lines")
+			cb.EmitTurn(agentapi.TurnWorking, "")
+			cb.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentRunning, Background: true})
+			cb.EmitItem(agentapi.Item{ID: "w", Kind: agentapi.ItemAssistant, Text: "A subagent is counting."})
+			cb.EmitTurn(agentapi.TurnCompleted, "")
+			drainNow(m, b.ID)
+			if first := outboxOf(m, a.ID)[0]; len(cb.Sends()) != 1 || first.Status != peerWorking || outboxOf(m, c.ID)[0].Status != peerQueued {
+				t.Fatalf("the first message = %+v, sends %q", first, cb.Sends())
+			}
+			want := "A subagent is counting."
+			switch next {
+			case "owner":
+				mustSubmit(t, m, b.ID, "count the words", mustUUID(t), ModeQueue, SubmissionQueued)
+				if sends := waitSends(t, cb, 2); sends[1] != "count the words" {
+					t.Fatalf("sends = %q", sends)
+				}
+				if first := outboxOf(m, a.ID)[0]; first.Status != peerInterrupted {
+					t.Fatalf("the first message = %+v", first)
+				}
+				cb.EmitTurn(agentapi.TurnWorking, "")
+				cb.EmitTurn(agentapi.TurnCompleted, "")
+				waitSends(t, cb, 3)
+				return
+			case "wake":
+				cb.EmitTurn(agentapi.TurnWorking, "")
+				cb.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentCompleted, Background: true})
+				cb.EmitItem(agentapi.Item{ID: "r", Kind: agentapi.ItemAssistant, Text: "There are 7 files."})
+				cb.EmitTurn(agentapi.TurnCompleted, "")
+				want = "There are 7 files."
+			case "none":
+				cb.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentCompleted, Background: true})
+			}
+			if reply := waitSends(t, ca, 1)[0]; !strings.HasSuffix(reply, "\n\n> "+want) {
+				t.Fatalf("reply = %q, want %q", reply, want)
+			}
+			if sends := waitSends(t, cb, 2); !strings.HasSuffix(sends[1], "> count the lines") {
+				t.Fatalf("sends = %q", sends)
+			}
+		})
+	}
+}
+
+// Such a prompt takes no place in the line of Threads that wait to start.
+func TestAPromptThatWaitsForAnAnswerHoldsNoPlace(t *testing.T) {
+	t.Parallel()
+	m, prov, _, a, ca, b, cb := twoThreads(t)
+	_, cc := createSession(t, m, prov)
+	setSession(m, a.ID, func(*webSession) { m.settings.SendDefault = store.WebSendQueue })
+	sendTo(t, ca, "c1", b.ID, "count the files")
+	waitSends(t, cb, 1)
+	cb.EmitTurn(agentapi.TurnWorking, "")
+	cb.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentRunning, Background: true})
+	sendTo(t, cc, "c2", b.ID, "count the lines")
+	setLimit(t, m, 1)
+	cb.EmitTurn(agentapi.TurnCompleted, "")
+	drainNow(m, b.ID)
+	sendTo(t, cc, "c3", a.ID, "and you?")
+	drainNow(m, a.ID)
+	if len(cb.Sends()) != 1 || len(ca.Sends()) != 1 {
+		t.Fatalf("sends = %q, %q", cb.Sends(), ca.Sends())
+	}
+}
+
+// The turn a lost answer was to start would have ended the wait of a child for
+// its creator. When that turn leaves the child's queue, the end that is owed is
+// told, once the removal is saved.
+func TestAnEndThatIsOwedIsToldWithoutItsWake(t *testing.T) {
+	t.Parallel()
+	wakeOf := func(t *testing.T, m *Manager, id string) string {
+		q := detail(t, m, id).Queue
+		if len(q) != 1 || !q[0].wakes() {
+			t.Fatalf("the child's queue = %+v", q)
+		}
+		return q[0].RequestID
+	}
+	for name, drop := range map[string]func(*testing.T, *Manager, *store.Store, string){
+		"removed": func(t *testing.T, m *Manager, st *store.Store, child string) {
+			repair := breakStore(t, st)
+			if err := m.CancelQueued(child, wakeOf(t, m, child)); statusOf(err) != http.StatusServiceUnavailable {
+				t.Fatalf("remove = %v", err)
+			}
+			repair()
+			setSession(m, child, func(s *webSession) {
+				if !s.endOwed || !hasWakeNote(s) {
+					t.Error("an undone removal told the end")
+				}
+			})
+			noErr(t, m.CancelQueued(child, wakeOf(t, m, child)))
+		},
+		"cleared": func(t *testing.T, m *Manager, _ *store.Store, child string) { noErr(t, m.ClearQueue(child)) },
+		"budget": func(_ *testing.T, m *Manager, _ *store.Store, child string) {
+			setSession(m, child, func(s *webSession) {
+				before := m.summaryLocked(s)
+				s.budget = store.Budget{Credits: 1, Reached: true}
+				m.checkBudgetLocked(s)
+				m.changedLocked(s, before)
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, prov, st, parent, ca, _, _ := twoThreads(t)
+			child, cb := spawnOK(t, m, prov, ca, "launch", fmt.Sprintf(`{"project":%q,"prompt":"work","wake":true}`, parent.ProjectID))
+			waitSends(t, cb, 1)
+			cb.EmitTurn(agentapi.TurnWorking, "")
+			sendTo(t, cb, "ask", parent.ID, "which port?")
+			waitSends(t, ca, 1)
+			cb.EmitItem(agentapi.Item{ID: "w", Kind: agentapi.ItemAssistant, Text: "I wait for the port."})
+			cb.EmitTurn(agentapi.TurnCompleted, "")
+			setSession(m, child.ID, func(s *webSession) { s.queuePaused = true })
+			ca.EmitTurn(agentapi.TurnWorking, "")
+			ca.EmitTurn(agentapi.TurnFailed, "the model is gone")
+			wakeOf(t, m, child.ID)
+			if note := promptNotes(m, parent.ID); note != "" {
+				t.Fatalf("told before the wake is gone: %q", note)
+			}
+			drop(t, m, st, child.ID)
+			if note := promptNotes(m, parent.ID); strings.Count(note, "ended its turn: completed") != 1 {
+				t.Fatalf("the creator's note = %q", note)
+			}
+		})
+	}
+}
+
+// A turn that failed and is tried again has not ended: the message waits for
+// the answer of the turn that goes on, also with its conversation closed in
+// between. It ends once nothing goes on.
+func TestAMessageWaitsForARetriedTurn(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		act    func(*testing.T, *Manager, string)
+		status string
+		detail string
+		quiet  bool
+	}{
+		"answered": {func(*testing.T, *Manager, string) {}, peerReplying, "", false},
+		"answered after an idle close": {func(_ *testing.T, m *Manager, id string) {
+			m.mu.Lock()
+			conv := m.suspendLocked(m.sessions[id], false)
+			m.mu.Unlock()
+			m.closeConversation(conv)
+		}, peerReplying, "", false},
+		"switched off": {func(t *testing.T, m *Manager, _ string) { retryOn(t, m, false) }, peerFailed, "its turn failed", false},
+		"stopped":      {func(t *testing.T, m *Manager, id string) { _, err := m.Cancel(id); noErr(t, err) }, peerStopped, whyOwnerStopped, true},
+		"closed":       {func(t *testing.T, m *Manager, id string) { _, err := m.Close(id); noErr(t, err) }, peerFailed, "its turn failed", false},
+		"at its budget": {func(_ *testing.T, m *Manager, id string) {
+			setSession(m, id, func(s *webSession) {
+				before := m.summaryLocked(s)
+				s.budget = store.Budget{Credits: 1, Reached: true}
+				m.checkBudgetLocked(s)
+				m.changedLocked(s, before)
+			})
+		}, peerFailed, "its budget is reached", false},
+		"overtaken": {func(t *testing.T, m *Manager, id string) {
+			mustSubmit(t, m, id, "something else", mustUUID(t), ModeSend, SubmissionAccepted)
+		}, peerInterrupted, "another prompt took over before it answered", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _, a, ca, b, cb := twoThreads(t)
+			sendTo(t, ca, "c1", b.ID, "one")
+			waitSends(t, cb, 1)
+			failTurn(cb, agentapi.ErrorRateLimit)
+			if p := onlyMessage(t, m); p.Status != peerWorking || pendingRetry(m, b.ID) == nil {
+				t.Fatalf("with a retry to come = %+v", p)
+			}
+			c.act(t, m, b.ID)
+			if c.status == peerReplying {
+				fireRetry(t, m, b.ID)
+				conv := taskConv(t, prov, b.ID)
+				if got := conv.Sends(); got[len(got)-1] != rateContinuation {
+					t.Fatalf("sends = %q", got)
+				}
+				runTurn(conv, "b2", "late but true")
+				if reply := waitSends(t, ca, 1)[0]; !strings.HasSuffix(reply, "> late but true") {
+					t.Fatalf("reply = %q", reply)
+				}
+			}
+			if p := onlyMessage(t, m); p.Status != c.status || p.Detail != c.detail {
+				t.Fatalf("message = %+v", p)
+			}
+			drainNow(m, a.ID)
+			if n := len(ca.Sends()); c.quiet != (n == 0) {
+				t.Fatalf("the sender got %d prompts: %q", n, ca.Sends())
+			}
+		})
 	}
 }

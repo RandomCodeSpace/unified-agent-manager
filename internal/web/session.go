@@ -479,8 +479,8 @@ type webSession struct {
 	// shipDropped is the request ID of a stopped Ship's message that was on
 	// its way: it is not sent (send).
 	shipDropped string
-	// wokeTook is set once a delivery replaced wokeArm with the Threads it
-	// delivered: later ones before the turn starts add theirs.
+	// wokeTook is set once the wake turn's prompt delivered its notes, and the
+	// turn names their Threads (takeChildNotes).
 	wokeTook bool
 	// peerArm is the peer message a send is starting a turn with, and
 	// peerTurn the one the running turn answers, once the turn starts
