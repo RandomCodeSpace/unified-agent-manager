@@ -39,7 +39,7 @@ import { isDiff } from './shared';
 const ChartCard = lazy(() => import('../Chart').then((m) => ({ default: m.ChartCard })));
 const SurfaceCard = lazy(() => import('../Surface').then((m) => ({ default: m.SurfaceCard })));
 const ArtifactCard = lazy(() => import('../Artifacts').then((m) => ({ default: m.ArtifactCard })));
-const InlinePatch = lazy(() => import('../Changes').then((m) => ({ default: m.InlinePatch })));
+const InlinePatch = lazy(() => import('../changes/fileView').then((m) => ({ default: m.InlinePatch })));
 
 /** A call's row menu (right-click): expand, open its files in the preview, copy its command or input and its output. */
 export function useToolActions(item: Item, open: boolean, toggle: () => void, sessionId?: string) {
