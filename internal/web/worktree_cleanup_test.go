@@ -407,6 +407,61 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 	}
 }
 
+// A worktree whose Thread was deleted is kept too while its detached HEAD has
+// commits on no branch, also with the owner's force, and the list says it is
+// held. With the commits on a branch it goes.
+func TestAnOrphanWorktreeWithCommitsOnNoBranchIsKept(t *testing.T) {
+	t.Parallel()
+	repo := worktreeRepo(t)
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := worktreeThread(t, ts, repo, "")
+	path := sum.Worktree.Path
+	gitIn(t, path, "switch", "-q", "--detach")
+	commitFile(t, path, "side.txt", "side\n")
+	commit := gitOutput(t, path, "rev-parse", "HEAD")
+	if _, err := ts.m.Settle(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.m.Archive(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	noErr(t, ts.m.Delete(sum.ID))
+	held := func() bool {
+		t.Helper()
+		var list Worktrees
+		w := ts.do(http.MethodGet, "/api/worktrees", "", withCookie(ts))
+		noErr(t, json.Unmarshal(w.Body.Bytes(), &list))
+		if len(list.Worktrees) != 1 || list.Worktrees[0].Path != path || list.Worktrees[0].TaskID != "" {
+			t.Fatalf("worktrees = %s", w.Body)
+		}
+		return slices.Contains(list.Worktrees[0].Unavailable, optionRemove)
+	}
+	for _, force := range []bool{false, true} {
+		if err := ts.m.RemoveWorktree(t.Context(), path, force); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "on no branch") {
+			t.Errorf("remove, force %v = %v", force, err)
+		}
+	}
+	if err := removeWorktree(t.Context(), path, "", true); statusOf(err) != http.StatusConflict {
+		t.Errorf("forced removal = %v", err)
+	}
+	if worktreeGone(path) || gitOutput(t, path, "rev-parse", "HEAD") != commit {
+		t.Fatal("the worktree and its commits are gone")
+	}
+	if !held() {
+		t.Error("the list offers to remove it")
+	}
+	gitIn(t, path, "branch", "rescued")
+	if held() {
+		t.Error("held with its commits on a branch")
+	}
+	if err := ts.m.RemoveWorktree(t.Context(), path, false); err != nil || !worktreeGone(path) {
+		t.Fatalf("remove with the commits on a branch = %v", err)
+	}
+	if gitOutput(t, repo, "rev-parse", "rescued") != commit {
+		t.Fatal("the branch lost the commits")
+	}
+}
+
 // offBranch lets a missing folder and a worktree of no Thread through, and
 // refuses when git cannot say where HEAD is.
 func TestOffBranchEdges(t *testing.T) {
