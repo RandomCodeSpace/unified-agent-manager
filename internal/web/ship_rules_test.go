@@ -668,6 +668,20 @@ func TestShipAllowsOnlyItsOwnCommands(t *testing.T) {
 	}
 }
 
+// While uam tries a failed turn again by itself, a stuck Ship does not call
+// the owner.
+func TestShipNeedsNobodyDuringARetry(t *testing.T) {
+	t.Parallel()
+	s := &webSession{base: StateFailed, activeTiming: -1, ship: &store.WebShip{State: shipNeedsYou, Reason: "failed: unit", Base: "main"}}
+	if v := s.shipViewLocked(); !v.needsYou() || v.Reason != "failed: unit" {
+		t.Fatalf("after the failure = %+v", v)
+	}
+	s.retry = &FailureRetry{Attempt: 1, Of: 3}
+	if v := s.shipViewLocked(); v.needsYou() || v.State != shipFixing || v.Reason != "" {
+		t.Fatalf("during the wait = %+v", v)
+	}
+}
+
 // What the click allows, it allows in the turns of the Ship's own messages.
 // In a turn the owner starts while the Ship runs, the owner answers.
 func TestShipAllowsOnlyInItsOwnTurns(t *testing.T) {

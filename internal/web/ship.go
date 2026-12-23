@@ -157,8 +157,8 @@ func (s *webSession) shipViewLocked() ShipView {
 		return ShipView{}
 	}
 	v := ShipView{State: w.State, Reason: w.Reason, Ref: w.Ref, URL: w.URL, Base: w.Base, Merge: w.Merge}
-	if w.State == shipNeedsYou && busy(s.state()) {
-		// A turn of the owner's works on it.
+	if w.State == shipNeedsYou && (busy(s.state()) || s.retry != nil) {
+		// A turn of the owner's works on it, or uam tries one again.
 		v.State, v.Reason = shipFixing, ""
 	} else if (w.State == shipFixing || w.State == shipConflict) && s.ciLoop != nil {
 		v.Round, v.Of = s.ciLoop.Rounds, maxCIRounds
