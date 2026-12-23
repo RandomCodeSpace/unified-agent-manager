@@ -418,7 +418,8 @@ describe('height before the drawing', () => {
     await waitFor(() => expect(within(figure).getByText('Four')).toBeTruthy());
     const drawn = heightOf(figure);
     expect(drawn).toBeGreaterThan(120);
-    expect(drawnHeight(source)).toBe(drawn);
+    // It is kept in an effect, after the drawing is on screen.
+    await waitFor(() => expect(drawnHeight(source)).toBe(drawn));
     cleanup();
     card(source);
     expect(heightOf(screen.queryByRole('figure', { name: 'Diagram' }) ?? body())).toBe(drawn);
