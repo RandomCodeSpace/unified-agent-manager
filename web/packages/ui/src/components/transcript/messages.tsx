@@ -17,7 +17,7 @@ import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import type { ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
-import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UAM_NOTES, UamNotes } from './childThread';
+import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UAM_NOTES, UamNotes } from './notes';
 import { Copyable, type BranchReply } from './shared';
 import { ToolRow } from './tools';
 import { uamText } from '../ui/uam';

@@ -19,18 +19,9 @@ import { ACTION_PREFIX } from '../lib/surface';
 import { isRealUserTurn, turnState } from '../lib/turnState';
 import { SessionContext, WorkdirContext } from './common';
 import { useSubagentReplies } from './Subagents';
-import {
-  CHECK_GATE_PROMPT,
-  CICaption,
-  ChildCard,
-  RESUME_WARNING,
-  UAM_NOTES,
-  UamPromptCaption,
-  WakeCaption,
-  cardedNote,
-  noteParts,
-  type UamPromptTurn,
-} from './transcript/childThread';
+import { CICaption, UamPromptCaption, WakeCaption, type UamPromptTurn } from './transcript/captions';
+import { ChildCard } from './transcript/childThread';
+import { CHECK_GATE_PROMPT, RESUME_WARNING, UAM_NOTES, cardedNote, noteParts } from './transcript/notes';
 import { Thinking, Turn, UserBubble } from './transcript/messages';
 import { QuestionBlock } from './transcript/question';
 import { SettledTurn } from './transcript/settledTurn';
