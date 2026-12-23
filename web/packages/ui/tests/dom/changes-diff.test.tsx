@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { FileDiff } from '../../src/api';
-import { FileView } from '../../src/components/Changes';
+import { FileView } from '../../src/components/changes/fileView';
 
 afterEach(() => {
   document.getSelection()?.removeAllRanges();

@@ -20,25 +20,29 @@ import {
 } from '../src/lib/composer.ts';
 
 test('the active composer permits draft settings and retains settings in prompt identity and payload', async () => {
-  // The component's code without its types, so each expression below runs as written.
-  const { program, text } = parse(
-    'Composer.jsx',
-    await stripTypes(
-      await readFile(new URL('../src/components/Composer.tsx', import.meta.url), 'utf8'),
-      'Composer.tsx',
-    ),
-    'jsx',
-  );
+  // The composer's code without its types, so each expression below runs as written.
   const declarations = new Map();
   let promptCall;
-  walk(program, (node) => {
-    if (node.type === 'VariableDeclarator') declarations.set(text(node.id), node.init);
-    if (node.type === 'CallExpression' && text(node.callee) === 'api.prompt') promptCall = node;
-  });
+  for (const file of [
+    'composer/ComposerToolbar.tsx',
+    'composer/useNextSettings.ts',
+    'composer/useSendRules.ts',
+    'composer/useSend.ts',
+  ]) {
+    const { program, text } = parse(
+      file.replace(/tsx?$/, 'jsx'),
+      await stripTypes(await readFile(new URL(`../src/components/${file}`, import.meta.url), 'utf8'), file),
+      'jsx',
+    );
+    walk(program, (node) => {
+      if (node.type === 'VariableDeclarator') declarations.set(text(node.id), node.init && text(node.init));
+      if (node.type === 'CallExpression' && text(node.callee) === 'api.prompt') promptCall = text(node);
+    });
+  }
   const evaluate = (expression, bindings) => {
     assert.ok(expression);
     const exports = {};
-    runInNewContext(`'use strict'; exports.value = ${text(expression)}`, { ...bindings, exports });
+    runInNewContext(`'use strict'; exports.value = ${expression}`, { ...bindings, exports });
     return exports.value;
   };
   const init = (name, bindings) => evaluate(declarations.get(name), bindings);

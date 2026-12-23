@@ -1,5 +1,5 @@
 import { ArrowUp, ListEnd, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff } from 'lucide-react';
-import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
+import { type DragEvent, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
   describeError,
@@ -22,7 +22,6 @@ import {
   type ThreadPlace,
 } from '../../api';
 import { type Kind } from '../../lib/attachments';
-import { formatCredits } from '../../lib/cost';
 import { peerText } from '../../lib/transcript';
 import { sameOutsideTranscript } from '../../state';
 import { type Pending } from '../Attachments';
@@ -213,6 +212,10 @@ export type Answering = ({ kind: 'question'; questions: Question[] } | { kind: '
   onAnswered: (i: Interaction) => void;
 };
 
+/** The password or token a command waits for (`ComposerSecret`), when that is what is asked. */
+export const secretOf = (answering: Answering | null) =>
+  answering?.kind === 'question' ? answering.interaction.secret : undefined;
+
 /** No option chosen: one array, so nothing derived from it changes between renders. */
 export const NO_CHOICES: string[] = [];
 /** Why files cannot be added while a question waits: an answer is an option or typed text, nothing else. */
@@ -221,6 +224,23 @@ export const ANSWER_FIRST = 'Answer the question first.';
 export const CARD_FIRST = 'Answer in the card above';
 /** Why other files are left out of an answer whose question takes images. */
 export const IMAGES_ONLY = 'An answer takes images only.';
+
+/** The Task the composer is for, and what is true of it now: what every part of the composer reads. */
+export interface ComposerTask {
+  session: SessionDetail;
+  /** Set for a new Task's draft. */
+  newTask?: NewTask;
+  /** Set while a question or plan is answered from here. */
+  answering: Answering | null;
+  /** The subagent on screen: it takes no messages. */
+  subagent?: Subagent;
+  /** A turn runs. */
+  live: boolean;
+  /** The composer changes nothing: the Task is read-only, or a subagent is on screen. */
+  locked: boolean;
+  /** The Task is a copy from before a switch: the composer takes text, and sends nothing. */
+  waiting: boolean;
+}
 
 export interface ComposerProps {
   session: SessionDetail;
@@ -281,35 +301,6 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     sameRows(a.session.items, b.session.items) &&
     sameRows(a.session.recent_items, b.session.recent_items)
   );
-}
-
-/**
- * With an AI-credit budget, the provider's estimate of a prompt's credits on the current model when it is more than
- * the budget has left; '' otherwise, while it is read, or when the provider has none. It never blocks a send.
- */
-export function useBudgetWarning(session: SessionDetail): string {
-  const api = useApi();
-  const b = session.budget;
-  // left is the service's figure (budget.go); a peer that predates it gets no warning.
-  const open = !!session.id && !!b?.credits && b.left !== undefined && !b.reached && !b.wrapping_up;
-  const key = `${session.id}\u0000${session.model ?? ''}`;
-  const [predicted, setPredicted] = useState<{ key: string; credits: number } | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    api.budgetPrediction(session.id, controller.signal).then(
-      (r) => {
-        if (!controller.signal.aborted && r.credits) setPredicted({ key, credits: r.credits });
-      },
-      () => {},
-    );
-    return () => controller.abort();
-  }, [api, session.id, key, open]);
-  if (!open || predicted?.key !== key) return '';
-  const left = b?.left ?? 0;
-  return predicted.credits > left
-    ? `Estimate: a whole prompt on this model often uses about ${formatCredits(predicted.credits)} AI credits; the budget has ${formatCredits(left)} left.`
-    : '';
 }
 
 /** The service's refusal of a send at the Thread's budget (budget.go errBudgetReached). */

@@ -60,7 +60,7 @@ import { SubagentTag, useScope } from './Subagents';
 /** A touch screen, where focusing a field would raise the keyboard over the conversation. */
 const COARSE = '(pointer: coarse)';
 
-const InlinePatch = lazy(() => import('./Changes').then((m) => ({ default: m.InlinePatch })));
+const InlinePatch = lazy(() => import('./changes/fileView').then((m) => ({ default: m.InlinePatch })));
 
 /** A write request's detail is the path, a blank line and the CLI's git patch (CLI 1.0.113 starts it with a blank line of its own): those two parts, or null for any other detail. */
 function writePatch(detail?: string): { path: string; patch: string } | null {

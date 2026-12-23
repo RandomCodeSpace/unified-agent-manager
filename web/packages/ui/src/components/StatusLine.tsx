@@ -32,7 +32,7 @@ import { READ_TOOLS, awaitsUser, doing, duration, isSubagentCall, uamToolWord } 
 import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
 import { STATE_LABELS } from './common';
 import { asked } from './WaitingLine';
-import { Diff } from './WorkColumn';
+import { Diff } from './workColumn/changes';
 import { useSheetRequest, useStopConfirming, useSubagentIndex, type SheetTo } from './Subagents';
 const SubagentSheetBody = lazy(() => import('./SubagentSheet').then((m) => ({ default: m.SubagentSheetBody })));
 import { Appear } from './ui/appear';

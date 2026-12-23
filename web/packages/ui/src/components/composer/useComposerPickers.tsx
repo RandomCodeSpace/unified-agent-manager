@@ -1,68 +1,41 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { useApi } from '../../ApiContext';
-import { LIVE, describeError, type Command, type FileEntry, type SessionDetail } from '../../api';
+import { LIVE, describeError, type Command, type FileEntry } from '../../api';
 import {
   applyPick,
   argumentTrigger,
   commandPending,
   commandReason,
   filterCommands,
-  removeToken,
   triggerAt,
+  enterInPicker,
 } from '../../lib/composer';
 import { withAside } from '../AskAside';
-import { type PickerItem } from '../InlinePicker';
+import { type PickerItem, InlinePicker } from '../InlinePicker';
 import { CommandRow, FileRow, commandLabel } from './Picker';
-import { LIST_ID, MAX_FILE_REFS, NO_COMMANDS, WAIT_START, sentence, type Answering, type NewTask } from './shared';
+import { LIST_ID, MAX_FILE_REFS, NO_COMMANDS, WAIT_START, sentence, type ComposerTask } from './shared';
+import { type MessageBoxState } from './useMessageBox';
+import { type ComposerRequest } from './useRequest';
 
+/** The list a `/`, `$` or `@` in the text opens (commands, skills, files), and the Task's commands it reads. */
 export function useComposerPickers({
-  session,
-  newTask,
-  answering,
-  locked,
-  busy,
-  live,
+  task: { session, newTask, answering, live, locked },
+  box,
+  request: { busy, setError },
   autopilotOffered,
-  executionOpen,
-  text,
-  caret,
-  files,
-  setFiles,
-  setText,
-  setCaret,
-  updateText,
-  setError,
-  pendingCaretRef,
-  textarea,
-  dismissed,
-  setDismissed,
-  highlight,
-  setHighlight,
 }: {
-  session: SessionDetail;
-  newTask?: NewTask;
-  answering: Answering | null;
-  locked: boolean;
-  busy: string | null;
-  live: boolean;
+  task: ComposerTask;
+  box: MessageBoxState;
+  request: ComposerRequest;
   autopilotOffered: boolean;
-  executionOpen: boolean;
-  text: string;
-  caret: number;
-  files: string[];
-  setFiles: Dispatch<SetStateAction<string[]>>;
-  setText: Dispatch<SetStateAction<string>>;
-  setCaret: Dispatch<SetStateAction<number>>;
-  updateText: (next: string, nextCaret: number) => void;
-  setError: Dispatch<SetStateAction<string | null>>;
-  pendingCaretRef: RefObject<number | null>;
-  textarea: RefObject<HTMLTextAreaElement | null>;
-  dismissed: string | null;
-  setDismissed: Dispatch<SetStateAction<string | null>>;
-  highlight: number;
-  setHighlight: Dispatch<SetStateAction<number>>;
 }) {
   const api = useApi();
+  const { text, caret, files } = box;
+  /** The trigger whose list the owner closed: it stays closed until the text has another. */
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState(0);
+  /** The settings menu shows the execution modes, which are a command of the Task. */
+  const [executionOpen, setExecutionOpen] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
   const [commandVersion, setCommandVersion] = useState(0);
   const commandKey = `${session.id}:${session.open}:${live}:${session.mode}:${session.execution?.mode}:${commandVersion}`;
@@ -105,6 +78,8 @@ export function useComposerPickers({
   const wakeCommands = () => {
     if (heldByClose) setHeldByClose(false);
   };
+  /** Asks the Task for its commands again: one of them can have changed the list. */
+  const reloadCommands = useCallback(() => setCommandVersion((v) => v + 1), []);
   const autopilotCommand = commands?.find(
     (c) => c.kind === 'command' && (c.name === 'autopilot' || c.aliases?.includes('autopilot')),
   );
@@ -214,19 +189,56 @@ export function useComposerPickers({
       return;
     }
     const next = applyPick(text, trigger, argument ? item.key : `${trigger.kind}${item.key}`);
-    if (trigger.kind === '@') setFiles((f) => (f.includes(item.key) ? f : [...f, item.key]));
-    pendingCaretRef.current = next.caret;
-    setText(next.text);
-    setCaret(next.caret);
+    if (trigger.kind === '@') box.setFiles((f) => (f.includes(item.key) ? f : [...f, item.key]));
+    box.placeCaret(next.caret);
+    box.put(next.text, next.caret);
     setHighlight(0);
-    textarea.current?.focus();
+    box.textarea.current?.focus();
   }
 
-  // Go to file's Mention: `@path` at the end of the message, as an `@` pick would put it.
-  function removeFile(path: string) {
-    const next = removeToken(text, path);
-    setFiles((f) => f.filter((x) => x !== path));
-    updateText(next, Math.min(caret, next.length));
+  /** The text box's keys go to an open list first; true when the list took the key. */
+  function takeKey(e: KeyboardEvent): boolean {
+    if (!trigger) return false;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setDismissed(triggerKey);
+      return true;
+    }
+    if (items.length > 0) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setHighlight(e.key === 'ArrowDown' ? (hi + 1) % items.length : (hi - 1 + items.length) % items.length);
+        return true;
+      }
+      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+        e.preventDefault();
+        pick(items[hi]);
+        return true;
+      }
+    }
+    // An empty list (no match, a reason, still loading): Enter closes it rather than sending a half-typed token.
+    if (e.key === 'Enter' && !e.shiftKey && enterInPicker(items.length, !!argument) === 'close') {
+      e.preventDefault();
+      setDismissed(triggerKey);
+      return true;
+    }
+    return false;
+  }
+
+  /** Focus that leaves the text box for anything but the list closes it. */
+  function onBlur(e: FocusEvent) {
+    if (popup.current?.contains(e.relatedTarget as Node | null)) return;
+    if (triggerKey) setDismissed(triggerKey);
+  }
+
+  /** Opens the list again that the owner closed, for the next text that asks for one. */
+  const reopen = () => setDismissed(null);
+
+  /** The text changed to `next`: its list starts at the top, and one that was closed is over once its token is. */
+  function onText(next: string, nextCaret: number) {
+    setHighlight(0);
+    if (!triggerAt(next, nextCaret)) reopen();
   }
 
   /** The line under the picker's rows: a reason, an error; none when there is nothing to say. */
@@ -282,31 +294,45 @@ export function useComposerPickers({
     : {};
 
   return {
-    popup,
-    dismissed,
-    setDismissed,
-    setHighlight,
-    setCommandVersion,
     commands,
-    asideOK,
     commandsError,
-    argument,
-    trigger,
-    triggerKey,
+    reloadCommands,
+    wakeCommands,
+    asideOK,
+    /** The text starts as a command does, whether or not one has that name. */
     shapedCommand,
     pendingCommand,
-    wakeCommands,
     autopilotCommand,
     executionReason,
-    items,
-    hi,
-    filesLoading,
-    commandsLoading,
-    pick,
-    removeFile,
-    pickerNote: describePickerNote(),
-    pickerEmpty: describePickerEmpty(),
-    pickerTitle: describePickerTitle(),
+    /** What the settings menu needs for the execution mode, which is a command of the Task. */
+    execution: {
+      reason: executionReason,
+      error: commandsError,
+      retry: reloadCommands,
+      onOpenChange: setExecutionOpen,
+    },
+    onText,
+    takeKey,
+    onBlur,
+    reopen,
+    /** The text box as the list's combobox, while it is open. */
     combo,
+    list: trigger && (
+      <InlinePicker
+        id={LIST_ID}
+        title={describePickerTitle()}
+        items={items}
+        highlighted={hi}
+        loading={trigger.kind !== '@' ? commandsLoading : filesLoading}
+        empty={describePickerEmpty()}
+        note={describePickerNote()}
+        onHighlight={setHighlight}
+        onPick={pick}
+        popupRef={popup}
+      />
+    ),
   };
 }
+
+export type ComposerPickers = ReturnType<typeof useComposerPickers>;
+export type ExecutionControl = ComposerPickers['execution'];

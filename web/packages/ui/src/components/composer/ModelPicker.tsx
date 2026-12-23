@@ -1,0 +1,121 @@
+import { Cpu, Star } from 'lucide-react';
+import { modelName, providerLabel, type Model } from '../../api';
+import { estimateTurnCost, formatCredits } from '../../lib/cost';
+import { ModelIcon } from '../ModelIcon';
+import { useApp } from '../common';
+import { Tip } from '../ui/tooltip';
+import { Picker } from './Picker';
+import { PriceCells, PriceHead, costNotes } from './modelPrices';
+import { SPAWNED, type Choice, type ComposerTask } from './shared';
+import type { NextSettings } from './useNextSettings';
+
+const NO_ICON = <Cpu aria-hidden="true" className="text-faint" />;
+
+/** The model of the next message, and the menu that changes it: each model with its price where the provider reports usage. */
+export function ModelPicker({
+  task: { session, subagent },
+  settings: { catalog, models, selection, modelLabel, routed },
+  disabled,
+  onModel,
+}: Readonly<{
+  task: ComposerTask;
+  settings: NextSettings;
+  disabled: boolean;
+  onModel: (model: string) => void;
+}>) {
+  const { meta, settings: appSettings, openModels } = useApp();
+  // The model new Threads start on (Settings, New threads) is the favourite: it leads the list with a star. No new setting.
+  const favorite = appSettings.task_defaults?.provider === session.provider ? appSettings.task_defaults.model : '';
+  const listed = favorite
+    ? [...models.filter((m) => m.id === favorite), ...models.filter((m) => m.id !== favorite)]
+    : models;
+  // The models hidden in Settings are not in the menu: its last row counts them and opens Settings on Models.
+  const hiddenCount = subagent ? 0 : catalog.length - models.length;
+  // Prices in aligned columns under one unit, where the provider reports usage.
+  const priced = !!session.capabilities.usage;
+  const recentRoute =
+    session.model === 'auto' && session.last_model ? models.find((m) => m.id === session.last_model) : undefined;
+  const effort = subagent ? (subagent.effort ?? '') : selection.effort;
+  const shown = subagent ? (subagent.model ?? '') : selection.model;
+
+  function choice(m: Model): Choice {
+    const estimate = estimateTurnCost(m, session.context, selection.context_size);
+    const group = appSettings.custom_models?.find((c) => `${c.name}/${c.model_id}` === m.id)?.name;
+    const starred = m.id === favorite;
+    // A custom provider bills on its own, as in Settings, Models: no AI credit cells or notes.
+    const billed = priced && !group;
+    return {
+      value: m.id,
+      label: (
+        <span className="flex items-center gap-2">
+          <ModelIcon
+            model={m.id}
+            fallback={<span aria-hidden="true" className="size-4 shrink-0" />}
+            className="size-4 shrink-0"
+          />
+          <span className="flex min-w-0 flex-1 items-center gap-1">
+            <span className="truncate">{m.name}</span>
+            {starred && <Star aria-hidden="true" className="!size-3 shrink-0 fill-current !text-attention" />}
+          </span>
+          {billed && <PriceCells model={m} />}
+        </span>
+      ),
+      group,
+      description: [
+        starred ? 'Default for new threads' : '',
+        ...(billed ? costNotes(m, m.id === selection.model ? effort : '', recentRoute) : []),
+        billed && estimate !== null
+          ? `Estimate: ≈ ${formatCredits(estimate)} AI credits per model request, input only`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    };
+  }
+
+  return (
+    <Picker
+      id="composer-model"
+      icon={<ModelIcon model={shown} fallback={NO_ICON} />}
+      label="Model"
+      heading={providerLabel(meta, session.provider)}
+      value={shown}
+      display={
+        subagent ? (subagent.model ? modelName(meta, session.provider, subagent.model) : 'Not reported') : modelLabel
+      }
+      choices={listed.map(choice)}
+      columns={priced ? <PriceHead /> : undefined}
+      footer={
+        hiddenCount && openModels
+          ? {
+              label: `${hiddenCount} hidden ${hiddenCount === 1 ? 'model' : 'models'} · Manage`,
+              onSelect: openModels,
+            }
+          : undefined
+      }
+      disabled={disabled}
+      className="pointer-coarse:min-w-11"
+      reason={subagent ? SPAWNED : undefined}
+      hint={routed && !subagent ? `Latest turn ran on ${routed}` : undefined}
+      lock={!!subagent}
+      onChange={onModel}
+    />
+  );
+}
+
+/** A value, not a control: a settled Thread's model cannot change. */
+export function ModelValue({ settings: { selection, modelLabel } }: Readonly<{ settings: NextSettings }>) {
+  const words = `Model: ${modelLabel}. This thread is read-only.`;
+  return (
+    <Tip openOnClick label={words}>
+      <button
+        type="button"
+        aria-label={words}
+        className="relative flex h-7 min-w-0 cursor-default items-center gap-1.5 rounded-sm px-1 text-ui text-muted after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] pointer-coarse:after:-inset-y-2 [&_svg]:size-4"
+      >
+        <ModelIcon model={selection.model} fallback={NO_ICON} />
+        <span className="truncate">{modelLabel}</span>
+      </button>
+    </Tip>
+  );
+}

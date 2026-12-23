@@ -15,6 +15,7 @@ import {
   type TurnSummary,
 } from '../../lib/transcript';
 import { openCall } from '../../lib/turnState';
+import { sameProps } from '../../lib/sameProps';
 import { dateTime, useSecond } from '../common';
 import { DetailVisibility, useDisclosure } from '../Details';
 import { NoRecord, Receipts, useReceipts } from '../Receipts';
@@ -30,7 +31,6 @@ import {
   NO_TONES,
   sameEntries,
   sameList,
-  sameProps,
   sameTones,
   streamingIn,
   type ReplyEnd,

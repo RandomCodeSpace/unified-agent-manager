@@ -3,6 +3,7 @@ import type { Interaction, Item, Subagent, TurnPeer, TurnTiming } from '../../ap
 import { PresentationAskContext } from '../../lib/presentationAsk';
 import type { Stamp } from '../../lib/receipts';
 import { proseOnly } from '../../lib/richMarkdown';
+import { sameProps } from '../../lib/sameProps';
 import { namedSubagent, type IdentityTone } from '../../lib/subagents';
 import {
   ASK_TOOL,
@@ -26,7 +27,6 @@ import {
   gitLabCallsFor,
   sameEntries,
   sameList,
-  sameProps,
   sameTones,
   stampsFor,
   thoughtEnds,

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { parse, runModule } from './oxc.ts';
@@ -8,22 +8,25 @@ const require = createRequire(import.meta.url);
 // Execute the real sheet and selected-file component with a small effect runner.
 // No DOM or network is required; browser interaction remains a separate check.
 async function components(api, environment = {}) {
-  const path = new URL('../src/components/Changes.tsx', import.meta.url);
-  // The module without its imports (the names they bound are answered below), exporting the
-  // components under test alongside what it exports itself.
-  const { program, text } = parse('Changes.tsx', await readFile(path, 'utf8'));
+  const dir = new URL('../src/components/', import.meta.url);
+  const parts = (await readdir(new URL('changes/', dir))).sort().map((name) => `changes/${name}`);
+  // Changes and its parts as one module without imports (the names they bound are answered below), exporting the
+  // components under test alongside what they export themselves.
   const exported = new Set(['FileView', 'FileRow', 'OpenFile', 'Counts', 'DiffRows', 'DiffSlice']);
-  const statements = program.body
-    .filter((node) => node.type !== 'ImportDeclaration')
-    .map((node) => {
-      if (node.type !== 'ExportNamedDeclaration' || !node.declaration) return text(node);
-      const declaration = node.declaration;
-      if (declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration')
-        exported.add(declaration.id.name);
-      if (declaration.type === 'VariableDeclaration')
-        for (const d of declaration.declarations) if (d.id.type === 'Identifier') exported.add(d.id.name);
-      return text(declaration);
-    });
+  const statements = [];
+  for (const file of [...parts, 'Changes.tsx']) {
+    const { program, text } = parse(file, await readFile(new URL(file, dir), 'utf8'));
+    for (const node of program.body) if (node.type !== 'ImportDeclaration') statements.push(statement(node, text));
+  }
+  function statement(node, text) {
+    if (node.type !== 'ExportNamedDeclaration' || !node.declaration) return text(node);
+    const declaration = node.declaration;
+    if (declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration')
+      exported.add(declaration.id.name);
+    if (declaration.type === 'VariableDeclaration')
+      for (const d of declaration.declarations) if (d.id.type === 'Identifier') exported.add(d.id.name);
+    return text(declaration);
+  }
   const code = `${statements.join('\n')}\nexport { ${[...exported].join(', ')} };`;
   let current;
   const hooks = {
@@ -78,6 +81,7 @@ async function components(api, environment = {}) {
     },
   };
   const client = api;
+  const inPlace = new Set(['HeadCounts', 'FileSteps', 'FilesPane', 'RevertDialog']);
   const names = [
     'ChevronDown',
     'ChevronLeft',
@@ -140,7 +144,11 @@ async function components(api, environment = {}) {
       ...environment,
       ...Object.fromEntries(names.map((name) => [name, name])),
       Fragment: 'fragment',
-      jsxNode: (type, props, ...children) => ({ type, key: props?.key, props: { ...props, children } }),
+      // A part of the sheet without state of its own is drawn in place, so the sheet's tree holds what it shows.
+      jsxNode: (type, props, ...children) =>
+        inPlace.has(type?.name)
+          ? type({ ...props, children })
+          : { type, key: props?.key, props: { ...props, children } },
       useLazyContextMenu: () => ({ shell: {}, menu: () => null }),
       describeError: String,
       structuredPatch: require('diff').structuredPatch,

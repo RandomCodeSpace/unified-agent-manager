@@ -5,59 +5,35 @@ import {
   type ClipboardEvent,
   type Dispatch,
   type DragEvent,
-  type RefObject,
   type SetStateAction,
 } from 'react';
 import { useApi } from '../../ApiContext';
-import {
-  describeError,
-  isStatus,
-  newRequestId,
-  type Model,
-  type PromptSettings,
-  type Question,
-  type SessionDetail,
-} from '../../api';
+import { describeError, isStatus, newRequestId } from '../../api';
 import { LIMITS, checkUpload, fileKind, kindOf, mediaNote, mediaRefusal, type Kind } from '../../lib/attachments';
-import { type Draft } from '../../lib/drafts';
 import { type Pending } from '../Attachments';
-import { IMAGES_ONLY, hasFiles, sentence, storedUpload, type Answering, type NewTask } from './shared';
+import { ANSWER_FIRST, IMAGES_ONLY, hasFiles, sentence, storedUpload, type ComposerTask } from './shared';
+import { type MessageBoxState } from './useMessageBox';
+import { type NextSettings } from './useNextSettings';
+import { useStableHandlers } from './stable';
 
+/** The files that go with the message: added by the button, a drop or a paste, uploaded, and refused with a reason. */
 export function useComposerAttachments({
-  session,
-  newTask,
-  draft,
-  selectedModel,
-  modelLabel,
-  selection,
-  locked,
-  answering,
-  answerFirst,
-  answerImages,
-  files,
-  text,
-  caret,
-  pendingCaretRef,
-  textarea,
+  task: { session, newTask, answering, locked },
+  box,
+  settings: { selectedModel, modelLabel, selection },
   setNotice,
 }: {
-  session: SessionDetail;
-  newTask?: NewTask;
-  draft: Draft | null;
-  selectedModel?: Model;
-  modelLabel: string;
-  selection: PromptSettings;
-  locked: boolean;
-  answering: Answering | null;
-  answerFirst: string;
-  answerImages: Question['images'] | undefined;
-  files: string[];
-  text: string;
-  caret: number;
-  pendingCaretRef: RefObject<number | null>;
-  textarea: RefObject<HTMLTextAreaElement | null>;
+  task: ComposerTask;
+  box: MessageBoxState;
+  settings: NextSettings;
   setNotice: Dispatch<SetStateAction<string | null>>;
 }) {
+  const { draft, files } = box;
+  const answerFirst = answering?.kind === 'plan' ? 'Review the plan first.' : ANSWER_FIRST;
+  // A question whose provider takes images lets its answer carry them; any other answer carries no files. A form
+  // of several questions takes none: an image would answer no one question.
+  const answerImages =
+    answering?.kind === 'question' && answering.questions.length === 1 ? answering.questions[0].images : undefined;
   const api = useApi();
   const fileInput = useRef<HTMLInputElement>(null);
   // Finished uploads come back from the draft as done chips; an image shows its stored copy.
@@ -177,9 +153,10 @@ export function useComposerAttachments({
   function keepAsText(u: Pending, updateText: (next: string, nextCaret: number) => void) {
     const pasted = u.text ?? '';
     removeUpload(u.key);
-    pendingCaretRef.current = caret + pasted.length;
+    const { text, caret } = box;
+    box.placeCaret(caret + pasted.length);
     updateText(text.slice(0, caret) + pasted + text.slice(caret), caret + pasted.length);
-    textarea.current?.focus();
+    box.textarea.current?.focus();
   }
 
   const dragProps = {
@@ -242,20 +219,20 @@ export function useComposerAttachments({
   };
 
   return {
-    fileInput,
+    answerImages,
+    /** What the Attach button needs. */
+    attach: { fileInput, answerImages, reason: attachReason, gateNote, ...useStableHandlers({ addFiles }) },
     uploads,
     setUploads,
     restoreUploads,
     dragging,
     gateNote,
     held,
-    addFiles,
     removeUpload,
     expireRestored,
     keepAsText,
     dragProps,
     onPaste,
-    attachReason,
     uploading,
     refused,
     modelRefusal,
@@ -263,3 +240,6 @@ export function useComposerAttachments({
     extras,
   };
 }
+
+export type ComposerAttachments = ReturnType<typeof useComposerAttachments>;
+export type AttachControl = ComposerAttachments['attach'];

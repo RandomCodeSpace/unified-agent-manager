@@ -276,12 +276,12 @@ const LOOKS = [
     "the catalog's Loading line sits over a bar in the pickers' 28px height, so the row does not move when they land",
   ],
   [
-    'components/composer/ComposerToolbar.tsx',
+    'components/composer/SettingsMenu.tsx',
     /<span key=\{p\.text\} className=\{p\.tone \?\? 'max-sm:hidden'\}>/,
     'on a phone the settings chip keeps only its risky words (Allow all, Autopilot, a nearly full context)',
   ],
   [
-    'components/composer/ComposerToolbar.tsx',
+    'components/composer/SettingsMenu.tsx',
     /\{!risky && <Ellipsis aria-hidden="true" className="sm:hidden" \/>\}/,
     'on a phone a settings chip with nothing risky to say reads …',
   ],
@@ -348,7 +348,7 @@ const LOOKS = [
     'the row the work is at is marked "now" in the activity blue',
   ],
   [
-    'components/Changes.tsx',
+    'components/changes/openFile.tsx',
     /<p className="[^"]*\bbreak-all\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\bfont-semibold\b[^"]*">\{name\}<\/span>/,
     'the open file shows its whole path, wrapping rather than clipping',
   ],
@@ -637,12 +637,12 @@ const LOOKS = [
     "the can-settle count's tap area reaches 24px wide on the side away from New thread",
   ],
   [
-    'components/Changes.tsx',
+    'components/changes/hunk.tsx',
     /className="group\/line relative inline-flex min-h-\[1lh\] w-full/,
     'a diff gutter comment button is a whole line tall, a removed line without a number too',
   ],
   [
-    'components/Changes.tsx',
+    'components/changes/hunk.tsx',
     /<mark\s+key=\{i\}\s+className=\{cn\(\s+'rounded-xs text-inherit underline decoration-2 underline-offset-3',/,
     "a changed word in a diff line is underlined in the line's colour as well as tinted",
   ],
@@ -652,23 +652,25 @@ const LOOKS = [
     'the work column is 312px wide, parted from the conversation by one hairline and no box',
   ],
   [
-    'components/WorkColumn.tsx',
+    'components/workColumn/todos.tsx',
     /current \? 'font-semibold text-ink' : t\.status === 'done' \? 'text-muted' : 'text-body'/,
     'the todo the work is at is in ink at weight 600; done rows are muted',
   ],
+  ...['WorkColumn.tsx', ...readdirSync(`${base}/components/workColumn`).map((file) => `workColumn/${file}`)].map(
+    (file) => [
+      `components/${file}`,
+      /\b(?:shadow-|bg-raised|rounded-lg)/,
+      'the work column is flat: no card, raised surface or shadow',
+      false,
+    ],
+  ),
   [
-    'components/WorkColumn.tsx',
-    /\b(?:shadow-|bg-raised|rounded-lg)/,
-    'the work column is flat: no card, raised surface or shadow',
-    false,
-  ],
-  [
-    'components/Changes.tsx',
+    'components/changes/head.tsx',
     /<span className="min-w-0 flex-1 truncate text-caption tabular-nums text-muted">\s*\{files\.length\}/,
     'the Changes head count stays on one line, its later facts leaving first in a narrow panel',
   ],
   [
-    'components/Changes.tsx',
+    'components/changes/filesPane.tsx',
     /className="mx-3 mb-2 self-start whitespace-nowrap /,
     "the file filter's labels never wrap to a second line",
   ],

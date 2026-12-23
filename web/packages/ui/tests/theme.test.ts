@@ -220,7 +220,7 @@ for (const [scheme, tokens] of [
 
 test("a diff's changed words and the token split's dimmed lines keep AA, in light and dark", () => {
   const read = (file) => readFileSync(new URL(`../src/components/${file}`, import.meta.url), 'utf8');
-  const changes = read('Changes.tsx');
+  const changes = read('changes/hunk.tsx');
   // The mark's tone at its alpha (dark: its own alpha when it has one), blended over the line it marks.
   const alpha = (tone, scheme) =>
     Number(

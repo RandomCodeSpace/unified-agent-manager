@@ -1,123 +1,61 @@
-import { Lock, RotateCcw, X } from 'lucide-react';
-import { type ReactNode } from 'react';
-import {
-  modelName,
-  taskName,
-  type CommandResult,
-  type Item,
-  type Meta,
-  type SessionDetail,
-  type Subagent,
-  type Submission,
-} from '../../api';
+import { Lock, RotateCcw } from 'lucide-react';
+import { modelName, taskName, type Submission } from '../../api';
 import { effortLabel } from '../../lib/composer';
-import { Markdown, Note } from '../common';
+import { Note, useApp } from '../common';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
-import { sizeWords } from './shared';
+import { sizeWords, type ComposerTask } from './shared';
+import { memo } from 'react';
+import { type FailedTurn } from './useFailedTurn';
+import { type SendRules } from './useSendRules';
+import { sameFacts, sameProps } from '../../lib/sameProps';
 
-export function ComposerNotices({
-  session,
-  meta,
-  subagent,
-  onThread,
-  locked,
-  busy,
-  live,
-  answering,
-  hasCmd,
-  accountFix,
-  failureRecoveryLabel,
-  resendable,
-  budgetWarning,
-  atBudget,
-  last,
-  error,
-  notice,
-  commandBlocked,
-  shapedCommand,
-  commandsError,
-  steerUnavailable,
-  settingsSteerReason,
-  steerBlocked,
-  selectionChanged,
-  onOpenUsage,
-  onRetryCommands,
-  onOpenAccount,
-  onResend,
-  onCommandOutput,
-  announced,
-  commandResult,
-  onDismissResult,
-  onPickCommandOption,
-}: Readonly<{
-  session: SessionDetail;
-  meta: Meta | null;
-  subagent?: Subagent;
-  onThread?: () => void;
-  locked: boolean;
-  busy: string | null;
-  live: boolean;
-  answering: boolean;
-  hasCmd: boolean;
-  accountFix: boolean;
-  failureRecoveryLabel?: string;
-  resendable: Item | null;
+interface NoticesProps {
+  task: ComposerTask;
+  rules: SendRules;
+  /** The next prompt may cost more than the budget has left. */
   budgetWarning: string;
   atBudget: boolean;
+  failed: FailedTurn;
   last: Submission | null | undefined;
   error: string | null;
   notice: string | null;
+  /** The text starts with a command of the Task. */
+  hasCmd: boolean;
+  /** Why the typed command cannot run now. */
   commandBlocked: string;
-  shapedCommand: boolean;
+  /** The typed command waits for a list that did not load. */
   commandsError: string | null;
-  steerUnavailable: string;
-  settingsSteerReason: string;
-  steerBlocked: string;
+  /** The next message's settings are not the ones the turn runs on. */
   selectionChanged: boolean;
+  onThread?: () => void;
   onOpenUsage: () => void;
   onRetryCommands: () => void;
-  onOpenAccount: () => void;
-  onResend: () => void;
-  onCommandOutput: boolean;
-  announced: string;
-  commandResult: CommandResult | null | undefined;
-  onDismissResult: () => void;
-  onPickCommandOption: (command: string, choiceName: string) => void;
-}>) {
-  // A command's result under the composer: choices to pick from, Markdown, or plain text.
-  let resultBody: ReactNode = null;
-  if (commandResult?.kind === 'select') {
-    resultBody = (
-      <>
-        <p className="text-caption text-muted">{commandResult.title}</p>
-        <div className="max-h-40 overflow-y-auto overflow-x-hidden">
-          {commandResult.options.map((choice) => (
-            <Button
-              key={choice.name}
-              size="sm"
-              variant="subtle"
-              disabled={!!busy || locked}
-              className="h-auto min-h-8 w-full justify-start whitespace-normal text-left pointer-coarse:min-h-11"
-              onClick={() => onPickCommandOption(commandResult.command, choice.name)}
-            >
-              <span>{choice.name}</span>
-              <span className="text-caption text-muted">{choice.description}</span>
-            </Button>
-          ))}
-        </div>
-      </>
-    );
-  } else if (commandResult?.kind === 'text' && commandResult.markdown) {
-    resultBody = <Markdown text={commandResult.text} />;
-  } else if (commandResult && commandResult.kind !== 'action') {
-    resultBody = (
-      <p className="whitespace-pre-wrap" role="status">
-        {commandResult.text || 'Command completed.'}
-      </p>
-    );
-  }
+}
 
+/** What the owner should know before the next message, above the text box. Memoized: a keystroke changes none of it. */
+export const ComposerNotices = memo(ComposerNoticesView, (a, b) =>
+  sameProps<NoticesProps>(a, b, { task: sameFacts, rules: sameFacts, failed: sameFacts }),
+);
+
+function ComposerNoticesView({
+  task: { session, subagent, live, locked, answering },
+  rules: { steerUnavailable, settingsSteerReason, steerBlocked },
+  budgetWarning,
+  atBudget,
+  failed: { accountLabel, resendable, openAccount, resend },
+  last,
+  error,
+  notice,
+  hasCmd,
+  commandBlocked,
+  commandsError,
+  selectionChanged,
+  onThread,
+  onOpenUsage,
+  onRetryCommands,
+}: Readonly<NoticesProps>) {
+  const { meta } = useApp();
   return (
     <>
       {subagent && (
@@ -136,7 +74,7 @@ export function ComposerNotices({
         </p>
       )}
       {!subagent &&
-        (accountFix ||
+        (accountLabel ||
           resendable ||
           (!locked && (budgetWarning || atBudget)) ||
           last?.status === 'uncertain' ||
@@ -144,7 +82,7 @@ export function ComposerNotices({
           error ||
           notice ||
           commandBlocked ||
-          (shapedCommand && commandsError) ||
+          commandsError ||
           (live && steerBlocked && !answering) ||
           selectionChanged) && (
           <div className="flex flex-col gap-1 px-3.5 pt-2 pb-1">
@@ -187,7 +125,7 @@ export function ComposerNotices({
               </Note>
             )}
             {commandBlocked && <Note role="status">{commandBlocked}</Note>}
-            {shapedCommand && commandsError && (
+            {commandsError && (
               <Note tone="error" role="alert">
                 {commandsError}{' '}
                 <Button size="sm" variant="subtle" onClick={onRetryCommands}>
@@ -205,16 +143,16 @@ export function ComposerNotices({
               </Note>
             )}
             {settingsSteerReason && !hasCmd && !answering && <Note>{settingsSteerReason}</Note>}
-            {(accountFix || resendable) && (
+            {(accountLabel || resendable) && (
               <div className="flex flex-wrap items-center gap-1.5">
-                {accountFix && (
-                  <Button size="sm" variant="primary" className="animate-rise" onClick={onOpenAccount}>
-                    {failureRecoveryLabel ?? 'Sign in again'}
+                {accountLabel && (
+                  <Button size="sm" variant="primary" className="animate-rise" onClick={openAccount}>
+                    {accountLabel}
                   </Button>
                 )}
                 {resendable && (
                   <Tip label="Puts the last prompt back here to edit or send again. Nothing is sent until you do.">
-                    <Button size="sm" variant="secondary" className="animate-rise" onClick={onResend}>
+                    <Button size="sm" variant="secondary" className="animate-rise" onClick={resend}>
                       <RotateCcw />
                       Resend last prompt
                     </Button>
@@ -224,23 +162,6 @@ export function ComposerNotices({
             )}
           </div>
         )}
-      {onCommandOutput && (
-        <p role="status" className="sr-only">
-          {announced}
-        </p>
-      )}
-      {!subagent && commandResult && commandResult.kind !== 'action' && (
-        <div className="px-3.5 py-2 text-ui text-body">
-          <div className="flex items-center gap-2 pb-1">
-            <span className="text-caption text-muted">Command result</span>
-            <span className="flex-1" />
-            <Button size="icon-sm" variant="subtle" aria-label="Dismiss command result" onClick={onDismissResult}>
-              <X />
-            </Button>
-          </div>
-          {resultBody}
-        </div>
-      )}
     </>
   );
 }

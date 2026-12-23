@@ -1,0 +1,315 @@
+import { CircleX, History, Square } from 'lucide-react';
+import { memo, useContext, useId, useRef, useState } from 'react';
+import { useApi } from '../../ApiContext';
+import { describeError, modelName, type SessionDetail, type Subagent } from '../../api';
+import { cn } from '../../lib/cn';
+import { fusionStep, phaseCaption, phaseStatus } from '../../lib/fusion';
+import { formatMs, uamCallText } from '../../lib/transcript';
+import { backgroundCommands, commandRunning, subagentName, type BackgroundCommand } from '../../lib/subagents';
+import { firstLine } from '../../lib/todos';
+import { useApp, useOffScreen, useSecond } from '../common';
+import { rowSummary, useActions, useScope } from '../Subagents';
+import { plural } from '../TimeSplit';
+import { Button } from '../ui/button';
+import { AlertDialog, useConfirm } from '../ui/dialog';
+import { CoveredContext } from '../ui/reader';
+import { Tip } from '../ui/tooltip';
+import { SECTION, ROW, RIGHT, GLYPH, Head, KeptFold } from './parts';
+
+/** Time since `start` (to `end` once it ended), a second at a time while it runs on screen; still once the column closes or scrolls away. */
+function Elapsed({ start, end, running }: Readonly<{ start?: string; end?: string; running: boolean }>) {
+  const [el, setEl] = useState<HTMLSpanElement | null>(null);
+  const covered = useContext(CoveredContext);
+  const off = useOffScreen(el) || covered;
+  const now = useSecond(running && !!start && !off);
+  const from = start ? Date.parse(start) : Number.NaN;
+  const to = running ? now : end ? Date.parse(end) : Number.NaN;
+  const ms = to - from;
+  return (
+    <span ref={setEl} className={RIGHT}>
+      {Number.isFinite(ms) ? formatMs(Math.floor(Math.max(0, ms) / 1000) * 1000) : ''}
+    </span>
+  );
+}
+
+type Agent = { kind: 'subagent'; s: Subagent } | { kind: 'command'; c: BackgroundCommand };
+const agentStatus = (a: Agent) =>
+  a.kind === 'subagent' ? a.s.status : commandRunning(a.c) ? 'running' : (a.c.status as Subagent['status']);
+
+/** What a running subagent does now, from the scope; the row renders again only when it changes. */
+function SubagentLine({ s, id }: Readonly<{ s: Subagent; id: string }>) {
+  const words = useScope((d) => rowSummary(d.summaries, s, d.task.interactions)) ?? '';
+  return words ? (
+    <span id={id} className={cn('truncate text-meta', words.startsWith('Needs ') ? 'text-attention' : 'text-muted')}>
+      {uamCallText(words)}
+    </span>
+  ) : null;
+}
+
+/**
+ * A background command's row: its description over the command, and its time. A press opens its output, unless the
+ * provider keeps none. While it runs, Stop is at the row's end and asks first: it kills the process. A command the
+ * provider refused to stop has no Stop, and says so.
+ */
+function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: BackgroundCommand; locked: boolean }>) {
+  const api = useApi();
+  const actions = useActions();
+  const line = useId();
+  const item = useRef<HTMLLIElement>(null);
+  const confirm = useConfirm<true>();
+  const [stop, setStop] = useState<{ step: 'pending' | 'requested' } | { step: 'failed'; error: string } | null>(null);
+  const running = commandRunning(c);
+  const status = running ? 'running' : (c.status as Subagent['status']);
+  const name = c.description || c.command;
+  const label = `Background command ${name}, ${status === 'cancelled' ? 'stopped' : status}`;
+  const stoppable = running && !locked && !c.stop_refused;
+  const kill = async () => {
+    // The stopped command leaves for the finished ones: focus stays in the section.
+    const head = item.current?.closest('[data-work-section]')?.querySelector<HTMLElement>('[data-work-head]');
+    const own = item.current;
+    setStop({ step: 'pending' });
+    try {
+      await api.cancelBackgroundTask(sessionId, c.id);
+      setStop({ step: 'requested' });
+      if (document.activeElement === document.body || own?.contains(document.activeElement))
+        head?.focus({ preventScroll: true });
+    } catch (e) {
+      setStop({ step: 'failed', error: describeError(e) });
+    }
+  };
+  const body = (
+    <>
+      {status === 'failed' && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className={cn('truncate', running ? 'text-ink' : 'text-body')}>{name}</span>
+        {c.description && (
+          <code translate="no" className={cn('truncate font-mono text-meta text-muted', stoppable && 'pr-4')}>
+            {c.command}
+          </code>
+        )}
+      </span>
+      <Elapsed start={c.started_at} end={c.ended_at} running={running} />
+    </>
+  );
+  // Stop sits under the time; a command without a description has one line, so it sits beside it.
+  const room = stoppable && !c.description && 'pr-8';
+  return (
+    <li ref={item} className="relative">
+      {c.output_unreadable || !actions ? (
+        <div role="group" aria-label={label} className={cn(ROW, 'hover:bg-transparent', room)}>
+          {body}
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={cn(ROW, room)}
+          aria-label={`${label}: show its output`}
+          aria-describedby={c.stop_refused && running ? line : undefined}
+          onClick={() =>
+            actions.output({
+              id: `shell:${c.id}`,
+              name: 'shell',
+              title: c.command,
+              text: '',
+              markdown: false,
+              shell: { sessionId, taskId: c.id },
+            })
+          }
+        >
+          {body}
+        </button>
+      )}
+      {stoppable && (
+        <Tip label={stop?.step === 'requested' ? 'Stop requested' : 'Stop this command'}>
+          <Button
+            size="icon-sm"
+            variant="subtle"
+            aria-label={`Stop background command: ${name}`}
+            // It asks first: the work column's sheet stays open under the question.
+            aria-haspopup="dialog"
+            className={cn('absolute -right-1 text-muted', c.description ? 'bottom-0' : 'top-0.5')}
+            loading={stop?.step === 'pending'}
+            disabled={stop?.step === 'requested'}
+            onClick={() => confirm.ask(true)}
+          >
+            <Square aria-hidden="true" className="!size-3" fill="currentColor" />
+          </Button>
+        </Tip>
+      )}
+      {c.stop_refused && running && (
+        <p id={line} className="pb-1 text-meta text-muted">
+          UAM cannot stop it. It runs until it ends.
+        </p>
+      )}
+      {/* A stop that failed no longer matters once the command has ended. */}
+      {stoppable && stop?.step === 'failed' && (
+        <p role="alert" className="pb-1 text-meta text-error">
+          {stop.error}
+        </p>
+      )}
+      <AlertDialog
+        {...confirm.props}
+        title={c.description ? `Stop “${c.description}”?` : 'Stop this command?'}
+        description="This kills the process. Output it has not written yet is lost, and the agent is not told."
+        confirmLabel="Stop command"
+        onConfirm={() => {
+          confirm.close();
+          void kill();
+        }}
+      >
+        <code
+          translate="no"
+          className="mt-3 block truncate rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink"
+          title={c.command}
+        >
+          {c.command}
+        </code>
+      </AlertDialog>
+    </li>
+  );
+}
+
+/**
+ * Agents: "3 running" in the head, which opens the agents sheet (every run, its tokens and follow-ups, Fusion). One row
+ * per subagent and background command: its name, a quiet line of what it does now, and its time at the right. Running
+ * first, failed next (its reason under it), then the finished ones folded. A subagent opens in the Conversation pane, a
+ * command its output; a running command has its Stop on the row, a subagent on its view and in the sheet. While a turn runs on several Fusion models, its
+ * steps come first, in their order: the step, its model and what it does or found; a step to come is faint. They open
+ * nothing here, and the sheet keeps them once the turn ended.
+ */
+export const AgentsSection = memo(function AgentsSection({
+  sessionId,
+  fusion,
+  locked = false,
+}: Readonly<{
+  sessionId: string;
+  /** The Thread runs on Copilot Fusion: the sheet lists its turns even with no row here. */
+  fusion: boolean;
+  /** A read-only Thread stops nothing. */
+  locked?: boolean;
+}>) {
+  const actions = useActions();
+  const rowId = useId();
+  const { meta } = useApp();
+  const provider = useScope((d) => d.task.provider) ?? '';
+  const route = useScope((d) => d.fusion);
+  // One model's route is said in the turn's details alone; with more, each step is a row.
+  const steps = route && route.pattern !== 'single' ? route.phases : [];
+  const subagents = useScope((d) => d.subagents);
+  const commands = useScope((d) => d.background);
+  const agents: Agent[] = [
+    ...(subagents ?? []).map((s) => ({ kind: 'subagent' as const, s })),
+    ...(commands ?? []).map((c) => ({ kind: 'command' as const, c })),
+  ];
+  if (!actions || (!agents.length && !fusion)) return null;
+  const running = agents.filter((a) => agentStatus(a) === 'running');
+  const failed = agents.filter((a) => agentStatus(a) === 'failed');
+  const finished = agents.filter((a) => !['running', 'failed'].includes(agentStatus(a)));
+  const row = (a: Agent) => {
+    const status = agentStatus(a);
+    if (a.kind === 'subagent') {
+      const s = a.s;
+      return (
+        <li key={`s:${s.id}`}>
+          <button
+            type="button"
+            className={ROW}
+            aria-label={`${subagentName(s)}, ${status === 'cancelled' ? 'stopped' : status}. Show it`}
+            // What it does, asks or failed on: read after its name.
+            aria-describedby={status === 'running' || status === 'failed' ? `${rowId}-${s.id}` : undefined}
+            onClick={() => actions.show(s.id)}
+          >
+            {status === 'failed' && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className={cn('truncate', status === 'running' ? 'text-ink' : 'text-body')}>{subagentName(s)}</span>
+              {status === 'failed'
+                ? s.error && (
+                    <span id={`${rowId}-${s.id}`} className="truncate text-meta text-error" title={s.error}>
+                      {firstLine(s.error)}
+                    </span>
+                  )
+                : // Once it ended, its name and time say enough: its result is one press away.
+                  status === 'running' && <SubagentLine s={s} id={`${rowId}-${s.id}`} />}
+            </span>
+            <Elapsed start={s.started_at} end={s.ended_at} running={status === 'running'} />
+          </button>
+        </li>
+      );
+    }
+    return <ShellRow key={`c:${a.c.id}`} sessionId={sessionId} c={a.c} locked={locked} />;
+  };
+  return (
+    <section data-work-section="agents" aria-label="Agents" className={SECTION}>
+      <Head
+        label="Agents"
+        right={running.length ? `${running.length} running` : agents.length || undefined}
+        title="Show every agent and command"
+        name={
+          agents.length
+            ? `Agents, ${running.length ? `${running.length} running` : plural(agents.length, 'agent')}. Show the subagents`
+            : 'Agents. Show the Fusion steps'
+        }
+        popup="dialog"
+        onOpen={() => actions.open({})}
+      />
+      {steps.length > 0 && (
+        <ul aria-label="Fusion steps" className="flex flex-col">
+          {steps.map((p, i) => {
+            const status = phaseStatus(p);
+            const caption = phaseCaption(p);
+            const model = [p.model ? modelName(meta, provider, p.model) : '', p.effort].filter(Boolean).join(' · ');
+            return (
+              <li key={p.id || i} className={cn(ROW, 'hover:bg-transparent', !status && 'opacity-70')}>
+                {status === 'failed' && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className={cn('truncate', status === 'running' ? 'text-ink' : 'text-body')}>
+                    {fusionStep(p.kind)}
+                    {model && <span translate="no" className="text-muted">{` · ${model}`}</span>}
+                  </span>
+                  <span
+                    className={cn('truncate text-meta', status === 'failed' ? 'text-error' : 'text-muted')}
+                    title={caption}
+                  >
+                    {caption}
+                  </span>
+                </span>
+                {status && <Elapsed start={p.started_at} end={p.ended_at} running={status === 'running'} />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {!steps.length && !agents.length && (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          className={cn(ROW, 'items-center text-muted')}
+          onClick={() => actions.open({})}
+        >
+          <History aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
+          <span className="min-w-0 truncate">Fusion steps</span>
+        </button>
+      )}
+      {(running.length > 0 || failed.length > 0) && (
+        <ul className="flex flex-col">{[...running, ...failed].map(row)}</ul>
+      )}
+      {finished.length > 0 && (
+        <KeptFold label={`${finished.length} finished`} storageKey={`${sessionId}:agents`}>
+          <ul className="flex flex-col">{finished.map(row)}</ul>
+        </KeptFold>
+      )}
+    </section>
+  );
+});
+
+/** Whether the column has agents to show: subagents, background commands, or Copilot Fusion turns. */
+export function hasAgents(
+  session: Pick<SessionDetail, 'subagents' | 'background_tasks' | 'turn_activity' | 'model' | 'turn_timings'>,
+) {
+  return (
+    session.subagents.length > 0 ||
+    backgroundCommands(session.background_tasks).length > 0 ||
+    !!session.turn_activity?.fusion ||
+    (session.model === 'auto' && !!session.turn_timings?.length)
+  );
+}
