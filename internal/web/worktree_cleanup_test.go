@@ -379,7 +379,7 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 			refused("owner's unforced remove", ts.m.RemoveWorktree(t.Context(), path, false))
 			writeRepoFile(t, path, "draft.txt", "draft\n")
 			refused("owner's forced remove", ts.m.RemoveWorktree(t.Context(), path, true))
-			refused("forced removal", removeWorktree(t.Context(), path, branch, true))
+			refused("forced removal", removeWorktree(t.Context(), path, branch, true, nil))
 			noErr(t, os.Remove(filepath.Join(path, "draft.txt")))
 			setNow(ts.m, summaryOf(t, ts.m, sum.ID).UpdatedAt.Add(autoSettleAfter))
 			ts.m.autoSettle()
@@ -441,7 +441,7 @@ func TestAnOrphanWorktreeWithCommitsOnNoBranchIsKept(t *testing.T) {
 			t.Errorf("remove, force %v = %v", force, err)
 		}
 	}
-	if err := removeWorktree(t.Context(), path, "", true); statusOf(err) != http.StatusConflict {
+	if err := removeWorktree(t.Context(), path, "", true, nil); statusOf(err) != http.StatusConflict {
 		t.Errorf("forced removal = %v", err)
 	}
 	if worktreeGone(path) || gitOutput(t, path, "rev-parse", "HEAD") != commit {
