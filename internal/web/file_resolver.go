@@ -263,9 +263,14 @@ func (m *Manager) findTargets(ctx context.Context, in nameSearch, files []resolv
 // regularFiles are the first of paths, at most limit, that are readable files
 // of workdir now, a symbolic link to one not among them.
 func (in nameSearch) regularFiles(paths []string, limit int) []string {
+	root, err := os.OpenRoot(in.workdir)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = root.Close() }()
 	var out []string
 	for _, p := range paths[:min(len(paths), maxNamedChecks)] {
-		if info, err := os.Lstat(filepath.Join(in.workdir, filepath.FromSlash(p))); err != nil || !info.Mode().IsRegular() || !in.has(p) {
+		if info, err := root.Lstat(filepath.FromSlash(p)); err != nil || !info.Mode().IsRegular() || !in.has(p) {
 			continue
 		}
 		if out = append(out, p); len(out) == limit {
