@@ -1,7 +1,8 @@
-import { createContext, forwardRef, useContext, useEffect, useState } from 'react';
+import { createContext, forwardRef, useContext } from 'react';
 import type { SessionDetail, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { stepWords, uamCallParts, uamCallText, uamToolWord } from '../../lib/transcript';
+import { useSecond } from '../common';
 import { liveClock, liveLine } from '../StatusLine';
 import { StepDots } from '../ui/spinner';
 
@@ -73,17 +74,6 @@ export function sameLiveNow(a: LiveNow | null, b: LiveNow | null): boolean {
       a.since === b.since &&
       a.tone === b.tone)
   );
-}
-
-/** Date.now(), again each second while `on`. */
-function useSecond(on: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!on) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [on]);
-  return now;
 }
 
 /**

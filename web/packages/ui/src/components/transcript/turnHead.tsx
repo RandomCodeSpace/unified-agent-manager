@@ -1,5 +1,5 @@
 import { ChevronRight, ChevronUp } from 'lucide-react';
-import { memo, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import { retryText } from '../../lib/failure';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
@@ -15,7 +15,7 @@ import {
   type TurnSummary,
 } from '../../lib/transcript';
 import { openCall } from '../../lib/turnState';
-import { dateTime } from '../common';
+import { dateTime, useSecond } from '../common';
 import { DetailVisibility, useDisclosure } from '../Details';
 import { NoRecord, Receipts, useReceipts } from '../Receipts';
 import { useReferenceLedger } from '../References';
@@ -548,12 +548,7 @@ function Early({ early }: Readonly<{ early: TurnEnding }>) {
 
 /** " Retrying in 28s (1 of 3).", counted down each second on its own, so nothing around it draws again. */
 function RetryIn({ retry }: Readonly<{ retry: NonNullable<TurnEnding['retry']> }>) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-  return ` ${retryText(retry, now)}.`;
+  return ` ${retryText(retry, useSecond())}.`;
 }
 
 /**
