@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -265,7 +266,7 @@ func (m *Manager) blockFetchLocked(key, status string, until time.Time) {
 	}
 	if path := m.fetchFusesPath(); path != "" {
 		if b, err := json.Marshal(fuses); err == nil {
-			_ = writeFileAtomic(path, ".fetch-fuses-*", b)
+			_ = atomicfile.Write(path, ".fetch-fuses-*", b)
 		}
 	}
 }

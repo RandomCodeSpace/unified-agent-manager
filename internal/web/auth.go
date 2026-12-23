@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -62,27 +63,9 @@ func LoadOrCreateToken(path string) (string, error) {
 		return "", fmt.Errorf("generate access token: %w", err)
 	}
 	token = hex.EncodeToString(raw)
-	// Publish atomically: write a private temp file, then hard-link it into
-	// place. Link fails if another process created the token first, and then
-	// that token wins.
-	tmp, err := os.CreateTemp(filepath.Dir(path), tokenFileName+".tmp.*")
-	if err != nil {
+	// A token another process created first wins.
+	if err := atomicfile.Create(path, tokenFileName+".tmp.*", []byte(token+"\n")); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", fmt.Errorf("create access token: %w", err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.WriteString(token + "\n"); err != nil {
-		_ = tmp.Close()
-		return "", fmt.Errorf("write access token: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return "", fmt.Errorf("write access token: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return "", fmt.Errorf("write access token: %w", err)
-	}
-	if err := os.Link(tmp.Name(), path); err != nil && !errors.Is(err, fs.ErrExist) {
-		return "", fmt.Errorf("publish access token: %w", err)
 	}
 	return readToken(path)
 }
@@ -140,23 +123,7 @@ func SetToken(path, token string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create token directory: %w", err)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), tokenFileName+".tmp.*")
-	if err != nil {
-		return fmt.Errorf("create access token: %w", err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.WriteString(token + "\n"); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write access token: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write access token: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("write access token: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := atomicfile.Write(path, tokenFileName+".tmp.*", []byte(token+"\n")); err != nil {
 		return fmt.Errorf("replace access token: %w", err)
 	}
 	return nil

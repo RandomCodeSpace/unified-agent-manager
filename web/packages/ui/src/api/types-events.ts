@@ -83,6 +83,8 @@ export interface SnapshotData extends Representation {
   message_outcomes?: PeerMessage[];
   /** Why saving the Threads failed, until a save succeeds; absent while saves succeed. */
   save_error?: string;
+  /** Saved entries this version keeps but cannot use, such as "1 routine and 2 custom models"; absent for none. */
+  unreadable?: string;
   sessions: SessionSummary[];
   session: SessionDetail | null;
   /** Names the stream for watchEvents; absent from a service older than it, which reopens the stream on a Thread switch. */

@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
@@ -337,7 +338,7 @@ func writeUploadRecord(dir string, u *upload) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(dir, u.ID+".json"), ".record-*", data)
+	return atomicfile.Write(filepath.Join(dir, u.ID+".json"), ".record-*", data)
 }
 
 func removeUploads(dir string) {
@@ -405,8 +406,14 @@ func readUploads(dir string) map[string]*upload {
 
 // sweepUploads deletes uploads that no prompt used within uploadExpiry. An
 // upload a queued prompt carries, or a send in flight, is in use. It also
-// writes again the records markUsed could not.
+// writes again the records markUsed could not. During a backup or restore it
+// leaves all to the next sweep.
 func (m *Manager) sweepUploads() {
+	done, err := m.beginChange()
+	if err != nil {
+		return
+	}
+	defer done()
 	cutoff := m.now().Add(-uploadExpiry)
 	type expired struct{ dir, id string }
 	var gone []expired
@@ -463,18 +470,24 @@ func (m *Manager) holdUploadsLocked(uploads []*upload) func() {
 }
 
 // sweepLoop expires unused uploads, settles merged and quiet Tasks, drops idle
-// read-only transcripts, closes idle conversations and runs the settle check
-// while the service runs.
+// read-only transcripts, closes idle conversations, runs the settle check and
+// copies UAM's state daily while the service runs.
 func (m *Manager) sweepLoop() {
 	t := time.NewTicker(sweepInterval)
 	defer t.Stop()
 	h := time.NewTicker(historySweep)
 	defer h.Stop()
+	// Soon after a start too: a service that restarts often would never reach
+	// the hourly one.
+	first := time.After(historySweep)
 	for {
 		select {
 		case <-m.ctx.Done():
 			return
+		case <-first:
+			m.copyStateDaily()
 		case <-t.C:
+			m.copyStateDaily()
 			m.sweepUploads()
 			// Merged work first: its branch goes too, which the quiet-week
 			// settle would keep.

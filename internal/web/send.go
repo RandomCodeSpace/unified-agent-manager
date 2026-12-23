@@ -171,6 +171,14 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		}
 	}
 	m.mu.Lock()
+	held, err := m.holdPromptLocked(in.command)
+	if err != nil {
+		m.mu.Unlock()
+		return Submission{}, err
+	}
+	if !held {
+		defer m.markChangeLocked()()
+	}
 	state, conv := s.state(), s.conv
 	if from := s.compactFirstFrom(); in.owner && !from.IsZero() && !m.now().Before(from) {
 		m.count("compact_first_offered")
@@ -179,7 +187,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	// another, cannot compact first: only one a quiet Thread would send at
 	// once does. It waits in the queue, saved, while the drain compacts.
 	in.compactFirst = in.compactFirst && !busy(state) && (!s.compacting || s.conv == nil) && s.queueSending == nil && len(s.queue) == 0
-	willQueue := in.compactFirst || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
+	willQueue := held || in.compactFirst || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
 	current := PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}
 	selection := current
 	if in.command == "" {
@@ -328,9 +336,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 
 	m.mu.Lock()
-	// No turn starts writing in a repository while a commit or a pull runs
-	// there: it waits for the git action to end.
-	for done := m.gitWriteLocked(realWorkdir); done != nil; done = m.gitWriteLocked(realWorkdir) {
+	// No turn starts while a backup or restore runs, nor writes in a
+	// repository while a commit or a pull runs there: it waits for the end.
+	for done := m.turnWaitLocked(realWorkdir); done != nil; done = m.turnWaitLocked(realWorkdir) {
 		m.mu.Unlock()
 		select {
 		case <-done:

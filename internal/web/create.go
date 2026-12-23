@@ -85,6 +85,11 @@ type LaunchBudget struct {
 // the session (a Task), and, when a prompt is given, submits it through the
 // same path as Submit.
 func (m *Manager) Create(req CreateRequest) (SessionSummary, error) {
+	done, err := m.beginChange()
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	defer done()
 	prov, workdir, mode, err := m.checkCreate(&req)
 	if err != nil {
 		return SessionSummary{}, err
@@ -179,7 +184,8 @@ func (m *Manager) checkCreateIn(req *CreateRequest, pending *Project) (agentapi.
 	return prov, workdir, mode, nil
 }
 
-// createChecked is Create once checkCreate has taken req.
+// createChecked is Create once checkCreate has taken req. The caller has begun
+// a change (beginChange).
 func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workdir string, mode store.Mode) (SessionSummary, error) {
 	var err error
 	name := req.Name

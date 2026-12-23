@@ -19,6 +19,11 @@ func (m *Manager) Delete(id string) error {
 // deleteTask is Delete; folderGone is the No Project sweep's delete of a
 // Thread whose folder was deleted, in any stage but never while it is busy.
 func (m *Manager) deleteTask(id string, folderGone bool) error {
+	done, err := m.beginChange()
+	if err != nil {
+		return err // the sweep tries again in a minute
+	}
+	defer done()
 	s, err := m.lookup(id)
 	if err != nil {
 		return err

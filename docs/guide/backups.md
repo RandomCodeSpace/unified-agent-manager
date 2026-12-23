@@ -25,7 +25,16 @@ another machine or to go back to earlier data. Turn on **Backups** in
 Turning the switch off hides the page and keeps existing backups.
 
 Wait until no Thread runs. UAM refuses to make or restore a backup
-while a Thread works or waits.
+while a Thread works or waits. No turn starts while UAM makes a backup:
+a message you send waits in the queue and goes when the backup is done.
+During a restore UAM refuses messages, because the restored data
+replaces the queue.
+
+During both, UAM also refuses to start, branch, rewind, import or delete
+a Thread, to run a command in one and to run a routine now. It gives the
+reason: try again when the backup is done. What UAM starts by itself, such
+as a due routine or a Thread that another Thread asked for, waits and
+starts after the job.
 
 ## Make a backup
 
@@ -47,7 +56,31 @@ Two options change what the backup holds:
 A backup never holds UAM's sign-in token, browser sessions, push
 subscriptions, the boot service's environment file, Copilot's sign-in
 or MCP sign-ins. Copilot records the output of commands in its session
-folders, and that output can include secrets. Keep backups private.
+folders, and that output can include secrets. The passphrase does not
+cover those folders. Keep backups private.
+
+## Daily copies
+
+UAM also copies its own state file, `sessions.json`, once a day while it
+runs, also while Threads work and with **Backups** turned off. The file
+holds the Projects, Threads, Routines and settings. The copies do not
+hold Copilot's conversations. UAM keeps the last seven copies in the
+`backups/daily` folder of its config folder, readable only by you, and
+makes no new copy when nothing changed. The page shows the time of the
+last copy.
+
+To go back to a copy:
+
+1. Stop UAM with `uam web stop`.
+2. In the config folder (`~/.config/uam`, or `UAM_CONFIG_DIR`), rename
+   `sessions.json` to keep it.
+3. Copy the file you want, such as `backups/daily/sessions-2026-12-18.json`,
+   to `sessions.json` in the config folder. Leave the copy where it is.
+4. Start UAM with `uam web`.
+
+Keep `byom.key` beside `sessions.json`. Without it, custom models and
+GitLab hosts ask for their keys and tokens again. Changes made after the
+copy are gone from UAM. Copilot's own session folders stay as they are.
 
 ## Restore a backup
 

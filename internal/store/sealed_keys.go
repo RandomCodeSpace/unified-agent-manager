@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 )
 
 // Saved custom model (BYOM) keys and GitLab host tokens are stored encrypted
@@ -47,20 +49,7 @@ func (s *Store) loadKey(create bool) ([]byte, error) {
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	// CreateTemp makes the file 0600; the rename publishes it whole.
-	tmp, err := os.CreateTemp(filepath.Dir(path), customKeyFileName+".tmp.*")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	_, err = tmp.WriteString(hex.EncodeToString(key) + "\n")
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if err = errors.Join(err, tmp.Close()); err != nil {
-		return nil, err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := atomicfile.Write(path, customKeyFileName+".tmp.*", []byte(hex.EncodeToString(key)+"\n")); err != nil {
 		return nil, err
 	}
 	return key, nil
@@ -179,10 +168,9 @@ func (s *Store) sealCustomKeys(list []WebCustomModel) ([]WebCustomModel, error) 
 }
 
 // openCustomKeys decrypts the stored keys of w in place. A key it cannot
-// decrypt is kept in SealedKey with KeyError saying why. It reports whether
-// any key was stored in clear, as before encryption.
-func (s *Store) openCustomKeys(w *WebSettings) (plain bool) {
-	return openSecretList(s, w.CustomModels, customModelKeyFields, "API key", "enter the key again")
+// decrypt is kept in SealedKey with KeyError saying why.
+func (s *Store) openCustomKeys(w *WebSettings) {
+	openSecretList(s, w.CustomModels, customModelKeyFields, "API key", "enter the key again")
 }
 
 // sealGitLabTokens returns list as the state file stores it: every saved PAT

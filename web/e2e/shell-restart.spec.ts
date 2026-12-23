@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
 import { ownService } from './shell-helpers';
 
@@ -75,6 +77,45 @@ test('a turn running when the service restarts reads Interrupted and is not rese
     await expect(conversation(page).getByText('Done after the interruption.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(model.served().filter((s) => s.fixture === 'reply slow turn cut by restart')).toHaveLength(1);
+  } finally {
+    await own.stop();
+  }
+});
+
+test('a routine of a newer version is told once and stays saved unchanged', async ({ browser, uam, workdir }) => {
+  const own = await ownService(browser, uam.mock.url, workdir);
+  const file = path.join(own.root, 'config', 'sessions.json');
+  const newer = (id: string) => ({
+    id,
+    project_id: own.project.id,
+    name: 'On a new tag',
+    prompt: 'Write the release notes',
+    provider: 'copilot',
+    model: '',
+    schedule: { kind: 'tag_pushed', pattern: 'v*' },
+    enabled: true,
+    mode: 'safe',
+    max_runs_per_day: 1,
+    max_minutes: 30,
+    created_at: '2026-12-01T00:00:00Z',
+  });
+  const saved = () => JSON.parse(fs.readFileSync(file, 'utf8')) as { web_routines?: Record<string, unknown> };
+  try {
+    const { page } = own;
+    await own.restart(() => fs.writeFileSync(file, JSON.stringify({ ...saved(), web_routines: { r9: newer('r9') } })));
+    await page.goto('/');
+    const notice = page.getByRole('status').filter({ hasText: 'cannot use 1 routine' });
+    await expect(notice).toBeVisible();
+    await notice.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(notice).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('navigation', { name: 'Threads' })).toBeVisible();
+    await expect(notice).toHaveCount(0);
+
+    // A save of anything else writes the routine back as it was.
+    const res = await own.context.request.patch(`${own.url}/api/settings`, { data: { check_digest: true } });
+    expect(res.ok()).toBe(true);
+    expect(saved().web_routines).toEqual({ r9: newer('r9') });
   } finally {
     await own.stop();
   }

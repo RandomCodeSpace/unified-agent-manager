@@ -634,6 +634,8 @@ export interface Backups {
   estimate: { projects: number; threads: number; routines: number; bytes: number; usage_detail_bytes: number };
   /** The last restore applied, for the banner after UAM restarts. */
   last_import?: { counts: { projects: number; threads: number; routines: number }; at: string } | null;
+  /** When UAM last copied its own state file, which it does once a day; null before the first copy. */
+  daily_copy?: string | null;
 }
 
 /** The SSE event `backups`: the job's state, and the whole list when a job ends or after an upload or a delete. */

@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
@@ -431,7 +432,7 @@ func (l *utilityLog) rewriteLocked() {
 			return
 		}
 	}
-	if err := writeFileAtomic(l.path, utilityLogFile+".tmp.*", buf.Bytes()); err != nil {
+	if err := atomicfile.Write(l.path, utilityLogFile+".tmp.*", buf.Bytes()); err != nil {
 		log.Warn("rewrite the utility log failed", "error", err)
 	}
 }

@@ -15,7 +15,8 @@ import (
 
 // lacksProject reports whether a web record has no stored Project: no
 // project_id, or one naming a Project that is not in web_projects (written
-// by a run whose migration could not be saved, or dropped as invalid).
+// by a run whose migration could not be saved). One this version cannot use
+// is there: its Threads wait for the version that can.
 func lacksProject(cfg *store.Config, rec store.SessionRecord) bool {
 	if rec.Surface != store.SurfaceWeb || rec.ID == "" || rec.Workdir == "" {
 		return false
@@ -24,7 +25,7 @@ func lacksProject(cfg *store.Config, rec store.SessionRecord) bool {
 		return true
 	}
 	_, ok := cfg.WebProjects[rec.Web.ProjectID]
-	return !ok
+	return !ok && !cfg.HasUnreadable(rec.Web.ProjectID, "web_projects")
 }
 
 // needsProject reports whether a web record still lacks a Project.

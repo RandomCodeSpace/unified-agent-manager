@@ -7,7 +7,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -218,8 +217,9 @@ func safeErrorEntry(s string) string {
 }
 
 // cleanTrustedDomains keeps the valid entries of loaded trusted domains,
-// normalised and deduplicated in order, up to MaxTrustedDomains.
-func cleanTrustedDomains(w *WebSettings) {
+// normalised and deduplicated in order, up to MaxTrustedDomains. The others
+// are set aside.
+func cleanTrustedDomains(w *WebSettings, a *aside) {
 	if len(w.TrustedDomains) == 0 {
 		w.TrustedDomains = nil
 		return
@@ -229,15 +229,15 @@ func cleanTrustedDomains(w *WebSettings) {
 	for _, raw := range w.TrustedDomains {
 		cleaned, err := CleanTrustedDomain(raw)
 		if err != nil {
-			log.Warn("dropping invalid stored trusted domain", "domain", safeErrorEntry(raw))
+			a.keepItem("trusted domain", err.Error(), jsonString(raw), "web_settings", "trusted_domains")
 			continue
 		}
 		if _, dup := seen[cleaned]; dup {
 			continue
 		}
 		if len(keep) >= MaxTrustedDomains {
-			log.Warn("truncating stored trusted domains", "limit", MaxTrustedDomains)
-			break
+			a.keepItem("trusted domain", "more than this version allows", jsonString(cleaned), "web_settings", "trusted_domains")
+			continue
 		}
 		seen[cleaned] = struct{}{}
 		keep = append(keep, cleaned)

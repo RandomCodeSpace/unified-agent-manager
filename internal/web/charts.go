@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -542,7 +543,7 @@ func writePrivateJSON(root, path string, v any) error {
 			return fmt.Errorf("%s is not a directory", dir)
 		}
 	}
-	return writeFileAtomic(path, ".chart-*", data)
+	return atomicfile.Write(path, ".chart-*", data)
 }
 
 // chartCall runs a uam_chart call of the Task taskID.

@@ -83,14 +83,6 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 }
 
-func TestSyncDirAcceptsStoreDirectoryAndRejectsMissingDirectory(t *testing.T) {
-	dir := t.TempDir()
-	ok(t, syncDir(dir))
-	if err := syncDir(filepath.Join(dir, "missing")); err == nil {
-		t.Fatal("syncDir(missing) succeeded")
-	}
-}
-
 func TestSessionRecordCommandAliasJSONOmitEmpty(t *testing.T) {
 	withoutAlias, err := json.Marshal(SessionRecord{ID: "id", Agent: "fake"})
 	ok(t, err)

@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -81,19 +82,7 @@ func writeBootEnv() error {
 		}
 		return nil
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), bootEnvName+".tmp.*") // created 0600
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.WriteString(b.String()); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return atomicfile.Write(path, bootEnvName+".tmp.*", []byte(b.String()))
 }
 
 // envFileQuote quotes v for a systemd environment file: in single quotes,

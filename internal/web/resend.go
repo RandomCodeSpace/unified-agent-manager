@@ -47,6 +47,13 @@ func (m *Manager) Resend(id string, req ResendRequest) (ResendResult, error) {
 	if req.Prompt.Mode != "" && req.Prompt.Mode != ModeSend {
 		return ResendResult{}, newError(http.StatusBadRequest, "an edited prompt is sent as a new turn")
 	}
+	// Both steps are one change: a job between them would refuse the message
+	// after its rewind.
+	done, err := m.beginChange()
+	if err != nil {
+		return ResendResult{}, err
+	}
+	defer done()
 	// The rewind cannot be undone: refuse an edit the send would refuse first.
 	if err := m.checkResendPrompt(id, req.Prompt); err != nil {
 		return ResendResult{}, err

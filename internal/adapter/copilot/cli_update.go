@@ -25,6 +25,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -452,22 +453,13 @@ func replaceBinary(staged, target string) error {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := os.CreateTemp(filepath.Dir(target), ".copilot-uam-update-*")
+	err = atomicfile.WriteFrom(target, ".copilot-uam-update-*", func(out *os.File) error {
+		if _, err := io.Copy(out, in); err != nil {
+			return err
+		}
+		return out.Chmod(0o755) // #nosec G302 -- the installed CLI must be executable.
+	})
 	if err != nil {
-		return fmt.Errorf("write the new Copilot CLI beside %s: %w", target, err)
-	}
-	next := out.Name()
-	if _, err = io.Copy(out, in); err == nil {
-		err = out.Chmod(0o755) // #nosec G302 -- the installed CLI must be executable.
-	}
-	if cerr := out.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(next, target)
-	}
-	if err != nil {
-		_ = os.Remove(next)
 		return fmt.Errorf("replace %s: %w", target, err)
 	}
 	return nil

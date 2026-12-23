@@ -98,6 +98,7 @@ func (s *Store) encode(cfg Config) ([]byte, *snapshot, error) {
 		return nil, nil, err
 	}
 	data := rest.Bytes()
+	lists := data // all but the session records
 	next := &snapshot{recs: make(map[string][]byte, len(sessions))}
 	exact := next.cfg.UnmarshalJSON(data) == nil
 	next.cfg.Sessions = make(map[string]SessionRecord, len(sessions))
@@ -146,7 +147,7 @@ func (s *Store) encode(cfg Config) ([]byte, *snapshot, error) {
 		}
 		data = append(append(out, "\n  "...), data[at:]...)
 	}
-	dropped, plainKeys := s.clean(&next.cfg)
+	dropped, plainKeys := s.clean(&next.cfg, lists)
 	if !exact || len(dropped) > 0 || plainKeys || next.cfg.SchemaVersion != CurrentSchemaVersion {
 		return data, nil, nil
 	}

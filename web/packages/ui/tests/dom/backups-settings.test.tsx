@@ -109,6 +109,24 @@ describe('Settings → Backups', () => {
       screen.getByText('14 Projects, 398 Threads, 6 Routines, settings, daily usage totals and SDD org files.'),
     ).toBeTruthy();
     expect(screen.getByText(/Custom provider keys, GitLab tokens and MCP server settings, encrypted/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Copilot session folders can hold secrets from conversations. The passphrase covers only keys and tokens.',
+      ),
+    ).toBeTruthy();
+  });
+
+  test('the page says when UAM last copied its own state, and what those copies leave out', async () => {
+    const copies =
+      "copies its Projects, Threads and settings once a day and keeps the last 7 copies. The copies do not hold Copilot's conversations.";
+    const first = await openBackups('on');
+    const line = (await screen.findByText(/once a day/)).textContent;
+    expect(line).toContain(copies);
+    expect(line).toMatch(/Last copy: .*2026.* 0?4:02/);
+    first.unmount();
+    await openBackups('empty');
+    const none = (await screen.findByText(/once a day/)).textContent;
+    expect(none).toContain(`${copies} No copy yet.`);
   });
 
   test('each export row has Download and the automatic row Restore; … deletes after a confirm, then focus moves on', async () => {
@@ -248,6 +266,7 @@ describe('Settings → Backups', () => {
       page.getByText(/Keys and tokens left out; custom providers and GitLab hosts ask for theirs again\./),
     ).toBeTruthy();
     expect(page.getByText('398')).toBeTruthy();
+    expect(page.getByText('Copilot session folders already on this machine stay as they are.')).toBeTruthy();
     const ledger = within(page.getByRole('group', { name: 'ledger-app' }));
     expect(ledger.getByRole<HTMLInputElement>('textbox', { name: 'New folder for ledger-app' }).value).toBe(
       '/srv/work/ledger-app',

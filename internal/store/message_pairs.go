@@ -2,8 +2,6 @@ package store
 
 import (
 	"time"
-
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
 // Message pair states: the owner has not decided yet, allowed messages, or
@@ -95,9 +93,9 @@ type TurnPeer struct {
 	UnlinkReplyLinked *bool `json:"-"`
 }
 
-// dropInvalidMessagePairs removes pairs whose untrusted on-disk fields fail
+// dropInvalidMessagePairs sets aside pairs whose untrusted on-disk fields fail
 // the checks below and trims the rest to their bounds.
-func dropInvalidMessagePairs(cfg *Config) {
+func dropInvalidMessagePairs(cfg *Config, a *aside) {
 	for key, p := range cfg.WebMessagePairs {
 		reason := ""
 		switch {
@@ -115,7 +113,7 @@ func dropInvalidMessagePairs(cfg *Config) {
 			reason = "invalid held message"
 		}
 		if reason != "" {
-			log.Warn("dropping invalid message pair", "key", key, "reason", reason)
+			a.keep("message permission", reason, a.raw().WebMessagePairs[key], key, "web_message_pairs")
 			delete(cfg.WebMessagePairs, key)
 			continue
 		}

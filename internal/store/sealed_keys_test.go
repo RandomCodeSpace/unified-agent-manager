@@ -1,7 +1,9 @@
 package store
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -310,5 +312,30 @@ func TestSaveGitLabHostWithoutTokenSkipsKeyFile(t *testing.T) {
 		if h.Token != "" || h.SealedToken != "" || h.TokenError != "" {
 			t.Fatalf("unexpected token state for host without PAT: %+v", h)
 		}
+	}
+}
+
+// unsyncedDir is a folder that takes new files but cannot be opened, so not
+// synced either: a write that syncs its folder fails there.
+func unsyncedDir(t *testing.T) string {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root opens every folder")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	return dir
+}
+
+// A new key is used only once its name in the folder is on disk: keys sealed
+// with one that a power loss took could never be read again.
+func TestANewKeyFileSyncsItsFolder(t *testing.T) {
+	t.Parallel()
+	s := &Store{path: filepath.Join(unsyncedDir(t), configFileName)}
+	if _, err := s.loadKey(true); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("loadKey = %v, want the folder's sync to fail", err)
 	}
 }

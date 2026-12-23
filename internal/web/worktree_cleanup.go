@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
@@ -73,7 +74,8 @@ type WorktreeEntry struct {
 	Unpushed    int `json:"unpushed"`
 	// Unavailable holds optionRemove while RemoveWorktree would refuse
 	// whatever the owner confirms: its Thread is working, it is not on its
-	// Thread's branch, git has it locked, or it is no longer a git worktree.
+	// Thread's branch, it has commits on no branch, git has it locked, or it
+	// is no longer a git worktree.
 	Unavailable []string `json:"unavailable,omitempty"`
 }
 
@@ -406,7 +408,8 @@ func worktreePending(ctx context.Context, dir string) (branch string, uncommitte
 // worktreeHeld reports what keeps the folder at path, the worktree of a
 // Thread on branch ("" for none), from being removed whatever the owner
 // confirms: git no longer reads it as a worktree (its repository moved or
-// was deleted), git has it locked, or it is not on branch (offBranch).
+// was deleted), git has it locked, or its commits would go with it
+// (commitsAtRisk).
 func worktreeHeld(ctx context.Context, path, branch string) bool {
 	repo, _, err := openRepo(ctx, path)
 	if err != nil {
@@ -422,7 +425,7 @@ func worktreeHeld(ctx context.Context, path, branch string) bool {
 			return true
 		}
 	}
-	return offBranch(ctx, path, branch) != nil
+	return commitsAtRisk(ctx, path, branch) != nil
 }
 
 // measureLocked queues paths for the background size walk.
@@ -571,10 +574,43 @@ func offBranch(ctx context.Context, path, branch string) error {
 	return newError(http.StatusConflict, "git could not tell which branch this Thread's worktree is on: %s", gitMessage(stderr))
 }
 
-// removeWorktree removes the worktree at path and keeps its branch. Without
-// force git refuses one with changed or untracked files, and this refuses
-// one with ignored files to keep and a Thread's that is not on branch
-// (offBranch); branch is "" for a worktree of no Thread.
+// commitsAtRisk refuses removing the worktree at path while that would lose
+// commits: a Thread's, on branch, that is not on it (offBranch), and one of no
+// Thread, branch "", whose detached HEAD is on no branch or tag.
+func commitsAtRisk(ctx context.Context, path, branch string) error {
+	if branch != "" {
+		return offBranch(ctx, path, branch)
+	}
+	git, err := lookGit()
+	if err != nil {
+		return err
+	}
+	_, code, stderr, err := runGit(ctx, git, path, 4096, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return err
+	}
+	if code == 0 {
+		return nil // on a branch, which stays
+	}
+	var refs []byte
+	if code == 1 { // --quiet: HEAD is not a symbolic ref
+		if refs, code, stderr, err = runGit(ctx, git, path, 4096, "for-each-ref", "--count=1", "--contains", "HEAD", "refs/heads", "refs/remotes", "refs/tags"); err != nil {
+			return err
+		}
+	}
+	switch {
+	case code != 0:
+		return newError(http.StatusConflict, "git could not tell whether this worktree has commits on no branch: %s", gitMessage(stderr))
+	case len(refs) == 0:
+		return newError(http.StatusConflict, "This worktree is on a detached HEAD with commits that are on no branch and would be lost with it. Put them on a branch first.")
+	}
+	return nil
+}
+
+// removeWorktree removes the worktree at path and keeps its branch. It refuses
+// one whose commits would go with it (commitsAtRisk); branch is "" for a
+// worktree of no Thread. Without force git refuses one with changed or
+// untracked files, and this one with ignored files to keep.
 func removeWorktree(ctx context.Context, path, branch string, force bool) error {
 	git, err := lookGit()
 	if err != nil {
@@ -587,11 +623,12 @@ func removeWorktree(ctx context.Context, path, branch string, force bool) error 
 	if code != 0 {
 		return newError(http.StatusConflict, "%s is not a git worktree: %s", path, gitMessage(stderr))
 	}
+	if err := commitsAtRisk(ctx, path, branch); err != nil {
+		return err
+	}
 	args := []string{"worktree", "remove"}
 	if force {
 		args = append(args, "--force")
-	} else if err := offBranch(ctx, path, branch); err != nil {
-		return err
 	} else if n, err := ignoredToKeep(ctx, git, path); err != nil {
 		return err
 	} else if n > 0 {
@@ -1048,8 +1085,8 @@ func (m *Manager) keepWorktree(ctx context.Context, dir string, place *store.Web
 }
 
 // RemoveWorktree removes a listed worktree on the owner's word. One with
-// changes needs force, and so does one not on its Thread's branch
-// (offBranch); one whose Thread is working is refused; the open
+// changes needs force; one whose commits would go with it (commitsAtRisk) is
+// refused also then, and so is one whose Thread is working; the open
 // conversation of its Thread is closed first, and its next use recreates
 // the worktree from the branch.
 func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) error {
@@ -1098,12 +1135,13 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 			m.closeConversation(conv)
 		}
 	}
+	// Before the files, also with force: the owner's word on those does not
+	// cover commits that are on no branch.
+	if err := commitsAtRisk(ctx, path, branch); err != nil {
+		return err
+	}
 	var common, left string
 	if !force {
-		// Before the files: forcing past those must not take commits too.
-		if err := offBranch(ctx, path, branch); err != nil {
-			return err
-		}
 		if _, uncommitted, _ := worktreePending(ctx, path); uncommitted > 0 {
 			return &Error{Status: http.StatusConflict, Code: codeWorktreeUnsaved, Refs: []string{strconv.Itoa(uncommitted)},
 				Message: strconv.Itoa(uncommitted) + " " + plural(uncommitted, "file is", "files are") + " not committed and would be lost."}
@@ -1176,7 +1214,7 @@ func (m *Manager) logRemoved(r RemovedWorktree) {
 	}
 	data, err := json.Marshal(list)
 	if err == nil {
-		err = writeFileAtomic(m.removedLogPath(), ".worktrees-*", data)
+		err = atomicfile.Write(m.removedLogPath(), ".worktrees-*", data)
 	}
 	if err != nil {
 		log.Warn("save the removed worktrees failed", "error", err)

@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -46,6 +47,11 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 	if req.UserItemID == "" || len(req.UserItemID) > 256 || strings.ContainsAny(req.UserItemID, "\x00\r\n") {
 		return SessionSummary{}, newError(http.StatusBadRequest, "choose an exact recorded owner message")
 	}
+	done, err := m.beginChange()
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	defer done()
 	s, err := m.lookup(id)
 	if err != nil {
 		return SessionSummary{}, err
@@ -610,7 +616,7 @@ func copyThreadFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(dst, ".copy-*", data)
+	return atomicfile.Write(dst, ".copy-*", data)
 }
 
 // DismissFork clears the one unresolved reservation for this source, owner

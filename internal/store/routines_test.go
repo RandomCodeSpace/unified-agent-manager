@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-// Loading keeps valid routines with the fields a newer uam wrote, and drops
-// those whose ID, Project, schedule, mode, limits, model or place could not
-// be used.
-func TestLoadDropsInvalidRoutines(t *testing.T) {
+// Loading keeps valid routines with the fields a newer uam wrote, and sets
+// aside those whose ID, schedule, mode, limits, model or place could not be
+// used. One whose Project is gone is removed.
+func TestLoadSetsInvalidRoutinesAside(t *testing.T) {
 	routine := func(id, project, schedule, extra string) string {
 		return `"` + id + `":{"id":"` + id + `","project_id":"` + project + `","name":"n","prompt":"p","provider":"copilot","model":"m",` +
 			`"schedule":` + schedule + `,"enabled":true,"mode":"safe","max_runs_per_day":2,"max_minutes":5` + extra + `}`
@@ -31,8 +31,8 @@ func TestLoadDropsInvalidRoutines(t *testing.T) {
 		t.Fatalf("tree routine = %+v, want its worktree place", tree)
 	}
 	delete(cfg.WebRoutines, "tree")
-	if len(cfg.WebRoutines) != 1 {
-		t.Fatalf("routines = %+v, want only good", cfg.WebRoutines)
+	if len(cfg.WebRoutines) != 1 || cfg.Unreadable("web_routines") != 6 {
+		t.Fatalf("routines = %+v and %d aside, want only good and 6", cfg.WebRoutines, cfg.Unreadable("web_routines"))
 	}
 	out, err := json.Marshal(cfg.WebRoutines["good"])
 	if err != nil || !strings.Contains(string(out), `"future":1`) {

@@ -20,6 +20,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -82,6 +83,9 @@ type Config struct {
 	// they round-trip untouched instead of being silently dropped (F33). It is
 	// never persisted directly — MarshalJSON merges it back into the object.
 	unknown map[string]json.RawMessage
+	// unreadable holds the entries of the lists above that this version
+	// cannot use (unreadable.go). MarshalJSON writes them back.
+	unreadable []unreadable
 	// ReadOnly is set when the on-disk file declares a SchemaVersion newer than
 	// this binary understands. The app must not write such a config (doing so
 	// would drop fields it does not model), so Update refuses it (F33). It is
@@ -155,13 +159,17 @@ var knownConfigFields = knownKeys[Config](slices.Concat(runtimeKeys, []string{
 })...)
 
 func (c Config) MarshalJSON() ([]byte, error) {
-	return marshalUnknownJSON(configAlias(c), c.unknown, knownConfigFields)
+	base, err := marshalUnknownJSON(configAlias(c), c.unknown, knownConfigFields)
+	if err != nil {
+		return nil, err
+	}
+	return putUnreadableBack(base, c.unreadable)
 }
 
 func (c *Config) UnmarshalJSON(data []byte) error {
 	readOnly := c.ReadOnly // in memory only: a decode never sets or clears it
 	err := decodeKnown(data, (*configAlias)(c), &c.unknown, knownConfigFields)
-	c.ReadOnly = readOnly
+	c.ReadOnly, c.unreadable = readOnly, nil
 	return err
 }
 
@@ -1443,14 +1451,17 @@ func cleanGitLabHosts(w *WebSettings) {
 	}
 }
 
-// cleanCustomModels drops loaded custom models that could not be stored now.
-func cleanCustomModels(w *WebSettings) {
+// cleanCustomModels sets aside loaded custom models that could not be stored
+// now, and drops one configured twice.
+func cleanCustomModels(w *WebSettings, a *aside) {
 	var keep []WebCustomModel
-	for _, m := range w.CustomModels {
-		if ValidCustomModels(append(slices.Clone(keep), m)) == nil {
+	for i, m := range w.CustomModels {
+		if err := ValidCustomModels(append(slices.Clone(keep), m)); err == nil {
 			keep = append(keep, m)
-		} else {
-			log.Warn("dropping invalid stored custom model", "name", m.Name)
+		} else if slices.ContainsFunc(w.CustomModels[:i], func(o WebCustomModel) bool { return o.Name == m.Name && o.ModelID == m.ModelID }) {
+			log.Warn("dropping a custom model configured twice", "name", m.Name)
+		} else if raw := a.raw().WebSettings.CustomModels; i < len(raw) {
+			a.keepItem("custom model", m.Name+": "+err.Error(), raw[i], "web_settings", "custom_models")
 		}
 	}
 	w.CustomModels = keep
@@ -1471,19 +1482,20 @@ func ValidHiddenModel(id string) bool {
 
 // cleanHiddenModels keeps the valid entries of loaded hidden models: a
 // provider name like a stored provider, valid IDs sorted without duplicates,
-// the first MaxHiddenModels of them.
-func cleanHiddenModels(w *WebSettings) {
+// the first MaxHiddenModels of them. The others are set aside.
+func cleanHiddenModels(w *WebSettings, a *aside) {
 	for provider, ids := range w.HiddenModels {
-		clean := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !ValidHiddenModel(id) })
-		slices.Sort(clean)
-		clean = slices.Compact(clean)
-		if len(clean) > MaxHiddenModels {
-			clean = clean[:MaxHiddenModels]
+		known := validProvider(provider)
+		ids = slices.Compact(slices.Sorted(slices.Values(ids)))
+		var clean []string
+		for _, id := range ids {
+			if known && ValidHiddenModel(id) && len(clean) < MaxHiddenModels {
+				clean = append(clean, id)
+			} else {
+				a.keepItem("hidden model", "invalid, or more than a provider may have", jsonString(id), "web_settings", "hidden_models", provider)
+			}
 		}
-		if len(clean) != len(ids) {
-			log.Warn("cleaning stored hidden models", "provider", provider)
-		}
-		if provider == "" || hasControlChar(provider) || len(provider) > maxWebModelBytes || len(clean) == 0 {
+		if len(clean) == 0 {
 			delete(w.HiddenModels, provider)
 			continue
 		}
@@ -1494,23 +1506,22 @@ func cleanHiddenModels(w *WebSettings) {
 	}
 }
 
-// cleanTitleModels drops loaded title models whose provider or model ID is
-// empty, too long or holds a control character.
-func cleanTitleModels(w *WebSettings) {
-	w.TitleModel = cleanProviderModels(w.TitleModel, "title model")
+func validProvider(name string) bool {
+	return name != "" && !hasControlChar(name) && len(name) <= maxWebModelBytes
 }
 
-func cleanProviderModels(models map[string]string, what string) map[string]string {
-	for provider, model := range models {
-		if provider == "" || hasControlChar(provider) || len(provider) > maxWebModelBytes || model == "" || hasControlChar(model) || len(model) > maxWebModelBytes {
-			log.Warn("clearing invalid stored "+what, "provider", provider)
-			delete(models, provider)
+// cleanTitleModels sets aside loaded title models whose provider or model ID
+// is empty, too long or holds a control character.
+func cleanTitleModels(w *WebSettings, a *aside) {
+	for provider, model := range w.TitleModel {
+		if !validProvider(provider) || model == "" || hasControlChar(model) || len(model) > maxWebModelBytes {
+			a.keep("Utility model choice", "invalid provider or model", jsonString(model), provider, "web_settings", "title_model")
+			delete(w.TitleModel, provider)
 		}
 	}
-	if len(models) == 0 {
-		return nil
+	if len(w.TitleModel) == 0 {
+		w.TitleModel = nil
 	}
-	return models
 }
 
 // WebTitleModelNone is the WebSettings.TitleModel value that opts a provider
@@ -1560,7 +1571,7 @@ type Store struct {
 	migrationBackup func() error
 	migrationWrite  func(Config) error
 
-	// mu guards setAside, swept and snap (the file lock is invisible to -race).
+	// mu guards every field below (the file lock is invisible to -race).
 	mu sync.Mutex
 	// snap is the state file as this Store last read or wrote it (cache.go).
 	snap *snapshot
@@ -1569,6 +1580,10 @@ type Store struct {
 	setAside string
 	// swept is set once Load removed the temp files of killed saves.
 	swept bool
+	// unreadable counts, for the owner, the entries the last load kept but
+	// could not use; noted holds the ones already logged (unreadable.go).
+	unreadable string
+	noted      map[string]bool
 }
 
 func Open(path string) (*Store, error) {
@@ -1647,8 +1662,8 @@ func (s *Store) Load() (Config, error) {
 }
 
 // sweepTemp removes, once per Store, the temp files that saves killed
-// mid-write left beside the config file: only names saveNoLock's CreateTemp
-// can have made. The caller holds the file lock, so no save is writing one.
+// mid-write left beside the config file: only names of tempPattern. The
+// caller holds the file lock, so no save is writing one.
 func (s *Store) sweepTemp() {
 	s.mu.Lock()
 	done := s.swept
@@ -1726,7 +1741,7 @@ func (s *Store) loadNoLock() (Config, error) {
 		return normalize(DefaultConfig()), nil
 	}
 	keyFile := stat(s.keyPath()) // before clean reads the key
-	dropped, plainKeys := s.clean(&cfg)
+	dropped, plainKeys := s.clean(&cfg, data)
 	// A newer-schema file is read-only: no save can remove its records.
 	if cfg.SchemaVersion <= CurrentSchemaVersion {
 		if err := s.keepDropped(data, dropped); err != nil {
@@ -1771,25 +1786,30 @@ func (s *Store) loadNoLock() (Config, error) {
 }
 
 // clean validates and coerces what the state file held, as every load must:
-// the records are untrusted, on the read-only newer-schema path too. It
-// returns the keys of the session records it dropped, and whether a custom
-// model key was stored in clear.
-func (s *Store) clean(cfg *Config) (dropped []string, plainKeys bool) {
+// the records are untrusted, on the read-only newer-schema path too. data is
+// what cfg was decoded from; its sessions may be left out. It returns the
+// keys of the session records it dropped, and whether a custom model key was
+// stored in clear.
+func (s *Store) clean(cfg *Config, data []byte) (dropped []string, plainKeys bool) {
 	dropped = dropInvalidRecords(cfg)
-	dropInvalidProjects(cfg)
-	dropInvalidRoutines(cfg)
-	dropInvalidMessagePairs(cfg)
-	dropInvalidBranches(cfg)
-	cleanHiddenModels(&cfg.WebSettings)
-	cleanTitleModels(&cfg.WebSettings)
-	plainKeys = s.openCustomKeys(&cfg.WebSettings)
-	cleanCustomModels(&cfg.WebSettings)
+	plain := map[string]bool{} // the custom models whose key the file has in clear
+	for _, c := range cfg.WebSettings.CustomModels {
+		if c.APIKey != "" && !strings.HasPrefix(c.APIKey, sealedKeyPrefix) {
+			plain[c.Name+"/"+c.ModelID] = true
+		}
+	}
+	s.openCustomKeys(&cfg.WebSettings)
+	setUnreadableAside(cfg, data, s.firstUnreadable)
+	// One set aside keeps its key as the file has it, so it asks for no save.
+	plainKeys = slices.ContainsFunc(cfg.WebSettings.CustomModels, func(c WebCustomModel) bool { return plain[c.Name+"/"+c.ModelID] })
+	s.mu.Lock()
+	s.unreadable = cfg.unreadableText()
+	s.mu.Unlock()
 	if s.openGitLabTokens(&cfg.WebSettings) {
 		plainKeys = true
 	}
 	cleanGitLabHosts(&cfg.WebSettings)
 	cleanTaskDefaults(&cfg.WebSettings)
-	cleanTrustedDomains(&cfg.WebSettings)
 	if l := cfg.WebSettings.UtilityDailyLimit; l != nil && *l < 0 {
 		log.Warn("clearing invalid stored utility daily limit")
 		cfg.WebSettings.UtilityDailyLimit = nil
@@ -1882,35 +1902,18 @@ func (s *Store) keepDropped(data []byte, keys []string) error {
 	if _, err := os.Stat(kept); err == nil {
 		return nil
 	}
-	// Written under saveNoLock's temp name, so sweepTemp removes a killed write.
-	f, err := os.CreateTemp(filepath.Dir(s.path), filepath.Base(s.path)+".tmp.*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_, err = f.Write(out)
-	if err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(tmp, kept)
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
+	if err := atomicfile.Write(kept, s.tempPattern(), out); err != nil {
 		return err
 	}
 	// The records are untrusted and can hold prompts, so only the path is logged.
 	log.Warn("kept the dropped session records in a file beside the config", "path", kept, "records", len(keys))
-	return syncDir(filepath.Dir(s.path))
+	return nil
 }
 
-// dropInvalidProjects removes web projects whose ID or directory fails the
+// dropInvalidProjects sets aside web projects whose ID or directory fails the
 // same checks as session records, so a bad entry cannot reach a provider as a
 // working directory.
-func dropInvalidProjects(cfg *Config) {
+func dropInvalidProjects(cfg *Config, a *aside) {
 	for key, p := range cfg.WebProjects {
 		reason := ""
 		switch {
@@ -1922,9 +1925,8 @@ func dropInvalidProjects(cfg *Config) {
 			reason = "control char in dir"
 		}
 		if reason != "" {
-			log.Warn("dropping invalid web project", "key", key, "reason", reason)
+			a.keep("project", reason, a.raw().WebProjects[key], key, "web_projects")
 			delete(cfg.WebProjects, key)
-			continue
 		}
 	}
 }
@@ -2143,40 +2145,23 @@ func (s *Store) save(cfg Config) (*snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	// CreateTemp picks a randomly-suffixed name with O_EXCL in the SAME
-	// directory as the target (filepath.Dir) — same dir is required because a
-	// cross-device rename fails with EXDEV. The random suffix means a stale
-	// orphan from a previously-killed run is never silently reused (F45).
-	f, err := os.CreateTemp(filepath.Dir(s.path), filepath.Base(s.path)+".tmp.*")
-	if err != nil {
-		return nil, err
-	}
-	tmp := f.Name()
-	_, err = f.Write(data)
-	// A modification time to the nanosecond, which no later write repeats:
-	// the kernel's own are a clock tick apart, so two writes can share one.
-	stamp := time.Now()
-	if err == nil && os.Chtimes(tmp, stamp, stamp) != nil {
-		snap = nil
-	}
-	if err == nil {
-		err = f.Sync()
-	}
+	var stamp time.Time
 	var info os.FileInfo
-	if err == nil {
+	err = atomicfile.WriteFrom(s.path, s.tempPattern(), func(f *os.File) error {
+		if _, err := f.Write(data); err != nil {
+			return err
+		}
+		// A modification time to the nanosecond, which no later write repeats:
+		// the kernel's own are a clock tick apart, so two writes can share one.
+		stamp = time.Now()
+		if os.Chtimes(f.Name(), stamp, stamp) != nil {
+			snap = nil
+		}
+		var err error
 		info, err = f.Stat()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(tmp, s.path)
-	}
+		return err
+	})
 	if err != nil {
-		_ = os.Remove(tmp)
-		return nil, err
-	}
-	if err := syncDir(filepath.Dir(s.path)); err != nil {
 		return nil, err
 	}
 	// A file system that rounded the stamp, or a key file written just now,
@@ -2188,19 +2173,9 @@ func (s *Store) save(cfg Config) (*snapshot, error) {
 	return snap, nil
 }
 
-func syncDir(dir string) error {
-	// dir is the containing directory of Store.path; opening that configured
-	// path is the intended durability operation, not user-controlled inclusion.
-	f, err := os.Open(dir) // #nosec G304 -- Store intentionally fsyncs its configured parent directory.
-	if err != nil {
-		return fmt.Errorf("open store directory for sync: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	if err := f.Sync(); err != nil && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, syscall.ENOTSUP) {
-		return fmt.Errorf("sync store directory: %w", err)
-	}
-	return nil
-}
+// tempPattern names the temp files of the store's writes, which sweepTemp
+// removes when a run was killed before the rename.
+func (s *Store) tempPattern() string { return filepath.Base(s.path) + ".tmp.*" }
 
 func (s *Store) withLock(fn func() error) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
@@ -2243,22 +2218,10 @@ func (s *Store) copyBackup() error {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(s.backupPath(), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- UAM intentionally writes migration backups next to its config.
-	if err != nil {
+	return atomicfile.WriteFrom(s.backupPath(), s.tempPattern(), func(out *os.File) error {
+		_, err := io.Copy(out, in)
 		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := out.Sync(); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	return syncDir(filepath.Dir(s.path))
+	})
 }
 
 func (s *Store) moveAside() (string, error) {

@@ -334,9 +334,13 @@ type routineStart struct {
 // the routine's next run past now first, so a firing missed while the
 // service was down runs once, not once per missed firing.
 func (m *Manager) checkRoutines() {
-	if m.isClosed() {
+	// What is due while a backup or restore runs fires once it is done
+	// (releaseTurnsLocked).
+	done, err := m.beginChange()
+	if err != nil {
 		return
 	}
+	defer done()
 	rs := &m.routines
 	// cancels maps each Task over its run's time limit to its stop reason.
 	cancels := map[string]string{}
@@ -412,7 +416,8 @@ func (m *Manager) checkRoutines() {
 
 // goRun starts a run's Task in the background, unless the service is
 // stopping: then the run stays running without a Task, and the next start
-// records it as failed.
+// records it as failed. The caller has begun a change, which the run goes on
+// with.
 func (m *Manager) goRun(start routineStart) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -420,7 +425,7 @@ func (m *Manager) goRun(start routineStart) {
 		return
 	}
 	m.wg.Add(1)
-	go m.startRun(start)
+	go m.startRun(start, m.markChangeLocked())
 }
 
 // runOutcome is how run ended, from its Task's state, or "" while its turn
@@ -575,10 +580,11 @@ func (m *Manager) routineWorktrees(id string) int {
 // startRun creates a run's Task as Create would, in the routine's place and
 // with its prompt as its first message, and records the Task, or the
 // failure, on the run. A worktree that cannot be made fails the run: it
-// never moves to the Project's folder.
-func (m *Manager) startRun(start routineStart) {
+// never moves to the Project's folder. done ends its change (beginChange).
+func (m *Manager) startRun(start routineStart, done func()) {
 	defer log.Recover("routine run", &m.mu)
 	defer m.wg.Done()
+	defer done()
 	r := start.routine
 	req := CreateRequest{ProjectID: r.ProjectID, Provider: r.Provider, Model: r.Model, Name: routineTaskName(r.Name, start.run.At), Prompt: m.routineRunPrompt(r, start.run), Mode: string(r.Mode), Place: routinePlace(r.Place), routineID: r.ID, autopilot: r.Autopilot}
 	if r.Budget != nil {
@@ -939,9 +945,11 @@ func (m *Manager) DeleteRoutine(id string) error {
 // schedule (fireLocked): a firing that may not start is recorded as skipped.
 // Its next scheduled run does not move.
 func (m *Manager) RunRoutine(id string) (Routine, error) {
-	if m.isClosed() {
-		return Routine{}, errShuttingDown
+	done, err := m.beginChange()
+	if err != nil {
+		return Routine{}, err
 	}
+	defer done()
 	rs := &m.routines
 	rs.mu.Lock()
 	held := rs.list[id]

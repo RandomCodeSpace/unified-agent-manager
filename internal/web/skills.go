@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 )
 
 // builtinSkills are the skills uam gives every Task, each skills/<name>/SKILL.md.
@@ -43,7 +45,7 @@ func installSkills(dir string) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return fmt.Errorf("install skill %s: %w", path.Dir(name), err)
 		}
-		if err := writeFileAtomic(target, ".skill-*", data); err != nil {
+		if err := atomicfile.Write(target, ".skill-*", data); err != nil {
 			return fmt.Errorf("install skill %s: %w", path.Dir(name), err)
 		}
 		return nil

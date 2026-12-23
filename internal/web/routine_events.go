@@ -70,6 +70,12 @@ func (m *Manager) pollRoutineEvents(r store.WebRoutine) {
 	if !ok {
 		return
 	}
+	// Reading changes nothing; what follows waits for a backup or restore.
+	done, err := m.awaitChange()
+	if err != nil {
+		return
+	}
+	defer done()
 	rs := &m.routines
 	rs.mu.Lock()
 	held := rs.list[r.ID]

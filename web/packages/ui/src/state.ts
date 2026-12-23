@@ -109,6 +109,8 @@ export interface State {
   messageOutcomes: PeerMessage[];
   /** Why the service's latest save of the Threads failed, from the snapshot and `save_status` frames; "" while saves succeed. */
   saveError: string;
+  /** Saved entries this UAM version keeps but cannot use, counted for the owner, from the snapshot; "" for none. */
+  unreadable: string;
 }
 
 export const initialState: State = {
@@ -135,6 +137,7 @@ export const initialState: State = {
   messagePairs: [],
   messageOutcomes: [],
   saveError: '',
+  unreadable: '',
 };
 
 export type Action =
@@ -249,6 +252,7 @@ export function reducer(state: State, action: Action): State {
         message_pairs,
         message_outcomes,
         save_error,
+        unreadable,
       } = action.data;
       const detail = session?.id === state.selectedId ? initialWindow(session) : null;
       // A stream opened on another Thread than the one selected since: a thread frame brings this one, the pane loads until then.
@@ -281,6 +285,7 @@ export function reducer(state: State, action: Action): State {
         messagePairs: same(state.messagePairs, message_pairs ?? []),
         messageOutcomes: same(state.messageOutcomes, message_outcomes ?? []),
         saveError: save_error ?? '',
+        unreadable: unreadable ?? '',
       };
     }
     case 'thread': {

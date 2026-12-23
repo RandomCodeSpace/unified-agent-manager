@@ -71,6 +71,9 @@ type snapshotEvent struct {
 	MessageOutcomes []store.WebPeerMessage `json:"message_outcomes"`
 	// SaveError is why saving the Threads failed, until a save succeeds.
 	SaveError string `json:"save_error,omitempty"`
+	// Unreadable counts the saved entries of a newer version that this one
+	// keeps but cannot use, such as "1 routine and 2 custom models".
+	Unreadable string `json:"unreadable,omitempty"`
 	// Stream names this stream for POST /api/events/watch; absent unless
 	// the stream was opened with watch=1.
 	Stream string `json:"stream,omitempty"`
@@ -338,7 +341,7 @@ func (m *Manager) captureSubscription(sessionID, stream string, toolDeltas, rece
 		}
 		detail = m.streamDetailLocked(s, recentHistory, compact)
 	}
-	snapshot := snapshotEvent{Seq: m.seq, Projects: m.projectsLocked(), Settings: snapshotSettings(m.settings), Usage: m.accountUsageLocked(), ModelCalls: m.modelCallsLocked(), Sessions: m.summariesLocked(), summaries: &m.summaryJSON, MessagePairs: m.pairListLocked(), MessageOutcomes: m.outcomeListLocked(), SaveError: m.saveError, Stream: stream}
+	snapshot := snapshotEvent{Seq: m.seq, Projects: m.projectsLocked(), Settings: snapshotSettings(m.settings), Usage: m.accountUsageLocked(), ModelCalls: m.modelCallsLocked(), Sessions: m.summariesLocked(), summaries: &m.summaryJSON, MessagePairs: m.pairListLocked(), MessageOutcomes: m.outcomeListLocked(), SaveError: m.saveError, Unreadable: m.store.Unreadable(), Stream: stream}
 	for i := range snapshot.Sessions {
 		snapshot.Sessions[i] = snapshotSummary(snapshot.Sessions[i])
 	}

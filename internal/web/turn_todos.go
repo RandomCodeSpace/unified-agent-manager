@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -156,7 +157,7 @@ func (m *Manager) appendTurnTodos(k keptTodos) {
 	if err == nil && k.live.Known {
 		var live []byte
 		if live, err = json.Marshal(k.live); err == nil {
-			err = writeFileAtomic(filepath.Join(dir, todosFile), ".todos-*", live)
+			err = atomicfile.Write(filepath.Join(dir, todosFile), ".todos-*", live)
 		}
 	}
 	if err != nil {
@@ -268,7 +269,7 @@ func compactTurnRecords(path string, timings []TurnTiming, limit int, pattern st
 		kept = append(kept, line)
 	}
 	slices.Reverse(kept)
-	return writeFileAtomic(path, pattern, bytes.Join(kept, nil))
+	return atomicfile.Write(path, pattern, bytes.Join(kept, nil))
 }
 
 // TurnTodos returns the todo list as the turn timingID of Task id left it.

@@ -108,7 +108,10 @@ disappear without a warning** when the worktree goes away.
 Back up anything you need before using **Remove** in Settings. A clean
 worktree can go immediately. Confirming removal with changes discards
 them. If Remove is unavailable, check for running Threads or terminal
-commands, a Git lock, a missing repository or a branch mismatch.
+commands, a Git lock, a missing repository, a branch mismatch or, for a
+worktree whose Thread is gone, commits on a detached HEAD that are on no
+branch. Put such commits on a branch with `git branch <name>` there, and
+Remove comes back.
 
 Manual settlement normally leaves the branch. Deleting the Thread can
 also delete its UAM-created branch if Git considers it merged into its

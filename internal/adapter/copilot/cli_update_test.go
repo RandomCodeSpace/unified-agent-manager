@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -736,5 +737,20 @@ func TestReplaceBinaryIgnoresStaleStagingFile(t *testing.T) {
 	data, err := os.ReadFile(stale)
 	if err != nil || string(data) != "old" {
 		t.Fatalf("stale staging file changed: %q, %v", data, err)
+	}
+}
+
+// A replaced CLI is on disk before the update counts as done.
+func TestReplaceBinarySyncsItsFolder(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root opens every folder")
+	}
+	staged, dir := filepath.Join(t.TempDir(), "staged"), t.TempDir()
+	mustOK(t, os.WriteFile(staged, []byte("new"), 0o600))
+	mustOK(t, os.Chmod(dir, 0o300)) // files can be made, the folder not opened
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := replaceBinary(staged, filepath.Join(dir, "copilot")); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("replaceBinary = %v, want the folder's sync to fail", err)
 	}
 }

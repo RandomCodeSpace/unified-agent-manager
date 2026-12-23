@@ -139,9 +139,9 @@ func (m *Manager) drain(s *webSession) {
 		}
 		return
 	}
-	// A compaction that holds the conversation holds the queue: its end
-	// kicks the drain again.
-	if m.closed || s.removed || len(s.queue) == 0 || s.queuePaused || s.queueSending != nil || busy(s.state()) || s.budget.Reached || s.compacting && s.conv != nil {
+	// A compaction that holds the conversation holds the queue, and so does a
+	// backup: its end kicks the drain again.
+	if m.closed || m.backups.hold != nil || s.removed || len(s.queue) == 0 || s.queuePaused || s.queueSending != nil || busy(s.state()) || s.budget.Reached || s.compacting && s.conv != nil {
 		m.mu.Unlock()
 		return
 	}

@@ -551,7 +551,11 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	go func() {
 		defer log.Recover("create task", &m.mu)
 		defer m.wg.Done()
-		_, err := m.createChecked(req, prov, workdir, mode)
+		change, err := m.awaitChange()
+		if err == nil {
+			defer change()
+			_, err = m.createChecked(req, prov, workdir, mode)
+		}
 		m.mu.Lock()
 		delete(m.spawns, req.id)
 		m.mu.Unlock()

@@ -230,6 +230,11 @@ func sortPrevious(list []PreviousConversation) {
 // conversation another client holds open, or a Task is linked to, is refused
 // with 409.
 func (m *Manager) Import(ctx context.Context, projectID, convID string) (SessionSummary, error) {
+	done, err := m.beginChange()
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	defer done()
 	ctx, cancelRequest := context.WithCancel(ctx)
 	stop := context.AfterFunc(m.ctx, cancelRequest)
 	defer func() { stop(); cancelRequest() }()

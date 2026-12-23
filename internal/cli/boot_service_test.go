@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -465,5 +467,29 @@ func TestBootServiceStatusAndQuoting(t *testing.T) {
 	}
 	if err := refreshBootService("/usr/bin/uam", webOptions{listen: "127.0.0.1:8260"}); err == nil {
 		t.Fatal("an unreadable unit path must be an error")
+	}
+}
+
+// unsyncedDir is a folder that takes new files but cannot be opened, so not
+// synced either: a write that syncs its folder fails there.
+func unsyncedDir(t *testing.T) string {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root opens every folder")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	return dir
+}
+
+func TestBootEnvSyncsItsFolder(t *testing.T) {
+	fakeSystemd(t, "running")
+	t.Setenv("UAM_CONFIG_DIR", unsyncedDir(t))
+	t.Setenv("HTTPS_PROXY", "http://proxy.example:8080")
+	if err := writeBootEnv(); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("writeBootEnv = %v, want the folder's sync to fail", err)
 	}
 }

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -429,14 +430,14 @@ func (m *Manager) SessionStats(ctx context.Context, extra ...SessionStat) (Sessi
 	write("", stats)
 	write("7d.", slices.DeleteFunc(recent.stats(now), func(s SessionStat) bool { return strings.HasPrefix(s.Key, "scan.") }))
 	path := filepath.Join(dir, sessionStatsFile)
-	if err := writeFileAtomic(path, ".session-stats-*", []byte(b.String())); err != nil {
+	if err := atomicfile.Write(path, ".session-stats-*", []byte(b.String())); err != nil {
 		return SessionStats{}, err
 	}
 	var cache bytes.Buffer
 	if err := gob.NewEncoder(&cache).Encode(kept); err != nil {
 		return SessionStats{}, err
 	}
-	if err := writeFileAtomic(filepath.Join(dir, sessionStatsCacheFile), ".session-stats-cache-*", cache.Bytes()); err != nil {
+	if err := atomicfile.Write(filepath.Join(dir, sessionStatsCacheFile), ".session-stats-cache-*", cache.Bytes()); err != nil {
 		return SessionStats{}, err
 	}
 	out, _ := readSessionStats(path)

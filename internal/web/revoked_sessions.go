@@ -8,6 +8,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 )
 
 // signedOutFileName is the signed-out session file, next to sessions.json.
@@ -58,7 +60,7 @@ func (r *revokedSessions) revoke(mac string, exp, now int64) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(r.path, signedOutFileName+".tmp.*", data)
+	return atomicfile.Write(r.path, signedOutFileName+".tmp.*", data)
 }
 
 // revoked reports whether the cookie with MAC mac was signed out. Expiry is

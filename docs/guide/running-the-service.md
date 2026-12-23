@@ -68,12 +68,22 @@ If UAM moved a broken `sessions.json` to `sessions.json.bak.<number>`,
 saving stays disabled until restart. Preserve any new work separately.
 Stop UAM and keep a copy of the backup. To recover the previous state,
 repair or restore a valid copy as `sessions.json` before starting UAM.
-Restarting without that file starts empty.
+UAM keeps [[guide/backups#Daily copies|a copy of each of the last seven days]]
+it changed. Restarting without that file starts empty.
 
 If UAM can read the file but skips an invalid Thread, the other Threads
 load without a banner. Look in the log for a `sessions.json.dropped.<hash>`
 file beside `sessions.json`. Stop UAM, back up the current file, correct
 the saved record and put it back under `sessions`, then start UAM.
+
+After you go back to an earlier version, that version can find saved
+entries it cannot use, such as a routine with a new kind of schedule or a
+custom model with a new option. The same goes for Projects, trusted domains
+and the other saved lists. UAM keeps these entries in `sessions.json`
+unchanged and works without them. A notice says once how many there are,
+and the log names each one with the reason. Update UAM to use them again.
+The Threads of such a Project keep their place in it. They are not in the
+lists until you update.
 
 ## Stop
 

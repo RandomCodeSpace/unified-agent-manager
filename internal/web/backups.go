@@ -21,9 +21,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
@@ -102,6 +104,9 @@ type BackupsView struct {
 	// LastImport is the last restore applied, for the banner after the
 	// restart; nil when there was none.
 	LastImport *backup.Imported `json:"last_import"`
+	// DailyCopy is when UAM last copied its own state (copyStateDaily); nil
+	// before the first copy.
+	DailyCopy *time.Time `json:"daily_copy"`
 }
 
 type backupsEvent struct {
@@ -124,6 +129,12 @@ type backupState struct {
 	// covers the ready mark, the restart request and the disarm. Taken
 	// before Manager.mu, never after.
 	arm sync.Mutex
+	// hold is closed when the running job ends; nil while none runs. changes
+	// counts the work in flight that changes the data (beginChange); it goes
+	// up under Manager.mu only. One of the two is always zero: such work does
+	// not begin during a job, nor a job during such work.
+	hold    chan struct{}
+	changes atomic.Int32
 }
 
 // backupSecrets is what secrets.enc holds.
@@ -158,13 +169,117 @@ func (s *Server) backupsOff(w http.ResponseWriter) bool {
 	return true
 }
 
-// refuseBusyLocked is the 409 for Threads that work or wait, nil when none
-// does. The caller holds mu.
+// refuseBusyLocked is the 409 for Threads that work or wait and for work that
+// changes the data (beginChange), nil when there is none. The caller holds mu.
 func (m *Manager) refuseBusyLocked() error {
 	if n := m.busyTasksLocked(); n > 0 {
 		return &busyError{n}
 	}
+	if m.backups.changes.Load() > 0 {
+		return newError(http.StatusConflict, "UAM is starting or changing a Thread; try again in a moment")
+	}
 	return nil
+}
+
+var (
+	errBackupRunning = newError(http.StatusConflict, "UAM is making a backup; try again when it is done")
+	errRestoring     = newError(http.StatusConflict, "UAM is restoring a backup, which replaces its Threads; try again if the restore stops")
+)
+
+// beginChange marks work that changes what a backup copies or a restore
+// replaces, more than one write of the state file: a Thread made, removed,
+// rewound or sent a command, a message on its way, a routine's run. No job
+// starts until done is called. While one runs, the work is refused with the
+// reason. Work that began may begin more inside it.
+func (m *Manager) beginChange() (done func(), err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return nil, errShuttingDown
+	}
+	if err := m.refuseHeldLocked(); err != nil {
+		return nil, err
+	}
+	return m.markChangeLocked(), nil
+}
+
+// awaitChange is beginChange for work UAM starts by itself, which waits for
+// the job to end. It fails only when the service stops. The caller holds no
+// lock.
+func (m *Manager) awaitChange() (done func(), err error) {
+	for {
+		m.mu.Lock()
+		hold := m.backups.hold
+		m.mu.Unlock()
+		if hold == nil {
+			if done, err = m.beginChange(); err == nil || errors.Is(err, errShuttingDown) {
+				return done, err
+			}
+			continue // a job began in between
+		}
+		select {
+		case <-hold:
+		case <-m.ctx.Done():
+			return nil, errShuttingDown
+		}
+	}
+}
+
+// markChangeLocked is beginChange once nothing refuses it. The caller holds
+// mu; the returned func takes no lock, so it also runs after a panic under mu.
+func (m *Manager) markChangeLocked() func() {
+	m.backups.changes.Add(1)
+	return func() { m.backups.changes.Add(-1) }
+}
+
+// refuseHeldLocked refuses work that changes the data while a backup or
+// restore runs, nil while none does. The caller holds mu.
+func (m *Manager) refuseHeldLocked() error {
+	switch r := m.backups.running; {
+	case m.backups.hold == nil:
+		return nil
+	case r != nil && r.Kind == kindRestore:
+		return errRestoring
+	}
+	return errBackupRunning
+}
+
+// holdPromptLocked reports whether a prompt, or a command when it names one,
+// waits in the queue for the running backup. It refuses a command, which
+// cannot wait there, and during a restore every prompt: the restored data
+// would replace the queue. The caller holds mu.
+func (m *Manager) holdPromptLocked(command string) (bool, error) {
+	err := m.refuseHeldLocked()
+	if err == errBackupRunning && command == "" {
+		return true, nil
+	}
+	return false, err
+}
+
+// turnWaitLocked is closed when what keeps a turn in the real path dir from
+// starting ends: a backup or restore, or a git action that writes there. nil
+// when nothing does. The caller holds mu.
+func (m *Manager) turnWaitLocked(dir string) chan struct{} {
+	if m.backups.hold != nil {
+		return m.backups.hold
+	}
+	return m.gitWriteLocked(dir)
+}
+
+// releaseTurnsLocked lets turns and other work start again, and sends and
+// fires what waited for the job. The caller holds mu.
+func (m *Manager) releaseTurnsLocked() {
+	if m.backups.hold == nil {
+		return
+	}
+	close(m.backups.hold)
+	m.backups.hold = nil
+	for _, s := range m.sessions {
+		if !busy(s.state()) {
+			m.kickDrainLocked(s)
+		}
+	}
+	m.kickRoutines()
 }
 
 type busyError struct{ running int }
@@ -248,12 +363,14 @@ func (m *Manager) startBackupJob(id, kind string) (context.Context, error) {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.backups.running = &BackupRunning{ID: id, Kind: kind, Phase: backupCollect}
 	m.backups.cancel = cancel
+	m.backups.hold = make(chan struct{})
 	m.noteBackupLocked(true, nil)
 	return ctx, nil
 }
 
 // endBackupJob ends the job id: cleared on success, kept as failed with why
-// otherwise, and the list sent again.
+// otherwise, and the list sent again. Turns start again, except after a
+// restore that is ready: its restart comes first.
 func (m *Manager) endBackupJob(id string, err error) {
 	items := m.listForEvent()
 	m.mu.Lock()
@@ -277,6 +394,9 @@ func (m *Manager) endBackupJob(id string, err error) {
 	default:
 		log.Warn("backup failed", "id", id, "error", err)
 		r.Phase, r.Note = backupFailed, err.Error()
+	}
+	if err != nil || r.Kind != kindRestore {
+		m.releaseTurnsLocked()
 	}
 	m.noteBackupLocked(true, items)
 }
@@ -318,8 +438,28 @@ func (m *Manager) BackupsView() (BackupsView, error) {
 	if v.LastImport, err = backup.LastImport(m.configDir()); err != nil {
 		log.Warn("read the last import failed", "error", err)
 	}
+	switch at, err := backup.LastDaily(filepath.Join(dir, backup.DailyDirName)); {
+	case err != nil:
+		log.Warn("read the daily copies failed", "error", err)
+	case !at.IsZero():
+		v.DailyCopy = &at
+	}
 	v.Estimate = m.backupEstimate()
 	return v, nil
+}
+
+// copyStateDaily keeps a copy of UAM's own state for each of the last days it
+// changed (backup.CopyDaily), also while Threads work.
+func (m *Manager) copyStateDaily() {
+	dir, err := m.backupsDir()
+	if err == nil {
+		dir = filepath.Join(dir, backup.DailyDirName)
+		removeTempFiles(dir, backup.DailyTempPrefix)
+		err = backup.CopyDaily(m.store.Path(), dir, m.now())
+	}
+	if err != nil {
+		log.Warn("copy UAM's state failed", "error", err)
+	}
 }
 
 // backupEstimate counts what a backup would hold and sizes its files.
@@ -400,12 +540,19 @@ func (m *Manager) StartBackup(req BackupRequest, version string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	go func() {
-		defer log.Recover("backup", &m.mu)
-		err := m.makeBackup(ctx, id, id, backupOptions{kind: backup.KindExport, usageDetail: req.UsageDetail, passphrase: req.Passphrase, version: version})
-		m.endBackupJob(id, err)
-	}()
+	go m.runBackupJob("backup", id, func() error {
+		return m.makeBackup(ctx, id, id, backupOptions{kind: backup.KindExport, usageDetail: req.UsageDetail, passphrase: req.Passphrase, version: version})
+	})
 	return id, nil
+}
+
+// runBackupJob runs the job id and ends it, also after a panic, so no turn
+// waits for a job that is gone.
+func (m *Manager) runBackupJob(what, id string, job func() error) {
+	err := errors.New("it stopped on an internal error; see the log")
+	defer func() { m.endBackupJob(id, err) }()
+	defer log.Recover(what, &m.mu)
+	err = job()
 }
 
 type backupOptions struct {
@@ -474,22 +621,10 @@ func (m *Manager) pruneBackups(dir, kind string, keep ...string) {
 	}
 }
 
-// saveBackup writes backup id through a temporary file in dir and renames
-// it once whole.
+// saveBackup writes backup id into dir whole and synced, so a crash never
+// loses a backup UAM called made.
 func saveBackup(dir, id string, write func(*os.File) error) error {
-	f, err := os.CreateTemp(dir, ".writing-*"+backup.Ext)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	err = write(f)
-	if err == nil {
-		err = f.Sync()
-	}
-	if err = errors.Join(err, f.Close()); err == nil {
-		err = os.Rename(f.Name(), filepath.Join(dir, id+backup.Ext))
-	}
-	return err
+	return atomicfile.WriteFrom(filepath.Join(dir, id+backup.Ext), ".writing-*"+backup.Ext, write)
 }
 
 // collectBackup adds UAM's data and the Copilot sessions its Threads use to
@@ -566,6 +701,7 @@ func (m *Manager) backupSessions(cfg store.Config, configRoot *os.Root, opts bac
 	}
 	var plain backupSecrets
 	cfg.WebSettings, plain = stripSecrets(cfg.WebSettings)
+	cfg.StripUnreadableKeys(strippedSecret)
 	sessions, err = json.Marshal(cfg)
 	if err == nil && opts.passphrase != "" {
 		plain.MCPConfig = m.readMCPConfig()
@@ -1007,7 +1143,7 @@ func (m *Manager) saveTriesLocked() error {
 	if err != nil {
 		return err
 	}
-	return backup.WriteSynced(filepath.Join(dir, triesFileName), data)
+	return atomicfile.Write(filepath.Join(dir, triesFileName), "."+triesFileName+".tmp-*", data)
 }
 
 // triesLeftLocked is how many wrong passphrases the keys of key still

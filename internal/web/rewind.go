@@ -360,6 +360,11 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 	if req.Mode != agentapi.RewindConversation && req.Mode != agentapi.RewindConversationAndFiles {
 		return RewindReceipt{}, newError(http.StatusBadRequest, "mode must be conversation or conversation-and-files")
 	}
+	done, err := m.beginChange()
+	if err != nil {
+		return RewindReceipt{}, err
+	}
+	defer done()
 	s, err := m.lookup(id)
 	if err != nil {
 		return RewindReceipt{}, err

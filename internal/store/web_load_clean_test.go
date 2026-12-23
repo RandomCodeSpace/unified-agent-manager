@@ -54,8 +54,8 @@ func TestLoadClearsInvalidWebSelectionKeepsRecord(t *testing.T) {
 	}
 }
 
-// Web projects whose ID or directory could not be used safely are dropped.
-func TestLoadDropsInvalidWebProjects(t *testing.T) {
+// Web projects whose ID or directory could not be used safely never reach the app.
+func TestLoadSetsInvalidWebProjectsAside(t *testing.T) {
 	cfg := loadRaw(t, `{"schema_version":4,"web_projects":{
 		"good":{"id":"good","dir":"/srv/good"},
 		"mismatch":{"id":"other","dir":"/srv/a"},

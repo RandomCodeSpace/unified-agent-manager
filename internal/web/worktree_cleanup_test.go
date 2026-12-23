@@ -341,9 +341,10 @@ func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 	}
 }
 
-// A worktree whose HEAD left the Thread's branch is never removed without
-// force: a commit made on a detached HEAD is on no branch and would go with
-// it. Settle, Archive and the quiet-week sweep refuse first, naming why.
+// A worktree whose HEAD left the Thread's branch is never removed: a commit
+// made on a detached HEAD is on no branch and would go with it. The owner's
+// force only answers for unsaved files. Settle, Archive and the quiet-week
+// sweep refuse first, naming why.
 func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -376,6 +377,10 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 			}
 			refused("settle check", ts.m.checkUnsaved(t.Context(), sum.ID))
 			refused("owner's unforced remove", ts.m.RemoveWorktree(t.Context(), path, false))
+			writeRepoFile(t, path, "draft.txt", "draft\n")
+			refused("owner's forced remove", ts.m.RemoveWorktree(t.Context(), path, true))
+			refused("forced removal", removeWorktree(t.Context(), path, branch, true))
+			noErr(t, os.Remove(filepath.Join(path, "draft.txt")))
 			setNow(ts.m, summaryOf(t, ts.m, sum.ID).UpdatedAt.Add(autoSettleAfter))
 			ts.m.autoSettle()
 			if got := summaryOf(t, ts.m, sum.ID); got.Stage != StageActive {
@@ -399,6 +404,61 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 				t.Fatalf("remove on its branch = %v", err)
 			}
 		})
+	}
+}
+
+// A worktree whose Thread was deleted is kept too while its detached HEAD has
+// commits on no branch, also with the owner's force, and the list says it is
+// held. With the commits on a branch it goes.
+func TestAnOrphanWorktreeWithCommitsOnNoBranchIsKept(t *testing.T) {
+	t.Parallel()
+	repo := worktreeRepo(t)
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := worktreeThread(t, ts, repo, "")
+	path := sum.Worktree.Path
+	gitIn(t, path, "switch", "-q", "--detach")
+	commitFile(t, path, "side.txt", "side\n")
+	commit := gitOutput(t, path, "rev-parse", "HEAD")
+	if _, err := ts.m.Settle(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.m.Archive(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	noErr(t, ts.m.Delete(sum.ID))
+	held := func() bool {
+		t.Helper()
+		var list Worktrees
+		w := ts.do(http.MethodGet, "/api/worktrees", "", withCookie(ts))
+		noErr(t, json.Unmarshal(w.Body.Bytes(), &list))
+		if len(list.Worktrees) != 1 || list.Worktrees[0].Path != path || list.Worktrees[0].TaskID != "" {
+			t.Fatalf("worktrees = %s", w.Body)
+		}
+		return slices.Contains(list.Worktrees[0].Unavailable, optionRemove)
+	}
+	for _, force := range []bool{false, true} {
+		if err := ts.m.RemoveWorktree(t.Context(), path, force); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "on no branch") {
+			t.Errorf("remove, force %v = %v", force, err)
+		}
+	}
+	if err := removeWorktree(t.Context(), path, "", true); statusOf(err) != http.StatusConflict {
+		t.Errorf("forced removal = %v", err)
+	}
+	if worktreeGone(path) || gitOutput(t, path, "rev-parse", "HEAD") != commit {
+		t.Fatal("the worktree and its commits are gone")
+	}
+	if !held() {
+		t.Error("the list offers to remove it")
+	}
+	gitIn(t, path, "branch", "rescued")
+	if held() {
+		t.Error("held with its commits on a branch")
+	}
+	if err := ts.m.RemoveWorktree(t.Context(), path, false); err != nil || !worktreeGone(path) {
+		t.Fatalf("remove with the commits on a branch = %v", err)
+	}
+	if gitOutput(t, repo, "rev-parse", "rescued") != commit {
+		t.Fatal("the branch lost the commits")
 	}
 }
 
