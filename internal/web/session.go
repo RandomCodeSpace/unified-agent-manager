@@ -592,6 +592,8 @@ type webSession struct {
 	nativePaths            []string
 	nativePathsAt          time.Time
 	diffRunning, diffDirty bool
+	// filesAt is when files last changed or may have: a tool or a turn ended.
+	filesAt time.Time
 	// idleToolEdits counts tool results that landed while no turn ran: a
 	// turn's native capture still in flight reads again after them
 	// (turn_changes.go).

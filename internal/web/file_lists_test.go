@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
 // heldFileList stands in for a read of dir that is still running; end gives
@@ -102,6 +104,43 @@ func TestAFolderIsReadAgainAfterTheThreadChangedAFile(t *testing.T) {
 	}
 }
 
+// The end of a tool or a turn says that a list from before it is old: a shell
+// command names no file that it wrote.
+func TestAFolderIsReadAgainAfterAToolOrATurnEnded(t *testing.T) {
+	t.Parallel()
+	for name, ev := range map[string]agentapi.Event{
+		"a command":        {Kind: agentapi.EventItem, Item: &agentapi.Item{ID: "sh", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolCompleted}}},
+		"a failed command": {Kind: agentapi.EventItem, Item: &agentapi.Item{ID: "sh", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolFailed}}},
+		"a turn":           {Kind: agentapi.EventTurn, Turn: &agentapi.Turn{State: agentapi.TurnCompleted}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ts := newTestServer(t, ServerConfig{})
+			sum, realDir, _ := rawImageTask(t, ts)
+			heldFileList(ts.m, realDir)("notes.txt\x00")
+			ask := func() string {
+				t.Helper()
+				got, err := ts.m.resolveFiles(t.Context(), sum.ID, []string{"sub/report.csv"}, true)
+				noErr(t, err)
+				return got[0].Target
+			}
+			noErr(t, os.MkdirAll(filepath.Join(realDir, "deep/sub"), 0o755))
+			noErr(t, os.WriteFile(filepath.Join(realDir, "deep/sub/report.csv"), []byte("x"), 0o600))
+			if got := ask(); got != "" {
+				t.Fatalf("the list was not shared: %q", got)
+			}
+			ts.m.mu.Lock()
+			s := ts.m.sessions[sum.ID]
+			gen := s.gen
+			ts.m.mu.Unlock()
+			ts.m.handleEvent(s, gen, ev)
+			if got := ask(); got != "deep/sub/report.csv" {
+				t.Fatalf("after its end: %q", got)
+			}
+		})
+	}
+}
+
 func TestAtMostTwoFoldersAreReadAtOnce(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
@@ -119,15 +158,11 @@ func TestAtMostTwoFoldersAreReadAtOnce(t *testing.T) {
 		}
 		read <- list.paths
 	}()
-	waitUntil(t, "the folder to be asked for", func() bool {
-		ts.m.mu.Lock()
-		defer ts.m.mu.Unlock()
-		return ts.m.fileLists[resolvedPath(dir)] != nil
-	})
+	// Without the limit it is read well within this time.
 	select {
 	case got := <-read:
 		t.Fatalf("a third folder was read: %q", got)
-	default:
+	case <-time.After(500 * time.Millisecond):
 	}
 	<-ts.m.fileListReads
 	if got := <-read; got != "a.txt\x00" {
@@ -151,8 +186,17 @@ func TestReadFilesTakesGitsListAndWalksOnlyWithoutGit(t *testing.T) {
 	if want := ".gitignore\x00out/built.js\x00src/a.go\x00"; paths != want || !complete || err != nil {
 		t.Fatalf("without git: %q, %v, %v; want %q", paths, complete, err, want)
 	}
-	if paths, complete, err := walkFiles(t.Context(), dir, 2); paths != "" || complete || err != nil {
-		t.Fatalf("past its bound: %q, %v, %v", paths, complete, err)
+	// Past a bound, or out of time, it says nothing of any name.
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	for name, walk := range map[string]func() (string, bool){
+		"entries": func() (string, bool) { return walkFiles(t.Context(), dir, 2, 1000) },
+		"bytes":   func() (string, bool) { return walkFiles(t.Context(), dir, 1000, len("out/built.js")) },
+		"time":    func() (string, bool) { return walkFiles(ended, dir, 1000, 1000) },
+	} {
+		if paths, complete := walk(); paths != "" || complete {
+			t.Fatalf("past its %s: %q, %v", name, paths, complete)
+		}
 	}
 	noErr(t, exec.Command("git", "-C", dir, "init", "-q").Run())
 	noErr(t, os.RemoveAll(filepath.Join(dir, "node_modules")))
@@ -188,6 +232,7 @@ func TestANameCountsOnlyFilesThatAreThereNow(t *testing.T) {
 func TestAFolderThatCannotBeListedIsNotReadForEachQuestion(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
+	ts.m.fileListAge = maxFileListAge // the clock ends no list here
 	sum, realDir, _ := rawImageTask(t, ts)
 	noErr(t, exec.Command("git", "-C", realDir, "init", "-q").Run())
 	index := filepath.Join(realDir, ".git", "index")

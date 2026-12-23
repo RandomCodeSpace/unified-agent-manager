@@ -89,7 +89,7 @@ func (m *Manager) readFileList(dir string, list *fileList) {
 	defer log.Recover("list a folder's files", &m.mu)
 	list.err = errors.New("the folder's files were not read")
 	defer func() {
-		age := min(max(fileListAge, 10*time.Since(list.started)), maxFileListAge)
+		age := min(max(m.fileListAge, 10*time.Since(list.started)), maxFileListAge)
 		close(list.done)
 		time.AfterFunc(age, func() { m.dropFileList(dir, list) })
 	}()
@@ -111,7 +111,10 @@ func readFileNames(ctx context.Context, dir string) (paths string, complete bool
 		return "", false, err
 	}
 	if repo == nil {
-		return walkFiles(ctx, dir, maxFileListWalk)
+		timed, cancel := context.WithTimeout(ctx, gitTimeout)
+		defer cancel()
+		paths, complete = walkFiles(timed, dir, maxFileListWalk, maxFileListBytes)
+		return paths, complete, ctx.Err()
 	}
 	raw, code, stderr, err := runGit(ctx, repo.git, dir, maxFileListBytes+1, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
 	if err != nil {
@@ -126,19 +129,18 @@ func readFileNames(ctx context.Context, dir string) (paths string, complete bool
 	return string(raw), true, nil
 }
 
-// walkFiles is readFileNames for a folder without git, less its node_modules, of
-// at most limit entries and in the time that git has.
-func walkFiles(ctx context.Context, dir string, limit int) (paths string, complete bool, err error) {
-	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
-	defer cancel()
+// walkFiles is readFileNames for a folder without git, less its node_modules.
+// More entries or a longer list than the bounds, or the end of ctx, leave it
+// without paths and not complete.
+func walkFiles(ctx context.Context, dir string, entries, bytes int) (paths string, complete bool) {
 	var out strings.Builder
 	visited := 0
 	errStop := errors.New("stop")
-	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		if visited++; visited > limit || ctx.Err() != nil {
+		if visited++; visited > entries || out.Len() > bytes || ctx.Err() != nil {
 			return errStop
 		}
 		if d.IsDir() {
@@ -153,10 +155,10 @@ func walkFiles(ctx context.Context, dir string, limit int) (paths string, comple
 		}
 		return nil
 	})
-	if err != nil {
-		return "", false, ctx.Err()
+	if err != nil || out.Len() > bytes {
+		return "", false
 	}
-	return out.String(), true, nil
+	return out.String(), true
 }
 
 // named maps each of names to the paths of the list that are the name or end

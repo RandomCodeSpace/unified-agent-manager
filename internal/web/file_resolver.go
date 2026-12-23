@@ -170,7 +170,7 @@ type nameSearch struct {
 	// roots are the spellings of workdir an absolute record path may use.
 	roots []string
 	// recorded are the files the Thread's edit tools touched and its native
-	// session diff listed; changed is when the last one was edited.
+	// session diff listed; changed is when files last changed or may have.
 	recorded []string
 	changed  time.Time
 }
@@ -182,9 +182,12 @@ func (s *webSession) nameSearchLocked() nameSearch {
 			in.changed = at
 		}
 	}
-	// A shell command's files are known from Copilot's own record alone.
-	if s.nativePathsAt.After(in.changed) {
-		in.changed = s.nativePathsAt
+	// A shell command's files are known from Copilot's own record alone, and
+	// before that is read from the folder.
+	for _, at := range []time.Time{s.nativePathsAt, s.filesAt} {
+		if at.After(in.changed) {
+			in.changed = at
+		}
 	}
 	in.recorded = append(in.recorded, s.nativePaths...)
 	return in
