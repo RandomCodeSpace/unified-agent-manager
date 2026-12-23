@@ -15,9 +15,12 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
-// webTasksRetry is how long after a failed task-list read the list is read
-// again. Tests shorten it.
+// webTasksRetry is how long after a failed read of the task list it is read
+// again. A failed read of the mode a turn's end waits for waits as long at
+// first, and at most modeRetryMax times that. Tests shorten it.
 var webTasksRetry = 15 * time.Second
+
+const modeRetryMax = 16
 
 // checkTasksLocked reads background shells and watched agents on its own
 // goroutine: a request made on the event goroutine stalls the connection its

@@ -247,7 +247,7 @@ func (m *Manager) specAutoModeHeldLocked(s *webSession) string {
 // idle (specIdleLocked) with nothing queued or being sent. The caller
 // holds mu.
 func (m *Manager) specAutoOpenLocked(s *webSession) bool {
-	return m.specIdleLocked(s) && len(s.queue) == 0 && s.queueSending == nil
+	return m.specIdleLocked(s) && !s.queued() && s.queueSending == nil
 }
 
 // specIdleLocked reports whether s is active and fully idle after a

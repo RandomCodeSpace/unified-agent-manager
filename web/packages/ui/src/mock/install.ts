@@ -1884,9 +1884,24 @@ export function install(): {
                 .replace(/\s+/g, ' ');
               const at = Math.max(0, text.toLowerCase().indexOf(words[0]));
               const start = Math.max(0, at - 40);
+              // The turn it is in: from its message to the last item before the next one.
+              const main = t.items.filter((i) => !i.agent_id);
+              const here = main.findIndex((i) => i.text === text);
+              const own = main
+                .slice(0, here + 1)
+                .map((i) => i.kind)
+                .lastIndexOf('user');
+              const next = main.findIndex((i, n) => n > here && i.kind === 'user');
+              const asked = main[own]?.text ?? '';
               return [
                 {
                   thread_id: t.id,
+                  ...(own >= 0 && {
+                    turn: {
+                      message: asked.length > 200 ? `${asked.slice(0, 200)}…` : asked,
+                      ended_at: main.at(next < 0 ? -1 : next - 1)!.time,
+                    },
+                  }),
                   snippet: [
                     { text: (start ? '…' : '') + text.slice(start, at) },
                     { text: text.slice(at, at + words[0].length), match: true },
@@ -2936,13 +2951,14 @@ export function install(): {
               : "Files this thread's agent edited, compared with HEAD. Changes made to them by anything else show too.",
         supported: true,
         counts: { task: mine.length, turn: turn.length, workspace: all.length },
-        files: files.map(({ path: fp, status, additions, deletions, patch, committed }) => ({
+        files: files.map(({ path: fp, status, additions, deletions, patch, committed, only_whitespace }) => ({
           path: fp,
           status,
           additions,
           deletions,
           digest: `${patch.length}`,
           ...(scope !== 'workspace' && committed ? { committed } : {}),
+          ...(only_whitespace ? { only_whitespace } : {}),
         })),
         ...(scope !== 'workspace' && files.some((f) => f.committed)
           ? {

@@ -210,7 +210,7 @@ type webSession struct {
 	resumeTurn    string // saved until its continuation is sent (markResumeLocked)
 	// work is the running background work, kept while unchanged
 	// (runningWork), and stoppedWork what uam's stop ended of it, saved
-	// as resumeTurn is.
+	// until the agent has the prompt that names it.
 	work, stoppedWork *store.WebWork
 	// reasked is set once a startup asked the agent to ask its unanswered
 	// question again, until another prompt or the owner's answer: a later
@@ -253,7 +253,13 @@ type webSession struct {
 	// sent is the owner's message on its way to the provider, and
 	// unconfirmed the one uam was sending as it last stopped, until the
 	// start's check ended (sent_prompt.go).
-	sent, unconfirmed  *sentPrompt
+	sent, unconfirmed *sentPrompt
+	// handed is the last message handed to the provider, for as long as its
+	// outcome may not be known (arrivedLocked). It is not saved.
+	handed *sentPrompt
+	// steered are the owner's messages the running turn took from the queue
+	// (sendNow) and no record of the conversation holds yet.
+	steered            []*sentPrompt
 	commandSubmissions []Submission
 	commandLedger      string
 	stopSeq            uint64
@@ -313,6 +319,9 @@ type webSession struct {
 	// owner's prompts are saved with the Task (savedQueue) and come back
 	// paused after a restart; another Thread's message is not.
 	queue []QueuedPrompt
+	// queueSaves counts the removals from the queue that are being saved: until
+	// they are, each can still put its prompt back (queued, awaitQueueLocked).
+	queueSaves int
 	// queueSending is the head removed for a send whose outcome is pending.
 	queueSending *QueuedPrompt
 	// queuePaused keeps the queue from draining after a turn that did not
@@ -454,6 +463,7 @@ type webSession struct {
 	// its request was last read, shipErrs counts the reads that failed in a
 	// row, and shipHoldUntil is when the next one may go after a failure.
 	ship                      *store.WebShip
+	shipClick                 *shipClick // being saved; nil for none
 	shipErrs                  int
 	shipReadAt, shipHoldUntil time.Time
 	// shipDropped is the request ID of a stopped Ship's message that was on

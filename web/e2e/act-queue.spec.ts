@@ -1,6 +1,8 @@
 // Messages sent while a turn runs: Send now (steer), After this turn (queue) and the paused queue.
+import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
+import { script, subagentAsked, subagentEnded } from './activity-helpers';
 import { sendBy } from './composer-helpers';
 import { conversation, expect, send, startThread, test, threadState, type Model } from './harness';
 
@@ -79,7 +81,8 @@ test('After this turn: a queued message is sent when the turn ends; a stop or a 
   workdir,
 }) => {
   heldTurn(model, workdir, 'run the first turn', 'call_first', { content: 'First turn done.' });
-  model.reply('queued follow-up', 'Follow-up answered.');
+  // The second turn takes a second, so that the header has the time to show it.
+  model.reply('queued follow-up', 'Follow-up answered.', { latency: 1000, chunkSize: 100 });
   heldTurn(model, workdir, 'run the second turn', 'call_second', { content: 'Never reached.' });
   model.reply('queued behind a stop', 'Resumed and answered.');
   // After its write the third turn's model call fails: a 401 ends the turn, and UAM does not retry it by itself.
@@ -99,11 +102,25 @@ test('After this turn: a queued message is sent when the turn ends; a stop or a 
   await expect(page.getByTitle('queued follow-up')).toBeVisible();
   // It is held until the turn completes.
   expect(sent('queued follow-up')).toBe(false);
+  // Each state the header shows from here on, with whether the follow-up is answered by then.
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { seen: string[] }).seen = []) as string[];
+    new MutationObserver(() => {
+      const state = document.querySelector('[role="group"][aria-label^="State: "]')?.getAttribute('aria-label') ?? '';
+      const answered = document.body.textContent.includes('Follow-up answered.');
+      if (state) seen.push(`${state}${answered ? ', answered' : ''}`);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributeFilter: ['aria-label'] });
+  });
   await allow(page).click();
   await expect(conv.getByText('First turn done.')).toBeVisible();
   await expect(conv.getByText('Follow-up answered.')).toBeVisible();
   await expect(page.getByText('1 waiting')).toHaveCount(0);
   await expect(threadState(page, 'Finished')).toBeVisible();
+  // Between the two turns the Thread never read as finished.
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  expect(seen).toContain('State: Working');
+  expect(seen).toContain('State: Finished, answered');
+  expect(seen).not.toContain('State: Finished');
 
   await send(page, 'run the second turn');
   await expect(allow(page)).toBeVisible();
@@ -130,4 +147,77 @@ test('After this turn: a queued message is sent when the turn ends; a stop or a 
   await expect(page.getByText('1 waiting')).toHaveCount(0);
   await expect(threadState(page, 'Error')).toBeVisible();
   expect(sent('queued then cleared')).toBe(false);
+});
+
+test('Send now takes a waiting message into the running turn, whose background subagent and its command go on', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  model.on(subagentEnded('sleeper'), { content: 'The sleeper is back.' }, {}, 'sleeper back');
+  model.reply('use tabs instead', 'Tabs it is.');
+  model.reply('then the changelog', 'Changelog done.');
+  script(
+    model,
+    { userMessage: 'delegate and write' },
+    [
+      [
+        {
+          id: 'call_sleeper',
+          name: 'task',
+          arguments: {
+            name: 'sleeper',
+            description: 'Run sleeper',
+            prompt: 'Sleep a while',
+            agent_type: 'general-purpose',
+          },
+        },
+        {
+          id: 'call_hold',
+          name: 'create',
+          arguments: { path: path.join(workdir, 'held.txt'), file_text: 'held\n' },
+        },
+      ],
+      'Written.',
+    ],
+    {},
+    'main',
+  );
+  script(
+    model,
+    subagentAsked('Sleep a while'),
+    [
+      [
+        {
+          id: 'call_sleep',
+          name: 'bash',
+          arguments: { command: 'sleep 8; printf slept > slept.txt', description: 'Sleep' },
+        },
+      ],
+      'Slept well.',
+    ],
+    {},
+    'sleeper',
+  );
+  await startThread(page, project, 'delegate and write');
+  const conv = conversation(page);
+  await conv.getByRole('group', { name: 'Run shell command' }).getByRole('button', { name: 'Allow once' }).click();
+  await expect(allow(page)).toBeVisible();
+  await sendAfterThisTurn(page, 'then the changelog');
+  await sendAfterThisTurn(page, 'use tabs instead');
+  await page.getByRole('button', { name: '2 waiting' }).click();
+  await page.getByRole('button', { name: 'Send now: use tabs instead' }).click();
+  await expect(page.getByRole('button', { name: '1 waiting' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(conv.getByText('You (accepted, not delivered yet):')).toBeVisible();
+  expect(fs.existsSync(path.join(workdir, 'slept.txt'))).toBe(false);
+  await allow(page).click();
+  await expect(conv.getByText('Tabs it is.')).toBeVisible();
+  // The rest of the queue follows the turn, and the subagent ends as if nothing had come between.
+  await expect(conv.getByText('Changelog done.')).toBeVisible();
+  await expect(conv.getByText('The sleeper is back.')).toBeVisible();
+  expect(fs.readFileSync(path.join(workdir, 'slept.txt'), 'utf8')).toBe('slept');
+  const heard = model.served().filter((s) => s.fixture === 'reply use tabs instead');
+  expect(heard).toHaveLength(1);
 });

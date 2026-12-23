@@ -64,6 +64,10 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 			m.notePlanAliasLocked(s, it)
 			m.linkTurnTimingLocked(s, it)
 			m.upsertItemLocked(s, it, true)
+			if it.Kind == agentapi.ItemUser {
+				m.arrivedLocked(s)
+			}
+			m.steerSeenLocked(s, it)
 			m.wrapItemLocked(s, it)
 			if s.noteEdits(it) {
 				m.kickDiffLocked(s)
@@ -224,6 +228,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 		m.expirePendingLocked(s, "the provider runtime exited")
 		m.endSubagentsLocked(s)
 		m.forgetBackgroundTaskStateLocked(s)
+		m.steeredBackLocked(s, true)
 		if !waits {
 			m.pauseQueueLocked(s)
 		}

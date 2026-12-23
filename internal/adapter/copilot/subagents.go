@@ -446,10 +446,19 @@ func (c *conversation) cancelSubagent(ctx context.Context, agentID, cause string
 	}
 	c.stoppedSubagents[agentID] = true
 	c.expireSubagentLocked(agentID)
-	// A stopped follow-up may end without a subagent event, and without the
-	// end of its model call.
+	// The CLI may report no end for it, nor for its model call. An end that
+	// comes after all only adds its totals (subagentLog.apply).
+	sa := c.subs.byID[agentID]
+	ended := sa != nil && !sa.Status.Terminal()
+	if ended {
+		sa.Status, sa.Error, sa.EndedAt = agentapi.SubagentCancelled, cause, time.Now()
+	}
 	c.endAgentPhaseLocked(agentID)
 	c.subagentEndedLocked(agentID)
+	if ended {
+		v := sa.Snapshot()
+		c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &v})
+	}
 	c.checkTasksLocked()
 	return nil
 }

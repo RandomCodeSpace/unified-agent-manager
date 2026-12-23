@@ -529,6 +529,103 @@ func TestShipMergesAndCleansUp(t *testing.T) {
 	})
 }
 
+// While nobody knows whether the owner's last message arrived, its Ship merges
+// nothing and then tells them. It goes on by itself once the conversation shows
+// the message, or after their next one.
+func TestShipWaitsForTheOutcomeOfAMessage(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"it shows", "it shows before the call failed", "the next message", "another click"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			h := newShipHost(t, true)
+			h.push("work.txt", "work\n")
+			h.set(func(h *shipHost) { h.state, h.checks = "opened", "running" })
+			h.ship(true)
+			h.want(shipChecks, "")
+			show := func() {
+				h.conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "not yet", Time: h.clock()})
+			}
+			early := how == "it shows before the call failed"
+			h.conv.SetSendHook(func(context.Context, string) error {
+				if early {
+					h.conv.EmitTurn(agentapi.TurnWorking, "")
+					show()
+				}
+				return fmt.Errorf("%w: timed out", agentapi.ErrSubmissionUncertain)
+			})
+			want := SubmissionUncertain
+			if early {
+				want = SubmissionAccepted
+			}
+			mustSubmit(t, h.m, h.id, "not yet", mustUUID(t), ModeSend, want)
+			h.conv.SetSendHook(nil)
+			h.set(func(h *shipHost) { h.checks = "success" })
+			h.later(shipGrace)
+			if early {
+				h.conv.EmitTurn(agentapi.TurnCompleted, "")
+				waitIdle(t, h.m, h.id)
+			} else {
+				h.want(shipChecks, "")
+				h.later(shipOpenWait)
+				h.want(shipNeedsYou, "not known whether the last message arrived")
+				if n := h.ran("pr merge"); n != 0 {
+					t.Fatalf("%d merges", n)
+				}
+			}
+			switch how {
+			case "it shows":
+				h.conv.EmitTurn(agentapi.TurnWorking, "")
+				show()
+				h.conv.EmitTurn(agentapi.TurnCompleted, "")
+				if last := detail(t, h.m, h.id).LastSubmission; last == nil || last.Status != SubmissionAccepted || last.Error != "" {
+					t.Fatalf("last = %+v", last)
+				}
+			case "the next message":
+				mustSubmit(t, h.m, h.id, "go on", mustUUID(t), ModeSend, SubmissionAccepted)
+				h.turn(2, nil)
+			case "another click":
+				h.ship(true)
+				if text := h.turn(2, nil); !strings.HasPrefix(text, "Ship this work.") {
+					t.Fatalf("message = %s", text)
+				}
+				h.want(shipChecks, "") // its first look at this head
+				h.later(shipGrace)
+			}
+			waitIdle(t, h.m, h.id)
+			h.want(shipMerged, "")
+		})
+	}
+}
+
+// A rewind that is not reconciled holds a Ship too, and a start's check of a
+// message does without a word to the owner, as it ends by itself.
+func TestShipWaitsForARewindAndTheStartsCheck(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	h.push("work.txt", "work\n")
+	h.set(func(h *shipHost) { h.state = "opened" })
+	set := func(change func(s *webSession)) {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		change(h.m.sessions[h.id])
+	}
+	set(func(s *webSession) { s.rewind = &store.WebRewind{State: rewindUncertain} })
+	if _, err := h.m.Ship(t.Context(), h.id, true); !errors.Is(err, errRewindUnreconciled) {
+		t.Fatalf("a click before the rewind is reconciled = %v", err)
+	}
+	set(func(s *webSession) { s.rewind = nil })
+	h.ship(true)
+	set(func(s *webSession) { s.unconfirmed = &sentPrompt{} })
+	h.later(shipOpenWait)
+	h.want(shipChecks, "")
+	set(func(s *webSession) { s.unconfirmed, s.rewind = nil, &store.WebRewind{State: rewindUncertain} })
+	h.want(shipNeedsYou, "the last rewind must be reconciled first")
+	set(func(s *webSession) { s.rewind = nil })
+	h.want(shipChecks, "") // its first look at this head
+	h.later(shipGrace)
+	h.want(shipMerged, "")
+}
+
 // A request that is open with all of the branch's work needs no message, and
 // "open it, do not merge" stops at ready, also with Merge when green on.
 func TestShipOpenOnlyAndWithoutAMessage(t *testing.T) {
@@ -1018,6 +1115,226 @@ func TestShipHoldsAndStops(t *testing.T) {
 	}
 }
 
+// Stop shipping, and a click that needs no message, are saved before they are
+// answered. On a full disk the Ship is stopped all the same, and a click that
+// cannot be saved starts none and leaves the Thread as it was.
+func TestShipIsSavedBeforeItIsAnswered(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	h.push("work.txt", "work\n")
+	h.set(func(h *shipHost) { h.state, h.checks = "opened", "running" })
+	saved := func() *store.WebShip {
+		cfg, err := h.m.store.Load()
+		noErr(t, err)
+		return cfg.Sessions[store.Key("fake", h.id)].Web.Ship
+	}
+	free := fillDisk(t, h.m.store)
+	h.m.mu.Lock()
+	s := h.m.sessions[h.id]
+	s.setBase(StateCancelled, "why")
+	s.stopSeq, s.ownerStop, s.stopCode = 1, 1, stopOwner
+	h.m.mu.Unlock()
+	was := summaryOf(t, h.m, h.id)
+	_, err := h.m.Ship(t.Context(), h.id, true)
+	wantNoSpace(t, "Ship", err)
+	if got := summaryOf(t, h.m, h.id); got.Ship != (ShipView{}) || got.State != was.State || got.StateDetail != was.StateDetail || got.StopReason != was.StopReason {
+		t.Fatalf("after a click that was not saved = %+v, want %+v", got, was)
+	}
+	h.m.mu.Lock()
+	held := s.ownerStop
+	h.m.mu.Unlock()
+	if held != 1 {
+		t.Fatalf("the Stop is %d", held)
+	}
+
+	free()
+	h.ship(true)
+	if saved() == nil {
+		t.Fatal("the Ship was reported before it was saved")
+	}
+	if _, err := h.m.StopShip(h.id); err != nil || saved() != nil {
+		t.Fatalf("Stop shipping = %v, saved %+v", err, saved())
+	}
+
+	h.ship(true)
+	free = fillDisk(t, h.m.store)
+	_, err = h.m.StopShip(h.id)
+	wantNoSpace(t, "Stop shipping", err)
+	h.set(func(h *shipHost) { h.checks = "success" })
+	h.later(shipGrace)
+	h.pass()
+	if v := h.view(); v != (ShipView{}) || h.ran("pr merge") != 0 {
+		t.Fatalf("a stopped Ship went on: %+v", v)
+	}
+	// Asked again it still says what is missing, until it is saved.
+	_, err = h.m.StopShip(h.id)
+	wantNoSpace(t, "Stop shipping again", err)
+	free()
+	if _, err := h.m.StopShip(h.id); err != nil || saved() != nil {
+		t.Fatalf("with space again = %v, saved %+v", err, saved())
+	}
+}
+
+// stoppedForShip is a Ship's Thread that the owner stopped, with its request
+// open.
+func stoppedForShip(t *testing.T) (*shipHost, *webSession) {
+	t.Helper()
+	h := newShipHost(t, true)
+	h.push("work.txt", "work\n")
+	h.set(func(h *shipHost) { h.state = "opened" })
+	h.m.mu.Lock()
+	s := h.m.sessions[h.id]
+	s.setBase(StateCancelled, "why")
+	s.stopSeq, s.ownerStop, s.stopCode = 1, 1, stopOwner
+	h.m.mu.Unlock()
+	noErr(t, h.m.flush())
+	return h, s
+}
+
+// clickWhileSaving clicks Ship and returns with the click still being saved,
+// until saved is called, which returns the click's answer.
+func (h *shipHost) clickWhileSaving() (saved func() error) {
+	h.t.Helper()
+	h.m.persistMu.Lock()
+	clicked := make(chan error, 1)
+	go func() {
+		_, err := h.m.Ship(context.Background(), h.id, true)
+		clicked <- err
+	}()
+	waitUntil(h.t, "the click", func() bool {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		_, waits := h.m.dirty[h.id]
+		return waits
+	})
+	return func() error {
+		h.m.persistMu.Unlock()
+		return <-clicked
+	}
+}
+
+// While a click that needs no message is saved nothing knows of it: no pass
+// merges, the Stop still holds, and no page shows it. Once saved it goes on, and
+// on a full disk all is as it was.
+func TestShipDoesNothingBeforeItsClickIsSaved(t *testing.T) {
+	t.Parallel()
+	for _, full := range []bool{false, true} {
+		t.Run(fmt.Sprintf("full=%t", full), func(t *testing.T) {
+			t.Parallel()
+			h, _ := stoppedForShip(t)
+			was := summaryOf(t, h.m, h.id)
+			free := func() {}
+			if full {
+				free = fillDisk(t, h.m.store)
+			}
+			saved := h.clickWhileSaving()
+			passed := make(chan struct{})
+			go func() {
+				defer close(passed)
+				h.pass()
+				h.later(shipGrace)
+				h.pass()
+			}()
+			select {
+			case <-passed:
+			case <-time.After(20 * time.Second):
+				t.Error("a round that has to be saved began before the click was saved")
+			}
+			got := summaryOf(t, h.m, h.id)
+			err := saved()
+			<-passed
+			if got.Ship != was.Ship || got.State != was.State || got.StateDetail != was.StateDetail || h.ran("pr merge") != 0 {
+				t.Fatalf("while it was saved = %+v, calls %q", got, h.calls)
+			}
+			if full {
+				wantNoSpace(t, "Ship", err)
+				if got := summaryOf(t, h.m, h.id); got.Ship != was.Ship || got.State != was.State {
+					t.Fatalf("after a click that was not saved = %+v, want %+v", got, was)
+				}
+				free()
+				return
+			}
+			noErr(t, err)
+			h.want(shipChecks, "")
+			h.later(shipGrace)
+			h.pass()
+			if v := h.view(); v.State != shipMerged {
+				t.Fatalf("ship = %+v", v)
+			}
+		})
+	}
+}
+
+// What the owner does while a click is saved is newer: Stop shipping and a
+// Stop hold, a second click is refused, and one that is saved as uam ends goes
+// on after the restart.
+func TestShipClickWhileItIsSaved(t *testing.T) {
+	t.Parallel()
+	saved := func(h *shipHost) *store.WebState {
+		cfg, err := h.m.store.Load()
+		noErr(h.t, err)
+		return cfg.Sessions[store.Key("fake", h.id)].Web
+	}
+	t.Run("Stop shipping", func(t *testing.T) {
+		t.Parallel()
+		h, s := stoppedForShip(t)
+		done := h.clickWhileSaving()
+		if _, err := h.m.Ship(t.Context(), h.id, true); err == nil || !strings.Contains(err.Error(), "shipped already") {
+			t.Errorf("a second click = %v", err)
+		}
+		stopped := make(chan error, 1)
+		go func() {
+			_, err := h.m.StopShip(h.id)
+			stopped <- err
+		}()
+		waitUntil(t, "Stop shipping", func() bool {
+			h.m.mu.Lock()
+			defer h.m.mu.Unlock()
+			return s.shipClick == nil
+		})
+		if err := done(); !errors.Is(err, errShipClickStopped) {
+			t.Fatalf("the click = %v", err)
+		}
+		noErr(t, <-stopped)
+		if v, w := h.view(), saved(h); v != (ShipView{}) || w.Ship != nil || *w.OwnerStop != 1 {
+			t.Fatalf("ship = %+v, saved %+v", v, w)
+		}
+	})
+	t.Run("a Stop", func(t *testing.T) {
+		t.Parallel()
+		h, s := stoppedForShip(t)
+		done := h.clickWhileSaving()
+		h.m.mu.Lock()
+		s.stopSeq++
+		h.m.holdStopLocked(s)
+		h.m.mu.Unlock()
+		noErr(t, done())
+		if got := summaryOf(t, h.m, h.id); got.State != StateCancelled || got.Ship.State != shipChecks {
+			t.Fatalf("after a newer Stop = %+v", got)
+		}
+		noErr(t, h.m.flush())
+		if w := saved(h); w.Ship == nil || *w.OwnerStop != 2 || w.Turn != StateCancelled {
+			t.Fatalf("saved %+v", w)
+		}
+	})
+	t.Run("the end of uam", func(t *testing.T) {
+		t.Parallel()
+		h, _ := stoppedForShip(t)
+		done := h.clickWhileSaving()
+		h.m.mu.Lock()
+		h.m.closed = true
+		h.m.mu.Unlock()
+		err := done()
+		w := saved(h)
+		h.m.mu.Lock()
+		h.m.closed = false
+		h.m.mu.Unlock()
+		if err != nil || w.Ship == nil || *w.OwnerStop != 0 || w.Turn != StateCompleted {
+			t.Fatalf("the click = %v, saved %+v", err, w)
+		}
+	})
+}
+
 // A restart goes on with a Ship: with its interrupted turn, though Settings
 // continues no turn by itself, and with the request it follows.
 func TestShipGoesOnAfterARestart(t *testing.T) {
@@ -1065,6 +1382,35 @@ func TestShipGoesOnAfterARestart(t *testing.T) {
 		t.Fatalf("after a restart = %+v, want %+v", v, was)
 	}
 	h.set(func(h *shipHost) { h.checks = "success" })
+	h.later(shipGrace)
+	h.pass()
+	if v := h.view(); v.State != shipMerged {
+		t.Fatalf("ship = %+v", v)
+	}
+}
+
+// A Ship loaded on a full disk merges nothing until the start is saved: what
+// the disk has of it can be old, as after a Stop shipping it did not take.
+func TestShipWaitsForTheStartToBeSaved(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	h.push("work.txt", "work\n")
+	h.set(func(h *shipHost) { h.state = "opened" })
+	h.ship(true)
+	st, conversation := h.m.store, summaryOf(t, h.m, h.id).ConversationID
+	noErr(t, h.m.Shutdown(context.Background()))
+	free := fillDisk(t, st)
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.AddConversation(conversation, nil)
+	h.start(st, prov)
+	calls := h.ran("")
+	h.pass()
+	if v := h.view(); v.State != shipChecks || h.ran("") != calls {
+		t.Fatalf("before the start is saved = %+v, calls %q", v, h.calls)
+	}
+	free()
+	waitIdle(t, h.m, h.id)
+	h.want(shipChecks, "")
 	h.later(shipGrace)
 	h.pass()
 	if v := h.view(); v.State != shipMerged {

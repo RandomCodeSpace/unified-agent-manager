@@ -150,6 +150,10 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			}
 			c.emitContextLocked()
 		}
+		if c.firstCall.IsZero() {
+			// One without a time can be in any record: it was before them all.
+			c.firstCall = cmp.Or(ev.Timestamp, time.Unix(0, 0))
+		}
 		// Every call costs, a subagent's included.
 		if d.CopilotUsage != nil && d.CopilotUsage.TotalNanoAiu > 0 {
 			c.nanoAIU += d.CopilotUsage.TotalNanoAiu
@@ -172,7 +176,7 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 	case *rpc.SessionUsageCheckpointData:
 		// The CLI's session-wide total, which the next reopen reads back.
 		if d.TotalNanoAiu >= 0 {
-			c.nanoAIU = d.TotalNanoAiu
+			c.nanoAIU, c.totalKnown = d.TotalNanoAiu, true
 			c.emitUsageLocked()
 		}
 		c.setModelsLocked(providerModels(d.ProviderModelMetrics))
@@ -424,7 +428,7 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		return
 	case *rpc.SessionShutdownData:
 		if d.TotalNanoAiu != nil && *d.TotalNanoAiu >= 0 {
-			c.nanoAIU = *d.TotalNanoAiu
+			c.nanoAIU, c.totalKnown = *d.TotalNanoAiu, true
 			c.emitUsageLocked()
 		}
 		c.setModelsLocked(shutdownModels(d))
@@ -534,6 +538,7 @@ func (c *conversation) countModelCallLocked(d *rpc.AssistantUsageData) {
 // setModelsLocked replaces the use by model with the CLI's accounting, which
 // covers every call before it; nil keeps the calls counted.
 func (c *conversation) setModelsLocked(models map[string]modelUse) {
+	c.modelsKnown = c.modelsKnown || models != nil
 	if models != nil && !maps.Equal(models, c.models) {
 		c.models, c.modelsChanged = models, true
 	}

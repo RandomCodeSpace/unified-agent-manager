@@ -2948,14 +2948,39 @@ func TestWebCancelSubagentTargetsExactAgent(t *testing.T) {
 	if len(h.fs.subCancels) != 1 || h.fs.subCancels[0] != "agent-1" {
 		t.Fatalf("cancel calls = %v", h.fs.subCancels)
 	}
-	for _, e := range h.sink.all() {
-		if e.Kind == agentapi.EventTurn || e.Kind == agentapi.EventSubagent && e.Subagent.Status != agentapi.SubagentRunning {
-			t.Fatalf("cancel changed state before provider event: %+v", e)
+	// It ends at once, as the CLI may report no end: only this agent, once,
+	// and not the turn.
+	ends := func() (n int) {
+		t.Helper()
+		for _, e := range h.sink.all() {
+			switch {
+			case e.Kind == agentapi.EventTurn || e.Kind == agentapi.EventSubagent && e.Subagent.ID != "agent-1" && e.Subagent.Status != agentapi.SubagentRunning:
+				t.Fatalf("the stop of agent-1 changed %+v", e)
+			case e.Kind == agentapi.EventSubagent && e.Subagent.Status != agentapi.SubagentRunning:
+				n++
+			}
 		}
+		return n
 	}
-	h.fs.onEvent(agentEv("done", "agent-1", &rpc.SubagentCompletedData{ToolCallID: "parent-call-1", Cancelled: copilot.Bool(true)}))
-	if e := h.sink.last(); e.Subagent == nil || e.Subagent.Status != agentapi.SubagentCancelled || e.Subagent.Error != stopCauseUser {
-		t.Fatalf("cancel event = %+v", e)
+	if sa := h.sink.subagent("agent-1"); ends() != 1 || sa.Status != agentapi.SubagentCancelled || sa.Error != stopCauseUser || sa.EndedAt.IsZero() {
+		t.Fatalf("after the stop: %d ends, %+v", ends(), sa)
+	}
+	// What the CLI still reports of it neither ends nor starts it again.
+	h.fs.onEvent(agentEv("done", "agent-1", &rpc.SubagentCompletedData{ToolCallID: "parent-call-1"}))
+	h.fs.onEvent(agentEv("late", "agent-1", &rpc.AssistantTurnStartData{}))
+	h.fs.mu.Lock()
+	h.fs.tasks = []rpc.TaskInfo{&rpc.TaskAgentInfo{ID: "agent-1", Status: rpc.TaskStatusRunning, ActiveStartedAt: new(time.Now().Add(time.Hour))}}
+	h.fs.mu.Unlock()
+	c := h.conv.(*conversation)
+	c.mu.Lock()
+	c.applyTasksLocked(h.fs.tasks)
+	c.mu.Unlock()
+	if ends() != 1 {
+		t.Fatalf("%d ends of one agent", ends())
+	}
+	h.fs.onEvent(agentEv("totals", "agent-1", &rpc.SubagentCompletedData{ToolCallID: "parent-call-1", TotalTokens: new(int64(900))}))
+	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentCancelled || sa.Tokens != 900 {
+		t.Fatalf("after its totals = %+v", sa)
 	}
 	mustOK(t, h.conv.CancelSubagent(ctx, "agent-1"))
 	if len(h.fs.subCancels) != 1 || len(h.fs.sent) != 0 {

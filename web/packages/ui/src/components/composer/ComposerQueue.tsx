@@ -1,7 +1,7 @@
 import { ChevronDown, ListEnd, Pencil, X } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
-import { modelName, type Meta, type QueuedPrompt, type SessionDetail } from '../../api';
+import { LIVE, modelName, type Meta, type QueuedPrompt, type SessionDetail } from '../../api';
 import { effortLabel } from '../../lib/composer';
 import { waitingWhy } from '../../lib/tasks';
 import { peerText } from '../../lib/transcript';
@@ -12,11 +12,48 @@ import { Collapse, usePresence } from '../ui/collapse';
 import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Popover } from '../ui/popover';
 import { Textarea } from '../ui/textarea';
+import { Tip } from '../ui/tooltip';
 import { ownQueued, queuedLabel, sizeWords } from './shared';
 import { QueuedText } from './UamMentions';
 
 /** Such a message waits for the owner: sending it again may repeat it. */
 const UNCHECKED = 'UAM could not check if this message arrived.';
+
+/** Why the owner's waiting message cannot join the running turn; '' when it can. The service refuses it the same way. */
+function sendNowOff(session: SessionDetail, q: QueuedPrompt): string {
+  if (session.budget?.reached) return 'The budget is reached.';
+  if (q.compact_first) return 'It waits for the compaction.';
+  const other = [
+    q.settings && q.settings.model !== session.model && 'model',
+    q.settings && q.settings.effort !== (session.effort ?? '') && 'effort',
+    q.settings && (q.settings.context_size || 'default') !== (session.context_size || 'default') && 'context size',
+  ].filter(Boolean);
+  return other.length ? `It has another ${other.join(' and ')} than the running turn, so it goes after it.` : '';
+}
+
+/** Send now on the owner's own waiting message, while a turn runs. One that cannot go now is dimmed, and its tooltip says why (a tap shows it too). */
+function SendNow({
+  off,
+  name,
+  disabled,
+  onSend,
+}: Readonly<{ off: string; name: string; disabled: boolean; onSend: () => void }>) {
+  return (
+    <Tip label={off || 'Gives it to the running turn'} openOnClick={!!off}>
+      <Button
+        size="xs"
+        variant="subtle"
+        className="shrink-0"
+        aria-label={`Send now: ${name}${off && `. ${off}`}`}
+        aria-disabled={off ? true : undefined}
+        disabled={disabled}
+        onClick={() => !off && onSend()}
+      >
+        Send now
+      </Button>
+    </Tip>
+  );
+}
 
 /** Memoized: a keystroke changes nothing of the queue. */
 export const ComposerQueue = memo(ComposerQueueView);
@@ -217,6 +254,18 @@ function ComposerQueueView({
                     )}
                     <QueuedExtras files={q.files} attachments={q.attachments} />
                   </div>
+                  {!q.from &&
+                    !q.request_id.startsWith('uam-') &&
+                    queueEdit?.id !== q.request_id &&
+                    LIVE.includes(session.state) &&
+                    session.state !== 'starting' && (
+                      <SendNow
+                        off={sendNowOff(session, q)}
+                        name={queuedLabel(q)}
+                        disabled={!!busy || locked}
+                        onSend={() => void action('queue', () => api.steerQueued(session.id, q.request_id))}
+                      />
+                    )}
                   {ownQueued(q) && queueEdit?.id !== q.request_id && (
                     <Button
                       size="icon-sm"

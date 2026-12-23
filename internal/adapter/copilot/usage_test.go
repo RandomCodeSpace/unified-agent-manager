@@ -405,6 +405,54 @@ func TestWebHistoryUsageModelsFromRecordedCheckpoint(t *testing.T) {
 	}
 }
 
+// A call that came before the record was read, as of work that goes on by
+// itself after a reopen, comes on top of the total from before it, once. A
+// total from after it may have it, and is not added to. Nor is one when the
+// time of either is not known.
+func TestWebHistoryAddsLiveCallsToAnEarlierTotal(t *testing.T) {
+	t.Parallel()
+	recordedAt := decodeEvents(t, recordedModelLog)[2].Timestamp
+	later := recordedAt.Add(time.Second)
+	kept := []agentapi.ModelUsage{{Model: "claude-opus-5.5", AIUnits: 2.5, Requests: 2}, {Model: "gpt-5.5", AIUnits: 0.5, Requests: 1}}
+	for name, tc := range map[string]struct {
+		untimed    bool // the record has no times
+		call, next time.Time
+		units      float64
+		models     []agentapi.ModelUsage
+	}{
+		"before the call":                 {false, later, later, 4, []agentapi.ModelUsage{{Model: "claude-opus-5.5", AIUnits: 2.5, Requests: 2}, {Model: "free", Requests: 1}, {Model: "gpt-5.5", AIUnits: 1.5, Requests: 2}}},
+		"after the call":                  {false, recordedAt.Add(-time.Minute), later, 3, kept},
+		"without a time":                  {true, later, later, 3, kept},
+		"and a call without a time":       {false, time.Time{}, time.Time{}, 3, kept},
+		"and a first call without a time": {false, time.Time{}, later, 3, kept},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := openWeb(t)
+			h.fs.events = decodeEvents(t, recordedModelLog)
+			for i := range h.fs.events {
+				if tc.untimed {
+					h.fs.events[i].Timestamp = time.Time{}
+				}
+			}
+			h.fs.onEvent(copilot.SessionEvent{ID: "c1", Timestamp: tc.call, Data: &rpc.AssistantUsageData{Model: "gpt-5.5", CopilotUsage: &rpc.AssistantUsageCopilotUsage{TotalNanoAiu: 1e9}}})
+			h.fs.onEvent(copilot.SessionEvent{ID: "c2", Timestamp: tc.next, Data: &rpc.AssistantUsageData{Model: "free"}})
+			for range 2 { // a second read adds nothing
+				recorded, err := h.conv.History(context.Background())
+				mustOK(t, err)
+				if recorded.Usage == nil || recorded.Usage.AIUnits != tc.units || !slices.Equal(sortedModels(recorded.Models), tc.models) {
+					t.Fatalf("History = %+v %+v, want %v %+v", recorded.Usage, sortedModels(recorded.Models), tc.units, tc.models)
+				}
+			}
+			// The CLI's next total wins.
+			h.fs.onEvent(ev("e9", &rpc.SessionUsageCheckpointData{TotalNanoAiu: 4.5e9}))
+			if got := usages(h.sink.all()); got[len(got)-1] != 4.5 {
+				t.Fatalf("usage events = %v", got)
+			}
+		})
+	}
+}
+
 // Live calls on models without AI units are kept when a record with the
 // same zero total is read.
 func TestWebHistoryKeepsLiveModelsAtTheSameTotal(t *testing.T) {

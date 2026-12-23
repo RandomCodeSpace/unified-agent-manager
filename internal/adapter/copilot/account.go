@@ -48,19 +48,11 @@ type accountClient interface {
 	DeviceFlow() (deviceFlow, error)
 }
 
-// AuthStatus fails when the CLI is gone, as Ping does. Client.GetAuthStatus
-// starts a new CLI when the connection is gone, and the SDK has no raw
-// auth.getStatus, so a CLI started during the call is stopped again: the
-// connection of the first one then no longer answers.
-func (a sdkClientAdapter) AuthStatus(ctx context.Context) (*copilot.GetAuthStatusResponse, error) {
-	if err := a.Ping(ctx); err != nil {
-		return nil, err
-	}
-	status, err := a.c.GetAuthStatus(ctx)
-	if gone := a.Ping(ctx); gone != nil && ctx.Err() == nil {
-		a.ForceStop()
-		return nil, gone
-	}
+func (a sdkClientAdapter) AuthStatus(ctx context.Context) (status *copilot.GetAuthStatusResponse, err error) {
+	err = a.sameCLI(ctx, func() error {
+		status, err = a.c.GetAuthStatus(ctx)
+		return err
+	})
 	return status, err
 }
 

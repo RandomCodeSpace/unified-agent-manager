@@ -22,6 +22,8 @@ type runtimeSession struct {
 	sets      []rpc.SessionMode
 	modeErr   error
 	readErr   error
+	stateErr  error // the mode can be read, its objective cannot
+	reads     int
 	// onInvoke runs as a command is invoked, for one that changes the mode itself.
 	onInvoke func()
 }
@@ -43,8 +45,15 @@ func (s *runtimeSession) set(mode string, readErr, modeErr error) {
 func (s *runtimeSession) Execution(context.Context) (*agentapi.ExecutionState, error) {
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
+	s.reads++
+	if s.readErr != nil {
+		return nil, s.readErr
+	}
+	if s.stateErr != nil {
+		return &agentapi.ExecutionState{Mode: s.state.Mode}, s.stateErr
+	}
 	out := s.state
-	return &out, s.readErr
+	return &out, nil
 }
 func (s *runtimeSession) SetExecutionMode(_ context.Context, mode rpc.SessionMode) error {
 	s.runtimeMu.Lock()
@@ -500,6 +509,111 @@ func TestWebUnknownExecutionDoesNotAssumeInteractiveCompletion(t *testing.T) {
 	h.fs.onEvent(ev("terminal", &rpc.SessionIdleData{}))
 	if last := h.sink.last(); last.Turn == nil || last.Turn.State != agentapi.TurnCompleted {
 		t.Fatalf("terminal=%+v", last)
+	}
+}
+
+// While a subagent runs the CLI withholds its idle, so a turn whose mode could
+// not be read, neither before nor after its end, ends once a later read works.
+func TestWebUnknownExecutionIsReadAgain(t *testing.T) {
+	retry := webTasksRetry
+	webTasksRetry = 10 * time.Millisecond
+	t.Cleanup(func() { webTasksRetry = retry })
+	h, runtime := unknownModeIdle(t)
+	reads := func() int {
+		runtime.runtimeMu.Lock()
+		defer runtime.runtimeMu.Unlock()
+		return runtime.reads
+	}
+	before, told := reads(), executions(h.sink)
+	waitFor(t, "more reads", func() bool { return reads() >= before+3 })
+	time.Sleep(50 * webTasksRetry)
+	// Each wait is twice the one before: 10, 20, 40, 80, 160 and 160 ms.
+	if n := reads() - before; n > 10 {
+		t.Fatalf("%d reads", n)
+	}
+	if n := executions(h.sink); n != told {
+		t.Fatalf("%d events for a mode that is still not known", n-told)
+	}
+	if turn := lastTurn(h.sink); turn.State != agentapi.TurnWorking {
+		t.Fatalf("a turn in an unknown mode ended: %+v", turn)
+	}
+	runtime.set("interactive", nil, nil)
+	waitFor(t, "the turn's end", func() bool { return lastTurn(h.sink).State == agentapi.TurnCompleted })
+}
+
+// unknownModeIdle is a turn whose main agent is idle in a mode that cannot be
+// read, while a subagent runs.
+func unknownModeIdle(t *testing.T) (webHarness, *runtimeSession) {
+	t.Helper()
+	h, runtime := runtimeHarness(t)
+	c := h.conv.(*conversation)
+	runtime.set("interactive", errors.New("the runtime is busy"), nil)
+	c.mu.Lock()
+	c.execution = nil
+	c.mu.Unlock()
+	c.refreshExecution(context.Background())
+	startTurn(t, h)
+	startAgent(h, "agent-1", "", true)
+	h.fs.onEvent(ev("idle", &rpc.AssistantIdleData{}))
+	return h, runtime
+}
+
+// executions counts the execution states sink was told.
+func executions(sink *recSink) int {
+	n := 0
+	for _, e := range sink.all() {
+		if e.Kind == agentapi.EventExecution {
+			n++
+		}
+	}
+	return n
+}
+
+// The end of the turn, whatever brings it, ends the reads that wait for it.
+func TestWebTurnEndStopsTheReadsOfTheMode(t *testing.T) {
+	t.Parallel()
+	h, _ := unknownModeIdle(t)
+	c := h.conv.(*conversation)
+	timer := func() *time.Timer {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.retryMode
+	}
+	waitFor(t, "the next read", func() bool { return timer() != nil })
+	h.fs.onEvent(ev("session-idle", &rpc.SessionIdleData{}))
+	if turn := lastTurn(h.sink); turn.State != agentapi.TurnCompleted || timer() != nil {
+		t.Fatalf("turn = %+v, reads again %t", turn, timer() != nil)
+	}
+}
+
+// A mode that was read ends the turn also when the autopilot's objective
+// cannot be read, which stays as it was last known.
+func TestWebModeIsKeptWhenTheObjectiveCannotBeRead(t *testing.T) {
+	t.Parallel()
+	rt := startFakeRuntime(t)
+	session := openFakeSDKSession(t, rt)
+	rt.set("session.mode.get", `"interactive"`)
+	rt.fail("session.autopilotObjective.getState", "busy")
+	if state, err := session.Execution(t.Context()); err == nil || state == nil || state.Known || state.Mode != "interactive" {
+		t.Fatalf("Execution = %+v, %v", state, err)
+	}
+	rt.set("session.autopilotObjective.getState", `null`)
+	if state, err := session.Execution(t.Context()); state == nil || state.Mode != "interactive" {
+		t.Fatalf("Execution without an objective = %+v, %v", state, err)
+	}
+	rt.fail("session.mode.get", "busy")
+	if state, err := session.Execution(t.Context()); err == nil || state != nil {
+		t.Fatalf("Execution without a mode = %+v, %v", state, err)
+	}
+
+	h, runtime := unknownModeIdle(t)
+	c := h.conv.(*conversation)
+	runtime.runtimeMu.Lock()
+	runtime.readErr, runtime.stateErr = nil, errors.New("busy")
+	runtime.runtimeMu.Unlock()
+	c.refreshExecution(context.Background())
+	if turn, last := lastTurn(h.sink), h.sink.last(); turn.State != agentapi.TurnCompleted || last.Execution == nil || last.Execution.Known || last.Execution.Mode != "interactive" {
+		t.Fatalf("turn = %+v, last event %+v", turn, last)
 	}
 }
 

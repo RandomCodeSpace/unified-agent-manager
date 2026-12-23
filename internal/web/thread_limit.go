@@ -341,7 +341,7 @@ func (m *Manager) checkAfterLocked(s *webSession) {
 		if next.Ended == StageArchived {
 			next.Ended = "" // restored as finished
 		}
-		done = next.Ended == "" && len(o.queue) == 0
+		done = next.Ended == "" && !o.queued()
 	}
 	if !done && next == *s.startAfter {
 		return
@@ -376,6 +376,7 @@ func (m *Manager) startNow(s *webSession, reqID string) (bool, error) {
 	waits := func() bool { return m.waitsLocked(s) && !s.retryDue && s.queue[0].RequestID == reqID }
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.awaitQueueLocked(s)
 	if waits() && !m.canRunLocked(s) {
 		model := s.nextModel()
 		m.mu.Unlock()

@@ -103,7 +103,7 @@ func TestStartNowRefusesWhatCannotStart(t *testing.T) {
 	t.Parallel()
 	m, prov, _, failed, busy := waitingRetry(t)
 	noErr(t, m.ClearQueue(failed.ID))
-	if err := m.SteerQueued(failed.ID, retryRequestPrefix); statusOf(err) != http.StatusBadRequest {
+	if err := m.SteerQueued(failed.ID, retryRequestPrefix); statusOf(err) != http.StatusNotFound {
 		t.Fatalf("Start now of a retry = %v", err)
 	}
 	out := launchNamed(t, m, failed.ProjectID, "signed out", nil)

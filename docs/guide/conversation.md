@@ -241,7 +241,11 @@ You can write while Copilot works. Choose when the agent gets the message.
 
 The line above the message box shows the first waiting message and the count, such
 as **2 waiting**. Select the count to open the queue. You can edit the text of a
-message or cancel it there. With a limit of working Threads, the line also tells
+message or cancel it there. **Send now** gives a waiting message to the running
+turn. It is off when the message has another model, effort or context size, and
+its tooltip says so. If a stop or a failure drops the message, it goes back to
+the front of the queue. It does so too when Copilot or UAM ends first, with a note
+if it may have arrived. With a limit of working Threads, the line also tells
 [[guide/threads#Threads that wait to start|why the message waits]].
 
 **Settings → Threads → Conversation → Enter while a thread is running** sets

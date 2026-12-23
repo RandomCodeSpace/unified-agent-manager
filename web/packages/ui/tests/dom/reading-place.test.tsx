@@ -1,9 +1,11 @@
 // A Thread left above its end comes back at the row the reader was on: at once from what is held, else once the pages up to it are read.
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useReducer, useRef, type ReactElement } from 'react';
+import { StrictMode, useReducer, useRef, type ReactElement } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api, type HistoryPage, type Item, type SessionDetail } from '../../src/api';
 import { useTaskHistory } from '../../src/components/task/useTaskHistory';
+import { itemCursor } from '../../src/lib/historyWindow';
+import { MAX_PAGES, openAtTurn, turnTarget } from '../../src/lib/turnTarget';
 import { initialState, reducer } from '../../src/state';
 
 const VIEW = 500,
@@ -193,6 +195,81 @@ test('the copy held of a Thread shows the place first, and the fresh one keeps w
   unread.unmount();
   render(<Reader id="copy" items={items} />);
   expect(top).toBe(610);
+});
+
+/** A record of `count` items, one a second: the message "ask" and what its turn did. The service gives it in pages of 50. */
+function record(count: number) {
+  const items = Array.from({ length: count }, (_, i): Item => ({
+    id: i ? `s${i}` : 'ask',
+    kind: i ? 'assistant' : 'user',
+    text: i ? 'ok' : 'ask',
+    time: new Date(i * 1000).toISOString(),
+  }));
+  const cursor = (i: number) => (i > 0 && i < count ? itemCursor(items[i].id) : '');
+  const history = vi.spyOn(api, 'history').mockImplementation((_id, before, _signal, direction) => {
+    const at = items.findIndex((item) => itemCursor(item.id) === before);
+    const [from, to] = direction === 'newer' ? [at + 1, Math.min(count, at + 51)] : [Math.max(0, at - 50), at];
+    return Promise.resolve({
+      seq: 1,
+      items: items.slice(from, to),
+      before: cursor(from),
+      after: to < count ? cursor(to - 1) : '',
+    });
+  });
+  return {
+    turn: { message: 'ask', ended_at: new Date(count * 1000).toISOString() },
+    newest: items.slice(-50),
+    before: cursor(count - 50),
+    ways: () => history.mock.calls.map((call) => call[3]),
+  };
+}
+const flashed = () => document.querySelector('.animate-flash')?.getAttribute('data-history-anchor');
+
+test('a hit in a turn longer than the window is read towards its message, never to and fro', async () => {
+  const { turn, newest, before, ways } = record(400);
+  openAtTurn('long', turn);
+  render(<Reader id="long" items={newest} before={before} />);
+  await waitFor(() => expect(flashed()).toBe('ask'));
+  expect(ways()).toEqual(Array(7).fill('older'));
+  expect(seeking()).toBe(false);
+});
+
+test('a hit too far back is not read for ever: the Thread shows the nearest place', async () => {
+  const { newest, before, ways } = record(4000);
+  openAtTurn('old', { message: 'Another one', ended_at: new Date(1000).toISOString() });
+  render(<Reader id="old" items={newest} before={before} />);
+  await waitFor(() => expect(flashed()).toBeTruthy(), { timeout: 4000 });
+  // The page after the last is read ahead, as after any.
+  expect(ways()).toEqual(Array(MAX_PAGES + 1).fill('older'));
+  expect(flashed()).toBe(rows()[0].getAttribute('data-history-anchor'));
+  expect(seeking()).toBe(false);
+  expect(turnTarget('old')).toBeUndefined();
+});
+
+test('a hit not reached when the reader leaves is not gone to at the next visit', async () => {
+  const { turn, newest, before } = record(400);
+  const reads = vi.spyOn(api, 'history').mockReturnValue(new Promise(() => {}));
+  openAtTurn('left', turn);
+  const first = render(<Reader id="left" items={newest} before={before} />);
+  await waitFor(() => expect(reads).toHaveBeenCalled());
+  first.unmount();
+  await waitFor(() => expect(turnTarget('left')).toBeUndefined());
+  reads.mockClear();
+  render(<Reader id="left" items={newest} before={before} />);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(reads).not.toHaveBeenCalled();
+  expect(seeking()).toBe(false);
+});
+
+test('a render that mounts the Thread twice still goes to the hit', async () => {
+  const { turn, newest, before } = record(120);
+  openAtTurn('twice', turn);
+  render(
+    <StrictMode>
+      <Reader id="twice" items={newest} before={before} />
+    </StrictMode>,
+  );
+  await waitFor(() => expect(flashed()).toBe('ask'));
 });
 
 test('without scroll anchoring (WebKit) the place is held while the rows around it settle, until a touch; a turn out of view takes its own height first', async () => {

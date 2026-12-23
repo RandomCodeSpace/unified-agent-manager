@@ -24,6 +24,9 @@ type turnInput struct {
 	settings           *PromptSettings
 	// peer is the peer message the prompt delivers (messages.go).
 	peer *store.TurnPeer
+	// queued marks a steer taken from the queue (sendNow), which goes back
+	// there when the turn does not take it.
+	queued bool
 	// resume identifies a startup continuation, which an intervening turn cancels.
 	resume *interruptedTurn
 	// resend is resume for the owner's message a stop kept from the agent,
@@ -145,6 +148,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	defer s.op.Unlock()
 	back := m.awaitConfirmed(s)
 	m.mu.Lock()
+	m.awaitQueueLocked(s)
 	if sub, ok := s.findRequest(reqID); ok {
 		m.mu.Unlock()
 		return sub, nil
@@ -196,6 +200,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		}
 	}
 	m.mu.Lock()
+	m.awaitQueueLocked(s)
 	held, err := m.holdPromptLocked(in.command)
 	if err != nil {
 		m.mu.Unlock()
@@ -466,7 +471,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	// A spec step uam queued by itself goes only while nothing took over
 	// during the open or the git wait, and after whatever else is queued.
-	if in.spec != nil && (len(s.queue) != 0 || !m.specSendableLocked(s, in.spec)) {
+	if in.spec != nil && (s.queued() || !m.specSendableLocked(s, in.spec)) {
 		m.mu.Unlock()
 		return Submission{}, errSpecOvertaken
 	}
@@ -526,6 +531,10 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.recordSpecAgentsLocked(s, in.step)
 	prevReasked, prevResume, prevProvTurn := s.reasked, resumeMark{s.resumeTurn, s.stoppedWork, s.resuming}, s.provTurn
 	m.unmarkResumeLocked(s)
+	if cut := cmp.Or(in.resume, in.resend); cut != nil {
+		// Its prompt names the work that stopped: saved until the agent has it.
+		s.stoppedWork = prevResume.work
+	}
 	if reask := in.resume != nil && in.resume.state == StateAwaitingAnswer; reask != s.reasked {
 		s.reasked = reask
 		m.dirty[s.id] = struct{}{}
@@ -548,7 +557,8 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 
-	reserveErr := m.reservePrompt(s, reqID, m.sentPromptOf(s, in, uploads, reqID, in.resend != nil && in.resend.sent.Steer))
+	sent, saved := m.sentPromptOf(s, in, uploads, reqID, in.resend != nil && in.resend.sent.Steer)
+	reserveErr := m.reservePrompt(s, reqID, sent, saved)
 	err = reserveErr
 	if err == nil {
 		// Saving the reservation gave a Stop time too. This is the last
@@ -589,6 +599,12 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	if err == nil || errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		m.markUsed(s, uploads)
+	}
+	if prevResume.work != nil {
+		m.mu.Lock()
+		s.stoppedWork = nil // prevResume puts it back when nothing was sent
+		m.dirty[s.id] = struct{}{}
+		m.mu.Unlock()
 	}
 	if err == nil {
 		if plan != nil && !plan.afterReply || fallback != "" {
@@ -710,7 +726,8 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	if err != nil {
 		return Submission{}, err
 	}
-	if err := m.reservePrompt(s, reqID, m.sentPromptOf(s, in, uploads, reqID, true)); err != nil {
+	sent, saved := m.sentPromptOf(s, in, uploads, reqID, true)
+	if err := m.reservePrompt(s, reqID, sent, saved); err != nil {
 		return Submission{}, errNotReserved(err)
 	}
 	m.mu.Lock()
@@ -718,8 +735,12 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 		m.specDropPendingLocked(s)
 	}
 	m.mu.Unlock()
+	prompt := agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs, NoAutopilot: !m.autopilotOn()}
+	if in.queued && saved {
+		prompt.SteerAccepted = func(id string) { m.steerTaken(s, conv, sent, id) }
+	}
 	ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
-	err = conv.Steer(ctx, agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs, NoAutopilot: !m.autopilotOn()})
+	err = conv.Steer(ctx, prompt)
 	cancel()
 	if err == nil || errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		m.markUsed(s, uploads)
@@ -730,6 +751,10 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	case errors.Is(err, agentapi.ErrUnsupported):
 		m.unreserve(s, reqID)
 		return Submission{}, newError(http.StatusConflict, "this provider cannot steer a running turn")
+	}
+	if in.queued && !errors.Is(err, agentapi.ErrSubmissionUncertain) && !m.isClosed() {
+		m.unreserve(s, reqID)
+		return Submission{}, newError(http.StatusConflict, "the running turn did not take it: %s", shortError(err))
 	}
 	log.Warn("web steer submission failed", "session", s.id, "error", err)
 	if errors.Is(err, agentapi.ErrSubmissionUncertain) {
@@ -788,6 +813,10 @@ func (m *Manager) recordSubmission(s *webSession, reqID, status, msg string, pau
 	sub := Submission{RequestID: reqID, Status: status, Error: msg, Time: m.now()}
 	m.mu.Lock()
 	before := m.summaryLocked(s)
+	if status == SubmissionUncertain && s.arrived(reqID) {
+		status = SubmissionAccepted
+		sub.Status, sub.Error = status, ""
+	}
 	m.noteSubmissionLocked(s, sub)
 	if s.sent != nil && s.sent.RequestID == reqID && (status == SubmissionAccepted || !m.closed) {
 		// What a stopping service cut off is decided at the next start.
@@ -828,12 +857,12 @@ func (m *Manager) broadcastSubmissionLocked(s *webSession, sub Submission) {
 
 // reservePrompt saves reqID as uncertain before the provider is contacted, as
 // executeCommand does for commands: a retry after a crash is answered from the
-// record instead of being sent again. sent, the message itself when it is the
-// owner's, is saved with it, for the next start to decide on (sent_prompt.go).
+// record instead of being sent again. With saved, sent, the message itself, is
+// saved with it, for the next start to decide on (sent_prompt.go).
 // An error means nothing is reserved and nothing may be sent. A peer message
 // is not reserved: it is never retried by its request ID, and a restart ends it
 // as interrupted (loadPairsLocked).
-func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt) error {
+func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, saved bool) error {
 	if strings.HasPrefix(reqID, specRequestPrefix) || strings.HasPrefix(reqID, retryRequestPrefix) {
 		// A spec step's sending mark is saved before the send: a restart
 		// holds a step that may have gone (loadSpec). So is the end of a
@@ -853,7 +882,10 @@ func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt) e
 	reserved := Submission{RequestID: reqID, Status: SubmissionUncertain, Error: "prompt outcome has not been confirmed; it will not be repeated", Time: m.now()}
 	m.mu.Lock()
 	s.ledgerLocked(reqID, &reserved)
-	s.sent = sent
+	s.sent, s.handed = nil, sent
+	if saved {
+		s.sent = sent
+	}
 	// Only saved: viewers hear the outcome, not the reservation.
 	m.dirty[s.id] = struct{}{}
 	m.mu.Unlock()

@@ -1,12 +1,13 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { MessageSquarePlus, Undo2 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { hunkText } from '../../lib/lens';
 import type { ReviewComment } from '../../lib/review';
 import { Highlighted } from '../common';
 import { Button } from '../ui/button';
+import { Tip } from '../ui/tooltip';
 import { CommentBox } from './comments';
-import { changedWords, numberedLines, type Anchor, type DiffHunk, numbersAt } from './patch';
+import { changedWords, numberedLines, type Anchor, type DiffHunk, numbersAt, type QuietDiff } from './patch';
 
 /** What the rows of a diff can do besides showing it: comments on their lines and Revert on each hunk. */
 export interface LineNotes {
@@ -14,6 +15,8 @@ export interface LineNotes {
   glyph: string;
   comments: ReviewComment[];
   draft: Anchor | null;
+  /** What is written of the draft; null when it was just opened. */
+  written: RefObject<string | null>;
   open?: (anchor: Anchor) => void;
   save: (body: string) => void;
   cancel: () => void;
@@ -22,13 +25,22 @@ export interface LineNotes {
   revert?: (hi: number, text: string) => void;
   /** The hunk whose revert is under way. */
   reverting?: number | null;
+  /** Set while whitespace changes are hidden. */
+  quiet?: QuietDiff;
 }
+
+const HIDDEN = 'This part has whitespace changes that are hidden. Show them to revert it.';
 
 /** What a hunk's bar says: the unchanged lines before it, or the lines it covers when there are none; its header where the bar has no actions. */
 export function hunkTitle(h: DiffHunk, notes?: LineNotes, prev?: DiffHunk): string {
   if (!notes?.revert && !notes?.open) return `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`;
   const skipped = h.oldStart - (prev ? prev.oldStart + prev.oldLines : 1);
-  if (skipped > 0) return `${skipped} unchanged ${skipped === 1 ? 'line' : 'lines'}`;
+  if (skipped > 0) {
+    const lines = skipped === 1 ? 'line' : 'lines';
+    return notes.quiet?.after.has(h)
+      ? `${skipped} ${lines}, whitespace changes hidden`
+      : `${skipped} unchanged ${lines}`;
+  }
   const [start, count] = h.newLines === 0 ? [h.oldStart, h.oldLines] : [h.newStart, h.newLines];
   return `Lines ${start}–${start + Math.max(0, count - 1)}`;
 }
@@ -63,7 +75,15 @@ export function renderHunk(
                   Comment
                 </Button>
               )}
-              {notes.revert && (
+              {notes.revert && notes.quiet?.mixed.has(h) && (
+                <Tip label={HIDDEN} openOnClick>
+                  <Button size="xs" variant="subtle" aria-label={`Revert. ${HIDDEN}`} aria-disabled>
+                    <Undo2 />
+                    Revert
+                  </Button>
+                </Tip>
+              )}
+              {notes.revert && !notes.quiet?.mixed.has(h) && (
                 <Button
                   size="xs"
                   variant="subtle"
@@ -195,7 +215,12 @@ export function renderHunk(
       rows.push(
         <tr key={`d-${hi}-${li}`} className="note">
           <td colSpan={3} className="px-2 py-1 font-sans whitespace-normal">
-            <CommentBox label={label ?? 'Comment'} onSave={notes.save} onCancel={notes.cancel} />
+            <CommentBox
+              label={label ?? 'Comment'}
+              textRef={notes.written}
+              onSave={notes.save}
+              onCancel={notes.cancel}
+            />
           </td>
         </tr>,
       );

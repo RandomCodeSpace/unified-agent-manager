@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
@@ -222,4 +223,38 @@ func TestCancelSubagentAcceptedCompletionRaceExpiresInteractions(t *testing.T) {
 	if ix := detail(t, m, sum.ID).Interactions[0]; ix.State != agentapi.InteractionExpired {
 		t.Fatalf("accepted stop left interaction = %+v", ix)
 	}
+}
+
+// What a stopped subagent used can come after its end: the page gets the higher
+// totals, and its status, error and end time stay.
+func TestAStoppedSubagentTakesItsLaterTotals(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	sum, conv := createSession(t, ts.m, ts.prov)
+	started := time.Now().Add(-time.Minute).UTC()
+	ended := started.Add(30 * time.Second)
+	conv.EmitSubagent(agentapi.Subagent{ID: "target", Name: "explore", Status: agentapi.SubagentRunning, StartedAt: started, Tokens: 10, ToolCalls: 3})
+	conv.EmitSubagent(agentapi.Subagent{ID: "target", Status: agentapi.SubagentCancelled, Error: "stopped by you", EndedAt: ended})
+	sub, _, err := ts.m.Subscribe(sum.ID)
+	noErr(t, err)
+	defer ts.m.Unsubscribe(sub)
+	conv.EmitSubagent(agentapi.Subagent{ID: "target", Status: agentapi.SubagentFailed, Error: "aborted", EndedAt: ended.Add(time.Second), Tokens: 900, ToolCalls: 2})
+	want := func(what string, sa agentapi.Subagent) {
+		t.Helper()
+		if sa.Tokens != 900 || sa.ToolCalls != 3 || sa.Status != agentapi.SubagentCancelled || sa.Error != "stopped by you" || !sa.EndedAt.Equal(ended) || sa.Name != "explore" {
+			t.Fatalf("%s = %+v", what, sa)
+		}
+	}
+	var event, shown agentapi.Subagent
+	decodeField(t, frameOf(t, sub, "subagent"), "subagent", &event)
+	want("the event", event)
+	// Fewer, or the same, tell nothing new.
+	conv.EmitSubagent(agentapi.Subagent{ID: "target", Status: agentapi.SubagentCancelled, Tokens: 900, ToolCalls: 1})
+	conv.EmitSubagent(agentapi.Subagent{ID: "other", Status: agentapi.SubagentRunning})
+	if decodeField(t, frameOf(t, sub, "subagent"), "subagent", &shown); shown.ID != "other" {
+		t.Fatalf("an event with nothing new: %+v", shown)
+	}
+	page, err := ts.m.Subagent(sum.ID, "target")
+	noErr(t, err)
+	want("the page", page.Subagent)
 }

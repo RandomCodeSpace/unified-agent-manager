@@ -188,6 +188,58 @@ func TestResumeTellsTheAgentWhichBackgroundWorkStopped(t *testing.T) {
 	}
 }
 
+// What a restart stopped is named to the agent also when the next stop cuts
+// the prompt that was to name it.
+func TestACrashDuringTheSendKeepsWhatTheRestartStopped(t *testing.T) {
+	t.Parallel()
+	for _, what := range []string{"the message", "the continuation"} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			writer := func(conv *agenttest.Conversation) {
+				conv.EmitSubagent(agentapi.Subagent{ID: "w", Name: "writer", Background: true, Status: agentapi.SubagentRunning})
+			}
+			var sum SessionSummary
+			var st *store.Store
+			if what == "the message" {
+				sum, _, st = cutSendOf(t, "direct", "crash", true, func(_ *Manager, _ SessionSummary, conv *agenttest.Conversation, _ *PromptRequest) { writer(conv) })
+			} else {
+				m, prov, live := newTestManager(t)
+				_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
+				noErr(t, err)
+				var conv *agenttest.Conversation
+				sum, conv = busySession(t, m, prov)
+				writer(conv)
+				st = restartEnds["crash"](t, m, live)
+			}
+			p := agenttest.NewProvider("fake", allCaps)
+			p.AddConversation(sum.ConversationID, journal(false))
+			sending := make(chan struct{})
+			p.SetOpenHook(func(c *agenttest.Conversation) {
+				c.SetSendHook(func(ctx context.Context, _ string) error {
+					close(sending)
+					<-ctx.Done()
+					return ctx.Err()
+				})
+			})
+			m := startManager(t, st, p)
+			within(t, "the send", sending)
+			noErr(t, m.flush())
+			st = crashCopy(t, st)
+
+			p = agenttest.NewProvider("fake", allCaps)
+			p.AddConversation(sum.ConversationID, journal(false))
+			m = startManager(t, st, p)
+			told := strings.Join(recovered(t, m, p, sum.ID), "\n") + p.Last().Request().Hooks.Prompt(t.Context())
+			if !strings.Contains(told, `"writer"`) {
+				t.Fatalf("the agent was told %q", told)
+			}
+			if rec, _ := loadRecord(t, st, "fake", sum.ID); rec.Web.RunningWork != nil {
+				t.Fatalf("still saved: %+v", rec.Web.RunningWork)
+			}
+		})
+	}
+}
+
 // A cut turn names the subagents that stopped with it: to the owner as the
 // page does, and to the agent as it knows them.
 func TestRestartNamesSubagentsOfAnInterruptedTurn(t *testing.T) {

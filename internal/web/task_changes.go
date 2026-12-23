@@ -558,6 +558,7 @@ func (m *Manager) gitChanges(ctx context.Context, id, scope string) (Changes, er
 			}
 		}
 		out.Commits = l.repo.commitsSince(ctx, l.base, committed)
+		l.repo.markWhitespace(ctx, l.base, out.Files)
 	}
 	out.Prefix = l.prefix
 	digestFiles(l.repo.top, out.Files)
@@ -619,6 +620,37 @@ func (m *Manager) taskFileDiff(ctx context.Context, id, scope, path string) (age
 		}
 	}
 	return agentapi.FileDiff{}, newError(http.StatusBadRequest, "path is not among the files this thread edited")
+}
+
+// markWhitespace marks the files that differ in white space alone from what
+// they are compared with: base for a committed one, else HEAD. Such a file has
+// as many lines added as removed, so git is asked about those files only.
+func (r *gitRepo) markWhitespace(ctx context.Context, base string, files []ChangedFile) {
+	for _, rev := range []string{"HEAD", base} {
+		at := map[string]int{}
+		for i, f := range files {
+			if f.Additions > 0 && f.Additions == f.Deletions && f.OldPath == "" && (f.Committed != "") == (rev != "HEAD") {
+				at[f.Path] = i
+			}
+		}
+		if len(at) == 0 {
+			continue
+		}
+		args := append([]string{literalPathspecs, "diff", noExtDiff, noTextconv, noColor, "--no-renames", "--ignore-all-space", "--numstat", "-z", rev, "--"}, slices.Sorted(maps.Keys(at))...)
+		out, code, _, err := runGit(ctx, r.git, r.top, maxStatusBytes+1, args...)
+		if err != nil || code != 0 || len(out) > maxStatusBytes {
+			continue // of a cut answer no file is known to be missing
+		}
+		// git leaves such a file out, or counts 0 for it.
+		for _, rec := range strings.Split(string(out), "\x00") {
+			if parts := strings.SplitN(rec, "\t", 3); len(parts) == 3 && (parts[0] != "0" || parts[1] != "0") {
+				delete(at, parts[2])
+			}
+		}
+		for _, i := range at {
+			files[i].OnlyWhitespace = true
+		}
+	}
 }
 
 const maxChangeCommits = 20

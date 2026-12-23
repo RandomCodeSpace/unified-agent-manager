@@ -168,6 +168,10 @@ column.
 To see only what one turn did, select the files in that turn's line. Comments and
 marks stay in this browser until you send them.
 
+**Hide whitespace changes** in a file's menu shows only the other changes. The line
+counts stay the same. **Revert** is off for a part or a file with a hidden change, so
+that it never undoes a change that you do not see.
+
 **The list can be incomplete, and a file can also have changes of other people
 or Threads.** Files marked **Session tracking** can come from shell commands and
 are read-only here. Look also at **Also changed in this folder** and at
@@ -213,7 +217,7 @@ Ship. If the host does not answer, UAM starts nothing and tells why.
 | **Ready to merge** | You chose not to merge. All else is done. |
 | **Merging**, **Merged** | After **Merge refused, trying again**, UAM tries once more. |
 | **On hold** | You stopped the Thread, its budget is reached or its queue is paused. Your next message, a larger budget or **Resume** continues it. |
-| **Needs you** | UAM cannot continue and tells why. The sidebar shows **Ship stuck**, and you get a notification and an [[guide/running-the-service#Alerts to a web address|alert]]. |
+| **Needs you** | UAM cannot continue and tells why, for example when it does not know if your last message arrived. The sidebar shows **Ship stuck**, and you get a notification and an [[guide/running-the-service#Alerts to a web address|alert]]. |
 
 The agent gets at most
 [[guide/agents-and-automation#Failed pipelines|two rounds before your next message]],

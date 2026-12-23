@@ -246,13 +246,14 @@ func TestWebNothingOutlivesAConversation(t *testing.T) {
 			c.mu.Lock()
 			c.wake = time.AfterFunc(time.Hour, func() {})
 			c.retryTasks = time.AfterFunc(time.Hour, func() {})
-			stall, todos, wake, retry := c.stall.timer, c.todos.timer, c.wake, c.retryTasks
+			c.retryMode = time.AfterFunc(time.Hour, func() {})
+			stall, todos, wake, retry, mode := c.stall.timer, c.todos.timer, c.wake, c.retryTasks, c.retryMode
 			c.mu.Unlock()
 			if stall == nil || todos == nil {
 				t.Fatalf("stall timer %v, todos timer %v", stall, todos)
 			}
 			end(h)
-			for what, timer := range map[string]*time.Timer{"stall": stall, "todos": todos, "wake": wake, "task list": retry} {
+			for what, timer := range map[string]*time.Timer{"stall": stall, "todos": todos, "wake": wake, "task list": retry, "mode": mode} {
 				if timer.Stop() {
 					t.Errorf("the %s timer still runs", what)
 				}

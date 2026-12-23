@@ -184,7 +184,7 @@ to see the full title, the Project, the branch and the changed files.
 **Search** finds Threads by name, title, Project or branch, also archived ones.
 From three characters, **In conversations** finds words in the conversations.
 Use at most eight words. All of them must be in the Thread. It shows up to 30
-Threads.
+Threads. Select one to open the Thread at the turn that has the words.
 
 Select a Project in **Search** to see only its Threads. Home and new Threads
 then use this Project too. **All projects** removes the filter.

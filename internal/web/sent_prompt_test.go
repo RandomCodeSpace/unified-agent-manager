@@ -71,6 +71,13 @@ func cutSendOf(t *testing.T, how, end string, resume bool, prepare func(m *Manag
 		send(ModeSend)
 	case "steer":
 		send(ModeSteer)
+	case "queued, sent now":
+		mustSubmit(t, m, sum.ID, req.Text, b, ModeQueue, SubmissionQueued)
+		mustSubmit(t, m, sum.ID, "C", mustUUID(t), ModeQueue, SubmissionQueued)
+		go func() {
+			defer close(submitted)
+			_ = m.SteerQueued(sum.ID, b)
+		}()
 	}
 	select {
 	case <-sending:
@@ -129,7 +136,7 @@ func journal(took bool) []agentapi.Item {
 func TestAMessageCutOnItsWayIsSentOrBackInTheQueue(t *testing.T) {
 	t.Parallel()
 	for _, end := range []string{"crash", "planned", "planned, not yet written"} {
-		for _, how := range []string{"queued", "direct", "steer"} {
+		for _, how := range []string{"queued", "direct", "steer", "queued, sent now"} {
 			for _, took := range []bool{true, false} {
 				t.Run(fmt.Sprintf("%s/%s/took=%t", end, how, took), func(t *testing.T) {
 					t.Parallel()
@@ -142,7 +149,7 @@ func TestAMessageCutOnItsWayIsSentOrBackInTheQueue(t *testing.T) {
 					if took {
 						want, queue = SubmissionAccepted, ""
 					}
-					if how == "queued" {
+					if strings.HasPrefix(how, "queued") {
 						queue = strings.TrimPrefix(queue+",C", ",")
 					}
 					mustSubmit(t, m, sum.ID, "B", b, ModeSend, want)
@@ -153,7 +160,7 @@ func TestAMessageCutOnItsWayIsSentOrBackInTheQueue(t *testing.T) {
 					if d.LastSubmission != nil && d.LastSubmission.Status != SubmissionAccepted {
 						t.Fatalf("last submission = %+v", d.LastSubmission)
 					}
-					if waits := strings.Contains(d.StateDetail, "waits in the queue"); waits != (!took && how != "steer") {
+					if waits := strings.Contains(d.StateDetail, "waits in the queue"); waits != (!took && (how == "queued" || how == "direct")) {
 						t.Errorf("detail = %q", d.StateDetail)
 					}
 					if len(p.Opens()) != 0 {
@@ -685,7 +692,7 @@ func TestAFollowUpInARoutinesThreadIsBackInTheQueue(t *testing.T) {
 	m := startManager(t, st, p)
 	waitUntil(t, "the message back in the queue", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B" })
 	run := turnInput{text: "run", launch: true}
-	if m.sentPromptOf(mustLookup(t, m, sum.ID), run, nil, mustUUID(t), false) != nil {
+	if _, saved := m.sentPromptOf(mustLookup(t, m, sum.ID), run, nil, mustUUID(t), false); saved {
 		t.Error("the run's first message is saved to be sent again")
 	}
 }
