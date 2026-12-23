@@ -2,8 +2,8 @@ name: CI
 
 # One workflow for pull requests, the merge queue, main and release fallbacks.
 # The changes job (scripts/ci-changes) decides what a change can affect; pull
-# requests and the merge queue run lint, govulncheck and gosec always and the
-# rest only where the change reaches, with a new-code coverage gate. The merge
+# requests and the merge queue run the checks (lint, govulncheck, gosec) always and
+# the rest only where the change reaches, with a new-code coverage gate. The merge
 # queue diffs the whole group against main, so a batch is tested as its union.
 # A queue commit with exactly the files its pull request's last green run
 # tested (nothing merged ahead of it since) reuses that result and runs nothing.
@@ -313,8 +313,11 @@ jobs:
           if-no-files-found: ${{ needs.changes.outputs.full == 'true' && 'error' || 'warn' }}
           retention-days: 1
 
-  lint:
-    name: lint
+  # Everything that reads the code and runs none of it, in one job: each of these
+  # checks alone spends as long on its set-up as on its work. One that fails does
+  # not hide the others.
+  checks:
+    name: checks
     needs: changes
     if: needs.changes.outputs.reused != 'true'
     runs-on: ubuntu-latest
@@ -325,8 +328,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Review dependency changes
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+
       - name: Set up Go
         id: go
+        if: ${{ !cancelled() }}
         uses: ./.github/actions/go
         with:
           cache: analysis
@@ -334,24 +342,43 @@ jobs:
       # gofmt, goimports, govet and staticcheck run inside golangci-lint (.golangci.yml).
       # v2.15.0's release binary is built with Go 1.27, new enough for go.mod, so no goinstall compile.
       - name: GolangCI-Lint
+        if: ${{ !cancelled() }}
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
           args: ./...
 
+      - name: Run govulncheck
+        if: ${{ !cancelled() }}
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
+          govulncheck ./...
+
+      # Prebuilt release binary avoids compiling gosec's large AI/gRPC SDK tree on every run.
+      - name: Run gosec
+        if: ${{ !cancelled() }}
+        env:
+          GOSEC_VERSION: 2.26.1
+          GOSEC_SHA256: 665f48c10b10251ab70ef06635c8522900e6d25b0e6902931a697af2f7646360
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/gosec.tar.gz"
+          curl -fsSL "https://github.com/securego/gosec/releases/download/v${GOSEC_VERSION}/gosec_${GOSEC_VERSION}_linux_amd64.tar.gz" -o "${archive}"
+          printf '%s  %s\n' "${GOSEC_SHA256}" "${archive}" | sha256sum -c -
+          tar -xzf "${archive}" -C "${RUNNER_TEMP}" gosec
+          "${RUNNER_TEMP}/gosec" -exclude-dir=.claude -exclude-dir=vendor ./...
+
       - name: Check developer documentation
+        if: ${{ !cancelled() }}
         run: ./scripts/docs check
 
       # Here and not in changes, which every other job waits for.
       - name: Test the scripts of this workflow
-        if: needs.changes.outputs.full == 'true'
+        if: ${{ !cancelled() && needs.changes.outputs.full == 'true' }}
         run: |
           scripts/test-ci-changes
           scripts/test-ci-proven
           scripts/test-e2e-repeats
-
-  # Race detection only: coverage comes from the uninstrumented run below,
-  # which finishes well before this one and lets quality-gate start earlier.
 
       - name: Save Go caches
         if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'
@@ -360,6 +387,8 @@ jobs:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}
 
+  # Race detection only: coverage comes from the uninstrumented run below,
+  # which finishes well before this one and lets quality-gate start earlier.
   test-race:
     name: test-race
     if: needs.changes.outputs.race == 'true'
@@ -865,75 +894,6 @@ jobs:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}
 
-  govulncheck:
-    name: govulncheck
-    needs: changes
-    if: needs.changes.outputs.reused != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      CGO_ENABLED: "0"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        id: go
-        uses: ./.github/actions/go
-        with:
-          cache: analysis
-
-      - name: Run govulncheck
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
-          govulncheck ./...
-
-  gosec:
-    name: gosec
-    needs: changes
-    if: needs.changes.outputs.reused != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      CGO_ENABLED: "0"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        id: go
-        uses: ./.github/actions/go
-        with:
-          cache: analysis
-
-      # Prebuilt release binary avoids compiling gosec's large AI/gRPC SDK tree on every run.
-      - name: Install gosec
-        env:
-          GOSEC_VERSION: 2.26.1
-          GOSEC_SHA256: 665f48c10b10251ab70ef06635c8522900e6d25b0e6902931a697af2f7646360
-        run: |
-          set -euo pipefail
-          archive="${RUNNER_TEMP}/gosec.tar.gz"
-          curl -fsSL "https://github.com/securego/gosec/releases/download/v${GOSEC_VERSION}/gosec_${GOSEC_VERSION}_linux_amd64.tar.gz" -o "${archive}"
-          printf '%s  %s\n' "${GOSEC_SHA256}" "${archive}" | sha256sum -c -
-          tar -xzf "${archive}" -C "${RUNNER_TEMP}" gosec
-          chmod +x "${RUNNER_TEMP}/gosec"
-
-      - name: Run gosec
-        run: '"${RUNNER_TEMP}/gosec" -exclude-dir=.claude -exclude-dir=vendor ./...'
-
-  dependency-review:
-    name: dependency-review
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-
   # The one check branch protection requires. Jobs run only where the change
   # reaches, so they cannot be required by name; this job fails when any job
   # failed or was cancelled, or was skipped although the changes job's outputs
@@ -941,25 +901,22 @@ jobs:
   ci:
     name: ci
     if: ${{ always() }}
-    needs: [changes, web, web-tests, lint, test-race, test-aimock, test-ui, coverage, quality-gate, build-artifacts, distros, snapshot, govulncheck, gosec, dependency-review]
+    needs: [changes, web, web-tests, checks, test-race, test-aimock, test-ui, coverage, quality-gate, build-artifacts, distros, snapshot]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every needed job to pass
         env:
-          EVENT: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           CHANGES: ${{ toJSON(needs.changes.outputs) }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
           # A job missing from $needed (changes) is always needed.
-          bad="$(jq -r --arg event "$EVENT" --arg ref_type "$REF_TYPE" --argjson c "$CHANGES" '
+          bad="$(jq -r --arg ref_type "$REF_TYPE" --argjson c "$CHANGES" '
             ($c.go == "true") as $go | ($c.web == "true") as $web | ($c.release == "true") as $release
             | ($c.reused != "true") as $run
             | {
-                lint: $run,
-                govulncheck: $run,
-                gosec: $run,
+                checks: $run,
                 web: ($go or $web or $release),
                 "web-tests": $web,
                 "test-race": ($c.race == "true"),
@@ -969,8 +926,7 @@ jobs:
                 "test-ui": ($c.e2e == "true"),
                 "build-artifacts": ($c.full == "true" or $web),
                 distros: ($c.full == "true"),
-                snapshot: ($release and $ref_type != "tag"),
-                "dependency-review": ($event == "pull_request")
+                snapshot: ($release and $ref_type != "tag")
               } as $needed
             | to_entries[]
             | .key as $job

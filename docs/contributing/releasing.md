@@ -115,7 +115,7 @@ request's base, or for the queue the `main` the group builds on, so a batch is
 tested as its union) and prints which jobs are needed (`scripts/test-ci-changes`
 checks its rules):
 
-| Change | Jobs, besides `lint`, `govulncheck`, `gosec` (and `dependency-review` on a pull request) |
+| Change | Jobs, besides `checks` (lint, govulncheck, gosec, the docs check and, on a pull request, the dependency review) |
 | --- | --- |
 | Docs only (`docs/`, root `*.md`) | none |
 | Go (`cmd/`, `internal/`, `*.go`) | `web`, `test-race` and `coverage` on the changed packages and every package importing them; `test-aimock` when `internal/adapter/copilot` is among them. `test-ui`, the whole pack, when `internal/web` changed (its tests aside). A file outside every package but the root one (a deleted package) runs everything |
@@ -146,7 +146,7 @@ output of `scripts/ci-changes`); a queue run that reuses the pull request's resu
 hands that artifact on. On a push to `main`, `scripts/ci-proven` leaves out the
 browser pack when the earlier run had all of it, `test-aimock` when it ran, and
 from `test-race` the packages that it covered. All the rest runs: coverage and
-component tests for the floors of the whole project, lint, the security checks,
+component tests for the floors of the whole project, the checks,
 the static binaries, the distros and the snapshot. Together the two runs are a
 complete run of the commit, and a release accepts it. When a lookup fails, or a
 Go cache of this week does not exist yet, `main` runs that part completely. For a
