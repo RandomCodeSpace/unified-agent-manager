@@ -182,6 +182,11 @@ export function SettingsView({
     }
   }
   const scrollArea = useRef<HTMLDivElement>(null);
+  // Each page opens at its top. A phone hides the area under its list, and a hidden area takes no new place: this runs
+  // once the page is on screen, before what brings one setting into view.
+  useEffect(() => {
+    if (scrollArea.current) scrollArea.current.scrollTop = 0;
+  }, [shown]);
   useEffect(() => {
     if (!tokenPricesRequest || !loaded) return;
     const title = scrollArea.current?.querySelector<HTMLElement>('#token-prices-title');

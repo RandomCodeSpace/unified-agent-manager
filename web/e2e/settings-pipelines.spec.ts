@@ -102,4 +102,17 @@ test.describe('on a phone', () => {
       await restore();
     }
   });
+
+  test('a page opens at its top after another was read to its end', async ({ page }) => {
+    await page.goto('/#settings');
+    const top = (name: string) =>
+      page.getByRole('region', { name }).evaluate((el) => el.closest('.overflow-y-auto')!.scrollTop);
+    await rail(page).getByRole('button', { name: 'Features', exact: true }).tap();
+    await page.getByRole('switch', { name: 'Backups' }).scrollIntoViewIfNeeded();
+    expect(await top('Features')).toBeGreaterThan(200);
+    await page.getByRole('button', { name: 'All settings' }).tap();
+    await rail(page).getByRole('button', { name: 'Conversation', exact: true }).tap();
+    await expect(page.getByRole('switch', { name: 'Suggest replies' })).toBeVisible();
+    expect(await top('Conversation')).toBe(0);
+  });
 });
