@@ -735,7 +735,7 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	m.mu.Unlock()
 	prompt := agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs, NoAutopilot: !m.autopilotOn()}
 	if in.queued && saved {
-		prompt.SteerAccepted = func(id string) { m.steerTaken(s, sent, id) }
+		prompt.SteerAccepted = func(id string) { m.steerTaken(s, conv, sent, id) }
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
 	err = conv.Steer(ctx, prompt)

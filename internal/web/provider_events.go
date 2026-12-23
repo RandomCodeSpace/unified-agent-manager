@@ -228,6 +228,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 		m.expirePendingLocked(s, "the provider runtime exited")
 		m.endSubagentsLocked(s)
 		m.forgetBackgroundTaskStateLocked(s)
+		m.steeredBackLocked(s, true)
 		if !waits {
 			m.pauseQueueLocked(s)
 		}

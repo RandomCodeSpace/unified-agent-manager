@@ -205,6 +205,13 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 			s.submissions = []Submission{sub}
 			s.last = &sub
 		}
+		for _, q := range s.queue {
+			if q.Unchecked {
+				// Given to a turn that uam's end cut (savedQueue): it was
+				// accepted then, and is still to be sent.
+				s.forgetRequestLocked(q.RequestID)
+			}
+		}
 	}
 	if s.updatedAt.IsZero() {
 		s.updatedAt = s.createdAt

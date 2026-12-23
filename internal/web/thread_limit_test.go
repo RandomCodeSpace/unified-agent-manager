@@ -241,8 +241,8 @@ func TestThreadLimitStartNow(t *testing.T) {
 	waitWorks(t, m, first)
 	second := launchNamed(t, m, project, "second", nil)
 	third := launchNamed(t, m, project, "third", nil)
-	if err := m.SteerQueued(third.ID, mustUUID(t)); statusOf(err) != http.StatusBadRequest {
-		t.Fatalf("Start now of another prompt = %v, want 400", err)
+	if err := m.SteerQueued(third.ID, mustUUID(t)); statusOf(err) != http.StatusNotFound {
+		t.Fatalf("Start now of another prompt = %v, want 404", err)
 	}
 	noErr(t, m.SteerQueued(third.ID, detail(t, m, third.ID).Queue[0].RequestID))
 	waitWorks(t, m, third)

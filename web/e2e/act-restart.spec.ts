@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, lastUserText, newThread, openHome, rowName, send, test, threadState } from './harness';
 import { agentRow, pickMode, script, subagentAsked } from './activity-helpers';
+import { sendBy } from './composer-helpers';
 import { ownService } from './shell-helpers';
 
 test('a restart mid-turn: a started call offers Run again, which sends and shows as the card run again; a call waiting on permission reads Not run and Ask again asks once; cards survive', async ({
@@ -343,6 +344,66 @@ test('a message uam was sending as it ended: one the agent has is not sent again
     await expect(threadState(page, 'Finished')).toBeVisible();
     await expect(resume).toHaveCount(0);
     expect(answered()).toBe(4);
+  } finally {
+    await own.stop();
+  }
+});
+
+test('two messages given with Send now and a crash before the agent has them: both wait in the paused queue; Resume sends each once, and what waited behind them goes on', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  const given = ['the first given', 'the second given', 'what waits behind'];
+  for (const text of given) model.reply(text, `Heard ${text}.`);
+  script(
+    model,
+    { userMessage: 'hold the turn' },
+    [
+      [
+        {
+          id: 'call_hold',
+          name: 'create',
+          arguments: { path: path.join(workdir, 'held.txt'), file_text: 'held\n' },
+        },
+      ],
+      'Never said.',
+    ],
+    {},
+    'hold',
+  );
+  const own = await ownService(browser, uam.mock.url, workdir);
+  try {
+    const { page } = own;
+    const conv = conversation(page);
+    await openHome(page);
+    await newThread(page, own.project);
+    await send(page, 'hold the turn');
+    await expect(conv.getByRole('group', { name: 'Write file' })).toBeVisible();
+    for (const text of ['what waits behind', 'the first given', 'the second given']) {
+      await page.getByRole('textbox', { name: 'Message' }).fill(text);
+      await sendBy(page, 'After this turn');
+    }
+    await page.getByRole('button', { name: '3 waiting' }).click();
+    await page.getByRole('button', { name: 'Send now: the first given' }).click();
+    await page.getByRole('button', { name: 'Send now: the second given' }).click();
+    await expect(page.getByRole('button', { name: '1 waiting' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(conv.getByText('You (accepted, not delivered yet):')).toHaveCount(2);
+    // Both are saved as messages that the agent may not have.
+    const saved = () => fs.readFileSync(path.join(own.root, 'config', 'sessions.json'), 'utf8');
+    await expect.poll(() => /"unchecked": ?true/.test(saved())).toBe(true);
+
+    await own.crash();
+    await expect(page.getByRole('button', { name: '3 waiting' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+    expect(model.served().filter((s) => s.fixture.startsWith('reply '))).toHaveLength(0);
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    for (const text of given) await expect(conv.getByText(`Heard ${text}.`)).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await expect(page.getByRole('button', { name: /waiting$/ })).toHaveCount(0);
+    for (const text of given) expect(model.served().filter((s) => s.fixture === `reply ${text}`)).toHaveLength(1);
   } finally {
     await own.stop();
   }

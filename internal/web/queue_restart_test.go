@@ -148,8 +148,9 @@ func TestLoadedQueueKeepsOnlyWellFormedOwnerPrompts(t *testing.T) {
 		many = append(many, QueuedPrompt{RequestID: mustUUID(t), Text: "x"})
 	}
 	saved, _ = json.Marshal(many)
-	if got := loadedQueue(saved, false); len(got) != maxQueue+1 {
-		t.Fatalf("loaded %d prompts, want %d", len(got), maxQueue+1)
+	// Messages that came back can make it longer than a full one: none is dropped.
+	if got := loadedQueue(saved, false); len(got) != len(many) {
+		t.Fatalf("loaded %d prompts, want %d", len(got), len(many))
 	}
 }
 

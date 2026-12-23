@@ -238,11 +238,7 @@ func (m *Manager) confirmSentLocked(s *webSession, found, known bool) {
 // owner, and its request may be sent again. The caller holds mu and
 // publishes the change.
 func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
-	s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == p.RequestID })
-	s.ledgerLocked(p.RequestID, nil)
-	if s.last != nil && s.last.RequestID == p.RequestID {
-		s.last = nil
-	}
+	s.forgetRequestLocked(p.RequestID)
 	p.back = true
 	// The continuation of what the restart stopped goes before it.
 	at := 0
@@ -263,10 +259,20 @@ func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 	m.broadcastSubmissionLocked(s, Submission{RequestID: p.RequestID, Status: SubmissionQueued, Time: m.now()})
 }
 
-// steerTaken notes that the provider holds p, a steer from the queue, as its
-// message id. It arrives only with the turn's next step: until the
-// conversation has it, a stop can drop it and a restart can lose it.
-func (m *Manager) steerTaken(s *webSession, p *sentPrompt, id string) {
+// forgetRequestLocked drops the outcome kept for reqID, whose message waits in
+// the queue again: its next send is no repeat. The caller holds mu.
+func (s *webSession) forgetRequestLocked(reqID string) {
+	s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == reqID })
+	s.ledgerLocked(reqID, nil)
+	if s.last != nil && s.last.RequestID == reqID {
+		s.last = nil
+	}
+}
+
+// steerTaken notes that conv holds p, a steer from the queue, as its message
+// id. It arrives only with the turn's next step: until the conversation has it,
+// a stop can drop it and a restart can lose it.
+func (m *Manager) steerTaken(s *webSession, conv agentapi.Conversation, p *sentPrompt, id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	arrived := slices.ContainsFunc(s.items, func(it agentapi.Item) bool { return it.ID == id && it.AgentID == "" && it.SteerStatus == "" })
@@ -275,7 +281,25 @@ func (m *Manager) steerTaken(s *webSession, p *sentPrompt, id string) {
 	}
 	p.itemID = id
 	s.steered = append(s.steered, p)
+	if s.conv != conv {
+		// The provider ended before it said so.
+		before := m.summaryLocked(s)
+		m.steeredBackLocked(s, true)
+		m.changedLocked(s, before)
+	}
 	m.persistLocked(s)
+}
+
+// steeredBackLocked puts the messages steerTaken noted back at the front of the
+// queue, paused; unchecked marks them as ones that may have arrived. The caller
+// holds mu and publishes the change.
+func (m *Manager) steeredBackLocked(s *webSession, unchecked bool) {
+	dropped := s.steered
+	s.steered = nil
+	for _, p := range slices.Backward(dropped) {
+		p.Unchecked = unchecked
+		m.backInQueueLocked(s, p)
+	}
 }
 
 // steerSeenLocked follows the messages steerTaken noted: one the conversation
@@ -290,11 +314,7 @@ func (m *Manager) steerSeenLocked(s *webSession, it agentapi.Item) {
 	case it.SteerStatus == "":
 		s.steered = slices.Delete(s.steered, i, i+1)
 	default:
-		dropped := s.steered
-		s.steered = nil
-		for _, p := range slices.Backward(dropped) {
-			m.backInQueueLocked(s, p)
-		}
+		m.steeredBackLocked(s, false)
 	}
 	m.persistLocked(s)
 }

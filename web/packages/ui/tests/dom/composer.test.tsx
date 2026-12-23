@@ -305,10 +305,11 @@ describe('sending', () => {
     expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
   });
 
-  test('Send now is not offered while no turn runs', async () => {
+  // A turn that only starts cannot take a message yet.
+  test.each(['failed', 'starting'] as const)('Send now is not offered while no turn runs (%s)', async (now) => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;
-    task.state = 'failed';
+    task.state = now;
     task.queue_paused = true;
     const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => spy.mockRestore());

@@ -257,7 +257,8 @@ function ComposerQueueView({
                   {!q.from &&
                     !q.request_id.startsWith('uam-') &&
                     queueEdit?.id !== q.request_id &&
-                    LIVE.includes(session.state) && (
+                    LIVE.includes(session.state) &&
+                    session.state !== 'starting' && (
                       <SendNow
                         off={sendNowOff(session, q)}
                         name={queuedLabel(q)}

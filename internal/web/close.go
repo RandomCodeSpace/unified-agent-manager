@@ -65,6 +65,7 @@ func (m *Manager) disconnectLocked(s *webSession) agentapi.Conversation {
 	m.expirePendingLocked(s, "the session was closed")
 	m.endSubagentsLocked(s)
 	m.forgetBackgroundTaskStateLocked(s)
+	m.steeredBackLocked(s, true)
 	m.pauseQueueLocked(s)
 	s.fuses = nil
 	s.setBase(StateClosed, "")

@@ -79,8 +79,8 @@ func loadedQueue(saved json.RawMessage, ship bool) []QueuedPrompt {
 		if ship {
 			own.RequestID = strings.TrimPrefix(q.RequestID, ciRequestPrefix)
 		}
-		// A full queue and the message a stop put back before it.
-		if len(queue) > maxQueue || known || !own.wellFormed() && !q.waitedForAgent() {
+		// It can be longer than a full one, with what came back: none is dropped.
+		if known || !own.wellFormed() && !q.waitedForAgent() {
 			continue
 		}
 		queue = append(queue, q)
@@ -503,13 +503,14 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 		}
 		return newError(http.StatusNotFound, "queued prompt not found")
 	}
-	if !turnRunning(s.state()) || s.conv == nil {
-		defer m.mu.Unlock()
-		return m.sendNextLocked(s, i)
-	}
-	if err := m.sendNowRefusedLocked(s, &s.queue[i]); err != nil {
+	joins := turnRunning(s.state()) && s.conv != nil
+	if err := m.sendNowRefusedLocked(s, &s.queue[i], joins); err != nil {
 		m.mu.Unlock()
 		return err
+	}
+	if !joins {
+		defer m.mu.Unlock()
+		return m.sendNextLocked(s, i)
 	}
 	q := s.queue[i]
 	in := turnInput{text: q.Text, files: q.Files, owner: true, queued: true}
@@ -539,16 +540,23 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 	s.queueSending = nil
 	defer m.startWaitingLocked()
 	defer m.changedLocked(s, before)
-	if err != nil && !s.removed {
+	if slices.ContainsFunc(s.queue, func(k QueuedPrompt) bool { return k.RequestID == reqID }) {
+		// A stop or the provider's end put it back before the steer ended.
+		s.forgetRequestLocked(reqID)
+		m.broadcastSubmissionLocked(s, Submission{RequestID: reqID, Status: SubmissionQueued, Time: q.QueuedAt})
+	} else if err != nil && !s.removed {
 		s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
 		s.queueChanged = true
 	}
 	if len(s.queue) == 0 {
 		s.queuePaused = false
 	}
-	// The turn may have ended meanwhile, with no drain for what is left.
-	if !busy(s.state()) {
+	// The turn may have ended meanwhile, with no drain or pause for what is
+	// left: only a completed one lets the queue go on.
+	if s.state() == StateCompleted {
 		m.kickDrainLocked(s)
+	} else if !busy(s.state()) {
+		m.pauseQueueLocked(s)
 	}
 	return err
 }
@@ -572,20 +580,21 @@ func (m *Manager) sendNextLocked(s *webSession, i int) error {
 	return nil
 }
 
-// sendNowRefusedLocked is why the queued prompt q cannot join s's running
-// turn, or nil. The caller holds mu.
-func (m *Manager) sendNowRefusedLocked(s *webSession, q *QueuedPrompt) error {
+// sendNowRefusedLocked is why the queued prompt q cannot be sent now, or nil:
+// into s's running turn when it joins, else as the next one. The caller holds
+// mu.
+func (m *Manager) sendNowRefusedLocked(s *webSession, q *QueuedPrompt, joins bool) error {
 	current := PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}
 	wants := q.Settings
 	wants.ContextSize = cmp.Or(wants.ContextSize, "default")
 	switch {
 	case !q.wellFormed():
 		return newError(http.StatusBadRequest, "only your own message, or one from another thread, can be sent now")
-	case q.CompactFirst || q.step != nil || q.spec != nil || q.resume != nil:
+	case joins && (q.CompactFirst || q.step != nil || q.spec != nil || q.resume != nil):
 		return newError(http.StatusConflict, "this message starts a turn of its own")
-	case wants != current:
+	case joins && wants != current:
 		return newError(http.StatusConflict, "this message has another model, effort or context size than the running turn; it is sent after it")
-	case s.stopping():
+	case joins && s.stopping():
 		return newError(http.StatusConflict, "the turn is being stopped")
 	case s.budget.Reached:
 		return errBudgetReached

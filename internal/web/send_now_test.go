@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
@@ -318,6 +319,20 @@ func TestSendNowTakenAndThenARestart(t *testing.T) {
 		if q := detail(t, next, sum.ID).Queue; q[0].Unchecked || !q[1].Unchecked || q[2].Unchecked {
 			t.Fatalf("queue = %+v", q)
 		}
+		// The owner resumes: each of them arrives once, and what is behind goes on.
+		noErr(t, next.ResumeQueue(sum.ID))
+		for i, want := range []string{"C", "B", "A"} {
+			waitUntil(t, want, func() bool { return p.Last() != nil && len(p.Last().Sends()) == i+1 })
+			quiet(next, sum.ID)
+			if got := p.Last().Sends(); got[i] != want {
+				t.Fatalf("sends = %q", got)
+			}
+			p.Last().EmitTurn(agentapi.TurnWorking, "")
+			p.Last().EmitTurn(agentapi.TurnCompleted, "")
+		}
+		if d := detail(t, next, sum.ID); queueTexts(d) != "" || d.QueuePaused {
+			t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
+		}
 
 		// Once the conversation holds them a restart looks for nothing.
 		for _, text := range []string{"B", "C"} {
@@ -328,5 +343,146 @@ func TestSendNowTakenAndThenARestart(t *testing.T) {
 		if len(rec.Web.SentPrompt) != 0 || strings.Contains(string(rec.Web.Queue), `"B"`) {
 			t.Fatalf("saved %s and queue %s", rec.Web.SentPrompt, rec.Web.Queue)
 		}
+	}
+}
+
+// A turn that ends while it refuses the message: after a failure or a stop the
+// message waits in the paused queue, and starts nothing.
+func TestSendNowRefusedAsTheTurnFails(t *testing.T) {
+	t.Parallel()
+	for _, end := range []agentapi.TurnState{agentapi.TurnFailed, agentapi.TurnCancelled, agentapi.TurnCompleted} {
+		m, prov, _ := newTestManager(t)
+		sum, conv, ids := sendNowSession(t, m, prov, "a")
+		conv.SetSteerHook(func(context.Context, string) error {
+			conv.EmitTurn(end, "")
+			return errors.New("the turn ended")
+		})
+		if err := m.SteerQueued(sum.ID, ids[0]); statusOf(err) != http.StatusConflict {
+			t.Fatalf("%s: Send now = %v", end, err)
+		}
+		if end == agentapi.TurnCompleted {
+			waitUntil(t, "a after the turn", func() bool { return heardOf(conv, "a") == 2 })
+			continue // one refused steer, one prompt
+		}
+		time.Sleep(50 * time.Millisecond)
+		quiet(m, sum.ID)
+		if d := detail(t, m, sum.ID); queueTexts(d) != "a" || !d.QueuePaused || len(conv.Sends()) != 1 {
+			t.Fatalf("%s: queue %q, paused %t, sends %q", end, queueTexts(d), d.QueuePaused, conv.Sends())
+		}
+	}
+}
+
+// The provider ends while messages it took are not in the conversation yet:
+// they are back at once at the front of the paused queue, marked, since they
+// may have arrived. So is one whose steer still waits for its answer.
+func TestSendNowAndTheProviderEnds(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	sum, conv, ids := sendNowSession(t, m, prov, "a", "b", "c")
+	takesAs(conv)
+	noErr(t, m.SteerQueued(sum.ID, ids[1]))
+	conv.SetSteerHook(func(_ context.Context, text string) error {
+		prompts := conv.SteerPrompts()
+		prompts[len(prompts)-1].SteerAccepted("m-" + text)
+		conv.Exit("gone")
+		return nil
+	})
+	noErr(t, m.SteerQueued(sum.ID, ids[2]))
+	check := func(m *Manager) {
+		t.Helper()
+		d := detail(t, m, sum.ID)
+		if queueTexts(d) != "b,c,a" || !d.QueuePaused || !d.Queue[0].Unchecked || !d.Queue[1].Unchecked || d.Queue[2].Unchecked {
+			t.Fatalf("queue %q, paused %t: %+v", queueTexts(d), d.QueuePaused, d.Queue)
+		}
+	}
+	check(m)
+	noErr(t, m.flush())
+	p := agenttest.NewProvider("fake", allCaps)
+	p.AddConversation(sum.ConversationID, journal(false))
+	next := startManager(t, crashCopy(t, st), p)
+	check(next)
+	noErr(t, next.ResumeQueue(sum.ID))
+	for i, want := range []string{"b", "c", "a"} {
+		waitUntil(t, want, func() bool { return p.Last() != nil && len(p.Last().Sends()) == i+1 })
+		quiet(next, sum.ID)
+		if got := p.Last().Sends(); got[i] != want {
+			t.Fatalf("sends = %q", got)
+		}
+		p.Last().EmitTurn(agentapi.TurnWorking, "")
+		p.Last().EmitTurn(agentapi.TurnCompleted, "")
+	}
+}
+
+// So are they when the owner closes the conversation.
+func TestSendNowAndTheOwnerCloses(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv, ids := sendNowSession(t, m, prov, "a", "b")
+	takesAs(conv)
+	noErr(t, m.SteerQueued(sum.ID, ids[1]))
+	_, err := m.Close(sum.ID)
+	noErr(t, err)
+	if d := detail(t, m, sum.ID); queueTexts(d) != "b,a" || !d.QueuePaused || !d.Queue[0].Unchecked {
+		t.Fatalf("queue %q, paused %t: %+v", queueTexts(d), d.QueuePaused, d.Queue)
+	}
+}
+
+// The provider takes the message after it ended for uam: it is back too.
+func TestSendNowTakenAfterTheProviderEnded(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv, ids := sendNowSession(t, m, prov, "a", "b")
+	conv.SetSteerHook(func(_ context.Context, text string) error {
+		conv.Exit("gone")
+		prompts := conv.SteerPrompts()
+		prompts[len(prompts)-1].SteerAccepted("m-" + text)
+		return nil
+	})
+	noErr(t, m.SteerQueued(sum.ID, ids[1]))
+	d := detail(t, m, sum.ID)
+	if queueTexts(d) != "b,a" || !d.QueuePaused || !d.Queue[0].Unchecked {
+		t.Fatalf("queue %q, paused %t: %+v", queueTexts(d), d.QueuePaused, d.Queue)
+	}
+	s := mustLookup(t, m, sum.ID)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if sub, _ := s.findRequest(ids[1]); sub.Status != SubmissionQueued {
+		t.Fatalf("its request is %+v", sub)
+	}
+}
+
+// With no turn to join, what would refuse the message still does.
+func TestSendNowRefusalsWithoutATurn(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		change func(m *Manager, s *webSession)
+		code   int
+	}{
+		"uam's own":  {func(_ *Manager, s *webSession) { s.queue[1].RequestID = ciRequestPrefix + s.queue[1].RequestID }, http.StatusBadRequest},
+		"the budget": {func(_ *Manager, s *webSession) { s.budget.Reached = true }, http.StatusConflict},
+		"a backup":   {func(m *Manager, _ *webSession) { m.backups.hold = make(chan struct{}) }, http.StatusConflict},
+		"a rewind":   {func(_ *Manager, s *webSession) { s.rewind = &store.WebRewind{State: rewindPending} }, http.StatusConflict},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _ := newTestManager(t)
+			sum, _, _ := sendNowSession(t, m, prov, "a", "b")
+			s := mustLookup(t, m, sum.ID)
+			m.mu.Lock()
+			s.setBase(StateCompleted, "")
+			c.change(m, s)
+			id := s.queue[1].RequestID
+			m.mu.Unlock()
+			s.op.Lock()
+			err := m.sendNow(s, id)
+			s.op.Unlock()
+			m.mu.Lock()
+			order := s.queue[0].Text + s.queue[1].Text
+			m.backups.hold = nil
+			m.mu.Unlock()
+			if statusOf(err) != c.code || order != "ab" {
+				t.Fatalf("Send now = %v (%d), queue %q", err, statusOf(err), order)
+			}
+		})
 	}
 }
