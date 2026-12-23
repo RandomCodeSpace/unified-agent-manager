@@ -778,7 +778,7 @@ export function SubagentRetry({
   );
 }
 
-/** At most one announcement this often; the latest waits for the slot. */
+/** At most one announcement this often, but for a request and the turn's end; the latest waits for the slot. */
 const CUE_MS = 5000;
 
 type Cue = [key: string, words: string];
@@ -815,13 +815,17 @@ function cuesOf(line: Line | null, session: SessionDetail, turnId: string): Cue[
 /**
  * What the live region says: a turn starting, compaction, a retry of the main agent's call, a todo
  * row done ("3 of 7 done") or blocked ("Blocked: …"), a request that waits on you, a stop and a turn
- * that finished, each once, at most one every 5s (work that starts after the end does not wait).
+ * that finished, each once, at most one every 5s. A request and the end are said at once, as is work that starts after
+ * the end.
  * Never the clock or the intent, and nothing for what was already on screen when the line mounted.
  */
 function useCue(line: Line | null, session: SessionDetail, turnId: string): string {
   const cues = cuesOf(line, session, turnId);
   const [key, words] = cues[0];
-  const over = key === `finished ${turnId}`;
+  const finished = `finished ${turnId}`;
+  const over = key === finished;
+  // A turn runs, not the compaction or the background work after one.
+  const runs = line?.kind === 'working' && !line.compacting && LIVE.includes(session.state);
   const spoken = useRef<Set<string> | null>(null);
   if (spoken.current === null) spoken.current = new Set(cues.map(([k]) => k));
   const last = useRef(0);
@@ -832,6 +836,8 @@ function useCue(line: Line | null, session: SessionDetail, turnId: string): stri
     const seen = spoken.current!;
     // The work is over: what starts next is news, though the same words were said before, and it does not wait.
     if (over) for (const old of seen) if (old !== key) seen.delete(old);
+    // A turn that runs again under the same timing ends again.
+    if (runs) seen.delete(finished);
     if (!key || seen.has(key)) return;
     const timer = window.setTimeout(
       () => {
@@ -839,9 +845,9 @@ function useCue(line: Line | null, session: SessionDetail, turnId: string): stri
         last.current = over ? 0 : Date.now();
         setSaid({ key, text: words });
       },
-      Math.max(0, last.current + CUE_MS - Date.now()),
+      over || key.startsWith('asks ') ? 0 : Math.max(0, last.current + CUE_MS - Date.now()),
     );
     return () => window.clearTimeout(timer);
-  }, [key, words, over]);
+  }, [key, words, over, runs, finished]);
   return said.text;
 }

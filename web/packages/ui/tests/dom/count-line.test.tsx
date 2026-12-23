@@ -259,6 +259,49 @@ test('the live region says once that the turn finished, also when a message was 
   }
 });
 
+test('a turn that runs again under the same timing says its end again, and a compaction after it does not', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(start);
+  const region = () => screen.getByRole('status').textContent;
+  const done = task({ state: 'completed', turn_timings: [ended] });
+  // The new turn's own timing has not come: the last one is still the one that ended.
+  const again = task({ turn_timings: [ended] });
+  const view = render(draw(task()));
+  for (let run = 0; run < 2; run++) {
+    view.rerender(draw(done));
+    act(() => vi.advanceTimersByTime(0));
+    expect(region()).toBe('Finished');
+    view.rerender(draw(again));
+    act(() => vi.advanceTimersByTime(0));
+    expect(region()).toBe('Working');
+  }
+  view.rerender(draw(done));
+  act(() => vi.advanceTimersByTime(0));
+  view.rerender(draw(task({ turn_timings: [ended], compacting: true })));
+  act(() => vi.advanceTimersByTime(0));
+  view.rerender(draw(done));
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(region()).toBe('');
+});
+
+test('a request and the end of the turn do not wait for the slot', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(start);
+  const region = () => screen.getByRole('status').textContent;
+  const view = render(draw(task({ state: 'idle' })));
+  view.rerender(draw(task()));
+  act(() => vi.advanceTimersByTime(0));
+  expect(region()).toBe('Working');
+  act(() => vi.advanceTimersByTime(1000));
+  view.rerender(draw(task({ interactions: [ask({})] })));
+  act(() => vi.advanceTimersByTime(0));
+  expect(region()).toBe('Needs answer: Which format should payouts use?');
+  act(() => vi.advanceTimersByTime(1000));
+  view.rerender(draw(task({ state: 'completed', turn_timings: [ended] })));
+  act(() => vi.advanceTimersByTime(0));
+  expect(region()).toBe('Finished');
+});
+
 test('work that starts after the end is said at once, and again the next time', () => {
   vi.useFakeTimers();
   vi.setSystemTime(start);
@@ -281,7 +324,7 @@ test('work that starts after the end is said at once, and again the next time', 
   }
 });
 
-test('the live region says each request that waits on you once, at most one every 5s, and none that was there at load', () => {
+test('the live region says each request that waits on you once, and none that was there at load', () => {
   vi.useFakeTimers();
   vi.setSystemTime(start);
   const region = () => screen.getByRole('status').textContent;
@@ -301,11 +344,9 @@ test('the live region says each request that waits on you once, at most one ever
   view.rerender(waiting([ask({})]));
   act(() => vi.advanceTimersByTime(0));
   expect(region()).toBe('Needs answer: Which format should payouts use?');
-  // A permission ranks first, and waits for the slot.
+  // A permission ranks first.
   view.rerender(waiting([ask({}), write], 'awaiting_permission'));
-  act(() => vi.advanceTimersByTime(4000));
-  expect(region()).toBe('');
-  act(() => vi.advanceTimersByTime(1000));
+  act(() => vi.advanceTimersByTime(0));
   expect(region()).toBe('Needs permission: Write file');
   // Back to the question, then to work: both were said, or never news.
   view.rerender(waiting([ask({})]));
