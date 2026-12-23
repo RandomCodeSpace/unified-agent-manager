@@ -2371,6 +2371,23 @@ export function install(): {
       broadcast('session', { session: summary(t) });
       return json(200, summary(t));
     }
+    // Ship: the mock opens the request at once and leaves its checks running.
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/ship(\/stop)?$/)) && method === 'POST') {
+      const t = find(decodeURIComponent(r[1]));
+      if (!t) return fail(404, 'session not found');
+      if (!r[2] && !t.ship_base) return fail(409, 'this thread has no branch of its own to ship');
+      t.ship = r[2]
+        ? undefined
+        : {
+            state: 'checks',
+            ref: 'pull request #12',
+            url: 'https://github.com/example/repo/pull/12',
+            base: t.ship_base!,
+            merge: body.merge === true || undefined,
+          };
+      broadcast('session', { session: summary(t) });
+      return json(200, summary(t));
+    }
     // Queue control: resume, clear, cancel one.
     if ((r = m(/^\/api\/sessions\/([^/]+)\/queue\/(resume|clear)$/)) && method === 'POST') {
       const t = find(decodeURIComponent(r[1]));

@@ -386,7 +386,7 @@ export const Transcript = memo(function Transcript({
     ownMessage = true;
     if (uam) {
       const turn = { timing: uam, text: entry.item.text };
-      const restart = uam.uam_prompt !== 'wrap';
+      const restart = uam.uam_prompt?.startsWith('resume');
       if (restart && restarts?.at === out.length - 1) {
         restarts.turns = [...restarts.turns, turn];
         out[restarts.at] = (

@@ -1,13 +1,14 @@
 ---
 id: guide/git-and-gitlab
 kind: guide
-summary: Git branches and worktrees, Changes panel, revert safety, No Git handling, GitLab integration, and Threads from open issues.
+summary: Git branches and worktrees, Changes panel, Ship, revert safety, No Git handling, GitLab integration, and Threads from open issues.
 status: current
-topics: [git, worktrees, changes, revert, gitlab, github, issues]
+topics: [git, worktrees, changes, ship, merge, revert, gitlab, github, issues]
 covers:
   - internal/web/worktrees.go
   - internal/web/worktree_setup.go
   - internal/web/project_web.go
+  - internal/web/ship.go
   - internal/web/gitlab_*.go
   - internal/web/spec_issue.go
   - internal/web/open_issues.go
@@ -16,6 +17,7 @@ covers:
   - web/e2e/workspace-changes*.spec.ts
   - web/e2e/workspace-revert-safety.spec.ts
   - web/e2e/workspace-git-*.spec.ts
+  - web/e2e/workspace-ship.spec.ts
   - web/e2e/workspace-gitlab.spec.ts
   - web/e2e/open-issues.spec.ts
 ---
@@ -225,6 +227,105 @@ path, but a replacement file at that path still qualifies. Without that
 record, Revert is unavailable for a file that no commit holds. A
 committed rename shows as one row. Reverting that row restores the old
 path and deletes the new one.
+
+## Ship
+
+**Ship** takes a Thread's work to a merged pull request or merge request
+with one click. Turn it on first under **Settings → Threads → Pipelines &
+reviews → Ship**. It is off by default. Then choose **Ship** in the Thread's
+menu or in the head of **Changes**. UAM shows the branch it will push and the
+branch it will merge into, then asks once.
+
+- **Ship** gives permission to push and to merge, in every permission mode.
+- **Open it, do not merge** gives permission to push only. UAM follows the
+  request until you merge or close it, and does not merge it when **Merge when
+  green** is on either.
+
+The agent gets one message. It commits the work, pushes the branch and
+opens the request into the base branch, under your
+[[guide/copilot#Copilot configuration|rules for commits and pull requests]].
+If the request is open already and has all the work, no message is sent.
+The message names `origin`'s repository, so work in a fork goes into the fork,
+not into the repository it came from.
+
+In Safe and Assisted, UAM allows the plain add, commit, push and create
+commands for this branch and repository. They have to run in the Thread's
+folder, in a turn that a message of the Ship started. UAM still asks you in a
+turn that you or another Thread started, for every other command, for one that
+leaves Copilot's sandbox, and when a policy of your organization wants a person
+to decide. While a Thread ships, another Thread can message it only after you
+link the two.
+
+UAM then follows the request for this Thread, even with the other switches
+under **Pipelines & reviews** off. The request's row in the work column
+says how far it is.
+
+| State | What happens |
+|---|---|
+| Opening | The agent commits, pushes and opens the request. |
+| Checks running | UAM waits for the checks. When the base branch moved on, UAM has the host bring the branch up to date: a rebase on GitLab, a merge of the base on GitHub. |
+| Fixing checks, Answering review | The agent works on failed checks or on new review comments. |
+| Pushing commits, Checking changed files | The request does not have a commit or a changed file of this folder. The agent adds it or says why not. |
+| Conflict | The agent merges the base branch into its branch and solves the conflict. |
+| Waiting | Only a person on the host can continue: an approval, a draft, an open discussion or a rule. |
+| Ready to merge | You chose not to merge, and nothing else is left. |
+| Merging, Merged | The host has the merge, or finished it. After a refusal the row says **Merge refused, trying again**. |
+| Needs you | UAM cannot continue. The line below the row says why. |
+
+These rounds share the limit of
+[[guide/agents-and-automation#Failed pipelines|two rounds before your next message]].
+Your message starts the rounds again. While as many Threads work as you allow,
+a message of a Ship waits in
+[[guide/threads#Threads that wait to start|the line]] like any other. Only
+**Needs you** counts as needing you: the sidebar then says **Ship stuck**, and
+so do a notification and an alert, whose kind is `ship`. UAM never approves a
+request, never resolves a discussion and never force-pushes.
+
+**Commits of others.** When someone else adds commits to the request, UAM
+does not merge them and does not bring them here. It tells you how many
+there are. Look at them on the host, then choose **Ship** again to accept
+them.
+
+**Files here.** UAM moves the branch here to the host's copy only when no
+file is uncommitted, no commit is unpushed and no file that Git ignores
+would be replaced. When the merge is due and a tracked file has changes that
+are not committed, the agent is asked once about it. Files that Git does not
+track do not stop the merge.
+
+UAM squash-merges the commit it read, and only into the branch you
+confirmed. If the host refuses the merge, UAM tries once more. A review that
+asks for changes holds the merge, also without branch protection or a rule. A
+new commit waits two minutes on GitHub, and on GitLab when the request has no
+pipeline, because the host can still start checks. When GitLab has a pipeline
+for an older commit only, UAM does not merge, and tells you if none starts.
+After the merge UAM fetches the base branch. The worktree and branch then
+go as described under [Branches and worktrees](#branches-and-worktrees),
+once no page shows the Thread.
+
+**Stop shipping** in the same places ends it. Work that the agent or the
+host already started goes on: a merge that the host already took may still
+finish. A merged or closed request, settling or archiving also ends it, and
+turning the setting off ends the Ship of every Thread. **Stop**, a
+reached budget and a paused queue hold it until your next message, a larger
+budget or **Resume**. A restart of UAM continues it, whatever **Resume
+interrupted turns** says, together with a turn the restart interrupted and its
+own messages that did not reach the agent. When UAM cannot tell if such a
+message arrived, it waits for you in the
+[[guide/running-the-service|paused queue]]. Automatic settlement leaves a
+Thread that ships alone.
+
+UAM reads the request every minute while it moves. While it waits for a
+person, UAM reads it every two minutes in the first hour and then every ten.
+**Refresh** on the pipeline reads it at once. After an error of the host the
+next read waits longer each time, up to 15 minutes. Also without a Ship, UAM
+asks the host once an hour whether the request of a pushed Thread was merged,
+and then fetches its base branch.
+
+Ship needs an `origin` on GitHub or GitLab with `gh` or `glab` signed in,
+and a branch of the Thread's own. If the host does not answer when you choose
+Ship, UAM says why and starts nothing. The names of the branches can have
+letters, digits and `. _ / @ + # -`. One folder ships one Thread at a time. A
+child Thread whose branch its parent merges has no Ship.
 
 ## No Git
 

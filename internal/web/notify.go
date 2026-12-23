@@ -39,6 +39,7 @@ const (
 	noticePermission = "permission"
 	noticeFailed     = "failed"
 	noticeFinished   = "finished"
+	noticeShip       = "ship"
 
 	pushFileName = "web-push.json"
 	// maxPushSubscriptions bounds the stored browsers; the oldest goes first.
@@ -87,9 +88,9 @@ type pushPayload struct {
 }
 
 // noticeKind is what a Task's summary calls for: needs you (a question, a
-// permission, a failure), finished (the turn completed, nothing it started
-// still runs and no queued prompt waits to run next), or nothing. A settled
-// or archived Task calls for nothing.
+// permission, a failure, a Ship that is stuck), finished (the turn completed,
+// nothing it started still runs and no queued prompt waits to run next), or
+// nothing. A settled or archived Task calls for nothing.
 func noticeKind(s SessionSummary) string {
 	if s.Stage != StageActive {
 		return ""
@@ -100,9 +101,15 @@ func noticeKind(s SessionSummary) string {
 	case StateAwaitingAnswer:
 		return noticeQuestion
 	case StateFailed:
-		if s.Retry == nil { // uam goes on by itself
-			return noticeFailed
+		if s.Retry != nil {
+			return "" // uam goes on by itself
 		}
+		return noticeFailed
+	}
+	if s.Ship.needsYou() {
+		return noticeShip
+	}
+	switch s.State {
 	case StateCompleted:
 		if s.SubagentsRunning == 0 && s.BackgroundTasksRunning == 0 && s.Queued == 0 {
 			return noticeFinished
@@ -176,6 +183,10 @@ func (m *Manager) noticeLocked(s *webSession, before, after SessionSummary) {
 	}
 	if kind == noticeFailed && before.Retry != nil && !s.gaveUp && !s.budget.Reached {
 		return // the owner ended the wait
+	}
+	if kind == noticeFinished && noticeKind(before) == noticeShip {
+		// A stuck Ship moves on; no turn ended.
+		return
 	}
 	if kind == noticeFinished && before.State == StateStarting {
 		// Opening a finished Thread's conversation again (a page viewing it
@@ -365,9 +376,9 @@ func (m *Manager) watchedLocked(id string) bool {
 }
 
 // needsYouLocked is the Task list's Needs you count, which the app badge
-// carries: active Tasks waiting on a request, and failed or interrupted ones
-// no visible page has shown since they ended, but for those that wait to
-// start again.
+// carries: active Tasks waiting on a request, ones whose Ship is stuck, and
+// failed or interrupted ones no visible page has shown since they ended, but
+// for those that wait to start again.
 func (m *Manager) needsYouLocked() int {
 	n := 0
 	for _, s := range m.sessions {
@@ -375,7 +386,7 @@ func (m *Manager) needsYouLocked() int {
 			continue
 		}
 		switch st := s.state(); {
-		case st == StateAwaitingPermission || st == StateAwaitingAnswer:
+		case st == StateAwaitingPermission || st == StateAwaitingAnswer || s.shipViewLocked().needsYou():
 			n++
 		case failedOrInterrupted(st) && s.unseenEnd && s.retry == nil && !m.waitsLocked(s):
 			n++
@@ -389,6 +400,7 @@ var noticeLabels = map[string]string{
 	noticePermission: "Needs permission",
 	noticeFailed:     "Error",
 	noticeFinished:   "Finished",
+	noticeShip:       "Ship stuck",
 }
 
 // noticeName is the Thread as a notice names it.
@@ -398,7 +410,8 @@ func noticeName(s *webSession) string { return clipNotice(cmp.Or(s.name, s.title
 // the Thread list uses, and its body, for a Thread that needs the owner: the
 // question, or a permission's kind with the first words of its command. A
 // notice also passes the browser's push service and shows on a locked
-// screen, so arguments, paths and addresses stay in UAM.
+// screen, so arguments, paths and addresses stay in UAM, and with them why a
+// Ship is stuck.
 func noticeText(s *webSession, kind string, ask *Ask) (title, body string) {
 	title = noticeName(s) + ": " + noticeLabels[kind]
 	if ask != nil && (kind == noticeQuestion || kind == noticePermission) {

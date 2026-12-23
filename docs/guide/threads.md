@@ -346,8 +346,9 @@ unresolved rewinds, unseen failures and unsaved work detected above.
 Reopening restarts the seven days.
 
 A Thread on a new UAM worktree branch can settle sooner if its work
-landed on origin's default branch. UAM uses local Git records without
-fetching. A merge still counts even if later reverted. A squash or
+landed on origin's default branch. UAM uses local Git records, and fetches the
+base branch only after [[guide/git-and-gitlab#Ship|the host said]] that the
+Thread's request was merged. A merge still counts even if later reverted. A squash or
 rebase can count when merging would add nothing. A stash on the branch,
 uncommitted changes or uncertain history can prevent cleanup. UAM can
 remove both the worktree and merged local branch. Pin the Thread to

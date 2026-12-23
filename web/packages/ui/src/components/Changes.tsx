@@ -11,6 +11,7 @@ import { useChanges } from './changes/useChanges';
 import { useReview } from './changes/useReview';
 import { useShownFile, type ChangesPlace, type ChangesTurn } from './changes/useShownFile';
 import { Note } from './common';
+import { ShipButton } from './ShipDialog';
 import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
@@ -100,6 +101,7 @@ export function ChangesSheet({
           <span className="flex-1" />
         )}
         {openFile && listed.length > 1 && <FileSteps at={at} count={listed.length} step={shown.step} />}
+        <ShipButton session={session} />
         <Tip label="Refresh">
           <Button size="icon-md" aria-label="Refresh" className="text-muted" onClick={reread}>
             <RefreshCw />

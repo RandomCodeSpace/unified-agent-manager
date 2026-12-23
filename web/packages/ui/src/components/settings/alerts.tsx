@@ -23,6 +23,7 @@ const KINDS: { value: AlertKind; label: string }[] = [
   { value: 'permission', label: 'A Thread needs a permission' },
   { value: 'failed', label: 'A Thread failed' },
   { value: 'finished', label: 'A Thread finished' },
+  { value: 'ship', label: 'The Ship of a Thread is stuck' },
   { value: 'disk', label: 'A disk is nearly full' },
 ];
 

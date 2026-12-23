@@ -30,6 +30,7 @@ import {
 } from '../../api';
 import { cn } from '../../lib/cn';
 import { failureWords } from '../../lib/failure';
+import { SHIP_STUCK, shipStuck } from '../../lib/ship';
 import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
 import { BUDGET_REACHED, STOPPED_BY_YOU, WAITING, commandsLeft, waitingWhy, type ShownState } from '../../lib/tasks';
 import { stopWords } from '../../lib/stop';
@@ -50,7 +51,7 @@ import {
   useMedia,
   type StatusWord,
 } from '../common';
-import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
+import { canRename, shipActions, taskMenuItems, useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { PHONE } from '../ui/dialog';
 import { Menu, type ActionItem } from '../ui/menu';
@@ -113,6 +114,7 @@ function headerState(
   if (session.waiting) return { word: WAITING, detail: waitingWhy(session.waiting) };
   // Working is a still dot in its tone: the one moving mark in the pane is the strip's live line.
   if (turnBusy(state)) icon = <span aria-hidden="true" className="mx-1 size-1.5 rounded-full bg-activity" />;
+  if (!turnBusy(state) && shipStuck(session)) return { word: SHIP_STUCK, detail: session.ship?.reason };
   if (state === 'working' && session.budget?.wrapping_up) {
     detail = 'Wrapping up: budget reached, tools are denied and the agent is writing a handoff';
   } else if (stop) {
@@ -229,7 +231,11 @@ function HeaderState({
     );
   const finished = shown.word === STATE_LABELS.completed;
   const stopped = shown.word === STOPPED_BY_YOU;
-  const status = stopped ? 'Stopped' : shown.word === WAITING ? WAITING : STATE_LABELS[state];
+  const status = stopped
+    ? 'Stopped'
+    : shown.word === WAITING || shown.word === SHIP_STUCK
+      ? shown.word
+      : STATE_LABELS[state];
   return (
     <StateLabel
       status={status as StatusWord}
@@ -297,6 +303,7 @@ export const TaskHeader = memo(
       });
     } else if (evidence)
       work.push({ key: 'changes', label: 'Evidence', icon: <FileDiff />, takesFocus: true, onSelect: onOpenChanges });
+    work.push(...shipActions(session, actions));
     // The server fills the Project's branch link with the Thread's branch, or origin's default one while it is not pushed.
     const branchHref = session.branch_link_url;
     const branch = session.branch ?? project?.branch;

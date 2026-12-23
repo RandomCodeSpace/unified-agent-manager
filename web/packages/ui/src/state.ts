@@ -1066,6 +1066,8 @@ export const SUMMARY_KEYS = Object.keys({
   pinned: 1,
   spec_rev: 1,
   no_settle_suggestion: 1,
+  ship: 1,
+  ship_base: 1,
   diff: 1,
   rerun_of: 1,
   issue: 1,

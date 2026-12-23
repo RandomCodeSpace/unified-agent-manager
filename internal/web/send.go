@@ -160,6 +160,10 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		m.mu.Unlock()
 		return Submission{}, errBudgetReached
 	}
+	if reqID == s.shipDropped {
+		m.mu.Unlock()
+		return Submission{}, errShipStopped
+	}
 	// Behind a message that is back in the queue, or may have arrived, a new
 	// one waits too, until the owner resumes the queue.
 	behind := back || s.uncheckedLocked()
@@ -478,13 +482,16 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		s.originArm = lastTurnOrigin(s)
 	case in.spec != nil:
 		s.specArm, s.originArm = &in.spec.auto, turnSpec
+	case s.ships(reqID):
+		s.originArm = turnShip
 	case !isPeerRequest(reqID):
 		s.originArm = turnOwner
 	default:
 		s.originArm = turnOther
 	}
-	if s.originArm == turnOwner && in.resume == nil && s.spec != nil && s.spec.Pending != nil {
-		// The owner's message takes over from the step that was due.
+	if in.resume == nil && in.spec == nil && !isPeerRequest(reqID) && s.spec != nil && s.spec.Pending != nil {
+		// The owner's message, or their Ship's, takes over from the step that
+		// was due.
 		s.spec.Pending = nil
 		s.specRev++
 		m.persistLocked(s)
@@ -497,6 +504,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		s.setPeerLed(m, false)
 	}
 	s.promptArm = in.uamPrompt()
+	if s.promptArm == "" && s.shipping() && reqID == s.ship.Prompt {
+		s.promptArm = "ship"
+	}
 	// The step's agents, from now: the turn that starts next is the step's.
 	m.recordSpecAgentsLocked(s, in.step)
 	if reask := in.resume != nil && in.resume.state == StateAwaitingAnswer; reask != s.reasked {
@@ -530,6 +540,8 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		m.mu.Lock()
 		if s.ownerStop != 0 {
 			err = errStoppedFirst
+		} else if reqID == s.shipDropped {
+			err = errShipStopped
 		} else if in.spec != nil && !m.specStillSendingLocked(s, in.spec, mark) {
 			// A Hold, Safe, a decline or the switch off while the mark was
 			// saved: the step does not go.

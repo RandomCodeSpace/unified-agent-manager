@@ -420,6 +420,17 @@ func TestUnattendedThreadsNeedALink(t *testing.T) {
 	if res := sendTo(t, c2a, "c2", b2.ID, "two"); res.Failed || !strings.Contains(res.Text, "the owner must link these threads") {
 		t.Fatalf("to a thread turned unattended = %+v", res)
 	}
+
+	// A Thread that ships: its turns push without a question.
+	m3, _, _, _, c3a, b3, _ := twoThreads(t)
+	m3.mu.Lock()
+	m3.sessions[b3.ID].ship = &store.WebShip{State: shipChecks}
+	m3.mu.Unlock()
+	sendTo(t, c3a, "c1", b3.ID, "one")
+	p3 := onlyPair(t, m3)
+	if _, err := m3.MessagePairAction(p3.ID, "allow", false, nil); statusOf(err) != http.StatusConflict {
+		t.Fatalf("allow to a thread that ships, without link = %v", err)
+	}
 }
 
 // One allowance covers pairLimit deliveries; then the next message waits

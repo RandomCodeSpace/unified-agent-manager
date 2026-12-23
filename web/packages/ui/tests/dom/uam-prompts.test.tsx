@@ -153,6 +153,24 @@ describe("UAM's own prompts", () => {
     );
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
   });
+
+  test("a Ship's message is a caption with its exact text behind the chevron, and does not join a restart's", () => {
+    const text = 'Ship this work. Commit everything that belongs to it, and nothing else.';
+    const [r1, t1] = resume(1, 60);
+    const view = show(
+      [owner, found, { id: 's', kind: 'user', time: at(30), text }, r1],
+      [first, { id: 'ts', user_item_id: 's', started_at: at(30), state: 'cancelled', uam_prompt: 'ship' }, t1],
+    );
+    const [note, restarted] = view.getAllByRole('note');
+    expect(note.textContent).toMatch(
+      /^UAM ships this thread · asked the agent to commit, push and open the request · \d{1,2}:41/,
+    );
+    expect(restarted.textContent).toMatch(/^UAM restarted · /);
+    expect(view.queryByText(text)).toBeNull();
+    fireEvent.click(within(note).getByRole('button', { expanded: false }));
+    expect(note.querySelector('pre')?.textContent).toBe(text);
+    expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
+  });
 });
 
 describe('hand-off report', () => {

@@ -823,6 +823,7 @@ func (s *Server) registerGitLabRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/gitlab/refresh", func(w http.ResponseWriter, r *http.Request) {
+		s.m.wakeShips()
 		respond(w, http.StatusOK)(s.m.gitLabState(r.Context(), r.PathValue("id"), true))
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/gitlab/investigate", func(w http.ResponseWriter, r *http.Request) {

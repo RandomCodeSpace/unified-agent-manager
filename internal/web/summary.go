@@ -56,6 +56,7 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 		ArtifactsRevision: s.artifactsRevision,
 		Waiting:           m.waitingLocked(s),
 	}
+	out.Ship, out.ShipBase = s.shipViewLocked(), m.shipBaseLocked(s)
 	out.BranchLinkURL, out.BranchLinkBranch = m.branchLinkLocked(s)
 	if s.setup != nil {
 		out.SetupStartedAt = s.setup.started

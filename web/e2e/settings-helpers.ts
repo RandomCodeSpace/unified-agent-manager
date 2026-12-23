@@ -33,6 +33,7 @@ const UNSET: Record<string, unknown> = {
   ci_fix_loop: false,
   review_feedback: false,
   merge_when_green: false,
+  ship: false,
   gitlab_auto_investigate: false,
   compact_threshold: null,
   branch_prefix: 'uam/',

@@ -333,7 +333,7 @@ func checkGit(ctx context.Context) HealthCheck {
 // GitHub. Without the features that use it a missing one is no problem.
 func (m *Manager) checkGH(ctx context.Context) HealthCheck {
 	set := m.Settings()
-	needed := set.CIFixLoop || set.MergeWhenGreen || set.ReviewFeedback || set.RoutineEvents
+	needed := set.CIFixLoop || set.MergeWhenGreen || set.ReviewFeedback || set.Ship || set.RoutineEvents
 	lacks := func(text, fix string) HealthCheck {
 		if !needed {
 			return HealthCheck{State: healthOK, Text: text + " No feature that is on needs it."}

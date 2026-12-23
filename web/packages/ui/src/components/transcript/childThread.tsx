@@ -15,6 +15,7 @@ import {
   MessageCircleQuestion,
   Pause,
   RotateCw,
+  Ship,
   TriangleAlert,
   X,
   Zap,
@@ -819,11 +820,12 @@ const UAM_PROMPTS: Record<NonNullable<TurnTiming['uam_prompt']>, { one: string; 
     row: 'The agent was asked to continue.',
   },
   wrap: { one: 'asked the agent for a handoff', fold: '', row: '' },
+  ship: { one: 'asked the agent to commit, push and open the request', fold: '', row: '' },
 };
 
 /**
- * The prompts uam sent on its own: the note after a restart and the budget's wrap-up. A muted caption as the wake caption
- * is, never the owner's message, so it has no Edit; its chevron opens the exact text the agent got. Restarts in a row fold
+ * The prompts uam sent on its own: the note after a restart, the budget's wrap-up and a Ship's. A muted caption as the
+ * wake caption is, never the owner's message, so it has no Edit; its chevron opens the exact text the agent got. Restarts in a row fold
  * into one caption with their count, which opens to one row per restart.
  */
 export function UamPromptCaption({ turns, className }: Readonly<{ turns: UamPromptTurn[]; className?: string }>) {
@@ -831,8 +833,12 @@ export function UamPromptCaption({ turns, className }: Readonly<{ turns: UamProm
   const textId = useId();
   const last = turns.at(-1)!;
   const kind = last.timing.uam_prompt ?? 'resume';
-  const wrap = kind === 'wrap';
-  const Icon = wrap ? Gauge : RotateCw;
+  const [Icon, did] =
+    kind === 'wrap'
+      ? [Gauge, ' stopped the work at the budget']
+      : kind === 'ship'
+        ? [Ship, ' ships this thread']
+        : [RotateCw, ' restarted'];
   const dot = <span className="text-faint"> · </span>;
   const same = turns.every((t) => t.timing.uam_prompt === kind);
   const at = last.timing.started_at;
@@ -848,7 +854,7 @@ export function UamPromptCaption({ turns, className }: Readonly<{ turns: UamProm
           onClick={() => setOpen(!open)}
         >
           <Uam />
-          {wrap ? ' stopped the work at the budget' : ' restarted'}
+          {did}
           {turns.length > 1 ? (
             <>
               {` ${turns.length} times `}
@@ -910,7 +916,7 @@ export function CICaption({
   const logId = useId();
   const ci = timing.ci!;
   const review = !!ci.comments;
-  const label = review ? ci.ref : ci.pipeline;
+  const label = review || ci.why ? ci.ref : ci.pipeline;
   const link = ci.url ? (
     <a
       href={ci.url}
@@ -933,6 +939,12 @@ export function CICaption({
             {ci.comments} new review {ci.comments === 1 ? 'comment' : 'comments'}
             <span className="text-faint"> · </span>
             <Uam /> sent {ci.comments === 1 ? 'it' : 'them'} back
+          </>
+        ) : ci.why ? (
+          <>
+            {link} {ci.why}
+            <span className="text-faint"> · </span>
+            <Uam /> asked the agent to solve it ({ci.round} of {ci.of})
           </>
         ) : (
           <>
@@ -957,7 +969,7 @@ export function CICaption({
               className="text-file-link underline-offset-2 hover:underline"
               onClick={() => setOpen(!open)}
             >
-              {open ? 'Hide' : 'Show'} {review ? 'comments' : 'log'}
+              {open ? 'Hide' : 'Show'} {review ? 'comments' : ci.why ? 'message' : 'log'}
             </button>
           </>
         )}

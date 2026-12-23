@@ -259,10 +259,10 @@ func (m *Manager) replyToLocked(caller, target *webSession, msg, text string) (s
 }
 
 // unattended reports whether no person decides s's permission requests: a
-// yolo or assisted Thread, one whose mode is unknown, or one running in
-// autopilot.
+// yolo or assisted Thread, one whose mode is unknown, one running in
+// autopilot, or one that ships, whose pushes the owner's click allowed.
 func unattended(s *webSession) bool {
-	return s.mode == store.ModeYolo || s.mode == store.ModeAssisted || s.modeUnknown || s.execution != nil && s.execution.Mode == "autopilot"
+	return s.shipping() || s.mode == store.ModeYolo || s.mode == store.ModeAssisted || s.modeUnknown || s.execution != nil && s.execution.Mode == "autopilot"
 }
 
 // pairOfLocked returns the pair of the Threads a and b, or a new pending

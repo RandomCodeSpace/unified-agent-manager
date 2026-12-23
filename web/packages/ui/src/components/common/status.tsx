@@ -21,6 +21,7 @@ import {
   Pause,
   RotateCw,
   ShieldQuestionMark,
+  Ship as ShipIcon,
   Square,
   TriangleAlert,
 } from 'lucide-react';
@@ -134,6 +135,7 @@ export function BreathingDot() {
 const STATUS_MARKS = {
   'Needs answer': { icon: MessageCircleQuestion, tone: 'text-attention', rung: 'now' },
   'Needs permission': { icon: ShieldQuestionMark, tone: 'text-attention', rung: 'now' },
+  'Ship stuck': { icon: ShipIcon, tone: 'text-attention', rung: 'now' },
   Starting: { icon: WorkingMark, tone: 'text-activity', rung: 'live' },
   Working: { icon: WorkingMark, tone: 'text-activity', rung: 'live' },
   'Waiting to start': { icon: Hourglass, tone: 'text-faint', rung: 'off' },

@@ -309,7 +309,7 @@ export interface TurnWoke {
   name?: string;
   end: 'finished' | 'settled' | 'archived' | 'not created';
 }
-/** The failed pipeline a uam turn sent back to its Thread (store.TurnCI): `pipeline` is the host's number ("#4182"); `round` of `of` counts the rounds since the owner's last message. A review round has `ref` (the pull or merge request, "pull request #12") and `comments`, the review comments it sent, instead. */
+/** The failed pipeline a uam turn sent back to its Thread (store.TurnCI): `pipeline` is the host's number ("#4182"); `round` of `of` counts the rounds since the owner's last message. A review round has `ref` (the pull or merge request, "pull request #12") and `comments`, the review comments it sent, instead. A Ship's round has `ref`, the rounds and `why`, what keeps the request from merging ("conflicts with main"). */
 export interface TurnCI {
   pipeline?: string;
   url?: string;
@@ -319,6 +319,7 @@ export interface TurnCI {
   of?: number;
   ref?: string;
   comments?: number;
+  why?: string;
 }
 /** A wake turn a branch inherited from its source: the branch has its prompt and no timing of it (store.ForkWake). */
 export interface ForkWake {
@@ -426,7 +427,7 @@ export interface TurnTiming {
   /** The share of the Thread's budget used, in percent, when uam told the agent in this turn to wrap up; absent when it did not. */
   budget_wrap_at?: number;
   /** uam sent the turn's prompt on its own: after a restart (`resume_*`) or at the budget (`wrap`). It is uam's caption, not the owner's message. */
-  uam_prompt?: 'resume_answer' | 'resume_permission' | 'resume' | 'wrap';
+  uam_prompt?: 'resume_answer' | 'resume_permission' | 'resume' | 'wrap' | 'ship';
   /** UAM sent the turn's spec step by itself when the step `after` ended: in Allow all, or in Assisted with the Decision model's reason; `ask`, its request that the agent ask about the tasks Implement left open. */
   spec_auto?: { after: string; mode: 'yolo' | 'assisted'; reason?: string; ask?: boolean };
 }

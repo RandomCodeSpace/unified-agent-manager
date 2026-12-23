@@ -39,10 +39,11 @@ const (
 	turnOther = iota
 	turnOwner
 	turnSpec
+	turnShip // a message of the Thread's Ship (ship.go)
 )
 
 // turnOriginNames are the origins as a turn's timing saves them.
-var turnOriginNames = map[int]string{turnOwner: "owner", turnSpec: "spec"}
+var turnOriginNames = map[int]string{turnOwner: "owner", turnSpec: "spec", turnShip: "ship"}
 
 // lastTurnOrigin is the origin of s's last turn, as its timing saved it.
 func lastTurnOrigin(s *webSession) int {
@@ -471,7 +472,7 @@ func (m *Manager) specAutoAfterTurnLocked(s *webSession) {
 		return
 	}
 	var p *store.WebSpecPending
-	if step, ok := spectools.SkillStep(s.specSkill); ok && s.turnOrigin != turnOther && !s.specSkillAt.Before(s.turnStart) && specSkillTool(s.specSkill) == s.spec.Tool {
+	if step, ok := spectools.SkillStep(s.specSkill); ok && (s.turnOrigin == turnOwner || s.turnOrigin == turnSpec) && !s.specSkillAt.Before(s.turnStart) && specSkillTool(s.specSkill) == s.spec.Tool {
 		p = &store.WebSpecPending{After: step, Ran: true, TasksDone: cloneInt(s.spec.TasksDone), ConvTotal: cloneInt(s.spec.ConvTotal)}
 		s.spec.Last = step
 		if step == "analyze" {

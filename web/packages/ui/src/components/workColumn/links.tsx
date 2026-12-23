@@ -6,12 +6,14 @@ import {
   CircleDot,
   CircleX,
   FileText,
+  GitPullRequest,
   MessagesSquare,
 } from 'lucide-react';
 import { memo, useContext, useId, useState, type ReactNode } from 'react';
-import type { EvidenceCheck, SessionDetail, SpecFeature, SpecIssueRef, SpecTool } from '../../api';
+import type { EvidenceCheck, SessionDetail, Ship, SpecFeature, SpecIssueRef, SpecTool } from '../../api';
 import { cn } from '../../lib/cn';
 import { issueHost } from '../../lib/issues';
+import { shipStuck, shipWords } from '../../lib/ship';
 import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
 import { clockTime } from '../common';
 import {
@@ -35,6 +37,7 @@ export interface WorkLinks {
   charts: number;
   spec?: { tool: SpecTool; feature: SpecFeature } | null;
   issue?: SpecIssueRef;
+  ship?: Ship;
 }
 
 /** What opens from the column: Changes (on a file, or the first), the evidence, published pages, pinned charts, the spec feature. */
@@ -55,7 +58,7 @@ const CHECK_MARK = {
 
 /** Whether the checks and links section has something of this Thread's own: the Project's pinned charts alone open no column. */
 export function hasLinks(links: WorkLinks, gitlab: boolean, linked: boolean) {
-  return !!(links.checks || links.pages || links.spec || links.issue || gitlab || linked);
+  return !!(links.checks || links.pages || links.spec || links.issue || links.ship || gitlab || linked);
 }
 
 /**
@@ -77,12 +80,25 @@ export const LinksSection = memo(function LinksSection({
   const [linkedReader, setLinkedReader] = useState<{ open: boolean; phone: boolean; anchor: HTMLElement } | null>(null);
   if (linkedReader && !linked.available) setLinkedReader(null);
   const readerId = useId();
-  const mrs = [...(gl?.state.merge_requests ?? [])].sort(
-    (a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid,
-  );
+  const mrs = (gl?.state.merge_requests ?? [])
+    .filter((mr) => mr.web_url !== links.ship?.url)
+    .sort((a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid);
   const pipeline = gl?.state.pipeline;
   if (!links.charts && !hasLinks(links, hasGitLab(gl?.state), linked.available)) return null;
-  const { checks, pages, charts, spec, issue } = links;
+  const { checks, pages, charts, spec, issue, ship } = links;
+  // The Ship's request leads, with its state in place of the host's word for it.
+  const shipName = ship?.ref ? ship.ref.charAt(0).toUpperCase() + ship.ref.slice(1) : 'Ship';
+  const shipState = ship ? shipWords(ship) : '';
+  // A state too long for the line goes below the name.
+  const shipRow = (
+    <>
+      <GitPullRequest aria-hidden="true" className={cn(GLYPH, 'text-faint')} />
+      <span className="flex min-w-0 flex-1 flex-wrap items-baseline">
+        <span className="max-w-full truncate text-body">{shipName}</span>
+        <span className={RIGHT}>{shipState}</span>
+      </span>
+    </>
+  );
   const linkRow = (
     key: string,
     href: string,
@@ -146,6 +162,28 @@ export const LinksSection = memo(function LinksSection({
               <span className="min-w-0 flex-1 truncate text-body">{checks.words}</span>
               {checks.at && <span className={RIGHT}>{clockTime(checks.at)}</span>}
             </button>
+          </li>
+        )}
+        {ship && (
+          <li>
+            {ship.url ? (
+              <a
+                href={ship.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`${shipName}: ${shipState.toLowerCase()}`}
+                className={ROW}
+              >
+                {shipRow}
+              </a>
+            ) : (
+              <div className="flex items-start gap-2 py-1 text-ui pointer-coarse:py-3">{shipRow}</div>
+            )}
+          </li>
+        )}
+        {ship && shipStuck({ ship }) && (
+          <li className="py-1 pl-5.5 text-caption text-attention first-letter:uppercase [overflow-wrap:anywhere]">
+            {ship.reason}
           </li>
         )}
         {mrs

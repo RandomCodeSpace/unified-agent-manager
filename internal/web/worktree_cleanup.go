@@ -111,9 +111,11 @@ type worktreeSize struct {
 }
 
 // worktreeState is the Manager's worktree bookkeeping: ops serialises
-// removing and recreating; the rest is under mu.
+// removing and recreating, settling the merged-work sweeps; the rest is
+// under mu.
 type worktreeState struct {
 	ops       sync.Mutex
+	settling  sync.Mutex
 	sizes     map[string]worktreeSize
 	queue     []string
 	measuring bool

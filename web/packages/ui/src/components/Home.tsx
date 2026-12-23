@@ -4,6 +4,7 @@ import { readOnly, type CustomModel, type Project, type SessionSummary } from '.
 import { cn } from '../lib/cn';
 import { formatCredits } from '../lib/cost';
 import { hintPath } from '../lib/fileReferences';
+import { shipWords } from '../lib/ship';
 import {
   byActivity,
   endedUnread,
@@ -203,8 +204,8 @@ type Line = { text: ReactNode; tone: Tone; detail?: string; facts?: ReactNode };
 const GROUPS = [
   { kind: 'answer', label: 'Answers', note: 'The agent asked you something' },
   { kind: 'permission', label: 'Permissions', note: 'Allow or deny one action' },
-  // Needs you without a request: an unread error or interruption, or a Thread message held for your OK.
-  { kind: 'other', label: 'Other', note: 'Stopped, or holding a message' },
+  // Needs you without a request: an unread error or interruption, a Ship that is stuck, or a Thread message held for your OK.
+  { kind: 'other', label: 'Other', note: 'Stopped, stuck, or holding a message' },
 ] as const;
 
 /** "4 need you in other projects · UAM Playground 2, ui-ledger 2", and the way back to every Project. */
@@ -332,6 +333,8 @@ function readyLine({ session }: Row): Line {
     .filter((part) => !(diff?.files && /^\d+ files? changed$/.test(part)) && !outcomeFailures(part))
     .join('; ');
   const status = taskStatus(session, false);
+  const requestState = mr?.draft && mr.state === 'opened' ? 'draft' : statusLabel(mr?.state ?? '');
+  const request = (session.ship ? shipWords(session.ship) : requestState).toLowerCase();
   const text = status.label === 'Finished' && !session.budget?.reached ? said || 'Finished' : status.text;
   return {
     text: text.charAt(0).toUpperCase() + text.slice(1),
@@ -353,7 +356,7 @@ function readyLine({ session }: Row): Line {
         {mr && (
           <span>
             <Sep />
-            MR !{mr.iid} {mr.draft && mr.state === 'opened' ? 'draft' : statusLabel(mr.state).toLowerCase()}
+            MR !{mr.iid} {request}
           </span>
         )}
       </>

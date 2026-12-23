@@ -435,6 +435,7 @@ export const Task = memo(
       charts: project?.charts ?? 0,
       spec: panels.specHeader,
       issue,
+      ship: session.ship,
     };
     const workLinks = useSame(nextLinks, JSON.stringify(nextLinks));
     const linkSession = useSame(session, `${session.id} ${session.state} ${JSON.stringify(session.queue ?? [])}`);

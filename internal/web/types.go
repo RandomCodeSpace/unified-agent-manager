@@ -603,6 +603,11 @@ type SessionSummary struct {
 	// branch. Both are omitted without a link or a branch.
 	BranchLinkURL    string `json:"branch_link_url,omitempty"`
 	BranchLinkBranch string `json:"branch_link_branch,omitempty"`
+	// Ship is the Thread's Ship (ship.go), kept once merged; omitted without
+	// one. ShipBase is the branch a Ship would merge into, omitted for a
+	// Thread that cannot ship.
+	Ship     ShipView `json:"ship,omitzero"`
+	ShipBase string   `json:"ship_base,omitempty"`
 	// Worktree is the git worktree the Thread was started in and the branch
 	// made for it; omitted for a Thread in its Project's folder.
 	Worktree WorktreeInfo `json:"worktree,omitzero"`
@@ -927,8 +932,8 @@ type QueuedPrompt struct {
 	// stopMark is the owner prompt's turnInput.stopMark; not saved, so after
 	// a restart a Thread the owner stopped holds its whole queue.
 	stopMark uint64
-	// ci is the failed pipeline a ci round sends back (ci_loop.go).
-	ci *store.TurnCI
+	// CI is what a ci round sends back (ci_loop.go).
+	CI *store.TurnCI `json:"ci,omitempty"`
 	// step is a queued guided step's agents (turnInput.step); not saved.
 	step *specStep
 	// spec is the spec step uam sends by itself (spec_auto.go).

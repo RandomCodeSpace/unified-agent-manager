@@ -30,7 +30,8 @@ var autoSettleAfter = 7 * 24 * time.Hour
 //
 // A Task with unsaved work, by Settle's rule (putAwayWork), or whose own
 // worktree is not on its branch (strayed), stays active: each due Task's
-// work is read first.
+// work is read first. So does one being shipped (ship.go), which may wait
+// for an approval.
 func (m *Manager) autoSettle() {
 	m.mu.Lock()
 	var due []*webSession
@@ -51,27 +52,76 @@ func (m *Manager) autoSettle() {
 	})
 }
 
-// settleMerged settles every active Thread nothing waits on (unattendedLocked)
-// whose own worktree holds work that has landed on its Project's default
-// branch (mergedTip), without waiting for its quiet week. Settling removes
-// the worktree and, on that proof alone, the branch uam made for the
-// Thread (madeBranch) (kickWorktreeRemoveLocked). It runs in the hourly sweep, off every
-// request path, and reads only the refs on disk: nothing is fetched, and a
-// Project whose default branch is not known is left alone.
+// settleMerged fetches what was merged on the host (fetchMerged) and settles
+// the Threads whose work landed (settleLanded).
 func (m *Manager) settleMerged() {
-	type candidate struct {
-		s                     *webSession
-		id, dir, path, branch string
-	}
+	m.fetchMerged()
+	m.settleLanded()
+}
+
+// landCandidate is an active Thread nothing waits on (unattendedLocked), in a
+// worktree on a branch uam made for it.
+type landCandidate struct {
+	s                     *webSession
+	id, dir, path, branch string
+	// updated are the heads the host replaced for its Ship.
+	updated []string
+}
+
+func (m *Manager) landCandidates() []landCandidate {
 	m.mu.Lock()
-	var due []candidate
+	defer m.mu.Unlock()
+	var due []landCandidate
 	for _, s := range m.sessions {
 		p := m.projects[s.projectID]
 		if p != nil && s.place != nil && s.place.Worktree != "" && !s.place.Existing && m.unattendedLocked(s) {
-			due = append(due, candidate{s, s.id, p.Dir, s.place.Worktree, s.place.Branch})
+			c := landCandidate{s: s, id: s.id, dir: p.Dir, path: s.place.Worktree, branch: s.place.Branch}
+			if s.ship != nil {
+				c.updated = slices.Clone(s.ship.Updated)
+			}
+			due = append(due, c)
 		}
 	}
-	m.mu.Unlock()
+	return due
+}
+
+// fetchMerged fetches the branch a Thread's pull or merge request was merged
+// into on the host, so a merge made there is seen. Only a Thread whose branch
+// was pushed is asked about, once a sweep; without a merged request nothing
+// is fetched for it, and each branch is fetched once.
+func (m *Manager) fetchMerged() {
+	fetched := map[string]bool{}
+	for _, c := range m.landCandidates() {
+		repo, _, err := openRepo(m.ctx, c.path)
+		if err != nil || repo == nil || !m.madeBranch(repo.common, c.branch) || !refExists(m.ctx, repo, "refs/remotes/origin/"+c.branch+"^{commit}") {
+			continue
+		}
+		req, err := m.findRequest(m.ctx, c.path, c.branch, "", true)
+		if err != nil || req == nil {
+			log.Debug("merged request not found", "session", c.id, "error", err)
+			continue
+		}
+		if key := repo.common + "\n" + req.base; !fetched[key] {
+			fetched[key] = true
+			if err := fetchBranch(m.ctx, c.path, req.base); err != nil {
+				log.Warn("merged branch not fetched", "session", c.id, "error", err)
+			}
+		}
+	}
+}
+
+// settleLanded settles every active Thread nothing waits on (unattendedLocked)
+// whose own worktree holds work that has landed on its Project's default
+// branch (mergedTip), without waiting for its quiet week. Settling removes
+// the worktree and, on that proof alone, the branch uam made for the
+// Thread (madeBranch) (kickWorktreeRemoveLocked). It runs in the hourly sweep
+// and after a Ship merged, off every request path, and reads only the refs on
+// disk: nothing is fetched, and a Project whose default branch is not known
+// is left alone.
+func (m *Manager) settleLanded() {
+	m.worktrees.settling.Lock()
+	defer m.worktrees.settling.Unlock()
+	due := m.landCandidates()
 	if len(due) == 0 {
 		return
 	}
@@ -97,7 +147,7 @@ func (m *Manager) settleMerged() {
 		if def == "" || def == c.branch {
 			continue
 		}
-		tip, unproven := mergedTip(m.ctx, c.path, c.branch, def)
+		tip, unproven := mergedTip(m.ctx, c.path, c.branch, def, c.updated...)
 		if tip != "" {
 			merged[c.path], proven[c.s] = tip, true
 		} else if unproven {
@@ -134,7 +184,9 @@ func (m *Manager) settleMerged() {
 //     (the oldest entry of its reflog is another commit): a Thread that
 //     never committed has landed nothing. Every commit its reflog or the
 //     worktree's HEAD reflog names is in the branch's history or in def's:
-//     none was reset or rebased away, or made off the branch.
+//     none was reset or rebased away, or made off the branch. updated are
+//     heads the host itself rebased into the branch for a Ship, so theirs
+//     count as in it.
 //  2. The branch's commit is an ancestor of def (a merge or fast-forward:
 //     def's history has every commit); or, for a squash or a rebase, the
 //     branch differs from its merge base with def and merging it into def
@@ -151,7 +203,7 @@ func (m *Manager) settleMerged() {
 // unproven reports that 1 held and 2 did not: commits kept for want of a
 // proof. A git failure, a cut-off answer or any other doubt keeps
 // everything.
-func mergedTip(ctx context.Context, path, branch, def string) (tip string, unproven bool) {
+func mergedTip(ctx context.Context, path, branch, def string, updated ...string) (tip string, unproven bool) {
 	repo, _, err := openRepo(ctx, path)
 	if err != nil || repo == nil {
 		return "", false
@@ -179,7 +231,7 @@ func mergedTip(ctx context.Context, path, branch, def string) (tip string, unpro
 	// Reflogs too long for one command line fail it, which keeps everything.
 	// shortcut: a rebased branch stays unproven, compare patch IDs if those Threads should settle too.
 	wandered, read := git("reflog", "show", "--format=%H", "HEAD")
-	if read != 0 || !landed(git, strings.Fields(moves+"\n"+wandered), tip, target) {
+	if read != 0 || !landed(git, strings.Fields(moves+"\n"+wandered), tip, target, updated...) {
 		return "", true
 	}
 	if entries, truncated, err := repo.status(ctx); err != nil || truncated || len(entries) > 0 {
@@ -211,13 +263,13 @@ func gitAnswer(ctx context.Context, repo *gitRepo) func(args ...string) (string,
 }
 
 // landed is the part of mergedTip's proof the refs alone give: every commit
-// in held, the ones reflogs name, is in the history of tip or of target,
-// and tip's work is on target (rule 2). Any doubt is false.
-func landed(git func(args ...string) (string, int), held []string, tip, target string) bool {
+// in held, the ones reflogs name, is in the history of tip, of target or of
+// updated, and tip's work is on target (rule 2). Any doubt is false.
+func landed(git func(args ...string) (string, int), held []string, tip, target string, updated ...string) bool {
 	slices.Sort(held)
 	held = slices.Compact(held)
 	if len(held) > 0 {
-		if lost, code := git(append(append([]string{"rev-list", "--max-count=1"}, held...), "--not", tip, target)...); code != 0 || lost != "" {
+		if lost, code := git(append(append([]string{"rev-list", "--max-count=1"}, held...), append([]string{"--not", tip, target}, updated...)...)...); code != 0 || lost != "" {
 			return false
 		}
 	}
@@ -295,7 +347,7 @@ func (m *Manager) settleOne(s *webSession, by string, settleable func(*webSessio
 
 // autoSettleableLocked reports whether the quiet-Task sweep may settle s now.
 func (m *Manager) autoSettleableLocked(s *webSession) bool {
-	return m.now().Sub(s.updatedAt) >= autoSettleAfter && m.unattendedLocked(s)
+	return m.now().Sub(s.updatedAt) >= autoSettleAfter && !s.shipping() && m.unattendedLocked(s)
 }
 
 // unattendedLocked reports whether s is an active Task a sweep may settle:

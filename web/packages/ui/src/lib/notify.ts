@@ -24,7 +24,7 @@ export interface Notice {
   seq: number;
   session_id: string;
   /** `disk` is of no Thread: a disk is nearly full, which an open page says in a line (components/DiskNotice.tsx). */
-  kind: 'question' | 'permission' | 'failed' | 'finished' | 'disk';
+  kind: 'question' | 'permission' | 'failed' | 'finished' | 'ship' | 'disk';
   title: string;
   /** The question or request a Thread that needs you shows. */
   body?: string;

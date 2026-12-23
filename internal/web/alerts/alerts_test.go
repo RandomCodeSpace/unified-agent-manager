@@ -288,7 +288,7 @@ func call(t *testing.T, f *Feature, method, path, body string) (int, string) {
 func TestSettingsShowOnlyTheHost(t *testing.T) {
 	t.Parallel()
 	f, core := quick(store.WebAlerts{})
-	const all = `["question","permission","failed","finished","disk"]`
+	const all = `["question","permission","failed","finished","ship","disk"]`
 	for _, step := range []struct{ body, want string }{
 		{"", `{"on":false,"host":"","format":"json","notices":` + all + `}`},
 		{`{"url":" https://user:` + secret + `@hooks.example.com:8443/` + secret + `?a=` + secret + `#x ","format":"text"}`, `{"on":false,"host":"hooks.example.com:8443","format":"text","notices":` + all + `}`},

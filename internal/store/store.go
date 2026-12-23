@@ -335,7 +335,7 @@ type TurnTiming struct {
 	ID string `json:"id"`
 	// Origin is where the turn came from, for a continuation after a
 	// restart: "owner" (the owner's message), "spec" (a spec step uam
-	// sent), or "" for anything else.
+	// sent), "ship" (a message of the Thread's Ship), or "" for anything else.
 	Origin     string    `json:"origin,omitempty"`
 	UserItemID string    `json:"user_item_id,omitempty"`
 	StartedAt  time.Time `json:"started_at"`
@@ -369,8 +369,8 @@ type TurnTiming struct {
 	// CI is set when uam started the turn to send a failed pipeline back.
 	CI *TurnCI `json:"ci,omitempty"`
 	// UAMPrompt is set when uam sent the turn's prompt on its own: after a
-	// restart (resume_answer, resume_permission or resume) or at the budget
-	// (wrap). The page shows that prompt as uam's caption, not the owner's.
+	// restart (resume_answer, resume_permission or resume), at the budget
+	// (wrap) or for the owner's Ship (ship). The page shows that prompt as uam's caption, not the owner's.
 	UAMPrompt string `json:"uam_prompt,omitempty"`
 	// SpecAuto is set when uam sent a guided spec step by itself.
 	SpecAuto *TurnSpecAuto `json:"spec_auto,omitempty"`
@@ -395,7 +395,8 @@ type TurnSpecAuto struct {
 // TurnCI names the failed pipeline a uam turn sent back to its Thread. A
 // review round sets Ref (the pull or merge request, "pull request #12") and
 // Comments, the review comments it sent, instead of Pipeline, Jobs and the
-// rounds.
+// rounds. A Ship's round sets Ref, the rounds and Why, what keeps the
+// request from merging ("conflicts with main").
 type TurnCI struct {
 	Pipeline string   `json:"pipeline,omitempty"` // "#4182", the host's own number
 	URL      string   `json:"url,omitempty"`
@@ -405,6 +406,7 @@ type TurnCI struct {
 	Of       int      `json:"of,omitempty"`
 	Ref      string   `json:"ref,omitempty"`
 	Comments int      `json:"comments,omitempty"`
+	Why      string   `json:"why,omitempty"`
 }
 
 // WebReviewLoop is what the review loop remembers of a Thread: the review
@@ -425,6 +427,55 @@ type WebCILoop struct {
 	Rounds int      `json:"rounds,omitempty"`
 	Sent   []string `json:"sent,omitempty"`
 }
+
+// WebShip is a Thread's Ship (internal/web/ship.go): the owner's one click to
+// take its branch to a merged pull or merge request, and how far it is.
+type WebShip struct {
+	StartedAt time.Time `json:"started_at"`
+	// Merge is false when the owner chose to have the request opened only.
+	Merge bool `json:"merge,omitempty"`
+	// Branch is shipped into Base of Repo, origin's repository as gh or glab is
+	// given it; all are fixed by the click.
+	Branch string `json:"branch"`
+	Base   string `json:"base"`
+	Repo   string `json:"repo,omitempty"`
+	// Prompt is the request ID of the message that asked the agent to open
+	// the request; empty when one was open already.
+	Prompt string `json:"prompt,omitempty"`
+	State  string `json:"state"`
+	// Reason says what a waiting Ship or one that needs the owner waits for,
+	// and StateAt is since when.
+	Reason  string    `json:"reason,omitempty"`
+	StateAt time.Time `json:"state_at,omitzero"`
+	// Number, Ref ("merge request !5") and URL name the request once read.
+	Number string `json:"number,omitempty"`
+	Ref    string `json:"ref,omitempty"`
+	URL    string `json:"url,omitempty"`
+	// Head is the request's head commit as last read, HeadAt when it was
+	// first read, and MergeTries how often uam tried to merge it, the last
+	// time at MergeAt.
+	Head       string    `json:"head,omitempty"`
+	HeadAt     time.Time `json:"head_at,omitzero"`
+	MergeTries int       `json:"merge_tries,omitempty"`
+	MergeAt    time.Time `json:"merge_at,omitzero"`
+	// UpdateOf is the head uam last asked the host to bring up to date with
+	// Base, at UpdatedAt; Updated are the ones it did (the newest
+	// MaxShipUpdated).
+	UpdateOf  string    `json:"update_of,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
+	Updated   []string  `json:"updated,omitempty"`
+	// TheirHead is the request's head while it has Theirs commits that are not
+	// the Thread's, which the owner was told; Accepted is the one a new click
+	// took.
+	TheirHead string `json:"their_head,omitempty"`
+	Theirs    int    `json:"theirs,omitempty"`
+	Accepted  string `json:"accepted,omitempty"`
+	// Files are the changed files the agent was asked about once.
+	Files []string `json:"files,omitempty"`
+}
+
+// MaxShipUpdated bounds the updated heads a Ship remembers.
+const MaxShipUpdated = 50
 
 // TurnWoke names a started Thread whose end note a uam wake turn delivered.
 type TurnWoke struct {
@@ -641,6 +692,7 @@ type WebState struct {
 	ChildThreads []WebChildThread `json:"child_threads,omitempty"`
 	CILoop       *WebCILoop       `json:"ci_loop,omitempty"`
 	Review       *WebReviewLoop   `json:"review,omitempty"`
+	Ship         *WebShip         `json:"ship,omitempty"`
 	// RoutineID is the routine whose run created this Task; empty
 	// otherwise.
 	RoutineID string `json:"routine_id,omitempty"`

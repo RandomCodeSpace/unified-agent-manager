@@ -258,10 +258,16 @@ func (s Settings) ResumesIn(mode string, unknown bool) bool {
 	return s.ResumeTurns == store.ResumeAlways || s.ResumeTurns == "" && mode == string(store.ModeYolo) && !unknown
 }
 
+// resumesLocked reports whether an interrupted turn of s goes on after a
+// restart: as Settings say, and a Ship's always. The caller holds mu.
+func (m *Manager) resumesLocked(s *webSession) bool {
+	return m.settings.resumes(s) || s.shipping()
+}
+
 // The caller holds m.mu. Recheck after a slow provider open or git write.
 func (m *Manager) canResumeLocked(r *interruptedTurn) bool {
 	s := r.s
-	return m.settings.resumes(s) && !m.closed && !s.removed && s.stage == StageActive &&
+	return m.resumesLocked(s) && !m.closed && !s.removed && s.stage == StageActive &&
 		s.state() == StateInterrupted && s.turnSeq == r.seq && s.convID != "" &&
 		s.routineID == "" && s.ownerStop == 0 && !s.budget.Reached && s.wrap == nil &&
 		m.uamSendGuardLocked(s) == nil
