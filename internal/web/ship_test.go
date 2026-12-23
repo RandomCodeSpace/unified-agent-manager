@@ -57,6 +57,7 @@ type shipHost struct {
 	going  bool   // GitHub's list still has a run that has not finished
 	late   bool   // GitHub lists no run of the head yet
 	merged bool   // the GitLab pipeline is one of the merged result
+	of     string // the head that this result was made of, when it is an older one
 	slow   bool   // a merge the host took is not finished
 	down   bool   // git cannot reach the host: a read is meant to fail
 	lists  int    // how often a Ship read GitLab's list of requests
@@ -379,6 +380,8 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case endpoint == project:
 		send(map[string]any{"id": 42, "path_with_namespace": shipRepoPath})
+	case h.other != "" && endpoint == project+"/repository/commits/"+h.other:
+		send(map[string]any{"parent_ids": []string{h.rev("main"), cmp.Or(h.of, h.head())}})
 	case endpoint == "user":
 		send(map[string]any{"username": "me"})
 	case strings.HasPrefix(endpoint, project+"/merge_requests?") && strings.Contains(endpoint, "target_branch="):
@@ -826,14 +829,15 @@ func TestShipFixesAMergedResultPipeline(t *testing.T) {
 	if v := h.view(); v.State != shipFixing || v.Round != 1 {
 		t.Fatalf("ship = %+v", v)
 	}
+	before := h.head()
 	text := h.turn(2, func() { h.push("work.txt", "fixed\n") })
 	if !strings.Contains(text, "Failed jobs:\n> unit\n") || !strings.Contains(text, "FAIL: TestWork") || !strings.Contains(text, "merged with main") {
 		t.Fatalf("round = %s", text)
 	}
 	// GitLab still names the pipeline of the head before: nobody is needed.
-	h.set(func(h *shipHost) { h.run-- })
+	h.set(func(h *shipHost) { h.run, h.of = h.run-1, before })
 	h.want(shipChecks, "")
-	h.set(func(h *shipHost) { h.run++ })
+	h.set(func(h *shipHost) { h.run, h.of = h.run+1, "" })
 	h.pass()
 	if v := h.view(); v.State != shipFixing || v.Round != 2 {
 		t.Fatalf("after the second pipeline = %+v", v)
@@ -1963,21 +1967,29 @@ func TestReadGitHubShipStates(t *testing.T) {
 func TestReadGitLabShipStates(t *testing.T) {
 	t.Parallel()
 	for body, want := range map[string]shipState{
-		// Another commit's pipeline says nothing, one of the merged result only
-		// that it has not passed.
+		// Another commit's pipeline says nothing. That of a merged result counts
+		// when it is made of the head: b is, c is of an older one, d is gone.
 		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"b"}}`:                                     {state: "open", late: true},
-		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"b","ref":"refs/merge-requests/5/merge"}}`: {state: "open"},
+		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"b","ref":"refs/merge-requests/5/merge"}}`: {state: "open", checks: checksPassed},
+		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"c","ref":"refs/merge-requests/5/merge"}}`: {state: "open", late: true},
+		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"failed","sha":"c","ref":"refs/merge-requests/5/merge"}}`:  {state: "open", late: true},
+		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"d","ref":"refs/merge-requests/5/merge"}}`: {state: "open", late: true},
 		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"failed","sha":"b","ref":"refs/merge-requests/5/merge"}}`:  {state: "open", checks: checksFailed, failed: []string{"pipeline #9 failed"}},
 		`{"state":"locked","detailed_merge_status":"mergeable"}`:                                                                      {state: "open"},
 		`{"state":"opened","detailed_merge_status":"requested_changes","head_pipeline":{"id":9,"status":"manual"}}`:                   {state: "open", hold: shipDiscussions, checks: checksFailed, failed: []string{"pipeline #9 waits for a manual job"}},
 		`{"state":"opened","detailed_merge_status":"conflict","merge_status":"cannot_be_merged","has_conflicts":true}`:                {state: "open", hold: holdConflict},
 		`{"state":"opened","detailed_merge_status":"conflict","merge_status":"cannot_be_merged_recheck","has_conflicts":false}`:       {state: "open", hold: holdChecking},
 		`{"state":"opened","detailed_merge_status":"conflict","merge_status":"cannot_be_merged_recheck","has_conflicts":true}`:        {state: "open", hold: holdChecking},
+		`{"state":"opened","detailed_merge_status":"checking","merge_status":"checking","has_conflicts":true}`:                        {state: "open", hold: holdChecking},
 		`{"state":"opened","detailed_merge_status":"ci_still_running","head_pipeline":{"id":9,"status":"pending"}}`:                   {state: "open", hold: holdChecking, checks: checksRunning},
 		`{"state":"opened","detailed_merge_status":"not_approved","has_conflicts":true,"head_pipeline":{"id":9,"status":"canceled"}}`: {state: "open", hold: holdConflict, checks: checksFailed, failed: []string{"pipeline #9 canceled"}},
 		`{"state":"opened","detailed_merge_status":"security_policy_violations","head_pipeline":{"id":9,"status":"success"}}`:         {state: "open", hold: shipPolicy, checks: checksPassed},
 	} {
-		gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{"projects/group%2Fsub%2Frepo/merge_requests/5": {body: body}})
+		gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{
+			"projects/group%2Fsub%2Frepo/merge_requests/5":     {body: body},
+			"projects/group%2Fsub%2Frepo/repository/commits/b": {body: `{"parent_ids":["main","a"]}`},
+			"projects/group%2Fsub%2Frepo/repository/commits/c": {body: `{"parent_ids":["main","older"]}`},
+		})
 		got, err := readGitLabShip(t.Context(), gate, "5")
 		noErr(t, err)
 		if got.state != want.state || got.hold != want.hold || got.late != want.late || got.checks != want.checks || !slices.Equal(got.failed, want.failed) || got.pipeline.ID != 0 && !got.merged && got.pipeline.SHA != got.head {
@@ -1986,5 +1998,12 @@ func TestReadGitLabShipStates(t *testing.T) {
 	}
 	if _, err := readGitLabShip(t.Context(), gitLabClientFake(t, nil), "5"); err == nil {
 		t.Error("a missing request was read")
+	}
+	// Not known is not "of another head", which would end the Ship.
+	if _, err := readGitLabShip(t.Context(), gitLabClientFake(t, map[string]gitLabFixtureResponse{
+		"projects/group%2Fsub%2Frepo/merge_requests/5":     {body: `{"state":"opened","sha":"a","head_pipeline":{"id":9,"status":"running","sha":"b","ref":"refs/merge-requests/5/merge"}}`},
+		"projects/group%2Fsub%2Frepo/repository/commits/b": {status: http.StatusForbidden, body: `{}`},
+	}), "5"); err == nil {
+		t.Error("the merged result was not read, and nobody was told")
 	}
 }

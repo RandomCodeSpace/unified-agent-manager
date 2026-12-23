@@ -201,8 +201,8 @@ func (m *Manager) defaultGitLabHost(ctx context.Context) string {
 	return ""
 }
 
-// gitLabProjectForHost finds a registered project whose GitLab origin matches
-// host, first one with the same port, so Settings → GitLab can reuse its API base
+// gitLabProjectForHost finds a registered project whose GitLab has its sign-in at
+// host, with its port, so Settings → GitLab can reuse its API base
 // (e.g., custom port or local loopback instance) when no project_id is specified.
 func (m *Manager) gitLabProjectForHost(ctx context.Context, host string) (glabGate, bool) {
 	m.mu.Lock()
@@ -214,17 +214,12 @@ func (m *Manager) gitLabProjectForHost(ctx context.Context, host string) (glabGa
 	}
 	m.mu.Unlock()
 	slices.Sort(dirs)
-	var other glabGate
 	for _, dir := range dirs {
-		gate, ok := m.glab.origin(ctx, dir)
-		if ok && gate.glabHost() == host {
+		if gate, ok := m.glab.origin(ctx, dir); ok && gate.glabHost() == host {
 			return gate, true
 		}
-		if ok && gate.Host == host && other.Host == "" {
-			other = gate
-		}
 	}
-	return other, other.Host != ""
+	return glabGate{}, false
 }
 
 // cleanGitLabHost is raw as a bare lower-case host name (an https:// prefix

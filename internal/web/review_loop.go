@@ -683,33 +683,37 @@ func (m *Manager) readGitLabReview(ctx context.Context, dir, branch, base string
 	}
 	if merge && req.unresolved == 0 && !req.draft {
 		var view struct {
-			Status   string `json:"detailed_merge_status"`
-			SHA      string `json:"sha"`
-			Pipeline *struct {
-				Status string `json:"status"`
-				SHA    string `json:"sha"`
-				Ref    string `json:"ref"`
-			} `json:"head_pipeline"`
+			Status   string                  `json:"detailed_merge_status"`
+			SHA      string                  `json:"sha"`
+			Pipeline *gitLabPipelineResponse `json:"head_pipeline"`
 		}
 		_, err := gitLabGetJSON(ctx, gate, project+"/merge_requests/"+req.number, &view)
 		// After a push GitLab names the pipeline of the commit before until it
 		// starts one for the new head.
 		req.head = view.SHA
 		if p := view.Pipeline; err == nil && view.Status == "mergeable" && p != nil && p.Status == "success" {
-			req.green = p.SHA == view.SHA || strings.HasSuffix(p.Ref, "/merge") && gitLabResultHolds(ctx, gate, p.SHA, view.SHA)
+			own, err := gitLabPipelineOf(ctx, gate, p, view.SHA)
+			req.green = err == nil && own
 		}
 	}
 	return req, nil
 }
 
-// gitLabResultHolds reports whether result, the commit of a merged result, is of
-// head: GitLab makes it from the target and the head of the request.
-func gitLabResultHolds(ctx context.Context, gate glabGate, result, head string) bool {
+// gitLabPipelineOf reports whether p is of head: its own pipeline, or one of the
+// merged result, whose commit GitLab makes from the target and the head.
+func gitLabPipelineOf(ctx context.Context, gate glabGate, p *gitLabPipelineResponse, head string) (bool, error) {
+	if p.SHA == head || !strings.HasSuffix(p.Ref, "/merge") {
+		return p.SHA == head, nil
+	}
 	var commit struct {
 		Parents []string `json:"parent_ids"`
 	}
-	_, err := gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/repository/commits/"+url.PathEscape(result), &commit)
-	return err == nil && slices.Contains(commit.Parents, head)
+	_, err := gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/repository/commits/"+url.PathEscape(p.SHA), &commit)
+	var refused *gitLabAPIError
+	if errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
+		return false, nil // GitLab has it no more: a newer one took its place
+	}
+	return slices.Contains(commit.Parents, head), err
 }
 
 // gitLabNote is a note of a merge request discussion.

@@ -1859,8 +1859,8 @@ type Interaction struct {
 	// Secret is set on a question whose one answer goes to a command and
 	// never to the agent. No event, record, note or log may carry the answer.
 	Secret *SecretRequest `json:"secret,omitempty"`
-	// PathAccess is the access ("read", "write" or "shell") of a request to
-	// use paths outside the workspace.
+	// PathAccess is the access ("read", "write" or "shell", "path" when it is not
+	// named) of a request to use paths outside the workspace.
 	PathAccess string `json:"path_access,omitempty"`
 	// Command is the command text of a shell request and Cwd the folder it
 	// runs in, when the provider says; URLs are the addresses a fetch request

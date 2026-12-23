@@ -230,8 +230,8 @@ func TestGlabStatusUnavailable(t *testing.T) {
 		if gate, ok := m.gitLabProjectForHost(t.Context(), "gitlab.example.test:8443"); !ok || gate.base != "https://gitlab.example.test:8443" {
 			t.Errorf("project = %+v", gate)
 		}
-		if gate, ok := m.gitLabProjectForHost(t.Context(), "gitlab.example.test"); !ok || gate.Host != "gitlab.example.test" {
-			t.Errorf("project of the host = %+v, %v", gate, ok)
+		if gate, ok := m.gitLabProjectForHost(t.Context(), "gitlab.example.test"); ok {
+			t.Errorf("a project on another port = %+v", gate)
 		}
 	})
 	// What is not about the credential is not said of it.

@@ -884,15 +884,15 @@ func readGitLabShip(ctx context.Context, gate glabGate, number string) (shipStat
 	if v.state != "merged" && v.state != "closed" {
 		v.state = "open" // or locked, while it merges
 	}
-	// Only the head's own pipeline counts. One of the merged result has a
-	// commit of its own: it never lets a merge through, and holds one until it
-	// has passed.
-	p := view.Pipeline
-	own := p != nil && p.SHA == view.SHA
-	result := p != nil && strings.HasSuffix(p.Ref, "/merge")
-	v.late = p != nil && !own && !result
-	if own || result && p.Status != "success" {
-		v.pipeline, v.merged = *p, !own
+	if p := view.Pipeline; p != nil {
+		own, err := gitLabPipelineOf(ctx, gate, p, view.SHA)
+		if err != nil {
+			return shipState{}, err
+		}
+		v.late = !own
+	}
+	if p := view.Pipeline; p != nil && !v.late {
+		v.pipeline, v.merged = *p, p.SHA != view.SHA
 		switch p.Status {
 		case "success":
 			v.checks = checksPassed
@@ -907,7 +907,7 @@ func readGitLabShip(ctx context.Context, gate glabGate, number string) (shipStat
 		}
 	}
 	// Until GitLab has tried the new head, a conflict is that of the one before.
-	recheck := strings.HasPrefix(view.Check, "cannot_be_merged_recheck")
+	recheck := view.Check != "" && view.Check != "cannot_be_merged"
 	switch view.Status {
 	case "mergeable":
 	case "conflict":
@@ -1479,12 +1479,6 @@ func (m *Manager) sendGitLabShipFailure(ctx context.Context, id string, ship *st
 		return false, err
 	}
 	p := v.pipeline
-	if v.merged && m.now().Sub(ship.HeadAt) < shipOpenWait && m.ciSent(id, ciPipelineKey(gate, p.ID)) {
-		// GitLab names the pipeline of the head before until it starts one for
-		// this head: a commit of the merged result does not tell which it is.
-		m.shipTo(id, ship, shipChecks, "")
-		return true, nil
-	}
 	snapshot, err := readGitLabPipelineAt(ctx, gate, p.SHA, p.Ref, p.ProjectID, p.ID)
 	m.gitLabRememberBackoff(gate.Host, err)
 	if err != nil {

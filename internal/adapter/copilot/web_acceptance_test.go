@@ -206,6 +206,20 @@ func TestShellRequestFolderComesFromTheCall(t *testing.T) {
 			if ix := h.sink.interaction("permission"); ix == nil || ix.Command != "git push -u origin uam/work" || ix.Cwd != tc.want {
 				t.Fatalf("permission = %+v, want the folder %q", ix, tc.want)
 			}
+			// The same words from a subagent have no folder, and its end is not the call's.
+			agent, theirs := "agent", request
+			theirs.RequestID = "theirs"
+			h.fs.onEvent(copilot.SessionEvent{ID: "their request", AgentID: &agent, Data: &theirs})
+			if ix := h.sink.interaction("theirs"); ix == nil || ix.Cwd != "" {
+				t.Fatalf("permission of a subagent = %+v", ix)
+			}
+			h.fs.onEvent(copilot.SessionEvent{ID: "their end", AgentID: &agent, Data: &rpc.ToolExecutionCompleteData{ToolCallID: in.ToolCallID}})
+			c.mu.Lock()
+			kept := c.shellDirs["call_2"]
+			c.mu.Unlock()
+			if kept != tc.want {
+				t.Fatalf("kept %q after the end of a subagent's call, want %q", kept, tc.want)
+			}
 			h.fs.onEvent(ev("done", &rpc.ToolExecutionCompleteData{ToolCallID: in.ToolCallID}))
 			c.mu.Lock()
 			defer c.mu.Unlock()
@@ -213,6 +227,29 @@ func TestShellRequestFolderComesFromTheCall(t *testing.T) {
 				t.Fatalf("kept after the call: %v", c.shellDirs)
 			}
 		})
+	}
+}
+
+// A call that did not run, or that runs elsewhere, has not the folder of an
+// earlier one with its ID.
+func TestShellFolderIsOfTheLastCall(t *testing.T) {
+	t.Parallel()
+	call := func(args map[string]any) copilot.PreToolUseHookInput {
+		args["command"] = "git push"
+		return copilot.PreToolUseHookInput{ToolCallID: "call", ToolName: "bash", WorkingDirectory: "/work", ToolArgs: args}
+	}
+	for name, again := range map[string]func(*conversation){
+		"refused": func(c *conversation) { c.noteShellDir(call(map[string]any{}), false) },
+		"a shell": func(c *conversation) { c.noteShellDir(call(map[string]any{"shellId": "build"}), true) },
+	} {
+		c := &conversation{}
+		c.noteShellDir(call(map[string]any{}), true)
+		if c.shellDirs["call"] != "/work" {
+			t.Fatalf("%s: before = %v", name, c.shellDirs)
+		}
+		if again(c); len(c.shellDirs) != 0 {
+			t.Errorf("%s: after = %v", name, c.shellDirs)
+		}
 	}
 }
 
