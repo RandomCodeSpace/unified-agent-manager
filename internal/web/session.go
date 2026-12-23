@@ -188,8 +188,8 @@ type webSession struct {
 	planVersion uint64
 	// eventAt is the last provider event, to the minute.
 	eventAt time.Time
-	// unseenEnd is set when the Task failed or was interrupted while no page
-	// had it open, until one opens it (notify.go). It survives a restart.
+	// unseenEnd is set when the Task's turn ended while no visible page
+	// showed it, until one does (noteEndLocked). It survives a restart.
 	unseenEnd bool
 	// finishedHold is the Finished notice that waits for a turn Copilot may
 	// start once the last background task ended (notify.go); nil otherwise.

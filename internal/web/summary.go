@@ -50,6 +50,7 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 		TitleJob:          s.titleJob,
 		TitleKept:         s.titleKept,
 		MessagesHeld:      m.heldMessagesLocked(s.id),
+		Unread:            s.unseenEnd && s.stage == StageActive,
 		Artifacts:         s.artifacts,
 		ArtifactsRevision: s.artifactsRevision,
 	}

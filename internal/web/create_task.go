@@ -841,12 +841,7 @@ func spawnRoom(cfg *store.Config, rec store.SessionRecord) error {
 // for its creator when s's turn ends or s leaves the active stage. Nothing
 // is queued for a creator that is no longer active. The caller holds mu.
 func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
-	// A turn ends only when one ran since the last end: opening the
-	// conversation (starting) is no turn, so a reopen the provider refuses
-	// ends none, and neither does a send that was undone. A turn whose
-	// subagents still run has not ended for the creator: its reply only says
-	// what it waits for, and its end is told when they have ended.
-	ran := s.turnRan || turnRunning(before.State)
+	ended, ran := s.turnEnded(before, after), s.turnRan || turnRunning(before.State)
 	s.turnRan = !s.sendUndone && (turnRunning(after.State) || ran && (after.State == StateStarting || after.SubagentsRunning > 0))
 	parent := m.sessions[s.spawnedBy]
 	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
@@ -863,7 +858,7 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 		return
 	case before.Stage == StageActive && after.Stage != StageActive:
 		end, code = "was "+stageVerb(after.Stage), after.Stage
-	case s.sendUndone || after.Stage != StageActive || !ran || busy(after.State) || after.SubagentsRunning > 0 || after.State == StateIdle || after.State == StateClosed:
+	case after.Stage != StageActive || !ended:
 		return
 	case after.State == StateCancelled && after.StopReason == stopOwner:
 		end, code, wake = "ended its turn: stopped by the owner", "owner", false
@@ -906,6 +901,17 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 		m.count("child_end_notes")
 		m.wakeCreatorLocked(m.sessions[s.spawnedBy])
 	}
+}
+
+// turnEnded reports whether s's turn ended with the change from before to
+// after. A turn ends only when one ran since the last end: opening the
+// conversation (starting) is no turn, so a reopen the provider refuses ends
+// none, and neither does a send that was undone. A turn whose subagents
+// still run has not ended: its reply only says what it waits for, and it
+// ends when they have. childEndLocked, last to read it, keeps turnRan.
+func (s *webSession) turnEnded(before, after SessionSummary) bool {
+	return !s.sendUndone && (s.turnRan || turnRunning(before.State)) && !busy(after.State) && after.SubagentsRunning == 0 &&
+		after.State != StateIdle && after.State != StateClosed
 }
 
 func diffFiles(d *DiffStat) int {

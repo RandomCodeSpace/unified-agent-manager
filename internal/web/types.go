@@ -667,6 +667,9 @@ type SessionSummary struct {
 	// Worktree is the git worktree the Thread was started in and the branch
 	// made for it; omitted for a Thread in its Project's folder.
 	Worktree WorktreeInfo `json:"worktree,omitzero"`
+	// Unread is set when an active Task's turn ended while no visible page
+	// showed it, until one does or the owner marks it as read (notify.go).
+	Unread bool `json:"unread,omitempty"`
 	// Outcome is a one-line summary of the last completed turn: a short
 	// phrase from the Utility model, when one ran, then what the turn's tool
 	// calls show (files changed, tests, failed commands). Omitted while a

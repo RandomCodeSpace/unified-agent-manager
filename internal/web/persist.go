@@ -64,6 +64,7 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 		// Not yet (or no longer) listed; Create publishes it once registered.
 		return
 	}
+	m.noteEndLocked(s, before, after)
 	if queue {
 		m.broadcastLocked("queue", s.id, func(seq uint64) any {
 			return queueEvent{Seq: seq, SessionID: s.id, Queue: s.queueSnapshot(), Paused: s.queuePaused}
