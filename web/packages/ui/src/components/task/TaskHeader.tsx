@@ -331,6 +331,7 @@ export const TaskHeader = memo(
         label: chartsOpen ? 'Close pinned charts' : 'Pinned charts',
         hint: chartsOpen ? undefined : String(pinned),
         icon: <ChartLine />,
+        takesFocus: !chartsOpen,
         onSelect: onToggleCharts,
       });
     const published = session.artifacts ?? 0;
@@ -340,6 +341,7 @@ export const TaskHeader = memo(
         label: artifactsOpen ? 'Close published pages' : 'Published pages',
         hint: artifactsOpen ? undefined : String(published),
         icon: <AppWindow />,
+        takesFocus: !artifactsOpen,
         onSelect: onToggleArtifacts,
       });
     if (spec && !elsewhere)
@@ -349,6 +351,7 @@ export const TaskHeader = memo(
           ? `Close ${spec.tool === 'speckit' ? 'feature' : 'change'}`
           : `${SPEC_TOOL_LABEL[spec.tool]}: ${headerWords(spec.feature)}`,
         icon: <FileText />,
+        takesFocus: !specOpen,
         onSelect: onToggleSpec,
       });
 
