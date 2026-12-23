@@ -17,6 +17,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 const (
@@ -66,7 +67,7 @@ var surfaceTool = agentapi.HostTool{
 		"Read the uam skill's references/surfaces.md before the first call. A Button press comes back later as a prompt starting " + strings.TrimSpace(surfaceActionPrefix) + ". " +
 		"Once drawn, change values with updateDataModel at a path rather than redrawing.",
 	Parameters: toolSchema([]string{"messages"}, map[string]any{
-		"messages": listProp(fmt.Sprintf("A2UI messages applied in order, all or none; each has version \"1.0\" and one of createSurface, updateComponents, updateDataModel, deleteSurface. One createSurface per call; at most %d KiB in all.", maxSurfaceCall>>10),
+		"messages": feature.ListProp(fmt.Sprintf("A2UI messages applied in order, all or none; each has version \"1.0\" and one of createSurface, updateComponents, updateDataModel, deleteSurface. One createSurface per call; at most %d KiB in all.", maxSurfaceCall>>10),
 			map[string]any{"type": "object"}),
 	}),
 }

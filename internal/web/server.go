@@ -588,21 +588,7 @@ func writeError(w http.ResponseWriter, status int, msg string) { feature.WriteEr
 func writeFailure(w http.ResponseWriter, err error) { feature.WriteFailure(w, err) }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(r.Body)
-	if err := dec.Decode(v); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, "request body is too large")
-			return false
-		}
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
-		return false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
-		return false
-	}
-	return true
+	return feature.DecodeBody(w, r, v)
 }
 
 // decodeOptionalBody is decodeBody for a body that may be empty, which

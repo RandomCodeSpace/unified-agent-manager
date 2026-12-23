@@ -25,8 +25,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // uam_chart is the host tool through which a Task shows the owner a line or
@@ -75,9 +75,9 @@ var chartTool = agentapi.HostTool{
 		"x_label": stringProp(fmt.Sprintf("The x axis title, up to %d characters.", maxChartLabel)),
 		"y_label": stringProp(fmt.Sprintf("The y axis title, up to %d characters.", maxChartLabel)),
 		"x":       stringProp("Required for line/bar: the field holding each row's x value, a CSV column or JSON object key. Rows keep their order."),
-		"y": listProp(fmt.Sprintf("Required for line/bar: the fields holding the numbers, one series each, 1 to %d.", maxChartSeries),
+		"y": feature.ListProp(fmt.Sprintf("Required for line/bar: the fields holding the numbers, one series each, 1 to %d.", maxChartSeries),
 			map[string]any{"type": "string"}),
-		"data": listProp("Required for line/bar: the rows, objects holding the x and y fields.", map[string]any{"type": "object"}),
+		"data": feature.ListProp("Required for line/bar: the rows, objects holding the x and y fields.", map[string]any{"type": "object"}),
 		"options": map[string]any{"type": "object", "description": "For kind echarts only: an Apache ECharts option object with 1 to 32 series. Use line, bar, scatter, heatmap, pie (including donut), boxplot, treemap or sankey. Use Mermaid for graphs and trees. " +
 			fmt.Sprintf("The whole call, options included, is at most %d KiB of JSON; at most 32 levels and 20000 JSON values. ", agentapi.MaxHostToolArguments>>10) + "Use explicit axes/coordinates. No maps, custom series, external assets or JavaScript."},
 	}),
@@ -527,28 +527,8 @@ func (m *Manager) chartFile(taskID, callID string) string {
 	return filepath.Join(m.taskUploadDir(taskID), chartsDir, hex.EncodeToString(sum[:16])+".json")
 }
 
-// writePrivateJSON replaces path with v's JSON, owner-only, creating its
-// directories under root.
 func writePrivateJSON(root, path string, v any) error {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	rel, err := filepath.Rel(root, filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	dir := root
-	for _, part := range append([]string{"."}, strings.Split(rel, string(filepath.Separator))...) {
-		dir = filepath.Join(dir, part)
-		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-			return err
-		}
-		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-			return fmt.Errorf("%s is not a directory", dir)
-		}
-	}
-	return atomicfile.Write(path, ".chart-*", data)
+	return feature.WritePrivateJSON(root, path, v)
 }
 
 // chartCall runs a uam_chart call of the Task taskID.
