@@ -25,10 +25,9 @@ func waitingRetry(t *testing.T) (m *Manager, prov *agenttest.Provider, st *store
 	failTurn(conv, agentapi.ErrorRateLimit)
 	waitWorks(t, m, busy)
 	m.mu.Lock()
-	m.sessions[failed.ID].retry.At = time.Now()
+	m.armRetryLocked(m.sessions[failed.ID], &FailureRetry{At: time.Now(), Attempt: 1, Of: 3})
 	m.mu.Unlock()
-	fireRetry(t, m, failed.ID)
-	pause()
+	waitUntil(t, "the due retry", func() bool { return len(conv.Sends()) != 1 || mustSummary(t, m, failed.ID).Waiting.Retry })
 	if sent := conv.Sends(); len(sent) != 1 {
 		t.Fatalf("the retry took a place that is not free: %q", sent)
 	}
@@ -143,11 +142,12 @@ func TestAPeerMessageGoesAfterAWaitingRetry(t *testing.T) {
 	}
 }
 
-// A restart keeps a retry that waits for a place, and what is queued behind
-// it. It holds no planned restart back.
+// A restart keeps a retry that waits for a place, its place before what began
+// later, and what is queued behind it. It holds no planned restart back.
 func TestAWaitingRetrySurvivesARestart(t *testing.T) {
 	t.Parallel()
 	m, _, st, failed, busy := waitingRetry(t)
+	late := launchNamed(t, m, failed.ProjectID, "late", func(r *CreateRequest) { r.routineID = "routine" })
 	m.mu.Lock()
 	holds := m.holdsRestartLocked(m.sessions[failed.ID])
 	m.mu.Unlock()
@@ -159,9 +159,5 @@ func TestAWaitingRetrySurvivesARestart(t *testing.T) {
 	p.AddConversation(failed.ConversationID, nil)
 	p.AddConversation(busy.ConversationID, nil)
 	next := startManager(t, st, p)
-	if d := detail(t, next, failed.ID); d.State != StateFailed || d.Retry == nil || queueTexts(d) != "behind" {
-		t.Fatalf("after the restart: %s, %+v, %q", d.State, d.Retry, queueTexts(d))
-	}
-	fireRetry(t, next, failed.ID)
-	inTurn(t, next, p, step{failed, rateContinuation}, step{failed, "behind"})
+	inTurn(t, next, p, step{failed, rateContinuation}, step{failed, "behind"}, step{late, "late"})
 }

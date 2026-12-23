@@ -2,9 +2,11 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
@@ -120,9 +122,25 @@ func TestAPlannedRestartKeepsAWaitingContinuation(t *testing.T) {
 	}
 }
 
+// heldRead has p's reads of a conversation's record wait for release.
+func heldRead(p *agenttest.Provider) (reading chan struct{}, release func()) {
+	reading, held := make(chan struct{}), make(chan struct{})
+	p.SetReadHook(func(ctx context.Context, _ agentapi.ReadRequest) (agentapi.History, error) {
+		close(reading)
+		select {
+		case <-held:
+			return agentapi.History{Items: journal(false)}, nil
+		case <-ctx.Done():
+			return agentapi.History{}, ctx.Err()
+		}
+	})
+	return reading, func() { close(held) }
+}
+
 // A message a stop kept from the agent waits in the line in place of the
-// continuation, before what the owner did not type. Another restart
-// meanwhile sends it once, too, with what the first one cut.
+// continuation, before what the owner did not type. Its place is kept while
+// uam looks whether it arrived, so no other Thread takes it, also after one
+// more restart, which sends it once with what the first one cut.
 func TestAKeptMessageKeepsItsPlaceOverAnotherRestart(t *testing.T) {
 	t.Parallel()
 	for _, how := range []string{"queued", "steer"} {
@@ -135,17 +153,15 @@ func TestAKeptMessageKeepsItsPlaceOverAnotherRestart(t *testing.T) {
 			storeLimit(t, st, 1)
 			p := agenttest.NewProvider("fake", allCaps)
 			p.AddConversation(sum.ConversationID, journal(false))
-			reading, release := make(chan struct{}), make(chan struct{})
-			p.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {
-				close(reading)
-				<-release
-				return agentapi.History{Items: journal(false)}, nil
-			})
+			reading, release := heldRead(p)
 			m := startManager(t, st, p)
 			<-reading
 			busy := launchNamed(t, m, project, "busy", nil)
+			pause()
+			wantWaiting(t, m, "limit", busy)
+			noErr(t, m.SteerQueued(busy.ID, detail(t, m, busy.ID).Queue[0].RequestID))
 			waitWorks(t, m, busy)
-			close(release)
+			release()
 			waitUntil(t, "the message in the line", func() bool {
 				d := detail(t, m, sum.ID)
 				return d.Waiting.Reason == "limit" && slices.ContainsFunc(d.Queue, func(q QueuedPrompt) bool { return q.RequestID == b })
@@ -154,7 +170,14 @@ func TestAKeptMessageKeepsItsPlaceOverAnotherRestart(t *testing.T) {
 			p = agenttest.NewProvider("fake", allCaps)
 			p.AddConversation(sum.ConversationID, journal(false))
 			p.AddConversation(busy.ConversationID, nil)
+			reading, release = heldRead(p)
 			m = startManager(t, st, p)
+			<-reading
+			pause()
+			if sent := sentIn(p, busy); len(sent) != 0 {
+				t.Fatalf("a continuation took the place of the message: %q", sent)
+			}
+			release()
 			waitUntil(t, "the message", func() bool { return len(sentIn(p, sum)) == 1 })
 			waitWorks(t, m, sum)
 			pause()
@@ -166,4 +189,45 @@ func TestAKeptMessageKeepsItsPlaceOverAnotherRestart(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The place kept for a message is one place: with room for two, another
+// Thread does not wait for the check.
+func TestTheCheckOfAMessageHoldsOnePlace(t *testing.T) {
+	t.Parallel()
+	var project string
+	sum, _, st := cutSendOf(t, "direct", "crash", true, func(_ *Manager, sum SessionSummary, _ *agenttest.Conversation, _ *PromptRequest) {
+		project = sum.ProjectID
+	})
+	storeLimit(t, st, 2)
+	p := agenttest.NewProvider("fake", allCaps)
+	p.AddConversation(sum.ConversationID, journal(false))
+	reading, release := heldRead(p)
+	m := startManager(t, st, p)
+	<-reading
+	other := launchNamed(t, m, project, "other", nil)
+	waitWorks(t, m, other)
+	third := launchNamed(t, m, project, "third", nil)
+	pause()
+	wantWaiting(t, m, "limit", third)
+	release()
+	waitWorks(t, m, sum)
+	wantWaiting(t, m, "limit", third)
+}
+
+// A provider that has not answered since the start of uam is not signed out.
+func TestAWaitingThreadOfASlowProviderIsNotSignedOut(t *testing.T) {
+	t.Parallel()
+	m, _, st, project := limited(t, 1)
+	first := launchNamed(t, m, project, "first", nil)
+	waitWorks(t, m, first)
+	waits := launchNamed(t, m, project, "waits", nil)
+	noErr(t, m.Shutdown(context.Background()))
+	p := agenttest.NewProvider("fake", allCaps)
+	p.SetCheckError(fmt.Errorf("Fake is slow: %w", agentapi.ErrNoAnswer))
+	next := startManager(t, st, p)
+	wantWaiting(t, next, "restart", waits)
+	p.SetCheckError(nil)
+	noErr(t, next.checkAvailability(t.Context(), p, time.Second))
+	waitWorks(t, next, waits)
 }

@@ -50,10 +50,11 @@ func (s *webSession) goesOn(q *QueuedPrompt) bool {
 
 // typed reports whether the owner typed q, a prompt of s: not another
 // Thread, uam, or what started the Thread for an agent or a routine. A
-// message a stop kept from the agent goes with the continuation before it.
+// message a stop kept from the agent goes with the continuation before it,
+// also while uam still looks whether it arrived.
 func (s *webSession) typed(q *QueuedPrompt) bool {
 	if q.resume != nil {
-		return q.resume.sentLeads()
+		return s.unconfirmed != nil || q.resume.sentLeads()
 	}
 	started := q.Launch && (s.spawnedBy != "" || s.routineID != "" || s.autoInvestigation)
 	return q.From == nil && !isPeerRequest(q.RequestID) && !started
@@ -111,7 +112,7 @@ func (m *Manager) inLineLocked(s *webSession) bool {
 	q := s.nextPrompt()
 	return q != nil && !m.closed && m.backups.hold == nil && !s.removed && s.stage == StageActive &&
 		(!s.queuePaused || q.Waits) && !s.takesPlace() && !busy(s.state()) && (!s.compacting || s.conv == nil) &&
-		s.unconfirmed == nil && (!s.refused || s.conv == nil) && !s.budget.Reached && s.ownerStop <= q.stopMark
+		(!s.refused || s.conv == nil) && !s.budget.Reached && s.ownerStop <= q.stopMark
 }
 
 // waitsLocked reports whether s waits to start. The caller holds mu.
@@ -138,6 +139,8 @@ func (m *Manager) waitingLocked(s *webSession) WaitingToStart {
 		return WaitingToStart{}
 	case a != nil:
 		return WaitingToStart{Reason: "thread", Thread: a.Thread, Title: a.Title, Ended: a.Ended}
+	case m.infos[s.provider].Starting: // its first answer since uam started is due
+		return WaitingToStart{Reason: "restart", Retry: s.retryDue}
 	case !m.canRunLocked(s):
 		return WaitingToStart{Reason: "account", Retry: s.retryDue}
 	case m.awaitsRestartLocked(s):
@@ -255,8 +258,8 @@ func (m *Manager) lookAtLineLocked() {
 	m.lineUsed = used
 	slices.SortFunc(line, func(a, b *webSession) int { return lineOrder(a, a.nextPrompt(), b, b.nextPrompt()) })
 	for i, s := range line {
-		if limit > 0 && taken+i >= limit && !s.goesOn(s.nextPrompt()) {
-			continue
+		if s.unconfirmed != nil || limit > 0 && taken+i >= limit && !s.goesOn(s.nextPrompt()) {
+			continue // the first keeps its place until its message is checked
 		}
 		if s.retryDue {
 			m.retryTimerLocked(s, s.retry, 0)

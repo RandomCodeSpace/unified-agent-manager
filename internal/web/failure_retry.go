@@ -141,6 +141,11 @@ func (m *Manager) restoreRetryLocked(s *webSession) {
 		return
 	}
 	if now := m.now(); r.At.Before(now) {
+		if m.settings.ThreadLimit > 0 {
+			// The line spreads them, and this one keeps its place there.
+			s.retryDue = true
+			return
+		}
 		r = &FailureRetry{At: afterReset(now, now), Attempt: r.Attempt, Of: r.Of}
 	}
 	m.armRetryLocked(s, r)
