@@ -24,7 +24,7 @@ import {
   type SessionDetail,
   type SessionSummary,
 } from '../../api';
-import { cn } from '../../lib/cn';
+import { PHONE_LINES, cn } from '../../lib/cn';
 import { THREAD_ACTIONS } from '../../lib/overlays';
 import { failureWords } from '../../lib/failure';
 import { plural } from '../../lib/plural';
@@ -414,7 +414,7 @@ export const TaskHeader = memo(
               />
             ) : (
               <h1
-                className="min-w-0 truncate text-title text-ink"
+                className={cn('min-w-0 truncate text-title text-ink max-sm:leading-[18px]', PHONE_LINES)}
                 title={name || undefined}
                 onDoubleClick={() => renamable && actions.startRename(session.id, 'header')}
               >
@@ -505,6 +505,12 @@ export const TaskHeader = memo(
               <Ellipsis />
             </Menu.Trigger>
             <Menu.Content align="end">
+              {/* More than a phone's two lines hold: the whole name is one tap away. */}
+              {phone && name.length > 50 && (
+                <Menu.Group>
+                  <Menu.Label className="[overflow-wrap:anywhere]">{name}</Menu.Label>
+                </Menu.Group>
+              )}
               <Menu.Actions items={items} />
             </Menu.Content>
           </Menu.Root>

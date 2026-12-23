@@ -79,7 +79,7 @@ test('a Fusion Thread with no agents keeps a Fusion steps row that opens the age
   wide();
   const { user } = await openTask('t8');
   const agents = within(await screen.findByRole('region', { name: 'Agents' }));
-  expect(agents.getByRole('button', { name: 'Agents. Show the Fusion steps' })).toBeTruthy();
+  expect(agents.getByRole('button', { name: /^Agents ?\. Show the Fusion steps$/ })).toBeTruthy();
   await user.click(agents.getByRole('button', { name: 'Fusion steps' }));
   expect(await screen.findByRole('dialog', { name: 'Agents and commands' })).toBeTruthy();
 });

@@ -53,7 +53,8 @@ export function TerminalDock({
     >
       <div
         {...handleProps}
-        className="group/handle absolute inset-x-0 -top-1 z-10 flex h-2 cursor-row-resize items-center focus-visible:outline-2 focus-visible:outline-focus"
+        // A finger's lies above the panel: its header's buttons reach to the panel's top.
+        className="group/handle absolute inset-x-0 -top-1 z-10 flex h-2 cursor-row-resize items-center focus-visible:outline-2 focus-visible:outline-focus pointer-coarse:-top-2"
         title="Drag to resize · double-click to reset"
       >
         <div className="fade-rule w-full transition-[scale] duration-100 group-hover/handle:scale-y-200 group-hover/handle:bg-accent group-hover/handle:bg-none group-active/handle:bg-accent group-active/handle:bg-none" />

@@ -65,7 +65,7 @@ test('a side panel that throws is one muted line in its place; the conversation 
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   panelThrows = true;
   const { user } = await openTask('t1');
-  await openChanges(user, /^Open changes, 3 files$/);
+  await openChanges(user, /^Changes .*3 files\. Show them$/);
   expect(await screen.findByText('This panel could not be shown.')).toBeTruthy();
   expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
   expect(log().getAllByText(/./).length).toBeGreaterThan(0);

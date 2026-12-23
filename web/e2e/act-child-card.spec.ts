@@ -1,18 +1,8 @@
 // The card a Thread shows for each Thread it started, the line of the turn uam wakes it with, and a stopped child that wakes nothing.
 import { askArgs, conversation, expect, send, startThread, test, threadState, rowName } from './harness';
-import type { Page } from '@playwright/test';
-import { script, spawn } from './activity-helpers';
+import { script, spawn, startLaunched } from './activity-helpers';
 
 const WAKE = '[uam] A thread you started';
-
-/** Starts the Thread the model's uam_create_task call asks for, on its launch card. */
-async function start(page: Page) {
-  const launch = page.getByRole('group', { name: /^Start a new thread in project / });
-  await launch.getByRole('radio', { name: 'Start thread' }).check();
-  const answer = page.getByRole('button', { name: 'Answer', exact: true });
-  await answer.click();
-  await expect(answer).toBeHidden();
-}
 
 test('a started Thread is one live card in its parent: its question with Answer, then its end and events; the wake turn starts with one line that says how it ended', async ({
   page,
@@ -36,7 +26,7 @@ test('a started Thread is one live card in its parent: its question with Answer,
   );
   model.reply(WAKE, 'Child finished.');
   const parent = await startThread(page, project, 'start a port helper');
-  await start(page);
+  await startLaunched(page);
   const conv = conversation(page);
   await expect(conv.getByText('Helper started.')).toBeVisible();
 
@@ -127,7 +117,7 @@ test("stopping a started Thread does not wake its parent: the card says Stopped 
   model.reply(WAKE, 'Woken.');
   model.reply('what happened', 'Noted.');
   const parent = await startThread(page, project, 'start a slow helper');
-  await start(page);
+  await startLaunched(page);
   const conv = conversation(page);
   await expect(conv.getByText('Slow helper started.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();

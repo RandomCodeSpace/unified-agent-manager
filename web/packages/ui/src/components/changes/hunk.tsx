@@ -136,7 +136,7 @@ export function renderHunk(
     rows.push(
       <tr
         key={`${hi}-${li}`}
-        className={cn(cls, open && 'group/row cursor-pointer')}
+        className={cn(cls, open && 'takes-tap group/row cursor-pointer')}
         onClick={open ? () => open(anchor) : undefined}
       >
         <td className="num max-sm:hidden">{left}</td>
@@ -145,7 +145,8 @@ export function renderHunk(
             <button
               type="button"
               aria-label={label ?? undefined}
-              className="group/line relative inline-flex min-h-[1lh] w-full items-center justify-end gap-1.5 text-inherit after:absolute after:inset-x-0 after:-inset-y-[3px] after:content-[''] focus-visible:-outline-offset-2"
+              // For a finger it also covers the number's padding and the sign: 44px wide. The rest of the line takes the tap too.
+              className="group/line relative inline-flex min-h-[1lh] w-full items-center justify-end gap-1.5 text-inherit after:absolute after:inset-x-0 after:-inset-y-[3px] after:content-[''] focus-visible:-outline-offset-2 pointer-coarse:after:-left-2 pointer-coarse:after:right-[min(-6px,calc(100%-36px))]"
               onClick={(e) => {
                 e.stopPropagation();
                 open(anchor);

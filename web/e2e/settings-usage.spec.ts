@@ -186,7 +186,7 @@ test("a Thread's Tools → Usage tab counts its turns, and still does once the T
 
     // Settling closes the conversation; the counts come from Copilot's record after that.
     await page.getByRole('button', { name: 'Thread actions' }).click();
-    await page.getByRole('menuitem', { name: 'Settle', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Settle\b/ }).click();
     await expect(threadState(page, 'Settled')).toBeVisible();
     await page.reload();
     await expect(threadState(page, 'Settled')).toBeVisible();

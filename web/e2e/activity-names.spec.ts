@@ -49,7 +49,7 @@ test("a subagent's view keeps its own name readable, and its step reads the same
   await send(page, 'survey the templates');
   const row = agentRow(page, name, 'running');
   const step = 'Running sleep 12; echo pages';
-  await expect(row).toHaveAccessibleDescription(step);
+  await expect(row).toContainText(step);
   await uam.api('PATCH', `/api/sessions/${page.url().split('#task=')[1]}`, { name: title });
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 

@@ -173,7 +173,7 @@ test('one click ships a Thread: the agent pushes and opens the request, a second
 
     // The end of the turn has the request read at once; the owner's Refresh does it again.
     const column = page.getByRole('complementary', { name: 'Work' });
-    const row = (state: string) => column.getByRole('link', { name: `Merge request !1: ${state}`, exact: true });
+    const row = (state: string) => column.getByRole('link', { name: new RegExp(`^Merge request !1 ${state}$`, 'i') });
     await expect(row('reviewing')).toHaveAttribute('href', `${gitlab.web}/-/merge_requests/1`);
     await expect(row('checks running')).toBeVisible();
     expect(reviews).toHaveLength(1);

@@ -181,25 +181,25 @@ test('the merge request row says the state of its Ship, and why it needs you', (
       { iid: 4, title: 'Older', state: 'merged', draft: false, web_url: `${url}4` },
     ],
   );
-  expect(screen.getByRole('link', { name: 'Merge request !5: needs you' }).getAttribute('href')).toBe(url);
-  expect(screen.getByRole('link', { name: 'Merge request !4: merged' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Merge request !5 Needs you' }).getAttribute('href')).toBe(url);
+  expect(screen.getByRole('link', { name: 'Merge request !4 Merged' })).toBeTruthy();
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(box.textContent).toContain('Needs youthe conflict with main is still there');
 });
 
 test('a pull request, and one not open yet, get a row of their own', () => {
   links({ ref: 'pull request #12', url: 'https://github.com/o/r/pull/12', state: 'waiting', reason: 'approval' });
-  expect(screen.getByRole('link', { name: 'Pull request #12: waiting for approval' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Pull request #12 Waiting for approval' })).toBeTruthy();
   const box = links({ state: 'opening' });
-  expect(within(box).getByRole('listitem').textContent).toBe('ShipOpening');
+  expect(within(box).getByRole('listitem').textContent).toBe('Ship Opening');
 });
 
 test('the row says that a second model reviews, and that the agent checks what it found', () => {
   const row = { ref: 'merge request !5', url, reason: 'review' };
   links({ ...row, state: 'checks' });
-  expect(screen.getByRole('link', { name: 'Merge request !5: reviewing' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Merge request !5 Reviewing' })).toBeTruthy();
   const box = links({ ...row, state: 'fixing', round: 1, of: 2 });
-  expect(within(box).getByRole('link', { name: 'Merge request !5: checking findings (round 1 of 2)' })).toBeTruthy();
+  expect(within(box).getByRole('link', { name: 'Merge request !5 Checking findings (round 1 of 2)' })).toBeTruthy();
 });
 
 test("a Ship's round says what keeps the request from merging", () => {

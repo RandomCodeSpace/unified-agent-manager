@@ -71,7 +71,7 @@ test('the model menu sets the effort by press and by keyboard, keeps it in sight
     await expect(stop('High')).toBeChecked();
     await expect.poll(saved).toBe(`${id} high`);
     await expect(modelButton(page)).toHaveAccessibleName('Model: Thinker · High effort');
-    await expect(modelButton(page)).toHaveText('ThinkerHigh');
+    await expect(modelButton(page)).toHaveText('Thinker High');
 
     // Left and right go along the track, Enter chooses; Default takes the choice back and the keyboard goes on from the track.
     await stop('High').focus();

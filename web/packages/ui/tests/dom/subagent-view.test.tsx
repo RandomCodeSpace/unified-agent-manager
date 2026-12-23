@@ -130,11 +130,14 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
     return el!;
   });
   const prose = turn.querySelector<HTMLElement>('[data-history-anchor="i2"]')!;
-  const links = within(prose).getAllByRole('button', { name: /^Open subagent / });
-  expect(links.map((b) => b.getAttribute('aria-label'))).toEqual([
-    'Open subagent Run the accessibility linter',
-    'Open subagent Check the heading order',
-    'Open subagent Verify store callers',
+  const links = within(prose).getAllByRole('button', {
+    name: /^(Run the accessibility linter|a4|Verify store callers)$/,
+  });
+  // The name is the words of the reply; which subagent they mean is the description.
+  expect(links.map((b) => b.title)).toEqual([
+    'Open the subagent Run the accessibility linter',
+    'Open the subagent Check the heading order',
+    'Open the subagent Verify store callers',
   ]);
   // A name inside a link stays text: no button inside a link.
   expect(within(turn).getByRole('link', { name: 'Verify store callers' }).querySelector('button')).toBeNull();
@@ -163,7 +166,7 @@ test("a todo row's subagent is a button that shows it", async () => {
   );
   const reader = await screen.findByRole('dialog', { name: 'Todos' });
   await within(reader).findByRole('region', { name: /^Turn 4/ });
-  await user.click(within(reader).getByRole('button', { name: 'Open subagent Run the accessibility linter' }));
+  await user.click(within(reader).getByRole('button', { name: 'Run the accessibility linter' }));
   await waitFor(() => expect(window.location.hash).toBe('#task=t8&agent=a3'));
 });
 

@@ -1,6 +1,8 @@
 // Layouts that must fit small and short windows, and hit areas that grow without changing what is drawn.
 import fs from 'node:fs';
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { delegate, subagentAsked } from './activity-helpers';
+import { attach, uploadsDone } from './composer-helpers';
 import {
   askArgs,
   conversation,
@@ -15,6 +17,13 @@ import {
 } from './harness';
 import { openSettings } from './settings-helpers';
 import { git, startWorktreeThread } from './workspace-helpers';
+
+/** In forced colours, which take a fill away, `cue` still has a ground: the text it lies over does not show through. */
+async function coversInForcedColours(page: Page, cue: Locator) {
+  await page.emulateMedia({ forcedColors: 'active' });
+  expect(await cue.evaluate((el) => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
+  await page.emulateMedia({ forcedColors: 'none' });
+}
 
 /** The pressable span of `target` through its centre, in px, on each axis: its box plus any hit area around it. */
 const hitSpan = (target: Locator) =>
@@ -63,6 +72,7 @@ test('Settings pages have one frame, selects no wider than 320px, a rail fade wh
   const fade = nav.locator(':scope > [aria-hidden="true"]').last();
   // The rail says so while pages are below its foot, and not at its end.
   await expect(fade.getByText('More below')).toBeVisible();
+  await coversInForcedColours(page, fade);
   /** While the rail scrolls, the fade sits on its visible foot; at its end it sits under the last page, over nothing. */
   const fadeFollows = async () => {
     const overflows = await nav.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
@@ -206,6 +216,90 @@ test('a phone keeps the Thread actions menu inside the screen when a label is lo
     .toEqual({ left: true, right: true, page: 375 });
 });
 
+test('the Thread actions menu opens under its button with its right edge on it, also after the conversation scrolled', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('menu place', Array.from({ length: 80 }, (_, i) => `Line ${i + 1} of the reply.`).join('\n\n'));
+  await startThread(page, project, 'menu place');
+  await expect(conversation(page).getByText('Line 80 of the reply.')).toBeVisible();
+  const button = page.getByRole('button', { name: 'Thread actions' });
+  const menu = page.getByRole('menu', { name: 'Thread actions' });
+  for (const width of [1440, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const line of [80, 1]) {
+      await conversation(page).getByText(`Line ${line} of the reply.`, { exact: true }).scrollIntoViewIfNeeded();
+      await button.click();
+      await expect(menu).toBeVisible();
+      await expect
+        .poll(async () => {
+          const [b, m] = [(await button.boundingBox())!, (await menu.boundingBox())!];
+          const [right, below] = [m.x + m.width - b.x - b.width, m.y - b.y - b.height];
+          return Math.abs(right) < 2 && below >= 0 && below < 10;
+        })
+        .toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+    }
+  }
+});
+
+test('a phone gives a long thread title, subagent name and file name two lines, a desktop one; the menu has a longer title whole', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
+  const title = 'Keep the reading place in the conversation when older messages load above the first one';
+  const agent = 'Find every unclosed transaction in repositories';
+  const file = 'quarterly-report-of-the-payments-team-with-every-region-2026.txt';
+  const args = { name: 'caller-finder', description: agent, prompt: 'Find them', agent_type: 'general-purpose' };
+  delegate(
+    model,
+    { userMessage: 'long names' },
+    [[{ id: 'call_task', name: 'task', arguments: args }], 'The search runs.'],
+    'caller-finder',
+    'Found them.',
+  );
+  model.on(subagentAsked('Find them'), { content: 'There are 3 callers.' }, {}, 'subagent');
+  const thread = await startThread(page, project, 'long names');
+  await expect(conversation(page).getByText('Found them.')).toBeVisible();
+  await uam.api('PATCH', `/api/sessions/${thread.split('#task=')[1]}`, { name: title });
+  const name = page.getByRole('heading', { level: 1, name: title });
+  await expect(name).toBeVisible();
+  await attach(page, [{ name: file, mimeType: 'text/plain', buffer: Buffer.from('hello\n') }]);
+  await uploadsDone(page);
+  const chip = page.locator('form').getByTitle(file, { exact: true });
+  const bar = name.locator('xpath=ancestor::header');
+  const lines = (l: Locator) =>
+    l.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+
+  const barHeight = (await bar.boundingBox())!.height;
+  expect([await lines(name), await lines(chip)]).toEqual([1, 1]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => [await lines(name), await lines(chip)]).toEqual([2, 2]);
+  expect((await bar.boundingBox())!.height).toBe(barHeight);
+  await page.getByRole('button', { name: 'Thread actions' }).click();
+  await expect(page.getByRole('menu').getByText(title, { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: /^Agents, 1\. Show them$/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Work' })
+    .getByRole('button', { name: /Show the subagents$/ })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Agents and commands' })
+    .getByRole('button', { name: new RegExp(`^${agent} `) })
+    .click();
+  await page.getByRole('button', { name: 'Open as conversation' }).click();
+  const trail = page.getByRole('navigation', { name: 'Trail' }).getByText(agent, { exact: true });
+  await expect.poll(() => lines(trail)).toBe(2);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect.poll(() => lines(trail)).toBe(1);
+});
+
 test('a phone gives Home its title a row of its own, each line whole', async ({ page, uam, project, model }) => {
   const other = `${project.dir}-other`;
   fs.cpSync(uam.templateRepo, other, { recursive: true });
@@ -312,7 +406,7 @@ test('a phone keeps Search and New thread inside the screen when a Project folde
   await page.keyboard.press('Escape');
   await expect(picker).toBeHidden();
   await page.getByRole('button', { name: /^Show sidebar/ }).click();
-  await page.getByRole('button', { name: 'Search threads', exact: true }).click();
+  await page.getByRole('button', { name: /^Search threads( in .+)?$/ }).click();
   const search = page.getByRole('dialog', { name: 'Search threads' });
   await expect(search.getByText(long)).toBeAttached();
   expect(await fits(search)).toEqual({ left: true, right: true, page: 375 });
@@ -324,7 +418,7 @@ test.describe('with a finger', () => {
   test("Search's rows and their icon buttons are 44px each way, side by side", async ({ page, project }) => {
     await openHome(page);
     await page.getByRole('button', { name: /^Show sidebar/ }).tap();
-    await page.getByRole('button', { name: 'Search threads', exact: true }).tap();
+    await page.getByRole('button', { name: /^Search threads( in .+)?$/ }).tap();
     const search = page.getByRole('dialog', { name: 'Search threads' });
     // Measured once the sheet stands still.
     const all = search.getByRole('button', { name: 'All projects' });
@@ -383,6 +477,7 @@ test('at 1024x600 a question shows every option, or says that more are below', a
   await send(page, 'pick platforms');
   const platforms = page.getByRole('group', { name: 'Which platforms should the release build?' });
   await expect(composer.getByText('More below')).toBeVisible();
+  await coversInForcedColours(page, composer.getByText('More below').locator('xpath=..'));
   await platforms.getByRole('radio', { name: 'platform 12' }).scrollIntoViewIfNeeded();
   await expect(composer.getByText('More below')).toHaveCount(0);
 });

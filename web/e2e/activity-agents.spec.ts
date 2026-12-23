@@ -75,9 +75,9 @@ test('a subagent shows in the Agents section while it works, opens its own trans
 
   // Its row says what it runs now.
   const row = agentRow(page, 'Count files', 'running');
-  await expect(row).toHaveAccessibleDescription('Running sleep 4; echo 3');
+  await expect(row).toHaveAccessibleName(/ Running sleep 4; echo 3/);
   await expect(
-    agentsSection(page).getByRole('button', { name: 'Agents, 1 running. Show the subagents' }),
+    agentsSection(page).getByRole('button', { name: /^Agents 1 running ?\. Show the subagents$/ }),
   ).toBeVisible();
   await row.click();
 
@@ -105,7 +105,7 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   await expect(line.getByRole('paragraph')).toHaveText('There are 3 files.');
   await line.getByRole('button', { name: /^Count files finished: / }).click();
   await expect(conv.getByRole('button', { name: /sleep 4; echo 3/ })).toHaveCount(0);
-  await expect(agentsSection(page).getByRole('button', { name: 'Agents, 1 agent. Show the subagents' })).toBeVisible();
+  await expect(agentsSection(page).getByRole('button', { name: /^Agents 1 ?\. Show the subagents$/ })).toBeVisible();
   await agentsSection(page).getByRole('button', { name: '1 finished' }).click();
   // A background subagent that finished its work waits idle.
   await expect(agentRow(page, 'Count files', /^(finished|idle)$/)).toBeVisible();
@@ -166,7 +166,7 @@ test('uam keeps a todo item for each subagent, and shows a name its own name rep
     todos.getByRole('button', { name: /^Count files ?, (now|in progress)\. Show its detail$/ }),
   ).toBeVisible();
   await expect(conversation(page).getByText('Subagent said 3.')).toBeVisible();
-  await expect(todos.getByRole('heading')).toHaveText('Todos1 of 1');
+  await expect(todos.getByRole('heading')).toHaveText('Todos 1 of 1');
   expect(
     model.served().filter((s) => JSON.stringify(s.request.messages).includes('Keep your own row in the session')),
   ).toEqual([]);
@@ -202,20 +202,20 @@ test('the todo list counts each stage live in the work column, and keeps the end
   const todo = (title: string, state: string) =>
     // A blocked row's name also holds why it is blocked.
     todos.getByRole('button', { name: new RegExp(`^${title}(?: [^,]*)?, ${state}\\. Show its detail$`) });
-  await expect(todos.getByRole('heading')).toHaveText('Todos0 of 3');
+  await expect(todos.getByRole('heading')).toHaveText('Todos 0 of 3');
   await expect(todo('Read code', 'now')).toBeVisible();
   await todo('Write fix', 'to do').click();
   const reader = page.getByRole('dialog', { name: 'Todos', exact: true });
   await expect(reader).toContainText('Write fix');
   await page.keyboard.press('Escape');
   await expect(reader).toBeHidden();
-  await expect(todos.getByRole('heading')).toHaveText('Todos1 of 3');
+  await expect(todos.getByRole('heading')).toHaveText('Todos 1 of 3');
   await expect(todo('Write fix', 'now')).toBeVisible();
   await expect(conv.getByText('Paused on the test.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   // Once the turn ended, the list keeps every row as the turn left it.
-  await expect(todos.getByRole('heading')).toHaveText('Todos1 of 3');
+  await expect(todos.getByRole('heading')).toHaveText('Todos 1 of 3');
   await expect(todo('Write fix', 'in progress')).toBeVisible();
   await expect(todo('Test', 'blocked')).toBeVisible();
   await expect(todos.getByText('needs input')).toBeVisible();
@@ -244,11 +244,11 @@ test('the work column holds the counts beside the conversation; a panel or a pho
   const column = page.getByRole('complementary', { name: 'Work' });
   const count = page.getByRole('button', { name: /^Todos, 0 of 3 done\. Show them$/ });
   // Wide, the column counts the list and the count line repeats nothing.
-  await expect(column.getByRole('region', { name: 'Todos' }).getByRole('heading')).toHaveText('Todos0 of 3');
+  await expect(column.getByRole('region', { name: 'Todos' }).getByRole('heading')).toHaveText('Todos 0 of 3');
   await expect(count).toHaveCount(0);
   // Changes takes the column's place: the count line keeps the counts.
   await page.setViewportSize({ width: 1366, height: 768 });
-  await column.getByRole('button', { name: /^Open changes/ }).click();
+  await column.getByRole('button', { name: /^Changes .*Show them$/ }).click();
   await expect(page.getByRole('complementary', { name: 'Changes' })).toBeVisible();
   await expect(count).toHaveText('Todos 0 of 3');
   await page.getByRole('button', { name: 'Close changes' }).click();
@@ -289,7 +289,7 @@ test("a later turn's todo count holds only the rows it changes, as Earlier turns
   await send(page, 'add the docs step');
   // The current list holds every row: the open ones the first turn left, and the one this turn added.
   const todos = page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Todos' });
-  await expect(todos.getByRole('heading')).toHaveText('Todos1 of 4');
+  await expect(todos.getByRole('heading')).toHaveText('Todos 1 of 4');
   await expect(todos.getByRole('button', { name: /^Write docs ?, now\. Show its detail$/ })).toBeVisible();
   await expect(conv.getByText('Docs written.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();

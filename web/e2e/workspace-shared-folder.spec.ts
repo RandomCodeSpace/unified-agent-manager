@@ -62,7 +62,7 @@ test('shared folder refuses Rewind with files and whole-file Revert of a file an
   await expect(rewindPanel).toBeHidden();
 
   // Whole-file Revert of README.md, which Thread B also edited, is refused with the reason and leaves it untouched.
-  await page.getByRole('button', { name: /^Open changes, 2 files/ }).click();
+  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
   const panel = await changesPanel(page);
   const revertFile = async (name: string) => {
     await (await changedFile(panel, name)).getByRole('button', { name: `Actions for ${name}` }).click();

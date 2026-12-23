@@ -15,20 +15,25 @@ import {
   wide,
   type User,
 } from './render';
+import { joinedWords } from './look';
 
 describe('changes', () => {
   type Sheet = ReturnType<typeof within>;
-  const row = (sheet: Sheet, path: string) =>
-    sheet.findByRole('button', { name: new RegExp(`^Go to ${path.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)},`) });
+  const row = (path: string) =>
+    waitFor(() => {
+      const found = document.querySelector<HTMLElement>(`button[data-change-file="${CSS.escape(path)}"]`);
+      expect(found).not.toBeNull();
+      return found!;
+    });
   /** Opens one changed file from the list. */
   const openFile = async (user: User, sheet: Sheet, path: string) => {
-    await user.click(await row(sheet, path));
+    await user.click(await row(path));
     return within(await sheet.findByRole('region', { name: path }));
   };
 
   test("the header count opens the Thread's changes as a list of files, and a file opens with its diff", async () => {
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes, 3 files$/);
+    await openChanges(user, /^Changes .*3 files\. Show them$/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     expect(await sheet.findByText(/^3 files/)).toBeTruthy();
     // Only this Thread's changes: no scopes to pick, no commit form; the one choice narrows them by commit state.
@@ -37,9 +42,9 @@ describe('changes', () => {
     expect(sheet.getByRole('navigation', { name: 'Changed files' })).toBeTruthy();
     await user.click(sheet.getByRole('radio', { name: /^Committed/ }));
     await waitFor(() =>
-      expect(sheet.queryByRole('button', { name: /^Go to \.github\/workflows\/ci\.yml,/ })).toBeNull(),
+      expect(sheet.queryByRole('button', { name: /^ci\.yml .*in \.github\/workflows\/$/ })).toBeNull(),
     );
-    expect(await row(sheet, 'internal/vterm/redraw_test.go')).toBeTruthy();
+    expect(await row('internal/vterm/redraw_test.go')).toBeTruthy();
     expect(sheet.getByText('test(vterm): replay focus events on redraw')).toBeTruthy();
     await user.click(sheet.getByRole('radio', { name: /^All/ }));
     expect(sheet.getAllByText('CI workflow').length).toBeGreaterThan(0);
@@ -50,7 +55,7 @@ describe('changes', () => {
     expect(await file.findByText(/func TestRedrawReplaysFocusEvents/)).toBeTruthy();
     expect(sheet.getByRole('navigation', { name: 'Changed files' })).toBeTruthy();
     await user.click(await sheet.findByRole('button', { name: 'Refresh' }));
-    expect(await row(sheet, 'internal/vterm/redraw_test.go')).toBeTruthy();
+    expect(await row('internal/vterm/redraw_test.go')).toBeTruthy();
     await user.click(sheet.getByRole('button', { name: 'Close changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
   });
@@ -112,11 +117,11 @@ describe('changes', () => {
 
   test("Previous and Next step through the files in the list's order, and going back puts focus on the file's row", async () => {
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes, 3 files$/);
+    await openChanges(user, /^Changes .*3 files\. Show them$/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     const paths = within(await sheet.findByRole('navigation', { name: 'Changed files' }))
       .getAllByRole('button')
-      .map((b) => /^Go to (.*?), /.exec(b.getAttribute('aria-label') ?? '')?.[1] ?? '');
+      .map((b) => b.dataset.changeFile!);
     expect(paths).toHaveLength(3);
     await openFile(user, sheet, paths[0]);
     expect(sheet.getByText('1 of 3')).toBeTruthy();
@@ -132,7 +137,7 @@ describe('changes', () => {
     await user.click(sheet.getByRole('button', { name: 'Next file' }));
     expect(sheet.getByText('3 of 3')).toBeTruthy();
     // The list above follows: the open file's row is the current one.
-    expect((await row(sheet, paths[2])).getAttribute('aria-current')).toBe('true');
+    expect((await row(paths[2])).getAttribute('aria-current')).toBe('true');
   });
 
   test('a shell write the session tracking lists is labelled, and other changes in the folder sit apart, read-only', async () => {
@@ -149,18 +154,18 @@ describe('changes', () => {
     });
     onTestFinished(() => changes.mockRestore());
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes/);
+    await openChanges(user, /^Changes .*Show them$/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     expect(await sheet.findByText(/^2 files/)).toBeTruthy();
-    expect(within(await row(sheet, 'data/regions.json')).getByText('Session tracking')).toBeTruthy();
-    expect(within(await row(sheet, 'src/app.ts')).queryByText('Session tracking')).toBeNull();
+    expect(within(await row('data/regions.json')).getByText('Session tracking')).toBeTruthy();
+    expect(within(await row('src/app.ts')).queryByText('Session tracking')).toBeNull();
     // The folder's other files wait behind one line, and none of them opens.
     const others = within(sheet.getByRole('region', { name: 'Also changed in this folder' }));
     expect(others.queryByText('notes.txt')).toBeNull();
     await user.click(others.getByRole('button', { name: '1 other changed file in this folder, not by this thread' }));
     expect(others.getByText('notes.txt')).toBeTruthy();
     expect(others.getAllByRole('button')).toHaveLength(1);
-    expect(sheet.queryByRole('button', { name: /^Go to notes\.txt,/ })).toBeNull();
+    expect(sheet.queryByRole('button', { name: /^notes\.txt/ })).toBeNull();
     await openFile(user, sheet, 'data/regions.json');
     const menu = await openMenu(user, 'Actions for data/regions.json');
     expect(menu.getByRole('menuitem', { name: /Revert file/ }).getAttribute('aria-disabled')).toBe('true');
@@ -169,12 +174,10 @@ describe('changes', () => {
 
   test('the open file shows its whole path, its row carries it too, and the head counts the viewed files once there is one', async () => {
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes/);
+    await openChanges(user, /^Changes .*Show them$/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     // A row shows the name under its folder's head, with the whole path in the tip; the count stays on one line (css.test.ts).
-    expect((await row(sheet, 'internal/vterm/redraw_test.go')).getAttribute('title')).toBe(
-      'internal/vterm/redraw_test.go',
-    );
+    expect((await row('internal/vterm/redraw_test.go')).getAttribute('title')).toBe('internal/vterm/redraw_test.go');
     expect(sheet.getAllByText('internal/vterm/').length).toBeGreaterThan(0);
     expect(sheet.queryByText(/viewed$/)).toBeNull();
     await user.click(sheet.getByRole('checkbox', { name: 'Viewed internal/vterm/redraw_test.go' }));
@@ -188,7 +191,7 @@ describe('changes', () => {
     const revert = vi.spyOn(api, 'revertChange');
     try {
       const { user } = await openTask('t8');
-      await openChanges(user, /^Open changes, 2 files$/);
+      await openChanges(user, /^Changes .*2 files\. Show them$/);
       const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
       await openFile(user, sheet, 'assets/theme.css');
       let menu = await openMenu(user, 'Actions for assets/theme.css');
@@ -224,7 +227,7 @@ describe('changes', () => {
     const revert = vi.spyOn(api, 'revertChange');
     try {
       const { user } = await openTask('t8');
-      await openChanges(user, /^Open changes/);
+      await openChanges(user, /^Changes .*Show them$/);
       const card = await openFile(
         user,
         within(await screen.findByRole('dialog', { name: 'Changes' })),
@@ -253,7 +256,7 @@ describe('changes', () => {
       );
     try {
       const { user } = await openTask('t8');
-      await openChanges(user, /^Open changes/);
+      await openChanges(user, /^Changes .*Show them$/);
       const card = await openFile(
         user,
         within(await screen.findByRole('dialog', { name: 'Changes' })),
@@ -278,7 +281,7 @@ describe('changes', () => {
       );
     try {
       const { user } = await openTask('t8');
-      await openChanges(user, /^Open changes/);
+      await openChanges(user, /^Changes .*Show them$/);
       const card = await openFile(
         user,
         within(await screen.findByRole('dialog', { name: 'Changes' })),
@@ -326,7 +329,7 @@ describe('changes', () => {
       await openChanges(user);
       const opener =
         width === 1440
-          ? screen.getByRole('button', { name: /^Open changes/, hidden: true })
+          ? screen.getByRole('button', { name: /^Changes .*Show them$/, hidden: true })
           : document.getElementById('changes-link')!;
       const panel = await screen.findByRole(width === 1440 ? 'complementary' : 'dialog', { name: 'Changes' });
       const sheet = within(panel);
@@ -342,10 +345,10 @@ describe('changes', () => {
       const diff = draft.closest<HTMLElement>('.overflow-y-auto')!;
       diff.scrollTop = 57;
       await user.click(sheet.getByRole('button', { name: 'Expand changes' }));
-      expect((await row(sheet, path)).getAttribute('aria-current')).toBe('true');
+      expect((await row(path)).getAttribute('aria-current')).toBe('true');
       expect(sheet.getByText('1 of 3 viewed')).toBeTruthy();
       // Esc is named by the control that does the same: beside the thread first, then Close.
-      expect(sheet.getByRole('button', { name: 'Show beside the thread' }).textContent?.trim()).toBe(
+      expect(sheet.getByRole('button', { name: 'Show beside the thread, Esc' }).textContent?.trim()).toBe(
         'Show beside the thread Esc',
       );
       expect(sheet.getByRole('button', { name: 'Close changes' }).title).toBe('Close changes');
@@ -366,10 +369,10 @@ describe('changes', () => {
       await user.click(file.getByRole('button', { name: 'Add comment' }));
       await user.click(sheet.getByRole('button', { name: 'Expand changes' }));
       await user.click(sheet.getByRole('button', { name: 'Previous file' }));
-      expect((await row(sheet, path)).hasAttribute('aria-current')).toBe(false);
+      expect((await row(path)).hasAttribute('aria-current')).toBe(false);
       await user.click(sheet.getByRole('button', { name: 'Next file' }));
       expect(await sheet.findByRole('region', { name: path })).toBeTruthy();
-      await user.click(sheet.getByRole('button', { name: 'Show beside the thread' }));
+      await user.click(sheet.getByRole('button', { name: 'Show beside the thread, Esc' }));
       expect(sheet.getByRole('button', { name: 'Send 1 comment to the thread' })).toBeTruthy();
       await user.keyboard('{Escape}');
       await waitFor(() => expect(panel.isConnected).toBe(false));
@@ -398,10 +401,10 @@ describe('changes', () => {
       await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull());
     };
     let sheet = await open();
-    expect(sheet.getByRole('button', { name: 'Show beside the thread' })).toBeTruthy();
+    expect(sheet.getByRole('button', { name: 'Show beside the thread, Esc' })).toBeTruthy();
     await close(sheet);
     sheet = await open();
-    await user.click(sheet.getByRole('button', { name: 'Show beside the thread' }));
+    await user.click(sheet.getByRole('button', { name: 'Show beside the thread, Esc' }));
     expect(sheet.getByRole('button', { name: 'Expand changes' })).toBeTruthy();
     await close(sheet);
     sheet = await open();
@@ -415,7 +418,7 @@ describe('changes', () => {
     });
     window.innerWidth = 390;
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes/);
+    await openChanges(user, /^Changes .*Show them$/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     expect(sheet.queryByRole('button', { name: 'Expand changes' })).toBeNull();
     const viewed = await sheet.findByRole('checkbox', { name: 'Viewed internal/vterm/redraw_test.go' });
@@ -432,7 +435,7 @@ describe('changes', () => {
     });
     window.innerWidth = 1440;
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes/);
+    await openChanges(user, /^Changes .*Show them$/);
     const panel = () => document.querySelector('aside[aria-label="Changes"]:not([inert]) > :not([inert])');
     await waitFor(() => expect(panel()).not.toBeNull());
     await user.click(composer());
@@ -459,9 +462,11 @@ describe('changes', () => {
       }),
     );
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes/);
+    await openChanges(user, /^Changes .*Show them$/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     const send = await sheet.findByRole('button', { name: 'Send 1 comment to the thread' });
+    const commented = sheet.getByRole('button', { name: /^ci\.yml .* 1 comment / });
+    expect(joinedWords(commented)).toEqual([]);
     const box = (await sheet.findAllByRole('checkbox', { name: /^Viewed / }))[0];
     fireEvent.click(send);
     fireEvent.click(box); // while the send is in flight
@@ -491,7 +496,7 @@ describe('changes', () => {
       .mockResolvedValueOnce({ request_id: 's', status: 'queued', time: '' });
     onTestFinished(() => prompt.mockRestore());
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes/);
+    await openChanges(user, /^Changes .*Show them$/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     const send = await sheet.findByRole('button', { name: 'Send 2 comments to the thread' });
     await user.click(send);
@@ -528,7 +533,7 @@ describe('changes', () => {
     onTestFinished(() => changes.mockRestore());
     await openTask('t1');
     await waitFor(() => expect(changes).toHaveBeenCalled());
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Open changes/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Changes .*Show them$/ })).toBeNull());
     // Only the Project's own state shows the No Git warning, which a No Project folder never has.
     expect(screen.queryByRole('button', { name: 'Not a Git repository' })).toBeNull();
   });
@@ -544,8 +549,8 @@ describe('changes', () => {
     });
     onTestFinished(() => changes.mockRestore());
     const { user } = await openTask('t20');
-    const work = await openWork(user, /^Checks and links/);
-    await user.click(await work.findByRole('button', { name: /^Checks: result unknown\. Show the evidence$/ }));
+    const work = await openWork(user, /^Links\b/);
+    await user.click(await work.findByRole('button', { name: /^Checks: result unknown .*Show the evidence$/ }));
     expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
   });
 
@@ -593,7 +598,7 @@ describe('changes', () => {
       read.mockRestore();
     });
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes/);
+    await openChanges(user, /^Changes .*Show them$/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     const card = await openFile(user, sheet, 'notes.txt');
     await card.findByText('x');
@@ -618,7 +623,7 @@ describe('changes', () => {
     });
     onTestFinished(() => changes.mockRestore());
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes/);
+    await openChanges(user, /^Changes .*Show them$/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     const card = await openFile(user, sheet, path);
     await card.findByText(/func TestRedrawReplaysFocusEvents/);
@@ -647,7 +652,7 @@ describe('changes', () => {
       revert.mockRestore();
     });
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes/);
+    await openChanges(user, /^Changes .*Show them$/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     await openFile(user, sheet, 'src/app.ts');
     const confirm = async () => {
@@ -693,7 +698,7 @@ describe('changes', () => {
       revert.mockRestore();
     });
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes/);
+    await openChanges(user, /^Changes .*Show them$/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     await openFile(user, sheet, 'docs/new.md');
     await user.click((await openMenu(user, 'Actions for docs/new.md')).getByRole('menuitem', { name: 'Revert file…' }));
@@ -709,7 +714,7 @@ describe('changes', () => {
 
   test('a project without Git offers no changes, and says why', async () => {
     const { user } = await openTask('t6');
-    expect(screen.queryByRole('button', { name: /^Open changes/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Changes .*Show them$/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Not a Git repository' }));
     expect(await screen.findByText(/is not in a Git repository/)).toBeTruthy();
   });
@@ -754,13 +759,15 @@ describe('changes', () => {
   test('inline, a panel opened from the work column, which it hides, has the focus while it is open', async () => {
     wide();
     const { user } = await openTask('t3');
-    (await screen.findByRole('button', { name: 'Pinned charts, 2' })).focus();
+    (await screen.findByRole('button', { name: 'Pinned charts 2' })).focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Close pinned charts'));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.querySelector('aside[aria-label="Pinned charts"]')).toBeNull());
     await waitFor(() =>
-      expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^(Pinned charts, 2|Thread actions)$/),
+      expect(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent).toMatch(
+        /^(Pinned charts 2|Thread actions)$/,
+      ),
     );
   });
 
@@ -834,7 +841,7 @@ describe('one working ring per place', () => {
 
   test('a running subagent\'s step turns no ring: its running call carries the step dots, its thought streams unlabelled; its bar says "Running"', async () => {
     const { user } = await openTask('t8');
-    await openSubagent(user, /^Survey templates for missing alt text and labels, running/);
+    await openSubagent(user, /^Survey templates for missing alt text and labels .*, running/);
     const transcript = await screen.findByRole('region', {
       name: 'Transcript of Survey templates for missing alt text and labels',
     });
@@ -853,10 +860,10 @@ describe('one working ring per place', () => {
   });
   test("a subagent's foot is its live line, its step in the words of its row in Agents: no filler verb, no ring", async () => {
     const { user } = await openTask('t8');
-    await openSubagent(user, /^Verify store callers, running/);
+    await openSubagent(user, /^Verify store callers .*, running/);
     const transcript = await screen.findByRole('region', { name: /^Transcript of / });
     await waitFor(() =>
-      expect(transcript.querySelector('[data-live-line]')?.textContent).toMatch(/^ReadingRead file \d of 3/),
+      expect(transcript.querySelector('[data-live-line]')?.textContent).toMatch(/^Reading Read file \d of 3/),
     );
     expect(within(transcript).queryByText(/…$/, { ignore: '.sr-only, textarea, input' })).toBeNull();
     expect(rings(transcript)).toHaveLength(0);
@@ -865,7 +872,7 @@ describe('one working ring per place', () => {
     wide();
     await openTask('t1');
     const row = (
-      await screen.findByRole('button', { name: /^Background command Repeat the redraw tests, running/ })
+      await screen.findByRole('button', { name: /^Repeat the redraw tests .*background command, running/ })
     ).closest('li')!;
     expect(row.querySelector('[data-tone]')).toBeNull();
     expect(rings(row)).toHaveLength(0);
@@ -896,7 +903,7 @@ describe('the Task header', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t20');
-    await screen.findByRole('link', { name: 'Merge request !6: open' });
+    await screen.findByRole('link', { name: 'Merge request !6 Open' });
     await pickInSubmenu(user, 'Open on the web', 'Merge request !6');
     expect(open).toHaveBeenCalledWith(
       'https://gitlab.example.com/g/r/-/merge_requests/6',
@@ -909,7 +916,7 @@ describe('the Task header', () => {
     expect(menu.queryByRole('menuitem', { name: /^(Published pages|Pinned charts)/ })).toBeNull();
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Work column' }));
-    await user.click(await screen.findByRole('button', { name: 'Published pages, 2' }));
+    await user.click(await screen.findByRole('button', { name: 'Published pages 2' }));
     expect(await screen.findByRole('complementary', { name: 'Published pages' })).toBeTruthy();
   });
   test('it holds the title, the state, the work column button, Terminal and the menu; the menu reaches Changes and the branch', async () => {
@@ -961,7 +968,7 @@ describe('the Task header', () => {
   test("a panel takes the work column's place at about half of the pane; closing it brings the column back", async () => {
     wide();
     const { user } = await openTask('t1');
-    await openChanges(user, /^Open changes/);
+    await openChanges(user, /^Changes .*Show them$/);
     const panel = await waitFor(() => {
       const el = document.querySelector<HTMLElement>('aside[aria-label="Changes"]');
       expect(el).not.toBeNull();
@@ -975,6 +982,6 @@ describe('the Task header', () => {
     // The column comes back at once, the panel leaving without its slide, and the head that opened it has the focus.
     expect(document.querySelector('aside[aria-label="Changes"]')).toBeNull();
     expect(document.querySelector('aside[data-work-column]:not([hidden])')).not.toBeNull();
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Open changes/));
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Changes .*Show them$/));
   });
 });

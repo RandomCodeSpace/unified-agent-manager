@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronRight, Ellipsis, Square, Workflow } from 'lucide-react';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { taskName, type Badge, type SessionDetail, type Subagent } from '../api';
-import { cn } from '../lib/cn';
+import { PHONE_LINES, cn } from '../lib/cn';
 import { awaitsUser } from '../lib/transcript';
 import { subagentName as agentName } from '../lib/subagents';
 import { BAR_ROW, BAR_BOX, ProjectBadge, STATE_LABELS, useMedia } from './common';
@@ -86,7 +86,16 @@ export function SubagentBar({
         {/* A phone gives the drawer's toggle to ←: the Thread it returns to has it. */}
         {!phone && leading}
         <Tip label={`Back to ${name} · Esc`}>
-          <Button size="icon" aria-label={`Back to ${name}`} className="shrink-0 text-muted" onClick={back}>
+          <Button
+            size="icon"
+            aria-label={`Back to ${name}`}
+            // Beside the levels above on a phone: each hit area grows to the side that is free.
+            className={cn(
+              'shrink-0 text-muted',
+              phone && 'pointer-coarse:after:-left-3.5 pointer-coarse:after:-right-1',
+            )}
+            onClick={back}
+          >
             <ArrowLeft />
           </Button>
         </Tip>
@@ -94,7 +103,13 @@ export function SubagentBar({
           {phone ? (
             <Menu.Root modal={false}>
               <Menu.Trigger
-                render={<Button size="icon" aria-label="Show the levels above" className="shrink-0 text-muted" />}
+                render={
+                  <Button
+                    size="icon"
+                    aria-label="Show the levels above"
+                    className="shrink-0 text-muted pointer-coarse:after:left-0 pointer-coarse:after:-right-4"
+                  />
+                }
               >
                 <Ellipsis />
               </Menu.Trigger>
@@ -130,10 +145,10 @@ export function SubagentBar({
           {SEP}
           <span
             aria-current="page"
-            className="flex h-7 min-w-0 items-center gap-1.5 px-1.5 text-ui font-medium text-ink"
+            className="flex h-7 min-w-0 items-center gap-1.5 px-1.5 text-ui font-medium text-ink max-sm:h-auto max-sm:leading-[18px]"
           >
             {!phone && <AgentGlyph />}
-            <span className="truncate" title={agentName(s)}>
+            <span className={cn('truncate', PHONE_LINES)} title={agentName(s)}>
               {agentName(s)}
             </span>
             {phone && (

@@ -91,20 +91,19 @@ test('no merge request and no pipeline: no row', () => {
 test('a merge request is a direct link to GitLab in a new tab, with its state', () => {
   show(base({ merge_requests: [mr(128)] }));
   const [link] = mrLinks();
-  expect(link.getAttribute('aria-label')).toBe('Merge request !128: open');
   expect(link.getAttribute('title')).toBe('Change 128');
   expect(link.getAttribute('href')).toBe(`${P}/merge_requests/128`);
   expect(link.getAttribute('target')).toBe('_blank');
   expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-  expect(link.textContent).toBe('Merge request !128Open');
+  expect(link.textContent).toBe('Merge request !128 Open');
 });
 
 test('several merge requests: one row each, the open ones first, newest first, at most three', () => {
   show(base({ merge_requests: [mr(5), mr(6), mr(7, 'merged'), mr(4, 'closed')] }));
-  expect(mrLinks().map((l) => l.getAttribute('aria-label'))).toEqual([
-    'Merge request !6: open',
-    'Merge request !5: open',
-    'Merge request !7: merged',
+  expect(mrLinks().map((l) => l.textContent)).toEqual([
+    'Merge request !6 Open',
+    'Merge request !5 Open',
+    'Merge request !7 Merged',
   ]);
 });
 
@@ -282,7 +281,7 @@ test('the merge request is a row of the work column, and the actions menu holds 
   wide();
   vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({ merge_requests: [mr(42)] }));
   const { user } = await openTask('t20');
-  expect(await screen.findByRole('link', { name: 'Merge request !42: open' })).toBeTruthy();
+  expect(await screen.findByRole('link', { name: 'Merge request !42 Open' })).toBeTruthy();
   const header = screen.getByRole('group', { name: /^State: / });
   expect(within(header).queryByRole('link')).toBeNull();
   await openMenu(user, 'Thread actions');
@@ -319,7 +318,7 @@ test.each([
   const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(state);
   await openTask('t20');
   await waitFor(() => expect(read).toHaveBeenCalled());
-  await screen.findByRole('button', { name: /^Open changes/ });
+  await screen.findByRole('button', { name: /^Changes .*Show them$/ });
   expect(screen.queryByRole('button', { name: 'No pipeline' })).toBeNull();
 });
 
@@ -374,9 +373,9 @@ test("the work column follows the service's gitlab event without a reload", asyn
   wide();
   const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({}));
   const { mock } = await openTask('t20');
-  await screen.findByRole('button', { name: /^Open changes/ });
+  await screen.findByRole('button', { name: /^Changes .*Show them$/ });
   expect(screen.queryByRole('link', { name: /^Merge request/ })).toBeNull();
   read.mockResolvedValue(base({ merge_requests: [mr(42)] }));
   mock.broadcast('gitlab', { session_id: 't20' });
-  expect(await screen.findByRole('link', { name: 'Merge request !42: open' })).toBeTruthy();
+  expect(await screen.findByRole('link', { name: 'Merge request !42 Open' })).toBeTruthy();
 });

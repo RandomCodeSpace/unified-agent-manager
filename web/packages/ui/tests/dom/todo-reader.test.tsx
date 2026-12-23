@@ -6,6 +6,8 @@ import { renderApp, wide } from './render';
 afterEach(() => vi.restoreAllMocks());
 
 /** A row of the work column's Todos: it opens the list's reader. */
+/** The row's own button, not its subagent's, whose name is the same words alone. */
+const LINT = /^Run the accessibility linter.+/;
 const ROW = /^Summarise the fixes in the reply.*Show its detail$/;
 
 const openReader = async () => {
@@ -74,7 +76,7 @@ test('the list waits for the kept records, so it opens by turn without showing t
 
 test('a row opens its detail: what it waits on and unblocks, each opening its own row, its history and the subagent', async () => {
   const { user, reader } = await openReader();
-  const lint = within(reader).getByRole('button', { name: /^Run the accessibility linter/ });
+  const lint = within(reader).getByRole('button', { name: LINT });
   await user.click(lint);
   const detail = within(lint.closest('li')!);
   const terms = [...lint.closest('li')!.querySelectorAll('dt')].map((dt) => dt.textContent);
@@ -102,10 +104,10 @@ test('Go to turn closes the reader and lands on the prompt that started the turn
 
 test('a row toggle and a subagent dot are targets of at least 24px, larger on touch', async () => {
   const { reader } = await openReader();
-  const lint = within(reader).getByRole('button', { name: /^Run the accessibility linter/ });
+  const lint = within(reader).getByRole('button', { name: LINT });
   expect(lint.className).toContain('min-h-6');
   expect(lint.className).toContain('pointer-coarse:min-h-11');
-  const dot = within(reader).getAllByRole('button', { name: /^Open subagent / })[0];
+  const dot = reader.querySelector('button[title^="Open the subagent "]')!;
   // The hit area reaches past the 6px dot on both axes: the tag fills the row's 20px line, and ::after goes 8px beyond each side.
   expect(dot.className).toContain('self-stretch');
   expect(dot.className).toContain('after:-inset-x-2');

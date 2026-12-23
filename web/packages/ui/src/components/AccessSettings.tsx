@@ -95,7 +95,12 @@ export function AccessSettings({ onLogout }: Readonly<{ onLogout: () => void }>)
           </Note>
           <code className="font-mono text-ui break-all text-ink select-all">{token}</code>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" aria-label="Copy the new access token" onClick={() => copy(token)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-label={`${copied ? 'Copied' : 'Copy'} the new access token`}
+              onClick={() => copy(token)}
+            >
               {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
               {copied ? 'Copied' : 'Copy'}
             </Button>

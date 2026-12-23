@@ -61,16 +61,19 @@ export function useShownFile({
   const listed = useMemo(() => groups.flatMap((g) => g.files), [groups]);
 
   // The list stays on top (beside the diff when expanded) and one change is always open under it: the file chosen,
-  // else the first listed.
-  const [opened, setOpened] = useState<{ id: string; path: string } | null>(null);
+  // else the first listed. `picked`: the reader chose it, not a turn's ask.
+  const [opened, setOpened] = useState<{ id: string; path: string; picked?: boolean } | null>(null);
+  // The session whose list is shown alone: Back on a phone left the file chosen in it.
+  const [alone, setAlone] = useState('');
   const chosen = opened?.id === session.id ? listed.findIndex((f) => f.path === opened.path) : -1;
-  const at = chosen >= 0 ? chosen : listed.length ? 0 : -1;
+  const at = chosen >= 0 ? chosen : listed.length && alone !== session.id ? 0 : -1;
   const openFile = at >= 0 ? listed[at] : null;
   // A file that left the list is let go: the first listed opens in its place.
   if (opened && (opened.id !== session.id || (loaded && chosen < 0))) setOpened(null);
   const show = (path: string) => {
     if (!listed.some((f) => f.path === path)) setFilter('all');
-    setOpened({ id: session.id, path });
+    setOpened({ id: session.id, path, picked: true });
+    setAlone('');
     used();
   };
   // A turn's ask: its first listed file opens.
@@ -89,6 +92,15 @@ export function useShownFile({
     setOpened({ id: session.id, path: target });
   }
   const body = useRef<HTMLDivElement>(null);
+  // From the file the reader chose back to the list, on its row; null when there is no such step.
+  const toList =
+    chosen >= 0 && opened?.picked && listed.length > 1
+      ? () => {
+          body.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true });
+          setOpened(null);
+          setAlone(session.id);
+        }
+      : null;
   const [left] = useState(() => (turn ? null : (memory?.current ?? null)));
   const scrolled = useRef(left?.scrollTop ?? 0);
   const keepPlace = (e: UIEvent<HTMLElement>) => {
@@ -115,5 +127,19 @@ export function useShownFile({
   // The line whose comment box opens, while the ask holds.
   const draftLine =
     turn?.line !== undefined && shown?.at === turn.at && shown.path === openFile?.path ? turn.line : undefined;
-  return { filter, setFilter, groups, listed, committedCount, at, openFile, show, step, draftLine, body, keepPlace };
+  return {
+    filter,
+    setFilter,
+    groups,
+    listed,
+    committedCount,
+    at,
+    openFile,
+    show,
+    toList,
+    step,
+    draftLine,
+    body,
+    keepPlace,
+  };
 }

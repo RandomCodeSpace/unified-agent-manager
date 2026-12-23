@@ -117,15 +117,31 @@ export async function forcedEdges(page: Page, root: Locator): Promise<{ name: st
 
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
-/** What axe-core finds at serious or critical level, each as "rule: element". Base UI's own focus guards are hidden and focusable on purpose. */
+/**
+ * What axe-core finds at serious or critical level, each as "rule: element", with two rules it leaves out: a control's
+ * name has the words it shows, and the page's content is in a landmark or a dialog. An open menu or list is no page
+ * content: it takes the focus, and a landmark around it would only be read before each one. Base UI's own focus guards
+ * are hidden and focusable on purpose.
+ */
 export async function axeFaults(page: Page): Promise<string[]> {
   await page.evaluate(AXE);
   return page.evaluate(async () => {
-    type Found = { id: string; impact: string; nodes: { html: string; failureSummary?: string }[] };
+    type Found = { id: string; impact: string; nodes: { element: Element; html: string; failureSummary?: string }[] };
     const { axe } = window as unknown as { axe: { run: (...args: unknown[]) => Promise<{ violations: Found[] }> } };
-    const { violations } = await axe.run({ exclude: ['[data-base-ui-focus-guard]'] }, { resultTypes: ['violations'] });
+    const { violations } = await axe.run(
+      { exclude: ['[data-base-ui-focus-guard]'] },
+      {
+        resultTypes: ['violations'],
+        rules: { 'label-content-name-mismatch': { enabled: true } },
+        elementRef: true,
+      },
+    );
     return violations
-      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-      .flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.html.slice(0, 200)} (${n.failureSummary ?? ''})`));
+      .filter((v) => v.impact === 'serious' || v.impact === 'critical' || v.id === 'region')
+      .flatMap((v) =>
+        v.nodes
+          .filter((n) => v.id !== 'region' || !n.element.closest('[role="menu"], [role="listbox"]'))
+          .map((n) => `${v.id}: ${n.html.slice(0, 200)} (${n.failureSummary ?? ''})`),
+      );
   });
 }

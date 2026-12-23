@@ -22,8 +22,14 @@ test('the Copilot CLI card shows the installed version, then a newer release wit
   page,
   uam,
 }) => {
-  const real = (await uam.api('GET', '/api/providers/copilot/cli')) as { installed: string };
-  expect(real.installed).toMatch(/^\d+\.\d+\.\d+/);
+  // A server that has just started may not know the version yet.
+  let real = { installed: '' };
+  await expect
+    .poll(async () => {
+      real = (await uam.api('GET', '/api/providers/copilot/cli')) as { installed: string };
+      return real.installed;
+    })
+    .toMatch(/^\d+\.\d+\.\d+/);
   await openSettings(page, 'GitHub Copilot');
   const card = page.getByRole('group', { name: 'Copilot CLI' });
   const again = page.getByRole('region', { name: 'GitHub Copilot' }).getByRole('button', { name: 'Check again' });

@@ -25,13 +25,13 @@ export function RemoteNotice({ due, onOpen }: Readonly<{ due: boolean; onOpen: (
   }, [due, api]);
   if (!due) return null;
   return (
-    <output className="flex flex-wrap items-center gap-x-2 gap-y-1 bg-info-wash px-4 py-1 text-caption text-body animate-fade-in pointer-coarse:min-h-11">
+    <output className="flex flex-wrap items-center gap-x-2 gap-y-1 bg-info-wash px-4 py-1 text-caption text-body animate-fade-in pointer-coarse:py-2">
       <Dot tone="accent" />
       <span className="min-w-48 flex-1">
         When UAM deletes a merged branch that it made, it now deletes it on origin too. New threads now start in a
         worktree from origin.
       </span>
-      <span className="ml-auto flex items-center gap-1">
+      <span className="ml-auto flex items-center gap-1 pointer-coarse:gap-2">
         <Button size="sm" variant="secondary" onClick={onOpen}>
           Open the settings
         </Button>

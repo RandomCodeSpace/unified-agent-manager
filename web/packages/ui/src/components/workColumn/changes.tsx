@@ -56,7 +56,7 @@ export const ChangesSection = memo(function ChangesSection({
             plural(totals.files, 'file')
           )
         }
-        name={`Open changes, ${plural(totals.files, 'file')}`}
+        action={totals.known ? `${plural(totals.files, 'file')}. Show them` : 'Show them'}
         onOpen={() => onOpen()}
       />
       <FileTailsContext.Provider value={tails}>
@@ -66,7 +66,7 @@ export const ChangesSection = memo(function ChangesSection({
               <button type="button" className={cn(ROW, 'items-center')} title={f.path} onClick={() => onOpen(f.path)}>
                 <span translate="no" className="-my-0.5 flex min-w-0 flex-1">
                   <FileLink row path={f.path} />
-                </span>
+                </span>{' '}
                 {!f.counts_unknown && (
                   <span className={RIGHT}>
                     <Diff additions={f.additions} deletions={f.deletions} />

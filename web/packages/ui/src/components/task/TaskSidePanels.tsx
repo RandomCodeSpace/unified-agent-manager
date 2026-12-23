@@ -325,9 +325,10 @@ export function useTaskSidePanels({
   // Stable, so the memoized header can take it (Set up git here reads Changes again).
   const refreshChanges = useCallback(() => setChangesTick((t) => t + 1), []);
 
-  // Warm the Changes sheet's code once the Task is on screen, so the first View changes opens at once.
+  // Warm the Changes sheet's code once the Task is on screen, so the first View changes opens at once. One that does not
+  // come is asked for by that press.
   useEffect(() => {
-    const timer = window.setTimeout(() => void import('../Changes'), 2000);
+    const timer = window.setTimeout(() => void import('../Changes').catch(() => {}), 2000);
     return () => window.clearTimeout(timer);
   }, []);
 

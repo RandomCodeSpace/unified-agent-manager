@@ -266,7 +266,10 @@ export function AnchoredReader({
         finalFocus={finalFocus}
       >
         {children(
-          <BaseDialog.Close render={<Button size="icon-sm" aria-label="Close" className="text-muted" />}>
+          // The sheet's edge is 20px from its middle: for a finger the hit area grows to the other side.
+          <BaseDialog.Close
+            render={<Button size="icon-sm" aria-label="Close" className="text-muted pointer-coarse:after:-left-3" />}
+          >
             <X />
           </BaseDialog.Close>,
         )}

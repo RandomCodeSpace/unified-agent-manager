@@ -182,7 +182,7 @@ export function ModelRows({
       <div className="space-y-1">
         {rows.map((model, i) => (
           <div key={i === other ? 'other' : model.model}>
-            <div className="mb-1 flex min-w-0 items-center gap-2 text-caption">
+            <div className="relative z-[1] mb-1 flex min-w-0 items-center gap-2 text-caption">
               <ModelName model={model} names={names} />
               {/* One line: cost, tokens, cache hit; the tip says each in full. */}
               <span

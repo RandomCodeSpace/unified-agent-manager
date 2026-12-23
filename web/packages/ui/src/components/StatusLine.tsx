@@ -405,7 +405,7 @@ export const CountLine = memo(
                     <button
                       type="button"
                       className={COUNT}
-                      aria-label="Checks and links. Show them"
+                      aria-label="Links. Show the checks and links"
                       onClick={(e) => onOpen('links', e.currentTarget)}
                     >
                       Links
@@ -600,7 +600,7 @@ function StripReader({
     document.getElementById(id)?.querySelector<HTMLElement>('[data-index-row]') ?? heading.current;
   const content = (closeButton: ReactNode) => (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PanelHead className="pt-2 pr-2 pb-1.5 pl-2.5">
+      <PanelHead className="pt-2 pr-2 pb-1.5 pl-2.5 pointer-coarse:pb-2">
         <div className="flex min-h-7 min-w-0 items-center gap-1">
           <h2
             ref={heading}
@@ -778,17 +778,23 @@ export function SubagentRetry({
   );
 }
 
-/** At most one announcement this often; the latest waits for the slot. */
+/** At most one announcement this often, but for a request and the turn's end; the latest waits for the slot. */
 const CUE_MS = 5000;
 
-type Cue = [key: string, words: string];
+/** `same` is the key under which the same news may have been said already. */
+type Cue = [key: string, words: string, same?: string];
 
 function lineCue(line: Line | null, session: SessionDetail, turnId: string): Cue {
   if (line?.kind === 'working') {
     if (line.compacting) return [`compacting ${turnId}`, 'Compacting the conversation'];
     if (line.retry) return [`retry ${line.retry.count} ${line.retry.at}`, retryWords(line.retry).cue];
     if (line.cue) return [`${line.cue.key} ${turnId}`, line.cue.words];
-    return [`turn ${turnId}`, 'Working'];
+    // A turn's own timing comes a moment after it starts, and ends a moment before the turn does.
+    const last = session.turn_timings?.at(-1);
+    const before = session.turn_timings?.at(-2);
+    return last && !last.ended_at
+      ? [`turn ${last.id}`, 'Working', `after ${before?.id}`]
+      : [`after ${last?.id}`, 'Working', `turn ${last?.id}`];
   }
   if (line?.kind === 'stopped') return [`stop ${turnId}`, line.short];
   if (line?.kind === 'ended') return [`ended ${line.id}`, `${line.name} ${line.how}`];
@@ -815,13 +821,19 @@ function cuesOf(line: Line | null, session: SessionDetail, turnId: string): Cue[
 /**
  * What the live region says: a turn starting, compaction, a retry of the main agent's call, a todo
  * row done ("3 of 7 done") or blocked ("Blocked: …"), a request that waits on you, a stop and a turn
- * that finished, each once, at most one every 5s (work that starts after the end does not wait).
+ * that finished, each once, at most one every 5s. A request and the end are said at once, as is work that starts after
+ * the end.
  * Never the clock or the intent, and nothing for what was already on screen when the line mounted.
  */
 function useCue(line: Line | null, session: SessionDetail, turnId: string): string {
   const cues = cuesOf(line, session, turnId);
-  const [key, words] = cues[0];
-  const over = key === `finished ${turnId}`;
+  const [key, words, same] = cues[0];
+  const finished = `finished ${turnId}`;
+  const over = key === finished;
+  // A turn runs, not the compaction or the background work after one.
+  const live = LIVE.includes(session.state);
+  const runs = line?.kind === 'working' && !line.compacting && live;
+  const rests = line?.kind !== 'working' && !live;
   const spoken = useRef<Set<string> | null>(null);
   if (spoken.current === null) spoken.current = new Set(cues.map(([k]) => k));
   const last = useRef(0);
@@ -832,6 +844,15 @@ function useCue(line: Line | null, session: SessionDetail, turnId: string): stri
     const seen = spoken.current!;
     // The work is over: what starts next is news, though the same words were said before, and it does not wait.
     if (over) for (const old of seen) if (old !== key) seen.delete(old);
+    // A turn that runs again under the same timing ends again.
+    if (runs) seen.delete(finished);
+    // Nothing runs: the next turn is news, also one after a stop or a failure.
+    if (rests) for (const old of seen) if (/^(turn|after) /.test(old)) seen.delete(old);
+    if (same && seen.has(same)) {
+      // Not for the end of a turn's timing: the turn after it is news, and has the same key until its own comes.
+      if (key.startsWith('turn ')) seen.add(key);
+      return;
+    }
     if (!key || seen.has(key)) return;
     const timer = window.setTimeout(
       () => {
@@ -839,9 +860,9 @@ function useCue(line: Line | null, session: SessionDetail, turnId: string): stri
         last.current = over ? 0 : Date.now();
         setSaid({ key, text: words });
       },
-      Math.max(0, last.current + CUE_MS - Date.now()),
+      over || key.startsWith('asks ') ? 0 : Math.max(0, last.current + CUE_MS - Date.now()),
     );
     return () => window.clearTimeout(timer);
-  }, [key, words, over]);
+  }, [key, words, same, over, runs, rests, finished]);
   return said.text;
 }

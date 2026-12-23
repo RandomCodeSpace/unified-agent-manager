@@ -72,7 +72,7 @@ test("a request out of view stays in the waiting line: scrolled away, in a subag
 
   // A subagent filling the pane covers the Thread's cards: the line stays above the composer and says who asked.
   const writer = agentRow(page, 'Run writer', 'running');
-  await expect(writer).toHaveAccessibleDescription(/^Needs permission/);
+  await expect(writer).toHaveAccessibleName(/ Needs permission/);
   await writer.click();
   await expect(page.getByRole('navigation', { name: 'Trail' })).toBeVisible();
   await expect(line).toContainText('1 request');

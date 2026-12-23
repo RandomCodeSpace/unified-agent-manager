@@ -160,7 +160,7 @@ describe('evidence inside Changes', () => {
     wide();
     await openTask('t20');
     const row = await checks();
-    expect(row.getAttribute('aria-label')).toBe('Checks: result unknown. Show the evidence');
+    expect(row.textContent).toMatch(/^Checks: result unknown \d{1,2}:\d\d( [AP]M)?\. Show the evidence$/);
     expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
     expect(log().queryByText('Ran the tests')).toBeNull();
     await user.click(row);
@@ -340,7 +340,7 @@ describe('evidence inside Changes', () => {
     await openTask('t20');
     const row = await checks();
     const evidence = () => screen.findByRole('region', { name: 'Finished — check the evidence' });
-    await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
+    await user.click(await screen.findByRole('button', { name: /^Changes .*Show them$/ }));
     const folded = (await evidence()).querySelector('details')!;
     expect(folded.open).toBe(false);
     expect(folded.querySelector('summary')!.textContent).toBe('EvidenceChecks: result unknown');
@@ -485,7 +485,7 @@ describe('evidence inside Changes', () => {
     const { user } = await openTask('t1');
     expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
     // The count is the Thread's own changed files, never its folder's.
-    const head = await screen.findByRole('button', { name: /^Open changes, \d+ files?$/ });
+    const head = await screen.findByRole('button', { name: /^Changes .*\d+ files?\. Show them$/ });
     expect(screen.queryByRole('button', { name: /Show the evidence$/ })).toBeNull();
     await user.click(head);
     expect(await screen.findByRole('complementary', { name: 'Changes' })).toBeTruthy();

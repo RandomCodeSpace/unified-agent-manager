@@ -179,7 +179,7 @@ describe('a thread that wrote its tasks', () => {
     const { user } = await open('#task=t-spec');
     await screen.findByRole('region', { name: 'Spec' });
     const block = within(workColumn().getByRole('region', { name: 'Spec' }));
-    expect(block.getByRole('heading', { name: /^Spec/ }).textContent).toBe('Spec0 of 9 tasks');
+    expect(block.getByRole('heading', { name: /^Spec/ }).textContent).toBe('Spec 0 of 9 tasks');
     expect(block.getAllByRole('button').map((b) => b.textContent)).toEqual([
       'spec.md',
       'plan.md',

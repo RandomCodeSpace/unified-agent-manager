@@ -117,11 +117,11 @@ test('a published site opens from its card, republishing adds a version, and the
   // The work column names the page with its newest version.
   await page
     .getByRole('complementary', { name: 'Work' })
-    .getByRole('button', { name: 'Open Demo site, version 2' })
+    .getByRole('button', { name: /^Demo site v2 ?\. Open the page$/ })
     .click();
   await expect(frame.getByText('second build')).toBeVisible();
   await preview.getByRole('button', { name: 'Close preview' }).click();
-  await page.getByRole('button', { name: 'Published pages, 1' }).click();
+  await page.getByRole('button', { name: 'Published pages 1' }).click();
   const panel = page.getByRole('complementary', { name: 'Published pages' });
   const versions = panel.getByRole('list', { name: 'Versions of Demo site' });
   await expect(versions.getByRole('listitem')).toHaveCount(2);
@@ -129,7 +129,7 @@ test('a published site opens from its card, republishing adds a version, and the
   await panel.getByRole('button', { name: 'Delete version 1 of Demo site' }).click();
   await page.getByRole('alertdialog', { name: 'Delete version 1?' }).getByRole('button', { name: 'Delete' }).click();
   await expect(versions.getByRole('listitem')).toHaveCount(1);
-  await panel.getByRole('button', { name: 'Open version 2 of Demo site' }).click();
+  await panel.getByRole('button', { name: /^Version 2 .*\. Open Demo site$/ }).click();
   await expect(
     page
       .getByRole('complementary', { name: 'Preview Demo site' })

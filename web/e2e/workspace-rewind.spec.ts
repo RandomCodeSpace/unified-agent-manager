@@ -242,12 +242,12 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   await expect(conv.getByText('Sleeper started.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   const agents = page.getByRole('region', { name: 'Agents' });
-  await expect(agents.getByRole('button', { name: /^Background command Sleeper, running/ })).toBeVisible();
+  await expect(agents.getByRole('button', { name: /^Sleeper .*background command, running/ })).toBeVisible();
   await offered(false);
   await agents.getByRole('button', { name: 'Stop background command: Sleeper' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Stop command' }).click();
   await agents.getByRole('button', { name: /^\d+ stopped$/ }).click();
-  await expect(agents.getByRole('button', { name: /^Background command Sleeper, stopped/ })).toBeVisible();
+  await expect(agents.getByRole('button', { name: /^Sleeper .*background command, stopped/ })).toBeVisible();
   await offered(true);
 });
 

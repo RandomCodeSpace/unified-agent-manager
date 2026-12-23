@@ -1,6 +1,8 @@
 // Back on a phone: it closes the top sheet or drawer first, and a sheet closed any other way leaves no press behind.
+import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, send, startThread, test, rowName } from './harness';
+import { conversation, expect, newThread, openHome, send, startThread, test, threadState, rowName } from './harness';
+import { changeRow, startYoloThread } from './workspace-helpers';
 
 test('on a phone Back closes the top sheet before it leaves the Thread, and one closed otherwise costs no press', async ({
   browser,
@@ -21,7 +23,7 @@ test('on a phone Back closes the top sheet before it leaves the Thread, and one 
   // On a desktop a dialog is no step of the history.
   const steps = () => desktop.evaluate(() => history.length);
   const before = await steps();
-  await desktop.getByRole('button', { name: 'Search threads', exact: true }).click();
+  await desktop.getByRole('button', { name: /^Search threads( in .+)?$/ }).click();
   await expect(desktop.getByRole('dialog', { name: 'Search threads' })).toBeVisible();
   expect(await steps()).toBe(before);
 
@@ -119,6 +121,85 @@ test('on a phone Back closes the top sheet before it leaves the Thread, and one 
     await onBeta();
     await page.goBack();
     await onAlpha();
+  } finally {
+    await context.close();
+  }
+});
+
+test('on a phone Back closes an open menu, and goes from a chosen file or a Settings page to its list, before it leaves the view', async ({
+  browser,
+  page: desktop,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
+  const write = (name: string) => ({
+    id: `call_${name}`,
+    name: 'create',
+    arguments: { path: path.join(workdir, `${name}.txt`), file_text: `${name}\n` },
+  });
+  model.toolRound('write two files', [write('one'), write('two')], 'Both are written.');
+  const thread = await startYoloThread(desktop, project, 'write two files');
+  await expect(conversation(desktop).getByText('Both are written.')).toBeVisible();
+  await expect(threadState(desktop, 'Finished')).toBeVisible();
+
+  const context = await browser.newContext({ baseURL: uam.url, viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    expect((await context.request.post('/api/login', { data: { token: uam.token } })).status()).toBe(204);
+    const page = await context.newPage();
+    await openHome(page);
+    await page.evaluate((hash) => (location.hash = hash), new URL(thread).hash);
+    await expect(conversation(page).getByText('Both are written.')).toBeVisible();
+    const inThread = async () => {
+      await expect(page).toHaveURL(thread);
+      await onEntry(page, 0);
+    };
+
+    for (const name of [/^Permissions:/, 'Thread actions']) {
+      await page.getByRole('button', { name }).tap();
+      await expect(page.getByRole('menu')).toBeVisible();
+      await onEntry(page, 1);
+      await page.goBack();
+      await expect(page.getByRole('menu')).toBeHidden();
+      await inThread();
+    }
+
+    // The list with its first file under it is one step; a file chosen in the list is one more.
+    const openList = async () => {
+      await page.getByRole('button', { name: 'Thread actions' }).tap();
+      await page.getByRole('menuitem', { name: /^Changes/ }).tap();
+      await expect(sheet.getByRole('region', { name: 'one.txt' })).toBeVisible();
+      await onEntry(page, 1);
+    };
+    const sheet = page.getByRole('dialog', { name: 'Changes' });
+    await openList();
+    await page.goBack();
+    await expect(sheet).toBeHidden();
+    await inThread();
+    await openList();
+    await changeRow(sheet, 'two.txt').tap();
+    await expect(sheet.getByRole('region', { name: 'two.txt' })).toBeVisible();
+    await onEntry(page, 2);
+    await page.goBack();
+    await expect(sheet.getByRole('region', { name: /\.txt$/ })).toHaveCount(0);
+    await expect(changeRow(sheet, 'two.txt')).toBeFocused();
+    await onEntry(page, 1);
+    await page.goBack();
+    await expect(sheet).toBeHidden();
+    await inThread();
+
+    await page.evaluate(() => (location.hash = '#settings'));
+    const pages = page.getByRole('navigation', { name: 'Settings sections' });
+    await pages.getByRole('button', { name: /^Conversation/ }).tap();
+    await expect(page.getByRole('button', { name: 'All settings' })).toBeVisible();
+    await onEntry(page, 1);
+    await page.goBack();
+    await expect(pages.getByRole('button', { name: /^Conversation/ })).toBeFocused();
+    await expect(page).toHaveURL(/#settings$/);
+    await onEntry(page, 0);
+    await page.goBack();
+    await inThread();
   } finally {
     await context.close();
   }

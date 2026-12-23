@@ -987,7 +987,7 @@ describe('started threads', () => {
   test("a carded thread's end has its line; its questions are on the card alone, and other notes of the notice stay", () => {
     const { view } = show();
     expect(view.queryByText(/got the owner's answer|ended its turn/)).toBeNull();
-    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply\d{1,2}:36/)]);
+    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply \d{1,2}:36/)]);
     expect(view.getByText(noteLine(/^uam place: this folder is now on branch main\.$/))).toBeTruthy();
     expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe(
       'Thread Other edited a.go 3 min ago and is still running.',
@@ -1282,7 +1282,7 @@ describe('started threads', () => {
         },
       ],
     });
-    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply\d{1,2}:36/)]);
+    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply \d{1,2}:36/)]);
     expect(view.queryByText(withUam(/^\[uam\] A thread you started/))).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
   });
@@ -1366,7 +1366,7 @@ describe('started threads', () => {
 
   test('the line has its words once the page before is loaded, and is still one', () => {
     const { view, redraw } = show({ items: recorded.slice(5), identityItems: recorded.slice(5) });
-    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished\d/)]);
+    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished \d/)]);
     redraw({ items: recorded, identityItems: recorded });
     expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply/)]);
   });
@@ -1490,7 +1490,7 @@ describe('started threads', () => {
       ],
     });
     const both = [
-      expect.stringMatching(/^Tokensdid not answer: its turn failed\d/),
+      expect.stringMatching(/^Tokensdid not answer: its turn failed \d/),
       expect.stringMatching(/^Tokensfinished: All tokens are in\./),
     ];
     expect(arrived(view)).toEqual(both);
@@ -1520,7 +1520,7 @@ describe('started threads', () => {
       ],
     });
     expect(arrived(view)).toEqual([
-      expect.stringMatching(/^uam thread: Thread "Fake" .* was settled\.finished: Stop when count > 0 && n > 1\.\d/),
+      expect.stringMatching(/^uam thread: Thread "Fake" .* was settled\.finished: Stop when count > 0 && n > 1\. \d/),
     ]);
     fireEvent.click(view.getByRole('button', { name: /finished: Stop when/ }));
     expect(view.getByText(/which you started, was settled\.\s*The user edited a\.drawio/)).toBeTruthy();
@@ -1539,7 +1539,7 @@ describe('started threads', () => {
       ],
       turnTimings: [timings[0], { ...timings[1], woke: [{ thread: 'child-2', name: 'Tokens', end: 'settled' }] }],
     });
-    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokenswas settled\d/)]);
+    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokenswas settled \d/)]);
   });
 
   test('a failed setup is told once, by its own line or else by the note', () => {
@@ -1579,7 +1579,7 @@ describe('started threads', () => {
       ],
       turnTimings: [timings[0], { ...timings[1], woke: [{ thread: '', end: 'not created' }] }],
     });
-    expect(arrived(view)).toEqual([expect.stringMatching(/^New threadwas not created: the folder is gone\d/)]);
+    expect(arrived(view)).toEqual([expect.stringMatching(/^New threadwas not created: the folder is gone \d/)]);
     expect(view.queryByText(/you started was not created/)).toBeNull();
   });
 
@@ -1730,7 +1730,7 @@ describe('activity', () => {
         }),
       );
       const line = view.getByRole('button', {
-        name: 'Running tests go test ./internal/attach 12s. Show the steps so far',
+        name: 'Running tests go test ./internal/attach . Show the steps so far',
       });
       expect(line.querySelector('[data-step-mark]')).toBeTruthy();
       expect(within(line).getByText('Running tests').className).toContain('text-activity');
@@ -1742,9 +1742,11 @@ describe('activity', () => {
       ).toBeTruthy();
       // The step changes in place: the same element, new words.
       view.rerender(draw({ verb: 'Thinking', since: '2026-10-09T00:00:08Z', tone: 'activity' }));
-      expect(view.getByRole('button', { name: 'Thinking 4s. Show the steps so far' })).toBe(line);
+      expect(view.getByRole('button', { name: 'Thinking . Show the steps so far' })).toBe(line);
+      const clock = () => line.querySelector('[aria-hidden="true"].tabular-nums')?.textContent;
+      expect(clock()).toBe('4s');
       act(() => vi.advanceTimersByTime(1000));
-      expect(line.getAttribute('aria-label')).toBe('Thinking 5s. Show the steps so far');
+      expect(clock()).toBe('5s');
     } finally {
       vi.useRealTimers();
     }
@@ -2308,7 +2310,7 @@ describe('turn card', () => {
       />,
     );
     const question = view.getByRole('region', { name: 'Question' });
-    expect(within(question).getByRole('button', { name: 'Question: Which checks? Answered' })).toBeTruthy();
+    expect(within(question).getByRole('button', { name: 'Which checks? Answered' })).toBeTruthy();
     expect(view.getByRole('img')).toBeTruthy();
   });
 

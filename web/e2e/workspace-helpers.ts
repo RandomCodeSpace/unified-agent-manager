@@ -79,7 +79,7 @@ export async function changesPanel(page: Page) {
 export function changeRow(panel: Locator, name: string) {
   return panel
     .getByRole('navigation', { name: 'Changed files' })
-    .getByRole('button', { name: new RegExp(`^Go to ${name.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}, `) });
+    .locator(`button[data-change-file=${JSON.stringify(name)}]`);
 }
 
 /** Opens one changed file from the list of the Changes panel, going back to the list when another file is open, and returns its region. */

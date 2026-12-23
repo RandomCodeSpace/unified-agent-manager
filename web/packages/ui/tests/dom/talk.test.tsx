@@ -21,7 +21,7 @@ test('each arrival is one line in its place, in simple words', async () => {
   const { user } = await open('t-talk');
   await screen.findByText('A subagent writes the summary.');
   const lines = [...document.querySelectorAll<HTMLElement>('[data-arrival]')];
-  expect(lines.map((line) => line.textContent.replace(/(?:\d+m \d+s|\d+:\d+ [AP]M)$/, ''))).toEqual([
+  expect(lines.map((line) => line.textContent.replace(/ (?:\d+m \d+s|\d+:\d+ [AP]M)$/, ''))).toEqual([
     'Link checkfinished: 63 links, one is broken',
     '3 subagents finished',
     'Start timefailed: the model gave no answer for 90 seconds',

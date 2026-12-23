@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as mockData from '../../src/mock/data';
+import { joinedWords } from './look';
 import { log, openSubagentIndex, openTask, openTool, wide, type User } from './render';
 
 describe('subagents', () => {
@@ -24,6 +25,8 @@ describe('subagents', () => {
     await user.click(index.getByRole('button', { name: row }));
     await asConversation(user);
   };
+  /** A row's name alone: its button also says what the subagent does, its counts and its state. */
+  const nameOf = (row: HTMLElement) => row.querySelector('.truncate')!.firstChild!.textContent!;
   const flashed = () => document.querySelector<HTMLElement>('.animate-flash');
   // A subagent opens in the Conversation pane: its transcript, under the header's bar.
   const view = async (name: string) => screen.findByRole('region', { name: `Transcript of ${name}` });
@@ -105,7 +108,7 @@ describe('subagents', () => {
     // Enter on a row: its reader beside the sheet, the row marked open, one dim (the sheet's).
     rows[1].focus();
     await user.keyboard('{Enter}');
-    const name = rows[1].getAttribute('aria-label')!.split(',')[0];
+    const name = nameOf(rows[1]);
     const peek = await screen.findByRole('dialog', { name });
     expect(within(peek).getByRole('button', { name: 'Open as conversation' })).toBeTruthy();
     expect(rows[1].getAttribute('aria-expanded')).toBe('true');
@@ -129,7 +132,7 @@ describe('subagents', () => {
     const rows = index.getAllByRole('button', { name: /, (running|failed|finished|idle|stopped)/ });
     await waitFor(() => expect(document.activeElement).toBe(rows[0]));
     await user.keyboard('{ArrowDown}{Enter}');
-    const name = rows[1].getAttribute('aria-label')!.split(',')[0];
+    const name = nameOf(rows[1]);
     const peek = await index.findByRole('region', { name });
     // In the sheet, focus on its heading; the list and its search are out of the way; no second dialog or dim.
     await waitFor(() => expect(document.activeElement).toBe(within(peek).getByRole('heading', { name })));
@@ -170,11 +173,11 @@ describe('subagents', () => {
     const index = await openSubagentIndex(user);
     expect(
       index.getByRole('button', {
-        name: 'Survey templates for missing alt text and labels, running: Needs permission: Run shell command',
+        name: /^Survey templates for missing alt text and labels Needs permission: Run shell command .*, running$/,
       }),
     ).toBeTruthy();
     expect(
-      index.getByRole('button', { name: 'Check contrast of the theme tokens, running, 2 runs: Needs answer' }),
+      index.getByRole('button', { name: /^Check contrast of the theme tokens Needs answer 2 runs .*, running$/ }),
     ).toBeTruthy();
     vi.restoreAllMocks();
   });
@@ -186,14 +189,14 @@ describe('subagents', () => {
     const { user } = await openTask('t8');
     const index = await openSubagentIndex(user);
     await user.click(index.getByRole('button', { name: 'All 5' }));
-    const row = index.getByRole('button', { name: /^Accessibility lint \(Run the accessibility linter\), / });
-    expect(row.textContent).toContain('Accessibility lintRun the accessibility linter');
+    const row = index.getByRole('button', { name: /^Accessibility lint Run the accessibility linter .*, failed$/ });
+    expect(row.textContent).toContain('Accessibility lint Run the accessibility linter');
     // Without a label the row keeps the agent's own name alone.
-    expect(index.getByRole('button', { name: /^Check contrast of the theme tokens, / })).toBeTruthy();
+    expect(index.getByRole('button', { name: /^Check contrast of the theme tokens (?!Check)/ })).toBeTruthy();
     expect(index.getByText('Names from each prompt, Utility model')).toBeTruthy();
     const search = index.getByRole('searchbox', { name: 'Search agents and commands' });
     await user.type(search, 'accessibility lint');
-    expect(index.getAllByRole('button', { name: /\), |, (running|completed|failed|stopped|idle)/ })).toEqual([row]);
+    expect(index.getAllByRole('button', { name: /, (running|finished|failed|stopped)$/ })).toEqual([row]);
     vi.restoreAllMocks();
   });
   test('a slug of the Utility name is not repeated, a background run is an icon, and the reader names the model', async () => {
@@ -208,9 +211,9 @@ describe('subagents', () => {
     const { user } = await openTask('t8');
     const index = await openSubagentIndex(user);
     await user.click(index.getByRole('button', { name: 'All 5' }));
-    const row = index.getByRole('button', { name: /^Run the Accessibility linter in the background, failed/ });
+    const row = index.getByRole('button', { name: /^Run the Accessibility linter in the background .*, failed$/ });
     expect(row.textContent).not.toContain('run-the-accessibility_linter');
-    expect(row.textContent).not.toContain('background');
+    expect(within(row).getByText('in the background').className).toBe('sr-only');
     expect(within(row).getByTitle('In the background')).toBeTruthy();
     await user.click(row);
     const peek = within(await screen.findByRole('region', { name: 'Run the Accessibility linter' }));
@@ -242,7 +245,7 @@ describe('subagents', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     };
     // A subagent opened in the Conversation pane: Esc goes back to the thread, as Back does.
-    await open(user, /^Check contrast of the theme tokens, running/);
+    await open(user, /^Check contrast of the theme tokens .*, running$/);
     const transcript = await view('Check contrast of the theme tokens');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('region', { name: 'Conversation' }).hasAttribute('inert')).toBe(true);
@@ -282,8 +285,8 @@ describe('subagents', () => {
     await user.click(list.getByRole('button', { name: 'All 12' }));
     const rows = list.getAllByRole('button', { name: /^Audit package / });
     expect(rows).toHaveLength(12);
-    expect(rows[0].getAttribute('aria-label')).toMatch(/^Audit package internal\/store, running/);
-    await user.click(list.getByRole('button', { name: /^Audit package internal\/web, finished/ }));
+    expect(rows[0].textContent).toMatch(/Audit package internal\/store .*, running$/);
+    await user.click(list.getByRole('button', { name: /^Audit package internal\/web .*, finished$/ }));
     await asConversation(user);
     const transcript = within(await view('Audit package internal/web'));
     // Read as a conversation: what it was asked first, its work, and what went back to the thread at the end, green.
@@ -303,7 +306,7 @@ describe('subagents', () => {
   });
   test('Stop on the bar is confirmed; a failed stop says so, an accepted one waits for the run to end', async () => {
     const { user } = await openTask('t8');
-    await open(user, /^Check contrast of the theme tokens, running/);
+    await open(user, /^Check contrast of the theme tokens .*, running$/);
     const transcript = within(await view('Check contrast of the theme tokens'));
     expect(await transcript.findByText(/is 2\.85:1, below AA/)).toBeTruthy();
     const refused = vi.spyOn(api, 'cancelSubagent').mockRejectedValueOnce(new Error('the provider did not answer'));
@@ -331,7 +334,7 @@ describe('subagents', () => {
     const all = index.queryByRole('button', { name: /^All \d/ });
     if (all && all.getAttribute('aria-pressed') !== 'true') await user.click(all);
     expect(
-      index.getByRole('button', { name: 'Check contrast of the theme tokens, stopped, 2 runs: Stopped by you.' }),
+      index.getByRole('button', { name: /^Check contrast of the theme tokens Stopped by you\. 2 runs .*, stopped$/ }),
     ).toBeTruthy();
   });
 
@@ -342,7 +345,7 @@ describe('subagents', () => {
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t8');
-    await open(user, /^Contrast Check \(Check contrast of the theme tokens\), running/);
+    await open(user, /^Contrast Check Check contrast of the theme tokens .*, running$/);
     await view('Contrast Check');
     await user.click(within(bar()).getByRole('button', { name: 'Stop subagent Contrast Check' }));
     expect(await screen.findByRole('alertdialog', { name: 'Stop subagent “Contrast Check”?' })).toBeTruthy();
@@ -351,7 +354,7 @@ describe('subagents', () => {
   test('a subagent with several runs counts them in its read-only Tools, scoped to it, and lists them under Agent', async () => {
     const { user } = await openTask('t22');
     await user.click(
-      (await openSubagentIndex(user)).getByRole('button', { name: /^Audit package internal\/store, running/ }),
+      (await openSubagentIndex(user)).getByRole('button', { name: /^Audit package internal\/store .*, running$/ }),
     );
     await asConversation(user);
     await view('Audit package internal/store');
@@ -374,7 +377,7 @@ describe('subagents', () => {
 
   test('picking a run never calls it gone while the transcript can still show it: the first run is the start, a fresh running run the end', async () => {
     const { user } = await openTask('t8');
-    await open(user, /^Check contrast of the theme tokens, running/);
+    await open(user, /^Check contrast of the theme tokens .*, running$/);
     const transcript = await view('Check contrast of the theme tokens');
     await within(transcript).findByText(/is 2\.85:1, below AA/);
     const pick = async (run: RegExp) => {
@@ -392,7 +395,7 @@ describe('subagents', () => {
   });
   test('a subagent another spawned sits under it; its trail leads back up a level', async () => {
     const { user } = await openTask('t8');
-    await open(user, /^Verify store callers, running/);
+    await open(user, /^Verify store callers .*, running$/);
     await view('Verify store callers');
     // The trail: the Thread, the subagent that spawned it, then this one, current; its type beside the time.
     const trail = within(screen.getByRole('navigation', { name: 'Trail' }));
@@ -447,16 +450,16 @@ describe('subagents', () => {
     const { user } = await openTask('t22');
     const index = await openSubagentIndex(user);
     const first = within(index.getByRole('region', { name: /^“Audit every Go and TS package/ }));
-    const original = first.getByRole('button', { name: /^Audit package internal\/store, running, 3 runs/ });
+    const original = first.getByRole('button', { name: /^Audit package internal\/store .*3 runs .*, running$/ });
     expect(original.textContent).toContain('3 runs');
     // A count is a neutral block (ui/blocks), not a filled pill.
     expect(original.querySelector<HTMLElement>('[title="3 runs"]')!.dataset.tone).toBe('none');
-    expect(index.getAllByRole('button', { name: /^Audit package internal\/store, / })).toHaveLength(1);
+    expect(index.getAllByRole('button', { name: /^Audit package internal\/store / })).toHaveLength(1);
     // Run 2 came during turn 2, run 3 runs in turn 3: a reference row in each, never the row itself.
     for (const turn of [/^“Yes, run the rest/, /^“Retry the failed ones/]) {
       expect(
         within(index.getByRole('region', { name: turn })).getByRole('button', {
-          name: /^Follow-up to Audit package internal\/store, from turn 1, /,
+          name: /^Follow-up to Audit package internal\/store · from turn 1[\d hms]*, (finished|running)\. Show where it started$/,
         }),
       ).toBeTruthy();
     }
@@ -466,6 +469,10 @@ describe('subagents', () => {
     expect(flashed()).toBe(original.closest('[data-subagent-row]'));
     expect(document.activeElement).toBe(original);
     expect(screen.getByRole('dialog', { name: 'Agents and commands' })).toBeTruthy();
+    // Each row's name has its words apart: what the agent does, its runs and its time.
+    const rows = screen.getByRole('dialog', { name: 'Agents and commands' }).querySelectorAll('[data-index-row]');
+    expect(rows.length).toBeGreaterThan(3);
+    expect([...rows].flatMap(joinedWords)).toEqual([]);
   });
 
   test("a long reply's list takes a search by name or result; no subagent takes a follow-up", async () => {
@@ -473,7 +480,7 @@ describe('subagents', () => {
     await user.click(await chip(user, /^22 subagents · [\d.]+M tokens · 20 finished · 2 failed/));
     const list = await sheet();
     await user.type(list.getByRole('searchbox', { name: 'Search agents and commands' }), 'TOOL9');
-    const idle = await list.findByRole('button', { name: /^Audit package cmd\/tool9, finished/ });
+    const idle = await list.findByRole('button', { name: /^Audit package cmd\/tool9 .*, finished$/ });
     expect(list.getAllByRole('button', { name: /^Audit package / })).toHaveLength(1);
     await user.click(idle);
     await asConversation(user);
@@ -497,7 +504,7 @@ describe('subagents', () => {
 
   test("with a subagent open, the strip's list switches to another one", async () => {
     const { user } = await openTask('t8');
-    await open(user, /^Run the accessibility linter, failed/);
+    await open(user, /^Run the accessibility linter .*, failed$/);
     await view('Run the accessibility linter');
     const index = await openSubagentIndex(user);
     await user.click(index.getByRole('button', { name: /^Survey templates for missing alt text and labels/ }));

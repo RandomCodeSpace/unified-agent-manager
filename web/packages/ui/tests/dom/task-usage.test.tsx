@@ -363,7 +363,8 @@ test('Task selection and close abort native reads and ignore late snapshots', as
 });
 
 test('phone reader uses the owning API and returns focus after Escape', async () => {
-  vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList);
+  const media = { matches: true, addEventListener: () => {}, removeEventListener: () => {} };
+  vi.spyOn(window, 'matchMedia').mockReturnValue(media as unknown as MediaQueryList);
   const local = vi.spyOn(api, 'taskUsageMetrics');
   const remote = vi.fn(async () => metrics);
   draw(session, { ...api, taskUsageMetrics: remote });

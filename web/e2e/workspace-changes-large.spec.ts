@@ -30,7 +30,7 @@ async function openLargeDiff(page: Page, project: Project, model: Model, dir: st
   await expect(threadState(page, 'Finished')).toBeVisible();
   // The rest of the change does not go through the model: a file's diff is all that differs from HEAD.
   fs.writeFileSync(file, text(after));
-  await page.getByRole('button', { name: /^Open changes, 1 file/ }).click();
+  await page.getByRole('button', { name: /^Changes .*1 file ?\. Show them$/ }).click();
   const panel = await changesPanel(page);
   await panel.getByRole('button', { name: 'Refresh' }).click();
   const region = await changedFile(panel, 'large.ts');

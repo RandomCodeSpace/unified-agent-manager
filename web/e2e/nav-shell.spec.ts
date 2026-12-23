@@ -61,7 +61,7 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   await page
     .getByRole('main')
-    .getByRole('button', { name: /^Open changes/ })
+    .getByRole('button', { name: /^Changes .*Show them$/ })
     .click();
   const changes = page.getByRole('complementary', { name: 'Changes' });
   await expect(changes).toBeVisible();

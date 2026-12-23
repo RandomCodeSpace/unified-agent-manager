@@ -52,10 +52,13 @@ export function SettingHits({
                 'min-h-9 items-baseline gap-2 px-2.5 py-1.5 focus-visible:-outline-offset-2 pointer-coarse:min-h-11',
               )}
             >
-              <span className="min-w-0 truncate text-ui text-ink">{hit.label}</span>
+              <span className="min-w-0 truncate text-ui text-ink">{hit.label}</span>{' '}
               <span className="min-w-0 flex-1 truncate text-caption text-muted">{hit.path}</span>
               {hit.current && (
-                <span className="max-w-[40%] shrink-0 truncate text-caption text-muted">{hit.current}</span>
+                <>
+                  {' '}
+                  <span className="max-w-[40%] shrink-0 truncate text-caption text-muted">{hit.current}</span>
+                </>
               )}
             </button>
           </li>

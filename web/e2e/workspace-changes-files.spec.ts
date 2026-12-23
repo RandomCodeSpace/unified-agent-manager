@@ -63,7 +63,7 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
   await expect(conversation(page).getByText('Every kind changed.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  await page.getByRole('button', { name: /^Open changes, 11 files/ }).click();
+  await page.getByRole('button', { name: /^Changes .*11 files ?\. Show them$/ }).click();
   const panel = await changesPanel(page);
   const files = panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button');
   const row = (name: string) => changeRow(panel, name);
@@ -78,9 +78,7 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
     'auth/token.go': 'Auth/security',
   };
   await expect(files).toHaveCount(11);
-  const order = await files.evaluateAll((bs) =>
-    bs.map((b) => /^Go to (.*?), /.exec(b.getAttribute('aria-label') ?? '')?.[1] ?? ''),
-  );
+  const order = await files.evaluateAll((bs) => bs.map((b) => b.getAttribute('data-change-file') ?? ''));
   expect(order.slice(-3)).toEqual(['.github/workflows/ci.yml', 'auth/token.go', 'db/migrations/001_init.sql']);
   expect(order.slice(0, 8).every((name) => !name.includes('/'))).toBe(true);
   for (const [name, label] of Object.entries(risky))
@@ -88,11 +86,11 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
   for (const name of ['new.txt', 'fA.txt', 'f[AB].txt'])
     await expect(row(name).getByText(/^(CI workflow|Docker|Lockfile|Migration|Deploy|Auth\/security)$/)).toHaveCount(0);
   // Each row counts its file: a rename only its changed line, a binary file none, a deleted file its removed lines.
-  await expect(row('new.txt')).toHaveAccessibleName(/^Go to new\.txt, \+1, renamed, from old\.txt/);
+  await expect(row('new.txt')).toHaveAccessibleName(/^new\.txt from old\.txt .*\+1 ?, renamed$/);
   await expect(row('new.txt')).toContainText('from old.txt');
-  await expect(row('bin.dat')).toHaveAccessibleName(/^Go to bin\.dat, binary, /);
-  await expect(row('gone.txt')).toHaveAccessibleName(/^Go to gone\.txt, −2, deleted/);
-  await expect(row('package-lock.json')).toHaveAccessibleName(/, Lockfile/);
+  await expect(row('bin.dat')).toHaveAccessibleName(/^bin\.dat .*binary ?, /);
+  await expect(row('gone.txt')).toHaveAccessibleName(/^gone\.txt .*−2 ?, deleted$/);
+  await expect(row('package-lock.json')).toHaveAccessibleName(/^package-lock\.json Lockfile /);
   // The list draws no diff: the open file's is under it.
   await expect(panel.getByRole('navigation', { name: 'Changed files' }).getByRole('row')).toHaveCount(0);
 
@@ -153,7 +151,7 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   await expect(conversation(page).getByText('Edited two places.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  const open = page.getByRole('button', { name: /^Open changes, 2 files/ });
+  const open = page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ });
   await open.click();
   let panel = await changesPanel(page);
   const card = (name: string) => changedFile(panel, name);
@@ -204,7 +202,7 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   // Open on the visible Thread, the list is read again without Refresh, and the open file's diff with it.
   fs.appendFileSync(notes, 'note two\n');
   await expect(noted.getByRole('row', { name: /\+ note two$/ })).toBeVisible();
-  await expect(changeRow(panel, 'notes.txt')).toHaveAccessibleName(/^Go to notes\.txt, \+2, .*1 comment$/);
+  await expect(changeRow(panel, 'notes.txt')).toHaveAccessibleName(/^notes\.txt .*1 comment \+2 ?, /);
   // And at once when the tab becomes visible again.
   const reads = await page.evaluate(() => {
     const doc = document as Document & { visibilityState: DocumentVisibilityState };

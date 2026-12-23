@@ -272,7 +272,8 @@ test('a Thread is one line of 31px that no state, hover or name moves: 14 fit at
   // A badge of its own tells the Project. With one that looks the same as another's, the name follows a short title
   // and leaves a long one its 120px.
   const short = rowOf(page, 'Row 17');
-  const badge = (id: string) => uam.api('PATCH', `/api/projects/${id}`, { badge: { icon: 'shield', color: 'lime' } });
+  // The planet: UAM gives it to no project by itself, so no project of another case looks the same.
+  const badge = (id: string) => uam.api('PATCH', `/api/projects/${id}`, { badge: { icon: '🪐', color: 'lime' } });
   await badge(project.id);
   await expect.poll(async () => (await parts(short)).name).toBe(false);
   const dir = path.join(uam.home, 'projects', `twin-${Math.random().toString(36).slice(2, 8)}`);
@@ -643,7 +644,8 @@ test('Search and New thread share one header row on desktop and in the phone dra
   await idleThread(uam.api, project, 'Header thread');
   await openHome(page);
   const named = (name: string) => threads(page).getByRole('button', { name, exact: true });
-  const search = named('Search threads');
+  // With a project chosen, its name follows.
+  const search = threads(page).getByRole('button', { name: /^Search threads/ });
   const create = named('New thread');
   const check = async () => {
     await expect(search).toHaveText('Search');

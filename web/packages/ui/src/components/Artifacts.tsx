@@ -252,11 +252,11 @@ export function ArtifactsPanel({
                     size="sm"
                     variant="subtle"
                     className="min-w-0 flex-1 justify-start"
-                    aria-label={`Open version ${v.version} of ${a.title}`}
                     onClick={(e) => onOpen(versionTarget(api, sessionId, a, v), e.currentTarget)}
                   >
-                    <span className="tabular-nums text-ink">Version {v.version}</span>
+                    <span className="tabular-nums text-ink">Version {v.version}</span>{' '}
                     <span className="min-w-0 truncate font-normal text-muted">{versionFacts(v)}</span>
+                    <span className="sr-only">. Open {a.title}</span>
                   </Button>
                   <a
                     href={api.artifactUrl(sessionId, a.id, v.version)}

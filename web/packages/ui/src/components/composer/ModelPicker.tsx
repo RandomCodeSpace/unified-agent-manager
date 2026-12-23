@@ -158,7 +158,7 @@ export function ModelValue({
         className="relative flex h-7 min-w-6 shrink-99 cursor-default items-center gap-1.5 rounded-sm px-1 pointer-coarse:min-w-11 pointer-coarse:justify-center text-ui text-muted [&_svg]:shrink-0 after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] pointer-coarse:after:-inset-y-2 [&_svg]:size-4"
       >
         <ModelIcon model={model} fallback={NO_ICON} />
-        <span className="truncate">{modelLabel}</span>
+        <span className="truncate">{modelLabel}</span>{' '}
         {effort && <span className="shrink-0">{effortLabel(effort)}</span>}
       </button>
     </Tip>

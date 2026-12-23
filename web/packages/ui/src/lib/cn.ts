@@ -41,3 +41,6 @@ const twMerge = extendTailwindMerge({
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
+
+/** Beside `truncate`: a phone shows no tooltip with the rest of a cut name or path, so there it takes a second line. */
+export const PHONE_LINES = 'max-sm:line-clamp-2 max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]';

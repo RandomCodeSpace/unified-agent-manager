@@ -49,7 +49,7 @@ test('the viewer marks and reverts only the file it has open, after asking, and 
   await viewer.getByRole('button', { name: 'Close preview' }).click();
 
   // The changed one opens from Changes with its change; Revert asks first, and Cancel leaves the file alone.
-  await page.getByRole('button', { name: /^Open changes, 2 files/ }).click();
+  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
   let panel = await changesPanel(page);
   await (await changedFile(panel, 'a/index.ts')).getByRole('button', { name: 'Open a/index.ts' }).click();
   await expect(viewer.getByText('Change 1 of 1')).toBeVisible();

@@ -19,7 +19,7 @@ test('a setting stands under what else was found, and opens its page at that set
   onTestFinished(() => fetch.mockRestore());
   await user.type(box, 'merge when');
   const settings = await dialog.findByRole('region', { name: 'Settings' });
-  expect(rows(settings)[0]).toBe('Merge when greenThreads › Pipelines & reviewsOff');
+  expect(rows(settings)[0]).toBe('Merge when green Threads › Pipelines & reviews Off');
   const regions = dialog.getAllByRole('region').map((r) => r.getAttribute('aria-label'));
   expect(regions.at(-1)).toBe('Settings');
   // Only the search of the conversations asks the service.
@@ -44,7 +44,7 @@ test('at most five, those named so first, and a page by its name', async () => {
   for (const text of rows(settings)) expect(text).toMatch(/model/i);
   await user.clear(box);
   await user.type(box, 'archived');
-  await waitFor(() => expect(rows(dialog.getByRole('region', { name: 'Settings' }))).toContain('ArchivedThreads'));
+  await waitFor(() => expect(rows(dialog.getByRole('region', { name: 'Settings' }))).toContain('Archived Threads'));
   await user.clear(box);
   await user.type(box, 'zzz');
   await waitFor(() => expect(dialog.queryByRole('region', { name: 'Settings' })).toBeNull());

@@ -57,7 +57,9 @@ test('adding a folder that already has a Project opens that Project; a relative 
   await expect(review).toBeHidden();
   const show = page.getByRole('button', { name: /^Show sidebar/ });
   if (await show.isVisible()) await show.click();
-  await expect(page.getByRole('button', { name: 'Search threads', exact: true })).toHaveText(project.name);
+  await expect(page.getByRole('button', { name: `Search threads in ${project.name}`, exact: true })).toHaveText(
+    project.name,
+  );
   const projects = ((await uam.api('GET', '/api/projects')) as { projects: Project[] }).projects;
   expect(projects.filter((p) => p.dir === project.dir)).toHaveLength(1);
 

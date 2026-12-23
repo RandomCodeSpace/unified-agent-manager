@@ -469,19 +469,34 @@ const LOOKS = [
     "Home's title and scope take a row of their own under 960px",
   ],
   [
+    'components/settings/worktree-rows.tsx',
+    /href=\{entry\.url\}[^>]*\bpointer-coarse:min-h-11\b/,
+    'the link to the request that keeps a branch is 44px high to a touch',
+  ],
+  [
+    'components/RemoteNotice.tsx',
+    /<output className="[^"]*\bpointer-coarse:py-2\b[^>]*>[^]*<span className="[^"]*\bpointer-coarse:gap-2\b/,
+    "the 44px of the notice's two buttons stay in the line and do not meet",
+  ],
+  [
     'components/Usage.tsx',
-    /href="#settings" className="relative [^"]*\bafter:-inset-y-1\.5 after:content-\[''\] pointer-coarse:after:-inset-y-3"/,
+    /<PanelFoot className="[^"]*\bpointer-coarse:gap-y-7\.5 [^"]*\bmax-\[959px\]:flex-wrap\b/,
+    'the lines of the Usage footer stand 30px apart to a touch: the 44px of two of its controls do not meet',
+  ],
+  [
+    'components/Usage.tsx',
+    /href="#settings" className=\{cn\(\s*"relative [^"]*\bafter:-inset-y-1\.5 after:content-\[''\]",\s*coarseHit/,
     "the Usage footer's Add prices takes a 24px press, 44px to a touch",
   ],
   [
     'components/Usage.tsx',
-    /<button type="button" className="relative flex shrink-0 [^"]*\bafter:-inset-y-1\.5 [^"]*pointer-coarse:after:-inset-y-3" ?><Info /,
+    /<button type="button" className=\{cn\(\s*"relative flex shrink-0 [^"]*\bafter:-inset-y-1\.5 [^"]*",\s*coarseHit,?\s*\)\} ?><Info /,
     "the Usage footer's Estimates takes a 24px press, 44px to a touch",
   ],
   [
     'components/settings/worktree-rows.tsx',
-    /className="relative flex min-w-0 [^"]*\bafter:-inset-y-1 [^"]*pointer-coarse:after:-inset-y-3"[^]*?<span className="min-w-0 truncate">\{entry\.thread \|\| 'New thread'\}/,
-    "a worktree's Thread link takes a 24px press, 44px to a touch, its name truncating inside so the hit area is not clipped",
+    /"relative flex min-w-0 [^"]*\bafter:-inset-y-1 [^"]*",\s*coarseHit,[^]*?<span className="min-w-0 truncate">\{entry\.thread \|\| 'New thread'\}/,
+    "a worktree's Thread link takes a 24px press, 44px each way to a touch, its name truncating inside so the hit area is not clipped",
   ],
   [
     'components/sidebar/row.tsx',
@@ -577,7 +592,7 @@ const LOOKS = [
   ],
   [
     'components/sidebar/toggle.tsx',
-    /data-badge="working"\s+className=\{cn\(\s*iconBadgeClass,\s*'border border-activity bg-rail text-activity'/,
+    /data-badge="working"\s+data-count=\{working\}\s+className=\{cn\(\s*iconBadgeClass,\s*'border border-activity bg-rail text-activity'/,
     'the rail counts differ in shape: Working is a ring',
   ],
   [

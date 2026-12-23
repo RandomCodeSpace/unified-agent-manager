@@ -438,7 +438,7 @@ export function SettingsRail({
       <div
         aria-hidden="true"
         className={cn(
-          'pointer-events-none sticky -mt-2 flex shrink-0 items-end justify-end bg-linear-to-t from-canvas text-caption text-muted',
+          'pointer-events-none sticky -mt-2 flex shrink-0 items-end justify-end bg-linear-to-t from-canvas text-caption text-muted forced-colors:bg-[Canvas]',
           list ? '-bottom-6 -mb-6 h-6' : '-bottom-4 -mb-4 h-4',
         )}
       >

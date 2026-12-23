@@ -216,7 +216,7 @@ export function CommandRunner({
   const ended = last && !active ? outcome(last) : null;
   return (
     <>
-      <div className="flex h-9 shrink-0 items-center gap-1.5 pr-1.5 pl-3">
+      <div className="flex h-9 shrink-0 items-center gap-1.5 pr-1.5 pl-3 pointer-coarse:h-11 pointer-coarse:pr-2">
         <SquareTerminal aria-hidden="true" className="size-4 shrink-0 text-muted" />
         <span className="text-title text-ink">Terminal</span>
         {/* RTL cuts a long path from its start, so the folder's own name stays in view; bdi keeps the path left-to-right. */}

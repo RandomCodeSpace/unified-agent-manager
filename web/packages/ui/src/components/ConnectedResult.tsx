@@ -109,8 +109,7 @@ function RowButton({
       }}
     >
       <StatusMark r={r} />
-      <span className="cr-name">{r.label}</span>
-      {says && <span className="cr-word">{word}</span>}
+      <span className="cr-name">{r.label}</span> {says && <span className="cr-word">{word}</span>}
     </button>
   );
 }

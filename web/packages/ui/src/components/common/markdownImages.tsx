@@ -1,7 +1,7 @@
 import { ExternalLink, ImageIcon, ImageOff } from 'lucide-react';
 import { useContext, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { cn } from '../../lib/cn';
+import { PHONE_LINES, cn } from '../../lib/cn';
 import { gitLabWebHost } from '../../lib/gitlabRefs';
 import { localPath, taskFile } from '../../lib/filePaths';
 import { tempFile } from '../../lib/preview';
@@ -25,7 +25,7 @@ function ImageNote({ alt, detail, href }: { alt: string; detail: string; href?: 
     <>
       <ImageOff className="size-3.5 shrink-0" aria-hidden="true" />
       <span>{alt || 'Image'}</span>
-      <span className="truncate text-muted">{detail}</span>
+      <span className={cn('truncate text-muted', PHONE_LINES)}>{detail}</span>
     </>
   );
   return href ? (

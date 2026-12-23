@@ -34,6 +34,8 @@ describe("a Thread's own changes", () => {
   test("the work column's Changes count is the Thread's own changed files", async () => {
     wide();
     await openTask(inP1.id);
-    expect(await screen.findByRole('button', { name: new RegExp(`^Open changes, ${mine} files?$`) })).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: new RegExp(`^Changes .*\\b${mine} files?\\. Show them$`) }),
+    ).toBeTruthy();
   });
 });

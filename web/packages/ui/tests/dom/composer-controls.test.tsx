@@ -501,10 +501,10 @@ describe("background commands (the work column's Agents section)", () => {
     expect(within(confirm).getByText('go test ./internal/vterm/... -run Redraw -count=200')).toBeTruthy();
     await user.click(within(confirm).getByRole('button', { name: 'Stop command' }));
     await waitFor(() => expect(agents.queryByRole('button', { name: STOP })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(agents.getByRole('button', { name: /^Agents, / })));
+    await waitFor(() => expect(document.activeElement).toBe(agents.getByRole('button', { name: /^Agents / })));
     await user.click(agents.getByRole('button', { name: '2 finished · 1 stopped' }));
     expect(
-      agents.getByRole('button', { name: 'Background command Repeat the redraw tests, stopped: show its output' }),
+      agents.getByRole('button', { name: /^Repeat the redraw tests .*background command, stopped\. Show its output$/ }),
     ).toBeTruthy();
   });
 
@@ -785,7 +785,7 @@ describe('composer menus and notices', () => {
         await within(row).findByRole('button', {
           name: /^Model: Claude Haiku 4\.5\. Default context\. This thread is read-only\.$/,
         })
-      ).textContent,
+      ).textContent?.trim(),
     ).toBe('Claude Haiku 4.5');
     expect(document.getElementById('composer-model')).toBeNull();
     // Only Send, which has nothing to send yet.
@@ -894,10 +894,10 @@ describe('the permissions picker and the requests it bypasses', () => {
     expect(allowAll.textContent).toContain('Also allows 1 waiting request');
     expect(allowAll.textContent).toContain('chmod 0644 ~/.config/zsh/aliases.zsh && rm -f ~/.zcompdump*');
     const grants = menu.getByRole('group', { name: 'Allowed for this session' });
-    const rows = within(grants).getAllByRole('menuitem', { name: /^Revoke/ });
-    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual([
-      'Revoke Every file write. Copilot clears every session grant at once.',
-      'Revoke Every mkdir or touch command. Copilot clears every session grant at once.',
+    const rows = within(grants).getAllByRole('menuitem', { name: /Revoke/ });
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/^Every file write Since .* Revoke\. Copilot clears every session grant at once\.$/),
+      expect.stringMatching(/^Every mkdir or touch command Since .* Revoke\. Copilot clears every session grant/),
     ]);
     expect(rows[0].textContent).toContain('Since notes.txt');
     expect(grants.textContent).toContain('Revoke clears every grant: Copilot cannot drop one alone.');
@@ -930,7 +930,7 @@ describe('the permissions picker and the requests it bypasses', () => {
     const { user } = await openTask('t6');
     const menu = await openMenu(user, /^Permissions: (.+ · )?Safe · .*3 allowed$/);
     const rows = within(menu.getByRole('group', { name: 'Allowed for this session' })).getAllByRole('menuitem', {
-      name: /^Revoke/,
+      name: /Revoke/,
     });
     expect(rows[0].textContent).toMatch(/Since zsh\/aliases\.zsh, /);
     expect(rows[1].textContent).toMatch(/Since \/etc\/hosts, /);

@@ -144,7 +144,7 @@ export function useComposerPickers({
           label: `${c.name}. ${c.description}`,
           render: (
             <>
-              <span className="text-caption">{c.name}</span>
+              <span className="text-caption">{c.name}</span>{' '}
               <span className="min-w-0 text-caption text-muted">{c.description}</span>
             </>
           ),

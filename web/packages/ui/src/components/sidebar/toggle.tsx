@@ -59,6 +59,9 @@ function WorkingThreads({ activity, onClose }: Readonly<{ activity: ThreadActivi
   );
 }
 
+/** A count that is drawn, not text: the button's name and description say it in words, and a label with bare numbers would not match them. */
+const DRAWN = 'before:content-[attr(data-count)]';
+
 /**
  * The sidebar toggle (Ctrl/Cmd+B). In the sidebar header it hides the sidebar; at the start
  * of the main pane's header, once hidden, it brings it back. On a narrow screen it opens
@@ -265,22 +268,24 @@ export function SidebarToggle({
             <span
               aria-hidden="true"
               data-badge="working"
+              data-count={working}
               className={cn(
                 iconBadgeClass,
                 'border border-activity bg-rail text-activity',
+                DRAWN,
                 side === 'right' && '-top-2.5',
               )}
-            >
-              {working}
-            </span>
+            />
           )}
           {count > 0 && (
             <span
               aria-hidden="true"
-              className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention-fill px-1 text-meta font-semibold text-on-attention-fill tabular-nums forced-edge pointer-coarse:top-0.5 pointer-coarse:right-0.5"
-            >
-              {count}
-            </span>
+              data-count={count}
+              className={cn(
+                'absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention-fill px-1 text-meta font-semibold text-on-attention-fill tabular-nums forced-edge pointer-coarse:top-0.5 pointer-coarse:right-0.5',
+                DRAWN,
+              )}
+            />
           )}
         </Popover.Trigger>
       </Tip>

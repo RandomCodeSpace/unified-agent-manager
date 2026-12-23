@@ -4,7 +4,7 @@ import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { subagentName } from '../../lib/subagents';
 import type { AskedQuestion } from '../../lib/transcript';
-import { Markdown } from '../common';
+import { Markdown, WordGap } from '../common';
 import { useDisclosure } from '../Details';
 import { SubagentTag, useScope } from '../Subagents';
 import { Collapse } from '../ui/collapse';
@@ -117,11 +117,11 @@ function settledAnswer(asked: AskedQuestion): { marker?: string; answer: string;
 /**
  * A settled question as one compact card (DESIGN.md question block): the question on the
  * first line and the answer on the second, side by side where the card is wide, each
- * truncated with the whole text in its tooltip and in the button's accessible name. The
+ * truncated with the whole text in its tooltip. The words of the line are the button's name. The
  * button opens the full question below; the disclosure outlives re-renders and history pages.
  */
-/** The most characters a settled question's button name has. */
-const NAME_MAX = 80;
+/** The most characters of a settled question or answer its line and its button's name have: more than fits the widest line. */
+const LINE_MAX = 240;
 /** `text` cut to `max` characters, an ellipsis marking the cut. */
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
@@ -138,19 +138,15 @@ function SettledQuestion({ id, asked, agentId }: Readonly<{ id: string; asked: A
     'The agent asked a question.';
   const { marker, answer, tone } = settledAnswer(asked);
   const lead = many ? `${asked.questions.length} questions` : '';
-  // The name stays short (at most NAME_MAX): the whole question and answer are in the body it opens.
-  const said = clip(`${marker ? `${marker}: ` : ''}${answer}`, NAME_MAX / 2);
-  const head = `${asker ? `${asker} asked` : lead || 'Question'}: `;
-  const short = clip(question, NAME_MAX - head.length - said.length - 2);
-  const name = `${head}${short}${/[.?!:…]$/.test(short) ? '' : '.'} ${said}`;
+  const short = clip(question, LINE_MAX);
+  const said = clip(answer, LINE_MAX);
   return (
     <>
       <button
         type="button"
         aria-expanded={open}
         aria-controls={opened ? bodyId : undefined}
-        aria-label={name}
-        className="group/q flex max-w-full min-w-0 items-baseline gap-1.5 text-left pointer-coarse:min-h-11 pointer-coarse:items-center"
+        className="group/q relative flex max-w-full min-w-0 items-baseline gap-1.5 text-left pointer-coarse:min-h-11 pointer-coarse:items-center"
         onClick={() => {
           setOpened(true);
           setOpen((o) => !o);
@@ -158,20 +154,25 @@ function SettledQuestion({ id, asked, agentId }: Readonly<{ id: string; asked: A
       >
         {agentId && (
           <span className="flex shrink-0 items-baseline gap-1 text-caption text-muted">
-            <SubagentTag id={agentId} name={asker} still />
-            asked
+            <SubagentTag id={agentId} name={asker} still /> asked
           </span>
-        )}
+        )}{' '}
         {open ? (
           <span className="min-w-0 text-muted group-hover/q:text-ink">{lead || 'Question'}</span>
         ) : (
           <>
             <span className="min-w-0 truncate text-muted group-hover/q:text-body" title={question}>
-              {lead && <span className="mr-1.5">{lead}</span>}
-              <CodeText text={question} />
+              {lead && (
+                <>
+                  <span className="mr-1.5">{lead}</span>
+                  <WordGap />
+                </>
+              )}
+              <CodeText text={short} />
             </span>
+            <span className="sr-only">{`${/[.?!:…]$/.test(short) ? '' : '.'} ${marker ? `${marker}: ` : ''}`}</span>
             <span className={cn('min-w-0 max-w-[50cqi] shrink-0 truncate font-medium', tone)} title={answer}>
-              {marker === 'You chose' ? <CodeText text={answer} /> : answer}
+              {marker === 'You chose' ? <CodeText text={said} /> : said}
             </span>
           </>
         )}

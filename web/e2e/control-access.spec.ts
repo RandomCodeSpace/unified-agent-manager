@@ -3,6 +3,7 @@
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { axeFaults, forcedEdges, reactions } from './access-helpers';
+import { delegate, script, spawn, startLaunched, subagentAsked } from './activity-helpers';
 import { attach, sendBy, toolsButton, uploadsDone } from './composer-helpers';
 import {
   askArgs,
@@ -23,8 +24,9 @@ const TOUCH = 44;
 /** Controls that may react on less, each with why. */
 const EXCEPTIONS: [name: RegExp, why: string][] = [
   [/^a "(docs|Create one on GitHub|[0-9a-f]{7})"$/, 'a link in a sentence is as high as its line'],
-  [/^button "Comment on (removed )?line \d+"$/, 'a diff line is as high as its text; the whole line takes the tap'],
 ];
+/** The number of a diff line: the lines touch, so it is as high as its line, 24px. The rest of the line takes the tap too. */
+const DIFF_LINE = /^button "Comment on (removed )?line \d+"$/;
 
 /** Holds what is on screen in `root` to 44px for a finger and an edge in forced colours. */
 async function usable(page: Page, root: Locator): Promise<number> {
@@ -54,7 +56,7 @@ async function usable(page: Page, root: Locator): Promise<number> {
   expect(touched.length).toBeGreaterThan(1);
   const held = touched.filter((r) => !EXCEPTIONS.some(([name]) => name.test(r.name)));
   expect(
-    held.filter((r) => r.width < TOUCH || r.height < TOUCH),
+    held.filter((r) => r.width < TOUCH || r.height < (DIFF_LINE.test(r.name) ? 24 : TOUCH)),
     'controls that react on less than 44x44',
   ).toEqual([]);
   expect(
@@ -69,10 +71,18 @@ async function usable(page: Page, root: Locator): Promise<number> {
   return edges.length;
 }
 
-/** Holds a whole screen to that, and to what axe-core calls serious or critical. */
+/** Holds a whole screen to that, and to what axe-core finds in it. */
 async function accessible(page: Page, root: Locator) {
   expect(await usable(page, root), 'controls that forced colours take the look of').toBeGreaterThan(0);
-  expect(await axeFaults(page), 'axe-core, serious or critical').toEqual([]);
+  await passesAxe(page);
+}
+
+/** Axe-core finds nothing in the page, light and dark. */
+async function passesAxe(page: Page) {
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme });
+    expect(await axeFaults(page), `axe-core, ${colorScheme}`).toEqual([]);
+  }
 }
 
 const question = {
@@ -105,7 +115,7 @@ async function threadWithChanges(
   await startThread(page, project, 'edit the readme');
   await conversation(page).getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^(Open changes, 1 file|Changes, .*1 file)/ }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Changes.*1 file/ }).first()).toBeVisible();
 }
 
 test.describe('to a finger', () => {
@@ -165,6 +175,90 @@ test.describe('to a finger', () => {
     await accessible(page, page.locator('body'));
     await page.getByRole('button', { name: '1 waiting' }).tap();
     await usable(page, page.getByRole('dialog', { name: 'Queued messages' }));
+  });
+
+  test('the Terminal, Usage and the fold of child threads react on 44x44, keep an edge in forced colours and pass axe-core', async ({
+    page,
+    uam,
+    project,
+    model,
+  }) => {
+    await uam.api('PATCH', '/api/settings', { terminal: true });
+    try {
+      script(model, { userMessage: 'start a port helper' }, [
+        spawn('call_port', project.id, 'find the port', 'Port helper'),
+        'Helper started.',
+      ]);
+      model.reply('find the port', 'Port 8080.');
+      await startThread(page, project, 'start a port helper');
+      await startLaunched(page);
+      await expect(conversation(page).getByText('Helper started.')).toBeVisible();
+      await expect(threadState(page, 'Finished')).toBeVisible();
+      await page.setViewportSize(PHONE);
+      await page.getByRole('button', { name: 'Thread actions' }).tap();
+      await page.getByRole('menuitem', { name: 'Open terminal' }).tap();
+      const dock = page.getByRole('region', { name: 'Terminal', exact: true });
+      await dock.getByRole('textbox', { name: 'Command' }).fill('echo hi');
+      await page.keyboard.press('Enter');
+      await expect(dock.getByRole('status')).toHaveText('Exit 0');
+      await accessible(page, dock);
+      await dock.getByRole('button', { name: 'Close terminal' }).tap();
+      await expect(dock).toBeHidden();
+
+      await page.getByRole('button', { name: /^Show sidebar/ }).tap();
+      const drawer = page.getByRole('dialog', { name: 'Threads' });
+      await expect(drawer.getByRole('button', { name: /^Collapse child threads of / })).toBeVisible();
+      await accessible(page, drawer);
+      // No price for the mock's model, so the foot offers Add prices beside Estimates.
+      await drawer.getByRole('button', { name: /^Usage/ }).tap();
+      const usage = page.getByRole('dialog', { name: 'Usage' });
+      await expect(usage.getByRole('link', { name: 'Add prices' })).toBeVisible();
+      await accessible(page, usage);
+    } finally {
+      await uam.api('PATCH', '/api/settings', { terminal: false });
+    }
+  });
+
+  test('a subagent, its trail and the agents sheet react on 44x44, keep an edge in forced colours and pass axe-core', async ({
+    page,
+    project,
+    model,
+  }) => {
+    const agent = {
+      name: 'counter',
+      description: 'Count files',
+      prompt: 'Count the files',
+      agent_type: 'general-purpose',
+    };
+    delegate(
+      model,
+      { userMessage: 'count them' },
+      [[{ id: 'call_task', name: 'task', arguments: agent }], 'The counter runs.'],
+      'counter',
+      'Counted.',
+    );
+    model.on(subagentAsked('Count the files'), { content: 'There are 3 files.' }, {}, 'subagent');
+    await startThread(page, project, 'count them');
+    await expect(conversation(page).getByText('Counted.')).toBeVisible();
+    // Beside the conversation, where the work column has a row for each kind of work.
+    await passesAxe(page);
+    await page.setViewportSize(PHONE);
+    await page.getByRole('button', { name: /^Agents, 1\. Show them$/ }).tap();
+    const work = page.getByRole('dialog', { name: 'Work' });
+    await usable(page, work);
+    await passesAxe(page);
+    await work.getByRole('button', { name: /Show the subagents$/ }).tap();
+    const sheet = page.getByRole('dialog', { name: 'Agents and commands' });
+    const row = sheet.getByRole('button', { name: /^Count files / });
+    await expect(row).toBeVisible();
+    await accessible(page, sheet);
+    await row.tap();
+    await expect(page.getByRole('button', { name: 'Back to the list' })).toBeVisible();
+    await usable(page, sheet);
+    await passesAxe(page);
+    await page.getByRole('button', { name: 'Open as conversation' }).tap();
+    await expect(page.getByRole('region', { name: /^Transcript of Count files/ })).toBeVisible();
+    await accessible(page, page.locator('body'));
   });
 
   test('Settings reacts on 44x44, keeps an edge in forced colours and passes axe-core', async ({ page }) => {

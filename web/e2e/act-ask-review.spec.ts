@@ -147,7 +147,7 @@ test('Allow all names the request it also allows; session grants are listed in t
   await expect(allowAll).toContainText('Also allows 1 waiting request');
   await expect(allowAll).toContainText('printf held > held.txt');
   const grants = page.getByRole('group', { name: 'Allowed for this session' });
-  await expect(grants.getByRole('menuitem', { name: /^Revoke Every file write/ })).toBeVisible();
+  await expect(grants.getByRole('menuitem', { name: /^Every file write .*Revoke/ })).toBeVisible();
   await grants.getByRole('menuitem', { name: 'Clear all' }).click();
   await expect(grants).toHaveCount(0);
   await page.keyboard.press('Escape');
