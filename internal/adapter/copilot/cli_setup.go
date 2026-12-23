@@ -9,12 +9,12 @@ import (
 )
 
 // CLISetup implements agentapi.CLIInspector. Like CheckSetup it looks for
-// Node.js when the CLI came from npm, or has to be installed with it.
+// Node.js only when the CLI came from npm.
 func (p *webProvider) CLISetup(ctx context.Context) agentapi.CLISetup {
 	out := agentapi.CLISetup{Minimum: minCLIVersion, Install: cliInstallCommand}
 	path, err := exec.LookPath("copilot")
 	out.Found = err == nil
-	if !out.Found || nodeScript(path) {
+	if out.Found && nodeScript(path) {
 		out.NodeMinimum = strconv.Itoa(minNodeMajor)
 		if node, err := exec.LookPath("node"); err == nil {
 			out.Node, out.NodeTooOld = nodeVersion(ctx, node)
