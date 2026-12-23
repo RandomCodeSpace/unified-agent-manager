@@ -476,7 +476,7 @@ func (m *Manager) readAnswer(ctx context.Context, a hostAsk, reqs []*reviewReque
 		return cmp.Or(err, errors.New("git could not read the repository"))
 	}
 	git := gitAnswer(ctx, repo)
-	if err := fetchCommit(ctx, repo, req.head); err != nil {
+	if err := fetchMissing(ctx, repo, req.head); err != nil {
 		return err
 	}
 	if req.head != a.tip && !workIn(git, a.tip, req.head) {
@@ -501,9 +501,9 @@ func (m *Manager) readAnswer(ctx context.Context, a hostAsk, reqs []*reviewReque
 	return nil
 }
 
-// fetchCommit fetches commit from origin when it is not here. It is not a
+// fetchMissing fetches commit from origin when it is not here. It is not a
 // ref: the host keeps the commit of a request when its branch is gone.
-func fetchCommit(ctx context.Context, repo *gitRepo, commit string) error {
+func fetchMissing(ctx context.Context, repo *gitRepo, commit string) error {
 	if _, code := gitAnswer(ctx, repo)("cat-file", "-e", commit+"^{commit}"); code == 0 {
 		return nil
 	}
@@ -556,7 +556,7 @@ func hasRequest(ctx context.Context, repo *gitRepo, req *reviewRequest, branch s
 			return true, nil
 		}
 	}
-	if err := fetchCommit(ctx, repo, req.head); err != nil {
+	if err := fetchMissing(ctx, repo, req.head); err != nil {
 		return false, err
 	}
 	return workIn(git, req.head, ref), nil
