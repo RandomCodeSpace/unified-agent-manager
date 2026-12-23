@@ -694,7 +694,7 @@ func TestStartAfterSurvivesARestart(t *testing.T) {
 	p.AddConversation(first.ConversationID, nil)
 	// A page can show the Thread before its first turn: there is no record.
 	m.mu.Lock()
-	unused := m.sessions[after.ID].waitsUnusedLocked() && !m.sessions[first.ID].waitsUnusedLocked()
+	unused := m.sessions[after.ID].unusedLocked() && !m.sessions[first.ID].unusedLocked()
 	m.mu.Unlock()
 	if !unused {
 		t.Fatal("only the waiting Thread never sent a message")

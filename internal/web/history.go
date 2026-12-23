@@ -86,7 +86,7 @@ func (m *Manager) viewHistoryLocked(s *webSession) {
 		if s.removed || s.historyGen != gen || s.history != HistoryLoading {
 			return
 		}
-		if errors.Is(err, agentapi.ErrConversationNotFound) && s.waitsUnusedLocked() {
+		if errors.Is(err, agentapi.ErrConversationNotFound) && s.unusedLocked() {
 			err = nil // no record, as nothing was sent yet
 		}
 		if err != nil {

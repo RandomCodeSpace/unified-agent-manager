@@ -124,11 +124,15 @@ func (m *Manager) waitsLocked(s *webSession) bool {
 // canRunLocked reports whether s's provider can run its next prompt: it is
 // not signed out. The caller holds mu.
 func (m *Manager) canRunLocked(s *webSession) bool {
-	model := s.model
+	return m.runsLocked(s.provider, s.nextModel())
+}
+
+// nextModel is the model s's next prompt runs on. The caller holds mu.
+func (s *webSession) nextModel() string {
 	if q := s.nextPrompt(); q.From == nil {
-		model = q.Settings.Model
+		return q.Settings.Model
 	}
-	return m.runsLocked(s.provider, model)
+	return s.model
 }
 
 // waitingLocked is why s waits to start, for its summary. The caller holds
@@ -293,6 +297,18 @@ func (m *Manager) releasePlace(s *webSession) {
 	m.startWaitingLocked()
 }
 
+// forgetStartLocked forgets what belonged to the message s was to start with,
+// which left the queue unsent: the place its worktree's setup kept for it and,
+// once nothing else waits there, the Thread it was to start after. The caller
+// holds mu and publishes the change.
+func (m *Manager) forgetStartLocked(s *webSession) {
+	s.placed = false
+	if s.startAfter != nil && len(s.queue) == 0 {
+		s.startAfter = nil
+		m.persistLocked(s)
+	}
+}
+
 // checkAfterLocked looks at the Thread s starts after: once that finished,
 // with nothing queued and nothing left running, s waits for it no longer. One
 // that ended in another way keeps s waiting, and says how, until it works
@@ -350,19 +366,30 @@ func (m *Manager) startAfterOf(id, project string) (*store.WebStartAfter, error)
 }
 
 // startNow has the prompt reqID, which waits to start in s, sent at once,
-// above the limit. It reports false when no such prompt waits.
-func (m *Manager) startNow(s *webSession, reqID string) bool {
+// above the limit. It reports false when no such prompt waits, and refuses one
+// whose provider cannot run it.
+func (m *Manager) startNow(s *webSession, reqID string) (bool, error) {
+	waits := func() bool { return m.waitsLocked(s) && !s.retryDue && s.queue[0].RequestID == reqID }
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.waitsLocked(s) || s.nextPrompt().RequestID != reqID {
-		return false
+	if waits() && !m.canRunLocked(s) {
+		model := s.nextModel()
+		m.mu.Unlock()
+		_, err := m.availableProvider(s.provider, model)
+		m.mu.Lock()
+		if err != nil {
+			return false, err
+		}
+	}
+	if !waits() {
+		return false, nil
 	}
 	before := m.summaryLocked(s)
 	s.queue[0].now, s.startAfter = true, nil
 	m.persistLocked(s)
 	m.changedLocked(s, before)
 	m.kickDrainLocked(s)
-	return true
+	return true, nil
 }
 
 // resumeRequestPrefix marks a continuation that waits to start (resume.go).

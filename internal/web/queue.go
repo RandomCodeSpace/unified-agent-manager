@@ -426,8 +426,8 @@ func (m *Manager) SteerQueued(id, reqID string) error {
 	if err != nil {
 		return err
 	}
-	if m.startNow(s, reqID) {
-		return nil
+	if started, err := m.startNow(s, reqID); started || err != nil {
+		return err
 	}
 	if !isSteerablePeer(reqID) {
 		return newError(http.StatusBadRequest, "only a message that waits to start, or one from another thread, can be sent now")
@@ -603,6 +603,9 @@ func (m *Manager) cancelQueuedLocked(id, reqID string) error {
 	} else {
 		s.queue = slices.Delete(s.queue, i, i+1)
 	}
+	if i == 0 {
+		m.forgetStartLocked(s)
+	}
 	m.cancelledLocked(s, reqID)
 	if len(s.queue) == 0 {
 		s.queuePaused = false
@@ -720,6 +723,7 @@ func (m *Manager) clearQueueLocked(id string) error {
 		}
 	}
 	s.queue, s.queuePaused = nil, false
+	m.forgetStartLocked(s)
 	s.queueChanged = true
 	m.changedLocked(s, before)
 	return nil
