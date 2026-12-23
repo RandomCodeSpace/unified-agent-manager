@@ -206,7 +206,7 @@ same result. After the next `uam web`:
   [[#Resume interrupted turns|continue by themselves]]. The others wait for you.
 - Your queued messages wait. They go when the turn continues. If not, the queue is
   paused: review the messages, then resume or remove them. Messages from other Threads
-  do not come back.
+  do not come back. The Thread that sent one gets a note.
 - UAM looks in Copilot's record if your last message arrived. If it did not, it is
   first in the queue. If UAM cannot tell, the message has the note **UAM could not check
   if this message arrived**. Remove it if the agent has it, or choose **Resume** to send

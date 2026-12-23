@@ -40,7 +40,7 @@ hides its controls and keeps your choices.
 |---|---|---|
 | **Spec-driven development** | On | Guides a Thread through [[guide/spec-tools|Spec Kit or OpenSpec]]. |
 | **Check gate** | Off | Runs the Project's [[guide/conversation#Check gate|tests after a turn]] in Allow all. |
-| **Thread messaging** | Off | Lets Threads [[guide/agents-and-automation#Messages between Threads|send messages to each other]]. |
+| **Thread messaging** | Off | Lets Threads [[guide/agents-and-automation#Messages between Threads|send messages to each other]], each only to one with the same or fewer permissions. |
 | **Autopilot** | Off | Lets a Thread [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default|continue turn after turn]]. **High risk.** |
 | **Event triggers for routines** | Off | Lets [[guide/agents-and-automation#Event routines|events of the repository]] start routines. |
 | **Terminal** | Off | Gives each person who is signed in a [[guide/approvals-and-safety#Terminal|shell]] on the server. **High risk.** |

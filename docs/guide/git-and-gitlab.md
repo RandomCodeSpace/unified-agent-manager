@@ -287,9 +287,9 @@ command leaves Copilot's sandbox, and when your organization's policy wants a pe
 
 **UAM never approves a request, never resolves a discussion and never force-pushes.** The
 agent follows your
-[[guide/copilot#Copilot configuration|rules for commits and pull requests]]. Until the
-Ship ends, other Threads can write to this one only after you
-[[guide/agents-and-automation#Messages between Threads|link]] them.
+[[guide/copilot#Copilot configuration|rules for commits and pull requests]]. A
+[[guide/agents-and-automation#Messages between Threads|message of another Thread]] never
+joins a turn that Ship started. It waits for the next turn.
 
 ### What UAM merges
 
