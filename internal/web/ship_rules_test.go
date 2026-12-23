@@ -679,6 +679,72 @@ func TestCIPromptQuotesJobNames(t *testing.T) {
 	}
 }
 
+// A Ship's message uam was sending as it stopped goes again by itself when it
+// never arrived, and is not repeated when it did. One uam cannot check waits
+// for the owner, and the Ship with it.
+func TestShipMessageCutByARestart(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		cut          error
+		took, unread bool
+		sent         string
+	}{
+		"never arrived": {cut: agentapi.ErrSubmissionUncertain, sent: "Ship this work."},
+		"not written":   {cut: context.Canceled, sent: "Ship this work."},
+		"arrived":       {cut: agentapi.ErrSubmissionUncertain, took: true, sent: "UAM restarted during your last turn"},
+		"not checked":   {cut: agentapi.ErrSubmissionUncertain, unread: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newShipHost(t, true)
+			sending, done := make(chan string, 1), make(chan struct{})
+			h.conv.SetSendHook(func(ctx context.Context, prompt string) error {
+				sending <- prompt
+				<-ctx.Done()
+				return tc.cut
+			})
+			go func() {
+				defer close(done)
+				_, _ = h.m.Ship(context.Background(), h.id, true)
+			}()
+			text := <-sending
+			st, conversation := h.m.store, summaryOf(t, h.m, h.id).ConversationID
+			_ = h.m.Shutdown(context.Background())
+			<-done
+			noErr(t, h.m.flush())
+			prov := agenttest.NewProvider("fake", allCaps)
+			var record []agentapi.Item
+			if tc.took {
+				record = []agentapi.Item{{ID: "ship", Kind: agentapi.ItemUser, Text: text, Time: time.Now()}}
+			}
+			prov.AddConversation(conversation, record)
+			if tc.unread {
+				prov.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {
+					return agentapi.History{}, errors.New("the record is busy")
+				})
+			}
+			h.start(st, prov)
+			if tc.unread {
+				waitUntil(t, "the Ship on hold", func() bool { return h.view().Held == "queue" })
+				quiet(h.m, h.id)
+				if last := prov.Last(); last != nil && len(sentTexts(last)) != 0 || h.view().State != shipOpening {
+					t.Fatalf("ship = %+v, sent %v", h.view(), last)
+				}
+				noErr(t, h.m.ResumeQueue(h.id))
+				tc.sent = "Ship this work."
+			}
+			waitUntil(t, "a message", func() bool { return prov.Last() != nil && len(sentTexts(prov.Last())) == 1 })
+			quiet(h.m, h.id)
+			if got := sentTexts(prov.Last()); len(got) != 1 || !strings.Contains(got[0], tc.sent) {
+				t.Fatalf("messages = %q", got)
+			}
+			if v := h.view(); v.State != shipOpening || v.Held != "" {
+				t.Fatalf("ship = %+v", v)
+			}
+		})
+	}
+}
+
 // A restart goes on with a round of a Ship that was still queued, with what
 // the turn's caption says; a queue the owner has to resume holds the Ship.
 func TestShipQueuedRoundAfterARestart(t *testing.T) {

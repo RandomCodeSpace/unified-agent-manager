@@ -296,7 +296,9 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 		if err != nil {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			if s.ship == ship {
+			// A message a stopping service cut off is decided at the next start.
+			cut := m.closed && s.sent != nil && s.sent.RequestID == ship.Prompt
+			if s.ship == ship && !cut {
 				before := m.summaryLocked(s)
 				m.dropShipLocked(s)
 				s.ship, s.ciLoop, s.review = last, loop, review
