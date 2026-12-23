@@ -18,17 +18,14 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
@@ -726,8 +723,6 @@ func (s *Server) handleSettings(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.m.lookSettingsSDD())
 }
 
-// handleUpdateSettings refuses a key it does not know, so a misspelt
-// setting is an error rather than a silent no-op.
 func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	var body map[string]json.RawMessage
 	if !decodeBody(w, r, &body) {
@@ -735,244 +730,8 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	var patch SettingsPatch
 	for key, raw := range body {
-		switch key {
-		case "token_prices":
-			var prices map[string]map[string]store.WebTokenPrice
-			if json.Unmarshal(raw, &prices) != nil || prices == nil {
-				writeError(w, http.StatusBadRequest, "token_prices must map providers and models to input/output prices and optional cache prices")
-				return
-			}
-			patch.TokenPrices = &prices
-		case "default_project_dir":
-			patch.DefaultProjectDir = new(string)
-			if string(raw) == "null" || json.Unmarshal(raw, patch.DefaultProjectDir) != nil {
-				writeError(w, http.StatusBadRequest, "default_project_dir must be a string")
-				return
-			}
-		case "branch_prefix":
-			patch.BranchPrefix = new(string)
-			if string(raw) == "null" || json.Unmarshal(raw, patch.BranchPrefix) != nil {
-				writeError(w, http.StatusBadRequest, "branch_prefix must be a string")
-				return
-			}
-		case "spec_tools", "speckit_enabled", "openspec_enabled":
-			var enabled bool
-			if json.Unmarshal(raw, &enabled) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, key+" must be true or false")
-				return
-			}
-			switch key {
-			case "spec_tools":
-				patch.SpecTools = &enabled
-			case "speckit_enabled":
-				patch.SpecKitEnabled = &enabled
-			case "openspec_enabled":
-				patch.OpenSpecEnabled = &enabled
-			}
-		case "sdd_step_agent_map":
-			var agents map[string]string
-			if json.Unmarshal(raw, &agents) != nil {
-				writeError(w, http.StatusBadRequest, "sdd_step_agent_map must map step keys to agent IDs")
-				return
-			}
-			patch.SDDStepAgentMap = &agents
-		case "spec_auto_run":
-			patch.SpecAutoRun = new(bool)
-			if json.Unmarshal(raw, patch.SpecAutoRun) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "spec_auto_run must be true or false")
-				return
-			}
-		case "sdd_speckit_constitution", "sdd_speckit_catalogs", "sdd_openspec_config":
-			value := new(string)
-			if string(raw) == "null" || json.Unmarshal(raw, value) != nil {
-				writeError(w, http.StatusBadRequest, key+" must be a string")
-				return
-			}
-			patch.setSDD(key, value)
-		case "sdd_speckit_first_existing", "sdd_speckit_first_new", "sdd_openspec_first_existing", "sdd_openspec_first_new":
-			// Decoding would turn invalid UTF-8 into U+FFFD and save it.
-			if !utf8.Valid(raw) {
-				writeError(w, http.StatusBadRequest, key+" must be valid UTF-8")
-				return
-			}
-			value := new(string)
-			if string(raw) == "null" || json.Unmarshal(raw, value) != nil {
-				writeError(w, http.StatusBadRequest, key+" must be a string")
-				return
-			}
-			patch.SDDFirst[sddFirstIndex(key)] = value
-		case "sdd_first_reset":
-			var names []string
-			if json.Unmarshal(raw, &names) != nil || names == nil {
-				writeError(w, http.StatusBadRequest, "sdd_first_reset must be a list of first-step text names")
-				return
-			}
-			for _, name := range names {
-				i := sddResetIndex(name)
-				if i < 0 {
-					writeError(w, http.StatusBadRequest, "sdd_first_reset names unknown text "+name)
-					return
-				}
-				patch.SDDFirstReset[i] = true
-			}
-		case "trusted_domains":
-			var list []string
-			if json.Unmarshal(raw, &list) != nil || list == nil {
-				writeError(w, http.StatusBadRequest, "trusted_domains must be a list of domains")
-				return
-			}
-			patch.TrustedDomains = &list
-		case "send_default":
-			patch.SendDefault = new(string)
-			if json.Unmarshal(raw, patch.SendDefault) != nil {
-				writeError(w, http.StatusBadRequest, "send_default must be a string")
-				return
-			}
-		case "terminal":
-			patch.Terminal = new(bool)
-			if json.Unmarshal(raw, patch.Terminal) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "terminal must be true or false")
-				return
-			}
-		case "hidden_models":
-			if patch.HiddenModels = hiddenModelsBody(raw); patch.HiddenModels == nil {
-				writeError(w, http.StatusBadRequest, "hidden_models must map providers to lists of model IDs")
-				return
-			}
-		case "decision_model":
-			if json.Unmarshal(raw, &patch.DecisionModel) != nil || patch.DecisionModel == nil {
-				writeError(w, http.StatusBadRequest, "decision_model must be a string")
-				return
-			}
-		case "title_model":
-			if json.Unmarshal(raw, &patch.TitleModel) != nil || patch.TitleModel == nil {
-				writeError(w, http.StatusBadRequest, "title_model must map providers to model IDs")
-				return
-			}
-		case "custom_models":
-			// key_present is output only; any other unknown entry key is ignored.
-			var list []store.WebCustomModel
-			if json.Unmarshal(raw, &list) != nil || list == nil {
-				writeError(w, http.StatusBadRequest, "custom_models must be a list of custom models")
-				return
-			}
-			patch.CustomModels = &list
-		case "gitlab_hosts":
-			// token_present and token_error are output only; a token is write-only.
-			var list []GitLabHostPatch
-			if json.Unmarshal(raw, &list) != nil || list == nil {
-				writeError(w, http.StatusBadRequest, "gitlab_hosts must be a list of GitLab hosts")
-				return
-			}
-			patch.GitLabHosts = &list
-		case "gitlab_mr_prompt":
-			patch.GitLabMRPrompt = new(string)
-			if json.Unmarshal(raw, patch.GitLabMRPrompt) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "gitlab_mr_prompt must be a string")
-				return
-			}
-		case "allow_all_launch":
-			patch.AllowAllLaunch = new(bool)
-			if json.Unmarshal(raw, patch.AllowAllLaunch) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "allow_all_launch must be true or false")
-				return
-			}
-		case "commit_prompt":
-			patch.CommitPrompt = new(string)
-			if json.Unmarshal(raw, patch.CommitPrompt) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "commit_prompt must be a string")
-				return
-			}
-		case "output_styles":
-			patch.OutputStyles = new([]store.WebOutputStyle)
-			if json.Unmarshal(raw, patch.OutputStyles) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "output_styles must be a list of {name, text}")
-				return
-			}
-		case "output_style":
-			patch.OutputStyle = new(string)
-			if json.Unmarshal(raw, patch.OutputStyle) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "output_style must be a string")
-				return
-			}
-		case "coauthor":
-			patch.CoAuthor = new(store.WebCoAuthor)
-			if json.Unmarshal(raw, patch.CoAuthor) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "coauthor must be an object with enabled and name")
-				return
-			}
-		case "suggest_replies":
-			patch.SuggestReplies = new(bool)
-			if json.Unmarshal(raw, patch.SuggestReplies) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "suggest_replies must be true or false")
-				return
-			}
-		case "suggest_settle":
-			patch.SuggestSettle = new(bool)
-			if json.Unmarshal(raw, patch.SuggestSettle) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "suggest_settle must be true or false")
-				return
-			}
-		case "failure_retry":
-			patch.FailureRetry = new(bool)
-			if json.Unmarshal(raw, patch.FailureRetry) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "failure_retry must be true or false")
-				return
-			}
-		case "resume_turns":
-			patch.ResumeTurns = new(string)
-			if json.Unmarshal(raw, patch.ResumeTurns) != nil || !slices.Contains([]string{store.ResumeNever, resumeAllowAll, store.ResumeAlways}, *patch.ResumeTurns) {
-				writeError(w, http.StatusBadRequest, fmt.Sprintf("resume_turns must be %q, %q or %q", store.ResumeNever, resumeAllowAll, store.ResumeAlways))
-				return
-			}
-		case "task_defaults":
-			patch.TaskDefaults = new(TaskDefaults)
-			if json.Unmarshal(raw, patch.TaskDefaults) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "task_defaults must be an object with provider, model, effort, context_size and mode")
-				return
-			}
-		case "utility_daily_limit":
-			// null lifts the limit.
-			patch.UtilityLimit = new(*int)
-			if json.Unmarshal(raw, patch.UtilityLimit) != nil {
-				writeError(w, http.StatusBadRequest, "utility_daily_limit must be a whole number or null")
-				return
-			}
-		case "settle_check_minutes":
-			// null puts the default back.
-			patch.SettleCheckMinutes = new(*int)
-			if json.Unmarshal(raw, patch.SettleCheckMinutes) != nil {
-				writeError(w, http.StatusBadRequest, "settle_check_minutes must be a whole number or null")
-				return
-			}
-		case "thread_limit":
-			// null turns the limit off.
-			patch.ThreadLimit = new(int)
-			if json.Unmarshal(raw, patch.ThreadLimit) != nil {
-				writeError(w, http.StatusBadRequest, "thread_limit must be a whole number or null")
-				return
-			}
-		case "compact_threshold":
-			// null puts the default back.
-			patch.CompactionThreshold = new(*int)
-			if json.Unmarshal(raw, patch.CompactionThreshold) != nil {
-				writeError(w, http.StatusBadRequest, "compact_threshold must be a whole number or null")
-				return
-			}
-		default:
-			if store.IsWebSwitch(key) {
-				var on bool
-				if json.Unmarshal(raw, &on) != nil || string(raw) == "null" {
-					writeError(w, http.StatusBadRequest, key+" must be true or false")
-					return
-				}
-				if patch.Switches == nil {
-					patch.Switches = map[string]bool{}
-				}
-				patch.Switches[key] = on
-				continue
-			}
-			writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown setting %q", key))
+		if err := patch.decode(key, raw); err != nil {
+			writeFailure(w, err)
 			return
 		}
 	}

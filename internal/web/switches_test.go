@@ -14,21 +14,30 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
+var browserSource = filepath.Join("..", "..", "web", "packages", "ui", "src")
+
+// browserSettings is the text of the browser's Settings type, each field on a
+// line of its own.
+func browserSettings(t *testing.T) string {
+	t.Helper()
+	types, err := os.ReadFile(filepath.Join(browserSource, "api", "types-platform.ts"))
+	noErr(t, err)
+	_, settings, ok := strings.Cut(strings.ReplaceAll(string(types), "\r\n", "\n"), "\nexport interface Settings {")
+	settings, _, end := strings.Cut(settings, "\n}\n")
+	if !ok || !end {
+		t.Fatal("no Settings interface in types-platform.ts")
+	}
+	return settings
+}
+
 // A field of store.WebSwitches is all a switch needs in Go: PATCH turns it on
 // and off, GET shows it and the settings file keeps it. The browser needs its
 // key in the Settings type and in a control that saves it.
 func TestEverySwitchIsInTheBrowserAndTheAPI(t *testing.T) {
 	t.Parallel()
-	ui := filepath.Join("..", "..", "web", "packages", "ui", "src")
-	types, err := os.ReadFile(filepath.Join(ui, "api", "types-platform.ts"))
-	noErr(t, err)
-	_, settings, ok := strings.Cut(strings.ReplaceAll(string(types), "\r\n", "\n"), "\nexport interface Settings {\n")
-	settings, _, end := strings.Cut(settings, "\n}\n")
-	if !ok || !end {
-		t.Fatal("no Settings interface in types-platform.ts")
-	}
+	settings := browserSettings(t)
 	var controls strings.Builder
-	noErr(t, filepath.WalkDir(filepath.Join(ui, "components"), func(path string, _ fs.DirEntry, err error) error {
+	noErr(t, filepath.WalkDir(filepath.Join(browserSource, "components"), func(path string, _ fs.DirEntry, err error) error {
 		if err != nil || filepath.Ext(path) != ".tsx" {
 			return err
 		}

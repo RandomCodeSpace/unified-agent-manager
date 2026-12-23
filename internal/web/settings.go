@@ -4,12 +4,9 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
@@ -24,7 +21,8 @@ func (m *Manager) Settings() Settings {
 	return m.settings
 }
 
-// SettingsPatch is a settings change; a nil field changes nothing.
+// SettingsPatch is a settings change; a nil field changes nothing. The JSON
+// key of a field connects it with its row in valueSettings or ruledSettings.
 // HiddenModels replaces the hidden model IDs of each provider it names, and
 // only those; an empty list hides none of that provider's models.
 // TitleModel
@@ -46,98 +44,68 @@ func (m *Manager) Settings() Settings {
 type SettingsPatch struct {
 	// Switches turns settings of store.WebSwitches on or off, by JSON key.
 	Switches          map[string]bool
-	TokenPrices       *map[string]map[string]store.WebTokenPrice
-	SendDefault       *string
-	DefaultProjectDir *string
-	Terminal          *bool
+	TokenPrices       *map[string]map[string]store.WebTokenPrice `json:"token_prices"`
+	SendDefault       *string                                    `json:"send_default"`
+	DefaultProjectDir *string                                    `json:"default_project_dir"`
+	Terminal          *bool                                      `json:"terminal"`
 	HiddenModels      map[string][]string
 	TitleModel        map[string]string
-	DecisionModel     *string
-	CustomModels      *[]store.WebCustomModel
-	TaskDefaults      *TaskDefaults
-	UtilityLimit      **int
+	DecisionModel     *string                 `json:"decision_model"`
+	CustomModels      *[]store.WebCustomModel `json:"custom_models"`
+	TaskDefaults      *TaskDefaults           `json:"task_defaults"`
+	UtilityLimit      **int                   `json:"utility_daily_limit"`
 	// SuggestReplies turns suggested replies on or off.
-	SuggestReplies *bool
+	SuggestReplies *bool `json:"suggest_replies"`
 	// SuggestSettle turns the "can be settled" suggestion on or off.
-	SuggestSettle       *bool
-	CompactionThreshold **int
-	SettleCheckMinutes  **int
-	ThreadLimit         *int
-	FailureRetry        *bool
+	SuggestSettle       *bool `json:"suggest_settle"`
+	CompactionThreshold **int `json:"compact_threshold"`
+	SettleCheckMinutes  **int `json:"settle_check_minutes"`
+	ThreadLimit         *int  `json:"thread_limit"`
+	FailureRetry        *bool `json:"failure_retry"`
 	// ResumeTurns is store.ResumeNever, resumeAllowAll or store.ResumeAlways.
-	ResumeTurns    *string
-	AllowAllLaunch *bool
+	ResumeTurns    *string `json:"resume_turns"`
+	AllowAllLaunch *bool   `json:"allow_all_launch"`
 	// GitLabMRPrompt sets the merge request description prompt; "" or the
 	// default itself puts the default back.
-	GitLabMRPrompt *string
+	GitLabMRPrompt *string `json:"gitlab_mr_prompt"`
 	// CommitPrompt sets the commit message instructions the same way.
-	CommitPrompt *string
+	CommitPrompt *string `json:"commit_prompt"`
 	// GitLabHosts, when not nil, replaces every GitLab host's credential
 	// settings; a host left out loses its saved token.
-	GitLabHosts *[]GitLabHostPatch
+	GitLabHosts *[]GitLabHostPatch `json:"gitlab_hosts"`
 	// OutputStyles replaces the output style library; a default no longer
 	// in it is cleared.
-	OutputStyles *[]store.WebOutputStyle
+	OutputStyles *[]store.WebOutputStyle `json:"output_styles"`
 	// OutputStyle sets the default style by name; "" keeps the provider's
 	// own.
-	OutputStyle *string
+	OutputStyle *string `json:"output_style"`
 	// CoAuthor sets the co-author trailer; a name must fit on one line.
-	CoAuthor *store.WebCoAuthor
+	CoAuthor *store.WebCoAuthor `json:"coauthor"`
 	// BranchPrefix sets the prefix of new Thread branches (cleanBranchPrefix);
 	// branches made before keep their names.
-	BranchPrefix *string
+	BranchPrefix *string `json:"branch_prefix"`
 	// TrustedDomains replaces the trusted domains list for agent-made pages
 	// (store.CleanTrustedDomains); an empty list clears it.
-	TrustedDomains *[]string
+	TrustedDomains *[]string `json:"trusted_domains"`
 	// SpecTools turns reading Spec Kit and OpenSpec on or off;
 	// SpecKitEnabled and OpenSpecEnabled choose the workflows it reads.
-	SpecTools       *bool
-	SpecKitEnabled  *bool
-	OpenSpecEnabled *bool
+	SpecTools       *bool `json:"spec_tools"`
+	SpecKitEnabled  *bool `json:"speckit_enabled"`
+	OpenSpecEnabled *bool `json:"openspec_enabled"`
 	// SDDStepAgentMap replaces the step agents (cleanStepAgents).
-	SDDStepAgentMap *map[string]string
+	SDDStepAgentMap *map[string]string `json:"sdd_step_agent_map"`
 	// SpecAutoRun turns starting the next guided spec step by itself on or
 	// off.
-	SpecAutoRun *bool
+	SpecAutoRun *bool `json:"spec_auto_run"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig set
 	// an org file's default source (spectools.CleanOrgSource); "" clears it.
-	SDDSpecKitConstitution *string
-	SDDSpecKitCatalogs     *string
-	SDDOpenSpecConfig      *string
+	SDDSpecKitConstitution *string `json:"sdd_speckit_constitution"`
+	SDDSpecKitCatalogs     *string `json:"sdd_speckit_catalogs"`
+	SDDOpenSpecConfig      *string `json:"sdd_openspec_config"`
 	// SDDFirst sets the first-step texts, in sddFirstSteps order; "" sends
 	// the step alone. SDDFirstReset puts them back to their defaults.
 	SDDFirst      [4]*string
 	SDDFirstReset [4]bool
-}
-
-// setSDD sets the org file default named by its JSON key.
-func (p *SettingsPatch) setSDD(key string, value *string) {
-	switch key {
-	case "sdd_speckit_constitution":
-		p.SDDSpecKitConstitution = value
-	case "sdd_speckit_catalogs":
-		p.SDDSpecKitCatalogs = value
-	case "sdd_openspec_config":
-		p.SDDOpenSpecConfig = value
-	}
-}
-
-// cleanSDD checks and trims the org file defaults p sets.
-func (p *SettingsPatch) cleanSDD() error {
-	for _, f := range []struct {
-		key   string
-		value *string
-	}{{"sdd_speckit_constitution", p.SDDSpecKitConstitution}, {"sdd_speckit_catalogs", p.SDDSpecKitCatalogs}, {"sdd_openspec_config", p.SDDOpenSpecConfig}} {
-		if f.value == nil {
-			continue
-		}
-		clean, err := spectools.CleanOrgSource(*f.value)
-		if err != nil {
-			return newError(http.StatusBadRequest, "%s %s", f.key, err.Error())
-		}
-		*f.value = clean
-	}
-	return nil
 }
 
 // orgSources are the org file defaults by kind.
@@ -170,62 +138,13 @@ func (m *Manager) lookSettingsSDD() Settings {
 // A Utility model must be one the provider lists now, and the provider must
 // have the titles capability; neither is needed to unset it or opt out.
 func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
-	var projectDir string
-	if p.DefaultProjectDir != nil && *p.DefaultProjectDir != "" {
-		if err := checkPathText("default_project_dir", *p.DefaultProjectDir); err != nil {
-			return Settings{}, err
-		}
-		projectDir = filepath.Clean(*p.DefaultProjectDir)
-		if err := checkDir("default_project_dir", projectDir); err != nil {
-			return Settings{}, err
-		}
-	}
-	var branchPrefix string
-	if p.BranchPrefix != nil {
-		var err error
-		if branchPrefix, err = cleanBranchPrefix(*p.BranchPrefix); err != nil {
-			return Settings{}, err
-		}
-	}
-	var trustedDomains []string
-	if p.TrustedDomains != nil {
-		var err error
-		if trustedDomains, err = store.CleanTrustedDomains(*p.TrustedDomains); err != nil {
-			return Settings{}, newError(http.StatusBadRequest, "%s", err.Error())
-		}
-	}
-	if err := p.cleanSDD(); err != nil {
-		return Settings{}, err
-	}
-	var stepAgents map[string]string
-	if p.SDDStepAgentMap != nil {
-		var err error
-		if stepAgents, err = cleanStepAgents("sdd_step_agent_map", *p.SDDStepAgentMap, false); err != nil {
+	for _, v := range valueSettings {
+		if err := v.clean(m, &p); err != nil {
 			return Settings{}, err
 		}
 	}
 	if err := p.checkFirstSteps(); err != nil {
 		return Settings{}, err
-	}
-	if p.TokenPrices != nil {
-		count := 0
-		for provider, models := range *p.TokenPrices {
-			if !store.ValidHiddenModel(provider) {
-				return Settings{}, newError(http.StatusBadRequest, "invalid pricing provider")
-			}
-			for model, rates := range models {
-				count++
-				if !store.ValidTokenPriceModel(model) || !rates.Valid() {
-					return Settings{}, newError(http.StatusBadRequest, "token prices require a model ID and non-negative input/output rates; cache rates are optional")
-				}
-			}
-		}
-		if count > 1000 || len(*p.TokenPrices) > 100 {
-			return Settings{}, newError(http.StatusBadRequest, "too many token prices")
-		}
-	}
-	if p.SendDefault != nil && *p.SendDefault != store.WebSendSteer && *p.SendDefault != store.WebSendQueue {
-		return Settings{}, newError(http.StatusBadRequest, "send_default must be %q or %q", store.WebSendSteer, store.WebSendQueue)
 	}
 	hidden := make(map[string][]string, len(p.HiddenModels))
 	for provider, ids := range p.HiddenModels {
@@ -247,53 +166,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			return Settings{}, newError(http.StatusBadRequest, msgUnknownProvider, clipRunes(displaytext.Sanitize(provider), maxDetailRunes))
 		}
 	}
-	if l := p.UtilityLimit; l != nil && *l != nil && **l < 0 {
-		return Settings{}, newError(http.StatusBadRequest, "utility_daily_limit must be 0 or more")
-	}
-	if t := p.CompactionThreshold; t != nil && *t != nil && (**t < store.MinCompactionThreshold || **t > store.MaxCompactionThreshold) {
-		return Settings{}, newError(http.StatusBadRequest, "compact_threshold must be %d to %d", store.MinCompactionThreshold, store.MaxCompactionThreshold)
-	}
-	if c := p.SettleCheckMinutes; c != nil && *c != nil && !slices.Contains(store.SettleCheckMinutes, **c) {
-		return Settings{}, newError(http.StatusBadRequest, "settle_check_minutes must be one of %v", store.SettleCheckMinutes)
-	}
-	if n := p.ThreadLimit; n != nil && (*n < 0 || *n > store.MaxThreadLimit) {
-		return Settings{}, newError(http.StatusBadRequest, "thread_limit must be 1 to %d, or 0 for no limit", store.MaxThreadLimit)
-	}
-	var mrPrompt string
-	if p.GitLabMRPrompt != nil {
-		if mrPrompt = strings.TrimSpace(*p.GitLabMRPrompt); utf8.RuneCountInString(mrPrompt) > maxMRPromptRunes {
-			return Settings{}, newError(http.StatusBadRequest, "gitlab_mr_prompt must be at most %d characters", maxMRPromptRunes)
-		}
-		if mrPrompt == defaultMRPrompt {
-			mrPrompt = ""
-		}
-	}
-	var commitPrompt string
-	if p.CommitPrompt != nil {
-		if commitPrompt = strings.TrimSpace(*p.CommitPrompt); utf8.RuneCountInString(commitPrompt) > maxMRPromptRunes {
-			return Settings{}, newError(http.StatusBadRequest, "commit_prompt must be at most %d characters", maxMRPromptRunes)
-		}
-		if commitPrompt == defaultCommitPrompt {
-			commitPrompt = ""
-		}
-	}
 	if p.GitLabHosts != nil {
 		if err := checkGitLabHosts(*p.GitLabHosts); err != nil {
 			return Settings{}, err
-		}
-	}
-	var outputStyles []store.WebOutputStyle
-	if p.OutputStyles != nil {
-		var err error
-		if outputStyles, err = cleanOutputStyles(*p.OutputStyles); err != nil {
-			return Settings{}, err
-		}
-	}
-	var coauthor store.WebCoAuthor
-	if p.CoAuthor != nil {
-		coauthor = store.WebCoAuthor{Enabled: p.CoAuthor.Enabled, Name: strings.TrimSpace(p.CoAuthor.Name)}
-		if utf8.RuneCountInString(coauthor.Name) > maxCoAuthorRunes || strings.ContainsFunc(coauthor.Name, unicode.IsControl) {
-			return Settings{}, newError(http.StatusBadRequest, "coauthor name must be one line of at most %d characters", maxCoAuthorRunes)
 		}
 	}
 	var defaults TaskDefaults
@@ -394,23 +269,8 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			return Settings{}, newError(http.StatusBadRequest, "unknown setting %q", key)
 		}
 	}
-	if p.TokenPrices != nil {
-		next.TokenPrices = *p.TokenPrices
-	}
-	if p.SendDefault != nil {
-		next.SendDefault = *p.SendDefault
-	}
-	if p.Terminal != nil {
-		next.Terminal = *p.Terminal
-	}
-	if p.DefaultProjectDir != nil {
-		next.DefaultProjectDir = projectDir
-	}
-	if p.BranchPrefix != nil {
-		next.BranchPrefix = storedBranchPrefix(branchPrefix)
-	}
-	if p.TrustedDomains != nil {
-		next.TrustedDomains = trustedDomains
+	for _, v := range valueSettings {
+		v.apply(&p, &next)
 	}
 	if p.SpecTools != nil {
 		next.SpecTools = *p.SpecTools
@@ -425,33 +285,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if next.SpecTools && !next.SpecKitEnabled && !next.OpenSpecEnabled {
 		return Settings{}, newError(http.StatusBadRequest, "spec_tools needs speckit_enabled or openspec_enabled on")
 	}
-	if p.SDDStepAgentMap != nil {
-		next.SDDStepAgentMap = stepAgents
-	}
-	if p.SpecAutoRun != nil {
-		next.SpecAutoRun = *p.SpecAutoRun
-	}
-	if p.SDDSpecKitConstitution != nil {
-		next.SDDSpecKitConstitution = *p.SDDSpecKitConstitution
-	}
-	if p.SDDSpecKitCatalogs != nil {
-		next.SDDSpecKitCatalogs = *p.SDDSpecKitCatalogs
-	}
-	if p.SDDOpenSpecConfig != nil {
-		next.SDDOpenSpecConfig = *p.SDDOpenSpecConfig
-	}
 	p.applyFirstSteps(&next)
-	if p.GitLabMRPrompt != nil {
-		next.GitLabMRPrompt = mrPrompt
-	}
-	if p.CommitPrompt != nil {
-		next.CommitPrompt = commitPrompt
-	}
-	if p.OutputStyles != nil {
-		next.OutputStyles = outputStyles
-		if !hasOutputStyle(outputStyles, next.OutputStyle) {
-			next.OutputStyle = ""
-		}
+	if p.OutputStyles != nil && !hasOutputStyle(next.OutputStyles, next.OutputStyle) {
+		next.OutputStyle = ""
 	}
 	if p.OutputStyle != nil {
 		name := strings.TrimSpace(*p.OutputStyle)
@@ -459,17 +295,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			return Settings{}, newError(http.StatusBadRequest, msgUnknownOutputName, name)
 		}
 		next.OutputStyle = name
-	}
-	if p.CoAuthor != nil {
-		next.CoAuthor = coauthor
-	}
-	if p.FailureRetry != nil {
-		next.FailureRetry = suggestSetting(*p.FailureRetry)
-	}
-	if p.ResumeTurns != nil {
-		if next.ResumeTurns = *p.ResumeTurns; next.ResumeTurns == resumeAllowAll {
-			next.ResumeTurns = ""
-		}
 	}
 	if p.AllowAllLaunch != nil {
 		next.AllowAllLaunch = *p.AllowAllLaunch
@@ -489,34 +314,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.TaskDefaults != nil {
 		next.TaskDefaults = defaults
 	}
-	if p.SuggestReplies != nil {
-		next.SuggestReplies = suggestSetting(*p.SuggestReplies)
-	}
-	if p.SuggestSettle != nil {
-		next.SuggestSettle = suggestSetting(*p.SuggestSettle)
-	}
-	if p.UtilityLimit != nil {
-		next.UtilityDailyLimit = *p.UtilityLimit
-	}
-	if t := p.CompactionThreshold; t != nil {
-		next.CompactionThreshold = *t
-		if *t != nil && **t == store.DefaultCompactionThreshold {
-			next.CompactionThreshold = nil
-		}
-	}
-	if c := p.SettleCheckMinutes; c != nil {
-		next.SettleCheckMinutes = *c
-		if *c != nil && **c == store.DefaultSettleCheckMinutes {
-			next.SettleCheckMinutes = nil
-		}
-	}
-	if p.ThreadLimit != nil {
-		next.ThreadLimit = *p.ThreadLimit
-	}
 	customChanged := customKeysChanged || !reflect.DeepEqual(next.CustomModels, current.CustomModels)
-	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
-	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if decision == current.DecisionModel && next.WebSwitches == current.WebSwitches && next.retriesFailures() == current.retriesFailures() && next.ResumeTurns == current.ResumeTurns && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.Terminal == current.Terminal && next.AllowAllLaunch == current.AllowAllLaunch && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecKitEnabled == current.SpecKitEnabled && next.OpenSpecEnabled == current.OpenSpecEnabled && next.SpecAutoRun == current.SpecAutoRun && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && next.ThreadLimit == current.ThreadLimit && !gitLabHostsChanged {
+	sameValues := !slices.ContainsFunc(valueSettings, func(v valueSetting) bool { return !v.same(&next, &current) })
+	if sameValues && p.TokenPrices == nil && next.WebSwitches == current.WebSwitches && decision == current.DecisionModel && next.AllowAllLaunch == current.AllowAllLaunch && next.SpecTools == current.SpecTools && next.SpecKitEnabled == current.SpecKitEnabled && next.OpenSpecEnabled == current.OpenSpecEnabled && sameFirstSteps(next, current) && next.OutputStyle == current.OutputStyle && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if investigate {
@@ -555,41 +355,17 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	var saved store.WebSettings
 	if err := m.store.Update(func(cfg *store.Config) error {
-		if p.TokenPrices != nil {
-			cfg.WebSettings.TokenPrices = next.TokenPrices
+		for _, v := range valueSettings {
+			v.save(&next, &cfg.WebSettings)
 		}
 		cfg.WebSettings.WebSwitches = next.WebSwitches
-		cfg.WebSettings.SendDefault = next.SendDefault
-		cfg.WebSettings.DefaultProjectDir = next.DefaultProjectDir
-		cfg.WebSettings.BranchPrefix = next.BranchPrefix
-		cfg.WebSettings.TrustedDomains = slices.Clone(next.TrustedDomains)
 		cfg.WebSettings.SpecToolsOff = !next.SpecTools
 		cfg.WebSettings.SpecKitOff = !next.SpecKitEnabled
 		cfg.WebSettings.OpenSpecOff = !next.OpenSpecEnabled
-		cfg.WebSettings.SDDStepAgentMap = maps.Clone(next.SDDStepAgentMap)
-		cfg.WebSettings.SpecAutoRun = next.SpecAutoRun
-		cfg.WebSettings.SDDSpecKitConstitution = next.SDDSpecKitConstitution
-		cfg.WebSettings.SDDSpecKitCatalogs = next.SDDSpecKitCatalogs
-		cfg.WebSettings.SDDOpenSpecConfig = next.SDDOpenSpecConfig
 		next.saveFirstSteps(&cfg.WebSettings)
-		cfg.WebSettings.Terminal = next.Terminal
-		cfg.WebSettings.FailureRetry = next.FailureRetry
-		cfg.WebSettings.ResumeTurns = next.ResumeTurns
 		cfg.WebSettings.AllowAllLaunch = suggestSetting(next.AllowAllLaunch)
-		cfg.WebSettings.GitLabMRPrompt = next.GitLabMRPrompt
-		cfg.WebSettings.CommitPrompt = next.CommitPrompt
-		cfg.WebSettings.OutputStyles = next.OutputStyles
 		cfg.WebSettings.OutputStyle = next.OutputStyle
-		cfg.WebSettings.CoAuthor = next.CoAuthor
 		cfg.WebSettings.TaskDefaults = store.WebTaskDefaults(next.TaskDefaults)
-		if limitChanged {
-			cfg.WebSettings.UtilityDailyLimit, cfg.WebSettings.UtilityUnlimited = next.UtilityDailyLimit, next.UtilityDailyLimit == nil
-		}
-		cfg.WebSettings.SuggestReplies = next.SuggestReplies
-		cfg.WebSettings.SuggestSettle = next.SuggestSettle
-		cfg.WebSettings.CompactionThreshold = next.CompactionThreshold
-		cfg.WebSettings.SettleCheckMinutes = next.SettleCheckMinutes
-		cfg.WebSettings.ThreadLimit = next.ThreadLimit
 		cfg.WebSettings.HiddenModels = withProviders(cfg.WebSettings.HiddenModels, hidden)
 		cfg.WebSettings.DecisionModel = decision
 		cfg.WebSettings.TitleModel = withProviders(cfg.WebSettings.TitleModel, titles)
@@ -645,6 +421,18 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	// A higher limit, or none, has room for Threads that wait.
 	m.startWaitingLocked()
 	return next, nil
+}
+
+// loadedSettings are the settings the state file holds.
+func loadedSettings(w store.WebSettings) Settings {
+	s := Settings{WebSwitches: w.WebSwitches, HiddenModels: w.HiddenModels, TitleModel: w.TitleModel, DecisionModel: w.DecisionModel, CustomModels: customModelsView(w.CustomModels),
+		TaskDefaults: TaskDefaults(w.TaskDefaults), AllowAllLaunch: w.AllowAllLaunch == nil || *w.AllowAllLaunch, OutputStyle: w.OutputStyle, GitLabHosts: gitLabHostsView(w.GitLabHosts), SDDFound: lookSDD()}
+	for _, v := range valueSettings {
+		v.load(&w, &s)
+	}
+	s.loadSpecTools(w)
+	s.loadFirstSteps(&w)
+	return s
 }
 
 // Old stores only set SpecToolsOff. Keep both workflows selected in that

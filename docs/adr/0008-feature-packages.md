@@ -148,12 +148,9 @@ Nine booleans stay as they are: they are on by default, or are stored inverted, 
 setting with a value gets one line in a table:
 
 ```go
-type rule[V any] struct {
-	key    string
-	view   func(*Settings) *V
-	stored func(*store.WebSettings) *V
-	clean  func(V) (V, error)           // limits; the default becomes the zero value
-	apply  func(m *Manager, old, new V) // nil when nothing runs
+var valueSettings = []valueSetting{
+	// The key finds the fields in SettingsPatch, Settings and store.WebSettings.
+	wholeOr("compact_threshold", store.DefaultCompactionThreshold, checkCompactThreshold),
 }
 ```
 

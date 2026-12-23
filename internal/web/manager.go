@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -538,27 +537,13 @@ func (m *Manager) Start(ctx context.Context) error {
 			m.projects[id].Unavailable = scratchUnavailable
 		}
 	}
-	m.settings = Settings{WebSwitches: cfg.WebSettings.WebSwitches, TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, TitleModel: cfg.WebSettings.TitleModel, DecisionModel: cfg.WebSettings.DecisionModel,
-		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: utilityLimit(cfg.WebSettings),
-		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, FailureRetry: suggestSetting(cfg.WebSettings.FailureRetry == nil || *cfg.WebSettings.FailureRetry), ResumeTurns: cfg.WebSettings.ResumeTurns, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch == nil || *cfg.WebSettings.AllowAllLaunch,
-		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor,
-		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SDDStepAgentMap: loadedStepAgents(cfg.WebSettings.SDDStepAgentMap), SpecAutoRun: cfg.WebSettings.SpecAutoRun,
-		SDDSpecKitConstitution: cfg.WebSettings.SDDSpecKitConstitution, SDDSpecKitCatalogs: cfg.WebSettings.SDDSpecKitCatalogs, SDDOpenSpecConfig: cfg.WebSettings.SDDOpenSpecConfig, SDDFound: lookSDD(),
-		ThreadLimit: cfg.WebSettings.ThreadLimit}
-	m.settings.loadSpecTools(cfg.WebSettings)
-	m.settings.loadFirstSteps(&cfg.WebSettings)
-	if p := cfg.WebSettings.BranchPrefix; p != nil {
-		m.settings.BranchPrefix = storedBranchPrefix(loadedBranchPrefix(*p, store.DefaultBranchPrefix))
-	}
+	m.settings = loadedSettings(cfg.WebSettings)
 	m.madeMu.Lock()
 	m.made = cfg.WebBranches
 	m.madeMu.Unlock()
 	m.oldWorktreeRoots = slices.Clone(cfg.WebSettings.WorktreeRoots)
 	if dir := cfg.WebSettings.WorktreesDir; dir != "" {
 		m.oldWorktreeRoots = append(m.oldWorktreeRoots, dir)
-	}
-	if m.settings.SendDefault != store.WebSendQueue {
-		m.settings.SendDefault = store.WebSendSteer
 	}
 	var interrupted []*webSession
 	var resume []interruptedTurn

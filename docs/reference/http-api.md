@@ -7,6 +7,7 @@ topics: [http, api, authentication, events, history, retries]
 covers:
   - internal/web/server.go
   - internal/web/settings.go
+  - internal/web/value_settings.go
   - internal/store/switches.go
   - internal/web/events.go
   - internal/web/detail_events.go
@@ -68,9 +69,13 @@ in the `Settings` type (`web/packages/ui/src/api/types-platform.ts`), and a
 row in Settings that saves it. The settings file, `GET` and
 `PATCH /api/settings` and the browser mock then have it.
 `TestEverySwitchIsInTheBrowserAndTheAPI` names a place you forgot. Code reads
-the switch as `m.settings.<Field>`. A setting that is on by default or has a
-value is not a switch: add it to `store.WebSettings`, `Settings` and
-`SettingsPatch` in `internal/web`.
+the switch as `m.settings.<Field>`.
+
+A setting that has a value or is on by default is not a switch. It needs a
+field with the same JSON key in `store.WebSettings`, `Settings` and
+`SettingsPatch`, and a row in `valueSettings`
+(`internal/web/value_settings.go`) with what `PATCH` takes and its limits.
+Load, save, `GET` and `PATCH` then have it.
 
 ### Alerts
 
