@@ -1,10 +1,11 @@
 import { ArrowUp, Check, CircleDot } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { offers, type KeptBranch, type Project, type WorktreeEntry } from '../../api';
+import { cn } from '../../lib/cn';
 import { worktreeSizeText } from '../../lib/worktrees';
 import { ProjectBadge } from '../common';
 import { useTaskActions } from '../taskActions';
-import { Button } from '../ui/button';
+import { Button, coarseHit } from '../ui/button';
 import { Chip } from '../ui/chip';
 
 const STAGE = { active: 'Active', settled: 'Settled', archived: 'Archived' } as const;
@@ -19,7 +20,8 @@ function Row({
   const actions = useTaskActions();
   const path = 'path' in entry ? entry.path : undefined;
   return (
-    <li className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-2 py-2 hover:bg-fill-hover">
+    // For a finger the lines stand apart: the thread's name and the button react on 44px, which is more than they show.
+    <li className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-2 py-2 hover:bg-fill-hover pointer-coarse:gap-y-2 pointer-coarse:py-3">
       <div className="flex w-32 shrink-0 flex-col items-end gap-1 max-sm:w-20">{lead}</div>
       <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-2">
@@ -32,7 +34,10 @@ function Row({
             // The name truncates inside, so the button's own hit area (::after) is not clipped with it.
             <button
               type="button"
-              className="relative flex min-w-0 text-left text-ui text-ink after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] hover:underline pointer-coarse:after:-inset-y-3"
+              className={cn(
+                "relative flex min-w-0 text-left text-ui text-ink after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] hover:underline",
+                coarseHit,
+              )}
               onClick={() => actions.select(entry.task_id!)}
             >
               <span className="min-w-0 truncate">{entry.thread || 'New thread'}</span>
@@ -63,7 +68,7 @@ function Kept({ entry }: Readonly<{ entry: WorktreeEntry | KeptBranch }>) {
       href={entry.url}
       target="_blank"
       rel="noreferrer"
-      className="self-start text-caption text-link underline-offset-2 hover:underline"
+      className="self-start text-caption text-link underline-offset-2 hover:underline pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center"
     >
       {text}
     </a>
