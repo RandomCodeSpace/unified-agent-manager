@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -545,6 +546,29 @@ func TestRestoreChecksTheRemap(t *testing.T) {
 		`{"remap":{"` + first + `":"` + src.projectA + `","` + p.Projects[1].ID + `":"` + src.projectA + `"}}`,
 	} {
 		dst.ts.want(t, http.StatusBadRequest, http.MethodPost, "/api/backups/"+id+"/restore", body, dst.auth)
+	}
+}
+
+// A folder has at most one Project, so a link to it is that folder.
+func TestCheckRemapResolvesLinks(t *testing.T) {
+	t.Parallel()
+	dir := resolvedPath(t.TempDir())
+	real, link := filepath.Join(dir, "real"), filepath.Join(dir, "link")
+	noErr(t, os.Mkdir(real, 0o700))
+	noErr(t, os.Symlink(real, link))
+	man := backup.Manifest{Projects: []backup.Project{{ID: "a", Name: "A", Dir: real}, {ID: "b", Name: "B", Dir: "/old/b"}}}
+	for _, remap := range []map[string]string{{"b": link}, {"a": link, "b": real}} {
+		if got, err := checkRemap(man, remap); err == nil || !strings.Contains(err.Error(), "cannot share the folder "+real) {
+			t.Fatalf("checkRemap(%v) = %v, %v", remap, got, err)
+		}
+	}
+	got, err := checkRemap(man, map[string]string{"a": remapSkip, "b": link})
+	noErr(t, err)
+	if want := map[string]string{"a": remapSkip, "b": real}; !maps.Equal(got, want) {
+		t.Fatalf("checkRemap = %v, want %v", got, want)
+	}
+	if _, err := checkRemap(man, nil); err == nil || !strings.Contains(err.Error(), "choose a folder for Project B") {
+		t.Fatalf("a Project whose folder is not here = %v", err)
 	}
 }
 
