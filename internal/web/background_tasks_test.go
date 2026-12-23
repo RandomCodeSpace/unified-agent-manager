@@ -1,6 +1,8 @@
 package web
 
 import (
+	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -53,5 +55,27 @@ func TestBackgroundShellSnapshotBecomesUnknownOnClose(t *testing.T) {
 	}
 	if got := detail(t, m, sum.ID).BackgroundTasks; got == nil || got.Known {
 		t.Fatalf("closed conversation claims known shell liveness: %+v", got)
+	}
+}
+
+// A Thread whose conversation closed has no command to stop and no output to
+// read.
+func TestBackgroundShellNeedsAnOpenConversation(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	conv.Exit("closed")
+	waitUntil(t, "the conversation closed", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.sessions[sum.ID].conv == nil
+	})
+	_, stop := m.CancelBackgroundTask(sum.ID, "1")
+	_, read := m.BackgroundOutput(sum.ID, "1", "")
+	for what, err := range map[string]error{"stop": stop, "read": read} {
+		var refused *Error
+		if !errors.As(err, &refused) || refused.Status != http.StatusConflict || refused.Message != "the thread has no active provider conversation" {
+			t.Errorf("%s: %v", what, err)
+		}
 	}
 }
