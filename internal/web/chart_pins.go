@@ -318,8 +318,12 @@ func (m *Manager) RefreshChart(ctx context.Context, projectID, id string, auto b
 }
 
 // sweepPins removes the rows of charts no Project pins any more: one
-// unpinned while it refreshed, or a removed Project's.
+// unpinned while it refreshed, or a removed Project's. A Project this version
+// cannot read may pin any of them, so nothing goes while there is one.
 func (m *Manager) sweepPins(cfg store.Config) {
+	if cfg.Unreadable("web_projects") > 0 {
+		return
+	}
 	entries, err := os.ReadDir(m.pinRoot())
 	if err != nil {
 		return

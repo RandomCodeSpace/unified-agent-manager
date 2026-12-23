@@ -328,8 +328,8 @@ func TestWebSettingsRoundTrip(t *testing.T) {
 	}
 }
 
-// Model list/map settings load clean (deduped, bounded, invalid entries
-// dropped) and round-trip alongside keys a newer uam wrote.
+// Model list/map settings load clean (deduped, bounded, without invalid
+// entries) and round-trip alongside those entries and keys a newer uam wrote.
 func TestWebModelSettingsLoadClean(t *testing.T) {
 	manyAsc := make([]string, MaxHiddenModels+5)
 	for i := range manyAsc {
@@ -353,7 +353,7 @@ func TestWebModelSettingsLoadClean(t *testing.T) {
 		}))
 		got := webSettingsMap(t, s.Path())
 		var hidden map[string][]string
-		if err := json.Unmarshal(got["hidden_models"], &hidden); err != nil || string(got["later_setting"]) != `"t"` || len(hidden) != 2 || strings.Join(hidden["copilot"], ",") != "c" || len(hidden["many"]) != MaxHiddenModels {
+		if err := json.Unmarshal(got["hidden_models"], &hidden); err != nil || string(got["later_setting"]) != `"t"` || len(hidden) != 4 || len(hidden["copilot"]) != 4 || hidden["copilot"][0] != "c" || len(hidden["many"]) != len(manyAsc) {
 			t.Fatalf("saved web_settings = %s, %v", got, err)
 		}
 	})
@@ -393,7 +393,7 @@ func TestWebModelSettingsLoadClean(t *testing.T) {
 		}))
 		got := webSettingsMap(t, s.Path())
 		var models []WebCustomModel
-		if err := json.Unmarshal(got["custom_models"], &models); err != nil || string(got["later_setting"]) != `"t"` || !reflect.DeepEqual(models, loaded[:1]) {
+		if err := json.Unmarshal(got["custom_models"], &models); err != nil || string(got["later_setting"]) != `"t"` || len(models) != 3 || !reflect.DeepEqual(models[0], loaded[0]) || models[1].ModelID != "other" || models[2].Name != "bad/name" {
 			t.Fatalf("saved web_settings = %s, %v", got, err)
 		}
 	})

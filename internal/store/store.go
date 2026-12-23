@@ -82,6 +82,9 @@ type Config struct {
 	// they round-trip untouched instead of being silently dropped (F33). It is
 	// never persisted directly — MarshalJSON merges it back into the object.
 	unknown map[string]json.RawMessage
+	// unreadable holds the entries of the lists above that this version
+	// cannot use (unreadable.go). MarshalJSON writes them back.
+	unreadable []unreadable
 	// ReadOnly is set when the on-disk file declares a SchemaVersion newer than
 	// this binary understands. The app must not write such a config (doing so
 	// would drop fields it does not model), so Update refuses it (F33). It is
@@ -155,13 +158,17 @@ var knownConfigFields = knownKeys[Config](slices.Concat(runtimeKeys, []string{
 })...)
 
 func (c Config) MarshalJSON() ([]byte, error) {
-	return marshalUnknownJSON(configAlias(c), c.unknown, knownConfigFields)
+	base, err := marshalUnknownJSON(configAlias(c), c.unknown, knownConfigFields)
+	if err != nil {
+		return nil, err
+	}
+	return putUnreadableBack(base, c.unreadable)
 }
 
 func (c *Config) UnmarshalJSON(data []byte) error {
 	readOnly := c.ReadOnly // in memory only: a decode never sets or clears it
 	err := decodeKnown(data, (*configAlias)(c), &c.unknown, knownConfigFields)
-	c.ReadOnly = readOnly
+	c.ReadOnly, c.unreadable = readOnly, nil
 	return err
 }
 
@@ -1443,14 +1450,17 @@ func cleanGitLabHosts(w *WebSettings) {
 	}
 }
 
-// cleanCustomModels drops loaded custom models that could not be stored now.
-func cleanCustomModels(w *WebSettings) {
+// cleanCustomModels sets aside loaded custom models that could not be stored
+// now, and drops one configured twice.
+func cleanCustomModels(w *WebSettings, a *aside) {
 	var keep []WebCustomModel
-	for _, m := range w.CustomModels {
-		if ValidCustomModels(append(slices.Clone(keep), m)) == nil {
+	for i, m := range w.CustomModels {
+		if err := ValidCustomModels(append(slices.Clone(keep), m)); err == nil {
 			keep = append(keep, m)
-		} else {
-			log.Warn("dropping invalid stored custom model", "name", m.Name)
+		} else if slices.ContainsFunc(w.CustomModels[:i], func(o WebCustomModel) bool { return o.Name == m.Name && o.ModelID == m.ModelID }) {
+			log.Warn("dropping a custom model configured twice", "name", m.Name)
+		} else if raw := a.raw().WebSettings.CustomModels; i < len(raw) {
+			a.keepItem("custom model", m.Name+": "+err.Error(), raw[i], "web_settings", "custom_models")
 		}
 	}
 	w.CustomModels = keep
@@ -1471,19 +1481,20 @@ func ValidHiddenModel(id string) bool {
 
 // cleanHiddenModels keeps the valid entries of loaded hidden models: a
 // provider name like a stored provider, valid IDs sorted without duplicates,
-// the first MaxHiddenModels of them.
-func cleanHiddenModels(w *WebSettings) {
+// the first MaxHiddenModels of them. The others are set aside.
+func cleanHiddenModels(w *WebSettings, a *aside) {
 	for provider, ids := range w.HiddenModels {
-		clean := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !ValidHiddenModel(id) })
-		slices.Sort(clean)
-		clean = slices.Compact(clean)
-		if len(clean) > MaxHiddenModels {
-			clean = clean[:MaxHiddenModels]
+		known := validProvider(provider)
+		ids = slices.Compact(slices.Sorted(slices.Values(ids)))
+		var clean []string
+		for _, id := range ids {
+			if known && ValidHiddenModel(id) && len(clean) < MaxHiddenModels {
+				clean = append(clean, id)
+			} else {
+				a.keepItem("hidden model", "invalid, or more than a provider may have", jsonString(id), "web_settings", "hidden_models", provider)
+			}
 		}
-		if len(clean) != len(ids) {
-			log.Warn("cleaning stored hidden models", "provider", provider)
-		}
-		if provider == "" || hasControlChar(provider) || len(provider) > maxWebModelBytes || len(clean) == 0 {
+		if len(clean) == 0 {
 			delete(w.HiddenModels, provider)
 			continue
 		}
@@ -1494,23 +1505,22 @@ func cleanHiddenModels(w *WebSettings) {
 	}
 }
 
-// cleanTitleModels drops loaded title models whose provider or model ID is
-// empty, too long or holds a control character.
-func cleanTitleModels(w *WebSettings) {
-	w.TitleModel = cleanProviderModels(w.TitleModel, "title model")
+func validProvider(name string) bool {
+	return name != "" && !hasControlChar(name) && len(name) <= maxWebModelBytes
 }
 
-func cleanProviderModels(models map[string]string, what string) map[string]string {
-	for provider, model := range models {
-		if provider == "" || hasControlChar(provider) || len(provider) > maxWebModelBytes || model == "" || hasControlChar(model) || len(model) > maxWebModelBytes {
-			log.Warn("clearing invalid stored "+what, "provider", provider)
-			delete(models, provider)
+// cleanTitleModels sets aside loaded title models whose provider or model ID
+// is empty, too long or holds a control character.
+func cleanTitleModels(w *WebSettings, a *aside) {
+	for provider, model := range w.TitleModel {
+		if !validProvider(provider) || model == "" || hasControlChar(model) || len(model) > maxWebModelBytes {
+			a.keep("Utility model choice", "invalid provider or model", jsonString(model), provider, "web_settings", "title_model")
+			delete(w.TitleModel, provider)
 		}
 	}
-	if len(models) == 0 {
-		return nil
+	if len(w.TitleModel) == 0 {
+		w.TitleModel = nil
 	}
-	return models
 }
 
 // WebTitleModelNone is the WebSettings.TitleModel value that opts a provider
@@ -1560,7 +1570,7 @@ type Store struct {
 	migrationBackup func() error
 	migrationWrite  func(Config) error
 
-	// mu guards setAside, swept and snap (the file lock is invisible to -race).
+	// mu guards every field below (the file lock is invisible to -race).
 	mu sync.Mutex
 	// snap is the state file as this Store last read or wrote it (cache.go).
 	snap *snapshot
@@ -1569,6 +1579,10 @@ type Store struct {
 	setAside string
 	// swept is set once Load removed the temp files of killed saves.
 	swept bool
+	// unreadable counts, for the owner, the entries the last load kept but
+	// could not use; noted holds the ones already logged (unreadable.go).
+	unreadable string
+	noted      map[string]bool
 }
 
 func Open(path string) (*Store, error) {
@@ -1726,7 +1740,7 @@ func (s *Store) loadNoLock() (Config, error) {
 		return normalize(DefaultConfig()), nil
 	}
 	keyFile := stat(s.keyPath()) // before clean reads the key
-	dropped, plainKeys := s.clean(&cfg)
+	dropped, plainKeys := s.clean(&cfg, data)
 	// A newer-schema file is read-only: no save can remove its records.
 	if cfg.SchemaVersion <= CurrentSchemaVersion {
 		if err := s.keepDropped(data, dropped); err != nil {
@@ -1771,25 +1785,22 @@ func (s *Store) loadNoLock() (Config, error) {
 }
 
 // clean validates and coerces what the state file held, as every load must:
-// the records are untrusted, on the read-only newer-schema path too. It
-// returns the keys of the session records it dropped, and whether a custom
-// model key was stored in clear.
-func (s *Store) clean(cfg *Config) (dropped []string, plainKeys bool) {
+// the records are untrusted, on the read-only newer-schema path too. data is
+// what cfg was decoded from; its sessions may be left out. It returns the
+// keys of the session records it dropped, and whether a custom model key was
+// stored in clear.
+func (s *Store) clean(cfg *Config, data []byte) (dropped []string, plainKeys bool) {
 	dropped = dropInvalidRecords(cfg)
-	dropInvalidProjects(cfg)
-	dropInvalidRoutines(cfg)
-	dropInvalidMessagePairs(cfg)
-	dropInvalidBranches(cfg)
-	cleanHiddenModels(&cfg.WebSettings)
-	cleanTitleModels(&cfg.WebSettings)
 	plainKeys = s.openCustomKeys(&cfg.WebSettings)
-	cleanCustomModels(&cfg.WebSettings)
+	setUnreadableAside(cfg, data, s.firstUnreadable)
+	s.mu.Lock()
+	s.unreadable = cfg.unreadableText()
+	s.mu.Unlock()
 	if s.openGitLabTokens(&cfg.WebSettings) {
 		plainKeys = true
 	}
 	cleanGitLabHosts(&cfg.WebSettings)
 	cleanTaskDefaults(&cfg.WebSettings)
-	cleanTrustedDomains(&cfg.WebSettings)
 	if l := cfg.WebSettings.UtilityDailyLimit; l != nil && *l < 0 {
 		log.Warn("clearing invalid stored utility daily limit")
 		cfg.WebSettings.UtilityDailyLimit = nil
@@ -1907,10 +1918,10 @@ func (s *Store) keepDropped(data []byte, keys []string) error {
 	return syncDir(filepath.Dir(s.path))
 }
 
-// dropInvalidProjects removes web projects whose ID or directory fails the
+// dropInvalidProjects sets aside web projects whose ID or directory fails the
 // same checks as session records, so a bad entry cannot reach a provider as a
 // working directory.
-func dropInvalidProjects(cfg *Config) {
+func dropInvalidProjects(cfg *Config, a *aside) {
 	for key, p := range cfg.WebProjects {
 		reason := ""
 		switch {
@@ -1922,9 +1933,8 @@ func dropInvalidProjects(cfg *Config) {
 			reason = "control char in dir"
 		}
 		if reason != "" {
-			log.Warn("dropping invalid web project", "key", key, "reason", reason)
+			a.keep("project", reason, a.raw().WebProjects[key], key, "web_projects")
 			delete(cfg.WebProjects, key)
-			continue
 		}
 	}
 }

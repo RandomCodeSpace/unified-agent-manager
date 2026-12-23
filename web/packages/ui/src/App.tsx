@@ -83,6 +83,7 @@ import { useDrawer, useSidebar, useSidebarWidth } from './lib/useSidebar';
 import { useThreadKeys } from './lib/useThreadKeys';
 import { useTypeToCompose } from './lib/useTypeToCompose';
 import { conversation, useViewFocus } from './lib/useViewFocus';
+import { UnreadableNotice } from './components/UnreadableNotice';
 import { Contained } from './components/VisualBoundary';
 import { editing, keysTaken, sessionsUpdate } from './lib/overlays';
 import {
@@ -1233,6 +1234,7 @@ export default function App() {
                           </span>
                         </output>
                       )}
+                      <UnreadableNotice entries={state.unreadable} />
                       {notice && (
                         <p
                           className="flex items-center gap-2 bg-error-wash px-4 py-1.5 text-caption text-error animate-fade-in"

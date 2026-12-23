@@ -305,9 +305,10 @@ test('a new snapshot keeps equal workspace fields, so a Thread switch does not w
 test('a failed save follows snapshots and save_status frames until one clears it', () => {
   let state = reducer(initialState, {
     type: 'snapshot',
-    data: { seq: 10, projects: [], sessions: [], session: null, save_error: 'disk full' },
+    data: { seq: 10, projects: [], sessions: [], session: null, save_error: 'disk full', unreadable: '1 routine' },
   });
   assert.equal(state.saveError, 'disk full');
+  assert.equal(state.unreadable, '1 routine');
   state = update(state, { name: 'save_status', seq: 9 });
   assert.equal(state.saveError, 'disk full');
   state = update(state, { name: 'save_status', seq: 11 });
@@ -316,6 +317,7 @@ test('a failed save follows snapshots and save_status frames until one clears it
   assert.equal(state.saveError, 'read-only');
   state = reducer(state, { type: 'snapshot', data: { seq: 13, projects: [], sessions: [], session: null } });
   assert.equal(state.saveError, '');
+  assert.equal(state.unreadable, '');
 });
 
 test('a summary without usage clears the previous task estimate', () => {

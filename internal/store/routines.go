@@ -200,21 +200,26 @@ func (r *WebRoutine) UnmarshalJSON(data []byte) error {
 	return decodeKnown(data, (*webRoutineAlias)(r), &r.unknown, knownWebRoutineFields)
 }
 
-// dropInvalidRoutines removes stored routines a hand edit or a bug could
-// have broken: a bad ID, a missing Project, an unusable schedule, mode,
-// limit or place. Its Project is looked up in cfg, so a routine never
-// outlives one. A routine with a place that is not a new worktree is dropped,
-// not moved to the Project's folder, where its runs were not meant to work.
-// Runs beyond MaxRoutineRuns are cut, oldest first.
-func dropInvalidRoutines(cfg *Config) {
+// dropInvalidRoutines sets aside stored routines this version cannot run: a
+// bad ID, an unreadable Project, an unusable schedule, mode, limit or place.
+// A routine with a place that is not a new worktree is set aside, not moved to
+// the Project's folder, where its runs were not meant to work. A routine whose
+// Project is gone is removed, so it never outlives one. Runs beyond
+// MaxRoutineRuns are cut, oldest first.
+func dropInvalidRoutines(cfg *Config, a *aside) {
 	for key, r := range cfg.WebRoutines {
 		reason := ""
 		_, project := cfg.WebProjects[r.ProjectID]
+		if _, unread := a.raw().WebProjects[r.ProjectID]; !project && !unread && r.ProjectID != "" {
+			log.Warn("removing a routine whose project is gone", "key", key)
+			delete(cfg.WebRoutines, key)
+			continue
+		}
 		switch {
 		case r.ID == "" || r.ID != key || isUnsafeArgv(r.ID):
 			reason = "invalid id"
 		case !project:
-			reason = "no such project"
+			reason = "its project cannot be used"
 		case r.Schedule.Validate() != nil:
 			reason = "invalid schedule"
 		case r.Mode != ModeSafe && r.Mode != ModeYolo:
@@ -227,7 +232,7 @@ func dropInvalidRoutines(cfg *Config) {
 			reason = "invalid place"
 		}
 		if reason != "" {
-			log.Warn("dropping invalid routine", "key", key, "reason", reason)
+			a.keep("routine", reason, a.raw().WebRoutines[key], key, "web_routines")
 			delete(cfg.WebRoutines, key)
 			continue
 		}

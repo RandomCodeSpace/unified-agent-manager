@@ -566,6 +566,7 @@ func (m *Manager) backupSessions(cfg store.Config, configRoot *os.Root, opts bac
 	}
 	var plain backupSecrets
 	cfg.WebSettings, plain = stripSecrets(cfg.WebSettings)
+	cfg.StripUnreadableKeys(strippedSecret)
 	sessions, err = json.Marshal(cfg)
 	if err == nil && opts.passphrase != "" {
 		plain.MCPConfig = m.readMCPConfig()

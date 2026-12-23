@@ -75,6 +75,13 @@ load without a banner. Look in the log for a `sessions.json.dropped.<hash>`
 file beside `sessions.json`. Stop UAM, back up the current file, correct
 the saved record and put it back under `sessions`, then start UAM.
 
+After you go back to an earlier version, that version can find saved
+entries it cannot use, such as a routine with a new kind of schedule or a
+custom model with a new option. The same goes for Projects, trusted domains
+and the other saved lists. UAM keeps these entries in `sessions.json`
+unchanged and works without them. A notice says once how many there are,
+and the log names each one with the reason. Update UAM to use them again.
+
 ## Stop
 
 ```sh

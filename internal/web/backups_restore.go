@@ -500,6 +500,7 @@ func (m *Manager) stageExport(root *os.Root, man backup.Manifest, dirs map[strin
 		return false, fmt.Errorf("read the backup's sessions.json: %w", err)
 	}
 	keepSealed(&cfg.WebSettings)
+	store.SetUnreadableAside(&cfg, data)
 	home, _ := m.userHomeDir()
 	remapConfig(&cfg, man, dirs, m.configDir(), home, m.now().UTC())
 	// A specs repo choice the remapped configuration refuses is removed with
