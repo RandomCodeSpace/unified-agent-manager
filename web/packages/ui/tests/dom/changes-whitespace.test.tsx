@@ -202,16 +202,86 @@ test('a comment on a hidden line keeps the whole diff on screen until it is sent
   expect(sheet.getByText('Whitespace changes hidden')).toBeTruthy();
 });
 
+/** The agent changes src/zed.ts, or takes its changes back (no patch). */
+async function become(digest: string, patch?: string) {
+  vi.mocked(api.changeFile).mockImplementation((_id, _scope, path) =>
+    Promise.resolve(path === 'src/zed.ts' ? { ...diffs[path], patch: `--- a/z\n+++ b/z\n${patch}` } : diffs[path]),
+  );
+  const now = files.flatMap((f) => (f.path !== 'src/zed.ts' ? [f] : patch ? [{ ...f, digest }] : []));
+  vi.mocked(api.changes).mockResolvedValue({ scope: 'task', label: '', supported: true, files: now });
+  act(() => void document.dispatchEvent(new Event('visibilitychange')));
+}
+
+test('each line keeps the comment that is written for it, and the list says which files have one', async () => {
+  const { user, sheet } = await changes();
+  const text = (line: number) => sheet.getByRole<HTMLTextAreaElement>('textbox', { name: `Comment on line ${line}` });
+  const unfinished = async (path: string) =>
+    /Unfinished comment/.test((await row(sheet, path)).getAttribute('aria-label')!);
+  let view = await open(user, sheet, 'src/zed.ts');
+  await user.click(view.getByRole('button', { name: 'Comment on line 1' }));
+  expect(await unfinished('src/zed.ts')).toBe(false);
+  await user.keyboard('For b');
+  expect(await unfinished('src/zed.ts')).toBe(true);
+  view = await open(user, sheet, 'src/app.ts');
+  await user.click(view.getByRole('button', { name: 'Comment on line 2' }));
+  await user.keyboard('For TWO');
+  await user.click(view.getByRole('button', { name: 'Comment on line 3' }));
+  // Nothing is written there, so the next line takes its place.
+  await user.click(view.getByRole('button', { name: 'Comment on line 4' }));
+  expect(view.getAllByRole('textbox').map((box) => box.getAttribute('aria-label'))).toEqual([
+    'Comment on line 2',
+    'Comment on line 4',
+  ]);
+  expect(document.activeElement).toBe(text(4));
+  expect(text(2).value).toBe('For TWO');
+  await open(user, sheet, 'src/zed.ts');
+  expect(text(1).value).toBe('For b');
+  expect(document.activeElement).not.toBe(text(1));
+  await user.click(sheet.getByRole('button', { name: 'Add comment' }));
+  expect(await unfinished('src/zed.ts')).toBe(false);
+  expect(await unfinished('src/app.ts')).toBe(true);
+  await open(user, sheet, 'src/app.ts');
+  await user.clear(text(2));
+  expect(await unfinished('src/app.ts')).toBe(false);
+  await user.keyboard('{Escape}');
+  expect(sheet.queryByRole('textbox', { name: 'Comment on line 2' })).toBeNull();
+});
+
+test('a comment goes with its line as lines come above it, and is saved there', async () => {
+  const { user, sheet } = await changes();
+  const view = await open(user, sheet, 'src/zed.ts');
+  await become('2', '@@ -9,2 +9,3 @@\n first()\n+added()\n last()\n');
+  await waitFor(() => expect(lines()).toContain('+added()'));
+  await user.click(view.getByRole('button', { name: 'Comment on line 9' }));
+  await user.keyboard('The first?');
+  await user.click(view.getByRole('button', { name: 'Add comment' }));
+  await user.click(view.getByRole('button', { name: 'Comment on line 10' }));
+  await user.keyboard('Why');
+  await become('3', '@@ -9,2 +9,5 @@\n+one\n+two\n first()\n+added()\n last()\n');
+  const box = await view.findByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on line 12' });
+  expect(document.activeElement).toBe(box);
+  await user.keyboard(' here?');
+  expect(box.value).toBe('Why here?');
+  const at = (el: Element) => el.closest('tr')!.previousElementSibling!.querySelector('.code-cell')!.textContent;
+  expect(at(box)).toBe('+added()');
+  expect(at(view.getByText('The first?'))).toBe(' first()');
+  // The box is there already.
+  await user.click(view.getByRole('button', { name: 'Comment on line 12' }));
+  expect(view.getAllByRole('textbox')).toEqual([box]);
+  await user.click(view.getByRole('button', { name: 'Add comment' }));
+  expect(JSON.parse(localStorage.getItem('uam.review.t1')!).comments[1]).toMatchObject({ line: 12, code: 'added()' });
+  // Now two lines have that text: nothing says which one it was.
+  await user.click(view.getByRole('button', { name: 'Comment on line 13' }));
+  await user.keyboard('And this?');
+  await become('4', '@@ -9,2 +9,3 @@\n last()\n last()\n+more()\n');
+  const alone = within(await view.findByRole('region', { name: 'Unfinished comment' }));
+  expect(alone.getByRole<HTMLTextAreaElement>('textbox').value).toBe('And this?');
+  expect(view.getAllByRole('textbox')).toHaveLength(1);
+});
+
 test('a comment outlives new versions of its file: the box keeps the reader in it, and stands by itself once its line is gone', async () => {
   const { user, sheet } = await changes();
   const view = await open(user, sheet, 'src/zed.ts');
-  /** The agent changes the file, or takes its changes back (no patch). */
-  const become = async (digest: string, patch?: string) => {
-    vi.mocked(api.changeFile).mockResolvedValue({ ...diffs['src/zed.ts'], patch: `--- a/z\n+++ b/z\n${patch}` });
-    const now = files.flatMap((f) => (f.path !== 'src/zed.ts' ? [f] : patch ? [{ ...f, digest }] : []));
-    vi.mocked(api.changes).mockResolvedValue({ scope: 'task', label: '', supported: true, files: now });
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
-  };
   await user.click(view.getByRole('button', { name: 'Comment on line 1' }));
   await user.keyboard('Why b');
   await user.keyboard('{ArrowLeft}');
@@ -224,7 +294,9 @@ test('a comment outlives new versions of its file: the box keeps the reader in i
 
   await become('3', '@@ -7 +7 @@\n-x\n+y\n');
   const alone = within(await view.findByRole('region', { name: 'Unfinished comment' }));
-  expect(alone.getByText('Line 1 of src/zed.ts is not in the diff any more. Your comment stays here.')).toBeTruthy();
+  expect(
+    alone.getByText('Line 1 of src/zed.ts changed or is not in the diff any more. Your comment stays here.'),
+  ).toBeTruthy();
   expect(document.activeElement).toBe(alone.getByRole('textbox'));
   await user.keyboard('{End}?');
   await become('4');

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronRight, MessageSquare, ShieldAlert } from 'lucide-react';
+import { ChevronRight, MessageSquare, MessageSquareDashed, ShieldAlert } from 'lucide-react';
 import type { ChangeFile } from '../../api';
 import { PHONE_LINES, cn } from '../../lib/cn';
 import { riskOf } from '../../lib/review';
@@ -26,6 +26,7 @@ export function FileRow({
   current,
   viewed,
   comments,
+  unfinished,
   quiet,
   onOpen,
   onViewed,
@@ -34,6 +35,8 @@ export function FileRow({
   current: boolean;
   viewed: 'viewed' | 'changed' | 'unviewed';
   comments: number;
+  /** Whether a comment is being written in it. */
+  unfinished: boolean;
   /** Whether whitespace changes are hidden: a file with no others says so. */
   quiet: boolean;
   onOpen: () => void;
@@ -75,6 +78,12 @@ export function FileRow({
             <MessageSquare aria-hidden="true" className="size-3" />
             {comments}
             <span className="sr-only"> {comments === 1 ? 'comment' : 'comments'}</span>
+          </span>
+        )}{' '}
+        {unfinished && (
+          <span className="shrink-0 text-file-link" title="Unfinished comment">
+            <MessageSquareDashed aria-hidden="true" className="size-3" />
+            <span className="sr-only">Unfinished comment</span>
           </span>
         )}{' '}
         <Counts file={f} />

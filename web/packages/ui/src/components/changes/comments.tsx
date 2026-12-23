@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/cn';
-import type { ReviewComment, ReviewDraft } from '../../lib/review';
+import type { ReviewComment } from '../../lib/review';
 import { Note } from '../common';
 import { Button, rowClass } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import type { CommentDraft } from './useReview';
+import type { CommentDrafts } from './useReview';
 
 /** An update of the page waits while a comment is written (`data-draft`). */
 const markDraft = (box: HTMLTextAreaElement) => box.toggleAttribute('data-draft', !!box.value.trim());
@@ -13,24 +13,27 @@ const markDraft = (box: HTMLTextAreaElement) => box.toggleAttribute('data-draft'
 /** Where a comment on a line is written, under that line. One that comes back has its text, and leaves the focus where it is: with the reader when they were writing. */
 export function CommentBox({
   label,
-  box: { written: textRef, caret, write, close },
+  id,
+  drafts: { textOf, fresh: freshRef, caret: caretRef, write, close },
   onSave,
-}: Readonly<{ label: string; box: CommentDraft; onSave: (body: string) => void }>) {
+}: Readonly<{ label: string; id: string; drafts: CommentDrafts; onSave: (body: string) => void }>) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
-    const at = caret.current;
-    if (textRef.current === null || at) box.focus({ preventScroll: true });
-    box.value = textRef.current ??= '';
+    const at = caretRef.current?.id === id ? caretRef.current.at : null;
+    if (freshRef.current === id || at) box.focus({ preventScroll: true });
+    if (freshRef.current === id) freshRef.current = null;
+    box.value = textOf(id);
     if (at) box.setSelectionRange(...at);
     markDraft(box);
     return () => {
       // A new diff draws the box anew, also in the middle of a word: the next letter is for it.
-      caret.current = document.activeElement === box ? [box.selectionStart, box.selectionEnd] : null;
-      queueMicrotask(() => (caret.current = null));
+      if (document.activeElement !== box) return;
+      caretRef.current = { id, at: [box.selectionStart, box.selectionEnd] };
+      queueMicrotask(() => (caretRef.current = null));
     };
-  }, [textRef, caret]);
+  }, [id, textOf, freshRef, caretRef]);
   const save = () => {
     const body = ref.current?.value.trim() ?? '';
     if (body) onSave(body);
@@ -50,7 +53,7 @@ export function CommentBox({
         placeholder="What should the agent change here?"
         className="min-h-0 px-2 py-1.5"
         onChange={(e) => {
-          write(e.target.value);
+          write(id, e.target.value);
           markDraft(e.target);
         }}
         onKeyDown={(e) => {
@@ -60,12 +63,12 @@ export function CommentBox({
           }
           if (e.key === 'Escape') {
             e.stopPropagation();
-            close();
+            close(id);
           }
         }}
       />
       <span className="flex items-center justify-end gap-1.5">
-        <Button size="sm" variant="subtle" onClick={close}>
+        <Button size="sm" variant="subtle" onClick={() => close(id)}>
           Cancel
         </Button>
         <Button size="sm" variant="primary" type="submit">
@@ -76,15 +79,15 @@ export function CommentBox({
   );
 }
 
-/** The comment that is being written, when its line does not show: its box stands by itself, and says why. */
+/** A comment that is being written, when its line does not show: its box stands by itself, and says why. */
 export function AwayComment({
   at,
-  box,
+  drafts,
   why,
   onComment,
 }: Readonly<{
-  at: ReviewDraft;
-  box: CommentDraft;
+  at: ReviewComment;
+  drafts: CommentDrafts;
   /** "is not in the diff any more" */
   why: string;
   onComment: (comment: Omit<ReviewComment, 'id'>) => void;
@@ -95,10 +98,11 @@ export function AwayComment({
       <Note className="break-words">{`${line} of ${at.path} ${why}. Your comment stays here.`}</Note>
       <CommentBox
         label={`Comment on ${line.toLowerCase()} of ${at.path}`}
-        box={box}
+        id={at.id}
+        drafts={drafts}
         onSave={(body) => {
           onComment({ ...at, body });
-          box.close();
+          drafts.close(at.id);
         }}
       />
     </section>

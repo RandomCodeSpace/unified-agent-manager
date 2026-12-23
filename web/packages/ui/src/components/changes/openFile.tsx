@@ -12,8 +12,8 @@ import { AwayComment } from './comments';
 import { Counts, splitPath } from './fileFacts';
 import { useKeptScroll } from '../ui/side-panel';
 import { FileView } from './fileView';
-import { filePatch, lineIndex, withoutWhitespace, type Anchor } from './patch';
-import type { CommentDraft } from './useReview';
+import { filePatch, lineIndex, numberedLines, placeOf, withoutWhitespace, type Anchor } from './patch';
+import type { CommentDrafts } from './useReview';
 
 /** The open file: its path and what to know about it, Viewed and its actions, and its diff with Revert and Comment on each change. */
 export function OpenFile({
@@ -23,7 +23,7 @@ export function OpenFile({
   onViewed,
   onOpenFile,
   comments,
-  draft,
+  drafts,
   onComment,
   onRemoveComment,
   onRevert,
@@ -40,7 +40,7 @@ export function OpenFile({
   /** Opens the file in the viewer; unset for a file outside the Thread's folder. */
   onOpenFile?: (opener: HTMLElement) => void;
   comments: ReviewComment[];
-  draft?: CommentDraft;
+  drafts?: CommentDrafts;
   onComment?: (comment: Omit<ReviewComment, 'id'>) => void;
   onRemoveComment: (id: string) => void;
   onRevert?: (path: string, hunk: string) => Promise<void>;
@@ -70,8 +70,13 @@ export function OpenFile({
   const patch = useMemo(() => filePatch(file), [file]);
   const hunks = patch && !(patch instanceof Error) ? patch.hunks : null;
   const fileComments = useMemo(() => comments.filter((c) => c.path === f.path), [comments, f.path]);
-  /** The comment that is being written in this file. */
-  const written = onComment && draft?.at?.path === f.path ? draft.at : null;
+  /** The comments that are being written in this file. */
+  const writing = useMemo(
+    () => (onComment && drafts?.all.filter((c) => c.path === f.path)) || [],
+    [onComment, drafts, f.path],
+  );
+  const noted = writing.length + fileComments.length > 0;
+  const lines = useMemo(() => (noted && hunks ? hunks.flatMap(numberedLines) : []), [noted, hunks]);
   const filtered = useMemo(
     () => (hideWhitespace && hunks ? withoutWhitespace(hunks) : undefined),
     [hideWhitespace, hunks],
@@ -82,10 +87,12 @@ export function OpenFile({
     const hides = (at: Pick<Anchor, 'side' | 'line'>) => lineIndex(filtered.hunks, at) < 0 && lineIndex(hunks, at) >= 0;
     return (
       (draftLine !== undefined && hides({ side: 'new', line: draftLine })) ||
-      (!!written && hides(written)) ||
-      fileComments.some(hides)
+      [...writing, ...fileComments].some((c) => {
+        const at = placeOf(lines, c);
+        return at && hides(at);
+      })
     );
-  }, [filtered, hunks, draftLine, written, fileComments]);
+  }, [filtered, hunks, lines, draftLine, writing, fileComments]);
   const quiet = whole ? undefined : filtered;
   // A whole file is reverted only when all that goes was on screen: not with a change hidden, nor before the diff of
   // the file as it is now is read, nor when that read failed.
@@ -132,8 +139,8 @@ export function OpenFile({
   const risk = riskOf(f.path);
   const { dir, name } = splitPath(f.path);
   const scroller = useKeptScroll('diff');
-  // The file changed since: the line it is on is in no part of the diff any more.
-  const away = written && file && !(hunks && lineIndex(hunks, written) >= 0) ? written : null;
+  // The file changed since: their lines are not in the diff any more, or cannot be told from others.
+  const away = file ? writing.filter((c) => !placeOf(lines, c)) : [];
   return (
     <section data-change-file={f.path} aria-label={f.path} className="flex min-h-40 min-w-0 flex-1 flex-col">
       <div className="shrink-0 px-3 py-1.5">
@@ -225,9 +232,17 @@ export function OpenFile({
         data-diff-scroller=""
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-canvas px-3 pb-3"
       >
-        {away && draft && onComment && (
-          <AwayComment at={away} box={draft} why="is not in the diff any more" onComment={onComment} />
-        )}
+        {drafts &&
+          onComment &&
+          away.map((c) => (
+            <AwayComment
+              key={c.id}
+              at={c}
+              drafts={drafts}
+              why="changed or is not in the diff any more"
+              onComment={onComment}
+            />
+          ))}
         <div className="overflow-hidden rounded-md bg-raised shadow-raised">
           <FileView
             path={f.path}
@@ -236,7 +251,7 @@ export function OpenFile({
             error={diff?.error ?? null}
             bare
             comments={fileComments}
-            draft={draft}
+            drafts={drafts}
             onComment={onComment}
             onRemoveComment={onRemoveComment}
             onRevert={onRevert}

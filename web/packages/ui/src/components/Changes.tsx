@@ -78,15 +78,14 @@ export function ChangesSheet({
   const list = useChanges({ session, changes, changesError, isDefaultPending, open, active, onChanges });
   const { data, files, reread } = list;
   const review = useReview(session);
-  const { viewed, comments } = review;
+  const { viewed, comments, drafts } = review;
   const shown = useShownFile({ session, loaded: !!data, files, turn, memory });
   const { listed, at, openFile, toList } = shown;
   useBackCloses(open && !inline && !!toList, () => toList?.());
   const { revertible, revert, revertError, confirm, reverting, revertFile } = useRevert(session, reread);
   const editable = !readOnly(session);
-  // The file of an unfinished comment can leave the list.
-  const written = review.draft.at;
-  const away = editable && data?.supported && written && !files.some((f) => f.path === written.path) ? written : null;
+  // The files of unfinished comments can leave the list.
+  const away = editable && data?.supported ? drafts.all.filter((c) => !files.some((f) => f.path === c.path)) : [];
   const [hideWhitespace, setHideWhitespace] = useState(() => readJSON<boolean>(WHITESPACE_KEY, false) === true);
 
   return (
@@ -176,7 +175,7 @@ export function ChangesSheet({
                 : undefined
             }
             comments={comments}
-            draft={review.draft}
+            drafts={drafts}
             onComment={editable ? review.addComment : undefined}
             onRemoveComment={review.removeComment}
             // Session tracking does not prove who wrote a file, so only edit-tool changes revert, and only those the service will.
@@ -192,9 +191,17 @@ export function ChangesSheet({
           />
         )}
       </div>
-      {away && (
-        <div className="px-3 pt-2">
-          <AwayComment at={away} box={review.draft} why="has no changes any more" onComment={review.addComment} />
+      {away.length > 0 && (
+        <div className="max-h-1/2 shrink-0 overflow-y-auto px-3 pt-2">
+          {away.map((c) => (
+            <AwayComment
+              key={c.id}
+              at={c}
+              drafts={drafts}
+              why="has no changes any more"
+              onComment={review.addComment}
+            />
+          ))}
         </div>
       )}
       {editable && (comments.length > 0 || review.sendNote) && (

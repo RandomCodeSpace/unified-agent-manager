@@ -8,9 +8,9 @@ import {
   parseReview,
   serializeReview,
   viewState,
+  written,
   type Review,
   type ReviewComment,
-  type ReviewDraft,
 } from '../../lib/review';
 import { reviewKey } from '../../lib/reviewKeys';
 
@@ -32,16 +32,18 @@ function writeReview(id: string, r: Review) {
   }
 }
 
-/** The one comment box that is open, and its text. */
-export interface CommentDraft {
-  at: ReviewDraft | null;
-  /** What is written in it; null for one that just opened, which takes the focus. */
-  written: RefObject<string | null>;
-  /** Where the reader is in it, for the box that takes its place at once; null while they are not. */
-  caret: RefObject<[start: number, end: number] | null>;
-  open: (at: Omit<ReviewDraft, 'body'>) => void;
-  write: (body: string) => void;
-  close: () => void;
+/** The comments that are being written, each in a box of its own. */
+export interface CommentDrafts {
+  /** Their text here can be older than `textOf`: only whether there is any is as it is now. */
+  all: ReviewComment[];
+  textOf: (id: string) => string;
+  /** The one that was just opened, whose box takes the focus. */
+  fresh: RefObject<string | null>;
+  /** Where the reader is in their box, for the one that takes its place at once; null while they are in none. */
+  caret: RefObject<{ id: string; at: [start: number, end: number] } | null>;
+  open: (at: Omit<ReviewComment, 'id' | 'body'>) => void;
+  write: (id: string, body: string) => void;
+  close: (id: string) => void;
 }
 
 /** The person's review of a Thread's changes: the files marked Viewed, and the line comments until they are sent. */
@@ -52,14 +54,17 @@ export function useReview(session: SessionSummary) {
   const review = stored.id === session.id ? stored.review : readReview(session.id);
   // The latest review, for a change that lands later (a comment send resolving): it must not undo marks made meanwhile.
   const latest = useRef(stored);
+  const now = useCallback(
+    () => (latest.current.id === session.id ? latest.current.review : readReview(session.id)),
+    [session.id],
+  );
   const keepReview = useCallback(
     (change: (r: Review) => Review) => {
-      const id = session.id;
-      const next = change(latest.current.id === id ? latest.current.review : readReview(id));
-      writeReview(id, next);
-      latest.current = { id, review: next };
+      const next = change(now());
+      writeReview(session.id, next);
+      latest.current = { id: session.id, review: next };
     },
-    [session.id],
+    [session.id, now],
   );
   const updateReview = useCallback(
     (change: (r: Review) => Review) => {
@@ -68,30 +73,31 @@ export function useReview(session: SessionSummary) {
     },
     [keepReview],
   );
-  const written = useRef(review.draft?.body ?? null);
-  const caret = useRef<[start: number, end: number] | null>(null);
-  const at = review.draft ?? null;
-  const draft = useMemo<CommentDraft>(() => {
-    const move = (next?: ReviewDraft) => {
-      written.current = null;
-      updateReview((r) => ({ ...r, draft: next }));
-    };
+  const fresh = useRef<string | null>(null);
+  const caret = useRef<{ id: string; at: [start: number, end: number] } | null>(null);
+  const all = review.drafts;
+  const drafts = useMemo<CommentDrafts>(() => {
+    const textOf = (id: string) => now().drafts.find((d) => d.id === id)?.body ?? '';
     return {
-      at,
-      written,
+      all,
+      textOf,
+      fresh,
       caret,
-      open: (to) => {
-        // Asked for where it is already, it keeps its text.
-        if (at?.path !== to.path || at.side !== to.side || at.line !== to.line) move({ ...to, body: '' });
+      open: (at) => {
+        const id = newRequestId();
+        fresh.current = id;
+        // A box with nothing in it gives way to the next one.
+        updateReview((r) => ({ ...r, drafts: [...r.drafts.filter(written), { id, ...at, body: '' }] }));
       },
-      // Every letter is kept, and only the box draws it.
-      write: (body) => {
-        written.current = body;
-        keepReview((r) => (r.draft ? { ...r, draft: { ...r.draft, body } } : r));
-      },
-      close: () => move(),
+      // Every letter is kept, and only the box draws it: the rest shows whether there is anything in it.
+      write: (id, body) =>
+        (!textOf(id).trim() === !body.trim() ? keepReview : updateReview)((r) => ({
+          ...r,
+          drafts: r.drafts.map((d) => (d.id === id ? { ...d, body } : d)),
+        })),
+      close: (id) => updateReview((r) => ({ ...r, drafts: r.drafts.filter((d) => d.id !== id) })),
     };
-  }, [at, updateReview, keepReview]);
+  }, [all, now, updateReview, keepReview]);
   const toggleViewed = (f: ChangeFile, viewed: boolean) =>
     updateReview((r) => {
       const marks = { ...r.viewed };
@@ -144,5 +150,5 @@ export function useReview(session: SessionSummary) {
     [updateReview],
   );
   const viewed = (f: ChangeFile) => viewState(review, f);
-  return { viewed, comments, draft, toggleViewed, addComment, removeComment, sending, sendNote, sendComments };
+  return { viewed, comments, drafts, toggleViewed, addComment, removeComment, sending, sendNote, sendComments };
 }

@@ -213,7 +213,9 @@ column.
 1. Select a file to see its changed lines. **Committed** and **Not committed**
    filter the list.
 2. Select lines to comment on them. **Send N comments to the thread** sends all
-   comments as one message.
+   comments as one message. A comment that you do not finish keeps its box, and
+   the list marks its file. When its line moves, the comment goes with it. When
+   the line changes, the box stands above the file.
 3. Mark a file **Viewed**. The mark goes away when the file changes again.
 
 To see only what one turn did, select the files in that turn's line. Comments and

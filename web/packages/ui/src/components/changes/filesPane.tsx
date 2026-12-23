@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
-import { LARGE_CHANGE } from '../../lib/review';
+import { LARGE_CHANGE, written } from '../../lib/review';
 import { Note, Skeleton } from '../common';
 import { Button } from '../ui/button';
 import { Segmented } from '../ui/segmented';
@@ -14,7 +14,7 @@ import type { useShownFile } from './useShownFile';
 export function FilesPane({
   list: { data, error, files, reread },
   shown: { filter, setFilter, groups, listed, committedCount, openFile, show, body, keepPlace },
-  review: { viewed, comments, toggleViewed },
+  review: { viewed, comments, drafts, toggleViewed },
   expanded,
   quiet,
   evidence,
@@ -140,6 +140,7 @@ export function FilesPane({
                           current={openFile?.path === f.path}
                           viewed={viewed(f)}
                           comments={comments.filter((c) => c.path === f.path).length}
+                          unfinished={drafts.all.some((c) => c.path === f.path && written(c))}
                           quiet={quiet}
                           onOpen={() => show(f.path)}
                           onViewed={(v) => toggleViewed(f, v)}

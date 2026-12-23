@@ -55,15 +55,20 @@ function watchedView() {
 }
 
 test('what is written of a comment does not move to another line that is asked for', () => {
-  const view = (line: number) => (
-    <FileView path="f.txt" file={long} error={null} onComment={() => {}} draftLine={line} />
-  );
+  function Reviewed({ line }: Readonly<{ line: number }>) {
+    const { drafts } = useReview({ id: 'asked' } as SessionSummary);
+    return <FileView path="f.txt" file={long} error={null} drafts={drafts} onComment={() => {}} draftLine={line} />;
+  }
+  const view = (line: number) => <Reviewed line={line} />;
   const page = render(view(1));
   fireEvent.change(screen.getByRole('textbox', { name: 'Comment on line 1' }), { target: { value: 'For line 1' } });
   page.rerender(view(2));
   const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on line 2' });
   expect(box.value).toBe('');
   expect(document.activeElement).toBe(box);
+  // Nor is it lost: that line keeps its box.
+  const first = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on line 1' });
+  expect(first.value).toBe('For line 1');
 });
 
 /** The scroll box Changes puts a diff in. */
@@ -287,8 +292,8 @@ test('a comment being written keeps its box while its line is far from the view'
   const view = watchedView();
   const saved = vi.fn();
   function Reviewed() {
-    const { draft } = useReview({ id: 't' } as SessionSummary);
-    return <FileView path="f.txt" file={long} error={null} draft={draft} onComment={saved} />;
+    const { drafts } = useReview({ id: 't' } as SessionSummary);
+    return <FileView path="f.txt" file={long} error={null} drafts={drafts} onComment={saved} />;
   }
   render(<Reviewed />);
   view.move(true, 21);
@@ -300,6 +305,7 @@ test('a comment being written keeps its box while its line is far from the view'
   expect(box.isConnected).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Add comment' }));
   expect(saved).toHaveBeenCalledWith({
+    id: expect.any(String),
     path: 'f.txt',
     side: 'old',
     line: 996,

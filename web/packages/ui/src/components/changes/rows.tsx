@@ -112,8 +112,8 @@ export function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hu
       selectAgain(selected.current.ends, selected.current.top, box.current!.closest('[data-diff-scroller]'));
     selected.current = null;
   }, [near]);
-  const { comments, draft } = notes;
-  const written = useMemo(() => (draft ? lineIndex(hunks, draft) : -1), [hunks, draft]);
+  const { comments, writing } = notes;
+  const boxes = useMemo(() => new Set(writing.map((c) => Math.floor(lineIndex(hunks, c) / SLICE))), [hunks, writing]);
   const posted = useMemo(() => {
     const at = new Map<number, string[]>();
     for (const c of comments) {
@@ -135,7 +135,7 @@ export function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hu
           notes={notes}
           posted={posted}
           // A comment being written keeps its box, and so its slice's rows, wherever the diff is scrolled to.
-          drawn={near.has(i) || Math.floor(written / SLICE) === i}
+          drawn={near.has(i) || boxes.has(i)}
           painted={painted.has(i)}
         />
       ))}

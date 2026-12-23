@@ -7,9 +7,11 @@ import { Note, Skeleton } from '../common';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { renderHunk, type LineNotes } from './hunk';
-import { filePatch, numberedLines, type QuietDiff } from './patch';
+import { filePatch, numberedLines, placeOf, type Anchor, type QuietDiff } from './patch';
 import { DiffRows } from './rows';
-import type { CommentDraft } from './useReview';
+import type { CommentDrafts } from './useReview';
+
+const NONE: ReviewComment[] = [];
 
 /** One file's diff; the file panel's Diff view shows it without review marks or comments. */
 export function FileView({
@@ -18,8 +20,8 @@ export function FileView({
   error,
   viewed,
   onViewed,
-  comments = [],
-  draft: box,
+  comments = NONE,
+  drafts,
   onComment,
   onRemoveComment,
   onRevert,
@@ -37,8 +39,8 @@ export function FileView({
   viewed?: boolean;
   onViewed?: (viewed: boolean) => void;
   comments?: ReviewComment[];
-  /** The comment that is being written, in this file or in another. */
-  draft?: CommentDraft;
+  /** The comments that are being written, in this file and in others. */
+  drafts?: CommentDrafts;
   /** Absent where comments cannot be sent (a settled or archived Task). */
   onComment?: (comment: Omit<ReviewComment, 'id'>) => void;
   onRemoveComment?: (id: string) => void;
@@ -54,9 +56,32 @@ export function FileView({
 }>) {
   const own = useMemo(() => (given === undefined ? filePatch(file) : null), [given, file]);
   const patch = given === undefined ? own : given;
+  // Each comment at the line it is on in this version of the file; one whose line is not known is not here.
+  const placed = useMemo(() => {
+    const writing = (onComment && drafts?.all.filter((c) => c.path === path)) || NONE;
+    if (!patch || patch instanceof Error || (!comments.length && !writing.length))
+      return { comments: NONE, writing: NONE };
+    const all = patch.hunks.flatMap(numberedLines);
+    const place = (c: ReviewComment) => {
+      const at = placeOf(all, c);
+      return at ? [{ ...c, line: at.line }] : [];
+    };
+    return { comments: comments.flatMap(place), writing: writing.flatMap(place) };
+  }, [patch, path, comments, drafts, onComment]);
+  const open = useMemo(
+    () =>
+      onComment && drafts
+        ? ({ side, line, code }: Anchor) => {
+            // Asked for where it is already, a box keeps its text.
+            if (!placed.writing.some((c) => c.side === side && c.line === line))
+              drafts.open({ path, side, line, code });
+          }
+        : undefined,
+    [onComment, drafts, placed, path],
+  );
   const ask = useEffectEvent((line: number, { hunks }: StructuredPatch) => {
-    const at = hunks.flatMap((h) => numberedLines(h)).find((l) => l.side === 'new' && l.line === line);
-    if (at) box?.open({ path, side: at.side, line, code: at.code });
+    const at = hunks.flatMap(numberedLines).find((l) => l.side === 'new' && l.line === line);
+    if (at) open?.(at);
     onAsked?.();
   });
   useEffect(() => {
@@ -66,24 +91,20 @@ export function FileView({
   // The comment glyph is drawn once (below) and referenced from every line: thousands of inline icons are what makes a long diff slow to mount.
   const glyph = useId();
   // One object per change, so the mounted slices of a long diff are left alone until a comment moves.
-  const lines = useMemo<LineNotes>(() => {
-    const draft = onComment && box?.at?.path === path ? box.at : null;
-    return {
+  const lines = useMemo<LineNotes>(
+    () => ({
       glyph,
-      comments,
-      draft,
-      box,
+      ...placed,
+      drafts,
       open:
-        onComment && box
-          ? (anchor) => {
-              // A click that ends a text selection is for copying, not commenting.
-              if (globalThis.getSelection?.()?.toString()) return;
-              box.open({ path, ...anchor });
-            }
-          : undefined,
-      save: (body) => {
-        if (draft && onComment) onComment({ ...draft, body });
-        box?.close();
+        open &&
+        ((anchor) => {
+          // A click that ends a text selection is for copying, not commenting.
+          if (!globalThis.getSelection?.()?.toString()) open(anchor);
+        }),
+      save: (comment) => {
+        onComment?.(comment);
+        drafts?.close(comment.id);
       },
       remove: onRemoveComment,
       reverting,
@@ -96,8 +117,9 @@ export function FileView({
           }
         : undefined,
       quiet,
-    };
-  }, [comments, box, glyph, onComment, onRemoveComment, path, onRevert, reverting, quiet]);
+    }),
+    [placed, drafts, open, glyph, onComment, onRemoveComment, path, onRevert, reverting, quiet],
+  );
 
   const warning = error ? (
     <Note tone="error" role="alert" className="p-3">

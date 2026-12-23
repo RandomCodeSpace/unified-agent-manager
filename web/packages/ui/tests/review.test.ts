@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   commentsMessage,
+  emptyReview,
   lensFile,
   parseReview,
   riskOf,
@@ -11,6 +12,7 @@ import {
   viewState,
 } from '../src/lib/review.ts';
 import { staleReviewKeys } from '../src/lib/reviewKeys.ts';
+import { placeOf } from '../src/components/changes/patch.ts';
 
 test('risky paths get a short reason; ordinary ones none', () => {
   const label = (p) => riskOf(p)?.label ?? null;
@@ -50,21 +52,39 @@ test('review state round-trips, drops malformed parts, and empties to no key', (
   );
   assert.deepEqual(r.viewed, { 'a.go': 'd1' });
   assert.equal(r.comments.length, 1);
-  assert.equal(serializeReview({ viewed: {}, comments: [] }), null);
-  assert.deepEqual(parseReview('{nope'), { viewed: {}, comments: [] });
+  assert.equal(serializeReview(emptyReview()), null);
+  assert.deepEqual(parseReview('{nope'), emptyReview());
   assert.deepEqual(staleReviewKeys(['uam.review.a', 'uam.review.b', 'uam.draft.b'], ['a']), ['uam.review.b']);
 });
 
 test('a comment that is being written is kept with the review, once it has words', () => {
-  const draft = { path: 'a.go', line: 2, side: 'new' as const, code: 'x', body: 'Why ' };
-  const kept = serializeReview({ viewed: {}, comments: [], draft });
-  assert.deepEqual(parseReview(kept), { viewed: {}, comments: [], draft });
-  assert.equal(serializeReview({ viewed: {}, comments: [], draft: { ...draft, body: ' ' } }), null);
+  const draft = { id: 'd', path: 'a.go', line: 2, side: 'new' as const, code: 'x', body: 'Why ' };
+  const open = { ...draft, id: 'e', body: ' ' };
+  const kept = serializeReview({ ...emptyReview(), drafts: [draft, open] });
+  assert.deepEqual(parseReview(kept), { ...emptyReview(), drafts: [draft] });
+  assert.equal(serializeReview({ ...emptyReview(), drafts: [open] }), null);
   assert.equal(
-    serializeReview({ viewed: { 'a.go': 'd1' }, comments: [], draft: { ...draft, body: '' } }),
+    serializeReview({ viewed: { 'a.go': 'd1' }, comments: [], drafts: [open] }),
     '{"viewed":{"a.go":"d1"},"comments":[]}',
   );
-  assert.deepEqual(parseReview('{"draft":{"path":"a.go","line":"2"}}'), { viewed: {}, comments: [] });
+  assert.deepEqual(parseReview('{"drafts":[{"id":"d","path":"a.go","line":"2"}]}'), emptyReview());
+});
+
+test('a comment follows the text of its line, and only where that is certain', () => {
+  const lines = (side: 'new' | 'old', from: number, ...code: string[]) =>
+    code.map((text, i) => ({ side, line: from + i, code: text }));
+  const at = { side: 'new' as const, line: 2, code: 'b()' };
+  const [first] = lines('new', 2, 'b()');
+  assert.deepEqual(placeOf(lines('new', 1, 'a()', 'b()', 'b()'), at), first);
+  // Lines above it came or went.
+  assert.deepEqual(placeOf(lines('new', 1, 'a()', 'x', 'y', 'b()'), at), { ...at, line: 4 });
+  // The other side of the diff has it: it was removed.
+  assert.equal(placeOf([...lines('new', 1, 'a()', 'c()'), ...lines('old', 2, 'b()')], at), null);
+  assert.equal(placeOf(lines('new', 1, 'a()', 'c()'), at), null);
+  // Two lines have the text, it is far away, or it says nothing.
+  assert.equal(placeOf(lines('new', 1, 'b()', 'x', 'b()'), at), null);
+  assert.equal(placeOf(lines('new', 300, 'b()'), at), null);
+  assert.equal(placeOf(lines('new', 1, 'a()', 'x', '}'), { ...at, code: '}' }), null);
 });
 
 test('viewed follows the digest, or status and counts without one', () => {
