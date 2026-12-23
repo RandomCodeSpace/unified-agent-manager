@@ -106,6 +106,18 @@ describe('a uam form', () => {
     expect(card.queryByRole('button', { name: 'Decline' })).toBeNull();
   });
 
+  test('it holds unsent work once an answer differs from what it came with', async () => {
+    const { user, card } = drawCard(release);
+    const unsent = () => !!document.querySelector('[data-draft]');
+    expect(unsent()).toBe(false);
+    await user.click(card.getByRole('radio', { name: 'prod' }));
+    expect(unsent()).toBe(true);
+    await user.click(card.getByRole('radio', { name: 'staging' }));
+    expect(unsent()).toBe(false);
+    await user.type(card.getByRole('textbox', { name: 'Notes' }), 'After lunch');
+    expect(unsent()).toBe(true);
+  });
+
   test('a required field or choice is named with Required as a word of its own', () => {
     const { card } = drawCard(release);
     // A browser joins a label's inline parts as they are, so the space must be in the text ("VersionRequired" without it).

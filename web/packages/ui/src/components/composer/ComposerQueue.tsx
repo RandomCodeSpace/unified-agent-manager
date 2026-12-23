@@ -174,6 +174,7 @@ function ComposerQueueView({
                           autoFocus
                           rows={2}
                           aria-label="Edit waiting message"
+                          data-draft={queueEdit.text === q.text ? undefined : ''}
                           value={queueEdit.text}
                           readOnly={!!busy}
                           onChange={(e) => setQueueEdit({ id: q.request_id, text: e.target.value })}

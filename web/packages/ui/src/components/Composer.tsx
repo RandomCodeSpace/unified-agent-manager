@@ -202,7 +202,7 @@ function ComposerView({
     <form
       ref={setFormEl}
       id={COMPOSER_FORM}
-      // `data-draft` marks unsent work (text, picked files, uploads, a parked draft, ticked issues); an update waits while it is set.
+      // `data-draft` marks unsent work (text, picked files, uploads, a parked draft, ticked issues); an update waits while it is set anywhere on the page.
       data-draft={
         text.trim() ||
         issues ||

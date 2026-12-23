@@ -277,9 +277,15 @@ describe('sending', () => {
     onTestFinished(() => spy.mockRestore());
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: '2 waiting', expanded: false }));
-    expect(await screen.findByRole('button', { name: /^Edit waiting message: Then describe/ })).toBeTruthy();
+    const edit = await screen.findByRole('button', { name: /^Edit waiting message: Then describe/ });
     expect(screen.getByRole('button', { name: /^Cancel waiting message: \[uam\]/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Edit waiting message: \[uam\]/ })).toBeNull();
+    // Reworded and not saved, it is unsent text: an update does not load the page anew over it.
+    await user.click(edit);
+    const box = screen.getByRole('textbox', { name: 'Edit waiting message' });
+    expect(document.querySelector('[data-draft]')).toBeNull();
+    await user.type(box, ' Briefly.');
+    expect(document.querySelector('[data-draft]')).toBe(box);
   });
 
   test("cancelling another thread's waiting message names it as its row does, without uam's lead paragraph", async () => {

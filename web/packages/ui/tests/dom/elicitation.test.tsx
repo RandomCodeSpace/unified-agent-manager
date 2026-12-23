@@ -94,7 +94,10 @@ describe('an elicitation form', () => {
     expect(card.getByText('Optional')).toBeTruthy();
     const answer = card.getByRole('button', { name: 'Answer' });
     expect(answer).toHaveProperty('disabled', true);
+    // An answer that is not sent is unsent work: an update does not load the page anew over it.
+    expect(document.querySelector('[data-draft]')).toBeNull();
     await user.type(card.getAllByPlaceholderText('Your answer')[0], 'v1');
+    expect(document.querySelector('[data-draft]')).not.toBeNull();
     await user.click(answer);
     await waitFor(() => expect(sent).toEqual([{ answers: [['v1'], []] }]));
   });

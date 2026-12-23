@@ -285,6 +285,8 @@ export function useSurface(
     reads,
     write,
     act,
+    /** Values the owner put in and has not sent. */
+    unsent: local.dirty.size > 0,
     sending,
     sent,
     failed,
