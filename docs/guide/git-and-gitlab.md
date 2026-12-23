@@ -60,15 +60,16 @@ Uncommitted changes of the Project folder do not come along.
 making a new one. No other checkout may use it. UAM does not delete a branch
 that you selected.
 
-**Names and locations.** UAM names new branches from the Thread name or
-first message. For example, “Add dark mode” can become
-`uam/add-dark-mode`. Key words name it without a model call. For a message
-in another alphabet, the [[guide/usage-and-budgets#Background AI|Utility
-model]] suggests an English name. A new branch has no upstream yet. To publish it from
-its checkout, verify the current branch and run `git push -u origin HEAD`.
-**Settings → Threads → Projects & worktrees → Branch prefix** changes the
-default `uam/` for future branches. **Edit project → Branch prefix**
-overrides it for one Project. Renaming a Thread leaves its branch alone.
+**Names.** UAM names a new branch from the key words of the Thread name or the first
+message: "Add dark mode" becomes `uam/add-dark-mode`. Only for a message in another
+alphabet does it ask the [[guide/usage-and-budgets#Background AI|Utility model]] for
+an English name. A new name of the Thread does not change the branch.
+
+**Settings → Threads → Projects & worktrees → Branch prefix** changes `uam/` for
+later branches. **Edit project → Branch prefix** does this for one Project.
+
+A new branch is not on origin yet. To publish it, run `git push -u origin HEAD` in its
+folder.
 
 Worktrees are in `<repository>/.worktrees/`, unless `worktreePathTemplate` in
 your Copilot user settings names another place. **Settings → Threads →
@@ -164,8 +165,8 @@ column.
    comments as one message.
 3. Mark a file **Viewed**. The mark goes away when the file changes again.
 
-A turn's **View changes** shows only what that turn did. Comments and marks stay
-in this browser until you send them.
+To see only what one turn did, select the files in that turn's line. Comments and
+marks stay in this browser until you send them.
 
 **The list can be incomplete, and a file can also have changes of other people
 or Threads.** Files marked **Session tracking** can come from shell commands and
@@ -352,8 +353,8 @@ Each Thread uses the model, mode, effort, output style, files and place that
 the composer shows. If you tick more than one issue, UAM selects a new
 worktree for each Thread so that their changes stay apart. You can change
 this below the composer. One issue opens its Thread. Several leave you on the
-page, with the new Threads in the sidebar. When a limit of working Threads
-leaves no place for all of them, a line above the composer says how many
+page, with the new Threads in the sidebar. With a limit of working Threads, a line
+above the message box tells how many
 [[guide/threads#Threads that wait to start|wait to start]].
 
 The Thread's name is the issue's number and title. **Open issue #12** in the

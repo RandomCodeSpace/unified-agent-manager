@@ -69,9 +69,9 @@ choose. **Settings → Threads → New threads** sets the model for new Threads.
 ## Model visibility
 
 **Settings → Models & AI → Models** hides models from the menus. A Thread keeps a
-hidden model and can still spend with it. If you hide the model of your new
-Threads, they start on Fusion, or on the first visible model if Fusion is hidden too.
-The **New threads** page tells which one.
+hidden model and can still spend with it. **You hid this model** beside its model opens
+this page. If you hide the model of your new Threads, they start on Fusion, or on the
+first visible model if Fusion is hidden too. The **New threads** page tells which one.
 
 ## Effort
 

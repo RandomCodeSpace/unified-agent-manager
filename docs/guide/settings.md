@@ -52,26 +52,7 @@ hides its controls and keeps your choices.
   a Thread starts, and when Copilot [[guide/usage-and-budgets#Compacting|compacts]].
   **Open issues on the new thread page**, off by default, lets you start
   [[guide/git-and-gitlab#Threads from open issues|Threads from issues]].
-- **Conversation** controls whether Enter adds to a running turn (**Send now**)
-  or queues the message (**After this turn**). Look here for suggestions
-  and child Thread reports. **Show provider icons
-  on Threads** adds the [[guide/threads#Sidebar|model providers]] a Thread
-  used to its sidebar row. **Threads that work at the same time** limits
-  how many work at once, from 1 to 20, and lets the others
-  [[guide/threads#Threads that wait to start|wait to start]]. It is off by
-  default. **Retry failed turns**
-  waits for a rate limit to lift and continues, or compacts a full context and
-  continues once. Your next message, Stop or settling cancels a pending retry.
-  **Resume interrupted turns** chooses which Threads
-  [[guide/running-the-service#Resume interrupted turns|continue after a restart]]:
-  **Never**, **In Allow all** or **Always**. **Type
-  secrets for agents' commands** lets you give a
-  [[guide/approvals-and-safety#Passwords and tokens|password or token]]
-  to one command in a masked field. **Offer
-  Fusion when a model is rate-limited** lets Copilot offer to finish a
-  rate-limited request on Fusion. UAM asks you each time. The
-  [[guide/approvals-and-safety#Launch confirmations|launch preference]]
-  under **High risk** lets you require confirmation for every new Thread in Allow all.
+- **Conversation** has the settings in the [[#Conversation|table below]].
 - **Output styles** has instructions for how the agent answers, for example short
   or in simple English. A new Thread uses its own choice, else the one of its
   Project, else the default. A started Thread keeps its style.
@@ -90,6 +71,22 @@ hides its controls and keeps your choices.
   **Changes**: one click takes that Thread's work to a merged request. Each
   switch is off by default. See
   [[guide/agents-and-automation#Failed pipelines]].
+
+### Conversation
+
+| Setting | At first | What it does |
+|---|---|---|
+| **Enter while a thread is running** | Send now | [[guide/conversation#Messages while a turn runs|Adds your message to the running turn]], or queues it. |
+| **Suggest replies** | On | [[guide/conversation#Suggested reply|Suggests your next message]]. |
+| **Suggest settling** | On | [[guide/threads#Settle suggestion|Marks Threads that you can settle]]. |
+| **Threads that work at the same time** | Off | Lets further Threads [[guide/threads#Threads that wait to start|wait to start]]. |
+| **Show provider icons on Threads** | Off | Shows the [[guide/threads#Sidebar|model providers]] in the sidebar. |
+| **Retry failed turns** | On | [[guide/conversation#Failure recovery|Continues]] after a rate limit or a full context. |
+| **Offer Fusion when a model is rate-limited** | Off | Asks you if Fusion may [[guide/conversation#Failure recovery|finish the request]]. |
+| **Resume interrupted turns** | In Allow all | [[guide/running-the-service#Resume interrupted turns|Continues work]] that a stop of UAM cut. |
+| **Report child Threads' checks and merge conflicts** | Off | Adds them to the [[guide/agents-and-automation#Threads started by an agent|note for the creator]]. |
+| **Type secrets for agents' commands** | Off | Lets you give a [[guide/approvals-and-safety#Passwords and tokens|password or token]] to one command. |
+| **Start Threads without confirmation in Allow all** | On | Lets an agent start Threads [[guide/approvals-and-safety#Launch confirmations|without a card]]. **High risk.** |
 
 ## SDD
 
@@ -128,8 +125,8 @@ by default.
 - **UAM and access** restarts UAM, signs out browsers and
   [[guide/running-the-service#Replace the access token|makes a new access token]].
 - **Health** shows [[guide/running-the-service#Health|what works and what does not]].
-- **Alerts** sends notices to
-  [[guide/running-the-service#Alerts to a web address|a web address]].
+- **Alerts to a web address** sends notices to
+  [[guide/running-the-service#Alerts to a web address|ntfy, Slack, Teams or a script]].
 - **Backups** makes and restores [[guide/backups|backups]].
 - **Session stats** shows [[guide/usage-and-budgets#Session stats|counts over all
   sessions]].
@@ -143,6 +140,6 @@ change.
 
 ## This browser
 
-**Appearance & alerts** has the
+**Appearance & notifications** has the
 [[guide/running-the-service#Notifications|notifications]], the theme and the motion of
 this browser. If Windows High Contrast is on, the page uses its colours.

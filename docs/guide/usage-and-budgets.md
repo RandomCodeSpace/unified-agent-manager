@@ -105,10 +105,9 @@ What counts:
 | Routines | They have their own **Budget for each run**. |
 
 At the limit, queued messages wait. UAM refuses new messages, commands that call a
-model, `/btw` and messages to subagents. **Change budget** raises or removes the
-limit. In an Allow all Thread that you started, the agent can ask you for more before
-that. The card shows the amount and the reason. An agent cannot raise or remove a
-limit itself.
+model, and `/btw`. **Change budget** raises or removes the limit. In an Allow all
+Thread that you started, the agent can ask you for more before that. The card shows the
+amount and the reason. An agent cannot raise or remove a limit itself.
 
 **Continue in a new Thread** puts the handoff into a new draft. Read it before you
 send. In a shared folder, it can list commits of others.
@@ -128,15 +127,17 @@ paths, but names of models and tools. **Scan again** updates it.
 
 UAM makes some model calls of its own. They cost credits too. Two models do them:
 
-- the **Utility model** writes titles, suggested replies, names, notes and drafts,
-  and investigates failed GitLab pipelines;
+- the **Utility model** writes titles, suggested replies, notes, and branch names for
+  messages in another alphabet. It also gives reasons for
+  [[guide/spec-tools#Suggestions|Spec Kit extensions]] and investigates failed GitLab
+  pipelines;
 - the [[guide/copilot#Decision model|Decision model]] answers small questions.
 
 **Settings → Models & AI → Background AI** has both models and one daily limit.
 
 - The Utility model is **Cheapest** by default. **None** turns its calls off.
-- The limit is 400 calls a day. 0 turns Background AI off. **No daily limit**
-  counts without a stop.
+- **Daily limit** is 400 calls. 0 turns Background AI off. An empty field means no
+  limit: UAM only counts.
 - At the limit, new Threads keep their first message as the title. Work continues
   at midnight on the server, or when you raise the limit.
 - After repeated answers that UAM cannot use, one kind of call stops until the next
