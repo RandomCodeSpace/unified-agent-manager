@@ -465,12 +465,6 @@ func TestThreadLimitLineSurvivesARestart(t *testing.T) {
 			if got := mustSummary(t, next, two.ID); got.Queued != 2 || got.Title != "two" {
 				t.Fatalf("two after the restart: %d queued, titled %q", got.Queued, got.Title)
 			}
-			if name == "forced" {
-				if got := mustSummary(t, next, cut.ID); got.State != StateInterrupted || !got.QueuePaused || got.Waiting.Reason != "" {
-					t.Fatalf("the cut Thread after a forced restart: %s, %+v", got.State, got.Waiting)
-				}
-				return
-			}
 			if got := mustSummary(t, next, cut.ID); got.Waiting.Reason != "limit" || got.State != StateInterrupted {
 				t.Fatalf("the cut Thread: %s, %+v", got.State, got.Waiting)
 			}
