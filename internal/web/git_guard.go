@@ -398,7 +398,7 @@ func unwrapShellCall(words []string) ([]string, int) {
 	}
 	reads := func(w string) bool {
 		b := path.Base(w)
-		return b == "git" || b == "gh" || b == "glab" || slices.Contains(shellNames, b)
+		return b == "git" || slices.Contains(shellNames, b)
 	}
 	find, wrapper := path.Base(words[0]) == "find", slices.Contains(shellWrappers, path.Base(words[0]))
 	for i := 1; i < len(words) && (find || wrapper); i++ {

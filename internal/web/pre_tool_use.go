@@ -199,8 +199,6 @@ func permissionToolKind(tool string) string {
 	switch tool {
 	case "bash", "powershell", "shell":
 		return "shell"
-	case "edit", "create", "apply_patch":
-		return "write"
 	case "view", "read_file":
 		return "read"
 	}

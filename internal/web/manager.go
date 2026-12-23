@@ -442,7 +442,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	// The first snapshot tells the owner the state file was set aside.
 	m.noteSave(nil)
 	// What a killed run left mid-write; only this service writes these files.
-	removeTempFiles(filepath.Dir(m.store.Path()), ".token-usage-", ".worktrees-", ".uam-counts-", utilityLogFile+".tmp.")
+	removeTempFiles(filepath.Dir(m.store.Path()), ".token-usage-", ".worktrees-", ".uam-counts-", ".fetch-fuses-", utilityLogFile+".tmp.")
 	// The web hosts that earlier versions skipped after a refusal.
 	_ = os.Remove(filepath.Join(filepath.Dir(m.store.Path()), "fetch-fuses.json"))
 	m.loadTokenLedger()
