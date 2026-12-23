@@ -868,6 +868,7 @@ func (m *Manager) removeThreadWorktree(put threadPutAway) bool {
 	defer m.worktrees.ops.Unlock()
 	if info, err := lstatInParent(path); err != nil || !info.IsDir() {
 		if !errors.Is(err, fs.ErrNotExist) {
+			log.Info("worktree and branch kept", "session", put.log.TaskID, "why", "its folder cannot be read")
 			return true
 		}
 		m.mu.Lock()
@@ -879,7 +880,7 @@ func (m *Manager) removeThreadWorktree(put threadPutAway) bool {
 	if put.dir != "" {
 		repo, _, _ = openRepo(m.ctx, put.dir)
 	}
-	var proof mergeProof
+	proof := mergeProof{kept: "UAM did not make it, or its project is gone"}
 	if repo != nil && m.madeBranch(repo.common, branch) {
 		// Read while the worktree is there: its HEAD's reflog goes with it.
 		// What the sweep read before can be old: a commit made since then
@@ -896,6 +897,9 @@ func (m *Manager) removeThreadWorktree(put threadPutAway) bool {
 	removed.ProjectID, removed.TaskID, removed.Thread = put.log.ProjectID, put.log.TaskID, put.log.Thread
 	removed.BranchRemoved = proof.tip != "" && m.takeMergedBranch(repo, branch, proof) ||
 		put.deleted && m.removeThreadBranch(put.dir, path, branch)
+	if !removed.BranchRemoved {
+		log.Info("branch kept", "session", put.log.TaskID, "branch", branch, "why", cmp.Or(proof.kept, "it is needed, or git refused"))
+	}
 	m.logRemoved(removed)
 	return true
 }

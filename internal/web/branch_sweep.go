@@ -163,7 +163,9 @@ func (m *Manager) removeLandedBranches() {
 		def := readDefaultBranch(m.ctx, repo.top)
 		folders := removableFolders(m.allWorktreeDirs(m.ctx))
 		for _, b := range branches {
-			m.removeMergedWork(repo.gitRepo, b, def, folders)
+			if why := m.removeMergedWork(repo.gitRepo, b, def, folders); why != "" {
+				log.Debug("branch kept", "branch", b.name, "why", why) // each hour
+			}
 		}
 	}
 }
@@ -177,7 +179,9 @@ func (m *Manager) removeLandedBranch(dir, branch string) {
 	}
 	branches, _, _ := m.uamBranches(m.ctx, repo)
 	if i := slices.IndexFunc(branches, func(b uamBranch) bool { return b.name == branch }); i >= 0 {
-		m.removeMergedWork(repo, branches[i], readDefaultBranch(m.ctx, repo.top), removableFolders(m.allWorktreeDirs(m.ctx)))
+		if why := m.removeMergedWork(repo, branches[i], readDefaultBranch(m.ctx, repo.top), removableFolders(m.allWorktreeDirs(m.ctx))); why != "" {
+			log.Info("branch kept", "branch", branch, "why", why)
+		}
 	}
 }
 
@@ -267,8 +271,9 @@ func (m *Manager) mergedWork(ctx context.Context, repo *gitRepo, b uamBranch, de
 }
 
 // removeMergedWork removes b from repo, and first the worktree that has it
-// checked out, when both can go (mergedWork).
-func (m *Manager) removeMergedWork(repo *gitRepo, b uamBranch, def string, folders map[string]string) {
+// checked out, when both can go (mergedWork). It returns why they stay, "" when
+// they went or a removal that failed said so itself.
+func (m *Manager) removeMergedWork(repo *gitRepo, b uamBranch, def string, folders map[string]string) string {
 	m.mu.Lock()
 	busy := m.branchBusyLocked(b.name)
 	m.mu.Unlock()
@@ -279,26 +284,30 @@ func (m *Manager) removeMergedWork(repo *gitRepo, b uamBranch, def string, folde
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
 	work := m.mergedWork(m.ctx, repo, b, def, folders)
-	if work.proof.tip == "" || m.branchNeeded(b.name) {
-		return
+	switch {
+	case work.proof.tip == "":
+		return work.proof.kept
+	case m.branchNeeded(b.name):
+		return keptBusy
 	}
 	var removed RemovedWorktree
 	switch {
 	case work.path != "":
 		var ok bool
 		if removed, ok = m.takeWorktree(work.path, b.name, nil); !ok {
-			return
+			return ""
 		}
 	case b.worktree != "":
 		if _, err := runGitWrite(m.ctx, repo.top, nil, "worktree", "remove", b.worktree); err != nil {
 			log.Info("worktree deleted by hand kept on git's list", "path", b.worktree, "error", err)
-			return
+			return ""
 		}
 	}
 	removed.BranchRemoved = m.takeMergedBranch(repo, b.name, work.proof)
 	if work.path != "" {
 		m.logRemoved(removed)
 	}
+	return ""
 }
 
 // takeMergedBranch deletes branch, which uam made, at the commit proven merged
@@ -342,7 +351,9 @@ func (m *Manager) takeWorktree(path, branch string, own *store.WebPlace) (remove
 	m.mu.Unlock()
 	real := resolvedPath(path)
 	if inUse || slices.ContainsFunc(m.homeDirs(), func(dir string) bool { return withinDir(real, dir) }) {
-		return removed, false // reopened meanwhile, or another Thread runs there
+		// Reopened meanwhile, or another Thread runs there.
+		log.Info("worktree kept", "session", removed.TaskID, "branch", branch, "why", "a thread, a command or a project uses it")
+		return removed, false
 	}
 	if err := removeWorktree(m.ctx, path, branch, false, prepared); err != nil {
 		log.Info("worktree kept", "path", path, "error", err)
