@@ -123,6 +123,7 @@ func readGitLabPipelineSelection(ctx context.Context, gate glabGate, sha, branch
 		ID                int64  `json:"id"`
 		PathWithNamespace string `json:"path_with_namespace"`
 		WebURL            string `json:"web_url"`
+		Builds            string `json:"builds_access_level"`
 	}
 	if _, err := gitLabGetJSON(ctx, gate, "projects/"+url.PathEscape(gate.Path), &project); err != nil {
 		return result, err
@@ -140,8 +141,11 @@ func readGitLabPipelineSelection(ctx context.Context, gate glabGate, sha, branch
 	if pipelineID == 0 {
 		query := url.Values{"sha": {sha}, "ref": {branch}, "order_by": {"id"}, "sort": {"desc"}, "per_page": {"1"}, "page": {"1"}}
 		var pipelines []gitLabPipelineResponse
-		if _, err := gitLabGetJSON(ctx, gate, base+"/pipelines?"+query.Encode(), &pipelines); err != nil {
-			return result, err
+		// A project with CI/CD off has none, and answers 403 to the question.
+		if project.Builds != "disabled" {
+			if _, err := gitLabGetJSON(ctx, gate, base+"/pipelines?"+query.Encode(), &pipelines); err != nil {
+				return result, err
+			}
 		}
 		if len(pipelines) == 0 {
 			var err error
@@ -173,9 +177,15 @@ func readGitLabPipelineSelection(ctx context.Context, gate glabGate, sha, branch
 	return result, err
 }
 
+// gitLabMatchingPipeline reports whether p is of the exact commit and branch. A
+// project can run its pipelines for merge requests only: GitLab answers with
+// them when it is asked for the source branch, and names the request as their
+// ref.
 func gitLabMatchingPipeline(p gitLabPipelineResponse, projectID int64, sha, branch string) bool {
-	return p.ID > 0 && p.ProjectID == projectID && p.SHA == sha && p.Ref == branch
+	return p.ID > 0 && p.ProjectID == projectID && p.SHA == sha && (p.Ref == branch || gitLabRequestRef.MatchString(p.Ref))
 }
+
+var gitLabRequestRef = regexp.MustCompile(`^refs/merge-requests/[0-9]+/head$`)
 
 func gitLabReadJobs(ctx context.Context, gate glabGate, base string, pipeline gitLabPipelineResponse) ([]GitLabJob, error) {
 	jobs := make([]GitLabJob, 0)
@@ -221,7 +231,12 @@ func gitLabReadMergeRequests(ctx context.Context, gate glabGate, base, sha, bran
 			SourceProjectID int64  `json:"source_project_id"`
 		}
 		endpoint := fmt.Sprintf("%s/repository/commits/%s/merge_requests?per_page=%d&page=%d", base, sha, gitLabPageSize, page)
-		if _, err := gitLabGetJSON(ctx, gate, endpoint, &batch); err != nil {
+		_, err := gitLabGetJSON(ctx, gate, endpoint, &batch)
+		var refused *gitLabAPIError
+		if errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
+			return mrs, nil // the project was read, so it is the commit: not pushed yet
+		}
+		if err != nil {
 			return nil, err
 		}
 		count += len(batch)
