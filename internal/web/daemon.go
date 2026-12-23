@@ -10,6 +10,7 @@ import (
 	stdlog "log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -65,6 +66,20 @@ type DaemonState struct {
 
 // URL is the address browsers on this host use (see LocalAddr).
 func (st DaemonState) URL() string { return "http://" + st.LocalAddr() + "/" }
+
+// Address is where a browser opens the service: the first public origin when
+// one is set, else URL.
+func (st DaemonState) Address() string {
+	if len(st.PublicOrigins) > 0 {
+		return st.PublicOrigins[0] + "/"
+	}
+	return st.URL()
+}
+
+// ThreadURL is the address of Thread id.
+func (st DaemonState) ThreadURL(id string) string {
+	return st.Address() + "#task=" + url.QueryEscape(id)
+}
 
 // LocalAddr is the host:port clients on this host connect to: the listen
 // address, with an unspecified host replaced by loopback on the same port

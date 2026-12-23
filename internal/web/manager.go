@@ -34,7 +34,7 @@ const (
 )
 
 const (
-	maxPromptBytes  = 256 << 10
+	maxPromptBytes  = MaxPromptBytes
 	maxNameRunes    = 120
 	maxDetailRunes  = 300
 	maxSubmissions  = 64

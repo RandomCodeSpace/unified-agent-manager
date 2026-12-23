@@ -73,6 +73,7 @@ usage:
   uam web stop                      stop the web service
   uam web service remove            remove the boot service uam web installs
   uam web token set                 set the access token from stdin
+  uam thread --help                start and follow Threads from a script
   uam source [--module <path>] <dir>
                                    write the source this build came from into
                                    dir, moved to the given Go module path
@@ -88,6 +89,8 @@ func Run(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "web":
 		return runWeb(ctx, args[1:])
+	case "thread":
+		return runThread(ctx, args[1:])
 	case "__web":
 		return runWebDaemon(args[1:])
 	case "source":
