@@ -62,7 +62,7 @@ export function useKeptDraft({
           ),
     );
     box.setBrowsing(null);
-    pickers.setDismissed(null);
+    pickers.reopen();
   } else if (!bufferOwner && parked) {
     setParked(null);
     // An answer's failure is stale once the question is gone, answered elsewhere or withdrawn.

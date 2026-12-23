@@ -51,7 +51,7 @@ export const SUGGESTION_ID = 'composer-suggestion';
  * The suggestion as ghost text in the empty composer, where its placeholder would be: muted and italic, so
  * it never reads as typed text, in the textarea's font and padding, over the textarea and out of its flow,
  * so it never changes the composer's height (two lines, then an ellipsis). Right Arrow or End in the empty
- * composer uses it (Composer.tsx), as does the visible Use button at its end. Typed text replaces it.
+ * composer uses it (composer/MessageBox.tsx), as does the visible Use button at its end. Typed text replaces it.
  */
 export function SuggestionGhost({ text, onUse }: Readonly<{ text: string; onUse: () => void }>) {
   return (

@@ -1,6 +1,6 @@
 import { useContext, useState } from 'react';
 import { LIVE, type SessionSummary } from '../../api';
-import { DRAFT_COMMANDS, commandReason, enterActions, parseCommand } from '../../lib/composer';
+import { enterActions } from '../../lib/composer';
 import { awaitsUser } from '../../lib/transcript';
 import { ASIDE_COMMAND } from '../AskAside';
 import { useApp } from '../common';
@@ -11,6 +11,7 @@ import type { ComposerAttachments } from './useComposerAttachments';
 import type { ComposerPickers } from './useComposerPickers';
 import type { ComposerEdit } from './useEdit';
 import type { MessageBoxState } from './useMessageBox';
+import type { TypedCommand } from './typedCommand';
 
 /** Whether a Thread works now: its turn, a subagent or background task, or its open conversation's active objective. */
 function working(
@@ -30,6 +31,7 @@ export function useSendRules({
   box: { text, files },
   attachments,
   pickers,
+  command,
   edit,
   busy,
   selectionChanged,
@@ -41,6 +43,7 @@ export function useSendRules({
   box: MessageBoxState;
   attachments: ComposerAttachments;
   pickers: ComposerPickers;
+  command: TypedCommand;
   edit: ComposerEdit;
   busy: string | null;
   selectionChanged: boolean;
@@ -55,21 +58,8 @@ export function useSendRules({
   const cacheExpired = usePassed(session.compact_first_at);
   const editing = !!edit.editing;
   const issues = newTask?.issues ?? 0;
+  const { cmd } = command;
 
-  /** The Task's command that the text starts with, with its arguments. */
-  const cmd = pickers.commands && !answering && !editing ? parseCommand(text, pickers.commands) : null;
-  const descriptor = pickers.commands?.find((c) => c.name === cmd?.name);
-  // A draft has no command list: `/plan` starts the Thread in Plan, another known name waits for the Thread.
-  const draftCmd = newTask && !answering ? parseCommand(text, DRAFT_COMMANDS) : null;
-  const commandBlocked =
-    commandReason(descriptor, live) ||
-    (descriptor?.input_required && !cmd?.args
-      ? `/${descriptor.name} needs ${descriptor.input_hint || 'an argument'}.`
-      : '') ||
-    (draftCmd && draftCmd.name !== 'plan'
-      ? `/${draftCmd.name} runs once the Thread has started. Send a message first.`
-      : '') ||
-    (draftCmd && !draftCmd.args ? '/plan needs a task as the first message.' : '');
   // A form with its own actions is answered in its card: the one way to answer it, so no message competes.
   const cardWaits =
     !answering &&
@@ -89,7 +79,7 @@ export function useSendRules({
     if (pickers.shapedCommand && pickers.commandsError && cmd?.name !== ASIDE_COMMAND)
       return 'Commands could not be loaded. Retry the command list.';
     if (cmd?.name === ASIDE_COMMAND && cmd.args && asidePending) return 'Wait for the aside answer first';
-    return commandBlocked;
+    return command.blocked;
   }
   const blocked = describeBlocked();
   const settingsSteerReason =
@@ -131,9 +121,6 @@ export function useSendRules({
   const { enter, modified } = enterActions(live, appSettings.send_default, !!steerBlocked);
   const primary: 'steer' | 'queue' = enter === 'steer' ? 'steer' : 'queue';
   return {
-    cmd,
-    draftCmd,
-    commandBlocked,
     cardWaits,
     blocked,
     steerUnavailable,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { useApi } from '../../ApiContext';
 import { LIVE, describeError, type Command, type FileEntry } from '../../api';
 import {
@@ -8,16 +8,16 @@ import {
   commandReason,
   filterCommands,
   triggerAt,
+  enterInPicker,
 } from '../../lib/composer';
 import { withAside } from '../AskAside';
-import { type PickerItem } from '../InlinePicker';
+import { type PickerItem, InlinePicker } from '../InlinePicker';
 import { CommandRow, FileRow, commandLabel } from './Picker';
 import { LIST_ID, MAX_FILE_REFS, NO_COMMANDS, WAIT_START, sentence, type ComposerTask } from './shared';
 import { type MessageBoxState } from './useMessageBox';
 import { type ComposerRequest } from './useRequest';
 
 /** The list a `/`, `$` or `@` in the text opens (commands, skills, files), and the Task's commands it reads. */
-
 export function useComposerPickers({
   task: { session, newTask, answering, live, locked },
   box,
@@ -196,6 +196,51 @@ export function useComposerPickers({
     box.textarea.current?.focus();
   }
 
+  /** The text box's keys go to an open list first; true when the list took the key. */
+  function takeKey(e: KeyboardEvent): boolean {
+    if (!trigger) return false;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setDismissed(triggerKey);
+      return true;
+    }
+    if (items.length > 0) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setHighlight(e.key === 'ArrowDown' ? (hi + 1) % items.length : (hi - 1 + items.length) % items.length);
+        return true;
+      }
+      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+        e.preventDefault();
+        pick(items[hi]);
+        return true;
+      }
+    }
+    // An empty list (no match, a reason, still loading): Enter closes it rather than sending a half-typed token.
+    if (e.key === 'Enter' && !e.shiftKey && enterInPicker(items.length, !!argument) === 'close') {
+      e.preventDefault();
+      setDismissed(triggerKey);
+      return true;
+    }
+    return false;
+  }
+
+  /** Focus that leaves the text box for anything but the list closes it. */
+  function onBlur(e: FocusEvent) {
+    if (popup.current?.contains(e.relatedTarget as Node | null)) return;
+    if (triggerKey) setDismissed(triggerKey);
+  }
+
+  /** Opens the list again that the owner closed, for the next text that asks for one. */
+  const reopen = () => setDismissed(null);
+
+  /** The text changed to `next`: its list starts at the top, and one that was closed is over once its token is. */
+  function onText(next: string, nextCaret: number) {
+    setHighlight(0);
+    if (!triggerAt(next, nextCaret)) reopen();
+  }
+
   /** The line under the picker's rows: a reason, an error; none when there is nothing to say. */
   function describePickerNote(): string | null {
     if (trigger?.kind === '/' || trigger?.kind === '$') {
@@ -249,31 +294,37 @@ export function useComposerPickers({
     : {};
 
   return {
-    popup,
-    setDismissed,
-    setHighlight,
-    setExecutionOpen,
-    reloadCommands,
     commands,
-    asideOK,
     commandsError,
-    argument,
-    trigger,
-    triggerKey,
+    reloadCommands,
+    wakeCommands,
+    asideOK,
+    /** The text starts as a command does, whether or not one has that name. */
     shapedCommand,
     pendingCommand,
-    wakeCommands,
     autopilotCommand,
     executionReason,
-    items,
-    hi,
-    filesLoading,
-    commandsLoading,
-    pick,
-    pickerNote: describePickerNote(),
-    pickerEmpty: describePickerEmpty(),
-    pickerTitle: describePickerTitle(),
+    setExecutionOpen,
+    onText,
+    takeKey,
+    onBlur,
+    reopen,
+    /** The text box as the list's combobox, while it is open. */
     combo,
+    list: trigger && (
+      <InlinePicker
+        id={LIST_ID}
+        title={describePickerTitle()}
+        items={items}
+        highlighted={hi}
+        loading={trigger.kind !== '@' ? commandsLoading : filesLoading}
+        empty={describePickerEmpty()}
+        note={describePickerNote()}
+        onHighlight={setHighlight}
+        onPick={pick}
+        popupRef={popup}
+      />
+    ),
   };
 }
 

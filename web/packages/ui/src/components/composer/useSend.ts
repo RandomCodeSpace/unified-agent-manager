@@ -27,6 +27,7 @@ import type { ComposerRequest } from './useRequest';
 import { useSendFirst } from './useSendFirst';
 import type { SendRules } from './useSendRules';
 import type { SpecTurn } from './useSpecTurn';
+import type { TypedCommand } from './typedCommand';
 
 /**
  * Send: the answer or the edit that has the box, an aside, a command, a spec step, or the message. What may go is
@@ -38,6 +39,7 @@ export function useSend(parts: {
   attachments: ComposerAttachments;
   settings: NextSettings;
   pickers: ComposerPickers;
+  command: TypedCommand;
   rules: SendRules;
   spec: SpecTurn;
   kept: KeptDraft;
@@ -57,7 +59,8 @@ export function useSend(parts: {
   const { text, files } = box;
   const { attachmentIds, extras } = attachments;
   const { selection, mode, autopilot, autopilotOffered } = settings;
-  const { cmd, cannotSubmit, stepBlocked, steerBlocked, compactOffered } = rules;
+  const { cannotSubmit, stepBlocked, steerBlocked, compactOffered } = rules;
+  const { cmd } = parts.command;
   const { firstStep, firstIssue } = spec;
   const { setBusy, setError } = request;
   const api = useApi();
@@ -128,7 +131,7 @@ export function useSend(parts: {
     if (asCommand?.name === ASIDE_COMMAND && pickers.asideOK) {
       parts.asides.ask(asCommand.args);
       box.put('');
-      pickers.setDismissed(null);
+      pickers.reopen();
       return;
     }
     if (newTask) return sendFirst(t, step !== undefined);

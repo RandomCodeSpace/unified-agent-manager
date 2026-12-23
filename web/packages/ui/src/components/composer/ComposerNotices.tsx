@@ -1,16 +1,7 @@
-import { Lock, RotateCcw, X } from 'lucide-react';
-import { type ReactNode } from 'react';
-import {
-  modelName,
-  taskName,
-  type CommandResult,
-  type Meta,
-  type SessionDetail,
-  type Subagent,
-  type Submission,
-} from '../../api';
+import { Lock, RotateCcw } from 'lucide-react';
+import { modelName, taskName, type Meta, type SessionDetail, type Subagent, type Submission } from '../../api';
 import { effortLabel } from '../../lib/composer';
-import { Markdown, Note } from '../common';
+import { Note } from '../common';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 import { sizeWords } from './shared';
@@ -21,7 +12,6 @@ export function ComposerNotices({
   subagent,
   onThread,
   locked,
-  busy,
   live,
   answering,
   hasCmd,
@@ -43,18 +33,12 @@ export function ComposerNotices({
   onRetryCommands,
   onOpenAccount,
   onResend,
-  onCommandOutput,
-  announced,
-  commandResult,
-  onDismissResult,
-  onPickCommandOption,
 }: Readonly<{
   session: SessionDetail;
   meta: Meta | null;
   subagent?: Subagent;
   onThread?: () => void;
   locked: boolean;
-  busy: string | null;
   live: boolean;
   answering: boolean;
   hasCmd: boolean;
@@ -77,45 +61,7 @@ export function ComposerNotices({
   onRetryCommands: () => void;
   onOpenAccount: () => void;
   onResend: () => void;
-  onCommandOutput: boolean;
-  announced: string;
-  commandResult: CommandResult | null | undefined;
-  onDismissResult: () => void;
-  onPickCommandOption: (command: string, choiceName: string) => void;
 }>) {
-  // A command's result under the composer: choices to pick from, Markdown, or plain text.
-  let resultBody: ReactNode = null;
-  if (commandResult?.kind === 'select') {
-    resultBody = (
-      <>
-        <p className="text-caption text-muted">{commandResult.title}</p>
-        <div className="max-h-40 overflow-y-auto overflow-x-hidden">
-          {commandResult.options.map((choice) => (
-            <Button
-              key={choice.name}
-              size="sm"
-              variant="subtle"
-              disabled={!!busy || locked}
-              className="h-auto min-h-8 w-full justify-start whitespace-normal text-left pointer-coarse:min-h-11"
-              onClick={() => onPickCommandOption(commandResult.command, choice.name)}
-            >
-              <span>{choice.name}</span>
-              <span className="text-caption text-muted">{choice.description}</span>
-            </Button>
-          ))}
-        </div>
-      </>
-    );
-  } else if (commandResult?.kind === 'text' && commandResult.markdown) {
-    resultBody = <Markdown text={commandResult.text} />;
-  } else if (commandResult && commandResult.kind !== 'action') {
-    resultBody = (
-      <p className="whitespace-pre-wrap" role="status">
-        {commandResult.text || 'Command completed.'}
-      </p>
-    );
-  }
-
   return (
     <>
       {subagent && (
@@ -222,23 +168,6 @@ export function ComposerNotices({
             )}
           </div>
         )}
-      {onCommandOutput && (
-        <p role="status" className="sr-only">
-          {announced}
-        </p>
-      )}
-      {!subagent && commandResult && commandResult.kind !== 'action' && (
-        <div className="px-3.5 py-2 text-ui text-body">
-          <div className="flex items-center gap-2 pb-1">
-            <span className="text-caption text-muted">Command result</span>
-            <span className="flex-1" />
-            <Button size="icon-sm" variant="subtle" aria-label="Dismiss command result" onClick={onDismissResult}>
-              <X />
-            </Button>
-          </div>
-          {resultBody}
-        </div>
-      )}
     </>
   );
 }
