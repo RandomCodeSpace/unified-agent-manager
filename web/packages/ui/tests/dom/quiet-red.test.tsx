@@ -3,10 +3,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
+import { isRed } from './look';
 import { openMenu, openTask, renderApp } from './render';
 
-const RED = /^(\[&_svg\]:)?(text-error|bg-error|bg-destructive)/;
-const isRed = (el: Element) => el.className.split(/\s+/).some((c) => RED.test(c));
 /** A button with a fill of its own at rest. */
 const isFilled = (el: Element) => el.className.split(/\s+/).some((c) => c.startsWith('bg-'));
 

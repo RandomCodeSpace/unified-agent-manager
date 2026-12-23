@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { Field, FieldHelpProvider } from '../../src/components/TaskDefaults';
 import { SwitchRow } from '../../src/components/settings/parts';
 import { HelpTip } from '../../src/components/ui/tooltip';
+import { isShown } from './look';
 import { renderApp } from './render';
 
 const tooltip = () => document.querySelector<HTMLElement>('[data-popup="tooltip"]');
@@ -30,7 +31,9 @@ describe('settings help', () => {
     const help = screen.getByRole('button', { name: 'About Example' });
     const input = screen.getByRole('textbox', { name: 'Example' }) as HTMLInputElement;
     expect(help.closest('label')).toBeNull();
-    expect(document.getElementById(input.getAttribute('aria-describedby')!)?.className).toBe('sr-only');
+    const hint = document.getElementById(input.getAttribute('aria-describedby')!)!;
+    expect(hint.textContent).toBe('Optional field guidance.');
+    expect(isShown(hint)).toBe(false);
     expect(tooltip()).toBeNull();
     await user.tab();
     expect(document.activeElement).toBe(help);
@@ -102,8 +105,8 @@ describe('settings help', () => {
       </>,
     );
     expect(screen.queryByRole('button', { name: /^About / })).toBeNull();
-    expect(document.getElementById('project-hint')?.classList.contains('sr-only')).toBe(false);
-    expect(document.getElementById('unavailable-hint')?.classList.contains('sr-only')).toBe(false);
+    expect(isShown(screen.getByText('Required project guidance.'))).toBe(true);
+    expect(isShown(screen.getByText('This model does not offer this option.'))).toBe(true);
   });
 
   test('settings rows and sections expose help beside labels while service warnings remain visible', async () => {
@@ -112,8 +115,7 @@ describe('settings help', () => {
     const help = await screen.findByRole('button', { name: 'About Suggest replies' });
     const composer = within(screen.getByRole('region', { name: 'Conversation' }));
     const toggle = composer.getByRole('switch', { name: 'Suggest replies' });
-    const description = document.getElementById(toggle.getAttribute('aria-describedby')!);
-    expect(description?.className).toBe('sr-only');
+    expect(isShown(document.getElementById(toggle.getAttribute('aria-describedby')!)!)).toBe(false);
     await user.pointer([{ keys: '[TouchA]', target: help }]);
     expect((await openTooltip()).textContent).toContain('written by the Utility model');
     expect(toggle.getAttribute('aria-checked')).toBe('true');
@@ -124,12 +126,10 @@ describe('settings help', () => {
     expect((await background.findByRole('status')).textContent).toMatch(/^Background AI is paused/);
     expect(background.getByRole('button', { name: 'About Background AI' })).toBeTruthy();
     const limit = background.getByRole('spinbutton', { name: 'Daily limit (calls)' });
-    expect(document.getElementById(limit.getAttribute('aria-describedby')!)?.className).toBe('sr-only');
+    expect(isShown(document.getElementById(limit.getAttribute('aria-describedby')!)!)).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Custom providers', exact: true }));
     const providers = within(screen.getByRole('region', { name: 'Custom providers', exact: true }));
     expect(providers.getByRole('button', { name: 'About Custom providers' })).toBeTruthy();
-    expect(
-      providers.getByText("UAM_BYOM_OPENROUTER is not set in the service's environment").classList.contains('sr-only'),
-    ).toBe(false);
+    expect(isShown(providers.getByText("UAM_BYOM_OPENROUTER is not set in the service's environment"))).toBe(true);
   });
 });

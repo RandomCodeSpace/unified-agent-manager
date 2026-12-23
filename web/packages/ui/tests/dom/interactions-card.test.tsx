@@ -7,6 +7,7 @@ import { InteractionCard } from '../../src/components/Interactions';
 import { ComposerQuestion } from '../../src/components/interactions/composerQuestion';
 import { permissionButtons } from '../../src/components/interactions/permission';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
+import { weightOf } from './look';
 import { composer, openTask } from './render';
 
 const session = {
@@ -220,10 +221,7 @@ const sessionWide = {
 const deny = { id: 'reject', label: 'Deny', reject: true };
 const read: Interaction = { ...write, id: 'r', title: 'Read file', detail: 'reports/queue-tests.txt' };
 /** The card's footer buttons by name, left to right. */
-const footer = () =>
-  screen.getAllByRole('button').map((b) => ({ name: b.textContent, variant: variantOf(b.className) }));
-const variantOf = (cls: string) =>
-  cls.includes('bg-accent-fill') ? 'primary' : cls.includes('bg-warning-wash') ? 'warning' : 'neutral';
+const footer = () => screen.getAllByRole('button').map((b) => ({ name: b.textContent, variant: weightOf(b) }));
 
 test('Allow once stays the primary, last, even when the provider lists the session grant first', () => {
   // Older requests may still list the session grant first.

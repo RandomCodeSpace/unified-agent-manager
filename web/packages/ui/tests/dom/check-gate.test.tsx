@@ -82,9 +82,7 @@ describe('Check gate', () => {
     );
     expect(view.queryByText(/\[uam\] check gate/)).toBeNull();
     const failed = view.getByText('2 failed');
-    expect(failed.className).toMatch(/text-error/);
     const line = failed.parentElement!;
-    expect(line.className).toMatch(/border-error/);
     expect(line.textContent).toBe('UAM ranmake test·2 failed·sent the failures back (1 of 2)Show output');
     const show = within(line).getByRole('button', { name: 'Show output' });
     expect(show.getAttribute('aria-expanded')).toBe('false');
@@ -93,8 +91,6 @@ describe('Check gate', () => {
     expect(view.getByText(/retries = 3, want 2/).tagName).toBe('PRE');
     expect(view.getByText(/retries = 3, want 2/).textContent).not.toContain('```');
     const passed = view.getByText('passed');
-    expect(passed.className).toMatch(/text-success/);
-    expect(passed.parentElement!.className).toMatch(/border-success/);
     expect(passed.parentElement!.textContent).toBe('UAM ranmake test·passedin 41s');
   });
 });

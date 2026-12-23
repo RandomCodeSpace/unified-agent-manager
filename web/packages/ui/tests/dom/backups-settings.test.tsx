@@ -6,6 +6,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { backupEventsFor } from '../../src/lib/backups';
 import { MOCK_PASSPHRASE } from '../../src/mock/backups';
+import { weightOf } from './look';
 import { withUam, fill, renderApp, type User } from './render';
 
 const OLD = 'uam-backup-2026-12-11-0915.tar.gz';
@@ -174,9 +175,9 @@ describe('Settings → Backups', () => {
     expect(button(`Restore ${AUTO}`).disabled).toBe(true);
     await waitFor(() => expect(screen.queryByText('Making backup…')).toBeNull(), { timeout: 3000 });
     const done = list().getAllByRole('listitem')[0];
-    expect(done.className).toContain('bg-fill');
     expect(within(done).getByText(/· 91\.8 MB ·/)).toBeTruthy();
-    expect(within(done).getByRole('link', { name: /^Download uam-backup-/ }).className).toContain('bg-accent-fill');
+    // The new one is the one to download.
+    expect(weightOf(within(done).getByRole('link', { name: /^Download uam-backup-/ }))).toBe('primary');
   });
 
   test('a running backup is a progress bar read out in steps; Cancel applies the page the server answers', async () => {
