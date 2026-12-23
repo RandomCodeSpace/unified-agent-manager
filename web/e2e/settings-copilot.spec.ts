@@ -1,6 +1,7 @@
 // Settings → GitHub Copilot with the pack's signed-out CLI: the account and Restart Copilot runtime.
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
 import { openSettings } from './settings-helpers';
+import { ownService } from './shell-helpers';
 
 test("signed-out Copilot shows a banner with Open Settings, and the account says Signed out with Copilot's reason", async ({
   page,
@@ -118,4 +119,29 @@ test('a Copilot CLI too old for this uam says so in plain words and offers the u
   await expect(card.getByRole('status').filter({ hasText: 'Copilot CLI updated to 1.0.121.' })).toBeVisible();
   await expect(card.getByText(/is too old for this UAM/)).toHaveCount(0);
   expect(updates).toBe(1);
+});
+
+test('without a Copilot CLI on the server, the first Send and Settings give the exact command and how to start again', async ({
+  browser,
+  uam,
+  workdir,
+}) => {
+  const service = await ownService(browser, uam.mock.url, workdir, undefined, { PATH: '/nonexistent' });
+  try {
+    const { page, project } = service;
+    const next =
+      'GitHub Copilot CLI (copilot) is not installed or not on PATH. On the server, run npm install -g @github/copilot, then start uam web again from that shell (uam web stop, then uam web)';
+    await openHome(page);
+    await newThread(page, project);
+    await send(page, 'first message without a CLI');
+    await expect(page.getByRole('alert').filter({ hasText: next })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('first message without a CLI');
+
+    await openSettings(page, 'GitHub Copilot');
+    await expect(
+      page.getByRole('alert').filter({ hasText: `Could not read the Copilot sign-in: ${next}` }),
+    ).toBeVisible();
+  } finally {
+    await service.stop();
+  }
 });
