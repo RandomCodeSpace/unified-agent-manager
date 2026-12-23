@@ -39,8 +39,9 @@ const (
 	// checksum list.
 	maxReleaseBytes = 512 << 20
 	maxSumsBytes    = 64 << 10
-	// minCLIVersion is the Copilot CLI release paired with SDK v2.0.16.
-	minCLIVersion = "1.0.129"
+	// minCLIVersion is the Copilot CLI release paired with SDK v2.0.17; the
+	// SDK's previews go with suffixed builds of it.
+	minCLIVersion = "1.0.130"
 )
 
 var (

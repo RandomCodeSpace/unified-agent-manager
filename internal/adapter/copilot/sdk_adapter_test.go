@@ -309,8 +309,8 @@ func TestSDKClientAdapterRequests(t *testing.T) {
 		t.Fatal("ListModels hid a failure")
 	}
 
-	rt.set("account.getQuota", `{"quotaSnapshots":{"premium_interactions":{"remainingPercentage":42}}}`)
-	if quota, err := a.Quota(ctx); err != nil || quota["premium_interactions"].RemainingPercentage != 42 {
+	rt.set("account.getQuota", recordedQuota)
+	if quota, err := a.Quota(ctx); err != nil || len(monthlyQuotas(quota, "")) != 3 {
 		t.Fatalf("Quota = %+v, %v", quota, err)
 	}
 	rt.fail("account.getQuota", "no quota")

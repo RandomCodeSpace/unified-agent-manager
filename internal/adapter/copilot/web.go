@@ -9,8 +9,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/microsoft/copilot-sdk/go/v2/rpc"
-
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
@@ -122,15 +120,10 @@ type webProvider struct {
 	custom   []agentapi.CustomModel
 	gitRules string
 	coauthor bool
-	// quotaMu guards live, the quota snapshots by type from the latest model
-	// call's response since this CLI started. account.getQuota keeps
-	// returning what the CLI read at sign-in, so these supersede it. It also
-	// guards what account.getQuota does not report: plan, the account's plan
-	// tier, and credits, whether a quota type is billed by tokens.
+	// quotaMu guards plan, the account's plan tier, "" until an open
+	// conversation reported it.
 	quotaMu sync.Mutex
-	live    map[string]rpc.AssistantUsageQuotaSnapshot
 	plan    string
-	credits map[string]bool
 
 	// journals keeps the folds of the journals read last.
 	journals journalCache

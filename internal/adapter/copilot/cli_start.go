@@ -104,9 +104,9 @@ func (p *webProvider) runStart(ctx context.Context, st *cliStart, sweep bool) {
 			p.assistedRefused.Store(nil)
 			p.assistedProbed = false
 			p.stalls.Store(0)
-			// This CLI's sign-in read is newer than any call of the one before.
+			// This CLI may be signed in to another account.
 			p.quotaMu.Lock()
-			p.live, p.plan, p.credits = nil, "", nil
+			p.plan = ""
 			p.quotaMu.Unlock()
 			go p.watch(c, p.stop) // #nosec G118 -- provider-owned watchdog outlives requests; Shutdown/fail closes stop and each ping has a timeout.
 		}

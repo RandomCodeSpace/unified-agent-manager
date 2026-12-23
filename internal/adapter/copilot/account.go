@@ -317,10 +317,10 @@ func (p *webProvider) SignOut(ctx context.Context) (agentapi.Account, error) {
 	return readAccount(ctx, ac)
 }
 
-// signInChanged drops the quota snapshots of the account before.
+// signInChanged forgets the plan of the account before.
 func (p *webProvider) signInChanged() {
 	p.quotaMu.Lock()
-	p.live, p.plan, p.credits = nil, "", nil
+	p.plan = ""
 	p.quotaMu.Unlock()
 	p.rejected.Store(nil)
 }

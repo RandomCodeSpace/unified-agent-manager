@@ -18,12 +18,29 @@ import (
 // The payloads below were recorded from Copilot CLI 1.0.88 through SDK
 // 1.0.14 on 2026-09-24 (#188), with IDs shortened and unused fields cut.
 
-// recordedQuota is an account.getQuota result. resetDate was a few minutes
-// before the call, not a future reset.
-const recordedQuota = `{"quotaSnapshots":{
- "premium_interactions":{"entitlementRequests":1500,"isUnlimitedEntitlement":false,"overage":0,"overageAllowedWithExhaustedQuota":false,"remainingPercentage":88,"resetDate":"2026-09-24T17:11:32.998Z","usageAllowedWithExhaustedQuota":false,"usedRequests":180},
- "chat":{"entitlementRequests":0,"isUnlimitedEntitlement":true,"overage":0,"overageAllowedWithExhaustedQuota":false,"remainingPercentage":100,"resetDate":"2026-09-24T17:11:32.998Z","usageAllowedWithExhaustedQuota":false,"usedRequests":0},
- "completions":{"entitlementRequests":-1,"isUnlimitedEntitlement":false,"overage":0,"overageAllowedWithExhaustedQuota":false,"remainingPercentage":100,"usageAllowedWithExhaustedQuota":false,"usedRequests":0}}}`
+// recordedQuota has the counts of a recorded account.getQuota result in the
+// shape of SDK 2.0.17. resetsAt was a few minutes before the call, not a
+// future reset.
+const recordedQuota = `{"meters":[
+ {"id":"premium_interactions","percentRemaining":88,"unlimited":false,"windowDuration":"P1M","windowDisplayName":"Monthly","resetsAt":"2026-09-24T17:11:32.998Z"},
+ {"id":"chat","percentRemaining":null,"unlimited":true,"windowDuration":"P1M","resetsAt":"2026-09-24T17:11:32.998Z"},
+ {"id":"completions","percentRemaining":null,"unlimited":true},
+ {"id":"weekly","percentRemaining":40,"unlimited":false,"windowDuration":"P1W","windowDisplayName":"Weekly"},
+ {"id":"unread","percentRemaining":null,"unlimited":false},
+ {"id":"no_counts","percentRemaining":12,"unlimited":false}],
+ "details":{"provider":"copilot","snapshots":{
+ "premium_interactions":{"entitlementRequests":1500,"isUnlimitedEntitlement":false,"overage":0,"overageAllowedWithExhaustedQuota":false,"remainingPercentage":88,"resetDateEpochMs":1790269892998,"usageAllowedWithExhaustedQuota":false,"usedRequests":179.6},
+ "chat":{"entitlementRequests":0,"isUnlimitedEntitlement":true,"overage":0,"overageAllowedWithExhaustedQuota":false,"remainingPercentage":100,"usageAllowedWithExhaustedQuota":false,"usedRequests":0},
+ "completions":{"entitlementRequests":-1,"isUnlimitedEntitlement":true,"overage":0,"overageAllowedWithExhaustedQuota":false,"remainingPercentage":100,"usageAllowedWithExhaustedQuota":false,"usedRequests":0},
+ "weekly":{"entitlementRequests":100,"isUnlimitedEntitlement":false,"overage":0,"overageAllowedWithExhaustedQuota":false,"remainingPercentage":40,"usageAllowedWithExhaustedQuota":false,"usedRequests":60},
+ "unread":{"entitlementRequests":100,"isUnlimitedEntitlement":false,"overage":0,"overageAllowedWithExhaustedQuota":false,"remainingPercentage":0,"usageAllowedWithExhaustedQuota":false,"usedRequests":0}}}}`
+
+func decodeQuota(t *testing.T, text string) *rpc.Quota {
+	t.Helper()
+	var q rpc.Quota
+	mustOK(t, json.Unmarshal([]byte(text), &q))
+	return &q
+}
 
 // recordedModels is part of a models.list result.
 const recordedModels = `[
@@ -74,9 +91,7 @@ func usages(evs []agentapi.Event) []float64 {
 
 func TestWebQuotaFromAccountGetQuota(t *testing.T) {
 	t.Parallel()
-	var res rpc.AccountGetQuotaResult
-	mustOK(t, json.Unmarshal([]byte(recordedQuota), &res))
-	fc := &fakeClient{quota: res.QuotaSnapshots}
+	fc := &fakeClient{quota: decodeQuota(t, recordedQuota)}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	if !p.Capabilities().Usage {
@@ -108,102 +123,73 @@ func TestWebQuotaFromAccountGetQuota(t *testing.T) {
 	}
 }
 
-// quotaCall is an assistant.usage carrying the quota snapshots of its
-// response. It is shaped after the SDK schema, not recorded.
-const quotaCall = `{"type":"assistant.usage","ephemeral":true,"agentId":"agent-1","data":{"model":"claude-haiku-4.5","quotaSnapshots":{
- "premium_interactions":{"entitlementRequests":1500,"isUnlimitedEntitlement":false,"overage":0,"overageAllowedWithExhaustedQuota":false,"remainingPercentage":86,"resetDate":"2026-10-01T00:00:00Z","usageAllowedWithExhaustedQuota":false,"usedRequests":210},
- "weekly":{"entitlementRequests":0,"isUnlimitedEntitlement":false,"overage":0,"overageAllowedWithExhaustedQuota":false,"remainingPercentage":40,"usageAllowedWithExhaustedQuota":false,"usedRequests":0}}},"id":"e9","timestamp":"2026-09-24T17:40:00.000Z"}`
-
-// The CLI answers account.getQuota from the copilot user it read at sign-in
-// (CLI 1.0.80 probe, 2026-09-26: one fetch, the same counts for 12 minutes),
-// so the quotas a model call reports win until the CLI restarts.
-func TestWebQuotaFollowsModelCalls(t *testing.T) {
+// Only an open conversation reports the plan, and it reads the quota of its
+// own account.
+func TestWebQuotaThroughAnOpenConversation(t *testing.T) {
 	t.Parallel()
-	var res rpc.AccountGetQuotaResult
-	mustOK(t, json.Unmarshal([]byte(recordedQuota), &res))
 	h := openWeb(t)
 	h.fc.mu.Lock()
-	h.fc.quota = res.QuotaSnapshots
+	h.fc.quota = decodeQuota(t, recordedQuota)
 	h.fc.mu.Unlock()
+	answer := func(quota *rpc.Quota, plan string) {
+		h.fs.mu.Lock()
+		defer h.fs.mu.Unlock()
+		h.fs.quota, h.fs.plan = quota, plan
+	}
 	premium := func() agentapi.Quota {
 		t.Helper()
 		got, err := h.p.Quota(context.Background())
-		mustOK(t, err)
-		// Only the types account.getQuota reports are shown.
-		if len(got) != 3 || got[2].Type != "premium_interactions" {
-			t.Fatalf("quotas = %+v", got)
+		if err != nil || len(got) != 3 || got[2].Type != "premium_interactions" {
+			t.Fatalf("quotas = %+v, %v", got, err)
 		}
 		return got[2]
 	}
-	if q := premium(); q.Used != 180 || q.RemainingPercent != 88 {
-		t.Fatalf("before a call: %+v", q)
+	if q := premium(); q.Used != 180 || q.Unit != "" || q.Plan != "" {
+		t.Fatalf("before the session answered: %+v", q)
 	}
-	var call copilot.SessionEvent
-	mustOK(t, json.Unmarshal([]byte(quotaCall), &call))
-	h.fs.onEvent(call)
-	if q := premium(); q.Used != 210 || q.Entitlement != 1500 || q.RemainingPercent != 86 || !q.ResetAt.Equal(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)) {
-		t.Fatalf("after a call: %+v", q)
+	billed := func(tokens string) *rpc.Quota {
+		return decodeQuota(t, strings.Replace(recordedQuota, `"usedRequests":179.6`, `"usedRequests":210,"tokenBasedBilling":`+tokens, 1))
 	}
-	// A new CLI reads the account again at sign-in.
+	answer(billed("true"), "individual_pro")
+	if q := premium(); q.Used != 210 || q.Unit != agentapi.QuotaUnitCredits || q.Plan != "pro_plus" {
+		t.Fatalf("billed by tokens: %+v", q)
+	}
+	answer(billed("false"), "business")
+	if q := premium(); q.Used != 210 || q.Unit != agentapi.QuotaUnitRequests || q.Plan != "business" {
+		t.Fatalf("billed by requests: %+v", q)
+	}
+	// No readings are no used-up quota: the client's own read answers.
+	answer(&rpc.Quota{}, "")
+	if q := premium(); q.Used != 180 || q.Plan != "business" {
+		t.Fatalf("without readings: %+v", q)
+	}
+	// A new CLI may be signed in to another account.
 	h.p.fail(h.fc, "Copilot CLI stopped")
-	if q := premium(); q.Used != 180 {
+	if q := premium(); q.Used != 180 || q.Plan != "" {
 		t.Fatalf("after a restart: %+v", q)
 	}
 }
 
-// sessionQuota is session.quota.get from CLI 1.0.100 for a Copilot Pro account
-// billed by tokens (2026-10-20), trimmed to the fields uam reads.
-const sessionQuota = `{"isTbbUser":true,"planTier":"pro","premiumRequestsBillable":false,"snapshots":{
- "premium_interactions":{"entitlementRequests":1500,"hasQuota":true,"isUnlimitedEntitlement":false,"overage":0,"overageAllowedWithExhaustedQuota":false,"remainingPercentage":85.5,"tokenBasedBilling":true,"usageAllowedWithExhaustedQuota":false,"usedRequests":218}}}`
-
-// account.getQuota reports neither the plan nor what a quota counts, so they
-// come from an open session's session.quota.get and from model calls.
-func TestWebQuotaPlanAndUnit(t *testing.T) {
+func TestSDKSessionQuotaAndPlan(t *testing.T) {
 	t.Parallel()
-	var res rpc.AccountGetQuotaResult
-	mustOK(t, json.Unmarshal([]byte(recordedQuota), &res))
-	h := openWeb(t)
-	h.fc.mu.Lock()
-	h.fc.quota = res.QuotaSnapshots
-	h.fc.mu.Unlock()
-	quotas := func() []agentapi.Quota {
-		t.Helper()
-		got, err := h.p.Quota(context.Background())
-		if err != nil || len(got) != 3 {
-			t.Fatalf("quotas = %+v, %v", got, err)
-		}
-		return got
+	ctx := context.Background()
+	rt := startFakeRuntime(t)
+	s := openFakeSDKSession(t, rt)
+	rt.set("session.account.getQuota", recordedQuota)
+	if quota, err := s.Quota(ctx); err != nil || len(monthlyQuotas(quota, "")) != 3 {
+		t.Fatalf("Quota = %+v, %v", quota, err)
 	}
-	// A failed session read leaves both unknown.
-	if q := quotas()[2]; q.Unit != "" || q.Plan != "" {
-		t.Fatalf("before the session answered: %+v", q)
+	rt.set("session.gitHubAuth.getStatus", `{"isAuthenticated":true,"copilotPlan":"individual_pro"}`)
+	if plan, err := s.Plan(ctx); err != nil || plan != "individual_pro" {
+		t.Fatalf("Plan = %q, %v", plan, err)
 	}
-	var info rpc.SessionQuotaGetResult
-	mustOK(t, json.Unmarshal([]byte(sessionQuota), &info))
-	h.fs.mu.Lock()
-	h.fs.quotaInfo = &info
-	h.fs.mu.Unlock()
-	got := quotas()
-	if q := got[2]; q.Unit != agentapi.QuotaUnitCredits || q.Plan != "pro" || q.Used != 180 {
-		t.Fatalf("premium after the session answered: %+v", q)
+	rt.set("session.gitHubAuth.getStatus", `{"isAuthenticated":true}`)
+	if plan, err := s.Plan(ctx); err != nil || plan != "" {
+		t.Fatalf("Plan without one = %q, %v", plan, err)
 	}
-	if q := got[0]; q.Type != "chat" || q.Unit != "" || q.Plan != "pro" {
-		t.Fatalf("chat after the session answered: %+v", q)
-	}
-	// A model call's own snapshot says how it was billed.
-	var call copilot.SessionEvent
-	mustOK(t, json.Unmarshal([]byte(strings.Replace(quotaCall, `"usedRequests":210}`, `"usedRequests":210,"tokenBasedBilling":false}`, 1)), &call))
-	h.fs.mu.Lock()
-	h.fs.quotaInfo = nil
-	h.fs.mu.Unlock()
-	h.fs.onEvent(call)
-	if q := quotas()[2]; q.Unit != agentapi.QuotaUnitRequests || q.Plan != "pro" || q.Used != 210 {
-		t.Fatalf("after a call billed by requests: %+v", q)
-	}
-	// A new CLI may be signed in to another account.
-	h.p.fail(h.fc, "Copilot CLI stopped")
-	if q := quotas()[2]; q.Unit != "" || q.Plan != "" {
-		t.Fatalf("after a restart: %+v", q)
+	rt.fail("session.gitHubAuth.getStatus", "no status")
+	if _, err := s.Plan(ctx); err == nil {
+		t.Fatal("Plan hid a failure")
 	}
 }
 

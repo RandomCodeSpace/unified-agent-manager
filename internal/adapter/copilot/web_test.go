@@ -48,7 +48,7 @@ type fakeClient struct {
 	models     []rpc.Model
 	fusion     *rpc.AutoTierMetadata // Fusion's levels, listed beside the models
 	modelsErr  error
-	quota      map[string]rpc.AccountQuotaSnapshot
+	quota      *rpc.Quota
 	quotaErr   error
 	sessions   []*fakeSession
 	create     []*copilot.CreateSessionOptions
@@ -158,9 +158,12 @@ func (f *fakeClient) ListModels(context.Context) (*rpc.ModelList, error) {
 	return &rpc.ModelList{Models: f.models, Auto: f.fusion, DecisionModels: f.decisionModels}, nil
 }
 
-func (f *fakeClient) Quota(context.Context) (map[string]rpc.AccountQuotaSnapshot, error) {
+func (f *fakeClient) Quota(context.Context) (*rpc.Quota, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.quota == nil {
+		return &rpc.Quota{}, f.quotaErr
+	}
 	return f.quota, f.quotaErr
 }
 
@@ -264,7 +267,8 @@ type fakeSession struct {
 	answers           map[string]rpc.PermissionDecision
 	notPending        map[string]bool
 	disconnected      bool
-	quotaInfo         *rpc.SessionQuotaGetResult
+	quota             *rpc.Quota
+	plan              string
 	subCancels        []string
 	subCancelErr      error
 	subCancelRejected bool
@@ -498,13 +502,22 @@ func (s *fakeSession) Log(_ context.Context, text string) error {
 	return nil
 }
 
-func (s *fakeSession) QuotaInfo(context.Context) (*rpc.SessionQuotaGetResult, error) {
+func (s *fakeSession) Quota(context.Context) (*rpc.Quota, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.quotaInfo == nil {
-		return nil, errors.New("session.quota.get not answered")
+	if s.quota == nil {
+		return nil, errors.New("session.account.getQuota not answered")
 	}
-	return s.quotaInfo, nil
+	return s.quota, nil
+}
+
+func (s *fakeSession) Plan(context.Context) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.plan == "" {
+		return "", errors.New("session.gitHubAuth.getStatus not answered")
+	}
+	return s.plan, nil
 }
 
 func (s *fakeSession) SetName(_ context.Context, name string) error {

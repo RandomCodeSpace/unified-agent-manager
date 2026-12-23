@@ -18,8 +18,8 @@ type sdkClient interface {
 	Ping(ctx context.Context) error
 	// ListModels reads the catalog: the models and, beside them, Fusion's levels.
 	ListModels(ctx context.Context) (*rpc.ModelList, error)
-	// Quota reads the signed-in account's quota snapshots by type.
-	Quota(ctx context.Context) (map[string]rpc.AccountQuotaSnapshot, error)
+	// Quota reads the signed-in account's quota.
+	Quota(ctx context.Context) (*rpc.Quota, error)
 	CreateSession(ctx context.Context, cfg *copilot.CreateSessionOptions) (sdkSession, error)
 	ResumeSession(ctx context.Context, id string, cfg *copilot.ResumeSessionOptions) (sdkSession, error)
 	// DeleteSession deletes a session and its stored data for good.
@@ -168,7 +168,7 @@ func (a sdkClientAdapter) ListModels(ctx context.Context) (*rpc.ModelList, error
 }
 
 // Quota sends the experimental account.getQuota request.
-func (a sdkClientAdapter) Quota(ctx context.Context) (map[string]rpc.AccountQuotaSnapshot, error) {
+func (a sdkClientAdapter) Quota(ctx context.Context) (*rpc.Quota, error) {
 	server, err := a.server()
 	if err != nil {
 		return nil, err
@@ -177,7 +177,7 @@ func (a sdkClientAdapter) Quota(ctx context.Context) (map[string]rpc.AccountQuot
 	if err != nil {
 		return nil, err
 	}
-	return res.QuotaSnapshots, nil
+	return &rpc.Quota{Details: res.Details, Meters: res.Meters}, nil
 }
 
 func (a sdkClientAdapter) CreateSession(ctx context.Context, cfg *copilot.CreateSessionOptions) (sdkSession, error) {
@@ -296,10 +296,18 @@ func (a sdkSessionAdapter) Log(ctx context.Context, text string) error {
 	return a.s.Log(ctx, text, &copilot.LogOptions{Ephemeral: copilot.Bool(false)})
 }
 
-// QuotaInfo reads the session's quota and account projection through the
-// experimental session.quota.get, which makes no network request.
-func (a sdkSessionAdapter) QuotaInfo(ctx context.Context) (*rpc.SessionQuotaGetResult, error) {
-	return a.s.RPC.Quota.Get(ctx)
+// Quota sends the experimental session.account.getQuota request.
+func (a sdkSessionAdapter) Quota(ctx context.Context) (*rpc.Quota, error) {
+	return a.s.RPC.Account.GetQuota(ctx, nil)
+}
+
+// Plan reads the plan from the experimental session.gitHubAuth.getStatus.
+func (a sdkSessionAdapter) Plan(ctx context.Context) (string, error) {
+	status, err := a.s.RPC.GitHubAuth.GetStatus(ctx)
+	if err != nil || status.CopilotPlan == nil {
+		return "", err
+	}
+	return *status.CopilotPlan, nil
 }
 
 func (a sdkSessionAdapter) SetName(ctx context.Context, name string) error {
