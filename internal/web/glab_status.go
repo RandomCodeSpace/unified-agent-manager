@@ -93,7 +93,7 @@ func (m *Manager) glabStatus(ctx context.Context, projectDir string, asked func(
 		}
 	}
 	asked(gate.Host)
-	out.AuthSource = api.source(ctx, gate.Host, gate.Dir)
+	out.AuthSource = api.source(ctx, gate)
 	if out.AuthSource == gitLabAuthNone {
 		out.Hostname = gate.Host
 		out.Message = "No GitLab credentials were found for this instance. Add a personal access token below, set GITLAB_TOKEN, or sign in with Git Credential Manager or glab on the UAM server."
@@ -178,21 +178,12 @@ func glabStatusReadPath(ctx context.Context, gate glabGate, path string, dst any
 // configured host, else GITLAB_HOST, else glab's default when installed.
 func (m *Manager) defaultGitLabHost(ctx context.Context) string {
 	api := m.glab.client()
-	candidates := []string{}
-	if hosts := api.hostList(); len(hosts) > 0 {
-		candidates = append(candidates, hosts[0].Host)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "/"
 	}
-	candidates = append(candidates, api.getenv("GITLAB_HOST"))
-	if bin, err := api.lookPath("glab"); err == nil {
-		if home, err := os.UserHomeDir(); err == nil {
-			out, _ := api.run(ctx, home, "", []string{"NO_COLOR=1"}, bin, "config", "get", "host")
-			candidates = append(candidates, out)
-		}
-	}
-	for _, c := range candidates {
-		if host := cleanGitLabHost(c); host != "" {
-			return host
-		}
+	if hosts := api.knownHosts(ctx, home); len(hosts) > 0 {
+		return hosts[0]
 	}
 	return ""
 }

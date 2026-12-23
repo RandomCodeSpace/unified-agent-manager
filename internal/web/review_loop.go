@@ -385,13 +385,28 @@ func (m *Manager) requestsOf(ctx context.Context, dir, state, branch string, int
 		return m.gitHubRequests(ctx, dir, path, state, branch, into)
 	}
 	gate, err := m.gitLabGate(ctx, dir)
-	if err != nil {
-		return nil, err
+	var reqs []*reviewRequest
+	if err == nil {
+		reqs, err = gitLabRequests(ctx, gate, state, branch, into)
 	}
-	return gitLabRequests(ctx, gate, state, branch, into)
+	if err == nil && state == "all" && !into {
+		var above []*reviewRequest
+		above, err = gitLabForkRequests(ctx, gate, branch)
+		reqs = append(above, reqs...)
+	}
+	var refused *gitLabAPIError
+	if errors.Is(err, errGitLabNoCredentials) || errors.As(err, &refused) && refused.StatusCode >= http.StatusUnauthorized && refused.StatusCode <= http.StatusNotFound {
+		err = errNoAccess
+	}
+	return reqs, err
 }
 
-var errNoHost = errors.New("origin is not a GitHub or GitLab address")
+var (
+	errNoHost = errors.New("origin is not a GitHub or GitLab address")
+	// errNoAccess is a GitLab that has no such project for uam's account, or no
+	// account for uam. It says the same until the owner changes that.
+	errNoAccess = errors.New("GitLab gives UAM no access to the project (Settings → Accounts → GitLab)")
+)
 
 func (m *Manager) gitHubRequests(ctx context.Context, dir, repoPath, state, branch string, into bool) ([]*reviewRequest, error) {
 	side := "--head"
@@ -504,6 +519,38 @@ func (m *Manager) gitLabGate(ctx context.Context, dir string) (glabGate, error) 
 }
 
 func gitLabProject(gate glabGate) string { return "projects/" + url.PathEscape(gate.Path) }
+
+// gitLabForkRequests are the open merge requests from branch of gate's project,
+// when that is a fork, into the project it was forked from. GitLab closes them
+// when the branch goes. A merged one proves nothing here: the fork may not have
+// the work.
+func gitLabForkRequests(ctx context.Context, gate glabGate, branch string) ([]*reviewRequest, error) {
+	if gate.id == 0 {
+		return nil, errors.New("the GitLab project was not read")
+	}
+	if gate.forkOf == 0 {
+		return nil, nil
+	}
+	var mrs []struct {
+		IID    int64 `json:"iid"`
+		Source int64 `json:"source_project_id"`
+	}
+	_, err := gitLabGetJSON(ctx, gate, fmt.Sprintf("projects/%d/merge_requests?state=opened&per_page=100&source_branch=%s", gate.forkOf, url.QueryEscape(branch)), &mrs)
+	var refused *gitLabAPIError
+	if errors.As(err, &refused) && (refused.StatusCode == http.StatusForbidden || refused.StatusCode == http.StatusNotFound) {
+		return nil, nil // who cannot see the requests there has opened none
+	}
+	if err != nil {
+		return nil, err
+	}
+	var reqs []*reviewRequest
+	for _, mr := range mrs {
+		if mr.Source == gate.id {
+			reqs = append(reqs, &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d of the project this is a fork of", mr.IID), state: requestOpen})
+		}
+	}
+	return reqs, nil
+}
 
 func gitLabRequests(ctx context.Context, gate glabGate, state, branch string, into bool) ([]*reviewRequest, error) {
 	if state == requestOpen {
