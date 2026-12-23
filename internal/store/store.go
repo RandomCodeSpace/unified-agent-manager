@@ -673,6 +673,9 @@ type WebState struct {
 	InterruptedAt time.Time `json:"interrupted_at,omitzero"`
 	// ResumeTurn holds the previous running state for the next startup only.
 	ResumeTurn string `json:"resume_turn,omitempty"`
+	// RunningWork is what the Thread's conversation runs besides its turn;
+	// once uam stopped, what that stop ended, for the next startup only.
+	RunningWork *WebWork `json:"running_work,omitempty"`
 	// Reasked marks a Thread a startup already asked to ask its unanswered
 	// question again, until another prompt or the owner's answer.
 	Reasked bool `json:"reasked,omitempty"`
@@ -712,11 +715,33 @@ type WebState struct {
 	// first, as the web service holds them: the text, the files and stored
 	// attachments by reference, and the settings chosen when each was queued.
 	Queue json.RawMessage `json:"queue,omitempty"`
+	// SentPrompt is the owner's message on its way to the provider, as the
+	// web service holds it; empty once its outcome is known.
+	SentPrompt json.RawMessage `json:"sent_prompt,omitempty"`
 	// Spec is the Thread's Spec Kit or OpenSpec workflow; nil before the
 	// owner was offered one.
 	Spec *WebSpec `json:"spec,omitempty"`
 
 	unknown map[string]json.RawMessage
+}
+
+// WebWork is the work of a Thread that outlives its turn: running subagents
+// and background commands. Stopped is set by uam's own stop, which already
+// told of it: work without it was cut by a crash. UpdatedAt is the Thread's at
+// the save: work of another time is of the past, kept by an older version
+// that does not know the field.
+type WebWork struct {
+	Agents    []WebWorkItem `json:"agents,omitempty"`
+	Commands  []WebWorkItem `json:"commands,omitempty"`
+	Stopped   bool          `json:"stopped,omitempty"`
+	UpdatedAt time.Time     `json:"updated_at"`
+}
+
+// WebWorkItem is one subagent or command: Name is what the owner is shown,
+// and Own what the agent knows it by, a subagent's own name or the command.
+type WebWorkItem struct {
+	Name string `json:"name"`
+	Own  string `json:"own,omitempty"`
 }
 
 // WebSpec is a Thread's spec workflow. Mode is "offered", "accepted" or

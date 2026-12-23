@@ -1,8 +1,9 @@
 // What a uam restart leaves of a turn it cut: the Interrupted card of a call that had started, and of one that waited on permission.
+// And of the subagents that outlived their turn: which stopped, and the agent told so that it can start them again.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, lastUserText, newThread, openHome, send, test, threadState } from './harness';
-import { pickMode } from './activity-helpers';
+import { conversation, expect, lastUserText, newThread, openHome, rowName, send, test, threadState } from './harness';
+import { agentRow, pickMode, script, subagentAsked } from './activity-helpers';
 import { ownService } from './shell-helpers';
 
 test('a restart mid-turn: a started call offers Run again, which sends and shows as the card run again; a call waiting on permission reads Not run and Ask again asks once; cards survive', async ({
@@ -130,6 +131,196 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(fs.readFileSync(path.join(workdir, 'asked.txt'), 'utf8')).toBe('asked');
     expect(model.served().filter((s) => s.fixture === 'asks again')).toHaveLength(1);
+  } finally {
+    await own.stop();
+  }
+});
+
+test('subagents still running after their turn: a restart names them and marks the Thread Interrupted; after a crash, with Resume interrupted turns on, the agent is told which stopped', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  const task = (id: string, name: string) => ({
+    id,
+    name: 'task',
+    arguments: { name, description: `Run ${name}`, prompt: `Work long as ${name}`, agent_type: 'general-purpose' },
+  });
+  for (const name of ['writer', 'tester', 'second']) {
+    const wait = { command: 'sleep 90', description: 'Work' };
+    script(
+      model,
+      subagentAsked(`Work long as ${name}`),
+      [[{ id: `call_${name}_sleep`, name: 'bash', arguments: wait }], 'Never said.'],
+      {},
+      name,
+    );
+  }
+  const told = 'UAM restarted while your background work was running.';
+  model.on({ userMessage: told }, { content: 'Started what is still needed.' }, {}, 'told');
+  script(
+    model,
+    { userMessage: 'delegate one more' },
+    [[task('call_second', 'second')], 'Second is at work.'],
+    {},
+    'main2',
+  );
+  script(
+    model,
+    { userMessage: 'delegate two jobs' },
+    [[task('call_writer', 'writer'), task('call_tester', 'tester')], 'Both are at work.'],
+    {},
+    'main',
+  );
+  const own = await ownService(browser, uam.mock.url, workdir);
+  try {
+    const { page } = own;
+    const get = async (route: string) => (await own.context.request.get(own.url + route)).json();
+    const state = async () => {
+      const [thread] = (await get('/api/sessions')) as { state: string; subagents_running: number }[];
+      return [thread.state, thread.subagents_running];
+    };
+    const row = page
+      .getByRole('list', { name: 'Unsettled threads' })
+      .getByRole('button', { name: rowName({ project: own.project.name, state: 'Interrupted' }) });
+    await openHome(page);
+    await newThread(page, own.project);
+    await pickMode(page, 'Allow all');
+    await send(page, 'delegate two jobs');
+    const conv = conversation(page);
+    await expect(conv.getByText('Both are at work.')).toBeVisible();
+    await expect(agentRow(page, 'writer', 'running')).toBeVisible();
+    await expect(agentRow(page, 'tester', 'running')).toBeVisible();
+    // The turn has ended; the subagents keep the Thread working.
+    await expect.poll(() => state()).toEqual(['completed', 2]);
+    // A deploy that waits for idle sees the work.
+    expect((await get('/api/service')).busy_total).toBe(1);
+
+    await own.restart();
+    await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
+    // Named in the order they started, which the CLI chooses for calls of one step.
+    await expect(
+      conv.getByRole('button', {
+        name: /^Interrupted: UAM stopped while 2 subagents were running: (writer, tester|tester, writer)\. They were not started again\./,
+      }),
+    ).toBeVisible();
+    await expect(row).toBeVisible();
+    expect(model.served().filter((s) => s.fixture === 'told')).toHaveLength(0);
+
+    const on = await own.context.request.patch(`${own.url}/api/settings`, { data: { resume_interrupted: true } });
+    expect(on.ok()).toBe(true);
+    await send(page, 'delegate one more');
+    await expect(conv.getByText('Second is at work.')).toBeVisible();
+    await expect.poll(() => state()).toEqual(['completed', 1]);
+    // The running work is on disk before the crash.
+    const saved = () => fs.readFileSync(path.join(own.root, 'config', 'sessions.json'), 'utf8');
+    await expect.poll(saved).toMatch(/"running_work":\s*\{\s*"agents":\s*\[\s*\{\s*"name":\s*"second"/);
+    await own.crash();
+    await expect(conv.getByText('Started what is still needed.')).toBeVisible({ timeout: 30_000 });
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    // It is uam's own prompt: a caption that opens to what the agent was told, once.
+    await conv.getByRole('button', { name: /restarted.*asked the agent to continue the unfinished work/ }).click();
+    await expect(conv.getByText(`${told} The restart stopped your subagent "second".`)).toBeVisible();
+    expect(model.served().filter((s) => s.fixture === 'told')).toHaveLength(1);
+  } finally {
+    await own.stop();
+  }
+});
+
+test('a message uam was sending as it ended: one the agent has is not sent again, one it never got waits in the paused queue and is sent once, one uam cannot check says so and waits', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  model.reply('the message on its way', 'Answered the message.');
+  model.reply('a later message', 'Answered the later one.');
+  const own = await ownService(browser, uam.mock.url, workdir);
+  try {
+    const { page } = own;
+    // The state a crash leaves while the provider has a message: its turn runs, its outcome is not known.
+    // `after` is the last message uam knew before the send.
+    const cut = (requestId: string, sentAt: string, after?: string) => () => {
+      const file = path.join(own.root, 'config', 'sessions.json');
+      const state = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+        sessions: Record<string, { web: { model: string; updated_at: string } & Record<string, unknown> }>;
+      };
+      for (const { web } of Object.values(state.sessions))
+        Object.assign(web, {
+          turn: 'working',
+          command_submissions: [{ request_id: requestId, status: 'uncertain', time: sentAt }],
+          sent_prompt: {
+            request_id: requestId,
+            text: 'the message on its way',
+            queued_at: sentAt,
+            sent_at: sentAt,
+            after,
+            updated_at: web.updated_at,
+            settings: { model: web.model, effort: '', context_size: 'default' },
+          },
+        });
+      fs.writeFileSync(file, JSON.stringify(state));
+    };
+    const answered = () => model.served().filter((s) => s.fixture === 'reply the message on its way').length;
+    const conv = conversation(page);
+    const resume = page.getByRole('button', { name: 'Resume', exact: true });
+    await openHome(page);
+    await newThread(page, own.project);
+    const before = new Date().toISOString();
+    await send(page, 'the message on its way');
+    await expect(conv.getByText('Answered the message.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    const detail = async () => {
+      const [{ id }] = await (await own.context.request.get(`${own.url}/api/sessions`)).json();
+      return (await own.context.request.get(`${own.url}/api/sessions/${id}`)).json();
+    };
+    const known = (await detail()).items.findLast((i: { kind: string }) => i.kind === 'user').id;
+
+    // The journal has it: the turn was cut, nothing waits.
+    await own.restart(cut('11111111-1111-4111-8111-111111111111', before));
+    await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
+    await expect(
+      conv.getByRole('button', { name: /^Interrupted: UAM stopped while this turn was running/ }),
+    ).toBeVisible();
+    await expect(resume).toHaveCount(0);
+    await expect
+      .poll(async () => (await detail()).last_submission)
+      .toMatchObject({ request_id: '11111111-1111-4111-8111-111111111111', status: 'accepted' });
+
+    // The same words sent again at once are not behind the first ones: that message waits for the owner.
+    await own.restart(cut('22222222-2222-4222-8222-222222222222', before, known));
+    await expect(resume).toBeVisible({ timeout: 30_000 });
+    await expect(
+      conv.getByRole('button', { name: /^Interrupted: UAM stopped before your last message reached the agent/ }),
+    ).toBeVisible();
+    expect(answered()).toBe(1);
+    await resume.click();
+    await expect(conv.getByText('Answered the message.')).toHaveCount(2);
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    expect(answered()).toBe(2);
+
+    // Nobody can read the journal: the message waits, marked, and so does the next one, until the owner decides.
+    const sessions = path.join(own.root, 'home', '.copilot', 'session-state');
+    const journals = fs
+      .readdirSync(sessions, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.jsonl'));
+    expect(journals.length).toBeGreaterThan(0);
+    const mode = (bits: number) => journals.forEach((f) => fs.chmodSync(path.join(sessions, f), bits));
+    const lost = cut('33333333-3333-4333-8333-333333333333', new Date().toISOString());
+    await own.restart(() => {
+      lost();
+      mode(0o000);
+    });
+    const mark = page.getByText('UAM could not check if this message arrived.');
+    await expect(mark).toBeVisible({ timeout: 30_000 });
+    await send(page, 'a later message');
+    await expect(page.getByRole('button', { name: '2 waiting' })).toBeVisible();
+    expect(answered()).toBe(2);
+    mode(0o600);
+    await resume.click();
+    await expect(mark).toHaveCount(0);
+    await expect.poll(answered).toBe(3);
   } finally {
     await own.stop();
   }

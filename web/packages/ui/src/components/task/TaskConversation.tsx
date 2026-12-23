@@ -34,7 +34,7 @@ import { HistoryStatus } from '../PreviousSessions';
 import { RewindHold, RewindPanel } from '../Rewind';
 import { Transcript } from '../Transcript';
 import { Contained } from '../VisualBoundary';
-import { INTERRUPTED_TEXT, Loading, Note, Spinner, TranscriptSkeleton } from '../common';
+import { interruptedText, Loading, Note, Spinner, TranscriptSkeleton } from '../common';
 import { LiveLine, LiveNowContext, liveNow, sameLiveNow, type LiveNow } from '../transcript/liveLine';
 import type { TurnEnding } from '../transcript/shared';
 import { useTaskActions } from '../taskActions';
@@ -246,7 +246,7 @@ export function TaskConversation({
       ? `${why?.cause ?? 'Stopped with an error'}.`
       : (why?.sentence ?? UNKNOWN_FAILURE_SENTENCE)
     : interrupted
-      ? INTERRUPTED_TEXT
+      ? interruptedText(session)
       : '';
   const ending = useMemo<TurnEnding | undefined>(
     () =>
@@ -500,7 +500,7 @@ export function TaskConversation({
         )}
         {cutCall && !session.history_after && (
           <InterruptedCard
-            lead={INTERRUPTED_TEXT}
+            lead={interruptedText(session)}
             call={cutCall}
             onRunAgain={
               !readOnly(session) && !viewed

@@ -14,6 +14,9 @@ import { Textarea } from '../ui/textarea';
 import { ownQueued, queuedLabel, sizeWords } from './shared';
 import { QueuedText } from './UamMentions';
 
+/** Such a message waits for the owner: sending it again may repeat it. */
+const UNCHECKED = 'UAM could not check if this message arrived.';
+
 export function ComposerQueue({
   session,
   meta,
@@ -75,6 +78,7 @@ export function ComposerQueue({
           <QueueStrip
             count={shownQueue.length}
             first={shownQueue[0] ? queuedLabel(shownQueue[0]) : ''}
+            note={shownQueue[0]?.unchecked ? UNCHECKED : ''}
             editing={!!queueEdit}
             controls={
               <>
@@ -166,6 +170,7 @@ export function ComposerQueue({
                         </span>
                       )
                     )}
+                    {q.unchecked && <span className="text-caption text-warning">{UNCHECKED}</span>}
                     {q.settings && !q.from && (
                       <span className="text-caption text-muted">
                         {modelName(meta, session.provider, q.settings.model)} · {effortLabel(q.settings.effort)} effort
@@ -228,37 +233,52 @@ export function ComposerQueue({
 /**
  * The queue as one line on the composer's surface: the first waiting message and how many wait. The count opens the
  * list, where each message can be edited or cancelled. On a coarse pointer the line keeps the room its 44px buttons
- * need free of the text field under it.
+ * need free of the text field under it. A note on the first message follows below the line.
  */
 function QueueStrip({
   count,
   first,
+  note,
   editing,
   controls,
   children,
-}: Readonly<{ count: number; first: string; editing: boolean; controls: ReactNode; children: ReactNode }>) {
+}: Readonly<{
+  count: number;
+  first: string;
+  note: string;
+  editing: boolean;
+  controls: ReactNode;
+  children: ReactNode;
+}>) {
   return (
-    <div className="flex min-w-0 items-center gap-2 px-3.5 pt-2 text-caption text-muted pointer-coarse:pb-2.5">
-      <ListEnd aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="min-w-0 flex-1 truncate text-body" title={first}>
-        {first}
-      </span>
-      {/* If another message arrives during an inline edit, keep the draft visible in the popup. */}
-      <Popover.Root defaultOpen={editing}>
-        <Popover.Trigger
-          render={
-            <Button size="xs" variant="subtle" className="group/queue shrink-0 font-medium text-warning tabular-nums" />
-          }
-        >
-          {count} waiting
-          <ChevronDown aria-hidden="true" className="size-3.5 group-aria-expanded/queue:rotate-180" />
-        </Popover.Trigger>
-        <Popover.Content className="w-[30rem] max-h-[min(60dvh,var(--available-height))] gap-2">
-          <Popover.Title>Queued messages</Popover.Title>
-          <div className="-mx-3 overflow-y-auto overscroll-contain px-3 py-1">{children}</div>
-        </Popover.Content>
-      </Popover.Root>
-      {controls}
-    </div>
+    <>
+      <div className="flex min-w-0 items-center gap-2 px-3.5 pt-2 text-caption text-muted pointer-coarse:pb-2.5">
+        <ListEnd aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate text-body" title={first}>
+          {first}
+        </span>
+        {/* If another message arrives during an inline edit, keep the draft visible in the popup. */}
+        <Popover.Root defaultOpen={editing}>
+          <Popover.Trigger
+            render={
+              <Button
+                size="xs"
+                variant="subtle"
+                className="group/queue shrink-0 font-medium text-warning tabular-nums"
+              />
+            }
+          >
+            {count} waiting
+            <ChevronDown aria-hidden="true" className="size-3.5 group-aria-expanded/queue:rotate-180" />
+          </Popover.Trigger>
+          <Popover.Content className="w-[30rem] max-h-[min(60dvh,var(--available-height))] gap-2">
+            <Popover.Title>Queued messages</Popover.Title>
+            <div className="-mx-3 overflow-y-auto overscroll-contain px-3 py-1">{children}</div>
+          </Popover.Content>
+        </Popover.Root>
+        {controls}
+      </div>
+      {note && <p className="px-3.5 pt-0.5 text-caption text-warning">{note}</p>}
+    </>
   );
 }

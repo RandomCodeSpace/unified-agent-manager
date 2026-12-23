@@ -239,7 +239,8 @@ func (m *Manager) fetchFusesPath() string {
 }
 
 // blockFetchLocked records that key refused with status until until, and the
-// whole host once two of its segments refused; then saves the live ones.
+// whole host once two of its segments refused. The caller then saves them
+// (saveFetchFuses).
 func (m *Manager) blockFetchLocked(key, status string, until time.Time) {
 	now := m.now()
 	fuses := m.fetchFusesLocked()
@@ -264,10 +265,23 @@ func (m *Manager) blockFetchLocked(key, status string, until time.Time) {
 		}
 		delete(fuses, oldest)
 	}
-	if path := m.fetchFusesPath(); path != "" {
-		if b, err := json.Marshal(fuses); err == nil {
-			_ = atomicfile.Write(path, ".fetch-fuses-*", b)
-		}
+}
+
+// saveFetchFuses writes the shared refusals beside the store, without holding
+// mu for the disk. Each write reads them once the file is its own, so a later
+// write never carries older ones.
+func (m *Manager) saveFetchFuses() {
+	path := m.fetchFusesPath()
+	if path == "" {
+		return
+	}
+	m.fetchFusesMu.Lock()
+	defer m.fetchFusesMu.Unlock()
+	m.mu.Lock()
+	b, err := json.Marshal(m.fetchFuses)
+	m.mu.Unlock()
+	if err == nil {
+		_ = atomicfile.Write(path, ".fetch-fuses-*", b)
 	}
 }
 
@@ -278,10 +292,19 @@ func (m *Manager) failedToolUse(ctx context.Context, s *webSession, use agentapi
 	if hint := m.failureHint(ctx, s, use, failure); hint != "" {
 		return hint
 	}
+	if m.noteFailure(s, use, failure) {
+		m.saveFetchFuses()
+	}
+	return ""
+}
+
+// noteFailure counts a refused permission or web_fetch of s, and reports
+// whether it added a shared refusal, for the caller to save.
+func (m *Manager) noteFailure(s *webSession, use agentapi.ToolUse, failure string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed || s.removed || s.base == StateClosed || m.sessions[s.id] != s {
-		return ""
+		return false
 	}
 	now := m.now()
 	if use.PermissionKind != "" && (failure == "denied-by-permission-request-hook" || failure == "denied-by-rules" || failure == "denied-by-content-exclusion-policy" || failure == "denied-no-approval-rule-and-could-not-request-from-user") {
@@ -296,17 +319,17 @@ func (m *Manager) failedToolUse(ctx context.Context, s *webSession, use agentapi
 		if len(e.commands) < 3 {
 			e.commands = append(e.commands, fmt.Sprintf("%q", clipRunes(command, 80)))
 		}
-		return ""
+		return false
 	}
 	key := fetchFuseKey(use)
 	if key == "" {
-		return ""
+		return false
 	}
 	// The live CLI probe returned precisely this suffix; do not infer status
 	// from unrelated digits, a page body, a timeout, or a successful result.
 	_, status, ok := strings.Cut(failure, " - status code ")
 	if !ok || !strings.HasPrefix(failure, "Error: Failed to fetch ") {
-		return ""
+		return false
 	}
 	ttl := fetchBlockTTL
 	switch status {
@@ -314,11 +337,11 @@ func (m *Manager) failedToolUse(ctx context.Context, s *webSession, use agentapi
 	case "429":
 		ttl = 10 * time.Minute
 	default:
-		return ""
+		return false
 	}
 	m.blockFetchLocked(key, status, now.Add(ttl))
 	m.count("fuse_fetch_blocks")
-	return ""
+	return true
 }
 
 func (s *webSession) fuseEntry(key fuseKey, now time.Time) *fuseEntry {

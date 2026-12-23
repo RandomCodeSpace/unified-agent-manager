@@ -1,0 +1,223 @@
+package web
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+)
+
+// unsentDetail explains an interrupted state whose message never started its
+// turn, and uncheckedDetail one whose message may have. A page shows both as
+// they are.
+const (
+	unsentDetail    = "UAM stopped before your last message reached the agent; the message waits in the queue."
+	uncheckedDetail = "UAM stopped while it sent your last message and could not check if the message arrived; the message waits in the queue."
+)
+
+const (
+	// sentReads is how often a start tries to read the record.
+	sentReads = 2
+	// clockSlack is the step back of the clock a record's times may show: the
+	// same words so shortly before the send may be the message, or another.
+	clockSlack = 5 * time.Second
+)
+
+// sentPrompt is an owner's message on its way to the provider. It is saved
+// with its reservation (reservePrompt) and dropped once its outcome is known,
+// so a start that finds one knows uam ended in between. The provider's
+// record then says whether it arrived (checkSent).
+type sentPrompt struct {
+	QueuedPrompt
+	SentAt time.Time `json:"sent_at"`
+	// After is the conversation's last user message uam knew before the
+	// send: the record holds this one behind it. "" when none was known.
+	After string `json:"after,omitempty"`
+	// Steer is set when it was to join a running turn. Any other message
+	// starts its turn, so one that never arrived cut none.
+	Steer bool `json:"steer,omitempty"`
+	// Work is the background work that stopped with uam.
+	Work *store.WebWork `json:"work,omitempty"`
+	// UpdatedAt is the Thread's at the save (loadedSentPrompt).
+	UpdatedAt time.Time `json:"updated_at"`
+	// checked is closed once the start's check ended, and back set when the
+	// message then went back to the queue; guarded by mu.
+	checked chan struct{}
+	back    bool
+}
+
+// sentPromptOf is the message in sends as reqID. It is nil for a command,
+// which has effects its record does not tell, for what uam sends by itself,
+// and for a routine run's first message: the run is not run again.
+func (m *Manager) sentPromptOf(s *webSession, in turnInput, uploads []*upload, reqID string, steer bool) *sentPrompt {
+	if !validRequestID(reqID) || in.command != "" || in.resume != nil || in.wrap {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s.routineID != "" && in.launch {
+		return nil
+	}
+	after := ""
+	if i := s.lastMain(agentapi.ItemUser, len(s.items)); i >= 0 {
+		after = s.items[i].ID
+	}
+	now := m.now()
+	return &sentPrompt{SentAt: now, After: after, Steer: steer, QueuedPrompt: QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: now, Files: in.files, Attachments: uploadInfos(uploads),
+		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}}}
+}
+
+// loadedSentPrompt is web's saved message whose outcome is not known, nil
+// when there is none. One saved before the Thread's last change is of the
+// past: an older version, which keeps it unread, went on with the Thread.
+func loadedSentPrompt(web *store.WebState) *sentPrompt {
+	var p sentPrompt
+	if len(web.SentPrompt) == 0 || json.Unmarshal(web.SentPrompt, &p) != nil || !p.wellFormed() || !p.UpdatedAt.Equal(web.UpdatedAt) {
+		return nil
+	}
+	p.checked = make(chan struct{})
+	return &p
+}
+
+// recordedIn reports whether h, the conversation's record, holds the
+// message. known is false when the record does not tell.
+func (p *sentPrompt) recordedIn(h agentapi.History) (found, known bool) {
+	items := h.Items
+	after := slices.IndexFunc(items, func(it agentapi.Item) bool { return p.After != "" && it.ID == p.After })
+	items = items[after+1:]
+	// A record keeps milliseconds.
+	text, since := strings.TrimSpace(p.Text), p.SentAt.Truncate(time.Millisecond)
+	known = !h.Truncated // a cut record may have lost it
+	for _, it := range items {
+		if it.AgentID != "" || it.Kind != agentapi.ItemUser || strings.TrimSpace(it.Text) != text || after < 0 && it.Time.Before(since.Add(-clockSlack)) {
+			continue
+		}
+		// Messages without words differ by their uploads. The record names
+		// no project files, so only its place tells one with those.
+		same := text != "" || slices.EqualFunc(it.Attachments, p.Attachments, func(a, b agentapi.Attachment) bool { return a.Name == b.Name }) && (len(p.Files) == 0 || after >= 0)
+		if same && (after >= 0 || !it.Time.Before(since)) {
+			return true, true
+		}
+		known = false
+	}
+	return false, known
+}
+
+// checkSent decides, once and soon after the start, what became of s's
+// unconfirmed message. What the owner sends meanwhile waits for it
+// (awaitConfirmed). A service that ends first leaves it to the next start.
+func (m *Manager) checkSent(s *webSession, p *sentPrompt) {
+	defer m.wg.Done()
+	defer close(p.checked)
+	defer log.Recover("check of a message cut on its way", &m.mu)
+	ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
+	defer cancel()
+	m.mu.Lock()
+	convID, workdir := s.convID, s.workdir
+	m.mu.Unlock()
+	var h agentapi.History
+	err := errors.New("this provider cannot show the record")
+	if reader, _ := m.providers[s.provider].(agentapi.HistoryReader); reader != nil {
+		for range sentReads {
+			if h, err = m.readHistory(ctx, reader, convID, workdir); err == nil || errors.Is(err, agentapi.ErrConversationNotFound) {
+				break
+			}
+		}
+	}
+	found, known := p.recordedIn(h)
+	if err != nil {
+		// Without a record nothing arrived, unless uam knew there was one.
+		known = errors.Is(err, agentapi.ErrConversationNotFound) && p.After == ""
+		log.Warn("read the record of a message cut on its way failed", "session", s.id, "error", err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.closed && !s.removed {
+		before := m.summaryLocked(s)
+		m.confirmSentLocked(s, found, known)
+		m.changedLocked(s, before)
+	}
+}
+
+// confirmSentLocked ends the wait of s's unconfirmed message. One found in
+// the record was accepted. Any other goes back to the front of the queue,
+// which waits for the owner, and its request may be sent again: it never
+// arrived, or, marked, the record does not tell. The caller holds mu and
+// publishes the change.
+func (m *Manager) confirmSentLocked(s *webSession, found, known bool) {
+	p := s.unconfirmed
+	s.unconfirmed = nil
+	s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == p.RequestID })
+	sub := Submission{RequestID: p.RequestID, Status: SubmissionAccepted, Time: m.now()}
+	if found {
+		m.noteSubmissionLocked(s, sub)
+		for _, a := range p.Attachments {
+			if u := s.uploads[a.ID]; u != nil && u.UsedAt.IsZero() {
+				u.UsedAt, u.unsaved = m.now(), true // the next sweep writes it
+			}
+		}
+	} else {
+		s.ledgerLocked(p.RequestID, nil)
+		if s.last != nil && s.last.RequestID == p.RequestID {
+			s.last = nil
+		}
+		p.back, p.Unchecked = true, !known
+		s.queue = slices.Insert(s.queue, 0, p.QueuedPrompt)
+		s.queuePaused, s.queueChanged = true, true
+		if !p.Steer && s.base == StateInterrupted {
+			// It began no turn, or none uam knows of. The state stays: a
+			// continuation of the stopped work may be due (resumeTurn).
+			why := unsentDetail
+			if !known {
+				why = uncheckedDetail
+			}
+			s.detail = strings.TrimSpace(why + " " + alsoRan(p.Work))
+		}
+		sub.Status = SubmissionQueued
+		m.broadcastSubmissionLocked(s, sub)
+	}
+	m.persistLocked(s)
+	log.Info("message uam was sending as it stopped", "session", s.id, "status", sub.Status, "checked", known)
+}
+
+// awaitConfirmed waits for the start's check of s's last message, when it
+// still runs, and reports whether that message then went back to the queue:
+// nothing goes before it unless the owner says so. The caller holds s.op,
+// not mu.
+func (m *Manager) awaitConfirmed(s *webSession) (back bool) {
+	m.mu.Lock()
+	p := s.unconfirmed
+	m.mu.Unlock()
+	if p == nil {
+		return false
+	}
+	<-p.checked // ends with the read, its time limit or the service
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return p.back
+}
+
+// uncheckedLocked reports whether a message waits in s's queue that may
+// already have arrived. The caller holds mu.
+func (s *webSession) uncheckedLocked() bool {
+	return slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.Unchecked })
+}
+
+// savedSentPrompt is the message to save with s: the one on its way, or one a
+// stop left undecided.
+func (s *webSession) savedSentPrompt() *sentPrompt {
+	p := cmp.Or(s.sent, s.unconfirmed)
+	if p == nil {
+		return nil
+	}
+	saved := *p
+	saved.UpdatedAt = s.updatedAt
+	return &saved
+}

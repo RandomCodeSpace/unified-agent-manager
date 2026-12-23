@@ -201,6 +201,10 @@ type webSession struct {
 	// state it set stands; zero otherwise. It survives a restart.
 	interruptedAt time.Time
 	resumeTurn    string // written only on shutdown, consumed on startup
+	// work is the running background work, kept while unchanged
+	// (runningWork), and stoppedWork what uam's stop ended of it: written
+	// only on shutdown, consumed on startup.
+	work, stoppedWork *store.WebWork
 	// reasked is set once a startup asked the agent to ask its unanswered
 	// question again, until another prompt or the owner's answer: a later
 	// startup leaves that question waiting (resume.go). It survives a
@@ -239,6 +243,10 @@ type webSession struct {
 	skills     []LoadedSkill
 	skillLoads map[[2]string]struct{}
 
+	// sent is the owner's message on its way to the provider, and
+	// unconfirmed the one uam was sending as it last stopped, until the
+	// start's check ended (sent_prompt.go).
+	sent, unconfirmed  *sentPrompt
 	commandSubmissions []Submission
 	commandLedger      string
 	stopSeq            uint64
@@ -605,14 +613,16 @@ type persistKey struct {
 	style                                                                                                            string
 	skills                                                                                                           string // skillsKey
 	place                                                                                                            store.WebPlace
+	work                                                                                                             *store.WebWork // runningWork
 }
 
 // activity is k without what the Task did not do: its settings, the outcome
-// line, which only follows the turn state, and the branch taking the title.
+// line, which only follows the turn state, the branch taking the title, and
+// a subagent starting or ending.
 func (k persistKey) activity() persistKey {
 	k.model, k.effort, k.contextSize, k.agent, k.style, k.skills = "", "", "", "", "", ""
 	k.mode, k.modeInherited, k.budget = "", false, store.Budget{}
-	k.outcome, k.place = "", store.WebPlace{}
+	k.outcome, k.place, k.work = "", store.WebPlace{}, nil
 	return k
 }
 
@@ -706,7 +716,7 @@ func (s *webSession) key() persistKey {
 		k.reqID, k.reqStatus, k.reqError = s.last.RequestID, s.last.Status, s.last.Error
 		k.commandResult = s.last.CommandResult
 	}
-	k.commandLedger = s.commandLedger
+	k.commandLedger, k.work = s.commandLedger, s.runningWork()
 	if s.place != nil {
 		k.place = *s.place
 	}

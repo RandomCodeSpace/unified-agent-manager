@@ -1,7 +1,10 @@
 package web
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +140,22 @@ func TestFuseFetchSaved(t *testing.T) {
 	again := &Manager{store: m.store, now: m.now, sessions: map[string]*webSession{"s": {id: "s"}}}
 	if again.preToolUse(t.Context(), again.sessions["s"], use).Deny == "" {
 		t.Fatal("the refusal was not saved")
+	}
+	// The disk is never waited for under the lock every request takes.
+	path := m.fetchFusesPath()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.blockFetchLocked("other.test/x", "403", m.now().Add(time.Hour))
+	_, err := os.Stat(path)
+	m.mu.Unlock()
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the refusal was written while the lock was held: %v", err)
+	}
+	m.saveFetchFuses()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
 	}
 }
 

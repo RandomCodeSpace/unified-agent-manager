@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -144,8 +145,9 @@ type recordPatch struct {
 	mode                       store.Mode
 	updated                    time.Time
 	web                        store.WebState
-	// queue becomes web.Queue outside mu.
+	// queue becomes web.Queue, and sent web.SentPrompt, outside mu.
 	queue []QueuedPrompt
+	sent  *sentPrompt
 }
 
 // flush writes the durable state of every dirty session, then the token
@@ -197,12 +199,12 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 			commandResult, _ = json.Marshal(key.commandResult)
 		}
 		patches = append(patches, recordPatch{
-			id: s.id, provider: s.provider, name: s.name, convID: s.convID, mode: s.mode, updated: s.updatedAt, queue: s.savedQueue(),
+			id: s.id, provider: s.provider, name: s.name, convID: s.convID, mode: s.mode, updated: s.updatedAt, queue: s.savedQueue(), sent: s.savedSentPrompt(),
 			web: store.WebState{
 				Turn: key.turn, TurnTimings: timings, RequestID: key.reqID, RequestStatus: key.reqStatus, RequestError: key.reqError, CommandResult: commandResult, CommandSubmissions: json.RawMessage(key.commandLedger), UpdatedAt: s.updatedAt, Detail: s.detail,
 				ProjectID: key.projectID, Model: key.model, Effort: key.effort, ContextSize: key.contextSize, Agent: key.agent, OutputStyle: key.style, Skills: keySkills(key.skills), Title: key.title,
 				Stage: key.stage, SettledAt: key.settledAt, SettledBy: key.settledBy, ArchivedAt: key.archivedAt, TerminalSession: s.terminalID, Imported: s.imported,
-				SpawnedBy: s.spawnedBy, ModeInherited: key.modeInherited, ExecutionMode: s.executionMode, LeaveAutopilot: s.leaveAutopilot, WakeCreator: s.wakeCreator, RoutineID: s.routineID, AutoInvestigation: s.autoInvestigation, Pinned: s.pinned, NoSettleSuggestion: s.noSettle, RerunOf: s.rerunOf, Fork: s.fork, Rewind: s.rewind.Clone(), Outcome: s.outcome, Suggestions: s.suggestions, SettleVerdict: s.settleVerdict, UnseenEnd: s.unseenEnd, InterruptedAt: s.interruptedAt, ResumeTurn: s.resumeTurn, Reasked: s.reasked,
+				SpawnedBy: s.spawnedBy, ModeInherited: key.modeInherited, ExecutionMode: s.executionMode, LeaveAutopilot: s.leaveAutopilot, WakeCreator: s.wakeCreator, RoutineID: s.routineID, AutoInvestigation: s.autoInvestigation, Pinned: s.pinned, NoSettleSuggestion: s.noSettle, RerunOf: s.rerunOf, Fork: s.fork, Rewind: s.rewind.Clone(), Outcome: s.outcome, Suggestions: s.suggestions, SettleVerdict: s.settleVerdict, UnseenEnd: s.unseenEnd, InterruptedAt: s.interruptedAt, ResumeTurn: s.resumeTurn, RunningWork: savedWork(cmp.Or(key.work, s.stoppedWork), s.updatedAt), Reasked: s.reasked,
 				StopReason: key.stopReason, OwnerStop: &ownerStop, FailureKind: string(key.failKind), NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(key.budget), Handoff: handoffRecord(key.handoff), Context: (*store.WebContext)(s.context),
 				ChildNotes: slices.Clone(s.childNotes), CILoop: cloneCILoop(s.ciLoop), Review: cloneReviewLoop(s.review), ChildThreads: cloneChildThreads(s.childThreads), SteeredPeers: slices.Clone(s.steeredPeers),
 				MemoryNotes: slices.Clone(s.memoryNotes), SubagentLabels: maps.Clone(s.subagentLabels), NativePaths: nativePathsRecord(s), MessageOutcomes: slices.Clone(s.messageOutcomes),
@@ -231,6 +233,9 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 	for i := range patches {
 		if len(patches[i].queue) > 0 {
 			patches[i].web.Queue, _ = json.Marshal(patches[i].queue)
+		}
+		if patches[i].sent != nil {
+			patches[i].web.SentPrompt, _ = json.Marshal(patches[i].sent)
 		}
 	}
 	// Turn todo snapshots land before the counts that point at them.

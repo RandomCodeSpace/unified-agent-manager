@@ -20,8 +20,8 @@ func (s *webSession) queueSnapshot() []QueuedPrompt {
 // savedQueue is the part of the queue that is saved with the Task: the
 // owner's prompts. Another Thread's message ends as interrupted when the
 // service starts again (loadPairsLocked), so it is left out. The head a drain
-// took stays first until its request is in the ledger (reservePrompt): a
-// crash before that loses nothing, and after it the ledger answers a retry.
+// took stays first until its request is in the ledger (reservePrompt), which
+// then saves it as sent: a crash loses nothing on either side.
 func (s *webSession) savedQueue() []QueuedPrompt {
 	var out, queue []QueuedPrompt
 	if h := s.queueSending; h != nil && !slices.ContainsFunc(s.commandSubmissions, func(sub Submission) bool { return sub.RequestID == h.RequestID }) {
@@ -46,15 +46,22 @@ func loadedQueue(saved json.RawMessage) []QueuedPrompt {
 		return nil
 	}
 	for _, q := range stored {
-		empty := strings.TrimSpace(q.Text) == "" && len(q.Files) == 0 && len(q.Attachments) == 0
 		known := slices.ContainsFunc(queue, func(k QueuedPrompt) bool { return k.RequestID == q.RequestID })
-		if len(queue) == maxQueue || !validRequestID(q.RequestID) || known || q.From != nil || empty ||
-			len(q.Text) > maxPromptBytes || len(q.Files) > maxFileRefs || len(q.Attachments) > maxAttachments {
+		// A full queue and the message a stop put back before it.
+		if len(queue) > maxQueue || known || !q.wellFormed() {
 			continue
 		}
 		queue = append(queue, q)
 	}
 	return queue
+}
+
+// wellFormed reports whether a saved prompt is the owner's, within the bounds
+// it had to meet when it was sent or queued.
+func (q *QueuedPrompt) wellFormed() bool {
+	empty := strings.TrimSpace(q.Text) == "" && len(q.Files) == 0 && len(q.Attachments) == 0
+	return validRequestID(q.RequestID) && q.From == nil && !empty &&
+		len(q.Text) <= maxPromptBytes && len(q.Files) <= maxFileRefs && len(q.Attachments) <= maxAttachments
 }
 
 // enqueueLocked adds a prompt to the queue. Nothing reaches the provider
@@ -130,6 +137,7 @@ func (m *Manager) kickDrainLocked(s *webSession) {
 func (m *Manager) drain(s *webSession) {
 	s.op.Lock()
 	defer s.op.Unlock()
+	m.awaitConfirmed(s) // that message may come back before the head
 	m.mu.Lock()
 	if reqID := m.steerablePeerLocked(s); reqID != "" {
 		m.mu.Unlock()
