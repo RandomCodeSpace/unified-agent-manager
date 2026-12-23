@@ -150,12 +150,29 @@ export function codeFile(
 /** Paths in inline code and link targets, as written. */
 const MENTION = /`([^`\n]{1,300})`|\]\(([^)\s]{1,2048})\)/g;
 
+/** `text` without its fenced code blocks, whose paths are no links: an open fence runs to the end. */
+export function withoutFences(text: string): string {
+  const out: string[] = [];
+  let fence = '';
+  for (const line of text.split('\n')) {
+    const mark = /^[\s>]*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!fence) {
+      if (mark && !(mark[1][0] === '`' && mark[2].includes('`'))) fence = mark[1];
+      else out.push(line);
+    } else if (mark?.[1].startsWith(fence) && !mark[2].trim()) fence = '';
+  }
+  return out.join('\n');
+}
+
+/** The tails of the files that share a base name, by that name: each path as written, and its tail. */
+export type FileTails = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
 /**
  * For the files a reply names that share a base name, the shortest tail of each path that tells it apart from the
  * others (`review-1201/README.md` beside `README.md`), by the path as written; `plain` are those in its plain text. Names
  * that appear once are not listed.
  */
-export function sameNameTails(text: string, plain: readonly string[] = []): Map<string, string> {
+export function sameNameTails(text: string, plain: readonly string[] = []): FileTails {
   const written: string[] = [];
   for (const [, code, href] of text.matchAll(MENTION)) {
     const path = code !== undefined ? (looksLikePath(code) ? code : null) : localPath(href);
@@ -165,7 +182,7 @@ export function sameNameTails(text: string, plain: readonly string[] = []): Map<
 }
 
 /** `sameNameTails` for a list of files. */
-export function nameTails(files: readonly string[]): Map<string, string> {
+export function nameTails(files: readonly string[]): FileTails {
   const byName = new Map<string, Set<string>>();
   for (const file of files) {
     const path = splitLine(file)
@@ -176,27 +193,43 @@ export function nameTails(files: readonly string[]): Map<string, string> {
     if (!name) continue;
     byName.set(name, (byName.get(name) ?? new Set()).add(path));
   }
-  const tails = new Map<string, string>();
-  for (const paths of byName.values()) {
+  const tails = new Map<string, Map<string, string>>();
+  for (const [name, paths] of byName) {
     if (paths.size < 2) continue;
     const split = [...paths].map((p) => p.split('/'));
+    const tail = (segs: string[], n: number) => segs.slice(-n).join('/');
+    const found = new Map<string, string>();
     for (const parts of split) {
       let k = 1;
-      const tail = (segs: string[], n: number) => segs.slice(-n).join('/');
       while (k < parts.length && split.some((o) => o !== parts && tail(o, k) === tail(parts, k))) k++;
-      tails.set(parts.join('/'), tail(parts, k));
+      found.set(parts.join('/'), tail(parts, k));
     }
+    tails.set(name, found);
   }
   return tails;
 }
 
-/** The tail `tails` gives the file at `path` (relative to the Task's folder): the longest written path it ends with. */
-export function tailOf(tails: ReadonlyMap<string, string> | null, path: string): string | undefined {
-  let best: string | undefined;
-  for (const written of tails?.keys() ?? []) {
-    if ((path === written || path.endsWith(`/${written}`)) && (!best || written.length > best.length)) best = written;
+/** Whether two sets of tails say the same, so a reply that streams keeps the one its links have. */
+export function sameTails(a: FileTails, b: FileTails): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const [name, paths] of a) {
+    const other = b.get(name);
+    if (other?.size !== paths.size) return false;
+    for (const [path, tail] of paths) if (other.get(path) !== tail) return false;
   }
-  return best === undefined ? undefined : tails!.get(best);
+  return true;
+}
+
+/** The tail `tails` gives the file at `path` (relative to the Task's folder): the longest written path it ends with. */
+export function tailOf(tails: FileTails | null, path: string): string | undefined {
+  let best: string | undefined;
+  let found: string | undefined;
+  for (const [written, tail] of tails?.get(path.slice(path.lastIndexOf('/') + 1)) ?? []) {
+    if ((path === written || path.endsWith(`/${written}`)) && (!best || written.length > best.length))
+      [best, found] = [written, tail];
+  }
+  return found;
 }
 
 /** The file of the workdir a literal path names; tool arguments are such paths, unlike Markdown hrefs. */

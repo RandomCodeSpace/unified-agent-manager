@@ -12,10 +12,12 @@ import {
   outsideFile,
   registerRealWorkdir,
   sameNameTails,
+  sameTails,
   tailOf,
   taskFile,
+  withoutFences,
 } from '../src/lib/filePaths.ts';
-import { plainPaths } from '../src/lib/plainPaths.ts';
+import { plainPaths, replyTails } from '../src/lib/plainPaths.ts';
 
 const html = (text) => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm] }, text));
 
@@ -205,6 +207,7 @@ test('only a path with a folder and a known extension, standing alone, is certai
     'the ratio 3/4.5 and v1/2.3',
     'pkg/file.go/inner, a/b.go:x, me@host/a.txt',
     'src/{a,b}/x.ts',
+    '@scope/pkg/index.js',
   ])
     assert.deepEqual(names(none), [], none);
 });
@@ -360,7 +363,7 @@ test('files a reply names under one base name get the shortest tail that tells t
   const tails = sameNameTails(
     '- `review-1201/README.md` the fixture guide\n- `README.md` the root guide\n- [notes](./docs/a/x.md:4) and `src/b/x.md`, `x.md#top`\n- `inventory.py` once, `inventory.py:25` again',
   );
-  assert.deepEqual(Object.fromEntries(tails), {
+  assert.deepEqual(Object.fromEntries([...tails.values()].flatMap((paths) => [...paths])), {
     'review-1201/README.md': 'review-1201/README.md',
     'README.md': 'README.md',
     'docs/a/x.md': 'a/x.md',
@@ -373,6 +376,30 @@ test('files a reply names under one base name get the shortest tail that tells t
   assert.equal(tailOf(tails, 'docs/a/x.md'), 'a/x.md');
   assert.equal(tailOf(tails, 'inventory.py'), undefined);
   assert.equal(tailOf(null, 'README.md'), undefined);
+});
+
+test('a code block gives no tails, plain text does, and a reply that grows keeps equal tails', () => {
+  const block = '```sh\ncat old/a.go\n```\n\n> ~~~\n> `old/b.go`\n> ~~~\n';
+  assert.equal(withoutFences(`${block}\n\`\`\`inline\`\`\` a\n\n\`\`\`\nopen/a.go`).trim(), '```inline``` a');
+  assert.equal(replyTails(`${block}\n\`new/a.go\` and new/b.go`).size, 0);
+  const tails = replyTails('`one/a.go` and two/a.go, not `cat three/a.go` or [four/a.go](https://a.example)');
+  assert.deepEqual(
+    [...(tails.get('a.go') ?? [])],
+    [
+      ['one/a.go', 'one/a.go'],
+      ['two/a.go', 'two/a.go'],
+    ],
+  );
+  assert.equal(sameTails(tails, replyTails('`one/a.go` and two/a.go, and more words')), true);
+  assert.equal(sameTails(tails, tails), true);
+  for (const other of [
+    '`one/a.go`',
+    '`one/a.go` and x/two/a.go',
+    '`one/a.go` and two/a.go and `b/c.go` `d/c.go`',
+    '`a/c.go` `b/c.go`',
+  ])
+    assert.equal(sameTails(tails, replyTails(other)), false, other);
+  assert.equal(sameTails(replyTails('`a/x.go` `b/x.go`'), replyTails('`a/x.go` `b/x.go` `c/x.go`')), false);
 });
 
 test('draft marks have the original spelling and UTF-16 offsets, including after Markdown syntax', () => {

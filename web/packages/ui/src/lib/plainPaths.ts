@@ -1,11 +1,13 @@
+import { sameNameTails, withoutFences, type FileTails } from './filePaths.ts';
 import { fileLabel } from './preview.ts';
 
 /**
  * A path in prose that can be nothing else: at least one `/`, and it stands alone. A first part with a dot in it
- * (`github.com/a/b.go`, `example.org/x.js`) is a host's name, `~` and `$` start another folder, and a glob names no file.
+ * (`github.com/a/b.go`, `example.org/x.js`) is a host's name, `@` starts a package's, `~` and `$` start another folder, and
+ * a glob names no file.
  */
 const PLAIN_PATH =
-  /(?<![\p{L}\p{N}_./~@:#$%=\\*{}<>-])(?:\.{0,2}\/)?(?:\.?@?[\p{L}\p{N}_+-]+\/)(?:[\p{L}\p{N}_.@+-]+\/)*[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[A-Za-z0-9]{1,10}(?::\d+(?:[-:]\d+)?)?(?![\p{L}\p{N}_/\\*-]|[.:][\p{L}\p{N}_/])/gu;
+  /(?<![\p{L}\p{N}_./~@:#$%=\\*{}<>-])(?:\.{0,2}\/)?(?:\.?[\p{L}\p{N}_+-]+\/)(?:[\p{L}\p{N}_.@+-]+\/)*[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[A-Za-z0-9]{1,10}(?::\d+(?:[-:]\d+)?)?(?![\p{L}\p{N}_/\\*-]|[.:][\p{L}\p{N}_/])/gu;
 
 /** The paths `text` names outside code and links, each with an extension known here. */
 export function plainPaths(text: string): { index: number; text: string }[] {
@@ -13,6 +15,16 @@ export function plainPaths(text: string): { index: number; text: string }[] {
   return [...text.matchAll(PLAIN_PATH)]
     .filter((m) => fileLabel(m[0].replace(/:[\d:-]+$/, '')).format !== 'file')
     .map((m) => ({ index: m.index, text: m[0] }));
+}
+
+/** `sameNameTails` for a whole reply: the files in its inline code, its links and its plain text, none in a code block. */
+export function replyTails(text: string): FileTails {
+  const words = withoutFences(text);
+  const plain = plainPaths(words.replace(/`[^`\n]*`|\[[^\]\n]*\]\([^)\s]*\)/g, ' '));
+  return sameNameTails(
+    words,
+    plain.map((path) => path.text),
+  );
 }
 
 interface MdNode {
