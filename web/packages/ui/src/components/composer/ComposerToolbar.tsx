@@ -99,11 +99,19 @@ function AnswerRow({
               anchor={trigger.anchor}
             />
             <ToolsButton task={task} trigger={trigger} onlyFull />
+            {/* No Stop beside Decline and Answer, where a slip would stop the turn: it waits in this menu, with the Tools
+                panel, whose ring the row has no room for. */}
+            <StopMenu
+              session={session}
+              stop={stop}
+              autopilot={settings.autopilot}
+              busy={busy}
+              locked={locked}
+              tools={trigger}
+            />
           </>
         )}
       </Tools>
-      {/* No Stop beside Decline and Answer, where a slip would stop the turn: it waits in this menu. */}
-      <StopMenu session={session} stop={stop} autopilot={settings.autopilot} busy={busy} locked={locked} />
       {(busy === 'stop' || stop.stopping) && <output className="text-caption text-muted">Stopping…</output>}
       {question && answering.interaction.elicitation && (
         <Tip label="Dismiss this form without declining it">

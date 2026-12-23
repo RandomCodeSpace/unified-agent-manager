@@ -1,6 +1,17 @@
 import { Tabs } from '@base-ui/react/tabs';
-import { Copy, Lock, SlidersHorizontal } from 'lucide-react';
-import { useContext, useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
+import { Copy, Lock, Plug, PowerOff, SlidersHorizontal } from 'lucide-react';
+import {
+  Suspense,
+  lazy,
+  useContext,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
 import { readOnly, type Model, type SessionDetail, type Subagent } from '../api';
@@ -23,6 +34,9 @@ import { Button } from './ui/button';
 import { PHONE } from './ui/dialog';
 import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
+import { useTaskActions } from './taskActions';
+
+const McpTaskDialog = lazy(() => import('./McpTask').then((m) => ({ default: m.McpTaskDialog })));
 
 export type Tool = 'context' | 'usage' | 'agent' | 'style' | 'skills' | 'folders';
 /** What the panel's opener gets: the tabs the Task has, a way to open one, and where the panel anchors. */
@@ -52,8 +66,8 @@ export const TOOL_LABEL: Record<Tool, string> = {
  * The composer's Tools: the Task's context, usage and custom agent in one anchored reader (a bottom sheet on phones)
  * with a tab per tool, opened from the ring on the composer's row (`children`). A tool the Task cannot show has no
  * tab (Agent shows only when the Project has a custom agent, the Task names one, the Thread
- * loaded skills, its sandbox is on or turned off for it, or a Spec Kit or OpenSpec offer is turned off for the
- * Thread or its Project), and a Task with none has no row. Each tab mounts its body only while shown, so a native read happens on open, again when
+ * loaded skills, its sandbox is on or turned off for it, a Spec Kit or OpenSpec offer is turned off for the
+ * Thread or its Project, or it has MCP servers or an open conversation to close), and a Task with none has no row. Each tab mounts its body only while shown, so a native read happens on open, again when
  * the Task's pushed counts change, and is aborted on close; a change of Task, conversation,
  * selection or stage, or of the owning API, closes the panel; a Thread closing or opening does not. With `subagent` (one
  * shown in the Conversation pane) it is read-only and scoped to it: Usage (tokens, tool calls,
@@ -91,6 +105,7 @@ export function ComposerTools({
   children: (trigger: ToolsTrigger) => ReactNode;
 }>) {
   const api = useApi();
+  const actions = useTaskActions();
   const id = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const activeTab = useRef<HTMLButtonElement>(null);
@@ -120,6 +135,11 @@ export function ComposerTools({
     subagent || !spec || readOnly(session)
       ? null
       : specTurnedOff(spec.state, { draft: spec.draft, choice: spec.choice });
+  // A started, active Thread's connection: the MCP servers it sees, and the conversation Copilot holds open.
+  const started = !subagent && !!session.id && (session.stage ?? 'active') === 'active';
+  const mcp = started && !!session.capabilities.mcp;
+  const closes = started && session.open;
+  const [mcpOpen, setMcpOpen] = useState(false);
   const { settings, meta } = useApp();
   const builtin = meta?.output_styles ?? [];
   // A new Thread picks from what is on offer; a started one only shows the style it pinned.
@@ -131,7 +151,7 @@ export function ComposerTools({
     : [
         ...(contextShown(session) ? ['context' as const] : []),
         ...(session.capabilities.usage || session.capabilities.usage_metrics ? ['usage' as const] : []),
-        ...(agentShown || skills.length || sandbox || specOff ? ['agent' as const] : []),
+        ...(agentShown || skills.length || sandbox || specOff || mcp || closes ? ['agent' as const] : []),
         ...(styleShown ? ['style' as const] : []),
         ...(skillsShown ? ['skills' as const] : []),
         ...(session.conversation_id && session.capabilities.directory_grants ? ['folders' as const] : []),
@@ -172,7 +192,17 @@ export function ComposerTools({
     },
   }));
   const close = () => setReader((r) => r && { ...r, open: false });
-  const closed = () => setReader(null);
+  // A dialog that a row opens comes once the panel is gone and has given its focus back.
+  const next = useRef<(() => void) | null>(null);
+  const closed = () => {
+    setReader(null);
+    next.current?.();
+    next.current = null;
+  };
+  const leave = (then: () => void) => {
+    next.current = then;
+    close();
+  };
   const sheet = !!reader?.phone || !anchor;
 
   const body = (closeButton: ReactNode) => (
@@ -222,7 +252,7 @@ export function ComposerTools({
             {tab === 'folders' && <DirectoryAccess key={session.id} id={session.id} />}
             {tab === 'usage' && <UsageTab session={session} onBudget={onBudget} />}
             {tab === 'agent' &&
-              (skills.length || sandbox || specOff ? (
+              (skills.length || sandbox || specOff || mcp || closes ? (
                 <>
                   {agentShown && (
                     <PanelSection label="Agent">
@@ -246,6 +276,13 @@ export function ComposerTools({
                     </PanelSection>
                   )}
                   {spec && specOff && <SpecOffers control={spec} off={specOff} onAgain={() => setPressed(offersKey)} />}
+                  {(mcp || closes) && (
+                    <Connection
+                      onMcp={mcp ? () => leave(() => setMcpOpen(true)) : undefined}
+                      onClose={closes ? () => leave(() => actions.close(session.id)) : undefined}
+                      busy={!!actions.busy[session.id]}
+                    />
+                  )}
                 </>
               ) : (
                 <AgentChoices
@@ -313,7 +350,39 @@ export function ComposerTools({
           {body}
         </AnchoredReader>
       )}
+      {mcpOpen && (
+        <Suspense fallback={null}>
+          <McpTaskDialog sessionId={session.id} snapshot={session.mcp_status} onClose={() => setMcpOpen(false)} />
+        </Suspense>
+      )}
     </>
+  );
+}
+
+/** The Agent tab's last rows: the MCP servers this Thread sees, and Close conversation, which asks first. */
+function Connection({ onMcp, onClose, busy }: Readonly<{ onMcp?: () => void; onClose?: () => void; busy: boolean }>) {
+  return (
+    <PanelSection label="Connection">
+      <div className="flex flex-wrap gap-2 pointer-coarse:gap-y-4">
+        {onMcp && (
+          <Button variant="secondary" size="sm" onClick={onMcp}>
+            <Plug />
+            MCP servers…
+          </Button>
+        )}
+        {onClose && (
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onClose}>
+            <PowerOff />
+            Close conversation…
+          </Button>
+        )}
+      </div>
+      {onClose && (
+        <p className="text-caption text-muted">
+          Disconnects Copilot and keeps everything. Your next message opens it again.
+        </p>
+      )}
+    </PanelSection>
   );
 }
 

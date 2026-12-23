@@ -1,8 +1,9 @@
-import { Ellipsis, Square } from 'lucide-react';
+import { Ellipsis, SlidersHorizontal, Square } from 'lucide-react';
 import type { SessionDetail } from '../../api';
+import type { ToolsTrigger } from '../ComposerTools';
 import { Appear } from '../ui/appear';
 import { Button } from '../ui/button';
-import { Menu } from '../ui/menu';
+import { Menu, type ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
 import type { ComposerStop } from './useStop';
 
@@ -49,17 +50,35 @@ export function StopButton(props: Readonly<StopProps>) {
   );
 }
 
-/** The answer row's menu with Stop: beside Decline and Answer a slip would stop the turn. */
-export function StopMenu(props: Readonly<StopProps>) {
+/**
+ * The answer row's menu: Stop, as a slip beside Decline and Answer would stop the turn, and the Tools panel, which a
+ * question can need, as one about the sign-in of an MCP server.
+ */
+export function StopMenu({ tools, ...props }: Readonly<StopProps & { tools: ToolsTrigger }>) {
   const { session, stop, locked } = props;
   const { cancel } = session.capabilities;
-  if (!stop.shown) return null;
+  const items: ActionItem[] = [];
+  if (tools.tools.length)
+    items.push({ key: 'tools', label: 'Tools', icon: <SlidersHorizontal />, onSelect: () => tools.open() });
+  if (stop.shown)
+    items.push({
+      key: 'stop',
+      label: stopLabel(props),
+      icon: <Square />,
+      danger: true,
+      separator: items.length > 0,
+      disabled: stop.waits || !cancel,
+      reason: cancel ? undefined : 'This provider cannot cancel a turn',
+      onSelect: stop.stop,
+    });
+  if (!items.length) return null;
   return (
     <Menu.Root modal={false}>
       <Tip label="More actions">
         <Menu.Trigger
           render={
             <Button
+              ref={tools.anchor}
               size="icon-md"
               variant="subtle"
               aria-label="More actions"
@@ -72,18 +91,7 @@ export function StopMenu(props: Readonly<StopProps>) {
         </Menu.Trigger>
       </Tip>
       <Menu.Content side="top" align="end">
-        <Menu.Actions
-          items={[
-            {
-              key: 'stop',
-              label: stopLabel(props),
-              danger: true,
-              disabled: stop.waits || !cancel,
-              reason: cancel ? undefined : 'This provider cannot cancel a turn',
-              onSelect: stop.stop,
-            },
-          ]}
-        />
+        <Menu.Actions items={items} />
       </Menu.Content>
     </Menu.Root>
   );

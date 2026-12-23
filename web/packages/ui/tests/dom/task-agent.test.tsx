@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
+import * as data from '../../src/mock/data';
 import { composer, openTool, renderApp, sidebar, type User } from './render';
 
 /** Opens Tools on its Agent tab, from the settings menu, and returns the panel. */
@@ -66,9 +67,15 @@ describe('custom agent', () => {
   });
 
   test('a task whose provider cannot select agents has no Agent tab, and one with no tools has no ring', async () => {
+    const state = data.seed();
+    for (const t of state.tasks)
+      if (['t4', 't7'].includes(t.id))
+        Object.assign(t, { open: false, capabilities: { ...t.capabilities, mcp: false } });
+    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
     const { user } = renderApp('#task=t4');
     await screen.findByRole('region', { name: 'Conversation' });
-    // t4 offers none of the tools: no context report, native usage or custom agents.
+    // t4 offers none of the tools: no context report, native usage, custom agents, MCP servers or open conversation.
     await screen.findByRole('button', { name: /^Permissions:/ });
     expect(document.getElementById('composer-tools')).toBeNull();
     history.pushState(null, '', '/#task=t7');

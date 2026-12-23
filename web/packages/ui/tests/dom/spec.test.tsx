@@ -732,6 +732,11 @@ describe('offering again: focus, both rows and read-only Threads', () => {
     vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as unknown as Awaited<
       ReturnType<typeof api.taskAgents>
     >);
+    // Its conversation is closed and it has no MCP servers: the tab has nothing else.
+    const state = mockData.seed();
+    const t3 = state.tasks.find((t) => t.id === 't3')!;
+    Object.assign(t3, { open: false, capabilities: { ...t3.capabilities, mcp: false } });
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
     const { user } = await openSpec('#task=t3', 'offer');
     await user.click((await row('Spec tools')).getByRole('button', { name: 'Not now' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
