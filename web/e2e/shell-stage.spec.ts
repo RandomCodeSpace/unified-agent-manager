@@ -140,7 +140,7 @@ test("Archive counts only the Thread's own files in a shared folder", async ({ p
   expect(fs.existsSync(path.join(workdir, 'mine.txt')) && fs.existsSync(path.join(workdir, 'b.txt'))).toBe(true);
 });
 
-test('a clean Thread settles without asking, opens read-only and Reopen continues the same conversation', async ({
+test('a clean Thread settles without asking, and a message reopens it in the same conversation', async ({
   page,
   project,
   model,
@@ -155,10 +155,8 @@ test('a clean Thread settles without asking, opens read-only and Reopen continue
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(own).toHaveCount(0);
   await expect(settledRow(page, project, 'Kumquat thread')).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible();
 
-  await (await menu(page)).getByRole('menuitem', { name: 'Reopen' }).click();
-  await expect(row(page, project, 'Kumquat thread', 'Idle')).toBeVisible();
   await send(page, 'which word did I give');
   await expect(conversation(page).getByText('kumquat it was')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();

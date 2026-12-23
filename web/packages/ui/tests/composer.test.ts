@@ -94,7 +94,7 @@ test('the active composer permits draft settings and retains settings in prompt 
   for (const change of [{ model: 'b' }, { effort: 'high' }, { context_size: 'long_context' }])
     assert.notEqual(init('key', { ...input, selection: { ...current, ...change } }), key);
   let sent;
-  const call = (compacts, step) =>
+  const call = (compacts, step, locked = false) =>
     evaluate(promptCall, {
       api: {
         prompt: (...args) => {
@@ -109,6 +109,7 @@ test('the active composer permits draft settings and retains settings in prompt 
       selection: current,
       compacts,
       step,
+      locked,
     });
   const payload = { files: ['notes.md'], attachments: ['image-id'], settings: current };
   call(false);
@@ -118,6 +119,9 @@ test('the active composer permits draft settings and retains settings in prompt 
   // A spec step's Run asks the service for the step's agent lines.
   call(false, '/speckit-plan');
   assert.deepEqual(JSON.parse(JSON.stringify(sent)).at(-1), { ...payload, spec_step: true });
+  // From a settled thread, whose settings are locked, the message opens it again.
+  call(false, undefined, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)).at(-1), { ...payload, reopen: true });
 });
 
 const commands = [

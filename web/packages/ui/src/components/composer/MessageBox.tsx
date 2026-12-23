@@ -16,7 +16,7 @@ import type { SpecTurn } from './useSpecTurn';
 
 /** The text field: its placeholder or suggested reply, its marked mentions, and what each key does in it. */
 export function MessageBox({
-  task: { session, newTask, answering, subagent, live, locked },
+  task: { session, newTask, answering, subagent, live, locked, shut },
   box,
   pickers,
   picks,
@@ -102,7 +102,8 @@ export function MessageBox({
 
   /** The placeholder: what Enter does while a turn runs, else the invitation. */
   function describePlaceholder(): string {
-    if (locked) return '';
+    if (shut) return '';
+    if (locked) return 'Write to reopen this thread';
     if (answering?.kind === 'plan') return 'Type feedback to revise this plan…';
     if (answering) {
       const asked = picks.asked!;
@@ -138,7 +139,7 @@ export function MessageBox({
         <UamMentions
           textarea={textarea}
           text={subagent ? '' : text}
-          enabled={!busy && !locked}
+          enabled={!busy && !shut}
           className={cn('px-3.5 text-chat text-ink max-sm:text-chat-lg', pad)}
         />
         <textarea
@@ -154,12 +155,12 @@ export function MessageBox({
           onFocus={pickers.wakeCommands}
           onBlur={pickers.onBlur}
           onPaste={onPaste}
-          disabled={!!busy || locked}
+          disabled={!!busy || shut}
           {...pickers.combo}
           className={cn(
             'relative max-h-[40dvh] min-h-11 in-data-keyboard:max-h-[calc(var(--app-height)*0.3)] w-full resize-none bg-transparent px-3.5 text-chat text-ink caret-ink outline-hidden [field-sizing:content] disabled:text-muted data-uam-marks:text-transparent forced-colors:data-uam-marks:text-[CanvasText] max-sm:text-chat-lg',
             pad,
-            locked && 'min-h-0 h-2 pt-0',
+            shut && 'min-h-0 h-2 pt-0',
           )}
         />
         {suggestion && <SuggestionGhost text={suggestion} onUse={takeSuggestion} />}

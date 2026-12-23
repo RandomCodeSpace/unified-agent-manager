@@ -19,7 +19,7 @@ import { useStableHandlers } from './stable';
 
 /** The files that go with the message: added by the button, a drop or a paste, uploaded, and refused with a reason. */
 export function useComposerAttachments({
-  task: { session, newTask, answering, locked },
+  task: { session, newTask, answering, shut },
   box,
   settings: { selectedModel, modelLabel, selection },
   setNotice,
@@ -148,7 +148,7 @@ export function useComposerAttachments({
 
   /** `pastedText` is the paste a chip of a long paste holds, for Keep as text. */
   function addFiles(list: File[], pastedText?: string) {
-    if (locked || !list.length) return;
+    if (shut || !list.length) return;
     // An answer carries no files unless its question takes images: a drop or paste is refused with the Attach button's reason.
     if (answering && !answerImages) {
       setNotice(answerFirst);
@@ -212,21 +212,21 @@ export function useComposerAttachments({
 
   const dragProps = {
     onDragEnter: (e: DragEvent) => {
-      if (locked || !hasFiles(e)) return;
+      if (shut || !hasFiles(e)) return;
       e.preventDefault();
       setDragging((d) => d + 1);
     },
     onDragOver: (e: DragEvent) => {
-      if (locked || !hasFiles(e)) return;
+      if (shut || !hasFiles(e)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
     },
     onDragLeave: (e: DragEvent) => {
-      if (locked || !hasFiles(e)) return;
+      if (shut || !hasFiles(e)) return;
       setDragging((d) => Math.max(0, d - 1));
     },
     onDrop: (e: DragEvent) => {
-      if (locked || !hasFiles(e)) return;
+      if (shut || !hasFiles(e)) return;
       e.preventDefault();
       setDragging(0);
       addFiles(Array.from(e.dataTransfer.files));
@@ -234,7 +234,7 @@ export function useComposerAttachments({
   };
 
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    if (locked) return;
+    if (shut) return;
     const pasted = Array.from(e.clipboardData.files);
     if (pasted.length) {
       // A spreadsheet range or a document selection carries its text beside an image of it: the text pastes too.

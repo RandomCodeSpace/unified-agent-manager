@@ -55,7 +55,7 @@ export function useSend(parts: {
   onSent?: (mode: PromptMode) => void;
 }) {
   const { task, box, attachments, settings, pickers, rules, spec, kept, answer, editing, results, request } = parts;
-  const { session, newTask, answering, live } = task;
+  const { session, newTask, answering, live, locked } = task;
   const { text, files } = box;
   const { attachmentIds, extras } = attachments;
   const { selection, mode, autopilot, autopilotOffered } = settings;
@@ -175,6 +175,8 @@ export function useSend(parts: {
             settings: selection,
             ...(compacts && { compact_first: true }),
             ...(step !== undefined && { spec_step: true }),
+            // Settled: the message opens the Thread again, or is refused and leaves it settled.
+            ...(locked && { reopen: true }),
           });
       results.setOutcome(sub);
       if (sub.status === 'accepted' || sub.status === 'queued') {

@@ -65,6 +65,9 @@ type turnInput struct {
 	// goes. A queued step keeps step until it is sent.
 	specStep bool
 	step     *specStep
+	// reopen has the prompt make a settled Thread active again
+	// (PromptRequest.Reopen).
+	reopen bool
 }
 
 // fromOwner reports whether the prompt, sent as reqID, is the owner's: their
@@ -129,7 +132,7 @@ func (m *Manager) Submit(id string, req PromptRequest) (Submission, error) {
 	if err := m.refuseSignedOut(s, req.Settings); err != nil {
 		return Submission{}, err
 	}
-	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true, compactFirst: req.CompactFirst, specStep: req.SpecStep}, req.RequestID, mode)
+	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true, compactFirst: req.CompactFirst, specStep: req.SpecStep, reopen: req.Reopen}, req.RequestID, mode)
 }
 
 var errTurnRunning = newError(http.StatusConflict, "a turn is already running in this session")
@@ -162,7 +165,8 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		m.mu.Unlock()
 		return Submission{}, errShuttingDown
 	}
-	if err := s.readOnlyLocked(); err != nil {
+	reopen := in.reopen && s.stage == StageSettled
+	if err := s.readOnlyLocked(); err != nil && !reopen {
 		m.mu.Unlock()
 		return Submission{}, err
 	}
@@ -252,6 +256,14 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		return Submission{}, err
 	}
 	defer m.holdUploadsLocked(uploads)()
+	if reopen {
+		// Nothing stands against the prompt now. s.op has kept the stage since.
+		if _, err := m.restageLocked(s, StageActive, ""); err != nil {
+			m.mu.Unlock()
+			return Submission{}, err
+		}
+		log.Info("web task stage changed", "session", s.id, "stage", stageName(StageActive), "by", "a prompt")
+	}
 	if in.owner && (willQueue || mode == ModeSteer && turnRunning(state) || !busy(state) && s.queueSending == nil) {
 		// Here the request is new (s.op is held, and no outcome of it was
 		// found) and nothing of it has reached the provider. A message that

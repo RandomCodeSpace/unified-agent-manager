@@ -275,7 +275,7 @@ Thread's menu.
 
 | Action | Result | To undo |
 |---|---|---|
-| **Settle** | Closes the conversation. The Thread is read-only under **Settled**. | **Reopen** |
+| **Settle** | Closes the conversation and moves the Thread to **Settled**. | Send a message, or **Reopen** |
 | **Archive** | Moves the Thread to **Settings → Threads → Archived**. | **Unarchive** |
 | **Delete** | Removes an archived Thread for good, with its attachments and tool images. Copilot keeps its own record. | No |
 

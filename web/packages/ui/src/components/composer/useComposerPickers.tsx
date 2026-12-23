@@ -19,7 +19,7 @@ import { type ComposerRequest } from './useRequest';
 
 /** The list a `/`, `$` or `@` in the text opens (commands, skills, files), and the Task's commands it reads. */
 export function useComposerPickers({
-  task: { session, newTask, answering, live, locked },
+  task: { session, newTask, answering, live, locked, shut },
   box,
   request: { busy, setError },
   autopilotOffered,
@@ -62,7 +62,9 @@ export function useComposerPickers({
   const rawTrigger = useMemo(() => triggerAt(text, caret) ?? argument?.trigger ?? null, [text, caret, argument]);
   const triggerKey = rawTrigger ? `${rawTrigger.kind}${rawTrigger.start}` : null;
   // An answer is plain text, never a command or a file: while answering no picker opens and `/`, `$` and `@` are text.
-  const trigger = rawTrigger && dismissed !== triggerKey && !locked && !busy && !answering ? rawTrigger : null;
+  // A settled Thread's box takes files; its commands wait until it is open again.
+  const takes = rawTrigger?.kind === '@' ? !shut : !locked;
+  const trigger = rawTrigger && dismissed !== triggerKey && takes && !busy && !answering ? rawTrigger : null;
   const shapedCommand = !answering && /^[/$]\S/.test(text.trim());
   const pendingCommand = !answering && commandPending(text, commands, commandsError);
   const wantCommands = !locked && (executionOpen || trigger?.kind === '/' || trigger?.kind === '$' || pendingCommand);

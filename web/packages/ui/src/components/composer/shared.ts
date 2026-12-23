@@ -243,6 +243,11 @@ export interface ComposerTask {
   live: boolean;
   /** The composer changes nothing: the Task is read-only, or a subagent is on screen. */
   locked: boolean;
+  /**
+   * The composer takes no message: the Task is archived, or a subagent is on screen. A settled one is `locked` but takes
+   * one, which reopens it as it is sent.
+   */
+  shut: boolean;
   /** The Task is a copy from before a switch: the composer takes text, and sends nothing. */
   waiting: boolean;
 }

@@ -962,6 +962,9 @@ type PromptRequest struct {
 	// SpecStep marks a guided step's Run: Text starts with the step's
 	// command, and the step's agent lines are added (SpecStepTurn).
 	SpecStep bool `json:"spec_step,omitempty"`
+	// Reopen makes a settled Thread active again with this prompt, in one
+	// step: a prompt that is refused leaves the Thread settled.
+	Reopen bool `json:"reopen,omitempty"`
 }
 
 // CommandRequest is the POST /api/sessions/{id}/command body. Name is a

@@ -265,7 +265,7 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       key: 'settle',
       label: putAwayWork(s) || shipping(s) ? 'Settle…' : 'Settle',
       icon: <CheckCheck />,
-      detail: blocked ? undefined : 'Moves it under Settled in the sidebar. Reopen it to write again.',
+      detail: blocked ? undefined : 'Moves it under Settled in the sidebar. Write to it to open it again.',
       disabled: busy || !!blocked,
       reason: blocked || undefined,
       onSelect: () => a.settle(s.id),

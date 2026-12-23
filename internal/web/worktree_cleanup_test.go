@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
 func worktreeGone(path string) bool {
@@ -20,6 +22,70 @@ func worktreeGone(path string) bool {
 
 // Settling removes a clean worktree, keeps its branch, and logs the
 // removal; using the Thread again recreates it from the branch.
+// A prompt that reopens a settled Thread is one step with it: what is refused
+// leaves the Thread settled, and what is taken brings its worktree back.
+func TestPromptReopensASettledThread(t *testing.T) {
+	t.Parallel()
+	repo := worktreeRepo(t)
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := worktreeThread(t, ts, repo, "")
+	if _, err := ts.m.Settle(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "worktree removed", func() bool { return worktreeGone(sum.Worktree.Path) })
+	att := mustUpload(t, ts.m, sum.ID, "note.txt", []byte("read me"))
+	id := mustUUID(t)
+	prompt := func(change func(*PromptRequest)) (Submission, error) {
+		req := PromptRequest{Text: "go on", RequestID: id, Attachments: []string{att.ID}, Reopen: true}
+		if change != nil {
+			change(&req)
+		}
+		return ts.m.Submit(sum.ID, req)
+	}
+	for name, change := range map[string]func(*PromptRequest){
+		"without reopen":  func(r *PromptRequest) { r.Reopen = false },
+		"an unknown file": func(r *PromptRequest) { r.Attachments = []string{mustUUID(t)} },
+		"another model":   func(r *PromptRequest) { r.Settings = &PromptSettings{Model: "gone"} },
+	} {
+		if _, err := prompt(change); err == nil {
+			t.Errorf("%s: the prompt was taken", name)
+		}
+		if got := summaryOf(t, ts.m, sum.ID); got.Stage != StageSettled || got.SettledAt.IsZero() {
+			t.Fatalf("%s: the thread is %q", name, got.Stage)
+		}
+	}
+	sub, err := prompt(nil)
+	if err != nil || sub.Status != SubmissionAccepted {
+		t.Fatalf("prompt = %+v, %v", sub, err)
+	}
+	if got := summaryOf(t, ts.m, sum.ID); got.Stage != StageActive || !got.SettledAt.IsZero() {
+		t.Fatalf("after the prompt: stage %q, settled at %v", got.Stage, got.SettledAt)
+	}
+	if worktreeGone(filepath.Join(sum.Worktree.Path, "README.md")) {
+		t.Error("the worktree is not back")
+	}
+	conv := ts.prov.Last()
+	if sent := sentTexts(conv); len(sent) != 1 || sent[0] != "go on" {
+		t.Fatalf("sent %q", sent)
+	}
+	// The page asks again when it got no answer.
+	if again, err := prompt(nil); err != nil || again.Status != SubmissionAccepted || len(sentTexts(conv)) != 1 {
+		t.Fatalf("asked again = %+v, %v; sent %q", again, err, sentTexts(conv))
+	}
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	waitIdle(t, ts.m, sum.ID)
+	if _, err := ts.m.Archive(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	id = mustUUID(t)
+	if _, err := prompt(nil); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "archived") {
+		t.Errorf("an archived thread = %v", err)
+	}
+	if _, err := ts.m.Upload(sum.ID, "note.txt", []byte("read me")); statusOf(err) != http.StatusConflict {
+		t.Errorf("a file for an archived thread = %v", err)
+	}
+}
+
 func TestSettleRemovesTheWorktreeAndReopenRecreatesIt(t *testing.T) {
 	t.Parallel()
 	repo := worktreeRepo(t)

@@ -772,7 +772,7 @@ describe('composer menus and notices', () => {
     expect(screen.getByRole('button', { name: /^Attach files/ }).getAttribute('aria-label')).not.toMatch(/\.$/);
   });
 
-  test('a settled task is one row with Reopen, working Tools and no disabled pickers; Reopen brings the text field back, focused', async () => {
+  test('a settled task has Reopen first on its row, working Tools and no disabled pickers; Reopen focuses the text field', async () => {
     const { user } = renderApp('#task=t11');
     const reopen = await screen.findByRole('button', { name: 'Reopen' });
     const row = reopen.parentElement!;
@@ -785,8 +785,11 @@ describe('composer menus and notices', () => {
         })
       ).textContent,
     ).toBe('Claude Haiku 4.5');
-    for (const id of ['composer-model', 'composer-text']) expect(document.getElementById(id)).toBeNull();
-    expect(row.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
+    expect(document.getElementById('composer-model')).toBeNull();
+    // Only Send, which has nothing to send yet.
+    expect(
+      [...row.querySelectorAll('[aria-disabled="true"], :disabled')].map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Send']);
     expect(row.querySelector('[data-composer-foot] [data-place]')).not.toBeNull();
     // The permission opens to values alone, so it has no arrow of a menu.
     const permissions = within(row).getByRole('button', { name: 'Permissions: Safe' });

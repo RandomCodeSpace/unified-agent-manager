@@ -86,9 +86,10 @@ function ComposerView({
   const live = LIVE.includes(session.state);
   // A subagent takes no messages: everything the Thread's composer changes is locked while one is shown.
   const locked = readOnly(session) || !!subagent;
-  // A settled or archived Thread's composer is one row (DESIGN.md Composer): no text field, no pickers.
-  const settledRow = readOnly(session) && !subagent;
-  const task: ComposerTask = { session, newTask, answering, subagent, live, locked, waiting };
+  // An archived Thread's composer is one row (DESIGN.md Composer): no text field, no pickers. A settled one has the
+  // text field too: what is sent from it reopens the Thread.
+  const shut = locked && (!!subagent || session.stage !== 'settled');
+  const task: ComposerTask = { session, newTask, answering, subagent, live, locked, shut, waiting };
   const budget = useBudget(session, !!newTask || !!subagent);
   const box = useMessageBox(session, newTask);
   const { text, files, setFiles, textarea } = box;
@@ -318,7 +319,7 @@ function ComposerView({
 
       {/* A question, a plan or a secret: its text field and its buttons share one row (the answer row). */}
       <div className={cn(answering && '@container/toolbar flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1 pr-2 pb-2')}>
-        {!settledRow && !answer.secret && (
+        {(!shut || subagent) && !answer.secret && (
           <MessageBox
             task={task}
             box={box}

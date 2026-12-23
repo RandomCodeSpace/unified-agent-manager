@@ -372,8 +372,9 @@ export const Task = memo(
     const viewed = subagent ? session.subagents.find((s) => s.id === subagent) : undefined;
 
     // Where text selected in a reply can go (QuoteBar): the message box, and the open conversation as a side question.
-    const canQuote = !viewed && !readOnly(session) && !question?.secret;
-    const canAskAside = canQuote && !!session.capabilities.aside && session.open && !answering && !editing;
+    const canQuote = !viewed && session.stage !== 'archived' && !question?.secret;
+    const canAskAside =
+      canQuote && !readOnly(session) && !!session.capabilities.aside && session.open && !answering && !editing;
 
     // A decided card collapses in place (its last pending look, inert) instead of vanishing; it leaves once the collapse has run.
     // A request yolo mode is answering is never a card, nor is the question the composer answers.

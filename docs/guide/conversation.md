@@ -71,8 +71,12 @@ At the right are the branch, **Stop** while a turn runs, and Send.
   part of the model's name. **Safe** is only the shield, and Autopilot beside
   **Allow all** is a sign with two arrows. While a turn runs and you type on a very
   small phone, the ring comes back after you send.
-- A settled or archived Thread is read-only. Its row shows the state and **Reopen** or
-  **Unarchive**. In a narrow row, one button shows its model, permission and branch.
+- **To continue a settled Thread, write to it.** Send opens it again with your message. If
+  UAM cannot do that, it stays settled and your text stays in the box. Reading it or typing a
+  draft does not open it. **Reopen** opens it without a message, for a command or to change
+  the model.
+- An archived Thread is read-only until you **Unarchive** it. In a narrow row, one button
+  shows its model, permission and branch, as in a settled one.
 
 A message can have 256 KiB. On the first line, Up brings back earlier messages,
 without their files. Escape returns to your draft. UAM keeps the draft of a
