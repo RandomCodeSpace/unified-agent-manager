@@ -800,8 +800,11 @@ func gitGuardCall(words, env []string) string {
 		if short('f') || long("--force") || slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "+") }) {
 			return gitGuardLead + "use git push --force-with-lease, which refuses to overwrite commits you have not seen, not --force, -f or a +refspec."
 		}
-		if short('d') || long("--delete") || long("--mirror") || long("--prune") || slices.ContainsFunc(args, func(a string) bool { return len(a) > 1 && a[0] == ':' }) {
-			return gitGuardLead + "this push deletes branches on the remote (--delete, --mirror, --prune or a :branch refspec); push your own branch by name and leave removing remote branches to the owner."
+		if long("--mirror") || long("--prune") {
+			return gitGuardLead + "git push --mirror and --prune delete every branch on the remote that is not here; push your own branch by name."
+		}
+		if short('d') || long("--delete") || slices.ContainsFunc(args, func(a string) bool { return len(a) > 1 && a[0] == ':' }) {
+			return pushDeletes
 		}
 	case "stash":
 		if gitGuardStash(args) {

@@ -1,0 +1,343 @@
+package web
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+)
+
+// The way through the git guard for a branch on a remote. The main agent of an
+// owner-started Allow all Thread may delete a branch that is proven merged
+// (deleteMergedRemote), and one that is not with the owner's approval for it
+// (previewGit). In both cases uam runs the command it made itself, in the
+// repository it read and for the commit it checked.
+
+const (
+	// remoteDeleteTime bounds what uam asks the remote and its host before one
+	// deletion. No answer in that time is no proof.
+	remoteDeleteTime = 20 * time.Second
+
+	deleteRemoteAction = "delete_remote_branch"
+
+	pushDeletes = gitGuardLead + "this push deletes branches on the remote (--delete or a :branch refspec); push your own branch by name and leave removing remote branches to the owner."
+)
+
+// remoteDelete is a git push that deletes branches of remote and does nothing
+// else, in the repository of dir.
+type remoteDelete struct {
+	dir, remote string
+	branches    []string
+}
+
+// readRemoteDelete reads use as a remoteDelete. ok is false for anything that
+// uam does not read whole: another command beside it, a redirect, a variable,
+// a word the shell computes, an option it does not know, or a refspec that
+// pushes. folder is where the call starts.
+func readRemoteDelete(use agentapi.ToolUse, folder string) (d remoteDelete, ok bool) {
+	command, _ := use.Args["command"].(string)
+	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
+	if use.Tool != "bash" || err != nil || len(file.Stmts) != 1 {
+		return d, false
+	}
+	stmt := file.Stmts[0]
+	call, ok := stmt.Cmd.(*syntax.CallExpr)
+	if !ok || stmt.Negated || stmt.Background || stmt.Coprocess || len(stmt.Redirs) > 0 || len(call.Assigns) > 0 {
+		return d, false
+	}
+	words := make([]string, len(call.Args))
+	for i, w := range call.Args {
+		words[i] = glabLiteral(w.Parts)
+	}
+	if slices.Contains(words, "") || !isGitWord(words[0]) {
+		return d, false
+	}
+	d.dir, words = folder, words[1:]
+	if len(words) > 1 && words[0] == "-C" {
+		d.dir, words = gitTargetDir(words[1], resolvedPath(rawJoin(folder, words[1]))), words[2:]
+	}
+	if len(words) == 0 || words[0] != "push" {
+		return d, false
+	}
+	named := false // the refs are names to delete, not refspecs
+	var refs []string
+	for _, w := range words[1:] {
+		switch {
+		case w == "-d" || w == "--delete":
+			named = true
+		case w == "-q" || w == "--quiet":
+		case strings.HasPrefix(w, "-"):
+			return d, false
+		default:
+			refs = append(refs, w)
+		}
+	}
+	if len(refs) < 2 || len(refs)-1 > maxRemoteDeletes {
+		return d, false
+	}
+	d.remote = refs[0]
+	for _, ref := range refs[1:] {
+		name, colon := strings.CutPrefix(ref, ":")
+		name = strings.TrimPrefix(name, "refs/heads/")
+		if colon == named || name == "" || strings.HasPrefix(name, "refs/") {
+			return d, false
+		}
+		if !slices.Contains(d.branches, name) {
+			d.branches = append(d.branches, name)
+		}
+	}
+	return d, true
+}
+
+// remoteRefs is what a remote itself says now, with the commits it names here.
+type remoteRefs struct {
+	repo      *gitRepo
+	git       func(args ...string) (string, int)
+	name, url string
+	def       string            // its default branch
+	at        map[string]string // the commit of def and of each branch asked for that is there
+}
+
+// readRemoteRefs asks remote for its default branch and for branches, and
+// fetches their commits when one is not here. Its errors are for the agent.
+func readRemoteRefs(ctx context.Context, dir, remote string, branches []string) (*remoteRefs, error) {
+	repo, _, err := openRepo(ctx, dir)
+	if err != nil || repo == nil {
+		return nil, fmt.Errorf("UAM could not read a Git repository in %s", dir)
+	}
+	r := &remoteRefs{repo: repo, git: gitAnswer(ctx, repo), name: remote, at: map[string]string{}}
+	from, code := r.git("remote", "get-url", "--", remote)
+	if code != 0 || from == "" {
+		return nil, fmt.Errorf("%s has no remote %q. Use a name that git remote shows", repo.top, remote)
+	}
+	// What is read has to be what the push changes.
+	to, code := r.git("remote", "get-url", "--push", "--all", "--", remote)
+	if code != 0 || !sameRepository(from, to) {
+		return nil, fmt.Errorf("the remote %q reads from one repository and pushes to another. Leave its branches to the owner", remote)
+	}
+	r.url = from
+	ask := []string{"ls-remote", "--symref", "--", remote, "HEAD"}
+	for _, branch := range branches {
+		if _, code := r.git("check-ref-format", "refs/heads/"+branch); code != 0 || !approvalPath(branch) {
+			return nil, fmt.Errorf("%q is not a branch name", branch)
+		}
+		ask = append(ask, "refs/heads/"+branch)
+	}
+	silent := fmt.Errorf("the remote %q did not answer, so nothing is proven. Try again later", remote)
+	out, err := runGitWrite(ctx, repo.top, nil, ask...)
+	if err != nil {
+		return nil, silent
+	}
+	tips := map[string]string{}
+	for line := range strings.Lines(out) {
+		switch f := strings.Fields(line); {
+		case len(f) == 3 && f[0] == "ref:" && f[2] == "HEAD" && strings.HasPrefix(f[1], "refs/heads/"):
+			r.def = strings.TrimPrefix(f[1], "refs/heads/")
+		case len(f) == 2 && validCommit(f[0]):
+			tips[f[1]] = f[0]
+		}
+	}
+	if r.def == "" || tips["HEAD"] == "" {
+		return nil, fmt.Errorf("the remote %q does not say which branch is its default. Leave its branches to the owner", remote)
+	}
+	r.at[r.def] = tips["HEAD"]
+	for _, branch := range branches {
+		if tip := tips["refs/heads/"+branch]; tip != "" {
+			r.at[branch] = tip
+		}
+	}
+	if _, code := r.git(append([]string{"rev-list", "--no-walk"}, slices.Collect(maps.Values(r.at))...)...); code != 0 {
+		fetch := []string{"fetch", "--no-tags", "--no-write-fetch-head", "--", remote}
+		for branch := range r.at {
+			fetch = append(fetch, "refs/heads/"+branch)
+		}
+		if _, err := runGitWrite(ctx, repo.top, nil, fetch...); err != nil {
+			return nil, silent
+		}
+	}
+	return r, nil
+}
+
+// sameRepository reports whether two addresses name one repository, whatever
+// the way to it: a remote can read over https and push over ssh.
+func sameRepository(a, b string) bool {
+	hostA, pathA, okA := parseRemote(a)
+	hostB, pathB, okB := parseRemote(b)
+	return a == b || okA && okB && hostA == hostB && strings.EqualFold(pathA, pathB)
+}
+
+// deletion is the command that deletes branches on r, each only while it is at
+// the commit that was read: git compares it as it deletes.
+func (r *remoteRefs) deletion(branches ...string) (string, error) {
+	command, err := pinnedGit(r.repo)
+	if err != nil {
+		return "", err
+	}
+	command += " push"
+	for _, branch := range branches {
+		command += " --force-with-lease=" + shellQuote("refs/heads/"+branch+":"+r.at[branch])
+	}
+	command += " " + shellQuote(r.name)
+	for _, branch := range branches {
+		command += " " + shellQuote(":refs/heads/"+branch)
+	}
+	return command, nil
+}
+
+// staysOnRemote says why branch is not to be deleted on r, also with the
+// owner's approval; "" when nothing forbids it.
+func (m *Manager) staysOnRemote(ctx context.Context, s *webSession, r *remoteRefs, branch string) string {
+	switch {
+	case branch == r.def:
+		return "it is the default branch"
+	case r.at[branch] == "":
+		return "there is no such branch on the remote. Leave it out"
+	}
+	type user struct{ name, dir string }
+	var users []user
+	m.mu.Lock()
+	for _, o := range m.sessions {
+		if o != s && !o.removed && o.stage == StageActive && (o.branch == branch || o.place != nil && o.place.Branch == branch) {
+			users = append(users, user{clipRunes(displaytext.Sanitize(firstNonEmpty(o.name, o.title, "another thread")), maxNameRunes), o.workdir})
+		}
+	}
+	m.mu.Unlock()
+	for _, u := range users {
+		// A folder that cannot be read may be of this repository.
+		other, _, err := openRepo(ctx, u.dir)
+		if err == nil && other != nil && other.common != r.repo.common {
+			if url, code := gitAnswer(ctx, other)("remote", "get-url", "origin"); code != 0 || !sameRepository(url, r.url) {
+				continue
+			}
+		}
+		return fmt.Sprintf("the thread “%s” works on it. Wait until that thread is settled", u.name)
+	}
+	return ""
+}
+
+// notMerged says why the work on branch does not count as merged on r, "" when
+// it does: its commit is in the default branch, or it is the head of a merged
+// request from it. While the host says that a request from it or into it is
+// open, it does not count: GitHub closes such a request when the branch goes.
+// Only the host of origin is asked.
+func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) string {
+	_, code := r.git("merge-base", "--is-ancestor", r.at[branch], r.at[r.def])
+	landed, why := code == 0, r.def+" does not have its last commit"
+	if r.name == "origin" {
+		reqs, err := m.requestsOf(ctx, r.repo.top, "all", branch, false)
+		var onTop []*reviewRequest
+		if err == nil {
+			onTop, err = m.requestsOf(ctx, r.repo.top, requestOpen, branch, true)
+		}
+		if err != nil && !errors.Is(err, errNoHost) {
+			why += ", and the Git host did not answer"
+		}
+		if len(onTop) > 0 {
+			return onTop[0].ref + " merges into it"
+		}
+		for _, req := range reqs {
+			switch {
+			case req.state != requestMerged && req.state != requestClosed:
+				return req.ref + " is open"
+			case req.state != requestMerged:
+			case req.head == r.at[branch]:
+				landed = true
+			default:
+				why = "it moved after " + req.ref + " was merged"
+			}
+		}
+	}
+	if landed {
+		return ""
+	}
+	return why
+}
+
+// deleteMergedRemote answers a push that the guard refuses because it deletes
+// branches on a remote: with the arguments of the command that deletes exactly
+// what was checked when every branch is proven merged, else with the refusal.
+func (m *Manager) deleteMergedRemote(ctx context.Context, s *webSession, use agentapi.ToolUse) (args map[string]any, deny string) {
+	m.mu.Lock()
+	folder, stop := cmp.Or(use.Workdir, s.workdir), s.stopSeq
+	declined := maps.Clone(s.declinedApprovals)
+	m.mu.Unlock()
+	d, ok := readRemoteDelete(use, folder)
+	if !ok {
+		return nil, gitGuardLead + fmt.Sprintf("a merged branch may go, but UAM has to read the whole command. Run git push <remote> --delete <branch> alone in one bash call: up to %d plain names, no other command, option, variable or redirect. For another folder, start with git -C <folder> push.", maxRemoteDeletes)
+	}
+	ctx, cancel := context.WithTimeout(ctx, remoteDeleteTime)
+	defer cancel()
+	refs, err := readRemoteRefs(ctx, d.dir, d.remote, d.branches)
+	if err != nil {
+		return nil, gitGuardLead + err.Error() + "."
+	}
+	stays, unproven := make([]string, len(d.branches)), make([]string, len(d.branches))
+	slots := make(chan struct{}, hostAsksAtOnce)
+	var wg sync.WaitGroup
+	for i, branch := range d.branches {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			if stays[i] = m.staysOnRemote(ctx, s, refs, branch); stays[i] != "" {
+				return
+			}
+			if declined[deleteRemoteAction+"\x00"+d.remote+"/"+branch] {
+				stays[i] = "the owner declined to delete it"
+				return
+			}
+			unproven[i] = m.notMerged(ctx, refs, branch)
+		})
+	}
+	wg.Wait()
+	refusal, next := "", ""
+	for i, branch := range d.branches {
+		if why := stays[i] + unproven[i]; why != "" {
+			refusal += fmt.Sprintf(" %q stays: %s.", branch, why)
+		}
+		if unproven[i] != "" {
+			next = fmt.Sprintf(" UAM lets only merged branches go by themselves. If the owner's goal requires more, ask once for each branch with %s: action %s, target %s/<branch>.", approvalTool.Name, deleteRemoteAction, d.remote)
+		}
+	}
+	if refusal != "" {
+		return nil, gitGuardLead + "nothing was deleted." + refusal + next
+	}
+	command, err := refs.deletion(d.branches...)
+	if err != nil {
+		return nil, gitGuardLead + err.Error() + "."
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !s.allowAllOwnerAgent(use.AgentID) || s.stopSeq != stop {
+		return nil, pushDeletes
+	}
+	args = maps.Clone(use.Args)
+	args["command"] = command
+	return args, ""
+}
+
+// remoteDeleteReason is what the card of an approval says beside the loss: why
+// uam does not let the branch go by itself. One that may go needs no approval.
+func (m *Manager) remoteDeleteReason(ctx context.Context, a *ownerApproval) (string, error) {
+	remote, branch, _ := strings.Cut(a.Target, "/")
+	ctx, cancel := context.WithTimeout(ctx, remoteDeleteTime)
+	defer cancel()
+	refs, err := readRemoteRefs(ctx, a.dir, remote, []string{branch})
+	if err != nil {
+		return "", err
+	}
+	why := m.notMerged(ctx, refs, branch)
+	if why == "" {
+		return "", fmt.Errorf("the branch is merged and needs no approval. Run git push %s --delete %s alone in one bash call", remote, branch)
+	}
+	return "UAM does not delete it by itself: " + why + ".", nil
+}

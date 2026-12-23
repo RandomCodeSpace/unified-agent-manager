@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -48,16 +49,9 @@ func (m *Manager) previewGit(ctx context.Context, s *webSession, a *ownerApprova
 		h.Write(raw)
 		return strings.TrimSuffix(string(raw), "\n")
 	}
-	// A persistent Bash session can stand elsewhere and override Git's
-	// checkout or index. Pin the executable and root and refuse overrides.
-	var overrides string
-	for _, key := range gitScopeEnv {
-		if _, set := os.LookupEnv(key); set {
-			return p, errGitPreview
-		}
-		overrides += "$" + "{" + key + "+x}"
+	if p.command, err = pinnedGit(repo); err != nil {
+		return p, err
 	}
-	p.command = "test -z \"" + overrides + "\" && " + shellQuote(repo.git) + " -C " + shellQuote(repo.top)
 	switch a.Action {
 	case "delete_branch":
 		ref := "refs/heads/" + a.Target
@@ -82,6 +76,36 @@ func (m *Manager) previewGit(ctx context.Context, s *webSession, a *ownerApprova
 		n := strings.Count(commits, "\n") + 1
 		p.summary = fmt.Sprintf("Delete local branch %q in %s? %d %s outside HEAD could be lost.", a.Target, repo.top, n, plural(n, "commit", "commits"))
 		p.detail = "Branch tip " + tip + "\n" + commits
+	case deleteRemoteAction:
+		remote, branch, _ := strings.Cut(a.Target, "/")
+		limit, cancel := context.WithTimeout(ctx, remoteDeleteTime)
+		defer cancel()
+		refs, e := readRemoteRefs(limit, repo.top, remote, []string{branch})
+		if e != nil {
+			return p, e
+		}
+		if why := m.staysOnRemote(limit, s, refs, branch); why != "" {
+			return p, fmt.Errorf("%q stays: %s", branch, why)
+		}
+		// What no other branch and no tag has, here or on a remote.
+		only := []string{refs.at[branch], "--not", refs.at[refs.def], "--branches", "--tags", "--exclude=" + a.Target, "--remotes", "--"}
+		count := read(append([]string{"rev-list", "--count"}, only...)...)
+		commits := read(append([]string{"log", "--oneline", "--no-decorate", "--max-count=100"}, only...)...)
+		if err != nil {
+			return p, err
+		}
+		n, e := strconv.Atoi(count)
+		if p.command, err = refs.deletion(branch); err != nil || e != nil {
+			return p, errGitPreview
+		}
+		p.summary = fmt.Sprintf("Delete the branch %q on the remote %q? %d %s only there and could be lost.", branch, remote, n, plural(n, "commit is", "commits are"))
+		if n == 0 {
+			p.summary = fmt.Sprintf("Delete the branch %q on the remote %q? Another branch or a tag here has all its commits.", branch, remote)
+		}
+		p.detail = "Branch tip " + refs.at[branch] + "\n" + commits
+		if n > 100 {
+			p.detail += fmt.Sprintf("\n… and %d more", n-100)
+		}
 	case "remove_worktree", "discard_changes":
 		remove := a.Action == "remove_worktree"
 		if remove {
@@ -177,6 +201,20 @@ func (m *Manager) previewGit(ctx context.Context, s *webSession, a *ownerApprova
 	}
 	copy(p.state[:], h.Sum(nil))
 	return p, nil
+}
+
+// pinnedGit starts a command that runs git in repo and nowhere else. A
+// persistent Bash session can stand elsewhere and override Git's checkout or
+// index, so it names the executable and the root and refuses overrides.
+func pinnedGit(repo *gitRepo) (string, error) {
+	var overrides string
+	for _, key := range gitScopeEnv {
+		if _, set := os.LookupEnv(key); set {
+			return "", errGitPreview
+		}
+		overrides += "$" + "{" + key + "+x}"
+	}
+	return "test -z \"" + overrides + "\" && " + shellQuote(repo.git) + " -C " + shellQuote(repo.top), nil
 }
 
 func approvalPath(s string) bool {
