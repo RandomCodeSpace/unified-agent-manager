@@ -428,6 +428,9 @@ type webSession struct {
 	// sends it, and retries counts those sent in a row (failure_retry.go).
 	retry      *FailureRetry
 	retryTimer *time.Timer
+	// retryDue is set while retry is due and waits for a place
+	// (thread_limit.go).
+	retryDue bool
 	// gaveUp is set while uam reports that it ended the wait itself
 	// (giveUpRetryLocked).
 	gaveUp  bool

@@ -1002,3 +1002,32 @@ func TestWorktreeSetupHasAPlaceAndItsTurnToo(t *testing.T) {
 		})
 	}
 }
+
+// Threads the page starts from several open issues wait in the line in the
+// order of their start, and each keeps its issue: no second Thread gets it.
+func TestThreadsFromIssuesWaitInTheLine(t *testing.T) {
+	t.Parallel()
+	ts, project, _ := issuesFixture(t)
+	m, prov := ts.m, ts.prov
+	setLimit(t, m, 1)
+	var sums []SessionSummary
+	create := func(number int64) (SessionSummary, error) {
+		return m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: fmt.Sprintf("#%d", number), RequestID: mustUUID(t),
+			Issue: &store.WebSpecIssue{IID: number, URL: fmt.Sprintf("https://github.com/o/r/issues/%d", number)}})
+	}
+	for number := range int64(3) {
+		sum, err := create(number + 1)
+		noErr(t, err)
+		want := SubmissionQueued
+		if number == 0 {
+			want = SubmissionAccepted
+		}
+		mustSubmit(t, m, sum.ID, "Work on "+sum.Name, mustUUID(t), ModeSend, want)
+		sums = append(sums, sum)
+	}
+	wantWaiting(t, m, "limit", sums[1:]...)
+	if _, err := create(3); statusOf(err) != http.StatusConflict {
+		t.Fatalf("an issue whose Thread waits got a second one: %v", err)
+	}
+	inTurn(t, m, prov, step{sums[0], "Work on #1"}, step{sums[1], "Work on #2"}, step{sums[2], "Work on #3"})
+}

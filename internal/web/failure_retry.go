@@ -102,6 +102,9 @@ func (m *Manager) armRetryLocked(s *webSession, r *FailureRetry) {
 
 // retryTimerLocked has r looked at after wait. The caller holds mu.
 func (m *Manager) retryTimerLocked(s *webSession, r *FailureRetry, wait time.Duration) {
+	if s.retryTimer != nil {
+		s.retryTimer.Stop()
+	}
 	s.retryTimer = time.AfterFunc(wait, func() {
 		defer log.Recover("failure retry", &m.mu)
 		m.mu.Lock()
@@ -166,7 +169,8 @@ func (m *Manager) retryOpenLocked(s *webSession) bool {
 // after it, so what the owner queued follows it as it would have followed the
 // failed turn. It never enters the queue, and s.retry stays until the send is
 // committed (send): until then the failed turn has not ended, for the Thread's
-// row, its notices and its creator.
+// row, its notices and its creator. While the limit of working Threads leaves
+// no place, r waits in its line (webSession.retryDue).
 func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 	m.mu.Lock()
 	if m.closed || s.retry != r {
@@ -194,9 +198,19 @@ func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 		m.giveUpRetryLocked(s)
 		m.mu.Unlock()
 		return
+	case !m.mayStartLocked(s, s.retryPrompt()):
+		if !s.retryDue {
+			before := m.summaryLocked(s)
+			s.retryDue, m.lineUsed = true, true
+			m.changedLocked(s, before)
+		}
+		m.mu.Unlock()
+		return
 	}
+	defer m.releasePlace(s)
 	before := m.summaryLocked(s)
 	detail, kind := s.detail, s.failKind
+	s.starting, s.retryDue = true, false
 	s.retries++
 	s.queueChanged = s.queuePaused
 	s.queuePaused = false // before the send: a turn that fails at once pauses it again
@@ -274,7 +288,7 @@ func (m *Manager) cancelRetryLocked(s *webSession, reqID string) {
 	if s.retryTimer != nil {
 		s.retryTimer.Stop()
 	}
-	s.retry, s.retryTimer = nil, nil
+	s.retry, s.retryTimer, s.retryDue = nil, nil, false
 	if reqID != "" && !isPeerRequest(reqID) {
 		s.retries = 0
 	}

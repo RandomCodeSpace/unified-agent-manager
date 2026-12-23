@@ -670,13 +670,15 @@ type SessionSummary struct {
 // another Thread, "account" while its provider cannot run a turn, or
 // "restart" while a planned restart of uam comes first. Limit is
 // that many; Thread, Title and Ended are that other Thread's
-// (store.WebStartAfter).
+// (store.WebStartAfter). Retry is set when the retry of its failed turn
+// waits, and not its queue's head.
 type WaitingToStart struct {
 	Reason string `json:"reason"`
 	Limit  int    `json:"limit,omitempty"`
 	Thread string `json:"thread,omitempty"`
 	Title  string `json:"title,omitempty"`
 	Ended  string `json:"ended,omitempty"`
+	Retry  bool   `json:"retry,omitempty"`
 }
 
 // MergeRequestState is a merge request in the Thread list: State is

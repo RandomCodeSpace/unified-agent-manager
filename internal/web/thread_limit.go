@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
@@ -74,26 +75,56 @@ func lineOrder(a *webSession, p *QueuedPrompt, b *webSession, q *QueuedPrompt) i
 	return cmp.Or(first(a.goesOn(p), b.goesOn(q)), first(a.typed(p), b.typed(q)), p.QueuedAt.Compare(q.QueuedAt), a.createdAt.Compare(b.createdAt), cmp.Compare(a.id, b.id))
 }
 
+// nextPrompt is what s sends next: the retry of its failed turn that is due
+// and waits for a place, else its queue's head; nil for nothing. The caller
+// holds mu.
+func (s *webSession) nextPrompt() *QueuedPrompt {
+	switch {
+	case s.retryDue:
+		return s.retryPrompt()
+	case len(s.queue) > 0:
+		return &s.queue[0]
+	}
+	return nil
+}
+
+// retryPrompt stands for the retry of s's failed turn in the line, which it
+// never leaves for the queue. Its place is that of the turn it goes on with.
+// The caller holds mu.
+func (s *webSession) retryPrompt() *QueuedPrompt {
+	return &QueuedPrompt{RequestID: retryRequestPrefix, QueuedAt: s.lastTurnAt(), Waits: s.retryDue, Settings: PromptSettings{Model: s.model}}
+}
+
+// lastTurnAt is when s's last turn began. The caller holds mu.
+func (s *webSession) lastTurnAt() time.Time {
+	if n := len(s.turnTimings); n > 0 {
+		return s.turnTimings[n-1].StartedAt
+	}
+	return s.createdAt
+}
+
 // inLineLocked reports whether s has a prompt that nothing but a place, the
 // Thread it starts after or its provider's sign-in holds. What anything else
 // holds (a pause, a Stop, a budget, a compaction, a backup) is not in the
 // line, and the next Thread starts. The caller holds mu.
 func (m *Manager) inLineLocked(s *webSession) bool {
-	return !m.closed && m.backups.hold == nil && !s.removed && s.stage == StageActive && len(s.queue) > 0 &&
-		(!s.queuePaused || s.queue[0].Waits) && !s.takesPlace() && !busy(s.state()) && (!s.compacting || s.conv == nil) &&
-		s.unconfirmed == nil && (!s.refused || s.conv == nil) && !s.budget.Reached && s.ownerStop <= s.queue[0].stopMark
+	q := s.nextPrompt()
+	return q != nil && !m.closed && m.backups.hold == nil && !s.removed && s.stage == StageActive &&
+		(!s.queuePaused || q.Waits) && !s.takesPlace() && !busy(s.state()) && (!s.compacting || s.conv == nil) &&
+		s.unconfirmed == nil && (!s.refused || s.conv == nil) && !s.budget.Reached && s.ownerStop <= q.stopMark
 }
 
 // waitsLocked reports whether s waits to start. The caller holds mu.
 func (m *Manager) waitsLocked(s *webSession) bool {
-	return len(s.queue) > 0 && s.queue[0].Waits && m.inLineLocked(s)
+	q := s.nextPrompt()
+	return q != nil && q.Waits && m.inLineLocked(s)
 }
 
 // canRunLocked reports whether s's provider can run its next prompt: it is
 // not signed out. The caller holds mu.
 func (m *Manager) canRunLocked(s *webSession) bool {
 	model := s.model
-	if q := &s.queue[0]; q.From == nil {
+	if q := s.nextPrompt(); q.From == nil {
 		model = q.Settings.Model
 	}
 	return m.runsLocked(s.provider, model)
@@ -108,11 +139,11 @@ func (m *Manager) waitingLocked(s *webSession) WaitingToStart {
 	case a != nil:
 		return WaitingToStart{Reason: "thread", Thread: a.Thread, Title: a.Title, Ended: a.Ended}
 	case !m.canRunLocked(s):
-		return WaitingToStart{Reason: "account"}
+		return WaitingToStart{Reason: "account", Retry: s.retryDue}
 	case m.awaitsRestartLocked(s):
-		return WaitingToStart{Reason: "restart"}
+		return WaitingToStart{Reason: "restart", Retry: s.retryDue}
 	}
-	return WaitingToStart{Reason: "limit", Limit: m.settings.ThreadLimit}
+	return WaitingToStart{Reason: "limit", Limit: m.settings.ThreadLimit, Retry: s.retryDue}
 }
 
 // mayStartLocked reports whether a turn of s may start with q now: the
@@ -130,7 +161,7 @@ func (m *Manager) mayStartLocked(s *webSession, q *QueuedPrompt) bool {
 		return true
 	}
 	for _, o := range m.sessions {
-		if o != s && (o.takesPlace() || m.nextLocked(o) && lineOrder(o, &o.queue[0], s, q) < 0) {
+		if o != s && (o.takesPlace() || m.nextLocked(o) && lineOrder(o, o.nextPrompt(), s, q) < 0) {
 			free--
 		}
 	}
@@ -159,7 +190,7 @@ func (m *Manager) nextLocked(s *webSession) bool {
 // line goes on after it. What the restart would lose starts before it. The
 // caller holds mu.
 func (m *Manager) awaitsRestartLocked(s *webSession) bool {
-	return m.binary != nil && m.binary.pending() && m.waitsLocked(s) && !s.goesOn(&s.queue[0]) && m.onlyWaitsLocked(s)
+	return m.binary != nil && m.binary.pending() && m.waitsLocked(s) && !s.goesOn(s.nextPrompt()) && m.onlyWaitsLocked(s)
 }
 
 // onlyWaitsLocked reports whether s does nothing but wait to start, with
@@ -204,7 +235,7 @@ func (m *Manager) lookAtLineLocked() {
 	var line []*webSession
 	limit, taken := m.settings.ThreadLimit, 0
 	for _, s := range m.sessions {
-		used = used || s.startAfter != nil || slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.Waits })
+		used = used || s.startAfter != nil || s.retryDue || slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.Waits })
 		if s.startAfter != nil {
 			m.checkAfterLocked(s)
 		}
@@ -217,14 +248,19 @@ func (m *Manager) lookAtLineLocked() {
 		switch {
 		case limit > 0 && s.takesPlace():
 			taken++
-		case len(s.queue) > 0 && (limit > 0 || s.queue[0].Waits) && m.nextLocked(s):
+		case (limit > 0 || m.waitsLocked(s)) && m.nextLocked(s):
 			line = append(line, s)
 		}
 	}
 	m.lineUsed = used
-	slices.SortFunc(line, func(a, b *webSession) int { return lineOrder(a, &a.queue[0], b, &b.queue[0]) })
+	slices.SortFunc(line, func(a, b *webSession) int { return lineOrder(a, a.nextPrompt(), b, b.nextPrompt()) })
 	for i, s := range line {
-		if limit == 0 || taken+i < limit || s.goesOn(&s.queue[0]) {
+		if limit > 0 && taken+i >= limit && !s.goesOn(s.nextPrompt()) {
+			continue
+		}
+		if s.retryDue {
+			m.retryTimerLocked(s, s.retry, 0)
+		} else {
 			m.kickDrainLocked(s)
 		}
 	}
@@ -315,7 +351,7 @@ func (m *Manager) startAfterOf(id, project string) (*store.WebStartAfter, error)
 func (m *Manager) startNow(s *webSession, reqID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.waitsLocked(s) || s.queue[0].RequestID != reqID {
+	if !m.waitsLocked(s) || s.nextPrompt().RequestID != reqID {
 		return false
 	}
 	before := m.summaryLocked(s)
@@ -340,11 +376,7 @@ func (m *Manager) queueResumeLocked(r *interruptedTurn) {
 		s.resuming = false
 		return
 	}
-	at := s.createdAt
-	if n := len(s.turnTimings); n > 0 {
-		at = s.turnTimings[n-1].StartedAt
-	}
-	s.queue = slices.Insert(s.queue, 0, QueuedPrompt{RequestID: resumeRequestPrefix + id, Text: r.prompt(), QueuedAt: at, Waits: true, resume: r,
+	s.queue = slices.Insert(s.queue, 0, QueuedPrompt{RequestID: resumeRequestPrefix + id, Text: r.prompt(), QueuedAt: s.lastTurnAt(), Waits: true, resume: r,
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}})
 	m.lineUsed = true
 	s.resumeTurn = r.state

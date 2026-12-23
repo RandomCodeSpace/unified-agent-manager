@@ -48,6 +48,8 @@ export interface WaitingToStart {
   thread?: string;
   title?: string;
   ended?: 'failed' | 'stopped' | 'interrupted' | 'archived' | 'deleted';
+  /** The retry of the failed turn waits (`retry`), not the queue's first message. */
+  retry?: boolean;
 }
 
 export interface SessionSummary {

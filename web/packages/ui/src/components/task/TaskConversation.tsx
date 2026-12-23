@@ -24,6 +24,7 @@ import {
 import { cn } from '../../lib/cn';
 import { UNKNOWN_FAILURE_SENTENCE, type FailureWords } from '../../lib/failure';
 import { SurfaceScope } from '../../lib/surface';
+import { WAITING, waitingWhy } from '../../lib/tasks';
 import { rerunRequest, type InterruptedCall } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
 import { type HistoryRequest } from '../../state';
@@ -243,9 +244,11 @@ export function TaskConversation({
   const failed = session.state === 'failed';
   const interrupted = session.state === 'interrupted' && !cutCall;
   const retry = failed ? session.retry : undefined;
+  // A due retry that waits for a place says why, where it said when.
+  const waits = !!retry && !!session.waiting?.retry;
   const sentence = failed
     ? retry
-      ? `${why?.cause ?? 'Stopped with an error'}.`
+      ? `${why?.cause ?? 'Stopped with an error'}.${waits ? ` ${WAITING}: ${waitingWhy(session.waiting!)}.` : ''}`
       : (why?.sentence ?? UNKNOWN_FAILURE_SENTENCE)
     : interrupted
       ? interruptedText(session)
@@ -253,11 +256,17 @@ export function TaskConversation({
   const ending = useMemo<TurnEnding | undefined>(
     () =>
       failed
-        ? { word: retry ? 'Retrying' : 'Failed', sentence, retry, detail: failureDetail || undefined, alert: !retry }
+        ? {
+            word: retry ? 'Retrying' : 'Failed',
+            sentence,
+            retry: waits ? undefined : retry,
+            detail: failureDetail || undefined,
+            alert: !retry,
+          }
         : interrupted
           ? { word: 'Interrupted', sentence }
           : undefined,
-    [failed, interrupted, sentence, failureDetail, retry],
+    [failed, interrupted, sentence, failureDetail, retry, waits],
   );
 
   return (

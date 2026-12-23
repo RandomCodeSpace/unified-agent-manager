@@ -55,7 +55,8 @@ export function ComposerQueue({
   if (queue.length > 0 && queue !== shownQueue) setShownQueue(queue);
   const [queueAtMount] = useState(queue.length > 0);
   // The pause does not hold a message that waits to start before the rest of its queue.
-  const paused = !!session.queue_paused && !session.waiting;
+  const waiting = session.waiting?.retry ? undefined : session.waiting;
+  const paused = !!session.queue_paused && !waiting;
   // One waiting message's text, edited in its row; it ends when the message leaves the queue.
   const [queueEdit, setQueueEdit] = useState<{ id: string; text: string } | null>(null);
   if (queueEdit && !queue.some((q) => q.request_id === queueEdit.id)) setQueueEdit(null);
@@ -85,7 +86,7 @@ export function ComposerQueue({
               shownQueue[0]?.unchecked ? (
                 <span className="text-warning">{UNCHECKED}</span>
               ) : (
-                session.waiting && waitingWhy(session.waiting)
+                waiting && waitingWhy(waiting)
               )
             }
             editing={!!queueEdit}
@@ -97,7 +98,7 @@ export function ComposerQueue({
                     {paused ? 'Paused' : session.setup_started_at ? 'Sent after the setup' : 'Sent after compacting'}
                   </span>
                 )}
-                {session.waiting && (
+                {waiting && (
                   <Button
                     size="sm"
                     variant="secondary"
