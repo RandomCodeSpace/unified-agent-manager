@@ -15,8 +15,8 @@ List the cases Playwright discovers in this checkout from the repository
 root after installing the [[contributing/web#Build|web dependencies]].
 
 ```sh
-pnpm --dir web exec playwright test -c e2e --list
-pnpm --dir web exec playwright test -c e2e --list -g 'Stop'
+cd web && pnpm exec playwright test -c e2e --list
+pnpm exec playwright test -c e2e --list -g 'Stop'
 ```
 
 Read the assertions in the matching spec to see what it verifies. Listing

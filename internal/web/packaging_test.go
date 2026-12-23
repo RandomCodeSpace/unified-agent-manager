@@ -98,3 +98,26 @@ func TestEmbeddedFrontendPackaging(t *testing.T) {
 		t.Fatalf("embedded frame policy does not pin its script: %q", policy)
 	}
 }
+
+// Corepack takes the pinned pnpm from the package.json of the folder that pnpm
+// runs in, so make runs it in web/; with pnpm --dir web it takes the newest
+// pnpm, which refuses the pin.
+func TestMakefileRunsPnpmInWeb(t *testing.T) {
+	makefile, err := os.ReadFile("../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	for line := range strings.Lines(string(makefile)) {
+		if !strings.HasPrefix(line, "\t") || !strings.Contains(line, "pnpm ") {
+			continue
+		}
+		runs++
+		if !strings.HasPrefix(line, "\tcd web && ") {
+			t.Errorf("pnpm outside web/: %s", line)
+		}
+	}
+	if runs == 0 {
+		t.Fatal("no pnpm recipe found")
+	}
+}

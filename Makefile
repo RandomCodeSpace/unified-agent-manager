@@ -24,12 +24,14 @@ source-bundle:
 
 # The web interface is a Vite build embedded into the binary from
 # internal/web/dist. Source builds need Node.js; release tags include the bundle.
+# pnpm runs in web/, not with --dir: Corepack takes the pinned version from the
+# package.json of the current folder.
 web/node_modules/.modules.yaml: web/pnpm-lock.yaml web/package.json web/packages/ui/package.json web/pnpm-workspace.yaml
-	pnpm --dir web install --frozen-lockfile
+	cd web && pnpm install --frozen-lockfile
 	@touch $@
 
 web: web/node_modules/.modules.yaml
-	pnpm --dir web run build
+	cd web && pnpm run build
 	$(MAKE) check-web
 
 # Tagged bundles must match the regenerated tree exactly, including extra files.
@@ -58,13 +60,13 @@ test-e2e: build
 	CGO_ENABLED=0 UAM_WEB_TEST_BIN=$(CURDIR)/bin/$(BINARY) go test ./internal/cli/ -run '^TestWebServiceOutlivesLauncherTerminal$$' -count=1 -v
 
 # Run the real Copilot CLI against aimock, a local mock model: no sign-in and
-# no AI credits. Needs node, copilot on PATH and pnpm --dir web install.
+# no AI credits. Needs node, copilot on PATH and pnpm install in web/.
 test-aimock:
 	CGO_ENABLED=0 UAM_AIMOCK_E2E=1 go test ./internal/adapter/copilot/ -run '^TestAimock' -count=1 -v
 
 # The browser regression pack (web/e2e): Chromium drives bin/uam, the real
 # Copilot CLI and aimock. Needs copilot on PATH and Playwright's Chromium
-# (pnpm --dir web exec playwright install chromium). ARGS goes to Playwright,
+# (pnpm exec playwright install chromium in web/). ARGS goes to Playwright,
 # e.g. ARGS='e2e/activity.spec.ts -g Deny'.
 test-ui: build
 	cd web && UAM_E2E_BIN=$(CURDIR)/bin/$(BINARY) pnpm exec playwright test -c e2e $(ARGS)
@@ -81,18 +83,18 @@ cover-web: web/node_modules/.modules.yaml
 	node --experimental-strip-types --test --experimental-test-coverage \
 		--test-reporter=lcov --test-reporter-destination=web/coverage/lcov.info \
 		web/packages/ui/tests/*.test.ts >/dev/null
-	pnpm --dir web run test:dom --coverage
+	cd web && pnpm run test:dom --coverage
 	node --experimental-strip-types web/scripts/coverage-gate.ts --lcov web/coverage/dom/lcov.info --unit-lcov web/coverage/lcov.info
 
 fmt: web/node_modules/.modules.yaml
 	gofmt -w .
-	pnpm --dir web run fmt
+	cd web && pnpm run fmt
 	./scripts/docs index --write
 
 lint: check-docs web/node_modules/.modules.yaml
 	golangci-lint run ./...
-	pnpm --dir web run fmt:check
-	pnpm --dir web run lint
+	cd web && pnpm run fmt:check
+	cd web && pnpm run lint
 
 check-docs:
 	./scripts/docs check
@@ -101,7 +103,7 @@ docs-site:
 	./scripts/docs site --out _site --base /
 
 cpd: web/node_modules/.modules.yaml
-	pnpm --dir web exec jscpd --config ../.jscpd.json --fail-on-empty --no-tips ..
+	cd web && pnpm exec jscpd --config ../.jscpd.json --fail-on-empty --no-tips ..
 
 tidy:
 	go mod tidy

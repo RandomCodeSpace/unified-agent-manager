@@ -46,7 +46,7 @@ demonstrate coverage for that area.
 
 ## Real Copilot CLI against a mock model
 
-With Node and `copilot` on PATH, run `pnpm --dir web install --frozen-lockfile`
+With Node and `copilot` on PATH, run `pnpm install --frozen-lockfile` in `web/`
 and `make test-aimock`. This checks the adapter against the installed CLI
 using a disposable home and a local model. It needs no Copilot account.
 
@@ -56,7 +56,7 @@ Playwright drives the built service through Chromium with the same local
 model setup. Install Chromium once, then select a case.
 
 ```sh
-pnpm --dir web exec playwright install chromium
+(cd web && pnpm exec playwright install chromium)
 make test-ui ARGS='e2e/activity.spec.ts -g Deny'
 ```
 
