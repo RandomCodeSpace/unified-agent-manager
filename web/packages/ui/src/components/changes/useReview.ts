@@ -8,6 +8,7 @@ import {
   parseReview,
   reviewKey,
   serializeReview,
+  viewState,
   type Review,
   type ReviewComment,
 } from '../../lib/review';
@@ -99,5 +100,6 @@ export function useReview(session: SessionSummary) {
     (id: string) => updateReview((r) => ({ ...r, comments: r.comments.filter((c) => c.id !== id) })),
     [updateReview],
   );
-  return { review, comments, toggleViewed, addComment, removeComment, sending, sendNote, sendComments };
+  const viewed = (f: ChangeFile) => viewState(review, f);
+  return { viewed, comments, toggleViewed, addComment, removeComment, sending, sendNote, sendComments };
 }

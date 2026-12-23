@@ -1,19 +1,18 @@
-import { Fragment, useEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { ChevronDown, ChevronUp, FileDiff, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { FileDiff, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
 import { LIVE, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
-import { LARGE_CHANGE, viewState } from '../lib/review';
 import { CommentBatch } from './changes/comments';
-import { FileRow, GroupHead, OtherFiles, byFolder } from './changes/files';
+import { FilesPane } from './changes/filesPane';
+import { FileSteps, HeadCounts } from './changes/head';
 import { OpenFile } from './changes/openFile';
 import { RevertDialog, useRevert } from './changes/revert';
 import { useChanges } from './changes/useChanges';
 import { useReview } from './changes/useReview';
 import { useShownFile, type ChangesPlace, type ChangesTurn } from './changes/useShownFile';
-import { LineCounts, Note, Skeleton } from './common';
+import { Note } from './common';
 import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button } from './ui/button';
-import { Segmented } from './ui/segmented';
 import { Tip } from './ui/tooltip';
 
 /**
@@ -68,26 +67,14 @@ export function ChangesSheet({
     closeRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const { data, error, files, reread } = useChanges({
-    session,
-    changes,
-    changesError,
-    isDefaultPending,
-    open,
-    active,
-    onChanges,
-  });
-  const countsKnown = files.every((f) => !f.counts_unknown);
-  const adds = files.reduce((n, f) => n + f.additions, 0);
-  const dels = files.reduce((n, f) => n + f.deletions, 0);
-  const { review, comments, toggleViewed, addComment, removeComment, sending, sendNote, sendComments } =
-    useReview(session);
-  const viewedCount = files.filter((f) => viewState(review, f) === 'viewed').length;
-  const editable = !readOnly(session);
-  const working = LIVE.includes(session.state);
-  const { filter, setFilter, groups, listed, committedCount, at, openFile, show, step, draftLine, body, keepPlace } =
-    useShownFile({ session, loaded: !!data, files, turn, memory });
+  const list = useChanges({ session, changes, changesError, isDefaultPending, open, active, onChanges });
+  const { data, files, reread } = list;
+  const review = useReview(session);
+  const { viewed, comments } = review;
+  const shown = useShownFile({ session, loaded: !!data, files, turn, memory });
+  const { listed, at, openFile } = shown;
   const { revertible, revert, revertError, confirm, reverting, revertFile } = useRevert(session, reread);
+  const editable = !readOnly(session);
 
   return (
     <SidePanel
@@ -104,57 +91,15 @@ export function ChangesSheet({
         <FileDiff aria-hidden="true" className="size-4 shrink-0 text-muted" />
         <span className="shrink-0 text-title text-ink">Changes</span>
         {data?.supported ? (
-          <span className="min-w-0 flex-1 truncate text-caption tabular-nums text-muted">
-            {files.length} {files.length === 1 ? 'file' : 'files'}
-            {countsKnown && (adds > 0 || dels > 0) && (
-              <>
-                {' '}
-                · <LineCounts additions={adds} deletions={dels} />
-              </>
-            )}
-            {committedCount > 0 && <span className="@max-[520px]/changes:sr-only"> · {committedCount} committed</span>}
-            {viewedCount > 0 && (
-              <span className="@max-[440px]/changes:sr-only">
-                {' '}
-                ·{' '}
-                <span>
-                  {viewedCount} of {files.length} viewed
-                </span>
-              </span>
-            )}
-          </span>
+          <HeadCounts
+            files={files}
+            committedCount={shown.committedCount}
+            viewedCount={files.filter((f) => viewed(f) === 'viewed').length}
+          />
         ) : (
           <span className="flex-1" />
         )}
-        {openFile && listed.length > 1 && (
-          <span className="flex shrink-0 items-center">
-            <span className="sr-only">
-              {at + 1} of {listed.length}
-            </span>
-            <Tip label="Previous file">
-              <Button
-                size="icon-md"
-                aria-label="Previous file"
-                className="text-muted"
-                aria-disabled={at === 0 || undefined}
-                onClick={() => step(-1)}
-              >
-                <ChevronUp />
-              </Button>
-            </Tip>
-            <Tip label="Next file">
-              <Button
-                size="icon-md"
-                aria-label="Next file"
-                className="text-muted"
-                aria-disabled={at === listed.length - 1 || undefined}
-                onClick={() => step(1)}
-              >
-                <ChevronDown />
-              </Button>
-            </Tip>
-          </span>
-        )}
+        {openFile && listed.length > 1 && <FileSteps at={at} count={listed.length} step={shown.step} />}
         <Tip label="Refresh">
           <Button size="icon-md" aria-label="Refresh" className="text-muted" onClick={reread}>
             <RefreshCw />
@@ -188,145 +133,21 @@ export function ChangesSheet({
         </Note>
       )}
       <div className={cn('flex min-h-0 flex-1', !expanded && 'flex-col')}>
-        <div
-          className={cn(
-            '@container/files flex min-h-0 min-w-0 flex-col',
-            !openFile
-              ? 'flex-1'
-              : expanded
-                ? 'w-[28%] min-w-80 bg-rail pt-2'
-                : 'max-h-[40%] shrink-0 border-b border-hairline',
-          )}
-        >
-          {/* The evidence is the last turn's: an older turn's files show without it. */}
-          {(!turn || turn.latest) && evidence}
-          {data?.supported && data.reason && (
-            <Note tone="warn" className="shrink-0 px-3 pb-1">
-              {data.reason.charAt(0).toUpperCase() + data.reason.slice(1)}.
-            </Note>
-          )}
-          {countsKnown && adds + dels > LARGE_CHANGE && (
-            <Note tone="warn" className="shrink-0 px-3 pb-1">
-              Large change: {adds + dels} lines. Reviews catch the most under about {LARGE_CHANGE} lines, so go file by
-              file and mark each one viewed.
-            </Note>
-          )}
-          {committedCount > 0 && (
-            <Segmented
-              size="sm"
-              aria-label="Show files"
-              className="mx-3 mb-2 self-start whitespace-nowrap @max-[420px]/files:[&_[role=radio]]:px-1.5"
-              value={filter}
-              onValueChange={(v) => setFilter(v as typeof filter)}
-              items={[
-                {
-                  value: 'all',
-                  label: (
-                    <>
-                      All{' '}
-                      <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">{files.length}</span>
-                    </>
-                  ),
-                },
-                {
-                  value: 'open',
-                  label: (
-                    <>
-                      Not committed{' '}
-                      <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">
-                        {files.length - committedCount}
-                      </span>
-                    </>
-                  ),
-                  disabled: files.length === committedCount,
-                },
-                {
-                  value: 'committed',
-                  label: (
-                    <>
-                      Committed{' '}
-                      <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">{committedCount}</span>
-                    </>
-                  ),
-                },
-              ]}
-            />
-          )}
-          <div
-            ref={body}
-            className="min-h-40 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3"
-            aria-busy={!data && !error ? true : undefined}
-            onScroll={keepPlace}
-          >
-            {error && (
-              <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 flex-1">Could not load the changes: {error}</span>
-                <Button size="sm" variant="secondary" onClick={reread}>
-                  Retry
-                </Button>
-              </Note>
-            )}
-            {!data && !error && (
-              <Skeleton label="Loading the changes…" rows={3} className="gap-2" rowClassName="h-6 w-full" />
-            )}
-            {data && !data.supported && <Note>{data.reason || 'Not available for this thread.'}</Note>}
-            {data?.supported && files.length === 0 && (
-              <Note>
-                No changes attributed to this thread: no file its edit tools touched or its session tracking listed
-                still differs from how it was when the thread started.
-              </Note>
-            )}
-            {listed.length > 0 && (
-              <nav aria-label="Changed files" className="-mx-2 flex flex-col gap-2">
-                {groups.map((g) => (
-                  <div key={g.key} className="flex flex-col">
-                    {g.key !== 'all' && (
-                      <GroupHead
-                        group={g.key}
-                        files={g.files}
-                        commits={g.key === 'committed' ? data?.commits : undefined}
-                      />
-                    )}
-                    {byFolder(g.files).map((folder) => (
-                      <Fragment key={folder.dir}>
-                        {folder.dir && (
-                          <p
-                            className="truncate px-2 pt-1.5 pb-0.5 font-mono text-code-sm text-muted"
-                            translate="no"
-                            title={folder.dir}
-                          >
-                            {folder.dir}
-                          </p>
-                        )}
-                        <ul className="flex flex-col">
-                          {folder.files.map((f) => (
-                            <FileRow
-                              key={f.path}
-                              file={f}
-                              current={openFile?.path === f.path}
-                              viewed={viewState(review, f)}
-                              comments={comments.filter((c) => c.path === f.path).length}
-                              onOpen={() => show(f.path)}
-                              onViewed={(v) => toggleViewed(f, v)}
-                            />
-                          ))}
-                        </ul>
-                      </Fragment>
-                    ))}
-                  </div>
-                ))}
-              </nav>
-            )}
-            {data?.supported && !!data.others?.length && <OtherFiles files={data.others} />}
-          </div>
-        </div>
+        <FilesPane
+          list={list}
+          shown={shown}
+          review={review}
+          expanded={expanded}
+          // The evidence is the last turn's: an older turn's files show without it.
+          evidence={(!turn || turn.latest) && evidence}
+        />
         {openFile && (
           <OpenFile
             key={openFile.path}
             sessionId={session.id}
             file={openFile}
-            viewed={viewState(review, openFile)}
-            onViewed={(v) => toggleViewed(openFile, v)}
+            viewed={viewed(openFile)}
+            onViewed={(v) => review.toggleViewed(openFile, v)}
             // Files are repository paths; the viewer opens them in the Thread's folder, and nothing outside it.
             onOpenFile={
               openFile.path.startsWith(data?.prefix ?? '')
@@ -334,24 +155,24 @@ export function ChangesSheet({
                 : undefined
             }
             comments={comments}
-            onComment={editable ? addComment : undefined}
-            onRemoveComment={removeComment}
+            onComment={editable ? review.addComment : undefined}
+            onRemoveComment={review.removeComment}
             // Session tracking does not prove who wrote a file, so only edit-tool changes revert, and only those the service will.
             onRevert={revertible(openFile) ? (hunk) => revert(openFile.path, hunk) : undefined}
             onRevertFile={revertible(openFile) ? () => confirm.ask(openFile) : undefined}
-            draftLine={draftLine}
+            draftLine={shown.draftLine}
           />
         )}
       </div>
-      {editable && (comments.length > 0 || sendNote) && (
+      {editable && (comments.length > 0 || review.sendNote) && (
         <CommentBatch
           comments={comments}
-          working={working}
-          sending={sending}
-          note={sendNote}
-          onOpen={show}
-          onRemove={removeComment}
-          onSend={sendComments}
+          working={LIVE.includes(session.state)}
+          sending={review.sending}
+          note={review.sendNote}
+          onOpen={shown.show}
+          onRemove={review.removeComment}
+          onSend={review.sendComments}
         />
       )}
       <RevertDialog confirm={confirm} reverting={reverting} revertFile={revertFile} />

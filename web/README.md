@@ -64,3 +64,7 @@ Start with [[design/tokens]] for interface topics and the theme,
 Each Settings page is a module of `packages/ui/src/components/settings/`:
 its rows, and the words with which **Find a setting** finds them. A new
 setting changes its page only. `parts.tsx` has the shared rows.
+
+`Changes.tsx` shows the whole of Changes. Its parts are in
+`components/changes/`: `use*.ts` have the state, `revert.tsx` has what can
+lose work, and `fileView.tsx`, `rows.tsx` and `hunk.tsx` draw a diff.

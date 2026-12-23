@@ -81,7 +81,7 @@ async function components(api, environment = {}) {
     },
   };
   const client = api;
-  const inPlace = new Set(['RevertDialog']);
+  const inPlace = new Set(['HeadCounts', 'FileSteps', 'FilesPane', 'RevertDialog']);
   const names = [
     'ChevronDown',
     'ChevronLeft',

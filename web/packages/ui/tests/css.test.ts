@@ -663,12 +663,12 @@ const LOOKS = [
     false,
   ],
   [
-    'components/Changes.tsx',
+    'components/changes/head.tsx',
     /<span className="min-w-0 flex-1 truncate text-caption tabular-nums text-muted">\s*\{files\.length\}/,
     'the Changes head count stays on one line, its later facts leaving first in a narrow panel',
   ],
   [
-    'components/Changes.tsx',
+    'components/changes/filesPane.tsx',
     /className="mx-3 mb-2 self-start whitespace-nowrap /,
     "the file filter's labels never wrap to a second line",
   ],

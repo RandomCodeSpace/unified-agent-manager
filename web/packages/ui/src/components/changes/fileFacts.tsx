@@ -47,3 +47,11 @@ export function Counts({ file: f }: Readonly<{ file: ChangeFile }>) {
     </span>
   );
 }
+
+/** The line counts of these files together, and whether every one of them has counts. */
+export function totals(files: ChangeFile[]) {
+  const countsKnown = files.every((f) => !f.counts_unknown);
+  const adds = files.reduce((n, f) => n + f.additions, 0);
+  const dels = files.reduce((n, f) => n + f.deletions, 0);
+  return { countsKnown, adds, dels };
+}
