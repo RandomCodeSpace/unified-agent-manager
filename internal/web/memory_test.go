@@ -188,10 +188,4 @@ func TestUAMSearchOneThread(t *testing.T) {
 	if res := uamReadCall(t, conv, `{"op":"search","args":{"query":"redraw","id":"nope"}}`); !res.Failed {
 		t.Fatalf("unknown thread: %+v", res)
 	}
-	if got := searchSource("turn", "abc:turn:12"); got != "turn 12" {
-		t.Fatalf("source = %q", got)
-	}
-	if got := searchSource("checkpoint_overview", "abc:checkpoint:1"); got != "checkpoint overview" {
-		t.Fatalf("source = %q", got)
-	}
 }

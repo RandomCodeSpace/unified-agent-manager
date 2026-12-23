@@ -15,6 +15,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Unsaved git work (docs/guide/threads.md): for each repository holding a Task's
@@ -26,14 +27,8 @@ import (
 // Projects' branches: when a turn ends, after Commit, Pull and Init, when a
 // page loads past the branch TTL, and after Push.
 
-// GitPending is a repository's unsaved work: Uncommitted counts changed
-// tracked files, Unpushed the commits HEAD has that no remote-tracking
-// branch has. A repository without remotes has nowhere to push, so its
-// commits do not count.
-type GitPending struct {
-	Uncommitted int `json:"uncommitted"`
-	Unpushed    int `json:"unpushed"`
-}
+// GitPending is a repository's unsaved work.
+type GitPending = feature.GitPending
 
 // maxPendingStatus bounds the status output a count reads; past it the
 // count is of the files read.
