@@ -1,4 +1,4 @@
-// The card a Thread shows for each Thread it started, the caption of the turn uam wakes it with, and a stopped child that wakes nothing.
+// The card a Thread shows for each Thread it started, the line of the turn uam wakes it with, and a stopped child that wakes nothing.
 import { askArgs, conversation, expect, send, startThread, test, threadState, rowName } from './harness';
 import type { Page } from '@playwright/test';
 import { script, spawn } from './activity-helpers';
@@ -14,7 +14,7 @@ async function start(page: Page) {
   await expect(answer).toBeHidden();
 }
 
-test('a started Thread is one live card in its parent: its question with Answer, then its end and events; its notes are no lines and the wake turn is a uam caption', async ({
+test('a started Thread is one live card in its parent: its question with Answer, then its end and events; the wake turn starts with one line that says how it ended', async ({
   page,
   project,
   model,
@@ -88,7 +88,7 @@ test('a started Thread is one live card in its parent: its question with Answer,
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Port noted.')).toBeVisible();
 
-  // The child's end wakes the parent: a uam caption, and the card in place with what happened.
+  // The child's end wakes the parent: one quiet line, and the card in place with what happened.
   await page.goto(parent);
   await expect(conv.getByText('Child finished.')).toBeVisible();
   await expect(card.getByText('Completed', { exact: true })).toBeVisible();
@@ -101,8 +101,8 @@ test('a started Thread is one live card in its parent: its question with Answer,
   await expect(events.getByText(/Which port\? · you answered 8080/)).toBeVisible();
   await expect(events.getByText(/^Turn ended · completed/)).toBeVisible();
   await expect(conv.getByText(/got the owner's answer|waits for the owner|ended its turn/)).toHaveCount(0);
-  const caption = conv.getByRole('note').filter({ hasText: 'UAM woke this thread:' });
-  await expect(caption).toHaveText(/^UAM woke this thread: Port helper finished · /);
+  const line = conv.locator('[data-arrival]');
+  await expect(line).toHaveText(/^Port helper\s*finished: Port noted\.\s*\d/);
   await expect(conv.getByText(WAKE, { exact: false })).toHaveCount(0);
   await expect(conv.getByRole('button', { name: 'Edit message' })).toHaveCount(1);
   // The agent still got the notes the transcript no longer draws.
@@ -142,7 +142,8 @@ test("stopping a started Thread does not wake its parent: the card says Stopped 
   await page.goto(parent);
   await expect(card.getByText('Stopped by you', { exact: true })).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(conv.getByRole('note').filter({ hasText: 'UAM woke this thread:' })).toHaveCount(0);
+  const line = conv.locator('[data-arrival]');
+  await expect(line).toHaveCount(0);
 
   // The owner's next message brings the note; no wake turn ran before it.
   await send(page, 'what happened');
@@ -152,4 +153,5 @@ test("stopping a started Thread does not wake its parent: the card says Stopped 
   );
   expect(model.served().filter((s) => s.fixture === `reply ${WAKE}`)).toHaveLength(0);
   await expect(conv.getByText(/stopped by the owner/)).toHaveCount(0);
+  await expect(line).toHaveText(/^Slow helper\s*was stopped by you/);
 });

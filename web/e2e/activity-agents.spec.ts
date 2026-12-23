@@ -96,13 +96,23 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   const conv = conversation(page);
   await expect(conv.getByText('Subagent said 3.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(conv.getByText('There are 3 files.')).toHaveCount(0);
+  // Its end is one quiet line before the words that follow from it; its reply opens there, and nothing else of it shows.
+  const line = conv.locator('[data-arrival]');
+  await expect(line).toHaveText(/^Count files\s*finished: There are 3 files\.\s*\d/);
+  expect((await line.boundingBox())!.y).toBeLessThan((await conv.getByText('Subagent said 3.').boundingBox())!.y);
+  await expect(conv.getByRole('paragraph').filter({ hasText: 'There are 3 files.' })).toHaveCount(0);
+  await line.getByRole('button', { name: /^finished: / }).click();
+  await expect(line.getByRole('paragraph')).toHaveText('There are 3 files.');
+  await line.getByRole('button', { name: /^finished: / }).click();
   await expect(conv.getByRole('button', { name: /sleep 4; echo 3/ })).toHaveCount(0);
   await expect(agentsSection(page).getByRole('button', { name: 'Agents, 1 agent. Show the subagents' })).toBeVisible();
   await agentsSection(page).getByRole('button', { name: '1 finished' }).click();
   // A background subagent that finished its work waits idle.
   await expect(agentRow(page, 'Count files', /^(finished|idle)$/)).toBeVisible();
 
+  // The name on the line opens the subagent's view.
+  await line.getByRole('button', { name: 'Count files', exact: true }).click();
+  await expect(page).toHaveURL(subUrl);
   await page.goto(subUrl);
   await expect(page.getByRole('region', { name: /^Transcript of / }).getByText('There are 3 files.')).toBeVisible();
 });
