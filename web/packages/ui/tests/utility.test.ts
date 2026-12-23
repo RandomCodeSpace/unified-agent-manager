@@ -27,11 +27,9 @@ const call = (id, day = '2026-10-01') => ({
 
 test('purposes and outcomes read as words', () => {
   assert.equal(purposeLabel('title'), 'Thread title');
-  assert.equal(purposeLabel('commit-message'), 'Commit message');
-  assert.equal(purposeLabel('done-check'), 'Thread done check');
-  assert.equal(purposeLabel('decision-suggest-reply'), 'Suggested replies');
+  assert.equal(purposeLabel('suggest-replies'), 'Suggested replies');
   assert.equal(purposeLabel('decision-title-check'), 'Title check');
-  assert.equal(purposeLabel('some-new-job'), 'some new job');
+  assert.equal(purposeLabel('commit-message'), 'commit message');
   assert.equal(outcomeLabel({ outcome: 'skipped', reason: 'daily_limit' }), 'Skipped: daily limit');
   assert.equal(outcomeLabel({ outcome: 'skipped', reason: 'off' }), 'Skipped: Background AI off');
   assert.equal(outcomeLabel({ outcome: 'skipped', reason: 'invalid_streak' }), 'Skipped: repeated unusable answers');

@@ -98,7 +98,7 @@ func TestUtilityCallsAreLoggedAndCapped(t *testing.T) {
 	if l := again.UtilityLog(0, 1); !l.Today.Paused || l.Today.Limit != 0 {
 		t.Fatalf("today with the limit at 0 = %+v", l.Today)
 	}
-	_, err := again.runUtility(context.Background(), UtilityCall{Purpose: purposeMRDescription}, "p", nil)
+	_, err := again.runUtility(context.Background(), UtilityCall{Purpose: purposeSuggestReplies}, "p", nil)
 	if e, ok := errors.AsType[*Error](err); !ok || e.Code != codeUtilityPaused || !strings.Contains(e.Message, "Background AI is off") || utilityFailed("the triage", err) != e {
 		t.Fatalf("call with the limit at 0 = %v", err)
 	}
@@ -165,7 +165,7 @@ func TestUtilityLogPagesAndRetention(t *testing.T) {
 	noErr(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600))
 	m := startManager(t, st)
 	for i := range 5 {
-		m.utility.add(UtilityCall{At: now, Purpose: purposeConfigurationDraft, Outcome: utilityOK, PromptChars: i})
+		m.utility.add(UtilityCall{At: now, Purpose: purposeBranchName, Outcome: utilityOK, PromptChars: i})
 	}
 	l := m.UtilityLog(0, 2)
 	if len(l.Calls) != 2 || l.Calls[0].ID != 7 || l.Calls[1].ID != 6 || l.Next != 6 {
@@ -274,12 +274,12 @@ func TestUtilityInvalidPauseRebuilt(t *testing.T) {
 	m := startManager(t, st)
 	now := time.Now()
 	for i := 0; i < 4; i++ {
-		m.utility.reserve(now, purposeMRDescription, 400, false)
-		m.utility.add(UtilityCall{At: now, Purpose: purposeMRDescription, Outcome: utilityOK, Valid: new(false), Fallback: true})
+		m.utility.reserve(now, purposeSuggestReplies, 400, false)
+		m.utility.add(UtilityCall{At: now, Purpose: purposeSuggestReplies, Outcome: utilityOK, Valid: new(false), Fallback: true})
 	}
 	noErr(t, m.Shutdown(context.Background()))
 	again := startManager(t, st)
-	if reason := again.utility.reserve(now, purposeMRDescription, 400, false); reason != skippedInvalid {
+	if reason := again.utility.reserve(now, purposeSuggestReplies, 400, false); reason != skippedInvalid {
 		t.Fatalf("reason=%q", reason)
 	}
 }
@@ -293,12 +293,12 @@ func TestUtilityInvalidPauseShownAndLoggedOnce(t *testing.T) {
 	m := startManager(t, st)
 	now := time.Now()
 	for i := 0; i < 4; i++ {
-		m.utility.reserve(now, purposeMRDescription, 400, false)
-		m.utility.add(UtilityCall{At: now, Purpose: purposeMRDescription, Outcome: utilityOK, Valid: new(false), Fallback: true})
+		m.utility.reserve(now, purposeSuggestReplies, 400, false)
+		m.utility.add(UtilityCall{At: now, Purpose: purposeSuggestReplies, Outcome: utilityOK, Valid: new(false), Fallback: true})
 	}
 	run := func(m *Manager) {
 		t.Helper()
-		_, err := m.runUtility(context.Background(), UtilityCall{Purpose: purposeMRDescription}, "p", func(context.Context, func(agentapi.UtilityUsage)) (string, error) {
+		_, err := m.runUtility(context.Background(), UtilityCall{Purpose: purposeSuggestReplies}, "p", func(context.Context, func(agentapi.UtilityUsage)) (string, error) {
 			t.Fatal("a paused purpose ran")
 			return "", nil
 		})
@@ -322,7 +322,7 @@ func TestUtilityInvalidPauseShownAndLoggedOnce(t *testing.T) {
 	if n := skipped(m); n != 1 {
 		t.Fatalf("skipped entries = %d, want 1", n)
 	}
-	if got := log.Today.PausedPurposes; len(got) != 1 || got[0] != purposeMRDescription || log.Today.Paused {
+	if got := log.Today.PausedPurposes; len(got) != 1 || got[0] != purposeSuggestReplies || log.Today.Paused {
 		t.Fatalf("today=%+v", log.Today)
 	}
 	noErr(t, m.Shutdown(context.Background()))

@@ -39,12 +39,8 @@ const (
 	charsPerToken = 4
 )
 
-// The purposes of Utility calls.
-const (
-	purposeTitle              = "title"
-	purposeConfigurationDraft = "configuration-draft"
-	purposeMRDescription      = "mr-description"
-)
+// purposeTitle is the purpose of the Utility calls that name a Thread.
+const purposeTitle = "title"
 
 // The outcomes of Utility calls, and why one was skipped.
 const (

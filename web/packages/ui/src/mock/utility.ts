@@ -21,7 +21,7 @@ export function seedUtility(limit: number): UtilityCall[] {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   const tasks = ['t1', 't2', 't3', 't4', 't5'];
-  const purposes = ['title', 'suggest-replies', 'outcome', 'title', 'configuration-draft'];
+  const purposes = ['title', 'suggest-replies', 'memory-notes', 'title', 'branch-name'];
   const day = (back: number, count: number, extra: (c: UtilityCall, i: number) => void) => {
     const base = new Date(start);
     base.setDate(base.getDate() - back);
@@ -37,9 +37,7 @@ export function seedUtility(limit: number): UtilityCall[] {
         purpose,
         provider: 'copilot',
         model: 'gpt-6-luna',
-        ...(purpose === 'configuration-draft'
-          ? { project_id: 'p1' }
-          : { task_id: tasks[i % tasks.length], project_id: 'p1' }),
+        ...(purpose === 'branch-name' ? { project_id: 'p1' } : { task_id: tasks[i % tasks.length], project_id: 'p1' }),
         prompt_chars: prompt,
         reply_chars: reply,
         input_tokens: 180 + Math.ceil(prompt / 4),
@@ -48,7 +46,6 @@ export function seedUtility(limit: number): UtilityCall[] {
         duration_ms: 700 + ((i * 131) % 2400),
         outcome: 'ok',
       };
-      if (purpose === 'outcome') Object.assign(c, { answer: 'Fixed the test', valid: true });
       if (purpose === 'suggest-replies')
         Object.assign(c, { valid: false, retry: true, fallback: true, reason: 'invalid_answer' });
       extra(c, i);

@@ -290,6 +290,7 @@ func TestUAMCountsRoundTrip(t *testing.T) {
 	m.count("forks")
 	m.countN("trail_notes", 3)
 	m.countN("nothing", 0)
+	m.count("drawing.save") // an older version's count
 	m.counts.save()
 
 	var back uamCounts

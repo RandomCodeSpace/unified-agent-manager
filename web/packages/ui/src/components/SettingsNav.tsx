@@ -172,10 +172,6 @@ export const SETTINGS_PAGES: readonly (Page & { group: Group })[] = SETTINGS_GRO
   group.pages.map((page) => ({ ...page, group })),
 );
 
-export function isSettingsPage(id: unknown): id is SettingsPage {
-  return SETTINGS_PAGES.some((page) => page.id === id);
-}
-
 /** Where a page is: its group and label, or its label alone for a page that is its own group (Features). */
 export function pagePath(page: Page & { group: Group }): string {
   return page.group.label === page.label ? page.label : `${page.group.label} › ${page.label}`;

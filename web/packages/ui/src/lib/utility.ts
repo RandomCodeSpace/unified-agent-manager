@@ -3,28 +3,17 @@
 import type { UtilityCall, UtilityDay } from '../api';
 import { formatCount, formatCredits } from './cost.ts';
 
+// A purpose of an older version, still in the 30-day log, has no entry: it reads as words.
 const PURPOSES: Record<string, string> = {
   title: 'Thread title',
-  // Made only by older versions; their calls stay in the 30-day log.
-  'subagent-summary': 'Subagent summary',
-  // Made only by older versions; their calls stay in the 30-day log.
-  'commit-message': 'Commit message',
-  'configuration-draft': 'Configuration draft',
-  'mr-description': 'Merge request description',
   'memory-notes': 'Memory notes',
   'subagent-label': 'Subagent name',
   'branch-name': 'Branch name',
   'suggest-replies': 'Suggested replies',
-  // Made only by older versions; their calls stay in the 30-day log.
-  'decision-suggest-reply': 'Suggested replies',
-  outcome: 'Outcome line',
   'decision-ci-failure-kind': 'CI failure kind',
   'decision-settle': 'Settle suggestion',
-  'decision-held-request': 'Held request review',
   'decision-title-check': 'Title check',
   'spec-suggest': 'Extension suggestions',
-  // Made only by older versions; their calls stay in the 30-day log.
-  'done-check': 'Thread done check',
 };
 
 /** "Task title" for `title`; an unknown purpose reads as words. */
