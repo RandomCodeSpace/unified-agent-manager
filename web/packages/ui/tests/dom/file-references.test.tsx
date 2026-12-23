@@ -482,8 +482,12 @@ test('two files of one other project are told apart by its folders, and its name
   expect(shown).toEqual(['Shop a/twin.md', 'Shop b/twin.md', 'Shop GUIDE.md', 'GUIDE.md']);
 });
 
-for (const gone of [path, 'shots/view.png'])
-  test(`the panel says in one sentence that ${gone} is gone, and the link stays`, async () => {
+for (const [gone, role, name] of [
+  [path, 'complementary', `Preview ${path}`],
+  // An image is over the page, so it is there that it is missed.
+  ['shots/view.png', 'dialog', 'view.png'],
+] as const)
+  test(`one sentence says that ${gone} is gone, and the link stays`, async () => {
     vi.mocked(fetch).mockImplementation(async (input) => {
       if (String(input).endsWith('/files/resolve'))
         return Response.json({ files: [{ path: gone, exists: true, kind: 'file' }] });
@@ -491,12 +495,13 @@ for (const gone of [path, 'shots/view.png'])
     });
     render(<Conversation entries={[{ ...items[1], text: `See \`${gone}\`.` }]} />);
     fireEvent.click(await screen.findByRole('link', { name: `Open ${gone}` }));
-    const panel = await screen.findByRole('complementary', { name: `Preview ${gone.split('/').pop()}` });
+    const panel = await screen.findByRole(role, { name });
     expect(await within(panel).findByText('This file is no longer available.')).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    const panels = [...screen.queryAllByRole('complementary'), ...screen.queryAllByRole('dialog')];
+    expect(panels.map((el) => el === panel)).toEqual([true]);
     // Nothing is offered for a file that is not there.
     expect(within(panel).queryByRole('link')).toBeNull();
-    expect(screen.getByRole('link', { name: `Open ${gone}` })).toBeTruthy();
+    expect(screen.getByRole('link', { name: `Open ${gone}`, hidden: true })).toBeTruthy();
   });
 
 test('in a table a file is the same chip, never cut; one that is gone is code with its folder muted', async () => {
@@ -869,6 +874,32 @@ test('a cited line shows before the changes of its file, and no new version take
   // The link again.
   view.rerender(drawn('2', { top: 400 }));
   expect([marked(), ...sought]).toEqual(['20', '20', '5', '20']);
+});
+
+test('back in front, a changed file has its marks at once and asks for its diff again only for another version', async () => {
+  let diffs = 0;
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    if (String(input).includes('/changes')) {
+      diffs++;
+      return Response.json({ path: 'a.txt', patch: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n' });
+    }
+    return new Response(init?.method === 'HEAD' ? null : 'new\n', {
+      headers: { 'Content-Type': 'text/plain', 'Content-Length': '4' },
+    });
+  });
+  const target: PreviewTarget = { url: '/f/a.txt', name: 'a.txt', path: 'a.txt' };
+  const drawn = (behind: boolean, digest = '1') => (
+    <OpenFile target={target} behind={behind} changes={listed({ path: 'a.txt', digest })} />
+  );
+  const view = render(drawn(false));
+  await screen.findByText('Change 1 of 1');
+  view.rerender(drawn(true));
+  view.rerender(drawn(false));
+  expect(screen.getByText('Change 1 of 1')).toBeTruthy();
+  await act(async () => {});
+  expect(diffs).toBe(1);
+  view.rerender(drawn(false, '2'));
+  await waitFor(() => expect(diffs).toBe(2));
 });
 
 test('a line is one of the source: a link to it shows that of Markdown and of a page', async () => {

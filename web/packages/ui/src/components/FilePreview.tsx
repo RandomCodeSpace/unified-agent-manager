@@ -61,7 +61,8 @@ function useLens(sessionId: string, file: ChangeFile | undefined, text: string |
   // refuses to revert (as in Changes).
   const revertible = !file?.session_tracked && !file?.no_revert;
   useEffect(() => {
-    if (!key || !changed) return;
+    // It is here already as its tab comes back to the front.
+    if (!key || !changed || lens?.key === key) return;
     const controller = new AbortController();
     void Promise.all([api.changeFile(sessionId, 'task', changed, controller.signal), import('diff')]).then(
       ([diff, { parsePatch }]) => {
@@ -71,7 +72,7 @@ function useLens(sessionId: string, file: ChangeFile | undefined, text: string |
       () => {},
     );
     return () => controller.abort();
-  }, [api, sessionId, changed, key]);
+  }, [api, sessionId, changed, key, lens?.key]);
   return key && lens && lens.path === changed ? { ...lens, revertible } : null;
 }
 
@@ -305,21 +306,25 @@ export function FilePreview({
   // Another line of it is no other file.
   const address = target.url?.replace(/#.*$/, '');
   const sourceKey = framed && view === 'source' && address ? `${address}#${selection.revision ?? 0}` : '';
-  const [source, setSource] = useState<{ url: string; text?: string; truncated?: boolean; error?: string } | null>(
-    null,
-  );
+  const [source, setSource] = useState<{
+    url: string;
+    key?: string;
+    text?: string;
+    truncated?: boolean;
+    error?: string;
+  } | null>(null);
   useEffect(() => {
     const url = address;
-    if (!sourceKey || !url) return;
+    if (!sourceKey || !url || source?.key === sourceKey) return;
     const controller = new AbortController();
     api.filePreview(url, controller.signal, undefined, true).then(
-      (read) => setSource({ url, text: read.text ?? '', truncated: read.truncated }),
+      (read) => setSource({ url, key: sourceKey, text: read.text ?? '', truncated: read.truncated }),
       (e: unknown) => {
         if (!controller.signal.aborted) setSource({ url, error: describeError(e) });
       },
     );
     return () => controller.abort();
-  }, [api, sourceKey, address]);
+  }, [api, sourceKey, address, source?.key]);
   const { published } = target;
   const image = !error && (target.image || file?.kind === 'image');
   const temporary = target.temporary || target.tempPath !== undefined;
@@ -353,7 +358,8 @@ export function FilePreview({
       </a>
     </>
   );
-  if (image && target.url) {
+  // An image over the page stays there while it is asked for, and says there that it cannot be had.
+  if (asked.image || (image && target.url)) {
     return (
       <Lightbox
         open={open}
@@ -361,9 +367,19 @@ export function FilePreview({
         onClosed={onClosed}
         title={target.name}
         description={target.description}
-        src={target.url}
+        src={error ? undefined : target.url}
         alt={target.name}
         size={target.size}
+        missing={
+          error ? (
+            <Note tone="error">{error}</Note>
+          ) : (
+            <output className="flex items-center gap-2 text-caption text-muted">
+              <Spinner />
+              Opening file…
+            </output>
+          )
+        }
         footer={
           <div className="flex max-w-prose flex-col gap-2">
             {temporary && <p className="text-caption text-muted">{limitation}</p>}

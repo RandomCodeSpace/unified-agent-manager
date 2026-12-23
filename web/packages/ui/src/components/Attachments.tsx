@@ -367,13 +367,16 @@ export function Lightbox({
   alt,
   footer,
   size,
+  missing,
 }: Readonly<{
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onClosed?: () => void;
   title: ReactNode;
   description?: ReactNode;
-  src: string;
+  src: string | undefined;
+  /** What stands in its place while there is no `src`. */
+  missing?: ReactNode;
   alt: string;
   footer?: ReactNode;
   size?: { width: number; height: number };
@@ -390,15 +393,19 @@ export function Lightbox({
       description={description}
       footer={footer}
     >
-      <img
-        src={src}
-        alt={alt}
-        style={fit}
-        className={cn(
-          'mx-auto block max-h-[78dvh] max-w-full min-h-0 rounded-sm bg-sunken object-contain',
-          fit ? 'w-[min(94vw,1400px,var(--fit))]' : 'w-auto',
-        )}
-      />
+      {src ? (
+        <img
+          src={src}
+          alt={alt}
+          style={fit}
+          className={cn(
+            'mx-auto block max-h-[78dvh] max-w-full min-h-0 rounded-sm bg-sunken object-contain',
+            fit ? 'w-[min(94vw,1400px,var(--fit))]' : 'w-auto',
+          )}
+        />
+      ) : (
+        missing
+      )}
     </ViewerDialog>
   );
 }
