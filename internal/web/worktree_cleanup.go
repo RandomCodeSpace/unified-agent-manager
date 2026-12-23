@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
@@ -1178,7 +1179,7 @@ func (m *Manager) logRemoved(r RemovedWorktree) {
 	}
 	data, err := json.Marshal(list)
 	if err == nil {
-		err = writeFileAtomic(m.removedLogPath(), ".worktrees-*", data)
+		err = atomicfile.Write(m.removedLogPath(), ".worktrees-*", data)
 	}
 	if err != nil {
 		log.Warn("save the removed worktrees failed", "error", err)

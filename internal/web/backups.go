@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
@@ -545,25 +546,10 @@ func (m *Manager) pruneBackups(dir, kind string, keep ...string) {
 	}
 }
 
-// saveBackup writes backup id through a temporary file in dir, renames it
-// once whole and syncs dir, so a crash never loses a backup UAM called made.
+// saveBackup writes backup id into dir whole and synced, so a crash never
+// loses a backup UAM called made.
 func saveBackup(dir, id string, write func(*os.File) error) error {
-	f, err := os.CreateTemp(dir, ".writing-*"+backup.Ext)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	err = write(f)
-	if err == nil {
-		err = f.Sync()
-	}
-	if err = errors.Join(err, f.Close()); err == nil {
-		err = os.Rename(f.Name(), filepath.Join(dir, id+backup.Ext))
-	}
-	if err == nil {
-		err = syncDir(dir)
-	}
-	return err
+	return atomicfile.WriteFrom(filepath.Join(dir, id+backup.Ext), ".writing-*"+backup.Ext, write)
 }
 
 // collectBackup adds UAM's data and the Copilot sessions its Threads use to
@@ -1082,7 +1068,7 @@ func (m *Manager) saveTriesLocked() error {
 	if err != nil {
 		return err
 	}
-	return backup.WriteSynced(filepath.Join(dir, triesFileName), data)
+	return atomicfile.Write(filepath.Join(dir, triesFileName), "."+triesFileName+".tmp-*", data)
 }
 
 // triesLeftLocked is how many wrong passphrases the keys of key still

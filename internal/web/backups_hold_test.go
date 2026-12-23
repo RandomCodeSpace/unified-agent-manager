@@ -189,15 +189,7 @@ func TestATurnOnItsWayWaitsForTheBackup(t *testing.T) {
 // A backup counts as made once its name in the folder is on disk too: a
 // folder that cannot be synced fails it.
 func TestABackupSyncsItsFolder(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root reads every folder")
-	}
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o300); err != nil { // files can be made, the folder not opened
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-	err := saveBackup(dir, "id", func(f *os.File) error {
+	err := saveBackup(unsyncedDir(t), "id", func(f *os.File) error {
 		_, err := f.WriteString("archive")
 		return err
 	})

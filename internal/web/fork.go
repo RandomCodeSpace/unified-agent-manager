@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -610,7 +611,7 @@ func copyThreadFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(dst, ".copy-*", data)
+	return atomicfile.Write(dst, ".copy-*", data)
 }
 
 // DismissFork clears the one unresolved reservation for this source, owner

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
@@ -109,25 +110,13 @@ func (m *Manager) scratchFolder() (string, func(), error) {
 }
 
 // markScratch writes the root's marker with the time now unless it holds a
-// time already. The time goes to a temporary file that is then renamed, so
-// the marker is never half written; one that cannot be read is replaced.
+// time already; one that cannot be read is replaced.
 // Replacing only moves the time later, which keeps more Threads.
 func (m *Manager) markScratch(root string) error {
 	if _, ok := scratchMade(root); ok {
 		return nil
 	}
-	f, err := os.CreateTemp(root, scratchMarker+"-*")
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(m.now().UTC().Format(time.RFC3339Nano))
-	if err = errors.Join(err, f.Close()); err == nil {
-		err = os.Rename(f.Name(), filepath.Join(root, scratchMarker))
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
-	}
-	return err
+	return atomicfile.Write(filepath.Join(root, scratchMarker), scratchMarker+"-*", []byte(m.now().UTC().Format(time.RFC3339Nano)))
 }
 
 // scratchMade is the time in root's marker; false without a root or a

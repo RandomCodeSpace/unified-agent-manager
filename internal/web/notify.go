@@ -22,6 +22,7 @@ import (
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -416,7 +417,7 @@ func (p *pushStore) saveLocked() error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create push settings directory: %w", err)
 	}
-	if err := writeFileAtomic(p.path, pushFileName+".tmp.*", data); err != nil {
+	if err := atomicfile.Write(p.path, pushFileName+".tmp.*", data); err != nil {
 		return fmt.Errorf("write push settings: %w", err)
 	}
 	return nil

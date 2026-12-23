@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
@@ -147,7 +148,7 @@ func (m *Manager) flushTokenLedger() error {
 	data, err := json.Marshal(m.tokens)
 	m.mu.Unlock()
 	if err == nil {
-		err = writeFileAtomic(m.tokenLedgerPath(), ".token-usage-*", data)
+		err = atomicfile.Write(m.tokenLedgerPath(), ".token-usage-*", data)
 	}
 	if err != nil {
 		return fmt.Errorf("persist token usage: %w", err)

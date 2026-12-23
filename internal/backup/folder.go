@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -215,34 +216,9 @@ const (
 	swappedName = "swapped"
 )
 
-// WriteSynced writes data to path whole, owner-only: through a synced temporary file
-// in the same folder, renamed into place, and the folder synced.
-func WriteSynced(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	if err = errors.Join(err, f.Close()); err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	if err == nil {
-		err = syncDir(dir)
-	}
-	return err
-}
-
-func syncDir(dir string) error {
-	d, err := os.Open(dir) // #nosec G304 -- a folder of the service's own config.
-	if err != nil {
-		return err
-	}
-	return errors.Join(d.Sync(), d.Close())
+// writeFile writes data to path whole and synced, owner-only.
+func writeFile(path string, data []byte) error {
+	return atomicfile.Write(path, "."+filepath.Base(path)+".tmp-*", data)
 }
 
 // syncTree syncs every file and folder under name in root, so what was
@@ -273,10 +249,10 @@ func WritePlan(staging string, plan Plan) error {
 		data, err = json.Marshal(plan)
 	}
 	if err == nil {
-		err = WriteSynced(filepath.Join(staging, planName), data)
+		err = writeFile(filepath.Join(staging, planName), data)
 	}
 	if err == nil {
-		err = WriteSynced(filepath.Join(staging, readyName), nil)
+		err = writeFile(filepath.Join(staging, readyName), nil)
 	}
 	return err
 }
@@ -387,7 +363,7 @@ func applyStaged(configDir, copilotHome string, step func(string) error) (bool, 
 	// Applied: what is left only tidies up, so a failure is logged. The
 	// staging goes only once the ready mark's removal is on disk; else the
 	// next start removes it.
-	err = errors.Join(step("tidy"), syncDir(staging))
+	err = errors.Join(step("tidy"), atomicfile.SyncDir(staging))
 	if err == nil {
 		err = os.RemoveAll(staging)
 	}
@@ -415,7 +391,7 @@ func recordImport(staging, configDir string, counts Counts) error {
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		keep, mErr := json.Marshal(prevImport{Had: err == nil, Data: prev})
 		if err = mErr; err == nil {
-			err = WriteSynced(filepath.Join(staging, prevImportName), keep)
+			err = writeFile(filepath.Join(staging, prevImportName), keep)
 		}
 		if err != nil {
 			return err
@@ -425,7 +401,7 @@ func recordImport(staging, configDir string, counts Counts) error {
 	if err != nil {
 		return err
 	}
-	return WriteSynced(path, rec)
+	return writeFile(path, rec)
 }
 
 // restoreImport puts back the import record recordImport kept, if any.
@@ -443,16 +419,16 @@ func restoreImport(staging, configDir string) error {
 	switch {
 	case err != nil:
 	case prev.Had:
-		err = WriteSynced(path, prev.Data)
+		err = writeFile(path, prev.Data)
 	default:
 		if err = os.Remove(path); err == nil || errors.Is(err, fs.ErrNotExist) {
-			err = syncDir(filepath.Dir(path))
+			err = atomicfile.SyncDir(filepath.Dir(path))
 		}
 	}
 	if err != nil {
 		return fmt.Errorf("put back the earlier import record: %w", err)
 	}
-	return errors.Join(os.Remove(keep), syncDir(staging))
+	return errors.Join(os.Remove(keep), atomicfile.SyncDir(staging))
 }
 
 func readPlan(staging string) (Plan, error) {
@@ -495,7 +471,7 @@ func swapIn(staging, configDir string, plan Plan, step func(string) error) error
 	if err := os.MkdirAll(aside, 0o700); err != nil {
 		return err
 	}
-	if err := syncDir(staging); err != nil {
+	if err := atomicfile.SyncDir(staging); err != nil {
 		return err
 	}
 	for _, name := range plan.Replace {
@@ -512,12 +488,12 @@ func swapIn(staging, configDir string, plan Plan, step func(string) error) error
 		return err
 	}
 	// Every move aside lands on disk before the mark says so.
-	if err := errors.Join(syncDir(aside), syncDir(configDir)); err != nil {
+	if err := errors.Join(atomicfile.SyncDir(aside), atomicfile.SyncDir(configDir)); err != nil {
 		return err
 	}
 	moved, err := json.Marshal(plan.Included)
 	if err == nil {
-		err = WriteSynced(filepath.Join(staging, swappedName), moved)
+		err = writeFile(filepath.Join(staging, swappedName), moved)
 	}
 	if err != nil {
 		return err
@@ -530,7 +506,7 @@ func swapIn(staging, configDir string, plan Plan, step func(string) error) error
 			return err
 		}
 	}
-	return syncDir(configDir)
+	return atomicfile.SyncDir(configDir)
 }
 
 // moveAside moves dst to aside unless it is there already or dst is
@@ -577,13 +553,13 @@ func putBack(staging, configDir string, step func(string) error) error {
 			}
 		}
 		if len(included) > 0 {
-			err = errors.Join(syncDir(filepath.Join(staging, "uam")), syncDir(configDir))
+			err = errors.Join(atomicfile.SyncDir(filepath.Join(staging, "uam")), atomicfile.SyncDir(configDir))
 		}
 		if err = errors.Join(err, step("unswap")); err != nil {
 			return err
 		}
 		// No staged copy is in, so the originals can come back.
-		if err := errors.Join(os.Remove(swapped), syncDir(staging)); err != nil {
+		if err := errors.Join(os.Remove(swapped), atomicfile.SyncDir(staging)); err != nil {
 			return err
 		}
 	}
@@ -603,7 +579,7 @@ func putBack(staging, configDir string, step func(string) error) error {
 			return err
 		}
 	}
-	return syncDir(configDir)
+	return atomicfile.SyncDir(configDir)
 }
 
 // Held describes a restore staged under configDir that a start could not
@@ -669,7 +645,7 @@ func addCopilot(staging, copilotHome string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(home.Sync(), home.Close(), syncDir(filepath.Dir(copilotHome)))
+	return errors.Join(home.Sync(), home.Close(), atomicfile.SyncDir(filepath.Dir(copilotHome)))
 }
 
 // copyNew copies the file or folder name of src to the same name in dst

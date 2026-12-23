@@ -20,6 +20,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -1661,8 +1662,8 @@ func (s *Store) Load() (Config, error) {
 }
 
 // sweepTemp removes, once per Store, the temp files that saves killed
-// mid-write left beside the config file: only names saveNoLock's CreateTemp
-// can have made. The caller holds the file lock, so no save is writing one.
+// mid-write left beside the config file: only names of tempPattern. The
+// caller holds the file lock, so no save is writing one.
 func (s *Store) sweepTemp() {
 	s.mu.Lock()
 	done := s.swept
@@ -1893,29 +1894,12 @@ func (s *Store) keepDropped(data []byte, keys []string) error {
 	if _, err := os.Stat(kept); err == nil {
 		return nil
 	}
-	// Written under saveNoLock's temp name, so sweepTemp removes a killed write.
-	f, err := os.CreateTemp(filepath.Dir(s.path), filepath.Base(s.path)+".tmp.*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_, err = f.Write(out)
-	if err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(tmp, kept)
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
+	if err := atomicfile.Write(kept, s.tempPattern(), out); err != nil {
 		return err
 	}
 	// The records are untrusted and can hold prompts, so only the path is logged.
 	log.Warn("kept the dropped session records in a file beside the config", "path", kept, "records", len(keys))
-	return syncDir(filepath.Dir(s.path))
+	return nil
 }
 
 // dropInvalidProjects sets aside web projects whose ID or directory fails the
@@ -2153,40 +2137,23 @@ func (s *Store) save(cfg Config) (*snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	// CreateTemp picks a randomly-suffixed name with O_EXCL in the SAME
-	// directory as the target (filepath.Dir) — same dir is required because a
-	// cross-device rename fails with EXDEV. The random suffix means a stale
-	// orphan from a previously-killed run is never silently reused (F45).
-	f, err := os.CreateTemp(filepath.Dir(s.path), filepath.Base(s.path)+".tmp.*")
-	if err != nil {
-		return nil, err
-	}
-	tmp := f.Name()
-	_, err = f.Write(data)
-	// A modification time to the nanosecond, which no later write repeats:
-	// the kernel's own are a clock tick apart, so two writes can share one.
-	stamp := time.Now()
-	if err == nil && os.Chtimes(tmp, stamp, stamp) != nil {
-		snap = nil
-	}
-	if err == nil {
-		err = f.Sync()
-	}
+	var stamp time.Time
 	var info os.FileInfo
-	if err == nil {
+	err = atomicfile.WriteFrom(s.path, s.tempPattern(), func(f *os.File) error {
+		if _, err := f.Write(data); err != nil {
+			return err
+		}
+		// A modification time to the nanosecond, which no later write repeats:
+		// the kernel's own are a clock tick apart, so two writes can share one.
+		stamp = time.Now()
+		if os.Chtimes(f.Name(), stamp, stamp) != nil {
+			snap = nil
+		}
+		var err error
 		info, err = f.Stat()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(tmp, s.path)
-	}
+		return err
+	})
 	if err != nil {
-		_ = os.Remove(tmp)
-		return nil, err
-	}
-	if err := syncDir(filepath.Dir(s.path)); err != nil {
 		return nil, err
 	}
 	// A file system that rounded the stamp, or a key file written just now,
@@ -2198,19 +2165,9 @@ func (s *Store) save(cfg Config) (*snapshot, error) {
 	return snap, nil
 }
 
-func syncDir(dir string) error {
-	// dir is the containing directory of Store.path; opening that configured
-	// path is the intended durability operation, not user-controlled inclusion.
-	f, err := os.Open(dir) // #nosec G304 -- Store intentionally fsyncs its configured parent directory.
-	if err != nil {
-		return fmt.Errorf("open store directory for sync: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	if err := f.Sync(); err != nil && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, syscall.ENOTSUP) {
-		return fmt.Errorf("sync store directory: %w", err)
-	}
-	return nil
-}
+// tempPattern names the temp files of the store's writes, which sweepTemp
+// removes when a run was killed before the rename.
+func (s *Store) tempPattern() string { return filepath.Base(s.path) + ".tmp.*" }
 
 func (s *Store) withLock(fn func() error) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
@@ -2253,22 +2210,10 @@ func (s *Store) copyBackup() error {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(s.backupPath(), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- UAM intentionally writes migration backups next to its config.
-	if err != nil {
+	return atomicfile.WriteFrom(s.backupPath(), s.tempPattern(), func(out *os.File) error {
+		_, err := io.Copy(out, in)
 		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := out.Sync(); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	return syncDir(filepath.Dir(s.path))
+	})
 }
 
 func (s *Store) moveAside() (string, error) {

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
@@ -105,7 +106,7 @@ func compactPlanReviews(path string) error {
 		from--
 		size += len(lines[from])
 	}
-	return writeFileAtomic(path, ".plan-reviews-*", bytes.Join(lines[from:], nil))
+	return atomicfile.Write(path, ".plan-reviews-*", bytes.Join(lines[from:], nil))
 }
 
 // keptPlanReview returns the snapshot UAM kept for requestID, a review ID

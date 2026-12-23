@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
@@ -337,7 +338,7 @@ func writeUploadRecord(dir string, u *upload) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(dir, u.ID+".json"), ".record-*", data)
+	return atomicfile.Write(filepath.Join(dir, u.ID+".json"), ".record-*", data)
 }
 
 func removeUploads(dir string) {

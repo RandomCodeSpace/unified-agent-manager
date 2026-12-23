@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -171,7 +172,7 @@ func writeStateFile(dir string, st DaemonState) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(statePath(dir), stateFileName+".tmp.*", data)
+	return atomicfile.Write(statePath(dir), stateFileName+".tmp.*", data)
 }
 
 // folderLockWait is how long a start waits for a service that is ending to

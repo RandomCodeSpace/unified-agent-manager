@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -87,7 +88,7 @@ func (c *uamCounts) save() {
 		return
 	}
 	// A folder gone with its store leaves nothing to keep.
-	if err := writeFileAtomic(path, ".uam-counts-*", data); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := atomicfile.Write(path, ".uam-counts-*", data); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Warn("write the uam counts failed", "error", err)
 	}
 }
