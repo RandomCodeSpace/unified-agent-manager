@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -513,17 +514,39 @@ func TestWebTodosHoldARowPerSubagent(t *testing.T) {
 			t.Fatalf("before its own row = %+v", got)
 		}
 		h.fs.onEvent(at(agentEv("w", "c", &rpc.ToolExecutionStartData{ToolCallID: "sql-c", ToolName: "sql", Arguments: map[string]any{"query": "INSERT INTO todos (id, title) VALUES ('docs', 'Docs')"}}), 121))
+		h.fs.onEvent(at(agentEv("we", "c", &rpc.ToolExecutionCompleteData{ToolCallID: "sql-c", Success: true}), 121))
 		h.fs.setTodos(todoRow("plan", "Plan the work", "done"), todoRow("docs", "Docs", "in_progress"))
 		h.fs.onEvent(todosChanged("c2", "c", 121))
 		time.Sleep(2 * todosDebounce)
 		if got := last(); len(got) != 4 || got[1].ID != "docs" || slices.ContainsFunc(got, func(t agentapi.Todo) bool { return t.ID == "subagent:c" }) {
 			t.Fatalf("with its own row = %+v", got)
 		}
-		// Reading the table is no writing.
+		// Reading the table is no writing, nor is a failed statement, one on
+		// another table or one that only names it.
 		start("d", "call-d", "general-purpose", "Check the plan", 130)
-		h.fs.onEvent(at(agentEv("r", "d", &rpc.ToolExecutionStartData{ToolCallID: "sql-d", ToolName: "sql", Arguments: map[string]any{"query": "SELECT * FROM todos"}}), 131))
-		if got := last(); len(got) != 5 || got[4].ID != "subagent:d" {
-			t.Fatalf("after a select = %+v", got)
+		for i, sql := range []struct {
+			query string
+			ok    bool
+		}{
+			{"SELECT * FROM todos", true},
+			{"INSERT INTO todos (id, title) VALUES ('docs', 'Docs')", false},
+			{"INSERT INTO notes (text) VALUES ('update todos; insert into todos')", true},
+			{`INSERT INTO notes (text) VALUES ("it''s for todos")`, true},
+			{"UPDATE notes SET text = (SELECT title FROM todos LIMIT 1)", true},
+			{"INSERT INTO todo_deps (todo_id, depends_on) VALUES ('a', 'b') -- insert into todos", true},
+		} {
+			call := fmt.Sprintf("sql-d%d", i)
+			h.fs.onEvent(at(agentEv("r"+call, "d", &rpc.ToolExecutionStartData{ToolCallID: call, ToolName: "sql", Arguments: map[string]any{"query": sql.query}}), 131))
+			h.fs.onEvent(at(agentEv("e"+call, "d", &rpc.ToolExecutionCompleteData{ToolCallID: call, Success: sql.ok}), 131))
+			if got := last(); len(got) != 5 || got[4].ID != "subagent:d" {
+				t.Fatalf("after %s = %+v", sql.query, got)
+			}
+		}
+		// The list is right also when the read came before the call's end.
+		h.fs.onEvent(at(agentEv("u", "d", &rpc.ToolExecutionStartData{ToolCallID: "sql-u", ToolName: "sql", Arguments: map[string]any{"query": "WITH x AS (SELECT 1) UPDATE OR IGNORE \"todos\" SET status = 'done' WHERE id = 'docs'"}}), 132))
+		h.fs.onEvent(at(agentEv("ue", "d", &rpc.ToolExecutionCompleteData{ToolCallID: "sql-u", Success: true}), 132))
+		if got := last(); len(got) != 4 {
+			t.Fatalf("after its own update = %+v", got)
 		}
 	})
 }
@@ -581,6 +604,7 @@ func TestWebTodosOfRecordedSubagents(t *testing.T) {
 			ev("t2", &rpc.ToolExecutionStartData{ToolCallID: "call-b", ToolName: taskTool, Arguments: map[string]any{"description": "Write the fix"}}),
 			agentEv("s2", "b", &rpc.SubagentStartedData{ToolCallID: "call-b", AgentName: "general-purpose"}),
 			agentEv("w2", "b", &rpc.ToolExecutionStartData{ToolCallID: "sql-b", ToolName: "sql", Arguments: map[string]any{"query": "insert or replace into todos (id, title, status) values ('fix', 'Write the fix', 'done')"}}),
+			agentEv("w3", "b", &rpc.ToolExecutionCompleteData{ToolCallID: "sql-b", Success: true}),
 			agentEv("e2", "b", &rpc.SubagentCompletedData{ToolCallID: "call-b", AgentName: "general-purpose"}),
 		}
 		fs.todoRows = []rpc.PlanSQLTodosRow{todoRow("fix", "Write the fix", "done")}
